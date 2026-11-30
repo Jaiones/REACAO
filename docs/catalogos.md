@@ -129,9 +129,11 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0005): **fabri
 
 **Formatos que ainda faltam:**
 
-- Laminado: T, cantoneira de abas desiguais, I e H europeus (IPE, HE), trilho.
-- Soldado: caixão, série PS/PSM, T soldado.
-- Formado a frio: Z simples, tubo oblongo, perfis de steel frame (guia e montante).
+- Laminado: T, cantoneira de abas desiguais, I, H e U europeus e britânicos (IPE, HE, IPN, UPN, UPE, UB, UC), trilho.
+- Soldado: caixão, série PS/PSM (o formato `I-monossimetrico` já aceita mesas diferentes), T soldado, chapa.
+- Formado a frio: Z simples, cantoneira de abas desiguais e cantoneira enrijecida, ômega e cartola de almas inclinadas, tubo oblongo, perfis de steel frame (guia e montante).
+
+A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o Reação ainda não tem (conferência de 30/11/2026: 50 séries do CYPE comparadas por cotas; onde a série é a mesma, as cotas coincidem).
 
 ## Catálogo do Grupo Aço Cearense
 
