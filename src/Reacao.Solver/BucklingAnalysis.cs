@@ -42,7 +42,7 @@ public static class BucklingAnalysis
         var notes = linear.Notes.ToList();
         var result = new List<BucklingMode>();
         var kg = snapshot.ReducedExtra;
-        var n = snapshot.Free.Length;
+        var n = snapshot.Independent.Length;
         if (kg is null || n == 0)
         {
             notes.Add("Nenhuma barra tem esforço normal neste caso de carga: não há flambagem a calcular.");

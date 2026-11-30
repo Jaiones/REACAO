@@ -1,0 +1,111 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Solver;
+
+/// <summary>
+/// Estado acumulado de uma análise por incrementos (construção em etapas, rótulas plásticas): soma de resultados
+/// lineares, cada um com um fator. Uma barra só soma os incrementos em que esteve ativa desde a última vez que
+/// entrou na estrutura; barra fora da estrutura tem esforço nulo.
+/// </summary>
+public sealed class CombinedResult
+{
+    private readonly IReadOnlyList<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> _parts;
+    private readonly IReadOnlySet<int> _inactive;
+
+    internal CombinedResult(
+        string name,
+        IReadOnlyList<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> parts,
+        IReadOnlySet<int> inactive,
+        IReadOnlyList<string> notes)
+    {
+        Name = name;
+        _parts = parts;
+        _inactive = inactive;
+        Notes = notes;
+    }
+
+    public string Name { get; }
+
+    public IReadOnlyList<string> Notes { get; }
+
+    /// <summary>Barras fora da estrutura neste estado.</summary>
+    public IReadOnlySet<int> InactiveMembers => _inactive;
+
+    public NodeDisplacement Displacement(int nodeId)
+    {
+        var v = new double[6];
+        foreach (var (result, factor, _) in _parts)
+        {
+            var d = result.Displacement(nodeId);
+            Add(v, factor, d.Ux, d.Uy, d.Uz, d.Rx, d.Ry, d.Rz);
+        }
+
+        return new NodeDisplacement(nodeId, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    public SupportReaction Reaction(int nodeId)
+    {
+        var v = new double[6];
+        foreach (var (result, factor, _) in _parts)
+        {
+            var d = result.Reaction(nodeId);
+            Add(v, factor, d.Fx, d.Fy, d.Fz, d.Mx, d.My, d.Mz);
+        }
+
+        return new SupportReaction(nodeId, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    /// <summary>Esforços internos da barra na seção x (convenção de <see cref="InternalForces"/>).</summary>
+    public InternalForces InternalForcesAt(int memberId, double x)
+    {
+        var v = new double[6];
+        foreach (var (result, factor, _) in Since(memberId))
+        {
+            var d = result.InternalForcesAt(memberId, x);
+            Add(v, factor, d.N, d.Vy, d.Vz, d.T, d.My, d.Mz);
+        }
+
+        return new InternalForces(x, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    /// <summary>Forças que os nós exercem sobre a barra (eixos globais, 6 por nó).</summary>
+    internal double[] NodeForces(int memberId)
+    {
+        var v = new double[12];
+        foreach (var (result, factor, _) in Since(memberId))
+        {
+            var f = result.NodeForces[memberId];
+            for (var i = 0; i < 12; i++)
+            {
+                v[i] += factor * f[i];
+            }
+        }
+
+        return v;
+    }
+
+    /// <summary>Incrementos em que a barra esteve ativa sem interrupção até o estado atual.</summary>
+    private IEnumerable<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> Since(int memberId)
+    {
+        if (_inactive.Contains(memberId))
+        {
+            return Array.Empty<(AnalysisResult, double, IReadOnlySet<int>)>();
+        }
+
+        var start = _parts.Count;
+        while (start > 0 && !_parts[start - 1].Inactive.Contains(memberId))
+        {
+            start--;
+        }
+
+        return _parts.Skip(start);
+    }
+
+    private static void Add(double[] v, double factor, params double[] values)
+    {
+        for (var i = 0; i < 6; i++)
+        {
+            v[i] += factor * values[i];
+        }
+    }
+}

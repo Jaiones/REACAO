@@ -29,12 +29,12 @@ Ao reproduzir os exemplos de verificação do SAP2000, ficaram de fora os que pe
 
 ## Limites conhecidos
 
-- **P-Delta não é grandes deslocamentos:** a geometria não é atualizada. Os exemplos 1-028 e 1-029 do SAP2000 ficam fora.
+- **P-Delta não é grandes deslocamentos:** a geometria não é atualizada. Para isso existe a análise corrotacional (ADR 0006).
 - **Engastamento perfeito no P-Delta:** as cargas ao longo da barra usam o engastamento de 1ª ordem. O erro some com a discretização (0,4% com duas barras no Exemplo 1-016; nulo com 32).
-- **P-Delta com barras de um só sentido:** combinação ainda não aceita (erro explícito).
+- **P-Delta com barras de um só sentido:** resolvido depois (ADR 0006).
 - **Flambagem:** só por flexão, com o esforço normal. Sem flambagem lateral com torção nem flambagem por torção (dependem do 7º grau de liberdade, v0.4). Não substitui a verificação de barras comprimidas da NBR 8800.
 - **Seção variável:** não combina com base elástica (erro de modelo). A massa usa a média das áreas das extremidades.
-- **Modal:** sem fatores de participação nem massa modal efetiva; entram com o espectro de resposta (v0.7).
+- **Modal:** fatores de participação e massa modal efetiva entraram depois, com o espectro de resposta (ADR 0006).
 - **Autovalores densos:** todos os modos são calculados e os primeiros são devolvidos. Serve para os modelos atuais (300 graus de liberdade em menos de 1 s); com o solver esparso entra a iteração por subespaço ou Lanczos.
 
 ## Consequências

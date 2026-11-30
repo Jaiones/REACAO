@@ -40,17 +40,7 @@ public static class LinearStaticAnalysis
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
             var result = RunOnce(model, loadCase, new SolveOptions { Inactive = inactive }, out var snapshot);
-            var next = new HashSet<int>();
-            foreach (var m in limited)
-            {
-                var stretch = snapshot.Elongation[m.Id];
-                var tolerance = 1e-12 * m.Length;
-                var forbidden = m.AxialLimit == AxialLimit.TensionOnly ? stretch < -tolerance : stretch > tolerance;
-                if (forbidden)
-                {
-                    next.Add(m.Id);
-                }
-            }
+            var next = Forbidden(limited, snapshot);
 
             if (next.SetEquals(inactive))
             {
@@ -69,6 +59,23 @@ public static class LinearStaticAnalysis
 
         throw new InvalidOperationException(
             "A análise com barras só de tração ou só de compressão não convergiu: o conjunto de barras ativas ficou oscilando.");
+    }
+
+    /// <summary>Barras de um só sentido que, pelo alongamento entre as extremidades, ficariam com o esforço proibido.</summary>
+    internal static HashSet<int> Forbidden(IEnumerable<Member> limited, Snapshot snapshot)
+    {
+        var result = new HashSet<int>();
+        foreach (var m in limited)
+        {
+            var stretch = snapshot.Elongation[m.Id];
+            var tolerance = 1e-12 * m.Length;
+            if (m.AxialLimit == AxialLimit.TensionOnly ? stretch < -tolerance : stretch > tolerance)
+            {
+                result.Add(m.Id);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Opções de uma resolução do sistema.</summary>
@@ -91,6 +98,12 @@ public static class LinearStaticAnalysis
 
         /// <summary>Massas concentradas nos nós (somadas às três translações).</summary>
         public IReadOnlyList<NodalMass> NodalMasses { get; init; } = Array.Empty<NodalMass>();
+
+        /// <summary>Ligações de extremidade que substituem as do modelo nesta resolução (rótulas plásticas).</summary>
+        public IReadOnlyDictionary<int, (EndConnection Start, EndConnection End)>? Connections { get; init; }
+
+        /// <summary>Não resolve o sistema: usa estes valores nos graus de liberdade independentes e só recupera os resultados.</summary>
+        public double[]? Imposed { get; init; }
     }
 
     /// <summary>Dados internos de uma resolução, usados pelas análises que reaproveitam o sistema montado.</summary>
@@ -98,6 +111,15 @@ public static class LinearStaticAnalysis
     {
         public required IReadOnlyList<Node> Nodes { get; init; }
         public required int[] Free { get; init; }
+        /// <summary>Grau de liberdade global de cada incógnita independente (igual a Free sem diafragmas).</summary>
+        public required int[] Independent { get; init; }
+
+        /// <summary>Diafragmas: combinação de incógnitas independentes que dá cada grau de liberdade livre.</summary>
+        public List<(int Q, double Coefficient)>[]? Transform { get; init; }
+
+        /// <summary>Vetor de cargas nas incógnitas independentes.</summary>
+        public required double[] ReducedLoad { get; init; }
+
         public required double[,] ReducedStiffness { get; init; }
 
         /// <summary>Rigidez geométrica ou massa nos graus de liberdade livres, quando pedida nas opções.</summary>
@@ -111,13 +133,39 @@ public static class LinearStaticAnalysis
         /// <summary>Alongamento de cada barra entre as extremidades (positivo = afasta).</summary>
         public required IReadOnlyDictionary<int, double> Elongation { get; init; }
 
-        /// <summary>Leva um vetor dos graus de liberdade livres para deslocamentos de nó em eixos globais.</summary>
+        /// <summary>
+        /// Vetor de influência de um movimento de corpo rígido na direção global dada (0 = X, 1 = Y, 2 = Z), nas
+        /// incógnitas independentes: é o deslocamento de cada uma quando a base anda uma unidade.
+        /// </summary>
+        public double[] Influence(int direction)
+        {
+            var inclined = InclinedNodes.ToDictionary(n => n.Offset, n => n.Axes);
+            var r = new double[Independent.Length];
+            for (var i = 0; i < Independent.Length; i++)
+            {
+                var component = Independent[i] % DofPerNode;
+                if (component >= 3)
+                {
+                    continue;
+                }
+
+                var offset = Independent[i] - component;
+                r[i] = inclined.TryGetValue(offset, out var axes)
+                    ? axes[component, direction]
+                    : component == direction ? 1.0 : 0.0;
+            }
+
+            return r;
+        }
+
+        /// <summary>Leva um vetor das incógnitas independentes para deslocamentos de nó em eixos globais.</summary>
         public IReadOnlyDictionary<int, NodeDisplacement> Expand(double[] freeValues, double scale = 1.0)
         {
             var u = new double[DofPerNode * Nodes.Count];
+            var expanded = Transform is null ? freeValues : Apply(Transform, freeValues);
             for (var i = 0; i < Free.Length; i++)
             {
-                u[Free[i]] = freeValues[i] * scale;
+                u[Free[i]] = expanded[i] * scale;
             }
 
             foreach (var (offset, axes) in InclinedNodes)
@@ -194,6 +242,8 @@ public static class LinearStaticAnalysis
                     : new double[MemberMatrices.Size];
             }
 
+            (EndConnection Start, EndConnection End)? replaced =
+                options.Connections is not null && options.Connections.TryGetValue(m.Id, out var pair) ? pair : null;
             double[,]? kLinear = null;
             double[,]? extraLocal = null;
             var inactive = options.Inactive.Contains(m.Id);
@@ -208,7 +258,7 @@ public static class LinearStaticAnalysis
                 else
                 {
                     // Efeito de 2ª ordem (P-Delta): soma a rigidez geométrica antes de aplicar as ligações.
-                    kLinear = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef).K;
+                    kLinear = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced).K;
                     kl = (double[,])kl.Clone();
                     for (var i = 0; i < MemberMatrices.Size; i++)
                     {
@@ -233,7 +283,7 @@ public static class LinearStaticAnalysis
                 totalMass += rho * area * stiffness.L;
             }
 
-            var (kc, fc, recover, recover0) = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef);
+            var (kc, fc, recover, recover0) = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced);
             if (kLinear is not null)
             {
                 var difference = new double[MemberMatrices.Size, MemberMatrices.Size];
@@ -300,12 +350,13 @@ public static class LinearStaticAnalysis
             foreach (var nm in options.NodalMasses)
             {
                 var a = DofPerNode * index[nm.Node.Id];
-                for (var c = 0; c < 3; c++)
+                var values = nm.Values;
+                for (var c = 0; c < DofPerNode; c++)
                 {
-                    extra[a + c, a + c] += nm.Mass;
+                    extra[a + c, a + c] += values[c];
                 }
 
-                totalMass += nm.Mass;
+                totalMass += Math.Max(values[0], Math.Max(values[1], values[2]));
             }
         }
 
@@ -347,6 +398,31 @@ public static class LinearStaticAnalysis
                 foreach (var c in OutOfPlaneDofs)
                 {
                     restrained[DofPerNode * n + c] = true;
+                }
+            }
+        }
+
+        if (options.Inactive.Count > 0)
+        {
+            // Nó só com barras desligadas (ainda não construído ou já removido): fica parado até entrar na estrutura.
+            var alive = new HashSet<int>();
+            var attached = new HashSet<int>();
+            foreach (var m in model.Members)
+            {
+                attached.Add(m.Start.Id);
+                attached.Add(m.End.Id);
+                if (!options.Inactive.Contains(m.Id))
+                {
+                    alive.Add(m.Start.Id);
+                    alive.Add(m.End.Id);
+                }
+            }
+
+            foreach (var node in nodes.Where(x => attached.Contains(x.Id) && !alive.Contains(x.Id)))
+            {
+                for (var c = 0; c < DofPerNode; c++)
+                {
+                    restrained[DofPerNode * index[node.Id] + c] = true;
                 }
             }
         }
@@ -400,7 +476,17 @@ public static class LinearStaticAnalysis
         }
 
         // Rotações sem rigidez: travadas automaticamente (ver FindNullRotations).
-        var locks = FindNullRotations(nodes, index, k, springs, restrained);
+        // Rotações presas a um diafragma não entram na busca: a rigidez delas vem do conjunto.
+        var skipLock = (bool[])restrained.Clone();
+        foreach (var d in model.Diaphragms)
+        {
+            foreach (var n in d.Nodes)
+            {
+                skipLock[DofPerNode * index[n.Id] + 5] = true;
+            }
+        }
+
+        var locks = FindNullRotations(nodes, index, k, springs, skipLock);
         var ignoredMoment = new double[3];
         var fSolve = (double[])f.Clone();
         foreach (var (dofs, v, _) in locks)
@@ -469,16 +555,30 @@ public static class LinearStaticAnalysis
             }
         }
 
+        // Diafragmas rígidos: u_livre = T·q, com q os graus de liberdade independentes.
+        var transform = BuildTransform(model, index, free, position, out var independent);
+        var kq = transform is null ? kff : Congruence(transform, kff, independent.Length);
+        var fq = transform is null ? ff : TransposeApply(transform, ff, independent.Length);
         if (nf > 0)
         {
-            var chol = Cholesky.TryFactor(kff, out var failed);
-            if (chol is null)
+            double[] uq;
+            if (options.Imposed is not null)
             {
-                var dof = free[failed];
-                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                uq = options.Imposed;
+            }
+            else
+            {
+                var chol = Cholesky.TryFactor(kq, out var failed);
+                if (chol is null)
+                {
+                    var dof = independent[failed];
+                    throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                }
+
+                uq = chol.Solve(fq);
             }
 
-            var uf = chol.Solve(ff);
+            var uf = transform is null ? uq : Apply(transform, uq);
             for (var i = 0; i < nf; i++)
             {
                 u[free[i]] = uf[i];
@@ -530,6 +630,8 @@ public static class LinearStaticAnalysis
         // Esforços de extremidade e reação da base elástica
         var elongation = new Dictionary<int, double>();
         var endForces = new Dictionary<int, MemberEndForces>();
+        var nodeForces = new Dictionary<int, double[]>();
+        var jumps = new Dictionary<int, double[]>();
         var resultLoads = memberLoads
             .Where(kv => !options.Inactive.Contains(kv.Key))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -567,6 +669,18 @@ public static class LinearStaticAnalysis
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
                 fl[i] += data.FefLocal[i];
+            }
+
+            nodeForces[m.Id] = MemberMatrices.TransposeMultiply(data.B, fl);
+            if (data.Recover is not null)
+            {
+                var memberSide = MemberMatrices.Multiply(data.Recover, ul);
+                for (var i = 0; i < MemberMatrices.Size; i++)
+                {
+                    memberSide[i] += data.Recover0![i] - ul[i];
+                }
+
+                jumps[m.Id] = memberSide;
             }
 
             endForces[m.Id] = new MemberEndForces(
@@ -636,8 +750,13 @@ public static class LinearStaticAnalysis
         {
             Nodes = nodes,
             Free = free,
-            ReducedStiffness = kff,
-            ReducedExtra = extra is null ? null : Reduce(extra, free),
+            Independent = independent,
+            Transform = transform,
+            ReducedStiffness = kq,
+            ReducedLoad = fq,
+            ReducedExtra = extra is null
+                ? null
+                : transform is null ? Reduce(extra, free) : Congruence(transform, Reduce(extra, free), independent.Length),
             TotalMass = totalMass,
             InclinedNodes = inclined.Select(s => (DofPerNode * index[s.Node.Id], s.Axes!)).ToList(),
             Members = memberData.ToDictionary(kv => kv.Key, kv => (kv.Value.B, kv.Value.Map)),
@@ -660,7 +779,135 @@ public static class LinearStaticAnalysis
             issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).Concat(notes).ToList())
         {
             SecondOrder = secondOrderData.Count > 0 ? secondOrderData : null,
+            NodeForces = nodeForces,
+            ConnectionJumps = jumps,
         };
+    }
+
+    /// <summary>
+    /// Monta a transformação dos diafragmas rígidos. Devolve nulo quando não há diafragma; nesse caso as incógnitas
+    /// independentes são os próprios graus de liberdade livres.
+    /// </summary>
+    private static List<(int Q, double Coefficient)>[]? BuildTransform(
+        StructuralModel model, IReadOnlyDictionary<int, int> index, int[] free, int[] position, out int[] independent)
+    {
+        if (model.Diaphragms.Count == 0)
+        {
+            independent = free;
+            return null;
+        }
+
+        // Para cada grau de liberdade dependente: lista de (grau de liberdade mestre, coeficiente).
+        var slaves = new Dictionary<int, (int Dof, double Coefficient)[]>();
+        foreach (var d in model.Diaphragms)
+        {
+            var master = d.Nodes[0];
+            var m = DofPerNode * index[master.Id];
+            foreach (var n in d.Nodes.Skip(1))
+            {
+                var a = DofPerNode * index[n.Id];
+                slaves[a] = new[] { (m, 1.0), (m + 5, -(n.Y - master.Y)) };
+                slaves[a + 1] = new[] { (m + 1, 1.0), (m + 5, n.X - master.X) };
+                slaves[a + 5] = new[] { (m + 5, 1.0) };
+            }
+        }
+
+        independent = free.Where(d => !slaves.ContainsKey(d)).ToArray();
+        var q = new Dictionary<int, int>();
+        for (var i = 0; i < independent.Length; i++)
+        {
+            q[independent[i]] = i;
+        }
+
+        var transform = new List<(int, double)>[free.Length];
+        for (var i = 0; i < free.Length; i++)
+        {
+            transform[i] = new List<(int, double)>();
+            if (slaves.TryGetValue(free[i], out var terms))
+            {
+                foreach (var (dof, coefficient) in terms)
+                {
+                    // Mestre impedido (apoio ou modelo plano): parcela nula.
+                    if (coefficient != 0 && q.TryGetValue(dof, out var column))
+                    {
+                        transform[i].Add((column, coefficient));
+                    }
+                }
+            }
+            else
+            {
+                transform[i].Add((q[free[i]], 1.0));
+            }
+        }
+
+        return transform;
+    }
+
+    /// <summary>T·q.</summary>
+    private static double[] Apply(List<(int Q, double Coefficient)>[] transform, double[] q)
+    {
+        var result = new double[transform.Length];
+        for (var i = 0; i < transform.Length; i++)
+        {
+            foreach (var (column, coefficient) in transform[i])
+            {
+                result[i] += coefficient * q[column];
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Tᵀ·v.</summary>
+    private static double[] TransposeApply(List<(int Q, double Coefficient)>[] transform, double[] v, int nq)
+    {
+        var result = new double[nq];
+        for (var i = 0; i < transform.Length; i++)
+        {
+            foreach (var (column, coefficient) in transform[i])
+            {
+                result[column] += coefficient * v[i];
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Tᵀ·A·T.</summary>
+    private static double[,] Congruence(List<(int Q, double Coefficient)>[] transform, double[,] a, int nq)
+    {
+        var n = transform.Length;
+        var at = new double[n, nq];
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = 0; j < n; j++)
+            {
+                var value = a[i, j];
+                if (value == 0)
+                {
+                    continue;
+                }
+
+                foreach (var (column, coefficient) in transform[j])
+                {
+                    at[i, column] += value * coefficient;
+                }
+            }
+        }
+
+        var result = new double[nq, nq];
+        for (var i = 0; i < n; i++)
+        {
+            foreach (var (row, coefficient) in transform[i])
+            {
+                for (var j = 0; j < nq; j++)
+                {
+                    result[row, j] += coefficient * at[i, j];
+                }
+            }
+        }
+
+        return result;
     }
 
     private static double[,] Reduce(double[,] full, int[] free)

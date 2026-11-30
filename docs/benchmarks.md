@@ -78,18 +78,28 @@ Fonte: COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and
 
 Nota sobre o Exemplo 1-019: o enunciado imprime E = 29 900 ksi, mas o cálculo manual do próprio exemplo (e o resultado de 280,19 kip) usa E = 29 000 ksi. O teste usa 29 000.
 
-Exemplos do grupo que continuam fora do alcance, cada um com o módulo em que entra:
+### Segunda leva: os exemplos que tinham ficado fora
 
-| Exemplo | Assunto | Por que ainda não | Onde entra |
+| Exemplo | Estrutura | O que confere | Resultado |
 | --- | --- | --- | --- |
-| 1-009 | Protensão com cabo e perdas | Precisa do traçado do cabo, das perdas e das cargas equivalentes; é assunto do concreto protendido | Trilha de concreto |
-| 1-015 | Carregamento harmônico em regime permanente | Análise no domínio da frequência com amortecimento | v0.7 (dinâmica) |
-| 1-020, 1-022, 1-024, 1-025 | Espectro de resposta e histórico no tempo | Precisam de combinação modal, amortecimento e integração no tempo; a análise modal que eles usam já existe | v0.7 (dinâmica) |
-| 1-023 | Autovalores de pórtico espacial (ASME) | Dados da figura ilegíveis no PDF do acervo | Quando houver o enunciado completo |
-| 1-026 | Rótulas plásticas | Não linearidade do material | Depois da v1.0 |
-| 1-027 | Construção em etapas | Sequência de montagem com mudança de modelo | Depois da v1.0 |
-| 1-028, 1-029 | Grandes deslocamentos | Equilíbrio na geometria atualizada (o P-Delta do Reação vale para deslocamentos pequenos) | Depois da v1.0 |
-| 1-030 | Cargas móveis | Linhas de influência e envoltórias | Módulo de pontes (fora do roteiro atual) |
+| 1-009 | Viga protendida com cabo parabólico, atrito e perda por encurtamento | Flecha e momento no meio | 0,17001 in e −2058,7 kip·in, contra 0,17028 e −2061,5 do SAP2000 com protensão por cargas (0,15%); cálculo manual simplificado do exemplo: 0,16564 e −2004,3 (o manual aceita 3%) |
+| 1-015 | Viga biengastada com carga harmônica | Flecha no meio em regime permanente | 0,0544 in, igual ao SAP2000; Paz (cinco modos): 0,0541 |
+| 1-020 | Pórtico de dois andares, espectro de resposta, SRSS | Períodos, deslocamentos e seis momentos | Iguais aos do SAP2000; dentro de 0,3% de Chopra |
+| 1-022 | Pórtico de sete andares com pisos indeformáveis | Estático, sete períodos, massa participante, espectro SRSS e CQC, histórico modal e direto | Estático, modal e espectro iguais (4 a 6 algarismos). Histórico: ver nota |
+| 1-023 | Pórtico espacial da ASME, 24 modos | Doze primeiras frequências | Dentro de 1% das independentes (Peterson; DeSalvo e Swanson) e de 3% do SAP2000 (ver nota) |
+| 1-024 | Pórtico espacial de dois andares com diafragmas rígidos e massa excêntrica | Quatro períodos e Ux por CQC, SRSS, ABS e 10% | Iguais |
+| 1-025 | Edifício em L contraventado, três diafragmas, massa com inércia de rotação | Frequências, deslocamentos e normais por CQC, SRSS e ABS | Iguais (17 valores) |
+| 1-026 | Balanço com rótulas plásticas de momento e de cortante, com queda de resistência | Carga, flecha e rotação nos três pontos | Iguais ao cálculo manual |
+| 1-027 | Construção em três etapas (entra e sai barra) | Flecha e reação por etapa | Iguais |
+| 1-028 | Arco triarticulado com 1 ft de deslocamento | Reação vertical de 3497 kip | Igual |
+| 1-029 | Pilar em balanço dobrado até 180° | Ux, Uz e momento com 4, 16 e 64 barras | Iguais aos do SAP2000 em cada malha (65,328; 63,764; 63,668 in); 63,662 in e 10 295 kip·in exatos |
+| 1-030 | Ponte biapoiada com caminhão H20-44 e carga de faixa (exemplo do CSiBridge) | Momento e reação máximos | 345,96 kip·ft na seção crítica (AASHTO: 346,0), 345,6 nas seções a cada 2 ft (igual ao programa), reações de 37,2 e 38,8 kip |
+
+Com isso os 30 exemplos do grupo de barras estão reproduzidos.
+
+Nota sobre o histórico no tempo do Exemplo 1-022: o arquivo de registro do SAP2000 (ELCENTRO) não é público e é outra digitalização do terremoto. O espectro tabelado no exemplo fica 13% acima do espectro do registro usado aqui (o de Chopra) no período do 1º modo. Por isso os picos do histórico (4,89 in contra 5,49 in) não são comparáveis em valor absoluto. O que o teste confere: (a) histórico modal e integração direta com o mesmo amortecimento dão o mesmo resultado, como o manual mostra para os casos MHIST2 e DHIST2; (b) a razão entre o pico do histórico e o resultado espectral bate com a do manual (1,01); (c) o mesmo registro reproduz os valores publicados por Chopra para osciladores simples (tabela abaixo).
+
+Nota sobre o Exemplo 1-023: o enunciado imprime E = 27 900 lb/in²; o valor coerente com as frequências é 27,9×10⁶. Com deformação por cortante (área de metade da seção do tubo) o Reação fica dentro de 1% das frequências independentes; o SAP2000 fica 2% a 3% acima delas nos modos 5 a 12, diferença que o próprio manual aceita.
 
 ## Estabilidade e dinâmica: exemplos de livro e soluções fechadas
 
@@ -104,6 +114,15 @@ Exemplos do grupo que continuam fora do alcance, cada um com o módulo em que en
 | Massa no nó | Solução fechada do oscilador de um grau de liberdade | ω = √(3EI/mL³) e √(EA/mL) | Exatos |
 
 Nota sobre o Exemplo 16.6 do Logan: a conta manual do livro dá o coeficiente 3,148; o valor do modelo de dois elementos com massa concentrada é 3,156 (205,2 rad/s, os 205 rad/s da Tabela 16-3).
+
+| Oscilador sob o registro de El Centro, 2% de amortecimento | Chopra, *Dynamics of Structures*, Figura 6.4.1 | Deformação máxima de 2,67 in (T = 0,5 s) e 5,97 in (T = 1 s), por histórico modal e por integração direta | Dentro de 0,8% (valores do livro com 3 algarismos) |
+| Oscilador amortecido com força harmônica | Solução fechada (Chopra, cap. 3) | Amplitude em regime permanente pelo método harmônico, pelo histórico modal e pela integração direta | Exato; 0,02%; 0,2% |
+| Carga súbita | Solução fechada u = (F/k)(1 − cos ωt) | Histórico e máximo de 2F/k | Exato na integração modal |
+| Treliça abatida de duas barras | Equilíbrio na posição deformada (Crisfield, vol. 1, cap. 1) | Deslocamento com 40% da flecha e reações | Exato |
+| P-Delta com diagonais só de tração | Fator k/(k − ΣP/h) sobre a 1ª ordem | Deslocamento lateral | Dentro de 0,03% |
+| Cabo reto excêntrico e cabo parabólico sem perdas | Cargas equivalentes (Lin e Burns) | Momento −P·e, normal −P, contraflecha | Exatos; 0,02% com 200 trechos |
+| Linha de influência de viga contínua de dois vãos | Tabelas de vigas contínuas (Hibbeler, seção 10.10) | Reação central 11/16, momento no apoio −3L/32, carga de faixa só nos trechos desfavoráveis | Exatos; 0,3% nas áreas |
+| Máximos dos diagramas | Gere, cap. 10 | 9wL²/128 a 5L/8 do engaste; máximo sob carga concentrada | Exatos |
 
 ## Validação com fontes publicadas na internet
 

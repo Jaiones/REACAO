@@ -10,7 +10,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | v0.4 | Aço e estabilidade | NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
 | v0.6 | Formatos e desempenho | IFC, DXF, CSV, formados a frio, solver iterativo |
-| v0.7 | Cascas e dinâmica | Lajes e paredes em casca, espectro de resposta, sismo (os motores modal e de flambagem já estão no núcleo, ADR 0005) |
+| v0.7 | Cascas e dinâmica | Lajes e paredes em casca, sismo pela NBR 15421 (os motores modal, de flambagem, espectral e de histórico no tempo já estão no núcleo, ADR 0005 e 0006) |
 | v0.8 | Ligações | Ligações de aço e rigidez de volta ao modelo |
 | v0.9 | Túnel virtual | Lattice Boltzmann em GPU ligado às cargas |
 | v1.0 | Revit e estável | Revit ida e volta, memorial completo, validação pública |
@@ -40,12 +40,19 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Validação externa: 12 casos AFNOR SSLL (manual de verificação do Robot), 5 exemplos do Hibbeler e 3 problemas de Castillo (Ftool)
 - [x] Base elástica de Winkler por barra, constante ou linear (AFNOR SSLL15 e SSLL16; estacas por Hetényi e Reese–Matlock)
 - [x] Validação com fontes publicadas: AFNOR SSLL04, 10 e 13, Code_Aster, Kleinlogel e estacas
-- [x] SAP2000 Analysis Verification Examples: 18 exemplos do grupo de barras
+- [x] SAP2000 Analysis Verification Examples: os 30 exemplos do grupo de barras
 - [x] Barra de seção variável (inércia linear, parabólica ou cúbica; SAP2000 1-006)
 - [x] Barras só de tração ou só de compressão (SAP2000 1-012)
 - [x] Temperatura variando ao longo do eixo (SAP2000 1-002, caso 2)
 - [x] Análise de 2ª ordem P-Delta, adiantada da v0.4 (SAP2000 1-016; ADR 0005)
 - [x] Flambagem linear e análise modal, adiantadas da v0.7 (SAP2000 1-014, 1-017, 1-019 e 1-021; Cook; Logan 16.3, 16.5 e 16.6; ADR 0005)
+- [x] Diafragma rígido, massas nodais por direção e fatores de participação modal (ADR 0006)
+- [x] Espectro de resposta (SRSS, CQC, ABS, 10%), histórico no tempo (modal e direto) e regime harmônico (ADR 0006)
+- [x] Construção em etapas, rótulas plásticas evento a evento e grandes deslocamentos corrotacionais (ADR 0006)
+- [x] Protensão por cargas equivalentes e cargas móveis por linhas de influência (ADR 0006)
+- [x] P-Delta com barras de um só sentido; máximos dos diagramas
+- [ ] Grandes deslocamentos em pórtico espacial
+- [ ] Base elástica sem tração (descolamento)
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
 - [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)

@@ -96,18 +96,48 @@ public class StabilityAndDynamicsTests
         Assert.Throws<InvalidOperationException>(() => PDeltaAnalysis.Run(model, above));
     }
 
-    /// <summary>O P-Delta ainda não combina com barras só de tração ou só de compressão: recusa com mensagem clara.</summary>
+    /// <summary>
+    /// P-Delta com barras só de tração: pórtico contraventado do Exemplo 1-012 do SAP2000 (modelo B) com carga
+    /// vertical nos pilares. A diagonal comprimida continua desligada e o deslocamento lateral cresce com a
+    /// compressão; sem carga vertical o resultado é o da análise de 1ª ordem (0,24142 in).
+    /// </summary>
     [Fact]
-    public void PDelta_recusa_barras_de_um_so_sentido()
+    public void PDelta_aceita_barras_de_um_so_sentido()
     {
+        var mat = new Material("1-012", 30000);
+        var sec = Section.Plane("A = 8", 8, 0);
         var model = StructuralModel.Plane();
-        var a = model.AddPlaneNode(1, 0, 0);
-        var b = model.AddPlaneNode(2, 3, 0);
-        model.AddMember(new Member(1, a, b, PlaneSection, Steel) { AxialLimit = AxialLimit.TensionOnly });
-        model.AddSupport(Support.Fixed(a));
-        var lc = new LoadCase("N").Add(new NodalLoad(b, Fx: 10));
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, 0, 120);
+        var n3 = model.AddPlaneNode(3, 120, 0);
+        var n4 = model.AddPlaneNode(4, 120, 120);
+        Member Bar(int id, Node i, Node j, AxialLimit limit = AxialLimit.None) =>
+            model.AddMember(new Member(id, i, j, sec, mat, MemberBehavior.Truss) { AxialLimit = limit });
+        Bar(1, n1, n2);
+        Bar(2, n3, n4);
+        Bar(3, n2, n4);
+        Bar(4, n1, n4, AxialLimit.TensionOnly);
+        Bar(5, n3, n2, AxialLimit.TensionOnly);
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.Pinned(n3));
 
-        Assert.Throws<NotSupportedException>(() => PDeltaAnalysis.Run(model, lc));
+        var lateral = PDeltaAnalysis.Run(model, new LoadCase("H").Add(new NodalLoad(n2, Fx: 100)));
+        // Só com a carga lateral o efeito de 2ª ordem é mínimo (as barras têm ±100 kip): 0,035% acima de 0,24142 in.
+        Near(0.24142, lateral.Displacement(2).Ux, relative: 5e-4);
+        Assert.Contains(lateral.Notes, n => n.Contains("Barras desligadas") && n.Contains("5"));
+
+        // Carga vertical moderada: o encurtamento dos pilares não chega a afrouxar a diagonal tracionada.
+        const double p = 50;
+        var loads = new LoadCase("H + P")
+            .Add(new NodalLoad(n2, Fx: 100)).Add(new NodalLoad(n2, Fz: -p)).Add(new NodalLoad(n4, Fz: -p));
+        var firstOrder = LinearStaticAnalysis.Run(model, loads);
+        var r = PDeltaAnalysis.Run(model, loads);
+        // O encurtamento dos pilares afrouxa a diagonal e aumenta o deslocamento já na 1ª ordem; a 2ª ordem acrescenta
+        // o fator k/(k − ΣP/h), com k a rigidez lateral da diagonal tracionada.
+        var k = 100 / 0.24142;
+        Near(k / (k - 2 * p / 120), r.Displacement(2).Ux / firstOrder.Displacement(2).Ux, relative: 3e-4);
+        Assert.Contains(r.Notes, n => n.Contains("Barras desligadas"));
+        Assert.True(r.Equilibrium.IsSatisfied());
     }
 
     /// <summary>

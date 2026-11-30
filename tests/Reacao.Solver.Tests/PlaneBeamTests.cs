@@ -134,4 +134,34 @@ public class PlaneBeamTests
         Near(p * bb * bb * (3 * x + bb) / (l * l * l), r.Reaction(1).Fz);
         Assert.True(r.Equilibrium.IsSatisfied());
     }
+
+    /// <summary>
+    /// Máximos do diagrama: viga engastada e apoiada com carga uniforme tem momento positivo máximo de 9wL²/128 a
+    /// 5L/8 do engaste (Gere, cap. 10); viga biapoiada com carga concentrada tem o máximo sob a carga.
+    /// </summary>
+    [Fact]
+    public void Extremos_do_diagrama_acham_o_maximo_entre_as_secoes()
+    {
+        const double l = 7, w = 13;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, l, 0);
+        var beam = model.AddMember(Frame(1, a, b));
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.RollerZ(b));
+        var r = LinearStaticAnalysis.Run(model, new LoadCase("w").Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -w)));
+
+        var extremes = r.Extremes(1, divisions: 10);
+
+        Near(9 * w * l * l / 128, extremes.Max.My, relative: 1e-9);
+        Near(5 * l / 8, extremes.MaxAt["My"].X, relative: 1e-6);
+        Near(-w * l * l / 8, extremes.Min.My, relative: 1e-9);
+        Near(0, extremes.MinAt["My"].X, absolute: 1e-12);
+        Near(5 * w * l / 8, extremes.Max.Vz, relative: 1e-9);
+
+        var point = LinearStaticAnalysis.Run(model, new LoadCase("P").Add(new MemberPointLoad(beam, LoadDirection.GlobalZ, -10, 0.37 * l)));
+        var underLoad = point.Extremes(1, divisions: 10);
+        Near(point.InternalForcesAt(1, 0.37 * l).My, underLoad.Max.My, relative: 1e-9);
+        Near(0.37 * l, underLoad.MaxAt["My"].X, relative: 1e-6);
+    }
 }

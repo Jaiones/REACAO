@@ -28,10 +28,29 @@ public sealed record VibrationMode(
     double AngularFrequency,
     double Frequency,
     double Period,
-    IReadOnlyDictionary<int, NodeDisplacement> Shape);
+    IReadOnlyDictionary<int, NodeDisplacement> Shape)
+{
+    /// <summary>Fatores de participação Γ = φᵀ·M·r nas direções X, Y e Z (forma normalizada pela massa).</summary>
+    public IReadOnlyList<double> Participation { get; init; } = new double[3];
+
+    /// <summary>Fração da massa de cada direção (X, Y, Z) mobilizada pelo modo: Γ²/(rᵀ·M·r).</summary>
+    public IReadOnlyList<double> MassRatio { get; init; } = new double[3];
+
+    /// <summary>Forma do modo nas incógnitas independentes (normalizada pela massa).</summary>
+    internal double[] Vector { get; init; } = Array.Empty<double>();
+}
 
 /// <summary>Resultado da análise modal.</summary>
-public sealed record ModalResult(IReadOnlyList<VibrationMode> Modes, double TotalMass, IReadOnlyList<string> Notes);
+public sealed record ModalResult(IReadOnlyList<VibrationMode> Modes, double TotalMass, IReadOnlyList<string> Notes)
+{
+    /// <summary>Massa de translação em cada direção global (X, Y, Z) nos graus de liberdade livres.</summary>
+    public IReadOnlyList<double> DirectionalMass { get; init; } = new double[3];
+
+    internal StructuralModel? Model { get; init; }
+    internal ModalOptions Options { get; init; } = new();
+    internal IReadOnlyDictionary<int, double>? AxialForces { get; init; }
+    internal LinearStaticAnalysis.Snapshot? Snapshot { get; init; }
+}
 
 /// <summary>
 /// Análise modal (vibração livre sem amortecimento): K·φ = ω²·M·φ. Devolve os modos em ordem crescente de frequência.
@@ -82,6 +101,10 @@ public static class ModalAnalysis
         var (values, vectors) = GeneralizedEigen.Solve(chol, mass);
         var threshold = 1e-13 * values[0];
         var result = new List<VibrationMode>();
+        var nq = values.Length;
+        var influence = Enumerable.Range(0, 3).Select(snapshot.Influence).ToArray();
+        var massInfluence = influence.Select(r => Product(mass, r)).ToArray();
+        var directional = Enumerable.Range(0, 3).Select(d => Dot(influence[d], massInfluence[d])).ToArray();
         for (var e = 0; e < values.Length && result.Count < modes; e++)
         {
             if (values[e] <= threshold)
@@ -92,9 +115,16 @@ public static class ModalAnalysis
             // φᵀ·K·φ = 1 e φᵀ·M·φ = μ: divide por √μ para normalizar pela massa.
             var eigenvalue = 1.0 / values[e];
             var omega = Math.Sqrt(eigenvalue);
-            var shape = snapshot.Expand(vectors[e], 1.0 / Math.Sqrt(values[e]));
+            var normalized = vectors[e].Select(v => v / Math.Sqrt(values[e])).ToArray();
+            var shape = snapshot.Expand(normalized);
+            var participation = massInfluence.Select(mr => Dot(normalized, mr)).ToArray();
             result.Add(new VibrationMode(
-                result.Count + 1, eigenvalue, omega, omega / (2 * Math.PI), 2 * Math.PI / omega, shape));
+                result.Count + 1, eigenvalue, omega, omega / (2 * Math.PI), 2 * Math.PI / omega, shape)
+            {
+                Participation = participation,
+                MassRatio = participation.Select((g, d) => directional[d] > 0 ? g * g / directional[d] : 0.0).ToArray(),
+                Vector = normalized,
+            });
         }
 
         if (result.Count < modes)
@@ -102,6 +132,51 @@ public static class ModalAnalysis
             notes.Add($"O modelo só tem {result.Count} modo(s) com massa.");
         }
 
-        return new ModalResult(result, snapshot.TotalMass, notes);
+        return new ModalResult(result, snapshot.TotalMass, notes)
+        {
+            DirectionalMass = directional,
+            Model = model,
+            Options = options,
+            AxialForces = axial,
+            Snapshot = snapshot,
+        };
     }
+
+    internal static double[] Product(double[,] a, double[] x)
+    {
+        var n = x.Length;
+        var y = new double[n];
+        for (var i = 0; i < n; i++)
+        {
+            var s = 0.0;
+            for (var j = 0; j < n; j++)
+            {
+                s += a[i, j] * x[j];
+            }
+
+            y[i] = s;
+        }
+
+        return y;
+    }
+
+    internal static double Dot(double[] a, double[] b)
+    {
+        var s = 0.0;
+        for (var i = 0; i < a.Length; i++)
+        {
+            s += a[i] * b[i];
+        }
+
+        return s;
+    }
+
+    /// <summary>Resultados (deslocamentos, reações, esforços) de uma deformada dada nas incógnitas independentes.</summary>
+    internal static AnalysisResult Recover(
+        StructuralModel model, IReadOnlyDictionary<int, double>? axial, double[] q, LoadCase? loadCase = null) =>
+        LinearStaticAnalysis.RunOnce(
+            model,
+            loadCase ?? new LoadCase("modal"),
+            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Imposed = q },
+            out _);
 }

@@ -83,5 +83,20 @@ public enum MassFormulation
     Lumped,
 }
 
-/// <summary>Massa concentrada num nó, aplicada às três translações (unidade consistente: força·tempo²/comprimento).</summary>
-public sealed record NodalMass(Reacao.Core.Model.Node Node, double Mass);
+/// <summary>
+/// Massa concentrada num nó (unidade consistente: força·tempo²/comprimento). <paramref name="Mass"/> vale nas três
+/// translações; X, Y e Z trocam o valor numa direção (zero tira a massa daquela direção). As inércias de rotação
+/// (força·tempo²·comprimento) são opcionais.
+/// </summary>
+public sealed record NodalMass(Reacao.Core.Model.Node Node, double Mass)
+{
+    public double? X { get; init; }
+    public double? Y { get; init; }
+    public double? Z { get; init; }
+    public double InertiaX { get; init; }
+    public double InertiaY { get; init; }
+    public double InertiaZ { get; init; }
+
+    /// <summary>Massas nas seis direções do nó (três translações e três rotações).</summary>
+    public double[] Values => new[] { X ?? Mass, Y ?? Mass, Z ?? Mass, InertiaX, InertiaY, InertiaZ };
+}

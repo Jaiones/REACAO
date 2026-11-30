@@ -30,7 +30,7 @@ Fontes de validação consultadas na internet (não ficam no repositório; URLs 
 | Obra | Uso | Módulo |
 | --- | --- | --- |
 | COMPUTERS AND STRUCTURES. *SAP2000 Basic Analysis Reference Manual*. 2005. | Conferência de critérios do elemento de barra: liberações instáveis, trechos rígidos e liberações na face do apoio, recalques por mola, graus de liberdade sem rigidez | Motores |
-| COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and CSiBridge*. 2016. | Exemplos 1-001 a 1-030 (barras), com solução independente | Benchmarks (18 exemplos reproduzidos) |
+| COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and CSiBridge*. 2016. | Exemplos 1-001 a 1-030 (barras), com solução independente | Benchmarks (os 30 exemplos reproduzidos) |
 | AUTODESK. *Robot Structural Analysis — Verification Manual for Eurocodes*. 2024. | Exemplos de dimensionamento: EC3 (aço), EC2 (concreto), EC5 (madeira) | Dimensionamento (futuro; o Reação usa as NBR) |
 | CYPE INGENIEROS. *CYPE 3D — Memória de cálculo*. 2020. | Hipóteses de análise, tipos de carga e de vinculação, rigidez rotacional de ligações (Sj) | Motores, Ligações (v0.8) |
 
@@ -42,6 +42,16 @@ O manual de referência do SAP2000 e a memória do CYPE 3D não trazem exemplos 
 - Digitalizados, sem texto: Cook, Hibbeler e o manual do SAP2000 (*Análise das Estruturas*). Os exemplos do Hibbeler e os capítulos 13 e 14 do Cook foram lidos das imagens das páginas.
 
 ### Fontes citadas que ainda não estão no acervo
+
+Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, conferidas pelos testes; falta conferir página quando o livro entrar no acervo):
+
+- CHOPRA, A. K. *Dynamics of Structures*. Prentice Hall. Integração exata por trechos (Tabela 5.2.1), osciladores sob El Centro (Figura 6.4.1), análise espectral (cap. 13).
+- WILSON, E. L.; DER KIUREGHIAN, A.; BAYO, E. P. A replacement for the SRSS method in seismic analysis. *Earthquake Engineering and Structural Dynamics*, 1981. Combinação CQC.
+- CRISFIELD, M. A. *Non-linear Finite Element Analysis of Solids and Structures*, vol. 1. Wiley, 1991. Treliça e viga corrotacionais.
+- PAZ, M. *Structural Dynamics: Theory and Computation*. Resposta harmônica.
+- LIN, T. Y.; BURNS, N. H. *Design of Prestressed Concrete Structures*. Cargas equivalentes de protensão.
+- WILKINSON, J. H.; REINSCH, C. *Handbook for Automatic Computation*, vol. II. Springer, 1971. Algoritmos tred2 e tql2.
+- Registro de El Centro (1940, N-S): versão de 1559 pontos reproduzida por Chopra, em https://www.vibrationdata.com/elcentro.dat. Os primeiros 8 s estão no projeto de testes (dado público do U.S. Coast and Geodetic Survey).
 
 | Obra | Uso | Situação |
 | --- | --- | --- |

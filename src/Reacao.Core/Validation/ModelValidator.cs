@@ -88,6 +88,50 @@ public static class ModelValidator
             ValidateSupport(s, plane, issues);
         }
 
+
+        // Diafragmas rígidos
+        var inDiaphragm = new HashSet<int>();
+        foreach (var d in model.Diaphragms)
+        {
+            if (d.Nodes.Count < 2)
+            {
+                issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O diafragma \"{d.Name}\" precisa de pelo menos dois nós."));
+                continue;
+            }
+
+            var z0 = d.Nodes[0].Z;
+            var span = d.Nodes.Max(n => Math.Max(Math.Abs(n.X - d.Nodes[0].X), Math.Abs(n.Y - d.Nodes[0].Y)));
+            foreach (var n in d.Nodes)
+            {
+                if (!inDiaphragm.Add(n.Id))
+                {
+                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} está em mais de um diafragma (ou repetido no diafragma \"{d.Name}\")."));
+                }
+
+                if (Math.Abs(n.Z - z0) > 1e-6 * Math.Max(1.0, span))
+                {
+                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} não está na cota do diafragma \"{d.Name}\"."));
+                }
+
+                var support = model.GetSupport(n.Id);
+                if (support is null)
+                {
+                    continue;
+                }
+
+                if (support.Axes is not null)
+                {
+                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} do diafragma \"{d.Name}\" tem apoio inclinado."));
+                }
+
+                var planar = new[] { 0, 1, 5 };
+                if (!ReferenceEquals(n, d.Nodes[0]) && planar.Any(c => support.Fixes[c] || support.Springs[c] > 0))
+                {
+                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} do diafragma \"{d.Name}\" tem apoio em Ux, Uy ou Rz; só o nó de referência (o primeiro) pode ter."));
+                }
+            }
+        }
+
         return issues;
     }
 

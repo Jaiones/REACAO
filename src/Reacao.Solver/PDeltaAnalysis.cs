@@ -17,7 +17,8 @@ namespace Reacao.Solver;
 /// A precisão do efeito ao longo da barra depende da discretização: divida em duas ou mais barras as peças com
 /// esforço normal próximo da carga crítica. Os esforços ao longo da barra são calculados com as forças de
 /// extremidade (que já incluem o efeito de 2ª ordem); a parcela N·δ entre os nós não entra no diagrama.
-/// Os resultados não podem ser somados aos de outros casos.
+/// Os resultados não podem ser somados aos de outros casos. Barras só de tração ou só de compressão são
+/// desligadas e religadas durante as iterações.
 /// </remarks>
 public static class PDeltaAnalysis
 {
@@ -33,20 +34,46 @@ public static class PDeltaAnalysis
     internal static AnalysisResult Solve(
         StructuralModel model, LoadCase loadCase, double tolerance, out IReadOnlyDictionary<int, double> axialForces)
     {
-        if (model.Members.Any(m => m.AxialLimit != AxialLimit.None))
+        // Barras só de tração ou só de compressão: o conjunto de barras desligadas é atualizado junto com o
+        // esforço normal, até os dois estabilizarem.
+        var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
+        var inactive = new HashSet<int>();
+        var result = LinearStaticAnalysis.Run(model, loadCase);
+        if (limited.Count > 0)
         {
-            throw new NotSupportedException(
-                "A análise P-Delta ainda não aceita barras só de tração ou só de compressão.");
+            LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions(), out var first);
+            inactive = LinearStaticAnalysis.Forbidden(limited, first);
+            for (var i = 0; i < MaxIterations; i++)
+            {
+                result = LinearStaticAnalysis.RunOnce(
+                    model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive }, out var s);
+                var next = LinearStaticAnalysis.Forbidden(limited, s);
+                if (next.SetEquals(inactive))
+                {
+                    break;
+                }
+
+                inactive = next;
+            }
         }
 
-        var result = LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions(), out _);
         var axial = AxialForces(model, result);
         for (var iteration = 1; iteration <= MaxIterations; iteration++)
         {
+            var sameSet = true;
             try
             {
                 result = LinearStaticAnalysis.RunOnce(
-                    model, loadCase, new LinearStaticAnalysis.SolveOptions { AxialForces = axial }, out _);
+                    model,
+                    loadCase,
+                    new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Inactive = inactive },
+                    out var snapshot);
+                var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
+                if (!nextInactive.SetEquals(inactive))
+                {
+                    inactive = nextInactive;
+                    sameSet = false;
+                }
             }
             catch (MechanismException)
             {
@@ -58,10 +85,15 @@ public static class PDeltaAnalysis
             var scale = next.Values.Select(Math.Abs).DefaultIfEmpty(0).Max();
             var change = next.Max(kv => Math.Abs(kv.Value - axial[kv.Key]));
             axial = next;
-            if (change <= tolerance * scale || scale == 0)
+            if (sameSet && (change <= tolerance * scale || scale == 0))
             {
                 var notes = result.Notes.ToList();
                 notes.Add($"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.");
+                if (inactive.Count > 0)
+                {
+                    notes.Add($"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.");
+                }
+
                 axialForces = axial;
                 return result.WithNotes(notes);
             }

@@ -25,6 +25,7 @@ public sealed class StructuralModel
     private readonly Dictionary<int, Member> _members = new();
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
+    private readonly List<RigidDiaphragm> _diaphragms = new();
 
     public StructuralModel(ModelSpace space = ModelSpace.Space)
     {
@@ -40,6 +41,7 @@ public sealed class StructuralModel
     public IReadOnlyCollection<Member> Members => _members.Values;
     public IReadOnlyCollection<Support> Supports => _supports.Values;
     public IReadOnlyList<LoadCase> LoadCases => _loadCases;
+    public IReadOnlyList<RigidDiaphragm> Diaphragms => _diaphragms;
 
     public Node AddNode(int id, double x, double y, double z)
     {
@@ -79,6 +81,19 @@ public sealed class StructuralModel
 
         _supports.Add(support.Node.Id, support);
         return support;
+    }
+
+    /// <summary>Acrescenta um diafragma rígido horizontal; o primeiro nó é o de referência.</summary>
+    public RigidDiaphragm AddDiaphragm(string name, params Node[] nodes)
+    {
+        foreach (var n in nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        var diaphragm = new RigidDiaphragm(name, nodes.ToList());
+        _diaphragms.Add(diaphragm);
+        return diaphragm;
     }
 
     public LoadCase AddLoadCase(LoadCase loadCase)

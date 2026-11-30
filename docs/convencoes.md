@@ -101,3 +101,11 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Resultados de análise não linear não podem ser somados: o caso de carga já precisa conter a combinação com os coeficientes.
 - Flambagem: o fator multiplica todo o carregamento do caso. Só fatores positivos são devolvidos. Forma do modo com a maior translação igual a 1.
 - Modal: modos em ordem crescente de frequência, normalizados pela massa. Massa das barras consistente (padrão) ou concentrada; massas nos nós valem nas três translações.
+- Diafragma rígido: horizontal; o primeiro nó é o de referência e só ele pode ter apoio em Ux, Uy ou Rz.
+- Massa no nó: um valor para as três translações, com troca por direção (zero tira a massa da direção) e inércias de rotação opcionais.
+- Espectro de resposta: pares (período, aceleração) na unidade do modelo; resultados combinados são sempre positivos e não guardam equilíbrio entre si.
+- Histórico no tempo com movimento da base: deslocamentos relativos à base. Amortecimento modal constante ou de Rayleigh (a·M + b·K).
+- Rótula plástica: curva esforço × deformação plástica, igual nos dois sentidos; dois pontos com a mesma deformação são uma queda brusca.
+- Grandes deslocamentos: cargas nos nós, de direção fixa; deslocamento imposto num apoio fixo serve de controle de deslocamento.
+- Protensão: excentricidade do cabo no eixo z local (positiva para +z); a força informada é a do macaco.
+- Cargas móveis: forças do veículo positivas para baixo; a linha de influência é da grandeza escolhida, com o sinal dela.

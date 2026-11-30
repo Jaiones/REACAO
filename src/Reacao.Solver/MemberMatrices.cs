@@ -530,10 +530,14 @@ internal static class MemberMatrices
     /// da barra (lado da barra em cada ligação): d_barra = R·d_nó + r0. Sem ligações, R é nulo (identidade).
     /// </returns>
     public static (double[,] K, double[] F, double[,]? R, double[]? R0) ApplyConnections(
-        Member m, double gj, double[,] k, double[] f)
+        Member m, double gj, double[,] k, double[] f, (EndConnection Start, EndConnection End)? replace = null)
     {
         var truss = m.Behavior == MemberBehavior.Truss;
-        var ends = new[] { m.ConnectionAtStart.Stiffnesses, m.ConnectionAtEnd.Stiffnesses };
+        var ends = new[]
+        {
+            (replace?.Start ?? m.ConnectionAtStart).Stiffnesses,
+            (replace?.End ?? m.ConnectionAtEnd).Stiffnesses,
+        };
         var sprung = new List<(int Dof, double Stiffness)>();
         for (var end = 0; end < 2; end++)
         {
