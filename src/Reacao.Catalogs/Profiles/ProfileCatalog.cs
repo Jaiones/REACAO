@@ -159,6 +159,7 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> SpiralLazy = new(() => ProfileCatalog.LoadEmbedded("arcelormittal-tubos-helicoidais.json"));
     private static readonly Lazy<ProfileCatalog> IsoesteLazy = new(() => ProfileCatalog.LoadEmbedded("isoeste.json"));
     private static readonly Lazy<ProfileCatalog> MeincolLazy = new(() => ProfileCatalog.LoadEmbedded("meincol.json"));
+    private static readonly Lazy<ProfileCatalog> AcoCearenseLazy = new(() => ProfileCatalog.LoadEmbedded("aco-cearense.json"));
     private static readonly Lazy<ProfileCatalog> Nbr6355Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-6355.json"));
     private static readonly Lazy<ProfileCatalog> Nbr15980Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-15980.json"));
     private static readonly Lazy<ProfileCatalog> Nbr5884Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-5884.json"));
@@ -185,6 +186,9 @@ public static class ProfileCatalogs
     /// <summary>voestalpine Meincol (Metsec): terças Z e C enrijecidas formadas a frio.</summary>
     public static ProfileCatalog Meincol => MeincolLazy.Value;
 
+    /// <summary>Grupo Aço Cearense (Sinobras): U e U enrijecido formados a frio, cantoneiras, barras, tubos e metalons.</summary>
+    public static ProfileCatalog AcoCearense => AcoCearenseLazy.Value;
+
     /// <summary>ABNT NBR 6355:2012: séries comerciais de perfis formados a frio (L, U, Ue, Z90, Z45 e cartola).</summary>
     public static ProfileCatalog Nbr6355 => Nbr6355Lazy.Value;
 
@@ -200,7 +204,7 @@ public static class ProfileCatalogs
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, Nbr6355, Nbr15980, Nbr5884, Nbr15279,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, Nbr6355, Nbr15980, Nbr5884, Nbr15279,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>

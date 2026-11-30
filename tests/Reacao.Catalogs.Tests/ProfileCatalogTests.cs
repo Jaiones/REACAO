@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(11, ProfileCatalogs.All.Count);
+        Assert.Equal(12, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -25,6 +25,7 @@ public class ProfileCatalogTests
         Assert.Equal(121, ProfileCatalogs.ArcelorMittalSpiralTubes.Profiles.Count);
         Assert.Equal(317, ProfileCatalogs.Isoeste.Profiles.Count);
         Assert.Equal(140, ProfileCatalogs.Meincol.Profiles.Count);
+        Assert.Equal(381, ProfileCatalogs.AcoCearense.Profiles.Count);
         Assert.Contains("11/2018", ProfileCatalogs.Gerdau.Source);
     }
 
@@ -88,7 +89,7 @@ public class ProfileCatalogTests
         Assert.Equal(ProfileShape.RoundBar, ProfileCatalogs.ArcelorMittalBars.Find("Redondo 25,40").Shape);
 
         // O mesmo U dobrado existe em dois fabricantes e na série da NBR 6355.
-        Assert.Equal(3, ProfileCatalogs.FindAll("U 100 x 40 x 2,00").Count);
+        Assert.Equal(4, ProfileCatalogs.FindAll("U 100 x 40 x 2,00").Count);
         Assert.Empty(ProfileCatalogs.FindAll("IPE 200"));
         Assert.False(ProfileCatalogs.Gerdau.TryFind("", out _));
         Assert.Throws<KeyNotFoundException>(() => ProfileCatalogs.Gerdau.Find("W 999 x 1"));
@@ -151,6 +152,18 @@ public class ProfileCatalogTests
     // ABNT NBR 15980:2011, Tabelas A.2 e A.3: massa da norma, com os raios equivalentes.
     [InlineData("abnt-nbr-15980", "U", -0.01, 0.007)]
     [InlineData("abnt-nbr-15980", "I", -0.003, 0.004)]
+    // Grupo Aço Cearense, Catálogo de Produtos 2026: massa linear impressa (o catálogo admite ±5 % a ±6 %).
+    [InlineData("aco-cearense", "U simples", -0.035, 0.015)]
+    [InlineData("aco-cearense", "U enrijecido", -0.01, 0.055)]
+    [InlineData("aco-cearense", "Cantoneira", -0.006, 0.004)]
+    [InlineData("aco-cearense", "Barra chata", -0.003, 0.003)]
+    [InlineData("aco-cearense", "Barra redonda", -0.003, 0.003)]
+    [InlineData("aco-cearense", "Barra quadrada", -0.003, 0.003)]
+    [InlineData("aco-cearense", "Tubo industrial", -0.007, 0.003)]
+    [InlineData("aco-cearense", "Tubo patente", -0.007, 0.003)]
+    // Metalons: massa nominal da tira, como nos tubos da ArcelorMittal; cantos com r = 2t.
+    [InlineData("aco-cearense", "Metalon quadrado", -0.15, 0.0)]
+    [InlineData("aco-cearense", "Metalon retangular", -0.15, 0.0)]
     // voestalpine Meincol: áreas nominais do catálogo; enrijecedores adotados a 90°.
     [InlineData("meincol", "Z (ZAR 400)", -0.05, 0.05)]
     [InlineData("meincol", "Z (CIVIL 300)", -0.05, 0.05)]
@@ -162,10 +175,11 @@ public class ProfileCatalogTests
         var isArea = file is "isoeste" or "meincol";
         var reference = TestData.Numbers(file + (isArea ? "-areas.json" : "-massas.json"));
         var checkedCount = 0;
+        var misprints = file == "aco-cearense" ? AcoCearenseMisprints : CatalogMisprints;
 
         foreach (var p in catalog.Family(family).Profiles)
         {
-            if (CatalogMisprints.Contains(p.Designation)) continue;
+            if (misprints.Contains(p.Designation)) continue;
             var printed = reference[p.Designation];
             var calc = isArea ? p.Properties.Area * 1e4 : p.MassPerMeter;
             var dev = calc / printed - 1;
@@ -180,7 +194,8 @@ public class ProfileCatalogTests
             checkedCount++;
         }
 
-        Assert.True(checkedCount >= catalog.Family(family).Profiles.Count - 6);
+        var skipped = catalog.Family(family).Profiles.Count(x => misprints.Contains(x.Designation));
+        Assert.Equal(catalog.Family(family).Profiles.Count - skipped, checkedCount);
     }
 
     /// <summary>
@@ -206,6 +221,17 @@ public class ProfileCatalogTests
         "Tubo Ø 50,80 x 3,35",     // 24,70 kg/6 m, fora da progressão da linha
         "Tubo 40 x 20 x 0,75",     // 4,90 kg/6 m, igual ao 40 x 30
         "U 100 x 40 x 4,75",       // 26,00 kg/6 m depois de 32,60
+    };
+
+    /// <summary>Grupo Aço Cearense, Catálogo de Produtos 2026: massas fora da progressão da própria tabela.</summary>
+    private static readonly HashSet<string> AcoCearenseMisprints = new()
+    {
+        "Chata 50,80 x 6,35",      // 2,253 kg/m; b·t·7850 dá 2,532
+        "Tubo Ø 60,30 x 2,65",     // 3,367 kg/m entre 2,875 e 4,239
+        "Tubo Ø 114,30 x 2,00",    // 4,286 kg/m, igual ao Ø 88,90 x 2,00
+        "Tubo 30 x 30 x 0,95", "Tubo 30 x 30 x 1,20", "Tubo 30 x 30 x 1,25", "Tubo 30 x 30 x 1,50",
+        "Tubo 40 x 40 x 0,95", "Tubo 40 x 40 x 1,20", "Tubo 40 x 40 x 1,25", "Tubo 40 x 40 x 1,50", "Tubo 40 x 40 x 1,55",
+        "Tubo 80 x 80 x 2,00", "Tubo 80 x 80 x 3,00", // massas embaralhadas entre as linhas
     };
 
     [Fact]
@@ -312,7 +338,7 @@ public class ProfileCatalogTests
             Near(cf.DevelopedLength * Math.Pow(cf.T, 3) / 3, p.Properties.J);
             count++;
         }
-        Assert.Equal(48 + 52 + 317 + 140 + 470, count);
+        Assert.Equal(48 + 52 + 317 + 140 + 470 + 37 + 35, count);
     }
 
     [Fact]
@@ -369,6 +395,7 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.Nbr15279 ? "abnt-nbr-15279"
         : c == ProfileCatalogs.Nbr6355 ? "abnt-nbr-6355"
         : c == ProfileCatalogs.Meincol ? "meincol"
+        : c == ProfileCatalogs.AcoCearense ? "aco-cearense"
         : "isoeste";
 
     private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>

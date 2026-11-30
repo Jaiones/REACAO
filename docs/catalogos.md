@@ -13,6 +13,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `arcelormittal-tubos-helicoidais.json` | ArcelorMittal Projects: tubos com solda helicoidal de 660 a 2845 mm | 121 |
 | `isoeste.json` | Isoeste: U, U enrijecido e cantoneiras formados a frio | 317 |
 | `meincol.json` | voestalpine Meincol (Metsec): terças Z e C enrijecidas | 140 |
+| `aco-cearense.json` | Grupo Aço Cearense (Sinobras): U e U enrijecido formados a frio, cantoneiras, barras, tubos e metalons | 381 |
 | `abnt-nbr-6355.json` | ABNT NBR 6355:2012: séries comerciais de formados a frio (L, U, Ue, Z90, Z45, cartola e zincados) | 470 |
 | `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
 | `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS, VS e VSM | 508 |
@@ -87,6 +88,10 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
   - no U de 8 pol. o `r1` (9 mm) foi interpolado entre as alturas vizinhas, porque a massa tabelada não corresponde ao tf de 9,50 mm;
   - a constante de torção J continua pela fórmula de parede fina, sem a contribuição das concordâncias.
 - **Terças Z e C da Meincol:** os enrijecedores vêm da tabela de furação do catálogo e foram adotados a 90°.
+
+## Catálogo do Grupo Aço Cearense
+
+Do Catálogo de Produtos 2026 entraram as tabelas de perfil U simples e enrijecido, cantoneira, barras chata, redonda e quadrada, tubos industrial e patente e metalons quadrado e retangular. Ficaram de fora vergalhões, telas, treliças, bobinas, telhas, caixilho e tubo oblongo. O catálogo não informa raios: valem `ri = t` nos formados a frio e `r = 2t` nos metalons, como nos outros catálogos. A massa calculada fecha com a impressa em 367 das 381 linhas (dentro de 1 % em barras, cantoneiras e tubos redondos; até 5 % nos U; até 15 % abaixo nos metalons, cuja massa é a nominal da tira). Linhas com massa impressa incoerente (cotas mantidas, conferência pulada): 11 metalons quadrados de 30, 40 e 80 mm, com massas embaralhadas entre as linhas; tubos patente Ø 60,30 x 2,65 e Ø 114,30 x 2,00; barra chata 50,80 x 6,35. A barra redonda de 1/2" não foi cadastrada, porque o diâmetro impresso (11,50 mm) e a massa não fecham entre si.
 
 ## Séries CS, CVS e VS da NBR 5884
 

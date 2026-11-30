@@ -41,6 +41,7 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | Tubos helicoidais | ArcelorMittal Projects, fórmula (D − e)·e·0,02466 | Massa calculada (desvio máximo 0,25 %) |
 | Séries da NBR 6355 | ABNT NBR 6355:2012, Anexo A, Tabelas A.1 a A.8 (amostra de 69 perfis no repositório; as 470 linhas conferidas fora dele) | A, Ix, Iy, I1, I2, ângulo principal, It, Cw, Xg e x0; Cw dentro de 0,05 % |
 | U e I da NBR 15980 | ABNT NBR 15980:2011, Tabelas A.2 e A.3 | Massa calculada contra a da norma, com os raios equivalentes (dentro de 1 %; U de 8 pol. até 2 % abaixo) |
+| Aço Cearense | Grupo Aço Cearense, Catálogo de Produtos 2026, massa linear impressa | Massa calculada por família (tolerâncias no teste; 14 linhas com massa incoerente puladas) |
 | Soldados da NBR 5884 | ABNT NBR 5884:2013, Anexo B, Tabelas B.1 a B.3 (453 perfis) | Massa da designação (até 0,55 kg/m), regra d/bf de cada série e área exata |
 | Eletrossoldados da NBR 15279 | Solução fechada A = 2·bf·tf + (d − 2·tf)·tw e massa da designação (41 perfis) | Massa (até 0,55 kg/m), regra d/bf e área exata |
 | I monossimétrico e série VSM | Eixos paralelos (Gere, seção 12.5); parede fina aberta (Timoshenko e Gere, Theory of Elastic Stability, seção 5.3); ABNT NBR 5884:2013, Tabela B.4 | A, centroide, Ix, Iy, Zx, J, centro de cisalhamento e Cw por solução fechada; A, d2, Ix, Iy, Wxs, Wxi e Cw de três linhas da norma |
