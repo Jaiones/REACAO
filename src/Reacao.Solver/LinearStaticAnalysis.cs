@@ -378,7 +378,8 @@ public static class LinearStaticAnalysis
                 return new NodeDisplacement(n.Id, u[a], u[a + 1], u[a + 2], u[a + 3], u[a + 4], u[a + 5]);
             });
 
-        var applied = AppliedResultant(model, loadCase, ignoredMoment);
+        var appliedAcc = AppliedResultant(model, loadCase, ignoredMoment);
+        var applied = appliedAcc.ToResultant();
         foreach (var r in reactions)
         {
             var n = model.GetNode(r.NodeId);
@@ -394,7 +395,11 @@ public static class LinearStaticAnalysis
             resultLoads,
             foundationReactions,
             model,
-            new EquilibriumCheck(applied, reactionAcc.ToResultant()),
+            new EquilibriumCheck(
+                applied,
+                reactionAcc.ToResultant(),
+                appliedAcc.ForceScale + reactionAcc.ForceScale,
+                appliedAcc.MomentScale + reactionAcc.MomentScale),
             issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).Concat(notes).ToList());
     }
 
@@ -637,7 +642,7 @@ public static class LinearStaticAnalysis
     /// Resultante das cargas aplicadas, calculada direto das definições das cargas (não usa as matrizes das barras),
     /// para que a conferência de equilíbrio seja independente do solver.
     /// </summary>
-    private static Resultant AppliedResultant(StructuralModel model, LoadCase loadCase, double[] ignoredMoment)
+    private static ResultantAccumulator AppliedResultant(StructuralModel model, LoadCase loadCase, double[] ignoredMoment)
     {
         var acc = new ResultantAccumulator();
 
@@ -701,7 +706,7 @@ public static class LinearStaticAnalysis
             acc.AddMoment(GlobalVector(pm.Member.LocalAxes(), pm.Direction, pm.Value));
         }
 
-        return acc.ToResultant();
+        return acc;
     }
 
     private static Vector3 PointAt(Member m, double[,] axes, double x)
@@ -765,8 +770,19 @@ public static class LinearStaticAnalysis
     {
         private readonly double[] _r = new double[6];
 
+        /// <summary>Soma dos módulos das forças acumuladas.</summary>
+        public double ForceScale { get; private set; }
+
+        /// <summary>Soma dos módulos dos momentos acumulados (inclui o momento de cada força em torno da origem).</summary>
+        public double MomentScale { get; private set; }
+
         public void AddForce(Vector3 at, double[] p)
         {
+            var mx = at.Y * p[2] - at.Z * p[1];
+            var my = at.Z * p[0] - at.X * p[2];
+            var mz = at.X * p[1] - at.Y * p[0];
+            ForceScale += Math.Sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            MomentScale += Math.Sqrt(mx * mx + my * my + mz * mz);
             _r[0] += p[0];
             _r[1] += p[1];
             _r[2] += p[2];
@@ -777,6 +793,7 @@ public static class LinearStaticAnalysis
 
         public void AddMoment(double[] m)
         {
+            MomentScale += Math.Sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
             _r[3] += m[0];
             _r[4] += m[1];
             _r[5] += m[2];

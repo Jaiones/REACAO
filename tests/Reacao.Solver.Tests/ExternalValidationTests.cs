@@ -230,7 +230,7 @@ public class ExternalValidationTests
         Near(dz, r.Displacement(3).Uz, relative: 1e-4);
     }
 
-    // ---------- SAP2000, exemplos de verificação (reproduzidos no relatório NRC ML063050178) ----------
+    // ---------- SAP2000, Exemplos 1-002 e 1-008 (Analysis Verification Examples; os demais estão em SapVerificationTests) ----------
 
     /// <summary>
     /// SAP2000, Exemplo 1-002 (temperatura): balanço de 10 in, A = 6 in², I = 4,5 in⁴, E = 29 000 ksi, α = 6,5e-6 /°F.

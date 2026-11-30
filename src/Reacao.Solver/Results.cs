@@ -40,7 +40,13 @@ public sealed record Resultant(double Fx, double Fy, double Fz, double Mx, doubl
 /// <summary>
 /// Conferência de equilíbrio global: cargas aplicadas mais reações devem somar zero.
 /// </summary>
-public sealed record EquilibriumCheck(Resultant AppliedLoads, Resultant Reactions)
+/// <param name="ForceScale">Soma dos módulos das forças aplicadas e das reações (escala para a tolerância).</param>
+/// <param name="MomentScale">Soma dos módulos dos momentos, em torno da origem, das cargas e das reações.</param>
+public sealed record EquilibriumCheck(
+    Resultant AppliedLoads,
+    Resultant Reactions,
+    double ForceScale = 0.0,
+    double MomentScale = 0.0)
 {
     public Resultant Residual => new(
         AppliedLoads.Fx + Reactions.Fx,
@@ -51,16 +57,17 @@ public sealed record EquilibriumCheck(Resultant AppliedLoads, Resultant Reaction
         AppliedLoads.Mz + Reactions.Mz);
 
     /// <summary>
-    /// Verdadeiro quando o resíduo é desprezível frente às cargas aplicadas e às reações
-    /// (num caso só de recalques, a escala vem das reações).
+    /// Verdadeiro quando o resíduo é desprezível frente às cargas aplicadas e às reações.
+    /// A escala é a soma dos módulos, não a resultante: num caso só de recalques ou de temperatura as reações se
+    /// equilibram entre si e a resultante é nula.
     /// </summary>
     public bool IsSatisfied(double relativeTolerance = 1e-8)
     {
         static double MaxF(Resultant r) => Math.Max(Math.Abs(r.Fx), Math.Max(Math.Abs(r.Fy), Math.Abs(r.Fz)));
         static double MaxM(Resultant r) => Math.Max(Math.Abs(r.Mx), Math.Max(Math.Abs(r.My), Math.Abs(r.Mz)));
 
-        var scaleF = Math.Max(1.0, Math.Max(MaxF(AppliedLoads), MaxF(Reactions)));
-        var scaleM = Math.Max(scaleF, Math.Max(MaxM(AppliedLoads), MaxM(Reactions)));
+        var scaleF = Math.Max(Math.Max(1.0, ForceScale), Math.Max(MaxF(AppliedLoads), MaxF(Reactions)));
+        var scaleM = Math.Max(Math.Max(scaleF, MomentScale), Math.Max(MaxM(AppliedLoads), MaxM(Reactions)));
         var r = Residual;
         return MaxF(r) <= relativeTolerance * scaleF && MaxM(r) <= relativeTolerance * scaleM;
     }

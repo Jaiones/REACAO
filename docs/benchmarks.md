@@ -48,19 +48,35 @@ Casos da série que ainda não rodam:
 
 Os dados de entrada que o manual do Robot só mostra em figura (seções, módulo, cargas) foram conferidos com o enunciado original da AFNOR transcrito no guia de validação da ICAB: https://www.icab.eu/guide/valid/icab_guide_ssll.pdf. Conferem com os usados em SSLL06, 09, 11, 14, 15 e 16, e são a fonte de SSLL04, 10 e 13.
 
+## Exemplos de verificação do SAP2000
+
+Fonte: COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and CSiBridge*. 2016, grupo 1 (Frames). Os resultados independentes do manual são cálculos manuais. Unidades: kip e polegada.
+
+| Exemplo | Estrutura | O que confere | Resultado |
+| --- | --- | --- | --- |
+| 1-001 | Pórtico isostático de três barras, sete carregamentos (peso próprio, distribuídas globais, locais, projetada, trapezoidais, concentradas, força e momento nodais) | Um deslocamento por caso | Os sete iguais |
+| 1-002 | Balanço sob temperatura uniforme e gradiente | Deslocamentos livres e reações com a ponta impedida | Iguais (o caso de temperatura variável ao longo do eixo não existe no Reação) |
+| 1-003 | Eixo com torque distribuído uniforme e triangular e torques concentrados | Reação e dois giros por caso | Iguais |
+| 1-004 | Balanço em W12X106 com a seção girada 30° | Uy e Uz na ponta, três carregamentos | Iguais |
+| 1-005 | Pórtico com seis condições no apoio: recalque, mola com recalque, giro imposto, mola de rotação com giro, rolo inclinado, rolo inclinado com recalque | Reações e giro | Os seis iguais |
+| 1-007 | Liberação de cortante, de normal e de momento | Reações no engaste | Iguais |
+| 1-008 | Balanço com engaste parcial (molas de rotação e de cortante) | Flecha com flexão e cortante | Igual |
+| 1-010 | Balanço com trecho rígido de 0%, 50% e 100% | Flecha na ponta | Iguais |
+| 1-011 | Barra lançada fora do eixo dos nós (ponto de inserção) | Momentos no engaste e na barra, carga no nó e no eixo | Iguais |
+| 1-013 | Viga biapoiada sobre base elástica (Timoshenko, 1956) | Flecha e momento no meio | Iguais, com duas barras (o SAP2000 precisa de 100 elementos por barra) |
+| 1-018 | Pórtico com deformação de flexão, cortante e normal | Flecha com tudo e só com flexão | Iguais |
+
+Exemplos do grupo que ficam fora do alcance atual: 1-006 (seção variável), 1-009 (protensão), 1-012 (barras só de tração ou só de compressão), 1-014 em diante (dinâmica, flambagem, P-Delta, grandes deslocamentos, cargas móveis).
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |
 | --- | --- | --- | --- |
 | Galpão de duas águas, quatro carregamentos em separado | Code_Aster, manual de validação V3.01.014 (SSLL14): https://ericca.uqtr.ca/fr11.7/man_v/v3/v3.01.014.pdf | Empuxo e reação vertical no pé, dois deslocamentos da cumeeira, por caso (carga na água, carga na cumeeira, força horizontal e momento no topo do pilar) | Iguais, com 6 a 7 algarismos |
-| Balanço sob temperatura | SAP2000, Exemplo 1-002, em relatório da NRC: https://www.nrc.gov/docs/ml0630/ml063050178.pdf | Alongamento livre, força com a ponta impedida, flecha por gradiente e reação no apoio | Iguais |
-| Balanço com engaste parcial | SAP2000, Exemplo 1-008, mesmo relatório | Flecha com flexão, cortante, mola de rotação e mola de cortante | Igual ao cálculo manual (0,8036 in); 0,005% do SAP2000 |
 | Pórtico retangular, pés rotulados e engastados | Fórmulas de Kleinlogel, em New Steel Construction, fev. 2022: https://www.newsteelconstruction.com/wp/wp-content/uploads/2022/02/techFeb22.pdf | Momentos no canto e no pé, empuxo | Iguais |
 | Pórtico retangular com ligações flexíveis | Mesma fonte (fórmulas modificadas com molas no pé e na ligação viga–pilar) | Momentos no canto e no pé para três combinações de rigidez | Iguais |
 | Estaca longa, solo de rigidez constante, topo livre e topo impedido de girar | Solução de Winkler/Hetényi; rigidezes de topo em Agapaki, Karatzia e Mylonakis (2018): https://core.ac.uk/download/195282991.pdf | Deslocamento e rotação do topo, momento máximo e sua profundidade, momento de engastamento | Dentro de 0,01% a 0,05% |
 | Estaca em solo de rigidez crescente (Reese e Matlock) | Rocscience, exemplo do RSPile: https://www.rocscience.com/learning/reese-and-matlock-pile-response-to-lateral-loading-in-elastic-soil-using-rspile | Momento de engastamento no topo: 271,1 kN·m | 271,16 kN·m |
-
-Não foi possível reproduzir: SAP2000 Exemplos 1-001 e 1-005 (a geometria está só em figura no relatório consultado).
 
 ## Problemas de Castillo (2017), conferidos no Ftool
 

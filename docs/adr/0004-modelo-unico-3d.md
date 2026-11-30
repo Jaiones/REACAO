@@ -47,7 +47,7 @@
 
 ## Validação externa
 
-Além dos exemplos de livro, o solver reproduz 15 dos 16 casos da série SSLL da AFNOR (os mesmos usados no manual de verificação do Robot), o galpão de duas águas do manual de validação do Code_Aster em quatro carregamentos, dois exemplos de verificação do SAP2000, as fórmulas de Kleinlogel para pórticos (com e sem ligações flexíveis), estacas pelo modelo de Winkler (Hetényi e Reese–Matlock), 3 problemas de Castillo (2017) conferidos no Ftool e 5 exemplos do Hibbeler. Ver `docs/benchmarks.md`.
+Além dos exemplos de livro, o solver reproduz 15 dos 16 casos da série SSLL da AFNOR (os mesmos usados no manual de verificação do Robot), o galpão de duas águas do manual de validação do Code_Aster em quatro carregamentos, onze exemplos de verificação do SAP2000, as fórmulas de Kleinlogel para pórticos (com e sem ligações flexíveis), estacas pelo modelo de Winkler (Hetényi e Reese–Matlock), 3 problemas de Castillo (2017) conferidos no Ftool e 5 exemplos do Hibbeler. Ver `docs/benchmarks.md`.
 
 ## Limites conhecidos
 
@@ -58,5 +58,6 @@ Além dos exemplos de livro, o solver reproduz 15 dos 16 casos da série SSLL da
 - **Trechos rígidos:** o peso próprio e as cargas da barra atuam só no trecho deformável.
 - **Diagramas:** seções igualmente espaçadas; os pontos de máximo ainda não são procurados.
 - **Montagem densa** (Cholesky). Com 6 graus de liberdade por nó, o solver esparso é o próximo item do roteiro.
+- **Conferência de equilíbrio:** a tolerância usa a soma dos módulos das cargas e reações, não a resultante. Em casos só de recalque ou de temperatura as reações se equilibram entre si, a resultante é nula e a escala antiga acusava erro onde não havia (achado ao rodar o Exemplo 1-005 do SAP2000).
 - **Contraste extremo de rigidez:** simular barra incompressível com área exagerada (EA cerca de 10⁹ vezes EI/L²) fez a conferência de equilíbrio acusar perda de precisão no caso SSLL04. Com área mil vezes a real o resultado fecha com 5 algarismos. Fica como alerta de uso e como motivo para ter, no futuro, uma opção de barra axialmente rígida por restrição, em vez de rigidez alta.
 - **Fontes fora do acervo:** a fórmula de empenamento e a cinemática dos trechos rígidos não vêm de livro consultado no acervo do projeto. Estão deduzidas no código e conferidas por limites e por solução fechada nos testes. Falta citar página quando o livro entrar no acervo.

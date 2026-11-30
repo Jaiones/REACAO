@@ -30,9 +30,11 @@ Fontes de validação consultadas na internet (não ficam no repositório; URLs 
 | Obra | Uso | Módulo |
 | --- | --- | --- |
 | COMPUTERS AND STRUCTURES. *SAP2000 Basic Analysis Reference Manual*. 2005. | Conferência de critérios do elemento de barra: liberações instáveis, trechos rígidos e liberações na face do apoio, recalques por mola, graus de liberdade sem rigidez | Motores |
+| COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and CSiBridge*. 2016. | Exemplos 1-001 a 1-030 (barras), com solução independente | Benchmarks (11 exemplos reproduzidos) |
+| AUTODESK. *Robot Structural Analysis — Verification Manual for Eurocodes*. 2024. | Exemplos de dimensionamento: EC3 (aço), EC2 (concreto), EC5 (madeira) | Dimensionamento (futuro; o Reação usa as NBR) |
 | CYPE INGENIEROS. *CYPE 3D — Memória de cálculo*. 2020. | Hipóteses de análise, tipos de carga e de vinculação, rigidez rotacional de ligações (Sj) | Motores, Ligações (v0.8) |
 
-Nenhum dos dois traz exemplos numéricos de verificação; servem para conferir critérios, não resultados.
+O manual de referência do SAP2000 e a memória do CYPE 3D não trazem exemplos numéricos; servem para conferir critérios. Os dois manuais de verificação trazem.
 
 ### Situação dos PDFs do acervo
 

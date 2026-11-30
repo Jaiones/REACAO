@@ -39,7 +39,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Temperatura (uniforme e gradiente) e variação de comprimento imposta
 - [x] Validação externa: 12 casos AFNOR SSLL (manual de verificação do Robot), 5 exemplos do Hibbeler e 3 problemas de Castillo (Ftool)
 - [x] Base elástica de Winkler por barra, constante ou linear (AFNOR SSLL15 e SSLL16; estacas por Hetényi e Reese–Matlock)
-- [x] Validação com fontes publicadas: AFNOR SSLL04, 10 e 13, Code_Aster, SAP2000, Kleinlogel e estacas
+- [x] Validação com fontes publicadas: AFNOR SSLL04, 10 e 13, Code_Aster, Kleinlogel e estacas
+- [x] SAP2000 Analysis Verification Examples: 11 exemplos do grupo de barras
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
 - [ ] Benchmarks Hibbeler caps. 15 e 16
