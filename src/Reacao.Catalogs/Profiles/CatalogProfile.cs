@@ -63,6 +63,18 @@ public enum ProfileShape
 
     /// <summary>Cartola formada a frio. Cotas: bw, bf, D, t, ri.</summary>
     ColdFormedHat,
+
+    /// <summary>Z simples formado a frio. Cotas: bw, bf, t, ri (abas iguais) ou bw, bfs, bfi, t, ri.</summary>
+    ColdFormedZ,
+
+    /// <summary>Cantoneira enrijecida formada a frio. Cotas: a, b, D, t, ri.</summary>
+    ColdFormedLippedAngle,
+
+    /// <summary>
+    /// Cartola (ômega) de almas inclinadas formada a frio. Cotas: h, bt (mesa superior), bb (largura
+    /// na base), bf (aba), t, ri; opcional D (enrijecedor na ponta das abas).
+    /// </summary>
+    ColdFormedTrapezoidalHat,
 }
 
 /// <summary>
@@ -160,6 +172,11 @@ public sealed class CatalogProfile : ISectionShape
             ? new ColdFormedLippedZSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), _lipAngle, Designation)
             : new ColdFormedLippedZSection(M("bw"), M("bfs"), M("bfi"), M("Ds"), M("Di"), M("t"), M("ri"), _lipAngle, Designation),
         ProfileShape.ColdFormedHat => new ColdFormedHatSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedZ => Dimensions.ContainsKey("bf")
+            ? new ColdFormedZSection(M("bw"), M("bf"), M("t"), M("ri"), Designation)
+            : new ColdFormedZSection(M("bw"), M("bfs"), M("bfi"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedLippedAngle => new ColdFormedLippedAngleSection(M("a"), M("b"), M("D"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedTrapezoidalHat => new ColdFormedTrapezoidalHatSection(M("h"), M("bt"), M("bb"), M("bf"), M("t"), M("ri"), M("D", 0), Designation),
         _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
     };
 

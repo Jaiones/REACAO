@@ -69,6 +69,9 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 | `UE-dobrado` | U enrijecido formado a frio | `bw`, `bf`, `D`, `t`, `ri` |
 | `L-dobrado` | Cantoneira formada a frio | `a`, `b`, `t`, `ri` |
 | `ZE-dobrado` | Z enrijecido formado a frio | `bw`, `bf`, `D`, `t`, `ri`; ou, com abas e enrijecedores desiguais, `bw`, `bfs`, `bfi`, `Ds`, `Di`, `t`, `ri`. A chave `anguloEnrijecedor` da família dá o ângulo (90 ou 45) |
+| `Z-dobrado` | Z simples formado a frio | `bw`, `bf`, `t`, `ri` (abas iguais) ou `bw`, `bfs`, `bfi`, `t`, `ri` |
+| `LE-dobrado` | Cantoneira enrijecida formada a frio | `a`, `b`, `D` (enrijecedor na ponta de cada aba), `t`, `ri` |
+| `cartola-inclinada` | Cartola (ômega) de almas inclinadas | `h`, `bt` (mesa superior), `bb` (largura na base), `bf` (aba), `t`, `ri`; opcional `D` (enrijecedor na ponta das abas) |
 | `cartola` | Cartola formada a frio | `bw`, `bf`, `D`, `t`, `ri` |
 
 Nas famílias de mesas inclinadas, a chave `inclinacao` da família define a inclinação da face interna das mesas (padrão 1:6).
@@ -136,7 +139,9 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0005): **fabri
 
 - Laminado: cantoneira de abas desiguais em série brasileira; trilhos TR25 e TR32 (não constam da NBR 7590:2012).
 - Soldado: caixão, série PS/PSM (o formato `I-monossimetrico` já aceita mesas diferentes), T soldado, chapa.
-- Formado a frio: Z simples, cantoneira de abas desiguais e cantoneira enrijecida, ômega e cartola de almas inclinadas, perfis de steel frame (guia e montante). Busca na internet em 30/11/2026 não achou tabela de fabricante brasileiro com as cotas desses perfis.
+- Formado a frio: perfis de steel frame (guia e montante).
+
+**Formatos prontos, ainda sem série:** Z simples (`Z-dobrado`), cantoneira enrijecida (`LE-dobrado`) e cartola de almas inclinadas (`cartola-inclinada`) já são calculados pelo motor; falta só cadastrar as cotas quando houver catálogo (busca na internet em 30/11/2026 não achou tabela de fabricante brasileiro). A cantoneira dobrada de abas desiguais usa o `L-dobrado` (cotas `a` e `b`) e a chapa usa o formato `chata`. `ProfileLibrary.MissingShapes` lista esses formatos.
 
 A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o Reação ainda não tem (conferência de 30/11/2026: 50 séries do CYPE comparadas por cotas; onde a série é a mesma, as cotas coincidem).
 

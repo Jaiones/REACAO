@@ -46,7 +46,47 @@ public class ProfileLibraryTests
         Assert.Empty(library.Group(Fabrication.Aluminium).Shapes);
         Assert.Empty(library.Series(Fabrication.Concrete, ProfileShape.ParallelFlangeI));
         Assert.Empty(library.MissingShapes(Fabrication.Rolled));
-        Assert.Empty(library.MissingShapes(Fabrication.ColdFormed));
+        // Formatos que o motor já calcula e ainda não têm série cadastrada.
+        Assert.Equal(
+            new[] { ProfileShape.ColdFormedZ, ProfileShape.ColdFormedLippedAngle, ProfileShape.ColdFormedTrapezoidalHat },
+            library.MissingShapes(Fabrication.ColdFormed));
+    }
+
+    [Fact]
+    public void Formatos_sem_serie_cadastrada_aceitam_catalogo_do_usuario()
+    {
+        // Z simples, cantoneira enrijecida e cartola de almas inclinadas: o motor calcula, e o usuário
+        // cadastra só o formato e as cotas.
+        const string json = """
+        {
+          "catalogo": "Meus dobrados", "fabricante": "Sardo", "fonte": "teste", "unidade": "mm",
+          "familias": [
+            {"familia": "Z", "formato": "Z-dobrado", "cotas": ["bw", "bf", "t", "ri"],
+             "perfis": [["Z 150 x 50 x 2,00", 150, 50, 2, 2]]},
+            {"familia": "Z desigual", "formato": "Z-dobrado", "cotas": ["bw", "bfs", "bfi", "t", "ri"],
+             "perfis": [["Z 150 x 60 x 50 x 2,00", 150, 60, 50, 2, 2]]},
+            {"familia": "LE", "formato": "LE-dobrado", "cotas": ["a", "b", "D", "t", "ri"],
+             "perfis": [["LE 60 x 60 x 15 x 2,00", 60, 60, 15, 2, 2]]},
+            {"familia": "Ômega", "formato": "cartola-inclinada", "cotas": ["h", "bt", "bb", "bf", "t", "ri"],
+             "perfis": [["G 100 x 50 x 25 x 130 x 1,60", 100, 50, 130, 25, 1.6, 1.6]]},
+            {"familia": "Ômega enrijecido", "formato": "cartola-inclinada", "cotas": ["h", "bt", "bb", "bf", "D", "t", "ri"],
+             "perfis": [["OA 125 x 75 x 30 x 20 x 2,00", 125, 75, 135, 30, 20, 2, 2]]}
+          ]
+        }
+        """;
+        var catalog = ProfileCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(json)));
+        var library = new ProfileLibrary(new[] { catalog });
+
+        Assert.Equal(2, library.Series(Fabrication.ColdFormed, ProfileShape.ColdFormedZ).Count);
+        Assert.Single(library.Series(Fabrication.ColdFormed, ProfileShape.ColdFormedLippedAngle));
+        Assert.Equal(2, library.Series(Fabrication.ColdFormed, ProfileShape.ColdFormedTrapezoidalHat).Count);
+        Assert.All(catalog.Profiles, p =>
+        {
+            Assert.True(p.Properties.Area > 0 && p.Properties.Ix > 0 && p.Properties.Iy > 0, p.Designation);
+            Assert.True(p.MassPerMeter > 1 && p.MassPerMeter < 10, p.Designation);
+        });
+        Assert.IsType<Reacao.Catalogs.Sections.ColdFormedTrapezoidalHatSection>(catalog.Find("OA 125 x 75 x 30 x 20 x 2,00").Section);
+        Assert.Equal(0.020, ((Reacao.Catalogs.Sections.ColdFormedTrapezoidalHatSection)catalog.Find("OA 125 x 75 x 30 x 20 x 2,00").Section).Lip, 9);
     }
 
     [Fact]

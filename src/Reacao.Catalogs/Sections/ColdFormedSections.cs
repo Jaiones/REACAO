@@ -218,3 +218,134 @@ public sealed class ColdFormedHatSection : ColdFormedSectionBase
         }
     }
 }
+
+/// <summary>
+/// Perfil Z simples formado a frio (sem enrijecedores): altura bw, aba superior bfs (para a esquerda)
+/// e aba inferior bfi (para a direita), medidas externas, espessura t e raio interno de dobra ri.
+/// </summary>
+public sealed class ColdFormedZSection : ColdFormedSectionBase
+{
+    public ColdFormedZSection(double bw, double topFlange, double bottomFlange, double t, double innerRadius, string? name = null)
+        : base(t, innerRadius, name)
+    {
+        Bw = Positive(bw, nameof(bw));
+        TopFlange = Positive(topFlange, nameof(topFlange));
+        BottomFlange = Positive(bottomFlange, nameof(bottomFlange));
+        var bend = t + innerRadius;
+        Require(bw >= 2 * bend && topFlange >= bend && bottomFlange >= bend, "As dobras não cabem nas dimensões do perfil.");
+    }
+
+    /// <summary>Z simples de abas iguais.</summary>
+    public ColdFormedZSection(double bw, double bf, double t, double innerRadius, string? name = null)
+        : this(bw, bf, bf, t, innerRadius, name) { }
+
+    public double Bw { get; }
+    public double TopFlange { get; }
+    public double BottomFlange { get; }
+
+    protected override string DefaultName => $"Z {F(Bw)} x {F(TopFlange)} x {F(T)} (simples)";
+
+    protected override (double X, double Y)[] Centerline => new[]
+    {
+        (BottomFlange - T / 2, T / 2), (0, T / 2), (0, Bw - T / 2), (-(TopFlange - T / 2), Bw - T / 2),
+    };
+}
+
+/// <summary>
+/// Cantoneira enrijecida formada a frio: aba vertical a, aba horizontal b e um enrijecedor de borda D
+/// na ponta de cada aba, dobrado a 90° para dentro (medidas externas), espessura t e raio interno de
+/// dobra ri. O vértice fica no canto inferior esquerdo.
+/// </summary>
+public sealed class ColdFormedLippedAngleSection : ColdFormedSectionBase
+{
+    public ColdFormedLippedAngleSection(double a, double b, double d, double t, double innerRadius, string? name = null)
+        : base(t, innerRadius, name)
+    {
+        A = Positive(a, nameof(a));
+        B = Positive(b, nameof(b));
+        D = Positive(d, nameof(d));
+        var bend = t + innerRadius;
+        Require(a >= 2 * bend && b >= 2 * bend && d >= bend, "As dobras não cabem nas dimensões do perfil.");
+        Require(d + bend <= Math.Min(a, b), "Os enrijecedores não cabem dentro das abas.");
+    }
+
+    public double A { get; }
+    public double B { get; }
+
+    /// <summary>Largura externa de cada enrijecedor de borda.</summary>
+    public double D { get; }
+
+    protected override string DefaultName => $"LE {F(A)} x {F(B)} x {F(D)} x {F(T)}";
+
+    protected override (double X, double Y)[] Centerline => new[]
+    {
+        (B - T / 2, D), (B - T / 2, T / 2), (T / 2, T / 2), (T / 2, A - T / 2), (D, A - T / 2),
+    };
+}
+
+/// <summary>
+/// Cartola (ômega) de almas inclinadas formada a frio: mesa superior, duas almas inclinadas, duas abas
+/// horizontais na base viradas para fora e, opcionalmente, um enrijecedor vertical na ponta de cada aba.
+/// <para>
+/// Medidas externas: altura h; largura bt da mesa superior e largura bb na base, ambas entre as faces
+/// externas das almas (prolongadas até o topo e até a base); aba bf medida a partir da face externa da
+/// alma na base; enrijecedor D medido a partir da base. Com bt = bb as almas ficam verticais.
+/// </para>
+/// </summary>
+public sealed class ColdFormedTrapezoidalHatSection : ColdFormedSectionBase
+{
+    public ColdFormedTrapezoidalHatSection(double h, double topWidth, double baseWidth, double flange, double t,
+        double innerRadius, double lip = 0, string? name = null) : base(t, innerRadius, name)
+    {
+        H = Positive(h, nameof(h));
+        TopWidth = Positive(topWidth, nameof(topWidth));
+        BaseWidth = Positive(baseWidth, nameof(baseWidth));
+        Flange = Positive(flange, nameof(flange));
+        if (lip < 0) throw new ArgumentOutOfRangeException(nameof(lip), lip, "O enrijecedor não pode ser negativo.");
+        Lip = lip;
+        var bend = t + innerRadius;
+        Require(h >= 2 * bend && topWidth >= 2 * bend && flange >= bend, "As dobras não cabem nas dimensões do perfil.");
+        Require(Math.Abs(baseWidth - topWidth) / 2 < h, "As almas devem ter inclinação maior que 45° com a base.");
+        Require(lip == 0 || (lip >= bend && lip < h && flange >= 2 * bend), "O enrijecedor não cabe no perfil.");
+    }
+
+    public double H { get; }
+
+    /// <summary>Largura da mesa superior, entre as faces externas das almas no topo.</summary>
+    public double TopWidth { get; }
+
+    /// <summary>Largura na base, entre as faces externas das almas.</summary>
+    public double BaseWidth { get; }
+
+    /// <summary>Largura de cada aba da base, a partir da face externa da alma.</summary>
+    public double Flange { get; }
+
+    /// <summary>Altura do enrijecedor na ponta de cada aba (zero: sem enrijecedor).</summary>
+    public double Lip { get; }
+
+    protected override string DefaultName => $"Cartola {F(H)} x {F(TopWidth)}/{F(BaseWidth)} x {F(Flange)} x {F(T)}";
+
+    protected override (double X, double Y)[] Centerline
+    {
+        get
+        {
+            // Face externa da alma direita: de (bb/2, 0) a (bt/2, h). A linha média fica t/2 para dentro.
+            double dx = (TopWidth - BaseWidth) / 2, length = double.Hypot(dx, H);
+            double ux = dx / length, uy = H / length;      // direção da alma, da base para o topo
+            double x0 = BaseWidth / 2 - uy * T / 2, y0 = ux * T / 2;
+            double XAt(double y) => x0 + ux * (y - y0) / uy;
+            double xBase = XAt(T / 2), xTop = XAt(H - T / 2), xEnd = BaseWidth / 2 + Flange - (Lip > 0 ? T / 2 : 0);
+
+            var half = new List<(double X, double Y)>();
+            if (Lip > 0) half.Add((xEnd, Lip));
+            half.Add((xEnd, T / 2));
+            half.Add((xBase, T / 2));
+            half.Add((xTop, H - T / 2));
+
+            var line = new List<(double X, double Y)>();
+            foreach (var (x, y) in half) line.Add((-x, y));
+            for (var i = half.Count - 1; i >= 0; i--) line.Add(half[i]);
+            return line.ToArray();
+        }
+    }
+}

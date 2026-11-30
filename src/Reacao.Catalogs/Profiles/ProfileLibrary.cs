@@ -133,6 +133,9 @@ public sealed class ProfileLibrary
         ProfileShape.ColdFormedAngle => "Cantoneira dobrada",
         ProfileShape.ColdFormedLippedZ => "Z enrijecido",
         ProfileShape.ColdFormedHat => "Cartola",
+        ProfileShape.ColdFormedZ => "Z simples",
+        ProfileShape.ColdFormedLippedAngle => "Cantoneira enrijecida",
+        ProfileShape.ColdFormedTrapezoidalHat => "Cartola de almas inclinadas",
         _ => shape.ToString(),
     };
 

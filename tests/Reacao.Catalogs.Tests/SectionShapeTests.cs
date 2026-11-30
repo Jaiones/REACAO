@@ -142,6 +142,70 @@ public class SectionShapeTests
     }
 
     [Fact]
+    public void Z_simples_dobrado_de_cantos_vivos_recai_no_Z_de_parede_fina()
+    {
+        // Com raio de dobra zero e abas iguais, o Z dobrado tem a linha média do Z de cantos vivos (ZSection).
+        const double h = 0.200, b = 0.075, t = 0.003;
+        var bent = new ColdFormedZSection(h, b, t, innerRadius: 0);
+        var sharp = new ZSection(h, b, t).Properties;
+        var p = bent.Properties;
+
+        // Raio interno zero ainda arredonda a face externa da dobra (raio t): cada canto perde (1 − π/4)·t².
+        Near(sharp.Area - 2 * (1 - Math.PI / 4) * t * t, p.Area, relative: 1e-6);
+        Near(sharp.Ix, p.Ix, relative: 0.01);
+        Near(sharp.Iy, p.Iy, relative: 0.01);
+        // Centro de cisalhamento e Cw saem da mesma linha média de cantos vivos.
+        Near(sharp.Cw!.Value, p.Cw!.Value, relative: 1e-6);
+        // Com dobras arredondadas: A = t × comprimento desenvolvido.
+        var rounded = new ColdFormedZSection(h, 0.080, 0.060, t, innerRadius: t);
+        Near(t * rounded.DevelopedLength, rounded.Properties.Area, relative: 1e-6);
+        Near(t * (0.080 + 0.060 + h - 2 * t - 2 * (2 - Math.PI / 2) * (t + t / 2)), rounded.Properties.Area, relative: 1e-6);
+    }
+
+    [Fact]
+    public void Cantoneira_enrijecida_area_e_simetria()
+    {
+        // A = t × comprimento desenvolvido; com abas iguais a seção é simétrica em relação à bissetriz,
+        // então Ix = Iy e o centroide fica sobre ela.
+        const double leg = 0.060, d = 0.015, t = 0.002, ri = 0.002;
+        var section = new ColdFormedLippedAngleSection(leg, leg, d, t, ri);
+        var p = section.Properties;
+
+        Near(t * section.DevelopedLength, p.Area, relative: 1e-6);
+        // Quatro trechos retos (2 abas e 2 enrijecedores) e 3 dobras de 90° com raio médio ri + t/2.
+        var rm = ri + t / 2;
+        Near(t * (2 * leg + 2 * d - 3 * t - 3 * (2 - Math.PI / 2) * rm), p.Area, relative: 1e-6);
+        Near(p.Ix, p.Iy, relative: 1e-9);
+        Near(p.CentroidX, p.CentroidY);
+        Assert.True(p.Area > new ColdFormedAngleSection(leg, leg, t, ri).Properties.Area);
+        Assert.Throws<ArgumentException>(() => new ColdFormedLippedAngleSection(leg, leg, 0.058, t, ri));
+    }
+
+    [Fact]
+    public void Cartola_de_almas_inclinadas_recai_na_cartola_de_almas_verticais()
+    {
+        // Com bt = bb as almas ficam verticais e a seção é a cartola da NBR 6355; lá o enrijecedor D é
+        // medido do canto externo da dobra (face interna da alma), então a aba daqui vale D − t.
+        const double bw = 0.100, bf = 0.060, d = 0.025, t = 0.002, ri = 0.002;
+        var vertical = new ColdFormedHatSection(bw, bf, d, t, ri).Properties;
+        var trapezoidal = new ColdFormedTrapezoidalHatSection(bw, bf, bf, d - t, t, ri).Properties;
+
+        Near(vertical.Area, trapezoidal.Area);
+        Near(vertical.Ix, trapezoidal.Ix);
+        Near(vertical.Iy, trapezoidal.Iy);
+        Near(vertical.Cw!.Value, trapezoidal.Cw!.Value, relative: 1e-9);
+
+        // Almas inclinadas e enrijecedores: A = t × comprimento desenvolvido; simétrica em relação a y.
+        var hat = new ColdFormedTrapezoidalHatSection(0.100, 0.050, 0.130, 0.025, 0.0016, 0.0016, lip: 0.012);
+        var p = hat.Properties;
+        Near(0.0016 * hat.DevelopedLength, p.Area, relative: 1e-6);
+        Near(p.Width / 2, p.CentroidX);
+        Near(0.130 + 2 * 0.025, p.Width, relative: 1e-9);
+        Near(0.100, p.Height, relative: 1e-9);
+        Assert.True(p.Area > new ColdFormedTrapezoidalHatSection(0.100, 0.050, 0.130, 0.025, 0.0016, 0.0016).Properties.Area);
+    }
+
+    [Fact]
     public void Trilho_de_faces_planas_por_trapezios()
     {
         // Sem raios, o trilho é a soma de dois trapézios (patim e boleto) e da alma. Com hp e hc medidos

@@ -170,6 +170,9 @@ public sealed partial class ProfileCatalog
         "L-dobrado" => ProfileShape.ColdFormedAngle,
         "ZE-dobrado" => ProfileShape.ColdFormedLippedZ,
         "cartola" => ProfileShape.ColdFormedHat,
+        "Z-dobrado" => ProfileShape.ColdFormedZ,
+        "LE-dobrado" => ProfileShape.ColdFormedLippedAngle,
+        "cartola-inclinada" => ProfileShape.ColdFormedTrapezoidalHat,
         _ => throw new InvalidDataException($"Formato de perfil desconhecido: \"{formato}\"."),
     };
 }

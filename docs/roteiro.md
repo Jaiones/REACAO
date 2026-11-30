@@ -43,7 +43,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
 - [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
 - [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
-- [ ] Formatos novos: Z simples, cantoneira enrijecida, ômega e cartola de almas inclinadas, chapa (faltam tabelas de fabricante brasileiro)
+- [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
