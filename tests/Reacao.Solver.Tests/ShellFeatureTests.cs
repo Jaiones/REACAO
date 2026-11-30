@@ -834,4 +834,155 @@ public class ShellFeatureTests
         Near(withShear, buckling.Modes[0].Factor, relative: 0.005);
         Near(euler, buckling.Modes[0].Factor, relative: 0.015);
     }
+
+    // ---------------------------------------------------------------- grandes deslocamentos em casca
+
+    /// <summary>
+    /// Faixa em balanço com momento na ponta até a rotação chegar a π (SAP2000, Exemplo 2-019, o 1-029 feito com
+    /// cascas): a faixa vira um semicírculo, com deslocamento da ponta 2L/π na direção transversal e −L na do eixo, e
+    /// momento π·E·I/L (Roark e Young, Formulas for Stress and Strain, 5ª ed., cap. 7, art. 7.1, eq. 4: 1/ρ = M/EI).
+    /// Com 16 elementos o arco é um polígono e o deslocamento transversal fica 0,2% acima, como na barra (63,764).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sap_2_019_faixa_em_balanco_dobrada_em_semicirculo(bool triangles)
+    {
+        const double e = 29000, length = 100, width = 4, t = 1;
+        const int n = 16;
+        var model = new StructuralModel();
+        var mat = Iso(e, 0);
+        var grid = new Node[n + 1, 2];
+        var id = 0;
+        for (var i = 0; i <= n; i++)
+        {
+            for (var j = 0; j < 2; j++)
+            {
+                grid[i, j] = model.AddNode(++id, length * i / n, width * j, 0);
+            }
+        }
+
+        var shellId = 0;
+        for (var i = 0; i < n; i++)
+        {
+            if (triangles)
+            {
+                model.AddShell(new ShellElement(++shellId, grid[i, 0], grid[i + 1, 0], grid[i + 1, 1], t, mat));
+                model.AddShell(new ShellElement(++shellId, grid[i, 0], grid[i + 1, 1], grid[i, 1], t, mat));
+            }
+            else
+            {
+                model.AddShell(new ShellElement(++shellId, grid[i, 0], grid[i + 1, 0], grid[i + 1, 1], grid[i, 1], t, mat));
+            }
+        }
+
+        model.AddSupport(Support.Fixed(grid[0, 0]));
+        model.AddSupport(Support.Fixed(grid[0, 1]));
+        // Controle de rotação na ponta: Ry imposto nos dois nós (giro de −π leva a ponta para +Z).
+        var lc = new LoadCase("π");
+        for (var j = 0; j < 2; j++)
+        {
+            model.AddSupport(Fix(grid[n, j], ry: true));
+            lc.Add(new SupportDisplacement(grid[n, j], Ry: -Math.PI));
+        }
+
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: triangles ? 40 : 16)[^1];
+        var tip = last.Displacements[grid[n, 0].Id];
+        var moment = last.Reactions[grid[n, 0].Id].My + last.Reactions[grid[n, 1].Id].My;
+        var inertia = width * t * t * t / 12;
+        _out.WriteLine($"Uz = {tip.Uz:F3} (2L/π = {2 * length / Math.PI:F3}); Ux = {tip.Ux:F3} (−100); M = {moment:F2} ({-Math.PI * e * inertia / length:F2})");
+        Near(-length, tip.Ux, relative: triangles ? 5e-3 : 1e-4);
+        Near(2 * length / Math.PI, tip.Uz, relative: triangles ? 0.02 : 3e-3);
+        Near(-Math.PI * e * inertia / length, moment, relative: triangles ? 0.02 : 1e-4);
+        // Flexão pura: sem esforço de membrana, momento constante.
+        var first = last.Shells[1];
+        Assert.True(Math.Abs(first.Nx) < 1e-6 * e * t);
+        if (!triangles)
+        {
+            Near(Math.PI * e * inertia / length / width, Math.Abs(first.Mx), relative: 1e-4);
+        }
+    }
+
+    /// <summary>
+    /// Painel inclinado só com esforço de membrana (SAP2000, Exemplo 2-018, metade do arco triarticulado do 1-028
+    /// feita com cascas): painel de 120 in de projeção e 36 in de altura, seção de 26,5 in², com a borda de cima
+    /// levada 12 in para baixo. Estática na posição deformada: N = E·A·(L − L0)/L0 e reação vertical N·24/L = 3497 kip.
+    /// </summary>
+    [Fact]
+    public void Sap_2_018_grandes_deslocamentos_axiais_em_painel_inclinado()
+    {
+        const double e = 29000, width = 26.5, t = 1;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(120, 0, 36), V(120, width, 36), V(0, width, 0), 2, 1, new PanelProperties(t, Iso(e, 0)));
+        foreach (var node in mesh.Edge(3))
+        {
+            model.AddSupport(Fix(node, ux: true, uy: true, uz: true));
+        }
+
+        var lc = new LoadCase("1 ft");
+        foreach (var node in mesh.Edge(1))
+        {
+            model.AddSupport(Fix(node, ux: true, uy: true, uz: true));
+            lc.Add(new SupportDisplacement(node, Uz: -12));
+        }
+
+        // Nós do meio: só o plano XZ (sem flexão fora do painel nem rotação em torno da normal).
+        foreach (var node in mesh.Nodes.Where(node => model.GetSupport(node.Id) is null))
+        {
+            model.AddSupport(Fix(node, uy: true));
+        }
+
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 4)[^1];
+        var l0 = Math.Sqrt(120 * 120 + 36 * 36);
+        var l = Math.Sqrt(120 * 120 + 24 * 24);
+        var axial = e * width * t * (l - l0) / l0;
+        var vertical = mesh.Edge(3).Sum(node => last.Reactions[node.Id].Fz);
+        _out.WriteLine($"reação vertical {vertical:F1} (estática {-axial * 24 / l:F1}; SAP2000 1-028: 3497)");
+        Near(3497, vertical, relative: 2e-4);
+        Near(-axial * 24 / l, vertical, relative: 1e-8);
+        Near(axial / width, last.Shells[1].Nx, relative: 1e-8);
+    }
+
+    /// <summary>
+    /// Faixa em balanço com força transversal na ponta, problema-padrão de cascas com não linearidade geométrica
+    /// (Sze, Liu e Lo, "Popular benchmark problems for geometric nonlinear analysis of shells", Finite Elements in
+    /// Analysis and Design, 2004): L = 10, b = 1, h = 0,1, E = 1,2·10⁶, ν = 0, P = 4. É a elástica com P·L²/EI = 4:
+    /// flecha 0,670·L e encurtamento 0,329·L (Mattiasson, "Numerical results from large deflection beam and frame
+    /// problems analysed by means of elliptic integrals", IJNME, 1981). Valores de referência: 6,698 e 3,286.
+    /// </summary>
+    [Fact]
+    public void Faixa_em_balanco_com_forca_na_ponta_grandes_deslocamentos()
+    {
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(10, 0, 0), V(10, 1, 0), V(0, 1, 0), 16, 1, new PanelProperties(0.1, Iso(1.2e6, 0)));
+        foreach (var node in mesh.Edge(3))
+        {
+            model.AddSupport(Support.Fixed(node));
+        }
+
+        var lc = new LoadCase("P");
+        foreach (var node in mesh.Edge(1))
+        {
+            lc.Add(new NodalLoad(node, Fz: 2));
+        }
+
+        var steps = LargeDisplacementAnalysis.Run(model, lc, steps: 10);
+        var tip = steps[^1].Displacements[mesh.Edge(1)[0].Id];
+        _out.WriteLine($"P = 4: W = {tip.Uz:F4} (6,698); −U = {-tip.Ux:F4} (3,286)");
+        Near(6.698, tip.Uz, relative: 0.01);
+        Near(3.286, -tip.Ux, relative: 0.01);
+
+        // Carga muito pequena: volta ao resultado linear.
+        var small = new LoadCase("p");
+        foreach (var node in mesh.Edge(1))
+        {
+            small.Add(new NodalLoad(node, Fz: 2e-6));
+        }
+
+        var linear = LinearStaticAnalysis.Run(model, small);
+        var tiny = LargeDisplacementAnalysis.Run(model, small, steps: 1)[^1];
+        Near(linear.Displacement(mesh.Edge(1)[0].Id).Uz, tiny.Displacements[mesh.Edge(1)[0].Id].Uz, relative: 1e-5);
+    }
 }

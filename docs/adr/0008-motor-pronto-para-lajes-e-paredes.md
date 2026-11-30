@@ -23,6 +23,8 @@ A interface só começa depois de o motor estar fechado e validado. Para lajes e
 9. **Direção do material por vetor global.** Em painéis malhados a direção das nervuras é dada como vetor global e projetada em cada elemento, para não depender da numeração dos nós.
 10. **Rigidez de membrana das cascas nas análises dinâmicas:** o caso de rigidez (P-Delta) da análise modal, harmônica e de histórico passa a levar também os esforços de membrana das cascas.
 
+11. **Grandes deslocamentos em casca pela formulação corrotacional independente do elemento:** o elemento linear (quadrilátero ou triângulo) é reaproveitado sem mudança; um sistema de eixos acompanha o elemento e desconta o movimento de corpo rígido. A matriz de transformação e a rigidez tangente saem por diferenças centrais, como no pórtico espacial, e os elementos são calculados em paralelo. Decisão consciente de trocar velocidade por código curto e conferível; as expressões fechadas ficam para quando o tamanho dos modelos pedir.
+
 ## Validação
 
 Ver `docs/benchmarks.md`, seção "Cascas: recursos para o edifício e exemplos 2-008 a 2-017 do SAP2000".
@@ -32,5 +34,6 @@ Ver `docs/benchmarks.md`, seção "Cascas: recursos para o edifício e exemplos 
 - Contorno com lado inclinado ou curvo só entra como painel de quatro lados; não há triangulação geral.
 - Um elemento cortado pela superfície da água recebe a pressão interpolada entre os nós (o erro some com a malha).
 - A base sem tração não entra na análise modal, de flambagem nem no P-Delta (essas usam a base nos dois sentidos).
-- Reações de borda por comprimento, grandes deslocamentos em casca e protensão em área continuam abertos (ADR 0007).
+- Grandes deslocamentos em casca: só cargas nos nós e deslocamentos impostos, sem base elástica; cerca de 2 ms por elemento por iteração e sistema em matriz cheia, o que limita a análise a algumas centenas de elementos. A opção de placa fina (penalidade no cortante) atrapalha a convergência e não deve ser usada nesta análise. Sem comprimento de arco: não passa de ponto limite.
+- Reações de borda por comprimento e protensão em área continuam abertos (ADR 0007).
 - Abertos fora das cascas, sem mudança nesta etapa: rótula plástica com interação N–M, controle por comprimento de arco, 7º grau de liberdade no elemento, flambagem lateral com torção, cargas móveis em mais de uma faixa, arquivo `.reacao`.

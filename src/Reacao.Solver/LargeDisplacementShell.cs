@@ -1,0 +1,277 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Solver;
+
+/// <summary>
+/// Casca corrotacional para a análise de grandes deslocamentos: o elemento plano (quadrilátero ou triângulo) tem um
+/// sistema de eixos que acompanha a sua posição atual; nele os deslocamentos e as rotações dos nós, descontado o
+/// movimento de corpo rígido, são pequenos e vale a rigidez linear do elemento. A matriz que liga as deformações
+/// locais aos deslocamentos e giros dos nós e a rigidez tangente saem por diferenças centrais, como no pórtico
+/// espacial, o que não altera o equilíbrio convergido.
+/// Referências: Rankin e Brogan, "An element independent corotational procedure for the treatment of large
+/// rotations", Journal of Pressure Vessel Technology, 1986; Crisfield, Non-linear Finite Element Analysis of Solids
+/// and Structures, vol. 2, cap. 18 (cascas corrotacionais).
+/// </summary>
+internal sealed class LargeDisplacementShell
+{
+    private const int Dof = 6;
+    private readonly int _count;
+    private readonly int _size;
+    private readonly int[] _nodes;
+    private readonly double[][] _initial;      // posição inicial de cada nó
+    private readonly double[][] _initialLocal; // E0·(X − Xc)
+    private readonly double[,] _axes0 = new double[3, 3];
+    private readonly double[,] _stiffness;     // rigidez nos eixos locais, nos graus de liberdade dos nós
+    private readonly IShellMatrices _matrices;
+    private readonly double _length;
+
+    public LargeDisplacementShell(ShellElement shell, IReadOnlyDictionary<int, int> index)
+    {
+        Shell = shell;
+        _count = shell.Nodes.Count;
+        _size = Dof * _count;
+        _nodes = shell.Nodes.Select(n => index[n.Id]).ToArray();
+        _initial = shell.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
+        Frame(_initial, _axes0, out var center);
+        _initialLocal = _initial.Select(p => ToLocal(_axes0, p, center)).ToArray();
+        _length = Math.Sqrt(shell.Area);
+        _matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
+
+        // K local = T·K global·Tᵀ, com T formado pelos eixos iniciais em cada bloco de três graus de liberdade.
+        var global = _matrices.GlobalStiffness();
+        var blocks = 2 * _count;
+        var half = new double[_size, _size];
+        _stiffness = new double[_size, _size];
+        for (var b = 0; b < blocks; b++)
+        {
+            for (var j = 0; j < _size; j++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    half[3 * b + a, j] = _axes0[a, 0] * global[3 * b, j] + _axes0[a, 1] * global[3 * b + 1, j] + _axes0[a, 2] * global[3 * b + 2, j];
+                }
+            }
+        }
+
+        for (var b = 0; b < blocks; b++)
+        {
+            for (var i = 0; i < _size; i++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    _stiffness[i, 3 * b + a] = half[i, 3 * b] * _axes0[a, 0] + half[i, 3 * b + 1] * _axes0[a, 1] + half[i, 3 * b + 2] * _axes0[a, 2];
+                }
+            }
+        }
+    }
+
+    public ShellElement Shell { get; }
+
+    /// <summary>Esforços no centro do elemento, nos eixos que o acompanham.</summary>
+    public ShellForces Forces { get; private set; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary>Rigidez de membrana E·t, para o piso de arredondamento do resíduo.</summary>
+    public double MembraneRigidity => Shell.Material.ElasticModulus * Shell.Thickness * _length;
+
+    /// <summary>Força interna (6 por nó, eixos globais) e rigidez tangente do elemento no estado dado.</summary>
+    public (double[] Force, double[,] Tangent, int[] Map) Compute(double[] u, double[][,] rotations)
+    {
+        var position = new double[_count][];
+        var r = new double[_count][,];
+        var map = new int[_size];
+        for (var i = 0; i < _count; i++)
+        {
+            var a = Dof * _nodes[i];
+            position[i] = new[] { _initial[i][0] + u[a], _initial[i][1] + u[a + 1], _initial[i][2] + u[a + 2] };
+            r[i] = rotations[_nodes[i]];
+            for (var c = 0; c < Dof; c++)
+            {
+                map[Dof * i + c] = a + c;
+            }
+        }
+
+        var force = InternalForce(position, r, out var local);
+        Forces = LocalForces(local);
+        var tangent = new double[_size, _size];
+        for (var j = 0; j < _size; j++)
+        {
+            var step = j % Dof < 3 ? 3e-5 * _length : 3e-5;
+            var plus = Perturbed(position, r, j, step);
+            var minus = Perturbed(position, r, j, -step);
+            for (var i = 0; i < _size; i++)
+            {
+                tangent[i, j] = (plus[i] - minus[i]) / (2 * step);
+            }
+        }
+
+        return (force, tangent, map);
+    }
+
+    private ShellForces LocalForces(double[] local)
+    {
+        // Os esforços saem da rotina linear do elemento, que espera o vetor nos eixos globais iniciais.
+        var global = new double[_size];
+        for (var b = 0; b < 2 * _count; b++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                global[3 * b + c] = _axes0[0, c] * local[3 * b] + _axes0[1, c] * local[3 * b + 1] + _axes0[2, c] * local[3 * b + 2];
+            }
+        }
+
+        return _matrices.Forces(_matrices.ToLocal(global));
+    }
+
+    private double[] Perturbed(double[][] position, double[][,] r, int dof, double step)
+    {
+        var (p, q) = Perturb(position, r, dof, step);
+        return InternalForce(p, q, out _);
+    }
+
+    private static (double[][] Position, double[][,] R) Perturb(double[][] position, double[][,] r, int dof, double step)
+    {
+        var node = dof / Dof;
+        var component = dof % Dof;
+        if (component < 3)
+        {
+            var p = (double[][])position.Clone();
+            p[node] = (double[])position[node].Clone();
+            p[node][component] += step;
+            return (p, r);
+        }
+
+        var spin = new double[3];
+        spin[component - 3] = step;
+        var q = (double[][,])r.Clone();
+        q[node] = Rotations.Multiply(Rotations.Exponential(spin), r[node]);
+        return (position, q);
+    }
+
+    /// <summary>Força interna: Bᵀ·(K·d), com B = ∂d/∂(deslocamentos e giros dos nós) por diferenças centrais.</summary>
+    private double[] InternalForce(double[][] position, double[][,] r, out double[] local)
+    {
+        local = Deformations(position, r);
+        var fl = new double[_size];
+        for (var i = 0; i < _size; i++)
+        {
+            var sum = 0.0;
+            for (var j = 0; j < _size; j++)
+            {
+                sum += _stiffness[i, j] * local[j];
+            }
+
+            fl[i] = sum;
+        }
+
+        var force = new double[_size];
+        for (var j = 0; j < _size; j++)
+        {
+            var step = j % Dof < 3 ? 1e-5 * _length : 1e-5;
+            var (pp, rp) = Perturb(position, r, j, step);
+            var (pm, rm) = Perturb(position, r, j, -step);
+            var plus = Deformations(pp, rp);
+            var minus = Deformations(pm, rm);
+            var sum = 0.0;
+            for (var i = 0; i < _size; i++)
+            {
+                sum += (plus[i] - minus[i]) * fl[i];
+            }
+
+            force[j] = sum / (2 * step);
+        }
+
+        return force;
+    }
+
+    /// <summary>
+    /// Deformações locais: posição de cada nó nos eixos atuais menos a posição nos eixos iniciais, e rotação de cada
+    /// nó em relação aos eixos atuais (parte antissimétrica de E·R·E0ᵀ).
+    /// </summary>
+    private double[] Deformations(double[][] position, double[][,] r)
+    {
+        var axes = new double[3, 3];
+        Frame(position, axes, out var center);
+        var d = new double[_size];
+        var m = new double[3, 3];
+        var t = new double[3, 3];
+        for (var i = 0; i < _count; i++)
+        {
+            var p = ToLocal(axes, position[i], center);
+            d[Dof * i] = p[0] - _initialLocal[i][0];
+            d[Dof * i + 1] = p[1] - _initialLocal[i][1];
+            d[Dof * i + 2] = p[2] - _initialLocal[i][2];
+
+            // t = E·R; m = t·E0ᵀ.
+            var ri = r[i];
+            for (var a = 0; a < 3; a++)
+            {
+                for (var b = 0; b < 3; b++)
+                {
+                    t[a, b] = axes[a, 0] * ri[0, b] + axes[a, 1] * ri[1, b] + axes[a, 2] * ri[2, b];
+                }
+            }
+
+            for (var a = 0; a < 3; a++)
+            {
+                for (var b = 0; b < 3; b++)
+                {
+                    m[a, b] = t[a, 0] * _axes0[b, 0] + t[a, 1] * _axes0[b, 1] + t[a, 2] * _axes0[b, 2];
+                }
+            }
+
+            d[Dof * i + 3] = Math.Asin(Math.Clamp(0.5 * (m[2, 1] - m[1, 2]), -1, 1));
+            d[Dof * i + 4] = Math.Asin(Math.Clamp(0.5 * (m[0, 2] - m[2, 0]), -1, 1));
+            d[Dof * i + 5] = Math.Asin(Math.Clamp(0.5 * (m[1, 0] - m[0, 1]), -1, 1));
+        }
+
+        return d;
+    }
+
+    private static double[] ToLocal(double[,] axes, double[] p, double[] center)
+    {
+        double x = p[0] - center[0], y = p[1] - center[1], z = p[2] - center[2];
+        return new[]
+        {
+            axes[0, 0] * x + axes[0, 1] * y + axes[0, 2] * z,
+            axes[1, 0] * x + axes[1, 1] * y + axes[1, 2] * z,
+            axes[2, 0] * x + axes[2, 1] * y + axes[2, 2] * z,
+        };
+    }
+
+    /// <summary>Eixos do elemento pela mesma regra do modelo: z normal, x na direção do nó 1 para o 2, y = z × x.</summary>
+    private void Frame(double[][] p, double[,] axes, out double[] center)
+    {
+        static double[] Sub(double[] a, double[] b) => new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+        static double[] Cross(double[] a, double[] b) =>
+            new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        static void Normalize(double[] a)
+        {
+            var n = Math.Sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+            a[0] /= n;
+            a[1] /= n;
+            a[2] /= n;
+        }
+
+        var z = _count == 3 ? Cross(Sub(p[1], p[0]), Sub(p[2], p[0])) : Cross(Sub(p[2], p[0]), Sub(p[3], p[1]));
+        Normalize(z);
+        var edge = Sub(p[1], p[0]);
+        var along = edge[0] * z[0] + edge[1] * z[1] + edge[2] * z[2];
+        var x = new[] { edge[0] - along * z[0], edge[1] - along * z[1], edge[2] - along * z[2] };
+        Normalize(x);
+        var y = Cross(z, x);
+        for (var c = 0; c < 3; c++)
+        {
+            axes[0, c] = x[c];
+            axes[1, c] = y[c];
+            axes[2, c] = z[c];
+        }
+
+        center = new double[3];
+        foreach (var q in p)
+        {
+            center[0] += q[0] / _count;
+            center[1] += q[1] / _count;
+            center[2] += q[2] / _count;
+        }
+    }
+}

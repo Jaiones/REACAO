@@ -68,6 +68,8 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - JONES, R. M. *Mechanics of Composite Materials*. 2ª ed. Transformação de eixos do material ortotrópico e módulo aparente fora dos eixos (citado de memória: conferir seção e equação).
 - BOWLES, J. E. *Foundation Analysis and Design*. 5ª ed. Sapata com carga fora do núcleo central (o resultado sai da estática; citado de memória).
 - CLOUGH, R. W.; PENZIEN, J. *Dynamics of Structures*. 2ª ed. Frequência de viga com força axial (citado de memória).
+- SZE, K. Y.; LIU, X. H.; LO, S. H. Popular benchmark problems for geometric nonlinear analysis of shells. *Finite Elements in Analysis and Design*, 2004. Faixa em balanço com força na ponta (valores citados de memória e conferidos com a elástica: P·L²/EI = 4 dá 0,670·L e 0,329·L).
+- RANKIN, C. C.; BROGAN, F. A. An element independent corotational procedure for the treatment of large rotations. *Journal of Pressure Vessel Technology*, 1986. Formulação corrotacional das cascas (citado de memória).
 - LEISSA, A. W. *Vibration of Plates*. NASA SP-160, 1969. Frequências de placa quadrada em balanço.
 - LIVESLEY, R. K.; CHANDLER, D. B. *Stability Functions for Structural Frameworks*. Manchester University Press, 1956 (via manual do SAP2000, Exemplo 18).
 - WILKINSON, J. H.; REINSCH, C. *Handbook for Automatic Computation*, vol. II. Springer, 1971. Algoritmos tred2 e tql2.

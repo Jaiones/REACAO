@@ -36,7 +36,7 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 Os itens 1 a 5 e 7 da lista anterior foram feitos e estão na ADR 0008. Continuam abertos:
 
-1. Grandes deslocamentos em casca (exemplos 2-018 e 2-019 do SAP2000) e protensão em área (2-020).
+1. Protensão em área (exemplo 2-020 do SAP2000). Os grandes deslocamentos em casca foram feitos (ADR 0008).
 2. Reações de borda por unidade de comprimento (hoje as reações saem por nó).
 3. Espessuras diferentes para membrana e flexão (laje nervurada por rigidez equivalente usa hoje a ortotropia).
 4. Malha de painéis com lados inclinados ou curvos fora do caso de quatro lados (triangulação geral).

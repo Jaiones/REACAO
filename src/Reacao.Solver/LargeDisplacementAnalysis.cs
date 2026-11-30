@@ -15,7 +15,11 @@ public sealed record LargeDisplacementStep(
     IReadOnlyDictionary<int, NodeDisplacement> Displacements,
     IReadOnlyDictionary<int, SupportReaction> Reactions,
     IReadOnlyDictionary<int, LargeDisplacementMember> Members,
-    int Iterations);
+    int Iterations)
+{
+    /// <summary>Esforços no centro de cada casca, nos eixos que acompanham o elemento deformado.</summary>
+    public IReadOnlyDictionary<int, ShellForces> Shells { get; init; } = new Dictionary<int, ShellForces>();
+}
 
 /// <summary>
 /// Análise estática com grandes deslocamentos e grandes rotações (não linearidade geométrica completa), pela
@@ -28,7 +32,8 @@ public sealed record LargeDisplacementStep(
 /// </summary>
 /// <remarks>
 /// Aceita barras de treliça e barras de pórtico (plano ou espaço), prismáticas, com ligações rígidas, sem trechos
-/// rígidos, sem base elástica e sem deformação por cortante. Cargas só nos nós. No modelo espacial as rotações são
+/// rígidos, sem base elástica e sem deformação por cortante, e cascas (modelo espacial; ver
+/// <see cref="LargeDisplacementShell"/>), sem base elástica. Cargas só nos nós. No modelo espacial as rotações são
 /// finitas: a rotação devolvida é o vetor de rotação (eixo × ângulo) de cada nó, e um giro imposto num apoio é
 /// aplicado em torno de eixos fixos.
 /// </remarks>
@@ -60,6 +65,11 @@ public static class LargeDisplacementAnalysis
         {
             hasFrame.Add(m.Start.Id);
             hasFrame.Add(m.End.Id);
+        }
+
+        foreach (var shellNode in model.Shells.SelectMany(sh => sh.Nodes))
+        {
+            hasFrame.Add(shellNode.Id);
         }
 
         foreach (var node in nodes)
@@ -136,7 +146,9 @@ public static class LargeDisplacementAnalysis
         var u = new double[n];
         var results = new List<LargeDisplacementStep>();
         var forceScale = Math.Max(external.Max(Math.Abs), 0);
-        var roundoff = model.Members.Max(m => m.Material.ElasticModulus * m.Section.Area) * 1e-3;
+        var shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, index)).ToList();
+        var roundoff = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area)
+            .Concat(shells.Select(sh => sh.MembraneRigidity)).Max() * 1e-3;
 
         for (var step = 1; step <= steps; step++)
         {
@@ -181,6 +193,21 @@ public static class LargeDisplacementAnalysis
                 foreach (var e in elements)
                 {
                     e.Assemble(u, rotations, k, inner);
+                }
+
+                // Cascas: cada elemento é calculado em paralelo (diferenças centrais) e somado em seguida.
+                var parts = new (double[] Force, double[,] Tangent, int[] Map)[shells.Count];
+                Parallel.For(0, shells.Count, i => parts[i] = shells[i].Compute(u, rotations));
+                foreach (var (force, tangent, map) in parts)
+                {
+                    for (var i = 0; i < map.Length; i++)
+                    {
+                        inner[map[i]] += force[i];
+                        for (var j = 0; j < map.Length; j++)
+                        {
+                            k[map[i], map[j]] += tangent[i, j];
+                        }
+                    }
                 }
 
                 for (var d = 0; d < n; d++)
@@ -277,7 +304,10 @@ public static class LargeDisplacementAnalysis
                 e.Commit();
             }
 
-            results.Add(Collect(model, nodes, index, elements, u, inner, external, supported, springs, lambda, iterations));
+            results.Add(Collect(model, nodes, index, elements, u, inner, external, supported, springs, lambda, iterations) with
+            {
+                Shells = shells.ToDictionary(sh => sh.Shell.Id, sh => sh.Forces),
+            });
         }
 
         return results;
@@ -322,9 +352,16 @@ public static class LargeDisplacementAnalysis
                 "A análise de grandes deslocamentos só aceita cargas nos nós e deslocamentos impostos. Divida a barra e aplique as cargas nos nós.");
         }
 
-        if (model.Diaphragms.Count > 0 || model.Shells.Count > 0 || model.Supports.Any(s => s.Axes is not null))
+        if (model.Diaphragms.Count > 0 || model.Supports.Any(s => s.Axes is not null))
         {
-            throw new NotSupportedException("A análise de grandes deslocamentos ainda não aceita cascas, diafragmas nem apoios inclinados.");
+            throw new NotSupportedException("A análise de grandes deslocamentos ainda não aceita diafragmas nem apoios inclinados.");
+        }
+
+        if (loadCase.ShellPressures.Count + loadCase.ShellTemperatures.Count + loadCase.ShellPointLoads.Count
+            + loadCase.ShellEdgeLoads.Count > 0 || model.Shells.Any(sh => sh.FoundationModulus > 0))
+        {
+            throw new NotSupportedException(
+                "A análise de grandes deslocamentos com cascas só aceita cargas nos nós e não aceita base elástica.");
         }
 
         foreach (var m in model.Members)

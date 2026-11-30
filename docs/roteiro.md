@@ -64,6 +64,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Ortotropia em qualquer direção, no quadrilátero e no triângulo, com dilatação térmica
 - [x] Esforço de membrana das cascas na rigidez da análise modal, harmônica e de histórico no tempo; histórico direto com matrizes esparsas
 - [x] SAP2000, cascas: exemplos 2-008, 2-009, 2-010, 2-013 e 2-017
+- [x] Grandes deslocamentos em casca (corrotacional, quadrilátero e triângulo): equivalentes dos exemplos 2-018 e 2-019 e faixa em balanço de Sze, Liu e Lo
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [ ] Cascas, o que falta: tensões nas faces, cargas dentro do elemento, viga excêntrica, malha automática (lista na ADR 0007)
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee

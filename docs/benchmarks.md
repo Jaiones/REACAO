@@ -219,7 +219,19 @@ Os enunciados dos exemplos de casca do SAP2000 que faltavam vieram de duas fonte
 | Laje em L com abertura e parede em linha | Área da malha, vértices como nós, reação total | 30,3 m²; 5·A + 8·4 kN | Exato |
 | Pavimento: laje 6 × 4, vigas excêntricas, quatro pilares | Reação total, reação por pilar (simetria), modal e P-Delta no mesmo modelo | Peso próprio mais sobrecarga; um quarto por pilar | Exato (10⁻⁹ e 10⁻⁶) |
 
-Exemplos do grupo de cascas do SAP2000 ainda sem reprodução: 2-011 (torre de resfriamento, falta a geometria), 2-012 (placa anular espessa, faltam os dados de Roark), 2-014 a 2-016 e 2-020 (dados de entrada não localizados; a temperatura com gradiente, a ortotropia e a flambagem de placa já têm testes próprios com solução fechada) e 2-018 e 2-019 (grandes deslocamentos em casca, que o Reação ainda não tem).
+### Grandes deslocamentos em casca
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| SAP2000 2-019 (o 1-029 em cascas): faixa em balanço dobrada em semicírculo, 16 quadriláteros | Deslocamentos da ponta e momento | 2L/π = 63,662; −100; π·EI/L = 303,69 (Roark e Young, art. 7.1) | 63,764 (o mesmo valor da barra e do SAP2000 com 16 elementos); −100,00; 303,69 |
+| Idem, com 32 triângulos | Idem | Idem | 63,770; −99,99; 303,24 |
+| SAP2000 2-018 (metade do 1-028 em cascas): painel inclinado levado 12 in para baixo | Reação vertical e esforço de membrana | Estática na posição deformada: 3497 kip | 3497,3 (exato) |
+| Faixa em balanço com força na ponta, P·L²/EI = 4 (Sze, Liu e Lo, 2004) | Flecha e encurtamento da ponta | 6,698 e 3,286 (elástica de Mattiasson) | 6,6984 e 3,2862 |
+| Mesma faixa com carga muito pequena | Flecha | Análise linear | Dentro de 10⁻⁵ |
+
+Os enunciados originais do 2-018 e do 2-019 não foram localizados; os testes reproduzem os problemas equivalentes do grupo de barras (1-028 e 1-029) com cascas, com a mesma solução independente que o resumo do manual cita.
+
+Exemplos do grupo de cascas do SAP2000 ainda sem reprodução: 2-011 (torre de resfriamento, falta a geometria), 2-012 (placa anular espessa, faltam os dados de Roark) e 2-014 a 2-016 e 2-020 (dados de entrada não localizados; a temperatura com gradiente, a ortotropia e a flambagem de placa já têm testes próprios com solução fechada).
 
 ### Grandes deslocamentos no espaço
 
