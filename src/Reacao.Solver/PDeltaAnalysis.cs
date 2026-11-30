@@ -58,6 +58,7 @@ public static class PDeltaAnalysis
         }
 
         var axial = AxialForces(model, result);
+        var membrane = ShellMembrane(model, result);
         for (var iteration = 1; iteration <= MaxIterations; iteration++)
         {
             var sameSet = true;
@@ -66,7 +67,7 @@ public static class PDeltaAnalysis
                 result = LinearStaticAnalysis.RunOnce(
                     model,
                     loadCase,
-                    new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Inactive = inactive },
+                    new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Inactive = inactive, ShellMembrane = membrane },
                     out var snapshot);
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
                 if (!nextInactive.SetEquals(inactive))
@@ -82,9 +83,20 @@ public static class PDeltaAnalysis
             }
 
             var next = AxialForces(model, result);
-            var scale = next.Values.Select(Math.Abs).DefaultIfEmpty(0).Max();
-            var change = next.Max(kv => Math.Abs(kv.Value - axial[kv.Key]));
+            var nextMembrane = ShellMembrane(model, result);
+            var scale = next.Values.Select(Math.Abs)
+                .Concat(nextMembrane.Values.SelectMany(v => new[] { Math.Abs(v.Nx), Math.Abs(v.Ny), Math.Abs(v.Nxy) }))
+                .DefaultIfEmpty(0).Max();
+            var change = next.Select(kv => Math.Abs(kv.Value - axial[kv.Key]))
+                .Concat(nextMembrane.SelectMany(kv => new[]
+                {
+                    Math.Abs(kv.Value.Nx - membrane[kv.Key].Nx),
+                    Math.Abs(kv.Value.Ny - membrane[kv.Key].Ny),
+                    Math.Abs(kv.Value.Nxy - membrane[kv.Key].Nxy),
+                }))
+                .DefaultIfEmpty(0).Max();
             axial = next;
+            membrane = nextMembrane;
             if (sameSet && (change <= tolerance * scale || scale == 0))
             {
                 var notes = result.Notes.ToList();
@@ -101,6 +113,10 @@ public static class PDeltaAnalysis
 
         throw new InvalidOperationException("A análise P-Delta não convergiu.");
     }
+
+    /// <summary>Esforços de membrana no centro de cada casca (eixos locais).</summary>
+    internal static Dictionary<int, (double Nx, double Ny, double Nxy)> ShellMembrane(StructuralModel model, AnalysisResult result) =>
+        model.Shells.ToDictionary(s => s.Id, s => (result.Shell(s.Id).Nx, result.Shell(s.Id).Ny, result.Shell(s.Id).Nxy));
 
     /// <summary>Esforço normal de cada barra no meio do comprimento (tração positiva).</summary>
     internal static Dictionary<int, double> AxialForces(StructuralModel model, AnalysisResult result) =>

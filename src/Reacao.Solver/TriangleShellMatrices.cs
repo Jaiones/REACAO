@@ -24,6 +24,21 @@ internal interface IShellMatrices
 
     /// <summary>Rigidez da base elástica sobre as flechas w dos nós (n × n, eixos locais); nulo sem base.</summary>
     double[,]? FoundationStiffness();
+
+    /// <summary>
+    /// Define a deformação térmica livre do elemento (alongamento α·ΔT e curvatura α·gradiente) e devolve as forças
+    /// nodais equivalentes (globais). Os esforços calculados depois já descontam a deformação livre.
+    /// </summary>
+    double[] ThermalLoad(double strain, double curvature);
+
+    /// <summary>
+    /// Rigidez geométrica dos esforços de membrana (eixos locais): g[i, j] = ∫ ∇Nᵢᵀ·[[Nx, Nxy], [Nxy, Ny]]·∇Nⱼ dA,
+    /// a aplicar às três translações de cada par de nós (Cook, Malkus e Plesha, 3ª ed., seções 14.3 e 14.4).
+    /// </summary>
+    double[,] GeometricIntegrals(double nx, double ny, double nxy);
+
+    /// <summary>∫ Nᵢ·Nⱼ dA entre os nós do elemento (para a massa consistente e a base elástica).</summary>
+    double[,] ShapeIntegrals();
 }
 
 /// <summary>
@@ -150,8 +165,72 @@ internal sealed class TriangleShellMatrices : IShellMatrices
             return null;
         }
 
-        // Matriz consistente do triângulo linear: k·A/12·[[2, 1, 1], [1, 2, 1], [1, 1, 2]].
-        var c = _shell.FoundationModulus * _det / 2 / 12;
+        var k = ShapeIntegrals();
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                k[i, j] *= _shell.FoundationModulus;
+            }
+        }
+
+        return k;
+    }
+
+    private double _thermalStrain;
+    private double _thermalCurvature;
+
+    public double[] ThermalLoad(double strain, double curvature)
+    {
+        _thermalStrain = strain;
+        _thermalCurvature = curvature;
+        var e = _shell.Material.ElasticModulus;
+        var nu = _shell.PoissonRatio;
+        var t = _shell.Thickness;
+        var membrane = e * t / (1 - nu) * strain * _det / 2;
+        var bending = e * t * t * t / (12 * (1 - nu)) * curvature * _det / 2;
+        var local = new double[18];
+        for (var i = 0; i < 3; i++)
+        {
+            local[6 * i] = _dx[i] * membrane;
+            local[6 * i + 1] = _dy[i] * membrane;
+            local[6 * i + 3] = -_dy[i] * bending;
+            local[6 * i + 4] = _dx[i] * bending;
+        }
+
+        var global = new double[18];
+        for (var b = 0; b < 6; b++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    global[3 * b + c] += _axes[a, c] * local[3 * b + a];
+                }
+            }
+        }
+
+        return global;
+    }
+
+    public double[,] GeometricIntegrals(double nx, double ny, double nxy)
+    {
+        var g = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                g[i, j] = (_dx[i] * (nx * _dx[j] + nxy * _dy[j]) + _dy[i] * (nxy * _dx[j] + ny * _dy[j])) * _det / 2;
+            }
+        }
+
+        return g;
+    }
+
+    /// <summary>Triângulo linear: A/12·[[2, 1, 1], [1, 2, 1], [1, 1, 2]].</summary>
+    public double[,] ShapeIntegrals()
+    {
+        var c = _det / 2 / 12;
         return new[,] { { 2 * c, c, c }, { c, 2 * c, c }, { c, c, 2 * c } };
     }
 
@@ -188,6 +267,10 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         var cm = e * t / (1 - nu * nu);
         var cb = e * t * t * t / (12 * (1 - nu * nu));
         var gt = ShearRigidity();
+        ex -= _thermalStrain;
+        ey -= _thermalStrain;
+        kx -= _thermalCurvature;
+        ky -= _thermalCurvature;
         return new ShellForces(
             _shell.Id,
             cm * (ex + nu * ey), cm * (ey + nu * ex), cm * (1 - nu) / 2 * gxy,

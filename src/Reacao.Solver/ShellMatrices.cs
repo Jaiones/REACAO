@@ -221,7 +221,83 @@ internal sealed class ShellMatrices : IShellMatrices
             return null;
         }
 
-        // Matriz consistente: ∫ Nᵢ·k·Nⱼ dA.
+        var k = ShapeIntegrals();
+        for (var i = 0; i < 4; i++)
+        {
+            for (var j = 0; j < 4; j++)
+            {
+                k[i, j] *= _shell.FoundationModulus;
+            }
+        }
+
+        return k;
+    }
+
+    private double _thermalStrain;
+    private double _thermalCurvature;
+
+    public double[] ThermalLoad(double strain, double curvature)
+    {
+        if (_shell.Orthotropy is not null)
+        {
+            throw new NotSupportedException($"Casca {_shell.Id}: carga de temperatura em material ortotrópico ainda não é suportada.");
+        }
+
+        _thermalStrain = strain;
+        _thermalCurvature = curvature;
+        var e = _shell.Material.ElasticModulus;
+        var nu = _shell.PoissonRatio;
+        var t = _shell.Thickness;
+        var membrane = e * t / (1 - nu) * strain;
+        var bending = e * t * t * t / (12 * (1 - nu)) * curvature;
+        var local = new double[Size];
+        foreach (var (xi, eta, weight) in Points())
+        {
+            var (_, dx, dy, det) = Shape(xi, eta);
+            for (var i = 0; i < 4; i++)
+            {
+                local[6 * i] += dx[i] * membrane * det * weight;
+                local[6 * i + 1] += dy[i] * membrane * det * weight;
+                local[6 * i + 3] -= dy[i] * bending * det * weight;
+                local[6 * i + 4] += dx[i] * bending * det * weight;
+            }
+        }
+
+        var global = new double[Size];
+        for (var b = 0; b < 8; b++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    global[3 * b + c] += _axes[a, c] * local[3 * b + a];
+                }
+            }
+        }
+
+        return global;
+    }
+
+    public double[,] GeometricIntegrals(double nx, double ny, double nxy)
+    {
+        var g = new double[4, 4];
+        foreach (var (xi, eta, weight) in Points())
+        {
+            var (_, dx, dy, det) = Shape(xi, eta);
+            for (var i = 0; i < 4; i++)
+            {
+                for (var j = 0; j < 4; j++)
+                {
+                    g[i, j] += (dx[i] * (nx * dx[j] + nxy * dy[j]) + dy[i] * (nxy * dx[j] + ny * dy[j])) * det * weight;
+                }
+            }
+        }
+
+        return g;
+    }
+
+    public double[,] ShapeIntegrals()
+    {
         var k = new double[4, 4];
         foreach (var (xi, eta, weight) in Points())
         {
@@ -230,7 +306,7 @@ internal sealed class ShellMatrices : IShellMatrices
             {
                 for (var j = 0; j < 4; j++)
                 {
-                    k[i, j] += n[i] * n[j] * _shell.FoundationModulus * det * weight;
+                    k[i, j] += n[i] * n[j] * det * weight;
                 }
             }
         }
@@ -288,8 +364,12 @@ internal sealed class ShellMatrices : IShellMatrices
             }
         }
 
-        var cm = e * t / (1 - nu * nu);
-        var cb = e * t * t * t / (12 * (1 - nu * nu));
+        ex -= _thermalStrain;
+        ey -= _thermalStrain;
+        kx -= _thermalCurvature;
+        ky -= _thermalCurvature;
+        var q = Elasticity();
+        var bend = t * t * t / 12;
         var shear = ShearRows(xi, eta);
         double gxz = 0, gyz = 0;
         for (var j = 0; j < 12; j++)
@@ -299,19 +379,35 @@ internal sealed class ShellMatrices : IShellMatrices
             gyz += shear[1, j] * value;
         }
 
-        var gt = ShearRigidity();
+        var factor = ShearFactor * t * (_shell.ThinPlate ? 1000.0 : 1.0);
         return new ShellForces(
             _shell.Id,
-            cm * (ex + nu * ey), cm * (ey + nu * ex), cm * (1 - nu) / 2 * gxy,
-            -cb * (kx + nu * ky), -cb * (ky + nu * kx), -cb * (1 - nu) / 2 * kxy,
-            gt * gxz, gt * gyz);
+            t * (q.Q11 * ex + q.Q12 * ey), t * (q.Q12 * ex + q.Q22 * ey), t * q.Q66 * gxy,
+            -bend * (q.Q11 * kx + q.Q12 * ky), -bend * (q.Q12 * kx + q.Q22 * ky), -bend * q.Q66 * kxy,
+            factor * q.G13 * gxz, factor * q.G23 * gyz);
     }
 
-    /// <summary>Rigidez ao cortante transversal κ·G·t; mil vezes maior na placa fina (sem deformação por cortante).</summary>
-    private double ShearRigidity() =>
-        ShearFactor * _shell.Material.ShearModulus * _shell.Thickness * (_shell.ThinPlate ? 1000.0 : 1.0);
 
     private static int BendingDof(int j) => 6 * (j / 3) + 2 + j % 3;
+
+    /// <summary>
+    /// Rigidezes reduzidas do estado plano de tensões [Q11, Q12, Q22, Q66] e módulos transversais [G13, G23]:
+    /// isotrópico (E, ν) ou ortotrópico nos eixos locais (Timoshenko e Woinowsky-Krieger, art. 85).
+    /// </summary>
+    private (double Q11, double Q12, double Q22, double Q66, double G13, double G23) Elasticity()
+    {
+        if (_shell.Orthotropy is { } o)
+        {
+            var denominator = 1 - o.Nu12 * o.Nu12 * o.E2 / o.E1;
+            return (o.E1 / denominator, o.Nu12 * o.E2 / denominator, o.E2 / denominator, o.G12, o.G13, o.G23);
+        }
+
+        var e = _shell.Material.ElasticModulus;
+        var nu = _shell.PoissonRatio;
+        var g = _shell.Material.ShearModulus;
+        var c = e / (1 - nu * nu);
+        return (c, c * nu, c, c * (1 - nu) / 2, g, g);
+    }
 
     private static IEnumerable<(double Xi, double Eta, double Weight)> Points()
     {
@@ -412,8 +508,8 @@ internal sealed class ShellMatrices : IShellMatrices
         var k = new double[Size, Size];
 
         // ----- Membrana com modos incompatíveis -----
-        var cm = e * t / (1 - nu * nu);
-        double[,] dm = { { cm, cm * nu, 0 }, { cm * nu, cm, 0 }, { 0, 0, cm * (1 - nu) / 2 } };
+        var q = Elasticity();
+        double[,] dm = { { t * q.Q11, t * q.Q12, 0 }, { t * q.Q12, t * q.Q22, 0 }, { 0, 0, t * q.Q66 } };
         var km = new double[12, 12];
         var (_, _, _, j0) = Natural(0, 0);
         foreach (var (xi, eta, weight) in Points())
@@ -477,10 +573,10 @@ internal sealed class ShellMatrices : IShellMatrices
         }
 
         // ----- Flexão (Mindlin) e cortante (MITC4) -----
-        var cb = e * t * t * t / (12 * (1 - nu * nu));
-        double[,] db = { { cb, cb * nu, 0 }, { cb * nu, cb, 0 }, { 0, 0, cb * (1 - nu) / 2 } };
-        var gt = ShearRigidity();
-        double[,] ds = { { gt, 0 }, { 0, gt } };
+        var bend = t * t * t / 12;
+        double[,] db = { { bend * q.Q11, bend * q.Q12, 0 }, { bend * q.Q12, bend * q.Q22, 0 }, { 0, 0, bend * q.Q66 } };
+        var shearFactor = ShearFactor * t * (_shell.ThinPlate ? 1000.0 : 1.0);
+        double[,] ds = { { shearFactor * q.G13, 0 }, { 0, shearFactor * q.G23 } };
         var kb = new double[12, 12];
         foreach (var (xi, eta, weight) in Points())
         {
@@ -528,7 +624,7 @@ internal sealed class ShellMatrices : IShellMatrices
             row[6 * i + 1] = -0.5 * cx[i];
         }
 
-        var penalty = DrillingFactor * g * t * area;
+        var penalty = DrillingFactor * q.Q66 * t * area;
         for (var i = 0; i < Size; i++)
         {
             for (var j = 0; j < Size; j++)

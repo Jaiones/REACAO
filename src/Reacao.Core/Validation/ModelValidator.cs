@@ -52,6 +52,12 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (ν = E/2G − 1 = {shell.PoissonRatio:F3})."));
             }
 
+            if (shell.Orthotropy is { } o && (shell.IsTriangle || o.E1 <= 0 || o.E2 <= 0 || o.G12 <= 0 || o.G13 <= 0 || o.G23 <= 0
+                || o.Nu12 * o.Nu12 * o.E2 / o.E1 >= 1))
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1) ou é triangular."));
+            }
+
             if (shell.Nodes.Select(n => n.Id).Distinct().Count() < shell.Nodes.Count || shell.Area <= 0)
             {
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de nós diferentes e área positiva."));

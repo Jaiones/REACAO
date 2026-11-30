@@ -73,4 +73,123 @@ internal static class GeneralizedEigen
 
         return (sortedValues, sortedVectors);
     }
+
+    /// <summary>Tamanho a partir do qual os autovalores saem por iteração de subespaços em vez da solução completa.</summary>
+    public const int SubspaceFrom = 600;
+
+    /// <summary>
+    /// Maiores autovalores μ de B·φ = μ·K·φ por iteração de subespaços (Bathe, Finite Element Procedures, seção
+    /// 11.6): a cada passo o subespaço é multiplicado por K⁻¹·B e o problema é resolvido projetado nele. Só usa
+    /// produtos pela matriz esparsa B e soluções com a fatoração de K, então serve para modelos grandes.
+    /// <paramref name="sign"/> = −1 troca o sinal de B (flambagem: B = −Kg). Devolve nulo se o subespaço degenerar
+    /// (B com posto menor que o subespaço); nesse caso use a solução completa.
+    /// </summary>
+    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count)
+    {
+        var n = b.Size;
+        var q = Math.Min(n, Math.Max(2 * count, count + 8));
+        var random = new Random(12345);
+        var x = new double[q][];
+        for (var j = 0; j < q; j++)
+        {
+            x[j] = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                x[j][i] = j == 0 ? 1.0 : random.NextDouble() - 0.5;
+            }
+        }
+
+        double[] Times(double[] v)
+        {
+            var result = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                var s = 0.0;
+                foreach (var (column, value) in b.Row(i))
+                {
+                    s += value * v[column];
+                }
+
+                result[i] = sign * s;
+            }
+
+            return result;
+        }
+
+        static double Dot(double[] u, double[] v)
+        {
+            var s = 0.0;
+            for (var i = 0; i < u.Length; i++)
+            {
+                s += u[i] * v[i];
+            }
+
+            return s;
+        }
+
+        double[]? previous = null;
+        for (var iteration = 0; iteration < 200; iteration++)
+        {
+            var bx = x.Select(Times).ToArray();
+            var y = bx.Select(stiffness.Solve).ToArray();
+            var by = y.Select(Times).ToArray();
+            var kr = new double[q, q];
+            var br = new double[q, q];
+            for (var i = 0; i < q; i++)
+            {
+                for (var j = i; j < q; j++)
+                {
+                    kr[i, j] = kr[j, i] = 0.5 * (Dot(y[i], bx[j]) + Dot(y[j], bx[i]));
+                    br[i, j] = br[j, i] = 0.5 * (Dot(y[i], by[j]) + Dot(y[j], by[i]));
+                }
+            }
+
+            var reduced = Cholesky.TryFactor(kr, out _, 1e-13);
+            if (reduced is null)
+            {
+                return null;
+            }
+
+            var (values, z) = Solve(reduced, br);
+            var next = new double[q][];
+            for (var j = 0; j < q; j++)
+            {
+                next[j] = new double[n];
+                for (var m = 0; m < q; m++)
+                {
+                    var c = z[j][m];
+                    if (c == 0)
+                    {
+                        continue;
+                    }
+
+                    var source = y[m];
+                    for (var i = 0; i < n; i++)
+                    {
+                        next[j][i] += c * source[i];
+                    }
+                }
+            }
+
+            x = next;
+            var top = values.Take(count).ToArray();
+            if (previous is not null)
+            {
+                var change = 0.0;
+                for (var i = 0; i < top.Length; i++)
+                {
+                    change = Math.Max(change, Math.Abs(top[i] - previous[i]) / Math.Max(Math.Abs(top[i]), 1e-300));
+                }
+
+                if (change < 1e-10)
+                {
+                    return (values, x);
+                }
+            }
+
+            previous = top;
+        }
+
+        return (previous is null ? Array.Empty<double>() : previous, x);
+    }
 }

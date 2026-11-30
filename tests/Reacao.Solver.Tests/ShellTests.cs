@@ -955,6 +955,318 @@ public class ShellTests
         Assert.True(r.Reactions.Sum(x => x.Fz) < 0.8 * q * a * a);
     }
 
+    /// <summary>
+    /// Modos de placa quadrada apoiada com malha de 24 × 24 (mais de 3000 graus de liberdade: autovalores por
+    /// iteração de subespaços) e massa consistente: ω_mn = π²·(m² + n²)/a²·√(D/ρt) (Leissa; Timoshenko, Vibration
+    /// Problems in Engineering). Os modos (1,2) e (2,1) têm a mesma frequência.
+    /// </summary>
+    [Fact]
+    public void Modos_de_placa_apoiada_com_malha_grande_e_massa_consistente()
+    {
+        const double a = 4, t = 0.05, e = 30e6, nu = 0.2, rho = 2.5;
+        const int divisions = 24;
+        var model = new StructuralModel();
+        var nodes = new Node[divisions + 1, divisions + 1];
+        var id = 0;
+        var mat = Isotropic(e, nu, rho);
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j <= divisions; j++)
+            {
+                nodes[i, j] = model.AddNode(++id, a * i / divisions, a * j / divisions, 0);
+                var alongY = i == 0 || i == divisions;
+                var alongX = j == 0 || j == divisions;
+                model.AddSupport(new Support(nodes[i, j], new[] { true, true, alongX || alongY, alongY, alongX, true }));
+            }
+        }
+
+        var shellId = 0;
+        for (var i = 0; i < divisions; i++)
+        {
+            for (var j = 0; j < divisions; j++)
+            {
+                model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1], t, mat));
+            }
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var modal = ModalAnalysis.Run(model, 4);
+        _out.WriteLine($"modos 24 × 24: {watch.ElapsedMilliseconds} ms; " + string.Join("; ", modal.Modes.Select(m => m.AngularFrequency.ToString("F2"))));
+
+        var d = e * t * t * t / (12 * (1 - nu * nu));
+        var unit = Math.PI * Math.PI / (a * a) * Math.Sqrt(d / (rho * t));
+        Near(2 * unit, modal.Modes[0].AngularFrequency, relative: 5e-3);
+        Near(5 * unit, modal.Modes[1].AngularFrequency, relative: 1e-2);
+        Near(5 * unit, modal.Modes[2].AngularFrequency, relative: 1e-2);
+        Near(8 * unit, modal.Modes[3].AngularFrequency, relative: 1.5e-2);
+        Near(rho * t * a * a, modal.TotalMass, relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Flambagem de placa quadrada apoiada comprimida numa direção: N_cr = k·π²·D/a² com k = 4 (Timoshenko e Gere,
+    /// Theory of Elastic Stability, cap. 9; é também o caso da ABNT NBR 8800:2008, Anexo F, para chapas apoiadas nas
+    /// quatro bordas). Com compressão igual nas duas direções, k = 2.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 4.0)]
+    [InlineData(true, 2.0)]
+    public void Flambagem_de_placa_apoiada(bool biaxial, double coefficient)
+    {
+        const int divisions = 16;
+        const double a = 2, t = 0.01, e = 200e6, nu = 0.3;
+        var (model, nodes, _) = Grid(Isotropic(e, nu), t, a, a, divisions, divisions);
+        var half = divisions / 2;
+        var lc = new LoadCase("compressão");
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j <= divisions; j++)
+            {
+                var edge = i == 0 || j == 0 || i == divisions || j == divisions;
+                // No plano: só o mínimo para tirar o corpo rígido (linhas de simetria), para a compressão ser uniforme.
+                model.AddSupport(new Support(nodes[i, j], new[] { i == half, j == half, edge, false, false, i == half && j == half }));
+                var share = 1.0 * a / divisions;
+                if (i == 0 || i == divisions)
+                {
+                    var tributary = share * (j == 0 || j == divisions ? 0.5 : 1.0);
+                    lc.Add(new NodalLoad(nodes[i, j], Fx: i == 0 ? tributary : -tributary));
+                }
+
+                if (biaxial && (j == 0 || j == divisions))
+                {
+                    var tributary = share * (i == 0 || i == divisions ? 0.5 : 1.0);
+                    lc.Add(new NodalLoad(nodes[i, j], Fy: j == 0 ? tributary : -tributary));
+                }
+            }
+        }
+
+        var r = BucklingAnalysis.Run(model, lc);
+
+        var d = e * t * t * t / (12 * (1 - nu * nu));
+        _out.WriteLine($"flambagem de placa, biaxial = {biaxial}: {r.Modes[0].Factor} (teórico {coefficient * Math.PI * Math.PI * d / (a * a)})");
+        Near(coefficient * Math.PI * Math.PI * d / (a * a), r.Modes[0].Factor, relative: 0.015);
+    }
+
+    /// <summary>
+    /// Flambagem no próprio plano: chapa de 10 × 1 engastada na base e comprimida no topo, impedida de sair do plano.
+    /// É a coluna de Euler engastada e livre, P_cr = π²·E·I/(4L²) com I = t·b³/12 (deformação por cortante menor que 1%).
+    /// </summary>
+    [Fact]
+    public void Flambagem_de_chapa_no_proprio_plano()
+    {
+        const double length = 10, width = 1, t = 0.05, e = 200e6;
+        var (model, nodes, _) = Grid(Isotropic(e, 0.0), t, length, width, 20, 2);
+        var lc = new LoadCase("P");
+        for (var i = 0; i <= 20; i++)
+        {
+            for (var j = 0; j <= 2; j++)
+            {
+                model.AddSupport(new Support(nodes[i, j], new[] { i == 0, i == 0, true, true, true, i == 0 }));
+            }
+        }
+
+        double[] share = { 0.25, 0.5, 0.25 };
+        for (var j = 0; j <= 2; j++)
+        {
+            lc.Add(new NodalLoad(nodes[20, j], Fx: -share[j]));
+        }
+
+        var r = BucklingAnalysis.Run(model, lc);
+
+        var euler = Math.PI * Math.PI * e * t * Math.Pow(width, 3) / 12 / (4 * length * length);
+        _out.WriteLine($"flambagem no plano: {r.Modes[0].Factor} (Euler {euler})");
+        Near(euler, r.Modes[0].Factor, relative: 0.02);
+    }
+
+    /// <summary>
+    /// P-Delta com cascas: o tirante do Exemplo 1-016 do SAP2000 (300 in, seção de 3 in × 3 in, carga de 0,002 kip/in
+    /// e tração de 20,25 kip) modelado como faixa de casca fina. Flecha no meio pela solução de Timoshenko: 0,54330 in
+    /// com a tração e 1,04167 in sem ela.
+    /// </summary>
+    [Fact]
+    public void PDelta_com_cascas_reproduz_o_tirante_do_exemplo_1_016()
+    {
+        const int divisions = 16;
+        var mat = new Material("1-016", 30000, 0, 15000);
+        var model = new StructuralModel();
+        var nodes = new Node[divisions + 1, 2];
+        var id = 0;
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j < 2; j++)
+            {
+                nodes[i, j] = model.AddNode(++id, 300.0 * i / divisions, 3.0 * j, 0);
+                // Flexão cilíndrica: sem deslocamento em Y nem giro em torno de X e de Z.
+                model.AddSupport(new Support(nodes[i, j], new[] { i == 0, true, i == 0 || i == divisions, true, false, true }));
+            }
+        }
+
+        var lc = new LoadCase("q + N");
+        var transverse = new LoadCase("q");
+        for (var i = 0; i < divisions; i++)
+        {
+            var shell = model.AddShell(new ShellElement(i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], nodes[i, 1], 3, mat) { ThinPlate = true });
+            lc.Add(new ShellPressure(shell, -0.002 / 3));
+            transverse.Add(new ShellPressure(shell, -0.002 / 3));
+        }
+
+        lc.Add(new NodalLoad(nodes[divisions, 0], Fx: 20.25 / 2)).Add(new NodalLoad(nodes[divisions, 1], Fx: 20.25 / 2));
+        var mid = nodes[divisions / 2, 0].Id;
+
+        Near(-1.04167, LinearStaticAnalysis.Run(model, transverse).Displacement(mid).Uz, relative: 8e-3);
+        var r = PDeltaAnalysis.Run(model, lc);
+        _out.WriteLine($"tirante em casca: {r.Displacement(mid).Uz}");
+        Near(-0.54330, r.Displacement(mid).Uz, relative: 8e-3);
+        // Placa fina com elementos alongados: o condicionamento deixa o resíduo em 2×10⁻⁷ da carga.
+        Assert.True(r.Equilibrium.IsSatisfied(1e-6));
+    }
+
+    /// <summary>
+    /// Temperatura em cascas (os casos dos exemplos 2-013 e 2-014 do SAP2000): variação uniforme e gradiente na
+    /// espessura, com a placa livre e com a placa totalmente impedida. Livre: alongamento α·ΔT·L sem esforços, ou
+    /// curvatura α·g sem momentos (w = −α·g·r²/2). Impedida: N = −E·α·ΔT·t/(1 − ν) e M = E·t³·α·g/(12(1 − ν)),
+    /// sem deslocamentos (Timoshenko e Woinowsky-Krieger, art. 14; Timoshenko e Goodier, cap. 13).
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void Temperatura_em_cascas(bool uniform, bool restrained)
+    {
+        const double a = 3, t = 0.1, e = 25e6, nu = 0.2, alpha = 1e-5, dt = 30, gradient = 200;
+        var mat = new Material("concreto", e, 0, e / (2 * (1 + nu)), alpha);
+        var (model, nodes, shells) = Grid(mat, t, a, a, 6, 6);
+        var lc = new LoadCase("temperatura");
+        foreach (var shell in shells)
+        {
+            lc.Add(uniform ? new ShellTemperature(shell, dt) : new ShellTemperature(shell, 0, gradient));
+        }
+
+        var center = nodes[3, 3];
+        foreach (var node in nodes)
+        {
+            if (restrained)
+            {
+                model.AddSupport(Support.Fixed(node));
+            }
+            else if (ReferenceEquals(node, center))
+            {
+                model.AddSupport(Support.Fixed(node));
+            }
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var corner = r.Displacement(nodes[6, 6].Id);
+        var f = r.Shell(shells[14].Id);
+        var scale = e * t * alpha * dt;
+        if (uniform && !restrained)
+        {
+            Near(alpha * dt * a / 2, corner.Ux, relative: 1e-9);
+            Near(alpha * dt * a / 2, corner.Uy, relative: 1e-9);
+            Near(0, f.Nx, absolute: 1e-8 * scale);
+        }
+        else if (uniform)
+        {
+            Near(-e * alpha * dt * t / (1 - nu), f.Nx, relative: 1e-9);
+            Near(-e * alpha * dt * t / (1 - nu), f.Ny, relative: 1e-9);
+            Near(0, corner.Ux, absolute: 1e-15);
+        }
+        else if (!restrained)
+        {
+            // Face de cima mais quente: a placa livre encurva com a concavidade para baixo.
+            var r2 = 2 * (a / 2) * (a / 2);
+            Near(-alpha * gradient * r2 / 2, corner.Uz, relative: 1e-6);
+            Near(0, f.Mx, absolute: 1e-7 * e * t * t * t * alpha * gradient);
+        }
+        else
+        {
+            var moment = e * t * t * t * alpha * gradient / (12 * (1 - nu));
+            Near(moment, Math.Abs(f.Mx), relative: 1e-9);
+            Near(f.Mx, f.My, relative: 1e-9);
+            // Face de cima quente e impedida de dilatar: comprimida em cima, tracionada embaixo (momento positivo).
+            Assert.True(f.Mx > 0);
+            Near(0, corner.Uz, absolute: 1e-15);
+        }
+
+        Assert.True(r.Equilibrium.IsSatisfied(1e-7));
+    }
+
+    /// <summary>
+    /// Placa ortotrópica apoiada com carga uniforme (o tema do Exemplo 2-015 do SAP2000): solução de Navier
+    /// (Timoshenko e Woinowsky-Krieger, arts. 85 e 86): w = (16q/π⁶)·Σ sen·sen / (m·n·(Dx·m⁴/a⁴ + 2H·m²n²/(a²b²) +
+    /// Dy·n⁴/b⁴)), com Dx = E1·t³/(12(1 − ν12·ν21)), Dy idem com E2, H = ν12·Dy + 2·G12·t³/12. Com E1 = E2 e
+    /// G12 = E/(2(1 + ν)) o elemento ortotrópico reproduz o isotrópico.
+    /// </summary>
+    [Fact]
+    public void Placa_ortotropica_apoiada()
+    {
+        const int nx = 20, ny = 16;
+        const double a = 5, b = 4, t = 0.12, q = 8;
+        var ortho = new OrthotropicMaterial(E1: 30e6, E2: 10e6, Nu12: 0.25, G12: 5e6, G13: 5e6, G23: 4e6);
+        var mat = Isotropic(30e6, 0.2);
+
+        double Solve(OrthotropicMaterial? material)
+        {
+            var model = new StructuralModel();
+            var nodes = new Node[nx + 1, ny + 1];
+            var id = 0;
+            for (var i = 0; i <= nx; i++)
+            {
+                for (var j = 0; j <= ny; j++)
+                {
+                    nodes[i, j] = model.AddNode(++id, a * i / nx, b * j / ny, 0);
+                    var alongY = i == 0 || i == nx;
+                    var alongX = j == 0 || j == ny;
+                    model.AddSupport(new Support(nodes[i, j], new[] { true, true, alongX || alongY, alongY, alongX, true }));
+                }
+            }
+
+            var lc = new LoadCase("q");
+            var shellId = 0;
+            for (var i = 0; i < nx; i++)
+            {
+                for (var j = 0; j < ny; j++)
+                {
+                    var shell = model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1], t, mat)
+                    {
+                        ThinPlate = true, Orthotropy = material,
+                    });
+                    lc.Add(new ShellPressure(shell, -q));
+                }
+            }
+
+            return -LinearStaticAnalysis.Run(model, lc).Displacement(nodes[nx / 2, ny / 2].Id).Uz;
+        }
+
+        double Navier(double dx, double dy, double h)
+        {
+            var sum = 0.0;
+            for (var m = 1; m < 200; m += 2)
+            {
+                for (var n = 1; n < 200; n += 2)
+                {
+                    sum += Math.Sin(m * Math.PI / 2) * Math.Sin(n * Math.PI / 2)
+                        / (m * n * (dx * Math.Pow(m / a, 4) + 2 * h * Math.Pow(m * n / (a * b), 2) + dy * Math.Pow(n / b, 4)));
+                }
+            }
+
+            return 16 * q / Math.Pow(Math.PI, 6) * sum;
+        }
+
+        var bend = t * t * t / 12;
+        var denominator = 1 - ortho.Nu12 * ortho.Nu12 * ortho.E2 / ortho.E1;
+        var dy = ortho.E2 * bend / denominator;
+        var expected = Navier(ortho.E1 * bend / denominator, dy, ortho.Nu12 * dy + 2 * ortho.G12 * bend);
+        var w = Solve(ortho);
+        _out.WriteLine($"placa ortotrópica: {w} (Navier {expected})");
+        Near(expected, w, relative: 5e-3);
+
+        // Mesmo elemento com constantes isotrópicas: igual ao material isotrópico.
+        var same = new OrthotropicMaterial(30e6, 30e6, 0.2, 30e6 / 2.4, 30e6 / 2.4, 30e6 / 2.4);
+        Near(Solve(null), Solve(same), relative: 1e-9);
+    }
+
     /// <summary>Malha retangular no plano XY, com origem em (0, 0, 0).</summary>
     private static (StructuralModel Model, Node[,] Nodes, List<ShellElement> Shells) Grid(
         Material mat, double thickness, double lx, double ly, int nx, int ny)

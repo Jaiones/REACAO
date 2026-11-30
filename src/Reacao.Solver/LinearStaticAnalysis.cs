@@ -115,6 +115,9 @@ public static class LinearStaticAnalysis
         /// <summary>Base elástica de um só lado: trechos em contato por barra (nulo = todos).</summary>
         public IReadOnlyDictionary<int, bool[]>? FoundationContact { get; init; }
 
+        /// <summary>Esforços de membrana (Nx, Ny, Nxy locais) de cada casca para a rigidez geométrica.</summary>
+        public IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? ShellMembrane { get; init; }
+
         /// <summary>Ligações de extremidade que substituem as do modelo nesta resolução (rótulas plásticas).</summary>
         public IReadOnlyDictionary<int, (EndConnection Start, EndConnection End)>? Connections { get; init; }
 
@@ -237,7 +240,8 @@ public static class LinearStaticAnalysis
         var nDof = DofPerNode * nodes.Count;
         var k = new SparseMatrix(nDof);
         var f = new double[nDof];
-        var wantsExtra = options.Mass is not null || (options.SeparateGeometric && options.AxialForces is not null);
+        var wantsExtra = options.Mass is not null
+            || (options.SeparateGeometric && (options.AxialForces is not null || options.ShellMembrane is not null));
         var extra = wantsExtra ? new SparseMatrix(nDof) : null;
         var totalMass = 0.0;
         var geometric = new Dictionary<int, double[,]>();
@@ -395,6 +399,7 @@ public static class LinearStaticAnalysis
         var shellData = new Dictionary<int, (IShellMatrices Matrices, int[] Map)>();
         var shellLoads = new List<(Node Node, double[] Force, double[] Moment)>();
         var shellFoundations = new List<(ShellElement Shell, double[,] Matrix, double[] Normal)>();
+        var shellGeometric = new List<(ShellElement Shell, double[,] Matrix)>();
         foreach (var shell in model.Shells)
         {
             IShellMatrices matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
@@ -432,6 +437,34 @@ public static class LinearStaticAnalysis
                 shellFoundations.Add((shell, foundationMatrix, normal));
             }
 
+            if (options.ShellMembrane is not null && options.ShellMembrane.TryGetValue(shell.Id, out var membrane))
+            {
+                // Rigidez geométrica da casca: o mesmo coeficiente nas três translações (não depende dos eixos).
+                var g = matrices.GeometricIntegrals(membrane.Nx, membrane.Ny, membrane.Nxy);
+                for (var i = 0; i < count; i++)
+                {
+                    for (var j = 0; j < count; j++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            if (options.SeparateGeometric)
+                            {
+                                extra![map[DofPerNode * i + c], map[DofPerNode * j + c]] += g[i, j];
+                            }
+                            else
+                            {
+                                ke[DofPerNode * i + c, DofPerNode * j + c] += g[i, j];
+                            }
+                        }
+                    }
+                }
+
+                if (!options.SeparateGeometric)
+                {
+                    shellGeometric.Add((shell, g));
+                }
+            }
+
             var fe = new double[size];
             void AddLoad(double[] direction, double value)
             {
@@ -445,6 +478,28 @@ public static class LinearStaticAnalysis
             if (loadCase.IncludeSelfWeight && shell.Material.UnitWeight > 0)
             {
                 AddLoad(new[] { 0.0, 0.0, -1.0 }, shell.Material.UnitWeight * shell.Thickness);
+            }
+
+            double thermalStrain = 0, thermalCurvature = 0;
+            foreach (var temperature in loadCase.ShellTemperatures.Where(x => ReferenceEquals(x.Shell, shell)))
+            {
+                if (shell.Material.ThermalExpansion <= 0)
+                {
+                    notes.Add($"A carga de temperatura na casca {shell.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.");
+                    continue;
+                }
+
+                thermalStrain += shell.Material.ThermalExpansion * temperature.Uniform;
+                thermalCurvature += shell.Material.ThermalExpansion * temperature.Gradient;
+            }
+
+            if (thermalStrain != 0 || thermalCurvature != 0)
+            {
+                var thermal = matrices.ThermalLoad(thermalStrain, thermalCurvature);
+                for (var i = 0; i < size; i++)
+                {
+                    fe[i] += thermal[i];
+                }
             }
 
             foreach (var pressure in loadCase.ShellPressures.Where(p => ReferenceEquals(p.Shell, shell)))
@@ -475,16 +530,36 @@ public static class LinearStaticAnalysis
 
             if (extra is not null && options.Mass is not null && shell.Material.MassDensity > 0)
             {
-                var nodal = shell.Material.MassDensity * shell.Thickness * shell.Area / count;
-                for (var i = 0; i < count; i++)
+                var perArea = shell.Material.MassDensity * shell.Thickness;
+                if (options.Mass == MassFormulation.Lumped)
                 {
-                    for (var c = 0; c < 3; c++)
+                    var nodal = perArea * shell.Area / count;
+                    for (var i = 0; i < count; i++)
                     {
-                        extra[map[DofPerNode * i + c], map[DofPerNode * i + c]] += nodal;
+                        for (var c = 0; c < 3; c++)
+                        {
+                            extra[map[DofPerNode * i + c], map[DofPerNode * i + c]] += nodal;
+                        }
+                    }
+                }
+                else
+                {
+                    // Massa consistente: ρ·t·∫NᵢNⱼ nas translações e ρ·t³/12·∫NᵢNⱼ nas rotações (inércia de rotação).
+                    var integrals = matrices.ShapeIntegrals();
+                    var rotary = perArea * shell.Thickness * shell.Thickness / 12;
+                    for (var i = 0; i < count; i++)
+                    {
+                        for (var j = 0; j < count; j++)
+                        {
+                            for (var c = 0; c < DofPerNode; c++)
+                            {
+                                extra[map[DofPerNode * i + c], map[DofPerNode * j + c]] += (c < 3 ? perArea : rotary) * integrals[i, j];
+                            }
+                        }
                     }
                 }
 
-                totalMass += count * nodal;
+                totalMass += perArea * shell.Area;
             }
 
             shellData[shell.Id] = (matrices, map);
@@ -871,6 +946,28 @@ public static class LinearStaticAnalysis
             });
 
         var appliedAcc = AppliedResultant(model, loadCase, ignoredMoment);
+        // 2ª ordem nas cascas: as forças da parcela geométrica têm resultante nula e momento N·Δ, que entra na
+        // conferência de equilíbrio como momento de 2ª ordem das cargas (como nas barras).
+        foreach (var (shell, g) in shellGeometric)
+        {
+            var count = shell.Nodes.Count;
+            for (var i = 0; i < count; i++)
+            {
+                var force = new double[3];
+                for (var j = 0; j < count; j++)
+                {
+                    var o = DofPerNode * index[shell.Nodes[j].Id];
+                    for (var c = 0; c < 3; c++)
+                    {
+                        force[c] -= g[i, j] * u[o + c];
+                    }
+                }
+
+                var n = shell.Nodes[i];
+                appliedAcc.AddForce(new Vector3(n.X, n.Y, n.Z), force);
+            }
+        }
+
         // Reação da base elástica das cascas: −k·w nos nós, na direção normal.
         foreach (var (shell, matrix, normal) in shellFoundations)
         {

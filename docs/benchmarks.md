@@ -177,6 +177,17 @@ Outros exemplos do manual antigo:
 | 18, carga a um quarto do vão | Deslocamento lateral, rotações, momentos | 1,893; 0,1013; 0,0367; 2544,9; 6088,6; 4456,9 | Deslocamento e rotações dentro de 1%; momentos dentro de 2,5% |
 | Placa apoiada sobre base elástica, 20 × 20 | Flecha no centro pela série de Navier | 2,901 mm | 2,916 mm (+0,5%) |
 
+Etapas seguintes das cascas:
+
+| Teste | Referência | Reação |
+| --- | --- | --- |
+| Temperatura uniforme e gradiente, placa livre e placa impedida | α·ΔT·L sem esforços; N = −E·α·ΔT·t/(1 − ν); curvatura α·g sem momentos; M = E·t³·α·g/(12(1 − ν)) | Exatos |
+| Flambagem de placa quadrada apoiada, 16 × 16, compressão numa e nas duas direções | k·π²·D/a² com k = 4 e k = 2 (Timoshenko e Gere) | +0,5% |
+| Flambagem de chapa no próprio plano (coluna engastada e livre) | π²·E·I/(4L²) | −0,5% |
+| P-Delta com cascas: tirante do Exemplo 1-016 em faixa de casca | 0,54330 in (Timoshenko) | 0,5416 in (−0,3%) |
+| Modos de placa apoiada, 24 × 24, massa consistente, iteração de subespaços | ω_mn = π²(m² + n²)/a²·√(D/ρt) | Dentro de 0,5% no 1º e de 1,5% até o 4º |
+| Placa ortotrópica apoiada, 20 × 16 | Série de Navier (Timoshenko e Woinowsky-Krieger, arts. 85 e 86) | −0,1% |
+
 Nota sobre o Exemplo 10: o manual imprime 0,00321 (teórico) e 0,00233 (casca do SAP2000), dez vezes menores que o valor de MacNeal e Harder; a torção de Saint-Venant da seção dá 0,0341. A razão entre o programa e o teórico no manual é 73%; no Reação, 94% com a mesma malha.
 
 Nota sobre o Exemplo 15: o manual não dá o coeficiente de Poisson. Com ν = 0,3 o Reação fica 1% a 4% acima da solução de placa fina de Leissa em todos os modos. Os períodos do SAP2000 no manual (0,01787; 0,00654; 0,00288; 0,00228; 0,00190) coincidem com os do Reação no 3º e no 4º modo e diferem 3% no 1º e 8% no 2º; no 2º modo o valor do manual fica 6% abaixo do de Leissa.

@@ -127,6 +127,7 @@ public sealed class LoadCase
     private readonly List<MemberTemperatureLoad> _temperatureLoads = new();
     private readonly List<MemberElongation> _elongations = new();
     private readonly List<ShellPressure> _shellPressures = new();
+    private readonly List<ShellTemperature> _shellTemperatures = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
     {
@@ -149,6 +150,7 @@ public sealed class LoadCase
     public IReadOnlyList<MemberTemperatureLoad> TemperatureLoads => _temperatureLoads;
     public IReadOnlyList<MemberElongation> Elongations => _elongations;
     public IReadOnlyList<ShellPressure> ShellPressures => _shellPressures;
+    public IReadOnlyList<ShellTemperature> ShellTemperatures => _shellTemperatures;
 
     public LoadCase Add(NodalLoad load)
     {
@@ -199,6 +201,12 @@ public sealed class LoadCase
     public LoadCase Add(MemberElongation elongation)
     {
         _elongations.Add(elongation);
+        return this;
+    }
+
+    public LoadCase Add(ShellTemperature temperature)
+    {
+        _shellTemperatures.Add(temperature);
         return this;
     }
 

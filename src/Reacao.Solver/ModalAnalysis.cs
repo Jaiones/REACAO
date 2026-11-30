@@ -89,21 +89,38 @@ public static class ModalAnalysis
             },
             out var snapshot);
 
-        var mass = snapshot.ReducedExtra!;
         if (snapshot.TotalMass <= 0)
         {
             throw new InvalidOperationException(
                 "O modelo não tem massa: informe a massa específica dos materiais ou massas nos nós.");
         }
 
-        var chol = Cholesky.TryFactor(snapshot.ReducedStiffness, out _)
+        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _)
             ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.");
-        var (values, vectors) = GeneralizedEigen.Solve(chol, mass);
+        var sparseMass = snapshot.Extra!;
+        (double[] Values, double[][] Vectors)? subspace = snapshot.Independent.Length >= GeneralizedEigen.SubspaceFrom
+            ? GeneralizedEigen.SolveLargest(chol, sparseMass, 1.0, modes)
+            : null;
+        var (values, vectors) = subspace ?? GeneralizedEigen.Solve(chol, snapshot.ReducedExtra!);
+        double[] MassTimes(double[] v)
+        {
+            var product = new double[v.Length];
+            for (var i = 0; i < v.Length; i++)
+            {
+                foreach (var (column, value) in sparseMass.Row(i))
+                {
+                    product[i] += value * v[column];
+                }
+            }
+
+            return product;
+        }
+
         var threshold = 1e-13 * values[0];
         var result = new List<VibrationMode>();
         var nq = values.Length;
         var influence = Enumerable.Range(0, 3).Select(snapshot.Influence).ToArray();
-        var massInfluence = influence.Select(r => Product(mass, r)).ToArray();
+        var massInfluence = influence.Select(MassTimes).ToArray();
         var directional = Enumerable.Range(0, 3).Select(d => Dot(influence[d], massInfluence[d])).ToArray();
         for (var e = 0; e < values.Length && result.Count < modes; e++)
         {

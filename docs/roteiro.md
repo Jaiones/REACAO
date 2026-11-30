@@ -58,9 +58,11 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Cascas: elemento triangular (CST + MITC3)
 - [x] Cascas: base elástica de Winkler por área
 - [x] Manual antigo do SAP2000: exemplos 10, 14, 15 e 18
-- [ ] Cascas, próximas etapas: temperatura, flambagem, massa consistente, ortotropia (lista na ADR 0007)
+- [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
+- [ ] Cascas, o que falta: tensões nas faces, cargas dentro do elemento, viga excêntrica, malha automática (lista na ADR 0007)
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
 - [x] Armazenamento esparso da montagem e da redução
-- [ ] Autovalores e integração no tempo para modelos grandes (hoje em matriz cheia)
+- [x] Autovalores para modelos grandes (iteração de subespaços)
+- [ ] Histórico direto e análise harmônica para modelos grandes (hoje em matriz cheia)
 - [ ] Arquivo .reacao (JSON versionado)
 - [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)

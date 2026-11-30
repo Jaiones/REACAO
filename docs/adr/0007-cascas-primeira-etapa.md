@@ -22,20 +22,29 @@
 
 Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), placa quadrada apoiada e engastada, viga reta e cobertura de Scordelis-Lo de MacNeal e Harder, frequência de placa apoiada e laje sobre vigas.
 
-## O que falta (próximas etapas, na ordem proposta)
+## Etapas seguintes já feitas
 
-1. (Feito: quadrilátero empenado, viga torcida, casca hemisférica e elemento triangular de três nós, com membrana de deformação constante e flexão MITC3 de Lee e Bathe, 2004. O triângulo passa nos dois testes da malha; em placa extremamente fina fica 2% abaixo na apoiada e 6,5% na engastada com 16 × 16, por isso serve para fechar malhas e o quadrilátero continua sendo o elemento principal.)
-2. Tensões nas faces e reações de borda por comprimento. (Feito: esforços nos nós.)
-3. Cargas: temperatura uniforme e gradiente (2-013, 2-014), pressão hidrostática, carga linear e concentrada dentro do elemento.
-4. Material ortotrópico (2-015), espessuras diferentes para membrana e flexão. (Feito: base elástica de Winkler por área, que age nos dois sentidos.)
-5. Rigidez geométrica da casca: flambagem (2-016, 2-017) e P-Delta.
-6. Massa consistente e modos de placa em balanço (2-008).
-7. Ligação barra–casca com excentricidade (viga abaixo da laje) e malha automática de painéis.
-8. Grandes deslocamentos (2-018, 2-019) e protensão em área (2-020).
+- Quadrilátero empenado, elemento triangular (CST + MITC3), esforços recuperados nos nós.
+- Base elástica de Winkler por área.
+- Temperatura uniforme e gradiente na espessura (material isotrópico).
+- Rigidez geométrica da casca: flambagem de placas e de chapas no próprio plano, e P-Delta. Os esforços de membrana são tomados no centro de cada elemento.
+- Massa consistente (translações e inércia de rotação), além da concentrada.
+- Material ortotrópico no quadrilátero, com as direções principais nos eixos locais do elemento.
+- Autovalores por iteração de subespaços a partir de 600 incógnitas (modal e flambagem).
+
+## O que falta
+
+1. Tensões nas faces e reações de borda por comprimento.
+2. Pressão hidrostática e carga linear ou concentrada dentro do elemento; hoje a pressão é constante por elemento.
+3. Ortotropia com ângulo qualquer em relação aos eixos locais, no triângulo e com temperatura; espessuras diferentes para membrana e flexão.
+4. Base elástica de casca que descola (hoje age nos dois sentidos).
+5. Ligação barra–casca com excentricidade (viga abaixo da laje) e malha automática de painéis.
+6. Grandes deslocamentos e protensão em área (exemplos 2-018 a 2-020 do SAP2000).
+7. Esforço de membrana das cascas na rigidez da análise modal, harmônica e de histórico no tempo (hoje só o das barras entra).
 
 ## Limites conhecidos
 
 - **Enunciados do SAP2000:** o manual novo traz só o índice do grupo de cascas (2-001 a 2-020). O manual antigo do SAP2000 (20 exemplos, na pasta Manuais) traz os problemas de MacNeal e Harder com os valores teóricos e os do próprio programa, e confirmou as referências usadas nos testes. Dele foram reproduzidos também a placa 2 × 10 (Exemplo 14), a torção da viga reta (Exemplo 10), a placa em balanço com cinco modos (Exemplo 15) e o pórtico com P-Delta (Exemplo 18). Os Exemplos 7 e 8 (treliça plana e edifício 3D) não têm resultado de comparação no manual ("sample only") e ficaram fora; o 19 e o 20 são de elementos não lineares de ligação (choque e isolador de pêndulo), que o Reação não tem. Os exemplos 2-008 a 2-020 do manual novo continuam sem enunciado.
 - **Elemento plano:** nós fora do plano médio geram aviso (`CASCA_EMPENADA`) e perda de precisão.
-- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). Em seguida a montagem e a redução passaram a ser esparsas: uma malha de 60 × 60 (22 326 graus de liberdade) resolve em 2 s. As análises de autovalores, de histórico direto e harmônica ainda convertem para matriz cheia e continuam limitadas a alguns milhares de graus de liberdade.
+- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). Em seguida a montagem e a redução passaram a ser esparsas: uma malha de 60 × 60 (22 326 graus de liberdade) resolve em 2 s. A análise modal e a de flambagem passaram depois a usar iteração de subespaços com as matrizes esparsas (placa de 24 × 24 com quatro modos em 0,4 s). O histórico direto e a análise harmônica ainda convertem para matriz cheia.
 - **Viga curva de MacNeal e Harder:** com a malha do artigo (seis trapézios) o elemento fica 12% abaixo no plano e 7% fora do plano. No plano converge com refinamento; fora do plano a seção é quase quadrada e a torção só melhora com vários elementos na largura (3% abaixo com 24 × 4).

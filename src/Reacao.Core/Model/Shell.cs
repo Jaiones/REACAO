@@ -46,6 +46,12 @@ public sealed class ShellElement
     /// </summary>
     public double FoundationModulus { get; init; }
 
+    /// <summary>
+    /// Material ortotrópico, com as direções principais nos eixos x e y locais do elemento. Quando definido,
+    /// substitui E e G do material (que continua valendo para peso, massa e dilatação). Só no quadrilátero.
+    /// </summary>
+    public OrthotropicMaterial? Orthotropy { get; init; }
+
     /// <summary>Coeficiente de Poisson do material isotrópico.</summary>
     public double PoissonRatio => Material.ElasticModulus / (2 * Material.ShearModulus) - 1;
 
@@ -76,6 +82,12 @@ public sealed class ShellElement
     }
 }
 
+/// <summary>
+/// Constantes de um material ortotrópico em estado plano: módulos nas direções x e y locais, coeficiente de Poisson
+/// ν12 (deformação em y por tensão em x), módulo de cisalhamento no plano e os dois transversais.
+/// </summary>
+public sealed record OrthotropicMaterial(double E1, double E2, double Nu12, double G12, double G13, double G23);
+
 /// <summary>Direção de uma carga distribuída por área num elemento de casca.</summary>
 public enum ShellLoadDirection
 {
@@ -85,6 +97,13 @@ public enum ShellLoadDirection
     GlobalY,
     GlobalZ,
 }
+
+/// <summary>
+/// Variação de temperatura num elemento de casca: <paramref name="Uniform"/> é a variação média (positiva = aquece)
+/// e <paramref name="Gradient"/> é a variação por unidade de espessura (positiva = face +z mais quente).
+/// Exige o coeficiente de dilatação térmica no material.
+/// </summary>
+public sealed record ShellTemperature(ShellElement Shell, double Uniform, double Gradient = 0.0);
 
 /// <summary>Carga uniforme por unidade de área num elemento de casca.</summary>
 public sealed record ShellPressure(ShellElement Shell, double Value, ShellLoadDirection Direction = ShellLoadDirection.LocalZ);

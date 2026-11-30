@@ -111,3 +111,6 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Cargas móveis: forças do veículo positivas para baixo; a linha de influência é da grandeza escolhida, com o sinal dela.
 - Base elástica de um só lado: `BelowOnly` (base do lado −z local) ou `AboveOnly`; vale para a rigidez em z e torna o caso não linear.
 - Casca: nós em sequência ao redor do elemento; x local do nó 1 para o nó 2, z normal (regra da mão direita), y = z × x. Esforços por unidade de comprimento no centro do elemento; momento positivo traciona a face −z. Carga por área positiva no sentido do eixo escolhido.
+- Temperatura em casca: variação média positiva = aquece; gradiente por unidade de espessura positivo = face +z mais quente.
+- Casca ortotrópica: direções principais nos eixos x e y locais do elemento (x do nó 1 para o nó 2).
+- Flambagem e P-Delta com cascas: usam os esforços de membrana do centro de cada elemento.

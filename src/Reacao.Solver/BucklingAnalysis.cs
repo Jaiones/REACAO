@@ -16,8 +16,9 @@ public sealed record BucklingResult(string LoadCaseName, IReadOnlyList<BucklingM
 /// seção 14.5 (eqs. 14.5-2 a 14.5-5); Timoshenko e Gere, Theory of Elastic Stability.
 /// </summary>
 /// <remarks>
-/// Só o esforço normal das barras entra na rigidez geométrica (flambagem por flexão; não cobre a flambagem lateral
-/// com torção). É a flambagem clássica: ignora as deformações anteriores à flambagem e as imperfeições, por isso a
+/// Entram na rigidez geométrica o esforço normal das barras (flambagem por flexão; não cobre a flambagem lateral
+/// com torção das barras) e os esforços de membrana das cascas, tomados no centro de cada elemento (flambagem de
+/// placas e de chapas no próprio plano). É a flambagem clássica: ignora as deformações anteriores à flambagem e as imperfeições, por isso a
 /// carga calculada é um limite superior e não substitui a verificação da norma. Discretize as barras comprimidas em
 /// duas ou mais para a carga crítica convergir.
 /// </remarks>
@@ -36,33 +37,49 @@ public static class BucklingAnalysis
         LinearStaticAnalysis.RunOnce(
             model,
             loadCase,
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, SeparateGeometric = true },
+            new LinearStaticAnalysis.SolveOptions
+            {
+                AxialForces = axial, SeparateGeometric = true, ShellMembrane = PDeltaAnalysis.ShellMembrane(model, linear),
+            },
             out var snapshot);
 
         var notes = linear.Notes.ToList();
         var result = new List<BucklingMode>();
-        var kg = snapshot.ReducedExtra;
         var n = snapshot.Independent.Length;
-        if (kg is null || n == 0)
+        if (snapshot.Extra is null || n == 0)
         {
-            notes.Add("Nenhuma barra tem esforço normal neste caso de carga: não há flambagem a calcular.");
+            notes.Add("Nenhuma barra ou casca tem esforço de membrana neste caso de carga: não há flambagem a calcular.");
             return new BucklingResult(loadCase.Name, result, notes);
         }
 
-        var negative = new double[n, n];
-        for (var i = 0; i < n; i++)
+        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _)
+            ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.");
+        (double[] Values, double[][] Vectors)? subspace = n >= GeneralizedEigen.SubspaceFrom
+            ? GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, modes)
+            : null;
+        double[] values;
+        double[][] vectors;
+        if (subspace is { } found)
         {
-            for (var j = 0; j < n; j++)
+            (values, vectors) = found;
+        }
+        else
+        {
+            var kg = snapshot.ReducedExtra!;
+            var negative = new double[n, n];
+            for (var i = 0; i < n; i++)
             {
-                negative[i, j] = -kg[i, j];
+                for (var j = 0; j < n; j++)
+                {
+                    negative[i, j] = -kg[i, j];
+                }
             }
+
+            (values, vectors) = GeneralizedEigen.Solve(chol, negative);
         }
 
-        var chol = Cholesky.TryFactor(snapshot.ReducedStiffness, out _)
-            ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.");
-        var (values, vectors) = GeneralizedEigen.Solve(chol, negative);
         var threshold = 1e-12 * Math.Max(Math.Abs(values[0]), Math.Abs(values[^1]));
-        for (var e = 0; e < n && result.Count < modes; e++)
+        for (var e = 0; e < values.Length && result.Count < modes; e++)
         {
             if (values[e] <= threshold)
             {
