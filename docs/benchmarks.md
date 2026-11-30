@@ -7,6 +7,9 @@ Cada teste automático compara o Reação com uma solução conhecida. Livros e 
 | Teste | Fonte | O que confere |
 | --- | --- | --- |
 | Treliça plana de dois membros | Hibbeler, 8ª ed., Exemplo 14.3, p. 414–415 | Deslocamentos, esforços nas barras, reações |
+| Viga com balanço | Hibbeler, 8ª ed., Exemplo 15.1, p. 435–436 | Rotações, flecha na ponta e reações |
+| Viga composta com pino interno | Hibbeler, 8ª ed., Exemplo 15.2, p. 437–438 | Flecha do pino, rotações e cortante em função de M0, L e EI |
+| Viga de dois vãos com recalque do apoio central | Hibbeler, 8ª ed., Exemplo 15.3, p. 438–439 | Rotações nas pontas e as três reações |
 | Viga contínua | Hibbeler, 8ª ed., Exemplo 15.4, p. 440–441 | Rotações em B e C, momento de 108 kN·m em A |
 | Viga com apoio deslizante | Hibbeler, 8ª ed., Exemplo 15.5, p. 441–443 | Flechas, rotação, reações em função de P e EI |
 | Pórtico de dois membros | Hibbeler, 8ª ed., Exemplo 16.1, p. 451–453 | Cinco deslocamentos e quatro reações |
@@ -55,18 +58,52 @@ Fonte: COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and
 | Exemplo | Estrutura | O que confere | Resultado |
 | --- | --- | --- | --- |
 | 1-001 | Pórtico isostático de três barras, sete carregamentos (peso próprio, distribuídas globais, locais, projetada, trapezoidais, concentradas, força e momento nodais) | Um deslocamento por caso | Os sete iguais |
-| 1-002 | Balanço sob temperatura uniforme e gradiente | Deslocamentos livres e reações com a ponta impedida | Iguais (o caso de temperatura variável ao longo do eixo não existe no Reação) |
+| 1-002 | Balanço sob temperatura uniforme e gradiente | Deslocamentos livres e reações com a ponta impedida | Iguais, inclusive o caso de temperatura variando ao longo do eixo |
 | 1-003 | Eixo com torque distribuído uniforme e triangular e torques concentrados | Reação e dois giros por caso | Iguais |
 | 1-004 | Balanço em W12X106 com a seção girada 30° | Uy e Uz na ponta, três carregamentos | Iguais |
 | 1-005 | Pórtico com seis condições no apoio: recalque, mola com recalque, giro imposto, mola de rotação com giro, rolo inclinado, rolo inclinado com recalque | Reações e giro | Os seis iguais |
+| 1-006 | Balanço de seção variável em quatro trechos (variação linear, parabólica e cúbica da inércia) | Momento do peso próprio e seis deslocamentos da ponta | Iguais (5 algarismos) |
 | 1-007 | Liberação de cortante, de normal e de momento | Reações no engaste | Iguais |
 | 1-008 | Balanço com engaste parcial (molas de rotação e de cortante) | Flecha com flexão e cortante | Igual |
 | 1-010 | Balanço com trecho rígido de 0%, 50% e 100% | Flecha na ponta | Iguais |
 | 1-011 | Barra lançada fora do eixo dos nós (ponto de inserção) | Momentos no engaste e na barra, carga no nó e no eixo | Iguais |
+| 1-012 | Pórtico contraventado com diagonal sem compressão ou sem tração | Deslocamento do topo e reações, três modelos | Iguais |
 | 1-013 | Viga biapoiada sobre base elástica (Timoshenko, 1956) | Flecha e momento no meio | Iguais, com duas barras (o SAP2000 precisa de 100 elementos por barra) |
+| 1-014 | Balanço: cinco primeiros modos de flexão | Períodos, seis discretizações | Iguais aos do SAP2000 com massa concentrada; com massa consistente e 10 barras, dentro de 0,04% da solução de Clough e Penzien |
+| 1-016 | Tirante com carga transversal (P-Delta) | Flecha e momento no meio, três discretizações | Iguais aos do SAP2000 em cada malha; com 32 barras, iguais a Timoshenko |
+| 1-017 | Corda tracionada (modal com rigidez do caso de tração) | Três frequências | Iguais aos do SAP2000 com 10 elementos; dentro de 0,03% da teoria da corda |
 | 1-018 | Pórtico com deformação de flexão, cortante e normal | Flecha com tudo e só com flexão | Iguais |
+| 1-019 | Flambagem de pórtico de bases rotuladas | Carga crítica, três discretizações | Iguais aos do SAP2000; 280,19 kip de Timoshenko e Gere com 4 barras por peça |
+| 1-021 | Pórtico de Bathe e Wilson, 10 vãos e 9 andares | Três primeiros autovalores | Iguais (6 algarismos) |
 
-Exemplos do grupo que ficam fora do alcance atual: 1-006 (seção variável), 1-009 (protensão), 1-012 (barras só de tração ou só de compressão), 1-014 em diante (dinâmica, flambagem, P-Delta, grandes deslocamentos, cargas móveis).
+Nota sobre o Exemplo 1-019: o enunciado imprime E = 29 900 ksi, mas o cálculo manual do próprio exemplo (e o resultado de 280,19 kip) usa E = 29 000 ksi. O teste usa 29 000.
+
+Exemplos do grupo que continuam fora do alcance, cada um com o módulo em que entra:
+
+| Exemplo | Assunto | Por que ainda não | Onde entra |
+| --- | --- | --- | --- |
+| 1-009 | Protensão com cabo e perdas | Precisa do traçado do cabo, das perdas e das cargas equivalentes; é assunto do concreto protendido | Trilha de concreto |
+| 1-015 | Carregamento harmônico em regime permanente | Análise no domínio da frequência com amortecimento | v0.7 (dinâmica) |
+| 1-020, 1-022, 1-024, 1-025 | Espectro de resposta e histórico no tempo | Precisam de combinação modal, amortecimento e integração no tempo; a análise modal que eles usam já existe | v0.7 (dinâmica) |
+| 1-023 | Autovalores de pórtico espacial (ASME) | Dados da figura ilegíveis no PDF do acervo | Quando houver o enunciado completo |
+| 1-026 | Rótulas plásticas | Não linearidade do material | Depois da v1.0 |
+| 1-027 | Construção em etapas | Sequência de montagem com mudança de modelo | Depois da v1.0 |
+| 1-028, 1-029 | Grandes deslocamentos | Equilíbrio na geometria atualizada (o P-Delta do Reação vale para deslocamentos pequenos) | Depois da v1.0 |
+| 1-030 | Cargas móveis | Linhas de influência e envoltórias | Módulo de pontes (fora do roteiro atual) |
+
+## Estabilidade e dinâmica: exemplos de livro e soluções fechadas
+
+| Teste | Fonte | O que confere | Resultado |
+| --- | --- | --- | --- |
+| Coluna engastada e livre com um elemento | Cook, Malkus e Plesha, 3ª ed., exemplo "Classical Linear Buckling", p. 443–444 (eqs. 14.5-8 a 14.5-10) | λcr = 2,4860·EI/L² e forma do modo | Iguais |
+| Coeficientes de flambagem de barras isoladas | ABNT NBR 8800:2008, Anexo E, Tabela E.1, casos (a) a (f), valores teóricos de K | K a partir da carga crítica, com 8 barras | Dentro de 0,05% (caso b: 0,699 contra 0,7 da tabela) |
+| Viga-coluna com carga uniforme e compressão de 60% da carga de Euler | Timoshenko e Gere, Theory of Elastic Stability, cap. 1 (solução fechada) | Flecha e momento no meio; recusa acima da carga crítica | Dentro de 0,01% com 16 barras |
+| Vibração axial de barra engastada | Logan, 4ª ed., Exemplo 16.3, p. 665–668 | λ = (2 ∓ √2)·μ com massa concentrada, 0,648μ com massa consistente, forma do 1º modo | Iguais |
+| Viga biengastada | Logan, 4ª ed., Exemplo 16.5, p. 675–678 | ω = 4,90 (dois elementos, massa concentrada) e 5,59 (exato) vezes √(EI/Aρ)/L² | Iguais |
+| Balanço | Logan, 4ª ed., Exemplo 16.6, p. 678–680 | 205 rad/s com dois elementos; 228 e 1434 rad/s da teoria de vigas | Iguais (ver nota) |
+| Massa no nó | Solução fechada do oscilador de um grau de liberdade | ω = √(3EI/mL³) e √(EA/mL) | Exatos |
+
+Nota sobre o Exemplo 16.6 do Logan: a conta manual do livro dá o coeficiente 3,148; o valor do modelo de dois elementos com massa concentrada é 3,156 (205,2 rad/s, os 205 rad/s da Tabela 16-3).
 
 ## Validação com fontes publicadas na internet
 

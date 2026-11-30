@@ -1,0 +1,76 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Solver;
+
+/// <summary>
+/// Análise estática de 2ª ordem pelo método P-Delta: a rigidez de cada barra recebe a rigidez geométrica do seu
+/// esforço normal (tração enrijece, compressão amolece) e o esforço normal é atualizado por iterações até
+/// estabilizar. Vale para deslocamentos pequenos: o equilíbrio leva em conta o efeito do esforço normal sobre a
+/// flexão (P-Δ entre os nós e, com as funções de forma cúbicas, P-δ ao longo da barra), mas a geometria não é
+/// atualizada (não é uma análise de grandes deslocamentos).
+/// Referências: Cook, Malkus e Plesha, Concepts and Applications of Finite Element Analysis, 3ª ed., cap. 14
+/// (seções 14.1 e 14.2: análise em dois estágios e matriz de rigidez de tensões); Timoshenko, Strength of
+/// Materials, Part II (viga-coluna). As normas pedem esta análise em ABNT NBR 8800:2008, item 4.9, e
+/// ABNT NBR 6118:2023, seção 15.
+/// </summary>
+/// <remarks>
+/// A precisão do efeito ao longo da barra depende da discretização: divida em duas ou mais barras as peças com
+/// esforço normal próximo da carga crítica. Os esforços ao longo da barra são calculados com as forças de
+/// extremidade (que já incluem o efeito de 2ª ordem); a parcela N·δ entre os nós não entra no diagrama.
+/// Os resultados não podem ser somados aos de outros casos.
+/// </remarks>
+public static class PDeltaAnalysis
+{
+    private const int MaxIterations = 50;
+
+    /// <summary>Resolve o caso de carga com efeitos de 2ª ordem.</summary>
+    /// <param name="model">Modelo estrutural.</param>
+    /// <param name="loadCase">Caso de carga (já com os coeficientes de ponderação, pois o efeito não é linear).</param>
+    /// <param name="tolerance">Variação relativa do esforço normal aceita entre duas iterações.</param>
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, double tolerance = 1e-9) =>
+        Solve(model, loadCase, tolerance, out _);
+
+    internal static AnalysisResult Solve(
+        StructuralModel model, LoadCase loadCase, double tolerance, out IReadOnlyDictionary<int, double> axialForces)
+    {
+        if (model.Members.Any(m => m.AxialLimit != AxialLimit.None))
+        {
+            throw new NotSupportedException(
+                "A análise P-Delta ainda não aceita barras só de tração ou só de compressão.");
+        }
+
+        var result = LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions(), out _);
+        var axial = AxialForces(model, result);
+        for (var iteration = 1; iteration <= MaxIterations; iteration++)
+        {
+            try
+            {
+                result = LinearStaticAnalysis.RunOnce(
+                    model, loadCase, new LinearStaticAnalysis.SolveOptions { AxialForces = axial }, out _);
+            }
+            catch (MechanismException)
+            {
+                throw new InvalidOperationException(
+                    "A estrutura é instável sob este carregamento na análise de 2ª ordem: a compressão passa da carga crítica de flambagem.");
+            }
+
+            var next = AxialForces(model, result);
+            var scale = next.Values.Select(Math.Abs).DefaultIfEmpty(0).Max();
+            var change = next.Max(kv => Math.Abs(kv.Value - axial[kv.Key]));
+            axial = next;
+            if (change <= tolerance * scale || scale == 0)
+            {
+                var notes = result.Notes.ToList();
+                notes.Add($"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.");
+                axialForces = axial;
+                return result.WithNotes(notes);
+            }
+        }
+
+        throw new InvalidOperationException("A análise P-Delta não convergiu.");
+    }
+
+    /// <summary>Esforço normal de cada barra no meio do comprimento (tração positiva).</summary>
+    internal static Dictionary<int, double> AxialForces(StructuralModel model, AnalysisResult result) =>
+        model.Members.ToDictionary(m => m.Id, m => result.InternalForcesAt(m.Id, m.Length / 2).N);
+}

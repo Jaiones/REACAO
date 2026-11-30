@@ -82,7 +82,14 @@ public sealed record MemberDistributedMoment(
 /// <param name="Uniform">Variação uniforme de temperatura na seção (positiva = aquecimento, a barra tende a alongar).</param>
 /// <param name="GradientY">Gradiente de temperatura ao longo do y local (graus por unidade de comprimento; positivo = face +y mais quente).</param>
 /// <param name="GradientZ">Gradiente ao longo do z local (positivo = face +z mais quente; numa viga horizontal, a face de cima).</param>
-public sealed record MemberTemperatureLoad(Member Member, double Uniform, double GradientY = 0.0, double GradientZ = 0.0);
+/// <param name="UniformAtEnd">Variação uniforme na extremidade final; nulo = igual a <paramref name="Uniform"/>.
+/// Com valor, a variação de temperatura muda linearmente ao longo do eixo da barra.</param>
+public sealed record MemberTemperatureLoad(
+    Member Member,
+    double Uniform,
+    double GradientY = 0.0,
+    double GradientZ = 0.0,
+    double? UniformAtEnd = null);
 
 /// <summary>
 /// Variação de comprimento imposta à barra: falta de ajuste, encurtamento de tirante ou protensão por

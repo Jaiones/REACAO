@@ -413,4 +413,125 @@ public class SapVerificationTests
         Near(-2.72361, bending, relative: 2e-5);
         Near(-0.03954 - 0.00760, all - bending, relative: 2e-3);
     }
+
+    /// <summary>
+    /// Exemplo 1-002, caso 2: temperatura variando ao longo do eixo, de 0 no engaste a 20 °F na ponta (2 °F/in).
+    /// Ponta livre: alongamento de 0,00065 in (cálculo manual). Ponta impedida: força de −11,31 kip.
+    /// </summary>
+    [Fact]
+    public void SAP2000_1_002_temperatura_variando_ao_longo_do_eixo()
+    {
+        var mat = new Material("1-002", 29000, ThermalExpansion: 6.5e-6);
+        var sec = Section.Plane("1-002", 6, 4.5);
+
+        AnalysisResult Solve(bool restrained)
+        {
+            var model = StructuralModel.Plane();
+            var a = model.AddPlaneNode(1, 0, 0);
+            var b = model.AddPlaneNode(2, 10, 0);
+            var m = model.AddMember(new Member(1, a, b, sec, mat));
+            model.AddSupport(Support.Fixed(a));
+            if (restrained)
+            {
+                model.AddSupport(Support.RollerX(b));
+            }
+
+            var lc = model.AddLoadCase(new LoadCase("T").Add(new MemberTemperatureLoad(m, 0, UniformAtEnd: 20)));
+            return LinearStaticAnalysis.Run(model, lc);
+        }
+
+        Near(0.00065, Solve(false).Displacement(2).Ux, relative: 1e-9);
+        Near(-11.31, Solve(true).Reaction(2).Fx, relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Exemplo 1-006 (Non-Prismatic Sections): balanço de 144 in em quatro trechos de 36 in com seção variável
+    /// (retangular de 12 in de largura e alturas de 12, 18, 24 e 30 in): trecho 1 de 30 a 24 in, variação linear;
+    /// trecho 2 de 18 in, constante; trecho 3 de 24 a 12 in, inércia parabólica; trecho 4 de 12 a 18 in, inércia
+    /// cúbica. E = 3600 ksi, G = 1500 ksi, só flexão, normal e torção. Sete carregamentos na ponta livre.
+    /// Referência (carga unitária): momento de 184,950 kip·in no engaste sob peso próprio; Ux = 0,09087 in (500 kip
+    /// axiais); Uy = 0,43120 in (5 kip); Uz = −0,14335 in (−5 kip); Rx = 0,07987 rad, Ry = 0,03742 rad e
+    /// Rz = 0,07634 rad (momentos de 5000 kip·in).
+    /// </summary>
+    [Fact]
+    public void SAP2000_1_006_secao_variavel()
+    {
+        var mat = new Material("1-006", 3600, 0.15 / 1728, 1500);
+        Section Sec(double depth, double j) =>
+            new($"12x{depth}", 12 * depth, 12 * depth * depth * depth / 12, depth * 12 * 12 * 12 / 12, j);
+        var s1 = Sec(12, 2920.32);
+        var s2 = Sec(18, 6085.12);
+        var s3 = Sec(24, 9492.12);
+        var s4 = Sec(30, 12934.73);
+
+        var model = new StructuralModel();
+        var nodes = Enumerable.Range(0, 5).Select(i => model.AddNode(i + 1, 36.0 * i, 0, 0)).ToArray();
+        model.AddMember(new Member(1, nodes[0], nodes[1], s4, mat) { SectionAtEnd = s3, InertiaVariation = InertiaVariation.Linear });
+        model.AddMember(new Member(2, nodes[1], nodes[2], s2, mat));
+        model.AddMember(new Member(3, nodes[2], nodes[3], s3, mat) { SectionAtEnd = s1, InertiaVariation = InertiaVariation.Parabolic });
+        model.AddMember(new Member(4, nodes[3], nodes[4], s1, mat) { SectionAtEnd = s2, InertiaVariation = InertiaVariation.Cubic });
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var tip = nodes[4];
+
+        NodeDisplacement Tip(NodalLoad load) =>
+            LinearStaticAnalysis.Run(model, new LoadCase("ponta").Add(load)).Displacement(5);
+
+        var weight = LinearStaticAnalysis.Run(model, new LoadCase("PP", includeSelfWeight: true));
+        Near(184.950, Math.Abs(weight.Reaction(1).My), relative: 1e-5);
+        Assert.True(weight.Equilibrium.IsSatisfied());
+
+        Near(0.09087, Tip(new NodalLoad(tip, Fx: 500)).Ux, relative: 1e-4);
+        Near(0.43120, Tip(new NodalLoad(tip, Fy: 5)).Uy, relative: 1e-4);
+        Near(-0.14335, Tip(new NodalLoad(tip, Fz: -5)).Uz, relative: 1e-4);
+        Near(0.07987, Tip(new NodalLoad(tip, Mx: 5000)).Rx, relative: 1e-4);
+        Near(0.03742, Tip(new NodalLoad(tip, My: 5000)).Ry, relative: 1e-4);
+        Near(0.07634, Tip(new NodalLoad(tip, Mz: 5000)).Rz, relative: 1e-4);
+    }
+
+    /// <summary>
+    /// Exemplo 1-012 (No Tension and No Compression Frame Objects): pórtico contraventado de 120 in × 120 in, barras
+    /// rotuladas com A = 8 in² e E = 30 000 ksi, 100 kip horizontais no topo.
+    /// A, linear: Ux = 0,10677 in; reações horizontais −44,224 e −55,776 kip.
+    /// B, diagonal comprimida sem resistência à compressão: Ux = 0,24142 in; reações −100 e 0.
+    /// C, diagonal tracionada sem resistência à tração: Ux = 0,19142 in; reações 0 e −100.
+    /// Nos três, as reações verticais são −100 e 100 kip.
+    /// </summary>
+    [Theory]
+    [InlineData("A", 0.10677, -44.224, -55.776)]
+    [InlineData("B", 0.24142, -100.0, 0.0)]
+    [InlineData("C", 0.19142, 0.0, -100.0)]
+    public void SAP2000_1_012_barras_so_de_tracao_ou_so_de_compressao(string modelName, double ux, double fx1, double fx3)
+    {
+        var mat = new Material("1-012", 30000);
+        var sec = Section.Plane("A = 8", 8, 0);
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, 0, 120);
+        var n3 = model.AddPlaneNode(3, 120, 0);
+        var n4 = model.AddPlaneNode(4, 120, 120);
+        Member Bar(int id, Node i, Node j, AxialLimit limit = AxialLimit.None) =>
+            model.AddMember(new Member(id, i, j, sec, mat, MemberBehavior.Truss) { AxialLimit = limit });
+        Bar(1, n1, n2);
+        Bar(2, n3, n4);
+        Bar(3, n2, n4);
+        Bar(4, n1, n4, modelName == "C" ? AxialLimit.CompressionOnly : AxialLimit.None); // diagonal tracionada
+        Bar(5, n3, n2, modelName == "B" ? AxialLimit.TensionOnly : AxialLimit.None);     // diagonal comprimida
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.Pinned(n3));
+        var lc = model.AddLoadCase(new LoadCase(modelName).Add(new NodalLoad(n2, Fx: 100)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        _out.WriteLine($"{modelName}: Ux={r.Displacement(2).Ux} R1=({r.Reaction(1).Fx}; {r.Reaction(1).Fz}) R3=({r.Reaction(3).Fx}; {r.Reaction(3).Fz})");
+        Near(ux, r.Displacement(2).Ux, relative: 5e-5);
+        Near(fx1, r.Reaction(1).Fx, relative: 2e-5, absolute: 1e-9);
+        Near(fx3, r.Reaction(3).Fx, relative: 2e-5, absolute: 1e-9);
+        Near(-100, r.Reaction(1).Fz, relative: 1e-9);
+        Near(100, r.Reaction(3).Fz, relative: 1e-9);
+        Assert.True(r.Equilibrium.IsSatisfied());
+        if (modelName != "A")
+        {
+            Assert.Contains(r.Notes, n => n.Contains("Barras desligadas"));
+        }
+    }
 }

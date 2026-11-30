@@ -116,6 +116,21 @@ public static class ModelValidator
                 $"A barra {m.Id} tem rigidez de ligação negativa ou indefinida."));
         }
 
+        if (m.SectionAtEnd is { } endSection)
+        {
+            if (endSection.Area <= 0 || (frame && (endSection.InertiaY <= 0 || s.InertiaY <= 0)))
+            {
+                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                    $"A barra de seção variável {m.Id} precisa de área e inércia positivas nas duas extremidades."));
+            }
+
+            if (m.Foundation is { IsActive: true })
+            {
+                issues.Add(new(IssueSeverity.Error, "COMBINACAO_NAO_SUPORTADA",
+                    $"A barra {m.Id} combina seção variável com base elástica, o que ainda não é suportado. Divida a barra em trechos prismáticos."));
+            }
+        }
+
         if (m.Foundation is { HasNegative: true })
         {
             issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",

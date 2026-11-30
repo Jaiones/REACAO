@@ -2,7 +2,7 @@ using Reacao.Core.Model;
 
 namespace Reacao.Solver;
 
-/// <summary>Resultado de uma análise estática linear para um caso de carga.</summary>
+/// <summary>Resultado de uma análise estática (linear ou de 2ª ordem) para um caso de carga.</summary>
 public sealed class AnalysisResult
 {
     private readonly IReadOnlyDictionary<int, NodeDisplacement> _displacements;
@@ -33,6 +33,19 @@ public sealed class AnalysisResult
         Equilibrium = equilibrium;
         Notes = notes;
     }
+
+    /// <summary>Cópia do resultado com outra lista de observações.</summary>
+    internal AnalysisResult WithNotes(IReadOnlyList<string> notes) => new(
+        LoadCaseName, _displacements, _reactions, _endForces, _loads, _foundationReactions, _model, Equilibrium, notes)
+    {
+        SecondOrder = SecondOrder,
+    };
+
+    /// <summary>
+    /// Análise de 2ª ordem: esforço normal usado na rigidez geométrica e deslocamentos locais das extremidades de
+    /// cada barra, para incluir o momento N·δ nos esforços ao longo da barra.
+    /// </summary>
+    internal IReadOnlyDictionary<int, (double Axial, double[] Ends)>? SecondOrder { get; init; }
 
     public string LoadCaseName { get; }
 
@@ -84,8 +97,31 @@ public sealed class AnalysisResult
         var mx = e.MxI + b[3];
         var my = e.MyI + x * e.FzI + b[4];
         var mz = e.MzI - x * e.FyI + b[5];
+        if (SecondOrder is not null && SecondOrder.TryGetValue(memberId, out var second))
+        {
+            // 2ª ordem: o esforço normal ganha braço com o deslocamento transversal da seção em relação à
+            // extremidade inicial. A deformada entre as extremidades é a cúbica das funções de forma.
+            var (dv, dw) = Deflection(second.Ends, m.Length, x);
+            my += second.Axial * dw;
+            mz -= second.Axial * dv;
+        }
 
         return new InternalForces(x, -fx, fy, fz, -mx, my, -mz);
+    }
+
+    /// <summary>
+    /// Deslocamentos transversais locais da seção em relação à extremidade inicial (interpolação cúbica de Hermite
+    /// com v′ = θz e w′ = −θy).
+    /// </summary>
+    private static (double V, double W) Deflection(double[] d, double length, double x)
+    {
+        var t = x / length;
+        var h2 = length * (t - 2 * t * t + t * t * t);
+        var h3 = 3 * t * t - 2 * t * t * t;
+        var h4 = length * (t * t * t - t * t);
+        var v = h2 * d[5] + h3 * (d[7] - d[1]) + h4 * d[11];
+        var w = -h2 * d[4] + h3 * (d[8] - d[2]) - h4 * d[10];
+        return (v, w);
     }
 
     /// <summary>Diagrama com <paramref name="divisions"/> + 1 seções igualmente espaçadas.</summary>

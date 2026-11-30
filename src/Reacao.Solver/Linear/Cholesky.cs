@@ -94,4 +94,40 @@ public sealed class Cholesky
 
         return x;
     }
+
+    /// <summary>Resolve L·y = b (substituição direta).</summary>
+    public double[] ForwardSolve(double[] b)
+    {
+        var y = new double[_n];
+        for (var i = 0; i < _n; i++)
+        {
+            var s = b[i];
+            for (var k = 0; k < i; k++)
+            {
+                s -= _l[i, k] * y[k];
+            }
+
+            y[i] = s / _l[i, i];
+        }
+
+        return y;
+    }
+
+    /// <summary>Resolve Lᵀ·x = y (substituição inversa).</summary>
+    public double[] BackSolve(double[] y)
+    {
+        var x = new double[_n];
+        for (var i = _n - 1; i >= 0; i--)
+        {
+            var s = y[i];
+            for (var k = i + 1; k < _n; k++)
+            {
+                s -= _l[k, i] * x[k];
+            }
+
+            x[i] = s / _l[i, i];
+        }
+
+        return x;
+    }
 }

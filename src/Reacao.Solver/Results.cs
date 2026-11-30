@@ -72,3 +72,16 @@ public sealed record EquilibriumCheck(
         return MaxF(r) <= relativeTolerance * scaleF && MaxM(r) <= relativeTolerance * scaleM;
     }
 }
+
+/// <summary>Formulação da matriz de massa das barras.</summary>
+public enum MassFormulation
+{
+    /// <summary>Massa consistente com as funções de forma da barra (acopla translações e rotações).</summary>
+    Consistent,
+
+    /// <summary>Massa concentrada: metade da massa da barra em cada nó, só nas translações.</summary>
+    Lumped,
+}
+
+/// <summary>Massa concentrada num nó, aplicada às três translações (unidade consistente: força·tempo²/comprimento).</summary>
+public sealed record NodalMass(Reacao.Core.Model.Node Node, double Mass);

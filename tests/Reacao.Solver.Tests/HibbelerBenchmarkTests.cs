@@ -12,6 +12,102 @@ namespace Reacao.Solver.Tests;
 public class HibbelerBenchmarkTests
 {
     /// <summary>
+    /// Exemplo 15.1 (p. 435–436): viga de dois trechos de 2 m, apoiada na ponta esquerda e no meio, com balanço à
+    /// direita e 5 kN para baixo na ponta. Respostas: rotação na ponta −16,67/EI, flecha na ponta −26,67/EI, rotação
+    /// no apoio do meio −6,67/EI, rotação no apoio esquerdo 3,33/EI; reações de 10 kN no meio e −5 kN à esquerda.
+    /// </summary>
+    [Fact]
+    public void Hibbeler_exemplo_15_1_viga_com_balanco()
+    {
+        var model = StructuralModel.Plane();
+        var left = model.AddPlaneNode(1, 0, 0);
+        var mid = model.AddPlaneNode(2, 2, 0);
+        var tip = model.AddPlaneNode(3, 4, 0);
+        model.AddMember(Frame(1, left, mid));
+        model.AddMember(Frame(2, mid, tip));
+        model.AddSupport(Support.Pinned(left));
+        model.AddSupport(Support.RollerZ(mid));
+        var lc = model.AddLoadCase(new LoadCase("15.1").Add(new NodalLoad(tip, Fz: -5)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(-16.67 / EI, -r.Displacement(3).Ry, relative: 3e-4);
+        Near(-26.67 / EI, r.Displacement(3).Uz, relative: 3e-4);
+        Near(-6.67 / EI, -r.Displacement(2).Ry, relative: 6e-4);
+        Near(3.33 / EI, -r.Displacement(1).Ry, relative: 1.1e-3);
+        Near(10, r.Reaction(2).Fz, relative: 1e-9);
+        Near(-5, r.Reaction(1).Fz, relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Exemplo 15.2 (p. 437–438): viga composta de dois membros de comprimento L ligados por pino, engastada à
+    /// esquerda e sobre rolo à direita, com momento M0 aplicado na ponta direita. Respostas: rotações no pino de
+    /// M0·L/2EI (membro 1) e −M0·L/6EI (membro 2), flecha do pino M0·L²/3EI, rotação na ponta direita −2·M0·L/3EI e
+    /// cortante M0/L no membro 1. Num programa, o pino é a rótula na extremidade de um dos membros; a rotação que o
+    /// nó registra é a do membro contínuo.
+    /// </summary>
+    [Fact]
+    public void Hibbeler_exemplo_15_2_viga_composta_com_pino()
+    {
+        const double l = 3, m0 = 12;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var pin = model.AddPlaneNode(2, l, 0);
+        var b = model.AddPlaneNode(3, 2 * l, 0);
+        // Rótula na extremidade do membro 1: o nó acompanha a rotação do membro 2.
+        model.AddMember(Frame(1, a, pin, releaseJ: true));
+        model.AddMember(Frame(2, pin, b));
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.RollerZ(b));
+        // O livro aplica −M0 (horário) na ponta; no plano XZ, horário é +My.
+        var lc = model.AddLoadCase(new LoadCase("15.2").Add(new NodalLoad(b, My: m0)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(m0 * l * l / (3 * EI), r.Displacement(2).Uz, relative: 1e-9);
+        Near(-m0 * l / (6 * EI), -r.Displacement(2).Ry, relative: 1e-9);
+        Near(-2 * m0 * l / (3 * EI), -r.Displacement(3).Ry, relative: 1e-9);
+        Near(m0 / l, Math.Abs(r.InternalForcesAt(1, l / 2).Vz), relative: 1e-9);
+        Near(m0 / l, Math.Abs(r.Reaction(3).Fz), relative: 1e-9);
+        Near(0, r.InternalForcesAt(1, l).My, absolute: 1e-9);
+    }
+
+    /// <summary>
+    /// Exemplo 15.3 (p. 438–439): viga de dois vãos de 2 m sobre três apoios, com binários de 4 kN·m nas pontas e
+    /// recalque de 1,5 mm no apoio central. E = 200 GPa, I = 22(10⁻⁶) m⁴. Respostas: rotações de ±0,001580 rad nas
+    /// pontas e zero no meio; reações de −0,525 kN nas pontas e 1,05 kN no meio.
+    /// </summary>
+    [Fact]
+    public void Hibbeler_exemplo_15_3_viga_com_recalque_de_apoio()
+    {
+        var mat = new Material("15.3", 200e6);
+        var sec = Section.Plane("15.3", 1e-2, 22e-6);
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, 2, 0);
+        var n3 = model.AddPlaneNode(3, 4, 0);
+        model.AddMember(new Member(1, n1, n2, sec, mat));
+        model.AddMember(new Member(2, n2, n3, sec, mat));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.RollerZ(n2));
+        model.AddSupport(Support.RollerZ(n3));
+        // Livro: −4 kN·m no nó da esquerda e +4 kN·m no da direita (anti-horário positivo); no plano XZ, My = −M.
+        var lc = model.AddLoadCase(new LoadCase("15.3")
+            .Add(new NodalLoad(n1, My: 4))
+            .Add(new NodalLoad(n3, My: -4))
+            .Add(new SupportDisplacement(n2, Uz: -0.0015)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(0.001580, -r.Displacement(3).Ry, relative: 5e-4);
+        Near(0, r.Displacement(2).Ry, absolute: 1e-12);
+        Near(-0.001580, -r.Displacement(1).Ry, relative: 5e-4);
+        Near(-0.525, r.Reaction(1).Fz, relative: 1e-3);
+        Near(1.05, r.Reaction(2).Fz, relative: 1e-3);
+        Near(-0.525, r.Reaction(3).Fz, relative: 1e-3);
+    }
+
+    /// <summary>
     /// Exemplo 15.4 (p. 440–441): viga engastada em A e sobre rolos em B (6 m) e C (8 m); 32 kN/m em AB e 48 kN no
     /// meio de BC. E = 200 GPa, I = 216(10⁶) mm⁴. Respostas: rotação em C de −0,2778(10⁻³) rad, rotação em B de
     /// 0,8333(10⁻³) rad e momento em A de 108 kN·m.

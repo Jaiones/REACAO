@@ -14,11 +14,13 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Barra com torção, giro da seção, deformação por cortante (Timoshenko), trechos rígidos, liberações de força e momento, ligações semirrígidas, empenamento impedido e base elástica de Winkler.
 - Apoios fixos, elásticos (molas) e inclinados; recalques.
 - Cargas nodais; na barra: uniformes, trapezoidais e parciais (locais, globais ou projetadas), concentradas, momentos concentrados e distribuídos; temperatura e falta de ajuste; peso próprio.
+- Barra de seção variável e barras só de tração ou só de compressão.
 - Análise estática linear pelo método da rigidez direta.
+- Análise de 2ª ordem (P-Delta), flambagem linear e análise modal.
 - Deslocamentos, reações, esforços de extremidade e diagramas N, Vy, Vz, T, My e Mz.
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
-- Validado contra 12 casos da série SSLL da AFNOR (os do manual de verificação do Robot), exemplos de Logan e Hibbeler e problemas conferidos no Ftool.
+- Validado contra 15 casos da série SSLL da AFNOR, 18 exemplos de verificação do SAP2000, exemplos de Logan, Hibbeler e Cook e problemas conferidos no Ftool.
 
 O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
 

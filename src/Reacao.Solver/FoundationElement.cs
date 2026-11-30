@@ -38,7 +38,7 @@ internal sealed class FoundationElement
     {
         var n = Segments;
         var h = stiffness.L / n;
-        var sub = stiffness with { L = h };
+        var sub = stiffness.ForLength(h);
         var ks = MemberMatrices.LocalStiffness(sub);
         var size = (n + 1) * Dof;
         var k = new double[size, size];

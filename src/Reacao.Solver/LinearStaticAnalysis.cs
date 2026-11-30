@@ -22,7 +22,124 @@ public static class LinearStaticAnalysis
     // Graus de liberdade impedidos em todos os nós de um modelo plano XZ: Uy, Rx, Rz.
     private static readonly int[] OutOfPlaneDofs = { 1, 3, 5 };
 
+    /// <summary>Número máximo de tentativas na análise com barras só de tração ou só de compressão.</summary>
+    private const int MaxAxialLimitIterations = 50;
+
     public static AnalysisResult Run(StructuralModel model, LoadCase loadCase)
+    {
+        var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
+        if (limited.Count == 0)
+        {
+            return RunOnce(model, loadCase, new SolveOptions(), out _);
+        }
+
+        // Barras só de tração ou só de compressão: análise não linear por tentativas. Resolve, desliga as barras que
+        // ficaram com o esforço proibido, religa as que voltariam a trabalhar (pelo alongamento entre as
+        // extremidades) e repete até o conjunto de barras ativas não mudar.
+        var inactive = new HashSet<int>();
+        for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
+        {
+            var result = RunOnce(model, loadCase, new SolveOptions { Inactive = inactive }, out var snapshot);
+            var next = new HashSet<int>();
+            foreach (var m in limited)
+            {
+                var stretch = snapshot.Elongation[m.Id];
+                var tolerance = 1e-12 * m.Length;
+                var forbidden = m.AxialLimit == AxialLimit.TensionOnly ? stretch < -tolerance : stretch > tolerance;
+                if (forbidden)
+                {
+                    next.Add(m.Id);
+                }
+            }
+
+            if (next.SetEquals(inactive))
+            {
+                var notes = result.Notes.ToList();
+                notes.Add("Análise não linear (barras só de tração ou só de compressão): os resultados deste caso não podem ser somados aos de outros casos.");
+                if (inactive.Count > 0)
+                {
+                    notes.Add($"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.");
+                }
+
+                return result.WithNotes(notes);
+            }
+
+            inactive = next;
+        }
+
+        throw new InvalidOperationException(
+            "A análise com barras só de tração ou só de compressão não convergiu: o conjunto de barras ativas ficou oscilando.");
+    }
+
+    /// <summary>Opções de uma resolução do sistema.</summary>
+    internal sealed class SolveOptions
+    {
+        /// <summary>Barras sem rigidez nesta resolução (só de tração ou só de compressão, desligadas).</summary>
+        public IReadOnlySet<int> Inactive { get; init; } = new HashSet<int>();
+
+        /// <summary>Esforço normal por barra (tração positiva) para a rigidez geométrica; nulo = análise de 1ª ordem.</summary>
+        public IReadOnlyDictionary<int, double>? AxialForces { get; init; }
+
+        /// <summary>
+        /// Monta a rigidez geométrica numa matriz à parte (<see cref="Snapshot.ReducedExtra"/>), sem somá-la à
+        /// rigidez: é o que a análise de flambagem precisa.
+        /// </summary>
+        public bool SeparateGeometric { get; init; }
+
+        /// <summary>Monta a matriz de massa em <see cref="Snapshot.ReducedExtra"/>.</summary>
+        public MassFormulation? Mass { get; init; }
+
+        /// <summary>Massas concentradas nos nós (somadas às três translações).</summary>
+        public IReadOnlyList<NodalMass> NodalMasses { get; init; } = Array.Empty<NodalMass>();
+    }
+
+    /// <summary>Dados internos de uma resolução, usados pelas análises que reaproveitam o sistema montado.</summary>
+    internal sealed class Snapshot
+    {
+        public required IReadOnlyList<Node> Nodes { get; init; }
+        public required int[] Free { get; init; }
+        public required double[,] ReducedStiffness { get; init; }
+
+        /// <summary>Rigidez geométrica ou massa nos graus de liberdade livres, quando pedida nas opções.</summary>
+        public double[,]? ReducedExtra { get; init; }
+
+        /// <summary>Massa total das barras e dos nós (soma das massas de translação).</summary>
+        public double TotalMass { get; init; }
+        public required IReadOnlyList<(int Offset, double[,] Axes)> InclinedNodes { get; init; }
+        public required IReadOnlyDictionary<int, (double[,] B, int[] Map)> Members { get; init; }
+
+        /// <summary>Alongamento de cada barra entre as extremidades (positivo = afasta).</summary>
+        public required IReadOnlyDictionary<int, double> Elongation { get; init; }
+
+        /// <summary>Leva um vetor dos graus de liberdade livres para deslocamentos de nó em eixos globais.</summary>
+        public IReadOnlyDictionary<int, NodeDisplacement> Expand(double[] freeValues, double scale = 1.0)
+        {
+            var u = new double[DofPerNode * Nodes.Count];
+            for (var i = 0; i < Free.Length; i++)
+            {
+                u[Free[i]] = freeValues[i] * scale;
+            }
+
+            foreach (var (offset, axes) in InclinedNodes)
+            {
+                var local = new double[DofPerNode];
+                Array.Copy(u, offset, local, 0, DofPerNode);
+                Array.Copy(ToGlobalAxes(axes, local), 0, u, offset, DofPerNode);
+            }
+
+            var result = new Dictionary<int, NodeDisplacement>();
+            for (var n = 0; n < Nodes.Count; n++)
+            {
+                var a = DofPerNode * n;
+                result[Nodes[n].Id] = new NodeDisplacement(Nodes[n].Id, u[a], u[a + 1], u[a + 2], u[a + 3], u[a + 4], u[a + 5]);
+            }
+
+            return result;
+        }
+    }
+
+    internal static AnalysisResult RunOnce(
+        StructuralModel model, LoadCase loadCase, SolveOptions options, out Snapshot snapshot)
     {
         var issues = model.Validate();
         var errors = issues.Where(i => i.Severity == IssueSeverity.Error).ToList();
@@ -43,6 +160,10 @@ public static class LinearStaticAnalysis
         var nDof = DofPerNode * nodes.Count;
         var k = new double[nDof, nDof];
         var f = new double[nDof];
+        var wantsExtra = options.Mass is not null || (options.SeparateGeometric && options.AxialForces is not null);
+        var extra = wantsExtra ? new double[nDof, nDof] : null;
+        var totalMass = 0.0;
+        var geometric = new Dictionary<int, double[,]>();
 
         // Cargas locais por barra (inclui peso próprio)
         var memberLoads = BuildLocalLoads(model, loadCase);
@@ -73,7 +194,66 @@ public static class LinearStaticAnalysis
                     : new double[MemberMatrices.Size];
             }
 
+            double[,]? kLinear = null;
+            double[,]? extraLocal = null;
+            var inactive = options.Inactive.Contains(m.Id);
+            if (options.AxialForces is not null && options.AxialForces.TryGetValue(m.Id, out var axial) && axial != 0
+                && !inactive)
+            {
+                var kgeo = MemberMatrices.GeometricStiffness(stiffness.L, axial);
+                if (options.SeparateGeometric)
+                {
+                    extraLocal = kgeo;
+                }
+                else
+                {
+                    // Efeito de 2ª ordem (P-Delta): soma a rigidez geométrica antes de aplicar as ligações.
+                    kLinear = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef).K;
+                    kl = (double[,])kl.Clone();
+                    for (var i = 0; i < MemberMatrices.Size; i++)
+                    {
+                        for (var j = 0; j < MemberMatrices.Size; j++)
+                        {
+                            kl[i, j] += kgeo[i, j];
+                        }
+                    }
+                }
+            }
+
+            if (options.Mass is { } formulation && !inactive && m.Material.MassDensity > 0)
+            {
+                // Seção variável: massa pela média das áreas das extremidades.
+                var endSection = m.SectionAtEnd ?? m.Section;
+                var area = 0.5 * (m.Section.Area + endSection.Area);
+                var polar = 0.5 * (m.Section.InertiaY + m.Section.InertiaZ + endSection.InertiaY + endSection.InertiaZ);
+                var rho = m.Material.MassDensity;
+                extraLocal = formulation == MassFormulation.Lumped
+                    ? MemberMatrices.LumpedMass(stiffness.L, rho * area)
+                    : MemberMatrices.ConsistentMass(stiffness.L, rho * area, rho * polar);
+                totalMass += rho * area * stiffness.L;
+            }
+
             var (kc, fc, recover, recover0) = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef);
+            if (kLinear is not null)
+            {
+                var difference = new double[MemberMatrices.Size, MemberMatrices.Size];
+                for (var i = 0; i < MemberMatrices.Size; i++)
+                {
+                    for (var j = 0; j < MemberMatrices.Size; j++)
+                    {
+                        difference[i, j] = kc[i, j] - kLinear[i, j];
+                    }
+                }
+
+                geometric[m.Id] = difference;
+            }
+            if (inactive)
+            {
+                // Barra desligada: não contribui com rigidez nem com cargas.
+                kc = new double[MemberMatrices.Size, MemberMatrices.Size];
+                fc = new double[MemberMatrices.Size];
+                foundation = null;
+            }
 
             var b = MemberMatrices.NodeToLocal(m);
             var kg = MemberMatrices.ToGlobal(b, kc);
@@ -97,7 +277,36 @@ public static class LinearStaticAnalysis
                 }
             }
 
+            if (extra is not null && extraLocal is not null)
+            {
+                // Condensação consistente com as ligações: os deslocamentos das extremidades da barra são R·u
+                // (R = matriz de recuperação), logo a matriz condensada é Rᵀ·X·R (redução estática de Guyan).
+                var condensed = recover is null ? extraLocal : MemberMatrices.ToGlobal(recover, extraLocal);
+                var eg = MemberMatrices.ToGlobal(b, condensed);
+                for (var i = 0; i < MemberMatrices.Size; i++)
+                {
+                    for (var j = 0; j < MemberMatrices.Size; j++)
+                    {
+                        extra[map[i], map[j]] += eg[i, j];
+                    }
+                }
+            }
+
             memberData[m.Id] = new ElementData(kc, fc, b, map, recover, recover0, foundation);
+        }
+
+        if (extra is not null && options.Mass is not null)
+        {
+            foreach (var nm in options.NodalMasses)
+            {
+                var a = DofPerNode * index[nm.Node.Id];
+                for (var c = 0; c < 3; c++)
+                {
+                    extra[a + c, a + c] += nm.Mass;
+                }
+
+                totalMass += nm.Mass;
+            }
         }
 
         foreach (var nl in loadCase.NodalLoads)
@@ -121,6 +330,10 @@ public static class LinearStaticAnalysis
         foreach (var s in inclined)
         {
             RotateNode(k, f, DofPerNode * index[s.Node.Id], s.Axes!);
+            if (extra is not null)
+            {
+                RotateNode(extra, new double[nDof], DofPerNode * index[s.Node.Id], s.Axes!);
+            }
         }
 
         // Classificação dos graus de liberdade
@@ -315,16 +528,42 @@ public static class LinearStaticAnalysis
         }
 
         // Esforços de extremidade e reação da base elástica
+        var elongation = new Dictionary<int, double>();
         var endForces = new Dictionary<int, MemberEndForces>();
-        var resultLoads = new Dictionary<int, LocalLoadSet>(memberLoads);
+        var resultLoads = memberLoads
+            .Where(kv => !options.Inactive.Contains(kv.Key))
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
         var foundationReactions = new Dictionary<int, Resultant>();
         var reactionAcc = new ResultantAccumulator();
+        var secondOrder2 = new List<(Node Node, double[] Force, double[] Moment)>();
+        var secondOrderData = new Dictionary<int, (double Axial, double[] Ends)>();
         foreach (var m in model.Members)
         {
             var data = memberData[m.Id];
             var ug = data.Map.Select(d => u[d]).ToArray();
             var ul = MemberMatrices.Multiply(data.B, ug);
+            elongation[m.Id] = ul[6] - ul[0];
             var fl = MemberMatrices.Multiply(data.KLocal, ul);
+            if (geometric.TryGetValue(m.Id, out var kgeoCondensed))
+            {
+                // Forças nodais da parcela geométrica: têm resultante de força nula e momento N·Δ. É o momento
+                // de 2ª ordem das cargas, que entra na verificação de equilíbrio feita na geometria indeformada.
+                var fgeo = MemberMatrices.TransposeMultiply(data.B, MemberMatrices.Multiply(kgeoCondensed, ul));
+                secondOrder2.Add((m.Start, new[] { -fgeo[0], -fgeo[1], -fgeo[2] }, new[] { -fgeo[3], -fgeo[4], -fgeo[5] }));
+                secondOrder2.Add((m.End, new[] { -fgeo[6], -fgeo[7], -fgeo[8] }, new[] { -fgeo[9], -fgeo[10], -fgeo[11] }));
+                var memberEnds = ul;
+                if (data.Recover is not null)
+                {
+                    memberEnds = MemberMatrices.Multiply(data.Recover, ul);
+                    for (var i = 0; i < MemberMatrices.Size; i++)
+                    {
+                        memberEnds[i] += data.Recover0![i];
+                    }
+                }
+
+                secondOrderData[m.Id] = (options.AxialForces![m.Id], memberEnds);
+            }
+
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
                 fl[i] += data.FefLocal[i];
@@ -379,6 +618,12 @@ public static class LinearStaticAnalysis
             });
 
         var appliedAcc = AppliedResultant(model, loadCase, ignoredMoment);
+        foreach (var (node, force, moment) in secondOrder2)
+        {
+            appliedAcc.AddForce(new Vector3(node.X, node.Y, node.Z), force);
+            appliedAcc.AddMoment(moment);
+        }
+
         var applied = appliedAcc.ToResultant();
         foreach (var r in reactions)
         {
@@ -386,6 +631,18 @@ public static class LinearStaticAnalysis
             reactionAcc.AddForce(new Vector3(n.X, n.Y, n.Z), new[] { r.Fx, r.Fy, r.Fz });
             reactionAcc.AddMoment(new[] { r.Mx, r.My, r.Mz });
         }
+
+        snapshot = new Snapshot
+        {
+            Nodes = nodes,
+            Free = free,
+            ReducedStiffness = kff,
+            ReducedExtra = extra is null ? null : Reduce(extra, free),
+            TotalMass = totalMass,
+            InclinedNodes = inclined.Select(s => (DofPerNode * index[s.Node.Id], s.Axes!)).ToList(),
+            Members = memberData.ToDictionary(kv => kv.Key, kv => (kv.Value.B, kv.Value.Map)),
+            Elongation = elongation,
+        };
 
         return new AnalysisResult(
             loadCase.Name,
@@ -400,7 +657,25 @@ public static class LinearStaticAnalysis
                 reactionAcc.ToResultant(),
                 appliedAcc.ForceScale + reactionAcc.ForceScale,
                 appliedAcc.MomentScale + reactionAcc.MomentScale),
-            issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).Concat(notes).ToList());
+            issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).Concat(notes).ToList())
+        {
+            SecondOrder = secondOrderData.Count > 0 ? secondOrderData : null,
+        };
+    }
+
+    private static double[,] Reduce(double[,] full, int[] free)
+    {
+        var n = free.Length;
+        var reduced = new double[n, n];
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = 0; j < n; j++)
+            {
+                reduced[i, j] = full[free[i], free[j]];
+            }
+        }
+
+        return reduced;
     }
 
     private sealed record ElementData(
@@ -603,9 +878,10 @@ public static class LinearStaticAnalysis
         {
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
-                var w = m.Material.UnitWeight * m.Section.Area;
-                var q = ToLocal(m.LocalAxes(), new[] { 0.0, 0.0, -w });
-                For(m).AddDistributed(0, m.Length, q, q, isMoment: false);
+                var axes = m.LocalAxes();
+                var q1 = ToLocal(axes, new[] { 0.0, 0.0, -m.Material.UnitWeight * m.Section.Area });
+                var q2 = ToLocal(axes, new[] { 0.0, 0.0, -m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area });
+                For(m).AddDistributed(0, m.Length, q1, q2, isMoment: false);
             }
         }
 
@@ -613,7 +889,7 @@ public static class LinearStaticAnalysis
         {
             var alpha = tl.Member.Material.ThermalExpansion;
             var l = For(tl.Member);
-            l.Elongation += alpha * tl.Uniform * tl.Member.Length;
+            l.Elongation += alpha * (tl.Uniform + (tl.UniformAtEnd ?? tl.Uniform)) / 2 * tl.Member.Length;
             l.FreeCurvatureXY -= alpha * tl.GradientY;
             l.FreeCurvatureXZ -= alpha * tl.GradientZ;
         }
@@ -690,8 +966,9 @@ public static class LinearStaticAnalysis
         {
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
-                var w = new[] { 0.0, 0.0, -m.Material.UnitWeight * m.Section.Area };
-                AddLinear(m, m.LocalAxes(), 0, m.Length, w, w);
+                var w1 = new[] { 0.0, 0.0, -m.Material.UnitWeight * m.Section.Area };
+                var w2 = new[] { 0.0, 0.0, -m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area };
+                AddLinear(m, m.LocalAxes(), 0, m.Length, w1, w2);
             }
         }
 

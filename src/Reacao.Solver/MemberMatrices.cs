@@ -3,9 +3,54 @@ using Reacao.Core.Validation;
 
 namespace Reacao.Solver;
 
-/// <summary>Rigidezes da barra usadas pelo elemento. Zero em <c>GAy</c>/<c>GAz</c> significa sem deformação por cortante.</summary>
-internal readonly record struct MemberStiffness(
-    double L, double EA, double EIy, double EIz, double GJ, double GAy, double GAz);
+/// <summary>
+/// Rigidezes da barra usadas pelo elemento: EA, EIy, EIz, GJ, GAy e GAz (zero em GAy/GAz = sem deformação por
+/// cortante). Na barra de seção variável, as rigidezes mudam ao longo do eixo (ver <see cref="At"/>).
+/// </summary>
+internal sealed class MemberStiffness
+{
+    private readonly double[] _start;
+    private readonly double[]? _end;
+    private readonly int _exponent;
+
+    public MemberStiffness(double length, double[] start, double[]? end = null, int inertiaExponent = 1)
+    {
+        L = length;
+        _start = start;
+        _end = end;
+        _exponent = inertiaExponent;
+    }
+
+    public double L { get; }
+    public bool IsPrismatic => _end is null;
+    public double EA => _start[0];
+    public double EIy => _start[1];
+    public double EIz => _start[2];
+    public double GJ => _start[3];
+    public double GAy => _start[4];
+    public double GAz => _start[5];
+
+    /// <summary>A mesma seção (prismática) com outro comprimento.</summary>
+    public MemberStiffness ForLength(double length) => new(length, _start);
+
+    /// <summary>
+    /// Rigidezes [EA, EIy, EIz, GJ, GAy, GAz] na seção x. EA, GJ e GA variam linearmente; em EI, a raiz de ordem n
+    /// varia linearmente: I(x) = [I1^(1/n)·(1 − x/L) + I2^(1/n)·(x/L)]^n.
+    /// </summary>
+    public double[] At(double x)
+    {
+        if (_end is null)
+        {
+            return _start;
+        }
+
+        var t = x / L;
+        double Linear(int i) => _start[i] + (_end[i] - _start[i]) * t;
+        double Root(int i) => Math.Pow(
+            Math.Pow(_start[i], 1.0 / _exponent) * (1 - t) + Math.Pow(_end[i], 1.0 / _exponent) * t, _exponent);
+        return new[] { Linear(0), Root(1), Root(2), Linear(3), Linear(4), Linear(5) };
+    }
+}
 
 /// <summary>
 /// Matrizes da barra de pórtico espacial no sistema local.
@@ -26,28 +71,48 @@ internal static class MemberMatrices
     private static readonly double[] GaussPoints = { -Math.Sqrt(0.6), 0.0, Math.Sqrt(0.6) };
     private static readonly double[] GaussWeights = { 5.0 / 9, 8.0 / 9, 5.0 / 9 };
 
+    // Gauss-Legendre de 5 pontos, para integrandos não polinomiais (seção variável).
+    private static readonly double[] Gauss5Points =
+    {
+        -0.906179845938664, -0.538469310105683, 0.0, 0.538469310105683, 0.906179845938664,
+    };
+
+    private static readonly double[] Gauss5Weights =
+    {
+        0.236926885056189, 0.478628670499366, 0.568888888888889, 0.478628670499366, 0.236926885056189,
+    };
+
     public static MemberStiffness Stiffness(Member m)
     {
         var e = m.Material.ElasticModulus;
         var g = m.Material.ShearModulus;
-        var s = m.Section;
         var l = m.Length;
         var frame = m.Behavior == MemberBehavior.Frame;
-
-        // Planos de flexão totalmente liberados são condensados depois: a inércia não influencia o resultado,
-        // e um valor positivo evita a divisão por zero na condensação.
-        var iy = s.InertiaY > 0 ? s.InertiaY : 1.0;
-        var iz = s.InertiaZ > 0 ? s.InertiaZ : 1.0;
 
         // Sem torção: treliça, ou torção liberada numa ponta (o momento de torção é constante ao longo da barra,
         // então liberar uma ponta zera a rigidez à torção inteira).
         var torsionFree = !frame || m.ConnectionAtStart.Mx == 0 || m.ConnectionAtEnd.Mx == 0;
-        var gj = torsionFree ? 0.0 : g * s.TorsionConstant * WarpingFactor(m, l);
 
-        var gay = frame && g > 0 ? g * s.ShearAreaY : 0.0;
-        var gaz = frame && g > 0 ? g * s.ShearAreaZ : 0.0;
+        double[] Rigidities(Section s, double torsionFactor)
+        {
+            // Planos de flexão totalmente liberados são condensados depois: a inércia não influencia o resultado,
+            // e um valor positivo evita a divisão por zero na condensação.
+            var iy = s.InertiaY > 0 ? s.InertiaY : 1.0;
+            var iz = s.InertiaZ > 0 ? s.InertiaZ : 1.0;
+            return new[]
+            {
+                e * s.Area,
+                e * iy,
+                e * iz,
+                torsionFree ? 0.0 : g * s.TorsionConstant * torsionFactor,
+                frame && g > 0 ? g * s.ShearAreaY : 0.0,
+                frame && g > 0 ? g * s.ShearAreaZ : 0.0,
+            };
+        }
 
-        return new MemberStiffness(l, e * s.Area, e * iy, e * iz, gj, gay, gaz);
+        return m.SectionAtEnd is null
+            ? new MemberStiffness(l, Rigidities(m.Section, WarpingFactor(m, l)))
+            : new MemberStiffness(l, Rigidities(m.Section, 1.0), Rigidities(m.SectionAtEnd, 1.0), (int)m.InertiaVariation);
     }
 
     /// <summary>
@@ -77,6 +142,11 @@ internal static class MemberMatrices
     /// <summary>Matriz de rigidez local 12×12, sem liberações.</summary>
     public static double[,] LocalStiffness(MemberStiffness p)
     {
+        if (!p.IsPrismatic)
+        {
+            return VariableSectionStiffness(p);
+        }
+
         var l = p.L;
         var k = new double[Size, Size];
 
@@ -189,41 +259,33 @@ internal static class MemberMatrices
         var tip = new double[6];
         for (var c = 0; c < cuts.Length - 1; c++)
         {
-            var half = (cuts[c + 1] - cuts[c]) / 2;
-            if (half <= 0)
+            Integrate(cuts[c], cuts[c + 1], p.IsPrismatic, (x, w) =>
             {
-                continue;
-            }
-
-            var mid = (cuts[c + 1] + cuts[c]) / 2;
-            for (var gp = 0; gp < GaussPoints.Length; gp++)
-            {
-                var x = mid + half * GaussPoints[gp];
-                var w = half * GaussWeights[gp];
                 var s = Section(x);
+                var r = p.At(x);
                 var arm = l - x;
 
                 // Esforços virtuais de cada carga unitária na ponta: Fy gera mz = (L − x); Fz gera my = −(L − x).
-                tip[0] += w * s[0] / p.EA;
-                tip[1] += w * s[5] * arm / p.EIz;
-                tip[2] += w * -s[4] * arm / p.EIy;
-                tip[4] += w * s[4] / p.EIy;
-                tip[5] += w * s[5] / p.EIz;
-                if (p.GJ > 0)
+                tip[0] += w * s[0] / r[0];
+                tip[1] += w * s[5] * arm / r[2];
+                tip[2] += w * -s[4] * arm / r[1];
+                tip[4] += w * s[4] / r[1];
+                tip[5] += w * s[5] / r[2];
+                if (r[3] > 0)
                 {
-                    tip[3] += w * s[3] / p.GJ;
+                    tip[3] += w * s[3] / r[3];
                 }
 
-                if (p.GAy > 0)
+                if (r[4] > 0)
                 {
-                    tip[1] += w * s[1] / p.GAy;
+                    tip[1] += w * s[1] / r[4];
                 }
 
-                if (p.GAz > 0)
+                if (r[5] > 0)
                 {
-                    tip[2] += w * s[2] / p.GAz;
+                    tip[2] += w * s[2] / r[5];
                 }
-            }
+            });
         }
 
         // Deformações impostas (temperatura, falta de ajuste): a barra em balanço se deforma livre, sem esforços.
@@ -250,6 +312,212 @@ internal static class MemberMatrices
         }
 
         return f;
+    }
+
+    /// <summary>
+    /// Matriz de rigidez geométrica local 12×12 para o esforço normal N (tração positiva), com as funções de forma
+    /// cúbicas da flexão: N/(30L)·[[36, 3L, −36, 3L], [3L, 4L², −3L, −L²], [−36, −3L, 36, −3L], [3L, −L², −3L, 4L²]]
+    /// em cada plano (Cook, Malkus e Plesha, Concepts and Applications of Finite Element Analysis, 3ª ed., seção 14.2,
+    /// eq. 14.2-9).
+    /// Tração enrijece; compressão reduz a rigidez à flexão.
+    /// </summary>
+    public static double[,] GeometricStiffness(double length, double axialForce)
+    {
+        var k = new double[Size, Size];
+        FillBendingPattern(k, axialForce / (30 * length), length, 36, 3, 4, -1, 1, 5, 7, 11, 1);
+        FillBendingPattern(k, axialForce / (30 * length), length, 36, 3, 4, -1, 2, 4, 8, 10, -1);
+        return k;
+    }
+
+    /// <summary>
+    /// Matriz de massa consistente local 12×12 (Cook, Malkus e Plesha, 3ª ed., seção 13.3, eqs. 13.3-1 e 13.3-2; Logan,
+    /// 4ª ed., eqs. 16.2.23 e 16.6.5): flexão ρAL/420·[[156, 22L, 54, −13L], …],
+    /// axial e torção ρ·(A ou Ip)·L/6·[[2, 1], [1, 2]], com Ip = Iy + Iz.
+    /// </summary>
+    public static double[,] ConsistentMass(double length, double massPerLength, double polarMassPerLength)
+    {
+        var m = new double[Size, Size];
+        var c = massPerLength * length / 420;
+        FillBendingPattern(m, c, length, 156, 22, 4, -3, 1, 5, 7, 11, 1, crossTranslation: 54, crossMixed: 13);
+        FillBendingPattern(m, c, length, 156, 22, 4, -3, 2, 4, 8, 10, -1, crossTranslation: 54, crossMixed: 13);
+        m[0, 0] = m[6, 6] = massPerLength * length / 3;
+        m[0, 6] = m[6, 0] = massPerLength * length / 6;
+        m[3, 3] = m[9, 9] = polarMassPerLength * length / 3;
+        m[3, 9] = m[9, 3] = polarMassPerLength * length / 6;
+        return m;
+    }
+
+    /// <summary>
+    /// Matriz de massa concentrada local 12×12: metade da massa da barra em cada extremidade, nas três translações,
+    /// sem inércia de rotação (Cook, Malkus e Plesha, 3ª ed., eqs. 13.3-1 e 13.3-3 com α = 0; Logan, 4ª ed., eqs. 16.2.12
+    /// e 16.6.1). É a formulação usual dos programas comerciais.
+    /// </summary>
+    public static double[,] LumpedMass(double length, double massPerLength)
+    {
+        var m = new double[Size, Size];
+        var half = massPerLength * length / 2;
+        foreach (var d in new[] { 0, 1, 2, 6, 7, 8 })
+        {
+            m[d, d] = half;
+        }
+
+        return m;
+    }
+
+    /// <summary>
+    /// Preenche o padrão 4×4 de flexão c·[[a, bL, ∓a', b'L], [bL, dL², −b'L, eL²], …] nos graus (t1, r1, t2, r2).
+    /// No plano x–z a rotação é θy = −w′, o que troca o sinal dos termos mistos (sign = −1).
+    /// </summary>
+    private static void FillBendingPattern(
+        double[,] k, double c, double l, double a, double b, double d, double e,
+        int t1, int r1, int t2, int r2, double sign, double? crossTranslation = null, double? crossMixed = null)
+    {
+        // Rigidez geométrica: bloco cruzado = −a e −b; massa: +54 e ±13.
+        var at = crossTranslation ?? -a;
+        var bm = crossMixed ?? b;
+        var crossSign = crossTranslation is null ? 1.0 : -1.0;
+        double[,] p =
+        {
+            { a, b * l, at, crossSign * bm * l },
+            { b * l, d * l * l, -crossSign * bm * l, e * l * l },
+            { at, -crossSign * bm * l, a, -b * l },
+            { crossSign * bm * l, e * l * l, -b * l, d * l * l },
+        };
+        int[] dofs = { t1, r1, t2, r2 };
+        double[] signs = { 1, sign, 1, sign };
+        for (var i = 0; i < 4; i++)
+        {
+            for (var j = 0; j < 4; j++)
+            {
+                k[dofs[i], dofs[j]] += c * p[i, j] * signs[i] * signs[j];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Integração de Gauss-Legendre em [a, b]. Na barra prismática os integrandos são polinômios de grau ≤ 5 e três
+    /// pontos são exatos. Na barra de seção variável o integrando é racional: usa-se a regra de 5 pontos em 16
+    /// subintervalos, o que dá erro desprezível para as variações usuais de seção.
+    /// </summary>
+    private static void Integrate(double a, double b, bool prismatic, Action<double, double> accumulate)
+    {
+        if (b <= a)
+        {
+            return;
+        }
+
+        var points = prismatic ? GaussPoints : Gauss5Points;
+        var weights = prismatic ? GaussWeights : Gauss5Weights;
+        var parts = prismatic ? 1 : 16;
+        var step = (b - a) / parts;
+        for (var i = 0; i < parts; i++)
+        {
+            var mid = a + (i + 0.5) * step;
+            var half = step / 2;
+            for (var gp = 0; gp < points.Length; gp++)
+            {
+                accumulate(mid + half * points[gp], half * weights[gp]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rigidez da barra de seção variável pelo método da flexibilidade (Princípio das Forças Virtuais, Martha, cap. 4):
+    /// a barra é engastada em I e a flexibilidade 6×6 da ponta J é integrada com as rigidezes de cada seção.
+    /// A rigidez da ponta é a inversa; as demais partições saem do equilíbrio da barra.
+    /// </summary>
+    private static double[,] VariableSectionStiffness(MemberStiffness p)
+    {
+        var l = p.L;
+        var flex = new double[6, 6];
+        Integrate(0, l, prismatic: false, (x, w) =>
+        {
+            var r = p.At(x);
+            var arm = l - x;
+            flex[0, 0] += w / r[0];
+            // Plano x–y: Fy gera Mz = (L − x); Mz gera Mz = 1.
+            flex[1, 1] += w * arm * arm / r[2];
+            flex[1, 5] += w * arm / r[2];
+            flex[5, 5] += w / r[2];
+            // Plano x–z: Fz gera My = −(L − x); My gera My = 1.
+            flex[2, 2] += w * arm * arm / r[1];
+            flex[2, 4] += -w * arm / r[1];
+            flex[4, 4] += w / r[1];
+            if (r[3] > 0)
+            {
+                flex[3, 3] += w / r[3];
+            }
+
+            if (r[4] > 0)
+            {
+                flex[1, 1] += w / r[4];
+            }
+
+            if (r[5] > 0)
+            {
+                flex[2, 2] += w / r[5];
+            }
+        });
+        flex[5, 1] = flex[1, 5];
+        flex[4, 2] = flex[2, 4];
+
+        // Inversa por blocos: axial, torção, plano x–y (1, 5) e plano x–z (2, 4).
+        var kjj = new double[6, 6];
+        kjj[0, 0] = 1 / flex[0, 0];
+        kjj[3, 3] = flex[3, 3] > 0 ? 1 / flex[3, 3] : 0.0;
+        void Invert2(int a, int b)
+        {
+            var det = flex[a, a] * flex[b, b] - flex[a, b] * flex[a, b];
+            kjj[a, a] = flex[b, b] / det;
+            kjj[b, b] = flex[a, a] / det;
+            kjj[a, b] = kjj[b, a] = -flex[a, b] / det;
+        }
+
+        Invert2(1, 5);
+        Invert2(2, 4);
+
+        // Equilíbrio: f_I = −Q·f_J, com Q levando as forças da ponta ao engaste (My −= L·Fz; Mz += L·Fy).
+        var q = new double[6, 6];
+        for (var i = 0; i < 6; i++)
+        {
+            q[i, i] = 1.0;
+        }
+
+        q[4, 2] = -l;
+        q[5, 1] = l;
+
+        var k = new double[Size, Size];
+        for (var i = 0; i < 6; i++)
+        {
+            for (var j = 0; j < 6; j++)
+            {
+                var qk = 0.0;   // (Q·K_JJ)[i, j]
+                for (var c = 0; c < 6; c++)
+                {
+                    qk += q[i, c] * kjj[c, j];
+                }
+
+                k[6 + i, 6 + j] = kjj[i, j];
+                k[i, 6 + j] = -qk;
+                k[6 + j, i] = -qk;
+            }
+        }
+
+        for (var i = 0; i < 6; i++)
+        {
+            for (var j = 0; j < 6; j++)
+            {
+                var v = 0.0;    // (Q·K_JJ·Qᵀ)[i, j]
+                for (var c = 0; c < 6; c++)
+                {
+                    v += -k[i, 6 + c] * q[j, c];
+                }
+
+                k[i, j] = v;
+            }
+        }
+
+        return k;
     }
 
     /// <summary>

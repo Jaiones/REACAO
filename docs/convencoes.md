@@ -38,6 +38,8 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Seção: A, Iy, Iz (eixos locais principais), J (torção de Saint-Venant), Asy e Asz (áreas de cisalhamento) e Cw (empenamento).
 - Asy = 0 ou Asz = 0 despreza a deformação por cortante naquele plano.
 - O material precisa do módulo transversal G para torção e para cortante. O núcleo não presume coeficiente de Poisson.
+- Seção variável: a barra tem a seção da extremidade inicial e, opcionalmente, outra na final. Área, J e áreas de cisalhamento variam linearmente; a inércia varia com expoente 1 (linear), 2 (parabólica: raiz quadrada linear) ou 3 (cúbica: raiz cúbica linear, como numa seção retangular de altura linear).
+- Massa específica do material em unidade consistente (força·tempo²/comprimento⁴): em kN e m, t/m³. Só a análise modal usa.
 
 ## Ligações das extremidades
 
@@ -70,6 +72,7 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Carga projetada (só direções globais): valor por comprimento projetado no plano perpendicular à carga.
 - Recalque: deslocamento imposto nos eixos do apoio, por caso de carga. Em grau de liberdade fixo, o nó assume o valor; em grau de liberdade com mola, o valor é o deslocamento do terreno e chega ao nó pela mola.
 - Temperatura: variação uniforme positiva = aquecimento. Gradiente em graus por unidade de comprimento ao longo de y ou z local; positivo = face +y ou +z mais quente. Exige o coeficiente α no material.
+- Temperatura variando ao longo do eixo: valor na extremidade inicial e, opcionalmente, outro na final, com variação linear.
 - Variação de comprimento imposta: positiva = a barra livre ficaria mais longa.
 
 ## Esforços de extremidade (convenção do método da rigidez)
@@ -90,3 +93,11 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 
 - Reação: força ou momento que o apoio exerce sobre a estrutura, nos eixos **globais**. Molas entram como reação (−k·u).
 - Apoio inclinado: restrições, molas e recalques valem nos eixos próprios do apoio; as reações são devolvidas nos eixos globais.
+
+## Análises não lineares e de autovalores
+
+- Barra só de tração ou só de compressão: a análise repete o cálculo desligando as barras com esforço proibido até o conjunto de barras ativas não mudar. O resultado traz a lista das barras desligadas.
+- P-Delta (2ª ordem): rigidez geométrica com o esforço normal de cada barra, iterada até o esforço normal estabilizar. Deslocamentos pequenos; o equilíbrio é conferido com o momento de 2ª ordem das cargas.
+- Resultados de análise não linear não podem ser somados: o caso de carga já precisa conter a combinação com os coeficientes.
+- Flambagem: o fator multiplica todo o carregamento do caso. Só fatores positivos são devolvidos. Forma do modo com a maior translação igual a 1.
+- Modal: modos em ordem crescente de frequência, normalizados pela massa. Massa das barras consistente (padrão) ou concentrada; massas nos nós valem nas três translações.

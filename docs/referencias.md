@@ -9,8 +9,8 @@ Os livros e as normas **não ficam neste repositório** (ele é público e o mat
 | Obra | Capítulos mais usados | Módulo |
 | --- | --- | --- |
 | MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio. | 2.5 (recalques), 3 (idealização de barras, cortante e torção), 4 (PFV, rigidez local e engastamento perfeito, Figura 4.45), 6 (método dos deslocamentos), 7 (articulações), apêndice A (sinais) | Motores de cálculo |
-| LOGAN, D. L. *A First Course in the Finite Element Method*. 4ª ed. Thomson, 2007. | 3.7 (treliça espacial), 3.9 e 5.3 (apoios inclinados), 4.1 (viga de Timoshenko, eq. 4.1.15o, Exemplo 4.5), 4.6 (rótula), 5.4 (grelha), 5.5 (barra no espaço: rigidez 12×12, cossenos diretores, Exemplos 5.7 e 5.8) | Motores, benchmarks |
-| COOK, R. D. et al. *Concepts and Applications of Finite Element Analysis*. Wiley. | A indexar: o PDF do acervo é digitalizado, sem texto pesquisável | Motores (ainda não consultado) |
+| LOGAN, D. L. *A First Course in the Finite Element Method*. 4ª ed. Thomson, 2007. | 3.7 (treliça espacial), 3.9 e 5.3 (apoios inclinados), 4.1 (viga de Timoshenko, eq. 4.1.15o, Exemplo 4.5), 4.6 (rótula), 5.4 (grelha), 5.5 (barra no espaço: rigidez 12×12, cossenos diretores, Exemplos 5.7 e 5.8), 16.2, 16.4 e 16.6 (massa de barra e de viga, frequências naturais, Exemplos 16.3, 16.5 e 16.6) | Motores, benchmarks |
+| COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. *Concepts and Applications of Finite Element Analysis*. 3ª ed. Wiley, 1989. | 13.3 (massa consistente e concentrada, eqs. 13.3-1 a 13.3-3), 13.5 (frequências e modos), 13.7 (condensação de Guyan), 14.1 e 14.2 (rigidez de tensões, eq. 14.2-9), 14.5 (flambagem, eqs. 14.5-2 a 14.5-10 e exemplo da p. 443–444). PDF digitalizado: lido pelas imagens das páginas | Motores (P-Delta, flambagem, modal) |
 | HIBBELER, R. C. *Análise das Estruturas*. 8ª ed. Pearson. | 14 (treliças pela rigidez), 15 (vigas), 16 (pórtico plano), 13 (seção variável) | Motores, benchmarks |
 | GERE, J. M. *Mecânica dos Materiais*. Thomson. | 9 (deflexões), 10 (hiperestáticas), 11 (colunas), 12 (propriedades de seções) | Benchmarks, seções |
 | TIMOSHENKO, S.; GOODIER, J. N. *Teoria da Elasticidade*. 3ª ed. | 2, 3, 7, 8 | Cascas e túnel (futuro) |
@@ -30,7 +30,7 @@ Fontes de validação consultadas na internet (não ficam no repositório; URLs 
 | Obra | Uso | Módulo |
 | --- | --- | --- |
 | COMPUTERS AND STRUCTURES. *SAP2000 Basic Analysis Reference Manual*. 2005. | Conferência de critérios do elemento de barra: liberações instáveis, trechos rígidos e liberações na face do apoio, recalques por mola, graus de liberdade sem rigidez | Motores |
-| COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and CSiBridge*. 2016. | Exemplos 1-001 a 1-030 (barras), com solução independente | Benchmarks (11 exemplos reproduzidos) |
+| COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and CSiBridge*. 2016. | Exemplos 1-001 a 1-030 (barras), com solução independente | Benchmarks (18 exemplos reproduzidos) |
 | AUTODESK. *Robot Structural Analysis — Verification Manual for Eurocodes*. 2024. | Exemplos de dimensionamento: EC3 (aço), EC2 (concreto), EC5 (madeira) | Dimensionamento (futuro; o Reação usa as NBR) |
 | CYPE INGENIEROS. *CYPE 3D — Memória de cálculo*. 2020. | Hipóteses de análise, tipos de carga e de vinculação, rigidez rotacional de ligações (Sj) | Motores, Ligações (v0.8) |
 
@@ -39,7 +39,7 @@ O manual de referência do SAP2000 e a memória do CYPE 3D não trazem exemplos 
 ### Situação dos PDFs do acervo
 
 - Com texto pesquisável: Logan, Martha, Castillo, manual de verificação do Robot.
-- Digitalizados, sem texto: Cook, Hibbeler e o manual do SAP2000 (*Análise das Estruturas*). Os exemplos do Hibbeler foram lidos das imagens das páginas.
+- Digitalizados, sem texto: Cook, Hibbeler e o manual do SAP2000 (*Análise das Estruturas*). Os exemplos do Hibbeler e os capítulos 13 e 14 do Cook foram lidos das imagens das páginas.
 
 ### Fontes citadas que ainda não estão no acervo
 

@@ -52,7 +52,7 @@ Além dos exemplos de livro, o solver reproduz 15 dos 16 casos da série SSLL da
 ## Limites conhecidos
 
 - **Base elástica:** é linear e age nos dois sentidos; não desliga à tração (levantamento da viga). A reação da base nos diagramas é linear entre 33 pontos da barra.
-- **Barras curvas e de seção variável:** não existem. Arcos entram como poligonal (erro abaixo de 0,05% com barras de 1°).
+- **Barras curvas:** não existem. Arcos entram como poligonal (erro abaixo de 0,05% com barras de 1°). A seção variável entrou depois (ADR 0005).
 
 - **Empenamento:** não há bimomento nem tensão de empenamento nos resultados. Com torque distribuído na barra, o fator é aproximado. O 7º grau de liberdade fica para a v0.4 (aço), junto com a verificação da NBR 8800.
 - **Trechos rígidos:** o peso próprio e as cargas da barra atuam só no trecho deformável.

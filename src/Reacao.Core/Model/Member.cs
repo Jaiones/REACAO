@@ -10,6 +10,32 @@ public enum MemberBehavior
     Truss,
 }
 
+/// <summary>Lei de variação do momento de inércia numa barra de seção variável.</summary>
+public enum InertiaVariation
+{
+    /// <summary>I varia linearmente entre as extremidades.</summary>
+    Linear = 1,
+
+    /// <summary>A raiz quadrada de I varia linearmente (altura variável com largura constante em I, T ou caixão).</summary>
+    Parabolic = 2,
+
+    /// <summary>A raiz cúbica de I varia linearmente (seção retangular de altura variável).</summary>
+    Cubic = 3,
+}
+
+/// <summary>Limite de esforço normal da barra (análise não linear por tentativas).</summary>
+public enum AxialLimit
+{
+    /// <summary>A barra resiste a tração e a compressão.</summary>
+    None,
+
+    /// <summary>A barra só resiste a tração (tirante, contraventamento em cabo ou barra esbelta).</summary>
+    TensionOnly,
+
+    /// <summary>A barra só resiste a compressão (escora, apoio de contato).</summary>
+    CompressionOnly,
+}
+
 /// <summary>Extremidades da barra em que o empenamento da seção está impedido (torção não uniforme).</summary>
 public enum WarpingRestraint
 {
@@ -144,6 +170,19 @@ public sealed class Member
 
     /// <summary>Extremidades com empenamento impedido. Exige constante de empenamento Cw na seção.</summary>
     public WarpingRestraint WarpingRestraint { get; init; } = WarpingRestraint.None;
+
+    /// <summary>
+    /// Seção na extremidade final, para barra de seção variável; nulo = barra prismática.
+    /// A área, a constante de torção e as áreas de cisalhamento variam linearmente da seção inicial à final;
+    /// os momentos de inércia seguem <see cref="InertiaVariation"/>.
+    /// </summary>
+    public Section? SectionAtEnd { get; init; }
+
+    /// <summary>Lei de variação dos momentos de inércia quando há <see cref="SectionAtEnd"/>.</summary>
+    public InertiaVariation InertiaVariation { get; init; } = InertiaVariation.Linear;
+
+    /// <summary>Limite de esforço normal: barra só de tração ou só de compressão.</summary>
+    public AxialLimit AxialLimit { get; init; } = AxialLimit.None;
 
     /// <summary>Base elástica de Winkler ao longo da barra deformável; nulo = sem base elástica.</summary>
     public ElasticFoundation? Foundation { get; init; }
