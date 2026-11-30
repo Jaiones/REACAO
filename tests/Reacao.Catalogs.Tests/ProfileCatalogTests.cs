@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(10, ProfileCatalogs.All.Count);
+        Assert.Equal(11, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -131,7 +131,8 @@ public class ProfileCatalogTests
     // Série métrica: a massa do catálogo inclui os raios de laminação, que o catálogo não informa.
     [InlineData("arcelormittal-perfis", "L (métrica)", -0.025, 0.0)]
     // U e I padrão americano: sem os raios de laminação a área calculada fica um pouco abaixo.
-    [InlineData("arcelormittal-perfis", "U", -0.02, 0.0)]
+    // No U de 8 pol. vale o tf = 9,50 mm da ABNT NBR 15980:2011 (Tabela A.2), não o 9,91 da ASTM A6.
+    [InlineData("arcelormittal-perfis", "U", -0.035, 0.0)]
     [InlineData("arcelormittal-perfis", "I", -0.03, 0.0)]
     // ArcelorMittal Contagem: os pesos da tabela são nominais (largura da tira vezes a espessura).
     [InlineData("arcelormittal-tubos-dobrados", "Tubo redondo", -0.035, 0.025)]
@@ -197,22 +198,45 @@ public class ProfileCatalogTests
     [Fact]
     public void Perfis_soldados_da_NBR_5884_fecham_com_a_massa_da_designacao()
     {
-        // ABNT NBR 5884:2005, Anexo B: a designação é a série, a altura em mm e a massa aproximada
-        // em kg/m. Séries: CS (d/bf = 1), CVS (1 < d/bf ≤ 1,5) e VS (até d/bf = 4;
-        // o VS 150 fica em d/bf = 1,5, com as mesmas chapas do CVS 150 x 15). O sufixo A separa duas
-        // composições de mesma altura e mesma massa arredondada.
+        // ABNT NBR 5884:2013, Anexo B, Tabelas B.1 a B.3: a designação é a série, a altura em mm e
+        // a massa aproximada em kg/m. Séries: CS (d/bf = 1), CVS (1 < d/bf ≤ 1,5) e VS (até d/bf = 4;
+        // o VS 150 fica em d/bf = 1,5, com as mesmas chapas do CVS 150 x 15). Onde a norma repete a
+        // designação em duas composições de chapas, o catálogo põe o sufixo A na segunda.
         var catalog = ProfileCatalogs.Nbr5884;
         Assert.Equal(453, catalog.Profiles.Count);
         Assert.Equal(144, catalog.Family("CS").Profiles.Count);
         Assert.Equal(135, catalog.Family("CVS").Profiles.Count);
         Assert.Equal(174, catalog.Family("VS").Profiles.Count);
+        // Linha "650 x 143" da Tabela B.3: d = 650, tw = 8, tf = 22,4, bf = 300; massa 143,5 kg/m.
+        Check.Near(143.5, catalog.Find("VS 650 x 143").MassPerMeter, relative: 1e-3);
+        WeldedSeriesCloseWithDesignation(catalog, "CS", "CVS");
+    }
+
+    [Fact]
+    public void Perfis_eletrossoldados_da_NBR_15279_fecham_com_a_massa_da_designacao()
+    {
+        // Séries CE, CVE e VE da ABNT NBR 15279 (norma cancelada), com as mesmas regras de d/bf das
+        // séries CS, CVS e VS. Conferência por solução fechada: massa = A · 7850 kg/m³.
+        var catalog = ProfileCatalogs.Nbr15279;
+        Assert.Equal(41, catalog.Profiles.Count);
+        Assert.Equal(13, catalog.Family("CE").Profiles.Count);
+        Assert.Equal(10, catalog.Family("CVE").Profiles.Count);
+        Assert.Equal(18, catalog.Family("VE").Profiles.Count);
+        WeldedSeriesCloseWithDesignation(catalog, "CE", "CVE");
+    }
+
+    private static void WeldedSeriesCloseWithDesignation(ProfileCatalog catalog, string column, string beamColumn)
+    {
         foreach (var p in catalog.Profiles)
         {
             var parts = p.Designation.Split(' ');
             Assert.Equal(double.Parse(parts[1]), p["d"]);
             Assert.True(Math.Abs(p.MassPerMeter - double.Parse(parts[3].TrimEnd('A'))) <= 0.55, p.Designation);
             var ratio = p["d"] / p["bf"];
-            Assert.True(parts[0] switch { "CS" => ratio == 1, "CVS" => ratio > 1 && ratio <= 1.5, _ => ratio >= 1.5 && ratio <= 4 }, p.Designation);
+            var inRange = parts[0] == column ? ratio == 1
+                : parts[0] == beamColumn ? ratio > 1 && ratio <= 1.5
+                : ratio >= 1.5 && ratio <= 4;
+            Assert.True(inRange, p.Designation);
             Assert.True(p["tw"] <= p["tf"], p.Designation);
             // Seção soldada: A = 2·bf·tf + (d − 2·tf)·tw, exata.
             Check.Near((2 * p["bf"] * p["tf"] + (p["d"] - 2 * p["tf"]) * p["tw"]) * 1e-6, p.Properties.Area);
@@ -287,6 +311,7 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.ArcelorMittalSpiralTubes ? "arcelormittal-tubos-helicoidais"
         : c == ProfileCatalogs.Nbr15980 ? "abnt-nbr-15980"
         : c == ProfileCatalogs.Nbr5884 ? "abnt-nbr-5884"
+        : c == ProfileCatalogs.Nbr15279 ? "abnt-nbr-15279"
         : c == ProfileCatalogs.Nbr6355 ? "abnt-nbr-6355"
         : c == ProfileCatalogs.Meincol ? "meincol"
         : "isoeste";

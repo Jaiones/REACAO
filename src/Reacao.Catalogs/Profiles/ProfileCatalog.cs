@@ -161,6 +161,7 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> Nbr6355Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-6355.json"));
     private static readonly Lazy<ProfileCatalog> Nbr15980Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-15980.json"));
     private static readonly Lazy<ProfileCatalog> Nbr5884Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-5884.json"));
+    private static readonly Lazy<ProfileCatalog> Nbr15279Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-15279.json"));
 
     /// <summary>Gerdau: perfis laminados W e HP (tabela de bitolas, revisão 11/2018).</summary>
     public static ProfileCatalog Gerdau => GerdauLazy.Value;
@@ -189,13 +190,16 @@ public static class ProfileCatalogs
     /// <summary>ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas (Tabelas A.2 e A.3).</summary>
     public static ProfileCatalog Nbr15980 => Nbr15980Lazy.Value;
 
-    /// <summary>ABNT NBR 5884:2005: perfis I soldados das séries CS, CVS e VS (Anexo B).</summary>
+    /// <summary>ABNT NBR 5884:2013: perfis I soldados das séries CS, CVS e VS (Anexo B).</summary>
     public static ProfileCatalog Nbr5884 => Nbr5884Lazy.Value;
+
+    /// <summary>ABNT NBR 15279 (cancelada): perfis eletrossoldados das séries CE, CVE e VE.</summary>
+    public static ProfileCatalog Nbr15279 => Nbr15279Lazy.Value;
 
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, Nbr6355, Nbr15980, Nbr5884,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, Nbr6355, Nbr15980, Nbr5884, Nbr15279,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>
