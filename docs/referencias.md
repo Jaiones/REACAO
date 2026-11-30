@@ -56,6 +56,8 @@ NBR 6118, 6120, 6122, 6123, 7190, 8681, 8800, 9062, 14323, 14762, 15200 e 15421.
 
 Banco de seções da Dlubal (https://www.dlubal.com/en/cross-section-properties/): usado só para as séries de norma brasileira (CS, CVS e VS da NBR 5884, como apoio à leitura da norma; CE, CVE e VE da NBR 15279).
 
+GERDAU, lâmina *Perfil T Gerdau* (Barras e Perfis): bitolas e propriedades do perfil T laminado.
+
 VOESTALPINE MEINCOL, *Catálogo de Tubos* (abril de 2023): tubos redondos, quadrados e retangulares.
 
 Biblioteca de perfis do CYPE 3D: conferência de cotas, séries europeias (EN 10365:2017, EN 10056-1:2017, EN 10058:2003, EN 10059:2003), raios da série Cantoneira Gerdau e complemento de séries brasileiras.
@@ -64,4 +66,4 @@ GRUPO AÇO CEARENSE, *Catálogo de Produtos 2026* (digital): perfis U, cantoneir
 
 FAM Construções Metálicas, *Perfis Soldados* (folder v16, 2015): conferência das séries CS, CVS, VS e VSM da NBR 5884.
 
-Edições conferidas no catálogo de seções e materiais: NBR 6118:2023, NBR 8800:2024, NBR 6355:2012, NBR 15980:2011, NBR 5884:2013 (e 2005) e NBR 7007:2022 (e 2002). Das normas só entram no repositório as cotas das séries padronizadas e uma amostra de valores para conferência, nunca o texto.
+Edições conferidas no catálogo de seções e materiais: NBR 6118:2023, NBR 8800:2024, NBR 6355:2012, NBR 15980:2011, NBR 5884:2013 (e 2005), NBR 7007:2022 (e 2002) e NBR 7590:2012. Das normas só entram no repositório as cotas das séries padronizadas e uma amostra de valores para conferência, nunca o texto.

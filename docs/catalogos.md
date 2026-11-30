@@ -12,8 +12,10 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `arcelormittal-tubos-dobrados.json` | ArcelorMittal Contagem: tubos redondos, quadrados e retangulares; U e U enrijecido formados a frio | 578 |
 | `arcelormittal-tubos-helicoidais.json` | ArcelorMittal Projects: tubos com solda helicoidal de 660 a 2845 mm | 121 |
 | `isoeste.json` | Isoeste: U, U enrijecido e cantoneiras formados a frio | 317 |
-| `meincol.json` | voestalpine Meincol: terças Z e C (Metsec) e tubos redondos, quadrados e retangulares | 1303 |
-| `aco-cearense.json` | Grupo Aço Cearense (Sinobras): U e U enrijecido formados a frio, cantoneiras, barras, tubos e metalons | 381 |
+| `meincol.json` | voestalpine Meincol: terças Z e C (Metsec) e tubos redondos, quadrados e retangulares e oblongos | 1360 |
+| `aco-cearense.json` | Grupo Aço Cearense (Sinobras): U e U enrijecido formados a frio, cantoneiras, barras, tubos e metalons | 388 |
+| `gerdau-barras-perfis.json` | Gerdau, lâmina Perfil T: T laminado de abas iguais | 11 |
+| `abnt-nbr-7590.json` | ABNT NBR 7590:2012: trilhos Vignole TR37, TR45, TR50, TR57 e TR68 | 5 |
 | `cype-complemento.json` | Séries brasileiras da biblioteca de perfis do CYPE 3D: só os perfis que os outros catálogos não trazem | 70 |
 | `europa-en.json` | Laminados europeus e britânicos (EN 10365, EN 10056-1, EN 10058, EN 10059), origem "Europa" | 981 |
 | `abnt-nbr-6355.json` | ABNT NBR 6355:2012: séries comerciais de formados a frio (L, U, Ue, Z90, Z45, cartola e zincados) | 470 |
@@ -54,6 +56,8 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 | --- | --- | --- |
 | `I` | I ou H de mesas paralelas | `d`, `bf`, `tw`, `tf` e, opcional, `r` (raio alma-mesa) |
 | `I-monossimetrico` | I soldado monossimétrico | `d`, `bf`, `tw`, `tfs`, `tfi` (mesas de mesma largura) ou `d`, `bfs`, `bfi`, `tw`, `tfs`, `tfi` (s = mesa superior, i = inferior) |
+| `T` | T laminado de cantos vivos | `d` (altura total), `bf`, `tw`, `tf` |
+| `trilho` | Trilho Vignole | `h`, `b` (patim), `c` (boleto), `tw`, `hc` e `hp` (alturas do boleto e do patim no eixo), `i` (inclinação das superfícies de ajuste); opcionais `rc`, `rp`, `rb`, `ra`, `ya`, `rt` |
 | `I-inclinado` | I de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
 | `U-inclinado` | U de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
 | `L` | Cantoneira laminada | `b`, `t` (abas iguais) ou `a`, `b`, `t`; opcionais `r1` (raio interno) e `r2` (raio das pontas) |
@@ -93,13 +97,15 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
 
 A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0005): **fabricação**, **formato** e **série** (fabricante ou norma). Os arquivos de dados continuam um por fonte; a classe `ProfileLibrary` junta todos nessa ordem. Cada família informa a fabricação no campo `fabricacao`: `laminado`, `soldado`, `formado-a-frio`, `madeira`, `aluminio`, `concreto` ou `generico` (sem o campo, vale a usual do formato).
 
-**Aço laminado** (1440 perfis)
+**Aço laminado** (1456 perfis)
 
 | Formato | Séries brasileiras | Séries europeias | Perfis |
 | --- | --- | --- | --- |
 | I ou H de mesas paralelas | Gerdau (107) | 542 | 649 |
 | I de mesas inclinadas | ABNT (10); ArcelorMittal (9) | 21 | 40 |
 | U de mesas inclinadas ou paralelas | ABNT (12); ArcelorMittal (10) | 48 | 70 |
+| T | Gerdau (11) | — | 11 |
+| Trilho | ABNT (5) | — | 5 |
 | Cantoneira | Grupo Aço Cearense (Sinobras) (14); ArcelorMittal (97); Biblioteca CYPE 3D (1) | 31 | 143 |
 | Barra redonda | Grupo Aço Cearense (Sinobras) (6); ArcelorMittal (56); Biblioteca CYPE 3D (7) | — | 69 |
 | Barra chata ou quadrada | Grupo Aço Cearense (Sinobras) (23); ArcelorMittal (107) | 339 | 469 |
@@ -112,12 +118,12 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0005): **fabri
 | I monossimétrico | ABNT (55) | — | 55 |
 | Tubo circular | ArcelorMittal (121) | — | 121 |
 
-**Aço formado a frio** (3068 perfis)
+**Aço formado a frio** (3132 perfis)
 
 | Formato | Séries brasileiras | Séries europeias | Perfis |
 | --- | --- | --- | --- |
 | Tubo circular | Grupo Aço Cearense (Sinobras) (135); ArcelorMittal (231); voestalpine Meincol (479) | — | 845 |
-| Tubo quadrado ou retangular | Grupo Aço Cearense (Sinobras) (131); ArcelorMittal (247); Biblioteca CYPE 3D (7); voestalpine Meincol (684) | — | 1069 |
+| Tubo quadrado, retangular ou oblongo | Grupo Aço Cearense (Sinobras) (138); ArcelorMittal (247); Biblioteca CYPE 3D (7); voestalpine Meincol (741) | — | 1133 |
 | U simples | ABNT (126); Grupo Aço Cearense (Sinobras) (37); ArcelorMittal (48); Biblioteca CYPE 3D (23); Isoeste Metálica (160) | — | 394 |
 | U enrijecido | ABNT (130); Grupo Aço Cearense (Sinobras) (35); ArcelorMittal (52); Biblioteca CYPE 3D (25); Isoeste Metálica (124); voestalpine Meincol (70) | — | 436 |
 | Cantoneira dobrada | ABNT (65); Isoeste Metálica (33) | — | 98 |
@@ -128,11 +134,22 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0005): **fabri
 
 **Formatos que ainda faltam:**
 
-- Laminado: T, trilho (ABNT NBR 7590:2012), cantoneira de abas desiguais em série brasileira.
+- Laminado: cantoneira de abas desiguais em série brasileira; trilhos TR25 e TR32 (não constam da NBR 7590:2012).
 - Soldado: caixão, série PS/PSM (o formato `I-monossimetrico` já aceita mesas diferentes), T soldado, chapa.
-- Formado a frio: Z simples, cantoneira de abas desiguais e cantoneira enrijecida, ômega e cartola de almas inclinadas, tubo oblongo, perfis de steel frame (guia e montante).
+- Formado a frio: Z simples, cantoneira de abas desiguais e cantoneira enrijecida, ômega e cartola de almas inclinadas, perfis de steel frame (guia e montante). Busca na internet em 30/11/2026 não achou tabela de fabricante brasileiro com as cotas desses perfis.
 
 A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o Reação ainda não tem (conferência de 30/11/2026: 50 séries do CYPE comparadas por cotas; onde a série é a mesma, as cotas coincidem).
+
+## Trilhos da NBR 7590
+
+Os cinco trilhos TR do Anexo A da ABNT NBR 7590:2012 (Figuras A.1 a A.4 e A.7), com a geometria da norma: alturas do boleto e do patim medidas no eixo, superfícies de ajuste da tala inclinadas (1:4; 13° no TR37), concordâncias da alma, raio das faces da alma e raio de coroamento do boleto. Ficaram de fora a inclinação lateral do boleto, os raios secundários da alma e do coroamento (TR57 e TR68) e os raios de 1,59 mm.
+
+Contra as tabelas da norma: o TR37 fecha em 0,4 % (área, inércia e módulos); nos demais a área fica dentro de 1,2 %, a inércia dentro de 1,8 %, os módulos dentro de 2,6 % e o eixo neutro dentro de 0,9 mm. A constante de torção é a soma de três retângulos de Saint-Venant (aproximação). TR25 e TR32 não constam dessa edição da norma.
+
+## Perfil T e tubos oblongos
+
+- **T laminado (Gerdau):** 11 bitolas da lâmina "Perfil T Gerdau", com mesa igual à altura e espessura única. Área, inércias e centroide conferem com a tabela da lâmina.
+- **Tubo oblongo:** entra no formato `tubo-retangular` com o raio dos cantos igual à metade do lado menor (lados planos e extremos em semicírculo). Cadastrados 57 da Meincol e 7 do Grupo Aço Cearense; a massa fecha dentro de 3,1 %.
 
 ## Séries europeias (origem "Europa")
 

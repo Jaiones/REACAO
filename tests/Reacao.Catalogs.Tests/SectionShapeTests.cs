@@ -142,6 +142,45 @@ public class SectionShapeTests
     }
 
     [Fact]
+    public void Trilho_de_faces_planas_por_trapezios()
+    {
+        // Sem raios, o trilho é a soma de dois trapézios (patim e boleto) e da alma. Com hp e hc medidos
+        // no eixo: patim = B·hp − i·B²/4; boleto = C·hc − i·C²/4; alma entre os encontros das faces
+        // inclinadas, de altura H − hc − hp + i·tw, mais o que as cunhas deixam de cobrir.
+        const double h = 0.150, b = 0.130, c = 0.065, tw = 0.014, hc = 0.040, hp = 0.026, i = 0.25;
+        var rail = new RailSection(h, b, c, tw, hc, hp, i);
+        var p = rail.Properties;
+
+        var footArea = b * hp - i * b * b / 4;
+        var headArea = c * hc - i * c * c / 4;
+        // A alma vai de hp − i·tw/2 a H − hc + i·tw/2; desconta as duas cunhas centrais já contadas.
+        var webArea = tw * (h - hc - hp + i * tw) - 2 * (i * tw * tw / 4);
+        Near(footArea + headArea + webArea, p.Area);
+        Near(hp - i * b / 2, rail.BaseEdge);
+        Near(hc - i * c / 2, rail.HeadEdge);
+        Near(b / 2, p.CentroidX);
+        Assert.True(p.CentroidY < h / 2);
+
+        // Raio das faces da alma: a espessura cresce para fora da altura do centro do raio.
+        var curved = new RailSection(h, b, c, tw, hc, hp, i, webRadius: 0.35, webRadiusHeight: 0.075).Properties;
+        Assert.True(curved.Area > p.Area);
+        // Coroamento: tira material do topo.
+        var crowned = new RailSection(h, b, c, tw, hc, hp, i, crownRadius: 0.30).Properties;
+        Assert.True(crowned.Area < p.Area);
+        Near(h, crowned.Height);
+        Assert.Throws<ArgumentException>(() => new RailSection(h, b, c, tw, 0.09, 0.07, i));
+    }
+
+    [Fact]
+    public void Tubo_oblongo_e_tubo_retangular_com_raio_igual_a_metade_do_lado()
+    {
+        // Lados planos e extremos em semicírculo: A = t·[2·(h − b) + π·(b − t)], com b o lado menor.
+        const double b = 0.030, h = 0.060, t = 0.0015;
+        var p = new RectangularTubeSection(b, h, t, b / 2).Properties;
+        Near(t * (2 * (h - b) + Math.PI * (b - t)), p.Area, relative: 1e-5);
+    }
+
+    [Fact]
     public void Perfil_I_monossimetrico_por_eixos_paralelos()
     {
         // Três retângulos e o teorema dos eixos paralelos (Gere, Mecânica dos Materiais, seção 12.5).

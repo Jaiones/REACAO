@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(14, ProfileCatalogs.All.Count);
+        Assert.Equal(16, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -24,11 +24,13 @@ public class ProfileCatalogTests
         Assert.Equal(578, ProfileCatalogs.ArcelorMittalTubesAndColdFormed.Profiles.Count);
         Assert.Equal(121, ProfileCatalogs.ArcelorMittalSpiralTubes.Profiles.Count);
         Assert.Equal(317, ProfileCatalogs.Isoeste.Profiles.Count);
-        Assert.Equal(140 + 1163, ProfileCatalogs.Meincol.Profiles.Count);
-        Assert.Equal(381, ProfileCatalogs.AcoCearense.Profiles.Count);
+        Assert.Equal(140 + 1163 + 57, ProfileCatalogs.Meincol.Profiles.Count);
+        Assert.Equal(381 + 7, ProfileCatalogs.AcoCearense.Profiles.Count);
+        Assert.Equal(11, ProfileCatalogs.GerdauBarsAndShapes.Profiles.Count);
+        Assert.Equal(5, ProfileCatalogs.Nbr7590.Profiles.Count);
         Assert.Equal(70, ProfileCatalogs.CypeComplement.Profiles.Count);
         Assert.Equal(981, ProfileCatalogs.European.Profiles.Count);
-        Assert.Equal(5178, ProfileCatalogs.All.Sum(c => c.Profiles.Count));
+        Assert.Equal(5258, ProfileCatalogs.All.Sum(c => c.Profiles.Count));
         Assert.Contains("11/2018", ProfileCatalogs.Gerdau.Source);
     }
 
@@ -179,6 +181,9 @@ public class ProfileCatalogTests
     [InlineData("meincol", "Tubo redondo", -0.003, 0.003)]
     [InlineData("meincol", "Tubo quadrado", -0.115, 0.025)]
     [InlineData("meincol", "Tubo retangular", -0.115, 0.025)]
+    // Tubos oblongos: lados planos e extremos em semicírculo.
+    [InlineData("meincol", "Tubo oblongo", -0.025, 0.003)]
+    [InlineData("aco-cearense", "Tubo oblongo", -0.035, 0.0)]
     public void Massa_ou_area_calculada_contra_o_catalogo(string file, string family, double low, double high)
     {
         var catalog = ProfileCatalogs.All.Single(c => CatalogFile(c) == file);
@@ -334,6 +339,49 @@ public class ProfileCatalogTests
         }
     }
 
+    [Theory]
+    // ABNT NBR 7590:2012, Anexo A, Tabelas A.1 a A.4 e A.7: área (cm²), momento de inércia (cm⁴),
+    // módulos de resistência do boleto e do patim (cm³) e peso (kg/m); altura do eixo neutro (mm)
+    // das Figuras A.1 a A.4 e A.7.
+    [InlineData("TR37", 47.39, 951.40, 149.10, 162.90, 37.20, 58.42)]
+    [InlineData("TR45", 56.90, 1610.81, 205.82, 249.58, 44.65, 64.52)]
+    [InlineData("TR50", 64.19, 2039.53, 247.45, 291.69, 50.35, 69.80)]
+    [InlineData("TR57", 72.56, 2730.48, 297.00, 360.52, 56.90, 75.69)]
+    [InlineData("TR68", 86.52, 3920.90, 388.37, 462.12, 67.41, 85.00)]
+    public void Trilhos_da_NBR_7590_contra_a_tabela_da_norma(string name, double a, double ix, double wHead, double wBase, double mass, double neutralAxis)
+    {
+        var p = ProfileCatalogs.Nbr7590.Find(name);
+        var q = p.Properties;
+
+        // A seção deixa de fora a inclinação lateral do boleto e os raios secundários da alma e do
+        // coroamento: o TR37 fecha em 0,4 % e os demais em até 2,7 %.
+        Check.Near(a, q.Area * 1e4, relative: 0.013);
+        Check.Near(mass, p.MassPerMeter, relative: 0.015);
+        Check.Near(ix, q.Ix * 1e8, relative: 0.02);
+        Check.Near(neutralAxis, q.CentroidY * 1e3, absolute: 1.0, relative: 0);
+        Check.Near(wHead, q.Ix / (q.Height - q.CentroidY) * 1e6, relative: 0.027);
+        Check.Near(wBase, q.Ix / q.CentroidY * 1e6, relative: 0.027);
+        Check.Near(p["h"] * 1e-3, q.Height);
+        Check.Near(p["b"] * 1e-3, q.Width);
+    }
+
+    [Theory]
+    // Gerdau, lâmina Perfil T Gerdau: área (cm²), Ix e Iy (cm⁴) e posição do centroide a partir da
+    // face da mesa (cm).
+    [InlineData("T 15,88 x 3,18", 0.90, 0.20, 0.11, 0.51)]
+    [InlineData("T 38,10 x 4,76", 3.40, 4.56, 2.22, 1.13)]
+    [InlineData("T 50,80 x 6,35", 6.05, 14.47, 7.03, 1.50)]
+    public void Perfil_T_Gerdau_contra_a_tabela(string name, double a, double ix, double iy, double x)
+    {
+        var p = ProfileCatalogs.GerdauBarsAndShapes.Find(name);
+        var q = p.Properties;
+
+        Check.Near(a, q.Area * 1e4, relative: 0.012);
+        Check.Near(ix, q.Ix * 1e8, relative: 0.03);
+        Check.Near(iy, q.Iy * 1e8, relative: 0.03);
+        Check.Near(x, (q.Height - q.CentroidY) * 1e2, relative: 0.01);
+    }
+
     [Fact]
     public void Series_europeias_fecham_com_as_propriedades_tabeladas()
     {
@@ -453,6 +501,8 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.AcoCearense ? "aco-cearense"
         : c == ProfileCatalogs.CypeComplement ? "cype-complemento"
         : c == ProfileCatalogs.European ? "europa-en"
+        : c == ProfileCatalogs.GerdauBarsAndShapes ? "gerdau-barras-perfis"
+        : c == ProfileCatalogs.Nbr7590 ? "abnt-nbr-7590"
         : "isoeste";
 
     private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>

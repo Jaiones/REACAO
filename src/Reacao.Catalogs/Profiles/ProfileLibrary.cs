@@ -121,6 +121,8 @@ public sealed class ProfileLibrary
         ProfileShape.MonosymmetricI => "I monossimétrico",
         ProfileShape.TaperedFlangeI => "I de mesas inclinadas",
         ProfileShape.TaperedFlangeChannel => "U de mesas inclinadas",
+        ProfileShape.Tee => "T",
+        ProfileShape.Rail => "Trilho",
         ProfileShape.Angle => "Cantoneira",
         ProfileShape.RoundBar => "Barra redonda",
         ProfileShape.FlatBar => "Barra chata ou quadrada",
@@ -138,7 +140,7 @@ public sealed class ProfileLibrary
     public static Fabrication DefaultFabrication(ProfileShape shape) => shape switch
     {
         ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel
-            or ProfileShape.Angle or ProfileShape.RoundBar or ProfileShape.FlatBar => Fabrication.Rolled,
+            or ProfileShape.Angle or ProfileShape.RoundBar or ProfileShape.FlatBar or ProfileShape.Tee or ProfileShape.Rail => Fabrication.Rolled,
         ProfileShape.MonosymmetricI => Fabrication.Welded,
         _ => Fabrication.ColdFormed,
     };

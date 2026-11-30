@@ -20,6 +20,17 @@ public enum ProfileShape
     /// <summary>U de mesas inclinadas (padrão americano). Cotas: d, bf, tw, tf.</summary>
     TaperedFlangeChannel,
 
+    /// <summary>T laminado de cantos vivos. Cotas: d (altura total), bf, tw, tf.</summary>
+    Tee,
+
+    /// <summary>
+    /// Trilho Vignole. Cotas: h, b (patim), c (boleto), tw, hc (altura do boleto no eixo), hp (altura do
+    /// patim no eixo), i (inclinação das superfícies de ajuste); opcionais rc e rp (concordâncias da
+    /// alma com o boleto e com o patim), rb (cantos do boleto), ra e ya (raio das faces da alma e altura do
+    /// seu centro) e rt (raio de coroamento do topo do boleto).
+    /// </summary>
+    Rail,
+
     /// <summary>Cantoneira laminada. Cotas: b, t (abas iguais) ou a, b, t; opcionais r1 (raio interno) e r2 (raio das pontas).</summary>
     Angle,
 
@@ -132,6 +143,9 @@ public sealed class CatalogProfile : ISectionShape
             : new MonosymmetricISection(M("d"), M("bfs"), M("tfs"), M("bfi"), M("tfi"), M("tw"), Designation),
         ProfileShape.TaperedFlangeI => new TaperedISection(M("d"), M("bf"), M("tw"), MidOutstandThickness(), _slope, M("r1", 0), M("r2", 0), Designation),
         ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), MidOutstandThickness(), _slope, M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.Tee => new TeeSection(M("d"), M("bf"), M("tw"), M("tf"), Designation),
+        ProfileShape.Rail => new RailSection(M("h"), M("b"), M("c"), M("tw"), M("hc"), M("hp"), this["i"],
+            M("rc", 0), M("rp", 0), M("rb", 0), M("ra", 0), M("ya", 0), M("rt", 0), Designation),
         ProfileShape.Angle => Dimensions.ContainsKey("a")
             ? new AngleSection(M("a"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation)
             : new AngleSection(M("b"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation),

@@ -32,7 +32,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Solver linear de pórtico plano e treliça (rigidez direta)
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 5.178 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo; biblioteca em três níveis, fabricação, formato e série (ADR 0004 e 0005, `docs/catalogos.md`)
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 5.258 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo; biblioteca em três níveis, fabricação, formato e série (ADR 0004 e 0005, `docs/catalogos.md`)
 - [ ] Pórtico espacial 3D e treliça espacial
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
@@ -42,8 +42,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 - [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
 - [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
-- [ ] Trilho Vignole (TR 37 a TR 68) pela ABNT NBR 7590:2012: falta a geometria completa do boleto e do patim
-- [ ] Formatos novos: T laminado, Z simples, cantoneira enrijecida, ômega e cartola de almas inclinadas, tubo oblongo, chapa
+- [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
+- [ ] Formatos novos: Z simples, cantoneira enrijecida, ômega e cartola de almas inclinadas, chapa (faltam tabelas de fabricante brasileiro)
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)

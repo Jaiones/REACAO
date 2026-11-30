@@ -158,6 +158,8 @@ public sealed partial class ProfileCatalog
         "I-monossimetrico" => ProfileShape.MonosymmetricI,
         "I-inclinado" => ProfileShape.TaperedFlangeI,
         "U-inclinado" => ProfileShape.TaperedFlangeChannel,
+        "T" => ProfileShape.Tee,
+        "trilho" => ProfileShape.Rail,
         "L" => ProfileShape.Angle,
         "redondo" => ProfileShape.RoundBar,
         "chata" => ProfileShape.FlatBar,
@@ -185,6 +187,8 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> AcoCearenseLazy = new(() => ProfileCatalog.LoadEmbedded("aco-cearense.json"));
     private static readonly Lazy<ProfileCatalog> CypeComplementLazy = new(() => ProfileCatalog.LoadEmbedded("cype-complemento.json"));
     private static readonly Lazy<ProfileCatalog> EuropeanLazy = new(() => ProfileCatalog.LoadEmbedded("europa-en.json"));
+    private static readonly Lazy<ProfileCatalog> GerdauBarsLazy = new(() => ProfileCatalog.LoadEmbedded("gerdau-barras-perfis.json"));
+    private static readonly Lazy<ProfileCatalog> Nbr7590Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-7590.json"));
     private static readonly Lazy<ProfileCatalog> Nbr6355Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-6355.json"));
     private static readonly Lazy<ProfileCatalog> Nbr15980Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-15980.json"));
     private static readonly Lazy<ProfileCatalog> Nbr5884Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-5884.json"));
@@ -214,6 +218,12 @@ public static class ProfileCatalogs
     /// <summary>Grupo Aço Cearense (Sinobras): U e U enrijecido formados a frio, cantoneiras, barras, tubos e metalons.</summary>
     public static ProfileCatalog AcoCearense => AcoCearenseLazy.Value;
 
+    /// <summary>Gerdau, Barras e Perfis: perfil T laminado.</summary>
+    public static ProfileCatalog GerdauBarsAndShapes => GerdauBarsLazy.Value;
+
+    /// <summary>ABNT NBR 7590:2012: trilhos Vignole TR37, TR45, TR50, TR57 e TR68.</summary>
+    public static ProfileCatalog Nbr7590 => Nbr7590Lazy.Value;
+
     /// <summary>ABNT NBR 6355:2012: séries comerciais de perfis formados a frio (L, U, Ue, Z90, Z45 e cartola).</summary>
     public static ProfileCatalog Nbr6355 => Nbr6355Lazy.Value;
 
@@ -241,7 +251,7 @@ public static class ProfileCatalogs
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, Nbr6355, Nbr15980, Nbr5884, Nbr15279, CypeComplement, European,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, GerdauBarsAndShapes, Nbr6355, Nbr15980, Nbr5884, Nbr15279, Nbr7590, CypeComplement, European,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>
