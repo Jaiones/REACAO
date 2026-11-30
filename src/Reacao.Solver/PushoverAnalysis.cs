@@ -27,7 +27,17 @@ public enum HingeComponent
 /// resistência. Depois do último ponto o esforço fica constante.
 /// </summary>
 public sealed record PlasticHinge(
-    Member Member, MemberEnd End, HingeComponent Component, IReadOnlyList<(double Deformation, double Force)> Curve);
+    Member Member, MemberEnd End, HingeComponent Component, IReadOnlyList<(double Deformation, double Force)> Curve)
+{
+    /// <summary>
+    /// Interação com o esforço normal, para rótulas de momento: pontos (N, fator), com N em ordem crescente (tração
+    /// positiva) e o fator multiplicando o momento de escoamento da curva; linear entre os pontos e constante fora
+    /// deles. É o diagrama de interação N–M da seção dividido pelo momento resistente sem esforço normal. Enquanto a
+    /// rótula escoa, o momento acompanha o diagrama conforme o esforço normal muda; a deformação plástica é só de
+    /// rotação (a rótula não se alonga). Exige curva de um ponto só (plástica perfeita).
+    /// </summary>
+    public IReadOnlyList<(double Axial, double Factor)>? Interaction { get; init; }
+}
 
 /// <summary>Opções da análise estática não linear com rótulas.</summary>
 public sealed record PushoverOptions
@@ -48,7 +58,11 @@ public sealed record PushoverOptions
 }
 
 /// <summary>Estado de uma rótula: esforço atual e deformação plástica acumulada (com sinal).</summary>
-public sealed record HingeState(PlasticHinge Hinge, double Force, double PlasticDeformation, bool Yielding);
+public sealed record HingeState(PlasticHinge Hinge, double Force, double PlasticDeformation, bool Yielding)
+{
+    /// <summary>Esforço normal da barra na extremidade da rótula (tração positiva).</summary>
+    public double Axial { get; init; }
+}
 
 /// <summary>Estado da estrutura num evento da análise (escoamento, fim de trecho, queda de resistência, parada).</summary>
 public sealed record PushoverStep(
@@ -58,7 +72,8 @@ public sealed record PushoverStep(
 /// Análise estática não linear com rótulas plásticas, evento a evento: entre dois eventos a estrutura é linear, com
 /// cada rótula em escoamento trocada por uma mola de rigidez igual à inclinação da sua curva. Numa queda brusca de
 /// resistência a estrutura inteira descarrega elasticamente até a rótula chegar ao novo esforço (o método
-/// "unload entire structure" do SAP2000), guardando as deformações plásticas. Deslocamentos pequenos, carregamento
+/// "unload entire structure" do SAP2000), guardando as deformações plásticas. Rótulas de momento podem ter
+/// interação com o esforço normal (<see cref="PlasticHinge.Interaction"/>). Deslocamentos pequenos, carregamento
 /// monotônico. Referências: Hibbeler, Análise das Estruturas (método da rigidez com ligações); cálculo manual do
 /// Exemplo 1-026 do manual de verificação do SAP2000 (carga unitária, Cook e Young, 1985, p. 244).
 /// </summary>
@@ -84,16 +99,71 @@ public static class PushoverAnalysis
             lambda,
             control,
             new CombinedResult(pattern.Name, parts.ToList(), none, Array.Empty<string>()),
-            states.Select(s => new HingeState(s.Hinge, s.Force, s.Plastic, s.Segment >= 0)).ToList()));
+            states.Select(s => new HingeState(s.Hinge, s.Force, s.Plastic, s.Segment >= 0) { Axial = s.Axial }).ToList()));
 
         for (var iteration = 0; iteration < options.MaxEvents; iteration++)
         {
             var increment = Solve(model, pattern, states);
-            var controlRate = Component(increment.Displacement(options.ControlNode.Id), options.ControlComponent);
+
+            // Rótulas com interação N–M em escoamento: o momento precisa acompanhar o diagrama enquanto o esforço
+            // normal muda. A rótula fica liberada e recebe um par de momentos de taxa ṁ (um na barra, o oposto no
+            // nó); ṁ sai da condição ṁ = sinal·M0·f'(N)·Ṅ, com Ṅ somando o incremento do carregamento e o efeito
+            // dos pares de todas as rótulas (superposição).
+            var coupled = states.Where(s => s.Segment >= 0 && s.Hinge.Interaction is not null).ToArray();
+            var unit = coupled.Select(s => Solve(model, UnitCouple(s.Hinge), states)).ToArray();
+            var couple = new double[coupled.Length];
+            double Total(Func<AnalysisResult, double> value)
+            {
+                var sum = value(increment);
+                for (var j = 0; j < coupled.Length; j++)
+                {
+                    sum += couple[j] * value(unit[j]);
+                }
+
+                return sum;
+            }
+
+            if (coupled.Length > 0)
+            {
+                // O lado do diagrama (inclinação) depende do sentido de Ṅ quando N está num vértice: itera.
+                var slopes = coupled.Select(s => s.InteractionSlope(s.AxialRate)).ToArray();
+                for (var attempt = 0; attempt < 8; attempt++)
+                {
+                    var system = new double[coupled.Length, coupled.Length];
+                    var rhs = new double[coupled.Length];
+                    for (var i = 0; i < coupled.Length; i++)
+                    {
+                        var c = coupled[i].Sign * coupled[i].Hinge.Curve[0].Force * slopes[i];
+                        rhs[i] = c * Axial(increment, coupled[i].Hinge);
+                        for (var j = 0; j < coupled.Length; j++)
+                        {
+                            system[i, j] = (i == j ? 1.0 : 0.0) - c * Axial(unit[j], coupled[i].Hinge);
+                        }
+                    }
+
+                    couple = Linear.DenseLu.Solve(system, rhs);
+                    var next = coupled.Select(s => s.InteractionSlope(Total(r => Axial(r, s.Hinge)))).ToArray();
+                    if (next.SequenceEqual(slopes))
+                    {
+                        break;
+                    }
+
+                    slopes = next;
+                }
+            }
+
+            var controlRate = Total(r => Component(r.Displacement(options.ControlNode.Id), options.ControlComponent));
             foreach (var s in states)
             {
-                s.ForceRate = EndForce(increment, s.Hinge);
-                s.PlasticRate = s.Segment >= 0 ? -Jump(increment, s.Hinge) : 0.0;
+                s.ForceRate = Total(r => EndForce(r, s.Hinge));
+                var own = Array.IndexOf(coupled, s);
+                if (own >= 0)
+                {
+                    s.ForceRate += couple[own];
+                }
+
+                s.AxialRate = Total(r => Axial(r, s.Hinge));
+                s.PlasticRate = s.Segment >= 0 ? -Total(r => Jump(r, s.Hinge)) : 0.0;
             }
 
             // Rótula em escoamento que passaria a descarregar volta a ser rígida; refaz o incremento.
@@ -136,6 +206,11 @@ public static class PushoverAnalysis
 
             step = Math.Max(step, 0);
             parts.Add((increment, step, none));
+            for (var j = 0; j < coupled.Length; j++)
+            {
+                parts.Add((unit[j], step * couple[j], none));
+            }
+
             lambda += step;
             control += step * controlRate;
             foreach (var s in states)
@@ -153,6 +228,12 @@ public static class PushoverAnalysis
             {
                 trigger.Yield();
                 Record($"Escoamento da rótula ({Describe(trigger.Hinge)}).");
+                continue;
+            }
+
+            if (trigger.Hinge.Interaction is not null)
+            {
+                Record($"Mudança de trecho do diagrama de interação ({Describe(trigger.Hinge)}).");
                 continue;
             }
 
@@ -190,6 +271,7 @@ public static class PushoverAnalysis
             foreach (var s in states)
             {
                 s.Force += unload * EndForce(elastic, s.Hinge);
+                s.Axial += unload * Axial(elastic, s.Hinge);
             }
 
             trigger.Segment = savedSegment;
@@ -229,6 +311,29 @@ public static class PushoverAnalysis
         return values[6 * (int)hinge.End + (int)hinge.Component];
     }
 
+    /// <summary>Esforço normal da barra na extremidade da rótula (tração positiva).</summary>
+    private static double Axial(AnalysisResult r, PlasticHinge hinge)
+    {
+        var e = r.MemberEnd(hinge.Member.Id);
+        return hinge.End == MemberEnd.Start ? -e.FxI : e.FxJ;
+    }
+
+    /// <summary>
+    /// Par de momentos unitário na rótula: +1 na barra, logo depois da ligação, e −1 no nó, em torno do eixo local
+    /// da rótula.
+    /// </summary>
+    private static LoadCase UnitCouple(PlasticHinge hinge)
+    {
+        var m = hinge.Member;
+        var y = hinge.Component == HingeComponent.MomentY;
+        var axes = m.LocalAxes();
+        var row = y ? 1 : 2;
+        var node = hinge.End == MemberEnd.Start ? m.Start : m.End;
+        return new LoadCase("par na rótula")
+            .Add(new MemberPointMoment(m, y ? LoadDirection.LocalY : LoadDirection.LocalZ, 1.0, hinge.End == MemberEnd.Start ? 0.0 : m.Length))
+            .Add(new NodalLoad(node, Mx: -axes[row, 0], My: -axes[row, 1], Mz: -axes[row, 2]));
+    }
+
     private static double Jump(AnalysisResult r, PlasticHinge hinge) =>
         r.ConnectionJumps.TryGetValue(hinge.Member.Id, out var jump) ? jump[6 * (int)hinge.End + (int)hinge.Component] : 0.0;
 
@@ -244,6 +349,22 @@ public static class PushoverAnalysis
         if (curve.Count == 0 || curve[0].Deformation != 0 || curve[0].Force <= 0)
         {
             throw new ArgumentException("A curva da rótula precisa começar em deformação zero com esforço de escoamento positivo.");
+        }
+
+        if (hinge.Interaction is { } interaction)
+        {
+            if (hinge.Component is not (HingeComponent.MomentY or HingeComponent.MomentZ) || curve.Count != 1)
+            {
+                throw new NotSupportedException(
+                    "A interação com o esforço normal vale para rótulas de momento fletor com curva de um ponto só (plástica perfeita).");
+            }
+
+            if (interaction.Count < 2 || interaction.Any(p => p.Factor < 0)
+                || Enumerable.Range(1, interaction.Count - 1).Any(i => interaction[i].Axial <= interaction[i - 1].Axial))
+            {
+                throw new ArgumentException(
+                    "O diagrama de interação precisa de pelo menos dois pontos, com esforço normal crescente e fatores não negativos.");
+            }
         }
 
         for (var i = 1; i < curve.Count; i++)
@@ -276,6 +397,135 @@ public static class PushoverAnalysis
         public double Plastic { get; private set; }
         public double ForceRate { get; set; }
         public double PlasticRate { get; set; }
+        public double Axial { get; set; }
+        public double AxialRate { get; set; }
+
+        private IReadOnlyList<(double Axial, double Factor)>? Interaction => Hinge.Interaction;
+
+        /// <summary>Fator do diagrama de interação para o esforço normal dado (1 sem interação).</summary>
+        private double InteractionFactor(double axial)
+        {
+            if (Interaction is not { } d)
+            {
+                return 1.0;
+            }
+
+            if (axial <= d[0].Axial)
+            {
+                return d[0].Factor;
+            }
+
+            for (var i = 1; i < d.Count; i++)
+            {
+                if (axial <= d[i].Axial)
+                {
+                    return d[i - 1].Factor + (d[i].Factor - d[i - 1].Factor) * (axial - d[i - 1].Axial) / (d[i].Axial - d[i - 1].Axial);
+                }
+            }
+
+            return d[^1].Factor;
+        }
+
+        private double AxialTolerance => 1e-9 * Math.Max(Math.Abs(Interaction![0].Axial), Math.Abs(Interaction[^1].Axial));
+
+        /// <summary>
+        /// Inclinação do diagrama de interação no esforço normal atual; num vértice, a do lado para onde N caminha.
+        /// </summary>
+        public double InteractionSlope(double axialRate)
+        {
+            var d = Interaction!;
+            var probe = Axial + Math.Sign(axialRate) * 10 * AxialTolerance;
+            if (probe <= d[0].Axial || probe >= d[^1].Axial)
+            {
+                return 0.0;
+            }
+
+            for (var i = 1; i < d.Count; i++)
+            {
+                if (probe <= d[i].Axial)
+                {
+                    return (d[i].Factor - d[i - 1].Factor) / (d[i].Axial - d[i - 1].Axial);
+                }
+            }
+
+            return 0.0;
+        }
+
+        /// <summary>Avanço até o esforço normal chegar ao próximo vértice do diagrama, no sentido em que caminha.</summary>
+        private double NextVertex()
+        {
+            var best = double.PositiveInfinity;
+            if (AxialRate == 0)
+            {
+                return best;
+            }
+
+            foreach (var (axial, _) in Interaction!)
+            {
+                var t = (axial - Axial) / AxialRate;
+                if (t > 1e-9 && Math.Abs(axial - Axial) > 10 * AxialTolerance && t < best)
+                {
+                    best = t;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// Avanço até a rótula rígida com interação chegar ao diagrama: |M + t·Ṁ| = M0·f(N + t·Ṅ), trecho a trecho.
+        /// </summary>
+        private double NextYieldWithInteraction()
+        {
+            var m0 = Curve[0].Force;
+            var strength = m0 * InteractionFactor(Axial);
+            var slopeNow = InteractionSlope(AxialRate);
+            var outward = Math.Sign(Force) * ForceRate - m0 * slopeNow * AxialRate;
+            if (Math.Abs(Force) >= strength * (1 - 1e-12) && outward > 0)
+            {
+                return 0.0;
+            }
+
+            // Instantes em que N cruza os vértices dividem o avanço em trechos de f linear.
+            var cuts = new List<double> { 0.0 };
+            if (AxialRate != 0)
+            {
+                cuts.AddRange(Interaction!.Select(p => (p.Axial - Axial) / AxialRate).Where(t => t > 0).OrderBy(t => t));
+            }
+
+            cuts.Add(double.PositiveInfinity);
+            for (var i = 0; i + 1 < cuts.Count; i++)
+            {
+                double t0 = cuts[i], t1 = cuts[i + 1];
+                var middle = double.IsInfinity(t1) ? t0 + 1 : (t0 + t1) / 2;
+                var n0 = Axial + t0 * AxialRate;
+                var f0 = m0 * InteractionFactor(n0);
+                var beta = m0 * (InteractionFactor(Axial + middle * AxialRate) - InteractionFactor(n0)) / (middle - t0);
+                // Resistência no trecho: f0 + beta·(t − t0).
+                var best = double.PositiveInfinity;
+                foreach (var sign in new[] { 1.0, -1.0 })
+                {
+                    var denominator = ForceRate - sign * beta;
+                    if (denominator == 0)
+                    {
+                        continue;
+                    }
+
+                    var t = (sign * (f0 - beta * t0) - Force) / denominator;
+                    if (t > 1e-12 && t >= t0 * (1 - 1e-12) && t <= t1 * (1 + 1e-12) && t < best)
+                    {
+                        best = t;
+                    }
+                }
+
+                if (!double.IsInfinity(best))
+                {
+                    return best;
+                }
+            }
+
+            return double.PositiveInfinity;
+        }
 
         private IReadOnlyList<(double Deformation, double Force)> Curve => Hinge.Curve;
 
@@ -323,6 +573,16 @@ public static class PushoverAnalysis
         /// <summary>Avanço do fator de carga até o próximo evento desta rótula (infinito se não houver).</summary>
         public double NextEvent()
         {
+            if (Segment < 0 && Interaction is not null)
+            {
+                return NextYieldWithInteraction();
+            }
+
+            if (Segment >= 0 && Interaction is not null)
+            {
+                return NextVertex();
+            }
+
             if (Segment < 0)
             {
                 if (ForceRate == 0)
@@ -368,6 +628,7 @@ public static class PushoverAnalysis
         public void Advance(double step)
         {
             Force += step * ForceRate;
+            Axial += step * AxialRate;
             if (Segment >= 0)
             {
                 Plastic += step * PlasticRate;

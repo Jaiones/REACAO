@@ -245,6 +245,163 @@ public class NonlinearTests
     }
 
     /// <summary>
+    /// Rótulas com interação N–M num pórtico de um vão com carga lateral (viga sem rótulas, rótulas no pé e no topo
+    /// dos pilares). Diagrama linear, Mp(N) = M0·(1 − |N|/Ny). No colapso por deslocamento lateral as quatro rótulas
+    /// escoam com o mesmo |N| = V = 2·Mp/L (cortante da viga), o que dá Mp = M0/(1 + 2·M0/(L·Ny)) e H = 4·Mp/h
+    /// (análise limite com esforço normal; Neal, The Plastic Methods of Structural Analysis, 3ª ed., cap. 5 e 6).
+    /// Em todos os eventos, cada rótula em escoamento está sobre o diagrama.
+    /// </summary>
+    [Fact]
+    public void Rotulas_com_interacao_N_M_em_portico_com_carga_lateral()
+    {
+        const double height = 3, span = 4, m0 = 100, ny = 500;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, 0, height);
+        var n3 = model.AddPlaneNode(3, span, height);
+        var n4 = model.AddPlaneNode(4, span, 0);
+        var left = model.AddMember(Frame(1, n1, n2));
+        model.AddMember(Frame(2, n2, n3));
+        var right = model.AddMember(Frame(3, n4, n3));
+        model.AddSupport(Support.Fixed(n1));
+        model.AddSupport(Support.Fixed(n4));
+
+        var diagram = new[] { (-ny, 0.0), (0.0, 1.0), (ny, 0.0) };
+        var curve = new[] { (0.0, m0) };
+        var hinges = new[]
+        {
+            new PlasticHinge(left, MemberEnd.Start, HingeComponent.MomentY, curve) { Interaction = diagram },
+            new PlasticHinge(left, MemberEnd.End, HingeComponent.MomentY, curve) { Interaction = diagram },
+            new PlasticHinge(right, MemberEnd.Start, HingeComponent.MomentY, curve) { Interaction = diagram },
+            new PlasticHinge(right, MemberEnd.End, HingeComponent.MomentY, curve) { Interaction = diagram },
+        };
+        var pattern = new LoadCase("H").Add(new NodalLoad(n2, Fx: 1));
+        var steps = PushoverAnalysis.Run(model, pattern, hinges, new PushoverOptions
+        {
+            ControlNode = n2, ControlComponent = 0, TargetDisplacement = 0.08,
+        });
+
+        foreach (var step in steps)
+        {
+            _out.WriteLine($"{step.Event} λ = {step.LoadFactor:F4}, u = {step.ControlDisplacement:E4}");
+            foreach (var h in step.Hinges.Where(h => h.Yielding))
+            {
+                Near(m0 * (1 - Math.Abs(h.Axial) / ny), Math.Abs(h.Force), relative: 1e-7);
+            }
+
+            foreach (var h in step.Hinges)
+            {
+                Assert.True(Math.Abs(h.Force) <= m0 * (1 - Math.Abs(h.Axial) / ny) * (1 + 1e-7));
+            }
+        }
+
+        var plastic = m0 / (1 + 2 * m0 / (span * ny));
+        var last = steps[^1];
+        Assert.All(last.Hinges, h => Assert.True(h.Yielding));
+        Near(4 * plastic / height, last.LoadFactor, relative: 1e-6);
+        Assert.All(last.Hinges, h => Near(plastic, Math.Abs(h.Force), relative: 1e-6));
+        Assert.All(last.Hinges, h => Near(2 * plastic / span, Math.Abs(h.Axial), relative: 1e-6));
+        Near(0.08, last.ControlDisplacement, relative: 1e-9);
+        // Equilíbrio do estado final: as reações horizontais somam a carga e o binário das verticais fecha o momento.
+        Near(-last.LoadFactor, last.State.Reaction(1).Fx + last.State.Reaction(4).Fx, relative: 1e-7);
+        // Sem interação a carga de colapso é 4·M0/h, maior.
+        var plain = PushoverAnalysis.Run(
+            model, pattern, hinges.Select(h => h with { Interaction = null }).ToArray(),
+            new PushoverOptions { ControlNode = n2, ControlComponent = 0, TargetDisplacement = 0.08 });
+        Near(4 * m0 / height, plain[^1].LoadFactor, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Escoamento com interação num pilar em balanço com carga inclinada (H = λ, V = −λ·v): M = λ·h e N = −λ·v na
+    /// base; com o diagrama em dois trechos na compressão, o escoamento acontece no segundo trecho, onde
+    /// f(N) = 1,2·(1 − |N|/Ny). Solução fechada: λ = 1,2·M0/(h + 1,2·M0·v/Ny) (mesma forma da interação
+    /// clássica de perfis I, M/Mp = 1,18·(1 − N/Ny), aqui com 1,2 para ter números redondos).
+    /// </summary>
+    [Fact]
+    public void Escoamento_com_interacao_em_pilar_com_carga_inclinada()
+    {
+        const double height = 3, m0 = 100, ny = 500, v = 4;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, 0, height);
+        var column = model.AddMember(Frame(1, n1, n2));
+        model.AddSupport(Support.Fixed(n1));
+        // f = 1 até |N| = Ny/6 e depois 1,2·(1 − |N|/Ny), dos dois lados.
+        var diagram = new[] { (-ny, 0.0), (-ny / 6, 1.0), (ny / 6, 1.0), (ny, 0.0) };
+        var hinge = new PlasticHinge(column, MemberEnd.Start, HingeComponent.MomentY, new[] { (0.0, m0) }) { Interaction = diagram };
+        var pattern = new LoadCase("H + V").Add(new NodalLoad(n2, Fx: 1, Fz: -v));
+        var steps = PushoverAnalysis.Run(model, pattern, new[] { hinge }, new PushoverOptions
+        {
+            ControlNode = n2, ControlComponent = 0, TargetDisplacement = 0.2,
+        });
+
+        var expected = 1.2 * m0 / (height + 1.2 * m0 * v / ny);
+        Assert.True(expected * v > ny / 6); // o escoamento cai mesmo no segundo trecho
+        var yield = steps.First(x => x.Hinges[0].Yielding);
+        Near(expected, yield.LoadFactor, relative: 1e-9);
+        Near(-expected * v, yield.Hinges[0].Axial, relative: 1e-9);
+        Near(expected, steps[^1].LoadFactor, relative: 1e-6); // isostático: vira mecanismo e a carga não sobe mais
+    }
+
+    /// <summary>
+    /// Salto dinâmico da treliça de von Mises seguido por comprimento de arco: a curva passa pela carga máxima, desce
+    /// até a carga mínima (negativa) e volta a subir com a treliça invertida. Cada ponto convergido está sobre a
+    /// solução fechada P(w) = 2·EA·(L − L0)/L0·(h + w)/L (Crisfield, vol. 1, cap. 1) e a carga máxima confere com
+    /// o máximo da solução fechada.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Trelica_abatida_passa_do_ponto_limite_por_comprimento_de_arco(bool plane)
+    {
+        const double half = 2.0, rise = 0.2;
+        var model = plane ? StructuralModel.Plane() : new StructuralModel();
+        var n1 = model.AddNode(1, -half, 0, 0);
+        var n2 = model.AddNode(2, 0, 0, rise);
+        var n3 = model.AddNode(3, half, 0, 0);
+        model.AddMember(Truss(1, n1, n2));
+        model.AddMember(Truss(2, n2, n3));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.Pinned(n3));
+        if (!plane)
+        {
+            model.AddSupport(new Support(n2, new[] { false, true, false, false, false, false }));
+        }
+
+        double Load(double w)
+        {
+            var l0 = Math.Sqrt(half * half + rise * rise);
+            var l = Math.Sqrt(half * half + (rise + w) * (rise + w));
+            return 2 * EA * (l - l0) / l0 * (rise + w) / l;
+        }
+
+        // Carga máxima (em módulo) da solução fechada, por varredura fina entre w = 0 e w = −h.
+        var limit = Enumerable.Range(0, 200001).Max(i => -Load(-rise * i / 200000.0));
+        var lc = new LoadCase("P").Add(new NodalLoad(n2, Fz: -limit));
+        var steps = LargeDisplacementAnalysis.RunArcLength(model, lc, new ArcLengthOptions
+        {
+            InitialLoadFactor = 0.2,
+            MaxLoadFactor = 1.5,
+            MaxSteps = 200,
+            MaxGrowth = 1.0,
+        });
+
+        foreach (var step in steps)
+        {
+            Near(Load(step.Displacements[2].Uz), -step.LoadFactor * limit, relative: 1e-7, absolute: 1e-9 * limit);
+            Near(0, step.Displacements[2].Ux, absolute: 1e-9);
+        }
+
+        var factors = steps.Select(x => x.LoadFactor).ToList();
+        _out.WriteLine($"{steps.Count} passos; λ mín {factors.Min():F4}, w final {steps[^1].Displacements[2].Uz:F4}");
+        var trough = factors.IndexOf(factors.Min());
+        Assert.InRange(factors.Take(trough).Max(), 0.97, 1.0 + 1e-9);  // chega perto do ponto limite sem passar dele
+        Assert.InRange(factors.Min(), -1.0 - 1e-9, -0.97);              // carga mínima no trecho descendente
+        Assert.True(steps[^1].LoadFactor >= 1.5);                       // volta a subir com a treliça invertida
+        Assert.True(steps[^1].Displacements[2].Uz < -2 * rise);
+    }
+
+    /// <summary>
     /// Pórtico espacial com grandes rotações: o pilar do Exemplo 1-029 no modelo espacial, dobrado por um giro de π
     /// no topo em torno de Y e, girando o problema, em torno de X. Semicírculo: deslocamento lateral de 2L/π,
     /// vertical de −L e momento de π·EI/L (com a inércia do eixo de flexão).

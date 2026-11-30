@@ -70,6 +70,9 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - CLOUGH, R. W.; PENZIEN, J. *Dynamics of Structures*. 2ª ed. Frequência de viga com força axial (citado de memória).
 - SZE, K. Y.; LIU, X. H.; LO, S. H. Popular benchmark problems for geometric nonlinear analysis of shells. *Finite Elements in Analysis and Design*, 2004. Faixa em balanço com força na ponta (valores citados de memória e conferidos com a elástica: P·L²/EI = 4 dá 0,670·L e 0,329·L).
 - RANKIN, C. C.; BROGAN, F. A. An element independent corotational procedure for the treatment of large rotations. *Journal of Pressure Vessel Technology*, 1986. Formulação corrotacional das cascas (citado de memória).
+- LARSA. *LARSA 4D Sample and Verification Problems*, em https://www.larsa4d.com/download/manuals/larsa4d/2025R2/LARSA4D_VerificationProblems.pdf. Problema L28: dados e valores independentes do exemplo 2-014 do SAP2000, com os resultados do SAP2000.
+- CRISFIELD, M. A. A fast incremental/iterative solution procedure that handles snap-through. *Computers and Structures*, 1981. Comprimento de arco cilíndrico (citado de memória).
+- NEAL, B. G. *The Plastic Methods of Structural Analysis*. 3ª ed. Análise limite com esforço normal (citado de memória; o resultado do teste sai da estática do mecanismo).
 - LEISSA, A. W. *Vibration of Plates*. NASA SP-160, 1969. Frequências de placa quadrada em balanço.
 - LIVESLEY, R. K.; CHANDLER, D. B. *Stability Functions for Structural Frameworks*. Manchester University Press, 1956 (via manual do SAP2000, Exemplo 18).
 - WILKINSON, J. H.; REINSCH, C. *Handbook for Automatic Computation*, vol. II. Springer, 1971. Algoritmos tred2 e tql2.

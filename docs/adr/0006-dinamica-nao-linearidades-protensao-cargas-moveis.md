@@ -42,3 +42,8 @@ A interface, as opções e as configurações dependem do que o motor faz. O Jo�
 
 - A interface de casos de carga (v0.2) precisa distinguir análises que somam (linear, espectral) das que não somam (P-Delta, barras de um só sentido, rótulas, grandes deslocamentos, etapas).
 - A v0.7 fica com cascas e com a aplicação da NBR 15421 sobre os motores já existentes.
+
+## Complementos (2026-11-30)
+
+- **Comprimento de arco** (`LargeDisplacementAnalysis.RunArcLength`): método cilíndrico de Crisfield, com a raiz escolhida pelo menor ângulo com o incremento anterior, comprimento de arco ajustado pelo número de iterações e corte do passo pela metade quando não converge. Só cargas nos nós. O laço de Newton foi separado do estado do problema, de modo que o controle de carga e o de arco usam a mesma montagem (barras e cascas).
+- **Interação N–M na rótula plástica** (`PlasticHinge.Interaction`): diagrama (N, fator) linear por trechos que multiplica o momento de escoamento. Enquanto a rótula escoa, o momento acompanha o diagrama: a rótula fica liberada e recebe um par de momentos cuja taxa sai da condição ṁ = sinal·M0·f′(N)·Ṅ, resolvida por superposição entre as rótulas. A deformação plástica é só de rotação (escoamento não associado: a rótula não se alonga), que é a hipótese usual de rótula concentrada em pórticos. Limites: curva de um ponto só (plástica perfeita), flexão em um eixo por rótula (sem interação biaxial), e o esforço na ligação informado pelo resultado combinado não inclui o par aplicado (o momento da rótula está no estado da rótula e no diagrama da barra).

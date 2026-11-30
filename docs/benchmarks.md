@@ -231,7 +231,30 @@ Os enunciados dos exemplos de casca do SAP2000 que faltavam vieram de duas fonte
 
 Os enunciados originais do 2-018 e do 2-019 não foram localizados; os testes reproduzem os problemas equivalentes do grupo de barras (1-028 e 1-029) com cascas, com a mesma solução independente que o resumo do manual cita.
 
-Exemplos do grupo de cascas do SAP2000 ainda sem reprodução: 2-011 (torre de resfriamento, falta a geometria), 2-012 (placa anular espessa, faltam os dados de Roark) e 2-014 a 2-016 e 2-020 (dados de entrada não localizados; a temperatura com gradiente, a ortotropia e a flambagem de placa já têm testes próprios com solução fechada).
+### SAP2000 2-014 (gradiente de temperatura em placa anular)
+
+Dados e valores independentes obtidos do manual de verificação do LARSA 4D (problema L28, que reproduz o exemplo e lista também os resultados do SAP2000): raio interno 3 in, externo 30 in, espessura 1 in, borda externa engastada, 100 °F/in, E = 29000 ksi, ν = 0,3, α = 6,5·10⁻⁶/°F. Referência: Roark e Young, tabela 24, caso 8e.
+
+| Grandeza | Roark | Reação 9 × 16 | Reação 27 × 48 | SAP2000 9 × 16 (fina / espessa) |
+| --- | --- | --- | --- | --- |
+| Flecha na borda interna (in) | 0,01931 | 0,01859 (−4%) | 0,01917 (−0,7%) | −1% / −8% |
+| Rotação na borda interna (rad) | 0,00352 | 0,00320 (−9%) | 0,00347 (−1,4%) | −1% / −12% |
+| Momento radial na borda externa (k·in/in) | 2,181 | 2,182 | 2,181 | 0% / 0% |
+| Momento tangencial na borda interna (k·in/in) | 4,406 | 4,645 (+5%) | 4,613 (+5%) | −9% / +2% |
+
+Com a malha de 9 × 16 o Reação dá exatamente os valores do elemento MITC4 do LARSA (0,01859; 0,00320; 2,182; 4,645). O momento tangencial é o valor do elemento no nó da borda do furo, onde o esforço varia com 1/r²; fica 5% acima mesmo com a malha fina.
+
+Exemplos do grupo de cascas do SAP2000 sem reprodução, depois de nova busca na internet: 2-011 (torre de resfriamento), 2-012 (placa anular espessa), 2-015 (placa ortotrópica; só os resultados foram achados, −1,069 in no centro), 2-016 (flambagem fora do plano) e 2-020 (protensão em área; só os resultados). Os dados de entrada não estão em nenhuma fonte aberta encontrada. A ortotropia e a flambagem de placa têm testes próprios com solução fechada.
+
+## Não linearidade: comprimento de arco e interação N–M
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Treliça de von Mises por comprimento de arco (plano e espaço) | Curva completa com salto: carga máxima, mínima e ramo invertido | P(w) = 2·EA·(L − L0)/L0·(h + w)/L em todos os pontos | 10⁻⁷ em cada ponto; λ mínimo −0,9996 |
+| Painel abatido em cascas por comprimento de arco | Idem, com E·b·t | Mesma solução fechada | 10⁻⁶ em cada ponto |
+| Pórtico com rótulas de interação N–M linear | Carga de colapso, momento e normal nas quatro rótulas | Mp = M0/(1 + 2M0/(L·Ny)) = 90,909; H = 4Mp/h = 121,212; N = 45,455 | 121,2121 (10⁻⁶); todas as rótulas sobre o diagrama em todos os eventos |
+| Mesmo pórtico sem interação | Carga de colapso | 4·M0/h | 10⁻⁶ |
+| Pilar em balanço com carga inclinada, diagrama em dois trechos | Fator de carga do escoamento | 1,2·M0/(h + 1,2·M0·v/Ny) | 10⁻⁹ |
 
 ### Grandes deslocamentos no espaço
 

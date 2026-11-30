@@ -21,6 +21,31 @@ public sealed record LargeDisplacementStep(
     public IReadOnlyDictionary<int, ShellForces> Shells { get; init; } = new Dictionary<int, ShellForces>();
 }
 
+/// <summary>Opções do controle por comprimento de arco.</summary>
+public sealed record ArcLengthOptions
+{
+    /// <summary>Fator de carga do primeiro passo (previsão tangente); define o comprimento de arco inicial.</summary>
+    public double InitialLoadFactor { get; init; } = 0.1;
+
+    /// <summary>Número máximo de passos convergidos.</summary>
+    public int MaxSteps { get; init; } = 100;
+
+    /// <summary>A análise para quando o módulo do fator de carga chega a este valor.</summary>
+    public double MaxLoadFactor { get; init; } = 1.0;
+
+    /// <summary>Critério de parada do usuário, avaliado a cada passo convergido (por exemplo, um deslocamento alvo).</summary>
+    public Func<LargeDisplacementStep, bool>? Stop { get; init; }
+
+    public double Tolerance { get; init; } = 1e-9;
+    public int MaxIterations { get; init; } = 30;
+
+    /// <summary>Número de iterações que mantém o comprimento de arco; com menos ele cresce, com mais diminui.</summary>
+    public int DesiredIterations { get; init; } = 4;
+
+    /// <summary>Maior fator de crescimento do comprimento de arco de um passo para o seguinte.</summary>
+    public double MaxGrowth { get; init; } = 1.5;
+}
+
 /// <summary>
 /// Análise estática com grandes deslocamentos e grandes rotações (não linearidade geométrica completa), pela
 /// formulação corrotacional: cada barra tem um sistema de eixos que acompanha a sua corda; nele as deformações são
@@ -46,140 +71,13 @@ public static class LargeDisplacementAnalysis
     public static IReadOnlyList<LargeDisplacementStep> Run(
         StructuralModel model, LoadCase loadCase, int steps = 10, double tolerance = 1e-9, int maxIterations = 50)
     {
-        var issues = model.Validate().Where(i => i.Severity == Core.Validation.IssueSeverity.Error).ToList();
-        if (issues.Count > 0)
-        {
-            throw new InvalidModelException(issues);
-        }
-
-        CheckScope(model, loadCase);
-        var plane = model.Space == ModelSpace.PlaneXZ;
-        var nodes = model.Nodes.OrderBy(n => n.Id).ToList();
-        var index = nodes.Select((n, i) => (n.Id, i)).ToDictionary(x => x.Id, x => x.i);
-        var n = Dof * nodes.Count;
-
-        var restrained = new bool[n];
-        var springs = new double[n];
-        var hasFrame = new HashSet<int>();
-        foreach (var m in model.Members.Where(m => m.Behavior == MemberBehavior.Frame))
-        {
-            hasFrame.Add(m.Start.Id);
-            hasFrame.Add(m.End.Id);
-        }
-
-        foreach (var shellNode in model.Shells.SelectMany(sh => sh.Nodes))
-        {
-            hasFrame.Add(shellNode.Id);
-        }
-
-        foreach (var node in nodes)
-        {
-            var a = Dof * index[node.Id];
-            if (plane)
-            {
-                restrained[a + 1] = restrained[a + 3] = restrained[a + 5] = true;
-            }
-
-            if (!hasFrame.Contains(node.Id))
-            {
-                restrained[a + 3] = restrained[a + 4] = restrained[a + 5] = true;
-            }
-        }
-
-        var supported = new bool[n];
-        foreach (var s in model.Supports)
-        {
-            var a = Dof * index[s.Node.Id];
-            for (var c = 0; c < Dof; c++)
-            {
-                if (s.Fixes[c])
-                {
-                    restrained[a + c] = supported[a + c] = true;
-                }
-                else
-                {
-                    springs[a + c] = s.Springs[c];
-                }
-            }
-        }
-
-        var external = new double[n];
-        foreach (var nl in loadCase.NodalLoads)
-        {
-            var a = Dof * index[nl.Node.Id];
-            var values = new[] { nl.Fx, nl.Fy, nl.Fz, nl.Mx, nl.My, nl.Mz };
-            for (var c = 0; c < Dof; c++)
-            {
-                external[a + c] += values[c];
-            }
-        }
-
-        var imposed = new double[n];
-        foreach (var sd in loadCase.SupportDisplacements)
-        {
-            var a = Dof * index[sd.Node.Id];
-            for (var c = 0; c < Dof; c++)
-            {
-                if (sd.Values[c] != 0 && !supported[a + c])
-                {
-                    throw new NotSupportedException(
-                        $"Deslocamento imposto no nó {sd.Node.Id} num grau de liberdade sem apoio fixo: na análise de grandes deslocamentos ele precisa de apoio fixo.");
-                }
-
-                imposed[a + c] += sd.Values[c];
-            }
-        }
-
-        var free = Enumerable.Range(0, n).Where(d => !restrained[d]).ToArray();
-        var elements = model.Members
-            .Select(m => new Element(m, Dof * index[m.Start.Id], Dof * index[m.End.Id], index[m.Start.Id], index[m.End.Id], plane))
-            .ToList();
-
-        // Pórtico espacial: a rotação de cada nó é guardada como matriz (rotações finitas não se somam).
-        var rotations = new double[nodes.Count][,];
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            rotations[i] = Rotations.Identity();
-        }
-
+        var problem = new Problem(model, loadCase);
         var previousLambda = 0.0;
-        var u = new double[n];
         var results = new List<LargeDisplacementStep>();
-        var forceScale = Math.Max(external.Max(Math.Abs), 0);
-        var shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, index)).ToList();
-        var roundoff = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area)
-            .Concat(shells.Select(sh => sh.MembraneRigidity)).Max() * 1e-3;
-
         for (var step = 1; step <= steps; step++)
         {
             var lambda = (double)step / steps;
-            for (var d = 0; d < n; d++)
-            {
-                if (supported[d])
-                {
-                    u[d] = lambda * imposed[d];
-                }
-            }
-
-            if (!plane)
-            {
-                for (var node = 0; node < nodes.Count; node++)
-                {
-                    var a = Dof * node;
-                    var increment = new double[3];
-                    for (var c = 0; c < 3; c++)
-                    {
-                        increment[c] = supported[a + 3 + c] ? (lambda - previousLambda) * imposed[a + 3 + c] : 0.0;
-                    }
-
-                    if (increment.Any(x => x != 0))
-                    {
-                        rotations[node] = Rotations.Multiply(Rotations.Exponential(increment), rotations[node]);
-                        Rotations.Logarithm(rotations[node]).CopyTo(u, a + 3);
-                    }
-                }
-            }
-
+            problem.Impose(lambda, previousLambda);
             previousLambda = lambda;
 
             var converged = false;
@@ -188,109 +86,28 @@ public static class LargeDisplacementAnalysis
             for (var iteration = 1; iteration <= maxIterations; iteration++)
             {
                 iterations = iteration;
-                var k = new double[n, n];
-                inner = new double[n];
-                foreach (var e in elements)
-                {
-                    e.Assemble(u, rotations, k, inner);
-                }
-
-                // Cascas: cada elemento é calculado em paralelo (diferenças centrais) e somado em seguida.
-                var parts = new (double[] Force, double[,] Tangent, int[] Map)[shells.Count];
-                Parallel.For(0, shells.Count, i => parts[i] = shells[i].Compute(u, rotations));
-                foreach (var (force, tangent, map) in parts)
-                {
-                    for (var i = 0; i < map.Length; i++)
-                    {
-                        inner[map[i]] += force[i];
-                        for (var j = 0; j < map.Length; j++)
-                        {
-                            k[map[i], map[j]] += tangent[i, j];
-                        }
-                    }
-                }
-
-                for (var d = 0; d < n; d++)
-                {
-                    inner[d] += springs[d] * u[d];
-                    k[d, d] += springs[d];
-                }
-
-                var residual = new double[free.Length];
-                var norm = 0.0;
-                var scale = lambda * forceScale;
-                for (var i = 0; i < free.Length; i++)
-                {
-                    residual[i] = lambda * external[free[i]] - inner[free[i]];
-                    norm = Math.Max(norm, Math.Abs(residual[i]));
-                }
-
-                for (var d = 0; d < n; d++)
-                {
-                    if (restrained[d])
-                    {
-                        scale = Math.Max(scale, Math.Abs(inner[d]));
-                    }
-                }
+                problem.Assemble(out var k, out inner);
+                var residual = problem.Residual(lambda, inner, out var norm, out var scale);
 
                 // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
-                if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * roundoff))
+                if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
                 {
                     converged = true;
                     break;
                 }
 
-                var kff = new double[free.Length, free.Length];
-                for (var i = 0; i < free.Length; i++)
-                {
-                    for (var j = 0; j < free.Length; j++)
-                    {
-                        kff[i, j] = k[free[i], free[j]];
-                    }
-                }
-
                 double[] delta;
                 try
                 {
-                    delta = free.Length == 0 ? Array.Empty<double>() : DenseLu.Solve(kff, residual);
+                    delta = problem.Solve(k, residual);
                 }
                 catch (InvalidOperationException)
                 {
                     throw new InvalidOperationException(
-                        $"A rigidez tangente ficou singular no passo {step}: a estrutura chegou a um ponto limite ou é um mecanismo.");
+                        $"A rigidez tangente ficou singular no passo {step}: a estrutura chegou a um ponto limite ou é um mecanismo. Use a análise por comprimento de arco para passar de pontos limite.");
                 }
 
-                for (var i = 0; i < free.Length; i++)
-                {
-                    u[free[i]] += delta[i];
-                }
-
-                if (!plane)
-                {
-                    // Rotações: o incremento é um giro em torno de eixos fixos, composto com a rotação atual do nó.
-                    var spin = new double[Dof * nodes.Count];
-                    for (var i = 0; i < free.Length; i++)
-                    {
-                        spin[free[i]] = delta[i];
-                    }
-
-                    for (var node = 0; node < nodes.Count; node++)
-                    {
-                        var a = Dof * node;
-                        var increment = new[] { spin[a + 3], spin[a + 4], spin[a + 5] };
-                        if (increment.Any(x => x != 0))
-                        {
-                            rotations[node] = Rotations.Multiply(Rotations.Exponential(increment), rotations[node]);
-                            Rotations.Logarithm(rotations[node]).CopyTo(u, a + 3);
-                        }
-                    }
-                }
-
-                if (free.Length == 0)
-                {
-                    // Tudo imposto: basta avaliar as forças internas mais uma vez.
-                    continue;
-                }
+                problem.Apply(delta);
             }
 
             if (!converged)
@@ -299,47 +116,485 @@ public static class LargeDisplacementAnalysis
                     $"A análise de grandes deslocamentos não convergiu no passo {step} de {steps}. Aumente o número de passos.");
             }
 
-            foreach (var e in elements)
-            {
-                e.Commit();
-            }
-
-            results.Add(Collect(model, nodes, index, elements, u, inner, external, supported, springs, lambda, iterations) with
-            {
-                Shells = shells.ToDictionary(sh => sh.Shell.Id, sh => sh.Forces),
-            });
+            problem.Commit();
+            results.Add(problem.Collect(inner, lambda, iterations));
         }
 
         return results;
     }
 
-    private static LargeDisplacementStep Collect(
-        StructuralModel model, List<Node> nodes, Dictionary<int, int> index, List<Element> elements, double[] u,
-        double[] inner, double[] external, bool[] supported, double[] springs, double lambda, int iterations)
+    /// <summary>
+    /// Grandes deslocamentos com controle por comprimento de arco: o fator de carga é uma incógnita a mais e cada
+    /// passo avança um comprimento fixo no espaço dos deslocamentos, o que permite passar de pontos limite (carga
+    /// máxima, salto dinâmico) e seguir o trecho descendente da curva carga–deslocamento. Método cilíndrico de
+    /// Crisfield ("A fast incremental/iterative solution procedure that handles snap-through", Computers and
+    /// Structures, 1981; Non-linear Finite Element Analysis of Solids and Structures, vol. 1, cap. 9), com a raiz
+    /// escolhida pelo menor ângulo com o incremento anterior e o comprimento do arco ajustado pelo número de
+    /// iterações. Só cargas nos nós (sem deslocamentos impostos).
+    /// </summary>
+    public static IReadOnlyList<LargeDisplacementStep> RunArcLength(
+        StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null)
     {
-        var displacements = nodes.ToDictionary(
-            node => node.Id,
-            node =>
-            {
-                var a = Dof * index[node.Id];
-                return new NodeDisplacement(node.Id, u[a], u[a + 1], u[a + 2], u[a + 3], u[a + 4], u[a + 5]);
-            });
-        var reactions = new Dictionary<int, SupportReaction>();
-        foreach (var s in model.Supports)
+        options ??= new ArcLengthOptions();
+        if (loadCase.SupportDisplacements.Any(sd => sd.Values.Any(v => v != 0)))
         {
-            var a = Dof * index[s.Node.Id];
-            var r = new double[Dof];
-            for (var c = 0; c < Dof; c++)
-            {
-                var d = a + c;
-                r[c] = supported[d] ? inner[d] - lambda * external[d] : -springs[d] * u[d];
-            }
-
-            reactions[s.Node.Id] = new SupportReaction(s.Node.Id, r[0], r[1], r[2], r[3], r[4], r[5]);
+            throw new NotSupportedException("O controle por comprimento de arco só aceita cargas nos nós, sem deslocamentos impostos.");
         }
 
-        return new LargeDisplacementStep(
-            lambda, displacements, reactions, elements.ToDictionary(e => e.Member.Id, e => e.Forces), iterations);
+        var problem = new Problem(model, loadCase);
+        var q = problem.ReferenceLoad();
+        if (q.All(x => x == 0))
+        {
+            throw new ArgumentException("O caso de carga não tem forças nos nós livres.", nameof(loadCase));
+        }
+
+        var results = new List<LargeDisplacementStep>();
+        var lambda = 0.0;
+        double[]? previous = null;
+        var arc = 0.0;
+        var cuts = 0;
+        for (var step = 1; step <= options.MaxSteps; step++)
+        {
+            var saved = problem.Save();
+            var startLambda = lambda;
+
+            // Previsão tangente.
+            problem.Assemble(out var k, out _);
+            double[] tangent;
+            try
+            {
+                tangent = problem.Solve(k, q);
+            }
+            catch (InvalidOperationException)
+            {
+                throw new InvalidOperationException($"A rigidez tangente ficou singular no passo {step} da análise por comprimento de arco.");
+            }
+
+            var tangentNorm = Math.Sqrt(Dot(tangent, tangent));
+            if (step == 1 && arc == 0)
+            {
+                arc = options.InitialLoadFactor * tangentNorm;
+            }
+
+            var sign = previous is null ? Math.Sign(options.InitialLoadFactor) : Math.Sign(Dot(previous, tangent));
+            if (sign == 0)
+            {
+                sign = 1;
+            }
+
+            var deltaLambda = sign * arc / tangentNorm;
+            var total = tangent.Select(x => deltaLambda * x).ToArray();
+            problem.Apply(total);
+            lambda += deltaLambda;
+
+            var converged = false;
+            var iterations = 0;
+            double[] inner = Array.Empty<double>();
+            for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
+            {
+                iterations = iteration;
+                problem.Assemble(out k, out inner);
+                var residual = problem.Residual(lambda, inner, out var norm, out var scale);
+                if (norm <= Math.Max(options.Tolerance * scale, 1e-12 * problem.Roundoff))
+                {
+                    converged = true;
+                    break;
+                }
+
+                double[] byResidual, byLoad;
+                try
+                {
+                    byResidual = problem.Solve(k, residual);
+                    byLoad = problem.Solve(k, q);
+                }
+                catch (InvalidOperationException)
+                {
+                    break;
+                }
+
+                // Restrição cilíndrica: |Δu + δu_r + δλ·δu_t| = arco.
+                var trial = total.Zip(byResidual, (x, y) => x + y).ToArray();
+                var a = Dot(byLoad, byLoad);
+                var b = 2 * Dot(trial, byLoad);
+                var c = Dot(trial, trial) - arc * arc;
+                var discriminant = b * b - 4 * a * c;
+                if (discriminant < 0)
+                {
+                    break;
+                }
+
+                var root = Math.Sqrt(discriminant);
+                var first = (-b + root) / (2 * a);
+                var second = (-b - root) / (2 * a);
+                double Angle(double x) => Dot(total, trial) + x * Dot(total, byLoad);
+                var change = Angle(first) >= Angle(second) ? first : second;
+                var increment = new double[trial.Length];
+                for (var i = 0; i < increment.Length; i++)
+                {
+                    increment[i] = byResidual[i] + change * byLoad[i];
+                    total[i] += increment[i];
+                }
+
+                problem.Apply(increment);
+                lambda += change;
+            }
+
+            if (!converged)
+            {
+                // Passo recusado: volta ao estado anterior e tenta com metade do arco.
+                problem.Restore(saved);
+                lambda = startLambda;
+                arc /= 2;
+                step--;
+                if (++cuts > 30)
+                {
+                    throw new InvalidOperationException("A análise por comprimento de arco não convergiu mesmo reduzindo o passo.");
+                }
+
+                continue;
+            }
+
+            cuts = 0;
+            problem.Commit();
+            previous = total;
+            results.Add(problem.Collect(inner, lambda, iterations));
+            if (options.Stop?.Invoke(results[^1]) == true || Math.Abs(lambda) >= options.MaxLoadFactor)
+            {
+                break;
+            }
+
+            arc *= Math.Clamp(Math.Sqrt((double)options.DesiredIterations / Math.Max(1, iterations - 1)), 0.5, options.MaxGrowth);
+        }
+
+        return results;
+    }
+
+    private static double Dot(double[] a, double[] b)
+    {
+        var sum = 0.0;
+        for (var i = 0; i < a.Length; i++)
+        {
+            sum += a[i] * b[i];
+        }
+
+        return sum;
+    }
+
+    /// <summary>Estado e montagem do problema não linear, comuns ao controle de carga e ao comprimento de arco.</summary>
+    private sealed class Problem
+    {
+        private readonly StructuralModel _model;
+        private readonly bool _plane;
+        private readonly List<Node> _nodes;
+        private readonly Dictionary<int, int> _index;
+        private readonly int _n;
+        private readonly bool[] _restrained;
+        private readonly bool[] _supported;
+        private readonly double[] _springs;
+        private readonly double[] _external;
+        private readonly double[] _imposed;
+        private readonly int[] _free;
+        private readonly List<Element> _elements;
+        private readonly List<LargeDisplacementShell> _shells;
+        private double[][,] _rotations;
+        private double[] _u;
+        private readonly double _forceScale;
+
+        public Problem(StructuralModel model, LoadCase loadCase)
+        {
+            var issues = model.Validate().Where(i => i.Severity == Core.Validation.IssueSeverity.Error).ToList();
+            if (issues.Count > 0)
+            {
+                throw new InvalidModelException(issues);
+            }
+
+            CheckScope(model, loadCase);
+            _model = model;
+            _plane = model.Space == ModelSpace.PlaneXZ;
+            _nodes = model.Nodes.OrderBy(n => n.Id).ToList();
+            _index = _nodes.Select((n, i) => (n.Id, i)).ToDictionary(x => x.Id, x => x.i);
+            _n = Dof * _nodes.Count;
+            _restrained = new bool[_n];
+            _springs = new double[_n];
+            var hasFrame = new HashSet<int>();
+            foreach (var m in model.Members.Where(m => m.Behavior == MemberBehavior.Frame))
+            {
+                hasFrame.Add(m.Start.Id);
+                hasFrame.Add(m.End.Id);
+            }
+
+            foreach (var shellNode in model.Shells.SelectMany(sh => sh.Nodes))
+            {
+                hasFrame.Add(shellNode.Id);
+            }
+
+            foreach (var node in _nodes)
+            {
+                var a = Dof * _index[node.Id];
+                if (_plane)
+                {
+                    _restrained[a + 1] = _restrained[a + 3] = _restrained[a + 5] = true;
+                }
+
+                if (!hasFrame.Contains(node.Id))
+                {
+                    _restrained[a + 3] = _restrained[a + 4] = _restrained[a + 5] = true;
+                }
+            }
+
+            _supported = new bool[_n];
+            foreach (var s in model.Supports)
+            {
+                var a = Dof * _index[s.Node.Id];
+                for (var c = 0; c < Dof; c++)
+                {
+                    if (s.Fixes[c])
+                    {
+                        _restrained[a + c] = _supported[a + c] = true;
+                    }
+                    else
+                    {
+                        _springs[a + c] = s.Springs[c];
+                    }
+                }
+            }
+
+            _external = new double[_n];
+            foreach (var nl in loadCase.NodalLoads)
+            {
+                var a = Dof * _index[nl.Node.Id];
+                var values = new[] { nl.Fx, nl.Fy, nl.Fz, nl.Mx, nl.My, nl.Mz };
+                for (var c = 0; c < Dof; c++)
+                {
+                    _external[a + c] += values[c];
+                }
+            }
+
+            _imposed = new double[_n];
+            foreach (var sd in loadCase.SupportDisplacements)
+            {
+                var a = Dof * _index[sd.Node.Id];
+                for (var c = 0; c < Dof; c++)
+                {
+                    if (sd.Values[c] != 0 && !_supported[a + c])
+                    {
+                        throw new NotSupportedException(
+                            $"Deslocamento imposto no nó {sd.Node.Id} num grau de liberdade sem apoio fixo: na análise de grandes deslocamentos ele precisa de apoio fixo.");
+                    }
+
+                    _imposed[a + c] += sd.Values[c];
+                }
+            }
+
+            _free = Enumerable.Range(0, _n).Where(d => !_restrained[d]).ToArray();
+            _elements = model.Members
+                .Select(m => new Element(m, Dof * _index[m.Start.Id], Dof * _index[m.End.Id], _index[m.Start.Id], _index[m.End.Id], _plane))
+                .ToList();
+            _shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, _index)).ToList();
+
+            // Pórtico espacial e cascas: a rotação de cada nó é guardada como matriz (rotações finitas não se somam).
+            _rotations = new double[_nodes.Count][,];
+            for (var i = 0; i < _nodes.Count; i++)
+            {
+                _rotations[i] = Rotations.Identity();
+            }
+
+            _u = new double[_n];
+            _forceScale = Math.Max(_external.Max(Math.Abs), 0);
+            Roundoff = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area)
+                .Concat(_shells.Select(sh => sh.MembraneRigidity)).Max() * 1e-3;
+        }
+
+        public double Roundoff { get; }
+
+        /// <summary>Carga de referência nos graus de liberdade livres.</summary>
+        public double[] ReferenceLoad() => _free.Select(d => _external[d]).ToArray();
+
+        /// <summary>Aplica os deslocamentos impostos do fator de carga dado.</summary>
+        public void Impose(double lambda, double previousLambda)
+        {
+            for (var d = 0; d < _n; d++)
+            {
+                if (_supported[d])
+                {
+                    _u[d] = lambda * _imposed[d];
+                }
+            }
+
+            if (_plane)
+            {
+                return;
+            }
+
+            for (var node = 0; node < _nodes.Count; node++)
+            {
+                var a = Dof * node;
+                var increment = new double[3];
+                for (var c = 0; c < 3; c++)
+                {
+                    increment[c] = _supported[a + 3 + c] ? (lambda - previousLambda) * _imposed[a + 3 + c] : 0.0;
+                }
+
+                if (increment.Any(x => x != 0))
+                {
+                    _rotations[node] = Rotations.Multiply(Rotations.Exponential(increment), _rotations[node]);
+                    Rotations.Logarithm(_rotations[node]).CopyTo(_u, a + 3);
+                }
+            }
+        }
+
+        public void Assemble(out double[,] k, out double[] inner)
+        {
+            k = new double[_n, _n];
+            inner = new double[_n];
+            foreach (var e in _elements)
+            {
+                e.Assemble(_u, _rotations, k, inner);
+            }
+
+            // Cascas: cada elemento é calculado em paralelo (diferenças centrais) e somado em seguida.
+            var parts = new (double[] Force, double[,] Tangent, int[] Map)[_shells.Count];
+            var u = _u;
+            var rotations = _rotations;
+            Parallel.For(0, _shells.Count, i => parts[i] = _shells[i].Compute(u, rotations));
+            foreach (var (force, tangent, map) in parts)
+            {
+                for (var i = 0; i < map.Length; i++)
+                {
+                    inner[map[i]] += force[i];
+                    for (var j = 0; j < map.Length; j++)
+                    {
+                        k[map[i], map[j]] += tangent[i, j];
+                    }
+                }
+            }
+
+            for (var d = 0; d < _n; d++)
+            {
+                inner[d] += _springs[d] * _u[d];
+                k[d, d] += _springs[d];
+            }
+        }
+
+        /// <summary>Desequilíbrio nos graus de liberdade livres, a sua maior componente e a escala de forças.</summary>
+        public double[] Residual(double lambda, double[] inner, out double norm, out double scale)
+        {
+            var residual = new double[_free.Length];
+            norm = 0.0;
+            scale = Math.Abs(lambda) * _forceScale;
+            for (var i = 0; i < _free.Length; i++)
+            {
+                residual[i] = lambda * _external[_free[i]] - inner[_free[i]];
+                norm = Math.Max(norm, Math.Abs(residual[i]));
+            }
+
+            for (var d = 0; d < _n; d++)
+            {
+                if (_restrained[d])
+                {
+                    scale = Math.Max(scale, Math.Abs(inner[d]));
+                }
+            }
+
+            return residual;
+        }
+
+        /// <summary>Resolve K·x = b nos graus de liberdade livres.</summary>
+        public double[] Solve(double[,] k, double[] rhs)
+        {
+            if (_free.Length == 0)
+            {
+                return Array.Empty<double>();
+            }
+
+            var kff = new double[_free.Length, _free.Length];
+            for (var i = 0; i < _free.Length; i++)
+            {
+                for (var j = 0; j < _free.Length; j++)
+                {
+                    kff[i, j] = k[_free[i], _free[j]];
+                }
+            }
+
+            return DenseLu.Solve(kff, rhs);
+        }
+
+        /// <summary>Soma um incremento aos deslocamentos livres; as rotações são compostas (giro em eixos fixos).</summary>
+        public void Apply(double[] delta)
+        {
+            for (var i = 0; i < _free.Length; i++)
+            {
+                _u[_free[i]] += delta[i];
+            }
+
+            if (_plane)
+            {
+                return;
+            }
+
+            var spin = new double[_n];
+            for (var i = 0; i < _free.Length; i++)
+            {
+                spin[_free[i]] = delta[i];
+            }
+
+            for (var node = 0; node < _nodes.Count; node++)
+            {
+                var a = Dof * node;
+                var increment = new[] { spin[a + 3], spin[a + 4], spin[a + 5] };
+                if (increment.Any(x => x != 0))
+                {
+                    _rotations[node] = Rotations.Multiply(Rotations.Exponential(increment), _rotations[node]);
+                    Rotations.Logarithm(_rotations[node]).CopyTo(_u, a + 3);
+                }
+            }
+        }
+
+        public void Commit()
+        {
+            foreach (var e in _elements)
+            {
+                e.Commit();
+            }
+        }
+
+        public (double[] U, double[][,] Rotations) Save() => ((double[])_u.Clone(), (double[][,])_rotations.Clone());
+
+        public void Restore((double[] U, double[][,] Rotations) saved)
+        {
+            _u = (double[])saved.U.Clone();
+            _rotations = (double[][,])saved.Rotations.Clone();
+        }
+
+        public LargeDisplacementStep Collect(double[] inner, double lambda, int iterations)
+        {
+            var displacements = _nodes.ToDictionary(
+                node => node.Id,
+                node =>
+                {
+                    var a = Dof * _index[node.Id];
+                    return new NodeDisplacement(node.Id, _u[a], _u[a + 1], _u[a + 2], _u[a + 3], _u[a + 4], _u[a + 5]);
+                });
+            var reactions = new Dictionary<int, SupportReaction>();
+            foreach (var s in _model.Supports)
+            {
+                var a = Dof * _index[s.Node.Id];
+                var r = new double[Dof];
+                for (var c = 0; c < Dof; c++)
+                {
+                    var d = a + c;
+                    r[c] = _supported[d] ? inner[d] - lambda * _external[d] : -_springs[d] * _u[d];
+                }
+
+                reactions[s.Node.Id] = new SupportReaction(s.Node.Id, r[0], r[1], r[2], r[3], r[4], r[5]);
+            }
+
+            return new LargeDisplacementStep(
+                lambda, displacements, reactions, _elements.ToDictionary(e => e.Member.Id, e => e.Forces), iterations)
+            {
+                Shells = _shells.ToDictionary(sh => sh.Shell.Id, sh => sh.Forces),
+            };
+        }
     }
 
     private static void CheckScope(StructuralModel model, LoadCase loadCase)

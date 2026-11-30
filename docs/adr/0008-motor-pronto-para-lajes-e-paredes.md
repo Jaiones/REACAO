@@ -34,6 +34,6 @@ Ver `docs/benchmarks.md`, seção "Cascas: recursos para o edifício e exemplos 
 - Contorno com lado inclinado ou curvo só entra como painel de quatro lados; não há triangulação geral.
 - Um elemento cortado pela superfície da água recebe a pressão interpolada entre os nós (o erro some com a malha).
 - A base sem tração não entra na análise modal, de flambagem nem no P-Delta (essas usam a base nos dois sentidos).
-- Grandes deslocamentos em casca: só cargas nos nós e deslocamentos impostos, sem base elástica; cerca de 2 ms por elemento por iteração e sistema em matriz cheia, o que limita a análise a algumas centenas de elementos. A opção de placa fina (penalidade no cortante) atrapalha a convergência e não deve ser usada nesta análise. Sem comprimento de arco: não passa de ponto limite.
+- Grandes deslocamentos em casca: só cargas nos nós e deslocamentos impostos, sem base elástica; cerca de 2 ms por elemento por iteração e sistema em matriz cheia, o que limita a análise a algumas centenas de elementos. A opção de placa fina (penalidade no cortante) atrapalha a convergência e não deve ser usada nesta análise. O controle por comprimento de arco (ADR 0006) vale também para as cascas.
 - Reações de borda por comprimento e protensão em área continuam abertos (ADR 0007).
-- Abertos fora das cascas, sem mudança nesta etapa: rótula plástica com interação N–M, controle por comprimento de arco, 7º grau de liberdade no elemento, flambagem lateral com torção, cargas móveis em mais de uma faixa, arquivo `.reacao`.
+- Abertos fora das cascas, sem mudança nesta etapa: 7º grau de liberdade no elemento, flambagem lateral com torção, cargas móveis em mais de uma faixa, arquivo `.reacao`.

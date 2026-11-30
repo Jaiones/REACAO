@@ -985,4 +985,123 @@ public class ShellFeatureTests
         var tiny = LargeDisplacementAnalysis.Run(model, small, steps: 1)[^1];
         Near(linear.Displacement(mesh.Edge(1)[0].Id).Uz, tiny.Displacements[mesh.Edge(1)[0].Id].Uz, relative: 1e-5);
     }
+
+    /// <summary>
+    /// SAP2000, Exemplo 2-014: placa anular (raio interno 3 in, externo 30 in, espessura 1 in) engastada na borda
+    /// externa, com gradiente de temperatura de 100 °F/in na espessura (face de baixo mais quente), E = 29000 ksi,
+    /// ν = 0,3, α = 6,5·10⁻⁶/°F. Roark e Young, Formulas for Stress and Strain, 5ª ed., tabela 24, caso 8e: flecha e
+    /// rotação na borda interna 0,01931 in e 0,00352 rad, momento radial na borda externa 2,181 k·in/in e momento
+    /// tangencial na borda interna 4,406 k·in/in. Dados do problema e valores independentes obtidos do manual de
+    /// verificação do LARSA 4D (problema L28, que reproduz este exemplo e traz também os resultados do SAP2000:
+    /// −8% e −12% na flecha e na rotação com a malha de 9 × 16 e placa espessa).
+    /// </summary>
+    [Theory]
+    [InlineData(9, 16, 0.10)]
+    [InlineData(27, 48, 0.02)]
+    public void Sap_2_014_gradiente_de_temperatura_em_placa_anular(int radial, int around, double tolerance)
+    {
+        const double inner = 3, outer = 30, t = 1, e = 29000, nu = 0.3, alpha = 6.5e-6, gradient = 100;
+        var model = new StructuralModel();
+        var mat = Iso(e, nu, alpha: alpha);
+        var nodes = new Node[radial + 1, around];
+        var id = 0;
+        for (var i = 0; i <= radial; i++)
+        {
+            var r = inner + (outer - inner) * i / radial;
+            for (var j = 0; j < around; j++)
+            {
+                var angle = 2 * Math.PI * j / around;
+                nodes[i, j] = model.AddNode(++id, r * Math.Cos(angle), r * Math.Sin(angle), 0);
+                // Borda externa engastada; nos demais nós só a flexão trabalha (membrana presa).
+                model.AddSupport(i == radial ? Support.Fixed(nodes[i, j]) : Fix(nodes[i, j], ux: true, uy: true, rz: true));
+            }
+        }
+
+        var lc = new LoadCase("gradiente");
+        var first = new ShellElement[radial];
+        var shellId = 0;
+        for (var i = 0; i < radial; i++)
+        {
+            for (var j = 0; j < around; j++)
+            {
+                var k = (j + 1) % around;
+                // x local radial (do nó interno para o externo), z para cima.
+                var shell = model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, k], nodes[i, k], t, mat));
+                lc.Add(new ShellTemperature(shell, 0, -gradient)); // face −z (de baixo) mais quente
+                if (j == 0)
+                {
+                    first[i] = shell;
+                }
+            }
+        }
+
+        var r0 = LinearStaticAnalysis.Run(model, lc);
+        var edge = r0.Displacement(nodes[0, 0].Id);
+        // Rotação radial no nó sobre o eixo X: giro em torno de Y.
+        var radialMoment = r0.ShellAtNode(first[radial - 1].Id, 1).Mx;
+        var tangentialMoment = r0.ShellAtNode(first[0].Id, 0).My;
+        _out.WriteLine($"{radial} × {around}: Uz = {edge.Uz:F5} (0,01931); Ry = {edge.Ry:F5} (0,00352); Mr = {radialMoment:F4} (2,181); Mt = {tangentialMoment:F4} (4,406)");
+        Near(0.01931, Math.Abs(edge.Uz), relative: tolerance);
+        Near(0.00352, Math.Abs(edge.Ry), relative: tolerance * 1.5);
+        Near(2.181, Math.Abs(radialMoment), relative: Math.Max(tolerance / 2, 0.01));
+        // Momento tangencial na borda livre do furo, onde varia com 1/r²: valor do elemento no nó, que fica 5% acima
+        // (o SAP2000 fica entre −9% e +2% e o LARSA entre +3% e +5%, conforme a opção de placa).
+        Near(4.406, Math.Abs(tangentialMoment), relative: 0.06);
+    }
+
+    /// <summary>
+    /// Painel inclinado abatido com força na borda de cima, seguido por comprimento de arco através do salto: meio
+    /// arco triarticulado feito com cascas (ν = 0), que trabalha só à membrana. Solução fechada de uma barra:
+    /// F(w) = E·A·(L − L0)/L0·(h + w)/L, com A = b·t (Crisfield, vol. 1, cap. 1).
+    /// </summary>
+    [Fact]
+    public void Painel_abatido_passa_do_ponto_limite_por_comprimento_de_arco()
+    {
+        const double e = 29000, span = 120, rise = 6, width = 1, t = 26.5;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(span, 0, rise), V(span, width, rise), V(0, width, 0), 2, 1, new PanelProperties(t, Iso(e, 0)));
+        foreach (var node in mesh.Edge(3))
+        {
+            model.AddSupport(Fix(node, ux: true, uy: true, uz: true));
+        }
+
+        double Load(double w)
+        {
+            var l0 = Math.Sqrt(span * span + rise * rise);
+            var l = Math.Sqrt(span * span + (rise + w) * (rise + w));
+            return e * width * t * (l - l0) / l0 * (rise + w) / l;
+        }
+
+        var limit = Enumerable.Range(0, 100001).Max(i => -Load(-rise * i / 100000.0));
+        var lc = new LoadCase("F");
+        foreach (var node in mesh.Edge(1))
+        {
+            model.AddSupport(Fix(node, ux: true, uy: true));
+            lc.Add(new NodalLoad(node, Fz: -limit / 2));
+        }
+
+        foreach (var node in mesh.Nodes.Where(node => model.GetSupport(node.Id) is null))
+        {
+            model.AddSupport(Fix(node, uy: true));
+        }
+
+        var top = mesh.Edge(1)[0];
+        var steps = LargeDisplacementAnalysis.RunArcLength(model, lc, new ArcLengthOptions
+        {
+            InitialLoadFactor = 0.25,
+            MaxLoadFactor = 1.2,
+            MaxSteps = 120,
+            MaxGrowth = 1.0,
+        });
+        foreach (var step in steps)
+        {
+            Near(Load(step.Displacements[top.Id].Uz), -step.LoadFactor * limit, relative: 1e-6, absolute: 1e-8 * limit);
+        }
+
+        var factors = steps.Select(x => x.LoadFactor).ToList();
+        _out.WriteLine($"{steps.Count} passos; λ máx antes do salto {factors.Take(factors.IndexOf(factors.Min())).Max():F4}; λ mín {factors.Min():F4}");
+        Assert.InRange(factors.Min(), -1.0 - 1e-9, -0.95);
+        Assert.True(steps[^1].LoadFactor >= 1.2 && steps[^1].Displacements[top.Id].Uz < -2 * rise);
+    }
 }
