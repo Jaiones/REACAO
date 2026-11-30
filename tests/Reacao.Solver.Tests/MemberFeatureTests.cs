@@ -677,4 +677,59 @@ public class MemberFeatureTests
         Near(-qx * l, r.FoundationReaction(1).Fx, relative: 1e-9);
         Assert.True(r.Equilibrium.IsSatisfied());
     }
+
+    // ---------- Recalque por mola e liberações instáveis ----------
+
+    /// <summary>
+    /// Recalque num apoio elástico: o deslocamento imposto é o do terreno e chega à estrutura pela mola
+    /// (SAP2000 Basic Analysis Reference, "Spring Displacements"). Barra axial fixa em A e com mola k em B;
+    /// o terreno em B desloca u_t: u_B = k·u_t/(EA/L + k) e a reação na mola é −k·(u_B − u_t).
+    /// </summary>
+    [Fact]
+    public void Recalque_transmitido_por_mola()
+    {
+        const double l = 3, k = 4e5, ground = 0.01;
+        var (model, a, b, _) = PlaneBeam(l);
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(new Support(b, new[] { false, false, true, false, false, false }, new[] { k, 0, 0, 0, 0, 0 }));
+        var lc = model.AddLoadCase(new LoadCase("terreno").Add(new SupportDisplacement(b, Ux: ground)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var ub = k * ground / (EA / l + k);
+        Near(ub, r.Displacement(2).Ux);
+        Near(-k * (ub - ground), r.Reaction(2).Fx);
+        Near(EA / l * ub, r.InternalForcesAt(1, 1).N);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
+
+    /// <summary>
+    /// Combinações instáveis de liberações (SAP2000 Basic Analysis Reference, "Unstable End Releases"): flexão liberada
+    /// nas duas pontas com cortante liberado numa delas, no mesmo plano. Pegas já na verificação do modelo.
+    /// </summary>
+    [Fact]
+    public void Verificacao_do_modelo_acusa_liberacoes_instaveis()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 4, 0, 0);
+        var c = model.AddNode(3, 8, 0, 0);
+        model.AddMember(new Member(1, a, b, SpaceSection, Steel3D)
+        {
+            ConnectionAtStart = new EndConnection(Mz: 0),
+            ConnectionAtEnd = new EndConnection(Fy: 0, Mz: 0),
+        });
+        // Mesmo padrão em planos diferentes não é instável: rótula em torno de z e cortante liberado em z.
+        model.AddMember(new Member(2, b, c, SpaceSection, Steel3D)
+        {
+            ConnectionAtStart = new EndConnection(Mz: 0),
+            ConnectionAtEnd = new EndConnection(Fz: 0, Mz: 0),
+        });
+        model.AddSupport(Support.Fixed(a));
+
+        var unstable = model.Validate().Where(i => i.Code == "LIBERACOES_INSTAVEIS").ToList();
+
+        Assert.Single(unstable);
+        Assert.Contains("barra 1", unstable[0].Message);
+    }
 }

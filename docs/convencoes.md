@@ -60,6 +60,7 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Por barra, nos eixos locais: Kx, Ky e Kz, em força por unidade de comprimento por unidade de deslocamento (kN/m²).
 - Numa viga horizontal sem giro, a base vertical é Kz.
 - Linear, nos dois sentidos. A reação da base sobre a barra é −K·deslocamento.
+- A rigidez pode variar linearmente do início ao fim da barra. Numa estaca que desce pelo eixo Z, o x local aponta para baixo e a reação lateral do solo em X é o Kz local.
 
 ## Cargas
 
@@ -67,7 +68,7 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Na barra: direção local (x, y, z) ou global (X, Y, Z). Para momentos, a direção é o eixo em torno do qual o momento atua.
 - Posições medidas da extremidade inicial da barra deformável.
 - Carga projetada (só direções globais): valor por comprimento projetado no plano perpendicular à carga.
-- Recalque: deslocamento imposto num grau de liberdade fixo, nos eixos do apoio, por caso de carga.
+- Recalque: deslocamento imposto nos eixos do apoio, por caso de carga. Em grau de liberdade fixo, o nó assume o valor; em grau de liberdade com mola, o valor é o deslocamento do terreno e chega ao nó pela mola.
 - Temperatura: variação uniforme positiva = aquecimento. Gradiente em graus por unidade de comprimento ao longo de y ou z local; positivo = face +y ou +z mais quente. Exige o coeficiente α no material.
 - Variação de comprimento imposta: positiva = a barra livre ficaria mais longa.
 

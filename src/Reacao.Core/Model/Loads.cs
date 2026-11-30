@@ -91,7 +91,8 @@ public sealed record MemberTemperatureLoad(Member Member, double Uniform, double
 public sealed record MemberElongation(Member Member, double Value);
 
 /// <summary>
-/// Deslocamento imposto num apoio (recalque), nos eixos do apoio. Só tem efeito nos graus de liberdade fixos.
+/// Deslocamento imposto num apoio (recalque), nos eixos do apoio. Num grau de liberdade fixo, o nó assume o valor.
+/// Num grau de liberdade com mola, o valor é o deslocamento do terreno, transmitido ao nó pela mola.
 /// </summary>
 public sealed record SupportDisplacement(
     Node Node,

@@ -33,6 +33,9 @@ Fonte: AFNOR, *Guide de validation des progiciels de calcul de structures* (1990
 | SSLL08 | Arco semicircular biapoiado | Rotações nos apoios, flecha, deslocamento do apoio móvel | Dentro de 0,05% (poligonal de 180 barras) |
 | SSLL09 | Treliça de duas barras | Flecha e esforços | Igual à referência |
 | SSLL11 | Treliça de quatro barras | Quatro deslocamentos | Igual ao Robot; 0,008% da AFNOR num valor, como o próprio manual registra |
+| SSLL04 | Pórtico espacial sobre apoios elásticos, com rótula esférica | Deslocamentos, rotações e momentos, com barras incompressíveis (AFNOR) e com A = 0,001 m² (ICAB) | Igual às duas referências |
+| SSLL10 | Pórtico com ligações laterais (quatro barras num nó) | Rotação do nó e os quatro momentos | Igual à referência |
+| SSLL13 | Viga armada com tirante encurtado por temperatura | Tração no tirante, momento no meio e flecha (Timoshenko) | Igual à referência |
 | SSLL14 | Pórtico de duas águas rotulado nos pés | Reações e flecha da cumeeira | Igual à referência |
 | SSLL15 | Viga livre sobre base elástica (Winkler) | Momento, flechas e rotação | Igual ao Robot (elemento exato); 0,06% da AFNOR na flecha da ponta, como o manual registra |
 | SSLL16 | Viga biapoiada sobre base elástica | Rotação, reação, flecha e momento | Dentro de 0,01% |
@@ -41,9 +44,23 @@ Casos da série que ainda não rodam:
 
 | Caso | Motivo |
 | --- | --- |
-| SSLL04, SSLL10, SSLL12, SSLL13 | O manual só traz a figura, sem seções e cargas completas. Falta o enunciado original da AFNOR |
+| SSLL12 | Treliça com temperatura, recalques e apoio inclinado: as fontes consultadas não trazem a lista de barras nem a seção de cada uma |
 
-Em SSLL06, SSLL09, SSLL11, SSLL14, SSLL15 e SSLL16 parte dos dados (seções, módulo, valor exato das cargas) vem do enunciado da AFNOR e não aparece no manual; cada teste indica quais. Esses dados reproduzem todos os valores de referência do caso.
+Os dados de entrada que o manual do Robot só mostra em figura (seções, módulo, cargas) foram conferidos com o enunciado original da AFNOR transcrito no guia de validação da ICAB: https://www.icab.eu/guide/valid/icab_guide_ssll.pdf. Conferem com os usados em SSLL06, 09, 11, 14, 15 e 16, e são a fonte de SSLL04, 10 e 13.
+
+## Validação com fontes publicadas na internet
+
+| Teste | Fonte | O que confere | Resultado |
+| --- | --- | --- | --- |
+| Galpão de duas águas, quatro carregamentos em separado | Code_Aster, manual de validação V3.01.014 (SSLL14): https://ericca.uqtr.ca/fr11.7/man_v/v3/v3.01.014.pdf | Empuxo e reação vertical no pé, dois deslocamentos da cumeeira, por caso (carga na água, carga na cumeeira, força horizontal e momento no topo do pilar) | Iguais, com 6 a 7 algarismos |
+| Balanço sob temperatura | SAP2000, Exemplo 1-002, em relatório da NRC: https://www.nrc.gov/docs/ml0630/ml063050178.pdf | Alongamento livre, força com a ponta impedida, flecha por gradiente e reação no apoio | Iguais |
+| Balanço com engaste parcial | SAP2000, Exemplo 1-008, mesmo relatório | Flecha com flexão, cortante, mola de rotação e mola de cortante | Igual ao cálculo manual (0,8036 in); 0,005% do SAP2000 |
+| Pórtico retangular, pés rotulados e engastados | Fórmulas de Kleinlogel, em New Steel Construction, fev. 2022: https://www.newsteelconstruction.com/wp/wp-content/uploads/2022/02/techFeb22.pdf | Momentos no canto e no pé, empuxo | Iguais |
+| Pórtico retangular com ligações flexíveis | Mesma fonte (fórmulas modificadas com molas no pé e na ligação viga–pilar) | Momentos no canto e no pé para três combinações de rigidez | Iguais |
+| Estaca longa, solo de rigidez constante, topo livre e topo impedido de girar | Solução de Winkler/Hetényi; rigidezes de topo em Agapaki, Karatzia e Mylonakis (2018): https://core.ac.uk/download/195282991.pdf | Deslocamento e rotação do topo, momento máximo e sua profundidade, momento de engastamento | Dentro de 0,01% a 0,05% |
+| Estaca em solo de rigidez crescente (Reese e Matlock) | Rocscience, exemplo do RSPile: https://www.rocscience.com/learning/reese-and-matlock-pile-response-to-lateral-loading-in-elastic-soil-using-rspile | Momento de engastamento no topo: 271,1 kN·m | 271,16 kN·m |
+
+Não foi possível reproduzir: SAP2000 Exemplos 1-001 e 1-005 (a geometria está só em figura no relatório consultado).
 
 ## Problemas de Castillo (2017), conferidos no Ftool
 
@@ -112,6 +129,8 @@ Em SSLL06, SSLL09, SSLL11, SSLL14, SSLL15 e SSLL16 parte dos dados (seções, m�
 | Temperatura uniforme | Martha, seção 4.3.1.2 | N = −EAαΔT na barra impedida; alongamento livre αΔT·L |
 | Gradiente de temperatura | Martha, seção 4.3.1.2; Gere, cap. 9 | αgL²/8, αgL²/2 e momento EIαg na viga biengastada |
 | Encurtamento imposto | Solução fechada | N = EAδ/L |
+| Recalque transmitido por mola | SAP2000 Basic Analysis Reference, "Spring Displacements"; solução fechada | u = k·u_t/(EA/L + k) |
+| Liberações instáveis | SAP2000 Basic Analysis Reference, "Unstable End Releases" | Lista de combinações recusadas na verificação do modelo |
 | Base elástica com carga uniforme | Hetényi (modelo de Winkler); solução fechada | w = q/k, sem esforços; reação da base igual à carga |
 
 ## Próximos benchmarks

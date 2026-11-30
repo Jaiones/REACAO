@@ -23,10 +23,21 @@ Os livros e as normas **não ficam neste repositório** (ele é público e o mat
 | AUTODESK. *Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks*. 2025. | Casos SSLL01 a SSLL16 (barras, estática linear), p. 6–24, com os valores de referência da AFNOR | Benchmarks |
 | AFNOR. *Guide de validation des progiciels de calcul de structures*. 1990. | Enunciado original dos casos SSLL | Benchmarks (não está no acervo) |
 
+Fontes de validação consultadas na internet (não ficam no repositório; URLs em `docs/benchmarks.md`): guia de validação SSLL da ICAB, manual de validação do Code_Aster (EDF), relatório da NRC com exemplos de verificação do SAP2000, artigo da New Steel Construction com as fórmulas de Kleinlogel, Agapaki, Karatzia e Mylonakis (2018) e o exemplo de estaca da Rocscience.
+
+### Manuais de programas (pasta Manuais do acervo)
+
+| Obra | Uso | Módulo |
+| --- | --- | --- |
+| COMPUTERS AND STRUCTURES. *SAP2000 Basic Analysis Reference Manual*. 2005. | Conferência de critérios do elemento de barra: liberações instáveis, trechos rígidos e liberações na face do apoio, recalques por mola, graus de liberdade sem rigidez | Motores |
+| CYPE INGENIEROS. *CYPE 3D — Memória de cálculo*. 2020. | Hipóteses de análise, tipos de carga e de vinculação, rigidez rotacional de ligações (Sj) | Motores, Ligações (v0.8) |
+
+Nenhum dos dois traz exemplos numéricos de verificação; servem para conferir critérios, não resultados.
+
 ### Situação dos PDFs do acervo
 
 - Com texto pesquisável: Logan, Martha, Castillo, manual de verificação do Robot.
-- Digitalizados, sem texto: Cook e Hibbeler (*Análise das Estruturas*). Os exemplos do Hibbeler foram lidos das imagens das páginas.
+- Digitalizados, sem texto: Cook, Hibbeler e o manual do SAP2000 (*Análise das Estruturas*). Os exemplos do Hibbeler foram lidos das imagens das páginas.
 
 ### Fontes citadas que ainda não estão no acervo
 

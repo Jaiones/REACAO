@@ -116,7 +116,7 @@ public static class ModelValidator
                 $"A barra {m.Id} tem rigidez de ligação negativa ou indefinida."));
         }
 
-        if (m.Foundation is { } fd && (fd.Kx < 0 || fd.Ky < 0 || fd.Kz < 0))
+        if (m.Foundation is { HasNegative: true })
         {
             issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
                 $"A barra {m.Id} tem rigidez de base elástica negativa."));
@@ -146,6 +146,18 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "LIBERACAO_NAS_DUAS_PONTAS",
                     $"A barra {m.Id} tem {ForceNames[c]} liberado(a) nas duas extremidades e ficaria solta nessa direção. Libere em uma só."));
             }
+        }
+
+        // Rótula de flexão nas duas pontas mais cortante liberado numa delas, no mesmo plano: a barra gira solta.
+        // (Mesma lista de liberações instáveis do manual de referência do SAP2000, "Unstable End Releases".)
+        // Na treliça a flexão já é liberada nas duas pontas.
+        var hingedXZ = !frame || (a[4] == 0 && b[4] == 0);
+        var hingedXY = !frame || (a[5] == 0 && b[5] == 0);
+        if ((hingedXZ && (a[2] == 0 || b[2] == 0) && !(a[2] == 0 && b[2] == 0)) ||
+            (hingedXY && (a[1] == 0 || b[1] == 0) && !(a[1] == 0 && b[1] == 0)))
+        {
+            issues.Add(new(IssueSeverity.Error, "LIBERACOES_INSTAVEIS",
+                $"A barra {m.Id} tem a flexão liberada nas duas extremidades e o cortante liberado numa delas, no mesmo plano: giraria solta. Reveja as ligações."));
         }
 
         if (frame)

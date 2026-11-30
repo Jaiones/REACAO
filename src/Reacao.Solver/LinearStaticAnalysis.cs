@@ -60,7 +60,7 @@ public static class LinearStaticAnalysis
             double[,] kl;
             double[] fef;
             FoundationElement? foundation = null;
-            if (m.Foundation is { } fd && (fd.Kx > 0 || fd.Ky > 0 || fd.Kz > 0))
+            if (m.Foundation is { IsActive: true })
             {
                 // Barra sobre base elástica: superelemento condensado (ver FoundationElement).
                 (kl, fef, foundation) = FoundationElement.Build(m, stiffness, loads);
@@ -156,7 +156,10 @@ public static class LinearStaticAnalysis
         }
 
         // Recalques: deslocamentos impostos nos graus de liberdade fixos (Martha, seção 2.5 e cap. 6).
+        // Num grau de liberdade com mola, o deslocamento imposto é o do terreno: a mola aplica k·u_terreno ao nó
+        // (mesmo tratamento do manual de referência do SAP2000, "Spring Displacements").
         var u = new double[nDof];
+        var ground = new double[nDof];
         foreach (var sd in loadCase.SupportDisplacements)
         {
             var a = DofPerNode * index[sd.Node.Id];
@@ -172,9 +175,13 @@ public static class LinearStaticAnalysis
                 {
                     u[a + c] += values[c];
                 }
+                else if (springs[a + c] > 0)
+                {
+                    ground[a + c] += values[c];
+                }
                 else
                 {
-                    notes.Add($"O deslocamento imposto em {DofNames[c]} no nó {sd.Node.Id} foi ignorado: esse grau de liberdade não está fixo por um apoio.");
+                    notes.Add($"O deslocamento imposto em {DofNames[c]} no nó {sd.Node.Id} foi ignorado: esse grau de liberdade não tem apoio fixo nem mola.");
                 }
             }
         }
@@ -223,7 +230,7 @@ public static class LinearStaticAnalysis
         var ff = new double[nf];
         for (var i = 0; i < nf; i++)
         {
-            var fi = fSolve[free[i]];
+            var fi = fSolve[free[i]] + springs[free[i]] * ground[free[i]];
             foreach (var d in prescribed)
             {
                 fi -= k[free[i], d] * u[d];
@@ -286,7 +293,7 @@ public static class LinearStaticAnalysis
                 }
                 else if (springs[d] > 0)
                 {
-                    r[c] = -springs[d] * u[d];
+                    r[c] = -springs[d] * (u[d] - ground[d]);
                 }
             }
 

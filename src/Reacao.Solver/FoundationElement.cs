@@ -40,8 +40,6 @@ internal sealed class FoundationElement
         var h = stiffness.L / n;
         var sub = stiffness with { L = h };
         var ks = MemberMatrices.LocalStiffness(sub);
-        var kf = SegmentFoundationMatrix(m.Foundation!, h);
-
         var size = (n + 1) * Dof;
         var k = new double[size, size];
         var f = new double[size];
@@ -50,6 +48,8 @@ internal sealed class FoundationElement
             var fef = loads is null
                 ? new double[MemberMatrices.Size]
                 : MemberMatrices.FixedEndForces(sub, ks, loads.Slice(e * h, (e + 1) * h, stiffness.L, includeEnd: e == n - 1));
+            // Base com variação linear: cada trecho usa a rigidez do seu ponto médio.
+            var kf = SegmentFoundationMatrix(m.Foundation!.At((e + 0.5) / n), h);
             var o = e * Dof;
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
@@ -162,7 +162,7 @@ internal sealed class FoundationElement
     {
         for (var e = 0; e < Segments; e++)
         {
-            loads.AddDistributed(e * _h, (e + 1) * _h, Pressure(nodes[e]), Pressure(nodes[e + 1]), isMoment: false);
+            loads.AddDistributed(e * _h, (e + 1) * _h, Pressure(e, nodes[e]), Pressure(e + 1, nodes[e + 1]), isMoment: false);
         }
     }
 
@@ -172,7 +172,6 @@ internal sealed class FoundationElement
     /// </summary>
     public IEnumerable<(double Position, double[] Force)> NodalReactions(double[][] nodes)
     {
-        var kf = SegmentFoundationMatrix(_foundation, _h);
         var forces = new double[Segments + 1][];
         for (var i = 0; i <= Segments; i++)
         {
@@ -181,6 +180,7 @@ internal sealed class FoundationElement
 
         for (var e = 0; e < Segments; e++)
         {
+            var kf = SegmentFoundationMatrix(_foundation.At((e + 0.5) / Segments), _h);
             var d = nodes[e].Concat(nodes[e + 1]).ToArray();
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
@@ -200,17 +200,21 @@ internal sealed class FoundationElement
         }
     }
 
-    private double[] Pressure(double[] node) =>
-        new[] { -_foundation.Kx * node[0], -_foundation.Ky * node[1], -_foundation.Kz * node[2] };
+    private double[] Pressure(int index, double[] node)
+    {
+        var k = _foundation.At((double)index / Segments);
+        return new[] { -k[0] * node[0], -k[1] * node[1], -k[2] * node[2] };
+    }
 
     /// <summary>Matriz consistente da base elástica num trecho de comprimento h (12×12, eixos locais).</summary>
-    private static double[,] SegmentFoundationMatrix(ElasticFoundation fd, double h)
+    /// <param name="fd">Rigidezes [Kx, Ky, Kz] do trecho.</param>
+    private static double[,] SegmentFoundationMatrix(double[] fd, double h)
     {
         var k = new double[MemberMatrices.Size, MemberMatrices.Size];
 
         // Axial: funções lineares, k·h/6·[[2, 1], [1, 2]]
-        k[0, 0] = k[6, 6] = fd.Kx * h / 3;
-        k[0, 6] = k[6, 0] = fd.Kx * h / 6;
+        k[0, 0] = k[6, 6] = fd[0] * h / 3;
+        k[0, 6] = k[6, 0] = fd[0] * h / 6;
 
         // Flexão: k·h/420·[[156, 22h, 54, −13h], [22h, 4h², 13h, −3h²], [54, 13h, 156, −22h], [−13h, −3h², −22h, 4h²]]
         // para (v_i, v′_i, v_j, v′_j). No plano x–y, θz = v′; no plano x–z, θy = −w′ (troca o sinal dos termos mistos).
@@ -235,8 +239,8 @@ internal sealed class FoundationElement
             }
         }
 
-        Bending(fd.Ky, 1, 5, 7, 11, 1);
-        Bending(fd.Kz, 2, 4, 8, 10, -1);
+        Bending(fd[1], 1, 5, 7, 11, 1);
+        Bending(fd[2], 2, 4, 8, 10, -1);
         return k;
     }
 

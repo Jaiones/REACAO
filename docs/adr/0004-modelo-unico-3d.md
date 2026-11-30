@@ -25,7 +25,7 @@
 | Liberações | Por extremidade e por grau de liberdade local: normal, dois cortantes, torção, dois fletores | Martha, cap. 7; Logan, seção 4.6 |
 | Ligações semirrígidas | Rigidez finita no mesmo campo da liberação (mola de comprimento nulo entre barra e nó, eliminada por condensação) | Pfeil, seção 1.9.3 (conceito); condensação estática |
 | Trechos rígidos | Offsets nas duas pontas, em eixos globais; u_extremidade = u_nó + θ_nó × offset | Cinemática de corpo rígido |
-| Base elástica (Winkler) | Rigidezes Kx, Ky e Kz por barra. Superelemento: 32 trechos com matriz consistente (Hermite), nós internos condensados; a reação da base entra nos esforços internos e na conferência de equilíbrio | Modelo de Winkler (Hetényi); matriz consistente (Cook). Validação: AFNOR SSLL15 e SSLL16 |
+| Base elástica (Winkler) | Rigidezes Kx, Ky e Kz por barra, constantes ou com variação linear (solo com rigidez crescente com a profundidade). Superelemento: 32 trechos com matriz consistente (Hermite), nós internos condensados; a reação da base entra nos esforços internos e na conferência de equilíbrio | Modelo de Winkler (Hetényi); matriz consistente (Cook). Validação: AFNOR SSLL15 e SSLL16 |
 | Empenamento impedido | Constante Cw na seção e, por barra, pontas com empenamento impedido. A rigidez GJ/L é dividida por 1 − tanh(a)/a, com a = λL/2 (duas pontas) ou λL (uma), λ = √(GJ/ECw) | Solução da equação de Vlasov para torque constante (Timoshenko e Gere, *Theory of Elastic Stability*) |
 
 ### Apoios e ações
@@ -47,7 +47,7 @@
 
 ## Validação externa
 
-Além dos exemplos de livro, o solver reproduz 12 casos da série SSLL da AFNOR (os mesmos usados no manual de verificação do Robot) e 3 problemas de Castillo (2017) conferidos no Ftool, além de 5 exemplos do Hibbeler. Ver `docs/benchmarks.md`.
+Além dos exemplos de livro, o solver reproduz 15 dos 16 casos da série SSLL da AFNOR (os mesmos usados no manual de verificação do Robot), o galpão de duas águas do manual de validação do Code_Aster em quatro carregamentos, dois exemplos de verificação do SAP2000, as fórmulas de Kleinlogel para pórticos (com e sem ligações flexíveis), estacas pelo modelo de Winkler (Hetényi e Reese–Matlock), 3 problemas de Castillo (2017) conferidos no Ftool e 5 exemplos do Hibbeler. Ver `docs/benchmarks.md`.
 
 ## Limites conhecidos
 
@@ -58,4 +58,5 @@ Além dos exemplos de livro, o solver reproduz 12 casos da série SSLL da AFNOR 
 - **Trechos rígidos:** o peso próprio e as cargas da barra atuam só no trecho deformável.
 - **Diagramas:** seções igualmente espaçadas; os pontos de máximo ainda não são procurados.
 - **Montagem densa** (Cholesky). Com 6 graus de liberdade por nó, o solver esparso é o próximo item do roteiro.
+- **Contraste extremo de rigidez:** simular barra incompressível com área exagerada (EA cerca de 10⁹ vezes EI/L²) fez a conferência de equilíbrio acusar perda de precisão no caso SSLL04. Com área mil vezes a real o resultado fecha com 5 algarismos. Fica como alerta de uso e como motivo para ter, no futuro, uma opção de barra axialmente rígida por restrição, em vez de rigidez alta.
 - **Fontes fora do acervo:** a fórmula de empenamento e a cinemática dos trechos rígidos não vêm de livro consultado no acervo do projeto. Estão deduzidas no código e conferidas por limites e por solução fechada nos testes. Falta citar página quando o livro entrar no acervo.

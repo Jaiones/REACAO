@@ -60,7 +60,32 @@ public sealed record EndConnection(
 /// <param name="Ky">Rigidez na direção y local.</param>
 /// <param name="Kz">Rigidez na direção z local (numa viga horizontal, a vertical).</param>
 /// <param name="Kx">Rigidez ao longo do eixo da barra (atrito lateral).</param>
-public sealed record ElasticFoundation(double Ky = 0.0, double Kz = 0.0, double Kx = 0.0);
+/// <param name="KyEnd">Rigidez em y na extremidade final; nulo = constante. Com valor, varia linearmente ao longo da barra
+/// (por exemplo, solo com rigidez crescente com a profundidade numa estaca).</param>
+/// <param name="KzEnd">Rigidez em z na extremidade final; nulo = constante.</param>
+/// <param name="KxEnd">Rigidez em x na extremidade final; nulo = constante.</param>
+public sealed record ElasticFoundation(
+    double Ky = 0.0,
+    double Kz = 0.0,
+    double Kx = 0.0,
+    double? KyEnd = null,
+    double? KzEnd = null,
+    double? KxEnd = null)
+{
+    /// <summary>Rigidezes [Kx, Ky, Kz] na posição relativa <paramref name="t"/> (0 = início, 1 = fim da barra).</summary>
+    public double[] At(double t) => new[]
+    {
+        Kx + ((KxEnd ?? Kx) - Kx) * t,
+        Ky + ((KyEnd ?? Ky) - Ky) * t,
+        Kz + ((KzEnd ?? Kz) - Kz) * t,
+    };
+
+    /// <summary>Verdadeiro quando há alguma rigidez de base.</summary>
+    public bool IsActive => Kx > 0 || Ky > 0 || Kz > 0 || KxEnd > 0 || KyEnd > 0 || KzEnd > 0;
+
+    /// <summary>Verdadeiro quando alguma rigidez é negativa.</summary>
+    public bool HasNegative => Kx < 0 || Ky < 0 || Kz < 0 || KxEnd < 0 || KyEnd < 0 || KzEnd < 0;
+}
 
 /// <summary>
 /// Barra entre dois nós.
