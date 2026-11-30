@@ -26,7 +26,7 @@ Os livros e as normas **não ficam neste repositório** (ele é público e o mat
 ### Situação dos PDFs do acervo
 
 - Com texto pesquisável: Logan, Martha, Castillo, manual de verificação do Robot.
-- Digitalizados, sem texto (dependem de OCR): Cook, Hibbeler (*Análise das Estruturas*).
+- Digitalizados, sem texto: Cook e Hibbeler (*Análise das Estruturas*). Os exemplos do Hibbeler foram lidos das imagens das páginas.
 
 ### Fontes citadas que ainda não estão no acervo
 
@@ -34,6 +34,7 @@ Os livros e as normas **não ficam neste repositório** (ele é público e o mat
 | --- | --- | --- |
 | TIMOSHENKO, S.; GERE, J. M. *Theory of Elastic Stability*. McGraw-Hill. | Torção não uniforme (empenamento impedido) | Fórmula deduzida no código e conferida por limites; falta conferir capítulo e página |
 | VLASOV, V. Z. *Thin-Walled Elastic Beams*. | Torção não uniforme | Idem |
+| HETÉNYI, M. *Beams on Elastic Foundation*. | Base elástica de Winkler | Modelo conferido pelos casos AFNOR SSLL15 e SSLL16; falta conferir capítulo e página |
 
 ## Aço
 

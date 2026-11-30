@@ -7,10 +7,16 @@ Cada teste automático compara o Reação com uma solução conhecida. Livros e 
 | Teste | Fonte | O que confere |
 | --- | --- | --- |
 | Treliça plana de dois membros | Hibbeler, 8ª ed., Exemplo 14.3, p. 414–415 | Deslocamentos, esforços nas barras, reações |
+| Viga contínua | Hibbeler, 8ª ed., Exemplo 15.4, p. 440–441 | Rotações em B e C, momento de 108 kN·m em A |
+| Viga com apoio deslizante | Hibbeler, 8ª ed., Exemplo 15.5, p. 441–443 | Flechas, rotação, reações em função de P e EI |
+| Pórtico de dois membros | Hibbeler, 8ª ed., Exemplo 16.1, p. 451–453 | Cinco deslocamentos e quatro reações |
+| Pórtico com membro inclinado | Hibbeler, 8ª ed., Exemplo 16.2, p. 453–456 | Deslocamentos, reações e esforços (ver nota) |
 | Eixos locais de barra no espaço | Logan, 4ª ed., Exemplo 5.7, p. 259–260 | Cossenos diretores de x, y e z locais |
 | Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
 | Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
+
+Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
 
 ## Casos de validação da AFNOR (série SSLL)
 
@@ -28,15 +34,16 @@ Fonte: AFNOR, *Guide de validation des progiciels de calcul de structures* (1990
 | SSLL09 | Treliça de duas barras | Flecha e esforços | Igual à referência |
 | SSLL11 | Treliça de quatro barras | Quatro deslocamentos | Igual ao Robot; 0,008% da AFNOR num valor, como o próprio manual registra |
 | SSLL14 | Pórtico de duas águas rotulado nos pés | Reações e flecha da cumeeira | Igual à referência |
+| SSLL15 | Viga livre sobre base elástica (Winkler) | Momento, flechas e rotação | Igual ao Robot (elemento exato); 0,06% da AFNOR na flecha da ponta, como o manual registra |
+| SSLL16 | Viga biapoiada sobre base elástica | Rotação, reação, flecha e momento | Dentro de 0,01% |
 
 Casos da série que ainda não rodam:
 
 | Caso | Motivo |
 | --- | --- |
 | SSLL04, SSLL10, SSLL12, SSLL13 | O manual só traz a figura, sem seções e cargas completas. Falta o enunciado original da AFNOR |
-| SSLL15, SSLL16 | Viga sobre base elástica (Winkler): recurso que o Reação ainda não tem |
 
-Em SSLL06, SSLL09, SSLL11 e SSLL14 parte dos dados (seções, módulo, valor exato das cargas) vem do enunciado da AFNOR e não aparece no manual; cada teste indica quais. Esses dados reproduzem todos os valores de referência do caso.
+Em SSLL06, SSLL09, SSLL11, SSLL14, SSLL15 e SSLL16 parte dos dados (seções, módulo, valor exato das cargas) vem do enunciado da AFNOR e não aparece no manual; cada teste indica quais. Esses dados reproduzem todos os valores de referência do caso.
 
 ## Problemas de Castillo (2017), conferidos no Ftool
 
@@ -105,12 +112,13 @@ Em SSLL06, SSLL09, SSLL11 e SSLL14 parte dos dados (seções, módulo, valor exa
 | Temperatura uniforme | Martha, seção 4.3.1.2 | N = −EAαΔT na barra impedida; alongamento livre αΔT·L |
 | Gradiente de temperatura | Martha, seção 4.3.1.2; Gere, cap. 9 | αgL²/8, αgL²/2 e momento EIαg na viga biengastada |
 | Encurtamento imposto | Solução fechada | N = EAδ/L |
+| Base elástica com carga uniforme | Hetényi (modelo de Winkler); solução fechada | w = q/k, sem esforços; reação da base igual à carga |
 
 ## Próximos benchmarks
 
 - Logan, Exemplos 5.5 e 5.6 (grelhas) e Exemplo 3.9 (treliça espacial em SI).
 - Martha, cap. 6 (exemplos de viga contínua e pórticos simples).
 - Silva Castillo (2017): faltam os problemas 1 a 3 e 5 a 8 (os de linha de influência não se aplicam ainda).
-- Hibbeler: o PDF do acervo é digitalizado, sem texto; os exemplos dos caps. 15 e 16 dependem de OCR.
+- Hibbeler: restam os Exemplos 15.1 a 15.3 e 16.3 (o PDF é digitalizado; os exemplos foram lidos das páginas).
 - AFNOR SSLL04, 10, 12 e 13, quando o enunciado original estiver no acervo.
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.

@@ -54,6 +54,15 @@ public sealed record EndConnection(
 }
 
 /// <summary>
+/// Base elástica de Winkler ao longo da barra: reação distribuída proporcional ao deslocamento, nos eixos locais
+/// (força por unidade de comprimento, por unidade de deslocamento). Age nos dois sentidos (não desliga à tração).
+/// </summary>
+/// <param name="Ky">Rigidez na direção y local.</param>
+/// <param name="Kz">Rigidez na direção z local (numa viga horizontal, a vertical).</param>
+/// <param name="Kx">Rigidez ao longo do eixo da barra (atrito lateral).</param>
+public sealed record ElasticFoundation(double Ky = 0.0, double Kz = 0.0, double Kx = 0.0);
+
+/// <summary>
 /// Barra entre dois nós.
 /// <para>
 /// Eixos locais (Logan, seção 5.5): x vai da extremidade inicial (I) para a final (J); y = Z global × x
@@ -110,6 +119,9 @@ public sealed class Member
 
     /// <summary>Extremidades com empenamento impedido. Exige constante de empenamento Cw na seção.</summary>
     public WarpingRestraint WarpingRestraint { get; init; } = WarpingRestraint.None;
+
+    /// <summary>Base elástica de Winkler ao longo da barra deformável; nulo = sem base elástica.</summary>
+    public ElasticFoundation? Foundation { get; init; }
 
     /// <summary>Posição da extremidade inicial da barra deformável (nó + trecho rígido).</summary>
     public Vector3 StartPoint => new(Start.X + OffsetAtStart.X, Start.Y + OffsetAtStart.Y, Start.Z + OffsetAtStart.Z);

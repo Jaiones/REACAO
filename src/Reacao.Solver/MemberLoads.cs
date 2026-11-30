@@ -27,6 +27,57 @@ internal sealed class LocalLoadSet
 
     public void AddPoint(double a, double[] v, bool isMoment) => _points.Add((a, v, isMoment));
 
+    /// <summary>
+    /// Cargas do trecho [a, b] da barra, com as posições medidas a partir de a. As deformações impostas
+    /// (temperatura, falta de ajuste) são repartidas em proporção ao comprimento.
+    /// </summary>
+    public LocalLoadSet Slice(double a, double b, double totalLength, bool includeEnd)
+    {
+        var s = new LocalLoadSet
+        {
+            Elongation = Elongation * (b - a) / totalLength,
+            FreeCurvatureXY = FreeCurvatureXY,
+            FreeCurvatureXZ = FreeCurvatureXZ,
+        };
+
+        foreach (var (da, db, v1, v2, isMoment) in _distributed)
+        {
+            var lo = Math.Max(a, da);
+            var hi = Math.Min(b, db);
+            if (hi - lo <= 1e-14 * totalLength)
+            {
+                continue;
+            }
+
+            double[] At(double x)
+            {
+                var t = (x - da) / (db - da);
+                return new[] { v1[0] + (v2[0] - v1[0]) * t, v1[1] + (v2[1] - v1[1]) * t, v1[2] + (v2[2] - v1[2]) * t };
+            }
+
+            s.AddDistributed(lo - a, hi - a, At(lo), At(hi), isMoment);
+        }
+
+        foreach (var (pa, v, isMoment) in _points)
+        {
+            if (pa >= a && (pa < b || (includeEnd && pa <= b)))
+            {
+                s.AddPoint(pa - a, v, isMoment);
+            }
+        }
+
+        return s;
+    }
+
+    /// <summary>Cópia das cargas (sem as deformações impostas), para somar a reação da base elástica.</summary>
+    public LocalLoadSet CopyLoads()
+    {
+        var s = new LocalLoadSet();
+        s._distributed.AddRange(_distributed);
+        s._points.AddRange(_points);
+        return s;
+    }
+
     /// <summary>Posições em que o carregamento muda (inícios e fins de trecho, cargas concentradas).</summary>
     public IEnumerable<double> Breakpoints =>
         _distributed.SelectMany(d => new[] { d.A, d.B }).Concat(_points.Select(p => p.A));

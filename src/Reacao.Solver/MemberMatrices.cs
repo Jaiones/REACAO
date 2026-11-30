@@ -257,7 +257,12 @@ internal static class MemberMatrices
     /// rigidez finita ganha um grau interno ligado ao nó por uma mola de comprimento nulo; os graus internos
     /// são eliminados por condensação estática. Rigidez zero recai na rótula clássica.
     /// </summary>
-    public static (double[,] K, double[] F) ApplyConnections(Member m, double gj, double[,] k, double[] f)
+    /// <returns>
+    /// A rigidez e o engastamento perfeito referidos aos nós, e a recuperação dos deslocamentos das extremidades
+    /// da barra (lado da barra em cada ligação): d_barra = R·d_nó + r0. Sem ligações, R é nulo (identidade).
+    /// </returns>
+    public static (double[,] K, double[] F, double[,]? R, double[]? R0) ApplyConnections(
+        Member m, double gj, double[,] k, double[] f)
     {
         var truss = m.Behavior == MemberBehavior.Truss;
         var ends = new[] { m.ConnectionAtStart.Stiffnesses, m.ConnectionAtEnd.Stiffnesses };
@@ -287,7 +292,7 @@ internal static class MemberMatrices
 
         if (sprung.Count == 0)
         {
-            return (k, f);
+            return (k, f, null, null);
         }
 
         var n = Size + sprung.Count;
@@ -371,7 +376,25 @@ internal static class MemberMatrices
             }
         }
 
-        return (kc, fc);
+        // K_ii·x_i + K_in·d_nó + f_i = 0  →  x_i = −X_K·d_nó − X_f
+        var recover = new double[Size, Size];
+        var recover0 = new double[Size];
+        for (var i = 0; i < Size; i++)
+        {
+            recover[i, i] = 1.0;
+        }
+
+        for (var p = 0; p < ni; p++)
+        {
+            var dof = sprung[p].Dof;
+            recover0[dof] = -rhs[p, Size];
+            for (var j = 0; j < Size; j++)
+            {
+                recover[dof, j] = -rhs[p, j];
+            }
+        }
+
+        return (kc, fc, recover, recover0);
     }
 
     /// <summary>

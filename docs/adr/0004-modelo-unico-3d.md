@@ -25,6 +25,7 @@
 | Liberações | Por extremidade e por grau de liberdade local: normal, dois cortantes, torção, dois fletores | Martha, cap. 7; Logan, seção 4.6 |
 | Ligações semirrígidas | Rigidez finita no mesmo campo da liberação (mola de comprimento nulo entre barra e nó, eliminada por condensação) | Pfeil, seção 1.9.3 (conceito); condensação estática |
 | Trechos rígidos | Offsets nas duas pontas, em eixos globais; u_extremidade = u_nó + θ_nó × offset | Cinemática de corpo rígido |
+| Base elástica (Winkler) | Rigidezes Kx, Ky e Kz por barra. Superelemento: 32 trechos com matriz consistente (Hermite), nós internos condensados; a reação da base entra nos esforços internos e na conferência de equilíbrio | Modelo de Winkler (Hetényi); matriz consistente (Cook). Validação: AFNOR SSLL15 e SSLL16 |
 | Empenamento impedido | Constante Cw na seção e, por barra, pontas com empenamento impedido. A rigidez GJ/L é dividida por 1 − tanh(a)/a, com a = λL/2 (duas pontas) ou λL (uma), λ = √(GJ/ECw) | Solução da equação de Vlasov para torque constante (Timoshenko e Gere, *Theory of Elastic Stability*) |
 
 ### Apoios e ações
@@ -46,11 +47,11 @@
 
 ## Validação externa
 
-Além dos exemplos de livro, o solver reproduz 10 casos da série SSLL da AFNOR (os mesmos usados no manual de verificação do Robot) e 3 problemas de Castillo (2017) conferidos no Ftool. Ver `docs/benchmarks.md`.
+Além dos exemplos de livro, o solver reproduz 12 casos da série SSLL da AFNOR (os mesmos usados no manual de verificação do Robot) e 3 problemas de Castillo (2017) conferidos no Ftool, além de 5 exemplos do Hibbeler. Ver `docs/benchmarks.md`.
 
 ## Limites conhecidos
 
-- **Base elástica (Winkler):** não existe. É o que falta para os casos SSLL15 e SSLL16.
+- **Base elástica:** é linear e age nos dois sentidos; não desliga à tração (levantamento da viga). A reação da base nos diagramas é linear entre 33 pontos da barra.
 - **Barras curvas e de seção variável:** não existem. Arcos entram como poligonal (erro abaixo de 0,05% com barras de 1°).
 
 - **Empenamento:** não há bimomento nem tensão de empenamento nos resultados. Com torque distribuído na barra, o fator é aproximado. O 7º grau de liberdade fica para a v0.4 (aço), junto com a verificação da NBR 8800.

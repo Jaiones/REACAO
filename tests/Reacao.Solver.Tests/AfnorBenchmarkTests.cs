@@ -330,6 +330,81 @@ public class AfnorBenchmarkTests
         Assert.True(r.Equilibrium.IsSatisfied());
     }
 
+    /// <summary>
+    /// SSLL15 (manual, p. 21): viga livre sobre base elástica de Winkler, com −10 000 N nas duas pontas e no meio.
+    /// Dados do enunciado da AFNOR: L = π·√10/2 m, E = 2,1e11, I = 1e-4 m⁴, K = 840 000 N/m².
+    /// Referência AFNOR: momento no meio 5759 N·m, flecha no meio −0,006844 m, flecha na ponta −0,007854 m e rotação
+    /// na ponta −0,000706 rad. O Robot, com elemento exato de Winkler, dá −0,0068434 e −0,0078588 nas flechas
+    /// (0,06% da AFNOR na ponta, registrado no manual); o Reação reproduz os valores do Robot.
+    /// </summary>
+    [Fact]
+    public void SSLL15_viga_livre_sobre_base_elastica()
+    {
+        var (model, nodes, _) = WinklerBeam();
+        // Sem apoios verticais: só se impede o deslocamento ao longo do eixo.
+        model.AddSupport(new Support(nodes[0], new[] { true, false, false, false, false, false }));
+        var lc = model.AddLoadCase(new LoadCase("SSLL15")
+            .Add(new NodalLoad(nodes[0], Fz: -10000))
+            .Add(new NodalLoad(nodes[1], Fz: -10000))
+            .Add(new NodalLoad(nodes[2], Fz: -10000)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(5759, Math.Abs(r.InternalForcesAt(1, model.GetMember(1).Length).My), relative: 2e-4);
+        Near(-0.0068434, r.Displacement(2).Uz, relative: 2e-5);
+        Near(-0.0078588, r.Displacement(1).Uz, relative: 2e-5);
+        Near(-0.006844, r.Displacement(2).Uz, relative: 2e-4);
+        Near(-0.007854, r.Displacement(1).Uz, relative: 1e-3);
+        Near(-0.000706, r.Displacement(1).Ry, relative: 1e-3);
+
+        // Toda a carga vai para a base.
+        Near(30000, r.FoundationReaction(1).Fz + r.FoundationReaction(2).Fz, relative: 1e-9);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
+
+    /// <summary>
+    /// SSLL16 (manual, p. 23): a mesma viga sobre base elástica, agora com apoios simples nas pontas, −5000 N/m em todo
+    /// o vão, −10 000 N no meio e momentos de 15 000 N·m nas pontas (enunciado da AFNOR). Referência: rotação no apoio
+    /// 0,003045 rad, reação vertical 11 674 N, flecha no meio −0,00423326 m e momento no meio 33 840 N·m.
+    /// </summary>
+    [Fact]
+    public void SSLL16_viga_biapoiada_sobre_base_elastica()
+    {
+        var (model, nodes, members) = WinklerBeam();
+        model.AddSupport(Support.Pinned(nodes[0]));
+        model.AddSupport(Support.RollerZ(nodes[2]));
+        var lc = model.AddLoadCase(new LoadCase("SSLL16")
+            .Add(new MemberUniformLoad(members[0], LoadDirection.GlobalZ, -5000))
+            .Add(new MemberUniformLoad(members[1], LoadDirection.GlobalZ, -5000))
+            .Add(new NodalLoad(nodes[1], Fz: -10000))
+            .Add(new NodalLoad(nodes[0], My: 15000))
+            .Add(new NodalLoad(nodes[2], My: -15000)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(0.003045, Math.Abs(r.Displacement(1).Ry), relative: 2e-4);
+        Near(11674, r.Reaction(1).Fz, relative: 1e-4);
+        Near(-0.00423326, r.Displacement(2).Uz, relative: 1e-5);
+        Near(33840, Math.Abs(r.InternalForcesAt(1, members[0].Length).My), relative: 1e-4);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
+
+    /// <summary>Viga dos casos SSLL15 e SSLL16: duas barras sobre base elástica, com nó no meio do vão.</summary>
+    private static (StructuralModel Model, Node[] Nodes, Member[] Members) WinklerBeam()
+    {
+        var l = Math.PI * Math.Sqrt(10) / 2;
+        var mat = new Material("SSLL15", 2.1e11);
+        var sec = Section.Plane("SSLL15", 1e-2, 1e-4);
+        var foundation = new ElasticFoundation(Kz: 840000);
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var d = model.AddPlaneNode(2, l / 2, 0);
+        var b = model.AddPlaneNode(3, l, 0);
+        var m1 = model.AddMember(new Member(1, a, d, sec, mat) { Foundation = foundation });
+        var m2 = model.AddMember(new Member(2, d, b, sec, mat) { Foundation = foundation });
+        return (model, new[] { a, d, b }, new[] { m1, m2 });
+    }
+
     /// <summary>Arco no plano XZ com centro na origem, lançado como poligonal; nó 1 no ângulo inicial.</summary>
     private static AnalysisResult SolveArc(
         double radius, double startDeg, double endDeg, int segments,

@@ -116,6 +116,12 @@ public static class ModelValidator
                 $"A barra {m.Id} tem rigidez de ligação negativa ou indefinida."));
         }
 
+        if (m.Foundation is { } fd && (fd.Kx < 0 || fd.Ky < 0 || fd.Kz < 0))
+        {
+            issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                $"A barra {m.Id} tem rigidez de base elástica negativa."));
+        }
+
         if (plane)
         {
             if (m.RollAngle != 0.0)

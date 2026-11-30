@@ -55,6 +55,12 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Comprimento, eixos locais, posições de carga e esforços referem-se à barra deformável.
 - Peso próprio e cargas da barra atuam só no trecho deformável.
 
+## Base elástica
+
+- Por barra, nos eixos locais: Kx, Ky e Kz, em força por unidade de comprimento por unidade de deslocamento (kN/m²).
+- Numa viga horizontal sem giro, a base vertical é Kz.
+- Linear, nos dois sentidos. A reação da base sobre a barra é −K·deslocamento.
+
 ## Cargas
 
 - Nodais: eixos globais.

@@ -640,4 +640,41 @@ public class MemberFeatureTests
         Near(EA * delta / l, r.InternalForcesAt(1, 1).N);
         Assert.Contains(r.Notes, n => n.Contains("não tem efeito"));
     }
+
+    // ---------- Base elástica ----------
+
+    /// <summary>
+    /// Base elástica de Winkler (Hetényi, Beams on Elastic Foundation): viga livre com carga uniforme q afunda
+    /// por igual, w = q/k, sem momento nem cortante. O mesmo vale ao longo do eixo com a rigidez Kx.
+    /// </summary>
+    [Fact]
+    public void Base_elastica_com_carga_uniforme_afunda_por_igual()
+    {
+        const double l = 4, q = 12, kz = 3e4, kx = 5e3, qx = 2;
+        var (model, a, b, m) = PlaneBeam(l, configure: x => new Member(x.Id, x.Start, x.End, x.Section, x.Material)
+        {
+            Foundation = new ElasticFoundation(Kz: kz, Kx: kx),
+        });
+        // Só a base sustenta a viga; um apoio com mola desprezível evita modelo sem apoios.
+        model.AddSupport(new Support(a, new bool[6], new[] { 1e-9, 0, 0, 0, 0, 0 }));
+        var lc = model.AddLoadCase(new LoadCase("q")
+            .Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -q))
+            .Add(new MemberUniformLoad(m, LoadDirection.LocalX, qx)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(-q / kz, r.Displacement(1).Uz);
+        Near(-q / kz, r.Displacement(2).Uz);
+        Near(qx / kx, r.Displacement(2).Ux, relative: 1e-9);
+        foreach (var x in new[] { 0.5, 2.0, 3.3 })
+        {
+            Near(0, r.InternalForcesAt(1, x).My, absolute: 1e-9);
+            Near(0, r.InternalForcesAt(1, x).Vz, absolute: 1e-9);
+            Near(0, r.InternalForcesAt(1, x).N, absolute: 1e-9);
+        }
+
+        Near(q * l, r.FoundationReaction(1).Fz, relative: 1e-9);
+        Near(-qx * l, r.FoundationReaction(1).Fx, relative: 1e-9);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
 }

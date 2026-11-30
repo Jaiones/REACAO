@@ -52,19 +52,32 @@ public static class LinearStaticAnalysis
         }
 
         // Montagem
-        var memberData = new Dictionary<int, (double[,] KLocal, double[] FefLocal, double[,] B, int[] Map)>();
+        var memberData = new Dictionary<int, ElementData>();
         foreach (var m in model.Members)
         {
             var stiffness = MemberMatrices.Stiffness(m);
-            var kl = MemberMatrices.LocalStiffness(stiffness);
-            var fef = memberLoads.TryGetValue(m.Id, out var loads)
-                ? MemberMatrices.FixedEndForces(stiffness, kl, loads)
-                : new double[MemberMatrices.Size];
-            (kl, fef) = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef);
+            memberLoads.TryGetValue(m.Id, out var loads);
+            double[,] kl;
+            double[] fef;
+            FoundationElement? foundation = null;
+            if (m.Foundation is { } fd && (fd.Kx > 0 || fd.Ky > 0 || fd.Kz > 0))
+            {
+                // Barra sobre base elástica: superelemento condensado (ver FoundationElement).
+                (kl, fef, foundation) = FoundationElement.Build(m, stiffness, loads);
+            }
+            else
+            {
+                kl = MemberMatrices.LocalStiffness(stiffness);
+                fef = loads is not null
+                    ? MemberMatrices.FixedEndForces(stiffness, kl, loads)
+                    : new double[MemberMatrices.Size];
+            }
+
+            var (kc, fc, recover, recover0) = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef);
 
             var b = MemberMatrices.NodeToLocal(m);
-            var kg = MemberMatrices.ToGlobal(b, kl);
-            var feg = MemberMatrices.TransposeMultiply(b, fef);
+            var kg = MemberMatrices.ToGlobal(b, kc);
+            var feg = MemberMatrices.TransposeMultiply(b, fc);
 
             var start = DofPerNode * index[m.Start.Id];
             var end = DofPerNode * index[m.End.Id];
@@ -84,7 +97,7 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            memberData[m.Id] = (kl, fef, b, map);
+            memberData[m.Id] = new ElementData(kc, fc, b, map, recover, recover0, foundation);
         }
 
         foreach (var nl in loadCase.NodalLoads)
@@ -294,21 +307,60 @@ public static class LinearStaticAnalysis
             Array.Copy(ToGlobalAxes(s.Axes!, local), 0, u, a, DofPerNode);
         }
 
-        // Esforços de extremidade
+        // Esforços de extremidade e reação da base elástica
         var endForces = new Dictionary<int, MemberEndForces>();
+        var resultLoads = new Dictionary<int, LocalLoadSet>(memberLoads);
+        var foundationReactions = new Dictionary<int, Resultant>();
+        var reactionAcc = new ResultantAccumulator();
         foreach (var m in model.Members)
         {
-            var (kl, fef, b, map) = memberData[m.Id];
-            var ug = map.Select(d => u[d]).ToArray();
-            var ul = MemberMatrices.Multiply(b, ug);
-            var fl = MemberMatrices.Multiply(kl, ul);
+            var data = memberData[m.Id];
+            var ug = data.Map.Select(d => u[d]).ToArray();
+            var ul = MemberMatrices.Multiply(data.B, ug);
+            var fl = MemberMatrices.Multiply(data.KLocal, ul);
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
-                fl[i] += fef[i];
+                fl[i] += data.FefLocal[i];
             }
 
             endForces[m.Id] = new MemberEndForces(
                 m.Id, fl[0], fl[1], fl[2], fl[3], fl[4], fl[5], fl[6], fl[7], fl[8], fl[9], fl[10], fl[11]);
+
+            if (data.Foundation is null)
+            {
+                continue;
+            }
+
+            // Deslocamentos das extremidades da barra (lado da barra nas ligações) e dos nós internos.
+            var ends = ul;
+            if (data.Recover is not null)
+            {
+                ends = MemberMatrices.Multiply(data.Recover, ul);
+                for (var i = 0; i < MemberMatrices.Size; i++)
+                {
+                    ends[i] += data.Recover0![i];
+                }
+            }
+
+            var inner = data.Foundation.NodeDisplacements(ends);
+            var withReaction = memberLoads.TryGetValue(m.Id, out var own) ? own.CopyLoads() : new LocalLoadSet();
+            data.Foundation.AddReactionTo(withReaction, inner);
+            resultLoads[m.Id] = withReaction;
+
+            var axes = m.LocalAxes();
+            var memberAcc = new ResultantAccumulator();
+            foreach (var (along, force) in data.Foundation.NodalReactions(inner))
+            {
+                var at = PointAt(m, axes, along);
+                var fg = FromLocal(axes, force[0], force[1], force[2]);
+                var mg = FromLocal(axes, force[3], force[4], force[5]);
+                memberAcc.AddForce(at, fg);
+                memberAcc.AddMoment(mg);
+                reactionAcc.AddForce(at, fg);
+                reactionAcc.AddMoment(mg);
+            }
+
+            foundationReactions[m.Id] = memberAcc.ToResultant();
         }
 
         var displacements = nodes.ToDictionary(
@@ -320,12 +372,11 @@ public static class LinearStaticAnalysis
             });
 
         var applied = AppliedResultant(model, loadCase, ignoredMoment);
-        var acc = new ResultantAccumulator();
         foreach (var r in reactions)
         {
             var n = model.GetNode(r.NodeId);
-            acc.AddForce(new Vector3(n.X, n.Y, n.Z), new[] { r.Fx, r.Fy, r.Fz });
-            acc.AddMoment(new[] { r.Mx, r.My, r.Mz });
+            reactionAcc.AddForce(new Vector3(n.X, n.Y, n.Z), new[] { r.Fx, r.Fy, r.Fz });
+            reactionAcc.AddMoment(new[] { r.Mx, r.My, r.Mz });
         }
 
         return new AnalysisResult(
@@ -333,11 +384,21 @@ public static class LinearStaticAnalysis
             displacements,
             reactions.ToDictionary(r => r.NodeId),
             endForces,
-            memberLoads,
+            resultLoads,
+            foundationReactions,
             model,
-            new EquilibriumCheck(applied, acc.ToResultant()),
+            new EquilibriumCheck(applied, reactionAcc.ToResultant()),
             issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).Concat(notes).ToList());
     }
+
+    private sealed record ElementData(
+        double[,] KLocal,
+        double[] FefLocal,
+        double[,] B,
+        int[] Map,
+        double[,]? Recover,
+        double[]? Recover0,
+        FoundationElement? Foundation);
 
     /// <summary>
     /// Procura, em cada nó, direções de rotação sem nenhuma rigidez (nó ligado só a barras de treliça ou a
@@ -678,6 +739,13 @@ public static class LinearStaticAnalysis
         var factor = Math.Sqrt(Math.Max(0.0, 1 - c * c));
         return new[] { g[0] * factor, g[1] * factor, g[2] * factor };
     }
+
+    private static double[] FromLocal(double[,] axes, double x, double y, double z) => new[]
+    {
+        axes[0, 0] * x + axes[1, 0] * y + axes[2, 0] * z,
+        axes[0, 1] * x + axes[1, 1] * y + axes[2, 1] * z,
+        axes[0, 2] * x + axes[1, 2] * y + axes[2, 2] * z,
+    };
 
     private static double[] ToLocal(double[,] axes, double[] g) => new[]
     {

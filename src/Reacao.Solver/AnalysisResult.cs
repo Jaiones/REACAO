@@ -9,6 +9,7 @@ public sealed class AnalysisResult
     private readonly IReadOnlyDictionary<int, SupportReaction> _reactions;
     private readonly IReadOnlyDictionary<int, MemberEndForces> _endForces;
     private readonly IReadOnlyDictionary<int, LocalLoadSet> _loads;
+    private readonly IReadOnlyDictionary<int, Resultant> _foundationReactions;
     private readonly StructuralModel _model;
 
     internal AnalysisResult(
@@ -17,6 +18,7 @@ public sealed class AnalysisResult
         IReadOnlyDictionary<int, SupportReaction> reactions,
         IReadOnlyDictionary<int, MemberEndForces> endForces,
         IReadOnlyDictionary<int, LocalLoadSet> loads,
+        IReadOnlyDictionary<int, Resultant> foundationReactions,
         StructuralModel model,
         EquilibriumCheck equilibrium,
         IReadOnlyList<string> notes)
@@ -26,6 +28,7 @@ public sealed class AnalysisResult
         _reactions = reactions;
         _endForces = endForces;
         _loads = loads;
+        _foundationReactions = foundationReactions;
         _model = model;
         Equilibrium = equilibrium;
         Notes = notes;
@@ -50,9 +53,17 @@ public sealed class AnalysisResult
     public MemberEndForces MemberEnd(int memberId) => _endForces[memberId];
 
     /// <summary>
+    /// Resultante da reação da base elástica sobre a barra (eixos globais, momentos em torno da origem).
+    /// Nula para barras sem base elástica. Já está incluída nas reações da conferência de equilíbrio.
+    /// </summary>
+    public Resultant FoundationReaction(int memberId) =>
+        _foundationReactions.TryGetValue(memberId, out var r) ? r : new Resultant(0, 0, 0, 0, 0, 0);
+
+    /// <summary>
     /// Esforços internos a uma distância <paramref name="x"/> da extremidade inicial da barra
     /// (convenção em <see cref="InternalForces"/>), pelo equilíbrio do trecho entre a extremidade inicial e a seção.
     /// Numa seção com carga ou momento concentrado, devolve o valor imediatamente antes da carga.
+    /// Em barra sobre base elástica, a reação da base entra como carga distribuída, linear entre 33 pontos da barra.
     /// </summary>
     public InternalForces InternalForcesAt(int memberId, double x)
     {
