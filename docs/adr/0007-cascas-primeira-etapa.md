@@ -34,10 +34,7 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 ## O que falta
 
-Tudo o que estava nesta lista foi feito (ADR 0008 e ADR 0009), menos:
-
-1. Espessuras diferentes para membrana e flexão (a laje nervurada por rigidez equivalente usa a ortotropia).
-2. Velocidade dos grandes deslocamentos em casca (rigidez tangente por diferenças centrais).
+Tudo o que estava nesta lista foi feito (ADR 0008 e ADR 0009), inclusive a espessura de flexão diferente da de membrana. Continua aberta a velocidade dos grandes deslocamentos em casca (rigidez tangente por diferenças centrais; as diferenças à frente foram testadas e pioram a convergência nas grandes rotações).
 
 ## Limites conhecidos
 

@@ -74,6 +74,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Malha de triângulos para painel de contorno qualquer (Delaunay), com aberturas e pontos obrigatórios
 - [x] Protensão em laje (cabo sobre linha de nós, com atrito) e reação por metro em linha de apoio
 - [x] Análise harmônica e grandes deslocamentos com matrizes esparsas
+- [x] Casca com espessura de flexão diferente da de membrana (laje nervurada por rigidez equivalente)
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [ ] Cascas, o que falta: tensões nas faces, cargas dentro do elemento, viga excêntrica, malha automática (lista na ADR 0007)
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee

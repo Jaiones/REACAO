@@ -274,6 +274,7 @@ Exemplos do grupo de cascas do SAP2000 sem reprodução, depois de nova busca na
 | Protensão em laje: cabo parabólico numa faixa biapoiada | Contraflecha, compressão e momento no meio | 5·w·L⁴/384EI com w = 8·P·f/L²; P/A; P·f | 1,5442·10⁻² contra 1,5432·10⁻² |
 | Idem com atrito | Força no fim do cabo | P·exp(−μ·α − k·L) | Dentro de 0,5% |
 | Reação por metro em linha de apoio | Laje apoiada em dois lados, carga uniforme | q·L/2 em todos os nós | 10⁻⁶ |
+| Espessura de flexão diferente da de membrana, faixa em balanço | Alongamento e flecha | P·L/(E·b·t); P·L³/(3·E·b·tf³/12) mais cortante | 10⁻⁶ e 0,5% |
 | Grandes deslocamentos em casca com solução esparsa (26 × 4, mais de 600 incógnitas) | Faixa de Sze, Liu e Lo | 6,698 e 3,286 | 6,6995 e 3,2882 |
 
 A análise harmônica passou a usar matriz esparsa complexa; os testes anteriores (ressonância, amortecimento, fase e quadratura) continuam passando sem mudança de tolerância.

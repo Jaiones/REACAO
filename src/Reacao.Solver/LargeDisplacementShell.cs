@@ -92,6 +92,8 @@ internal sealed class LargeDisplacementShell
 
         var force = InternalForce(position, r, out var local);
         Forces = LocalForces(local);
+        // Rigidez tangente por diferenças centrais da força interna. As diferenças à frente custam a metade, mas
+        // pioram a convergência nas grandes rotações (a faixa dobrada em semicírculo deixa de convergir).
         var tangent = new double[_size, _size];
         for (var j = 0; j < _size; j++)
         {

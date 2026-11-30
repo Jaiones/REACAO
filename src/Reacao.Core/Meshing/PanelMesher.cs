@@ -6,6 +6,7 @@ namespace Reacao.Core.Meshing;
 public sealed record PanelProperties(double Thickness, Material Material)
 {
     public bool ThinPlate { get; init; }
+    public double? BendingThickness { get; init; }
     public double FoundationModulus { get; init; }
     public FoundationContact FoundationContact { get; init; } = FoundationContact.Both;
     public OrthotropicMaterial? Orthotropy { get; init; }
@@ -143,6 +144,7 @@ public static class PanelMesher
                     nextShell++, grid[i, j]!, grid[i + 1, j]!, grid[i + 1, j + 1]!, grid[i, j + 1]!, properties.Thickness, properties.Material)
                 {
                     ThinPlate = properties.ThinPlate,
+                    BendingThickness = properties.BendingThickness,
                     FoundationModulus = properties.FoundationModulus,
                     FoundationContact = properties.FoundationContact,
                     Orthotropy = properties.Orthotropy,
@@ -524,6 +526,7 @@ public static class PanelMesher
             shells.Add(model.AddShell(new ShellElement(nextShell++, nodes[a]!, nodes[second]!, nodes[third]!, properties.Thickness, properties.Material)
             {
                 ThinPlate = properties.ThinPlate,
+                BendingThickness = properties.BendingThickness,
                 FoundationModulus = properties.FoundationModulus,
                 FoundationContact = properties.FoundationContact,
                 Orthotropy = properties.Orthotropy,

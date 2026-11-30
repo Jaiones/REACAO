@@ -35,6 +35,14 @@ public sealed class ShellElement
     public Material Material { get; }
 
     /// <summary>
+    /// Espessura usada na flexão e no cortante transversal, quando diferente da de membrana; nulo = a mesma
+    /// <see cref="Thickness"/>. Serve para representar por rigidez equivalente uma laje nervurada ou com capa: a
+    /// espessura de membrana (e de peso e massa) é a da área de concreto e a de flexão é a que dá a inércia da seção.
+    /// As tensões nas faces calculadas dos esforços deixam de valer para a seção real.
+    /// </summary>
+    public double? BendingThickness { get; init; }
+
+    /// <summary>
     /// Placa fina (teoria de Kirchhoff): despreza a deformação por cortante transversal. O padrão é considerá-la
     /// (teoria de Mindlin), o que vale para placas finas e espessas.
     /// </summary>

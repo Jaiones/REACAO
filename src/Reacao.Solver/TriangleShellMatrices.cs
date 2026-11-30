@@ -238,10 +238,11 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         _temperature = temperature;
         _gradient = gradient;
         var t = _shell.Thickness;
+        var tb = _shell.BendingThickness ?? t;
         var area = _det / 2;
         var stress = _material.Stress(_material.Alpha);
         var nt = new[] { t * temperature * stress[0] * area, t * temperature * stress[1] * area, t * temperature * stress[2] * area };
-        var bend = t * t * t / 12 * gradient * area;
+        var bend = tb * tb * tb / 12 * gradient * area;
         var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
         var local = new double[18];
         for (var i = 0; i < 3; i++)
@@ -296,6 +297,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
     private ShellForces Forces(double[] d, double r, double s)
     {
         var t = _shell.Thickness;
+        var tb = _shell.BendingThickness ?? t;
         double ex = 0, ey = 0, gxy = 0, kx = 0, ky = 0, kxy = 0;
         for (var i = 0; i < 3; i++)
         {
@@ -319,7 +321,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         var alpha = _material.Alpha;
         var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature, ey - alpha[1] * _temperature, gxy - alpha[2] * _temperature });
         var moment = _material.Stress(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient });
-        var bend = t * t * t / 12;
+        var bend = tb * tb * tb / 12;
         var factor = ShearRigidity();
         var gs = _material.G;
         return new ShellForces(
@@ -330,7 +332,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
     }
 
     /// <summary>Fator k·t do cortante transversal (multiplica os módulos G).</summary>
-    private double ShearRigidity() => ShearFactor * _shell.Thickness * (_shell.ThinPlate ? 1000.0 : 1.0);
+    private double ShearRigidity() => ShearFactor * (_shell.BendingThickness ?? _shell.Thickness) * (_shell.ThinPlate ? 1000.0 : 1.0);
 
     /// <summary>
     /// Distorções [γxz; γyz] em função de (w, θx, θy) dos nós (2 × 9), pela interpolação MITC3: as distorções
@@ -378,6 +380,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
     private double[,] BuildLocalStiffness()
     {
         var t = _shell.Thickness;
+        var tb = _shell.BendingThickness ?? t;
         var area = _det / 2;
         var k = new double[18, 18];
 
@@ -420,7 +423,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         Add(bm, membraneDofs, dm, area);
 
         // Flexão (curvatura constante) e cortante (três pontos no meio dos lados).
-        var db = ShellConstitutive.Scale(_material.Q, t * t * t / 12);
+        var db = ShellConstitutive.Scale(_material.Q, tb * tb * tb / 12);
         var bb = new double[3, 9];
         var bendingDofs = new int[9];
         for (var i = 0; i < 3; i++)

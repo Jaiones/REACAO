@@ -90,6 +90,7 @@ public static class ModelFile
                 Thickness = s.Thickness,
                 Material = Index(materials, s.Material),
                 ThinPlate = s.ThinPlate,
+                BendingThickness = s.BendingThickness,
                 FoundationModulus = s.FoundationModulus,
                 FoundationContact = s.FoundationContact,
                 Orthotropy = s.Orthotropy,
@@ -204,12 +205,12 @@ public static class ModelFile
                 var shell = n.Length == 3
                     ? new ShellElement(s.Id, n[0], n[1], n[2], s.Thickness, material)
                     {
-                        ThinPlate = s.ThinPlate, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                        ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
                         Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection is null ? null : Vector(s.MaterialDirection),
                     }
                     : new ShellElement(s.Id, n[0], n[1], n[2], n[3], s.Thickness, material)
                     {
-                        ThinPlate = s.ThinPlate, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                        ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
                         Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection is null ? null : Vector(s.MaterialDirection),
                     };
                 model.AddShell(shell);
@@ -357,6 +358,7 @@ public static class ModelFile
         public double Thickness { get; set; }
         public int Material { get; set; }
         public bool ThinPlate { get; set; }
+        public double? BendingThickness { get; set; }
         public double FoundationModulus { get; set; }
         public FoundationContact FoundationContact { get; set; }
         public OrthotropicMaterial? Orthotropy { get; set; }

@@ -1277,4 +1277,38 @@ public class ShellFeatureTests
         Near(6.698, tip.Uz, relative: 0.01);
         Near(3.286, -tip.Ux, relative: 0.01);
     }
+
+    /// <summary>
+    /// Espessura de flexão diferente da de membrana (laje nervurada por rigidez equivalente): faixa em balanço
+    /// (ν = 0) com força axial e transversal na ponta. O alongamento segue E·b·t e a flecha segue E·b·tf³/12, com a
+    /// parcela de cortante em tf.
+    /// </summary>
+    [Fact]
+    public void Espessura_de_flexao_diferente_da_de_membrana()
+    {
+        const double e = 30e6, length = 3, width = 1, t = 0.08, bending = 0.22, axial = 50, p = 4;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(length, 0, 0), V(length, width, 0), V(0, width, 0), 24, 2,
+            new PanelProperties(t, Iso(e, 0)) { BendingThickness = bending });
+        foreach (var node in mesh.Edge(3))
+        {
+            model.AddSupport(Support.Fixed(node));
+        }
+
+        var lc = new LoadCase("ponta");
+        double[] share = { 0.25, 0.5, 0.25 };
+        var tip = mesh.Edge(1);
+        for (var i = 0; i < 3; i++)
+        {
+            lc.Add(new NodalLoad(tip[i], Fx: axial * share[i], Fz: -p * share[i]));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        var d = r.Displacement(tip[1].Id);
+        Near(axial * length / (e * width * t), d.Ux, relative: 1e-6);
+        var inertia = width * Math.Pow(bending, 3) / 12;
+        Near(p * Math.Pow(length, 3) / (3 * e * inertia) + p * length / (5.0 / 6 * e / 2 * width * bending), -d.Uz, relative: 5e-3);
+        Assert.Contains("bendingThickness", Reacao.Core.IO.ModelFile.ToJson(model));
+    }
 }

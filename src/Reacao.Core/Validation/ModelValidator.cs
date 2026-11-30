@@ -58,6 +58,11 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1)."));
             }
 
+            if (shell.BendingThickness is <= 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem espessura de flexão nula ou negativa."));
+            }
+
             if (shell.MaterialDirection is { } direction && shell.Orthotropy is not null)
             {
                 var (_, _, ez, _) = shell.LocalAxes();
