@@ -15,7 +15,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `meincol.json` | voestalpine Meincol (Metsec): terças Z e C enrijecidas | 140 |
 | `abnt-nbr-6355.json` | ABNT NBR 6355:2012: séries comerciais de formados a frio (L, U, Ue, Z90, Z45, cartola e zincados) | 470 |
 | `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
-| `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS e VS | 453 |
+| `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS, VS e VSM | 505 |
 | `abnt-nbr-15279.json` | ABNT NBR 15279 (cancelada): perfis eletrossoldados CE, CVE e VE | 41 |
 
 ## Formato do arquivo
@@ -49,6 +49,7 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 | `formato` | Seção | Cotas |
 | --- | --- | --- |
 | `I` | I ou H de mesas paralelas | `d`, `bf`, `tw`, `tf` e, opcional, `r` (raio alma-mesa) |
+| `I-monossimetrico` | I soldado monossimétrico | `d`, `bf`, `tw`, `tfs`, `tfi` (mesas de mesma largura) ou `d`, `bfs`, `bfi`, `tw`, `tfs`, `tfi` (s = mesa superior, i = inferior) |
 | `I-inclinado` | I de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
 | `U-inclinado` | U de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
 | `L` | Cantoneira laminada | `b`, `t` (abas iguais) ou `a`, `b`, `t` |
@@ -89,6 +90,10 @@ As 453 linhas das Tabelas B.1 a B.3 estão cadastradas e todas fecham com a mass
 - A norma repete algumas designações da série VS em duas composições de chapas (por exemplo 300 x 28). Como a designação é a chave do catálogo, a segunda leva o sufixo A, como no banco da Dlubal.
 - Dois erros do banco da Dlubal corrigidos pela massa: VS 450 x 51 com d = 450 (lá 400) e VS 900 x 142 com tf = 16 (lá 6). A chapa de 4,75 mm aparece lá como 4,8.
 
+## Série VSM da NBR 5884
+
+Perfis monossimétricos (Tabela B.4 da edição de 2013): mesas de mesma largura, a inferior mais espessa. As 52 linhas foram lidas da norma e cada uma fechou com a área, a massa, a altura da alma e a posição do centroide impressas. Área, centroide, Ix, Iy, Wxs, Wxi e Cw calculados conferem com a tabela. O Zx da tabela fica de 0,6 % a 2 % acima do módulo plástico exato; o Reação usa o exato, conferido por solução fechada.
+
 ## Séries CE, CVE e VE da NBR 15279
 
 Perfis eletrossoldados (solda por alta frequência). A norma consta como cancelada no catálogo da ABNT; as séries entraram por decisão do mantenedor, marcadas como tal. As cotas vêm do banco de seções da Dlubal e as 41 linhas fecham com a massa da designação (desvio máximo 0,53 kg/m), mas não foram conferidas contra o texto da norma.
@@ -96,6 +101,5 @@ Perfis eletrossoldados (solda por alta frequência). A norma consta como cancela
 ## O que ficou de fora
 
 - Perfis Z45 e Z90 da Isoeste: o catálogo só informa a alma e a espessura. As séries Z90 e Z45 da NBR 6355 estão cadastradas.
-- Série VSM (monossimétrica) da NBR 5884: ainda não tem formato.
 - Cumeeiras e beirais da Isoeste; tubo oblongo; chapas; barras mola, trefiladas e descascadas.
 - Os perfis W dos catálogos da ArcelorMittal e do catálogo "Vigas W" repetem as bitolas da Gerdau (mesma NBR 15980).

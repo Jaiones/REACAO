@@ -203,13 +203,53 @@ public class ProfileCatalogTests
         // o VS 150 fica em d/bf = 1,5, com as mesmas chapas do CVS 150 x 15). Onde a norma repete a
         // designação em duas composições de chapas, o catálogo põe o sufixo A na segunda.
         var catalog = ProfileCatalogs.Nbr5884;
-        Assert.Equal(453, catalog.Profiles.Count);
+        Assert.Equal(505, catalog.Profiles.Count);
         Assert.Equal(144, catalog.Family("CS").Profiles.Count);
         Assert.Equal(135, catalog.Family("CVS").Profiles.Count);
         Assert.Equal(174, catalog.Family("VS").Profiles.Count);
         // Linha "650 x 143" da Tabela B.3: d = 650, tw = 8, tf = 22,4, bf = 300; massa 143,5 kg/m.
         Check.Near(143.5, catalog.Find("VS 650 x 143").MassPerMeter, relative: 1e-3);
         WeldedSeriesCloseWithDesignation(catalog, "CS", "CVS");
+    }
+
+    [Theory]
+    // ABNT NBR 5884:2013, Anexo B, Tabela B.4 (série VSM): A (cm²), d2 (mm, centroide a partir da
+    // face da mesa inferior), Ix e Iy (cm⁴), Wxs e Wxi (cm³) e Cw (cm⁶). O Zx da tabela fica de
+    // 0,6 % a 2 % acima do módulo plástico exato (conferido por solução fechada no teste da seção).
+    [InlineData("VSM 150 x 16", 20.8, 69.9, 825, 120, 103, 118, 6018)]
+    [InlineData("VSM 200 x 18", 23.2, 93.7, 1577, 120, 148, 168, 10969)]
+    [InlineData("VSM 350 x 31", 39.6, 155.7, 8274, 446, 426, 531, 125257)]
+    public void Perfis_monossimetricos_VSM_contra_a_tabela_da_norma(string name, double a, double d2, double ix, double iy, double wxs, double wxi, double cw)
+    {
+        var profile = ProfileCatalogs.Nbr5884.Find(name);
+        var p = profile.Properties;
+
+        Check.Near(a, p.Area * 1e4, relative: 5e-3);
+        Check.Near(d2, p.CentroidY * 1e3, relative: 2e-3);
+        Check.Near(ix, p.Ix * 1e8, relative: 2e-3);
+        Check.Near(iy, p.Iy * 1e8, relative: 5e-3);
+        Check.Near(wxs, p.Ix / (profile["d"] * 1e-3 - p.CentroidY) * 1e6, relative: 5e-3);
+        Check.Near(wxi, p.Ix / p.CentroidY * 1e6, relative: 5e-3);
+        Check.Near(cw, p.Cw!.Value * 1e12, relative: 2e-3);
+    }
+
+    [Fact]
+    public void Serie_VSM_fecha_com_a_massa_da_designacao()
+    {
+        // ABNT NBR 5884:2013, Tabela B.4: mesas de mesma largura, a inferior mais espessa, 1 < d/bf ≤ 4.
+        var vsm = ProfileCatalogs.Nbr5884.Family("VSM").Profiles;
+        Assert.Equal(52, vsm.Count);
+        foreach (var p in vsm)
+        {
+            var parts = p.Designation.Split(' ');
+            Assert.Equal(double.Parse(parts[1]), p["d"]);
+            Assert.True(Math.Abs(p.MassPerMeter - double.Parse(parts[3])) <= 0.55, p.Designation);
+            Assert.True(p["tfs"] < p["tfi"], p.Designation);
+            var ratio = p["d"] / p["bf"];
+            Assert.True(ratio > 1 && ratio <= 4, p.Designation);
+            Check.Near((p["bf"] * (p["tfs"] + p["tfi"]) + (p["d"] - p["tfs"] - p["tfi"]) * p["tw"]) * 1e-6, p.Properties.Area);
+            Assert.True(p.Properties.CentroidY < p["d"] * 1e-3 / 2, p.Designation);
+        }
     }
 
     [Fact]
@@ -227,7 +267,7 @@ public class ProfileCatalogTests
 
     private static void WeldedSeriesCloseWithDesignation(ProfileCatalog catalog, string column, string beamColumn)
     {
-        foreach (var p in catalog.Profiles)
+        foreach (var p in catalog.Profiles.Where(x => x.Shape == ProfileShape.ParallelFlangeI))
         {
             var parts = p.Designation.Split(' ');
             Assert.Equal(double.Parse(parts[1]), p["d"]);

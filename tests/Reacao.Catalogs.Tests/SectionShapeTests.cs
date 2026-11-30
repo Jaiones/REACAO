@@ -125,6 +125,53 @@ public class SectionShapeTests
     }
 
     [Fact]
+    public void Perfil_I_monossimetrico_por_eixos_paralelos()
+    {
+        // Três retângulos e o teorema dos eixos paralelos (Gere, Mecânica dos Materiais, seção 12.5).
+        // Centro de cisalhamento e Cw de I de mesas desiguais pela teoria de parede fina aberta
+        // (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., seção 5.3).
+        const double d = 0.45, bs = 0.15, ts = 0.008, bi = 0.25, ti = 0.0125, tw = 0.0063;
+        var p = new MonosymmetricISection(d, bs, ts, bi, ti, tw).Properties;
+        var hw = d - ts - ti;
+        double a1 = bi * ti, a2 = hw * tw, a3 = bs * ts;
+        double y1 = ti / 2, y2 = ti + hw / 2, y3 = d - ts / 2;
+        var area = a1 + a2 + a3;
+        var yc = (a1 * y1 + a2 * y2 + a3 * y3) / area;
+
+        Near(area, p.Area);
+        Near(yc, p.CentroidY);
+        Near(bi / 2, p.CentroidX);
+        Near(bi * ti * ti * ti / 12 + a1 * (yc - y1) * (yc - y1) + tw * hw * hw * hw / 12 + a2 * (yc - y2) * (yc - y2)
+             + bs * ts * ts * ts / 12 + a3 * (yc - y3) * (yc - y3), p.Ix);
+        Near((ti * bi * bi * bi + hw * tw * tw * tw + ts * bs * bs * bs) / 12, p.Iy);
+
+        double h0 = d - ts / 2 - ti / 2, i1 = ts * bs * bs * bs / 12, i2 = ti * bi * bi * bi / 12;
+        // Linha neutra plástica na alma, a yp da face inferior: bi·ti + tw·(yp − ti) = A/2.
+        var yp = ti + (area / 2 - a1) / tw;
+        Near(a1 * (yp - y1) + tw * (yp - ti) * (yp - ti) / 2 + tw * (d - ts - yp) * (d - ts - yp) / 2 + a3 * (y3 - yp), p.Zx, relative: 1e-6);
+        Near(ti / 2 + h0 * i1 / (i1 + i2), p.ShearCenterY!.Value);
+        Near(h0 * h0 * i1 * i2 / (i1 + i2), p.Cw!.Value);
+        Near((bs * ts * ts * ts + bi * ti * ti * ti + h0 * tw * tw * tw) / 3, p.J);
+    }
+
+    [Fact]
+    public void Perfil_I_monossimetrico_de_mesas_iguais_recai_no_I_simetrico()
+    {
+        const double d = 0.5, bf = 0.2, tw = 0.008, tf = 0.016;
+        var mono = new MonosymmetricISection(d, bf, tf, bf, tf, tw).Properties;
+        var sym = new ISection(d, bf, tw, tf).Properties;
+
+        Near(sym.Area, mono.Area);
+        Near(sym.Ix, mono.Ix);
+        Near(sym.Iy, mono.Iy);
+        Near(sym.Zx, mono.Zx, relative: 1e-6);
+        Near(sym.J, mono.J);
+        Near(d / 2, mono.ShearCenterY!.Value);
+        // No I simétrico o Cw usa o Iy completo (com a alma); aqui só as mesas.
+        Near(sym.Cw!.Value, mono.Cw!.Value, relative: 1e-3);
+    }
+
+    [Fact]
     public void Perfil_I_soldado_por_eixos_paralelos()
     {
         // Seção I como retângulo cheio menos os dois vazios laterais (Gere, seção 12.5).

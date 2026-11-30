@@ -32,7 +32,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Solver linear de pórtico plano e treliça (rigidez direta)
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 2.528 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 2.580 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
 - [ ] Pórtico espacial 3D e treliça espacial
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
@@ -40,10 +40,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 ### Catálogo — pendências para as próximas versões
 
-- [ ] Formato da série VSM (monossimétrica) da NBR 5884 (Tabela B.4)
 - [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
 - [ ] Raios de laminação de cantoneiras, U e I (a NBR 15980 não informa)
-- [ ] NBR 7007:2022: conferir o fy do AR 350 (a NBR 8800:2024 mantém 350 MPa)
+- [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
 - [ ] Tela de cadastro de perfil do usuário (v0.2)

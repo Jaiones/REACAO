@@ -34,13 +34,14 @@ public sealed record SteelGrade(string Name, string Standard, double Fy, double 
 /// <summary>
 /// Aços estruturais usuais, com fy e fu mínimos especificados.
 /// <para>
-/// Graus da ABNT NBR 7007 conforme a ABNT NBR 8800:2024, Anexo A, Tabela A.1 (mesmos valores da
-/// NBR 7007:2002, Tabela 2). Aços ASTM conforme a NBR 8800:2024, Anexo A, Tabela A.2; o A572 Grau 60
-/// conforme a tabela de bitolas da Gerdau (rev. 11/2018).
+/// Graus da ABNT NBR 7007 conforme a ABNT NBR 7007:2022, Tabela 3 (norma do produto, edição em
+/// vigor). Aços ASTM conforme a ABNT NBR 8800:2024, Anexo A, Tabela A.2; o A572 Grau 60 conforme a
+/// tabela de bitolas da Gerdau (rev. 11/2018).
 /// </para>
 /// <para>
-/// O catálogo de perfis da ArcelorMittal de 2026 lista 345 MPa de escoamento para o AR 350, mas a
-/// Tabela A.1 da NBR 8800:2024 mantém 350 MPa, que é o valor usado aqui.
+/// AR 350 e AR 350 COR: a NBR 7007:2022 especifica escoamento mínimo de 345 MPa (a edição de 2002 e
+/// a Tabela A.1 da NBR 8800:2024 trazem 350 MPa). Vale aqui o valor da norma do produto em vigor,
+/// que também é o menor.
 /// </para>
 /// </summary>
 public static class SteelGrades
@@ -50,11 +51,11 @@ public static class SteelGrades
     /// <summary>ABNT NBR 7007 MR250: fy = 250 MPa, fu = 400 MPa.</summary>
     public static SteelGrade MR250 { get; } = new("MR250", "ABNT NBR 7007", 250 * MPa, 400 * MPa);
 
-    /// <summary>ABNT NBR 7007 AR350: fy = 350 MPa, fu = 450 MPa.</summary>
-    public static SteelGrade AR350 { get; } = new("AR350", "ABNT NBR 7007", 350 * MPa, 450 * MPa);
+    /// <summary>ABNT NBR 7007 AR350: fy = 345 MPa, fu = 450 MPa.</summary>
+    public static SteelGrade AR350 { get; } = new("AR350", "ABNT NBR 7007", 345 * MPa, 450 * MPa);
 
-    /// <summary>ABNT NBR 7007 AR350 COR (patinável): fy = 350 MPa, fu = 485 MPa.</summary>
-    public static SteelGrade AR350COR { get; } = new("AR350 COR", "ABNT NBR 7007", 350 * MPa, 485 * MPa);
+    /// <summary>ABNT NBR 7007 AR350 COR (patinável): fy = 345 MPa, fu = 485 MPa.</summary>
+    public static SteelGrade AR350COR { get; } = new("AR350 COR", "ABNT NBR 7007", 345 * MPa, 485 * MPa);
 
     /// <summary>ABNT NBR 7007 AR415: fy = 415 MPa, fu = 520 MPa.</summary>
     public static SteelGrade AR415 { get; } = new("AR415", "ABNT NBR 7007", 415 * MPa, 520 * MPa);

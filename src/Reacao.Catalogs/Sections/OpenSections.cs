@@ -58,6 +58,56 @@ public sealed class ISection : SectionShapeBase
 }
 
 /// <summary>
+/// Perfil I monossimétrico soldado (simétrico só em relação ao eixo da alma): altura d, mesa superior
+/// bfs × tfs, mesa inferior bfi × tfi e alma tw, sem raios. Origem do contorno na face inferior.
+/// <para>
+/// Torção e empenamento pela teoria de parede fina aberta: J = Σ b·t³/3; com h0 a distância entre os
+/// eixos das mesas e Is, Ii as inércias das mesas em torno do eixo da alma (t·b³/12), o centro de
+/// cisalhamento fica a h0·Is/(Is + Ii) acima do eixo da mesa inferior e Cw = h0²·Is·Ii/(Is + Ii).
+/// </para>
+/// </summary>
+public sealed class MonosymmetricISection : SectionShapeBase
+{
+    public MonosymmetricISection(double d, double bfs, double tfs, double bfi, double tfi, double tw, string? name = null) : base(name)
+    {
+        D = Positive(d, nameof(d));
+        Bfs = Positive(bfs, nameof(bfs));
+        Tfs = Positive(tfs, nameof(tfs));
+        Bfi = Positive(bfi, nameof(bfi));
+        Tfi = Positive(tfi, nameof(tfi));
+        Tw = Positive(tw, nameof(tw));
+        Require(tfs + tfi < d, "As duas mesas não cabem na altura do perfil.");
+        Require(tw <= bfs && tw <= bfi, "A alma não pode ser mais espessa que a largura das mesas.");
+    }
+
+    public double D { get; }
+    public double Bfs { get; }
+    public double Tfs { get; }
+    public double Bfi { get; }
+    public double Tfi { get; }
+    public double Tw { get; }
+
+    protected override string DefaultName => $"I {F(D)} x {F(Bfs)} x {F(Tfs)} / {F(Bfi)} x {F(Tfi)} x {F(Tw)}";
+
+    protected override SectionProperties Compute()
+    {
+        var h0 = D - Tfs / 2 - Tfi / 2; // distância entre os eixos das mesas
+        var j = (Bfs * Tfs * Tfs * Tfs + Bfi * Tfi * Tfi * Tfi + h0 * Tw * Tw * Tw) / 3;
+        var topInertia = Tfs * Bfs * Bfs * Bfs / 12;
+        var bottomInertia = Tfi * Bfi * Bfi * Bfi / 12;
+        var shearCenterY = Tfi / 2 + h0 * topInertia / (topInertia + bottomInertia);
+        var cw = h0 * h0 * topInertia * bottomInertia / (topInertia + bottomInertia);
+
+        double bs = Bfs / 2, bi = Bfi / 2, w = Tw / 2;
+        return new Outline().Add(new Corner[]
+        {
+            new(-bi, 0), new(bi, 0), new(bi, Tfi), new(w, Tfi), new(w, D - Tfs), new(bs, D - Tfs),
+            new(bs, D), new(-bs, D), new(-bs, D - Tfs), new(-w, D - Tfs), new(-w, Tfi), new(-bi, Tfi),
+        }).Build(j, cw, shearCenter: (0, shearCenterY));
+    }
+}
+
+/// <summary>
 /// Perfil U de mesas paralelas e cantos vivos: altura d, largura da mesa bf (incluindo a alma),
 /// espessura da alma tw e da mesa tf. A alma fica à esquerda (abertura para +x).
 /// </summary>

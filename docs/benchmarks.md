@@ -43,7 +43,8 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | U e I da NBR 15980 | ABNT NBR 15980:2011, Tabelas A.2 e A.3 | Massa calculada contra a da norma (até 3 % abaixo, sem os raios) |
 | Soldados da NBR 5884 | ABNT NBR 5884:2013, Anexo B, Tabelas B.1 a B.3 (453 perfis) | Massa da designação (até 0,55 kg/m), regra d/bf de cada série e área exata |
 | Eletrossoldados da NBR 15279 | Solução fechada A = 2·bf·tf + (d − 2·tf)·tw e massa da designação (41 perfis) | Massa (até 0,55 kg/m), regra d/bf e área exata |
-| Aços estruturais | ABNT NBR 8800:2024, item 4.6.2.9 e Anexo A, Tabelas A.1 e A.2; NBR 7007:2002, Tabela 2 | fy, fu, E, G, ν e peso específico |
+| I monossimétrico e série VSM | Eixos paralelos (Gere, seção 12.5); parede fina aberta (Timoshenko e Gere, Theory of Elastic Stability, seção 5.3); ABNT NBR 5884:2013, Tabela B.4 | A, centroide, Ix, Iy, Zx, J, centro de cisalhamento e Cw por solução fechada; A, d2, Ix, Iy, Wxs, Wxi e Cw de três linhas da norma |
+| Aços estruturais | ABNT NBR 7007:2022, Tabela 3; ABNT NBR 8800:2024, item 4.6.2.9 e Anexo A, Tabela A.2 | fy, fu, E, G, ν e peso específico |
 | Concreto C20 a C90 | ABNT NBR 6118:2023, itens 8.2.2, 8.2.5, 8.2.8 e 8.2.9; valores da Tabela 8.1 da edição de 2014 | Eci, Ecs, αi, αE por agregado, fct,m, Gc e peso específico |
 | Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com I calculado pelas cotas do perfil |
 

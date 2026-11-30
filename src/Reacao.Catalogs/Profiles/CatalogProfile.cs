@@ -8,6 +8,12 @@ public enum ProfileShape
     /// <summary>I ou H de mesas paralelas. Cotas: d, bf, tw, tf, r.</summary>
     ParallelFlangeI,
 
+    /// <summary>
+    /// I monossimétrico soldado. Cotas: d, bf, tw, tfs, tfi (mesas de mesma largura) ou d, bfs, bfi,
+    /// tw, tfs, tfi (s = mesa superior, i = mesa inferior).
+    /// </summary>
+    MonosymmetricI,
+
     /// <summary>I de mesas inclinadas (padrão americano). Cotas: d, bf, tw, tf.</summary>
     TaperedFlangeI,
 
@@ -112,6 +118,9 @@ public sealed class CatalogProfile : ISectionShape
     private ISectionShape Build() => Shape switch
     {
         ProfileShape.ParallelFlangeI => new ISection(M("d"), M("bf"), M("tw"), M("tf"), M("r", 0), Designation),
+        ProfileShape.MonosymmetricI => Dimensions.ContainsKey("bf")
+            ? new MonosymmetricISection(M("d"), M("bf"), M("tfs"), M("bf"), M("tfi"), M("tw"), Designation)
+            : new MonosymmetricISection(M("d"), M("bfs"), M("tfs"), M("bfi"), M("tfi"), M("tw"), Designation),
         ProfileShape.TaperedFlangeI => new TaperedISection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
         ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
         ProfileShape.Angle => Dimensions.ContainsKey("a")

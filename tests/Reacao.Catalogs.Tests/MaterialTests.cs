@@ -6,10 +6,10 @@ namespace Reacao.Catalogs.Tests;
 public class MaterialTests
 {
     [Theory]
-    // ABNT NBR 8800:2024, Anexo A, Tabela A.1 (graus da NBR 7007); NBR 7007:2002, Tabela 2.
+    // ABNT NBR 7007:2022, Tabela 3 (propriedades mecânicas); AR 350 e AR 350 COR com fy = 345 MPa.
     [InlineData("MR250", 250, 400)]
-    [InlineData("AR350", 350, 450)]
-    [InlineData("AR350 COR", 350, 485)]
+    [InlineData("AR350", 345, 450)]
+    [InlineData("AR350 COR", 345, 485)]
     [InlineData("AR415", 415, 520)]
     // ABNT NBR 8800:2024, Anexo A, Tabela A.2 (A572 Grau 50 e A992); Gerdau, Tabela de Bitolas (A572 Grau 60).
     [InlineData("ASTM A572 Grau 50", 345, 450)]
