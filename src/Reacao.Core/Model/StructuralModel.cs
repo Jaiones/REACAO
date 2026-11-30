@@ -73,6 +73,9 @@ public sealed class StructuralModel
         return member;
     }
 
+    /// <summary>Retira uma barra do modelo (usado ao dividir barras nos nós de uma malha).</summary>
+    public bool RemoveMember(int id) => _members.Remove(id);
+
     public Support AddSupport(Support support)
     {
         EnsureNodeBelongs(support.Node);

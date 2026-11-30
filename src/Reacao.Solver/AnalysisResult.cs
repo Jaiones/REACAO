@@ -53,6 +53,19 @@ public sealed class AnalysisResult
     /// <summary>Esforços no centro de um elemento de casca, nos eixos locais dele.</summary>
     public ShellForces Shell(int shellId) => ShellResults[shellId];
 
+    /// <summary>Tensões no centro de um elemento de casca (faces de cima e de baixo e plano médio), nos eixos locais dele.</summary>
+    public ShellStresses ShellStress(int shellId) => ShellStresses.From(ShellResults[shellId], _model.GetShell(shellId).Thickness);
+
+    /// <summary>
+    /// Tensões de casca num nó, a partir dos esforços recuperados por <see cref="ShellAtNode(int)"/> (mesmo sistema de
+    /// eixos). A espessura é a média dos elementos que chegam ao nó.
+    /// </summary>
+    public ShellStresses ShellStressAtNode(int nodeId)
+    {
+        var thickness = _model.Shells.Where(s => s.Nodes.Any(n => n.Id == nodeId)).Average(s => s.Thickness);
+        return ShellStresses.From(ShellAtNode(nodeId), thickness);
+    }
+
     /// <summary>Esforços de um elemento de casca num dos seus nós (índice local 0 a 3), nos eixos locais do elemento.</summary>
     public ShellForces ShellAtNode(int shellId, int localNode) => ShellNodalResults[shellId].AtNodes[localNode];
 

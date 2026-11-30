@@ -112,5 +112,11 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Base elástica de um só lado: `BelowOnly` (base do lado −z local) ou `AboveOnly`; vale para a rigidez em z e torna o caso não linear.
 - Casca: nós em sequência ao redor do elemento; x local do nó 1 para o nó 2, z normal (regra da mão direita), y = z × x. Esforços por unidade de comprimento no centro do elemento; momento positivo traciona a face −z. Carga por área positiva no sentido do eixo escolhido.
 - Temperatura em casca: variação média positiva = aquece; gradiente por unidade de espessura positivo = face +z mais quente.
-- Casca ortotrópica: direções principais nos eixos x e y locais do elemento (x do nó 1 para o nó 2).
+- Casca ortotrópica: a direção principal 1 é o eixo x local girado do ângulo do material (em torno de z local), ou a projeção, no plano do elemento, de uma direção global informada (a das nervuras, por exemplo). A direção global não depende da numeração dos nós e é a forma indicada para painéis malhados.
+- Tensões em casca: face de cima = +z local, face de baixo = −z local; σ = N/t ± 6·M/t², com momento positivo tracionando a face de baixo. Cortante transversal: τ máxima no plano médio, 1,5·Q/t.
+- Carga variável em casca: um valor por nó, na ordem dos nós. Empuxo hidrostático: γ × profundidade abaixo da cota da superfície, positivo no sentido de +z local.
+- Carga no lado da casca: lado i vai do nó de índice i ao seguinte; força por comprimento em eixos globais.
+- Base elástica de casca de um só sentido: "abaixo" é o lado −z local (radier com z para cima); o elemento descola quando o seu centro sobe.
+- Viga sob a laje: a barra liga os nós da laje e leva trechos rígidos iguais nas duas pontas, com o vetor do plano médio da laje ao eixo da viga (para baixo, negativo em Z). Os esforços da barra referem-se ao eixo da viga; o esforço normal que aparece é o da seção T.
+- Malha de painel: cantos em sequência; i corre do canto 1 ao 2 e j do canto 1 ao 4; a normal dos elementos segue a regra da mão direita na ordem dos cantos.
 - Flambagem e P-Delta com cascas: usam os esforços de membrana do centro de cada elemento.

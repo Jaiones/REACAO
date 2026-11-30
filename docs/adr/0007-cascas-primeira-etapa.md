@@ -34,17 +34,17 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 ## O que falta
 
-1. Tensões nas faces e reações de borda por comprimento.
-2. Pressão hidrostática e carga linear ou concentrada dentro do elemento; hoje a pressão é constante por elemento.
-3. Ortotropia com ângulo qualquer em relação aos eixos locais, no triângulo e com temperatura; espessuras diferentes para membrana e flexão.
-4. Base elástica de casca que descola (hoje age nos dois sentidos).
-5. Ligação barra–casca com excentricidade (viga abaixo da laje) e malha automática de painéis.
-6. Grandes deslocamentos e protensão em área (exemplos 2-018 a 2-020 do SAP2000).
-7. Esforço de membrana das cascas na rigidez da análise modal, harmônica e de histórico no tempo (hoje só o das barras entra).
+Os itens 1 a 5 e 7 da lista anterior foram feitos e estão na ADR 0008. Continuam abertos:
+
+1. Grandes deslocamentos em casca (exemplos 2-018 e 2-019 do SAP2000) e protensão em área (2-020).
+2. Reações de borda por unidade de comprimento (hoje as reações saem por nó).
+3. Espessuras diferentes para membrana e flexão (laje nervurada por rigidez equivalente usa hoje a ortotropia).
+4. Malha de painéis com lados inclinados ou curvos fora do caso de quatro lados (triangulação geral).
+5. Análise harmônica com matrizes esparsas (ainda converte para matriz cheia).
 
 ## Limites conhecidos
 
-- **Enunciados do SAP2000:** o manual novo traz só o índice do grupo de cascas (2-001 a 2-020). O manual antigo do SAP2000 (20 exemplos, na pasta Manuais) traz os problemas de MacNeal e Harder com os valores teóricos e os do próprio programa, e confirmou as referências usadas nos testes. Dele foram reproduzidos também a placa 2 × 10 (Exemplo 14), a torção da viga reta (Exemplo 10), a placa em balanço com cinco modos (Exemplo 15) e o pórtico com P-Delta (Exemplo 18). Os Exemplos 7 e 8 (treliça plana e edifício 3D) não têm resultado de comparação no manual ("sample only") e ficaram fora; o 19 e o 20 são de elementos não lineares de ligação (choque e isolador de pêndulo), que o Reação não tem. Os exemplos 2-008 a 2-020 do manual novo continuam sem enunciado.
+- **Enunciados do SAP2000:** o manual novo traz só o índice do grupo de cascas (2-001 a 2-020). O manual antigo do SAP2000 (20 exemplos, na pasta Manuais) traz os problemas de MacNeal e Harder com os valores teóricos e os do próprio programa, e confirmou as referências usadas nos testes. Dele foram reproduzidos também a placa 2 × 10 (Exemplo 14), a torção da viga reta (Exemplo 10), a placa em balanço com cinco modos (Exemplo 15) e o pórtico com P-Delta (Exemplo 18). Os Exemplos 7 e 8 (treliça plana e edifício 3D) não têm resultado de comparação no manual ("sample only") e ficaram fora; o 19 e o 20 são de elementos não lineares de ligação (choque e isolador de pêndulo), que o Reação não tem. Os enunciados de 2-008, 2-009, 2-010, 2-013 e 2-017 foram localizados depois em fontes públicas e reproduzidos (ver `docs/benchmarks.md`).
 - **Elemento plano:** nós fora do plano médio geram aviso (`CASCA_EMPENADA`) e perda de precisão.
-- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). Em seguida a montagem e a redução passaram a ser esparsas: uma malha de 60 × 60 (22 326 graus de liberdade) resolve em 2 s. A análise modal e a de flambagem passaram depois a usar iteração de subespaços com as matrizes esparsas (placa de 24 × 24 com quatro modos em 0,4 s). O histórico direto e a análise harmônica ainda convertem para matriz cheia.
+- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). Em seguida a montagem e a redução passaram a ser esparsas: uma malha de 60 × 60 (22 326 graus de liberdade) resolve em 2 s. A análise modal e a de flambagem passaram depois a usar iteração de subespaços com as matrizes esparsas (placa de 24 × 24 com quatro modos em 0,4 s). O histórico direto passou a ser esparso; a análise harmônica ainda converte para matriz cheia.
 - **Viga curva de MacNeal e Harder:** com a malha do artigo (seis trapézios) o elemento fica 12% abaixo no plano e 7% fora do plano. No plano converge com refinamento; fora do plano a seção é quase quadrada e a torção só melhora com vários elementos na largura (3% abaixo com 24 × 4).

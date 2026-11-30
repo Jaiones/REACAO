@@ -32,7 +32,15 @@ public static class PDeltaAnalysis
         Solve(model, loadCase, tolerance, out _);
 
     internal static AnalysisResult Solve(
-        StructuralModel model, LoadCase loadCase, double tolerance, out IReadOnlyDictionary<int, double> axialForces)
+        StructuralModel model, LoadCase loadCase, double tolerance, out IReadOnlyDictionary<int, double> axialForces) =>
+        Solve(model, loadCase, tolerance, out axialForces, out _);
+
+    internal static AnalysisResult Solve(
+        StructuralModel model,
+        LoadCase loadCase,
+        double tolerance,
+        out IReadOnlyDictionary<int, double> axialForces,
+        out IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> shellMembrane)
     {
         // Barras só de tração ou só de compressão: o conjunto de barras desligadas é atualizado junto com o
         // esforço normal, até os dois estabilizarem.
@@ -107,6 +115,7 @@ public static class PDeltaAnalysis
                 }
 
                 axialForces = axial;
+                shellMembrane = membrane;
                 return result.WithNotes(notes);
             }
         }

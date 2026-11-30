@@ -52,10 +52,20 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (ν = E/2G − 1 = {shell.PoissonRatio:F3})."));
             }
 
-            if (shell.Orthotropy is { } o && (shell.IsTriangle || o.E1 <= 0 || o.E2 <= 0 || o.G12 <= 0 || o.G13 <= 0 || o.G23 <= 0
+            if (shell.Orthotropy is { } o && (o.E1 <= 0 || o.E2 <= 0 || o.G12 <= 0 || o.G13 <= 0 || o.G23 <= 0
                 || o.Nu12 * o.Nu12 * o.E2 / o.E1 >= 1))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1) ou é triangular."));
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1)."));
+            }
+
+            if (shell.MaterialDirection is { } direction && shell.Orthotropy is not null)
+            {
+                var (_, _, ez, _) = shell.LocalAxes();
+                var inPlane = direction - ez * Vector3.Dot(direction, ez);
+                if (inPlane.Length <= 1e-9 * Math.Max(1.0, direction.Length))
+                {
+                    issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A direção do material da casca {shell.Id} é nula ou normal ao elemento."));
+                }
             }
 
             if (shell.Nodes.Select(n => n.Id).Distinct().Count() < shell.Nodes.Count || shell.Area <= 0)

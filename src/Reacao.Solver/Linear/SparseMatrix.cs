@@ -35,6 +35,24 @@ internal sealed class SparseMatrix
     /// <summary>Coeficientes guardados da linha (coluna, valor).</summary>
     public IReadOnlyDictionary<int, double> Row(int i) => _rows[i];
 
+    /// <summary>Produto da matriz por um vetor.</summary>
+    public double[] Multiply(double[] x)
+    {
+        var y = new double[Size];
+        for (var i = 0; i < Size; i++)
+        {
+            var sum = 0.0;
+            foreach (var (j, value) in _rows[i])
+            {
+                sum += value * x[j];
+            }
+
+            y[i] = sum;
+        }
+
+        return y;
+    }
+
     public static SparseMatrix FromDense(double[,] dense)
     {
         var n = dense.GetLength(0);

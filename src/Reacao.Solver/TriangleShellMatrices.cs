@@ -18,6 +18,15 @@ internal interface IShellMatrices
 
     double[] UniformLoad(double[] direction, double value);
 
+    /// <summary>Forças nodais de uma carga por área que varia linearmente entre os valores dos nós.</summary>
+    double[] VaryingLoad(double[] direction, IReadOnlyList<double> nodeValues);
+
+    /// <summary>Forças nodais de uma força concentrada num ponto do elemento; nulo quando o ponto cai fora dele.</summary>
+    double[]? PointLoad(double[] point, double[] force);
+
+    /// <summary>Verdadeiro quando o material tem dilatação térmica.</summary>
+    bool HasThermalExpansion { get; }
+
     ShellForces Forces(double[] local);
 
     ShellForces ForcesAtNode(double[] local, int node);
@@ -26,10 +35,10 @@ internal interface IShellMatrices
     double[,]? FoundationStiffness();
 
     /// <summary>
-    /// Define a deformação térmica livre do elemento (alongamento α·ΔT e curvatura α·gradiente) e devolve as forças
-    /// nodais equivalentes (globais). Os esforços calculados depois já descontam a deformação livre.
+    /// Define a variação de temperatura do elemento (média e gradiente na espessura) e devolve as forças nodais
+    /// equivalentes (globais). Os esforços calculados depois já descontam a deformação térmica livre.
     /// </summary>
-    double[] ThermalLoad(double strain, double curvature);
+    double[] ThermalLoad(double temperature, double gradient);
 
     /// <summary>
     /// Rigidez geométrica dos esforços de membrana (eixos locais): g[i, j] = ∫ ∇Nᵢᵀ·[[Nx, Nxy], [Nxy, Ny]]·∇Nⱼ dA,
@@ -61,11 +70,19 @@ internal sealed class TriangleShellMatrices : IShellMatrices
     private readonly double[] _dx = new double[3];
     private readonly double[] _dy = new double[3];
     private readonly double[,] _local;
+    private readonly ShellConstitutive _material;
+    private readonly double[] _center = new double[3];
+
+    public bool HasThermalExpansion => _material.HasThermalExpansion;
 
     public TriangleShellMatrices(ShellElement shell)
     {
         _shell = shell;
+        _material = ShellConstitutive.For(shell);
         var (ex, ey, ez, center) = shell.LocalAxes();
+        _center[0] = center.X;
+        _center[1] = center.Y;
+        _center[2] = center.Z;
         var rows = new[] { ex, ey, ez };
         for (var i = 0; i < 3; i++)
         {
@@ -143,15 +160,51 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         return local;
     }
 
-    public double[] UniformLoad(double[] direction, double value)
+    public double[] UniformLoad(double[] direction, double value) => VaryingLoad(direction, new[] { value, value, value });
+
+    public double[] VaryingLoad(double[] direction, IReadOnlyList<double> nodeValues)
     {
+        // ∫ Nᵢ·(Σ Nⱼ·pⱼ) dA = A/12·(pᵢ + Σ pⱼ).
         var f = new double[18];
-        var share = value * _det / 2 / 3;
+        var sum = nodeValues[0] + nodeValues[1] + nodeValues[2];
+        for (var i = 0; i < 3; i++)
+        {
+            var share = _det / 2 / 12 * (nodeValues[i] + sum);
+            for (var c = 0; c < 3; c++)
+            {
+                f[6 * i + c] = share * direction[c];
+            }
+        }
+
+        return f;
+    }
+
+    public double[]? PointLoad(double[] point, double[] force)
+    {
+        double px = 0, py = 0;
+        for (var c = 0; c < 3; c++)
+        {
+            px += _axes[0, c] * (point[c] - _center[c]);
+            py += _axes[1, c] * (point[c] - _center[c]);
+        }
+
+        // Coordenadas de área: Nᵢ = 1/3 + ∂Nᵢ/∂x·x + ∂Nᵢ/∂y·y (origem no centro).
+        var n = new double[3];
+        for (var i = 0; i < 3; i++)
+        {
+            n[i] = 1.0 / 3 + _dx[i] * px + _dy[i] * py;
+            if (n[i] < -1e-6)
+            {
+                return null;
+            }
+        }
+
+        var f = new double[18];
         for (var i = 0; i < 3; i++)
         {
             for (var c = 0; c < 3; c++)
             {
-                f[6 * i + c] = share * direction[c];
+                f[6 * i + c] = n[i] * force[c];
             }
         }
 
@@ -177,25 +230,26 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         return k;
     }
 
-    private double _thermalStrain;
-    private double _thermalCurvature;
+    private double _temperature;
+    private double _gradient;
 
-    public double[] ThermalLoad(double strain, double curvature)
+    public double[] ThermalLoad(double temperature, double gradient)
     {
-        _thermalStrain = strain;
-        _thermalCurvature = curvature;
-        var e = _shell.Material.ElasticModulus;
-        var nu = _shell.PoissonRatio;
+        _temperature = temperature;
+        _gradient = gradient;
         var t = _shell.Thickness;
-        var membrane = e * t / (1 - nu) * strain * _det / 2;
-        var bending = e * t * t * t / (12 * (1 - nu)) * curvature * _det / 2;
+        var area = _det / 2;
+        var stress = _material.Stress(_material.Alpha);
+        var nt = new[] { t * temperature * stress[0] * area, t * temperature * stress[1] * area, t * temperature * stress[2] * area };
+        var bend = t * t * t / 12 * gradient * area;
+        var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
         var local = new double[18];
         for (var i = 0; i < 3; i++)
         {
-            local[6 * i] = _dx[i] * membrane;
-            local[6 * i + 1] = _dy[i] * membrane;
-            local[6 * i + 3] = -_dy[i] * bending;
-            local[6 * i + 4] = _dx[i] * bending;
+            local[6 * i] = _dx[i] * nt[0] + _dy[i] * nt[2];
+            local[6 * i + 1] = _dy[i] * nt[1] + _dx[i] * nt[2];
+            local[6 * i + 3] = -(_dy[i] * mt[1] + _dx[i] * mt[2]);
+            local[6 * i + 4] = _dx[i] * mt[0] + _dy[i] * mt[2];
         }
 
         var global = new double[18];
@@ -241,8 +295,6 @@ internal sealed class TriangleShellMatrices : IShellMatrices
 
     private ShellForces Forces(double[] d, double r, double s)
     {
-        var e = _shell.Material.ElasticModulus;
-        var nu = _shell.PoissonRatio;
         var t = _shell.Thickness;
         double ex = 0, ey = 0, gxy = 0, kx = 0, ky = 0, kxy = 0;
         for (var i = 0; i < 3; i++)
@@ -264,22 +316,21 @@ internal sealed class TriangleShellMatrices : IShellMatrices
             gyz += shear[1, j] * value;
         }
 
-        var cm = e * t / (1 - nu * nu);
-        var cb = e * t * t * t / (12 * (1 - nu * nu));
-        var gt = ShearRigidity();
-        ex -= _thermalStrain;
-        ey -= _thermalStrain;
-        kx -= _thermalCurvature;
-        ky -= _thermalCurvature;
+        var alpha = _material.Alpha;
+        var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature, ey - alpha[1] * _temperature, gxy - alpha[2] * _temperature });
+        var moment = _material.Stress(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient });
+        var bend = t * t * t / 12;
+        var factor = ShearRigidity();
+        var gs = _material.G;
         return new ShellForces(
             _shell.Id,
-            cm * (ex + nu * ey), cm * (ey + nu * ex), cm * (1 - nu) / 2 * gxy,
-            -cb * (kx + nu * ky), -cb * (ky + nu * kx), -cb * (1 - nu) / 2 * kxy,
-            gt * gxz, gt * gyz);
+            t * membrane[0], t * membrane[1], t * membrane[2],
+            -bend * moment[0], -bend * moment[1], -bend * moment[2],
+            factor * (gs[0, 0] * gxz + gs[0, 1] * gyz), factor * (gs[1, 0] * gxz + gs[1, 1] * gyz));
     }
 
-    private double ShearRigidity() =>
-        ShearFactor * _shell.Material.ShearModulus * _shell.Thickness * (_shell.ThinPlate ? 1000.0 : 1.0);
+    /// <summary>Fator k·t do cortante transversal (multiplica os módulos G).</summary>
+    private double ShearRigidity() => ShearFactor * _shell.Thickness * (_shell.ThinPlate ? 1000.0 : 1.0);
 
     /// <summary>
     /// Distorções [γxz; γyz] em função de (w, θx, θy) dos nós (2 × 9), pela interpolação MITC3: as distorções
@@ -326,9 +377,6 @@ internal sealed class TriangleShellMatrices : IShellMatrices
 
     private double[,] BuildLocalStiffness()
     {
-        var e = _shell.Material.ElasticModulus;
-        var g = _shell.Material.ShearModulus;
-        var nu = _shell.PoissonRatio;
         var t = _shell.Thickness;
         var area = _det / 2;
         var k = new double[18, 18];
@@ -356,8 +404,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         }
 
         // Membrana (deformação constante).
-        var cm = e * t / (1 - nu * nu);
-        double[,] dm = { { cm, cm * nu, 0 }, { cm * nu, cm, 0 }, { 0, 0, cm * (1 - nu) / 2 } };
+        var dm = ShellConstitutive.Scale(_material.Q, t);
         var bm = new double[3, 6];
         var membraneDofs = new int[6];
         for (var i = 0; i < 3; i++)
@@ -373,8 +420,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         Add(bm, membraneDofs, dm, area);
 
         // Flexão (curvatura constante) e cortante (três pontos no meio dos lados).
-        var cb = e * t * t * t / (12 * (1 - nu * nu));
-        double[,] db = { { cb, cb * nu, 0 }, { cb * nu, cb, 0 }, { 0, 0, cb * (1 - nu) / 2 } };
+        var db = ShellConstitutive.Scale(_material.Q, t * t * t / 12);
         var bb = new double[3, 9];
         var bendingDofs = new int[9];
         for (var i = 0; i < 3; i++)
@@ -390,8 +436,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         }
 
         Add(bb, bendingDofs, db, area);
-        var gt = ShearRigidity();
-        double[,] ds = { { gt, 0 }, { 0, gt } };
+        var ds = ShellConstitutive.Scale(_material.G, ShearRigidity());
         foreach (var (r, s) in new[] { (0.5, 0.0), (0.5, 0.5), (0.0, 0.5) })
         {
             Add(ShearRows(r, s), bendingDofs, ds, area / 3);
@@ -412,7 +457,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
             row[6 * i + 1] = -0.5 * _dx[i];
         }
 
-        var penalty = DrillingFactor * g * t * area;
+        var penalty = DrillingFactor * _material.Q[2, 2] * t * area;
         for (var i = 0; i < 18; i++)
         {
             for (var j = 0; j < 18; j++)

@@ -42,15 +42,45 @@ public sealed class ShellElement
 
     /// <summary>
     /// Base elástica de Winkler sob o elemento: rigidez por unidade de área na direção normal (força/comprimento³).
-    /// Age nos dois sentidos. Zero = sem base.
+    /// Zero = sem base.
     /// </summary>
     public double FoundationModulus { get; init; }
 
     /// <summary>
-    /// Material ortotrópico, com as direções principais nos eixos x e y locais do elemento. Quando definido,
-    /// substitui E e G do material (que continua valendo para peso, massa e dilatação). Só no quadrilátero.
+    /// Lado em que a base elástica encosta no elemento. Padrão: age nos dois sentidos. <see cref="FoundationContact.BelowOnly"/>
+    /// é a base do lado −z local (radier com z para cima): o elemento que sobe descola e a base deixa de reagir nele.
+    /// </summary>
+    public FoundationContact FoundationContact { get; init; } = FoundationContact.Both;
+
+    /// <summary>
+    /// Material ortotrópico. Quando definido, substitui E e G do material (que continua valendo para peso e massa).
+    /// A direção principal 1 é o eixo x local girado de <see cref="OrthotropicMaterial.Angle"/>, ou a projeção de
+    /// <see cref="MaterialDirection"/> no plano do elemento, quando informada.
     /// </summary>
     public OrthotropicMaterial? Orthotropy { get; init; }
+
+    /// <summary>
+    /// Direção principal 1 do material ortotrópico, em eixos globais (por exemplo, a direção das nervuras de uma
+    /// laje). É projetada no plano de cada elemento, de modo que não depende da numeração dos nós.
+    /// </summary>
+    public Vector3? MaterialDirection { get; init; }
+
+    /// <summary>Ângulo (radianos) da direção principal 1 do material, medido do eixo x local em torno de z local.</summary>
+    public double MaterialAngle()
+    {
+        if (Orthotropy is null)
+        {
+            return 0.0;
+        }
+
+        if (MaterialDirection is not { } direction)
+        {
+            return Orthotropy.Angle;
+        }
+
+        var (x, y, _, _) = LocalAxes();
+        return Math.Atan2(Vector3.Dot(direction, y), Vector3.Dot(direction, x));
+    }
 
     /// <summary>Coeficiente de Poisson do material isotrópico.</summary>
     public double PoissonRatio => Material.ElasticModulus / (2 * Material.ShearModulus) - 1;
@@ -86,7 +116,17 @@ public sealed class ShellElement
 /// Constantes de um material ortotrópico em estado plano: módulos nas direções x e y locais, coeficiente de Poisson
 /// ν12 (deformação em y por tensão em x), módulo de cisalhamento no plano e os dois transversais.
 /// </summary>
-public sealed record OrthotropicMaterial(double E1, double E2, double Nu12, double G12, double G13, double G23);
+public sealed record OrthotropicMaterial(double E1, double E2, double Nu12, double G12, double G13, double G23)
+{
+    /// <summary>Ângulo (radianos) da direção principal 1, medido do eixo x local do elemento em torno de z local.</summary>
+    public double Angle { get; init; }
+
+    /// <summary>Coeficiente de dilatação térmica na direção 1; nulo = o do material do elemento.</summary>
+    public double? ThermalExpansion1 { get; init; }
+
+    /// <summary>Coeficiente de dilatação térmica na direção 2; nulo = o do material do elemento.</summary>
+    public double? ThermalExpansion2 { get; init; }
+}
 
 /// <summary>Direção de uma carga distribuída por área num elemento de casca.</summary>
 public enum ShellLoadDirection
@@ -105,5 +145,29 @@ public enum ShellLoadDirection
 /// </summary>
 public sealed record ShellTemperature(ShellElement Shell, double Uniform, double Gradient = 0.0);
 
-/// <summary>Carga uniforme por unidade de área num elemento de casca.</summary>
-public sealed record ShellPressure(ShellElement Shell, double Value, ShellLoadDirection Direction = ShellLoadDirection.LocalZ);
+/// <summary>
+/// Carga por unidade de área num elemento de casca. Uniforme, de valor <paramref name="Value"/>, ou variando
+/// linearmente entre os nós quando <see cref="NodeValues"/> é informado (empuxo de água ou de solo, vento com perfil).
+/// </summary>
+public sealed record ShellPressure(ShellElement Shell, double Value, ShellLoadDirection Direction = ShellLoadDirection.LocalZ)
+{
+    /// <summary>Intensidade em cada nó do elemento, na ordem dos nós; nulo = carga uniforme <see cref="Value"/>.</summary>
+    public IReadOnlyList<double>? NodeValues { get; init; }
+}
+
+/// <summary>
+/// Força concentrada num ponto do interior de um elemento de casca (eixos globais). O ponto é projetado no plano do
+/// elemento e a força vai aos nós pelas funções de forma.
+/// </summary>
+public sealed record ShellPointLoad(ShellElement Shell, Vector3 Point, Vector3 Force);
+
+/// <summary>
+/// Carga por unidade de comprimento num lado de um elemento de casca (parede sobre a laje, carga de borda), em eixos
+/// globais. O lado <paramref name="Edge"/> vai do nó de índice Edge ao seguinte na ordem do elemento. Uniforme, ou
+/// variando linearmente até <see cref="ForceAtEnd"/>.
+/// </summary>
+public sealed record ShellEdgeLoad(ShellElement Shell, int Edge, Vector3 Force)
+{
+    /// <summary>Valor no fim do lado; nulo = carga uniforme.</summary>
+    public Vector3? ForceAtEnd { get; init; }
+}

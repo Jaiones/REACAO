@@ -61,6 +61,13 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - LEE, P. S.; BATHE, K. J. Development of MITC isotropic triangular shell finite elements. *Computers and Structures*, 2004. Elemento MITC3.
 - BATHE, K. J.; BOLOURCHI, S. Large displacement analysis of three-dimensional beam structures. *IJNME*, 1979; SIMO, J. C.; VU-QUOC, L., 1986; CRISFIELD, M. A., 1990. Viga curva de 45°.
 - COMPUTERS AND STRUCTURES. *SAP2000 Verification Manual* (edição antiga, 20 exemplos; na pasta Manuais). Problemas de MacNeal e Harder com valores teóricos e do programa.
+- U.S. NUCLEAR REGULATORY COMMISSION. *SAP2000 Version 8.3.1 — Software Validation Plan and Test Results*. ML063050178, em https://www.nrc.gov/docs/ml0630/ml063050178.pdf. Dados de entrada e resultados dos exemplos de casca 2-008, 2-009, 2-010 e 2-013 do SAP2000.
+- COMPUTERS AND STRUCTURES. *SAP2000 Software Verification — Methodology* (revisão 5; na pasta Manuais). Resumo e referência independente de cada exemplo, sem os dados de entrada.
+- HARRIS, C. M.; CREDE, C. E. *Shock and Vibration Handbook*. 2ª ed., 1976, tabela 7.7 (via exemplo 2-008 do SAP2000). Períodos da placa em balanço.
+- ROARK, R. J.; YOUNG, W. C. *Formulas for Stress and Strain*. 5ª ed., 1975, tabela 29, caso 1b (via exemplo 2-010 do SAP2000). Cilindro com pressão interna.
+- JONES, R. M. *Mechanics of Composite Materials*. 2ª ed. Transformação de eixos do material ortotrópico e módulo aparente fora dos eixos (citado de memória: conferir seção e equação).
+- BOWLES, J. E. *Foundation Analysis and Design*. 5ª ed. Sapata com carga fora do núcleo central (o resultado sai da estática; citado de memória).
+- CLOUGH, R. W.; PENZIEN, J. *Dynamics of Structures*. 2ª ed. Frequência de viga com força axial (citado de memória).
 - LEISSA, A. W. *Vibration of Plates*. NASA SP-160, 1969. Frequências de placa quadrada em balanço.
 - LIVESLEY, R. K.; CHANDLER, D. B. *Stability Functions for Structural Frameworks*. Manchester University Press, 1956 (via manual do SAP2000, Exemplo 18).
 - WILKINSON, J. H.; REINSCH, C. *Handbook for Automatic Computation*, vol. II. Springer, 1971. Algoritmos tred2 e tql2.

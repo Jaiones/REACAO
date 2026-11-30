@@ -11,6 +11,45 @@ namespace Reacao.Solver;
 public sealed record ShellForces(
     int ShellId, double Nx, double Ny, double Nxy, double Mx, double My, double Mxy, double Qx, double Qy);
 
+/// <summary>Tensões no plano num ponto de uma face da casca (eixos em que os esforços foram dados).</summary>
+public sealed record ShellFaceStress(double Sx, double Sy, double Sxy)
+{
+    /// <summary>Maior tensão principal.</summary>
+    public double Principal1 => (Sx + Sy) / 2 + Math.Sqrt((Sx - Sy) * (Sx - Sy) / 4 + Sxy * Sxy);
+
+    /// <summary>Menor tensão principal.</summary>
+    public double Principal2 => (Sx + Sy) / 2 - Math.Sqrt((Sx - Sy) * (Sx - Sy) / 4 + Sxy * Sxy);
+
+    /// <summary>Ângulo (radianos) da maior tensão principal, medido do eixo x.</summary>
+    public double PrincipalAngle => 0.5 * Math.Atan2(2 * Sxy, Sx - Sy);
+
+    /// <summary>Tensão equivalente de von Mises no estado plano.</summary>
+    public double VonMises => Math.Sqrt(Sx * Sx - Sx * Sy + Sy * Sy + 3 * Sxy * Sxy);
+}
+
+/// <summary>
+/// Tensões de uma casca homogênea a partir dos esforços por unidade de comprimento: σ = N/t ± 6·M/t² nas faces
+/// (a face de baixo é a de −z local, tracionada por momento positivo) e τ máxima do cortante transversal no plano
+/// médio, 1,5·Q/t (distribuição parabólica).
+/// </summary>
+public sealed record ShellStresses(ShellFaceStress Top, ShellFaceStress Middle, ShellFaceStress Bottom, double ShearXz, double ShearYz)
+{
+    public static ShellStresses From(ShellForces f, double thickness)
+    {
+        var t = thickness;
+        var b = 6 / (t * t);
+        return new ShellStresses(
+            new ShellFaceStress(f.Nx / t - b * f.Mx, f.Ny / t - b * f.My, f.Nxy / t - b * f.Mxy),
+            new ShellFaceStress(f.Nx / t, f.Ny / t, f.Nxy / t),
+            new ShellFaceStress(f.Nx / t + b * f.Mx, f.Ny / t + b * f.My, f.Nxy / t + b * f.Mxy),
+            1.5 * f.Qx / t,
+            1.5 * f.Qy / t);
+    }
+
+    /// <summary>Maior tensão de von Mises entre as duas faces e o plano médio.</summary>
+    public double MaxVonMises => Math.Max(Top.VonMises, Math.Max(Middle.VonMises, Bottom.VonMises));
+}
+
 /// <summary>
 /// Elemento de casca plano de quatro nós, com 6 graus de liberdade por nó:
 /// membrana bilinear com modos incompatíveis (QM6 de Taylor, Beresford e Wilson, 1976), que passa no teste da
@@ -44,11 +83,17 @@ internal sealed class ShellMatrices : IShellMatrices
     private readonly double[] _h = new double[4]; // distância de cada nó ao plano médio (elemento empenado)
     private readonly double[,] _axes = new double[3, 3];
     private double[,]? _membraneRecover; // 4 × 8: modos incompatíveis em função de (u, v) dos nós
+    private readonly ShellConstitutive _material;
+    private readonly double[] _center = new double[3];
 
     public ShellMatrices(ShellElement shell)
     {
         _shell = shell;
+        _material = ShellConstitutive.For(shell);
         var (ex, ey, ez, center) = shell.LocalAxes();
+        _center[0] = center.X;
+        _center[1] = center.Y;
+        _center[2] = center.Z;
         var rows = new[] { ex, ey, ez };
         for (var i = 0; i < 3; i++)
         {
@@ -69,6 +114,8 @@ internal sealed class ShellMatrices : IShellMatrices
     }
 
     /// <summary>Rigidez 24×24 nos eixos locais; por nó: u, v, w, θx, θy, θz.</summary>
+    public bool HasThermalExpansion => _material.HasThermalExpansion;
+
     public double[,] LocalStiffness { get; }
 
     /// <summary>Eixos locais (linhas x, y, z) em coordenadas globais.</summary>
@@ -179,12 +226,16 @@ internal sealed class ShellMatrices : IShellMatrices
     }
 
     /// <summary>Forças nodais (globais, 24) de uma carga uniforme por área na direção dada (vetor global).</summary>
-    public double[] UniformLoad(double[] direction, double value)
+    public double[] UniformLoad(double[] direction, double value) => VaryingLoad(direction, new[] { value, value, value, value });
+
+    /// <summary>Forças nodais de uma carga por área que varia bilinearmente entre os valores dos nós.</summary>
+    public double[] VaryingLoad(double[] direction, IReadOnlyList<double> nodeValues)
     {
         var f = new double[Size];
         foreach (var (xi, eta, weight) in Points())
         {
             var (n, _, _, det) = Shape(xi, eta);
+            var value = n[0] * nodeValues[0] + n[1] * nodeValues[1] + n[2] * nodeValues[2] + n[3] * nodeValues[3];
             for (var i = 0; i < 4; i++)
             {
                 for (var c = 0; c < 3; c++)
@@ -194,7 +245,13 @@ internal sealed class ShellMatrices : IShellMatrices
             }
         }
 
-        // Elemento empenado: a força atua na projeção do nó; o trecho rígido leva ao nó o momento r × F.
+        AddWarpMoments(f);
+        return f;
+    }
+
+    /// <summary>Elemento empenado: a força atua na projeção do nó; o trecho rígido leva ao nó o momento r × F.</summary>
+    private void AddWarpMoments(double[] f)
+    {
         for (var i = 0; i < 4; i++)
         {
             if (_h[i] == 0)
@@ -207,7 +264,60 @@ internal sealed class ShellMatrices : IShellMatrices
             f[6 * i + 4] += r[2] * f[6 * i] - r[0] * f[6 * i + 2];
             f[6 * i + 5] += r[0] * f[6 * i + 1] - r[1] * f[6 * i];
         }
+    }
 
+    /// <summary>
+    /// Forças nodais de uma força concentrada num ponto (global) do elemento; nulo quando o ponto cai fora dele.
+    /// O ponto é projetado no plano do elemento e as coordenadas naturais saem por Newton.
+    /// </summary>
+    public double[]? PointLoad(double[] point, double[] force)
+    {
+        double px = 0, py = 0;
+        for (var c = 0; c < 3; c++)
+        {
+            px += _axes[0, c] * (point[c] - _center[c]);
+            py += _axes[1, c] * (point[c] - _center[c]);
+        }
+
+        double xi = 0, eta = 0;
+        for (var iteration = 0; iteration < 30; iteration++)
+        {
+            var (n, _, _, j) = Natural(xi, eta);
+            double rx = px, ry = py;
+            for (var i = 0; i < 4; i++)
+            {
+                rx -= n[i] * _x[i];
+                ry -= n[i] * _y[i];
+            }
+
+            var det = j[0, 0] * j[1, 1] - j[0, 1] * j[1, 0];
+            var dxi = (j[1, 1] * rx - j[1, 0] * ry) / det;
+            var deta = (-j[0, 1] * rx + j[0, 0] * ry) / det;
+            xi += dxi;
+            eta += deta;
+            if (Math.Abs(dxi) + Math.Abs(deta) < 1e-13)
+            {
+                break;
+            }
+        }
+
+        const double Margin = 1e-6;
+        if (Math.Abs(xi) > 1 + Margin || Math.Abs(eta) > 1 + Margin)
+        {
+            return null;
+        }
+
+        var (shape, _, _, _) = Natural(xi, eta);
+        var f = new double[Size];
+        for (var i = 0; i < 4; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                f[6 * i + c] = shape[i] * force[c];
+            }
+        }
+
+        AddWarpMoments(f);
         return f;
     }
 
@@ -233,33 +343,28 @@ internal sealed class ShellMatrices : IShellMatrices
         return k;
     }
 
-    private double _thermalStrain;
-    private double _thermalCurvature;
+    private double _temperature;
+    private double _gradient;
 
-    public double[] ThermalLoad(double strain, double curvature)
+    public double[] ThermalLoad(double temperature, double gradient)
     {
-        if (_shell.Orthotropy is not null)
-        {
-            throw new NotSupportedException($"Casca {_shell.Id}: carga de temperatura em material ortotrópico ainda não é suportada.");
-        }
-
-        _thermalStrain = strain;
-        _thermalCurvature = curvature;
-        var e = _shell.Material.ElasticModulus;
-        var nu = _shell.PoissonRatio;
+        _temperature = temperature;
+        _gradient = gradient;
         var t = _shell.Thickness;
-        var membrane = e * t / (1 - nu) * strain;
-        var bending = e * t * t * t / (12 * (1 - nu)) * curvature;
+        var stress = _material.Stress(_material.Alpha);
+        var nt = new[] { t * temperature * stress[0], t * temperature * stress[1], t * temperature * stress[2] };
+        var bend = t * t * t / 12 * gradient;
+        var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
         var local = new double[Size];
         foreach (var (xi, eta, weight) in Points())
         {
             var (_, dx, dy, det) = Shape(xi, eta);
             for (var i = 0; i < 4; i++)
             {
-                local[6 * i] += dx[i] * membrane * det * weight;
-                local[6 * i + 1] += dy[i] * membrane * det * weight;
-                local[6 * i + 3] -= dy[i] * bending * det * weight;
-                local[6 * i + 4] += dx[i] * bending * det * weight;
+                local[6 * i] += (dx[i] * nt[0] + dy[i] * nt[2]) * det * weight;
+                local[6 * i + 1] += (dy[i] * nt[1] + dx[i] * nt[2]) * det * weight;
+                local[6 * i + 3] -= (dy[i] * mt[1] + dx[i] * mt[2]) * det * weight;
+                local[6 * i + 4] += (dx[i] * mt[0] + dy[i] * mt[2]) * det * weight;
             }
         }
 
@@ -323,8 +428,6 @@ internal sealed class ShellMatrices : IShellMatrices
     /// <summary>Esforços num ponto (ξ, η) do elemento.</summary>
     private ShellForces Forces(double[] d, double xi, double eta)
     {
-        var e = _shell.Material.ElasticModulus;
-        var nu = _shell.PoissonRatio;
         var t = _shell.Thickness;
         var (_, dx, dy, det) = Shape(xi, eta);
 
@@ -364,11 +467,9 @@ internal sealed class ShellMatrices : IShellMatrices
             }
         }
 
-        ex -= _thermalStrain;
-        ey -= _thermalStrain;
-        kx -= _thermalCurvature;
-        ky -= _thermalCurvature;
-        var q = Elasticity();
+        var alpha = _material.Alpha;
+        var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature, ey - alpha[1] * _temperature, gxy - alpha[2] * _temperature });
+        var moment = _material.Stress(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient });
         var bend = t * t * t / 12;
         var shear = ShearRows(xi, eta);
         double gxz = 0, gyz = 0;
@@ -380,34 +481,16 @@ internal sealed class ShellMatrices : IShellMatrices
         }
 
         var factor = ShearFactor * t * (_shell.ThinPlate ? 1000.0 : 1.0);
+        var gs = _material.G;
         return new ShellForces(
             _shell.Id,
-            t * (q.Q11 * ex + q.Q12 * ey), t * (q.Q12 * ex + q.Q22 * ey), t * q.Q66 * gxy,
-            -bend * (q.Q11 * kx + q.Q12 * ky), -bend * (q.Q12 * kx + q.Q22 * ky), -bend * q.Q66 * kxy,
-            factor * q.G13 * gxz, factor * q.G23 * gyz);
+            t * membrane[0], t * membrane[1], t * membrane[2],
+            -bend * moment[0], -bend * moment[1], -bend * moment[2],
+            factor * (gs[0, 0] * gxz + gs[0, 1] * gyz), factor * (gs[1, 0] * gxz + gs[1, 1] * gyz));
     }
 
 
     private static int BendingDof(int j) => 6 * (j / 3) + 2 + j % 3;
-
-    /// <summary>
-    /// Rigidezes reduzidas do estado plano de tensões [Q11, Q12, Q22, Q66] e módulos transversais [G13, G23]:
-    /// isotrópico (E, ν) ou ortotrópico nos eixos locais (Timoshenko e Woinowsky-Krieger, art. 85).
-    /// </summary>
-    private (double Q11, double Q12, double Q22, double Q66, double G13, double G23) Elasticity()
-    {
-        if (_shell.Orthotropy is { } o)
-        {
-            var denominator = 1 - o.Nu12 * o.Nu12 * o.E2 / o.E1;
-            return (o.E1 / denominator, o.Nu12 * o.E2 / denominator, o.E2 / denominator, o.G12, o.G13, o.G23);
-        }
-
-        var e = _shell.Material.ElasticModulus;
-        var nu = _shell.PoissonRatio;
-        var g = _shell.Material.ShearModulus;
-        var c = e / (1 - nu * nu);
-        return (c, c * nu, c, c * (1 - nu) / 2, g, g);
-    }
 
     private static IEnumerable<(double Xi, double Eta, double Weight)> Points()
     {
@@ -501,15 +584,11 @@ internal sealed class ShellMatrices : IShellMatrices
 
     private double[,] BuildLocalStiffness()
     {
-        var e = _shell.Material.ElasticModulus;
-        var g = _shell.Material.ShearModulus;
-        var nu = _shell.PoissonRatio;
         var t = _shell.Thickness;
         var k = new double[Size, Size];
 
         // ----- Membrana com modos incompatíveis -----
-        var q = Elasticity();
-        double[,] dm = { { t * q.Q11, t * q.Q12, 0 }, { t * q.Q12, t * q.Q22, 0 }, { 0, 0, t * q.Q66 } };
+        var dm = ShellConstitutive.Scale(_material.Q, t);
         var km = new double[12, 12];
         var (_, _, _, j0) = Natural(0, 0);
         foreach (var (xi, eta, weight) in Points())
@@ -574,9 +653,9 @@ internal sealed class ShellMatrices : IShellMatrices
 
         // ----- Flexão (Mindlin) e cortante (MITC4) -----
         var bend = t * t * t / 12;
-        double[,] db = { { bend * q.Q11, bend * q.Q12, 0 }, { bend * q.Q12, bend * q.Q22, 0 }, { 0, 0, bend * q.Q66 } };
+        var db = ShellConstitutive.Scale(_material.Q, bend);
         var shearFactor = ShearFactor * t * (_shell.ThinPlate ? 1000.0 : 1.0);
-        double[,] ds = { { shearFactor * q.G13, 0 }, { 0, shearFactor * q.G23 } };
+        var ds = ShellConstitutive.Scale(_material.G, shearFactor);
         var kb = new double[12, 12];
         foreach (var (xi, eta, weight) in Points())
         {
@@ -624,7 +703,7 @@ internal sealed class ShellMatrices : IShellMatrices
             row[6 * i + 1] = -0.5 * cx[i];
         }
 
-        var penalty = DrillingFactor * q.Q66 * t * area;
+        var penalty = DrillingFactor * _material.Q[2, 2] * t * area;
         for (var i = 0; i < Size; i++)
         {
             for (var j = 0; j < Size; j++)

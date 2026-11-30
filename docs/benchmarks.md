@@ -194,6 +194,33 @@ Nota sobre o Exemplo 15: o manual não dá o coeficiente de Poisson. Com ν = 0,
 
 Nota sobre o Exemplo 18: a solução teórica usa o engastamento perfeito de 1ª ordem para a carga no vão. Com a viga numa barra só o Reação reproduz essa hipótese; dividindo a viga num nó sob a carga, entra também a amplificação do engastamento pela compressão da viga e a rotação sobe 1,2%.
 
+## Cascas: recursos para o edifício e exemplos 2-008 a 2-017 do SAP2000
+
+Os enunciados dos exemplos de casca do SAP2000 que faltavam vieram de duas fontes públicas: o relatório de validação do SAP2000 v8.3.1 feito para a NRC dos Estados Unidos (ML063050178, com os dados de entrada dos exemplos 2-008, 2-009, 2-010 e 2-013) e as tabelas de resultados do manual de verificação da versão 14. O documento "Methodology" posto na pasta Manuais traz só o resumo de cada exemplo (o que testa e a referência independente), sem os dados.
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| SAP2000 2-008: placa em balanço 24 × 24 × 1 in, malha automática 12 × 12 | Períodos dos 5 primeiros modos | Harris e Crede, tabela 7.7: 0,01723; 0,00704; 0,00281; 0,00219; 0,00193 s | 0,01736; 0,00713; 0,00281; 0,00222; 0,00195 (até +1,4%; o SAP2000 10 × 10 fica de +1,3% a +5,0%) |
+| SAP2000 2-009: placa 300 × 300 × 1 in sobre base elástica, 50 kip no centro | Flecha sob a carga | Timoshenko e Woinowsky-Krieger, eq. 185: 0,1782 in (k = 800 k/ft³) e 0,9205 in (k = 30) | 0,1750 (−1,8%) e 0,9167 (−0,4%); SAP2000: +2,5% e +0,9% (fina), +0,1% e +0,5% (espessa) |
+| SAP2000 2-010: cilindro R = 60, t = 1, p = 1 ksi | Deslocamento radial, encurtamento e tensão circunferencial | Roark e Young, tabela 29, caso 1b: 0,12414 in; 0,12414 in; 60 ksi | 0,12387; 0,12387; 59,87 (−0,2%, igual ao SAP2000 com 24 × 48) |
+| SAP2000 2-013: temperatura constante na espessura, malha irregular | Dilatação livre e tensão com contorno impedido | 0,000132 in; 0,000066 in; −733,33 psi | Exato |
+| SAP2000 2-017: flambagem no plano de pilar-parede 100 × 12 × 1 in | Carga crítica | Euler, π²EI/4L² = 1030,4; com cortante 1021,0 | 1021,1 (−0,9% de Euler; 0,02% da solução com cortante) |
+| Viga T: nervura 20 × 50 com eixo 0,31 m abaixo da laje de 12 cm | Flecha, N e M da nervura | Seção composta (Steiner): 2,380 mm; 181,1 kN; 22,31 kN·m | 2,398 mm (+0,8%); 180,4 kN; 22,5 kN·m |
+| Mesma viga sem excentricidade | Flecha | Inércias somadas | Dentro de 1% |
+| Tensões nas faces, faixa em balanço com tração | σ nas duas faces, no plano médio e τ do cortante | N/t ± 6M/t²; 1,5·Q/t | Dentro de 0,2% |
+| Empuxo hidrostático em parede em balanço | Cortante e momento na base, flecha no topo | γH²/2, γH³/6, q0·H⁴/30EI mais cortante | Cortante exato; flecha +0,1% |
+| Força concentrada dentro de um elemento, placa apoiada | Flecha em quatro nós; resultante e posição da carga | Série de Navier (Timoshenko, art. 29) | Dentro de 0,4%; equilíbrio exato |
+| Carga em linha no lado do elemento | Flecha de balanço com carga de borda; resultante de carga linear | PL³/3EI mais cortante; (q1 + q2)·L/2 | Dentro de 0,5%; exato |
+| Sapata rígida com carga fora do núcleo, base sem tração | Pressão máxima e levantamento | c = 3(L/2 − e), p = 2P/(b·c): 133,33 kN/m² e 4,444 mm | Exato (133,33 e 4,444) |
+| Mesma sapata com base nos dois sentidos | Pressão máxima | P/A·(1 + 6e/L) | Dentro de 1% |
+| Ortotropia a 30° dos eixos, quadriláteros com eixos trocados e triângulos | Módulo aparente e dilatação livre | 1/Ex = c⁴/E1 + (1/G12 − 2ν12/E1)s²c² + s⁴/E2; αx = α1c² + α2s² | Exato (10⁻⁸) |
+| Faixa tracionada, análise modal com a rigidez de membrana | 1ª frequência com e sem tração | ω² = (π/L)²·[D(π/L)² + N]/(ρt): 17,976 e 90,450 rad/s | 17,990 e 90,452 |
+| Malha automática: painéis vizinhos, abertura, divisão de barras | Nós compartilhados, contagem de elementos, ligações nas pontas | Contagem | Confere |
+| Laje em L com abertura e parede em linha | Área da malha, vértices como nós, reação total | 30,3 m²; 5·A + 8·4 kN | Exato |
+| Pavimento: laje 6 × 4, vigas excêntricas, quatro pilares | Reação total, reação por pilar (simetria), modal e P-Delta no mesmo modelo | Peso próprio mais sobrecarga; um quarto por pilar | Exato (10⁻⁹ e 10⁻⁶) |
+
+Exemplos do grupo de cascas do SAP2000 ainda sem reprodução: 2-011 (torre de resfriamento, falta a geometria), 2-012 (placa anular espessa, faltam os dados de Roark), 2-014 a 2-016 e 2-020 (dados de entrada não localizados; a temperatura com gradiente, a ortotropia e a flambagem de placa já têm testes próprios com solução fechada) e 2-018 e 2-019 (grandes deslocamentos em casca, que o Reação ainda não tem).
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

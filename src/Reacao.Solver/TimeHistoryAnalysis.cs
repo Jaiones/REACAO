@@ -181,24 +181,27 @@ public static class TimeHistoryAnalysis
     {
         massOptions ??= new ModalOptions();
         IReadOnlyDictionary<int, double>? axial = null;
+        IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? membrane = null;
         if (massOptions.StiffnessCase is not null)
         {
-            PDeltaAnalysis.Solve(model, massOptions.StiffnessCase, 1e-9, out axial);
+            PDeltaAnalysis.Solve(model, massOptions.StiffnessCase, 1e-9, out axial, out var shellMembrane);
+            membrane = shellMembrane;
         }
 
         LinearStaticAnalysis.RunOnce(
             model,
             new LoadCase("dinâmica"),
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Mass = massOptions.Mass, NodalMasses = massOptions.NodalMasses },
+            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, NodalMasses = massOptions.NodalMasses },
             out var snapshot);
-        var k = snapshot.ReducedStiffness;
-        var m = snapshot.ReducedExtra!;
+        // Matrizes esparsas do começo ao fim: a integração direta serve a modelos grandes (cascas).
+        var k = snapshot.Stiffness;
+        var m = snapshot.Extra!;
         var n = snapshot.Independent.Length;
         var steps = StepCount(options);
         var dt = options.TimeStep;
         var times = Enumerable.Range(0, steps + 1).Select(i => i * dt).ToArray();
         var load = LoadVector(model, axial, options, out var fixedState);
-        var groundForce = ModalAnalysis.Product(m, snapshot.Influence((int)options.GroundDirection));
+        var groundForce = m.Multiply(snapshot.Influence((int)options.GroundDirection));
         double a = options.MassProportional, b = options.StiffnessProportional;
 
         double[] Force(double t)
@@ -215,14 +218,19 @@ public static class TimeHistoryAnalysis
         }
 
         // K efetiva = K + (2/Δt)·C + (4/Δt²)·M, com C = a·M + b·K.
-        var effective = new double[n, n];
-        var c = new double[n, n];
+        var effective = new SparseMatrix(n);
+        var kFactor = 1 + 2 / dt * b;
+        var mFactor = 2 / dt * a + 4 / (dt * dt);
         for (var i = 0; i < n; i++)
         {
-            for (var j = 0; j < n; j++)
+            foreach (var (j, value) in k.Row(i))
             {
-                c[i, j] = a * m[i, j] + b * k[i, j];
-                effective[i, j] = k[i, j] + 2 / dt * c[i, j] + 4 / (dt * dt) * m[i, j];
+                effective[i, j] += kFactor * value;
+            }
+
+            foreach (var (j, value) in m.Row(i))
+            {
+                effective[i, j] += mFactor * value;
             }
         }
 
@@ -249,11 +257,26 @@ public static class TimeHistoryAnalysis
                 cTerm[i] = 2 / dt * u[i] + v[i];
             }
 
-            var rhs = ModalAnalysis.Product(m, mTerm);
-            var damping = ModalAnalysis.Product(c, cTerm);
+            // M·(…) + C·(…), com C = a·M + b·K.
+            var massVector = new double[n];
             for (var i = 0; i < n; i++)
             {
-                rhs[i] += f[i] + damping[i];
+                massVector[i] = mTerm[i] + a * cTerm[i];
+            }
+
+            var rhs = m.Multiply(massVector);
+            if (b != 0)
+            {
+                var stiffnessPart = k.Multiply(cTerm);
+                for (var i = 0; i < n; i++)
+                {
+                    rhs[i] += b * stiffnessPart[i];
+                }
+            }
+
+            for (var i = 0; i < n; i++)
+            {
+                rhs[i] += f[i];
             }
 
             var next = chol.Solve(rhs);
@@ -358,7 +381,7 @@ public static class TimeHistoryAnalysis
         coordinates.Add(times.Select(t => options.LoadFunction?.At(t) ?? 0.0).ToArray());
     }
 
-    private static double[] InitialAcceleration(double[,] m, double[] f)
+    private static double[] InitialAcceleration(SparseMatrix sparse, double[] f)
     {
         var n = f.Length;
         if (f.All(x => x == 0))
@@ -367,24 +390,32 @@ public static class TimeHistoryAnalysis
         }
 
         // Massa possivelmente singular: resolve só nos graus de liberdade com massa (regulariza a diagonal).
-        var regular = (double[,])m.Clone();
-        var scale = Enumerable.Range(0, n).Max(i => Math.Abs(m[i, i]));
+        var scale = Enumerable.Range(0, n).Max(i => Math.Abs(sparse[i, i]));
+        var regular = new SparseMatrix(n);
+        var massless = new bool[n];
         for (var i = 0; i < n; i++)
         {
-            if (Math.Abs(m[i, i]) <= 1e-12 * scale)
+            massless[i] = Math.Abs(sparse[i, i]) <= 1e-12 * scale;
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            if (massless[i])
             {
                 regular[i, i] = scale;
                 f[i] = 0;
+                continue;
+            }
+
+            foreach (var (j, value) in sparse.Row(i))
+            {
+                if (!massless[j])
+                {
+                    regular[i, j] = value;
+                }
             }
         }
 
-        try
-        {
-            return DenseLu.Solve(regular, f);
-        }
-        catch (InvalidOperationException)
-        {
-            return new double[n];
-        }
+        return Cholesky.TryFactor(regular, out _)?.Solve(f) ?? new double[n];
     }
 }

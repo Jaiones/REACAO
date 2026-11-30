@@ -38,15 +38,17 @@ public static class HarmonicAnalysis
     {
         massOptions ??= new ModalOptions();
         IReadOnlyDictionary<int, double>? axial = null;
+        IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? membrane = null;
         if (massOptions.StiffnessCase is not null)
         {
-            PDeltaAnalysis.Solve(model, massOptions.StiffnessCase, 1e-9, out axial);
+            PDeltaAnalysis.Solve(model, massOptions.StiffnessCase, 1e-9, out axial, out var shellMembrane);
+            membrane = shellMembrane;
         }
 
         LinearStaticAnalysis.RunOnce(
             model,
             loadCase,
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Mass = massOptions.Mass, NodalMasses = massOptions.NodalMasses },
+            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, NodalMasses = massOptions.NodalMasses },
             out var snapshot);
         var k = snapshot.ReducedStiffness;
         var m = snapshot.ReducedExtra!;

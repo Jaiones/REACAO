@@ -28,7 +28,8 @@ public static class LinearStaticAnalysis
     public static AnalysisResult Run(StructuralModel model, LoadCase loadCase)
     {
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
-        var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both);
+        var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
+            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         if (limited.Count == 0 && !oneSided)
         {
             return RunOnce(model, loadCase, new SolveOptions(), out _);
@@ -39,16 +40,20 @@ public static class LinearStaticAnalysis
         // até o conjunto ativo não mudar.
         var inactive = new HashSet<int>();
         IReadOnlyDictionary<int, bool[]>? contact = null;
+        IReadOnlySet<int> liftedShells = new HashSet<int>();
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
             var result = RunOnce(
-                model, loadCase, new SolveOptions { Inactive = inactive, FoundationContact = contact }, out var snapshot);
+                model,
+                loadCase,
+                new SolveOptions { Inactive = inactive, FoundationContact = contact, LiftedShells = liftedShells },
+                out var snapshot);
             var next = Forbidden(limited, snapshot);
             var nextContact = snapshot.FoundationContact;
             var sameContact = contact is null
                 ? nextContact.Values.All(state => state.All(c => c))
                 : nextContact.All(kv => kv.Value.SequenceEqual(contact[kv.Key]));
-            if (next.SetEquals(inactive) && sameContact)
+            if (next.SetEquals(inactive) && sameContact && snapshot.LiftedShells.SetEquals(liftedShells))
             {
                 var notes = result.Notes.ToList();
                 notes.Add("Análise não linear (barras de um só sentido ou base elástica que descola): os resultados deste caso não podem ser somados aos de outros casos.");
@@ -63,11 +68,17 @@ public static class LinearStaticAnalysis
                     notes.Add($"Barras com trechos descolados da base elástica: {string.Join(", ", lifted)}.");
                 }
 
+                if (liftedShells.Count > 0)
+                {
+                    notes.Add($"Cascas descoladas da base elástica: {liftedShells.Count} de {model.Shells.Count(sh => sh.FoundationModulus > 0)} elementos com base.");
+                }
+
                 return result.WithNotes(notes);
             }
 
             inactive = next;
             contact = nextContact;
+            liftedShells = snapshot.LiftedShells;
         }
 
         throw new InvalidOperationException(
@@ -114,6 +125,9 @@ public static class LinearStaticAnalysis
 
         /// <summary>Base elástica de um só lado: trechos em contato por barra (nulo = todos).</summary>
         public IReadOnlyDictionary<int, bool[]>? FoundationContact { get; init; }
+
+        /// <summary>Cascas descoladas da base elástica de um só sentido (sem a rigidez da base nesta resolução).</summary>
+        public IReadOnlySet<int> LiftedShells { get; init; } = new HashSet<int>();
 
         /// <summary>Esforços de membrana (Nx, Ny, Nxy locais) de cada casca para a rigidez geométrica.</summary>
         public IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? ShellMembrane { get; init; }
@@ -164,6 +178,9 @@ public static class LinearStaticAnalysis
 
         /// <summary>Base de um só lado: trechos em contato de cada barra, pelo deslocamento calculado.</summary>
         public IReadOnlyDictionary<int, bool[]> FoundationContact { get; init; } = new Dictionary<int, bool[]>();
+
+        /// <summary>Cascas com base de um só sentido que, pelo deslocamento do centro, ficam descoladas.</summary>
+        public HashSet<int> LiftedShells { get; init; } = new();
 
         /// <summary>
         /// Vetor de influência de um movimento de corpo rígido na direção global dada (0 = X, 1 = Y, 2 = Z), nas
@@ -400,6 +417,11 @@ public static class LinearStaticAnalysis
         var shellLoads = new List<(Node Node, double[] Force, double[] Moment)>();
         var shellFoundations = new List<(ShellElement Shell, double[,] Matrix, double[] Normal)>();
         var shellGeometric = new List<(ShellElement Shell, double[,] Matrix)>();
+        var oneSidedShells = new List<(ShellElement Shell, double[] Normal)>();
+        var shellTemperatures = loadCase.ShellTemperatures.ToLookup(x => x.Shell);
+        var shellPressures = loadCase.ShellPressures.ToLookup(x => x.Shell);
+        var shellEdgeLoads = loadCase.ShellEdgeLoads.ToLookup(x => x.Shell);
+        var shellPointLoads = loadCase.ShellPointLoads.ToLookup(x => x.Shell);
         foreach (var shell in model.Shells)
         {
             IShellMatrices matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
@@ -417,6 +439,15 @@ public static class LinearStaticAnalysis
 
             // Base elástica sob a casca: rigidez na direção normal, k_global = n·nᵀ·k_w entre os nós.
             var foundationMatrix = matrices.FoundationStiffness();
+            if (foundationMatrix is not null && shell.FoundationContact != FoundationContact.Both)
+            {
+                oneSidedShells.Add((shell, matrices.Normal));
+                if (options.LiftedShells.Contains(shell.Id))
+                {
+                    foundationMatrix = null;
+                }
+            }
+
             if (foundationMatrix is not null)
             {
                 var normal = matrices.Normal;
@@ -480,29 +511,29 @@ public static class LinearStaticAnalysis
                 AddLoad(new[] { 0.0, 0.0, -1.0 }, shell.Material.UnitWeight * shell.Thickness);
             }
 
-            double thermalStrain = 0, thermalCurvature = 0;
-            foreach (var temperature in loadCase.ShellTemperatures.Where(x => ReferenceEquals(x.Shell, shell)))
+            double temperatureMean = 0, temperatureGradient = 0;
+            foreach (var temperature in shellTemperatures[shell])
             {
-                if (shell.Material.ThermalExpansion <= 0)
+                if (!matrices.HasThermalExpansion)
                 {
                     notes.Add($"A carga de temperatura na casca {shell.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.");
                     continue;
                 }
 
-                thermalStrain += shell.Material.ThermalExpansion * temperature.Uniform;
-                thermalCurvature += shell.Material.ThermalExpansion * temperature.Gradient;
+                temperatureMean += temperature.Uniform;
+                temperatureGradient += temperature.Gradient;
             }
 
-            if (thermalStrain != 0 || thermalCurvature != 0)
+            if (temperatureMean != 0 || temperatureGradient != 0)
             {
-                var thermal = matrices.ThermalLoad(thermalStrain, thermalCurvature);
+                var thermal = matrices.ThermalLoad(temperatureMean, temperatureGradient);
                 for (var i = 0; i < size; i++)
                 {
                     fe[i] += thermal[i];
                 }
             }
 
-            foreach (var pressure in loadCase.ShellPressures.Where(p => ReferenceEquals(p.Shell, shell)))
+            foreach (var pressure in shellPressures[shell])
             {
                 var direction = pressure.Direction switch
                 {
@@ -511,7 +542,55 @@ public static class LinearStaticAnalysis
                     ShellLoadDirection.GlobalZ => new[] { 0.0, 0.0, 1.0 },
                     _ => matrices.Normal,
                 };
-                AddLoad(direction, pressure.Value);
+                if (pressure.NodeValues is { } values)
+                {
+                    if (values.Count != count)
+                    {
+                        throw new ArgumentException(
+                            $"A carga variável na casca {shell.Id} precisa de um valor por nó ({count}), mas tem {values.Count}.");
+                    }
+
+                    var part = matrices.VaryingLoad(direction, values);
+                    for (var i = 0; i < size; i++)
+                    {
+                        fe[i] += part[i];
+                    }
+                }
+                else
+                {
+                    AddLoad(direction, pressure.Value);
+                }
+            }
+
+            foreach (var edgeLoad in shellEdgeLoads[shell])
+            {
+                // Carga linear no lado: (2·q1 + q2)·L/6 no primeiro nó e (q1 + 2·q2)·L/6 no segundo.
+                var ia = edgeLoad.Edge;
+                var ib = (edgeLoad.Edge + 1) % count;
+                var na = shell.Nodes[ia];
+                var nb = shell.Nodes[ib];
+                var side = Math.Sqrt(Math.Pow(nb.X - na.X, 2) + Math.Pow(nb.Y - na.Y, 2) + Math.Pow(nb.Z - na.Z, 2));
+                var q1 = edgeLoad.Force;
+                var q2 = edgeLoad.ForceAtEnd ?? q1;
+                var fa = (q1 * 2 + q2) * (side / 6);
+                var fb = (q1 + q2 * 2) * (side / 6);
+                fe[DofPerNode * ia] += fa.X;
+                fe[DofPerNode * ia + 1] += fa.Y;
+                fe[DofPerNode * ia + 2] += fa.Z;
+                fe[DofPerNode * ib] += fb.X;
+                fe[DofPerNode * ib + 1] += fb.Y;
+                fe[DofPerNode * ib + 2] += fb.Z;
+            }
+
+            foreach (var point in shellPointLoads[shell])
+            {
+                var part = matrices.PointLoad(
+                    new[] { point.Point.X, point.Point.Y, point.Point.Z }, new[] { point.Force.X, point.Force.Y, point.Force.Z })
+                    ?? throw new ArgumentException($"A força concentrada na casca {shell.Id} está fora do elemento.");
+                for (var i = 0; i < size; i++)
+                {
+                    fe[i] += part[i];
+                }
             }
 
             for (var i = 0; i < size; i++)
@@ -968,6 +1047,21 @@ public static class LinearStaticAnalysis
             }
         }
 
+        // Base de um só sentido: o elemento descola quando o centro se afasta da base.
+        var liftedNow = new HashSet<int>();
+        foreach (var (shell, normal) in oneSidedShells)
+        {
+            var w = shell.Nodes.Average(n =>
+            {
+                var o = DofPerNode * index[n.Id];
+                return u[o] * normal[0] + u[o + 1] * normal[1] + u[o + 2] * normal[2];
+            });
+            if (shell.FoundationContact == FoundationContact.BelowOnly ? w > 0 : w < 0)
+            {
+                liftedNow.Add(shell.Id);
+            }
+        }
+
         // Reação da base elástica das cascas: −k·w nos nós, na direção normal.
         foreach (var (shell, matrix, normal) in shellFoundations)
         {
@@ -1035,6 +1129,7 @@ public static class LinearStaticAnalysis
             Members = memberData.ToDictionary(kv => kv.Key, kv => (kv.Value.B, kv.Value.Map)),
             Elongation = elongation,
             FoundationContact = contactState,
+            LiftedShells = liftedNow,
         };
 
         return new AnalysisResult(
