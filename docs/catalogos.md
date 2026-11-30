@@ -32,6 +32,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
       "familia": "W",
       "descricao": "Perfil laminado I ou H de mesas paralelas",
       "formato": "I",
+      "fabricacao": "laminado",
       "norma": "ABNT NBR 15980",
       "cotas": ["d", "bf", "tw", "tf", "r"],
       "observacao": "Texto livre sobre as cotas",
@@ -88,6 +89,49 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
   - no U de 8 pol. o `r1` (9 mm) foi interpolado entre as alturas vizinhas, porque a massa tabelada não corresponde ao tf de 9,50 mm;
   - a constante de torção J continua pela fórmula de parede fina, sem a contribuição das concordâncias.
 - **Terças Z e C da Meincol:** os enrijecedores vêm da tabela de furação do catálogo e foram adotados a 90°.
+
+## Como a biblioteca é organizada
+
+A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0005): **fabricação**, **formato** e **série** (fabricante ou norma). Os arquivos de dados continuam um por fonte; a classe `ProfileLibrary` junta todos nessa ordem. Cada família informa a fabricação no campo `fabricacao`: `laminado`, `soldado`, `formado-a-frio`, `madeira`, `aluminio`, `concreto` ou `generico` (sem o campo, vale a usual do formato).
+
+**Aço laminado** (451 perfis)
+
+| Formato | Séries | Perfis |
+| --- | --- | --- |
+| I ou H de mesas paralelas | Gerdau (W, HP) | 107 |
+| I de mesas inclinadas | ABNT (I); ArcelorMittal (I) | 19 |
+| U de mesas inclinadas | ABNT (U); ArcelorMittal (U) | 22 |
+| Cantoneira | Grupo Aço Cearense (Sinobras) (Cantoneira); ArcelorMittal (L (polegadas), L (métrica)) | 111 |
+| Barra redonda | Grupo Aço Cearense (Sinobras) (Barra redonda); ArcelorMittal (Barra redonda) | 62 |
+| Barra chata ou quadrada | Grupo Aço Cearense (Sinobras) (Barra chata, Barra quadrada); ArcelorMittal (Barra chata) | 130 |
+
+**Aço soldado** (670 perfis)
+
+| Formato | Séries | Perfis |
+| --- | --- | --- |
+| I ou H de mesas paralelas | ABNT (CE, CVE, VE, CS, CVS, VS) | 494 |
+| I monossimétrico | ABNT (VSM) | 55 |
+| Tubo circular | ArcelorMittal (Tubo helicoidal) | 121 |
+
+**Aço formado a frio** (1843 perfis)
+
+| Formato | Séries | Perfis |
+| --- | --- | --- |
+| Tubo circular | Grupo Aço Cearense (Sinobras) (Tubo industrial, Tubo patente); ArcelorMittal (Tubo redondo) | 366 |
+| Tubo quadrado ou retangular | Grupo Aço Cearense (Sinobras) (Metalon quadrado, Metalon retangular); ArcelorMittal (Tubo quadrado, Tubo retangular) | 378 |
+| U simples | ABNT (U); Grupo Aço Cearense (Sinobras) (U simples); ArcelorMittal (U dobrado); Isoeste Metálica (U perfilado (CIVIL 300), U perfilado (ZAR 345), U dobrado) | 371 |
+| U enrijecido | ABNT (Ue, Ue zincado); Grupo Aço Cearense (Sinobras) (U enrijecido); ArcelorMittal (UE dobrado); Isoeste Metálica (UE perfilado (CIVIL 300), UE perfilado (ZAR 345), UE dobrado); voestalpine Meincol (C (ZAR 400), C (CIVIL 300)) | 411 |
+| Cantoneira dobrada | ABNT (L); Isoeste Metálica (L dobrado) | 98 |
+| Z enrijecido | ABNT (Z90, Z45); voestalpine Meincol (Z (ZAR 400), Z (CIVIL 300)) | 178 |
+| Cartola | ABNT (Cr, Cr zincado) | 41 |
+
+**Madeira, alumínio, concreto e genérico:** ainda sem séries.
+
+**Formatos que ainda faltam:**
+
+- Laminado: T, cantoneira de abas desiguais, I e H europeus (IPE, HE), trilho.
+- Soldado: caixão, série PS/PSM, T soldado.
+- Formado a frio: Z simples, tubo oblongo, perfis de steel frame (guia e montante).
 
 ## Catálogo do Grupo Aço Cearense
 

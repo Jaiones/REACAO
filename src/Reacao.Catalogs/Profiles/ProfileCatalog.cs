@@ -108,6 +108,9 @@ public sealed partial class ProfileCatalog
                 familyName,
                 f.TryGetProperty("descricao", out var d) ? d.GetString()! : familyName,
                 shape,
+                f.TryGetProperty("fabricacao", out var fab)
+                    ? ProfileLibrary.ParseFabrication(fab.GetString()!)
+                    : ProfileLibrary.DefaultFabrication(shape),
                 f.TryGetProperty("norma", out var st) ? st.GetString()! : "",
                 f.TryGetProperty("observacao", out var o) ? o.GetString() : null,
                 names,

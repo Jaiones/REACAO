@@ -4,7 +4,7 @@
   "fonte": "ArcelorMittal. Perfis ArcelorMittal (catálogo de perfis laminados) e Guia do Aço, ed. fevereiro de 2026.",
   "unidade": "mm",
   "familias": [
-    {"familia": "L (polegadas)", "descricao": "Cantoneira laminada de abas iguais, série em polegadas", "formato": "L", "norma": "ABNT NBR 15980", "cotas": ["b", "t", "r1", "r2"], "observacao": "r1 (raio interno) e r2 (raio das pontas) são raios equivalentes, calibrados pela massa do catálogo: um r1 por largura de aba e r2 = r1/2, limitado à espessura. O catálogo não traz os raios de fábrica.", "perfis": [
+    {"familia": "L (polegadas)", "descricao": "Cantoneira laminada de abas iguais, série em polegadas", "formato": "L", "fabricacao": "laminado", "norma": "ABNT NBR 15980", "cotas": ["b", "t", "r1", "r2"], "observacao": "r1 (raio interno) e r2 (raio das pontas) são raios equivalentes, calibrados pela massa do catálogo: um r1 por largura de aba e r2 = r1/2, limitado à espessura. O catálogo não traz os raios de fábrica.", "perfis": [
       ["L 12,70 x 2,50", 12.7, 2.5, 0, 0],
       ["L 15,87 x 2,50", 15.87, 2.5, 0, 0],
       ["L 19,05 x 2,50", 19.05, 2.5, 1.5, 0.75],
@@ -74,7 +74,7 @@
       ["L 152,40 x 19,05", 152.4, 19.05, 0, 0, "6\" x 3/4\""],
       ["L 203,20 x 19,05", 203.2, 19.05, 4.5, 2.25, "8\" x 3/4\""]
     ]},
-    {"familia": "L (métrica)", "descricao": "Cantoneira laminada de abas iguais, série métrica", "formato": "L", "norma": "ABNT NBR 16952", "cotas": ["b", "t", "r1", "r2"], "observacao": "r1 (raio interno) e r2 (raio das pontas) são raios equivalentes, calibrados pela massa do catálogo: um r1 por largura de aba e r2 = r1/2, limitado à espessura. O catálogo não traz os raios de fábrica.", "perfis": [
+    {"familia": "L (métrica)", "descricao": "Cantoneira laminada de abas iguais, série métrica", "formato": "L", "fabricacao": "laminado", "norma": "ABNT NBR 16952", "cotas": ["b", "t", "r1", "r2"], "observacao": "r1 (raio interno) e r2 (raio das pontas) são raios equivalentes, calibrados pela massa do catálogo: um r1 por largura de aba e r2 = r1/2, limitado à espessura. O catálogo não traz os raios de fábrica.", "perfis": [
       ["L 40 x 3", 40, 3.0, 6.5, 3],
       ["L 45 x 3", 45, 3.0, 6.5, 3],
       ["L 50 x 3", 50, 3.0, 6.5, 3],
@@ -105,7 +105,7 @@
       ["L 100 x 10", 100, 10.0, 13, 6.5],
       ["L 100 x 12", 100, 12.0, 13, 6.5]
     ]},
-    {"familia": "U", "descricao": "Perfil U laminado de mesas inclinadas, padrão americano", "formato": "U-inclinado", "norma": "ABNT NBR 15980", "cotas": ["d", "bf", "tw", "tf", "r1", "r2"], "inclinacao": 0.1667, "observacao": "tf é a espessura média da aba, que o catálogo da ArcelorMittal não traz: valores da ABNT NBR 15980:2011 (Tabela A.2). No perfil de 8 pol. vale o 9,50 mm da NBR (a ASTM A6 dá 9,91 mm) e o r1 foi interpolado entre as alturas vizinhas. r1 (alma-mesa) e r2 (ponta da mesa) são raios equivalentes, calibrados pela massa da NBR 15980: um r1 por altura e r2 = r1/2, limitado a 0,8 da espessura da ponta.", "perfis": [
+    {"familia": "U", "descricao": "Perfil U laminado de mesas inclinadas, padrão americano", "formato": "U-inclinado", "fabricacao": "laminado", "norma": "ABNT NBR 15980", "cotas": ["d", "bf", "tw", "tf", "r1", "r2"], "inclinacao": 0.1667, "observacao": "tf é a espessura média da aba, que o catálogo da ArcelorMittal não traz: valores da ABNT NBR 15980:2011 (Tabela A.2). No perfil de 8 pol. vale o 9,50 mm da NBR (a ASTM A6 dá 9,91 mm) e o r1 foi interpolado entre as alturas vizinhas. r1 (alma-mesa) e r2 (ponta da mesa) são raios equivalentes, calibrados pela massa da NBR 15980: um r1 por altura e r2 = r1/2, limitado a 0,8 da espessura da ponta.", "perfis": [
       ["U 76,20 x 6,10", 76.2, 35.81, 4.32, 6.93, 7, 3.44, "3\" x 1ª alma"],
       ["U 76,20 x 7,44", 76.2, 38.05, 6.55, 6.93, 7, 3.44, "3\" x 2ª alma"],
       ["U 101,60 x 8,04", 101.6, 40.23, 4.67, 7.52, 8, 3.64, "4\" x 1ª alma"],
@@ -117,7 +117,7 @@
       ["U 203,20 x 17,10", 203.2, 57.4, 5.59, 9.5, 9, 4.15, "8\" x 1ª alma"],
       ["U 203,20 x 20,50", 203.2, 59.51, 7.7, 9.5, 9, 4.15, "8\" x 2ª alma"]
     ]},
-    {"familia": "I", "descricao": "Perfil I laminado de mesas inclinadas, padrão americano", "formato": "I-inclinado", "norma": "ABNT NBR 15980", "cotas": ["d", "bf", "tw", "tf", "r1", "r2"], "inclinacao": 0.1667, "observacao": "tf é a espessura média da mesa, que o catálogo da ArcelorMittal não traz: confere com a ABNT NBR 15980:2011 (Tabela A.3) e com a ASTM A6. r1 (alma-mesa) e r2 (ponta da mesa) são raios equivalentes, calibrados pela massa da NBR 15980: um r1 por altura e r2 = r1/2, limitado a 0,8 da espessura da ponta.", "perfis": [
+    {"familia": "I", "descricao": "Perfil I laminado de mesas inclinadas, padrão americano", "formato": "I-inclinado", "fabricacao": "laminado", "norma": "ABNT NBR 15980", "cotas": ["d", "bf", "tw", "tf", "r1", "r2"], "inclinacao": 0.1667, "observacao": "tf é a espessura média da mesa, que o catálogo da ArcelorMittal não traz: confere com a ABNT NBR 15980:2011 (Tabela A.3) e com a ASTM A6. r1 (alma-mesa) e r2 (ponta da mesa) são raios equivalentes, calibrados pela massa da NBR 15980: um r1 por altura e r2 = r1/2, limitado a 0,8 da espessura da ponta.", "perfis": [
       ["I 76,20 x 8,48", 76.2, 59.18, 4.32, 6.6, 7.5, 3.45, "3\" x 1ª alma"],
       ["I 76,20 x 9,68", 76.2, 61.24, 6.38, 6.6, 7.5, 3.45, "3\" x 2ª alma"],
       ["I 101,60 x 11,46", 101.6, 67.6, 4.9, 7.44, 8, 3.86, "4\" x 1ª alma"],

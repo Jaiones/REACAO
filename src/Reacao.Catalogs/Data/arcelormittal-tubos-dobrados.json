@@ -4,7 +4,7 @@
   "fonte": "ArcelorMittal, Unidade Contagem. Catálogo de Produtos: Tubos, Perfis e Aços Planos.",
   "unidade": "mm",
   "familias": [
-    {"familia": "Tubo redondo", "descricao": "Tubo redondo com costura", "formato": "tubo-circular", "norma": "ABNT NBR 6591", "cotas": ["d", "t"], "perfis": [
+    {"familia": "Tubo redondo", "descricao": "Tubo redondo com costura", "formato": "tubo-circular", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6591", "cotas": ["d", "t"], "perfis": [
       ["Tubo Ø 12,70 x 0,75", 12.7, 0.75],
       ["Tubo Ø 12,70 x 0,90", 12.7, 0.9],
       ["Tubo Ø 12,70 x 1,06", 12.7, 1.06],
@@ -237,7 +237,7 @@
       ["Tubo Ø 219,10 x 4,25", 219.1, 4.25],
       ["Tubo Ø 219,10 x 4,75", 219.1, 4.75]
     ]},
-    {"familia": "Tubo quadrado", "descricao": "Tubo quadrado com costura", "formato": "tubo-retangular", "norma": "ABNT NBR 6591", "cotas": ["b", "h", "t", "r"], "observacao": "r é o raio externo dos cantos, adotado igual a 2t (o catálogo não informa).", "perfis": [
+    {"familia": "Tubo quadrado", "descricao": "Tubo quadrado com costura", "formato": "tubo-retangular", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6591", "cotas": ["b", "h", "t", "r"], "observacao": "r é o raio externo dos cantos, adotado igual a 2t (o catálogo não informa).", "perfis": [
       ["Tubo 15 x 15 x 0,75", 15.0, 15.0, 0.75, 1.5],
       ["Tubo 15 x 15 x 0,90", 15.0, 15.0, 0.9, 1.8],
       ["Tubo 15 x 15 x 1,06", 15.0, 15.0, 1.06, 2.12],
@@ -332,7 +332,7 @@
       ["Tubo 100 x 100 x 4,25", 100.0, 100.0, 4.25, 8.5],
       ["Tubo 100 x 100 x 4,75", 100.0, 100.0, 4.75, 9.5]
     ]},
-    {"familia": "Tubo retangular", "descricao": "Tubo retangular com costura", "formato": "tubo-retangular", "norma": "ABNT NBR 6591", "cotas": ["b", "h", "t", "r"], "observacao": "r é o raio externo dos cantos, adotado igual a 2t (o catálogo não informa). O lado maior fica na vertical.", "perfis": [
+    {"familia": "Tubo retangular", "descricao": "Tubo retangular com costura", "formato": "tubo-retangular", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6591", "cotas": ["b", "h", "t", "r"], "observacao": "r é o raio externo dos cantos, adotado igual a 2t (o catálogo não informa). O lado maior fica na vertical.", "perfis": [
       ["Tubo 30 x 20 x 0,75", 20.0, 30.0, 0.75, 1.5],
       ["Tubo 30 x 20 x 0,90", 20.0, 30.0, 0.9, 1.8],
       ["Tubo 30 x 20 x 1,06", 20.0, 30.0, 1.06, 2.12],
@@ -488,7 +488,7 @@
       ["Tubo 150 x 50 x 4,25", 50.0, 150.0, 4.25, 8.5],
       ["Tubo 150 x 50 x 4,75", 50.0, 150.0, 4.75, 9.5]
     ]},
-    {"familia": "U dobrado", "descricao": "Perfil U simples formado a frio", "formato": "U-dobrado", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "t", "ri"], "observacao": "ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
+    {"familia": "U dobrado", "descricao": "Perfil U simples formado a frio", "formato": "U-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "t", "ri"], "observacao": "ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
       ["U 68 x 30 x 2,00", 68.0, 30.0, 2.0, 2.0],
       ["U 68 x 30 x 2,25", 68.0, 30.0, 2.25, 2.25],
       ["U 68 x 30 x 2,65", 68.0, 30.0, 2.65, 2.65],
@@ -538,7 +538,7 @@
       ["U 150 x 50 x 4,25", 150.0, 50.0, 4.25, 4.25],
       ["U 150 x 50 x 4,75", 150.0, 50.0, 4.75, 4.75]
     ]},
-    {"familia": "UE dobrado", "descricao": "Perfil U enrijecido formado a frio", "formato": "UE-dobrado", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
+    {"familia": "UE dobrado", "descricao": "Perfil U enrijecido formado a frio", "formato": "UE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
       ["UE 50 x 25 x 10 x 2,00", 50.0, 25.0, 10.0, 2.0, 2.0],
       ["UE 50 x 25 x 10 x 2,25", 50.0, 25.0, 10.0, 2.25, 2.25],
       ["UE 50 x 25 x 10 x 2,65", 50.0, 25.0, 10.0, 2.65, 2.65],

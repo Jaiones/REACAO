@@ -4,7 +4,7 @@
   "fonte": "Gerdau. Perfis Estruturais Gerdau: Tabela de Bitolas. Revisão 11/2018.",
   "unidade": "mm",
   "familias": [
-    {"familia": "W", "descricao": "Perfil laminado I ou H de mesas paralelas", "formato": "I", "norma": "ABNT NBR 15980 / ASTM A6", "cotas": ["d", "bf", "tw", "tf", "r"], "observacao": "r é o raio de concordância entre alma e mesa, (h − d')/2 da tabela.", "perfis": [
+    {"familia": "W", "descricao": "Perfil laminado I ou H de mesas paralelas", "formato": "I", "fabricacao": "laminado", "norma": "ABNT NBR 15980 / ASTM A6", "cotas": ["d", "bf", "tw", "tf", "r"], "observacao": "r é o raio de concordância entre alma e mesa, (h − d')/2 da tabela.", "perfis": [
       ["W 150 x 13,0", 148, 100, 4.3, 4.9, 10, "W 6 x 8,5"],
       ["W 150 x 18,0", 153, 102, 5.8, 7.1, 10, "W 6 x 12"],
       ["W 150 x 22,5", 152, 152, 5.8, 6.6, 10, "W 6 x 15"],
@@ -105,7 +105,7 @@
       ["W 610 x 195,0", 622, 327, 15.4, 24.4, 16, "W 24 x 131"],
       ["W 610 x 217,0", 628, 328, 16.5, 27.7, 16, "W 24 x 146"]
     ]},
-    {"familia": "HP", "descricao": "Perfil laminado H para estacas, alma e mesas de mesma espessura", "formato": "I", "norma": "ABNT NBR 15980 / ASTM A6", "cotas": ["d", "bf", "tw", "tf", "r"], "observacao": "r é o raio de concordância entre alma e mesa, (h − d')/2 da tabela.", "perfis": [
+    {"familia": "HP", "descricao": "Perfil laminado H para estacas, alma e mesas de mesma espessura", "formato": "I", "fabricacao": "laminado", "norma": "ABNT NBR 15980 / ASTM A6", "cotas": ["d", "bf", "tw", "tf", "r"], "observacao": "r é o raio de concordância entre alma e mesa, (h − d')/2 da tabela.", "perfis": [
       ["HP 200 x 53,0", 204, 207, 11.3, 11.3, 10, "HP 8 x 36"],
       ["HP 250 x 62,0", 246, 256, 10.5, 10.7, 12, "HP 10 x 42"],
       ["HP 250 x 85,0", 254, 260, 14.4, 14.4, 12, "HP 10 x 57"],

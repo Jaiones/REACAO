@@ -4,7 +4,7 @@
   "fonte": "ArcelorMittal. Guia do Aço, ed. fevereiro de 2026, itens 1.2.1 e 1.2.2.",
   "unidade": "mm",
   "familias": [
-    {"familia": "Barra redonda", "descricao": "Barra laminada redonda", "formato": "redondo", "norma": "ABNT NBR 16683 / NBR 11294", "cotas": ["d"], "perfis": [
+    {"familia": "Barra redonda", "descricao": "Barra laminada redonda", "formato": "redondo", "fabricacao": "laminado", "norma": "ABNT NBR 16683 / NBR 11294", "cotas": ["d"], "perfis": [
       ["Redondo 6,35", 6.35, "1/4\""],
       ["Redondo 7,94", 7.94, "5/16\""],
       ["Redondo 9,53", 9.53, "3/8\""],
@@ -62,7 +62,7 @@
       ["Redondo 107,95", 107.95, "4.1/4\""],
       ["Redondo 114,30", 114.3, "4.1/2\""]
     ]},
-    {"familia": "Barra chata", "descricao": "Barra laminada chata (largura x espessura)", "formato": "chata", "norma": "ABNT NBR 16683", "cotas": ["b", "t"], "observacao": "A largura fica na vertical (flexão em torno de x com a barra de cutelo).", "perfis": [
+    {"familia": "Barra chata", "descricao": "Barra laminada chata (largura x espessura)", "formato": "chata", "fabricacao": "laminado", "norma": "ABNT NBR 16683", "cotas": ["b", "t"], "observacao": "A largura fica na vertical (flexão em torno de x com a barra de cutelo).", "perfis": [
       ["Chata 9,52 x 3,17", 9.52, 3.17, "3/8\" x 1/8\""],
       ["Chata 12,70 x 2,50", 12.7, 2.5],
       ["Chata 12,70 x 3,00", 12.7, 3.0],

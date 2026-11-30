@@ -4,7 +4,7 @@
   "fonte": "voestalpine Meincol. Sistemas Construtivos Metsec para Estruturas Metálicas Secundárias (catálogo Purlins), maio de 2022.",
   "unidade": "mm",
   "familias": [
-    {"familia": "Z (ZAR 400)", "descricao": "Terça Z enrijecida, aço galvanizado ZAR 400", "formato": "ZE-dobrado", "norma": "ABNT NBR 6355", "cotas": ["bw", "bfs", "bfi", "Ds", "Di", "t", "ri"], "observacao": "Abas superior e inferior desiguais; enrijecedores Lt e Lb da tabela de furação, adotados a 90°. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
+    {"familia": "Z (ZAR 400)", "descricao": "Terça Z enrijecida, aço galvanizado ZAR 400", "formato": "ZE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bfs", "bfi", "Ds", "Di", "t", "ri"], "observacao": "Abas superior e inferior desiguais; enrijecedores Lt e Lb da tabela de furação, adotados a 90°. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
       ["122Z15", 122, 60, 55, 14, 16, 1.55, 1.55],
       ["122Z17", 122, 60, 55, 14, 16, 1.75, 1.75],
       ["142Z15", 142, 60, 55, 14, 16, 1.55, 1.55],
@@ -44,7 +44,7 @@
       ["402Z27", 402, 100, 92, 20, 22, 2.7, 2.7],
       ["402Z30", 402, 100, 92, 20, 22, 3.0, 3.0]
     ]},
-    {"familia": "Z (CIVIL 300)", "descricao": "Terça Z enrijecida, aço CIVIL 300", "formato": "ZE-dobrado", "norma": "ABNT NBR 6355", "cotas": ["bw", "bfs", "bfi", "Ds", "Di", "t", "ri"], "observacao": "Abas superior e inferior desiguais; enrijecedores Lt e Lb da tabela de furação, adotados a 90°. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
+    {"familia": "Z (CIVIL 300)", "descricao": "Terça Z enrijecida, aço CIVIL 300", "formato": "ZE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bfs", "bfi", "Ds", "Di", "t", "ri"], "observacao": "Abas superior e inferior desiguais; enrijecedores Lt e Lb da tabela de furação, adotados a 90°. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
       ["122Z18", 122, 60, 55, 14, 16, 1.8, 1.8],
       ["142Z18", 142, 60, 55, 14, 16, 1.8, 1.8],
       ["142Z20", 142, 60, 55, 14, 16, 2.0, 2.0],
@@ -78,7 +78,7 @@
       ["402Z26", 402, 100, 92, 20, 22, 2.65, 2.65],
       ["402Z31", 402, 100, 92, 20, 22, 3.0, 3.0]
     ]},
-    {"familia": "C (ZAR 400)", "descricao": "Terça C (U enrijecido), aço galvanizado ZAR 400", "formato": "UE-dobrado", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Enrijecedor L da tabela de furação. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
+    {"familia": "C (ZAR 400)", "descricao": "Terça C (U enrijecido), aço galvanizado ZAR 400", "formato": "UE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Enrijecedor L da tabela de furação. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
       ["122C15", 122, 60, 13, 1.55, 1.55],
       ["122C17", 122, 60, 13, 1.75, 1.75],
       ["142C15", 142, 60, 13, 1.55, 1.55],
@@ -118,7 +118,7 @@
       ["402C27", 402, 95, 22, 2.7, 2.7],
       ["402C30", 402, 95, 22, 3.0, 3.0]
     ]},
-    {"familia": "C (CIVIL 300)", "descricao": "Terça C (U enrijecido), aço CIVIL 300", "formato": "UE-dobrado", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Enrijecedor L da tabela de furação. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
+    {"familia": "C (CIVIL 300)", "descricao": "Terça C (U enrijecido), aço CIVIL 300", "formato": "UE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Enrijecedor L da tabela de furação. ri é o raio interno de dobra, adotado igual a t (o catálogo não informa).", "perfis": [
       ["122C18", 122, 60, 13, 1.8, 1.8],
       ["142C18", 142, 60, 13, 1.8, 1.8],
       ["142C20", 142, 60, 13, 2.0, 2.0],

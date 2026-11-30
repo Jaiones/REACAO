@@ -146,12 +146,13 @@ public sealed class CatalogProfile : ISectionShape
 /// <summary>Família de perfis de um catálogo: mesmo formato e mesmas cotas.</summary>
 public sealed class ProfileFamily
 {
-    internal ProfileFamily(string name, string description, ProfileShape shape, string standard, string? note,
+    internal ProfileFamily(string name, string description, ProfileShape shape, Fabrication fabrication, string standard, string? note,
         IReadOnlyList<string> dimensionNames, IReadOnlyList<CatalogProfile> profiles)
     {
         Name = name;
         Description = description;
         Shape = shape;
+        Fabrication = fabrication;
         Standard = standard;
         Note = note;
         DimensionNames = dimensionNames;
@@ -161,6 +162,9 @@ public sealed class ProfileFamily
     public string Name { get; }
     public string Description { get; }
     public ProfileShape Shape { get; }
+
+    /// <summary>Processo de fabricação: o primeiro nível da biblioteca de perfis.</summary>
+    public Fabrication Fabrication { get; }
 
     /// <summary>Norma de dimensões citada pelo catálogo.</summary>
     public string Standard { get; }

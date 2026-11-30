@@ -4,7 +4,7 @@
   "fonte": "ArcelorMittal Projects. Catálogo Técnico: Tubos Metálicos.",
   "unidade": "mm",
   "familias": [
-    {"familia": "Tubo helicoidal", "descricao": "Tubo de aço-carbono com solda helicoidal, para estacas e estruturas", "formato": "tubo-circular", "norma": "ASTM A252 / AWWA C200", "cotas": ["d", "t"], "observacao": "Principais dimensões do catálogo; outras combinações de 660 a 2845 mm e de 7,94 a 25,00 mm são fabricadas sob encomenda.", "perfis": [
+    {"familia": "Tubo helicoidal", "descricao": "Tubo de aço-carbono com solda helicoidal, para estacas e estruturas", "formato": "tubo-circular", "fabricacao": "soldado", "norma": "ASTM A252 / AWWA C200", "cotas": ["d", "t"], "observacao": "Principais dimensões do catálogo; outras combinações de 660 a 2845 mm e de 7,94 a 25,00 mm são fabricadas sob encomenda.", "perfis": [
       ["Tubo Ø 660 x 7,94", 660, 7.94, "26\" x 5/16\""],
       ["Tubo Ø 711 x 7,94", 711, 7.94, "28\" x 5/16\""],
       ["Tubo Ø 813 x 7,94", 813, 7.94, "32\" x 5/16\""],

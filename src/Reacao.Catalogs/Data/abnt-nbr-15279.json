@@ -4,7 +4,7 @@
   "fonte": "Séries CE, CVE e VE da ABNT NBR 15279 (perfis soldados por alta frequência, eletrofusão; norma cancelada). Cotas do banco de seções da Dlubal (séries CE, CVE e VE | NBR 15279), cada linha conferida pela massa da designação; não conferidas contra o texto da norma.",
   "unidade": "mm",
   "familias": [
-    {"familia": "CE", "descricao": "Perfil eletrossoldado tipo pilar (d/bf = 1)", "formato": "I", "norma": "ABNT NBR 15279 (cancelada)", "cotas": ["d", "bf", "tw", "tf"], "observacao": "Norma cancelada: confirmar a disponibilidade com o fabricante. A chapa de 4,75 mm aparece como 4,8 na origem. Sem o cordão de solda.", "perfis": [
+    {"familia": "CE", "descricao": "Perfil eletrossoldado tipo pilar (d/bf = 1)", "formato": "I", "fabricacao": "soldado", "norma": "ABNT NBR 15279 (cancelada)", "cotas": ["d", "bf", "tw", "tf"], "observacao": "Norma cancelada: confirmar a disponibilidade com o fabricante. A chapa de 4,75 mm aparece como 4,8 na origem. Sem o cordão de solda.", "perfis": [
       ["CE 100 x 11", 100, 100, 4.75, 4.75],
       ["CE 150 x 20", 150, 150, 4.75, 6.3],
       ["CE 150 x 26", 150, 150, 6.3, 8],
@@ -19,7 +19,7 @@
       ["CE 300 x 62", 300, 300, 8, 9.5],
       ["CE 300 x 76", 300, 300, 8, 12.5]
     ]},
-    {"familia": "CVE", "descricao": "Perfil eletrossoldado tipo viga-pilar (1 < d/bf ≤ 1,5)", "formato": "I", "norma": "ABNT NBR 15279 (cancelada)", "cotas": ["d", "bf", "tw", "tf"], "observacao": "Norma cancelada: confirmar a disponibilidade com o fabricante. A chapa de 4,75 mm aparece como 4,8 na origem. Sem o cordão de solda.", "perfis": [
+    {"familia": "CVE", "descricao": "Perfil eletrossoldado tipo viga-pilar (1 < d/bf ≤ 1,5)", "formato": "I", "fabricacao": "soldado", "norma": "ABNT NBR 15279 (cancelada)", "cotas": ["d", "bf", "tw", "tf"], "observacao": "Norma cancelada: confirmar a disponibilidade com o fabricante. A chapa de 4,75 mm aparece como 4,8 na origem. Sem o cordão de solda.", "perfis": [
       ["CVE 200 x 22", 200, 150, 4.75, 6.3],
       ["CVE 200 x 28", 200, 150, 6.3, 8],
       ["CVE 250 x 31", 250, 175, 4.75, 8],
@@ -31,7 +31,7 @@
       ["CVE 400 x 69", 400, 300, 8, 9.5],
       ["CVE 450 x 86", 450, 300, 8, 12.5]
     ]},
-    {"familia": "VE", "descricao": "Perfil eletrossoldado tipo viga (1,5 ≤ d/bf ≤ 4)", "formato": "I", "norma": "ABNT NBR 15279 (cancelada)", "cotas": ["d", "bf", "tw", "tf"], "observacao": "Norma cancelada: confirmar a disponibilidade com o fabricante. A chapa de 4,75 mm aparece como 4,8 na origem. Sem o cordão de solda.", "perfis": [
+    {"familia": "VE", "descricao": "Perfil eletrossoldado tipo viga (1,5 ≤ d/bf ≤ 4)", "formato": "I", "fabricacao": "soldado", "norma": "ABNT NBR 15279 (cancelada)", "cotas": ["d", "bf", "tw", "tf"], "observacao": "Norma cancelada: confirmar a disponibilidade com o fabricante. A chapa de 4,75 mm aparece como 4,8 na origem. Sem o cordão de solda.", "perfis": [
       ["VE 150 x 13", 150, 100, 4.75, 4.75],
       ["VE 150 x 18", 150, 100, 4.75, 8],
       ["VE 200 x 16", 200, 125, 4.75, 4.75],

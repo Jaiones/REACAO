@@ -4,7 +4,7 @@
   "fonte": "ABNT NBR 6355:2012, Perfis estruturais de aço formados a frio — Padronização, Anexo A (dimensões das séries comerciais).",
   "unidade": "mm",
   "familias": [
-    {"familia": "L", "descricao": "Cantoneira de abas iguais", "formato": "L-dobrado", "norma": "ABNT NBR 6355:2012, Tabela A.1", "cotas": ["a", "b", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
+    {"familia": "L", "descricao": "Cantoneira de abas iguais", "formato": "L-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.1", "cotas": ["a", "b", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
       ["L 30 x 2,00", 30, 30, 2, 2],
       ["L 30 x 2,25", 30, 30, 2.25, 2.25],
       ["L 30 x 2,65", 30, 30, 2.65, 2.65],
@@ -71,7 +71,7 @@
       ["L 200 x 16,00", 200, 200, 16, 24],
       ["L 200 x 19,00", 200, 200, 19, 28.5]
     ]},
-    {"familia": "U", "descricao": "Perfil U simples", "formato": "U-dobrado", "norma": "ABNT NBR 6355:2012, Tabela A.2", "cotas": ["bw", "bf", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
+    {"familia": "U", "descricao": "Perfil U simples", "formato": "U-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.2", "cotas": ["bw", "bf", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
       ["U 50 x 25 x 1,20", 50, 25, 1.2, 1.2],
       ["U 50 x 25 x 1,50", 50, 25, 1.5, 1.5],
       ["U 50 x 25 x 2,00", 50, 25, 2, 2],
@@ -199,7 +199,7 @@
       ["U 300 x 100 x 6,30", 300, 100, 6.3, 6.3],
       ["U 300 x 100 x 8,00", 300, 100, 8, 12]
     ]},
-    {"familia": "Ue", "descricao": "Perfil U enrijecido", "formato": "UE-dobrado", "norma": "ABNT NBR 6355:2012, Tabela A.3", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
+    {"familia": "Ue", "descricao": "Perfil U enrijecido", "formato": "UE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.3", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
       ["Ue 50 x 25 x 10 x 1,20", 50, 25, 10, 1.2, 1.2],
       ["Ue 50 x 25 x 10 x 1,50", 50, 25, 10, 1.5, 1.5],
       ["Ue 50 x 25 x 10 x 2,00", 50, 25, 10, 2, 2],
@@ -286,7 +286,7 @@
       ["Ue 300 x 100 x 25 x 4,25", 300, 100, 25, 4.25, 4.25],
       ["Ue 300 x 100 x 25 x 4,75", 300, 100, 25, 4.75, 4.75]
     ]},
-    {"familia": "Z90", "descricao": "Perfil Z enrijecido a 90°", "formato": "ZE-dobrado", "norma": "ABNT NBR 6355:2012, Tabela A.4", "cotas": ["bw", "bf", "D", "t", "ri"], "anguloEnrijecedor": 90, "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
+    {"familia": "Z90", "descricao": "Perfil Z enrijecido a 90°", "formato": "ZE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.4", "cotas": ["bw", "bf", "D", "t", "ri"], "anguloEnrijecedor": 90, "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
       ["Z90 50 x 25 x 10 x 1,20", 50, 25, 10, 1.2, 1.2],
       ["Z90 50 x 25 x 10 x 1,50", 50, 25, 10, 1.5, 1.5],
       ["Z90 50 x 25 x 10 x 2,00", 50, 25, 10, 2, 2],
@@ -348,7 +348,7 @@
       ["Z90 300 x 85 x 25 x 4,75", 300, 85, 25, 4.75, 4.75],
       ["Z90 300 x 85 x 30 x 6,30", 300, 85, 30, 6.3, 6.3]
     ]},
-    {"familia": "Z45", "descricao": "Perfil Z enrijecido a 45°", "formato": "ZE-dobrado", "norma": "ABNT NBR 6355:2012, Tabela A.5", "cotas": ["bw", "bf", "D", "t", "ri"], "anguloEnrijecedor": 45, "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
+    {"familia": "Z45", "descricao": "Perfil Z enrijecido a 45°", "formato": "ZE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.5", "cotas": ["bw", "bf", "D", "t", "ri"], "anguloEnrijecedor": 45, "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
       ["Z45 100 x 50 x 17 x 1,20", 100, 50, 17, 1.2, 1.2],
       ["Z45 100 x 50 x 17 x 1,50", 100, 50, 17, 1.5, 1.5],
       ["Z45 100 x 50 x 17 x 2,00", 100, 50, 17, 2, 2],
@@ -398,7 +398,7 @@
       ["Z45 300 x 85 x 25 x 4,75", 300, 85, 25, 4.75, 4.75],
       ["Z45 300 x 85 x 30 x 6,30", 300, 85, 30, 6.3, 6.3]
     ]},
-    {"familia": "Cr", "descricao": "Perfil cartola", "formato": "cartola", "norma": "ABNT NBR 6355:2012, Tabela A.6", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
+    {"familia": "Cr", "descricao": "Perfil cartola", "formato": "cartola", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.6", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Larguras nominais da norma (entre os cantos externos das dobras) e raio interno de dobra ri da própria tabela.", "perfis": [
       ["Cr 50 x 100 x 20 x 2,00", 50, 100, 20, 2, 2],
       ["Cr 50 x 100 x 20 x 2,25", 50, 100, 20, 2.25, 2.25],
       ["Cr 50 x 100 x 20 x 2,65", 50, 100, 20, 2.65, 2.65],
@@ -426,7 +426,7 @@
       ["Cr 100 x 50 x 20 x 3,00", 100, 50, 20, 3, 3],
       ["Cr 100 x 50 x 20 x 3,35", 100, 50, 20, 3.35, 3.35]
     ]},
-    {"familia": "Ue zincado", "descricao": "Perfil U enrijecido de aço zincado", "formato": "UE-dobrado", "norma": "ABNT NBR 6355:2012, Tabela A.7", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Aço zincado: a designação usa a espessura nominal tn (com o revestimento); t é a espessura do aço e ri = tn, como na tabela.", "perfis": [
+    {"familia": "Ue zincado", "descricao": "Perfil U enrijecido de aço zincado", "formato": "UE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.7", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Aço zincado: a designação usa a espessura nominal tn (com o revestimento); t é a espessura do aço e ri = tn, como na tabela.", "perfis": [
       ["Ue 75 x 40 x 15 x 0,65 zincado", 75, 40, 15, 0.614, 0.65],
       ["Ue 75 x 40 x 15 x 0,80 zincado", 75, 40, 15, 0.764, 0.8],
       ["Ue 75 x 40 x 15 x 0,95 zincado", 75, 40, 15, 0.914, 0.95],
@@ -473,7 +473,7 @@
       ["Ue 300 x 40 x 12 x 2,30 zincado", 300, 40, 12, 2.264, 2.3],
       ["Ue 300 x 40 x 12 x 2,70 zincado", 300, 40, 12, 2.664, 2.7]
     ]},
-    {"familia": "Cr zincado", "descricao": "Perfil cartola de aço zincado", "formato": "cartola", "norma": "ABNT NBR 6355:2012, Tabela A.8", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Aço zincado: a designação usa a espessura nominal tn (com o revestimento); t é a espessura do aço e ri = tn, como na tabela.", "perfis": [
+    {"familia": "Cr zincado", "descricao": "Perfil cartola de aço zincado", "formato": "cartola", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355:2012, Tabela A.8", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "Aço zincado: a designação usa a espessura nominal tn (com o revestimento); t é a espessura do aço e ri = tn, como na tabela.", "perfis": [
       ["Cr 20 x 30 x 12 x 0,95 zincado", 20, 30, 12, 0.914, 0.95],
       ["Cr 20 x 30 x 12 x 1,25 zincado", 20, 30, 12, 1.214, 1.25],
       ["Cr 20 x 30 x 12 x 1,55 zincado", 20, 30, 12, 1.514, 1.55],
