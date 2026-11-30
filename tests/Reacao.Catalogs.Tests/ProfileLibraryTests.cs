@@ -24,13 +24,15 @@ public class ProfileLibraryTests
         var library = ProfileLibrary.Embedded;
 
         var rolledChannel = library.Series(Fabrication.Rolled, ProfileShape.TaperedFlangeChannel);
-        Assert.Equal(new[] { "ABNT", "ArcelorMittal" }, rolledChannel.Select(s => s.Catalog.Manufacturer).Order());
+        Assert.Equal(new[] { "ABNT", "ArcelorMittal" }, rolledChannel.Where(s => s.Catalog.IsBrazilian).Select(s => s.Catalog.Manufacturer).Order());
+        // As séries europeias entram no mesmo formato, marcadas pela origem.
+        Assert.Contains(rolledChannel, s => s.Origin == "Europa" && s.Label == "Norma europeia (EN) — UPE (Europa)");
 
         var coldChannel = library.Series(Fabrication.ColdFormed, ProfileShape.ColdFormedChannel).Select(s => s.Catalog.Manufacturer).Distinct().Order();
-        Assert.Equal(new[] { "ABNT", "ArcelorMittal", "Grupo Aço Cearense (Sinobras)", "Isoeste Metálica" }, coldChannel);
+        Assert.Equal(new[] { "ABNT", "ArcelorMittal", "Biblioteca CYPE 3D", "Grupo Aço Cearense (Sinobras)", "Isoeste Metálica" }, coldChannel);
 
         // O mesmo formato I aparece em laminado (W e HP) e em soldado (CS, CVS, VS, CE, CVE, VE).
-        Assert.Equal(new[] { "HP", "W" }, library.Series(Fabrication.Rolled, ProfileShape.ParallelFlangeI).Select(s => s.Family.Name).Order());
+        Assert.Equal(new[] { "HP", "W" }, library.Series(Fabrication.Rolled, ProfileShape.ParallelFlangeI).Where(s => s.Catalog.IsBrazilian).Select(s => s.Family.Name).Order());
         Assert.Equal(6, library.Series(Fabrication.Welded, ProfileShape.ParallelFlangeI).Count);
         Assert.Equal("Gerdau — W", library.Series(Fabrication.Rolled, ProfileShape.ParallelFlangeI).First(s => s.Family.Name == "W").Label);
     }

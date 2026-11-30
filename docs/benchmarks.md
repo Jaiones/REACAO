@@ -41,6 +41,8 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | Tubos helicoidais | ArcelorMittal Projects, fórmula (D − e)·e·0,02466 | Massa calculada (desvio máximo 0,25 %) |
 | Séries da NBR 6355 | ABNT NBR 6355:2012, Anexo A, Tabelas A.1 a A.8 (amostra de 69 perfis no repositório; as 470 linhas conferidas fora dele) | A, Ix, Iy, I1, I2, ângulo principal, It, Cw, Xg e x0; Cw dentro de 0,05 % |
 | U e I da NBR 15980 | ABNT NBR 15980:2011, Tabelas A.2 e A.3 | Massa calculada contra a da norma, com os raios equivalentes (dentro de 1 %; U de 8 pol. até 2 % abaixo) |
+| Séries europeias | EN 10365:2017 e EN 10056-1:2017, área e inércias tabeladas (transcritas da biblioteca de perfis do CYPE 3D), 642 perfis | A dentro de 0,7 %, Ix de 0,5 %, Iy de 0,9 %; J e Cw em amostra de mesas paralelas |
+| Tubos Meincol | voestalpine Meincol, Catálogo de Tubos (04/2023), massa por barra de 6 m | Tubos redondos dentro de 0,3 %; quadrados e retangulares entre −11,5 % e +2,5 % (massa impressa é a do tubo redondo de origem) |
 | Aço Cearense | Grupo Aço Cearense, Catálogo de Produtos 2026, massa linear impressa | Massa calculada por família (tolerâncias no teste; 14 linhas com massa incoerente puladas) |
 | Soldados da NBR 5884 | ABNT NBR 5884:2013, Anexo B, Tabelas B.1 a B.3 (453 perfis) | Massa da designação (até 0,55 kg/m), regra d/bf de cada série e área exata |
 | Eletrossoldados da NBR 15279 | Solução fechada A = 2·bf·tf + (d − 2·tf)·tw e massa da designação (41 perfis) | Massa (até 0,55 kg/m), regra d/bf e área exata |

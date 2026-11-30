@@ -15,10 +15,11 @@ public sealed partial class ProfileCatalog
 {
     private readonly Dictionary<string, CatalogProfile> _byKey = new();
 
-    private ProfileCatalog(string name, string manufacturer, string source, IReadOnlyList<ProfileFamily> families)
+    private ProfileCatalog(string name, string manufacturer, string origin, string source, IReadOnlyList<ProfileFamily> families)
     {
         Name = name;
         Manufacturer = manufacturer;
+        Origin = origin;
         Source = source;
         Families = families;
         Profiles = families.SelectMany(f => f.Profiles).ToList();
@@ -31,6 +32,15 @@ public sealed partial class ProfileCatalog
 
     public string Name { get; }
     public string Manufacturer { get; }
+
+    /// <summary>
+    /// Origem das séries: "Brasil" (padrão) ou outra região, como "Europa". No arquivo de dados é o
+    /// campo <c>origem</c> do catálogo. Séries de fora do Brasil ficam marcadas na biblioteca.
+    /// </summary>
+    public string Origin { get; }
+
+    /// <summary>Indica série de norma ou fabricante brasileiro.</summary>
+    public bool IsBrazilian => Origin == "Brasil";
 
     /// <summary>Documento de onde as cotas foram transcritas.</summary>
     public string Source { get; }
@@ -91,6 +101,15 @@ public sealed partial class ProfileCatalog
             var names = f.GetProperty("cotas").EnumerateArray().Select(e => e.GetString()!).ToArray();
             var slope = f.TryGetProperty("inclinacao", out var s) ? s.GetDouble() : TaperedISection.StandardSlope;
             var lipAngle = f.TryGetProperty("anguloEnrijecedor", out var la) ? la.GetDouble() : 90;
+            var flangeGauge = f.TryGetProperty("tfMedidoEm", out var fg)
+                ? fg.GetString() switch
+                {
+                    "meio-do-balanco" => 0.0,
+                    "quarto-da-mesa" => 0.25,
+                    "meio-da-mesa" => 0.5,
+                    var other => throw new InvalidDataException($"Posição de tf desconhecida: \"{other}\"."),
+                }
+                : 0.0;
             var profiles = new List<CatalogProfile>();
             foreach (var row in f.GetProperty("perfis").EnumerateArray())
             {
@@ -101,7 +120,7 @@ public sealed partial class ProfileCatalog
                 var dims = new Dictionary<string, double>(names.Length);
                 for (var i = 0; i < names.Length; i++) dims[names[i]] = row[i + 1].GetDouble();
                 var alias = n > names.Length + 1 ? row[names.Length + 1].GetString() : null;
-                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope, lipAngle));
+                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope, lipAngle, flangeGauge));
             }
 
             families.Add(new ProfileFamily(
@@ -120,6 +139,7 @@ public sealed partial class ProfileCatalog
         return new ProfileCatalog(
             root.GetProperty("catalogo").GetString()!,
             root.TryGetProperty("fabricante", out var m) ? m.GetString()! : "",
+            root.TryGetProperty("origem", out var og) ? og.GetString()! : "Brasil",
             root.TryGetProperty("fonte", out var src) ? src.GetString()! : "",
             families);
     }
@@ -163,6 +183,8 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> IsoesteLazy = new(() => ProfileCatalog.LoadEmbedded("isoeste.json"));
     private static readonly Lazy<ProfileCatalog> MeincolLazy = new(() => ProfileCatalog.LoadEmbedded("meincol.json"));
     private static readonly Lazy<ProfileCatalog> AcoCearenseLazy = new(() => ProfileCatalog.LoadEmbedded("aco-cearense.json"));
+    private static readonly Lazy<ProfileCatalog> CypeComplementLazy = new(() => ProfileCatalog.LoadEmbedded("cype-complemento.json"));
+    private static readonly Lazy<ProfileCatalog> EuropeanLazy = new(() => ProfileCatalog.LoadEmbedded("europa-en.json"));
     private static readonly Lazy<ProfileCatalog> Nbr6355Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-6355.json"));
     private static readonly Lazy<ProfileCatalog> Nbr15980Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-15980.json"));
     private static readonly Lazy<ProfileCatalog> Nbr5884Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-5884.json"));
@@ -204,10 +226,22 @@ public static class ProfileCatalogs
     /// <summary>ABNT NBR 15279 (cancelada): perfis eletrossoldados das séries CE, CVE e VE.</summary>
     public static ProfileCatalog Nbr15279 => Nbr15279Lazy.Value;
 
+    /// <summary>
+    /// Perfis de séries brasileiras da biblioteca do CYPE 3D que não constam dos outros catálogos:
+    /// U, U enrijecido, Z, tubos, uma cantoneira e barras redondas.
+    /// </summary>
+    public static ProfileCatalog CypeComplement => CypeComplementLazy.Value;
+
+    /// <summary>
+    /// Perfis laminados europeus e britânicos (EN 10365, EN 10056-1, EN 10058 e EN 10059): IPE, HE, HD, HL,
+    /// HP, UB, UC, IPN, UPN, UPE, PFC, cantoneiras de abas desiguais e barras. Origem "Europa".
+    /// </summary>
+    public static ProfileCatalog European => EuropeanLazy.Value;
+
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, Nbr6355, Nbr15980, Nbr5884, Nbr15279,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, Nbr6355, Nbr15980, Nbr5884, Nbr15279, CypeComplement, European,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>

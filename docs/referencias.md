@@ -56,6 +56,10 @@ NBR 6118, 6120, 6122, 6123, 7190, 8681, 8800, 9062, 14323, 14762, 15200 e 15421.
 
 Banco de seções da Dlubal (https://www.dlubal.com/en/cross-section-properties/): usado só para as séries de norma brasileira (CS, CVS e VS da NBR 5884, como apoio à leitura da norma; CE, CVE e VE da NBR 15279).
 
+VOESTALPINE MEINCOL, *Catálogo de Tubos* (abril de 2023): tubos redondos, quadrados e retangulares.
+
+Biblioteca de perfis do CYPE 3D: conferência de cotas, séries europeias (EN 10365:2017, EN 10056-1:2017, EN 10058:2003, EN 10059:2003), raios da série Cantoneira Gerdau e complemento de séries brasileiras.
+
 GRUPO AÇO CEARENSE, *Catálogo de Produtos 2026* (digital): perfis U, cantoneiras, barras, tubos e metalons.
 
 FAM Construções Metálicas, *Perfis Soldados* (folder v16, 2015): conferência das séries CS, CVS, VS e VSM da NBR 5884.

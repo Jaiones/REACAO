@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(12, ProfileCatalogs.All.Count);
+        Assert.Equal(14, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -24,8 +24,11 @@ public class ProfileCatalogTests
         Assert.Equal(578, ProfileCatalogs.ArcelorMittalTubesAndColdFormed.Profiles.Count);
         Assert.Equal(121, ProfileCatalogs.ArcelorMittalSpiralTubes.Profiles.Count);
         Assert.Equal(317, ProfileCatalogs.Isoeste.Profiles.Count);
-        Assert.Equal(140, ProfileCatalogs.Meincol.Profiles.Count);
+        Assert.Equal(140 + 1163, ProfileCatalogs.Meincol.Profiles.Count);
         Assert.Equal(381, ProfileCatalogs.AcoCearense.Profiles.Count);
+        Assert.Equal(70, ProfileCatalogs.CypeComplement.Profiles.Count);
+        Assert.Equal(981, ProfileCatalogs.European.Profiles.Count);
+        Assert.Equal(5178, ProfileCatalogs.All.Sum(c => c.Profiles.Count));
         Assert.Contains("11/2018", ProfileCatalogs.Gerdau.Source);
     }
 
@@ -90,7 +93,8 @@ public class ProfileCatalogTests
 
         // O mesmo U dobrado existe em dois fabricantes e na série da NBR 6355.
         Assert.Equal(4, ProfileCatalogs.FindAll("U 100 x 40 x 2,00").Count);
-        Assert.Empty(ProfileCatalogs.FindAll("IPE 200"));
+        Assert.Equal("Europa", ProfileCatalogs.FindAll("IPE 200").Single().Dimensions.Count == 5 ? ProfileCatalogs.European.Origin : "");
+        Assert.Empty(ProfileCatalogs.FindAll("XYZ 200"));
         Assert.False(ProfileCatalogs.Gerdau.TryFind("", out _));
         Assert.Throws<KeyNotFoundException>(() => ProfileCatalogs.Gerdau.Find("W 999 x 1"));
     }
@@ -129,7 +133,8 @@ public class ProfileCatalogTests
     [Theory]
     // Cantoneiras, U e I laminados: com os raios equivalentes (um r1 por largura de aba ou por altura,
     // calibrado pela massa tabelada; r2 = r1/2) a massa calculada fecha com a do catálogo ou da norma.
-    [InlineData("arcelormittal-perfis", "L (polegadas)", -0.013, 0.007)]
+    // Cantoneiras em polegadas: raios da série Cantoneira Gerdau (biblioteca de perfis do CYPE 3D).
+    [InlineData("arcelormittal-perfis", "L (polegadas)", -0.011, 0.021)]
     [InlineData("arcelormittal-perfis", "L (métrica)", -0.005, 0.012)]
     [InlineData("arcelormittal-perfis", "U", -0.004, 0.003)]
     [InlineData("arcelormittal-perfis", "I", -0.003, 0.004)]
@@ -155,7 +160,7 @@ public class ProfileCatalogTests
     // Grupo Aço Cearense, Catálogo de Produtos 2026: massa linear impressa (o catálogo admite ±5 % a ±6 %).
     [InlineData("aco-cearense", "U simples", -0.035, 0.015)]
     [InlineData("aco-cearense", "U enrijecido", -0.01, 0.055)]
-    [InlineData("aco-cearense", "Cantoneira", -0.006, 0.004)]
+    [InlineData("aco-cearense", "Cantoneira", 0.0, 0.022)]
     [InlineData("aco-cearense", "Barra chata", -0.003, 0.003)]
     [InlineData("aco-cearense", "Barra redonda", -0.003, 0.003)]
     [InlineData("aco-cearense", "Barra quadrada", -0.003, 0.003)]
@@ -169,10 +174,15 @@ public class ProfileCatalogTests
     [InlineData("meincol", "Z (CIVIL 300)", -0.05, 0.05)]
     [InlineData("meincol", "C (ZAR 400)", -0.05, 0.05)]
     [InlineData("meincol", "C (CIVIL 300)", -0.05, 0.05)]
+    // voestalpine Meincol, Catálogo de Tubos (abril de 2023): massa por barra de 6 m. Nos quadrados e
+    // retangulares a massa impressa é a do tubo redondo de origem; cantos com r = 2t.
+    [InlineData("meincol", "Tubo redondo", -0.003, 0.003)]
+    [InlineData("meincol", "Tubo quadrado", -0.115, 0.025)]
+    [InlineData("meincol", "Tubo retangular", -0.115, 0.025)]
     public void Massa_ou_area_calculada_contra_o_catalogo(string file, string family, double low, double high)
     {
         var catalog = ProfileCatalogs.All.Single(c => CatalogFile(c) == file);
-        var isArea = file is "isoeste" or "meincol";
+        var isArea = file is "isoeste" || (file == "meincol" && !family.StartsWith("Tubo"));
         var reference = TestData.Numbers(file + (isArea ? "-areas.json" : "-massas.json"));
         var checkedCount = 0;
         var misprints = file == "aco-cearense" ? AcoCearenseMisprints : CatalogMisprints;
@@ -325,6 +335,51 @@ public class ProfileCatalogTests
     }
 
     [Fact]
+    public void Series_europeias_fecham_com_as_propriedades_tabeladas()
+    {
+        // EN 10365:2017 (I, H e U laminados) e EN 10056-1:2017 (cantoneiras de abas desiguais): área e
+        // momentos de inércia tabelados, transcritos da biblioteca de perfis do CYPE 3D.
+        var catalog = ProfileCatalogs.European;
+        Assert.Equal("Europa", catalog.Origin);
+        Assert.False(catalog.IsBrazilian);
+        var table = TestData.Table("europa-en-tabela.json");
+        var checkedCount = 0;
+        foreach (var p in catalog.Profiles)
+        {
+            if (!table.TryGetValue(p.Designation, out var tab)) continue; // barras: sem tabela
+            var q = p.Properties;
+            Rel(tab["A"] * 1e-4, q.Area, 0.007, p, "A");
+            Rel(tab["Iy"] * 1e-8, q.Iy, 0.009, p, "Iy");
+            // Nestes perfis a área tabelada corresponde ao raio da norma (20, 12,7 e 15,2 mm), mas a
+            // inércia tabelada foi calculada com outro raio; vale o raio que fecha a área.
+            var inconsistent = p.Designation.StartsWith("UB 610 x") || p.Designation.StartsWith("UB 686 x 254")
+                || p.Designation is "HL 1100 A" or "HL 1100 B" or "HL 1100 M";
+            Rel(tab["Ix"] * 1e-8, q.Ix, inconsistent ? 0.022 : 0.005, p, "Ix");
+            checkedCount++;
+        }
+        Assert.Equal(642, checkedCount);
+
+        // Perfis de mesas paralelas: J e Cw também fecham (El Darwish e Johnston; Cw = Iy·h0²/4).
+        foreach (var name in new[] { "IPE 300", "HE 200 B", "HE 300 A", "UC 203 x 203 x 46" })
+        {
+            var p = catalog.Find(name);
+            Rel(table[name]["J"] * 1e-8, p.Properties.J, 0.02, p, "J");
+            Rel(table[name]["Cw"] * 1e-12, p.Properties.Cw!.Value, 0.012, p, "Cw");
+        }
+    }
+
+    [Fact]
+    public void Mesa_inclinada_com_tf_medido_fora_do_meio_do_balanco()
+    {
+        // No IPN a norma mede tf a um quarto da largura da mesa; no meio do balanço a espessura é
+        // tf − inclinação·tw/4 (solução fechada da mesa em cunha).
+        var p = ProfileCatalogs.European.Find("IPN 200");
+        var section = Assert.IsType<TaperedISection>(p.Section);
+        Check.Near((p["tf"] - 0.14 * p["tw"] / 4) * 1e-3, section.Tf);
+        Check.Near(0.14, section.Slope);
+    }
+
+    [Fact]
     public void Formados_a_frio_area_do_contorno_igual_a_espessura_vezes_a_tira()
     {
         // Solução fechada: numa chapa dobrada de espessura constante, A = t · comprimento desenvolvido
@@ -338,7 +393,7 @@ public class ProfileCatalogTests
             Near(cf.DevelopedLength * Math.Pow(cf.T, 3) / 3, p.Properties.J);
             count++;
         }
-        Assert.Equal(48 + 52 + 317 + 140 + 470 + 37 + 35, count);
+        Assert.Equal(48 + 52 + 317 + 140 + 470 + 37 + 35 + 23 + 25 + 7, count);
     }
 
     [Fact]
@@ -396,6 +451,8 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.Nbr6355 ? "abnt-nbr-6355"
         : c == ProfileCatalogs.Meincol ? "meincol"
         : c == ProfileCatalogs.AcoCearense ? "aco-cearense"
+        : c == ProfileCatalogs.CypeComplement ? "cype-complemento"
+        : c == ProfileCatalogs.European ? "europa-en"
         : "isoeste";
 
     private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>

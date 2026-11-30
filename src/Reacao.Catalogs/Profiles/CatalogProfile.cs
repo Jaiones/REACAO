@@ -65,10 +65,11 @@ public sealed class CatalogProfile : ISectionShape
 
     private readonly double _slope;
     private readonly double _lipAngle;
+    private readonly double _flangeGauge;
     private ISectionShape? _section;
 
     internal CatalogProfile(string designation, string family, ProfileShape shape,
-        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope, double lipAngle = 90)
+        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope, double lipAngle = 90, double flangeGauge = 0)
     {
         Designation = designation;
         Family = family;
@@ -77,6 +78,7 @@ public sealed class CatalogProfile : ISectionShape
         Alias = alias;
         _slope = slope;
         _lipAngle = lipAngle;
+        _flangeGauge = flangeGauge;
     }
 
     /// <summary>Designação do catálogo. Ex.: "W 310 x 38,7", "L 50,80 x 6,35", "Tubo 100 x 50 x 2,00".</summary>
@@ -115,14 +117,21 @@ public sealed class CatalogProfile : ISectionShape
     private double M(string dimension, double fallbackMm) =>
         (Dimensions.TryGetValue(dimension, out var v) ? v : fallbackMm) * 1e-3;
 
+    /// <summary>
+    /// Espessura da mesa inclinada no meio do balanço, que é a cota da seção paramétrica. Quando a
+    /// norma mede tf a um quarto ou à metade da largura total da mesa (a partir da ponta), o ponto
+    /// fica tw/4 ou tw/2 além do meio do balanço e a espessura ali é maior: desconta-se a diferença.
+    /// </summary>
+    private double MidOutstandThickness() => M("tf") - _slope * M("tw") * _flangeGauge;
+
     private ISectionShape Build() => Shape switch
     {
         ProfileShape.ParallelFlangeI => new ISection(M("d"), M("bf"), M("tw"), M("tf"), M("r", 0), Designation),
         ProfileShape.MonosymmetricI => Dimensions.ContainsKey("bf")
             ? new MonosymmetricISection(M("d"), M("bf"), M("tfs"), M("bf"), M("tfi"), M("tw"), Designation)
             : new MonosymmetricISection(M("d"), M("bfs"), M("tfs"), M("bfi"), M("tfi"), M("tw"), Designation),
-        ProfileShape.TaperedFlangeI => new TaperedISection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
-        ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.TaperedFlangeI => new TaperedISection(M("d"), M("bf"), M("tw"), MidOutstandThickness(), _slope, M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), MidOutstandThickness(), _slope, M("r1", 0), M("r2", 0), Designation),
         ProfileShape.Angle => Dimensions.ContainsKey("a")
             ? new AngleSection(M("a"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation)
             : new AngleSection(M("b"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation),

@@ -1,0 +1,90 @@
+{
+  "catalogo": "Séries brasileiras da biblioteca de perfis do CYPE 3D (complemento)",
+  "fabricante": "Biblioteca CYPE 3D",
+  "fonte": "Biblioteca de perfis do CYPE 3D, séries Perfil U (Midas Ferro Aço), Perfil C e Tubos (catálogo ArcelorMittal), Z - Padrão, Cantoneira Gerdau e Barra redonda. Só os perfis que não constam dos outros catálogos do Reação.",
+  "unidade": "mm",
+  "familias": [
+    {"familia": "U simples (Midas Ferro Aço)", "descricao": "Perfil U simples formado a frio, séries padrão e de encaixe", "formato": "U-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "t", "ri"], "observacao": "ri é o raio interno de dobra, igual à espessura na biblioteca de origem.", "perfis": [
+      ["U 50 x 25 x 4,75", 50, 25, 4.75, 4.75],
+      ["U 68 x 40 x 2,00", 68, 40, 2, 2],
+      ["U 68 x 30 x 4,75", 68, 30, 4.75, 4.75],
+      ["U 92 x 40 x 2,00", 92, 40, 2, 2],
+      ["U 92 x 40 x 2,25", 92, 40, 2.25, 2.25],
+      ["U 92 x 40 x 2,65", 92, 40, 2.65, 2.65],
+      ["U 92 x 40 x 3,00", 92, 40, 3, 3],
+      ["U 92 x 40 x 4,75", 92, 40, 4.75, 4.75],
+      ["U 120 x 40 x 2,00", 120, 40, 2, 2],
+      ["U 120 x 40 x 2,25", 120, 40, 2.25, 2.25],
+      ["U 120 x 40 x 2,65", 120, 40, 2.65, 2.65],
+      ["U 120 x 40 x 3,00", 120, 40, 3, 3],
+      ["U 120 x 40 x 4,75", 120, 40, 4.75, 4.75],
+      ["U 140 x 40 x 2,00", 140, 40, 2, 2],
+      ["U 140 x 40 x 2,25", 140, 40, 2.25, 2.25],
+      ["U 140 x 40 x 2,65", 140, 40, 2.65, 2.65],
+      ["U 140 x 40 x 3,00", 140, 40, 3, 3],
+      ["U 140 x 40 x 4,75", 140, 40, 4.75, 4.75],
+      ["U 190 x 40 x 2,00", 190, 40, 2, 2],
+      ["U 190 x 40 x 2,25", 190, 40, 2.25, 2.25],
+      ["U 190 x 40 x 2,65", 190, 40, 2.65, 2.65],
+      ["U 190 x 40 x 3,00", 190, 40, 3, 3],
+      ["U 190 x 40 x 4,75", 190, 40, 4.75, 4.75]
+    ]},
+    {"familia": "U enrijecido (ArcelorMittal)", "descricao": "Perfil U enrijecido formado a frio", "formato": "UE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "observacao": "ri é o raio interno de dobra, igual à espessura na biblioteca de origem.", "perfis": [
+      ["UE 100 x 50 x 17 x 3,25", 100, 50, 17, 3.25, 3.25],
+      ["UE 100 x 50 x 17 x 3,75", 100, 50, 17, 3.75, 3.75],
+      ["UE 100 x 50 x 17 x 4,25", 100, 50, 17, 4.25, 4.25],
+      ["UE 100 x 50 x 17 x 4,75", 100, 50, 17, 4.75, 4.75],
+      ["UE 127 x 50 x 17 x 3,25", 127, 50, 17, 3.25, 3.25],
+      ["UE 127 x 50 x 17 x 3,75", 127, 50, 17, 3.75, 3.75],
+      ["UE 127 x 50 x 17 x 4,25", 127, 50, 17, 4.25, 4.25],
+      ["UE 127 x 50 x 17 x 4,75", 127, 50, 17, 4.75, 4.75],
+      ["UE 150 x 60 x 20 x 3,25", 150, 60, 20, 3.25, 3.25],
+      ["UE 200 x 75 x 25 x 3,25", 200, 75, 25, 3.25, 3.25],
+      ["UE 250 x 75 x 25 x 2,00", 250, 75, 25, 2, 2],
+      ["UE 250 x 75 x 25 x 2,25", 250, 75, 25, 2.25, 2.25],
+      ["UE 250 x 75 x 25 x 3,00", 250, 75, 25, 3, 3],
+      ["UE 250 x 75 x 25 x 3,25", 250, 75, 25, 3.25, 3.25],
+      ["UE 250 x 75 x 25 x 3,75", 250, 75, 25, 3.75, 3.75],
+      ["UE 250 x 75 x 25 x 4,25", 250, 75, 25, 4.25, 4.25],
+      ["UE 250 x 75 x 25 x 4,75", 250, 75, 25, 4.75, 4.75],
+      ["UE 300 x 75 x 25 x 2,00", 300, 75, 25, 2, 2],
+      ["UE 300 x 75 x 25 x 2,25", 300, 75, 25, 2.25, 2.25],
+      ["UE 300 x 75 x 25 x 2,65", 300, 75, 25, 2.65, 2.65],
+      ["UE 300 x 75 x 25 x 3,00", 300, 75, 25, 3, 3],
+      ["UE 300 x 75 x 25 x 3,25", 300, 75, 25, 3.25, 3.25],
+      ["UE 300 x 75 x 25 x 3,75", 300, 75, 25, 3.75, 3.75],
+      ["UE 300 x 75 x 25 x 4,25", 300, 75, 25, 4.25, 4.25],
+      ["UE 300 x 75 x 25 x 4,75", 300, 75, 25, 4.75, 4.75]
+    ]},
+    {"familia": "Z enrijecido", "descricao": "Perfil Z enrijecido de chapa dobrada", "formato": "ZE-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "D", "t", "ri"], "anguloEnrijecedor": 90, "observacao": "ri é o raio interno de dobra, igual à espessura na biblioteca de origem. Enrijecedores a 90°.", "perfis": [
+      ["Z 127 x 50 x 17 x 2,00", 127, 50, 17, 2, 2],
+      ["Z 150 x 60 x 20 x 3,65", 150, 60, 20, 3.65, 3.65],
+      ["Z 200 x 75 x 25 x 3,65", 200, 75, 25, 3.65, 3.65],
+      ["Z 250 x 85 x 20 x 2,65", 250, 85, 20, 2.65, 2.65],
+      ["Z 250 x 85 x 20 x 3,00", 250, 85, 20, 3, 3],
+      ["Z 250 x 85 x 20 x 3,65", 250, 85, 20, 3.65, 3.65],
+      ["Z 250 x 85 x 20 x 4,75", 250, 85, 20, 4.75, 4.75]
+    ]},
+    {"familia": "Tubo retangular (ArcelorMittal)", "descricao": "Tubo retangular com costura", "formato": "tubo-retangular", "fabricacao": "formado-a-frio", "cotas": ["b", "h", "t", "r"], "observacao": "r é o raio externo dos cantos, igual a 2t. O lado maior fica na vertical.", "perfis": [
+      ["Tubo 35 x 15 x 2,00", 15, 35, 2, 4],
+      ["Tubo 35 x 15 x 2,25", 15, 35, 2.25, 4.5],
+      ["Tubo 35 x 15 x 2,65", 15, 35, 2.65, 5.3],
+      ["Tubo 140 x 60 x 2,00", 60, 140, 2, 4],
+      ["Tubo 140 x 60 x 2,25", 60, 140, 2.25, 4.5],
+      ["Tubo 140 x 60 x 2,65", 60, 140, 2.65, 5.3],
+      ["Tubo 140 x 60 x 3,00", 60, 140, 3, 6]
+    ]},
+    {"familia": "Cantoneira (Gerdau)", "descricao": "Cantoneira laminada de abas iguais", "formato": "L", "fabricacao": "laminado", "cotas": ["b", "t", "r1", "r2"], "observacao": "r1 é o raio interno e r2 o raio das pontas, da série Cantoneira Gerdau.", "perfis": [
+      ["L 88,90 x 9,52", 88.9, 9.52, 10, 5, "L 3.1/2 x 3/8\""]
+    ]},
+    {"familia": "Barra redonda", "descricao": "Barra redonda mecânica laminada", "formato": "redondo", "fabricacao": "laminado", "cotas": ["d"], "perfis": [
+      ["Redondo 17,46", 17.46, "11/16\""],
+      ["Redondo 20,64", 20.64, "13/16\""],
+      ["Redondo 23,81", 23.81, "15/16\""],
+      ["Redondo 46,40", 46.4, "1.13/16\""],
+      ["Redondo 71,44", 71.44, "2.13/16\""],
+      ["Redondo 95,35", 95.35, "3.3/4\""],
+      ["Redondo 103,19", 103.19, "4.1/16\""]
+    ]}
+  ]
+}

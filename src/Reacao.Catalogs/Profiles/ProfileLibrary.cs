@@ -34,7 +34,12 @@ public enum Fabrication
 public sealed record LibrarySeries(ProfileCatalog Catalog, ProfileFamily Family)
 {
     /// <summary>Nome para listas: fabricante ou norma e o nome da família. Ex.: "Gerdau — W".</summary>
-    public string Label => $"{Catalog.Manufacturer} — {Family.Name}";
+    public string Label => Catalog.IsBrazilian
+        ? $"{Catalog.Manufacturer} — {Family.Name}"
+        : $"{Catalog.Manufacturer} — {Family.Name} ({Catalog.Origin})";
+
+    /// <summary>Origem da série ("Brasil", "Europa"...), para a interface separar ou filtrar.</summary>
+    public string Origin => Catalog.Origin;
 
     public override string ToString() => Label;
 }

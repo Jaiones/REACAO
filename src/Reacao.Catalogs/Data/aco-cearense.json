@@ -80,21 +80,21 @@
       ["UE 200 x 75 x 25 x 2,65", 200, 75, 25, 2.65, 2.65],
       ["UE 200 x 75 x 25 x 3,00", 200, 75, 25, 3, 3]
     ]},
-    {"familia": "Cantoneira", "descricao": "Cantoneira laminada de abas iguais", "formato": "L", "fabricacao": "laminado", "cotas": ["b", "t"], "observacao": "Cantos vivos: o catálogo não traz os raios de laminação e a massa impressa fecha sem eles.", "perfis": [
-      ["L 19,05 x 3,17", 19.05, 3.17],
-      ["L 22,22 x 3,17", 22.22, 3.17],
-      ["L 25,40 x 3,17", 25.4, 3.17],
-      ["L 25,40 x 4,76", 25.4, 4.76],
-      ["L 25,40 x 6,35", 25.4, 6.35],
-      ["L 31,75 x 3,17", 31.75, 3.17],
-      ["L 31,75 x 4,76", 31.75, 4.76],
-      ["L 31,75 x 6,35", 31.75, 6.35],
-      ["L 38,10 x 3,17", 38.1, 3.17],
-      ["L 38,10 x 4,76", 38.1, 4.76],
-      ["L 38,10 x 6,35", 38.1, 6.35],
-      ["L 50,80 x 3,17", 50.8, 3.17],
-      ["L 50,80 x 4,76", 50.8, 4.76],
-      ["L 50,80 x 6,35", 50.8, 6.35]
+    {"familia": "Cantoneira", "descricao": "Cantoneira laminada de abas iguais", "formato": "L", "fabricacao": "laminado", "cotas": ["b", "t", "r1", "r2"], "observacao": "r1 (raio interno) e r2 (raio das pontas) são os da série Cantoneira Gerdau da biblioteca de perfis do CYPE 3D, por largura de aba e espessura; os catálogos de fabricante não informam os raios. Onde a série não traz a largura de aba, fica o raio equivalente calibrado pela massa.", "perfis": [
+      ["L 19,05 x 3,17", 19.05, 3.17, 3.5, 2],
+      ["L 22,22 x 3,17", 22.22, 3.17, 3.5, 2],
+      ["L 25,40 x 3,17", 25.4, 3.17, 3.5, 2],
+      ["L 25,40 x 4,76", 25.4, 4.76, 3.5, 2],
+      ["L 25,40 x 6,35", 25.4, 6.35, 3.5, 2],
+      ["L 31,75 x 3,17", 31.75, 3.17, 5, 2.5],
+      ["L 31,75 x 4,76", 31.75, 4.76, 5, 2.5],
+      ["L 31,75 x 6,35", 31.75, 6.35, 5, 2.5],
+      ["L 38,10 x 3,17", 38.1, 3.17, 5, 2.5],
+      ["L 38,10 x 4,76", 38.1, 4.76, 5, 2.5],
+      ["L 38,10 x 6,35", 38.1, 6.35, 5, 2.5],
+      ["L 50,80 x 3,17", 50.8, 3.17, 7, 3],
+      ["L 50,80 x 4,76", 50.8, 4.76, 7, 3.5],
+      ["L 50,80 x 6,35", 50.8, 6.35, 7, 3.5]
     ]},
     {"familia": "Barra chata", "descricao": "Barra chata (largura x espessura)", "formato": "chata", "fabricacao": "laminado", "cotas": ["b", "t"], "observacao": "A largura fica na vertical (flexão em torno de x com a barra de cutelo).", "perfis": [
       ["Chata 12,70 x 3,18", 12.7, 3.18],

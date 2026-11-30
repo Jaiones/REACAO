@@ -23,6 +23,10 @@ Como fica no código e nos dados:
 - Tubos com costura ficam em formado a frio; tubos de solda helicoidal, em soldado; barras, em laminado.
 - O mesmo formato pode aparecer em mais de uma fabricação: o I de mesas paralelas é laminado (W, HP) e soldado (CS, CVS, VS).
 
+## Origem das séries
+
+Por decisão de 30/11/2026, séries de norma europeia entram na biblioteca marcadas pela origem: o catálogo leva `"origem": "Europa"` e a série aparece com essa marca (`ProfileCatalog.Origin`, `LibrarySeries.Origin`). Catálogo sem o campo é brasileiro. A interface pode separar ou filtrar por origem; o padrão do programa continua sendo norma brasileira.
+
 ## Consequências
 
 - A interface de escolha de perfil (v0.2) segue a ordem fabricação, formato, série e perfil, e o cadastro de perfil do usuário entra na série certa só com formato, fabricação e cotas.
