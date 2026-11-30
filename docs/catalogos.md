@@ -52,7 +52,7 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 | `I-monossimetrico` | I soldado monossimétrico | `d`, `bf`, `tw`, `tfs`, `tfi` (mesas de mesma largura) ou `d`, `bfs`, `bfi`, `tw`, `tfs`, `tfi` (s = mesa superior, i = inferior) |
 | `I-inclinado` | I de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
 | `U-inclinado` | U de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
-| `L` | Cantoneira laminada | `b`, `t` (abas iguais) ou `a`, `b`, `t` |
+| `L` | Cantoneira laminada | `b`, `t` (abas iguais) ou `a`, `b`, `t`; opcionais `r1` (raio interno) e `r2` (raio das pontas) |
 | `redondo` | Barra redonda | `d` |
 | `chata` | Barra chata | `b` (largura), `t` |
 | `tubo-circular` | Tubo circular | `d`, `t` |
@@ -78,8 +78,14 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
 
 - **Formados a frio:** raio interno de dobra igual à espessura, e 1,5 vez a espessura acima de 6,3 mm, conforme a ABNT NBR 6355:2012, Anexo A. As larguras são as nominais da norma, medidas entre os cantos externos das dobras.
 - **Tubos quadrados e retangulares:** raio externo dos cantos igual a 2t (adotado; os catálogos não informam).
-- **Perfis U e I padrão americano (ArcelorMittal):** o catálogo só traz altura, largura da mesa e espessura da alma. A espessura média da mesa confere com a ABNT NBR 15980:2011 (Tabelas A.2 e A.3) e com a ASTM A6. Única diferença: no U de 8 pol. a NBR dá 9,50 mm e a ASTM 9,91 mm; os dois catálogos usam 9,50, como está na norma brasileira (a massa calculada fica cerca de 3 % abaixo da impressa).
-- **Cantoneiras, U e I laminados:** sem raios de laminação. A NBR 15980 também não os informa.
+- **Perfis U e I padrão americano (ArcelorMittal):** o catálogo só traz altura, largura da mesa e espessura da alma. A espessura média da mesa confere com a ABNT NBR 15980:2011 (Tabelas A.2 e A.3) e com a ASTM A6. Única diferença: no U de 8 pol. a NBR dá 9,50 mm e a ASTM 9,91 mm; os dois catálogos usam 9,50, como está na norma brasileira (a massa tabelada corresponde aos 9,91 mm, por isso a calculada fica cerca de 1,8 % abaixo).
+- **Raios de laminação de cantoneiras, U e I:** nem os catálogos nem a NBR 15980 informam os raios. As cotas `r1` e `r2` cadastradas são **raios equivalentes, calibrados pela massa tabelada**, não raios de fábrica:
+  - um `r1` por largura de aba (cantoneiras) ou por altura (U e I), em passos de 0,5 mm, o que melhor fecha a massa de todas as bitolas do grupo;
+  - `r2 = r1/2` por hipótese, limitado à espessura da aba (cantoneiras) ou a 0,8 da espessura da ponta da mesa (U e I);
+  - a massa calculada fecha com a tabelada dentro de 1,3 % nas cantoneiras e de 1 % nos U e I (antes ficava até 3 % abaixo);
+  - nas cantoneiras em polegadas a diferença é pequena e próxima do arredondamento da massa, então o raio varia de um grupo a outro (de 0 a 11 mm);
+  - no U de 8 pol. o `r1` (9 mm) foi interpolado entre as alturas vizinhas, porque a massa tabelada não corresponde ao tf de 9,50 mm;
+  - a constante de torção J continua pela fórmula de parede fina, sem a contribuição das concordâncias.
 - **Terças Z e C da Meincol:** os enrijecedores vêm da tabela de furação do catálogo e foram adotados a 90°.
 
 ## Séries CS, CVS e VS da NBR 5884

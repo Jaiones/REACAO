@@ -126,14 +126,12 @@ public class ProfileCatalogTests
     // Massas (kg/m) e áreas (cm²) impressas nos catálogos, contra o valor calculado pelas cotas.
     // Tolerância por família, com o motivo; "low" e "high" são os desvios aceitos (calculado/catálogo − 1).
     [Theory]
-    // ArcelorMittal, Perfis: cantoneiras em polegadas batem com cantos vivos.
-    [InlineData("arcelormittal-perfis", "L (polegadas)", -0.025, 0.01)]
-    // Série métrica: a massa do catálogo inclui os raios de laminação, que o catálogo não informa.
-    [InlineData("arcelormittal-perfis", "L (métrica)", -0.025, 0.0)]
-    // U e I padrão americano: sem os raios de laminação a área calculada fica um pouco abaixo.
-    // No U de 8 pol. vale o tf = 9,50 mm da ABNT NBR 15980:2011 (Tabela A.2), não o 9,91 da ASTM A6.
-    [InlineData("arcelormittal-perfis", "U", -0.035, 0.0)]
-    [InlineData("arcelormittal-perfis", "I", -0.03, 0.0)]
+    // Cantoneiras, U e I laminados: com os raios equivalentes (um r1 por largura de aba ou por altura,
+    // calibrado pela massa tabelada; r2 = r1/2) a massa calculada fecha com a do catálogo ou da norma.
+    [InlineData("arcelormittal-perfis", "L (polegadas)", -0.013, 0.007)]
+    [InlineData("arcelormittal-perfis", "L (métrica)", -0.005, 0.012)]
+    [InlineData("arcelormittal-perfis", "U", -0.004, 0.003)]
+    [InlineData("arcelormittal-perfis", "I", -0.003, 0.004)]
     // ArcelorMittal Contagem: os pesos da tabela são nominais (largura da tira vezes a espessura).
     [InlineData("arcelormittal-tubos-dobrados", "Tubo redondo", -0.035, 0.025)]
     [InlineData("arcelormittal-tubos-dobrados", "Tubo quadrado", -0.15, 0.0)]
@@ -150,9 +148,9 @@ public class ProfileCatalogTests
     [InlineData("isoeste", "L dobrado", -0.05, 0.045)]
     [InlineData("isoeste", "U dobrado", -0.075, 0.04)]
     [InlineData("isoeste", "UE dobrado", -0.065, 0.015)]
-    // ABNT NBR 15980:2011, Tabelas A.2 e A.3: massa da norma; a norma não traz os raios de laminação.
-    [InlineData("abnt-nbr-15980", "U", -0.03, 0.0)]
-    [InlineData("abnt-nbr-15980", "I", -0.03, 0.0)]
+    // ABNT NBR 15980:2011, Tabelas A.2 e A.3: massa da norma, com os raios equivalentes.
+    [InlineData("abnt-nbr-15980", "U", -0.01, 0.007)]
+    [InlineData("abnt-nbr-15980", "I", -0.003, 0.004)]
     // voestalpine Meincol: áreas nominais do catálogo; enrijecedores adotados a 90°.
     [InlineData("meincol", "Z (ZAR 400)", -0.05, 0.05)]
     [InlineData("meincol", "Z (CIVIL 300)", -0.05, 0.05)]
@@ -171,6 +169,12 @@ public class ProfileCatalogTests
             var printed = reference[p.Designation];
             var calc = isArea ? p.Properties.Area * 1e4 : p.MassPerMeter;
             var dev = calc / printed - 1;
+            if (FlangeThicknessFromNbr.Contains(p.Designation))
+            {
+                Assert.InRange(dev, -0.02, 0);
+                checkedCount++;
+                continue;
+            }
             Assert.True(dev >= low - 1e-9 && dev <= high + 1e-9,
                 $"{p.Designation}: catálogo {printed}, calculado {calc:0.###} ({dev:P1}; aceito de {low:P1} a {high:P1}).");
             checkedCount++;
@@ -183,6 +187,15 @@ public class ProfileCatalogTests
     /// Valores impressos no catálogo que destoam da própria série (erro de impressão). O perfil
     /// continua cadastrado; só a conferência com o número impresso é pulada.
     /// </summary>
+    /// <summary>
+    /// U de 8 pol.: a mesa ficou com tf = 9,50 mm, da ABNT NBR 15980:2011 (Tabela A.2). A massa tabelada
+    /// corresponde aos 9,91 mm da ASTM A6, por isso a calculada fica até 2 % abaixo.
+    /// </summary>
+    private static readonly HashSet<string> FlangeThicknessFromNbr = new()
+    {
+        "U 203,20 x 17,10", "U 203,20 x 20,50", "U 203 x 17,1", "U 203 x 20,5",
+    };
+
     private static readonly HashSet<string> CatalogMisprints = new()
     {
         "L 152,40 x 15,87",        // 48,68 kg/m, igual à coluna vizinha de 8"

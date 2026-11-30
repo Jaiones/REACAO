@@ -20,7 +20,7 @@ public enum ProfileShape
     /// <summary>U de mesas inclinadas (padrão americano). Cotas: d, bf, tw, tf.</summary>
     TaperedFlangeChannel,
 
-    /// <summary>Cantoneira laminada. Cotas: b, t (abas iguais) ou a, b, t.</summary>
+    /// <summary>Cantoneira laminada. Cotas: b, t (abas iguais) ou a, b, t; opcionais r1 (raio interno) e r2 (raio das pontas).</summary>
     Angle,
 
     /// <summary>Barra redonda. Cota: d.</summary>
@@ -124,8 +124,8 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.TaperedFlangeI => new TaperedISection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
         ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
         ProfileShape.Angle => Dimensions.ContainsKey("a")
-            ? new AngleSection(M("a"), M("b"), M("t"), Designation)
-            : new AngleSection(M("b"), M("t"), Designation),
+            ? new AngleSection(M("a"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation)
+            : new AngleSection(M("b"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation),
         ProfileShape.RoundBar => new CircleSection(M("d"), Designation),
         ProfileShape.FlatBar => new RectangleSection(M("t"), M("b"), Designation), // largura na vertical
         ProfileShape.CircularTube => new CircularTubeSection(M("d"), M("t"), Designation),

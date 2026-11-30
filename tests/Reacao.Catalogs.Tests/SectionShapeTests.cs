@@ -125,6 +125,23 @@ public class SectionShapeTests
     }
 
     [Fact]
+    public void Cantoneira_com_raios_de_laminacao_area_pela_formula_fechada()
+    {
+        // Cada concordância de 90° de raio r acrescenta (reentrante) ou tira (ponta) r²·(1 − π/4):
+        // A = t·(a + b − t) + (1 − π/4)·(r1² − 2·r2²).
+        const double a = 0.100, b = 0.075, t = 0.008, r1 = 0.010, r2 = 0.005;
+        var sharp = new AngleSection(a, b, t).Properties;
+        var rolled = new AngleSection(a, b, t, r1, r2).Properties;
+
+        Near(t * (a + b - t), sharp.Area);
+        Near(t * (a + b - t) + (1 - Math.PI / 4) * (r1 * r1 - 2 * r2 * r2), rolled.Area, relative: 1e-6);
+        Near(sharp.Width, rolled.Width);
+        Near(sharp.Height, rolled.Height);
+        Assert.Throws<ArgumentException>(() => new AngleSection(a, b, t, r1, toeRadius: 0.009));
+        Assert.Throws<ArgumentException>(() => new AngleSection(0.03, 0.03, 0.005, rootRadius: 0.03));
+    }
+
+    [Fact]
     public void Perfil_I_monossimetrico_por_eixos_paralelos()
     {
         // Três retângulos e o teorema dos eixos paralelos (Gere, Mecânica dos Materiais, seção 12.5).

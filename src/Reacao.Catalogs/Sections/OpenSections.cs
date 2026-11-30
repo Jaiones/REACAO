@@ -161,20 +161,31 @@ public sealed class ChannelSection : SectionShapeBase
 /// </summary>
 public sealed class AngleSection : SectionShapeBase
 {
-    public AngleSection(double a, double b, double t, string? name = null) : base(name)
+    public AngleSection(double a, double b, double t, double rootRadius = 0, double toeRadius = 0, string? name = null) : base(name)
     {
         A = Positive(a, nameof(a));
         B = Positive(b, nameof(b));
         T = Positive(t, nameof(t));
+        if (rootRadius < 0 || toeRadius < 0) throw new ArgumentOutOfRangeException(nameof(rootRadius), "Os raios não podem ser negativos.");
+        RootRadius = rootRadius;
+        ToeRadius = toeRadius;
         Require(t < Math.Min(a, b), "A espessura deve ser menor que as abas.");
+        Require(toeRadius <= t, "O raio da ponta não pode passar da espessura.");
+        Require(rootRadius + toeRadius <= Math.Min(a, b) - t, "Os raios de laminação não cabem na aba.");
     }
 
     /// <summary>Cantoneira de abas iguais.</summary>
-    public AngleSection(double leg, double t, string? name = null) : this(leg, leg, t, name) { }
+    public AngleSection(double leg, double t, string? name = null) : this(leg, leg, t, 0, 0, name) { }
 
     public double A { get; }
     public double B { get; }
     public double T { get; }
+
+    /// <summary>Raio de laminação interno, na concordância entre as abas.</summary>
+    public double RootRadius { get; }
+
+    /// <summary>Raio de laminação da borda interna da ponta de cada aba.</summary>
+    public double ToeRadius { get; }
 
     protected override string DefaultName => $"L {F(A)} x {F(B)} x {F(T)}";
 
@@ -185,7 +196,7 @@ public sealed class AngleSection : SectionShapeBase
         var cw = T * T * T * (Math.Pow(A - T / 2, 3) + Math.Pow(B - T / 2, 3)) / 36;
         return new Outline().Add(new Corner[]
         {
-            new(0, 0), new(B, 0), new(B, T), new(T, T), new(T, A), new(0, A),
+            new(0, 0), new(B, 0), new(B, T, ToeRadius), new(T, T, RootRadius), new(T, A, ToeRadius), new(0, A),
         }).Build(j, cw, shearCenter: (T / 2, T / 2));
     }
 }

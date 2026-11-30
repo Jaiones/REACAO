@@ -27,7 +27,7 @@ Um catálogo só de cotas é pequeno, fácil de conferir contra o catálogo impr
 
 ## Limites desta versão
 
-- Cantoneiras laminadas e perfis U e I padrão americano sem raios de laminação (os catálogos não informam): a área calculada fica até 2,5 % abaixo da massa de catálogo. Com as cotas `r1` e `r2` no arquivo de dados, os raios passam a entrar.
+- Cantoneiras laminadas e perfis U e I padrão americano: os catálogos e a NBR 15980 não informam os raios de laminação. As cotas `r1` e `r2` do arquivo de dados são raios equivalentes, calibrados pela massa tabelada (ver `docs/catalogos.md`); a geometria continua sendo o único dado guardado e a massa calculada fecha com a tabelada.
 - J de parede fina subestima a torção dos perfis laminados de mesas inclinadas, porque não conta as junções alma-mesa.
 - Cw do I de mesas inclinadas e do U laminado usa a espessura média da mesa. Tubos retangulares não têm Cw.
 - Seções de parede fina ramificadas (I e T) usam fórmulas fechadas; não há ainda um solver setorial geral.

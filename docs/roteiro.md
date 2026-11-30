@@ -41,7 +41,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 ### Catálogo — pendências para as próximas versões
 
 - [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
-- [ ] Raios de laminação de cantoneiras, U e I (a NBR 15980 não informa)
+- [ ] Raios de laminação de fábrica para cantoneiras, U e I (hoje são raios equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
