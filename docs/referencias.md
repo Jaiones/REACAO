@@ -1,0 +1,37 @@
+# Referências técnicas
+
+Os livros e as normas **não ficam neste repositório** (ele é público e o material tem direitos autorais). Aqui ficam só as referências bibliográficas e onde cada assunto está, para orientar o desenvolvimento.
+
+Índice detalhado por capítulo e página: [Reação — Dossiê de Referência](https://claude.ai/artifact/Bw72iTUtmPZXTfyUa8NhLV) (privado do mantenedor).
+
+## Análise estrutural (núcleo do solver)
+
+| Obra | Capítulos mais usados | Módulo |
+| --- | --- | --- |
+| MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio. | 3 (idealização de barras), 4 (rigidez local e engastamento perfeito), 6 (método dos deslocamentos), 7 (articulações), apêndice A (sinais) | Motores de cálculo |
+| HIBBELER, R. C. *Análise das Estruturas*. 8ª ed. Pearson. | 14 (treliças pela rigidez), 15 (vigas), 16 (pórtico plano), 13 (seção variável) | Motores, benchmarks |
+| GERE, J. M. *Mecânica dos Materiais*. Thomson. | 9 (deflexões), 10 (hiperestáticas), 11 (colunas), 12 (propriedades de seções) | Benchmarks, seções |
+| TIMOSHENKO, S.; GOODIER, J. N. *Teoria da Elasticidade*. 3ª ed. | 2, 3, 7, 8 | Cascas e túnel (futuro) |
+| SILVA CASTILLO, C. *Eficacia del Software Educativo en el Análisis Estructural Clásico*. UNP, 2017. | 10 problemas resolvidos à mão e no Ftool | Benchmarks |
+
+## Aço
+
+| Obra | Capítulos mais usados | Módulo |
+| --- | --- | --- |
+| PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático*. 8ª ed. LTC (NBR 8800:2008). | 2 a 7 (tração, compressão, flexão, flexocompressão), 3, 4 e 9 (ligações), anexos (perfis) | Dimensionamento aço, Ligações |
+
+## Concreto (frente paralela)
+
+| Obra | Capítulos mais usados | Módulo |
+| --- | --- | --- |
+| MACGREGOR, J. G.; WIGHT, J. K. *Reinforced Concrete: Mechanics and Design*. 6ª ed. | 4–7 (flexão, cisalhamento, torção), 9 (ELS), 11–12 (pilares), 17 (bielas e tirantes) | Concreto |
+| HSU, T. T. C.; MO, Y. L. *Unified Theory of Concrete Structures*. Wiley. | 2–7 (modelos de treliça, cisalhamento, torção), 9 (MEF) | Concreto, não linear |
+| SILVA, R. C.; GIONGO, J. S. *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*. EESC-USP, 2000. | 2–6 | Concreto (regiões D) |
+
+## Softwares de referência
+
+React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3D, AltoQi Eberick, TQS, Ftool e LESM (PUC-Rio). Ver ADRs e o dossiê.
+
+## Normas (ABNT)
+
+NBR 6118, 6120, 6122, 6123, 7190, 8681, 8800, 9062, 14323, 14762, 15200 e 15421. As normas não são distribuídas; o código cita o item usado.
