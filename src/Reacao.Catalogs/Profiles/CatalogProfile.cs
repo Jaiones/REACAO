@@ -38,8 +38,14 @@ public enum ProfileShape
     /// <summary>Cantoneira formada a frio. Cotas: a, b, t, ri.</summary>
     ColdFormedAngle,
 
-    /// <summary>Z enrijecido formado a frio. Cotas: bw, bfs, bfi (abas superior e inferior), Ds, Di (enrijecedores), t, ri.</summary>
+    /// <summary>
+    /// Z enrijecido formado a frio. Cotas: bw, bf, D, t, ri (abas iguais) ou bw, bfs, bfi (abas superior
+    /// e inferior), Ds, Di (enrijecedores), t, ri. O ângulo do enrijecedor é da família (90° ou 45°).
+    /// </summary>
     ColdFormedLippedZ,
+
+    /// <summary>Cartola formada a frio. Cotas: bw, bf, D, t, ri.</summary>
+    ColdFormedHat,
 }
 
 /// <summary>
@@ -52,10 +58,11 @@ public sealed class CatalogProfile : ISectionShape
     public const double SteelDensity = 7850.0;
 
     private readonly double _slope;
+    private readonly double _lipAngle;
     private ISectionShape? _section;
 
     internal CatalogProfile(string designation, string family, ProfileShape shape,
-        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope)
+        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope, double lipAngle = 90)
     {
         Designation = designation;
         Family = family;
@@ -63,6 +70,7 @@ public sealed class CatalogProfile : ISectionShape
         Dimensions = dimensions;
         Alias = alias;
         _slope = slope;
+        _lipAngle = lipAngle;
     }
 
     /// <summary>Designação do catálogo. Ex.: "W 310 x 38,7", "L 50,80 x 6,35", "Tubo 100 x 50 x 2,00".</summary>
@@ -116,7 +124,10 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.ColdFormedChannel => new ColdFormedChannelSection(M("bw"), M("bf"), M("t"), M("ri"), Designation),
         ProfileShape.ColdFormedLippedChannel => new ColdFormedLippedChannelSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), Designation),
         ProfileShape.ColdFormedAngle => new ColdFormedAngleSection(M("a"), M("b"), M("t"), M("ri"), Designation),
-        ProfileShape.ColdFormedLippedZ => new ColdFormedLippedZSection(M("bw"), M("bfs"), M("bfi"), M("Ds"), M("Di"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedLippedZ => Dimensions.ContainsKey("bf")
+            ? new ColdFormedLippedZSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), _lipAngle, Designation)
+            : new ColdFormedLippedZSection(M("bw"), M("bfs"), M("bfi"), M("Ds"), M("Di"), M("t"), M("ri"), _lipAngle, Designation),
+        ProfileShape.ColdFormedHat => new ColdFormedHatSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), Designation),
         _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
     };
 

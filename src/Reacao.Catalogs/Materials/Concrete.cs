@@ -1,6 +1,6 @@
 namespace Reacao.Catalogs.Materials;
 
-/// <summary>Agregado graúdo, que define o parâmetro αE do módulo de elasticidade (ABNT NBR 6118, item 8.2.8).</summary>
+/// <summary>Agregado graúdo, que define o parâmetro αE do módulo de elasticidade (ABNT NBR 6118:2023, item 8.2.8).</summary>
 public enum AggregateType
 {
     /// <summary>Basalto e diabásio: αE = 1,2.</summary>
@@ -21,9 +21,9 @@ public enum AggregateType
 /// estimadas pela ABNT NBR 6118 na falta de ensaios. Tensões e módulos em kN/m²
 /// (1 MPa = 1000 kN/m²) e peso específico em kN/m³.
 /// <para>
-/// As expressões do módulo de elasticidade (item 8.2.8) são as mesmas nas edições de 2014 e 2023; a
-/// de 2023 só retirou a Tabela 8.1, que era a aplicação direta das fórmulas, e atualizou a norma de
-/// ensaio. Já a resistência à tração (item 8.2.5) mudou em 2023 para concretos acima de C50.
+/// Itens conferidos na edição de 2023: 8.2.2 (massa específica), 8.2.3 (dilatação térmica), 8.2.5
+/// (tração), 8.2.8 (módulo de elasticidade) e 8.2.9 (Poisson e módulo transversal). As expressões do
+/// módulo são as mesmas de 2014; a de tração mudou para concretos acima de C50.
 /// </para>
 /// </summary>
 public sealed record Concrete
@@ -64,7 +64,7 @@ public sealed record Concrete
     /// <summary>Resistência característica à compressão fck.</summary>
     public double Fck => FckMPa * MPa;
 
-    /// <summary>Parâmetro αE do agregado (NBR 6118, item 8.2.8).</summary>
+    /// <summary>Parâmetro αE do agregado (NBR 6118:2023, item 8.2.8).</summary>
     public double AlphaE => Aggregate switch
     {
         AggregateType.BasaltDiabase => 1.2,
@@ -75,36 +75,38 @@ public sealed record Concrete
     };
 
     /// <summary>
-    /// Módulo de elasticidade tangente inicial Eci (NBR 6118, item 8.2.8):
+    /// Módulo de elasticidade tangente inicial Eci (NBR 6118:2023, item 8.2.8):
     /// αE·5600·√fck para fck de 20 a 50 MPa e 21 500·αE·(fck/10 + 1,25)^(1/3) para fck de 55 a 90 MPa.
     /// </summary>
     public double InitialTangentModulus => MPa * (FckMPa <= 50
         ? AlphaE * 5600 * Math.Sqrt(FckMPa)
         : 21_500 * AlphaE * Math.Cbrt(FckMPa / 10 + 1.25));
 
-    /// <summary>Fator αi = 0,8 + 0,2·fck/80, limitado a 1,0 (NBR 6118, item 8.2.8).</summary>
+    /// <summary>Fator αi = 0,8 + 0,2·fck/80, limitado a 1,0 (NBR 6118:2023, item 8.2.8).</summary>
     public double AlphaI => Math.Min(1.0, 0.8 + 0.2 * FckMPa / 80);
 
-    /// <summary>Módulo de elasticidade secante Ecs = αi·Eci (NBR 6118, item 8.2.8). É o usado na análise elástica.</summary>
+    /// <summary>Módulo de elasticidade secante Ecs = αi·Eci (NBR 6118:2023, item 8.2.8). É o usado na análise elástica.</summary>
     public double SecantModulus => AlphaI * InitialTangentModulus;
 
-    /// <summary>Coeficiente de Poisson ν = 0,2 (NBR 6118, item 8.2.9).</summary>
+    /// <summary>Coeficiente de Poisson ν = 0,2 (NBR 6118:2023, item 8.2.9).</summary>
     public double PoissonRatio => 0.2;
 
-    /// <summary>Módulo de elasticidade transversal Gc = Ecs/2,4 (NBR 6118, item 8.2.9).</summary>
+    /// <summary>Módulo de elasticidade transversal Gc = Ecs/2,4 (NBR 6118:2023, item 8.2.9).</summary>
     public double ShearModulus => SecantModulus / 2.4;
 
     /// <summary>
-    /// Resistência média à tração fct,m = 0,3·fck^(2/3), para concretos até C50 (NBR 6118, item 8.2.5).
-    /// Nulo de C55 a C90: a expressão desse grupo foi alterada na edição de 2023 e ainda não foi
-    /// conferida no texto da norma.
+    /// Resistência média à tração fct,m (NBR 6118:2023, item 8.2.5): 0,3·fck^(2/3) para fck até 50 MPa
+    /// e 2,12·ln[1 + 0,1·(fck + 8)] acima disso. A edição de 2014 usava 2,12·ln(1 + 0,11·fck) no
+    /// segundo grupo.
     /// </summary>
-    public double? MeanTensileStrength => FckMPa <= 50 ? MPa * 0.3 * Math.Pow(FckMPa, 2.0 / 3) : null;
+    public double MeanTensileStrength => MPa * (FckMPa <= 50
+        ? 0.3 * Math.Pow(FckMPa, 2.0 / 3)
+        : 2.12 * Math.Log(1 + 0.1 * (FckMPa + 8)));
 
-    /// <summary>Coeficiente de dilatação térmica, 10⁻⁵ por °C (NBR 6118, item 8.2.3).</summary>
+    /// <summary>Coeficiente de dilatação térmica, 10⁻⁵ por °C (NBR 6118:2023, item 8.2.3).</summary>
     public double ThermalExpansion => 1e-5;
 
-    /// <summary>Peso específico: 25 kN/m³ para concreto armado e 24 kN/m³ para concreto simples (NBR 6118, item 8.2.2).</summary>
+    /// <summary>Peso específico: 25 kN/m³ para concreto armado e 24 kN/m³ para concreto simples (NBR 6118:2023, item 8.2.2).</summary>
     public double UnitWeight => IsReinforced ? 25.0 : 24.0;
 
     public override string ToString() => Name;

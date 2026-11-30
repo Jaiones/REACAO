@@ -53,3 +53,5 @@ React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3
 ## Normas (ABNT)
 
 NBR 6118, 6120, 6122, 6123, 7190, 8681, 8800, 9062, 14323, 14762, 15200 e 15421. As normas não são distribuídas; o código cita o item usado.
+
+Edições conferidas no catálogo de seções e materiais: NBR 6118:2023, NBR 8800:2024, NBR 6355:2012, NBR 15980:2011, NBR 5884:2005 e NBR 7007:2002. Das normas só entram no repositório as cotas das séries padronizadas e uma amostra de valores para conferência, nunca o texto.

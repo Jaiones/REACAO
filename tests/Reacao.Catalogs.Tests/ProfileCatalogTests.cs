@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(7, ProfileCatalogs.All.Count);
+        Assert.Equal(10, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -87,8 +87,8 @@ public class ProfileCatalogTests
         Assert.Equal(ProfileShape.TaperedFlangeChannel, ProfileCatalogs.ArcelorMittalRolled.Find("U 152,40 x 12,20").Shape);
         Assert.Equal(ProfileShape.RoundBar, ProfileCatalogs.ArcelorMittalBars.Find("Redondo 25,40").Shape);
 
-        // O mesmo U dobrado existe em dois fabricantes.
-        Assert.Equal(2, ProfileCatalogs.FindAll("U 100 x 40 x 2,00").Count);
+        // O mesmo U dobrado existe em dois fabricantes e na série da NBR 6355.
+        Assert.Equal(3, ProfileCatalogs.FindAll("U 100 x 40 x 2,00").Count);
         Assert.Empty(ProfileCatalogs.FindAll("IPE 200"));
         Assert.False(ProfileCatalogs.Gerdau.TryFind("", out _));
         Assert.Throws<KeyNotFoundException>(() => ProfileCatalogs.Gerdau.Find("W 999 x 1"));
@@ -149,6 +149,9 @@ public class ProfileCatalogTests
     [InlineData("isoeste", "L dobrado", -0.05, 0.045)]
     [InlineData("isoeste", "U dobrado", -0.075, 0.04)]
     [InlineData("isoeste", "UE dobrado", -0.065, 0.015)]
+    // ABNT NBR 15980:2011, Tabelas A.2 e A.3: massa da norma; a norma não traz os raios de laminação.
+    [InlineData("abnt-nbr-15980", "U", -0.03, 0.0)]
+    [InlineData("abnt-nbr-15980", "I", -0.03, 0.0)]
     // voestalpine Meincol: áreas nominais do catálogo; enrijecedores adotados a 90°.
     [InlineData("meincol", "Z (ZAR 400)", -0.05, 0.05)]
     [InlineData("meincol", "Z (CIVIL 300)", -0.05, 0.05)]
@@ -192,6 +195,26 @@ public class ProfileCatalogTests
     };
 
     [Fact]
+    public void Perfis_soldados_da_NBR_5884_fecham_com_a_massa_da_designacao()
+    {
+        // ABNT NBR 5884:2005, Anexo B: a designação é a série, a altura em mm e a massa aproximada
+        // em kg/m. Séries: CS (d/bf = 1), CVS (1 < d/bf ≤ 1,5) e VS (1,5 < d/bf ≤ 4).
+        var catalog = ProfileCatalogs.Nbr5884;
+        Assert.Equal(142, catalog.Profiles.Count);
+        foreach (var p in catalog.Profiles)
+        {
+            var parts = p.Designation.Split(' ');
+            Assert.Equal(double.Parse(parts[1]), p["d"]);
+            Assert.True(Math.Abs(p.MassPerMeter - double.Parse(parts[3])) <= 0.5, p.Designation);
+            var ratio = p["d"] / p["bf"];
+            Assert.True(parts[0] switch { "CS" => ratio == 1, "CVS" => ratio > 1 && ratio <= 1.5, _ => ratio > 1.5 && ratio <= 4 }, p.Designation);
+            Assert.True(p["tw"] <= p["tf"], p.Designation);
+            // Seção soldada: A = 2·bf·tf + (d − 2·tf)·tw, exata.
+            Check.Near((2 * p["bf"] * p["tf"] + (p["d"] - 2 * p["tf"]) * p["tw"]) * 1e-6, p.Properties.Area);
+        }
+    }
+
+    [Fact]
     public void Formados_a_frio_area_do_contorno_igual_a_espessura_vezes_a_tira()
     {
         // Solução fechada: numa chapa dobrada de espessura constante, A = t · comprimento desenvolvido
@@ -205,7 +228,7 @@ public class ProfileCatalogTests
             Near(cf.DevelopedLength * Math.Pow(cf.T, 3) / 3, p.Properties.J);
             count++;
         }
-        Assert.Equal(48 + 52 + 317 + 140, count);
+        Assert.Equal(48 + 52 + 317 + 140 + 470, count);
     }
 
     [Fact]
@@ -257,6 +280,9 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.ArcelorMittalBars ? "arcelormittal-barras"
         : c == ProfileCatalogs.ArcelorMittalTubesAndColdFormed ? "arcelormittal-tubos-dobrados"
         : c == ProfileCatalogs.ArcelorMittalSpiralTubes ? "arcelormittal-tubos-helicoidais"
+        : c == ProfileCatalogs.Nbr15980 ? "abnt-nbr-15980"
+        : c == ProfileCatalogs.Nbr5884 ? "abnt-nbr-5884"
+        : c == ProfileCatalogs.Nbr6355 ? "abnt-nbr-6355"
         : c == ProfileCatalogs.Meincol ? "meincol"
         : "isoeste";
 

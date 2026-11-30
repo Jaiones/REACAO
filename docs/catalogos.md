@@ -13,6 +13,9 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `arcelormittal-tubos-helicoidais.json` | ArcelorMittal Projects: tubos com solda helicoidal de 660 a 2845 mm | 121 |
 | `isoeste.json` | Isoeste: U, U enrijecido e cantoneiras formados a frio | 317 |
 | `meincol.json` | voestalpine Meincol (Metsec): terças Z e C enrijecidas | 140 |
+| `abnt-nbr-6355.json` | ABNT NBR 6355:2012: séries comerciais de formados a frio (L, U, Ue, Z90, Z45, cartola e zincados) | 470 |
+| `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
+| `abnt-nbr-5884.json` | ABNT NBR 5884:2005: perfis I soldados CS, CVS e VS (parcial) | 142 |
 
 ## Formato do arquivo
 
@@ -55,7 +58,8 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 | `U-dobrado` | U simples formado a frio | `bw`, `bf`, `t`, `ri` (raio interno de dobra) |
 | `UE-dobrado` | U enrijecido formado a frio | `bw`, `bf`, `D`, `t`, `ri` |
 | `L-dobrado` | Cantoneira formada a frio | `a`, `b`, `t`, `ri` |
-| `ZE-dobrado` | Z enrijecido formado a frio, abas e enrijecedores podem ser desiguais | `bw`, `bfs`, `bfi` (abas superior e inferior), `Ds`, `Di` (enrijecedores a 90°), `t`, `ri` |
+| `ZE-dobrado` | Z enrijecido formado a frio | `bw`, `bf`, `D`, `t`, `ri`; ou, com abas e enrijecedores desiguais, `bw`, `bfs`, `bfi`, `Ds`, `Di`, `t`, `ri`. A chave `anguloEnrijecedor` da família dá o ângulo (90 ou 45) |
+| `cartola` | Cartola formada a frio | `bw`, `bf`, `D`, `t`, `ri` |
 
 Nas famílias de mesas inclinadas, a chave `inclinacao` da família define a inclinação da face interna das mesas (padrão 1:6).
 
@@ -70,15 +74,15 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
 
 ## Cotas que os catálogos não informam
 
-- **Formados a frio:** raio interno de dobra igual à espessura, e 1,5 vez a espessura acima de 6,35 mm (ABNT NBR 6355).
-- **Tubos quadrados e retangulares:** raio externo dos cantos igual a 2t.
-- **Perfis U e I padrão americano (ArcelorMittal):** o catálogo só traz altura, largura da mesa e espessura da alma. A espessura média da mesa é a da ASTM A6 (séries C e S), conferida nas tabelas de dimensões do AISC; falta conferir no texto da NBR 15980.
+- **Formados a frio:** raio interno de dobra igual à espessura, e 1,5 vez a espessura acima de 6,3 mm, conforme a ABNT NBR 6355:2012, Anexo A. As larguras são as nominais da norma, medidas entre os cantos externos das dobras.
+- **Tubos quadrados e retangulares:** raio externo dos cantos igual a 2t (adotado; os catálogos não informam).
+- **Perfis U e I padrão americano (ArcelorMittal):** o catálogo só traz altura, largura da mesa e espessura da alma. A espessura média da mesa confere com a ABNT NBR 15980:2011 (Tabelas A.2 e A.3) e com a ASTM A6. Única diferença: no U de 8 pol. a NBR dá 9,50 mm e a ASTM 9,91 mm; o catálogo ArcelorMittal usa 9,91 (fecha com a massa) e o catálogo da NBR usa 9,50, como está na norma.
+- **Cantoneiras, U e I laminados:** sem raios de laminação. A NBR 15980 também não os informa.
 - **Terças Z e C da Meincol:** os enrijecedores vêm da tabela de furação do catálogo e foram adotados a 90°.
-- **Cantoneiras, U e I laminados:** sem raios de laminação.
 
 ## O que ficou de fora
 
-- Perfis Z45 e Z90 da Isoeste: o catálogo só informa a alma e a espessura, sem a aba e o enrijecedor. O formato Z enrijecido já existe (terças da Meincol); falta a fonte das cotas e o enrijecedor a 45°.
-- Perfis soldados CS, CVS e VS (NBR 5884): o formato `I` já atende, mas falta uma tabela de cotas de fonte confiável.
-- Cartolas, cumeeiras e beirais da Isoeste; tubo oblongo; chapas; barras mola, trefiladas e descascadas.
+- Perfis Z45 e Z90 da Isoeste: o catálogo só informa a alma e a espessura. As séries Z90 e Z45 da NBR 6355 estão cadastradas.
+- Perfis soldados da NBR 5884: a cópia da norma é digitalizada e só 142 das cerca de 345 linhas das séries CS, CVS e VS foram lidas com segurança (cada linha aceita fechou com a área e a massa impressas). A série VSM (monossimétrica) ainda não tem formato.
+- Cumeeiras e beirais da Isoeste; tubo oblongo; chapas; barras mola, trefiladas e descascadas.
 - Os perfis W dos catálogos da ArcelorMittal e do catálogo "Vigas W" repetem as bitolas da Gerdau (mesma NBR 15980).

@@ -6,17 +6,16 @@ namespace Reacao.Catalogs.Tests;
 public class MaterialTests
 {
     [Theory]
-    // ABNT NBR 7007 pelos catálogos Gerdau (Barras e Perfis, 02/2014) e ArcelorMittal (Perfis e Barras, 2017);
-    // ABNT NBR 8800:2008, Anexo A (Pfeil e Pfeil, Estruturas de Aço, 8ª ed., Tabela A1.4, p. 309).
+    // ABNT NBR 8800:2024, Anexo A, Tabela A.1 (graus da NBR 7007); NBR 7007:2002, Tabela 2.
     [InlineData("MR250", 250, 400)]
     [InlineData("AR350", 350, 450)]
     [InlineData("AR350 COR", 350, 485)]
     [InlineData("AR415", 415, 520)]
-    // Gerdau, Tabela de Bitolas (rev. 11/2018), quadro de propriedades mecânicas.
+    // ABNT NBR 8800:2024, Anexo A, Tabela A.2 (A572 Grau 50 e A992); Gerdau, Tabela de Bitolas (A572 Grau 60).
     [InlineData("ASTM A572 Grau 50", 345, 450)]
     [InlineData("ASTM A572 Grau 60", 415, 520)]
     [InlineData("ASTM A992", 345, 450)]
-    // Pfeil e Pfeil, 8ª ed., seção 1.4.5: o MR250 corresponde ao ASTM A36.
+    // ABNT NBR 8800:2024, Anexo A, Tabela A.2.
     [InlineData("ASTM A36", 250, 400)]
     public void Acos_fy_e_fu(string name, double fyMPa, double fuMPa)
     {
@@ -30,7 +29,7 @@ public class MaterialTests
     [Fact]
     public void Aco_constantes_fisicas()
     {
-        // ABNT NBR 8800:2008, item 4.5.2.9; Pfeil e Pfeil, 8ª ed., Tabela A1.1.
+        // ABNT NBR 8800:2024, item 4.6.2.9.
         var steel = SteelGrades.A572Grade50;
 
         Near(200e6, steel.ElasticModulus);   // 200 000 MPa em kN/m²
@@ -81,10 +80,12 @@ public class MaterialTests
 
         Assert.Equal("C30", granite.Name);
         Near(30_000, granite.Fck);
-        Near(0.2, granite.PoissonRatio);                          // item 8.2.9
+        Near(0.2, granite.PoissonRatio);                          // NBR 6118:2023, item 8.2.9
         Near(granite.SecantModulus / 2.4, granite.ShearModulus);  // item 8.2.9
-        Near(0.3 * Math.Pow(30, 2.0 / 3) * 1000, granite.MeanTensileStrength!.Value);       // item 8.2.5, até C50
-        Assert.Null(Concrete.FromFck(70).MeanTensileStrength);   // expressão de C55 a C90 mudou em 2023; pendente
+        // NBR 6118:2023, item 8.2.5: até C50 e acima de C50 (expressão nova da edição de 2023).
+        Near(0.3 * Math.Pow(30, 2.0 / 3) * 1000, granite.MeanTensileStrength);
+        Near(2.12 * Math.Log(1 + 0.1 * (70 + 8)) * 1000, Concrete.FromFck(70).MeanTensileStrength);
+        Near(4.61, Concrete.FromFck(70).MeanTensileStrength / 1000, relative: 2e-3);
         Near(25, granite.UnitWeight);                             // item 8.2.2
         Near(24, Concrete.FromFck(30, reinforced: false).UnitWeight);
     }

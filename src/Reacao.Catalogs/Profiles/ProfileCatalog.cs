@@ -90,6 +90,7 @@ public sealed partial class ProfileCatalog
             var shape = ParseShape(f.GetProperty("formato").GetString()!);
             var names = f.GetProperty("cotas").EnumerateArray().Select(e => e.GetString()!).ToArray();
             var slope = f.TryGetProperty("inclinacao", out var s) ? s.GetDouble() : TaperedISection.StandardSlope;
+            var lipAngle = f.TryGetProperty("anguloEnrijecedor", out var la) ? la.GetDouble() : 90;
             var profiles = new List<CatalogProfile>();
             foreach (var row in f.GetProperty("perfis").EnumerateArray())
             {
@@ -100,7 +101,7 @@ public sealed partial class ProfileCatalog
                 var dims = new Dictionary<string, double>(names.Length);
                 for (var i = 0; i < names.Length; i++) dims[names[i]] = row[i + 1].GetDouble();
                 var alias = n > names.Length + 1 ? row[names.Length + 1].GetString() : null;
-                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope));
+                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope, lipAngle));
             }
 
             families.Add(new ProfileFamily(
@@ -142,6 +143,7 @@ public sealed partial class ProfileCatalog
         "UE-dobrado" => ProfileShape.ColdFormedLippedChannel,
         "L-dobrado" => ProfileShape.ColdFormedAngle,
         "ZE-dobrado" => ProfileShape.ColdFormedLippedZ,
+        "cartola" => ProfileShape.ColdFormedHat,
         _ => throw new InvalidDataException($"Formato de perfil desconhecido: \"{formato}\"."),
     };
 }
@@ -156,6 +158,9 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> SpiralLazy = new(() => ProfileCatalog.LoadEmbedded("arcelormittal-tubos-helicoidais.json"));
     private static readonly Lazy<ProfileCatalog> IsoesteLazy = new(() => ProfileCatalog.LoadEmbedded("isoeste.json"));
     private static readonly Lazy<ProfileCatalog> MeincolLazy = new(() => ProfileCatalog.LoadEmbedded("meincol.json"));
+    private static readonly Lazy<ProfileCatalog> Nbr6355Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-6355.json"));
+    private static readonly Lazy<ProfileCatalog> Nbr15980Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-15980.json"));
+    private static readonly Lazy<ProfileCatalog> Nbr5884Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-5884.json"));
 
     /// <summary>Gerdau: perfis laminados W e HP (tabela de bitolas, revisão 11/2018).</summary>
     public static ProfileCatalog Gerdau => GerdauLazy.Value;
@@ -178,10 +183,19 @@ public static class ProfileCatalogs
     /// <summary>voestalpine Meincol (Metsec): terças Z e C enrijecidas formadas a frio.</summary>
     public static ProfileCatalog Meincol => MeincolLazy.Value;
 
+    /// <summary>ABNT NBR 6355:2012: séries comerciais de perfis formados a frio (L, U, Ue, Z90, Z45 e cartola).</summary>
+    public static ProfileCatalog Nbr6355 => Nbr6355Lazy.Value;
+
+    /// <summary>ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas (Tabelas A.2 e A.3).</summary>
+    public static ProfileCatalog Nbr15980 => Nbr15980Lazy.Value;
+
+    /// <summary>ABNT NBR 5884:2005: perfis I soldados das séries CS, CVS e VS (parcial).</summary>
+    public static ProfileCatalog Nbr5884 => Nbr5884Lazy.Value;
+
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, Nbr6355, Nbr15980, Nbr5884,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>

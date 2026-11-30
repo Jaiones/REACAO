@@ -33,14 +33,17 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | Perfis T, U e cantoneiras | Gere, seções 12.3, 12.5 e 12.7 | Centroide, inércias, produto de inércia, linha neutra plástica |
 | Perfis de mesas inclinadas | Solução fechada | Área independente da inclinação; inclinação nula recai no perfil de mesas paralelas |
 | Centro de cisalhamento e Cw do U e do Z | Fórmulas fechadas de parede fina contra a integração da área setorial | e, Cw |
-| Formados a frio | Solução fechada: A = t × comprimento desenvolvido | Contorno com dobras dos 557 perfis U, UE, L e Z cadastrados |
+| Formados a frio | Solução fechada: A = t × comprimento desenvolvido | Contorno com dobras dos 1.027 perfis formados a frio cadastrados |
 | 107 bitolas W e HP | Gerdau, Tabela de Bitolas, rev. 11/2018 | A, Ix, Iy, Wx, Wy, Zx, Zy, rx, ry, It, Cw e massa calculados pelas cotas contra a tabela (desvio máximo 0,6 %) |
 | Cantoneiras, U e I laminados | ArcelorMittal, catálogo Perfis | Massa calculada contra a de catálogo (até 2,5 % abaixo, por falta dos raios) |
 | Tubos e dobrados | ArcelorMittal Contagem; Isoeste; Meincol | Massa ou área calculada contra a de catálogo, com tolerância por família |
 | Z enrijecido | Solução fechada: A = t × comprimento desenvolvido; simetria de ponto | Contorno, centroide e centro de cisalhamento |
 | Tubos helicoidais | ArcelorMittal Projects, fórmula (D − e)·e·0,02466 | Massa calculada (desvio máximo 0,25 %) |
-| Aços estruturais | NBR 7007 pelos catálogos Gerdau (02/2014) e ArcelorMittal (2017); NBR 8800:2008, Anexo A; Pfeil, 8ª ed., Tabela A1.4, p. 309 | fy, fu, E, G, ν e peso específico |
-| Concreto C20 a C90 | NBR 6118:2014, item 8.2.8 e Tabela 8.1 (expressões mantidas na edição de 2023) | Eci, Ecs e αi; αE por agregado |
+| Séries da NBR 6355 | ABNT NBR 6355:2012, Anexo A, Tabelas A.1 a A.8 (amostra de 69 perfis no repositório; as 470 linhas conferidas fora dele) | A, Ix, Iy, I1, I2, ângulo principal, It, Cw, Xg e x0; Cw dentro de 0,05 % |
+| U e I da NBR 15980 | ABNT NBR 15980:2011, Tabelas A.2 e A.3 | Massa calculada contra a da norma (até 3 % abaixo, sem os raios) |
+| Soldados da NBR 5884 | ABNT NBR 5884:2005, Anexo B | Massa da designação e regra d/bf de cada série |
+| Aços estruturais | ABNT NBR 8800:2024, item 4.6.2.9 e Anexo A, Tabelas A.1 e A.2; NBR 7007:2002, Tabela 2 | fy, fu, E, G, ν e peso específico |
+| Concreto C20 a C90 | ABNT NBR 6118:2023, itens 8.2.2, 8.2.5, 8.2.8 e 8.2.9; valores da Tabela 8.1 da edição de 2014 | Eci, Ecs, αi, αE por agregado, fct,m, Gc e peso específico |
 | Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com I calculado pelas cotas do perfil |
 
 ## Próximos benchmarks

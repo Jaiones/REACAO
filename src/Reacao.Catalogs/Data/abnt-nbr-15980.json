@@ -1,0 +1,34 @@
+{
+  "catalogo": "ABNT NBR 15980:2011 — Perfis laminados U e I (padrão americano)",
+  "fabricante": "ABNT",
+  "fonte": "ABNT NBR 15980:2011, Perfis laminados de aço para uso estrutural — Dimensões e tolerâncias, Anexo A, Tabelas A.2 e A.3.",
+  "unidade": "mm",
+  "familias": [
+    {"familia": "U", "descricao": "Perfil U laminado de abas inclinadas", "formato": "U-inclinado", "norma": "ABNT NBR 15980:2011, Tabela A.2", "cotas": ["d", "bf", "tw", "tf"], "inclinacao": 0.1667, "observacao": "Cotas d, tw, bf e tf da tabela da norma; tf é a espessura média da aba. A norma não traz os raios de laminação. Inclinação da face interna das abas adotada em 1:6 (padrão americano).", "perfis": [
+      ["U 76 x 6,1", 76.2, 35.81, 4.32, 6.93, "U 3\" x 1ª alma"],
+      ["U 76 x 7,4", 76.2, 38.05, 6.55, 6.93, "U 3\" x 2ª alma"],
+      ["U 102 x 8,0", 101.6, 40.23, 4.57, 7.52, "U 4\" x 1ª alma"],
+      ["U 102 x 9,3", 101.6, 41.83, 6.27, 7.52, "U 4\" x 2ª alma"],
+      ["U 102 x 10,8", 101.6, 43.71, 8.2, 7.52, "U 4\" x 3ª alma"],
+      ["U 152 x 12,2", 152.4, 48.77, 5.08, 8.71, "U 6\" x 1ª alma"],
+      ["U 152 x 15,6", 152.4, 51.66, 7.98, 8.71, "U 6\" x 2ª alma"],
+      ["U 152 x 19,4", 152.4, 54.79, 11.1, 8.71, "U 6\" x 3ª alma"],
+      ["U 203 x 17,1", 203.2, 57.4, 5.59, 9.5, "U 8\" x 1ª alma"],
+      ["U 203 x 20,5", 203.2, 59.51, 7.7, 9.5, "U 8\" x 2ª alma"],
+      ["U 254 x 22,8", 254.0, 66.04, 6.1, 11.1, "U 10\" x 1ª alma"],
+      ["U 254 x 29,8", 254.0, 69.57, 9.63, 11.1, "U 10\" x 2ª alma"]
+    ]},
+    {"familia": "I", "descricao": "Perfil I laminado de mesas inclinadas", "formato": "I-inclinado", "norma": "ABNT NBR 15980:2011, Tabela A.3", "cotas": ["d", "bf", "tw", "tf"], "inclinacao": 0.1667, "observacao": "Cotas d, tw, bf e tf da tabela da norma; tf é a espessura média da aba. A norma não traz os raios de laminação. Inclinação da face interna das abas adotada em 1:6 (padrão americano).", "perfis": [
+      ["I 76 x 8,5", 76.2, 59.18, 4.32, 6.6, "I 3\" x 1ª alma"],
+      ["I 76 x 9,7", 76.2, 61.24, 6.38, 6.6, "I 3\" x 2ª alma"],
+      ["I 102 x 11,5", 101.6, 67.6, 4.9, 7.44, "I 4\" x 1ª alma"],
+      ["I 102 x 12,7", 101.6, 69.2, 6.43, 7.44, "I 4\" x 2ª alma"],
+      ["I 102 x 14,1", 101.6, 71.02, 8.28, 7.44, "I 4\" x 3ª alma"],
+      ["I 127 x 14,9", 127.0, 76.3, 5.44, 8.28, "I 5\" x 1ª alma"],
+      ["I 127 x 18,2", 127.0, 79.7, 8.81, 8.28, "I 5\" x 2ª alma"],
+      ["I 152 x 18,6", 152.4, 84.63, 5.89, 9.12, "I 6\" x 1ª alma"],
+      ["I 152 x 22,0", 152.4, 87.5, 8.71, 9.12, "I 6\" x 2ª alma"],
+      ["I 152 x 25,7", 152.4, 90.55, 11.81, 9.12, "I 6\" x 3ª alma"]
+    ]}
+  ]
+}
