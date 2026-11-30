@@ -198,16 +198,21 @@ public class ProfileCatalogTests
     public void Perfis_soldados_da_NBR_5884_fecham_com_a_massa_da_designacao()
     {
         // ABNT NBR 5884:2005, Anexo B: a designação é a série, a altura em mm e a massa aproximada
-        // em kg/m. Séries: CS (d/bf = 1), CVS (1 < d/bf ≤ 1,5) e VS (1,5 < d/bf ≤ 4).
+        // em kg/m. Séries: CS (d/bf = 1), CVS (1 < d/bf ≤ 1,5) e VS (até d/bf = 4;
+        // o VS 150 fica em d/bf = 1,5, com as mesmas chapas do CVS 150 x 15). O sufixo A separa duas
+        // composições de mesma altura e mesma massa arredondada.
         var catalog = ProfileCatalogs.Nbr5884;
-        Assert.Equal(142, catalog.Profiles.Count);
+        Assert.Equal(453, catalog.Profiles.Count);
+        Assert.Equal(144, catalog.Family("CS").Profiles.Count);
+        Assert.Equal(135, catalog.Family("CVS").Profiles.Count);
+        Assert.Equal(174, catalog.Family("VS").Profiles.Count);
         foreach (var p in catalog.Profiles)
         {
             var parts = p.Designation.Split(' ');
             Assert.Equal(double.Parse(parts[1]), p["d"]);
-            Assert.True(Math.Abs(p.MassPerMeter - double.Parse(parts[3])) <= 0.5, p.Designation);
+            Assert.True(Math.Abs(p.MassPerMeter - double.Parse(parts[3].TrimEnd('A'))) <= 0.55, p.Designation);
             var ratio = p["d"] / p["bf"];
-            Assert.True(parts[0] switch { "CS" => ratio == 1, "CVS" => ratio > 1 && ratio <= 1.5, _ => ratio > 1.5 && ratio <= 4 }, p.Designation);
+            Assert.True(parts[0] switch { "CS" => ratio == 1, "CVS" => ratio > 1 && ratio <= 1.5, _ => ratio >= 1.5 && ratio <= 4 }, p.Designation);
             Assert.True(p["tw"] <= p["tf"], p.Designation);
             // Seção soldada: A = 2·bf·tf + (d − 2·tf)·tw, exata.
             Check.Near((2 * p["bf"] * p["tf"] + (p["d"] - 2 * p["tf"]) * p["tw"]) * 1e-6, p.Properties.Area);

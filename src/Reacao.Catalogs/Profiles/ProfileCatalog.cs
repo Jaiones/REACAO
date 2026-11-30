@@ -189,7 +189,7 @@ public static class ProfileCatalogs
     /// <summary>ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas (Tabelas A.2 e A.3).</summary>
     public static ProfileCatalog Nbr15980 => Nbr15980Lazy.Value;
 
-    /// <summary>ABNT NBR 5884:2005: perfis I soldados das séries CS, CVS e VS (parcial).</summary>
+    /// <summary>ABNT NBR 5884:2005: perfis I soldados das séries CS, CVS e VS (Anexo B).</summary>
     public static ProfileCatalog Nbr5884 => Nbr5884Lazy.Value;
 
     /// <summary>Todos os catálogos embutidos.</summary>

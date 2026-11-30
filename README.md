@@ -17,7 +17,7 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Deslocamentos, reações, esforços de extremidade e diagramas N, V e M.
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
-- Catálogo de seções e materiais: seções paramétricas (cheias, tubos, laminadas e formadas a frio), 2.176 perfis (Gerdau, ArcelorMittal, Isoeste, Meincol e séries das NBR 6355, 15980 e 5884) cadastrados só por formato e cotas, com todas as propriedades calculadas; aços estruturais e concretos C20 a C90.
+- Catálogo de seções e materiais: seções paramétricas (cheias, tubos, laminadas e formadas a frio), 2.487 perfis (Gerdau, ArcelorMittal, Isoeste, Meincol e séries das NBR 6355, 15980 e 5884) cadastrados só por formato e cotas, com todas as propriedades calculadas; aços estruturais e concretos C20 a C90.
 
 O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
 
@@ -61,7 +61,7 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
-**Status:** v0.1 (Core) under construction: plane frame/truss model, end releases, fixed and spring supports, nodal, distributed, point and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/V/M diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes; 2,176 profiles (Gerdau, ArcelorMittal, Isoeste, Meincol and the NBR 6355, 15980 and 5884 series) stored as shape and dimensions only, with every property computed; structural steels and C20–C90 concretes).
+**Status:** v0.1 (Core) under construction: plane frame/truss model, end releases, fixed and spring supports, nodal, distributed, point and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/V/M diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes; 2,487 profiles (Gerdau, ArcelorMittal, Isoeste, Meincol and the NBR 6355, 15980 and 5884 series) stored as shape and dimensions only, with every property computed; structural steels and C20–C90 concretes).
 
 **Build:** `dotnet build` and `dotnet test` (.NET 8 SDK).
 

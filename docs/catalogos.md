@@ -15,7 +15,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `meincol.json` | voestalpine Meincol (Metsec): terças Z e C enrijecidas | 140 |
 | `abnt-nbr-6355.json` | ABNT NBR 6355:2012: séries comerciais de formados a frio (L, U, Ue, Z90, Z45, cartola e zincados) | 470 |
 | `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
-| `abnt-nbr-5884.json` | ABNT NBR 5884:2005: perfis I soldados CS, CVS e VS (parcial) | 142 |
+| `abnt-nbr-5884.json` | ABNT NBR 5884:2005: perfis I soldados CS, CVS e VS | 453 |
 
 ## Formato do arquivo
 
@@ -80,9 +80,14 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
 - **Cantoneiras, U e I laminados:** sem raios de laminação. A NBR 15980 também não os informa.
 - **Terças Z e C da Meincol:** os enrijecedores vêm da tabela de furação do catálogo e foram adotados a 90°.
 
+## Séries CS, CVS e VS da NBR 5884
+
+A cópia da norma é digitalizada: 142 linhas do Anexo B foram lidas direto dela (cada uma fechou com a área e a massa impressas). As demais vieram do banco de seções da Dlubal (séries CS, CVS e VS | NBR 5884) e todas as 453 fecham com a massa da designação (desvio máximo 0,52 kg/m); 140 das 142 linhas lidas da norma coincidem cota a cota com a Dlubal. Três correções em relação ao banco da Dlubal, todas pela massa da designação: VS 450 x 51 com d = 450 (lá 400), VS 900 x 142 com tf = 16 (lá 6) e a designação VS 650 x 144 como na norma (lá 143). A chapa de 4,75 mm aparece lá como 4,8. Só séries de norma brasileira foram aproveitadas daquele banco.
+
 ## O que ficou de fora
 
 - Perfis Z45 e Z90 da Isoeste: o catálogo só informa a alma e a espessura. As séries Z90 e Z45 da NBR 6355 estão cadastradas.
-- Perfis soldados da NBR 5884: a cópia da norma é digitalizada e só 142 das cerca de 345 linhas das séries CS, CVS e VS foram lidas com segurança (cada linha aceita fechou com a área e a massa impressas). A série VSM (monossimétrica) ainda não tem formato.
+- Série VSM (monossimétrica) da NBR 5884: ainda não tem formato.
+- Perfis eletrossoldados CE, CVE e VE da NBR 15279: a norma consta como cancelada no catálogo da ABNT e não está na pasta de normas; as cotas não foram cadastradas.
 - Cumeeiras e beirais da Isoeste; tubo oblongo; chapas; barras mola, trefiladas e descascadas.
 - Os perfis W dos catálogos da ArcelorMittal e do catálogo "Vigas W" repetem as bitolas da Gerdau (mesma NBR 15980).

@@ -32,7 +32,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Solver linear de pórtico plano e treliça (rigidez direta)
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 2.176 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol e as séries das NBR 6355, 15980 e 5884), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 2.487 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol e as séries das NBR 6355, 15980 e 5884), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
 - [ ] Pórtico espacial 3D e treliça espacial
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
@@ -40,7 +40,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 ### Catálogo — pendências para as próximas versões
 
-- [ ] Completar as séries CS, CVS e VS da NBR 5884 (faltam cerca de 200 linhas; a cópia digitalizada não permitiu leitura segura) e criar o formato da série VSM
+- [ ] Formato da série VSM (monossimétrica) da NBR 5884; conferir as séries com a edição 2013 da norma
+- [ ] Decidir se os eletrossoldados CE, CVE e VE da NBR 15279 (norma cancelada) entram no catálogo
 - [ ] Raios de laminação de cantoneiras, U e I (a NBR 15980 não informa)
 - [ ] NBR 7007:2022: conferir o fy do AR 350 (a NBR 8800:2024 mantém 350 MPa)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)

@@ -41,7 +41,7 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | Tubos helicoidais | ArcelorMittal Projects, fórmula (D − e)·e·0,02466 | Massa calculada (desvio máximo 0,25 %) |
 | Séries da NBR 6355 | ABNT NBR 6355:2012, Anexo A, Tabelas A.1 a A.8 (amostra de 69 perfis no repositório; as 470 linhas conferidas fora dele) | A, Ix, Iy, I1, I2, ângulo principal, It, Cw, Xg e x0; Cw dentro de 0,05 % |
 | U e I da NBR 15980 | ABNT NBR 15980:2011, Tabelas A.2 e A.3 | Massa calculada contra a da norma (até 3 % abaixo, sem os raios) |
-| Soldados da NBR 5884 | ABNT NBR 5884:2005, Anexo B | Massa da designação e regra d/bf de cada série |
+| Soldados da NBR 5884 | ABNT NBR 5884:2005, Anexo B (453 perfis; linhas ilegíveis da cópia completadas pelo banco de seções da Dlubal) | Massa da designação (até 0,55 kg/m), regra d/bf de cada série e área exata |
 | Aços estruturais | ABNT NBR 8800:2024, item 4.6.2.9 e Anexo A, Tabelas A.1 e A.2; NBR 7007:2002, Tabela 2 | fy, fu, E, G, ν e peso específico |
 | Concreto C20 a C90 | ABNT NBR 6118:2023, itens 8.2.2, 8.2.5, 8.2.8 e 8.2.9; valores da Tabela 8.1 da edição de 2014 | Eci, Ecs, αi, αE por agregado, fct,m, Gc e peso específico |
 | Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com I calculado pelas cotas do perfil |
