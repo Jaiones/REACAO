@@ -203,7 +203,7 @@ public class ProfileCatalogTests
         // o VS 150 fica em d/bf = 1,5, com as mesmas chapas do CVS 150 x 15). Onde a norma repete a
         // designação em duas composições de chapas, o catálogo põe o sufixo A na segunda.
         var catalog = ProfileCatalogs.Nbr5884;
-        Assert.Equal(505, catalog.Profiles.Count);
+        Assert.Equal(508, catalog.Profiles.Count);
         Assert.Equal(144, catalog.Family("CS").Profiles.Count);
         Assert.Equal(135, catalog.Family("CVS").Profiles.Count);
         Assert.Equal(174, catalog.Family("VS").Profiles.Count);
@@ -219,6 +219,8 @@ public class ProfileCatalogTests
     [InlineData("VSM 150 x 16", 20.8, 69.9, 825, 120, 103, 118, 6018)]
     [InlineData("VSM 200 x 18", 23.2, 93.7, 1577, 120, 148, 168, 10969)]
     [InlineData("VSM 350 x 31", 39.6, 155.7, 8274, 446, 426, 531, 125257)]
+    // Mesma linha no catálogo FAM, Perfis Soldados (2015), série VSM: A = 62,5; d2 = 215; Ix = 21252.
+    [InlineData("VSM 450 x 49", 62.5, 214.9, 21252, 1168, 904, 989, 563707)]
     public void Perfis_monossimetricos_VSM_contra_a_tabela_da_norma(string name, double a, double d2, double ix, double iy, double wxs, double wxi, double cw)
     {
         var profile = ProfileCatalogs.Nbr5884.Find(name);
@@ -238,7 +240,7 @@ public class ProfileCatalogTests
     {
         // ABNT NBR 5884:2013, Tabela B.4: mesas de mesma largura, a inferior mais espessa, 1 < d/bf ≤ 4.
         var vsm = ProfileCatalogs.Nbr5884.Family("VSM").Profiles;
-        Assert.Equal(52, vsm.Count);
+        Assert.Equal(55, vsm.Count);
         foreach (var p in vsm)
         {
             var parts = p.Designation.Split(' ');

@@ -48,6 +48,9 @@ public static class SteelGrades
 {
     private const double MPa = SteelGrade.MPa;
 
+    /// <summary>ABNT NBR 7007 BR190 (baixa resistência): fy = 190 MPa, fu = 330 MPa.</summary>
+    public static SteelGrade BR190 { get; } = new("BR190", "ABNT NBR 7007", 190 * MPa, 330 * MPa);
+
     /// <summary>ABNT NBR 7007 MR250: fy = 250 MPa, fu = 400 MPa.</summary>
     public static SteelGrade MR250 { get; } = new("MR250", "ABNT NBR 7007", 250 * MPa, 400 * MPa);
 
@@ -74,7 +77,7 @@ public static class SteelGrades
 
     /// <summary>Todos os aços da biblioteca.</summary>
     public static IReadOnlyList<SteelGrade> All { get; } =
-        new[] { MR250, AR350, AR350COR, AR415, A36, A572Grade50, A572Grade60, A992 };
+        new[] { BR190, MR250, AR350, AR350COR, AR415, A36, A572Grade50, A572Grade60, A992 };
 
     /// <summary>Procura pelo nome, ignorando maiúsculas e espaços.</summary>
     public static SteelGrade? Find(string name)

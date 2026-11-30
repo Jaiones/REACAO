@@ -32,7 +32,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Solver linear de pórtico plano e treliça (rigidez direta)
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 2.580 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 2.583 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
 - [ ] Pórtico espacial 3D e treliça espacial
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)

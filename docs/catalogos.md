@@ -15,7 +15,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `meincol.json` | voestalpine Meincol (Metsec): terças Z e C enrijecidas | 140 |
 | `abnt-nbr-6355.json` | ABNT NBR 6355:2012: séries comerciais de formados a frio (L, U, Ue, Z90, Z45, cartola e zincados) | 470 |
 | `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
-| `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS, VS e VSM | 505 |
+| `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS, VS e VSM | 508 |
 | `abnt-nbr-15279.json` | ABNT NBR 15279 (cancelada): perfis eletrossoldados CE, CVE e VE | 41 |
 
 ## Formato do arquivo
@@ -84,7 +84,7 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
 
 ## Séries CS, CVS e VS da NBR 5884
 
-As 453 linhas das Tabelas B.1 a B.3 estão cadastradas e todas fecham com a massa da designação (desvio máximo 0,52 kg/m). As cotas foram cruzadas entre três fontes: a edição de 2005 (142 linhas lidas), a edição de 2013 (212 linhas lidas cota a cota, 405 designações localizadas) e o banco de seções da Dlubal (séries CS, CVS e VS | NBR 5884). Nenhuma cota difere entre as duas edições nas linhas lidas. Diferenças tratadas:
+As 453 linhas das Tabelas B.1 a B.3 estão cadastradas e todas fecham com a massa da designação (desvio máximo 0,52 kg/m). As cotas foram cruzadas entre três fontes: a edição de 2005 (142 linhas lidas), a edição de 2013 (212 linhas lidas cota a cota, 405 designações localizadas) e o banco de seções da Dlubal (séries CS, CVS e VS | NBR 5884). Nenhuma cota difere entre as duas edições nas linhas lidas. O catálogo de perfis soldados da FAM (2015) confirma cota a cota as 394 linhas que tem em comum (CS 138, CVS 126, VS 130). Diferenças tratadas:
 
 - A designação da linha d = 650, bf = 300, tw = 8, tf = 22,4 é VS 650 x 143, como na edição de 2013 (massa 143,5 kg/m).
 - A norma repete algumas designações da série VS em duas composições de chapas (por exemplo 300 x 28). Como a designação é a chave do catálogo, a segunda leva o sufixo A, como no banco da Dlubal.
@@ -92,7 +92,7 @@ As 453 linhas das Tabelas B.1 a B.3 estão cadastradas e todas fecham com a mass
 
 ## Série VSM da NBR 5884
 
-Perfis monossimétricos (Tabela B.4 da edição de 2013): mesas de mesma largura, a inferior mais espessa. As 52 linhas foram lidas da norma e cada uma fechou com a área, a massa, a altura da alma e a posição do centroide impressas. Área, centroide, Ix, Iy, Wxs, Wxi e Cw calculados conferem com a tabela. O Zx da tabela fica de 0,6 % a 2 % acima do módulo plástico exato; o Reação usa o exato, conferido por solução fechada.
+Perfis monossimétricos (Tabela B.4 da edição de 2013): mesas de mesma largura, a inferior mais espessa. As 55 linhas foram lidas da norma e cada uma fechou com a área, a massa, a altura da alma e a posição do centroide impressas; as 25 linhas de 450 a 650 mm coincidem cota a cota com o catálogo de perfis soldados da FAM (2015). Área, centroide, Ix, Iy, Wxs, Wxi e Cw calculados conferem com a tabela. O Zx da tabela fica de 0,6 % a 2 % acima do módulo plástico exato; o Reação usa o exato, conferido por solução fechada.
 
 ## Séries CE, CVE e VE da NBR 15279
 

@@ -7,6 +7,7 @@ public class MaterialTests
 {
     [Theory]
     // ABNT NBR 7007:2022, Tabela 3 (propriedades mecânicas); AR 350 e AR 350 COR com fy = 345 MPa.
+    [InlineData("BR190", 190, 330)]
     [InlineData("MR250", 250, 400)]
     [InlineData("AR350", 345, 450)]
     [InlineData("AR350 COR", 345, 485)]
@@ -37,7 +38,7 @@ public class MaterialTests
         Near(0.3, steel.PoissonRatio);
         Near(1.2e-5, steel.ThermalExpansion);
         Near(76.98, steel.UnitWeight, relative: 1e-4); // 7850 kg/m³
-        Assert.Equal(8, SteelGrades.All.Count);
+        Assert.Equal(9, SteelGrades.All.Count);
         Assert.Null(SteelGrades.Find("aço inexistente"));
         Assert.Same(SteelGrades.A572Grade50, SteelGrades.Find("astm a572 grau 50"));
     }
