@@ -255,6 +255,7 @@ Exemplos do grupo de cascas do SAP2000 sem reprodução, depois de nova busca na
 | Pórtico com rótulas de interação N–M linear | Carga de colapso, momento e normal nas quatro rótulas | Mp = M0/(1 + 2M0/(L·Ny)) = 90,909; H = 4Mp/h = 121,212; N = 45,455 | 121,2121 (10⁻⁶); todas as rótulas sobre o diagrama em todos os eventos |
 | Mesmo pórtico sem interação | Carga de colapso | 4·M0/h | 10⁻⁶ |
 | Pilar em balanço com carga inclinada, diagrama em dois trechos | Fator de carga do escoamento | 1,2·M0/(h + 1,2·M0·v/Ny) | 10⁻⁹ |
+| Cargas móveis em várias faixas sobre longarina biapoiada | Momento máximo com duas faixas, com fatores de presença simultânea, com um só veículo e com faixa que alivia | P·L/4 e q·L²/8 combinados | Exato |
 
 ### Grandes deslocamentos no espaço
 

@@ -124,6 +124,66 @@ public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList
 /// </summary>
 public static class MovingLoadAnalysis
 {
+    /// <summary>
+    /// Maior e menor valor de uma grandeza com várias faixas carregadas ao mesmo tempo. Cada faixa entra com a sua
+    /// linha de influência (da mesma grandeza) e o seu veículo, e só é carregada quando piora o resultado.
+    /// <paramref name="multiplePresence"/> traz o fator de presença simultânea para 1, 2, 3… faixas carregadas
+    /// (o último vale para as demais); sem ele o fator é 1. Com fatores, vale a pior combinação entre carregar só a
+    /// faixa mais desfavorável, as duas mais desfavoráveis, e assim por diante.
+    /// </summary>
+    public static (double Max, double Min) Extremes(
+        IReadOnlyList<(InfluenceLine Line, Vehicle Vehicle)> lanes,
+        double step,
+        bool isMoment = false,
+        IReadOnlyList<double>? multiplePresence = null)
+    {
+        if (lanes.Count == 0)
+        {
+            throw new ArgumentException("É preciso pelo menos uma faixa.", nameof(lanes));
+        }
+
+        var each = lanes.Select(l => l.Line.Extremes(l.Vehicle, step, isMoment)).ToList();
+        double Factor(int loaded) =>
+            multiplePresence is null || multiplePresence.Count == 0 ? 1.0 : multiplePresence[Math.Min(loaded, multiplePresence.Count) - 1];
+
+        double Worst(IEnumerable<double> effects)
+        {
+            var ordered = effects.Where(x => x > 0).OrderByDescending(x => x).ToList();
+            double best = 0, sum = 0;
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                sum += ordered[i];
+                best = Math.Max(best, Factor(i + 1) * sum);
+            }
+
+            return best;
+        }
+
+        return (Worst(each.Select(x => x.Max)), -Worst(each.Select(x => -x.Min)));
+    }
+
+    /// <summary>
+    /// Um só veículo na pista: os eixos e a carga concentrada ficam na faixa mais desfavorável e a carga distribuída
+    /// do veículo entra em todas as faixas, nos trechos desfavoráveis (disposição usual do trem-tipo rodoviário com
+    /// carga de multidão nas demais faixas).
+    /// </summary>
+    public static (double Max, double Min) ExtremesWithSingleVehicle(
+        IReadOnlyList<InfluenceLine> lanes, Vehicle vehicle, double step, bool isMoment = false)
+    {
+        if (lanes.Count == 0)
+        {
+            throw new ArgumentException("É preciso pelo menos uma faixa.", nameof(lanes));
+        }
+
+        var crowd = vehicle with { Axles = Array.Empty<(double, double)>(), FloatingLoad = 0, FloatingLoadForMoment = null };
+        var truck = vehicle with { UniformLoad = 0 };
+        var distributed = lanes.Select(l => l.Extremes(crowd, step, isMoment)).ToList();
+        var concentrated = lanes.Select(l => l.Extremes(truck, step, isMoment)).ToList();
+        return (
+            distributed.Sum(x => x.Max) + concentrated.Max(x => x.Max),
+            distributed.Sum(x => x.Min) + concentrated.Min(x => x.Min));
+    }
+
     /// <param name="lane">Barras da faixa, na ordem do percurso (do início ao fim de cada uma).</param>
     /// <param name="spacing">Distância máxima entre posições da carga unitária.</param>
     /// <param name="quantity">Grandeza de interesse, tirada do resultado de cada posição.</param>

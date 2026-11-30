@@ -67,6 +67,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Grandes deslocamentos em casca (corrotacional, quadrilátero e triângulo): equivalentes dos exemplos 2-018 e 2-019 e faixa em balanço de Sze, Liu e Lo
 - [x] Controle por comprimento de arco (passa de pontos limite, em barras e cascas)
 - [x] Rótula plástica com interação N–M
+- [x] Cargas móveis em várias faixas (presença simultânea; um só veículo com carga distribuída nas demais faixas)
 - [x] SAP2000 2-014 (gradiente de temperatura em placa anular)
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [ ] Cascas, o que falta: tensões nas faces, cargas dentro do elemento, viga excêntrica, malha automática (lista na ADR 0007)

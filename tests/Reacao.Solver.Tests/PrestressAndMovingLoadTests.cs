@@ -214,4 +214,45 @@ public class PrestressAndMovingLoadTests
         Near(3 * l * l / 32, mid.Max, relative: 3e-3);
         Near(-l * l / 32, mid.Min, relative: 3e-3);
     }
+
+    /// <summary>
+    /// Várias faixas: longarina biapoiada de 20 m que recebe duas faixas. Soluções fechadas da viga biapoiada: eixo P no meio, M = P·L/4; carga
+    /// distribuída, M = q·L²/8 (Hibbeler, Análise das Estruturas, 8ª ed., cap. 6). Com fatores de presença
+    /// simultânea vale a pior combinação de faixas carregadas.
+    /// </summary>
+    [Fact]
+    public void Cargas_moveis_em_varias_faixas()
+    {
+        const double span = 20, p = 150, q = 5;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, span / 2, 0);
+        var n3 = model.AddPlaneNode(3, span, 0);
+        var a = model.AddMember(Frame(1, n1, n2));
+        var b = model.AddMember(Frame(2, n2, n3));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.RollerZ(n3));
+        var line = MovingLoadAnalysis.InfluenceLine(model, new[] { a, b }, 0.5, r => r.InternalForcesAt(1, span / 2).My);
+        var truck = new Vehicle("eixo") { Axles = new[] { (0.0, p) }, UniformLoad = q };
+        var single = line.Extremes(truck, 0.25, isMoment: true);
+        var one = p * span / 4 + q * span * span / 8;
+        Near(one, single.Max, relative: 1e-9);
+
+        // Duas faixas iguais sobre a mesma longarina.
+        var lanes = new[] { (line, truck), (line, truck) };
+        Near(2 * one, MovingLoadAnalysis.Extremes(lanes, 0.25, true).Max, relative: 1e-9);
+        Near(2 * one, MovingLoadAnalysis.Extremes(lanes, 0.25, true, new[] { 1.2, 1.0 }).Max, relative: 1e-9);   // 2 × 1,0 > 1,2
+        Near(1.2 * one, MovingLoadAnalysis.Extremes(lanes, 0.25, true, new[] { 1.2, 0.5 }).Max, relative: 1e-9); // 1,2 > 2 × 0,5
+        Near(0, MovingLoadAnalysis.Extremes(lanes, 0.25, true).Min, absolute: 1e-9);
+
+        // Um só veículo: os eixos numa faixa e a carga distribuída nas duas.
+        var alone = MovingLoadAnalysis.ExtremesWithSingleVehicle(new[] { line, line }, truck, 0.25, true);
+        Near(p * span / 4 + 2 * q * span * span / 8, alone.Max, relative: 1e-9);
+
+        // Uma faixa que alivia (linha de influência negativa) não é carregada para o máximo e é a que dá o mínimo.
+        var relief = new InfluenceLine(line.Stations, line.Values.Select(v => -0.3 * v).ToArray());
+        var mixed = MovingLoadAnalysis.Extremes(new[] { (line, truck), (relief, truck) }, 0.25, true);
+        Near(one, mixed.Max, relative: 1e-9);
+        Near(-0.3 * one, mixed.Min, relative: 1e-9);
+    }
 }
