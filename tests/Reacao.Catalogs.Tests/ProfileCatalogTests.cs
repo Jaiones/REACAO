@@ -1,0 +1,259 @@
+using System.Text;
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Sections;
+using static Reacao.Catalogs.Tests.Check;
+
+namespace Reacao.Catalogs.Tests;
+
+/// <summary>
+/// Catálogos de perfis: o arquivo de dados tem só formato e cotas; as propriedades são calculadas.
+/// Os valores dos fabricantes (tabela da Gerdau, massas e áreas dos demais) ficam em
+/// tests/.../Data e servem só de conferência.
+/// </summary>
+public class ProfileCatalogTests
+{
+    [Fact]
+    public void Catalogos_embutidos_e_quantidade_de_perfis()
+    {
+        Assert.Equal(6, ProfileCatalogs.All.Count);
+        Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
+        Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
+        Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
+        Assert.Equal(116, ProfileCatalogs.ArcelorMittalRolled.Profiles.Count);
+        Assert.Equal(163, ProfileCatalogs.ArcelorMittalBars.Profiles.Count);
+        Assert.Equal(578, ProfileCatalogs.ArcelorMittalTubesAndColdFormed.Profiles.Count);
+        Assert.Equal(121, ProfileCatalogs.ArcelorMittalSpiralTubes.Profiles.Count);
+        Assert.Equal(317, ProfileCatalogs.Isoeste.Profiles.Count);
+        Assert.Contains("11/2018", ProfileCatalogs.Gerdau.Source);
+    }
+
+    [Fact]
+    public void Todo_perfil_cadastrado_gera_secao_valida()
+    {
+        foreach (var p in ProfileCatalogs.All.SelectMany(c => c.Profiles))
+        {
+            var x = p.Properties;
+            Assert.True(x.Area > 0 && x.Ix > 0 && x.Iy > 0 && x.J > 0, p.Designation);
+            Assert.True(x.Zx >= x.Wx * (1 - 1e-9) && x.Zy >= x.Wy * (1 - 1e-9), p.Designation); // coeficiente de forma ≥ 1
+            Assert.True(x.I1 >= x.I2 && x.I2 > 0, p.Designation);
+            Assert.True(x.CentroidX > 0 && x.CentroidX < x.Width && x.CentroidY > 0 && x.CentroidY < x.Height, p.Designation);
+            Assert.Equal(p.Designation, p.Section.Name);
+        }
+    }
+
+    [Fact]
+    public void Perfil_guarda_so_as_cotas_e_calcula_o_resto()
+    {
+        // Linha "W 310 x 38,7" da tabela de bitolas da Gerdau: d, bf, tw, tf e r = (h − d')/2.
+        var p = ProfileCatalogs.Gerdau.Find("W 310 x 38,7");
+
+        Assert.Equal(ProfileShape.ParallelFlangeI, p.Shape);
+        Assert.Equal(new[] { "bf", "d", "r", "tf", "tw" }, p.Dimensions.Keys.OrderBy(k => k));
+        Assert.Equal(310, p["d"]);
+        Assert.Equal(165, p["bf"]);
+        Assert.Equal(5.8, p["tw"]);
+        Assert.Equal(9.7, p["tf"]);
+        Assert.Equal(10, p["r"]);
+        Assert.Equal("W 12 x 26", p.Alias);
+        Assert.Throws<KeyNotFoundException>(() => p["Ix"]);
+
+        // Valores da mesma linha da tabela, só para conferir o que foi calculado.
+        Near(49.7e-4, p.Properties.Area, relative: 3e-3);
+        Near(8581e-8, p.Properties.Ix, relative: 1e-3);
+        Near(727e-8, p.Properties.Iy, relative: 6e-3);
+        Near(615.4e-6, p.Properties.Zx, relative: 1e-3);
+        Near(38.7, p.MassPerMeter, relative: 1e-2);
+        Assert.IsType<ISection>(p.Section);
+    }
+
+    [Theory]
+    [InlineData("W 310 x 38,7", "w310x38.7")]
+    [InlineData("W 310 x 38,7", "  W310 × 38,70 ")]
+    [InlineData("HP 310 x 125,0", "HP 310x125 (H)")]
+    public void Busca_tolera_variacoes_de_escrita(string designation, string typed)
+    {
+        Assert.Same(ProfileCatalogs.Gerdau.Find(designation), ProfileCatalogs.Gerdau.Find(typed));
+    }
+
+    [Fact]
+    public void Busca_nos_demais_catalogos()
+    {
+        var tubes = ProfileCatalogs.ArcelorMittalTubesAndColdFormed;
+        Assert.Same(tubes.Find("Tubo Ø 60,30 x 2,00"), tubes.Find("tubo 60.3x2"));
+        Assert.Equal(ProfileShape.RectangularTube, tubes.Find("Tubo 100 x 50 x 2,00").Shape);
+        Assert.Equal(ProfileShape.ColdFormedLippedChannel, tubes.Find("UE 150 x 60 x 20 x 2,00").Shape);
+        Assert.Equal("2\" x 1/4\"", ProfileCatalogs.ArcelorMittalRolled.Find("L 50,8 x 6,35").Alias);
+        Assert.Equal(ProfileShape.TaperedFlangeChannel, ProfileCatalogs.ArcelorMittalRolled.Find("U 152,40 x 12,20").Shape);
+        Assert.Equal(ProfileShape.RoundBar, ProfileCatalogs.ArcelorMittalBars.Find("Redondo 25,40").Shape);
+
+        // O mesmo U dobrado existe em dois fabricantes.
+        Assert.Equal(2, ProfileCatalogs.FindAll("U 100 x 40 x 2,00").Count);
+        Assert.Empty(ProfileCatalogs.FindAll("IPE 200"));
+        Assert.False(ProfileCatalogs.Gerdau.TryFind("", out _));
+        Assert.Throws<KeyNotFoundException>(() => ProfileCatalogs.Gerdau.Find("W 999 x 1"));
+    }
+
+    [Fact]
+    public void Gerdau_propriedades_calculadas_conferem_com_a_tabela_em_todas_as_bitolas()
+    {
+        // Gerdau, Perfis Estruturais Gerdau — Tabela de Bitolas, rev. 11/2018 (cm², cm³, cm⁴, cm⁶, kg/m).
+        // As tolerâncias cobrem o arredondamento da tabela.
+        var table = TestData.Table("gerdau-w-hp-tabela.json");
+        Assert.Equal(107, table.Count);
+
+        foreach (var p in ProfileCatalogs.Gerdau.Profiles)
+        {
+            var tab = table[p.Designation];
+            var calc = p.Properties;
+
+            Rel(tab["A"] * 1e-4, calc.Area, 0.003, p, "A");
+            Rel(tab["Ix"] * 1e-8, calc.Ix, 0.001, p, "Ix");
+            Rel(tab["Iy"] * 1e-8, calc.Iy, 0.006, p, "Iy");
+            Rel(tab["Wx"] * 1e-6, calc.Wx, 0.001, p, "Wx");
+            Rel(tab["Wy"] * 1e-6, calc.Wy, 0.003, p, "Wy");
+            Rel(tab["Zx"] * 1e-6, calc.Zx, 0.001, p, "Zx");
+            Rel(tab["Zy"] * 1e-6, calc.Zy, 0.003, p, "Zy");
+            Rel(tab["rx"] * 1e-2, calc.Rx, 0.003, p, "rx");
+            Rel(tab["ry"] * 1e-2, calc.Ry, 0.006, p, "ry");
+            Rel(tab["It"] * 1e-8, calc.J, 0.005, p, "It");   // El Darwish e Johnston (1965)
+            Rel(tab["Cw"] * 1e-12, calc.Cw!.Value, 0.008, p, "Cw");
+            // A massa nominal da designação difere um pouco de A·7850 kg/m³.
+            Rel(tab["massa"], p.MassPerMeter, 0.035, p, "massa");
+        }
+    }
+
+    // Massas (kg/m) e áreas (cm²) impressas nos catálogos, contra o valor calculado pelas cotas.
+    // Tolerância por família, com o motivo; "low" e "high" são os desvios aceitos (calculado/catálogo − 1).
+    [Theory]
+    // ArcelorMittal, Perfis: cantoneiras em polegadas batem com cantos vivos.
+    [InlineData("arcelormittal-perfis", "L (polegadas)", -0.025, 0.01)]
+    // Série métrica: a massa do catálogo inclui os raios de laminação, que o catálogo não informa.
+    [InlineData("arcelormittal-perfis", "L (métrica)", -0.025, 0.0)]
+    // U e I padrão americano: sem os raios de laminação a área calculada fica um pouco abaixo.
+    [InlineData("arcelormittal-perfis", "U", -0.02, 0.0)]
+    [InlineData("arcelormittal-perfis", "I", -0.03, 0.0)]
+    // ArcelorMittal Contagem: os pesos da tabela são nominais (largura da tira vezes a espessura).
+    [InlineData("arcelormittal-tubos-dobrados", "Tubo redondo", -0.035, 0.025)]
+    [InlineData("arcelormittal-tubos-dobrados", "Tubo quadrado", -0.15, 0.0)]
+    [InlineData("arcelormittal-tubos-dobrados", "Tubo retangular", -0.15, 0.0)]
+    [InlineData("arcelormittal-tubos-dobrados", "U dobrado", 0.0, 0.03)]
+    [InlineData("arcelormittal-tubos-dobrados", "UE dobrado", -0.11, 0.035)]
+    // ArcelorMittal Projects: o catálogo dá a fórmula (D − e)·e·0,02466, que é a própria geometria.
+    [InlineData("arcelormittal-tubos-helicoidais", "Tubo helicoidal", -0.003, 0.003)]
+    // Isoeste: áreas nominais do catálogo.
+    [InlineData("isoeste", "U perfilado (CIVIL 300)", -0.035, 0.035)]
+    [InlineData("isoeste", "U perfilado (ZAR 345)", -0.035, 0.035)]
+    [InlineData("isoeste", "UE perfilado (CIVIL 300)", -0.035, 0.085)]
+    [InlineData("isoeste", "UE perfilado (ZAR 345)", -0.035, 0.085)]
+    [InlineData("isoeste", "L dobrado", -0.05, 0.045)]
+    [InlineData("isoeste", "U dobrado", -0.075, 0.04)]
+    [InlineData("isoeste", "UE dobrado", -0.065, 0.015)]
+    public void Massa_ou_area_calculada_contra_o_catalogo(string file, string family, double low, double high)
+    {
+        var catalog = ProfileCatalogs.All.Single(c => CatalogFile(c) == file);
+        var isArea = file == "isoeste";
+        var reference = TestData.Numbers(file + (isArea ? "-areas.json" : "-massas.json"));
+        var checkedCount = 0;
+
+        foreach (var p in catalog.Family(family).Profiles)
+        {
+            if (CatalogMisprints.Contains(p.Designation)) continue;
+            var printed = reference[p.Designation];
+            var calc = isArea ? p.Properties.Area * 1e4 : p.MassPerMeter;
+            var dev = calc / printed - 1;
+            Assert.True(dev >= low - 1e-9 && dev <= high + 1e-9,
+                $"{p.Designation}: catálogo {printed}, calculado {calc:0.###} ({dev:P1}; aceito de {low:P1} a {high:P1}).");
+            checkedCount++;
+        }
+
+        Assert.True(checkedCount >= catalog.Family(family).Profiles.Count - 6);
+    }
+
+    /// <summary>
+    /// Valores impressos no catálogo que destoam da própria série (erro de impressão). O perfil
+    /// continua cadastrado; só a conferência com o número impresso é pulada.
+    /// </summary>
+    private static readonly HashSet<string> CatalogMisprints = new()
+    {
+        "L 152,40 x 15,87",        // 48,68 kg/m, igual à coluna vizinha de 8"
+        "Tubo Ø 88,90 x 2,25",     // 39,40 kg/6 m entre 26,20 e 34,50
+        "Tubo Ø 88,90 x 3,75",     // 28,20 kg/6 m entre 43,20 e 54,20
+        "Tubo Ø 101,60 x 4,75",    // 59,40 kg/6 m depois de 62,40
+        "Tubo Ø 127,00 x 3,35",    // 65,50 kg/6 m entre 56,10 e 69,70
+        "Tubo Ø 50,80 x 3,35",     // 24,70 kg/6 m, fora da progressão da linha
+        "Tubo 40 x 20 x 0,75",     // 4,90 kg/6 m, igual ao 40 x 30
+        "U 100 x 40 x 4,75",       // 26,00 kg/6 m depois de 32,60
+    };
+
+    [Fact]
+    public void Formados_a_frio_area_do_contorno_igual_a_espessura_vezes_a_tira()
+    {
+        // Solução fechada: numa chapa dobrada de espessura constante, A = t · comprimento desenvolvido
+        // da linha média (retas mais arcos de raio ri + t/2). Confere o contorno com dobras
+        // arredondadas de todos os perfis U, UE e L formados a frio cadastrados.
+        var count = 0;
+        foreach (var p in ProfileCatalogs.All.SelectMany(c => c.Profiles))
+        {
+            if (p.Section is not ColdFormedSectionBase cf) continue;
+            Near(cf.T * cf.DevelopedLength, p.Properties.Area, relative: 1e-6);
+            Near(cf.DevelopedLength * Math.Pow(cf.T, 3) / 3, p.Properties.J);
+            count++;
+        }
+        Assert.Equal(48 + 52 + 317, count);
+    }
+
+    [Fact]
+    public void Tubos_retangulares_area_pela_formula_fechada()
+    {
+        // A = 2t(b + h − 2t) − (4 − π)(ro² − ri²), com ro o raio externo dos cantos e ri = ro − t.
+        foreach (var p in ProfileCatalogs.ArcelorMittalTubesAndColdFormed.Profiles.Where(x => x.Shape == ProfileShape.RectangularTube))
+        {
+            double b = p["b"] * 1e-3, h = p["h"] * 1e-3, t = p["t"] * 1e-3, ro = p["r"] * 1e-3, ri = ro - t;
+            Near(2 * t * (b + h - 2 * t) - (4 - Math.PI) * (ro * ro - ri * ri), p.Properties.Area, relative: 1e-6);
+            Assert.Equal(2 * p["t"], p["r"]);
+        }
+    }
+
+    [Fact]
+    public void Catalogo_do_usuario_e_so_formato_e_cotas()
+    {
+        const string json = """
+        {
+          "catalogo": "Meu catálogo", "fabricante": "Sardo", "fonte": "teste", "unidade": "mm",
+          "familias": [
+            {"familia": "VS", "descricao": "Viga soldada", "formato": "I", "cotas": ["d", "bf", "tw", "tf"],
+             "perfis": [["VS 400 x 49", 400, 200, 6.3, 9.5]]},
+            {"familia": "Tubo", "formato": "tubo-retangular", "cotas": ["b", "h", "t", "r"],
+             "perfis": [["Tubo 80 x 120 x 4", 80, 120, 4, 8, "meu tubo"]]}
+          ]
+        }
+        """;
+        var catalog = ProfileCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(json)));
+
+        var vs = catalog.Find("vs 400x49");
+        var soldado = new ISection(0.400, 0.200, 0.0063, 0.0095).Properties;
+        Near(soldado.Area, vs.Properties.Area);
+        Near(soldado.Ix, vs.Properties.Ix);
+        Near(soldado.J, vs.Properties.J);
+        Near(49, vs.MassPerMeter, relative: 2e-2);
+        Assert.Equal("meu tubo", catalog.Find("Tubo 80 x 120 x 4").Alias);
+        Assert.Equal(2, catalog.Families.Count);
+
+        var invalid = json.Replace("\"formato\": \"I\"", "\"formato\": \"estrela\"");
+        Assert.Throws<InvalidDataException>(() => ProfileCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(invalid))));
+        var repeated = json.Replace("[\"VS 400 x 49\", 400, 200, 6.3, 9.5]", "[\"VS 400 x 49\", 400, 200, 6.3, 9.5], [\"VS 400 x 49,0\", 400, 200, 6.3, 9.5]");
+        Assert.Throws<InvalidDataException>(() => ProfileCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(repeated))));
+    }
+
+    private static string CatalogFile(ProfileCatalog c) =>
+        c == ProfileCatalogs.Gerdau ? "gerdau-w-hp"
+        : c == ProfileCatalogs.ArcelorMittalRolled ? "arcelormittal-perfis"
+        : c == ProfileCatalogs.ArcelorMittalBars ? "arcelormittal-barras"
+        : c == ProfileCatalogs.ArcelorMittalTubesAndColdFormed ? "arcelormittal-tubos-dobrados"
+        : c == ProfileCatalogs.ArcelorMittalSpiralTubes ? "arcelormittal-tubos-helicoidais"
+        : "isoeste";
+
+    private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>
+        Assert.True(Math.Abs(actual / expected - 1) <= tol,
+            $"{p.Designation}, {what}: tabelado {expected}, calculado {actual} (tolerância {tol:P1}).");
+}

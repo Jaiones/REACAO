@@ -1,8 +1,10 @@
+using Corner = Reacao.Catalogs.Sections.Outline.Corner;
+
 namespace Reacao.Catalogs.Sections;
 
 /// <summary>
-/// Perfil I ou H duplamente simétrico: altura d, largura da mesa bf, espessura da alma tw,
-/// espessura da mesa tf e raio de concordância r entre alma e mesa (zero em perfis soldados).
+/// Perfil I ou H duplamente simétrico de mesas paralelas: altura d, largura da mesa bf, espessura da
+/// alma tw, espessura da mesa tf e raio de concordância r entre alma e mesa (zero em perfis soldados).
 /// </summary>
 public sealed class ISection : SectionShapeBase
 {
@@ -29,16 +31,13 @@ public sealed class ISection : SectionShapeBase
 
     protected override SectionProperties Compute()
     {
-        var area = new CompositeArea()
-            .AddRectangle(-Bf / 2, 0, Bf / 2, Tf)
-            .AddRectangle(-Tw / 2, Tf, Tw / 2, D - Tf)
-            .AddRectangle(-Bf / 2, D - Tf, Bf / 2, D)
-            .AddFillet(Tw / 2, Tf, +1, +1, R)
-            .AddFillet(-Tw / 2, Tf, -1, +1, R)
-            .AddFillet(Tw / 2, D - Tf, +1, -1, R)
-            .AddFillet(-Tw / 2, D - Tf, -1, -1, R);
+        double b = Bf / 2, w = Tw / 2;
+        var p = new Outline().Add(new Corner[]
+        {
+            new(-b, 0), new(b, 0), new(b, Tf), new(w, Tf, R), new(w, D - Tf, R), new(b, D - Tf),
+            new(b, D), new(-b, D), new(-b, D - Tf), new(-w, D - Tf, R), new(-w, Tf, R), new(-b, Tf),
+        }).Build(TorsionConstant(), shearCenter: (0, D / 2));
 
-        var p = area.Build(TorsionConstant());
         var h0 = D - Tf; // distância entre os eixos das mesas
         return p with { Cw = p.Iy * h0 * h0 / 4 };
     }
@@ -84,11 +83,24 @@ public sealed class ChannelSection : SectionShapeBase
     protected override SectionProperties Compute()
     {
         var j = (2 * (Bf - Tw / 2) * Tf * Tf * Tf + (D - Tf) * Tw * Tw * Tw) / 3; // parede fina aberta
-        return new CompositeArea()
-            .AddRectangle(0, 0, Tw, D)
-            .AddRectangle(Tw, 0, Bf, Tf)
-            .AddRectangle(Tw, D - Tf, Bf, D)
-            .Build(j);
+        var (e, cw) = ThinWall(D, Bf, Tw, Tf);
+        return new Outline().Add(new Corner[]
+        {
+            new(0, 0), new(Bf, 0), new(Bf, Tf), new(Tw, Tf), new(Tw, D - Tf), new(Bf, D - Tf), new(Bf, D), new(0, D),
+        }).Build(j, cw, shearCenter: (Tw / 2 - e, D / 2));
+    }
+
+    /// <summary>
+    /// Perfil U de parede fina, pela linha média (b = bf − tw/2 e h = d − tf): distância e do centro de
+    /// cisalhamento ao eixo da alma, do lado oposto às mesas, e constante de empenamento Cw.
+    /// </summary>
+    internal static (double E, double Cw) ThinWall(double d, double bf, double tw, double tf)
+    {
+        var b = bf - tw / 2;
+        var h = d - tf;
+        var e = 3 * b * b * tf / (6 * b * tf + h * tw);
+        var cw = tf * b * b * b * h * h / 12 * (3 * b * tf + 2 * h * tw) / (6 * b * tf + h * tw);
+        return (e, cw);
     }
 }
 
@@ -119,10 +131,12 @@ public sealed class AngleSection : SectionShapeBase
     protected override SectionProperties Compute()
     {
         var j = (A + B - T) * T * T * T / 3; // parede fina aberta
-        return new CompositeArea()
-            .AddRectangle(0, 0, B, T)
-            .AddRectangle(0, T, T, A)
-            .Build(j);
+        // Empenamento secundário (ao longo da espessura) das duas abas.
+        var cw = T * T * T * (Math.Pow(A - T / 2, 3) + Math.Pow(B - T / 2, 3)) / 36;
+        return new Outline().Add(new Corner[]
+        {
+            new(0, 0), new(B, 0), new(B, T), new(T, T), new(T, A), new(0, A),
+        }).Build(j, cw, shearCenter: (T / 2, T / 2));
     }
 }
 
@@ -152,10 +166,13 @@ public sealed class TeeSection : SectionShapeBase
     protected override SectionProperties Compute()
     {
         var j = (Bf * Tf * Tf * Tf + (D - Tf / 2) * Tw * Tw * Tw) / 3; // parede fina aberta
-        return new CompositeArea()
-            .AddRectangle(-Tw / 2, 0, Tw / 2, D - Tf)
-            .AddRectangle(-Bf / 2, D - Tf, Bf / 2, D)
-            .Build(j);
+        // Empenamento secundário da mesa e da alma.
+        var cw = Math.Pow(Tf * Bf, 3) / 144 + Math.Pow(Tw * (D - Tf / 2), 3) / 36;
+        double b = Bf / 2, w = Tw / 2;
+        return new Outline().Add(new Corner[]
+        {
+            new(-w, 0), new(w, 0), new(w, D - Tf), new(b, D - Tf), new(b, D), new(-b, D), new(-b, D - Tf), new(-w, D - Tf),
+        }).Build(j, cw, shearCenter: (0, D - Tf / 2));
     }
 }
 
@@ -183,10 +200,12 @@ public sealed class ZSection : SectionShapeBase
     protected override SectionProperties Compute()
     {
         var j = (2 * (B - T / 2) + (H - T)) * T * T * T / 3; // parede fina aberta
-        return new CompositeArea()
-            .AddRectangle(-T / 2, 0, T / 2, H)
-            .AddRectangle(T / 2, 0, B - T / 2, T)
-            .AddRectangle(-(B - T / 2), H - T, -T / 2, H)
-            .Build(j);
+        var e = B - T / 2;
+        var line = new (double X, double Y)[] { (e, T / 2), (0, T / 2), (0, H - T / 2), (-e, H - T / 2) };
+        var (sc, cw) = ThinWalledPath.Solve(line, T);
+        return new Outline().Add(new Corner[]
+        {
+            new(-T / 2, 0), new(e, 0), new(e, T), new(T / 2, T), new(T / 2, H), new(-e, H), new(-e, H - T), new(-T / 2, H - T),
+        }).Build(j, cw, sc);
     }
 }

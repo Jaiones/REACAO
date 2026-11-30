@@ -1,0 +1,153 @@
+using Reacao.Catalogs.Sections;
+
+namespace Reacao.Catalogs.Profiles;
+
+/// <summary>Formato do perfil de catálogo, que define quais cotas ele tem e como a seção é montada.</summary>
+public enum ProfileShape
+{
+    /// <summary>I ou H de mesas paralelas. Cotas: d, bf, tw, tf, r.</summary>
+    ParallelFlangeI,
+
+    /// <summary>I de mesas inclinadas (padrão americano). Cotas: d, bf, tw, tf.</summary>
+    TaperedFlangeI,
+
+    /// <summary>U de mesas inclinadas (padrão americano). Cotas: d, bf, tw, tf.</summary>
+    TaperedFlangeChannel,
+
+    /// <summary>Cantoneira laminada. Cotas: b, t (abas iguais) ou a, b, t.</summary>
+    Angle,
+
+    /// <summary>Barra redonda. Cota: d.</summary>
+    RoundBar,
+
+    /// <summary>Barra chata. Cotas: b (largura), t.</summary>
+    FlatBar,
+
+    /// <summary>Tubo circular. Cotas: d, t.</summary>
+    CircularTube,
+
+    /// <summary>Tubo quadrado ou retangular. Cotas: b, h, t, r (raio externo dos cantos).</summary>
+    RectangularTube,
+
+    /// <summary>U simples formado a frio. Cotas: bw, bf, t, ri.</summary>
+    ColdFormedChannel,
+
+    /// <summary>U enrijecido formado a frio. Cotas: bw, bf, D, t, ri.</summary>
+    ColdFormedLippedChannel,
+
+    /// <summary>Cantoneira formada a frio. Cotas: a, b, t, ri.</summary>
+    ColdFormedAngle,
+}
+
+/// <summary>
+/// Perfil de catálogo: guarda só a designação, o formato e as cotas em milímetros. Todas as
+/// propriedades geométricas são calculadas pelo Reação a partir dessas cotas, em metros.
+/// </summary>
+public sealed class CatalogProfile : ISectionShape
+{
+    /// <summary>Massa específica do aço usada na massa linear: 7850 kg/m³.</summary>
+    public const double SteelDensity = 7850.0;
+
+    private readonly double _slope;
+    private ISectionShape? _section;
+
+    internal CatalogProfile(string designation, string family, ProfileShape shape,
+        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope)
+    {
+        Designation = designation;
+        Family = family;
+        Shape = shape;
+        Dimensions = dimensions;
+        Alias = alias;
+        _slope = slope;
+    }
+
+    /// <summary>Designação do catálogo. Ex.: "W 310 x 38,7", "L 50,80 x 6,35", "Tubo 100 x 50 x 2,00".</summary>
+    public string Designation { get; }
+
+    /// <summary>Família dentro do catálogo. Ex.: "W", "HP", "Tubo redondo".</summary>
+    public string Family { get; }
+
+    public ProfileShape Shape { get; }
+
+    /// <summary>Cotas em milímetros, pelo nome usado no arquivo de dados (d, bf, tw, tf, r, b, t...).</summary>
+    public IReadOnlyDictionary<string, double> Dimensions { get; }
+
+    /// <summary>Designação alternativa, em geral em polegadas. Ex.: "W 12 x 26", "2\" x 1/4\"".</summary>
+    public string? Alias { get; }
+
+    public string Name => Designation;
+
+    /// <summary>Seção paramétrica montada com as cotas do perfil, em metros.</summary>
+    public ISectionShape Section => _section ??= Build();
+
+    /// <summary>Propriedades calculadas a partir das cotas, em metros.</summary>
+    public SectionProperties Properties => Section.Properties;
+
+    /// <summary>Massa linear calculada, em kg/m: área vezes 7850 kg/m³.</summary>
+    public double MassPerMeter => Properties.Area * SteelDensity;
+
+    /// <summary>Cota em milímetros pelo nome.</summary>
+    public double this[string dimension] =>
+        Dimensions.TryGetValue(dimension, out var v)
+            ? v
+            : throw new KeyNotFoundException($"O perfil {Designation} não tem a cota \"{dimension}\".");
+
+    private double M(string dimension) => this[dimension] * 1e-3;
+
+    private double M(string dimension, double fallbackMm) =>
+        (Dimensions.TryGetValue(dimension, out var v) ? v : fallbackMm) * 1e-3;
+
+    private ISectionShape Build() => Shape switch
+    {
+        ProfileShape.ParallelFlangeI => new ISection(M("d"), M("bf"), M("tw"), M("tf"), M("r", 0), Designation),
+        ProfileShape.TaperedFlangeI => new TaperedISection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), M("tf"), _slope, M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.Angle => Dimensions.ContainsKey("a")
+            ? new AngleSection(M("a"), M("b"), M("t"), Designation)
+            : new AngleSection(M("b"), M("t"), Designation),
+        ProfileShape.RoundBar => new CircleSection(M("d"), Designation),
+        ProfileShape.FlatBar => new RectangleSection(M("t"), M("b"), Designation), // largura na vertical
+        ProfileShape.CircularTube => new CircularTubeSection(M("d"), M("t"), Designation),
+        ProfileShape.RectangularTube => new RectangularTubeSection(M("b"), M("h"), M("t"), M("r", 0), Designation),
+        ProfileShape.ColdFormedChannel => new ColdFormedChannelSection(M("bw"), M("bf"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedLippedChannel => new ColdFormedLippedChannelSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedAngle => new ColdFormedAngleSection(M("a"), M("b"), M("t"), M("ri"), Designation),
+        _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
+    };
+
+    public override string ToString() => Designation;
+}
+
+/// <summary>Família de perfis de um catálogo: mesmo formato e mesmas cotas.</summary>
+public sealed class ProfileFamily
+{
+    internal ProfileFamily(string name, string description, ProfileShape shape, string standard, string? note,
+        IReadOnlyList<string> dimensionNames, IReadOnlyList<CatalogProfile> profiles)
+    {
+        Name = name;
+        Description = description;
+        Shape = shape;
+        Standard = standard;
+        Note = note;
+        DimensionNames = dimensionNames;
+        Profiles = profiles;
+    }
+
+    public string Name { get; }
+    public string Description { get; }
+    public ProfileShape Shape { get; }
+
+    /// <summary>Norma de dimensões citada pelo catálogo.</summary>
+    public string Standard { get; }
+
+    /// <summary>Observação sobre as cotas (por exemplo, raios adotados que o catálogo não informa).</summary>
+    public string? Note { get; }
+
+    /// <summary>Nomes das cotas, na ordem do arquivo de dados.</summary>
+    public IReadOnlyList<string> DimensionNames { get; }
+
+    public IReadOnlyList<CatalogProfile> Profiles { get; }
+
+    public override string ToString() => Name;
+}

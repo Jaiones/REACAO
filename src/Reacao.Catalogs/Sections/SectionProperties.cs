@@ -52,6 +52,15 @@ public sealed record SectionProperties
     /// <summary>Constante de empenamento Cw. Nulo quando a forma ainda não tem esse cálculo.</summary>
     public double? Cw { get; init; }
 
+    /// <summary>
+    /// Posição x do centro de cisalhamento, medida do canto inferior esquerdo do retângulo envolvente.
+    /// Nulo quando a forma ainda não tem esse cálculo.
+    /// </summary>
+    public double? ShearCenterX { get; init; }
+
+    /// <summary>Posição y do centro de cisalhamento, na mesma referência de <see cref="ShearCenterX"/>.</summary>
+    public double? ShearCenterY { get; init; }
+
     /// <summary>Raio de giração em torno de x.</summary>
     public double Rx => Math.Sqrt(Ix / Area);
 

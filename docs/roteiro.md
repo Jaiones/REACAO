@@ -32,7 +32,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Solver linear de pórtico plano e treliça (rigidez direta)
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, perfis W e HP Gerdau, aços e concretos, ponte para o núcleo (ADR 0004)
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 1.402 perfis de catálogo cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
 - [ ] Pórtico espacial 3D e treliça espacial
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
@@ -40,7 +40,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 ### Catálogo — pendências para as próximas versões
 
-- [ ] Cantoneiras, perfis U e tubos de catálogo (ArcelorMittal, Gerdau), com raios de laminação
-- [ ] Perfis soldados (CS, CVS, VS) e formados a frio (NBR 6355)
-- [ ] Cw, centro de cisalhamento e áreas de cisalhamento para as seções abertas
-- [ ] Catálogo do usuário em arquivo
+- [ ] Conferir com a NBR 15980 a espessura da mesa dos perfis U e I padrão americano e acrescentar os raios de laminação
+- [ ] Perfis soldados (CS, CVS, VS); Z e cartola formados a frio; cantoneiras de abas desiguais
+- [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
+- [ ] Tela de cadastro de perfil do usuário (v0.2)

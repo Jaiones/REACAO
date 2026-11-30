@@ -19,19 +19,28 @@ Cada teste automático compara o Reação com uma solução conhecida. Livros e 
 
 ## Catálogo de seções e materiais
 
+Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo ficam nos dados de teste e servem de conferência.
+
 | Teste | Fonte | O que confere |
 | --- | --- | --- |
 | Retângulo e círculo | Gere, apêndice D; Pfeil, 8ª ed., Tabela A12 | A, I, W, raio de giração, Z e coeficiente de forma (1,5 e 1,70) |
 | Torção do retângulo | Timoshenko e Goodier, 3ª ed., torção de barras retangulares | Coeficiente k1 para b/a de 1 a 10 e limite 1/3 |
 | Tubo circular de parede fina | Pfeil, 8ª ed., Tabela A12 | Z = t·d² e Z/W = 1,27 |
 | Tubos circular e retangular | Diferença de áreas cheias; Bredt | A, I, Z e J |
+| Tubo com cantos arredondados | Solução fechada (vira tubo circular quando r = b/2) | Contorno com arcos: A, I, Z |
 | Perfil I soldado | Gere, seção 12.5 (eixos paralelos) | A, Ix, Iy, W, Zx, Zy, J e Cw |
 | Perfil Z | Gere, cap. 12, Exemplos 12.6 e 12.7, p. 619 | Ix, Iy, Ixy, inércias principais e ângulo 19,2° |
 | Perfis T, U e cantoneiras | Gere, seções 12.3, 12.5 e 12.7 | Centroide, inércias, produto de inércia, linha neutra plástica |
-| 107 bitolas W e HP | Gerdau, Tabela de Bitolas, rev. 11/2018 | A, Ix, Iy, Wx, Wy, Zx, Zy, It e Cw calculados contra os tabelados |
+| Perfis de mesas inclinadas | Solução fechada | Área independente da inclinação; inclinação nula recai no perfil de mesas paralelas |
+| Centro de cisalhamento e Cw do U e do Z | Fórmulas fechadas de parede fina contra a integração da área setorial | e, Cw |
+| Formados a frio | Solução fechada: A = t × comprimento desenvolvido | Contorno com dobras dos 417 perfis U, UE e L cadastrados |
+| 107 bitolas W e HP | Gerdau, Tabela de Bitolas, rev. 11/2018 | A, Ix, Iy, Wx, Wy, Zx, Zy, rx, ry, It, Cw e massa calculados pelas cotas contra a tabela (desvio máximo 0,6 %) |
+| Cantoneiras, U e I laminados | ArcelorMittal, catálogo Perfis | Massa calculada contra a de catálogo (até 2,5 % abaixo, por falta dos raios) |
+| Tubos e dobrados | ArcelorMittal Contagem; Isoeste | Massa ou área calculada contra a de catálogo, com tolerância por família |
+| Tubos helicoidais | ArcelorMittal Projects, fórmula (D − e)·e·0,02466 | Massa calculada (desvio máximo 0,25 %) |
 | Aços estruturais | NBR 8800:2008, Anexo A; Pfeil, 8ª ed., Tabela A1.4, p. 309 | fy, fu, E, G, ν e peso específico |
 | Concreto C20 a C90 | NBR 6118:2014, item 8.2.8 e Tabela 8.1 | Eci, Ecs e αi; αE por agregado |
-| Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com E e I vindos do catálogo |
+| Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com I calculado pelas cotas do perfil |
 
 ## Próximos benchmarks
 

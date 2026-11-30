@@ -240,6 +240,147 @@ public class SectionShapeTests
     }
 
     [Fact]
+    public void Retangulo_de_cantos_arredondados_vira_circulo()
+    {
+        // Contorno com arcos: um tubo "quadrado" com raio de canto igual a meio lado é um tubo circular.
+        const double d = 0.2, t = 0.01;
+        var rounded = new RectangularTubeSection(d, d, t, r: d / 2).Properties;
+        var circle = new CircularTubeSection(d, t).Properties;
+
+        Near(circle.Area, rounded.Area, relative: 1e-6);
+        Near(circle.Ix, rounded.Ix, relative: 1e-5);
+        Near(circle.Iy, rounded.Iy, relative: 1e-5);
+        Near(circle.Zx, rounded.Zx, relative: 1e-4);
+        Near(circle.J, rounded.J, relative: 5e-3); // Bredt (parede fina) contra a solução exata
+        Near(0, rounded.Ixy);
+    }
+
+    [Fact]
+    public void Tubo_retangular_com_raio_nos_cantos()
+    {
+        const double b = 0.1, h = 0.15, t = 0.005, ro = 0.01, ri = ro - t;
+        var p = new RectangularTubeSection(b, h, t, ro).Properties;
+        var sharp = new RectangularTubeSection(b, h, t).Properties;
+
+        Near(2 * t * (b + h - 2 * t) - (4 - Math.PI) * (ro * ro - ri * ri), p.Area, relative: 1e-7);
+        Assert.True(p.Area < sharp.Area && p.Ix < sharp.Ix && p.Zx < sharp.Zx);
+        Near(b / 2, p.CentroidX);
+        Near(h / 2, p.ShearCenterY!.Value);
+    }
+
+    [Fact]
+    public void Perfis_de_mesas_inclinadas()
+    {
+        // tf é a espessura no meio do balanço da mesa, então a área não depende da inclinação:
+        // A = d·tw + 2(bf − tw)·tf, tanto no I quanto no U.
+        const double d = 0.1524, tw = 0.00508, tf = 0.00871;
+        var u = new TaperedChannelSection(d, 0.04877, tw, tf);
+        var i = new TaperedISection(d, 0.08463, 0.00589, 0.00912);
+
+        Near(d * tw + 2 * (0.04877 - tw) * tf, u.Properties.Area);
+        Near(d * 0.00589 + 2 * (0.08463 - 0.00589) * 0.00912, i.Properties.Area);
+        Near(tf - (0.04877 - tw) / 12, u.ToeThickness);
+        Near(tf + (0.04877 - tw) / 12, u.RootThickness);
+        Near(0, i.Properties.Ixy);
+        Near(d / 2, u.Properties.CentroidY);
+
+        // Sem inclinação, viram os perfis de mesas paralelas.
+        var uFlat = new TaperedChannelSection(d, 0.04877, tw, tf, slope: 0).Properties;
+        var uParallel = new ChannelSection(d, 0.04877, tw, tf).Properties;
+        Near(uParallel.Area, uFlat.Area);
+        Near(uParallel.Ix, uFlat.Ix);
+        Near(uParallel.Iy, uFlat.Iy);
+        Near(uParallel.Zx, uFlat.Zx);
+        Near(uParallel.CentroidX, uFlat.CentroidX);
+        var iFlat = new TaperedISection(d, 0.08463, 0.00589, 0.00912, slope: 0).Properties;
+        var iParallel = new ISection(d, 0.08463, 0.00589, 0.00912).Properties;
+        Near(iParallel.Ix, iFlat.Ix);
+        Near(iParallel.Iy, iFlat.Iy);
+        Near(iParallel.Zy, iFlat.Zy);
+
+        // Com a mesma área, a inclinação leva material para perto da alma: Iy do U diminui.
+        Assert.True(u.Properties.Iy < uParallel.Iy);
+        Near(uParallel.Ix, u.Properties.Ix, relative: 2e-2);
+    }
+
+    [Fact]
+    public void Perfil_U_centro_de_cisalhamento_e_empenamento_por_dois_caminhos()
+    {
+        // Fórmulas fechadas do U de parede fina (b e h pela linha média):
+        // e = 3b²tf/(6b·tf + h·tw) e Cw = tf·b³·h²/12 · (3b·tf + 2h·tw)/(6b·tf + h·tw),
+        // contra a integração numérica da área setorial na linha média.
+        const double bw = 0.2, bf = 0.075, t = 0.003;
+        var (e, cw) = ChannelSection.ThinWall(bw, bf, t, t);
+        var line = new (double X, double Y)[] { (bf, t / 2), (t / 2, t / 2), (t / 2, bw - t / 2), (bf, bw - t / 2) };
+        var (sc, cwNumeric) = ThinWalledPath.Solve(line, t);
+
+        Near(t / 2 - e, sc.X, relative: 1e-9);
+        Near(bw / 2, sc.Y, relative: 1e-9);
+        Near(cw, cwNumeric, relative: 1e-9);
+
+        // O perfil formado a frio usa a integração; o centro de cisalhamento fica fora, atrás da alma.
+        var p = new ColdFormedChannelSection(bw, bf, t, innerRadius: t).Properties;
+        Assert.True(p.ShearCenterX < 0);
+        Near(bw / 2, p.ShearCenterY!.Value);
+        Near(cw, p.Cw!.Value, relative: 1e-9);
+        Near(0, p.Ixy);
+    }
+
+    [Fact]
+    public void Perfil_Z_empenamento_e_centro_de_cisalhamento()
+    {
+        // Z de parede fina: Cw = t·b³·h²·(b + 2h)/(12·(2b + h)), com b e h pela linha média;
+        // por simetria de ponto, o centro de cisalhamento coincide com o centroide.
+        const double h = 0.2, b = 0.075, t = 0.003;
+        var p = new ZSection(h, b, t).Properties;
+        double bm = b - t / 2, hm = h - t;
+
+        Near(t * bm * bm * bm * hm * hm * (bm + 2 * hm) / (12 * (2 * bm + hm)), p.Cw!.Value, relative: 1e-9);
+        Near(p.CentroidX, p.ShearCenterX!.Value, absolute: 1e-12);
+        Near(p.CentroidY, p.ShearCenterY!.Value, absolute: 1e-12);
+    }
+
+    [Fact]
+    public void Perfis_formados_a_frio()
+    {
+        const double bw = 0.15, bf = 0.06, lip = 0.02, t = 0.002;
+        var u = new ColdFormedChannelSection(bw, bf, t, innerRadius: t);
+        var ue = new ColdFormedLippedChannelSection(bw, bf, lip, t, innerRadius: t);
+        var l = new ColdFormedAngleSection(0.05, 0.05, t, innerRadius: t);
+
+        // Comprimento desenvolvido: soma dos trechos externos menos, por dobra de 90°,
+        // 2(ri + t) − (π/2)(ri + t/2).
+        var bend = 2 * (t + t) - Math.PI / 2 * (t + t / 2);
+        Near(bw + 2 * bf - 2 * bend, u.DevelopedLength);
+        Near(bw + 2 * bf + 2 * lip - 4 * bend, ue.DevelopedLength);
+        Near(0.05 + 0.05 - bend, l.DevelopedLength);
+        Near(t * u.DevelopedLength, u.Properties.Area, relative: 1e-6);
+        Near(t * ue.DevelopedLength, ue.Properties.Area, relative: 1e-6);
+        Near(t * l.DevelopedLength, l.Properties.Area, relative: 1e-6);
+
+        // Envolvente e simetria.
+        Near(bf, ue.Properties.Width);
+        Near(bw, ue.Properties.Height);
+        Near(bw / 2, ue.Properties.CentroidY);
+        Near(0, ue.Properties.Ixy);
+        Assert.True(ue.Properties.Ix > u.Properties.Ix);   // os enrijecedores somam inércia
+        Assert.True(ue.Properties.Cw > u.Properties.Cw);
+        Assert.True(ue.Properties.ShearCenterX < u.Properties.ShearCenterX); // e afastam o centro de cisalhamento
+
+        // Cantoneira: centro de cisalhamento no encontro das linhas médias e Cw nulo na linha média.
+        Near(t / 2, l.Properties.ShearCenterX!.Value, absolute: 1e-12);
+        Near(t / 2, l.Properties.ShearCenterY!.Value, absolute: 1e-12);
+        Near(0, l.Properties.Cw!.Value, absolute: 1e-20);
+        Near(45, Math.Abs(l.Properties.PrincipalAngle) * 180 / Math.PI, relative: 1e-9);
+
+        // Com raio interno bem pequeno, o U dobrado tende ao U de cantos vivos por dentro.
+        var sharp = new ChannelSection(bw, bf, t, t).Properties;
+        var tiny = new ColdFormedChannelSection(bw, bf, t, innerRadius: 1e-9).Properties;
+        Near(sharp.Area - 2 * (1 - Math.PI / 4) * t * t, tiny.Area, relative: 1e-6); // só os cantos externos arredondados
+        Near(sharp.Ix, tiny.Ix, relative: 1e-2);
+    }
+
+    [Fact]
     public void Dimensoes_invalidas_sao_recusadas()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new RectangleSection(0, 1));
@@ -250,6 +391,10 @@ public class SectionShapeTests
         Assert.Throws<ArgumentException>(() => new ISection(0.2, 0.1, 0.01, 0.1));
         Assert.Throws<ArgumentException>(() => new ISection(0.2, 0.1, 0.01, 0.01, r: 0.05));
         Assert.Throws<ArgumentException>(() => new AngleSection(0.1, 0.1, 0.1));
+        Assert.Throws<ArgumentException>(() => new RectangularTubeSection(0.1, 0.2, 0.005, r: 0.06));
+        Assert.Throws<ArgumentException>(() => new TaperedChannelSection(0.1, 0.2, 0.005, 0.006)); // mesa sem espessura na ponta
+        Assert.Throws<ArgumentException>(() => new ColdFormedChannelSection(0.1, 0.004, 0.003, 0.003));
+        Assert.Throws<ArgumentException>(() => new ColdFormedLippedChannelSection(0.1, 0.05, 0.06, 0.002, 0.002));
     }
 
     [Fact]

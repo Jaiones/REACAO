@@ -27,7 +27,7 @@ Estas convenções valem para todo o código. Elas seguem o livro *Métodos Bás
 - x horizontal e y vertical, passando pelo centroide, como nos catálogos de perfis: num perfil I em pé, X-X é o eixo de maior inércia.
 - No modelo plano, a barra flete em torno do eixo x da seção por padrão; para deitar o perfil, converta com `BendingAxis.Y`.
 - Ângulo dos eixos principais medido do eixo x, positivo no sentido anti-horário.
-- Seções paramétricas saem na unidade das dimensões informadas; perfis de catálogo entregam as propriedades em metros.
+- Seções paramétricas saem na unidade das dimensões informadas. Os perfis de catálogo guardam as cotas em milímetros e calculam as propriedades em metros.
 
 ## Esforços de extremidade (convenção do método da rigidez)
 

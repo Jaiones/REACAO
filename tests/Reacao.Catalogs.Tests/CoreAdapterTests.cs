@@ -13,15 +13,17 @@ public class CoreAdapterTests
     [Fact]
     public void Perfil_de_catalogo_vira_secao_do_nucleo()
     {
-        var profile = RolledProfileCatalog.Gerdau.Find("W 310 x 38,7");
+        var profile = ProfileCatalogs.Gerdau.Find("W 310 x 38,7");
 
         var strong = profile.ToCoreSection();
         var weak = profile.ToCoreSection(BendingAxis.Y);
 
+        // Área e inércias calculadas pelas cotas; os números são os da tabela da Gerdau, para conferir.
         Assert.Equal("W 310 x 38,7", strong.Name);
-        Near(49.7e-4, strong.Area);
-        Near(8581e-8, strong.Inertia);
-        Near(727e-8, weak.Inertia);
+        Near(49.7e-4, strong.Area, relative: 3e-3);
+        Near(8581e-8, strong.Inertia, relative: 1e-3);
+        Near(727e-8, weak.Inertia, relative: 6e-3);
+        Near(profile.Properties.Ix, strong.Inertia);
     }
 
     [Fact]
@@ -44,12 +46,12 @@ public class CoreAdapterTests
     [Fact]
     public void Viga_biapoiada_de_perfil_W_no_solver()
     {
-        // Gere, cap. 9: flecha no meio do vão 5wL⁴/(384EI), com E e I vindos do catálogo.
+        // Gere, cap. 9: flecha no meio do vão 5wL⁴/(384EI), com E do material e I calculado pelas cotas do perfil.
         const double w = 10, l = 6;
-        var profile = RolledProfileCatalog.Gerdau.Find("W 310 x 38,7");
+        var profile = ProfileCatalogs.Gerdau.Find("W 310 x 38,7");
         var section = profile.ToCoreSection();
         var material = SteelGrades.A572Grade50.ToCoreMaterial();
-        var ei = 200e6 * 8581e-8;
+        var ei = 200e6 * profile.Properties.Ix;
 
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0);

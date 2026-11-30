@@ -22,11 +22,16 @@ Os livros e as normas **não ficam neste repositório** (ele é público e o mat
 
 ## Catálogos de fabricantes
 
-Os PDFs dos fabricantes não ficam no repositório. Os valores numéricos transcritos ficam em `src/Reacao.Catalogs/Data`, com a fonte e a revisão no cabeçalho de cada arquivo.
+Os PDFs dos fabricantes não ficam no repositório. Só as cotas dos perfis são transcritas para `src/Reacao.Catalogs/Data`, com a fonte no cabeçalho de cada arquivo (ver `docs/catalogos.md`).
 
-| Catálogo | Conteúdo | Arquivo de dados |
+| Catálogo | Conteúdo aproveitado | Arquivo de dados |
 | --- | --- | --- |
-| GERDAU. *Perfis Estruturais Gerdau: Tabela de Bitolas*. Revisão 11/2018. | 107 bitolas W e HP (NBR 15980:2011, ASTM A6/A6M) | `gerdau-w-hp.json` |
+| GERDAU. *Perfis Estruturais Gerdau: Tabela de Bitolas*. Revisão 11/2018. | Perfis W e HP | `gerdau-w-hp.json` |
+| ARCELORMITTAL. *Perfis ArcelorMittal* (catálogo de perfis laminados) e *Guia do Aço*, fev. 2026. | Cantoneiras, perfis U e I | `arcelormittal-perfis.json` |
+| ARCELORMITTAL. *Guia do Aço*, fev. 2026, itens 1.2.1 e 1.2.2. | Barras redondas e chatas | `arcelormittal-barras.json` |
+| ARCELORMITTAL, Unidade Contagem. *Catálogo de Produtos: Tubos, Perfis e Aços Planos*. | Tubos e perfis formados a frio | `arcelormittal-tubos-dobrados.json` |
+| ARCELORMITTAL PROJECTS. *Catálogo Técnico: Tubos Metálicos*. | Tubos com solda helicoidal | `arcelormittal-tubos-helicoidais.json` |
+| ISOESTE METÁLICA. *Catálogo Perfis Estruturais* (MKT 03/2013). | U, U enrijecido e L formados a frio | `isoeste.json` |
 
 Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of structural shapes. *Journal of the Structural Division*, ASCE, 1965.
 

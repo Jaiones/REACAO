@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Data\*.json" LogicalName="Reacao.Catalogs.Tests.Data.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Reacao.Core\Reacao.Core.csproj" />
     <ProjectReference Include="..\..\src\Reacao.Solver\Reacao.Solver.csproj" />
     <ProjectReference Include="..\..\src\Reacao.Catalogs\Reacao.Catalogs.csproj" />

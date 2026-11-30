@@ -28,6 +28,8 @@ public sealed class RectangleSection : SectionShapeBase
         Zx = B * H * H / 4,
         Zy = H * B * B / 4,
         J = TorsionConstant(B, H),
+        ShearCenterX = B / 2,
+        ShearCenterY = H / 2,
     };
 
     /// <summary>
@@ -74,6 +76,8 @@ public sealed class CircleSection : SectionShapeBase
             Zy = z,
             J = 2 * i,
             Cw = 0,
+            ShearCenterX = D / 2,
+            ShearCenterY = D / 2,
         };
     }
 }
