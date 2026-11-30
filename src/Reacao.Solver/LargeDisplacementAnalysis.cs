@@ -27,9 +27,10 @@ public sealed record LargeDisplacementStep(
 /// corrotacional plana) e cap. 3 (treliça); Cook, Malkus e Plesha, 3ª ed., cap. 17 (problemas não lineares).
 /// </summary>
 /// <remarks>
-/// Aceita barras de treliça (plano ou espaço) e barras de pórtico do modelo plano, prismáticas, com ligações
-/// rígidas, sem trechos rígidos, sem base elástica e sem deformação por cortante. Cargas só nos nós. O pórtico
-/// espacial com grandes rotações ainda não está disponível.
+/// Aceita barras de treliça e barras de pórtico (plano ou espaço), prismáticas, com ligações rígidas, sem trechos
+/// rígidos, sem base elástica e sem deformação por cortante. Cargas só nos nós. No modelo espacial as rotações são
+/// finitas: a rotação devolvida é o vetor de rotação (eixo × ângulo) de cada nó, e um giro imposto num apoio é
+/// aplicado em torno de eixos fixos.
 /// </remarks>
 public static class LargeDisplacementAnalysis
 {
@@ -120,7 +121,18 @@ public static class LargeDisplacementAnalysis
         }
 
         var free = Enumerable.Range(0, n).Where(d => !restrained[d]).ToArray();
-        var elements = model.Members.Select(m => new Element(m, Dof * index[m.Start.Id], Dof * index[m.End.Id])).ToList();
+        var elements = model.Members
+            .Select(m => new Element(m, Dof * index[m.Start.Id], Dof * index[m.End.Id], index[m.Start.Id], index[m.End.Id], plane))
+            .ToList();
+
+        // Pórtico espacial: a rotação de cada nó é guardada como matriz (rotações finitas não se somam).
+        var rotations = new double[nodes.Count][,];
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            rotations[i] = Rotations.Identity();
+        }
+
+        var previousLambda = 0.0;
         var u = new double[n];
         var results = new List<LargeDisplacementStep>();
         var forceScale = Math.Max(external.Max(Math.Abs), 0);
@@ -137,6 +149,27 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
+            if (!plane)
+            {
+                for (var node = 0; node < nodes.Count; node++)
+                {
+                    var a = Dof * node;
+                    var increment = new double[3];
+                    for (var c = 0; c < 3; c++)
+                    {
+                        increment[c] = supported[a + 3 + c] ? (lambda - previousLambda) * imposed[a + 3 + c] : 0.0;
+                    }
+
+                    if (increment.Any(x => x != 0))
+                    {
+                        rotations[node] = Rotations.Multiply(Rotations.Exponential(increment), rotations[node]);
+                        Rotations.Logarithm(rotations[node]).CopyTo(u, a + 3);
+                    }
+                }
+            }
+
+            previousLambda = lambda;
+
             var converged = false;
             var iterations = 0;
             double[] inner = Array.Empty<double>();
@@ -147,7 +180,7 @@ public static class LargeDisplacementAnalysis
                 inner = new double[n];
                 foreach (var e in elements)
                 {
-                    e.Assemble(u, k, inner);
+                    e.Assemble(u, rotations, k, inner);
                 }
 
                 for (var d = 0; d < n; d++)
@@ -203,6 +236,27 @@ public static class LargeDisplacementAnalysis
                 for (var i = 0; i < free.Length; i++)
                 {
                     u[free[i]] += delta[i];
+                }
+
+                if (!plane)
+                {
+                    // Rotações: o incremento é um giro em torno de eixos fixos, composto com a rotação atual do nó.
+                    var spin = new double[Dof * nodes.Count];
+                    for (var i = 0; i < free.Length; i++)
+                    {
+                        spin[free[i]] = delta[i];
+                    }
+
+                    for (var node = 0; node < nodes.Count; node++)
+                    {
+                        var a = Dof * node;
+                        var increment = new[] { spin[a + 3], spin[a + 4], spin[a + 5] };
+                        if (increment.Any(x => x != 0))
+                        {
+                            rotations[node] = Rotations.Multiply(Rotations.Exponential(increment), rotations[node]);
+                            Rotations.Logarithm(rotations[node]).CopyTo(u, a + 3);
+                        }
+                    }
                 }
 
                 if (free.Length == 0)
@@ -283,10 +337,10 @@ public static class LargeDisplacementAnalysis
             var simple = m.ConnectionAtStart == EndConnection.Rigid && m.ConnectionAtEnd == EndConnection.Rigid
                 && m.SectionAtEnd is null && m.Foundation is not { IsActive: true }
                 && m.OffsetAtStart == Vector3.Zero && m.OffsetAtEnd == Vector3.Zero && m.AxialLimit == AxialLimit.None;
-            if (model.Space != ModelSpace.PlaneXZ || !simple)
+            if (!simple)
             {
                 throw new NotSupportedException(
-                    $"Barra {m.Id}: a análise de grandes deslocamentos aceita treliças e barras de pórtico do modelo plano, prismáticas e com ligações rígidas.");
+                    $"Barra {m.Id}: a análise de grandes deslocamentos aceita treliças e barras de pórtico prismáticas, com ligações rígidas, sem trechos rígidos e sem base elástica.");
             }
         }
     }
@@ -303,11 +357,24 @@ public static class LargeDisplacementAnalysis
         private double _alpha;
         private double _alphaTrial;
 
-        public Element(Member member, int a, int b)
+        private readonly int _nodeA;
+        private readonly int _nodeB;
+        private readonly bool _plane;
+        private readonly double[,] _axes0;
+        private readonly double _gj;
+        private readonly double _eiz;
+
+        public Element(Member member, int a, int b, int nodeA, int nodeB, bool plane)
         {
             Member = member;
             _a = a;
             _b = b;
+            _nodeA = nodeA;
+            _nodeB = nodeB;
+            _plane = plane;
+            _axes0 = member.LocalAxes();
+            _gj = member.Material.ShearModulus * member.Section.TorsionConstant;
+            _eiz = member.Material.ElasticModulus * member.Section.InertiaZ;
             _l0 = member.Length;
             _ea = member.Material.ElasticModulus * member.Section.Area;
             _ei = member.Material.ElasticModulus * member.Section.InertiaY;
@@ -320,11 +387,15 @@ public static class LargeDisplacementAnalysis
 
         public void Commit() => _alpha = _alphaTrial;
 
-        public void Assemble(double[] u, double[,] k, double[] f)
+        public void Assemble(double[] u, double[][,] rotations, double[,] k, double[] f)
         {
             if (Member.Behavior == MemberBehavior.Truss)
             {
                 Truss(u, k, f);
+            }
+            else if (!_plane)
+            {
+                SpaceFrame(u, rotations, k, f);
             }
             else
             {
@@ -358,6 +429,148 @@ public static class LargeDisplacementAnalysis
                     k[_b + i, _a + j] -= value;
                 }
             }
+        }
+
+        /// <summary>
+        /// Barra de pórtico espacial corrotacional (Crisfield, vol. 2, cap. 17): o sistema da barra tem x na corda
+        /// atual e y, z pela média das orientações dos dois nós; as rotações locais de cada nó em relação a esse
+        /// sistema são pequenas e nelas valem as relações lineares da barra. A matriz que liga as deformações
+        /// locais aos deslocamentos e giros dos nós e a rigidez tangente são obtidas por diferenças centrais, o que
+        /// dispensa as expressões fechadas (longas) sem alterar o equilíbrio convergido.
+        /// </summary>
+        private void SpaceFrame(double[] u, double[][,] rotations, double[,] k, double[] f)
+        {
+            var position = new double[6];
+            position[0] = Member.Start.X + u[_a];
+            position[1] = Member.Start.Y + u[_a + 1];
+            position[2] = Member.Start.Z + u[_a + 2];
+            position[3] = Member.End.X + u[_b];
+            position[4] = Member.End.Y + u[_b + 1];
+            position[5] = Member.End.Z + u[_b + 2];
+            var r1 = rotations[_nodeA];
+            var r2 = rotations[_nodeB];
+
+            var force = InternalForce(position, r1, r2, out var local);
+            Forces = new LargeDisplacementMember(local[0], local[2], -local[5]);
+            int[] map = { _a, _a + 1, _a + 2, _a + 3, _a + 4, _a + 5, _b, _b + 1, _b + 2, _b + 3, _b + 4, _b + 5 };
+            for (var i = 0; i < 12; i++)
+            {
+                f[map[i]] += force[i];
+            }
+
+            // Rigidez tangente por diferenças centrais da força interna.
+            for (var j = 0; j < 12; j++)
+            {
+                var step = j % 6 < 3 ? 1e-6 * _l0 : 1e-6;
+                var plus = Perturbed(position, r1, r2, j, step);
+                var minus = Perturbed(position, r1, r2, j, -step);
+                for (var i = 0; i < 12; i++)
+                {
+                    k[map[i], map[j]] += (plus[i] - minus[i]) / (2 * step);
+                }
+            }
+        }
+
+        private double[] Perturbed(double[] position, double[,] r1, double[,] r2, int dof, double step)
+        {
+            var (p, a, b) = Perturb(position, r1, r2, dof, step);
+            return InternalForce(p, a, b, out _);
+        }
+
+        private static (double[] Position, double[,] R1, double[,] R2) Perturb(
+            double[] position, double[,] r1, double[,] r2, int dof, double step)
+        {
+            var p = (double[])position.Clone();
+            var node = dof / 6;
+            var component = dof % 6;
+            if (component < 3)
+            {
+                p[3 * node + component] += step;
+                return (p, r1, r2);
+            }
+
+            var spin = new double[3];
+            spin[component - 3] = step;
+            var turn = Rotations.Exponential(spin);
+            return node == 0 ? (p, Rotations.Multiply(turn, r1), r2) : (p, r1, Rotations.Multiply(turn, r2));
+        }
+
+        /// <summary>Força interna nos 12 graus de liberdade: Bᵀ·f_local, com B por diferenças centrais.</summary>
+        private double[] InternalForce(double[] position, double[,] r1, double[,] r2, out double[] local)
+        {
+            var q = LocalDeformations(position, r1, r2);
+            var axial = _ea * q[0] / _l0;
+            var torque = _gj / _l0 * (q[4] - q[1]);
+            local = new[]
+            {
+                axial,
+                -torque,
+                _ei / _l0 * (4 * q[2] + 2 * q[5]),
+                _eiz / _l0 * (4 * q[3] + 2 * q[6]),
+                torque,
+                _ei / _l0 * (2 * q[2] + 4 * q[5]),
+                _eiz / _l0 * (2 * q[3] + 4 * q[6]),
+            };
+
+            var force = new double[12];
+            for (var j = 0; j < 12; j++)
+            {
+                var step = j % 6 < 3 ? 1e-7 * _l0 : 1e-7;
+                var (pp, ap, bp) = Perturb(position, r1, r2, j, step);
+                var (pm, am, bm) = Perturb(position, r1, r2, j, -step);
+                var plus = LocalDeformations(pp, ap, bp);
+                var minus = LocalDeformations(pm, am, bm);
+                for (var i = 0; i < 7; i++)
+                {
+                    force[j] += (plus[i] - minus[i]) / (2 * step) * local[i];
+                }
+            }
+
+            return force;
+        }
+
+        /// <summary>Deformações locais: alongamento e rotações (x, y, z) de cada nó em relação ao sistema da barra.</summary>
+        private double[] LocalDeformations(double[] p, double[,] r1, double[,] r2)
+        {
+            double[] e1 = { p[3] - p[0], p[4] - p[1], p[5] - p[2] };
+            var l = Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
+            for (var i = 0; i < 3; i++)
+            {
+                e1[i] /= l;
+            }
+
+            // Eixos do nó: rotação do nó aplicada aos eixos locais iniciais da barra.
+            double[] Axis(double[,] r, int axis) => new[]
+            {
+                r[0, 0] * _axes0[axis, 0] + r[0, 1] * _axes0[axis, 1] + r[0, 2] * _axes0[axis, 2],
+                r[1, 0] * _axes0[axis, 0] + r[1, 1] * _axes0[axis, 1] + r[1, 2] * _axes0[axis, 2],
+                r[2, 0] * _axes0[axis, 0] + r[2, 1] * _axes0[axis, 1] + r[2, 2] * _axes0[axis, 2],
+            };
+            static double[] Cross(double[] a, double[] b) =>
+                new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+            static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+            var n1 = new[] { Axis(r1, 0), Axis(r1, 1), Axis(r1, 2) };
+            var n2 = new[] { Axis(r2, 0), Axis(r2, 1), Axis(r2, 2) };
+            double[] mean = { n1[1][0] + n2[1][0], n1[1][1] + n2[1][1], n1[1][2] + n2[1][2] };
+            var e3 = Cross(e1, mean);
+            var norm = Math.Sqrt(Dot(e3, e3));
+            for (var i = 0; i < 3; i++)
+            {
+                e3[i] /= norm;
+            }
+
+            var e2 = Cross(e3, e1);
+            // A parte antissimétrica de Eᵀ·N dá o seno da rotação local em cada eixo (Crisfield, eq. 17.19).
+            double[] Local(double[][] n) => new[]
+            {
+                Math.Asin(Math.Clamp(0.5 * (Dot(e3, n[1]) - Dot(e2, n[2])), -1, 1)),
+                Math.Asin(Math.Clamp(0.5 * (Dot(e1, n[2]) - Dot(e3, n[0])), -1, 1)),
+                Math.Asin(Math.Clamp(0.5 * (Dot(e2, n[0]) - Dot(e1, n[1])), -1, 1)),
+            };
+            var t1 = Local(n1);
+            var t2 = Local(n2);
+            return new[] { (l * l - _l0 * _l0) / (l + _l0), t1[0], t1[1], t1[2], t2[0], t2[1], t2[2] };
         }
 
         private void Frame(double[] u, double[,] k, double[] f)
@@ -428,5 +641,80 @@ public static class LargeDisplacementAnalysis
                 }
             }
         }
+    }
+}
+
+/// <summary>Rotações finitas: matriz de rotação a partir do vetor de rotação (fórmula de Rodrigues) e o inverso.</summary>
+internal static class Rotations
+{
+    public static double[,] Identity() => new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+
+    public static double[,] Multiply(double[,] a, double[,] b)
+    {
+        var c = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                c[i, j] = a[i, 0] * b[0, j] + a[i, 1] * b[1, j] + a[i, 2] * b[2, j];
+            }
+        }
+
+        return c;
+    }
+
+    public static double[,] Exponential(double[] v)
+    {
+        var angle = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        var r = Identity();
+        if (angle == 0)
+        {
+            return r;
+        }
+
+        double[,] s = { { 0, -v[2], v[1] }, { v[2], 0, -v[0] }, { -v[1], v[0], 0 } };
+        var a = Math.Sin(angle) / angle;
+        var b = (1 - Math.Cos(angle)) / (angle * angle);
+        var s2 = Multiply(s, s);
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                r[i, j] += a * s[i, j] + b * s2[i, j];
+            }
+        }
+
+        return r;
+    }
+
+    /// <summary>Vetor de rotação (eixo × ângulo, ângulo entre 0 e π) de uma matriz de rotação.</summary>
+    public static double[] Logarithm(double[,] r)
+    {
+        var cos = Math.Clamp((r[0, 0] + r[1, 1] + r[2, 2] - 1) / 2, -1, 1);
+        var angle = Math.Acos(cos);
+        double[] axis = { r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1] };
+        var norm = Math.Sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+        if (norm < 1e-12)
+        {
+            if (angle < 1e-6)
+            {
+                return new double[3];
+            }
+
+            // Ângulo de 180°: o eixo sai da diagonal de (R + I)/2.
+            var d = new[] { Math.Sqrt(Math.Max(0, (r[0, 0] + 1) / 2)), Math.Sqrt(Math.Max(0, (r[1, 1] + 1) / 2)), Math.Sqrt(Math.Max(0, (r[2, 2] + 1) / 2)) };
+            var largest = Array.IndexOf(d, d.Max());
+            for (var i = 0; i < 3; i++)
+            {
+                if (i != largest && r[largest, i] + r[i, largest] < 0)
+                {
+                    d[i] = -d[i];
+                }
+            }
+
+            return d.Select(x => x * angle).ToArray();
+        }
+
+        return axis.Select(x => x / norm * angle).ToArray();
     }
 }

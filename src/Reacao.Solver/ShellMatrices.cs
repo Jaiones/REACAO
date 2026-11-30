@@ -22,9 +22,11 @@ public sealed record ShellForces(
 /// non-conforming element for stress analysis", IJNME, 1976; Bathe e Dvorkin, "A four-node plate bending element
 /// based on Mindlin/Reissner plate theory and a mixed interpolation", IJNME, 1985.
 /// </summary>
-internal sealed class ShellMatrices
+internal sealed class ShellMatrices : IShellMatrices
 {
-    public const int Size = 24;
+    private const int Size = 24;
+
+    int IShellMatrices.Size => Size;
     private const double ShearFactor = 5.0 / 6.0;
 
     /// <summary>

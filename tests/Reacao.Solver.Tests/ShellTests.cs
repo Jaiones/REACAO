@@ -343,13 +343,15 @@ public class ShellTests
     }
 
     /// <summary>
-    /// Malha maior (30 × 30, 5766 graus de liberdade) para exercitar a fatoração em perfil com renumeração: placa
+    /// Malhas maiores (30 × 30 e 60 × 60, 5766 e 22 326 graus de liberdade) para exercitar a montagem esparsa e a
+    /// fatoração em perfil com renumeração: placa
     /// apoiada com carga uniforme, flecha no centro de 0,00406·q·a⁴/D (Timoshenko e Woinowsky-Krieger, Tabela 8).
     /// </summary>
-    [Fact]
-    public void Placa_apoiada_com_malha_fina()
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void Placa_apoiada_com_malha_fina(int divisions)
     {
-        const int divisions = 30;
         const double a = 6, t = 0.15, e = 25e6, nu = 0.2, q = 10;
         var (model, nodes, shells) = Grid(Isotropic(e, nu), t, a, a, divisions, divisions);
         for (var i = 0; i <= divisions; i++)
@@ -372,13 +374,13 @@ public class ShellTests
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var r = LinearStaticAnalysis.Run(model, lc);
-        _out.WriteLine($"30 × 30: {watch.ElapsedMilliseconds} ms");
+        _out.WriteLine($"{divisions} × {divisions}: {watch.ElapsedMilliseconds} ms");
 
         var d = e * t * t * t / (12 * (1 - nu * nu));
         // Placa de espessura moderada (a/t = 40): a deformação por cortante acrescenta cerca de 0,3% à flecha fina.
-        Near(0.00406 * q * Math.Pow(a, 4) / d, -r.Displacement(nodes[15, 15].Id).Uz, relative: 6e-3);
+        Near(0.00406 * q * Math.Pow(a, 4) / d, -r.Displacement(nodes[divisions / 2, divisions / 2].Id).Uz, relative: 6e-3);
         // Momento no centro: 0,0479·q·a² para ν = 0,3, isto é, 0,0368·(1 + ν)·q·a² (série de Navier).
-        Near(0.0368 * (1 + nu) * q * a * a, r.Shell(shells[15 * divisions + 15].Id).Mx, relative: 5e-3);
+        Near(0.0368 * (1 + nu) * q * a * a, r.ShellAtNode(nodes[divisions / 2, divisions / 2].Id).Mx, relative: 5e-3);
         Assert.True(r.Equilibrium.IsSatisfied());
     }
 
@@ -641,6 +643,139 @@ public class ShellTests
         Near(0.0231 * q * a * a, center.Mx, relative: 0.02);
         Near(center.Mx, center.My, relative: 1e-6);
         Near(-0.0513 * q * a * a, edgeMiddle.Mx, relative: 0.05);
+    }
+
+    /// <summary>
+    /// Elemento triangular: os dois testes da malha de MacNeal e Harder com cada quadrilátero dividido em dois
+    /// triângulos. Campos de deformação e de curvatura constantes precisam sair exatos.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Triangulo_passa_nos_testes_da_malha(bool membrane)
+    {
+        const double t = 0.001;
+        var mat = Isotropic(1e6, 0.25);
+        var model = new StructuralModel();
+        var xy = new[]
+        {
+            (0.0, 0.0), (0.24, 0.0), (0.24, 0.12), (0.0, 0.12),
+            (0.04, 0.02), (0.18, 0.03), (0.16, 0.08), (0.08, 0.08),
+        };
+        var n = xy.Select((p, i) => model.AddNode(i + 1, p.Item1, p.Item2, 0)).ToArray();
+        var quads = new[] { (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7) };
+        var id = 0;
+        foreach (var (a, b, c, d) in quads)
+        {
+            model.AddShell(new ShellElement(++id, n[a], n[b], n[c], t, mat));
+            model.AddShell(new ShellElement(++id, n[a], n[c], n[d], t, mat));
+        }
+
+        var lc = new LoadCase("contorno");
+        double W(Node p) => 1e-3 * (p.X * p.X + p.X * p.Y + p.Y * p.Y) / 2;
+        foreach (var node in n.Take(4))
+        {
+            model.AddSupport(Support.Fixed(node));
+            lc.Add(membrane
+                ? new SupportDisplacement(node, Ux: 1e-3 * (node.X + node.Y / 2), Uy: 1e-3 * (node.Y + node.X / 2))
+                : new SupportDisplacement(node, Uz: W(node), Rx: 1e-3 * (node.Y + node.X / 2), Ry: -1e-3 * (node.X + node.Y / 2)));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        foreach (var node in n.Skip(4))
+        {
+            if (membrane)
+            {
+                Near(1e-3 * (node.X + node.Y / 2), r.Displacement(node.Id).Ux, relative: 1e-9);
+                Near(1e-3 * (node.Y + node.X / 2), r.Displacement(node.Id).Uy, relative: 1e-9);
+            }
+            else
+            {
+                Near(W(node), r.Displacement(node.Id).Uz, relative: 1e-7);
+                Near(1e-3 * (node.Y + node.X / 2), r.Displacement(node.Id).Rx, relative: 1e-7);
+            }
+        }
+
+        foreach (var shell in model.Shells)
+        {
+            var f = r.Shell(shell.Id);
+            if (membrane)
+            {
+                Near(2 * 1333.333 * t, f.Nx + f.Ny, relative: 1e-6);
+                Near(400 * t, Math.Sqrt(Math.Pow((f.Nx - f.Ny) / 2, 2) + f.Nxy * f.Nxy), relative: 1e-6);
+            }
+            else
+            {
+                Near(2 * 1.1111e-7, f.Mx + f.My, relative: 1e-4);
+                Near(3.3333e-8, Math.Sqrt(Math.Pow((f.Mx - f.My) / 2, 2) + f.Mxy * f.Mxy), relative: 1e-4);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Placa quadrada de MacNeal e Harder com malha de triângulos (16 × 16 quadrados divididos em dois) e malha mista
+    /// de quadriláteros e triângulos. Flecha no centro: apoiada 4,062 (uniforme); engastada 1,26. Nesta placa
+    /// extremamente fina (a/t = 20 000) o triângulo fica 2% abaixo na apoiada e 6,5% na engastada; a malha mista, 0,3%.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, 4.062, 0.03)]
+    [InlineData(true, false, 1.26, 0.07)]
+    [InlineData(false, true, 4.062, 0.02)]
+    public void Placa_quadrada_com_triangulos(bool clamped, bool mixed, double expected, double tolerance)
+    {
+        const int divisions = 16;
+        var mat = Isotropic(1.7472e7, 0.3);
+        var model = new StructuralModel();
+        var nodes = new Node[divisions + 1, divisions + 1];
+        var id = 0;
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j <= divisions; j++)
+            {
+                nodes[i, j] = model.AddNode(++id, 2.0 * i / divisions, 2.0 * j / divisions, 0);
+                var edge = i == 0 || j == 0 || i == divisions || j == divisions;
+                model.AddSupport(new Support(nodes[i, j], new[] { true, true, edge, edge && clamped, edge && clamped, true }));
+            }
+        }
+
+        var lc = new LoadCase("q");
+        var shellId = 0;
+        for (var i = 0; i < divisions; i++)
+        {
+            for (var j = 0; j < divisions; j++)
+            {
+                var (a, b, c, d) = (nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1]);
+                var list = new List<ShellElement>();
+                if (mixed && (i + j) % 2 == 0)
+                {
+                    list.Add(new ShellElement(++shellId, a, b, c, d, 1e-4, mat));
+                }
+                else if ((i + j) % 2 == 0)
+                {
+                    list.Add(new ShellElement(++shellId, a, b, c, 1e-4, mat));
+                    list.Add(new ShellElement(++shellId, a, c, d, 1e-4, mat));
+                }
+                else
+                {
+                    list.Add(new ShellElement(++shellId, a, b, d, 1e-4, mat));
+                    list.Add(new ShellElement(++shellId, b, c, d, 1e-4, mat));
+                }
+
+                foreach (var shell in list)
+                {
+                    lc.Add(new ShellPressure(model.AddShell(shell), -1e-4));
+                }
+            }
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var w = -r.Displacement(nodes[divisions / 2, divisions / 2].Id).Uz;
+        _out.WriteLine($"triângulos, engastada = {clamped}, mista = {mixed}: {w} (referência {expected})");
+        Near(expected, w, relative: tolerance);
+        Assert.True(r.Equilibrium.IsSatisfied());
+        Near(4e-4, r.Reactions.Sum(x => x.Fz), relative: 1e-9);
     }
 
     /// <summary>Malha retangular no plano XY, com origem em (0, 0, 0).</summary>

@@ -5,8 +5,7 @@ namespace Reacao.Solver.Linear;
 /// guarda só do primeiro coeficiente não nulo até a diagonal, e o preenchimento fica dentro desse perfil.
 /// Em sistemas grandes as incógnitas são renumeradas pelo algoritmo de Cuthill-McKee invertido, que reduz o perfil
 /// (George e Liu, Computer Solution of Large Sparse Positive Definite Systems, cap. 4). O custo cai de n³ para
-/// cerca de n·b², com b a largura média do perfil. A matriz de entrada ainda é densa; o armazenamento esparso da
-/// montagem é o passo seguinte.
+/// cerca de n·b², com b a largura média do perfil. A montagem entrega a matriz já esparsa.
 /// </summary>
 public sealed class Cholesky
 {
@@ -30,10 +29,19 @@ public sealed class Cholesky
     /// Fatora a matriz. Retorna <c>null</c> e o índice do primeiro pivô nulo ou negativo quando a matriz
     /// não é positiva definida (no contexto estrutural: mecanismo ou grau de liberdade sem rigidez).
     /// </summary>
-    public static Cholesky? TryFactor(double[,] a, out int failedIndex, double relativeTolerance = 1e-12)
+    public static Cholesky? TryFactor(double[,] a, out int failedIndex, double relativeTolerance = 1e-12) =>
+        TryFactor(SparseMatrix.FromDense(a), out failedIndex, relativeTolerance);
+
+    /// <summary>Fatora uma matriz esparsa simétrica (todos os coeficientes guardados, não só um triângulo).</summary>
+    internal static Cholesky? TryFactor(SparseMatrix a, out int failedIndex, double relativeTolerance = 1e-12)
     {
-        var n = a.GetLength(0);
+        var n = a.Size;
         var order = n >= ReorderFrom ? ReverseCuthillMcKee(a) : Enumerable.Range(0, n).ToArray();
+        var position = new int[n];
+        for (var i = 0; i < n; i++)
+        {
+            position[order[i]] = i;
+        }
 
         var maxDiagonal = 0.0;
         for (var i = 0; i < n; i++)
@@ -46,22 +54,25 @@ public sealed class Cholesky
         var rows = new double[n][];
         for (var i = 0; i < n; i++)
         {
-            var oi = order[i];
+            var source = a.Row(order[i]);
             var start = i;
-            for (var j = 0; j < i; j++)
+            foreach (var (column, value) in source)
             {
-                if (a[oi, order[j]] != 0.0)
+                if (value != 0.0 && position[column] < start)
                 {
-                    start = j;
-                    break;
+                    start = position[column];
                 }
             }
 
             first[i] = start;
             var row = new double[i - start + 1];
-            for (var j = start; j <= i; j++)
+            foreach (var (column, value) in source)
             {
-                row[j - start] = a[oi, order[j]];
+                var j = position[column];
+                if (j <= i)
+                {
+                    row[j - start] = value;
+                }
             }
 
             rows[i] = row;
@@ -103,25 +114,13 @@ public sealed class Cholesky
     }
 
     /// <summary>Renumeração de Cuthill-McKee invertida a partir do padrão de coeficientes não nulos.</summary>
-    private static int[] ReverseCuthillMcKee(double[,] a)
+    private static int[] ReverseCuthillMcKee(SparseMatrix a)
     {
-        var n = a.GetLength(0);
+        var n = a.Size;
         var neighbors = new List<int>[n];
         for (var i = 0; i < n; i++)
         {
-            neighbors[i] = new List<int>();
-        }
-
-        for (var i = 0; i < n; i++)
-        {
-            for (var j = 0; j < i; j++)
-            {
-                if (a[i, j] != 0.0)
-                {
-                    neighbors[i].Add(j);
-                    neighbors[j].Add(i);
-                }
-            }
+            neighbors[i] = a.Row(i).Where(kv => kv.Key != i && kv.Value != 0.0).Select(kv => kv.Key).ToList();
         }
 
         var visited = new bool[n];

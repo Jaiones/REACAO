@@ -142,13 +142,36 @@ Fonte dos problemas: MACNEAL, R. H.; HARDER, R. L. A proposed standard set of pr
 | Cobertura de Scordelis-Lo, 8 × 8 e 16 × 16 | Flecha no meio da borda livre | 0,3024 | 0,3016 com 16 × 16 (−0,3%) |
 | Viga curva, 6 elementos | Deslocamento da ponta, no plano e fora | 0,08734 e 0,5022 | 0,0766 e 0,4666 (−12% e −7%; ver ADR 0007) |
 | Viga curva, 24 elementos (24 × 4 fora do plano) | Idem | 0,08734 e 0,5022 | 0,0883 e 0,4853 (+1% e −3%) |
+| Triângulo: testes da malha de membrana e de flexão | Campos constantes | Exato | Exato |
+| Triângulo: placa quadrada 16 × 16, apoiada e engastada | Flecha no centro | 4,062 e 1,26 | 3,989 e 1,178 (−1,8% e −6,5%) |
+| Malha mista de quadriláteros e triângulos, placa apoiada | Flecha no centro | 4,062 | 4,051 (−0,3%) |
 | Viga torcida, 12 × 2 elementos empenados | Deslocamento da ponta nas duas direções | 0,005424 e 0,001754 | 0,005423 e 0,001761 |
 | Casca hemisférica com abertura, 8 × 8 e 16 × 16 | Deslocamento radial na carga | 0,0940 | 0,0928 e 0,0931 (−1%) |
 | Placa retangular 2 m × 1 m, teoria de placa fina (RFEM, exemplo de verificação 0073 da Dlubal) | Flecha no centro: uniforme, hidrostática, parcial, concentrada | 2,916; 2,916; 0,776; 7,848 mm | 2,907; 2,907; 0,774; 7,849 mm |
 | Placa quadrada engastada, 16 × 16: momentos recuperados nos nós | Centro e meio da borda | 0,0231·qa² e −0,0513·qa² | −0,6% e −3,2% |
-| Placa quadrada apoiada, 30 × 30 (fatoração em perfil) | Flecha e momento no centro | 0,00406·qa⁴/D e 0,0368(1+ν)·qa² | Dentro de 0,6% e 0,5% |
+| Placa quadrada apoiada, 30 × 30 e 60 × 60 (montagem esparsa e fatoração em perfil) | Flecha e momento no centro | 0,00406·qa⁴/D e 0,0368(1+ν)·qa² | Dentro de 0,6% e 0,5%; 0,2 s e 2 s |
 | Placa quadrada apoiada, malha 10 × 10, massa concentrada | Frequência fundamental (2π²/a²)·√(D/ρt) | 125,9 rad/s | 124,6 (−1,0%) |
 | Laje sobre viga de borda | Equilíbrio global e trabalho conjunto de casca e barras | Estática | Fecha |
+
+O manual antigo do SAP2000 (COMPUTERS AND STRUCTURES, *SAP2000 Verification Manual*, 20 exemplos) traz os mesmos problemas com os resultados do elemento de casca do programa, o que dá uma segunda comparação:
+
+| Problema | Teórico | SAP2000 (casca) | Reação |
+| --- | --- | --- | --- |
+| Viga reta, cortante no plano | 0,1081 | 0,1072 | 0,1062 |
+| Viga reta, cortante fora do plano | 0,4321 | 0,4263 | 0,4235 |
+| Viga curva, no plano e fora | 0,0873 e 0,5022 | 0,0775 e 0,4518 | 0,0766 e 0,4666 |
+| Viga torcida | 0,005424 e 0,001754 | 0,005413 e 0,001770 | 0,005423 e 0,001761 |
+| Placa apoiada, uniforme e concentrada | 4,062 e 11,60 | 4,061 e 11,77 | 4,041 e 11,54 |
+| Placa engastada, uniforme e concentrada | 1,26 e 5,60 | 1,29 e 5,76 | 1,251 e 5,40 |
+| Scordelis-Lo | 0,3024 | 0,3068 (6 × 6) e 0,3012 (18 × 72) | 0,3038 (8 × 8) e 0,3016 (16 × 16) |
+| Casca hemisférica, 8 × 8 | 0,0940 | 0,0937 | 0,0928 |
+
+### Grandes deslocamentos no espaço
+
+| Teste | Referência | Reação |
+| --- | --- | --- |
+| Pilar do Exemplo 1-029 no modelo espacial, giro de π em torno de Y e de X, 16 barras | Ux = 63,764 in (SAP2000, modelo plano); M = π·EI/L | 63,764 in; momento exato nos dois eixos |
+| Viga curva de 45° com carga fora do plano (Bathe e Bolourchi, 1979), ponta com P = 300 e 600 | (22,33; 58,84; 40,08) e (15,79; 47,23; 53,37), Simo e Vu-Quoc; (22,16; 58,53; 40,53) e (15,61; 46,84; 53,71), Crisfield | (22,13; 58,56; 40,50) e (15,57; 46,89; 53,68) |
 
 ## Validação com fontes publicadas na internet
 

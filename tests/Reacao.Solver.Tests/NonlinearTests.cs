@@ -243,4 +243,97 @@ public class NonlinearTests
         var small = LargeDisplacementAnalysis.Run(model, new LoadCase("p").Add(new NodalLoad(n2, Fz: p * 1e-6)), steps: 1);
         Near(linear.Displacement(2).Uz * 1e-6, small[^1].Displacements[2].Uz, relative: 1e-4);
     }
+
+    /// <summary>
+    /// Pórtico espacial com grandes rotações: o pilar do Exemplo 1-029 no modelo espacial, dobrado por um giro de π
+    /// no topo em torno de Y e, girando o problema, em torno de X. Semicírculo: deslocamento lateral de 2L/π,
+    /// vertical de −L e momento de π·EI/L (com a inércia do eixo de flexão).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Portico_espacial_dobra_o_pilar_em_semicirculo(bool aboutY)
+    {
+        const int elements = 16;
+        var mat = new Material("1-029", 29000, 0, 11200);
+        // Coluna vertical: y local = Y global e z local = −X. Flexão em torno de Y usa Iy; em torno de X usa Iz.
+        var sec = new Section("W4X13", 3.83, 11.3, 3.86, 0.151);
+        var model = new StructuralModel();
+        var nodes = Enumerable.Range(0, elements + 1).Select(i => model.AddNode(i + 1, 0, 0, 100.0 * i / elements)).ToArray();
+        for (var i = 0; i < elements; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], sec, mat));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var top = nodes[^1];
+        model.AddSupport(new Support(top, new[] { false, false, false, true, true, true }));
+        var lc = new LoadCase("π").Add(aboutY ? new SupportDisplacement(top, Ry: Math.PI) : new SupportDisplacement(top, Rx: Math.PI));
+
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 40)[^1];
+
+        var d = last.Displacements[top.Id];
+        _out.WriteLine($"espacial em torno de {(aboutY ? "Y" : "X")}: Ux={d.Ux} Uy={d.Uy} Uz={d.Uz} M=({last.Reactions[top.Id].Mx}; {last.Reactions[top.Id].My})");
+        Near(-100, d.Uz, relative: 1e-5);
+        if (aboutY)
+        {
+            Near(63.764, d.Ux, relative: 2e-3);     // SAP2000 com 16 elementos (modelo plano)
+            Near(0, d.Uy, absolute: 1e-6);
+            Near(Math.PI * 29000 * 11.3 / 100, last.Reactions[top.Id].My, relative: 1e-7);
+        }
+        else
+        {
+            Near(-63.764, d.Uy, relative: 2e-3);
+            Near(0, d.Ux, absolute: 1e-6);
+            Near(Math.PI * 29000 * 3.86 / 100, last.Reactions[top.Id].Mx, relative: 1e-7);
+        }
+    }
+
+    /// <summary>
+    /// Viga curva em balanço de 45° com carga fora do plano (Bathe e Bolourchi, 1979, "Large displacement analysis
+    /// of three-dimensional beam structures", IJNME): raio 100, seção 1 × 1, E = 10⁷, ν = 0, oito barras retas.
+    /// Posição da ponta: (22,33; 58,84; 40,08) com P = 300 e (15,79; 47,23; 53,37) com P = 600 (valores de
+    /// Simo e Vu-Quoc, 1986, usados como referência na literatura; os autores variam em cerca de 1%: a formulação
+    /// corrotacional de Crisfield, 1990, dá (22,16; 58,53; 40,53) e (15,61; 46,84; 53,71), e o Reação dá
+    /// (22,13; 58,56; 40,50) e (15,57; 46,89; 53,68)).
+    /// </summary>
+    [Fact]
+    public void Bathe_Bolourchi_viga_curva_de_45_graus()
+    {
+        const int elements = 8;
+        var mat = new Material("viga", 1e7, 0, 5e6);
+        var sec = new Section("1x1", 1, 1.0 / 12, 1.0 / 12, 0.1406);
+        var model = new StructuralModel();
+        var nodes = Enumerable.Range(0, elements + 1).Select(i =>
+        {
+            var angle = Math.PI / 4 * i / elements;
+            return model.AddNode(i + 1, 100 * (1 - Math.Cos(angle)), 100 * Math.Sin(angle), 0);
+        }).ToArray();
+        for (var i = 0; i < elements; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], sec, mat));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var tip = nodes[^1];
+        var lc = new LoadCase("P").Add(new NodalLoad(tip, Fz: 600));
+
+        var steps = LargeDisplacementAnalysis.Run(model, lc, steps: 20);
+
+        (double X, double Y, double Z) Position(LargeDisplacementStep step)
+        {
+            var d = step.Displacements[tip.Id];
+            return (tip.X + d.Ux, tip.Y + d.Uy, tip.Z + d.Uz);
+        }
+
+        var half = Position(steps[9]);
+        var full = Position(steps[^1]);
+        _out.WriteLine($"P=300: {half}; P=600: {full}");
+        Near(22.33, half.X, relative: 0.015);
+        Near(58.84, half.Y, relative: 0.01);
+        Near(40.08, half.Z, relative: 0.015);
+        Near(15.79, full.X, relative: 0.025);
+        Near(47.23, full.Y, relative: 0.015);
+        Near(53.37, full.Z, relative: 0.015);
+    }
 }

@@ -136,10 +136,20 @@ public static class LinearStaticAnalysis
         /// <summary>Vetor de cargas nas incógnitas independentes.</summary>
         public required double[] ReducedLoad { get; init; }
 
-        public required double[,] ReducedStiffness { get; init; }
+        /// <summary>Rigidez nas incógnitas independentes (esparsa).</summary>
+        public required SparseMatrix Stiffness { get; init; }
 
-        /// <summary>Rigidez geométrica ou massa nos graus de liberdade livres, quando pedida nas opções.</summary>
-        public double[,]? ReducedExtra { get; init; }
+        /// <summary>Massa ou rigidez geométrica nas incógnitas independentes (esparsa), quando pedida.</summary>
+        public SparseMatrix? Extra { get; init; }
+
+        private double[,]? _denseStiffness;
+        private double[,]? _denseExtra;
+
+        /// <summary>Rigidez em matriz cheia, para as análises de autovalores e de integração no tempo.</summary>
+        public double[,] ReducedStiffness => _denseStiffness ??= Stiffness.ToDense();
+
+        /// <summary>Rigidez geométrica ou massa em matriz cheia, quando pedida nas opções.</summary>
+        public double[,]? ReducedExtra => Extra is null ? null : _denseExtra ??= Extra.ToDense();
 
         /// <summary>Massa total das barras e dos nós (soma das massas de translação).</summary>
         public double TotalMass { get; init; }
@@ -225,10 +235,10 @@ public static class LinearStaticAnalysis
         }
 
         var nDof = DofPerNode * nodes.Count;
-        var k = new double[nDof, nDof];
+        var k = new SparseMatrix(nDof);
         var f = new double[nDof];
         var wantsExtra = options.Mass is not null || (options.SeparateGeometric && options.AxialForces is not null);
-        var extra = wantsExtra ? new double[nDof, nDof] : null;
+        var extra = wantsExtra ? new SparseMatrix(nDof) : null;
         var totalMass = 0.0;
         var geometric = new Dictionary<int, double[,]>();
 
@@ -382,14 +392,16 @@ public static class LinearStaticAnalysis
         }
 
         // Cascas: rigidez, cargas por área, peso próprio e massa (concentrada nos nós).
-        var shellData = new Dictionary<int, (ShellMatrices Matrices, int[] Map)>();
+        var shellData = new Dictionary<int, (IShellMatrices Matrices, int[] Map)>();
         var shellLoads = new List<(Node Node, double[] Force, double[] Moment)>();
         foreach (var shell in model.Shells)
         {
-            var matrices = new ShellMatrices(shell);
+            IShellMatrices matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
+            var size = matrices.Size;
+            var count = shell.Nodes.Count;
             var ke = matrices.GlobalStiffness();
-            var map = new int[ShellMatrices.Size];
-            for (var i = 0; i < 4; i++)
+            var map = new int[size];
+            for (var i = 0; i < count; i++)
             {
                 for (var c = 0; c < DofPerNode; c++)
                 {
@@ -397,11 +409,11 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            var fe = new double[ShellMatrices.Size];
+            var fe = new double[size];
             void AddLoad(double[] direction, double value)
             {
                 var part = matrices.UniformLoad(direction, value);
-                for (var i = 0; i < ShellMatrices.Size; i++)
+                for (var i = 0; i < size; i++)
                 {
                     fe[i] += part[i];
                 }
@@ -424,24 +436,24 @@ public static class LinearStaticAnalysis
                 AddLoad(direction, pressure.Value);
             }
 
-            for (var i = 0; i < ShellMatrices.Size; i++)
+            for (var i = 0; i < size; i++)
             {
                 f[map[i]] += fe[i];
-                for (var j = 0; j < ShellMatrices.Size; j++)
+                for (var j = 0; j < size; j++)
                 {
                     k[map[i], map[j]] += ke[i, j];
                 }
             }
 
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < count; i++)
             {
                 shellLoads.Add((shell.Nodes[i], new[] { fe[6 * i], fe[6 * i + 1], fe[6 * i + 2] }, new[] { fe[6 * i + 3], fe[6 * i + 4], fe[6 * i + 5] }));
             }
 
             if (extra is not null && options.Mass is not null && shell.Material.MassDensity > 0)
             {
-                var nodal = shell.Material.MassDensity * shell.Thickness * shell.Area / 4;
-                for (var i = 0; i < 4; i++)
+                var nodal = shell.Material.MassDensity * shell.Thickness * shell.Area / count;
+                for (var i = 0; i < count; i++)
                 {
                     for (var c = 0; c < 3; c++)
                     {
@@ -449,7 +461,7 @@ public static class LinearStaticAnalysis
                     }
                 }
 
-                totalMass += 4 * nodal;
+                totalMass += count * nodal;
             }
 
             shellData[shell.Id] = (matrices, map);
@@ -620,7 +632,7 @@ public static class LinearStaticAnalysis
         }
 
         var nf = free.Length;
-        var kff = new double[nf, nf];
+        var kff = new SparseMatrix(nf);
         var ff = new double[nf];
         for (var i = 0; i < nf; i++)
         {
@@ -631,9 +643,12 @@ public static class LinearStaticAnalysis
             }
 
             ff[i] = fi;
-            for (var j = 0; j < nf; j++)
+            foreach (var (column, value) in k.Row(free[i]))
             {
-                kff[i, j] = k[free[i], free[j]];
+                if (position[column] >= 0)
+                {
+                    kff[i, position[column]] = value;
+                }
             }
 
             kff[i, i] += springs[free[i]];
@@ -692,9 +707,9 @@ public static class LinearStaticAnalysis
                 if (supported[d])
                 {
                     var sum = -f[d];
-                    for (var j = 0; j < nDof; j++)
+                    foreach (var (j, value) in k.Row(d))
                     {
-                        sum += k[d, j] * u[j];
+                        sum += value * u[j];
                     }
 
                     r[c] = sum;
@@ -845,7 +860,7 @@ public static class LinearStaticAnalysis
         {
             var local = matrices.ToLocal(map.Select(d => u[d]).ToArray());
             shellForces[id] = matrices.Forces(local);
-            shellNodal[id] = (Enumerable.Range(0, 4).Select(n => matrices.ForcesAtNode(local, n)).ToArray(), matrices.Axes);
+            shellNodal[id] = (Enumerable.Range(0, matrices.Size / DofPerNode).Select(n => matrices.ForcesAtNode(local, n)).ToArray(), matrices.Axes);
         }
 
         foreach (var (node, force, moment) in secondOrder2)
@@ -868,11 +883,11 @@ public static class LinearStaticAnalysis
             Free = free,
             Independent = independent,
             Transform = transform,
-            ReducedStiffness = kq,
+            Stiffness = kq,
             ReducedLoad = fq,
-            ReducedExtra = extra is null
+            Extra = extra is null
                 ? null
-                : transform is null ? Reduce(extra, free) : Congruence(transform, Reduce(extra, free), independent.Length),
+                : transform is null ? Reduce(extra, free, position) : Congruence(transform, Reduce(extra, free, position), independent.Length),
             TotalMass = totalMass,
             InclinedNodes = inclined.Select(s => (DofPerNode * index[s.Node.Id], s.Axes!)).ToList(),
             Members = memberData.ToDictionary(kv => kv.Key, kv => (kv.Value.B, kv.Value.Map)),
@@ -993,35 +1008,19 @@ public static class LinearStaticAnalysis
     }
 
     /// <summary>Tᵀ·A·T.</summary>
-    private static double[,] Congruence(List<(int Q, double Coefficient)>[] transform, double[,] a, int nq)
+    private static SparseMatrix Congruence(List<(int Q, double Coefficient)>[] transform, SparseMatrix a, int nq)
     {
-        var n = transform.Length;
-        var at = new double[n, nq];
-        for (var i = 0; i < n; i++)
+        var result = new SparseMatrix(nq);
+        for (var i = 0; i < a.Size; i++)
         {
-            for (var j = 0; j < n; j++)
+            foreach (var (j, value) in a.Row(i))
             {
-                var value = a[i, j];
-                if (value == 0)
+                foreach (var (row, ci) in transform[i])
                 {
-                    continue;
-                }
-
-                foreach (var (column, coefficient) in transform[j])
-                {
-                    at[i, column] += value * coefficient;
-                }
-            }
-        }
-
-        var result = new double[nq, nq];
-        for (var i = 0; i < n; i++)
-        {
-            foreach (var (row, coefficient) in transform[i])
-            {
-                for (var j = 0; j < nq; j++)
-                {
-                    result[row, j] += coefficient * at[i, j];
+                    foreach (var (column, cj) in transform[j])
+                    {
+                        result[row, column] += ci * value * cj;
+                    }
                 }
             }
         }
@@ -1029,15 +1028,17 @@ public static class LinearStaticAnalysis
         return result;
     }
 
-    private static double[,] Reduce(double[,] full, int[] free)
+    private static SparseMatrix Reduce(SparseMatrix full, int[] free, int[] position)
     {
-        var n = free.Length;
-        var reduced = new double[n, n];
-        for (var i = 0; i < n; i++)
+        var reduced = new SparseMatrix(free.Length);
+        for (var i = 0; i < free.Length; i++)
         {
-            for (var j = 0; j < n; j++)
+            foreach (var (column, value) in full.Row(free[i]))
             {
-                reduced[i, j] = full[free[i], free[j]];
+                if (position[column] >= 0)
+                {
+                    reduced[i, position[column]] = value;
+                }
             }
         }
 
@@ -1063,11 +1064,11 @@ public static class LinearStaticAnalysis
     private static List<(int[] Dofs, double[] Direction, double Stiffness)> FindNullRotations(
         IReadOnlyList<Node> nodes,
         IReadOnlyDictionary<int, int> index,
-        double[,] k,
+        SparseMatrix k,
         double[] springs,
         bool[] restrained)
     {
-        var nDof = k.GetLength(0);
+        var nDof = k.Size;
         var scale = 0.0;
         for (var d = 0; d < nDof; d++)
         {
@@ -1144,15 +1145,16 @@ public static class LinearStaticAnalysis
     }
 
     /// <summary>Passa os graus de liberdade de um nó para os eixos do apoio: K' = Q·K·Qᵀ e F' = Q·F.</summary>
-    private static void RotateNode(double[,] k, double[] f, int a, double[,] axes)
+    private static void RotateNode(SparseMatrix k, double[] f, int a, double[,] axes)
     {
-        var nDof = f.Length;
         var tmp = new double[3];
         for (var block = 0; block < 2; block++)
         {
             var o = a + 3 * block;
 
-            for (var j = 0; j < nDof; j++)
+            // Só as colunas com coeficientes nessas três linhas (a matriz é simétrica: são as mesmas linhas).
+            var columns = k.Row(o).Keys.Concat(k.Row(o + 1).Keys).Concat(k.Row(o + 2).Keys).Distinct().ToList();
+            foreach (var j in columns)
             {
                 for (var i = 0; i < 3; i++)
                 {
@@ -1164,7 +1166,7 @@ public static class LinearStaticAnalysis
                 k[o + 2, j] = tmp[2];
             }
 
-            for (var j = 0; j < nDof; j++)
+            foreach (var j in columns.Concat(new[] { o, o + 1, o + 2 }).Distinct().ToList())
             {
                 for (var i = 0; i < 3; i++)
                 {

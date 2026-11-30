@@ -1,0 +1,337 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Solver;
+
+/// <summary>Matrizes de um elemento de casca nos eixos globais, qualquer que seja o número de nós.</summary>
+internal interface IShellMatrices
+{
+    /// <summary>Número de graus de liberdade do elemento (6 por nó).</summary>
+    int Size { get; }
+
+    double[,] Axes { get; }
+
+    double[] Normal { get; }
+
+    double[,] GlobalStiffness();
+
+    double[] ToLocal(double[] global);
+
+    double[] UniformLoad(double[] direction, double value);
+
+    ShellForces Forces(double[] local);
+
+    ShellForces ForcesAtNode(double[] local, int node);
+}
+
+/// <summary>
+/// Elemento de casca plano triangular de três nós: membrana de deformação constante (CST), flexão de
+/// Reissner-Mindlin com interpolação mista das distorções de cortante (MITC3 de Lee e Bathe, 2004) e a mesma
+/// rigidez de rotação em torno da normal do quadrilátero. Serve para fechar malhas e contornos irregulares; onde
+/// der, o quadrilátero é mais preciso (a membrana do triângulo é mais rígida na flexão no plano).
+/// Referências: Lee e Bathe, "Development of MITC isotropic triangular shell finite elements", Computers and
+/// Structures, 2004; Cook, Malkus e Plesha, 3ª ed., seções 5.4 (triângulo linear) e 12.3.
+/// </summary>
+internal sealed class TriangleShellMatrices : IShellMatrices
+{
+    private const double ShearFactor = 5.0 / 6.0;
+    private const double DrillingFactor = 0.1;
+    private readonly ShellElement _shell;
+    private readonly double[] _x = new double[3];
+    private readonly double[] _y = new double[3];
+    private readonly double[,] _axes = new double[3, 3];
+    private readonly double _det;
+    private readonly double[] _dx = new double[3];
+    private readonly double[] _dy = new double[3];
+    private readonly double[,] _local;
+
+    public TriangleShellMatrices(ShellElement shell)
+    {
+        _shell = shell;
+        var (ex, ey, ez, center) = shell.LocalAxes();
+        var rows = new[] { ex, ey, ez };
+        for (var i = 0; i < 3; i++)
+        {
+            _axes[i, 0] = rows[i].X;
+            _axes[i, 1] = rows[i].Y;
+            _axes[i, 2] = rows[i].Z;
+            var p = new Vector3(shell.Nodes[i].X, shell.Nodes[i].Y, shell.Nodes[i].Z) - center;
+            _x[i] = Vector3.Dot(p, ex);
+            _y[i] = Vector3.Dot(p, ey);
+        }
+
+        // Derivadas das funções de forma lineares (constantes) e determinante (2 × área).
+        _det = (_x[1] - _x[0]) * (_y[2] - _y[0]) - (_x[2] - _x[0]) * (_y[1] - _y[0]);
+        for (var i = 0; i < 3; i++)
+        {
+            var j = (i + 1) % 3;
+            var k = (i + 2) % 3;
+            _dx[i] = (_y[j] - _y[k]) / _det;
+            _dy[i] = (_x[k] - _x[j]) / _det;
+        }
+
+        _local = BuildLocalStiffness();
+    }
+
+    public int Size => 18;
+
+    public double[,] Axes => _axes;
+
+    public double[] Normal => new[] { _axes[2, 0], _axes[2, 1], _axes[2, 2] };
+
+    public double[,] GlobalStiffness()
+    {
+        var result = new double[18, 18];
+        // Lᵀ·K·L com L = diag(T, …) em blocos 3×3.
+        for (var bi = 0; bi < 6; bi++)
+        {
+            for (var bj = 0; bj < 6; bj++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    for (var d = 0; d < 3; d++)
+                    {
+                        var s = 0.0;
+                        for (var a = 0; a < 3; a++)
+                        {
+                            for (var b = 0; b < 3; b++)
+                            {
+                                s += _axes[a, c] * _local[3 * bi + a, 3 * bj + b] * _axes[b, d];
+                            }
+                        }
+
+                        result[3 * bi + c, 3 * bj + d] = s;
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    public double[] ToLocal(double[] global)
+    {
+        var local = new double[18];
+        for (var b = 0; b < 6; b++)
+        {
+            for (var a = 0; a < 3; a++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    local[3 * b + a] += _axes[a, c] * global[3 * b + c];
+                }
+            }
+        }
+
+        return local;
+    }
+
+    public double[] UniformLoad(double[] direction, double value)
+    {
+        var f = new double[18];
+        var share = value * _det / 2 / 3;
+        for (var i = 0; i < 3; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                f[6 * i + c] = share * direction[c];
+            }
+        }
+
+        return f;
+    }
+
+    public ShellForces Forces(double[] d) => Forces(d, 1.0 / 3, 1.0 / 3);
+
+    public ShellForces ForcesAtNode(double[] d, int node) =>
+        Forces(d, node == 1 ? 1 : 0, node == 2 ? 1 : 0);
+
+    private ShellForces Forces(double[] d, double r, double s)
+    {
+        var e = _shell.Material.ElasticModulus;
+        var nu = _shell.PoissonRatio;
+        var t = _shell.Thickness;
+        double ex = 0, ey = 0, gxy = 0, kx = 0, ky = 0, kxy = 0;
+        for (var i = 0; i < 3; i++)
+        {
+            ex += _dx[i] * d[6 * i];
+            ey += _dy[i] * d[6 * i + 1];
+            gxy += _dy[i] * d[6 * i] + _dx[i] * d[6 * i + 1];
+            kx += _dx[i] * d[6 * i + 4];
+            ky -= _dy[i] * d[6 * i + 3];
+            kxy += _dy[i] * d[6 * i + 4] - _dx[i] * d[6 * i + 3];
+        }
+
+        var shear = ShearRows(r, s);
+        double gxz = 0, gyz = 0;
+        for (var j = 0; j < 9; j++)
+        {
+            var value = d[6 * (j / 3) + 2 + j % 3];
+            gxz += shear[0, j] * value;
+            gyz += shear[1, j] * value;
+        }
+
+        var cm = e * t / (1 - nu * nu);
+        var cb = e * t * t * t / (12 * (1 - nu * nu));
+        var gt = ShearRigidity();
+        return new ShellForces(
+            _shell.Id,
+            cm * (ex + nu * ey), cm * (ey + nu * ex), cm * (1 - nu) / 2 * gxy,
+            -cb * (kx + nu * ky), -cb * (ky + nu * kx), -cb * (1 - nu) / 2 * kxy,
+            gt * gxz, gt * gyz);
+    }
+
+    private double ShearRigidity() =>
+        ShearFactor * _shell.Material.ShearModulus * _shell.Thickness * (_shell.ThinPlate ? 1000.0 : 1.0);
+
+    /// <summary>
+    /// Distorções [γxz; γyz] em função de (w, θx, θy) dos nós (2 × 9), pela interpolação MITC3: as distorções
+    /// covariantes são avaliadas no meio dos lados e combinadas num campo linear sem modos espúrios.
+    /// </summary>
+    private double[,] ShearRows(double r, double s)
+    {
+        // Jacobiano constante: linhas (x,r; y,r) e (x,s; y,s).
+        double xr = _x[1] - _x[0], yr = _y[1] - _y[0], xs = _x[2] - _x[0], ys = _y[2] - _y[0];
+
+        // Distorção covariante num ponto: e_rt = w,r + x,r·βx + y,r·βy, com βx = θy e βy = −θx.
+        double[] Covariant(bool alongR, double pr, double ps)
+        {
+            double[] h = { 1 - pr - ps, pr, ps };
+            double[] dw = alongR ? new[] { -1.0, 1, 0 } : new[] { -1.0, 0, 1 };
+            var (ax, ay) = alongR ? (xr, yr) : (xs, ys);
+            var row = new double[9];
+            for (var i = 0; i < 3; i++)
+            {
+                row[3 * i] = dw[i];
+                row[3 * i + 1] = -ay * h[i];
+                row[3 * i + 2] = ax * h[i];
+            }
+
+            return row;
+        }
+
+        var ert1 = Covariant(true, 0.5, 0);
+        var est2 = Covariant(false, 0, 0.5);
+        var ert3 = Covariant(true, 0.5, 0.5);
+        var est3 = Covariant(false, 0.5, 0.5);
+        var rows = new double[2, 9];
+        for (var c = 0; c < 9; c++)
+        {
+            var coefficient = est2[c] - ert1[c] - est3[c] + ert3[c];
+            var ert = ert1[c] + coefficient * s;
+            var est = est2[c] - coefficient * r;
+            rows[0, c] = (ys * ert - yr * est) / _det;
+            rows[1, c] = (-xs * ert + xr * est) / _det;
+        }
+
+        return rows;
+    }
+
+    private double[,] BuildLocalStiffness()
+    {
+        var e = _shell.Material.ElasticModulus;
+        var g = _shell.Material.ShearModulus;
+        var nu = _shell.PoissonRatio;
+        var t = _shell.Thickness;
+        var area = _det / 2;
+        var k = new double[18, 18];
+
+        void Add(double[,] b, int[] dofs, double[,] d, double weight)
+        {
+            var rows = d.GetLength(0);
+            var n = dofs.Length;
+            for (var i = 0; i < n; i++)
+            {
+                for (var j = 0; j < n; j++)
+                {
+                    var sum = 0.0;
+                    for (var p = 0; p < rows; p++)
+                    {
+                        for (var q = 0; q < rows; q++)
+                        {
+                            sum += b[p, i] * d[p, q] * b[q, j];
+                        }
+                    }
+
+                    k[dofs[i], dofs[j]] += sum * weight;
+                }
+            }
+        }
+
+        // Membrana (deformação constante).
+        var cm = e * t / (1 - nu * nu);
+        double[,] dm = { { cm, cm * nu, 0 }, { cm * nu, cm, 0 }, { 0, 0, cm * (1 - nu) / 2 } };
+        var bm = new double[3, 6];
+        var membraneDofs = new int[6];
+        for (var i = 0; i < 3; i++)
+        {
+            bm[0, 2 * i] = _dx[i];
+            bm[1, 2 * i + 1] = _dy[i];
+            bm[2, 2 * i] = _dy[i];
+            bm[2, 2 * i + 1] = _dx[i];
+            membraneDofs[2 * i] = 6 * i;
+            membraneDofs[2 * i + 1] = 6 * i + 1;
+        }
+
+        Add(bm, membraneDofs, dm, area);
+
+        // Flexão (curvatura constante) e cortante (três pontos no meio dos lados).
+        var cb = e * t * t * t / (12 * (1 - nu * nu));
+        double[,] db = { { cb, cb * nu, 0 }, { cb * nu, cb, 0 }, { 0, 0, cb * (1 - nu) / 2 } };
+        var bb = new double[3, 9];
+        var bendingDofs = new int[9];
+        for (var i = 0; i < 3; i++)
+        {
+            bb[0, 3 * i + 2] = _dx[i];
+            bb[1, 3 * i + 1] = -_dy[i];
+            bb[2, 3 * i + 2] = _dy[i];
+            bb[2, 3 * i + 1] = -_dx[i];
+            for (var c = 0; c < 3; c++)
+            {
+                bendingDofs[3 * i + c] = 6 * i + 2 + c;
+            }
+        }
+
+        Add(bb, bendingDofs, db, area);
+        var gt = ShearRigidity();
+        double[,] ds = { { gt, 0 }, { 0, gt } };
+        foreach (var (r, s) in new[] { (0.5, 0.0), (0.5, 0.5), (0.0, 0.5) })
+        {
+            Add(ShearRows(r, s), bendingDofs, ds, area / 3);
+        }
+
+        var rotational = 0.0;
+        for (var i = 0; i < 3; i++)
+        {
+            rotational = Math.Max(rotational, Math.Max(k[6 * i + 3, 6 * i + 3], k[6 * i + 4, 6 * i + 4]));
+        }
+
+        // Rotação em torno da normal: mesmas duas parcelas do quadrilátero (ver ShellMatrices).
+        var row = new double[18];
+        for (var i = 0; i < 3; i++)
+        {
+            row[6 * i + 5] = 1.0 / 3;
+            row[6 * i] = 0.5 * _dy[i];
+            row[6 * i + 1] = -0.5 * _dx[i];
+        }
+
+        var penalty = DrillingFactor * g * t * area;
+        for (var i = 0; i < 18; i++)
+        {
+            for (var j = 0; j < 18; j++)
+            {
+                k[i, j] += penalty * row[i] * row[j];
+            }
+        }
+
+        var drilling = 1e-3 * rotational;
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                k[6 * i + 5, 6 * j + 5] += drilling * ((i == j ? 1.0 : 0.0) - 1.0 / 3);
+            }
+        }
+
+        return k;
+    }
+}

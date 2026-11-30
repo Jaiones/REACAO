@@ -52,9 +52,9 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (ν = E/2G − 1 = {shell.PoissonRatio:F3})."));
             }
 
-            if (shell.Nodes.Select(n => n.Id).Distinct().Count() < 4 || shell.Area <= 0)
+            if (shell.Nodes.Select(n => n.Id).Distinct().Count() < shell.Nodes.Count || shell.Area <= 0)
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de quatro nós diferentes e área positiva."));
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de nós diferentes e área positiva."));
                 continue;
             }
 

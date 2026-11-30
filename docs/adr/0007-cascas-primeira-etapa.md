@@ -24,7 +24,7 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 ## O que falta (próximas etapas, na ordem proposta)
 
-1. Elemento triangular. (Feito nesta etapa: quadrilátero empenado, viga torcida e casca hemisférica.)
+1. (Feito: quadrilátero empenado, viga torcida, casca hemisférica e elemento triangular de três nós, com membrana de deformação constante e flexão MITC3 de Lee e Bathe, 2004. O triângulo passa nos dois testes da malha; em placa extremamente fina fica 2% abaixo na apoiada e 6,5% na engastada com 16 × 16, por isso serve para fechar malhas e o quadrilátero continua sendo o elemento principal.)
 2. Tensões nas faces e reações de borda por comprimento. (Feito: esforços nos nós.)
 3. Cargas: temperatura uniforme e gradiente (2-013, 2-014), pressão hidrostática, carga linear e concentrada dentro do elemento.
 4. Base elástica por área (2-009), material ortotrópico (2-015), espessuras diferentes para membrana e flexão.
@@ -35,7 +35,7 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 ## Limites conhecidos
 
-- **Enunciados do SAP2000:** o PDF do acervo traz só o índice do grupo de cascas (exemplos 2-001 a 2-020), sem as páginas dos exemplos. Os quatro reproduzidos são problemas clássicos de MacNeal e Harder, com dados conhecidos; os demais dependem do manual completo.
+- **Enunciados do SAP2000:** o manual novo traz só o índice do grupo de cascas (2-001 a 2-020). O manual antigo do SAP2000 (20 exemplos, na pasta Manuais) traz os problemas de MacNeal e Harder com os valores teóricos e os do próprio programa, e confirmou as referências usadas nos testes. Dele ainda faltam reproduzir: placa 2 × 10 (Exemplo 14), torção da viga reta (Exemplo 10), placa em balanço com cinco modos (Exemplo 15), pórtico com P-Delta (Exemplo 18), treliça plana e edifício 3D (Exemplos 7 e 8). Os exemplos 2-008 a 2-020 do manual novo continuam sem enunciado.
 - **Elemento plano:** nós fora do plano médio geram aviso (`CASCA_EMPENADA`) e perda de precisão.
-- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). A montagem ainda guarda a matriz cheia, o que limita o modelo a cerca de 8 mil graus de liberdade por memória; falta o armazenamento esparso da montagem e dos autovalores.
+- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). Em seguida a montagem e a redução passaram a ser esparsas: uma malha de 60 × 60 (22 326 graus de liberdade) resolve em 2 s. As análises de autovalores, de histórico direto e harmônica ainda convertem para matriz cheia e continuam limitadas a alguns milhares de graus de liberdade.
 - **Viga curva de MacNeal e Harder:** com a malha do artigo (seis trapézios) o elemento fica 12% abaixo no plano e 7% fora do plano. No plano converge com refinamento; fora do plano a seção é quase quadrada e a torção só melhora com vários elementos na largura (3% abaixo com 24 × 4).
