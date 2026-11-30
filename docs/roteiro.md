@@ -52,7 +52,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Protensão por cargas equivalentes e cargas móveis por linhas de influência (ADR 0006)
 - [x] P-Delta com barras de um só sentido; máximos dos diagramas
 - [ ] Grandes deslocamentos em pórtico espacial
-- [ ] Base elástica sem tração (descolamento)
+- [x] Base elástica sem tração (descolamento)
+- [x] Cascas, primeira etapa: quadrilátero plano MITC4 com membrana de modos incompatíveis (ADR 0007)
+- [ ] Cascas, próximas etapas (lista na ADR 0007)
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
 - [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)

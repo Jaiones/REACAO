@@ -20,6 +20,7 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Dinâmica: espectro de resposta, histórico no tempo (modal e integração direta) e regime harmônico; diafragmas rígidos.
 - Não linearidades: grandes deslocamentos (corrotacional, modelo plano e treliças), rótulas plásticas e construção em etapas.
 - Protensão por cargas equivalentes e cargas móveis por linhas de influência.
+- Placas e cascas (primeira etapa): quadrilátero plano de quatro nós, no mesmo modelo das barras.
 - Deslocamentos, reações, esforços de extremidade e diagramas N, Vy, Vz, T, My e Mz.
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.

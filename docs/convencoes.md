@@ -109,3 +109,5 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Grandes deslocamentos: cargas nos nós, de direção fixa; deslocamento imposto num apoio fixo serve de controle de deslocamento.
 - Protensão: excentricidade do cabo no eixo z local (positiva para +z); a força informada é a do macaco.
 - Cargas móveis: forças do veículo positivas para baixo; a linha de influência é da grandeza escolhida, com o sinal dela.
+- Base elástica de um só lado: `BelowOnly` (base do lado −z local) ou `AboveOnly`; vale para a rigidez em z e torna o caso não linear.
+- Casca: nós em sequência ao redor do elemento; x local do nó 1 para o nó 2, z normal (regra da mão direita), y = z × x. Esforços por unidade de comprimento no centro do elemento; momento positivo traciona a face −z. Carga por área positiva no sentido do eixo escolhido.

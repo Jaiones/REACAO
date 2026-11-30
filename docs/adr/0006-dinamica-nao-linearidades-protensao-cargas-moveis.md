@@ -35,7 +35,8 @@ A interface, as opções e as configurações dependem do que o motor faz. O Jo�
 - **Protensão:** um cabo por barra (num cabo que passa por várias barras, a força do fim de uma é a força inicial da seguinte), excentricidade só em z local, sem perdas ao longo do tempo. Os efeitos hiperestáticos saem da análise.
 - **Cargas móveis:** uma linha de carga, forças verticais, sem coeficiente de impacto nem faixas múltiplas. Os veículos da NBR 7188 precisam ser montados pelo usuário (a interface trará os prontos).
 - **Diafragma:** só horizontal; nó com apoio inclinado não entra.
-- **Continuam abertos da ADR 0004 e da 0005:** base elástica sem tração, 7º grau de liberdade (empenamento), flambagem lateral com torção, solver esparso e autovalores para modelos grandes, arquivo `.reacao`.
+- **Base elástica sem tração:** resolvida depois (contato de um só lado por trecho, com iteração do conjunto em contato).
+- **Continuam abertos da ADR 0004 e da 0005:** 7º grau de liberdade (empenamento), flambagem lateral com torção, solver esparso e autovalores para modelos grandes, arquivo `.reacao`.
 
 ## Consequências
 

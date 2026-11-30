@@ -732,4 +732,90 @@ public class MemberFeatureTests
         Assert.Single(unstable);
         Assert.Contains("barra 1", unstable[0].Message);
     }
+
+    /// <summary>
+    /// Base elástica que descola (sem tração): viga livre de 12 m sobre a base, com carga concentrada no meio. Na
+    /// base que age nos dois sentidos as pontas sobem e a base as puxa; na base de um só lado as pontas descolam.
+    /// Conferências: a reação da base equilibra a carga, só há reação onde a viga desce (condição de contato
+    /// unilateral) e as pontas sobem mais do que no caso bilateral. Com carga uniforme (viga toda comprimindo a
+    /// base) o resultado é o da base comum; com a carga para cima e apoios nas pontas, é o da viga biapoiada.
+    /// </summary>
+    [Fact]
+    public void Base_elastica_de_um_so_lado_descola_onde_a_viga_sobe()
+    {
+        const double l = 12, k = 20000, p = 100;
+        const int count = 10;
+
+        (StructuralModel Model, Node[] Nodes, Member[] Members) Build(FoundationContact contact, bool supports)
+        {
+            var model = StructuralModel.Plane();
+            var nodes = Enumerable.Range(0, count + 1).Select(i => model.AddPlaneNode(i + 1, l * i / count, 0)).ToArray();
+            var members = Enumerable.Range(0, count).Select(i => model.AddMember(
+                new Member(i + 1, nodes[i], nodes[i + 1], PlaneSection, Steel)
+                {
+                    Foundation = new ElasticFoundation(Kz: k) { Contact = contact },
+                })).ToArray();
+            // Só o deslocamento horizontal é impedido; no vertical a viga é livre sobre a base.
+            model.AddSupport(Support.RollerX(nodes[0]));
+            if (supports)
+            {
+                model.AddSupport(Support.RollerZ(nodes[^1]));
+            }
+
+            return (model, nodes, members);
+        }
+
+        var (bilateral, _, _) = Build(FoundationContact.Both, false);
+        var (oneSided, nodes, members) = Build(FoundationContact.BelowOnly, false);
+        var mid = nodes[count / 2];
+        var load = new LoadCase("P").Add(new NodalLoad(mid, Fz: -p));
+        var both = LinearStaticAnalysis.Run(bilateral, load);
+        var lifted = LinearStaticAnalysis.Run(oneSided, load);
+
+        Assert.True(both.Displacement(1).Uz > 0);
+        Assert.True(lifted.Displacement(1).Uz > 1.5 * both.Displacement(1).Uz);
+        Assert.Contains(lifted.Notes, n => n.Contains("descolados"));
+        Assert.True(lifted.Equilibrium.IsSatisfied());
+        var total = members.Sum(m => lifted.FoundationReaction(m.Id).Fz);
+        Near(p, total, relative: 1e-9);
+        foreach (var m in members)
+        {
+            // Onde as duas pontas da barra subiram não pode haver reação; onde desceram a base empurra para cima.
+            var reaction = lifted.FoundationReaction(m.Id).Fz;
+            var up = lifted.Displacement(m.Start.Id).Uz > 0 && lifted.Displacement(m.End.Id).Uz > 0;
+            Assert.True(up ? Math.Abs(reaction) < 1e-9 : reaction > -1e-9, $"barra {m.Id}: reação {reaction}");
+        }
+
+        // No caso bilateral a base puxa as pontas para baixo.
+        Assert.True(both.FoundationReaction(1).Fz < 0);
+
+        // Carga uniforme para baixo: tudo em contato, mesmo resultado da base comum.
+        var uniform = new LoadCase("w");
+        var uniformBoth = new LoadCase("w");
+        for (var i = 0; i < count; i++)
+        {
+            uniform.Add(new MemberUniformLoad(members[i], LoadDirection.GlobalZ, -7));
+            uniformBoth.Add(new MemberUniformLoad(bilateral.GetMember(i + 1), LoadDirection.GlobalZ, -7));
+        }
+
+        Near(LinearStaticAnalysis.Run(bilateral, uniformBoth).Displacement(mid.Id).Uz, LinearStaticAnalysis.Run(oneSided, uniform).Displacement(mid.Id).Uz, relative: 1e-9);
+        Near(-7.0 / k, LinearStaticAnalysis.Run(oneSided, uniform).Displacement(mid.Id).Uz, relative: 1e-9);
+
+        // Carga para cima com apoios nas pontas: a base não trabalha e sobra a viga biapoiada (5wL⁴/384EI).
+        var pinned = StructuralModel.Plane();
+        var pn = Enumerable.Range(0, count + 1).Select(i => pinned.AddPlaneNode(i + 1, l * i / count, 0)).ToArray();
+        var upward = new LoadCase("para cima");
+        for (var i = 0; i < count; i++)
+        {
+            var m = pinned.AddMember(new Member(i + 1, pn[i], pn[i + 1], PlaneSection, Steel)
+            {
+                Foundation = new ElasticFoundation(Kz: k) { Contact = FoundationContact.BelowOnly },
+            });
+            upward.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, 3));
+        }
+
+        pinned.AddSupport(Support.Pinned(pn[0]));
+        pinned.AddSupport(Support.RollerZ(pn[^1]));
+        Near(5 * 3 * Math.Pow(l, 4) / (384 * EI), LinearStaticAnalysis.Run(pinned, upward).Displacement(count / 2 + 1).Uz, relative: 1e-9);
+    }
 }

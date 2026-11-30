@@ -26,6 +26,7 @@ public sealed class StructuralModel
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
     private readonly List<RigidDiaphragm> _diaphragms = new();
+    private readonly Dictionary<int, ShellElement> _shells = new();
 
     public StructuralModel(ModelSpace space = ModelSpace.Space)
     {
@@ -42,6 +43,7 @@ public sealed class StructuralModel
     public IReadOnlyCollection<Support> Supports => _supports.Values;
     public IReadOnlyList<LoadCase> LoadCases => _loadCases;
     public IReadOnlyList<RigidDiaphragm> Diaphragms => _diaphragms;
+    public IReadOnlyCollection<ShellElement> Shells => _shells.Values;
 
     public Node AddNode(int id, double x, double y, double z)
     {
@@ -82,6 +84,24 @@ public sealed class StructuralModel
         _supports.Add(support.Node.Id, support);
         return support;
     }
+
+    public ShellElement AddShell(ShellElement shell)
+    {
+        if (_shells.ContainsKey(shell.Id))
+        {
+            throw new ArgumentException($"Já existe uma casca com id {shell.Id}.", nameof(shell));
+        }
+
+        foreach (var n in shell.Nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        _shells.Add(shell.Id, shell);
+        return shell;
+    }
+
+    public ShellElement GetShell(int id) => _shells[id];
 
     /// <summary>Acrescenta um diafragma rígido horizontal; o primeiro nó é o de referência.</summary>
     public RigidDiaphragm AddDiaphragm(string name, params Node[] nodes)

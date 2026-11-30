@@ -268,9 +268,9 @@ public static class LargeDisplacementAnalysis
                 "A análise de grandes deslocamentos só aceita cargas nos nós e deslocamentos impostos. Divida a barra e aplique as cargas nos nós.");
         }
 
-        if (model.Diaphragms.Count > 0 || model.Supports.Any(s => s.Axes is not null))
+        if (model.Diaphragms.Count > 0 || model.Shells.Count > 0 || model.Supports.Any(s => s.Axes is not null))
         {
-            throw new NotSupportedException("A análise de grandes deslocamentos ainda não aceita diafragmas nem apoios inclinados.");
+            throw new NotSupportedException("A análise de grandes deslocamentos ainda não aceita cascas, diafragmas nem apoios inclinados.");
         }
 
         foreach (var m in model.Members)

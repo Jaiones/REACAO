@@ -79,6 +79,19 @@ public sealed record EndConnection(
     public IReadOnlyList<double> Stiffnesses => new[] { Fx, Fy, Fz, Mx, My, Mz };
 }
 
+/// <summary>Contato entre a barra e a base elástica na direção z local.</summary>
+public enum FoundationContact
+{
+    /// <summary>A base age nos dois sentidos (não descola).</summary>
+    Both,
+
+    /// <summary>Base do lado −z: só reage quando a barra se desloca para −z (viga apoiada no solo, com z para cima).</summary>
+    BelowOnly,
+
+    /// <summary>Base do lado +z: só reage quando a barra se desloca para +z.</summary>
+    AboveOnly,
+}
+
 /// <summary>
 /// Base elástica de Winkler ao longo da barra: reação distribuída proporcional ao deslocamento, nos eixos locais
 /// (força por unidade de comprimento, por unidade de deslocamento). Age nos dois sentidos (não desliga à tração).
@@ -105,6 +118,9 @@ public sealed record ElasticFoundation(
         Ky + ((KyEnd ?? Ky) - Ky) * t,
         Kz + ((KzEnd ?? Kz) - Kz) * t,
     };
+
+    /// <summary>Lado em que a base encosta na barra (só para a rigidez em z local). Padrão: age nos dois sentidos.</summary>
+    public FoundationContact Contact { get; init; } = FoundationContact.Both;
 
     /// <summary>Verdadeiro quando há alguma rigidez de base.</summary>
     public bool IsActive => Kx > 0 || Ky > 0 || Kz > 0 || KxEnd > 0 || KyEnd > 0 || KzEnd > 0;

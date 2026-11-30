@@ -126,6 +126,7 @@ public sealed class LoadCase
     private readonly List<SupportDisplacement> _supportDisplacements = new();
     private readonly List<MemberTemperatureLoad> _temperatureLoads = new();
     private readonly List<MemberElongation> _elongations = new();
+    private readonly List<ShellPressure> _shellPressures = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
     {
@@ -135,7 +136,7 @@ public sealed class LoadCase
 
     public string Name { get; }
 
-    /// <summary>Quando verdadeiro, gera o peso próprio (γ·A) de cada barra na direção −Z global.</summary>
+    /// <summary>Quando verdadeiro, gera o peso próprio de cada barra (γ·A) e de cada casca (γ·t) na direção −Z global.</summary>
     public bool IncludeSelfWeight { get; }
 
     public IReadOnlyList<NodalLoad> NodalLoads => _nodalLoads;
@@ -147,6 +148,7 @@ public sealed class LoadCase
     public IReadOnlyList<SupportDisplacement> SupportDisplacements => _supportDisplacements;
     public IReadOnlyList<MemberTemperatureLoad> TemperatureLoads => _temperatureLoads;
     public IReadOnlyList<MemberElongation> Elongations => _elongations;
+    public IReadOnlyList<ShellPressure> ShellPressures => _shellPressures;
 
     public LoadCase Add(NodalLoad load)
     {
@@ -197,6 +199,12 @@ public sealed class LoadCase
     public LoadCase Add(MemberElongation elongation)
     {
         _elongations.Add(elongation);
+        return this;
+    }
+
+    public LoadCase Add(ShellPressure pressure)
+    {
+        _shellPressures.Add(pressure);
         return this;
     }
 

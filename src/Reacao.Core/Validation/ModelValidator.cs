@@ -31,9 +31,40 @@ public static class ModelValidator
         var plane = model.Space == ModelSpace.PlaneXZ;
         var issues = new List<ModelIssue>();
 
-        if (model.Members.Count == 0)
+        if (model.Members.Count == 0 && model.Shells.Count == 0)
         {
-            issues.Add(new(IssueSeverity.Error, "MODELO_VAZIO", "O modelo não tem barras."));
+            issues.Add(new(IssueSeverity.Error, "MODELO_VAZIO", "O modelo não tem barras nem cascas."));
+        }
+
+        foreach (var shell in model.Shells)
+        {
+            if (model.Space == ModelSpace.PlaneXZ)
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} está num modelo plano: cascas só entram no modelo espacial."));
+            }
+
+            if (shell.Thickness <= 0 || shell.Material.ElasticModulus <= 0 || shell.Material.ShearModulus <= 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de espessura, E e G positivos."));
+            }
+            else if (shell.PoissonRatio is < 0 or >= 0.5)
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (ν = E/2G − 1 = {shell.PoissonRatio:F3})."));
+            }
+
+            if (shell.Nodes.Select(n => n.Id).Distinct().Count() < 4 || shell.Area <= 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de quatro nós diferentes e área positiva."));
+                continue;
+            }
+
+            // Empenamento: distância dos nós ao plano médio, em relação ao tamanho do elemento.
+            var (_, _, normal, center) = shell.LocalAxes();
+            var warp = shell.Nodes.Max(n => Math.Abs(Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - center, normal)));
+            if (warp > 0.02 * Math.Sqrt(shell.Area))
+            {
+                issues.Add(new(IssueSeverity.Warning, "CASCA_EMPENADA", $"A casca {shell.Id} não é plana (os nós saem {warp:G3} do plano médio): o elemento é plano e o resultado perde precisão. Divida em elementos menores."));
+            }
         }
 
         if (model.Supports.Count == 0)
@@ -78,9 +109,17 @@ public static class ModelValidator
             }
         }
 
+        foreach (var shell in model.Shells)
+        {
+            foreach (var n in shell.Nodes)
+            {
+                connected.Add(n.Id);
+            }
+        }
+
         foreach (var n in nodes.Where(n => !connected.Contains(n.Id)))
         {
-            issues.Add(new(IssueSeverity.Warning, "NO_SOLTO", $"O nó {n.Id} não está ligado a nenhuma barra."));
+            issues.Add(new(IssueSeverity.Warning, "NO_SOLTO", $"O nó {n.Id} não está ligado a nenhuma barra nem casca."));
         }
 
         foreach (var s in model.Supports)

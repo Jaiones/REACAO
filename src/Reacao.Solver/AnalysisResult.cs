@@ -41,7 +41,13 @@ public sealed class AnalysisResult
         SecondOrder = SecondOrder,
         NodeForces = NodeForces,
         ConnectionJumps = ConnectionJumps,
+        ShellResults = ShellResults,
     };
+
+    internal IReadOnlyDictionary<int, ShellForces> ShellResults { get; init; } = new Dictionary<int, ShellForces>();
+
+    /// <summary>Esforços no centro de um elemento de casca, nos eixos locais dele.</summary>
+    public ShellForces Shell(int shellId) => ShellResults[shellId];
 
     /// <summary>Forças que os nós exercem sobre cada barra (12 valores, eixos globais, aplicadas nos nós).</summary>
     internal IReadOnlyDictionary<int, double[]> NodeForces { get; init; } = new Dictionary<int, double[]>();

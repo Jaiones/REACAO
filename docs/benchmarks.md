@@ -124,6 +124,25 @@ Nota sobre o Exemplo 16.6 do Logan: a conta manual do livro dá o coeficiente 3,
 | Linha de influência de viga contínua de dois vãos | Tabelas de vigas contínuas (Hibbeler, seção 10.10) | Reação central 11/16, momento no apoio −3L/32, carga de faixa só nos trechos desfavoráveis | Exatos; 0,3% nas áreas |
 | Máximos dos diagramas | Gere, cap. 10 | 9wL²/128 a 5L/8 do engaste; máximo sob carga concentrada | Exatos |
 
+## Cascas (primeira etapa)
+
+Fonte dos problemas: MACNEAL, R. H.; HARDER, R. L. A proposed standard set of problems to test finite element accuracy. *Finite Elements in Analysis and Design*, 1985. São os mesmos dos exemplos 2-001, 2-002, 2-005 e 2-006 do manual de verificação do SAP2000 (o PDF do acervo traz só o índice desse grupo).
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Teste da malha de membrana (malha fora de esquadro) | Deslocamentos internos e tensões constantes | Exato | Exato |
+| Teste da malha de flexão | Flechas, rotações e momentos constantes | 1,111×10⁻⁷ | Exato |
+| Placa quadrada apoiada, carga uniforme, malha 8 × 8 | Flecha no centro | 4,062 | 4,041 (−0,5%) |
+| Placa quadrada apoiada, carga concentrada | Flecha no centro | 11,60 | 11,54 (−0,5%) |
+| Placa quadrada engastada, carga uniforme | Flecha no centro | 1,26 | 1,251 (−0,7%) |
+| Placa quadrada engastada, carga concentrada | Flecha no centro | 5,60 | 5,40 (−3,5% com 8 × 8) |
+| Viga reta, seis elementos: tração | Deslocamento da ponta | 3,0×10⁻⁵ | 2,987×10⁻⁵ (−0,4%) |
+| Viga reta: cortante no plano | Deslocamento da ponta | 0,1081 | 0,1073 (−0,7%) |
+| Viga reta: cortante fora do plano | Deslocamento da ponta | 0,4321 | 0,4235 (−2,0%) |
+| Cobertura de Scordelis-Lo, 8 × 8 e 16 × 16 | Flecha no meio da borda livre | 0,3024 | 0,3043 e 0,3023 |
+| Placa quadrada apoiada, malha 10 × 10, massa concentrada | Frequência fundamental (2π²/a²)·√(D/ρt) | 125,9 rad/s | 124,6 (−1,0%) |
+| Laje sobre viga de borda | Equilíbrio global e trabalho conjunto de casca e barras | Estática | Fecha |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |

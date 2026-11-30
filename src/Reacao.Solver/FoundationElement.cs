@@ -24,8 +24,11 @@ internal sealed class FoundationElement
     private readonly double[,] _recoverK; // nós internos × 12
     private readonly double[] _recoverF;  // nós internos
 
-    private FoundationElement(ElasticFoundation foundation, double h, double[,] recoverK, double[] recoverF)
+    private readonly bool[]? _contact;
+
+    private FoundationElement(ElasticFoundation foundation, double h, double[,] recoverK, double[] recoverF, bool[]? contact)
     {
+        _contact = contact;
         _foundation = foundation;
         _h = h;
         _recoverK = recoverK;
@@ -34,7 +37,7 @@ internal sealed class FoundationElement
 
     /// <summary>Monta o superelemento e devolve a rigidez e o engastamento perfeito condensados nas extremidades.</summary>
     public static (double[,] K, double[] F, FoundationElement Element) Build(
-        Member m, MemberStiffness stiffness, LocalLoadSet? loads)
+        Member m, MemberStiffness stiffness, LocalLoadSet? loads, bool[]? contact = null)
     {
         var n = Segments;
         var h = stiffness.L / n;
@@ -49,7 +52,7 @@ internal sealed class FoundationElement
                 ? new double[MemberMatrices.Size]
                 : MemberMatrices.FixedEndForces(sub, ks, loads.Slice(e * h, (e + 1) * h, stiffness.L, includeEnd: e == n - 1));
             // Base com variação linear: cada trecho usa a rigidez do seu ponto médio.
-            var kf = SegmentFoundationMatrix(m.Foundation!.At((e + 0.5) / n), h);
+            var kf = SegmentFoundationMatrix(Rigidity(m.Foundation!, contact, e, (e + 0.5) / n), h);
             var o = e * Dof;
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
@@ -120,7 +123,7 @@ internal sealed class FoundationElement
             }
         }
 
-        return (kc, fc, new FoundationElement(m.Foundation!, h, recoverK, recoverF));
+        return (kc, fc, new FoundationElement(m.Foundation!, h, recoverK, recoverF, contact));
     }
 
     /// <summary>
@@ -162,7 +165,7 @@ internal sealed class FoundationElement
     {
         for (var e = 0; e < Segments; e++)
         {
-            loads.AddDistributed(e * _h, (e + 1) * _h, Pressure(e, nodes[e]), Pressure(e + 1, nodes[e + 1]), isMoment: false);
+            loads.AddDistributed(e * _h, (e + 1) * _h, Pressure(e, e, nodes[e]), Pressure(e, e + 1, nodes[e + 1]), isMoment: false);
         }
     }
 
@@ -180,7 +183,7 @@ internal sealed class FoundationElement
 
         for (var e = 0; e < Segments; e++)
         {
-            var kf = SegmentFoundationMatrix(_foundation.At((e + 0.5) / Segments), _h);
+            var kf = SegmentFoundationMatrix(Rigidity(_foundation, _contact, e, (e + 0.5) / Segments), _h);
             var d = nodes[e].Concat(nodes[e + 1]).ToArray();
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
@@ -200,9 +203,37 @@ internal sealed class FoundationElement
         }
     }
 
-    private double[] Pressure(int index, double[] node)
+    /// <summary>Rigidezes do trecho; a de z some nos trechos descolados.</summary>
+    private static double[] Rigidity(ElasticFoundation foundation, bool[]? contact, int segment, double t)
     {
-        var k = _foundation.At((double)index / Segments);
+        var k = foundation.At(t);
+        if (contact is not null && !contact[segment])
+        {
+            k[2] = 0;
+        }
+
+        return k;
+    }
+
+    /// <summary>
+    /// Estado de contato de cada trecho para a base de um só lado: em contato quando o deslocamento médio do
+    /// trecho em z local vai contra a base.
+    /// </summary>
+    public bool[] ContactState(double[][] nodes)
+    {
+        var sign = _foundation.Contact == FoundationContact.BelowOnly ? -1.0 : 1.0;
+        var state = new bool[Segments];
+        for (var e = 0; e < Segments; e++)
+        {
+            state[e] = sign * (nodes[e][2] + nodes[e + 1][2]) > 0;
+        }
+
+        return state;
+    }
+
+    private double[] Pressure(int segment, int index, double[] node)
+    {
+        var k = Rigidity(_foundation, _contact, segment, (double)index / Segments);
         return new[] { -k[0] * node[0], -k[1] * node[1], -k[2] * node[2] };
     }
 
