@@ -139,7 +139,14 @@ Fonte dos problemas: MACNEAL, R. H.; HARDER, R. L. A proposed standard set of pr
 | Viga reta, seis elementos: tração | Deslocamento da ponta | 3,0×10⁻⁵ | 2,987×10⁻⁵ (−0,4%) |
 | Viga reta: cortante no plano | Deslocamento da ponta | 0,1081 | 0,1073 (−0,7%) |
 | Viga reta: cortante fora do plano | Deslocamento da ponta | 0,4321 | 0,4235 (−2,0%) |
-| Cobertura de Scordelis-Lo, 8 × 8 e 16 × 16 | Flecha no meio da borda livre | 0,3024 | 0,3043 e 0,3023 |
+| Cobertura de Scordelis-Lo, 8 × 8 e 16 × 16 | Flecha no meio da borda livre | 0,3024 | 0,3016 com 16 × 16 (−0,3%) |
+| Viga curva, 6 elementos | Deslocamento da ponta, no plano e fora | 0,08734 e 0,5022 | 0,0766 e 0,4666 (−12% e −7%; ver ADR 0007) |
+| Viga curva, 24 elementos (24 × 4 fora do plano) | Idem | 0,08734 e 0,5022 | 0,0883 e 0,4853 (+1% e −3%) |
+| Viga torcida, 12 × 2 elementos empenados | Deslocamento da ponta nas duas direções | 0,005424 e 0,001754 | 0,005423 e 0,001761 |
+| Casca hemisférica com abertura, 8 × 8 e 16 × 16 | Deslocamento radial na carga | 0,0940 | 0,0928 e 0,0931 (−1%) |
+| Placa retangular 2 m × 1 m, teoria de placa fina (RFEM, exemplo de verificação 0073 da Dlubal) | Flecha no centro: uniforme, hidrostática, parcial, concentrada | 2,916; 2,916; 0,776; 7,848 mm | 2,907; 2,907; 0,774; 7,849 mm |
+| Placa quadrada engastada, 16 × 16: momentos recuperados nos nós | Centro e meio da borda | 0,0231·qa² e −0,0513·qa² | −0,6% e −3,2% |
+| Placa quadrada apoiada, 30 × 30 (fatoração em perfil) | Flecha e momento no centro | 0,00406·qa⁴/D e 0,0368(1+ν)·qa² | Dentro de 0,6% e 0,5% |
 | Placa quadrada apoiada, malha 10 × 10, massa concentrada | Frequência fundamental (2π²/a²)·√(D/ρt) | 125,9 rad/s | 124,6 (−1,0%) |
 | Laje sobre viga de borda | Equilíbrio global e trabalho conjunto de casca e barras | Estática | Fecha |
 

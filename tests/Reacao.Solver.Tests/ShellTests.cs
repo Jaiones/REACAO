@@ -199,8 +199,8 @@ public class ShellTests
     /// E = 4,32×10⁸, ν = 0. Flecha vertical no meio da borda livre: 0,3024.
     /// </summary>
     [Theory]
-    [InlineData(8, 0.04)]
-    [InlineData(16, 0.02)]
+    [InlineData(8, 0.01)]
+    [InlineData(16, 0.005)]
     public void Scordelis_Lo(int divisions, double tolerance)
     {
         var mat = Isotropic(4.32e8, 0.0);
@@ -340,6 +340,307 @@ public class ShellTests
 
         var free = LinearStaticAnalysis.Run(alone, lc2);
         Assert.True(Math.Abs(free.Displacement(n2[4, 3].Id).Uz) > 1.5 * Math.Abs(r.Displacement(nodes[4, 3].Id).Uz));
+    }
+
+    /// <summary>
+    /// Malha maior (30 × 30, 5766 graus de liberdade) para exercitar a fatoração em perfil com renumeração: placa
+    /// apoiada com carga uniforme, flecha no centro de 0,00406·q·a⁴/D (Timoshenko e Woinowsky-Krieger, Tabela 8).
+    /// </summary>
+    [Fact]
+    public void Placa_apoiada_com_malha_fina()
+    {
+        const int divisions = 30;
+        const double a = 6, t = 0.15, e = 25e6, nu = 0.2, q = 10;
+        var (model, nodes, shells) = Grid(Isotropic(e, nu), t, a, a, divisions, divisions);
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j <= divisions; j++)
+            {
+                var edge = i == 0 || j == 0 || i == divisions || j == divisions;
+                // Apoio simples "rígido": além da flecha, a rotação da normal ao longo da borda é impedida.
+                var alongY = i == 0 || i == divisions;
+                var alongX = j == 0 || j == divisions;
+                model.AddSupport(new Support(nodes[i, j], new[] { true, true, edge, alongY, alongX, true }));
+            }
+        }
+
+        var lc = new LoadCase("q");
+        foreach (var s in shells)
+        {
+            lc.Add(new ShellPressure(s, -q));
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var r = LinearStaticAnalysis.Run(model, lc);
+        _out.WriteLine($"30 × 30: {watch.ElapsedMilliseconds} ms");
+
+        var d = e * t * t * t / (12 * (1 - nu * nu));
+        // Placa de espessura moderada (a/t = 40): a deformação por cortante acrescenta cerca de 0,3% à flecha fina.
+        Near(0.00406 * q * Math.Pow(a, 4) / d, -r.Displacement(nodes[15, 15].Id).Uz, relative: 6e-3);
+        // Momento no centro: 0,0479·q·a² para ν = 0,3, isto é, 0,0368·(1 + ν)·q·a² (série de Navier).
+        Near(0.0368 * (1 + nu) * q * a * a, r.Shell(shells[15 * divisions + 15].Id).Mx, relative: 5e-3);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
+
+    /// <summary>
+    /// RFEM, exemplo de verificação 0073 (Dlubal, "Analysis of Plates Subjected to Different Load Types"): placa
+    /// retangular apoiada de 2 m × 1 m, t = 0,2 m, E = 50 GPa, ν = 0,2, teoria de Kirchhoff. Flecha no centro pela
+    /// série de Navier: pressão uniforme de 10 MPa, 2,916 mm; pressão hidrostática de 0 a 20 MPa, 2,916 mm; pressão de
+    /// 40 MPa numa área de 0,5 m × 0,25 m centrada em (1,5; 0,75), 0,776 mm; força de 50 MN em (1,5; 0,75), 7,848 mm.
+    /// </summary>
+    [Theory]
+    [InlineData("uniforme", 2.916)]
+    [InlineData("hidrostática", 2.916)]
+    [InlineData("parcial", 0.776)]
+    [InlineData("concentrada", 7.848)]
+    public void RFEM_0073_placa_com_varios_tipos_de_carga(string load, double millimetres)
+    {
+        const int nx = 32, ny = 16;
+        var mat = Isotropic(50000, 0.2);
+        var model = new StructuralModel();
+        var nodes = new Node[nx + 1, ny + 1];
+        var id = 0;
+        for (var i = 0; i <= nx; i++)
+        {
+            for (var j = 0; j <= ny; j++)
+            {
+                nodes[i, j] = model.AddNode(++id, 2.0 * i / nx, 1.0 * j / ny, 0);
+                var alongY = i == 0 || i == nx;
+                var alongX = j == 0 || j == ny;
+                model.AddSupport(new Support(nodes[i, j], new[] { true, true, alongX || alongY, alongY, alongX, true }));
+            }
+        }
+
+        var lc = new LoadCase(load);
+        var shellId = 0;
+        for (var i = 0; i < nx; i++)
+        {
+            for (var j = 0; j < ny; j++)
+            {
+                var shell = model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1], 0.2, mat) { ThinPlate = true });
+                var x = 2.0 * (i + 0.5) / nx;
+                var y = 1.0 * (j + 0.5) / ny;
+                var pressure = load switch
+                {
+                    "uniforme" => 10.0,
+                    "hidrostática" => 20.0 * x / 2,
+                    "parcial" when Math.Abs(x - 1.5) < 0.25 && Math.Abs(y - 0.75) < 0.125 => 40.0,
+                    _ => 0.0,
+                };
+                if (pressure != 0)
+                {
+                    lc.Add(new ShellPressure(shell, pressure, ShellLoadDirection.GlobalZ));
+                }
+            }
+        }
+
+        if (load == "concentrada")
+        {
+            lc.Add(new NodalLoad(nodes[3 * nx / 4, 3 * ny / 4], Fz: 50));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var w = 1000 * r.Displacement(nodes[nx / 2, ny / 2].Id).Uz;
+        _out.WriteLine($"{load}: {w} mm (referência {millimetres})");
+        Near(millimetres, w, relative: 5e-3);
+    }
+
+    /// <summary>
+    /// Viga curva de MacNeal e Harder (SAP2000, Exemplo 2-003): arco de 90° com raios 4,12 e 4,32, espessura 0,1,
+    /// E = 10⁷, ν = 0,25, seis elementos, engastada numa ponta e com carga unitária na outra. Deslocamento na
+    /// direção da carga: 0,08734 no plano e 0,5022 fora do plano. Com a malha do artigo (seis elementos em forma
+    /// de trapézio) o elemento fica 12% e 7% abaixo; refinando chega a 1% no plano. Fora do plano a seção é quase
+    /// quadrada (0,2 × 0,1) e a torção de seção espessa só é bem representada com vários elementos na largura.
+    /// </summary>
+    [Theory]
+    [InlineData(6, 1, true, 0.08734, 0.13)]
+    [InlineData(6, 1, false, 0.5022, 0.08)]
+    [InlineData(24, 1, true, 0.08734, 0.015)]
+    [InlineData(24, 4, false, 0.5022, 0.04)]
+    public void MacNeal_Harder_viga_curva(int count, int across, bool inPlane, double expected, double tolerance)
+    {
+        var mat = Isotropic(1e7, 0.25);
+        var model = new StructuralModel();
+        var nodes = new Node[count + 1, across + 1];
+        var id = 0;
+        for (var i = 0; i <= count; i++)
+        {
+            var angle = Math.PI / 2 * i / count;
+            for (var j = 0; j <= across; j++)
+            {
+                var radius = 4.12 + 0.2 * j / across;
+                nodes[i, j] = model.AddNode(++id, radius * Math.Cos(angle), radius * Math.Sin(angle), 0);
+            }
+        }
+
+        var shellId = 0;
+        for (var i = 0; i < count; i++)
+        {
+            for (var j = 0; j < across; j++)
+            {
+                model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i, j + 1], nodes[i + 1, j + 1], nodes[i + 1, j], 0.1, mat));
+            }
+        }
+
+        var lc = new LoadCase("ponta");
+        for (var j = 0; j <= across; j++)
+        {
+            model.AddSupport(Support.Fixed(nodes[0, j]));
+            var share = (j == 0 || j == across ? 0.5 : 1.0) / across;
+            lc.Add(inPlane ? new NodalLoad(nodes[count, j], Fy: share) : new NodalLoad(nodes[count, j], Fz: share));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var d = r.Displacement(nodes[count, 0].Id);
+        _out.WriteLine($"viga curva {count}×{across}, no plano = {inPlane}: {(inPlane ? d.Uy : d.Uz)} (referência {expected})");
+        Near(expected, inPlane ? d.Uy : d.Uz, relative: tolerance);
+    }
+
+    /// <summary>
+    /// Viga torcida de MacNeal e Harder (SAP2000, Exemplo 2-004): 12 × 1,1 × 0,32 com 90° de torção ao longo do
+    /// comprimento, E = 29×10⁶, ν = 0,22, malha de 12 × 2 elementos empenados. Carga unitária na ponta:
+    /// 0,005424 na direção da largura da ponta e 0,001754 na direção perpendicular.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 0.005424, 0.005)]
+    [InlineData(false, 0.001754, 0.005)]
+    public void MacNeal_Harder_viga_torcida(bool alongWidth, double expected, double tolerance)
+    {
+        const int nx = 12, ny = 2;
+        var mat = Isotropic(29e6, 0.22);
+        var model = new StructuralModel();
+        var nodes = new Node[nx + 1, ny + 1];
+        var id = 0;
+        for (var i = 0; i <= nx; i++)
+        {
+            var twist = Math.PI / 2 * i / nx;
+            for (var j = 0; j <= ny; j++)
+            {
+                var s = 1.1 * ((double)j / ny - 0.5);
+                nodes[i, j] = model.AddNode(++id, 12.0 * i / nx, s * Math.Cos(twist), s * Math.Sin(twist));
+            }
+        }
+
+        var shellId = 0;
+        for (var i = 0; i < nx; i++)
+        {
+            for (var j = 0; j < ny; j++)
+            {
+                model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1], 0.32, mat));
+            }
+        }
+
+        for (var j = 0; j <= ny; j++)
+        {
+            model.AddSupport(Support.Fixed(nodes[0, j]));
+        }
+
+        // Na ponta a largura está na direção Z.
+        var lc = new LoadCase("ponta");
+        double[] share = { 0.25, 0.5, 0.25 };
+        for (var j = 0; j <= ny; j++)
+        {
+            lc.Add(alongWidth ? new NodalLoad(nodes[nx, j], Fz: share[j]) : new NodalLoad(nodes[nx, j], Fy: share[j]));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var d = r.Displacement(nodes[nx, 1].Id);
+        _out.WriteLine($"viga torcida, na largura = {alongWidth}: {(alongWidth ? d.Uz : d.Uy)} (referência {expected})");
+        Near(expected, alongWidth ? d.Uz : d.Uy, relative: tolerance);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
+
+    /// <summary>
+    /// Casca hemisférica de MacNeal e Harder (SAP2000, Exemplo 2-007): raio 10, espessura 0,04, abertura de 18° no
+    /// topo, E = 6,825×10⁷, ν = 0,3, forças radiais de 2 alternadas no equador (um quadrante com forças de 1).
+    /// Deslocamento radial no ponto de carga: 0,0940.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 0.02)]
+    [InlineData(16, 0.015)]
+    public void MacNeal_Harder_casca_hemisferica(int divisions, double tolerance)
+    {
+        var mat = Isotropic(6.825e7, 0.3);
+        var model = new StructuralModel();
+        var nodes = new Node[divisions + 1, divisions + 1];
+        var id = 0;
+        for (var i = 0; i <= divisions; i++)
+        {
+            var longitude = Math.PI / 2 * i / divisions;
+            for (var j = 0; j <= divisions; j++)
+            {
+                var latitude = 72 * Math.PI / 180 * j / divisions;
+                nodes[i, j] = model.AddNode(
+                    ++id,
+                    10 * Math.Cos(latitude) * Math.Cos(longitude),
+                    10 * Math.Cos(latitude) * Math.Sin(longitude),
+                    10 * Math.Sin(latitude));
+            }
+        }
+
+        var shellId = 0;
+        for (var i = 0; i < divisions; i++)
+        {
+            for (var j = 0; j < divisions; j++)
+            {
+                model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1], 0.04, mat));
+            }
+        }
+
+        for (var j = 0; j <= divisions; j++)
+        {
+            // Planos de simetria: y = 0 (longitude 0) e x = 0 (longitude 90°).
+            model.AddSupport(new Support(nodes[0, j], new[] { false, true, j == 0, true, false, true }));
+            model.AddSupport(new Support(nodes[divisions, j], new[] { true, false, false, false, true, true }));
+        }
+
+        var lc = new LoadCase("forças")
+            .Add(new NodalLoad(nodes[0, 0], Fx: 1))
+            .Add(new NodalLoad(nodes[divisions, 0], Fy: -1));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var u = r.Displacement(nodes[0, 0].Id).Ux;
+        _out.WriteLine($"hemisfério {divisions}×{divisions}: {u} (referência 0,0940)");
+        Near(0.0940, u, relative: tolerance);
+    }
+
+    /// <summary>
+    /// Esforços nos nós: placa quadrada engastada com carga uniforme. Momento no meio da borda −0,0513·q·a² e no
+    /// centro 0,0231·q·a² para ν = 0,3 (Timoshenko e Woinowsky-Krieger, Tabela 35).
+    /// </summary>
+    [Fact]
+    public void Momentos_nos_nos_de_placa_engastada()
+    {
+        const int divisions = 16;
+        const double a = 4, q = 10;
+        var (model, nodes, shells) = Grid(Isotropic(30e6, 0.3), 0.02, a, a, divisions, divisions);
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j <= divisions; j++)
+            {
+                var edge = i == 0 || j == 0 || i == divisions || j == divisions;
+                model.AddSupport(new Support(nodes[i, j], new[] { true, true, edge, edge, edge, true }));
+            }
+        }
+
+        var lc = new LoadCase("q");
+        foreach (var s in shells)
+        {
+            lc.Add(new ShellPressure(s, -q));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var center = r.ShellAtNode(nodes[divisions / 2, divisions / 2].Id);
+        var edgeMiddle = r.ShellAtNode(nodes[0, divisions / 2].Id);
+        _out.WriteLine($"centro Mx = {center.Mx}; borda Mx = {edgeMiddle.Mx}");
+        Near(0.0231 * q * a * a, center.Mx, relative: 0.02);
+        Near(center.Mx, center.My, relative: 1e-6);
+        Near(-0.0513 * q * a * a, edgeMiddle.Mx, relative: 0.05);
     }
 
     /// <summary>Malha retangular no plano XY, com origem em (0, 0, 0).</summary>

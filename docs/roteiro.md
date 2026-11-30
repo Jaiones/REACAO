@@ -54,7 +54,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [ ] Grandes deslocamentos em pórtico espacial
 - [x] Base elástica sem tração (descolamento)
 - [x] Cascas, primeira etapa: quadrilátero plano MITC4 com membrana de modos incompatíveis (ADR 0007)
-- [ ] Cascas, próximas etapas (lista na ADR 0007)
-- [ ] Solver esparso
+- [x] Cascas: elemento empenado, placa fina, esforços recuperados nos nós (viga torcida, hemisfério, RFEM 0073)
+- [ ] Cascas, próximas etapas: triângulo, temperatura, base elástica, flambagem (lista na ADR 0007)
+- [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
+- [ ] Armazenamento esparso da montagem e autovalores para modelos grandes
 - [ ] Arquivo .reacao (JSON versionado)
 - [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)

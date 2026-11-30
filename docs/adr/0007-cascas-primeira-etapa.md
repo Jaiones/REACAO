@@ -9,10 +9,12 @@
 - **Elemento:** quadrilátero plano de quatro nós com 6 graus de liberdade por nó, os mesmos nós das barras. Laje, parede e chapa dobrada usam o mesmo elemento.
 - **Membrana:** bilinear com modos incompatíveis (QM6; Taylor, Beresford e Wilson, 1976). Passa no teste da malha e representa flexão no plano.
 - **Flexão:** Reissner-Mindlin com interpolação mista das distorções de cortante (MITC4; Bathe e Dvorkin, 1985). Vale para placa fina e espessa, sem travamento por cortante. Fator de cisalhamento 5/6.
-- **Rotação em torno da normal:** penalidade que liga a média das rotações dos nós à rotação do contínuo no centro (Hughes e Brezzi, 1989) mais rigidez à diferença entre as rotações (Zienkiewicz e Taylor). As duas são nulas em movimento de corpo rígido. A primeira versão tinha uma parcela absoluta na diagonal, que quebrava o equilíbrio de momentos na cobertura de Scordelis-Lo e foi retirada.
+- **Rotação em torno da normal:** penalidade que liga a média das rotações dos nós à rotação do contínuo no centro (Hughes e Brezzi, 1989), com rigidez de 0,1·G·t·A, mais rigidez à diferença entre as rotações (Zienkiewicz e Taylor). As duas são nulas em movimento de corpo rígido. Duas lições dos testes: uma parcela absoluta na diagonal quebrava o equilíbrio de momentos na cobertura de Scordelis-Lo e foi retirada; e com fator de 0,001 a viga torcida ficava 30% flexível demais. Entre 0,1 e 1 nenhum problema-padrão muda.
+- **Elemento empenado:** o elemento plano fica no plano médio e cada nó se liga à sua projeção por um trecho rígido na direção da normal.
+- **Placa fina:** opção por elemento que despreza a deformação por cortante (teoria de Kirchhoff), para comparar com soluções clássicas e para lajes finas.
 - **Material:** isotrópico, com ν = E/2G − 1 (o núcleo continua sem presumir o coeficiente de Poisson).
 - **Cargas:** uniforme por área (normal ao elemento ou em direção global) e peso próprio. Forças nodais consistentes.
-- **Resultados:** esforços por unidade de comprimento no centro do elemento, nos eixos locais (Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy). Momento positivo traciona a face −z, como nas barras.
+- **Resultados:** esforços por unidade de comprimento no centro do elemento, nos eixos locais (Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy). Momento positivo traciona a face −z, como nas barras. Nos nós, os esforços são recuperados por ajuste de mínimos quadrados sobre os centros dos elementos vizinhos (2º grau quando possível), num sistema de eixos comum; o valor direto do elemento bilinear no nó erra 23% no momento de engastamento de uma malha 16 × 16, o ajuste erra 3%.
 - **Massa:** concentrada nos nós (um quarto por nó), nas três translações.
 - **Onde entra:** análise estática linear, modal, espectro de resposta, histórico no tempo, regime harmônico, construção em etapas e rótulas. No P-Delta e na flambagem as cascas entram só com a rigidez elástica (sem rigidez geométrica). A análise de grandes deslocamentos recusa modelos com cascas.
 
@@ -22,8 +24,8 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 ## O que falta (próximas etapas, na ordem proposta)
 
-1. Elemento triangular e correção para quadriláteros empenados (casca hemisférica e viga torcida de MacNeal e Harder; exemplos 2-004 e 2-007 do SAP2000).
-2. Esforços nos nós com média entre elementos, tensões nas faces e reações de borda por comprimento.
+1. Elemento triangular. (Feito nesta etapa: quadrilátero empenado, viga torcida e casca hemisférica.)
+2. Tensões nas faces e reações de borda por comprimento. (Feito: esforços nos nós.)
 3. Cargas: temperatura uniforme e gradiente (2-013, 2-014), pressão hidrostática, carga linear e concentrada dentro do elemento.
 4. Base elástica por área (2-009), material ortotrópico (2-015), espessuras diferentes para membrana e flexão.
 5. Rigidez geométrica da casca: flambagem (2-016, 2-017) e P-Delta.
@@ -35,5 +37,5 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 - **Enunciados do SAP2000:** o PDF do acervo traz só o índice do grupo de cascas (exemplos 2-001 a 2-020), sem as páginas dos exemplos. Os quatro reproduzidos são problemas clássicos de MacNeal e Harder, com dados conhecidos; os demais dependem do manual completo.
 - **Elemento plano:** nós fora do plano médio geram aviso (`CASCA_EMPENADA`) e perda de precisão.
-- **Solver denso:** uma malha de 16 × 16 (1734 graus de liberdade) leva cerca de 4 s. Malhas de laje reais precisam do solver esparso, que passa a ser o próximo item obrigatório do motor.
-- **Esforços só no centro do elemento.**
+- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). A montagem ainda guarda a matriz cheia, o que limita o modelo a cerca de 8 mil graus de liberdade por memória; falta o armazenamento esparso da montagem e dos autovalores.
+- **Viga curva de MacNeal e Harder:** com a malha do artigo (seis trapézios) o elemento fica 12% abaixo no plano e 7% fora do plano. No plano converge com refinamento; fora do plano a seção é quase quadrada e a torção só melhora com vários elementos na largura (3% abaixo com 24 × 4).

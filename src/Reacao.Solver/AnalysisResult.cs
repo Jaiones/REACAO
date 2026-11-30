@@ -42,12 +42,175 @@ public sealed class AnalysisResult
         NodeForces = NodeForces,
         ConnectionJumps = ConnectionJumps,
         ShellResults = ShellResults,
+        ShellNodalResults = ShellNodalResults,
     };
+
+    internal IReadOnlyDictionary<int, (ShellForces[] AtNodes, double[,] Axes)> ShellNodalResults { get; init; } =
+        new Dictionary<int, (ShellForces[], double[,])>();
 
     internal IReadOnlyDictionary<int, ShellForces> ShellResults { get; init; } = new Dictionary<int, ShellForces>();
 
     /// <summary>Esforços no centro de um elemento de casca, nos eixos locais dele.</summary>
     public ShellForces Shell(int shellId) => ShellResults[shellId];
+
+    /// <summary>Esforços de um elemento de casca num dos seus nós (índice local 0 a 3), nos eixos locais do elemento.</summary>
+    public ShellForces ShellAtNode(int shellId, int localNode) => ShellNodalResults[shellId].AtNodes[localNode];
+
+    /// <summary>
+    /// Esforços de casca num nó, recuperados dos valores nos centros dos elementos vizinhos (onde o elemento bilinear
+    /// é mais preciso): ajuste linear por mínimos quadrados sobre os elementos que chegam ao nó e os vizinhos deles,
+    /// avaliado no nó (recuperação por trechos de Zienkiewicz e Zhu, 1992). Os tensores são levados a um sistema
+    /// comum: z é a média das normais dos elementos do nó e x é a projeção do eixo X global no plano tangente (ou
+    /// do eixo Y global, quando a normal é paralela a X). Elementos em outro plano (dobras) ficam fora do ajuste.
+    /// </summary>
+    public ShellForces ShellAtNode(int nodeId)
+    {
+        var node = _model.GetNode(nodeId);
+        var ring = _model.Shells.Where(s => s.Nodes.Any(n => n.Id == nodeId)).ToList();
+        if (ring.Count == 0)
+        {
+            throw new ArgumentException($"O nó {nodeId} não pertence a nenhuma casca.", nameof(nodeId));
+        }
+
+        var normal = Vector3.Zero;
+        foreach (var shell in ring)
+        {
+            normal += shell.LocalAxes().Z;
+        }
+
+        var z = normal.Normalized();
+        var reference = Math.Abs(z.X) < 0.99 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var x = (reference - z * Vector3.Dot(reference, z)).Normalized();
+        var y = Vector3.Cross(z, x);
+        var basis = new[] { x, y };
+
+        // Conjunto de elementos por anéis em volta do nó (1 = os que chegam ao nó), sem os de outro plano.
+        List<ShellElement> Patch(int rings)
+        {
+            var current = ring;
+            for (var level = 1; level < rings; level++)
+            {
+                var ids = current.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+                current = _model.Shells
+                    .Where(s => s.Nodes.Any(n => ids.Contains(n.Id)) && Vector3.Dot(s.LocalAxes().Z, z) > 0.9)
+                    .ToList();
+            }
+
+            return current;
+        }
+
+        List<(double S, double T, double[] Values, bool Own)> Sample(List<ShellElement> patch)
+        {
+        // Valores no centro de cada elemento do conjunto, no sistema do nó, e posição do centro no plano tangente.
+            var samples = new List<(double S, double T, double[] Values, bool Own)>();
+        foreach (var shell in patch)
+        {
+            var (ex, ey, _, center) = shell.LocalAxes();
+            var f = ShellResults[shell.Id];
+            var local = new[] { ex, ey };
+            double[,] n2 = { { f.Nx, f.Nxy }, { f.Nxy, f.Ny } };
+            double[,] m2 = { { f.Mx, f.Mxy }, { f.Mxy, f.My } };
+            double[] q2 = { f.Qx, f.Qy };
+            double Rotate(double[,] tensor, int a, int b)
+            {
+                var sum = 0.0;
+                for (var i = 0; i < 2; i++)
+                {
+                    for (var j = 0; j < 2; j++)
+                    {
+                        sum += Vector3.Dot(basis[a], local[i]) * tensor[i, j] * Vector3.Dot(basis[b], local[j]);
+                    }
+                }
+
+                return sum;
+            }
+
+            double RotateVector(int a) => Vector3.Dot(basis[a], local[0]) * q2[0] + Vector3.Dot(basis[a], local[1]) * q2[1];
+            var offset = center - new Vector3(node.X, node.Y, node.Z);
+            samples.Add((
+                Vector3.Dot(offset, x),
+                Vector3.Dot(offset, y),
+                new[]
+                {
+                    Rotate(n2, 0, 0), Rotate(n2, 1, 1), Rotate(n2, 0, 1),
+                    Rotate(m2, 0, 0), Rotate(m2, 1, 1), Rotate(m2, 0, 1), RotateVector(0), RotateVector(1),
+                },
+                ring.Contains(shell)));
+        }
+
+            return samples;
+        }
+
+        // Ajuste por mínimos quadrados, do 2º grau quando há pelo menos seis centros (v = a + b·s + c·t + d·s² +
+        // e·s·t + f·t²) e linear quando há pelo menos três; no nó (s = t = 0) o valor é a.
+        // Tentativas: 2º grau com dois anéis (nó interno), 2º grau com três anéis (nó de borda) e linear com dois.
+        var result = new double[8];
+        var fitted = false;
+        var samples = Sample(Patch(2));
+        foreach (var (terms, rings) in new[] { (6, 2), (6, 3), (3, 2) })
+        {
+            if (fitted)
+            {
+                break;
+            }
+
+            samples = Sample(Patch(rings));
+            if (samples.Count < terms)
+            {
+                continue;
+            }
+
+            double[] Row(double sCoord, double tCoord) =>
+                new[] { 1, sCoord, tCoord, sCoord * sCoord, sCoord * tCoord, tCoord * tCoord }.Take(terms).ToArray();
+            var normalMatrix = new double[terms, terms];
+            foreach (var (sCoord, tCoord, _, _) in samples)
+            {
+                var row = Row(sCoord, tCoord);
+                for (var i = 0; i < terms; i++)
+                {
+                    for (var j = 0; j < terms; j++)
+                    {
+                        normalMatrix[i, j] += row[i] * row[j];
+                    }
+                }
+            }
+
+            try
+            {
+                for (var c = 0; c < 8; c++)
+                {
+                    var rhs = new double[terms];
+                    foreach (var (sCoord, tCoord, values, _) in samples)
+                    {
+                        var row = Row(sCoord, tCoord);
+                        for (var i = 0; i < terms; i++)
+                        {
+                            rhs[i] += row[i] * values[c];
+                        }
+                    }
+
+                    result[c] = Linear.DenseLu.Solve(normalMatrix, rhs)[0];
+                }
+
+                fitted = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // Centros alinhados ou insuficientes para este grau: tenta o seguinte.
+            }
+        }
+
+        if (!fitted)
+        {
+            var own = samples.Where(sample => sample.Own).ToList();
+            for (var c = 0; c < 8; c++)
+            {
+                result[c] = own.Average(sample => sample.Values[c]);
+            }
+        }
+
+        return new ShellForces(0, result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7]);
+    }
 
     /// <summary>Forças que os nós exercem sobre cada barra (12 valores, eixos globais, aplicadas nos nós).</summary>
     internal IReadOnlyDictionary<int, double[]> NodeForces { get; init; } = new Dictionary<int, double[]>();

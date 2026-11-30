@@ -26,6 +26,12 @@ internal sealed class ShellMatrices
 {
     public const int Size = 24;
     private const double ShearFactor = 5.0 / 6.0;
+
+    /// <summary>
+    /// Fator da penalidade de rotação em torno da normal, como fração de G·t·A. Entre 0,1 e 1 os problemas-padrão
+    /// não mudam (viga torcida, Scordelis-Lo, hemisfério); abaixo de 0,01 a viga torcida fica flexível demais.
+    /// </summary>
+    private const double DrillingFactor = 0.1;
     private static readonly double[] Xi = { -1, 1, 1, -1 };
     private static readonly double[] Eta = { -1, -1, 1, 1 };
     private static readonly double Gauss = 1 / Math.Sqrt(3);
@@ -33,6 +39,7 @@ internal sealed class ShellMatrices
     private readonly ShellElement _shell;
     private readonly double[] _x = new double[4];
     private readonly double[] _y = new double[4];
+    private readonly double[] _h = new double[4]; // distância de cada nó ao plano médio (elemento empenado)
     private readonly double[,] _axes = new double[3, 3];
     private double[,]? _membraneRecover; // 4 × 8: modos incompatíveis em função de (u, v) dos nós
 
@@ -53,6 +60,7 @@ internal sealed class ShellMatrices
             var p = new Vector3(shell.Nodes[i].X, shell.Nodes[i].Y, shell.Nodes[i].Z) - center;
             _x[i] = Vector3.Dot(p, ex);
             _y[i] = Vector3.Dot(p, ey);
+            _h[i] = Vector3.Dot(p, ez);
         }
 
         LocalStiffness = BuildLocalStiffness();
@@ -67,7 +75,7 @@ internal sealed class ShellMatrices
     /// <summary>Rigidez nos eixos globais.</summary>
     public double[,] GlobalStiffness()
     {
-        var k = LocalStiffness;
+        var k = WithOffsets(LocalStiffness);
         var result = new double[Size, Size];
         var temp = new double[Size, Size];
         // temp = K·L e result = Lᵀ·temp, com L = diag(T, T, ...) em blocos 3×3.
@@ -108,7 +116,43 @@ internal sealed class ShellMatrices
         return result;
     }
 
-    /// <summary>Deslocamentos globais dos quatro nós (24) levados aos eixos locais.</summary>
+    /// <summary>
+    /// Elemento empenado: o elemento plano fica no plano médio e cada nó se liga à sua projeção por um trecho
+    /// rígido de comprimento h na direção da normal: u_proj = u_nó + θ × (−h·z), isto é, Δu = −h·θy e Δv = h·θx.
+    /// Devolve Eᵀ·K·E.
+    /// </summary>
+    private double[,] WithOffsets(double[,] k)
+    {
+        if (_h.All(h => h == 0))
+        {
+            return k;
+        }
+
+        var result = (double[,])k.Clone();
+        // Colunas: K·E.
+        for (var i = 0; i < Size; i++)
+        {
+            for (var n = 0; n < 4; n++)
+            {
+                result[i, 6 * n + 3] += _h[n] * k[i, 6 * n + 1];
+                result[i, 6 * n + 4] -= _h[n] * k[i, 6 * n];
+            }
+        }
+
+        var temp = (double[,])result.Clone();
+        for (var j = 0; j < Size; j++)
+        {
+            for (var n = 0; n < 4; n++)
+            {
+                result[6 * n + 3, j] += _h[n] * temp[6 * n + 1, j];
+                result[6 * n + 4, j] -= _h[n] * temp[6 * n, j];
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Deslocamentos globais dos quatro nós (24) levados aos eixos locais (nas projeções dos nós no plano médio).</summary>
     public double[] ToLocal(double[] global)
     {
         var local = new double[Size];
@@ -121,6 +165,12 @@ internal sealed class ShellMatrices
                     local[3 * b + a] += _axes[a, c] * global[3 * b + c];
                 }
             }
+        }
+
+        for (var n = 0; n < 4; n++)
+        {
+            local[6 * n] -= _h[n] * local[6 * n + 4];
+            local[6 * n + 1] += _h[n] * local[6 * n + 3];
         }
 
         return local;
@@ -142,6 +192,20 @@ internal sealed class ShellMatrices
             }
         }
 
+        // Elemento empenado: a força atua na projeção do nó; o trecho rígido leva ao nó o momento r × F.
+        for (var i = 0; i < 4; i++)
+        {
+            if (_h[i] == 0)
+            {
+                continue;
+            }
+
+            var r = new[] { -_h[i] * _axes[2, 0], -_h[i] * _axes[2, 1], -_h[i] * _axes[2, 2] };
+            f[6 * i + 3] += r[1] * f[6 * i + 2] - r[2] * f[6 * i + 1];
+            f[6 * i + 4] += r[2] * f[6 * i] - r[0] * f[6 * i + 2];
+            f[6 * i + 5] += r[0] * f[6 * i + 1] - r[1] * f[6 * i];
+        }
+
         return f;
     }
 
@@ -149,14 +213,19 @@ internal sealed class ShellMatrices
     public double[] Normal => new[] { _axes[2, 0], _axes[2, 1], _axes[2, 2] };
 
     /// <summary>Esforços no centro do elemento a partir dos deslocamentos locais.</summary>
-    public ShellForces Forces(double[] d)
+    public ShellForces Forces(double[] d) => Forces(d, 0, 0);
+
+    /// <summary>Esforços no nó local <paramref name="node"/> (0 a 3) do elemento.</summary>
+    public ShellForces ForcesAtNode(double[] d, int node) => Forces(d, Xi[node], Eta[node]);
+
+    /// <summary>Esforços num ponto (ξ, η) do elemento.</summary>
+    private ShellForces Forces(double[] d, double xi, double eta)
     {
         var e = _shell.Material.ElasticModulus;
         var nu = _shell.PoissonRatio;
         var t = _shell.Thickness;
-        var (n, dx, dy, det) = Shape(0, 0);
+        var (_, dx, dy, det) = Shape(xi, eta);
 
-        // Membrana: nós mais modos incompatíveis (no centro as derivadas dos modos são nulas).
         double ex = 0, ey = 0, gxy = 0, kx = 0, ky = 0, kxy = 0;
         for (var i = 0; i < 4; i++)
         {
@@ -168,9 +237,34 @@ internal sealed class ShellMatrices
             kxy += dy[i] * d[6 * i + 4] - dx[i] * d[6 * i + 3];
         }
 
+        // Modos incompatíveis da membrana: amplitudes a = −X·(u, v) e derivadas com o jacobiano do centro.
+        if ((xi != 0 || eta != 0) && _membraneRecover is not null)
+        {
+            var (_, _, _, j0) = Natural(0, 0);
+            var amplitude = new double[4];
+            for (var a = 0; a < 4; a++)
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    amplitude[a] -= _membraneRecover[a, 2 * i] * d[6 * i] + _membraneRecover[a, 2 * i + 1] * d[6 * i + 1];
+                }
+            }
+
+            double[] pxi = { -2 * xi, 0 };
+            double[] peta = { 0, -2 * eta };
+            for (var m = 0; m < 2; m++)
+            {
+                var px = (j0[1, 1] * pxi[m] - j0[0, 1] * peta[m]) / det;
+                var py = (-j0[1, 0] * pxi[m] + j0[0, 0] * peta[m]) / det;
+                ex += px * amplitude[m];
+                gxy += py * amplitude[m] + px * amplitude[2 + m];
+                ey += py * amplitude[2 + m];
+            }
+        }
+
         var cm = e * t / (1 - nu * nu);
         var cb = e * t * t * t / (12 * (1 - nu * nu));
-        var shear = ShearRows(0, 0);
+        var shear = ShearRows(xi, eta);
         double gxz = 0, gyz = 0;
         for (var j = 0; j < 12; j++)
         {
@@ -179,13 +273,17 @@ internal sealed class ShellMatrices
             gyz += shear[1, j] * value;
         }
 
-        var gt = ShearFactor * _shell.Material.ShearModulus * t;
+        var gt = ShearRigidity();
         return new ShellForces(
             _shell.Id,
             cm * (ex + nu * ey), cm * (ey + nu * ex), cm * (1 - nu) / 2 * gxy,
             -cb * (kx + nu * ky), -cb * (ky + nu * kx), -cb * (1 - nu) / 2 * kxy,
             gt * gxz, gt * gyz);
     }
+
+    /// <summary>Rigidez ao cortante transversal κ·G·t; mil vezes maior na placa fina (sem deformação por cortante).</summary>
+    private double ShearRigidity() =>
+        ShearFactor * _shell.Material.ShearModulus * _shell.Thickness * (_shell.ThinPlate ? 1000.0 : 1.0);
 
     private static int BendingDof(int j) => 6 * (j / 3) + 2 + j % 3;
 
@@ -355,7 +453,7 @@ internal sealed class ShellMatrices
         // ----- Flexão (Mindlin) e cortante (MITC4) -----
         var cb = e * t * t * t / (12 * (1 - nu * nu));
         double[,] db = { { cb, cb * nu, 0 }, { cb * nu, cb, 0 }, { 0, 0, cb * (1 - nu) / 2 } };
-        var gt = ShearFactor * g * t;
+        var gt = ShearRigidity();
         double[,] ds = { { gt, 0 }, { 0, gt } };
         var kb = new double[12, 12];
         foreach (var (xi, eta, weight) in Points())
@@ -392,7 +490,7 @@ internal sealed class ShellMatrices
         // ----- Rotação em torno da normal -----
         // Duas parcelas, ambas nulas num movimento de corpo rígido (não perturbam o equilíbrio):
         // (1) penalidade que liga a média das rotações dos nós à rotação do contínuo no centro do elemento,
-        //     ω = (∂v/∂x − ∂u/∂y)/2 (Hughes e Brezzi, 1989), com rigidez de um milésimo de G·t·A;
+        //     ω = (∂v/∂x − ∂u/∂y)/2 (Hughes e Brezzi, 1989), com rigidez DrillingFactor·G·t·A;
         // (2) rigidez à diferença entre as rotações dos nós (Zienkiewicz e Taylor), para os modos restantes.
         var (_, cx, cy, det0) = Shape(0, 0);
         var area = 4 * det0;
@@ -404,7 +502,7 @@ internal sealed class ShellMatrices
             row[6 * i + 1] = -0.5 * cx[i];
         }
 
-        var penalty = 1e-3 * g * t * area;
+        var penalty = DrillingFactor * g * t * area;
         for (var i = 0; i < Size; i++)
         {
             for (var j = 0; j < Size; j++)

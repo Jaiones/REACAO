@@ -383,7 +383,7 @@ public static class LinearStaticAnalysis
 
         // Cascas: rigidez, cargas por área, peso próprio e massa (concentrada nos nós).
         var shellData = new Dictionary<int, (ShellMatrices Matrices, int[] Map)>();
-        var shellLoads = new List<(Node Node, double[] Force)>();
+        var shellLoads = new List<(Node Node, double[] Force, double[] Moment)>();
         foreach (var shell in model.Shells)
         {
             var matrices = new ShellMatrices(shell);
@@ -435,7 +435,7 @@ public static class LinearStaticAnalysis
 
             for (var i = 0; i < 4; i++)
             {
-                shellLoads.Add((shell.Nodes[i], new[] { fe[6 * i], fe[6 * i + 1], fe[6 * i + 2] }));
+                shellLoads.Add((shell.Nodes[i], new[] { fe[6 * i], fe[6 * i + 1], fe[6 * i + 2] }, new[] { fe[6 * i + 3], fe[6 * i + 4], fe[6 * i + 5] }));
             }
 
             if (extra is not null && options.Mass is not null && shell.Material.MassDensity > 0)
@@ -833,15 +833,19 @@ public static class LinearStaticAnalysis
             });
 
         var appliedAcc = AppliedResultant(model, loadCase, ignoredMoment);
-        foreach (var (node, force) in shellLoads)
+        foreach (var (node, force, moment) in shellLoads)
         {
             appliedAcc.AddForce(new Vector3(node.X, node.Y, node.Z), force);
+            appliedAcc.AddMoment(moment);
         }
 
         var shellForces = new Dictionary<int, ShellForces>();
+        var shellNodal = new Dictionary<int, (ShellForces[] AtNodes, double[,] Axes)>();
         foreach (var (id, (matrices, map)) in shellData)
         {
-            shellForces[id] = matrices.Forces(matrices.ToLocal(map.Select(d => u[d]).ToArray()));
+            var local = matrices.ToLocal(map.Select(d => u[d]).ToArray());
+            shellForces[id] = matrices.Forces(local);
+            shellNodal[id] = (Enumerable.Range(0, 4).Select(n => matrices.ForcesAtNode(local, n)).ToArray(), matrices.Axes);
         }
 
         foreach (var (node, force, moment) in secondOrder2)
@@ -895,6 +899,7 @@ public static class LinearStaticAnalysis
             NodeForces = nodeForces,
             ConnectionJumps = jumps,
             ShellResults = shellForces,
+            ShellNodalResults = shellNodal,
         };
     }
 

@@ -21,6 +21,12 @@ public sealed class ShellElement
     public double Thickness { get; }
     public Material Material { get; }
 
+    /// <summary>
+    /// Placa fina (teoria de Kirchhoff): despreza a deformação por cortante transversal. O padrão é considerá-la
+    /// (teoria de Mindlin), o que vale para placas finas e espessas.
+    /// </summary>
+    public bool ThinPlate { get; init; }
+
     /// <summary>Coeficiente de Poisson do material isotrópico.</summary>
     public double PoissonRatio => Material.ElasticModulus / (2 * Material.ShearModulus) - 1;
 

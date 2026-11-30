@@ -55,6 +55,9 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - TAYLOR, R. L.; BERESFORD, P. J.; WILSON, E. L. A non-conforming element for stress analysis. *IJNME*, 1976. Modos incompatíveis.
 - HUGHES, T. J. R.; BREZZI, F. On drilling degrees of freedom. *CMAME*, 1989.
 - TIMOSHENKO, S.; WOINOWSKY-KRIEGER, S. *Theory of Plates and Shells*. Coeficientes de placas retangulares.
+- ZIENKIEWICZ, O. C.; ZHU, J. Z. The superconvergent patch recovery and a posteriori error estimates. *IJNME*, 1992. Recuperação de esforços nos nós.
+- GEORGE, A.; LIU, J. W. *Computer Solution of Large Sparse Positive Definite Systems*. Prentice-Hall, 1981. Perfil e Cuthill-McKee.
+- DLUBAL SOFTWARE. *Verification Example 0073 — Analysis of Plates Subjected to Different Load Types*. 2017 (na pasta Manuais).
 - WILKINSON, J. H.; REINSCH, C. *Handbook for Automatic Computation*, vol. II. Springer, 1971. Algoritmos tred2 e tql2.
 - Registro de El Centro (1940, N-S): versão de 1559 pontos reproduzida por Chopra, em https://www.vibrationdata.com/elcentro.dat. Os primeiros 8 s estão no projeto de testes (dado público do U.S. Coast and Geodetic Survey).
 
