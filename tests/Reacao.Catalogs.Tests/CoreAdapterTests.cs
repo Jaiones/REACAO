@@ -1,0 +1,72 @@
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Sections;
+using Reacao.Core.Model;
+using Reacao.Solver.Frame2D;
+using static Reacao.Catalogs.Tests.Check;
+
+namespace Reacao.Catalogs.Tests;
+
+/// <summary>Ponte do catálogo para o modelo do núcleo e uso no solver. Unidades: kN e m.</summary>
+public class CoreAdapterTests
+{
+    [Fact]
+    public void Perfil_de_catalogo_vira_secao_do_nucleo()
+    {
+        var profile = RolledProfileCatalog.Gerdau.Find("W 310 x 38,7");
+
+        var strong = profile.ToCoreSection();
+        var weak = profile.ToCoreSection(BendingAxis.Y);
+
+        Assert.Equal("W 310 x 38,7", strong.Name);
+        Near(49.7e-4, strong.Area);
+        Near(8581e-8, strong.Inertia);
+        Near(727e-8, weak.Inertia);
+    }
+
+    [Fact]
+    public void Secao_parametrica_e_materiais_viram_tipos_do_nucleo()
+    {
+        var section = new RectangleSection(0.2, 0.5, "V 20x50").ToCoreSection();
+        var concrete = Concrete.FromFck(30).ToCoreMaterial();
+        var steel = SteelGrades.A572Grade50.ToCoreMaterial();
+
+        Assert.Equal("V 20x50", section.Name);
+        Near(0.1, section.Area);
+        Near(0.2 * 0.125 / 12, section.Inertia);
+        Assert.Equal("C30", concrete.Name);
+        Near(0.875 * 5600 * Math.Sqrt(30) * 1000, concrete.ElasticModulus); // Ecs
+        Near(25, concrete.UnitWeight);
+        Near(200e6, steel.ElasticModulus);
+        Near(7850 * 9.80665 / 1000, steel.UnitWeight);
+    }
+
+    [Fact]
+    public void Viga_biapoiada_de_perfil_W_no_solver()
+    {
+        // Gere, cap. 9: flecha no meio do vão 5wL⁴/(384EI), com E e I vindos do catálogo.
+        const double w = 10, l = 6;
+        var profile = RolledProfileCatalog.Gerdau.Find("W 310 x 38,7");
+        var section = profile.ToCoreSection();
+        var material = SteelGrades.A572Grade50.ToCoreMaterial();
+        var ei = 200e6 * 8581e-8;
+
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0);
+        var mid = model.AddNode(2, l / 2, 0);
+        var b = model.AddNode(3, l, 0);
+        var m1 = model.AddMember(new Member(1, a, mid, section, material));
+        var m2 = model.AddMember(new Member(2, mid, b, section, material));
+        model.AddSupport(Support.Pinned(a));
+        model.AddSupport(Support.RollerY(b));
+        var lc = model.AddLoadCase(new LoadCase("q")
+            .Add(new MemberUniformLoad(m1, LoadDirection.GlobalY, -w))
+            .Add(new MemberUniformLoad(m2, LoadDirection.GlobalY, -w)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(-5 * w * Math.Pow(l, 4) / (384 * ei), r.Displacement(2).Uy, relative: 1e-9);
+        Near(w * l / 2, r.Reaction(1).Fy);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
+}

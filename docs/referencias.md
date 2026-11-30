@@ -20,6 +20,16 @@ Os livros e as normas **não ficam neste repositório** (ele é público e o mat
 | --- | --- | --- |
 | PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático*. 8ª ed. LTC (NBR 8800:2008). | 2 a 7 (tração, compressão, flexão, flexocompressão), 3, 4 e 9 (ligações), anexos (perfis) | Dimensionamento aço, Ligações |
 
+## Catálogos de fabricantes
+
+Os PDFs dos fabricantes não ficam no repositório. Os valores numéricos transcritos ficam em `src/Reacao.Catalogs/Data`, com a fonte e a revisão no cabeçalho de cada arquivo.
+
+| Catálogo | Conteúdo | Arquivo de dados |
+| --- | --- | --- |
+| GERDAU. *Perfis Estruturais Gerdau: Tabela de Bitolas*. Revisão 11/2018. | 107 bitolas W e HP (NBR 15980:2011, ASTM A6/A6M) | `gerdau-w-hp.json` |
+
+Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of structural shapes. *Journal of the Structural Division*, ASCE, 1965.
+
 ## Concreto (frente paralela)
 
 | Obra | Capítulos mais usados | Módulo |

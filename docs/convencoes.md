@@ -22,6 +22,13 @@ Estas convenções valem para todo o código. Elas seguem o livro *Métodos Bás
 - x local: do nó inicial (I) para o nó final (J).
 - y local: x local girado 90° no sentido anti-horário.
 
+## Eixos da seção transversal (catálogo)
+
+- x horizontal e y vertical, passando pelo centroide, como nos catálogos de perfis: num perfil I em pé, X-X é o eixo de maior inércia.
+- No modelo plano, a barra flete em torno do eixo x da seção por padrão; para deitar o perfil, converta com `BendingAxis.Y`.
+- Ângulo dos eixos principais medido do eixo x, positivo no sentido anti-horário.
+- Seções paramétricas saem na unidade das dimensões informadas; perfis de catálogo entregam as propriedades em metros.
+
 ## Esforços de extremidade (convenção do método da rigidez)
 
 Forças positivas no sentido dos eixos locais e momentos positivos no sentido anti-horário, atuando **sobre a barra**. Ordem: Ni, Vi, Mi, Nj, Vj, Mj.

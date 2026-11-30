@@ -32,7 +32,15 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Solver linear de pórtico plano e treliça (rigidez direta)
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, perfis W e HP Gerdau, aços e concretos, ponte para o núcleo (ADR 0004)
 - [ ] Pórtico espacial 3D e treliça espacial
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
 - [ ] Benchmarks Hibbeler caps. 15 e 16
+
+### Catálogo — pendências para as próximas versões
+
+- [ ] Cantoneiras, perfis U e tubos de catálogo (ArcelorMittal, Gerdau), com raios de laminação
+- [ ] Perfis soldados (CS, CVS, VS) e formados a frio (NBR 6355)
+- [ ] Cw, centro de cisalhamento e áreas de cisalhamento para as seções abertas
+- [ ] Catálogo do usuário em arquivo

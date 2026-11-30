@@ -17,6 +17,22 @@ Cada teste automático compara o Reação com uma solução conhecida. Livros e 
 | Peso próprio e carga projetada | Estática | Resultantes e reações |
 | Mecanismo e nós coincidentes | Verificação do modelo | Erros detectados antes ou durante o cálculo |
 
+## Catálogo de seções e materiais
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Retângulo e círculo | Gere, apêndice D; Pfeil, 8ª ed., Tabela A12 | A, I, W, raio de giração, Z e coeficiente de forma (1,5 e 1,70) |
+| Torção do retângulo | Timoshenko e Goodier, 3ª ed., torção de barras retangulares | Coeficiente k1 para b/a de 1 a 10 e limite 1/3 |
+| Tubo circular de parede fina | Pfeil, 8ª ed., Tabela A12 | Z = t·d² e Z/W = 1,27 |
+| Tubos circular e retangular | Diferença de áreas cheias; Bredt | A, I, Z e J |
+| Perfil I soldado | Gere, seção 12.5 (eixos paralelos) | A, Ix, Iy, W, Zx, Zy, J e Cw |
+| Perfil Z | Gere, cap. 12, Exemplos 12.6 e 12.7, p. 619 | Ix, Iy, Ixy, inércias principais e ângulo 19,2° |
+| Perfis T, U e cantoneiras | Gere, seções 12.3, 12.5 e 12.7 | Centroide, inércias, produto de inércia, linha neutra plástica |
+| 107 bitolas W e HP | Gerdau, Tabela de Bitolas, rev. 11/2018 | A, Ix, Iy, Wx, Wy, Zx, Zy, It e Cw calculados contra os tabelados |
+| Aços estruturais | NBR 8800:2008, Anexo A; Pfeil, 8ª ed., Tabela A1.4, p. 309 | fy, fu, E, G, ν e peso específico |
+| Concreto C20 a C90 | NBR 6118:2014, item 8.2.8 e Tabela 8.1 | Eci, Ecs e αi; αE por agregado |
+| Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com E e I vindos do catálogo |
+
 ## Próximos benchmarks
 
 - Hibbeler, cap. 15 (vigas) e cap. 16 (pórtico plano) pelo método da rigidez.

@@ -17,6 +17,7 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Deslocamentos, reações, esforços de extremidade e diagramas N, V e M.
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
+- Catálogo de seções e materiais: seções paramétricas (retângulo, círculo, tubos, I, U, L, T e Z), perfis W e HP da Gerdau, aços estruturais e concretos C20 a C90.
 
 O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
 
@@ -25,6 +26,7 @@ O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
 ```
 src/Reacao.Core      Modelo estrutural e verificação do modelo
 src/Reacao.Solver    Motores de cálculo (v0.1: pórtico plano linear)
+src/Reacao.Catalogs  Seções paramétricas, perfis de catálogo e materiais
 tests/               Testes automáticos e benchmarks de livros
 docs/                Convenções, decisões (ADRs) e roteiro
 ```
@@ -59,7 +61,7 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
-**Status:** v0.1 (Core) under construction: plane frame/truss model, end releases, fixed and spring supports, nodal, distributed, point and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/V/M diagrams, model checks, mechanism detection and global equilibrium check.
+**Status:** v0.1 (Core) under construction: plane frame/truss model, end releases, fixed and spring supports, nodal, distributed, point and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/V/M diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes, Gerdau W and HP profiles, structural steels and C20–C90 concretes).
 
 **Build:** `dotnet build` and `dotnet test` (.NET 8 SDK).
 
