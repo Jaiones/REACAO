@@ -113,6 +113,10 @@ public sealed class Cholesky
         return new Cholesky(rows, first, order);
     }
 
+    /// <summary>Ordem de eliminação usada na fatoração em perfil (Cuthill-McKee invertida nas matrizes grandes).</summary>
+    internal static int[] Ordering(SparseMatrix a) =>
+        a.Size >= ReorderFrom ? ReverseCuthillMcKee(a) : Enumerable.Range(0, a.Size).ToArray();
+
     /// <summary>Renumeração de Cuthill-McKee invertida a partir do padrão de coeficientes não nulos.</summary>
     private static int[] ReverseCuthillMcKee(SparseMatrix a)
     {

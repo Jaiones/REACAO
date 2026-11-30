@@ -253,6 +253,36 @@ public sealed class AnalysisResult
 
     public SupportReaction Reaction(int nodeId) => _reactions[nodeId];
 
+    /// <summary>
+    /// Reação por unidade de comprimento ao longo de uma linha de nós apoiados (borda de laje sobre parede ou viga
+    /// rígida): a reação de cada nó dividida pelo seu comprimento de influência, que é a metade da distância a cada
+    /// vizinho da linha. Os nós são dados em sequência; todos precisam ter apoio.
+    /// </summary>
+    public IReadOnlyList<(int NodeId, double Fx, double Fy, double Fz)> LineReactions(IReadOnlyList<Node> line)
+    {
+        if (line.Count < 2)
+        {
+            throw new ArgumentException("A linha de apoio precisa de pelo menos dois nós.", nameof(line));
+        }
+
+        static double Distance(Node a, Node b) =>
+            Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
+
+        var result = new List<(int, double, double, double)>();
+        for (var i = 0; i < line.Count; i++)
+        {
+            var tributary = (i > 0 ? Distance(line[i - 1], line[i]) / 2 : 0.0) + (i + 1 < line.Count ? Distance(line[i], line[i + 1]) / 2 : 0.0);
+            if (!_reactions.TryGetValue(line[i].Id, out var r))
+            {
+                throw new ArgumentException($"O nó {line[i].Id} da linha não tem apoio.", nameof(line));
+            }
+
+            result.Add((line[i].Id, r.Fx / tributary, r.Fy / tributary, r.Fz / tributary));
+        }
+
+        return result;
+    }
+
     public MemberEndForces MemberEnd(int memberId) => _endForces[memberId];
 
     /// <summary>

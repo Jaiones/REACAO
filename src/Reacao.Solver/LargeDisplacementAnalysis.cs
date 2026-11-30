@@ -296,6 +296,8 @@ public static class LargeDisplacementAnalysis
         private readonly int[] _free;
         private readonly List<Element> _elements;
         private readonly List<LargeDisplacementShell> _shells;
+        private const int DenseLimit = 600;
+        private int[] _position = Array.Empty<int>();
         private double[][,] _rotations;
         private double[] _u;
         private readonly double _forceScale;
@@ -387,6 +389,12 @@ public static class LargeDisplacementAnalysis
             }
 
             _free = Enumerable.Range(0, _n).Where(d => !_restrained[d]).ToArray();
+            _position = Enumerable.Repeat(-1, _n).ToArray();
+            for (var i = 0; i < _free.Length; i++)
+            {
+                _position[_free[i]] = i;
+            }
+
             _elements = model.Members
                 .Select(m => new Element(m, Dof * _index[m.Start.Id], Dof * _index[m.End.Id], _index[m.Start.Id], _index[m.End.Id], _plane))
                 .ToList();
@@ -443,9 +451,9 @@ public static class LargeDisplacementAnalysis
             }
         }
 
-        public void Assemble(out double[,] k, out double[] inner)
+        public void Assemble(out SparseMatrix k, out double[] inner)
         {
-            k = new double[_n, _n];
+            k = new SparseMatrix(_n);
             inner = new double[_n];
             foreach (var e in _elements)
             {
@@ -471,8 +479,11 @@ public static class LargeDisplacementAnalysis
 
             for (var d = 0; d < _n; d++)
             {
-                inner[d] += _springs[d] * _u[d];
-                k[d, d] += _springs[d];
+                if (_springs[d] != 0)
+                {
+                    inner[d] += _springs[d] * _u[d];
+                    k[d, d] += _springs[d];
+                }
             }
         }
 
@@ -499,24 +510,52 @@ public static class LargeDisplacementAnalysis
             return residual;
         }
 
-        /// <summary>Resolve K·x = b nos graus de liberdade livres.</summary>
-        public double[] Solve(double[,] k, double[] rhs)
+        /// <summary>
+        /// Resolve K·x = b nos graus de liberdade livres. Até <see cref="DenseLimit"/> incógnitas usa a tangente
+        /// completa (matriz cheia, com pivotamento). Acima disso usa a parte simétrica da tangente em perfil
+        /// esparso: a tangente só deixa de ser simétrica fora do equilíbrio, de modo que o Newton continua
+        /// convergindo para o mesmo estado (o resíduo é sempre o exato), com alguma iteração a mais.
+        /// </summary>
+        public double[] Solve(SparseMatrix k, double[] rhs)
         {
             if (_free.Length == 0)
             {
                 return Array.Empty<double>();
             }
 
-            var kff = new double[_free.Length, _free.Length];
+            if (_free.Length <= DenseLimit)
+            {
+                var kff = new double[_free.Length, _free.Length];
+                for (var i = 0; i < _free.Length; i++)
+                {
+                    foreach (var (column, value) in k.Row(_free[i]))
+                    {
+                        var j = _position[column];
+                        if (j >= 0)
+                        {
+                            kff[i, j] = value;
+                        }
+                    }
+                }
+
+                return DenseLu.Solve(kff, rhs);
+            }
+
+            var symmetric = new SparseMatrix(_free.Length);
             for (var i = 0; i < _free.Length; i++)
             {
-                for (var j = 0; j < _free.Length; j++)
+                foreach (var (column, value) in k.Row(_free[i]))
                 {
-                    kff[i, j] = k[_free[i], _free[j]];
+                    var j = _position[column];
+                    if (j >= 0)
+                    {
+                        symmetric[i, j] += 0.5 * value;
+                        symmetric[j, i] += 0.5 * value;
+                    }
                 }
             }
 
-            return DenseLu.Solve(kff, rhs);
+            return ComplexSkyline.Solve(symmetric, null, rhs).Select(x => x.Real).ToArray();
         }
 
         /// <summary>Soma um incremento aos deslocamentos livres; as rotações são compostas (giro em eixos fixos).</summary>
@@ -679,7 +718,7 @@ public static class LargeDisplacementAnalysis
 
         public void Commit() => _alpha = _alphaTrial;
 
-        public void Assemble(double[] u, double[][,] rotations, double[,] k, double[] f)
+        public void Assemble(double[] u, double[][,] rotations, SparseMatrix k, double[] f)
         {
             if (Member.Behavior == MemberBehavior.Truss)
             {
@@ -695,7 +734,7 @@ public static class LargeDisplacementAnalysis
             }
         }
 
-        private void Truss(double[] u, double[,] k, double[] f)
+        private void Truss(double[] u, SparseMatrix k, double[] f)
         {
             var d = new[]
             {
@@ -730,7 +769,7 @@ public static class LargeDisplacementAnalysis
         /// locais aos deslocamentos e giros dos nós e a rigidez tangente são obtidas por diferenças centrais, o que
         /// dispensa as expressões fechadas (longas) sem alterar o equilíbrio convergido.
         /// </summary>
-        private void SpaceFrame(double[] u, double[][,] rotations, double[,] k, double[] f)
+        private void SpaceFrame(double[] u, double[][,] rotations, SparseMatrix k, double[] f)
         {
             var position = new double[6];
             position[0] = Member.Start.X + u[_a];
@@ -865,7 +904,7 @@ public static class LargeDisplacementAnalysis
             return new[] { (l * l - _l0 * _l0) / (l + _l0), t1[0], t1[1], t1[2], t2[0], t2[1], t2[2] };
         }
 
-        private void Frame(double[] u, double[,] k, double[] f)
+        private void Frame(double[] u, SparseMatrix k, double[] f)
         {
             // Graus de liberdade no plano: (Ux, Uz, θ) por nó, com θ = −Ry (giro de X para Z).
             int[] map = { _a, _a + 2, _a + 4, _b, _b + 2, _b + 4 };

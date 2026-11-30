@@ -1,0 +1,407 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Reacao.Core.Model;
+
+namespace Reacao.Core.IO;
+
+/// <summary>
+/// Arquivo de modelo do Reação (extensão <c>.reacao</c>): JSON em UTF-8 com o modelo completo — nós, materiais,
+/// seções, barras, apoios, cascas, diafragmas e casos de carga. Não guarda resultados (são recalculados) nem
+/// unidades (o núcleo trabalha com unidades consistentes; a interface grava as suas preferências à parte).
+/// O campo <c>format</c> é a versão do formato: um arquivo de versão mais nova que a do programa é recusado.
+/// </summary>
+public static class ModelFile
+{
+    /// <summary>Versão atual do formato.</summary>
+    public const int FormatVersion = 1;
+
+    /// <summary>Extensão dos arquivos de modelo.</summary>
+    public const string Extension = ".reacao";
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static void Save(StructuralModel model, string path) => File.WriteAllText(path, ToJson(model));
+
+    public static StructuralModel Load(string path) => FromJson(File.ReadAllText(path));
+
+    /// <summary>Modelo em texto JSON.</summary>
+    public static string ToJson(StructuralModel model)
+    {
+        var materials = new List<Material>();
+        var sections = new List<Section>();
+        int Index<T>(List<T> list, T item) where T : class
+        {
+            var i = list.FindIndex(x => ReferenceEquals(x, item) || x.Equals(item));
+            if (i < 0)
+            {
+                list.Add(item);
+                i = list.Count - 1;
+            }
+
+            return i;
+        }
+
+        static double?[] Connection(EndConnection c) =>
+            c.Stiffnesses.Select(k => double.IsPositiveInfinity(k) ? (double?)null : k).ToArray();
+        static double[]? Vector(Vector3 v) => v.IsZero ? null : new[] { v.X, v.Y, v.Z };
+        static double[] Full(Vector3 v) => new[] { v.X, v.Y, v.Z };
+
+        var file = new FileDto
+        {
+            Format = FormatVersion,
+            Space = model.Space,
+            Nodes = model.Nodes.OrderBy(n => n.Id).Select(n => new NodeDto(n.Id, n.X, n.Y, n.Z)).ToList(),
+            Members = model.Members.OrderBy(m => m.Id).Select(m => new MemberDto
+            {
+                Id = m.Id,
+                Start = m.Start.Id,
+                End = m.End.Id,
+                Section = Index(sections, m.Section),
+                Material = Index(materials, m.Material),
+                Behavior = m.Behavior,
+                RollAngle = m.RollAngle,
+                ConnectionAtStart = m.ConnectionAtStart == EndConnection.Rigid ? null : Connection(m.ConnectionAtStart),
+                ConnectionAtEnd = m.ConnectionAtEnd == EndConnection.Rigid ? null : Connection(m.ConnectionAtEnd),
+                OffsetAtStart = Vector(m.OffsetAtStart),
+                OffsetAtEnd = Vector(m.OffsetAtEnd),
+                WarpingRestraint = m.WarpingRestraint,
+                SectionAtEnd = m.SectionAtEnd is null ? null : Index(sections, m.SectionAtEnd),
+                InertiaVariation = m.InertiaVariation,
+                AxialLimit = m.AxialLimit,
+                Foundation = m.Foundation,
+            }).ToList(),
+            Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
+            {
+                Node = s.Node.Id,
+                Fixes = s.Fixes.ToArray(),
+                Springs = s.Springs.Any(k => k != 0) ? s.Springs.ToArray() : null,
+                Axes = s.Axes?.Cast<double>().ToArray(),
+            }).ToList(),
+            Shells = model.Shells.OrderBy(s => s.Id).Select(s => new ShellDto
+            {
+                Id = s.Id,
+                Nodes = s.Nodes.Select(n => n.Id).ToArray(),
+                Thickness = s.Thickness,
+                Material = Index(materials, s.Material),
+                ThinPlate = s.ThinPlate,
+                FoundationModulus = s.FoundationModulus,
+                FoundationContact = s.FoundationContact,
+                Orthotropy = s.Orthotropy,
+                MaterialDirection = s.MaterialDirection is { } d ? Full(d) : null,
+            }).ToList(),
+            Diaphragms = model.Diaphragms.Select(d => new DiaphragmDto(d.Name, d.Nodes.Select(n => n.Id).ToArray())).ToList(),
+            LoadCases = model.LoadCases.Select(lc => new LoadCaseDto
+            {
+                Name = lc.Name,
+                IncludeSelfWeight = lc.IncludeSelfWeight,
+                NodalLoads = lc.NodalLoads.Select(l => new NodalDto(l.Node.Id, new[] { l.Fx, l.Fy, l.Fz, l.Mx, l.My, l.Mz })).ToList(),
+                UniformLoads = lc.UniformLoads.Select(l => new UniformDto(l.Member.Id, l.Direction, l.Value, l.Projected)).ToList(),
+                DistributedLoads = lc.DistributedLoads
+                    .Select(l => new DistributedDto(l.Member.Id, l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition, l.Projected)).ToList(),
+                PointLoads = lc.PointLoads.Select(l => new PointDto(l.Member.Id, l.Direction, l.Value, l.Position)).ToList(),
+                PointMoments = lc.PointMoments.Select(l => new PointDto(l.Member.Id, l.Direction, l.Value, l.Position)).ToList(),
+                DistributedMoments = lc.DistributedMoments
+                    .Select(l => new DistributedDto(l.Member.Id, l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition, false)).ToList(),
+                SupportDisplacements = lc.SupportDisplacements.Select(l => new NodalDto(l.Node.Id, l.Values.ToArray())).ToList(),
+                TemperatureLoads = lc.TemperatureLoads
+                    .Select(l => new MemberTemperatureDto(l.Member.Id, l.Uniform, l.GradientY, l.GradientZ, l.UniformAtEnd)).ToList(),
+                Elongations = lc.Elongations.Select(l => new ElongationDto(l.Member.Id, l.Value)).ToList(),
+                ShellPressures = lc.ShellPressures
+                    .Select(l => new ShellPressureDto(l.Shell.Id, l.Value, l.Direction, l.NodeValues?.ToArray())).ToList(),
+                ShellTemperatures = lc.ShellTemperatures.Select(l => new ShellTemperatureDto(l.Shell.Id, l.Uniform, l.Gradient)).ToList(),
+                ShellPointLoads = lc.ShellPointLoads.Select(l => new ShellPointDto(l.Shell.Id, Full(l.Point), Full(l.Force))).ToList(),
+                ShellEdgeLoads = lc.ShellEdgeLoads
+                    .Select(l => new ShellEdgeDto(l.Shell.Id, l.Edge, Full(l.Force), l.ForceAtEnd is { } f ? Full(f) : null)).ToList(),
+            }).ToList(),
+        };
+        file.Materials = materials;
+        file.Sections = sections;
+        return JsonSerializer.Serialize(file, Options);
+    }
+
+    /// <summary>Modelo a partir do texto JSON de um arquivo <c>.reacao</c>.</summary>
+    public static StructuralModel FromJson(string json)
+    {
+        FileDto? file;
+        try
+        {
+            file = JsonSerializer.Deserialize<FileDto>(json, Options);
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException($"O arquivo não é um modelo do Reação válido: {e.Message}", e);
+        }
+
+        if (file is null || file.Format < 1)
+        {
+            throw new InvalidDataException("O arquivo não é um modelo do Reação (falta a versão do formato).");
+        }
+
+        if (file.Format > FormatVersion)
+        {
+            throw new InvalidDataException(
+                $"O arquivo foi gravado por uma versão mais nova do Reação (formato {file.Format}; este programa lê até o formato {FormatVersion}).");
+        }
+
+        static Vector3 Vector(double[]? v) => v is null ? Vector3.Zero : new Vector3(v[0], v[1], v[2]);
+        static EndConnection Connection(double?[]? c) => c is null
+            ? EndConnection.Rigid
+            : new EndConnection(
+                c[0] ?? double.PositiveInfinity, c[1] ?? double.PositiveInfinity, c[2] ?? double.PositiveInfinity,
+                c[3] ?? double.PositiveInfinity, c[4] ?? double.PositiveInfinity, c[5] ?? double.PositiveInfinity);
+
+        try
+        {
+            var model = new StructuralModel(file.Space);
+            foreach (var n in file.Nodes)
+            {
+                model.AddNode(n.Id, n.X, n.Y, n.Z);
+            }
+
+            foreach (var m in file.Members)
+            {
+                model.AddMember(new Member(
+                    m.Id, model.GetNode(m.Start), model.GetNode(m.End), file.Sections[m.Section], file.Materials[m.Material], m.Behavior)
+                {
+                    RollAngle = m.RollAngle,
+                    ConnectionAtStart = Connection(m.ConnectionAtStart),
+                    ConnectionAtEnd = Connection(m.ConnectionAtEnd),
+                    OffsetAtStart = Vector(m.OffsetAtStart),
+                    OffsetAtEnd = Vector(m.OffsetAtEnd),
+                    WarpingRestraint = m.WarpingRestraint,
+                    SectionAtEnd = m.SectionAtEnd is { } s ? file.Sections[s] : null,
+                    InertiaVariation = m.InertiaVariation,
+                    AxialLimit = m.AxialLimit,
+                    Foundation = m.Foundation,
+                });
+            }
+
+            foreach (var s in file.Supports)
+            {
+                double[,]? axes = null;
+                if (s.Axes is { } a)
+                {
+                    axes = new double[3, 3];
+                    for (var i = 0; i < 9; i++)
+                    {
+                        axes[i / 3, i % 3] = a[i];
+                    }
+                }
+
+                model.AddSupport(new Support(model.GetNode(s.Node), s.Fixes, s.Springs) { Axes = axes });
+            }
+
+            foreach (var s in file.Shells)
+            {
+                var n = s.Nodes.Select(model.GetNode).ToArray();
+                var material = file.Materials[s.Material];
+                var shell = n.Length == 3
+                    ? new ShellElement(s.Id, n[0], n[1], n[2], s.Thickness, material)
+                    {
+                        ThinPlate = s.ThinPlate, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                        Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection is null ? null : Vector(s.MaterialDirection),
+                    }
+                    : new ShellElement(s.Id, n[0], n[1], n[2], n[3], s.Thickness, material)
+                    {
+                        ThinPlate = s.ThinPlate, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                        Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection is null ? null : Vector(s.MaterialDirection),
+                    };
+                model.AddShell(shell);
+            }
+
+            foreach (var d in file.Diaphragms)
+            {
+                model.AddDiaphragm(d.Name, d.Nodes.Select(model.GetNode).ToArray());
+            }
+
+            foreach (var c in file.LoadCases)
+            {
+                var lc = new LoadCase(c.Name, c.IncludeSelfWeight);
+                foreach (var l in c.NodalLoads)
+                {
+                    lc.Add(new NodalLoad(model.GetNode(l.Node), l.Values[0], l.Values[1], l.Values[2], l.Values[3], l.Values[4], l.Values[5]));
+                }
+
+                foreach (var l in c.UniformLoads)
+                {
+                    lc.Add(new MemberUniformLoad(model.GetMember(l.Member), l.Direction, l.Value, l.Projected));
+                }
+
+                foreach (var l in c.DistributedLoads)
+                {
+                    lc.Add(new MemberDistributedLoad(
+                        model.GetMember(l.Member), l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition, l.Projected));
+                }
+
+                foreach (var l in c.PointLoads)
+                {
+                    lc.Add(new MemberPointLoad(model.GetMember(l.Member), l.Direction, l.Value, l.Position));
+                }
+
+                foreach (var l in c.PointMoments)
+                {
+                    lc.Add(new MemberPointMoment(model.GetMember(l.Member), l.Direction, l.Value, l.Position));
+                }
+
+                foreach (var l in c.DistributedMoments)
+                {
+                    lc.Add(new MemberDistributedMoment(
+                        model.GetMember(l.Member), l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition));
+                }
+
+                foreach (var l in c.SupportDisplacements)
+                {
+                    lc.Add(new SupportDisplacement(
+                        model.GetNode(l.Node), l.Values[0], l.Values[1], l.Values[2], l.Values[3], l.Values[4], l.Values[5]));
+                }
+
+                foreach (var l in c.TemperatureLoads)
+                {
+                    lc.Add(new MemberTemperatureLoad(model.GetMember(l.Member), l.Uniform, l.GradientY, l.GradientZ, l.UniformAtEnd));
+                }
+
+                foreach (var l in c.Elongations)
+                {
+                    lc.Add(new MemberElongation(model.GetMember(l.Member), l.Value));
+                }
+
+                foreach (var l in c.ShellPressures)
+                {
+                    lc.Add(new ShellPressure(model.GetShell(l.Shell), l.Value, l.Direction) { NodeValues = l.NodeValues });
+                }
+
+                foreach (var l in c.ShellTemperatures)
+                {
+                    lc.Add(new ShellTemperature(model.GetShell(l.Shell), l.Uniform, l.Gradient));
+                }
+
+                foreach (var l in c.ShellPointLoads)
+                {
+                    lc.Add(new ShellPointLoad(model.GetShell(l.Shell), Vector(l.Point), Vector(l.Force)));
+                }
+
+                foreach (var l in c.ShellEdgeLoads)
+                {
+                    lc.Add(new ShellEdgeLoad(model.GetShell(l.Shell), l.Edge, Vector(l.Force))
+                    {
+                        ForceAtEnd = l.ForceAtEnd is null ? null : Vector(l.ForceAtEnd),
+                    });
+                }
+
+                model.AddLoadCase(lc);
+            }
+
+            return model;
+        }
+        catch (Exception e) when (e is KeyNotFoundException or ArgumentException or IndexOutOfRangeException or NullReferenceException)
+        {
+            throw new InvalidDataException($"O arquivo de modelo está inconsistente: {e.Message}", e);
+        }
+    }
+
+    private sealed class FileDto
+    {
+        public string Program { get; set; } = "Reação";
+        public int Format { get; set; }
+        public ModelSpace Space { get; set; }
+        public List<Material> Materials { get; set; } = new();
+        public List<Section> Sections { get; set; } = new();
+        public List<NodeDto> Nodes { get; set; } = new();
+        public List<MemberDto> Members { get; set; } = new();
+        public List<SupportDto> Supports { get; set; } = new();
+        public List<ShellDto> Shells { get; set; } = new();
+        public List<DiaphragmDto> Diaphragms { get; set; } = new();
+        public List<LoadCaseDto> LoadCases { get; set; } = new();
+    }
+
+    private sealed record NodeDto(int Id, double X, double Y, double Z);
+
+    private sealed class MemberDto
+    {
+        public int Id { get; set; }
+        public int Start { get; set; }
+        public int End { get; set; }
+        public int Section { get; set; }
+        public int Material { get; set; }
+        public MemberBehavior Behavior { get; set; }
+        public double RollAngle { get; set; }
+        public double?[]? ConnectionAtStart { get; set; }
+        public double?[]? ConnectionAtEnd { get; set; }
+        public double[]? OffsetAtStart { get; set; }
+        public double[]? OffsetAtEnd { get; set; }
+        public WarpingRestraint WarpingRestraint { get; set; }
+        public int? SectionAtEnd { get; set; }
+        public InertiaVariation InertiaVariation { get; set; } = InertiaVariation.Linear;
+        public AxialLimit AxialLimit { get; set; }
+        public ElasticFoundation? Foundation { get; set; }
+    }
+
+    private sealed class SupportDto
+    {
+        public int Node { get; set; }
+        public bool[] Fixes { get; set; } = new bool[6];
+        public double[]? Springs { get; set; }
+        public double[]? Axes { get; set; }
+    }
+
+    private sealed class ShellDto
+    {
+        public int Id { get; set; }
+        public int[] Nodes { get; set; } = Array.Empty<int>();
+        public double Thickness { get; set; }
+        public int Material { get; set; }
+        public bool ThinPlate { get; set; }
+        public double FoundationModulus { get; set; }
+        public FoundationContact FoundationContact { get; set; }
+        public OrthotropicMaterial? Orthotropy { get; set; }
+        public double[]? MaterialDirection { get; set; }
+    }
+
+    private sealed record DiaphragmDto(string Name, int[] Nodes);
+
+    private sealed class LoadCaseDto
+    {
+        public string Name { get; set; } = string.Empty;
+        public bool IncludeSelfWeight { get; set; }
+        public List<NodalDto> NodalLoads { get; set; } = new();
+        public List<UniformDto> UniformLoads { get; set; } = new();
+        public List<DistributedDto> DistributedLoads { get; set; } = new();
+        public List<PointDto> PointLoads { get; set; } = new();
+        public List<PointDto> PointMoments { get; set; } = new();
+        public List<DistributedDto> DistributedMoments { get; set; } = new();
+        public List<NodalDto> SupportDisplacements { get; set; } = new();
+        public List<MemberTemperatureDto> TemperatureLoads { get; set; } = new();
+        public List<ElongationDto> Elongations { get; set; } = new();
+        public List<ShellPressureDto> ShellPressures { get; set; } = new();
+        public List<ShellTemperatureDto> ShellTemperatures { get; set; } = new();
+        public List<ShellPointDto> ShellPointLoads { get; set; } = new();
+        public List<ShellEdgeDto> ShellEdgeLoads { get; set; } = new();
+    }
+
+    private sealed record NodalDto(int Node, double[] Values);
+
+    private sealed record UniformDto(int Member, LoadDirection Direction, double Value, bool Projected);
+
+    private sealed record DistributedDto(
+        int Member, LoadDirection Direction, double StartValue, double EndValue, double StartPosition, double? EndPosition, bool Projected);
+
+    private sealed record PointDto(int Member, LoadDirection Direction, double Value, double Position);
+
+    private sealed record MemberTemperatureDto(int Member, double Uniform, double GradientY, double GradientZ, double? UniformAtEnd);
+
+    private sealed record ElongationDto(int Member, double Value);
+
+    private sealed record ShellPressureDto(int Shell, double Value, ShellLoadDirection Direction, double[]? NodeValues);
+
+    private sealed record ShellTemperatureDto(int Shell, double Uniform, double Gradient);
+
+    private sealed record ShellPointDto(int Shell, double[] Point, double[] Force);
+
+    private sealed record ShellEdgeDto(int Shell, int Edge, double[] Force, double[]? ForceAtEnd);
+}

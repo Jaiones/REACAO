@@ -20,6 +20,7 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Dinâmica: espectro de resposta, histórico no tempo (modal e integração direta) e regime harmônico; diafragmas rígidos.
 - Não linearidades: grandes deslocamentos (corrotacional, modelo plano e treliças), rótulas plásticas e construção em etapas.
 - Protensão por cargas equivalentes e cargas móveis por linhas de influência.
+- Arquivo de modelo `.reacao` (JSON) e flambagem lateral com torção de vigas.
 - Placas e cascas: quadrilátero e triângulo planos no mesmo modelo das barras, com malha automática de painéis, viga excêntrica sob a laje, tensões nas faces, base elástica que descola e material ortotrópico.
 - Deslocamentos, reações, esforços de extremidade e diagramas N, Vy, Vz, T, My e Mz.
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.

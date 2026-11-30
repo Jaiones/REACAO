@@ -47,8 +47,95 @@ public sealed record PrestressTendon(Member Member, double JackingForce, IReadOn
 /// Referências: Lin e Burns, Design of Prestressed Concrete Structures (método das cargas equivalentes);
 /// ABNT NBR 6118:2023, itens 9.6.3.3.2.2 (perdas por atrito) e 11.3.3.5 (ação da protensão).
 /// </summary>
+/// <summary>
+/// Cabo de protensão numa laje ou parede de cascas: passa pelos nós de <paramref name="Path"/> (uma linha da malha),
+/// afastado do plano médio de <paramref name="Eccentricities"/> (um valor por nó) na direção
+/// <paramref name="Normal"/> (vetor unitário global; numa laje, o eixo Z para cima, com excentricidade negativa
+/// quando o cabo passa abaixo do plano médio). <paramref name="JackingForce"/> é a força na ancoragem ativa, que é
+/// o primeiro nó do caminho.
+/// </summary>
+public sealed record ShellTendon(IReadOnlyList<Node> Path, Vector3 Normal, IReadOnlyList<double> Eccentricities, double JackingForce)
+{
+    /// <summary>Coeficiente de atrito μ entre o cabo e a bainha (por radiano de desvio).</summary>
+    public double CurvatureFriction { get; init; }
+
+    /// <summary>Perda por ondulação parasita k, por unidade de comprimento.</summary>
+    public double Wobble { get; init; }
+
+    /// <summary>Fração das demais perdas (ancoragem, deformação imediata, fluência, retração, relaxação), de 0 a 1.</summary>
+    public double OtherLosses { get; init; }
+}
+
 public static class PrestressLoads
 {
+    /// <summary>
+    /// Cargas equivalentes de um cabo em cascas: o cabo é a poligonal pelos pontos nó + excentricidade·normal; em
+    /// cada ponto a força do cabo sobre o concreto é a diferença das trações dos dois trechos (nas ancoragens, a
+    /// tração do único trecho), aplicada no ponto do cabo e levada ao nó com o momento da excentricidade. O conjunto
+    /// é autoequilibrado. A força em cada trecho cai por atrito, P = P0·exp(−μ·α − k·s), com α o desvio angular
+    /// acumulado (ABNT NBR 6118:2014, item 9.6.3.3.2.2, forma exponencial). Devolve a força em cada trecho.
+    /// </summary>
+    public static IReadOnlyList<double> AddTo(LoadCase loadCase, ShellTendon tendon)
+    {
+        var count = tendon.Path.Count;
+        if (count < 2 || tendon.Eccentricities.Count != count)
+        {
+            throw new ArgumentException("O cabo precisa de pelo menos dois nós e de uma excentricidade por nó.", nameof(tendon));
+        }
+
+        var normal = tendon.Normal.Normalized();
+        var points = tendon.Path
+            .Select((n, i) => new Vector3(n.X, n.Y, n.Z) + normal * tendon.Eccentricities[i])
+            .ToArray();
+        var directions = new Vector3[count - 1];
+        var lengths = new double[count - 1];
+        for (var i = 0; i + 1 < count; i++)
+        {
+            var d = points[i + 1] - points[i];
+            lengths[i] = d.Length;
+            if (lengths[i] <= 0)
+            {
+                throw new ArgumentException("Dois pontos seguidos do cabo coincidem.", nameof(tendon));
+            }
+
+            directions[i] = d * (1 / lengths[i]);
+        }
+
+        // Força no meio de cada trecho: atrito pelo desvio acumulado até o trecho e pelo comprimento percorrido.
+        var forces = new double[count - 1];
+        double angle = 0, distance = 0;
+        for (var i = 0; i + 1 < count; i++)
+        {
+            if (i > 0)
+            {
+                angle += Math.Acos(Math.Clamp(Vector3.Dot(directions[i - 1], directions[i]), -1, 1));
+            }
+
+            forces[i] = tendon.JackingForce * (1 - tendon.OtherLosses)
+                * Math.Exp(-tendon.CurvatureFriction * angle - tendon.Wobble * (distance + lengths[i] / 2));
+            distance += lengths[i];
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var force = Vector3.Zero;
+            if (i < count - 1)
+            {
+                force += directions[i] * forces[i];
+            }
+
+            if (i > 0)
+            {
+                force -= directions[i - 1] * forces[i - 1];
+            }
+
+            var moment = Vector3.Cross(normal * tendon.Eccentricities[i], force);
+            loadCase.Add(new NodalLoad(tendon.Path[i], force.X, force.Y, force.Z, moment.X, moment.Y, moment.Z));
+        }
+
+        return forces;
+    }
+
     /// <summary>
     /// Acrescenta ao caso de carga as cargas equivalentes do cabo e devolve a força no cabo em cada trecho do traçado.
     /// </summary>

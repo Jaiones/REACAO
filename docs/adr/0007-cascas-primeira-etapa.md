@@ -34,17 +34,14 @@ Ver `docs/benchmarks.md`: teste da malha de membrana e de flexão (exatos), plac
 
 ## O que falta
 
-Os itens 1 a 5 e 7 da lista anterior foram feitos e estão na ADR 0008. Continuam abertos:
+Tudo o que estava nesta lista foi feito (ADR 0008 e ADR 0009), menos:
 
-1. Protensão em área (exemplo 2-020 do SAP2000). Os grandes deslocamentos em casca foram feitos (ADR 0008).
-2. Reações de borda por unidade de comprimento (hoje as reações saem por nó).
-3. Espessuras diferentes para membrana e flexão (laje nervurada por rigidez equivalente usa hoje a ortotropia).
-4. Malha de painéis com lados inclinados ou curvos fora do caso de quatro lados (triangulação geral).
-5. Análise harmônica com matrizes esparsas (ainda converte para matriz cheia).
+1. Espessuras diferentes para membrana e flexão (a laje nervurada por rigidez equivalente usa a ortotropia).
+2. Velocidade dos grandes deslocamentos em casca (rigidez tangente por diferenças centrais).
 
 ## Limites conhecidos
 
 - **Enunciados do SAP2000:** o manual novo traz só o índice do grupo de cascas (2-001 a 2-020). O manual antigo do SAP2000 (20 exemplos, na pasta Manuais) traz os problemas de MacNeal e Harder com os valores teóricos e os do próprio programa, e confirmou as referências usadas nos testes. Dele foram reproduzidos também a placa 2 × 10 (Exemplo 14), a torção da viga reta (Exemplo 10), a placa em balanço com cinco modos (Exemplo 15) e o pórtico com P-Delta (Exemplo 18). Os Exemplos 7 e 8 (treliça plana e edifício 3D) não têm resultado de comparação no manual ("sample only") e ficaram fora; o 19 e o 20 são de elementos não lineares de ligação (choque e isolador de pêndulo), que o Reação não tem. Os enunciados de 2-008, 2-009, 2-010, 2-013 e 2-017 foram localizados depois em fontes públicas e reproduzidos (ver `docs/benchmarks.md`).
 - **Elemento plano:** nós fora do plano médio geram aviso (`CASCA_EMPENADA`) e perda de precisão.
-- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). Em seguida a montagem e a redução passaram a ser esparsas: uma malha de 60 × 60 (22 326 graus de liberdade) resolve em 2 s. A análise modal e a de flambagem passaram depois a usar iteração de subespaços com as matrizes esparsas (placa de 24 × 24 com quatro modos em 0,4 s). O histórico direto passou a ser esparso; a análise harmônica ainda converte para matriz cheia.
+- **Solver:** a fatoração passou a ser em perfil com renumeração de Cuthill-McKee (uma malha de 30 × 30, 5766 graus de liberdade, resolve em 0,6 s; a de 16 × 16 caiu de 4 s para menos de 0,1 s). Em seguida a montagem e a redução passaram a ser esparsas: uma malha de 60 × 60 (22 326 graus de liberdade) resolve em 2 s. A análise modal e a de flambagem passaram depois a usar iteração de subespaços com as matrizes esparsas (placa de 24 × 24 com quatro modos em 0,4 s). O histórico direto e a análise harmônica passaram a ser esparsos.
 - **Viga curva de MacNeal e Harder:** com a malha do artigo (seis trapézios) o elemento fica 12% abaixo no plano e 7% fora do plano. No plano converge com refinamento; fora do plano a seção é quase quadrada e a torção só melhora com vários elementos na largura (3% abaixo com 24 × 4).

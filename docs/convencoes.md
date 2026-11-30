@@ -118,5 +118,8 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Carga no lado da casca: lado i vai do nó de índice i ao seguinte; força por comprimento em eixos globais.
 - Base elástica de casca de um só sentido: "abaixo" é o lado −z local (radier com z para cima); o elemento descola quando o seu centro sobe.
 - Viga sob a laje: a barra liga os nós da laje e leva trechos rígidos iguais nas duas pontas, com o vetor do plano médio da laje ao eixo da viga (para baixo, negativo em Z). Os esforços da barra referem-se ao eixo da viga; o esforço normal que aparece é o da seção T.
+- Flambagem lateral: deslocamento lateral no y local, torção em torno de x; altura da carga positiva no sentido de +z local a partir do centro de cisalhamento; posição das contenções medida ao longo da linha de barras.
+- Cabo de protensão em laje: excentricidade ao longo da normal informada (negativa abaixo do plano médio quando a normal é +Z); a ancoragem ativa é o primeiro nó do caminho.
+- Arquivo `.reacao`: JSON, chaves em inglês como no código, ligação rígida = `null`.
 - Malha de painel: cantos em sequência; i corre do canto 1 ao 2 e j do canto 1 ao 4; a normal dos elementos segue a regra da mão direita na ordem dos cantos.
 - Flambagem e P-Delta com cascas: usam os esforços de membrana do centro de cada elemento.

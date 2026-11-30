@@ -69,6 +69,11 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Rótula plástica com interação N–M
 - [x] Cargas móveis em várias faixas (presença simultânea; um só veículo com carga distribuída nas demais faixas)
 - [x] SAP2000 2-014 (gradiente de temperatura em placa anular)
+- [x] Flambagem lateral com torção: momento crítico elástico com empenamento, contenções e altura da carga (ADR 0009)
+- [x] Arquivo de modelo `.reacao` (JSON versionado; ADR 0009)
+- [x] Malha de triângulos para painel de contorno qualquer (Delaunay), com aberturas e pontos obrigatórios
+- [x] Protensão em laje (cabo sobre linha de nós, com atrito) e reação por metro em linha de apoio
+- [x] Análise harmônica e grandes deslocamentos com matrizes esparsas
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [ ] Cascas, o que falta: tensões nas faces, cargas dentro do elemento, viga excêntrica, malha automática (lista na ADR 0007)
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee

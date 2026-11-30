@@ -73,6 +73,9 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - LARSA. *LARSA 4D Sample and Verification Problems*, em https://www.larsa4d.com/download/manuals/larsa4d/2025R2/LARSA4D_VerificationProblems.pdf. Problema L28: dados e valores independentes do exemplo 2-014 do SAP2000, com os resultados do SAP2000.
 - CRISFIELD, M. A. A fast incremental/iterative solution procedure that handles snap-through. *Computers and Structures*, 1981. Comprimento de arco cilíndrico (citado de memória).
 - NEAL, B. G. *The Plastic Methods of Structural Analysis*. 3ª ed. Análise limite com esforço normal (citado de memória; o resultado do teste sai da estática do mecanismo).
+- BARSOUM, R. S.; GALLAGHER, R. H. Finite element analysis of torsional and torsional-flexural stability problems. *IJNME*, 1970. Elemento de viga de parede fina da flambagem lateral (citado de memória).
+- TIMOSHENKO, S.; GERE, J. M. *Theory of Elastic Stability*, cap. 6: coeficientes 16,94; 28,3; 4,013; 12,85 e a correção da altura da carga (citados de memória; o programa reproduz os quatro com três algarismos, o que confirma os valores).
+- BOWYER, A.; WATSON, D. F. *The Computer Journal*, 1981 (dois artigos). Triangulação de Delaunay por inserção (citado de memória).
 - LEISSA, A. W. *Vibration of Plates*. NASA SP-160, 1969. Frequências de placa quadrada em balanço.
 - LIVESLEY, R. K.; CHANDLER, D. B. *Stability Functions for Structural Frameworks*. Manchester University Press, 1956 (via manual do SAP2000, Exemplo 18).
 - WILKINSON, J. H.; REINSCH, C. *Handbook for Automatic Computation*, vol. II. Springer, 1971. Algoritmos tred2 e tql2.

@@ -257,6 +257,27 @@ Exemplos do grupo de cascas do SAP2000 sem reprodução, depois de nova busca na
 | Pilar em balanço com carga inclinada, diagrama em dois trechos | Fator de carga do escoamento | 1,2·M0/(h + 1,2·M0·v/Ny) | 10⁻⁹ |
 | Cargas móveis em várias faixas sobre longarina biapoiada | Momento máximo com duas faixas, com fatores de presença simultânea, com um só veículo e com faixa que alivia | P·L/4 e q·L²/8 combinados | Exato |
 
+## Flambagem lateral com torção, arquivo de modelo e malha de contorno qualquer
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Viga I com momento uniforme e apoios de garfo | Momento crítico | (π/L)·√(E·Iz·G·J)·√(1 + π²·E·Cw/(G·J·L²)) (Timoshenko e Gere, cap. 6) | 106,902 contra 106,902 (10⁻⁵) |
+| Mesma viga com contenção no meio do vão; com empenamento e rotação lateral impedidos nas pontas | Momento crítico | Mesma fórmula com L/2 | 10⁻⁵ e 10⁻⁴ |
+| Seção retangular estreita, biapoiada, carga no meio | Coeficiente de P·L²/√(E·Iz·G·J) | 16,94 | 16,936 |
+| Idem, carga distribuída | Coeficiente de q·L·L² | 28,3 | 28,315 |
+| Balanço com carga na ponta | Coeficiente | 4,013 | 4,013 |
+| Balanço com carga distribuída | Coeficiente | 12,85 | 12,854 |
+| Carga 5 cm acima e abaixo do centro de cisalhamento | Carga crítica | 16,94·(1 − 1,74·a/L·√(E·Iz/G·J)), aproximação de Timoshenko e Gere | Dentro de 0,2% |
+| Arquivo `.reacao`: modelo com barras, cascas, apoios inclinados e todos os tipos de carga | Gravar, reler e recalcular | Mesmos resultados; regravar dá o mesmo texto | 10⁻¹² |
+| Malha de triângulos, placa circular engastada (polígono de 48 lados), 752 elementos | Flecha no centro, área e reação total | q·R⁴/(64·D) (Timoshenko e Woinowsky-Krieger, art. 16) | 9,579·10⁻⁴ contra 9,600·10⁻⁴ (−0,2%) |
+| Malha de triângulos, trapézio com furo triangular | Área e vértices como nós | Área do painel | Exato |
+| Protensão em laje: cabo parabólico numa faixa biapoiada | Contraflecha, compressão e momento no meio | 5·w·L⁴/384EI com w = 8·P·f/L²; P/A; P·f | 1,5442·10⁻² contra 1,5432·10⁻² |
+| Idem com atrito | Força no fim do cabo | P·exp(−μ·α − k·L) | Dentro de 0,5% |
+| Reação por metro em linha de apoio | Laje apoiada em dois lados, carga uniforme | q·L/2 em todos os nós | 10⁻⁶ |
+| Grandes deslocamentos em casca com solução esparsa (26 × 4, mais de 600 incógnitas) | Faixa de Sze, Liu e Lo | 6,698 e 3,286 | 6,6995 e 3,2882 |
+
+A análise harmônica passou a usar matriz esparsa complexa; os testes anteriores (ressonância, amortecimento, fase e quadratura) continuam passando sem mudança de tolerância.
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

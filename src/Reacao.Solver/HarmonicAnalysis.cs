@@ -50,52 +50,43 @@ public static class HarmonicAnalysis
             loadCase,
             new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, NodalMasses = massOptions.NodalMasses },
             out var snapshot);
-        var k = snapshot.ReducedStiffness;
-        var m = snapshot.ReducedExtra!;
+        // Rigidez dinâmica K − Ω²·M + i·Ω·C, esparsa: u = Re(U)·sen(Ωt) + Im(U)·cos(Ωt).
+        var k = snapshot.Stiffness;
+        var m = snapshot.Extra!;
         var f = snapshot.ReducedLoad;
         var n = f.Length;
         var w = angularFrequency;
         var damped = massProportional != 0 || stiffnessProportional != 0;
+        var real = new SparseMatrix(n);
+        var imaginary = damped ? new SparseMatrix(n) : null;
+        for (var i = 0; i < n; i++)
+        {
+            foreach (var (j, value) in k.Row(i))
+            {
+                real[i, j] += value;
+                if (imaginary is not null && stiffnessProportional != 0)
+                {
+                    imaginary[i, j] += w * stiffnessProportional * value;
+                }
+            }
+
+            foreach (var (j, value) in m.Row(i))
+            {
+                real[i, j] -= w * w * value;
+                if (imaginary is not null && massProportional != 0)
+                {
+                    imaginary[i, j] += w * massProportional * value;
+                }
+            }
+        }
+
         double[] inPhase;
-        var quadrature = new double[n];
+        double[] quadrature;
         try
         {
-            if (!damped)
-            {
-                var dynamic = new double[n, n];
-                for (var i = 0; i < n; i++)
-                {
-                    for (var j = 0; j < n; j++)
-                    {
-                        dynamic[i, j] = k[i, j] - w * w * m[i, j];
-                    }
-                }
-
-                inPhase = DenseLu.Solve(dynamic, f);
-            }
-            else
-            {
-                // u = a·sen + b·cos:  (K − Ω²M)·a − ΩC·b = F;  ΩC·a + (K − Ω²M)·b = 0.
-                var system = new double[2 * n, 2 * n];
-                var rhs = new double[2 * n];
-                for (var i = 0; i < n; i++)
-                {
-                    rhs[i] = f[i];
-                    for (var j = 0; j < n; j++)
-                    {
-                        var d = k[i, j] - w * w * m[i, j];
-                        var c = w * (massProportional * m[i, j] + stiffnessProportional * k[i, j]);
-                        system[i, j] = d;
-                        system[i, n + j] = -c;
-                        system[n + i, j] = c;
-                        system[n + i, n + j] = d;
-                    }
-                }
-
-                var solution = DenseLu.Solve(system, rhs);
-                inPhase = solution.Take(n).ToArray();
-                quadrature = solution.Skip(n).ToArray();
-            }
+            var solution = ComplexSkyline.Solve(real, imaginary, f);
+            inPhase = solution.Select(x => x.Real).ToArray();
+            quadrature = solution.Select(x => x.Imaginary).ToArray();
         }
         catch (InvalidOperationException)
         {

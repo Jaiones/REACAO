@@ -1104,4 +1104,177 @@ public class ShellFeatureTests
         Assert.InRange(factors.Min(), -1.0 - 1e-9, -0.95);
         Assert.True(steps[^1].LoadFactor >= 1.2 && steps[^1].Displacements[top.Id].Uz < -2 * rise);
     }
+
+    /// <summary>
+    /// Malha de triângulos em contorno qualquer: placa circular engastada (polígono de 48 lados) com carga uniforme,
+    /// w = q·R⁴/(64·D) no centro (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 16), e
+    /// trapézio com furo triangular, em que a área da malha é a área do painel.
+    /// </summary>
+    [Fact]
+    public void Malha_de_triangulos_em_contorno_qualquer()
+    {
+        const double radius = 2.0, t = 0.1, e = 30e6, nu = 0.2, q = 10;
+        var model = new StructuralModel();
+        var circle = Enumerable.Range(0, 48).Select(i => V(radius * Math.Cos(2 * Math.PI * i / 48), radius * Math.Sin(2 * Math.PI * i / 48), 0)).ToList();
+        var mesh = PanelMesher.Polygon(model, circle, 0.2, new PanelProperties(t, Iso(e, nu)), through: new[] { V(0, 0, 0) });
+        var polygonArea = 0.5 * 48 * radius * radius * Math.Sin(2 * Math.PI / 48);
+        Near(polygonArea, mesh.Shells.Sum(s => s.Area), relative: 1e-9);
+        Assert.All(mesh.Shells, s => Assert.True(s.IsTriangle && s.LocalAxes().Z.Z > 0.999));
+        var worst = mesh.Shells.Min(s =>
+        {
+            var p = s.Nodes.Select(n => V(n.X, n.Y, n.Z)).ToArray();
+            var longest = new[] { (p[1] - p[0]).Length, (p[2] - p[1]).Length, (p[0] - p[2]).Length }.Max();
+            return s.Area / (longest * longest);
+        });
+        Assert.True(worst > 0.12, $"triângulo muito achatado: área/lado² = {worst:F3}"); // o equilátero tem 0,433
+
+        foreach (var n in mesh.BoundaryNodes)
+        {
+            model.AddSupport(Support.Fixed(n));
+        }
+
+        var lc = new LoadCase("q");
+        foreach (var s in mesh.Shells)
+        {
+            lc.Add(new ShellPressure(s, -q, ShellLoadDirection.GlobalZ));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        Assert.True(r.Equilibrium.IsSatisfied());
+        Near(q * polygonArea, r.Reactions.Sum(x => x.Fz), relative: 1e-9);
+        var centre = model.Nodes.Single(n => Math.Abs(n.X) < 1e-9 && Math.Abs(n.Y) < 1e-9);
+        var rigidity = e * t * t * t / (12 * (1 - nu * nu));
+        var expected = q * Math.Pow(radius, 4) / (64 * rigidity);
+        _out.WriteLine($"{mesh.Shells.Count} triângulos; flecha no centro {-r.Displacement(centre.Id).Uz:E4} (teoria {expected:E4})");
+        Near(expected, -r.Displacement(centre.Id).Uz, relative: 0.04);
+
+        // Trapézio com furo triangular.
+        var other = new StructuralModel();
+        var outline = new[] { V(0, 0, 1), V(8, 0, 1), V(6, 5, 1), V(1, 5, 1) };
+        var hole = new[] { V(3, 2, 1), V(5, 2, 1), V(4, 3.5, 1) };
+        var trapezoid = PanelMesher.Polygon(other, outline, 0.5, new PanelProperties(t, Iso(e, nu)), new[] { hole });
+        Near((8 + 5) / 2.0 * 5 - 0.5 * 2 * 1.5, trapezoid.Shells.Sum(s => s.Area), relative: 1e-9);
+        foreach (var vertex in outline.Concat(hole))
+        {
+            Assert.Contains(trapezoid.BoundaryNodes, n => Math.Abs(n.X - vertex.X) < 1e-9 && Math.Abs(n.Y - vertex.Y) < 1e-9);
+        }
+    }
+
+    /// <summary>
+    /// Protensão em laje de cascas: faixa biapoiada (ν = 0) com cabo parabólico de flecha f, sem excentricidade nas
+    /// ancoragens. Carga equivalente w = 8·P·f/L² para cima (Lin e Burns, Design of Prestressed Concrete Structures,
+    /// 3ª ed., cap. 11, método do balanceamento de cargas): contraflecha 5·w·L⁴/(384·E·I), compressão P/A e
+    /// momento −P·e no meio do vão, sem reações de apoio (sistema autoequilibrado e estrutura isostática).
+    /// </summary>
+    [Fact]
+    public void Protensao_em_laje_com_cabo_parabolico()
+    {
+        const double e = 30e6, span = 10, width = 1, t = 0.3, sag = 0.1, force = 1000;
+        const int n = 40;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(span, 0, 0), V(span, width, 0), V(0, width, 0), n, 2, new PanelProperties(t, Iso(e, 0)));
+        foreach (var node in mesh.Edge(3))
+        {
+            model.AddSupport(Fix(node, ux: true, uy: node.Y == 0.5, uz: true));
+        }
+
+        foreach (var node in mesh.Edge(1))
+        {
+            model.AddSupport(Fix(node, uy: node.Y == 0.5, uz: true));
+        }
+
+        var path = Enumerable.Range(0, n + 1).Select(i => mesh.Grid[i, 1]!).ToList();
+        var eccentricities = path.Select(node => -4 * sag * node.X * (span - node.X) / (span * span)).ToList();
+        var lc = new LoadCase("protensão");
+        var forces = PrestressLoads.AddTo(lc, new ShellTendon(path, V(0, 0, 1), eccentricities, force));
+        Assert.All(forces, p => Near(force, p)); // sem perdas
+        var r = LinearStaticAnalysis.Run(model, lc);
+        Assert.True(r.Equilibrium.IsSatisfied());
+        // Cada apoio (linha de três nós) fica sem reação resultante; o cabo só carrega a linha do meio.
+        Near(0, mesh.Edge(3).Sum(node => r.Reaction(node.Id).Fz), absolute: 1e-6 * force);
+        Near(0, mesh.Edge(1).Sum(node => r.Reaction(node.Id).Fz), absolute: 1e-6 * force);
+        Near(0, mesh.Edge(3).Sum(node => r.Reaction(node.Id).Fx), absolute: 1e-6 * force);
+
+        var inertia = width * t * t * t / 12;
+        var camber = 5 * (8 * force * sag / (span * span)) * Math.Pow(span, 4) / (384 * e * inertia);
+        var mid = mesh.Grid[n / 2, 1]!;
+        _out.WriteLine($"contraflecha {r.Displacement(mid.Id).Uz:E4} (balanceamento de cargas {camber:E4})");
+        Near(camber, r.Displacement(mid.Id).Uz, relative: 0.01);
+        var middle = r.ShellAtNode(mid.Id);
+        Near(-force / width, middle.Nx, relative: 0.02);
+        // Momento P·f que traciona a face de cima (negativo na convenção da casca).
+        Near(-force * sag / width, middle.Mx, relative: 0.03);
+
+        // Com atrito a força cai ao longo do cabo: desvio total 8·f/L e comprimento L.
+        var friction = PrestressLoads.AddTo(new LoadCase("atrito"), new ShellTendon(path, V(0, 0, 1), eccentricities, force)
+        {
+            CurvatureFriction = 0.2, Wobble = 0.002,
+        });
+        Near(force * Math.Exp(-0.2 * 8 * sag / span - 0.002 * span), friction[^1], relative: 5e-3);
+    }
+
+    /// <summary>
+    /// Reação por metro numa linha de apoio: laje apoiada em dois lados opostos (ν = 0) com carga uniforme. Cada
+    /// apoio recebe q·L/2 por metro em todos os nós, inclusive os de canto.
+    /// </summary>
+    [Fact]
+    public void Reacao_por_metro_em_linha_de_apoio()
+    {
+        const double span = 5, width = 3, q = 8;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(span, 0, 0), V(span, width, 0), V(0, width, 0), 10, 6, new PanelProperties(0.15, Iso(30e6, 0)));
+        foreach (var node in mesh.Edge(3))
+        {
+            model.AddSupport(Fix(node, ux: true, uy: node.Y == 0, uz: true));
+        }
+
+        foreach (var node in mesh.Edge(1))
+        {
+            model.AddSupport(Fix(node, uy: node.Y == 0, uz: true));
+        }
+
+        var lc = new LoadCase("q");
+        foreach (var s in mesh.Shells)
+        {
+            lc.Add(new ShellPressure(s, -q, ShellLoadDirection.GlobalZ));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        var line = r.LineReactions(mesh.Edge(3));
+        Assert.Equal(7, line.Count);
+        Assert.All(line, x => Near(q * span / 2, x.Fz, relative: 1e-6));
+        Assert.Throws<ArgumentException>(() => r.LineReactions(mesh.Edge(0)));
+    }
+
+    /// <summary>
+    /// A mesma faixa em balanço de Sze, Liu e Lo com malha de 26 × 4 (mais de 600 incógnitas), que passa pela
+    /// solução esparsa com a parte simétrica da tangente: o estado convergido é o mesmo (6,698 e 3,286).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_em_casca_com_solucao_esparsa()
+    {
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(10, 0, 0), V(10, 1, 0), V(0, 1, 0), 26, 4, new PanelProperties(0.1, Iso(1.2e6, 0)));
+        foreach (var node in mesh.Edge(3))
+        {
+            model.AddSupport(Support.Fixed(node));
+        }
+
+        var lc = new LoadCase("P");
+        var tipNodes = mesh.Edge(1);
+        for (var i = 0; i < tipNodes.Count; i++)
+        {
+            lc.Add(new NodalLoad(tipNodes[i], Fz: 4.0 / 4 * (i == 0 || i == tipNodes.Count - 1 ? 0.5 : 1.0)));
+        }
+
+        Assert.True(6 * (model.Nodes.Count - 5) > 600);
+        var steps = LargeDisplacementAnalysis.Run(model, lc, steps: 5);
+        var tip = steps[^1].Displacements[tipNodes[2].Id];
+        _out.WriteLine($"W = {tip.Uz:F4} (6,698); −U = {-tip.Ux:F4} (3,286); iterações por passo: {string.Join(", ", steps.Select(x => x.Iterations))}");
+        Near(6.698, tip.Uz, relative: 0.01);
+        Near(3.286, -tip.Ux, relative: 0.01);
+    }
 }
