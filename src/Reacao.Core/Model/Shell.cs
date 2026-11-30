@@ -40,6 +40,12 @@ public sealed class ShellElement
     /// </summary>
     public bool ThinPlate { get; init; }
 
+    /// <summary>
+    /// Base elástica de Winkler sob o elemento: rigidez por unidade de área na direção normal (força/comprimento³).
+    /// Age nos dois sentidos. Zero = sem base.
+    /// </summary>
+    public double FoundationModulus { get; init; }
+
     /// <summary>Coeficiente de Poisson do material isotrópico.</summary>
     public double PoissonRatio => Material.ElasticModulus / (2 * Material.ShearModulus) - 1;
 

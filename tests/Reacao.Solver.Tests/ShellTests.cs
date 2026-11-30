@@ -778,6 +778,183 @@ public class ShellTests
         Near(4e-4, r.Reactions.Sum(x => x.Fz), relative: 1e-9);
     }
 
+    /// <summary>
+    /// SAP2000 Verification Manual (edição de 20 exemplos), Exemplo 14: placa retangular de 2 × 10 de MacNeal e
+    /// Harder (t = 0,0001, E = 1,7472×10⁷, ν = 0,3). Flecha no centro, teórica: apoiada 12,97 (uniforme) e 16,96
+    /// (concentrada); engastada 2,56 e 7,23. Casca do SAP2000: 12,92; 17,74; 2,60; 7,80.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, 12.97, 0.015)]
+    [InlineData(false, false, 16.96, 0.03)]
+    [InlineData(true, true, 2.56, 0.02)]
+    [InlineData(true, false, 7.23, 0.06)]
+    public void SAP2000_exemplo_14_placa_retangular_2_por_10(bool clamped, bool uniform, double expected, double tolerance)
+    {
+        const int nx = 12, ny = 30;
+        var (model, nodes, shells) = Grid(Isotropic(1.7472e7, 0.3), 1e-4, 2, 10, nx, ny);
+        for (var i = 0; i <= nx; i++)
+        {
+            for (var j = 0; j <= ny; j++)
+            {
+                var edge = i == 0 || j == 0 || i == nx || j == ny;
+                model.AddSupport(new Support(nodes[i, j], new[] { true, true, edge, edge && clamped, edge && clamped, true }));
+            }
+        }
+
+        var lc = new LoadCase("carga");
+        if (uniform)
+        {
+            foreach (var shell in shells)
+            {
+                lc.Add(new ShellPressure(shell, -1e-4));
+            }
+        }
+        else
+        {
+            lc.Add(new NodalLoad(nodes[nx / 2, ny / 2], Fz: -4e-4));
+        }
+
+        var w = -LinearStaticAnalysis.Run(model, lc).Displacement(nodes[nx / 2, ny / 2].Id).Uz;
+        _out.WriteLine($"2 × 10, engastada = {clamped}, uniforme = {uniform}: {w} (referência {expected})");
+        Near(expected, w, relative: tolerance);
+    }
+
+    /// <summary>
+    /// SAP2000 Verification Manual (edição de 20 exemplos), Exemplo 10: torção da viga reta de MacNeal e Harder
+    /// (momento de torção unitário na ponta, aplicado como binário). Giro da ponta segundo MacNeal e Harder: 0,03208;
+    /// pela torção de Saint-Venant da seção maciça de 0,2 × 0,1, T·L/(G·0,229·b·t³) = 0,0341. O manual do SAP2000
+    /// imprime 0,00321 (teórico) e 0,00233 (casca do programa, 73% do teórico), dez vezes menores, o que indica outro
+    /// valor de momento no arquivo dele. O Reação dá 0,0302 com um elemento na largura (94%) e 0,0334 com seis.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0.03208, 0.07)]
+    [InlineData(6, 0.03208, 0.05)]
+    public void SAP2000_exemplo_10_torcao_da_viga_reta(int across, double expected, double tolerance)
+    {
+        var (model, nodes, _) = Grid(Isotropic(1e7, 0.3), 0.1, 6, 0.2, 6 * Math.Max(1, across / 2), across);
+        var nx = nodes.GetLength(0) - 1;
+        for (var j = 0; j <= across; j++)
+        {
+            model.AddSupport(Support.Fixed(nodes[0, j]));
+        }
+
+        // Binário unitário em torno do eixo da viga: forças ±1/0,2 nas duas bordas da ponta.
+        var lc = new LoadCase("torção")
+            .Add(new NodalLoad(nodes[nx, 0], Fz: -1 / 0.2))
+            .Add(new NodalLoad(nodes[nx, across], Fz: 1 / 0.2));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var twist = (r.Displacement(nodes[nx, across].Id).Uz - r.Displacement(nodes[nx, 0].Id).Uz) / 0.2;
+        _out.WriteLine($"torção, {across} na largura: {twist} (referência {expected})");
+        Near(expected, twist, relative: tolerance);
+    }
+
+    /// <summary>
+    /// SAP2000 Verification Manual (edição de 20 exemplos), Exemplo 15: placa quadrada em balanço de 24 in × 24 in × 1 in,
+    /// E = 29 500 ksi, massa específica 0,49/1728/386,4 kip·s²/in⁴. Períodos dos cinco primeiros modos com malha de
+    /// 10 × 10 no SAP2000: 0,01787; 0,00654; 0,00288; 0,00228; 0,00190 s (Harris e Crede, método de Ritz com modos de
+    /// viga: 0,01790; 0,00732; 0,00292; 0,00228; 0,00201). O enunciado não dá o coeficiente de Poisson; usado 0,3.
+    /// A comparação principal é com a solução de placa fina de Leissa.
+    /// </summary>
+    [Fact]
+    public void SAP2000_exemplo_15_placa_em_balanco_cinco_modos()
+    {
+        const int divisions = 10;
+        var mat = Isotropic(29500, 0.3, 0.49 / 1728 / 386.4);
+        var (model, nodes, _) = Grid(mat, 1, 24, 24, divisions, divisions);
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j <= divisions; j++)
+            {
+                // Engaste em y = 0; nos demais nós só a flexão fica livre.
+                model.AddSupport(j == 0 ? Support.Fixed(nodes[i, j]) : new Support(nodes[i, j], new[] { true, true, false, false, false, true }));
+            }
+        }
+
+        var modal = ModalAnalysis.Run(model, 5, new ModalOptions { Mass = MassFormulation.Lumped });
+
+        _out.WriteLine("placa em balanço: " + string.Join("; ", modal.Modes.Select(m => m.Period.ToString("F5"))));
+        // Placa fina em balanço, ν = 0,3 (Leissa, Vibration of Plates, 1969): ω·a²·√(ρt/D) = 3,492; 8,525; 21,43;
+        // 27,33; 31,11. A malha de 10 × 10 com massa concentrada e deformação por cortante fica 1% a 4% acima.
+        var d = 29500 * 1.0 / (12 * (1 - 0.09));
+        var unit = Math.Sqrt(d / (0.49 / 1728 / 386.4 * Math.Pow(24, 4)));
+        var leissa = new[] { 3.492, 8.525, 21.43, 27.33, 31.11 };
+        for (var i = 0; i < 5; i++)
+        {
+            Near(2 * Math.PI / (leissa[i] * unit), modal.Modes[i].Period, relative: 0.045);
+        }
+
+        // SAP2000 com a mesma malha: iguais no 3º e no 4º modo; 3,4% no 1º; o 2º e o 5º do manual ficam 6% e 3% abaixo
+        // dos valores de Leissa, e os do Reação 2% e 3% acima.
+        Near(0.01787, modal.Modes[0].Period, relative: 0.04);
+        Near(0.00288, modal.Modes[2].Period, relative: 0.02);
+        Near(0.00228, modal.Modes[3].Period, relative: 0.01);
+    }
+
+    /// <summary>
+    /// Placa sobre base elástica de Winkler: placa quadrada apoiada nas bordas com carga uniforme. Solução de Navier
+    /// (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, art. 59, placa apoiada sobre base elástica):
+    /// w = Σ q_mn·sen(mπx/a)·sen(nπy/a) / (D·π⁴·((m² + n²)/a²)² + k), com q_mn = 16q/(π²mn) para m e n ímpares.
+    /// </summary>
+    [Fact]
+    public void Placa_apoiada_sobre_base_elastica()
+    {
+        const int divisions = 20;
+        const double a = 6, t = 0.2, e = 25e6, nu = 0.2, q = 50, k = 20000;
+        var mat = Isotropic(e, nu);
+        var model = new StructuralModel();
+        var nodes = new Node[divisions + 1, divisions + 1];
+        var id = 0;
+        for (var i = 0; i <= divisions; i++)
+        {
+            for (var j = 0; j <= divisions; j++)
+            {
+                nodes[i, j] = model.AddNode(++id, a * i / divisions, a * j / divisions, 0);
+                var alongY = i == 0 || i == divisions;
+                var alongX = j == 0 || j == divisions;
+                model.AddSupport(new Support(nodes[i, j], new[] { true, true, alongX || alongY, alongY, alongX, true }));
+            }
+        }
+
+        var lc = new LoadCase("q");
+        var shellId = 0;
+        for (var i = 0; i < divisions; i++)
+        {
+            for (var j = 0; j < divisions; j++)
+            {
+                var shell = model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1], t, mat)
+                {
+                    ThinPlate = true, FoundationModulus = k,
+                });
+                lc.Add(new ShellPressure(shell, -q));
+            }
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        var d = e * t * t * t / (12 * (1 - nu * nu));
+        double series = 0, without = 0;
+        for (var m = 1; m < 200; m += 2)
+        {
+            for (var n = 1; n < 200; n += 2)
+            {
+                var load = 16 * q / (Math.PI * Math.PI * m * n) * Math.Sin(m * Math.PI / 2) * Math.Sin(n * Math.PI / 2);
+                var bending = d * Math.Pow(Math.PI, 4) * Math.Pow((m * m + n * n) / (a * a), 2);
+                series += load / (bending + k);
+                without += load / bending;
+            }
+        }
+
+        var w = -r.Displacement(nodes[divisions / 2, divisions / 2].Id).Uz;
+        _out.WriteLine($"placa sobre base elástica: {w} (série {series}; sem base {without})");
+        Near(series, w, relative: 8e-3);
+        Assert.True(series < 0.7 * without);
+        // A base leva parte da carga: reações de borda + reação da base = carga total (conferência de equilíbrio).
+        Assert.True(r.Equilibrium.IsSatisfied());
+        Assert.True(r.Reactions.Sum(x => x.Fz) < 0.8 * q * a * a);
+    }
+
     /// <summary>Malha retangular no plano XY, com origem em (0, 0, 0).</summary>
     private static (StructuralModel Model, Node[,] Nodes, List<ShellElement> Shells) Grid(
         Material mat, double thickness, double lx, double ly, int nx, int ny)

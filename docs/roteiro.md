@@ -56,7 +56,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Cascas, primeira etapa: quadrilátero plano MITC4 com membrana de modos incompatíveis (ADR 0007)
 - [x] Cascas: elemento empenado, placa fina, esforços recuperados nos nós (viga torcida, hemisfério, RFEM 0073)
 - [x] Cascas: elemento triangular (CST + MITC3)
-- [ ] Cascas, próximas etapas: temperatura, base elástica, flambagem, massa consistente (lista na ADR 0007)
+- [x] Cascas: base elástica de Winkler por área
+- [x] Manual antigo do SAP2000: exemplos 10, 14, 15 e 18
+- [ ] Cascas, próximas etapas: temperatura, flambagem, massa consistente, ortotropia (lista na ADR 0007)
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
 - [x] Armazenamento esparso da montagem e da redução
 - [ ] Autovalores e integração no tempo para modelos grandes (hoje em matriz cheia)

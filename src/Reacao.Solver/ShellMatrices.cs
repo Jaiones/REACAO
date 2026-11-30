@@ -214,6 +214,30 @@ internal sealed class ShellMatrices : IShellMatrices
     /// <summary>Direção global do eixo z local.</summary>
     public double[] Normal => new[] { _axes[2, 0], _axes[2, 1], _axes[2, 2] };
 
+    public double[,]? FoundationStiffness()
+    {
+        if (_shell.FoundationModulus <= 0)
+        {
+            return null;
+        }
+
+        // Matriz consistente: ∫ Nᵢ·k·Nⱼ dA.
+        var k = new double[4, 4];
+        foreach (var (xi, eta, weight) in Points())
+        {
+            var (n, _, _, det) = Shape(xi, eta);
+            for (var i = 0; i < 4; i++)
+            {
+                for (var j = 0; j < 4; j++)
+                {
+                    k[i, j] += n[i] * n[j] * _shell.FoundationModulus * det * weight;
+                }
+            }
+        }
+
+        return k;
+    }
+
     /// <summary>Esforços no centro do elemento a partir dos deslocamentos locais.</summary>
     public ShellForces Forces(double[] d) => Forces(d, 0, 0);
 

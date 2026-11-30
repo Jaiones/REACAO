@@ -166,6 +166,23 @@ O manual antigo do SAP2000 (COMPUTERS AND STRUCTURES, *SAP2000 Verification Manu
 | Scordelis-Lo | 0,3024 | 0,3068 (6 × 6) e 0,3012 (18 × 72) | 0,3038 (8 × 8) e 0,3016 (16 × 16) |
 | Casca hemisférica, 8 × 8 | 0,0940 | 0,0937 | 0,0928 |
 
+Outros exemplos do manual antigo:
+
+| Exemplo | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| 10, torção da viga reta | Giro da ponta | 0,03208 (MacNeal e Harder) | 0,0302 com um elemento na largura; 0,0334 com seis (ver nota) |
+| 14, placa 2 × 10, malha 12 × 30 | Flecha no centro: apoiada (uniforme, concentrada) e engastada | 12,97; 16,96; 2,56; 7,23 | 12,83; 16,77; 2,53; 7,00 |
+| 15, placa quadrada em balanço, 10 × 10 | Períodos dos cinco primeiros modos | Leissa (placa fina, ν = 0,3): 0,01708; 0,00700; 0,00278; 0,00218; 0,00192 s | 0,01726; 0,00713; 0,00284; 0,00227; 0,00198 s (ver nota) |
+| 18, pórtico com P-Delta, carga no meio | Rotação, momentos na base e no canto, empuxo | 0,09192; 4606,6; 8254,0; 128,6 (funções de estabilidade) | Dentro de 0,2% |
+| 18, carga a um quarto do vão | Deslocamento lateral, rotações, momentos | 1,893; 0,1013; 0,0367; 2544,9; 6088,6; 4456,9 | Deslocamento e rotações dentro de 1%; momentos dentro de 2,5% |
+| Placa apoiada sobre base elástica, 20 × 20 | Flecha no centro pela série de Navier | 2,901 mm | 2,916 mm (+0,5%) |
+
+Nota sobre o Exemplo 10: o manual imprime 0,00321 (teórico) e 0,00233 (casca do SAP2000), dez vezes menores que o valor de MacNeal e Harder; a torção de Saint-Venant da seção dá 0,0341. A razão entre o programa e o teórico no manual é 73%; no Reação, 94% com a mesma malha.
+
+Nota sobre o Exemplo 15: o manual não dá o coeficiente de Poisson. Com ν = 0,3 o Reação fica 1% a 4% acima da solução de placa fina de Leissa em todos os modos. Os períodos do SAP2000 no manual (0,01787; 0,00654; 0,00288; 0,00228; 0,00190) coincidem com os do Reação no 3º e no 4º modo e diferem 3% no 1º e 8% no 2º; no 2º modo o valor do manual fica 6% abaixo do de Leissa.
+
+Nota sobre o Exemplo 18: a solução teórica usa o engastamento perfeito de 1ª ordem para a carga no vão. Com a viga numa barra só o Reação reproduz essa hipótese; dividindo a viga num nó sob a carga, entra também a amplificação do engastamento pela compressão da viga e a rotação sobe 1,2%.
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

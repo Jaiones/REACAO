@@ -171,6 +171,85 @@ public class StabilityAndDynamicsTests
         Assert.True(r.Equilibrium.IsSatisfied());
     }
 
+    /// <summary>
+    /// SAP2000 Verification Manual (edição de 20 exemplos), Exemplo 18 (Portal with P-delta): pórtico de 100 in × 100 in
+    /// com bases engastadas, I = 1/12 in⁴, E = 29×10⁶ psi, carga de 1000 lb na viga, sem deformação axial.
+    /// Solução teórica por funções de estabilidade (Livesley e Chandler, 1956) e, entre parênteses, sem P-Delta.
+    /// Carga no meio: rotação do canto 0,09192 (0,08620), momento na base 4606,6 (4166,7), momento no canto
+    /// 8254,0 (8333,3), empuxo 128,6 (125,0). Carga a um quarto do vão: deslocamento lateral 1,893 (1,385),
+    /// rotações 0,1013 e 0,0367, momentos 2544,9 na base e 6088,6 no canto do lado da carga e 4456,9 na outra base.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SAP2000_exemplo_18_portico_com_P_Delta(bool central)
+    {
+        const int pieces = 4;
+        var mat = new Material("aço", 29e6);
+        var sec = Section.Plane("barra", 1000, 1.0 / 12);
+        var model = StructuralModel.Plane();
+        var id = 0;
+        var memberId = 0;
+        Node At(double x, double z) =>
+            model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) < 1e-9 && Math.Abs(n.Z - z) < 1e-9)
+            ?? model.AddPlaneNode(++id, x, z);
+        var firstOfLine = new List<int>();
+        Member? last = null;
+        void Line(double x1, double z1, double x2, double z2, int count)
+        {
+            firstOfLine.Add(memberId + 1);
+            for (var i = 0; i < count; i++)
+            {
+                var a = At(x1 + (x2 - x1) * i / count, z1 + (z2 - z1) * i / count);
+                var b = At(x1 + (x2 - x1) * (i + 1) / count, z1 + (z2 - z1) * (i + 1) / count);
+                last = model.AddMember(new Member(++memberId, a, b, sec, mat));
+            }
+        }
+
+        Line(0, 0, 0, 100, pieces);       // pilar esquerdo: barras 1 a 4
+        Line(100, 0, 100, 100, pieces);   // pilar direito: barras 5 a 8
+        // Viga numa barra só, com a carga no vão (como no manual): o engastamento perfeito da carga é o de 1ª ordem,
+        // que é a hipótese da solução teórica por funções de estabilidade. Dividindo a viga num nó sob a carga, o
+        // Reação inclui também a amplificação do engastamento pela compressão da viga e a rotação sobe 1,2%.
+        Line(0, 100, 100, 100, 1);
+        model.AddSupport(Support.Fixed(At(0, 0)));
+        model.AddSupport(Support.Fixed(At(100, 0)));
+        var lc = new LoadCase("P").Add(new MemberPointLoad(last!, LoadDirection.GlobalZ, -1000, central ? 50 : 25));
+        var left = At(0, 100).Id;
+        var right = At(100, 100).Id;
+
+        var linear = LinearStaticAnalysis.Run(model, lc);
+        var second = PDeltaAnalysis.Run(model, lc);
+
+        double BaseMoment(AnalysisResult r, int column) => Math.Abs(r.InternalForcesAt(column, 0).My);
+        double TopMoment(AnalysisResult r, int column) => Math.Abs(r.InternalForcesAt(column + pieces - 1, 100.0 / pieces).My);
+        if (central)
+        {
+            Near(0.08620, Math.Abs(linear.Displacement(left).Ry), relative: 1e-3);
+            Near(4166.7, BaseMoment(linear, 1), relative: 1e-4);
+            Near(8333.3, TopMoment(linear, 1), relative: 1e-4);
+            Near(125.0, Math.Abs(linear.Reaction(At(0, 0).Id).Fx), relative: 1e-4);
+            Near(0.09192, Math.Abs(second.Displacement(left).Ry), relative: 2e-3);
+            Near(4606.6, BaseMoment(second, 1), relative: 2e-3);
+            Near(8254.0, TopMoment(second, 1), relative: 2e-3);
+            Near(128.6, Math.Abs(second.Reaction(At(0, 0).Id).Fx), relative: 2e-3);
+        }
+        else
+        {
+            Near(1.385, Math.Abs(linear.Displacement(left).Ux), relative: 1e-3);
+            Near(0.0924, Math.Abs(linear.Displacement(left).Ry), relative: 2e-3);
+            Near(1.893, Math.Abs(second.Displacement(left).Ux), relative: 5e-3);
+            Near(0.1013, Math.Abs(second.Displacement(left).Ry), relative: 5e-3);
+            Near(0.0367, Math.Abs(second.Displacement(right).Ry), relative: 1e-2);
+            Near(2544.9, BaseMoment(second, 1), relative: 2.5e-2);
+            // O SAP2000 dá 6183,6 neste momento (1,6% acima do teórico).
+            Near(6088.6, TopMoment(second, 1), relative: 2.5e-2);
+            Near(4456.9, BaseMoment(second, 5), relative: 2.5e-2);
+        }
+
+        Assert.True(second.Equilibrium.IsSatisfied());
+    }
+
     // ---------- Flambagem ----------
 
     /// <summary>

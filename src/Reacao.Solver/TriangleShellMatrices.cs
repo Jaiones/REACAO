@@ -21,6 +21,9 @@ internal interface IShellMatrices
     ShellForces Forces(double[] local);
 
     ShellForces ForcesAtNode(double[] local, int node);
+
+    /// <summary>Rigidez da base elástica sobre as flechas w dos nós (n × n, eixos locais); nulo sem base.</summary>
+    double[,]? FoundationStiffness();
 }
 
 /// <summary>
@@ -138,6 +141,18 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         }
 
         return f;
+    }
+
+    public double[,]? FoundationStiffness()
+    {
+        if (_shell.FoundationModulus <= 0)
+        {
+            return null;
+        }
+
+        // Matriz consistente do triângulo linear: k·A/12·[[2, 1, 1], [1, 2, 1], [1, 1, 2]].
+        var c = _shell.FoundationModulus * _det / 2 / 12;
+        return new[,] { { 2 * c, c, c }, { c, 2 * c, c }, { c, c, 2 * c } };
     }
 
     public ShellForces Forces(double[] d) => Forces(d, 1.0 / 3, 1.0 / 3);

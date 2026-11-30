@@ -394,6 +394,7 @@ public static class LinearStaticAnalysis
         // Cascas: rigidez, cargas por área, peso próprio e massa (concentrada nos nós).
         var shellData = new Dictionary<int, (IShellMatrices Matrices, int[] Map)>();
         var shellLoads = new List<(Node Node, double[] Force, double[] Moment)>();
+        var shellFoundations = new List<(ShellElement Shell, double[,] Matrix, double[] Normal)>();
         foreach (var shell in model.Shells)
         {
             IShellMatrices matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
@@ -407,6 +408,28 @@ public static class LinearStaticAnalysis
                 {
                     map[DofPerNode * i + c] = DofPerNode * index[shell.Nodes[i].Id] + c;
                 }
+            }
+
+            // Base elástica sob a casca: rigidez na direção normal, k_global = n·nᵀ·k_w entre os nós.
+            var foundationMatrix = matrices.FoundationStiffness();
+            if (foundationMatrix is not null)
+            {
+                var normal = matrices.Normal;
+                for (var i = 0; i < count; i++)
+                {
+                    for (var j = 0; j < count; j++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            for (var d = 0; d < 3; d++)
+                            {
+                                ke[DofPerNode * i + c, DofPerNode * j + d] += foundationMatrix[i, j] * normal[c] * normal[d];
+                            }
+                        }
+                    }
+                }
+
+                shellFoundations.Add((shell, foundationMatrix, normal));
             }
 
             var fe = new double[size];
@@ -848,6 +871,28 @@ public static class LinearStaticAnalysis
             });
 
         var appliedAcc = AppliedResultant(model, loadCase, ignoredMoment);
+        // Reação da base elástica das cascas: −k·w nos nós, na direção normal.
+        foreach (var (shell, matrix, normal) in shellFoundations)
+        {
+            var count = shell.Nodes.Count;
+            var w = shell.Nodes.Select(n =>
+            {
+                var o = DofPerNode * index[n.Id];
+                return u[o] * normal[0] + u[o + 1] * normal[1] + u[o + 2] * normal[2];
+            }).ToArray();
+            for (var i = 0; i < count; i++)
+            {
+                var value = 0.0;
+                for (var j = 0; j < count; j++)
+                {
+                    value -= matrix[i, j] * w[j];
+                }
+
+                var n = shell.Nodes[i];
+                reactionAcc.AddForce(new Vector3(n.X, n.Y, n.Z), new[] { value * normal[0], value * normal[1], value * normal[2] });
+            }
+        }
+
         foreach (var (node, force, moment) in shellLoads)
         {
             appliedAcc.AddForce(new Vector3(node.X, node.Y, node.Z), force);
