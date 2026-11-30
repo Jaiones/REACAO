@@ -32,7 +32,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Solver linear de pórtico plano e treliça (rigidez direta)
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 1.402 perfis de catálogo cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 1.542 perfis de catálogo cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol), aços e concretos, ponte para o núcleo (ADR 0004, `docs/catalogos.md`)
 - [ ] Pórtico espacial 3D e treliça espacial
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
@@ -40,7 +40,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 ### Catálogo — pendências para as próximas versões
 
-- [ ] Conferir com a NBR 15980 a espessura da mesa dos perfis U e I padrão americano e acrescentar os raios de laminação
-- [ ] Perfis soldados (CS, CVS, VS); Z e cartola formados a frio; cantoneiras de abas desiguais
+- [ ] Conferir no texto das normas (o projeto não tem os PDFs): NBR 15980 (mesa e raios dos perfis U e I), NBR 7007:2022 (fy do AR 350), NBR 6118:2023 item 8.2.5 (fct,m de C55 a C90), NBR 8800:2024 (numeração dos itens), NBR 6355 (raio de dobra)
+- [ ] Perfis soldados (CS, CVS, VS, NBR 5884); Z45 e cartola formados a frio; cantoneiras de abas desiguais
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
 - [ ] Tela de cadastro de perfil do usuário (v0.2)

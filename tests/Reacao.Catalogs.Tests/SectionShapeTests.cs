@@ -381,6 +381,38 @@ public class SectionShapeTests
     }
 
     [Fact]
+    public void Perfil_Z_enrijecido_formado_a_frio()
+    {
+        const double bw = 0.2, bf = 0.065, lip = 0.015, t = 0.002;
+        var bend = 2 * (t + t) - Math.PI / 2 * (t + t / 2); // desconto por dobra de 90° com ri = t
+        var z = new ColdFormedLippedZSection(bw, bf, lip, t, innerRadius: t);
+        var p = z.Properties;
+
+        // Solução fechada: A = t × comprimento desenvolvido.
+        Near(bw + 2 * bf + 2 * lip - 4 * bend, z.DevelopedLength);
+        Near(t * z.DevelopedLength, p.Area, relative: 1e-6);
+        // Abas iguais: simetria de ponto, então o centro de cisalhamento coincide com o centroide,
+        // que fica no meio da altura, e os eixos principais são inclinados.
+        Near(bw / 2, p.CentroidY, relative: 1e-9);
+        Near(p.CentroidX, p.ShearCenterX!.Value, absolute: 1e-12);
+        Near(p.CentroidY, p.ShearCenterY!.Value, absolute: 1e-12);
+        Assert.True(p.Ixy != 0 && Math.Abs(p.PrincipalAngle) > 0.05);
+        Near(2 * bf - t, p.Width);
+        Near(bw, p.Height);
+
+        // Abas desiguais (terça Metsec): perde a simetria de ponto e ganha área com a aba maior.
+        var unequal = new ColdFormedLippedZSection(bw, 0.065, 0.060, 0.014, 0.016, t, t);
+        Near(bw + 0.065 + 0.060 + 0.014 + 0.016 - 4 * bend, unequal.DevelopedLength);
+        Near(t * unequal.DevelopedLength, unequal.Properties.Area, relative: 1e-6);
+        Assert.True(Math.Abs(unequal.Properties.CentroidY - bw / 2) > 1e-5);
+
+        // Mesmo comprimento desenvolvido e mesma altura do U enrijecido: mesma área e mesmo Ix.
+        var c = new ColdFormedLippedChannelSection(bw, bf, lip, t, innerRadius: t).Properties;
+        Near(c.Area, p.Area, relative: 1e-9);
+        Near(c.Ix, p.Ix, relative: 1e-9);
+    }
+
+    [Fact]
     public void Dimensoes_invalidas_sao_recusadas()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new RectangleSection(0, 1));

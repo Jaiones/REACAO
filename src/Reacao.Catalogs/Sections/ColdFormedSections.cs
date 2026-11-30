@@ -115,3 +115,45 @@ public sealed class ColdFormedAngleSection : ColdFormedSectionBase
         (B, T / 2), (T / 2, T / 2), (T / 2, A),
     };
 }
+
+/// <summary>
+/// Perfil Z enrijecido formado a frio, com abas e enrijecedores que podem ser desiguais: altura bw,
+/// aba superior (para a esquerda) e aba inferior (para a direita), enrijecedores de borda a 90°
+/// (medidas externas), espessura t e raio interno de dobra ri. Usado em terças.
+/// </summary>
+public sealed class ColdFormedLippedZSection : ColdFormedSectionBase
+{
+    public ColdFormedLippedZSection(double bw, double topFlange, double bottomFlange, double topLip, double bottomLip,
+        double t, double innerRadius, string? name = null)
+        : base(t, innerRadius, name)
+    {
+        Bw = Positive(bw, nameof(bw));
+        TopFlange = Positive(topFlange, nameof(topFlange));
+        BottomFlange = Positive(bottomFlange, nameof(bottomFlange));
+        TopLip = Positive(topLip, nameof(topLip));
+        BottomLip = Positive(bottomLip, nameof(bottomLip));
+        var bend = t + innerRadius;
+        Require(bw >= 2 * bend && topFlange >= 2 * bend && bottomFlange >= 2 * bend && topLip >= bend && bottomLip >= bend,
+            "As dobras não cabem nas dimensões do perfil.");
+        Require(topLip + bottomLip < bw, "Os enrijecedores não cabem na altura da alma.");
+    }
+
+    /// <summary>Z enrijecido de abas e enrijecedores iguais.</summary>
+    public ColdFormedLippedZSection(double bw, double bf, double lip, double t, double innerRadius, string? name = null)
+        : this(bw, bf, bf, lip, lip, t, innerRadius, name) { }
+
+    public double Bw { get; }
+    public double TopFlange { get; }
+    public double BottomFlange { get; }
+    public double TopLip { get; }
+    public double BottomLip { get; }
+
+    protected override string DefaultName =>
+        $"Z {F(Bw)} x {F(TopFlange)}/{F(BottomFlange)} x {F(TopLip)}/{F(BottomLip)} x {F(T)}";
+
+    protected override (double X, double Y)[] Centerline => new[]
+    {
+        (BottomFlange - T, BottomLip), (BottomFlange - T, T / 2), (0, T / 2),
+        (0, Bw - T / 2), (-(TopFlange - T), Bw - T / 2), (-(TopFlange - T), Bw - TopLip),
+    };
+}

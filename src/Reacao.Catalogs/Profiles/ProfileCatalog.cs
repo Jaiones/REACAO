@@ -141,6 +141,7 @@ public sealed partial class ProfileCatalog
         "U-dobrado" => ProfileShape.ColdFormedChannel,
         "UE-dobrado" => ProfileShape.ColdFormedLippedChannel,
         "L-dobrado" => ProfileShape.ColdFormedAngle,
+        "ZE-dobrado" => ProfileShape.ColdFormedLippedZ,
         _ => throw new InvalidDataException($"Formato de perfil desconhecido: \"{formato}\"."),
     };
 }
@@ -154,6 +155,7 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> TubesLazy = new(() => ProfileCatalog.LoadEmbedded("arcelormittal-tubos-dobrados.json"));
     private static readonly Lazy<ProfileCatalog> SpiralLazy = new(() => ProfileCatalog.LoadEmbedded("arcelormittal-tubos-helicoidais.json"));
     private static readonly Lazy<ProfileCatalog> IsoesteLazy = new(() => ProfileCatalog.LoadEmbedded("isoeste.json"));
+    private static readonly Lazy<ProfileCatalog> MeincolLazy = new(() => ProfileCatalog.LoadEmbedded("meincol.json"));
 
     /// <summary>Gerdau: perfis laminados W e HP (tabela de bitolas, revisão 11/2018).</summary>
     public static ProfileCatalog Gerdau => GerdauLazy.Value;
@@ -173,10 +175,13 @@ public static class ProfileCatalogs
     /// <summary>Isoeste Metálica: U, U enrijecido e cantoneiras formados a frio.</summary>
     public static ProfileCatalog Isoeste => IsoesteLazy.Value;
 
+    /// <summary>voestalpine Meincol (Metsec): terças Z e C enrijecidas formadas a frio.</summary>
+    public static ProfileCatalog Meincol => MeincolLazy.Value;
+
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>

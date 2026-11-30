@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(6, ProfileCatalogs.All.Count);
+        Assert.Equal(7, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -24,6 +24,7 @@ public class ProfileCatalogTests
         Assert.Equal(578, ProfileCatalogs.ArcelorMittalTubesAndColdFormed.Profiles.Count);
         Assert.Equal(121, ProfileCatalogs.ArcelorMittalSpiralTubes.Profiles.Count);
         Assert.Equal(317, ProfileCatalogs.Isoeste.Profiles.Count);
+        Assert.Equal(140, ProfileCatalogs.Meincol.Profiles.Count);
         Assert.Contains("11/2018", ProfileCatalogs.Gerdau.Source);
     }
 
@@ -148,10 +149,15 @@ public class ProfileCatalogTests
     [InlineData("isoeste", "L dobrado", -0.05, 0.045)]
     [InlineData("isoeste", "U dobrado", -0.075, 0.04)]
     [InlineData("isoeste", "UE dobrado", -0.065, 0.015)]
+    // voestalpine Meincol: áreas nominais do catálogo; enrijecedores adotados a 90°.
+    [InlineData("meincol", "Z (ZAR 400)", -0.05, 0.05)]
+    [InlineData("meincol", "Z (CIVIL 300)", -0.05, 0.05)]
+    [InlineData("meincol", "C (ZAR 400)", -0.05, 0.05)]
+    [InlineData("meincol", "C (CIVIL 300)", -0.05, 0.05)]
     public void Massa_ou_area_calculada_contra_o_catalogo(string file, string family, double low, double high)
     {
         var catalog = ProfileCatalogs.All.Single(c => CatalogFile(c) == file);
-        var isArea = file == "isoeste";
+        var isArea = file is "isoeste" or "meincol";
         var reference = TestData.Numbers(file + (isArea ? "-areas.json" : "-massas.json"));
         var checkedCount = 0;
 
@@ -199,7 +205,7 @@ public class ProfileCatalogTests
             Near(cf.DevelopedLength * Math.Pow(cf.T, 3) / 3, p.Properties.J);
             count++;
         }
-        Assert.Equal(48 + 52 + 317, count);
+        Assert.Equal(48 + 52 + 317 + 140, count);
     }
 
     [Fact]
@@ -251,6 +257,7 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.ArcelorMittalBars ? "arcelormittal-barras"
         : c == ProfileCatalogs.ArcelorMittalTubesAndColdFormed ? "arcelormittal-tubos-dobrados"
         : c == ProfileCatalogs.ArcelorMittalSpiralTubes ? "arcelormittal-tubos-helicoidais"
+        : c == ProfileCatalogs.Meincol ? "meincol"
         : "isoeste";
 
     private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>

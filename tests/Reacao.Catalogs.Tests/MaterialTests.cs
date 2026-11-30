@@ -6,7 +6,8 @@ namespace Reacao.Catalogs.Tests;
 public class MaterialTests
 {
     [Theory]
-    // ABNT NBR 8800:2008, Anexo A; Pfeil e Pfeil, Estruturas de Aço, 8ª ed., Tabela A1.4, p. 309.
+    // ABNT NBR 7007 pelos catálogos Gerdau (Barras e Perfis, 02/2014) e ArcelorMittal (Perfis e Barras, 2017);
+    // ABNT NBR 8800:2008, Anexo A (Pfeil e Pfeil, Estruturas de Aço, 8ª ed., Tabela A1.4, p. 309).
     [InlineData("MR250", 250, 400)]
     [InlineData("AR350", 350, 450)]
     [InlineData("AR350 COR", 350, 485)]
@@ -44,6 +45,7 @@ public class MaterialTests
 
     [Theory]
     // ABNT NBR 6118:2014, Tabela 8.1 (granito como agregado graúdo): Eci e Ecs em GPa, αi.
+    // A edição de 2023 manteve as expressões do item 8.2.8 e retirou a tabela.
     [InlineData(20, 25, 21, 0.85)]
     [InlineData(25, 28, 24, 0.86)]
     [InlineData(30, 31, 27, 0.88)]
@@ -81,8 +83,8 @@ public class MaterialTests
         Near(30_000, granite.Fck);
         Near(0.2, granite.PoissonRatio);                          // item 8.2.9
         Near(granite.SecantModulus / 2.4, granite.ShearModulus);  // item 8.2.9
-        Near(0.3 * Math.Pow(30, 2.0 / 3) * 1000, granite.MeanTensileStrength);              // item 8.2.5
-        Near(2.12 * Math.Log(1 + 0.11 * 70) * 1000, Concrete.FromFck(70).MeanTensileStrength);
+        Near(0.3 * Math.Pow(30, 2.0 / 3) * 1000, granite.MeanTensileStrength!.Value);       // item 8.2.5, até C50
+        Assert.Null(Concrete.FromFck(70).MeanTensileStrength);   // expressão de C55 a C90 mudou em 2023; pendente
         Near(25, granite.UnitWeight);                             // item 8.2.2
         Near(24, Concrete.FromFck(30, reinforced: false).UnitWeight);
     }

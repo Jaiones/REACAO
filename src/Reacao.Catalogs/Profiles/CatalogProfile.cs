@@ -37,6 +37,9 @@ public enum ProfileShape
 
     /// <summary>Cantoneira formada a frio. Cotas: a, b, t, ri.</summary>
     ColdFormedAngle,
+
+    /// <summary>Z enrijecido formado a frio. Cotas: bw, bfs, bfi (abas superior e inferior), Ds, Di (enrijecedores), t, ri.</summary>
+    ColdFormedLippedZ,
 }
 
 /// <summary>
@@ -113,6 +116,7 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.ColdFormedChannel => new ColdFormedChannelSection(M("bw"), M("bf"), M("t"), M("ri"), Designation),
         ProfileShape.ColdFormedLippedChannel => new ColdFormedLippedChannelSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), Designation),
         ProfileShape.ColdFormedAngle => new ColdFormedAngleSection(M("a"), M("b"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedLippedZ => new ColdFormedLippedZSection(M("bw"), M("bfs"), M("bfi"), M("Ds"), M("Di"), M("t"), M("ri"), Designation),
         _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
     };
 

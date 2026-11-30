@@ -33,13 +33,14 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | Perfis T, U e cantoneiras | Gere, seções 12.3, 12.5 e 12.7 | Centroide, inércias, produto de inércia, linha neutra plástica |
 | Perfis de mesas inclinadas | Solução fechada | Área independente da inclinação; inclinação nula recai no perfil de mesas paralelas |
 | Centro de cisalhamento e Cw do U e do Z | Fórmulas fechadas de parede fina contra a integração da área setorial | e, Cw |
-| Formados a frio | Solução fechada: A = t × comprimento desenvolvido | Contorno com dobras dos 417 perfis U, UE e L cadastrados |
+| Formados a frio | Solução fechada: A = t × comprimento desenvolvido | Contorno com dobras dos 557 perfis U, UE, L e Z cadastrados |
 | 107 bitolas W e HP | Gerdau, Tabela de Bitolas, rev. 11/2018 | A, Ix, Iy, Wx, Wy, Zx, Zy, rx, ry, It, Cw e massa calculados pelas cotas contra a tabela (desvio máximo 0,6 %) |
 | Cantoneiras, U e I laminados | ArcelorMittal, catálogo Perfis | Massa calculada contra a de catálogo (até 2,5 % abaixo, por falta dos raios) |
-| Tubos e dobrados | ArcelorMittal Contagem; Isoeste | Massa ou área calculada contra a de catálogo, com tolerância por família |
+| Tubos e dobrados | ArcelorMittal Contagem; Isoeste; Meincol | Massa ou área calculada contra a de catálogo, com tolerância por família |
+| Z enrijecido | Solução fechada: A = t × comprimento desenvolvido; simetria de ponto | Contorno, centroide e centro de cisalhamento |
 | Tubos helicoidais | ArcelorMittal Projects, fórmula (D − e)·e·0,02466 | Massa calculada (desvio máximo 0,25 %) |
-| Aços estruturais | NBR 8800:2008, Anexo A; Pfeil, 8ª ed., Tabela A1.4, p. 309 | fy, fu, E, G, ν e peso específico |
-| Concreto C20 a C90 | NBR 6118:2014, item 8.2.8 e Tabela 8.1 | Eci, Ecs e αi; αE por agregado |
+| Aços estruturais | NBR 7007 pelos catálogos Gerdau (02/2014) e ArcelorMittal (2017); NBR 8800:2008, Anexo A; Pfeil, 8ª ed., Tabela A1.4, p. 309 | fy, fu, E, G, ν e peso específico |
+| Concreto C20 a C90 | NBR 6118:2014, item 8.2.8 e Tabela 8.1 (expressões mantidas na edição de 2023) | Eci, Ecs e αi; αE por agregado |
 | Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com I calculado pelas cotas do perfil |
 
 ## Próximos benchmarks

@@ -32,6 +32,9 @@ Os PDFs dos fabricantes não ficam no repositório. Só as cotas dos perfis são
 | ARCELORMITTAL, Unidade Contagem. *Catálogo de Produtos: Tubos, Perfis e Aços Planos*. | Tubos e perfis formados a frio | `arcelormittal-tubos-dobrados.json` |
 | ARCELORMITTAL PROJECTS. *Catálogo Técnico: Tubos Metálicos*. | Tubos com solda helicoidal | `arcelormittal-tubos-helicoidais.json` |
 | ISOESTE METÁLICA. *Catálogo Perfis Estruturais* (MKT 03/2013). | U, U enrijecido e L formados a frio | `isoeste.json` |
+| VOESTALPINE MEINCOL. *Sistemas Construtivos Metsec* (catálogo Purlins), maio 2022. | Terças Z e C enrijecidas | `meincol.json` |
+
+Conferência de materiais e cotas: GERDAU, *Barras e Perfis* (02/2014) e ARCELORMITTAL, *Perfis e Barras* (2017), tabelas de propriedades mecânicas da NBR 7007; tabelas de dimensões das séries C e S do AISC (ASTM A6).
 
 Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of structural shapes. *Journal of the Structural Division*, ASCE, 1965.
 
