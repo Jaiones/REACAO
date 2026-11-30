@@ -1,0 +1,712 @@
+using Reacao.Core.Model;
+using Reacao.Core.Validation;
+using Reacao.Solver.Linear;
+
+namespace Reacao.Solver;
+
+/// <summary>
+/// Análise estática linear de estruturas de barras pelo método da rigidez direta: pórtico espacial, treliça
+/// espacial e, como casos particulares, pórtico e treliça planos. Seis graus de liberdade por nó:
+/// Ux, Uy, Uz, Rx, Ry, Rz.
+/// <para>
+/// Fontes: elemento e transformação — Logan, A First Course in the Finite Element Method, 4ª ed., seções 3.7,
+/// 4.1, 4.6, 5.3 e 5.5; montagem, engastamento perfeito, articulações e recalques — Martha, Métodos Básicos da
+/// Análise de Estruturas, caps. 4, 6 e 7. Ver <c>docs/adr/0004-modelo-unico-3d.md</c>.
+/// </para>
+/// </summary>
+public static class LinearStaticAnalysis
+{
+    private const int DofPerNode = 6;
+    private static readonly string[] DofNames = { "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" };
+
+    // Graus de liberdade impedidos em todos os nós de um modelo plano XZ: Uy, Rx, Rz.
+    private static readonly int[] OutOfPlaneDofs = { 1, 3, 5 };
+
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase)
+    {
+        var issues = model.Validate();
+        var errors = issues.Where(i => i.Severity == IssueSeverity.Error).ToList();
+        if (errors.Count > 0)
+        {
+            throw new InvalidModelException(errors);
+        }
+
+        var plane = model.Space == ModelSpace.PlaneXZ;
+        var notes = new List<string>();
+        var nodes = model.Nodes.OrderBy(n => n.Id).ToList();
+        var index = new Dictionary<int, int>();
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            index[nodes[i].Id] = i;
+        }
+
+        var nDof = DofPerNode * nodes.Count;
+        var k = new double[nDof, nDof];
+        var f = new double[nDof];
+
+        // Cargas locais por barra (inclui peso próprio)
+        var memberLoads = BuildLocalLoads(model, loadCase);
+        foreach (var tl in loadCase.TemperatureLoads.Where(t => t.Member.Material.ThermalExpansion <= 0))
+        {
+            notes.Add($"A carga de temperatura na barra {tl.Member.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.");
+        }
+
+        // Montagem
+        var memberData = new Dictionary<int, (double[,] KLocal, double[] FefLocal, double[,] B, int[] Map)>();
+        foreach (var m in model.Members)
+        {
+            var stiffness = MemberMatrices.Stiffness(m);
+            var kl = MemberMatrices.LocalStiffness(stiffness);
+            var fef = memberLoads.TryGetValue(m.Id, out var loads)
+                ? MemberMatrices.FixedEndForces(stiffness, kl, loads)
+                : new double[MemberMatrices.Size];
+            (kl, fef) = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef);
+
+            var b = MemberMatrices.NodeToLocal(m);
+            var kg = MemberMatrices.ToGlobal(b, kl);
+            var feg = MemberMatrices.TransposeMultiply(b, fef);
+
+            var start = DofPerNode * index[m.Start.Id];
+            var end = DofPerNode * index[m.End.Id];
+            var map = new int[MemberMatrices.Size];
+            for (var i = 0; i < DofPerNode; i++)
+            {
+                map[i] = start + i;
+                map[DofPerNode + i] = end + i;
+            }
+
+            for (var i = 0; i < MemberMatrices.Size; i++)
+            {
+                f[map[i]] -= feg[i];
+                for (var j = 0; j < MemberMatrices.Size; j++)
+                {
+                    k[map[i], map[j]] += kg[i, j];
+                }
+            }
+
+            memberData[m.Id] = (kl, fef, b, map);
+        }
+
+        foreach (var nl in loadCase.NodalLoads)
+        {
+            var a = DofPerNode * index[nl.Node.Id];
+            f[a] += nl.Fx;
+            f[a + 1] += nl.Fy;
+            f[a + 2] += nl.Fz;
+            f[a + 3] += nl.Mx;
+            f[a + 4] += nl.My;
+            f[a + 5] += nl.Mz;
+        }
+
+        if (plane)
+        {
+            EnsureLoadsInPlane(f, nodes);
+        }
+
+        // Apoios inclinados: os graus de liberdade do nó passam para os eixos do apoio (Logan, seções 3.9 e 5.3).
+        var inclined = model.Supports.Where(s => s.Axes is not null).ToList();
+        foreach (var s in inclined)
+        {
+            RotateNode(k, f, DofPerNode * index[s.Node.Id], s.Axes!);
+        }
+
+        // Classificação dos graus de liberdade
+        var restrained = new bool[nDof];
+        var supported = new bool[nDof];
+        var springs = new double[nDof];
+        if (plane)
+        {
+            for (var n = 0; n < nodes.Count; n++)
+            {
+                foreach (var c in OutOfPlaneDofs)
+                {
+                    restrained[DofPerNode * n + c] = true;
+                }
+            }
+        }
+
+        foreach (var s in model.Supports)
+        {
+            var a = DofPerNode * index[s.Node.Id];
+            for (var c = 0; c < DofPerNode; c++)
+            {
+                if (s.Fixes[c])
+                {
+                    restrained[a + c] = true;
+                    supported[a + c] = true;
+                }
+                else if (!restrained[a + c])
+                {
+                    springs[a + c] = s.Springs[c];
+                }
+            }
+        }
+
+        // Recalques: deslocamentos impostos nos graus de liberdade fixos (Martha, seção 2.5 e cap. 6).
+        var u = new double[nDof];
+        foreach (var sd in loadCase.SupportDisplacements)
+        {
+            var a = DofPerNode * index[sd.Node.Id];
+            var values = sd.Values;
+            for (var c = 0; c < DofPerNode; c++)
+            {
+                if (values[c] == 0)
+                {
+                    continue;
+                }
+
+                if (supported[a + c])
+                {
+                    u[a + c] += values[c];
+                }
+                else
+                {
+                    notes.Add($"O deslocamento imposto em {DofNames[c]} no nó {sd.Node.Id} foi ignorado: esse grau de liberdade não está fixo por um apoio.");
+                }
+            }
+        }
+
+        // Rotações sem rigidez: travadas automaticamente (ver FindNullRotations).
+        var locks = FindNullRotations(nodes, index, k, springs, restrained);
+        var ignoredMoment = new double[3];
+        var fSolve = (double[])f.Clone();
+        foreach (var (dofs, v, _) in locks)
+        {
+            var fv = 0.0;
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                fv += fSolve[dofs[i]] * v[i];
+            }
+
+            if (Math.Abs(fv) > 0)
+            {
+                var nodeId = nodes[dofs[0] / DofPerNode].Id;
+                notes.Add($"Um momento aplicado no nó {nodeId} foi ignorado: nenhuma barra transmite momento a esse nó nessa direção.");
+                for (var i = 0; i < dofs.Length; i++)
+                {
+                    fSolve[dofs[i]] -= fv * v[i];
+                    ignoredMoment[dofs[i] % DofPerNode - 3] += fv * v[i];
+                }
+            }
+        }
+
+        if (locks.Count > 0)
+        {
+            notes.Add($"{locks.Count} rotação(ões) de nó sem rigidez foram travadas automaticamente (nós só com barras rotuladas ou de treliça).");
+        }
+
+        // Sistema reduzido: K_ll·u_l = F_l − K_lr·u_r
+        var free = Enumerable.Range(0, nDof).Where(d => !restrained[d]).ToArray();
+        var prescribed = Enumerable.Range(0, nDof).Where(d => restrained[d] && u[d] != 0).ToArray();
+        var position = new int[nDof];
+        Array.Fill(position, -1);
+        for (var i = 0; i < free.Length; i++)
+        {
+            position[free[i]] = i;
+        }
+
+        var nf = free.Length;
+        var kff = new double[nf, nf];
+        var ff = new double[nf];
+        for (var i = 0; i < nf; i++)
+        {
+            var fi = fSolve[free[i]];
+            foreach (var d in prescribed)
+            {
+                fi -= k[free[i], d] * u[d];
+            }
+
+            ff[i] = fi;
+            for (var j = 0; j < nf; j++)
+            {
+                kff[i, j] = k[free[i], free[j]];
+            }
+
+            kff[i, i] += springs[free[i]];
+        }
+
+        foreach (var (dofs, v, stiffness) in locks)
+        {
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                for (var j = 0; j < dofs.Length; j++)
+                {
+                    kff[position[dofs[i]], position[dofs[j]]] += stiffness * v[i] * v[j];
+                }
+            }
+        }
+
+        if (nf > 0)
+        {
+            var chol = Cholesky.TryFactor(kff, out var failed);
+            if (chol is null)
+            {
+                var dof = free[failed];
+                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+            }
+
+            var uf = chol.Solve(ff);
+            for (var i = 0; i < nf; i++)
+            {
+                u[free[i]] = uf[i];
+            }
+        }
+
+        // Reações (nos eixos do apoio): R = K·u − F nos graus fixos; molas: −k·u
+        var reactions = new List<SupportReaction>();
+        foreach (var s in model.Supports.OrderBy(s => s.Node.Id))
+        {
+            var a = DofPerNode * index[s.Node.Id];
+            var r = new double[DofPerNode];
+            for (var c = 0; c < DofPerNode; c++)
+            {
+                var d = a + c;
+                if (supported[d])
+                {
+                    var sum = -f[d];
+                    for (var j = 0; j < nDof; j++)
+                    {
+                        sum += k[d, j] * u[j];
+                    }
+
+                    r[c] = sum;
+                }
+                else if (springs[d] > 0)
+                {
+                    r[c] = -springs[d] * u[d];
+                }
+            }
+
+            if (s.Axes is not null)
+            {
+                r = ToGlobalAxes(s.Axes, r);
+            }
+
+            reactions.Add(new SupportReaction(s.Node.Id, r[0], r[1], r[2], r[3], r[4], r[5]));
+        }
+
+        // Deslocamentos de volta aos eixos globais nos nós com apoio inclinado
+        foreach (var s in inclined)
+        {
+            var a = DofPerNode * index[s.Node.Id];
+            var local = new double[DofPerNode];
+            Array.Copy(u, a, local, 0, DofPerNode);
+            Array.Copy(ToGlobalAxes(s.Axes!, local), 0, u, a, DofPerNode);
+        }
+
+        // Esforços de extremidade
+        var endForces = new Dictionary<int, MemberEndForces>();
+        foreach (var m in model.Members)
+        {
+            var (kl, fef, b, map) = memberData[m.Id];
+            var ug = map.Select(d => u[d]).ToArray();
+            var ul = MemberMatrices.Multiply(b, ug);
+            var fl = MemberMatrices.Multiply(kl, ul);
+            for (var i = 0; i < MemberMatrices.Size; i++)
+            {
+                fl[i] += fef[i];
+            }
+
+            endForces[m.Id] = new MemberEndForces(
+                m.Id, fl[0], fl[1], fl[2], fl[3], fl[4], fl[5], fl[6], fl[7], fl[8], fl[9], fl[10], fl[11]);
+        }
+
+        var displacements = nodes.ToDictionary(
+            n => n.Id,
+            n =>
+            {
+                var a = DofPerNode * index[n.Id];
+                return new NodeDisplacement(n.Id, u[a], u[a + 1], u[a + 2], u[a + 3], u[a + 4], u[a + 5]);
+            });
+
+        var applied = AppliedResultant(model, loadCase, ignoredMoment);
+        var acc = new ResultantAccumulator();
+        foreach (var r in reactions)
+        {
+            var n = model.GetNode(r.NodeId);
+            acc.AddForce(new Vector3(n.X, n.Y, n.Z), new[] { r.Fx, r.Fy, r.Fz });
+            acc.AddMoment(new[] { r.Mx, r.My, r.Mz });
+        }
+
+        return new AnalysisResult(
+            loadCase.Name,
+            displacements,
+            reactions.ToDictionary(r => r.NodeId),
+            endForces,
+            memberLoads,
+            model,
+            new EquilibriumCheck(applied, acc.ToResultant()),
+            issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).Concat(notes).ToList());
+    }
+
+    /// <summary>
+    /// Procura, em cada nó, direções de rotação sem nenhuma rigidez (nó ligado só a barras de treliça ou a
+    /// extremidades rotuladas). Como a matriz de rigidez é positiva semidefinida, uma direção com rigidez nula
+    /// no bloco de rotações do nó é um modo de corpo livre isolado de toda a estrutura: travá-la não altera
+    /// nenhum outro resultado. A direção pode ser inclinada em relação aos eixos globais (barra rotulada que
+    /// ainda transmite torção), por isso o bloco é diagonalizado.
+    /// </summary>
+    private static List<(int[] Dofs, double[] Direction, double Stiffness)> FindNullRotations(
+        IReadOnlyList<Node> nodes,
+        IReadOnlyDictionary<int, int> index,
+        double[,] k,
+        double[] springs,
+        bool[] restrained)
+    {
+        var nDof = k.GetLength(0);
+        var scale = 0.0;
+        for (var d = 0; d < nDof; d++)
+        {
+            if (d % DofPerNode >= 3)
+            {
+                scale = Math.Max(scale, k[d, d] + springs[d]);
+            }
+        }
+
+        // Estrutura sem nenhuma rigidez à rotação (treliça pura): qualquer valor positivo serve.
+        var lockStiffness = scale > 0 ? scale : 1.0;
+        var tolerance = 1e-10 * scale;
+
+        var result = new List<(int[], double[], double)>();
+        foreach (var n in nodes)
+        {
+            var a = DofPerNode * index[n.Id];
+            var dofs = Enumerable.Range(a + 3, 3).Where(d => !restrained[d]).ToArray();
+            if (dofs.Length == 0)
+            {
+                continue;
+            }
+
+            var block = new double[dofs.Length, dofs.Length];
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                for (var j = 0; j < dofs.Length; j++)
+                {
+                    block[i, j] = k[dofs[i], dofs[j]];
+                }
+
+                block[i, i] += springs[dofs[i]];
+            }
+
+            var (values, vectors) = SymmetricEigen.Decompose(block);
+            for (var e = 0; e < values.Length; e++)
+            {
+                if (values[e] > tolerance)
+                {
+                    continue;
+                }
+
+                var v = new double[dofs.Length];
+                for (var i = 0; i < dofs.Length; i++)
+                {
+                    v[i] = vectors[i, e];
+                }
+
+                result.Add((dofs, v, lockStiffness));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Num modelo plano, nenhuma carga pode ter componente fora do plano XZ.</summary>
+    private static void EnsureLoadsInPlane(double[] f, IReadOnlyList<Node> nodes)
+    {
+        var scale = Math.Max(1.0, f.Max(Math.Abs));
+        for (var n = 0; n < nodes.Count; n++)
+        {
+            foreach (var c in OutOfPlaneDofs)
+            {
+                if (Math.Abs(f[DofPerNode * n + c]) > 1e-9 * scale)
+                {
+                    throw new InvalidModelException(new[]
+                    {
+                        new ModelIssue(IssueSeverity.Error, "CARGA_FORA_DO_PLANO",
+                            $"Há carga com componente fora do plano XZ ({DofNames[c]} no nó {nodes[n].Id}) num modelo plano. Use o modelo espacial."),
+                    });
+                }
+            }
+        }
+    }
+
+    /// <summary>Passa os graus de liberdade de um nó para os eixos do apoio: K' = Q·K·Qᵀ e F' = Q·F.</summary>
+    private static void RotateNode(double[,] k, double[] f, int a, double[,] axes)
+    {
+        var nDof = f.Length;
+        var tmp = new double[3];
+        for (var block = 0; block < 2; block++)
+        {
+            var o = a + 3 * block;
+
+            for (var j = 0; j < nDof; j++)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    tmp[i] = axes[i, 0] * k[o, j] + axes[i, 1] * k[o + 1, j] + axes[i, 2] * k[o + 2, j];
+                }
+
+                k[o, j] = tmp[0];
+                k[o + 1, j] = tmp[1];
+                k[o + 2, j] = tmp[2];
+            }
+
+            for (var j = 0; j < nDof; j++)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    tmp[i] = axes[i, 0] * k[j, o] + axes[i, 1] * k[j, o + 1] + axes[i, 2] * k[j, o + 2];
+                }
+
+                k[j, o] = tmp[0];
+                k[j, o + 1] = tmp[1];
+                k[j, o + 2] = tmp[2];
+            }
+
+            for (var i = 0; i < 3; i++)
+            {
+                tmp[i] = axes[i, 0] * f[o] + axes[i, 1] * f[o + 1] + axes[i, 2] * f[o + 2];
+            }
+
+            f[o] = tmp[0];
+            f[o + 1] = tmp[1];
+            f[o + 2] = tmp[2];
+        }
+    }
+
+    /// <summary>Leva seis componentes (três de translação, três de rotação) dos eixos do apoio aos globais.</summary>
+    private static double[] ToGlobalAxes(double[,] axes, double[] v)
+    {
+        var g = new double[6];
+        for (var block = 0; block < 2; block++)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                g[3 * block + i] =
+                    axes[0, i] * v[3 * block] + axes[1, i] * v[3 * block + 1] + axes[2, i] * v[3 * block + 2];
+            }
+        }
+
+        return g;
+    }
+
+    internal static Dictionary<int, LocalLoadSet> BuildLocalLoads(StructuralModel model, LoadCase loadCase)
+    {
+        var result = new Dictionary<int, LocalLoadSet>();
+        LocalLoadSet For(Member m)
+        {
+            if (!result.TryGetValue(m.Id, out var l))
+            {
+                l = new LocalLoadSet();
+                result[m.Id] = l;
+            }
+
+            return l;
+        }
+
+        foreach (var ul in loadCase.UniformLoads)
+        {
+            var axes = ul.Member.LocalAxes();
+            var q = ToLocal(axes, GlobalPerUnitLength(axes, ul.Direction, ul.Value, ul.Projected));
+            For(ul.Member).AddDistributed(0, ul.Member.Length, q, q, isMoment: false);
+        }
+
+        foreach (var dl in loadCase.DistributedLoads)
+        {
+            var axes = dl.Member.LocalAxes();
+            var q1 = ToLocal(axes, GlobalPerUnitLength(axes, dl.Direction, dl.StartValue, dl.Projected));
+            var q2 = ToLocal(axes, GlobalPerUnitLength(axes, dl.Direction, dl.EndValue, dl.Projected));
+            For(dl.Member).AddDistributed(dl.StartPosition, dl.EndPosition ?? dl.Member.Length, q1, q2, isMoment: false);
+        }
+
+        foreach (var dm in loadCase.DistributedMoments)
+        {
+            var axes = dm.Member.LocalAxes();
+            var m1 = ToLocal(axes, GlobalVector(axes, dm.Direction, dm.StartValue));
+            var m2 = ToLocal(axes, GlobalVector(axes, dm.Direction, dm.EndValue));
+            For(dm.Member).AddDistributed(dm.StartPosition, dm.EndPosition ?? dm.Member.Length, m1, m2, isMoment: true);
+        }
+
+        if (loadCase.IncludeSelfWeight)
+        {
+            foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
+            {
+                var w = m.Material.UnitWeight * m.Section.Area;
+                var q = ToLocal(m.LocalAxes(), new[] { 0.0, 0.0, -w });
+                For(m).AddDistributed(0, m.Length, q, q, isMoment: false);
+            }
+        }
+
+        foreach (var tl in loadCase.TemperatureLoads)
+        {
+            var alpha = tl.Member.Material.ThermalExpansion;
+            var l = For(tl.Member);
+            l.Elongation += alpha * tl.Uniform * tl.Member.Length;
+            l.FreeCurvatureXY -= alpha * tl.GradientY;
+            l.FreeCurvatureXZ -= alpha * tl.GradientZ;
+        }
+
+        foreach (var el in loadCase.Elongations)
+        {
+            For(el.Member).Elongation += el.Value;
+        }
+
+        foreach (var pl in loadCase.PointLoads)
+        {
+            var axes = pl.Member.LocalAxes();
+            For(pl.Member).AddPoint(pl.Position, ToLocal(axes, GlobalVector(axes, pl.Direction, pl.Value)), isMoment: false);
+        }
+
+        foreach (var pm in loadCase.PointMoments)
+        {
+            var axes = pm.Member.LocalAxes();
+            For(pm.Member).AddPoint(pm.Position, ToLocal(axes, GlobalVector(axes, pm.Direction, pm.Value)), isMoment: true);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Resultante das cargas aplicadas, calculada direto das definições das cargas (não usa as matrizes das barras),
+    /// para que a conferência de equilíbrio seja independente do solver.
+    /// </summary>
+    private static Resultant AppliedResultant(StructuralModel model, LoadCase loadCase, double[] ignoredMoment)
+    {
+        var acc = new ResultantAccumulator();
+
+        foreach (var nl in loadCase.NodalLoads)
+        {
+            acc.AddForce(new Vector3(nl.Node.X, nl.Node.Y, nl.Node.Z), new[] { nl.Fx, nl.Fy, nl.Fz });
+            acc.AddMoment(new[] { nl.Mx, nl.My, nl.Mz });
+        }
+
+        // Momentos aplicados em rotações travadas automaticamente não entram na estrutura.
+        acc.AddMoment(new[] { -ignoredMoment[0], -ignoredMoment[1], -ignoredMoment[2] });
+
+        // Trecho com variação linear: parcela uniforme (g1) no meio do trecho mais parcela triangular (g2 − g1) a 2/3.
+        void AddLinear(Member m, double[,] axes, double a, double b, double[] g1, double[] g2)
+        {
+            var len = b - a;
+            acc.AddForce(PointAt(m, axes, a + len / 2), new[] { g1[0] * len, g1[1] * len, g1[2] * len });
+            acc.AddForce(PointAt(m, axes, a + 2 * len / 3),
+                new[] { (g2[0] - g1[0]) * len / 2, (g2[1] - g1[1]) * len / 2, (g2[2] - g1[2]) * len / 2 });
+        }
+
+        foreach (var ul in loadCase.UniformLoads)
+        {
+            var axes = ul.Member.LocalAxes();
+            var g = GlobalPerUnitLength(axes, ul.Direction, ul.Value, ul.Projected);
+            AddLinear(ul.Member, axes, 0, ul.Member.Length, g, g);
+        }
+
+        foreach (var dl in loadCase.DistributedLoads)
+        {
+            var axes = dl.Member.LocalAxes();
+            AddLinear(dl.Member, axes, dl.StartPosition, dl.EndPosition ?? dl.Member.Length,
+                GlobalPerUnitLength(axes, dl.Direction, dl.StartValue, dl.Projected),
+                GlobalPerUnitLength(axes, dl.Direction, dl.EndValue, dl.Projected));
+        }
+
+        foreach (var dm in loadCase.DistributedMoments)
+        {
+            var axes = dm.Member.LocalAxes();
+            var len = (dm.EndPosition ?? dm.Member.Length) - dm.StartPosition;
+            acc.AddMoment(GlobalVector(axes, dm.Direction, (dm.StartValue + dm.EndValue) / 2 * len));
+        }
+
+        if (loadCase.IncludeSelfWeight)
+        {
+            foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
+            {
+                var w = new[] { 0.0, 0.0, -m.Material.UnitWeight * m.Section.Area };
+                AddLinear(m, m.LocalAxes(), 0, m.Length, w, w);
+            }
+        }
+
+        foreach (var pl in loadCase.PointLoads)
+        {
+            var axes = pl.Member.LocalAxes();
+            acc.AddForce(PointAt(pl.Member, axes, pl.Position), GlobalVector(axes, pl.Direction, pl.Value));
+        }
+
+        foreach (var pm in loadCase.PointMoments)
+        {
+            acc.AddMoment(GlobalVector(pm.Member.LocalAxes(), pm.Direction, pm.Value));
+        }
+
+        return acc.ToResultant();
+    }
+
+    private static Vector3 PointAt(Member m, double[,] axes, double x)
+    {
+        var s = m.StartPoint;
+        return new Vector3(s.X + axes[0, 0] * x, s.Y + axes[0, 1] * x, s.Z + axes[0, 2] * x);
+    }
+
+    private static double[] GlobalVector(double[,] axes, LoadDirection direction, double value) => direction switch
+    {
+        LoadDirection.LocalX => new[] { axes[0, 0] * value, axes[0, 1] * value, axes[0, 2] * value },
+        LoadDirection.LocalY => new[] { axes[1, 0] * value, axes[1, 1] * value, axes[1, 2] * value },
+        LoadDirection.LocalZ => new[] { axes[2, 0] * value, axes[2, 1] * value, axes[2, 2] * value },
+        LoadDirection.GlobalX => new[] { value, 0.0, 0.0 },
+        LoadDirection.GlobalY => new[] { 0.0, value, 0.0 },
+        LoadDirection.GlobalZ => new[] { 0.0, 0.0, value },
+        _ => throw new ArgumentOutOfRangeException(nameof(direction)),
+    };
+
+    private static double[] GlobalPerUnitLength(double[,] axes, LoadDirection direction, double value, bool projected)
+    {
+        var g = GlobalVector(axes, direction, value);
+        if (!projected)
+        {
+            return g;
+        }
+
+        // Comprimento projetado no plano perpendicular à carga: L·√(1 − c²), c = cosseno diretor da barra na direção da carga.
+        var component = direction switch
+        {
+            LoadDirection.GlobalX => 0,
+            LoadDirection.GlobalY => 1,
+            LoadDirection.GlobalZ => 2,
+            _ => -1,
+        };
+        if (component < 0)
+        {
+            return g;
+        }
+
+        var c = axes[0, component];
+        var factor = Math.Sqrt(Math.Max(0.0, 1 - c * c));
+        return new[] { g[0] * factor, g[1] * factor, g[2] * factor };
+    }
+
+    private static double[] ToLocal(double[,] axes, double[] g) => new[]
+    {
+        axes[0, 0] * g[0] + axes[0, 1] * g[1] + axes[0, 2] * g[2],
+        axes[1, 0] * g[0] + axes[1, 1] * g[1] + axes[1, 2] * g[2],
+        axes[2, 0] * g[0] + axes[2, 1] * g[1] + axes[2, 2] * g[2],
+    };
+
+    private sealed class ResultantAccumulator
+    {
+        private readonly double[] _r = new double[6];
+
+        public void AddForce(Vector3 at, double[] p)
+        {
+            _r[0] += p[0];
+            _r[1] += p[1];
+            _r[2] += p[2];
+            _r[3] += at.Y * p[2] - at.Z * p[1];
+            _r[4] += at.Z * p[0] - at.X * p[2];
+            _r[5] += at.X * p[1] - at.Y * p[0];
+        }
+
+        public void AddMoment(double[] m)
+        {
+            _r[3] += m[0];
+            _r[4] += m[1];
+            _r[5] += m[2];
+        }
+
+        public Resultant ToResultant() => new(_r[0], _r[1], _r[2], _r[3], _r[4], _r[5]);
+    }
+}

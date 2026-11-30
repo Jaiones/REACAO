@@ -28,11 +28,17 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 ## v0.1 — andamento
 
 - [x] Estrutura do repositório, convenções e testes automáticos
-- [x] Modelo plano de nós e barras, apoios, molas e rótulas
-- [x] Solver linear de pórtico plano e treliça (rigidez direta)
+- [x] Modelo de nós e barras, apoios, molas e rótulas
+- [x] Solver linear pelo método da rigidez direta
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [ ] Pórtico espacial 3D e treliça espacial
+- [x] Modelo único 3D: pórtico e treliça espaciais, com o plano XZ como caso particular (ADR 0004; benchmarks Logan 3.8, 4.5, 5.7 e 5.8)
+- [x] Elemento completo: deformação por cortante (Timoshenko), liberações de força e momento, ligações semirrígidas, trechos rígidos, empenamento impedido por barra
+- [x] Cargas na barra: trapezoidal e parcial, momento concentrado e distribuído
+- [x] Apoios inclinados e recalques
+- [x] Temperatura (uniforme e gradiente) e variação de comprimento imposta
+- [x] Validação externa: 10 casos AFNOR SSLL (manual de verificação do Robot) e 3 problemas de Castillo (Ftool)
+- [ ] Base elástica (Winkler), para os casos AFNOR SSLL15 e SSLL16
 - [ ] Solver esparso
 - [ ] Arquivo .reacao (JSON versionado)
 - [ ] Benchmarks Hibbeler caps. 15 e 16

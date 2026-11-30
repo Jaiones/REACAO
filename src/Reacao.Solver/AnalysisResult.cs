@@ -1,6 +1,6 @@
 using Reacao.Core.Model;
 
-namespace Reacao.Solver.Frame2D;
+namespace Reacao.Solver;
 
 /// <summary>Resultado de uma análise estática linear para um caso de carga.</summary>
 public sealed class AnalysisResult
@@ -8,7 +8,7 @@ public sealed class AnalysisResult
     private readonly IReadOnlyDictionary<int, NodeDisplacement> _displacements;
     private readonly IReadOnlyDictionary<int, SupportReaction> _reactions;
     private readonly IReadOnlyDictionary<int, MemberEndForces> _endForces;
-    private readonly IReadOnlyDictionary<int, LocalMemberLoads> _loads;
+    private readonly IReadOnlyDictionary<int, LocalLoadSet> _loads;
     private readonly StructuralModel _model;
 
     internal AnalysisResult(
@@ -16,7 +16,7 @@ public sealed class AnalysisResult
         IReadOnlyDictionary<int, NodeDisplacement> displacements,
         IReadOnlyDictionary<int, SupportReaction> reactions,
         IReadOnlyDictionary<int, MemberEndForces> endForces,
-        IReadOnlyDictionary<int, LocalMemberLoads> loads,
+        IReadOnlyDictionary<int, LocalLoadSet> loads,
         StructuralModel model,
         EquilibriumCheck equilibrium,
         IReadOnlyList<string> notes)
@@ -33,7 +33,7 @@ public sealed class AnalysisResult
 
     public string LoadCaseName { get; }
 
-    /// <summary>Conferência Σ cargas + Σ reações = 0.</summary>
+    /// <summary>Conferência Σ cargas + Σ reações = 0 (forças e momentos em torno da origem).</summary>
     public EquilibriumCheck Equilibrium { get; }
 
     /// <summary>Avisos do modelo e observações do cálculo.</summary>
@@ -50,9 +50,9 @@ public sealed class AnalysisResult
     public MemberEndForces MemberEnd(int memberId) => _endForces[memberId];
 
     /// <summary>
-    /// Esforços internos N, V e M a uma distância <paramref name="x"/> do nó inicial
-    /// (convenção de engenharia, ver <see cref="InternalForces"/>).
-    /// Calculados pelo equilíbrio do trecho entre o nó inicial e a seção.
+    /// Esforços internos a uma distância <paramref name="x"/> da extremidade inicial da barra
+    /// (convenção em <see cref="InternalForces"/>), pelo equilíbrio do trecho entre a extremidade inicial e a seção.
+    /// Numa seção com carga ou momento concentrado, devolve o valor imediatamente antes da carga.
     /// </summary>
     public InternalForces InternalForcesAt(int memberId, double x)
     {
@@ -63,28 +63,18 @@ public sealed class AnalysisResult
         }
 
         var e = _endForces[memberId];
-        var loads = _loads.TryGetValue(memberId, out var l) ? l : null;
-        var qx = loads?.Qx ?? 0;
-        var qy = loads?.Qy ?? 0;
+        var b = _loads.TryGetValue(memberId, out var loads) ? loads.Before(x) : new double[6];
 
-        var n = -e.Ni - qx * x;
-        var v = e.Vi + qy * x;
-        var mo = -e.Mi + e.Vi * x + qy * x * x / 2;
+        // Resultante de tudo que atua à esquerda da seção, com momentos em relação à seção:
+        // (−x, 0, 0) × F_I = (0, x·Fz, −x·Fy).
+        var fx = e.FxI + b[0];
+        var fy = e.FyI + b[1];
+        var fz = e.FzI + b[2];
+        var mx = e.MxI + b[3];
+        var my = e.MyI + x * e.FzI + b[4];
+        var mz = e.MzI - x * e.FyI + b[5];
 
-        if (loads is not null)
-        {
-            foreach (var (a, px, py) in loads.PointLoads)
-            {
-                if (a < x)
-                {
-                    n -= px;
-                    v += py;
-                    mo += py * (x - a);
-                }
-            }
-        }
-
-        return new InternalForces(x, n, v, mo);
+        return new InternalForces(x, -fx, fy, fz, -mx, my, -mz);
     }
 
     /// <summary>Diagrama com <paramref name="divisions"/> + 1 seções igualmente espaçadas.</summary>

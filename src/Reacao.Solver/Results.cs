@@ -1,29 +1,41 @@
 namespace Reacao.Solver;
 
-/// <summary>Deslocamentos de um nó (eixos globais; rotação anti-horária positiva, em radianos).</summary>
-public sealed record NodeDisplacement(int NodeId, double Ux, double Uy, double Rz);
+/// <summary>Deslocamentos e rotações de um nó (eixos globais; rotações pela regra da mão direita, em radianos).</summary>
+public sealed record NodeDisplacement(int NodeId, double Ux, double Uy, double Uz, double Rx, double Ry, double Rz);
 
 /// <summary>
-/// Reação de apoio (força que o apoio exerce sobre a estrutura, eixos globais).
+/// Reação de apoio (forças e momentos que o apoio exerce sobre a estrutura, eixos globais).
 /// Inclui a força das molas.
 /// </summary>
-public sealed record SupportReaction(int NodeId, double Fx, double Fy, double Mz);
+public sealed record SupportReaction(int NodeId, double Fx, double Fy, double Fz, double Mx, double My, double Mz);
 
 /// <summary>
-/// Esforços nas extremidades da barra, no sistema local, na convenção do método da rigidez
-/// (forças no sentido dos eixos locais e momentos anti-horários positivos, atuando sobre a barra).
+/// Esforços nas extremidades da barra deformável, no sistema local, na convenção do método da rigidez:
+/// forças e momentos positivos no sentido dos eixos locais (mão direita), atuando sobre a barra.
+/// I = extremidade inicial, J = extremidade final. Com trechos rígidos, são os esforços no fim do trecho rígido,
+/// não no nó.
 /// </summary>
-public sealed record MemberEndForces(int MemberId, double Ni, double Vi, double Mi, double Nj, double Vj, double Mj);
+public sealed record MemberEndForces(
+    int MemberId,
+    double FxI, double FyI, double FzI, double MxI, double MyI, double MzI,
+    double FxJ, double FyJ, double FzJ, double MxJ, double MyJ, double MzJ);
 
 /// <summary>
-/// Esforços internos numa seção da barra, na convenção de engenharia (Martha, apêndice A):
-/// normal positivo = tração; momento positivo = traciona a face do lado −y local
-/// (em viga horizontal da esquerda para a direita: tração embaixo).
+/// Esforços internos numa seção da barra, obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção
+/// (convenção de engenharia, Martha, apêndice A, estendida ao espaço).
+/// <list type="bullet">
+/// <item>N: normal, positivo = tração.</item>
+/// <item>Vy, Vz: cortantes nas direções locais y e z (resultante das forças à esquerda da seção).</item>
+/// <item>T: torção, positiva quando o momento na face de normal +x aponta para +x.</item>
+/// <item>My: fletor em torno de y, positivo quando traciona a face do lado −z local.</item>
+/// <item>Mz: fletor em torno de z, positivo quando traciona a face do lado −y local.</item>
+/// </list>
+/// Numa viga horizontal sem giro de seção, z local aponta para cima: My positivo traciona a face de baixo.
 /// </summary>
-public sealed record InternalForces(double X, double N, double V, double M);
+public sealed record InternalForces(double X, double N, double Vy, double Vz, double T, double My, double Mz);
 
-/// <summary>Resultante de forças e momento em torno da origem global.</summary>
-public sealed record Resultant(double Fx, double Fy, double Mz);
+/// <summary>Resultante de forças e de momentos em torno da origem global.</summary>
+public sealed record Resultant(double Fx, double Fy, double Fz, double Mx, double My, double Mz);
 
 /// <summary>
 /// Conferência de equilíbrio global: cargas aplicadas mais reações devem somar zero.
@@ -33,15 +45,23 @@ public sealed record EquilibriumCheck(Resultant AppliedLoads, Resultant Reaction
     public Resultant Residual => new(
         AppliedLoads.Fx + Reactions.Fx,
         AppliedLoads.Fy + Reactions.Fy,
+        AppliedLoads.Fz + Reactions.Fz,
+        AppliedLoads.Mx + Reactions.Mx,
+        AppliedLoads.My + Reactions.My,
         AppliedLoads.Mz + Reactions.Mz);
 
-    /// <summary>Verdadeiro quando o resíduo é desprezível frente às cargas aplicadas.</summary>
+    /// <summary>
+    /// Verdadeiro quando o resíduo é desprezível frente às cargas aplicadas e às reações
+    /// (num caso só de recalques, a escala vem das reações).
+    /// </summary>
     public bool IsSatisfied(double relativeTolerance = 1e-8)
     {
-        var scaleF = Math.Max(1.0, Math.Max(Math.Abs(AppliedLoads.Fx), Math.Abs(AppliedLoads.Fy)));
-        var scaleM = Math.Max(1.0, Math.Abs(AppliedLoads.Mz));
-        return Math.Abs(Residual.Fx) <= relativeTolerance * scaleF
-            && Math.Abs(Residual.Fy) <= relativeTolerance * scaleF
-            && Math.Abs(Residual.Mz) <= relativeTolerance * Math.Max(scaleM, scaleF);
+        static double MaxF(Resultant r) => Math.Max(Math.Abs(r.Fx), Math.Max(Math.Abs(r.Fy), Math.Abs(r.Fz)));
+        static double MaxM(Resultant r) => Math.Max(Math.Abs(r.Mx), Math.Max(Math.Abs(r.My), Math.Abs(r.Mz)));
+
+        var scaleF = Math.Max(1.0, Math.Max(MaxF(AppliedLoads), MaxF(Reactions)));
+        var scaleM = Math.Max(scaleF, Math.Max(MaxM(AppliedLoads), MaxM(Reactions)));
+        var r = Residual;
+        return MaxF(r) <= relativeTolerance * scaleF && MaxM(r) <= relativeTolerance * scaleM;
     }
 }

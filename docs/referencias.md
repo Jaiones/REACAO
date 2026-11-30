@@ -8,11 +8,32 @@ Os livros e as normas **não ficam neste repositório** (ele é público e o mat
 
 | Obra | Capítulos mais usados | Módulo |
 | --- | --- | --- |
-| MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio. | 3 (idealização de barras), 4 (rigidez local e engastamento perfeito), 6 (método dos deslocamentos), 7 (articulações), apêndice A (sinais) | Motores de cálculo |
+| MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio. | 2.5 (recalques), 3 (idealização de barras, cortante e torção), 4 (PFV, rigidez local e engastamento perfeito, Figura 4.45), 6 (método dos deslocamentos), 7 (articulações), apêndice A (sinais) | Motores de cálculo |
+| LOGAN, D. L. *A First Course in the Finite Element Method*. 4ª ed. Thomson, 2007. | 3.7 (treliça espacial), 3.9 e 5.3 (apoios inclinados), 4.1 (viga de Timoshenko, eq. 4.1.15o, Exemplo 4.5), 4.6 (rótula), 5.4 (grelha), 5.5 (barra no espaço: rigidez 12×12, cossenos diretores, Exemplos 5.7 e 5.8) | Motores, benchmarks |
+| COOK, R. D. et al. *Concepts and Applications of Finite Element Analysis*. Wiley. | A indexar: o PDF do acervo é digitalizado, sem texto pesquisável | Motores (ainda não consultado) |
 | HIBBELER, R. C. *Análise das Estruturas*. 8ª ed. Pearson. | 14 (treliças pela rigidez), 15 (vigas), 16 (pórtico plano), 13 (seção variável) | Motores, benchmarks |
 | GERE, J. M. *Mecânica dos Materiais*. Thomson. | 9 (deflexões), 10 (hiperestáticas), 11 (colunas), 12 (propriedades de seções) | Benchmarks, seções |
 | TIMOSHENKO, S.; GOODIER, J. N. *Teoria da Elasticidade*. 3ª ed. | 2, 3, 7, 8 | Cascas e túnel (futuro) |
 | SILVA CASTILLO, C. *Eficacia del Software Educativo en el Análisis Estructural Clásico*. UNP, 2017. | 10 problemas resolvidos à mão e no Ftool | Benchmarks |
+
+### Validação
+
+| Obra | Uso | Módulo |
+| --- | --- | --- |
+| AUTODESK. *Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks*. 2025. | Casos SSLL01 a SSLL16 (barras, estática linear), p. 6–24, com os valores de referência da AFNOR | Benchmarks |
+| AFNOR. *Guide de validation des progiciels de calcul de structures*. 1990. | Enunciado original dos casos SSLL | Benchmarks (não está no acervo) |
+
+### Situação dos PDFs do acervo
+
+- Com texto pesquisável: Logan, Martha, Castillo, manual de verificação do Robot.
+- Digitalizados, sem texto (dependem de OCR): Cook, Hibbeler (*Análise das Estruturas*).
+
+### Fontes citadas que ainda não estão no acervo
+
+| Obra | Uso | Situação |
+| --- | --- | --- |
+| TIMOSHENKO, S.; GERE, J. M. *Theory of Elastic Stability*. McGraw-Hill. | Torção não uniforme (empenamento impedido) | Fórmula deduzida no código e conferida por limites; falta conferir capítulo e página |
+| VLASOV, V. Z. *Thin-Walled Elastic Beams*. | Torção não uniforme | Idem |
 
 ## Aço
 

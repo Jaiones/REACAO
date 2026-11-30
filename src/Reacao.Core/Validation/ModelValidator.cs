@@ -23,8 +23,12 @@ public static class ModelValidator
     /// <summary>Tolerância geométrica para nós coincidentes e barras de comprimento nulo.</summary>
     public const double GeometricTolerance = 1e-9;
 
+    private static readonly string[] ForceNames = { "normal", "cortante em y", "cortante em z", "torção" };
+
     public static IReadOnlyList<ModelIssue> Validate(StructuralModel model)
     {
+        const double tol = GeometricTolerance;
+        var plane = model.Space == ModelSpace.PlaneXZ;
         var issues = new List<ModelIssue>();
 
         if (model.Members.Count == 0)
@@ -40,10 +44,17 @@ public static class ModelValidator
         var nodes = model.Nodes.ToList();
         for (var i = 0; i < nodes.Count; i++)
         {
+            if (plane && Math.Abs(nodes[i].Y) > tol)
+            {
+                issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
+                    $"O nó {nodes[i].Id} está fora do plano XZ (Y ≠ 0) num modelo plano."));
+            }
+
             for (var j = i + 1; j < nodes.Count; j++)
             {
-                if (Math.Abs(nodes[i].X - nodes[j].X) < GeometricTolerance &&
-                    Math.Abs(nodes[i].Y - nodes[j].Y) < GeometricTolerance)
+                if (Math.Abs(nodes[i].X - nodes[j].X) < tol &&
+                    Math.Abs(nodes[i].Y - nodes[j].Y) < tol &&
+                    Math.Abs(nodes[i].Z - nodes[j].Z) < tol)
                 {
                     issues.Add(new(IssueSeverity.Error, "NOS_COINCIDENTES",
                         $"Os nós {nodes[i].Id} e {nodes[j].Id} estão na mesma posição."));
@@ -57,23 +68,7 @@ public static class ModelValidator
         {
             connected.Add(m.Start.Id);
             connected.Add(m.End.Id);
-
-            if (m.Length < GeometricTolerance)
-            {
-                issues.Add(new(IssueSeverity.Error, "BARRA_COMPRIMENTO_NULO", $"A barra {m.Id} tem comprimento nulo."));
-            }
-
-            if (m.Section.Area <= 0 || m.Material.ElasticModulus <= 0)
-            {
-                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                    $"A barra {m.Id} precisa de área e módulo de elasticidade positivos."));
-            }
-
-            if (m.Behavior == MemberBehavior.Frame && !(m.IsMomentFreeAtStart && m.IsMomentFreeAtEnd) && m.Section.Inertia <= 0)
-            {
-                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                    $"A barra de pórtico {m.Id} precisa de momento de inércia positivo."));
-            }
+            ValidateMember(m, plane, issues);
 
             var key = m.Start.Id < m.End.Id ? (m.Start.Id, m.End.Id) : (m.End.Id, m.Start.Id);
             if (!memberKeys.Add(key))
@@ -88,6 +83,142 @@ public static class ModelValidator
             issues.Add(new(IssueSeverity.Warning, "NO_SOLTO", $"O nó {n.Id} não está ligado a nenhuma barra."));
         }
 
+        foreach (var s in model.Supports)
+        {
+            ValidateSupport(s, plane, issues);
+        }
+
         return issues;
+    }
+
+    private static void ValidateMember(Member m, bool plane, List<ModelIssue> issues)
+    {
+        const double tol = GeometricTolerance;
+        var frame = m.Behavior == MemberBehavior.Frame;
+        var s = m.Section;
+        var a = m.ConnectionAtStart.Stiffnesses;
+        var b = m.ConnectionAtEnd.Stiffnesses;
+
+        if (m.Length < tol)
+        {
+            issues.Add(new(IssueSeverity.Error, "BARRA_COMPRIMENTO_NULO", $"A barra {m.Id} tem comprimento nulo."));
+        }
+
+        if (s.Area <= 0 || m.Material.ElasticModulus <= 0)
+        {
+            issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                $"A barra {m.Id} precisa de área e módulo de elasticidade positivos."));
+        }
+
+        if (a.Concat(b).Any(k => k < 0 || double.IsNaN(k)))
+        {
+            issues.Add(new(IssueSeverity.Error, "LIGACAO_INVALIDA",
+                $"A barra {m.Id} tem rigidez de ligação negativa ou indefinida."));
+        }
+
+        if (plane)
+        {
+            if (m.RollAngle != 0.0)
+            {
+                issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
+                    $"A barra {m.Id} tem giro de seção, que não cabe num modelo plano."));
+            }
+
+            if (Math.Abs(m.OffsetAtStart.Y) > tol || Math.Abs(m.OffsetAtEnd.Y) > tol)
+            {
+                issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
+                    $"A barra {m.Id} tem trecho rígido fora do plano XZ num modelo plano."));
+            }
+        }
+
+        // Um esforço liberado nas duas pontas deixa a barra solta nessa direção.
+        var lastForce = frame ? 3 : 2;
+        for (var c = 0; c <= lastForce; c++)
+        {
+            if (a[c] == 0 && b[c] == 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "LIBERACAO_NAS_DUAS_PONTAS",
+                    $"A barra {m.Id} tem {ForceNames[c]} liberado(a) nas duas extremidades e ficaria solta nessa direção. Libere em uma só."));
+            }
+        }
+
+        if (frame)
+        {
+            var bendingYFree = a[4] == 0 && b[4] == 0;
+            var bendingZFree = a[5] == 0 && b[5] == 0;
+            var torsionFree = a[3] == 0 || b[3] == 0;
+            var needsG = false;
+
+            if (!bendingYFree && s.InertiaY <= 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                    $"A barra de pórtico {m.Id} precisa de momento de inércia Iy positivo."));
+            }
+
+            // No modelo plano não há flexão fora do plano nem torção: Iz, J e G não são exigidos.
+            if (!plane)
+            {
+                if (!bendingZFree && s.InertiaZ <= 0)
+                {
+                    issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                        $"A barra de pórtico {m.Id} precisa de momento de inércia Iz positivo."));
+                }
+
+                if (!torsionFree && (s.TorsionConstant <= 0 || m.Material.ShearModulus <= 0))
+                {
+                    issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                        $"A barra de pórtico {m.Id} precisa de constante de torção J e módulo transversal G positivos."));
+                }
+
+                if (m.WarpingRestraint != WarpingRestraint.None && !torsionFree && s.WarpingConstant <= 0)
+                {
+                    issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                        $"A barra {m.Id} declara empenamento impedido, mas a seção não tem constante de empenamento Cw."));
+                }
+            }
+
+            if (s.ShearAreaY < 0 || s.ShearAreaZ < 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                    $"A barra {m.Id} tem área de cisalhamento negativa."));
+            }
+
+            needsG |= s.ShearAreaZ > 0 || (!plane && s.ShearAreaY > 0);
+            if (needsG && m.Material.ShearModulus <= 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
+                    $"A barra {m.Id} usa área de cisalhamento (viga de Timoshenko) e precisa do módulo transversal G."));
+            }
+        }
+    }
+
+    private static void ValidateSupport(Support s, bool plane, List<ModelIssue> issues)
+    {
+        if (s.Axes is null)
+        {
+            return;
+        }
+
+        var r = s.Axes;
+        var ok = r.GetLength(0) == 3 && r.GetLength(1) == 3;
+        for (var i = 0; ok && i < 3; i++)
+        {
+            for (var j = i; j < 3; j++)
+            {
+                var dot = r[i, 0] * r[j, 0] + r[i, 1] * r[j, 1] + r[i, 2] * r[j, 2];
+                ok &= Math.Abs(dot - (i == j ? 1.0 : 0.0)) < 1e-9;
+            }
+        }
+
+        if (!ok)
+        {
+            issues.Add(new(IssueSeverity.Error, "EIXOS_DE_APOIO_INVALIDOS",
+                $"Os eixos do apoio do nó {s.Node.Id} precisam formar uma matriz 3×3 ortonormal."));
+        }
+        else if (plane && (Math.Abs(r[1, 1]) < 1 - 1e-9))
+        {
+            issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
+                $"No modelo plano, o apoio inclinado do nó {s.Node.Id} precisa manter o eixo y' igual ao Y global."));
+        }
     }
 }

@@ -2,23 +2,115 @@
 
 Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte.
 
+## Exemplos de livro
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Treliça plana de dois membros | Hibbeler, 8ª ed., Exemplo 14.3, p. 414–415 | Deslocamentos, esforços nas barras, reações |
+| Eixos locais de barra no espaço | Logan, 4ª ed., Exemplo 5.7, p. 259–260 | Cossenos diretores de x, y e z locais |
+| Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
+| Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
+| Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
+
+## Casos de validação da AFNOR (série SSLL)
+
+Fonte: AFNOR, *Guide de validation des progiciels de calcul de structures* (1990), com os valores de referência reproduzidos no *Autodesk Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks* (2025), p. 6–20. São os mesmos casos com que o Robot é validado.
+
+| Caso | Estrutura | O que confere | Resultado |
+| --- | --- | --- | --- |
+| SSLL01 | Viga biengastada com carga uniforme, forças axiais, força e momento concentrados | Cortante, momento, flecha, reação horizontal | Igual à referência |
+| SSLL02 | Viga de Timoshenko biapoiada | Flecha com deformação por cortante | Igual à referência |
+| SSLL03 | Viga com apoio elástico no meio | Momento, flecha, reação da mola | Igual à referência |
+| SSLL05 | Duas vigas unidas por ligação rígida | Flecha, reações e momentos (com trecho rígido) | Dentro de 0,01% |
+| SSLL06 | Arco de quarto de círculo engastado | Dois deslocamentos e a rotação da ponta | Dentro de 0,05% (poligonal de 90 barras) |
+| SSLL07 | Arco com carga fora do plano | Deslocamento, torção e flexão | Dentro de 0,05% |
+| SSLL08 | Arco semicircular biapoiado | Rotações nos apoios, flecha, deslocamento do apoio móvel | Dentro de 0,05% (poligonal de 180 barras) |
+| SSLL09 | Treliça de duas barras | Flecha e esforços | Igual à referência |
+| SSLL11 | Treliça de quatro barras | Quatro deslocamentos | Igual ao Robot; 0,008% da AFNOR num valor, como o próprio manual registra |
+| SSLL14 | Pórtico de duas águas rotulado nos pés | Reações e flecha da cumeeira | Igual à referência |
+
+Casos da série que ainda não rodam:
+
+| Caso | Motivo |
+| --- | --- |
+| SSLL04, SSLL10, SSLL12, SSLL13 | O manual só traz a figura, sem seções e cargas completas. Falta o enunciado original da AFNOR |
+| SSLL15, SSLL16 | Viga sobre base elástica (Winkler): recurso que o Reação ainda não tem |
+
+Em SSLL06, SSLL09, SSLL11 e SSLL14 parte dos dados (seções, módulo, valor exato das cargas) vem do enunciado da AFNOR e não aparece no manual; cada teste indica quais. Esses dados reproduzem todos os valores de referência do caso.
+
+## Problemas de Castillo (2017), conferidos no Ftool
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Viga contínua de três vãos | Castillo, Problema 04, p. 124–126 (Pytel e Singer, Prob. 812) | M2 = −7560/17 e M3 = −10365/17 N·m, exatos |
+| Viga contínua biengastada | Castillo, Problema 09, p. 158–163 (Pytel e Singer, Prob. 873) | 1200, 5600 e 9200 N·m, exatos |
+| Pórtico indeslocável | Castillo, Problema 10, p. 164–167 (Hibbeler, Exemplo 12.5) | Momentos dentro de 0,05% do Ftool e de 0,5% da distribuição de momentos |
+
+## Modelo plano (plano XZ)
+
 | Teste | Fonte | O que confere |
 | --- | --- | --- |
 | Viga em balanço com carga na ponta | Gere, cap. 9 | Flecha PL³/3EI, rotação, reação, momento no engaste |
 | Viga biapoiada com carga uniforme | Gere, cap. 9 | Reações, M = wL²/8, cortante, rotação no apoio |
 | Flecha no meio do vão | Gere, cap. 9 | 5wL⁴/384EI com nó intermediário |
-| Viga biengastada com carga uniforme | Martha, cap. 4.4.3 | Momentos wL²/12 e wL²/24 |
+| Viga biengastada com carga uniforme | Martha, seção 4.4.4 | Momentos wL²/12 e wL²/24 |
 | Viga engastada e apoiada | Gere, cap. 10 | Reação 3wL/8, momento wL²/8, máximo 9wL²/128 |
-| Carga concentrada em viga biengastada | Martha, cap. 4.4.3 | Momentos Pab²/L² e Pa²b/L² |
-| Treliça de dois membros | Hibbeler, 8ª ed., Exemplo 14.3, p. 414–415 | Deslocamentos, esforços nas barras, reações |
+| Carga concentrada em viga biengastada | Martha, seção 4.4.4 | Momentos Pab²/L² e Pa²b/L² |
 | Viga Gerber (rótula interna) | Estática | Momento nulo na rótula, reações |
 | Barra axial com mola | Solução fechada | u = P/(EA/L + k) |
 | Pórtico com carga lateral | Equilíbrio | Soma das cortantes, antissimetria |
 | Peso próprio e carga projetada | Estática | Resultantes e reações |
-| Mecanismo e nós coincidentes | Verificação do modelo | Erros detectados antes ou durante o cálculo |
+| Plano contra espacial | O mesmo pórtico nos dois espaços | Deslocamentos e N, V, M iguais |
+| Mecanismo, nós coincidentes, nó e carga fora do plano | Verificação do modelo | Erros detectados antes ou durante o cálculo |
+
+## Modelo espacial
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Balanço com carga na ponta, nos dois planos | Gere, cap. 9 | PL³/3EI com Iy e com Iz, rotações, sinais de My e Mz |
+| Torção e tração no balanço | Gere, caps. 2 e 3 | φ = TL/GJ e δ = PL/EA |
+| Giro da seção de 90° e de 30° | Gere, cap. 9, superposição | Troca de inércia e flexão oblíqua |
+| Pilar vertical | Logan, eq. 5.5.15 | Eixos locais do caso especial e inércia usada |
+| Balanço em L fora do plano | Gere, caps. 3 e 9, superposição | Flexão dos dois trechos mais torção do primeiro |
+| Viga biengastada ao longo de Y | Martha, seção 4.4.4 | qL²/12 e qL²/24 no plano x–z local |
+| Viga engastada e rotulada, inclinada em planta | Gere, cap. 10 | 3qL/8, 9qL²/128 e travamento de rotações inclinadas |
+| Pórtico espacial com todos os recursos | Estática | Equilíbrio global e estática de cada barra, com trecho rígido, ligação semirrígida, apoio inclinado, recalque e todas as cargas |
+| Grelha em T, com e sem torção | Estática | Torção de compatibilidade e liberação de torção |
+| Peso próprio e carga projetada no espaço | Estática | Resultantes |
+| Viga que gira livre no próprio eixo | Verificação do modelo | Mecanismo detectado |
+
+## Recursos da barra e dos apoios
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Timoshenko em balanço | Timoshenko e Gere; Martha, eq. 4.15 | PL³/3EI + PL/(G·As) |
+| Carga na barra × nó sob a carga | Consistência interna, com e sem cortante | Engastamento perfeito pelo PFV |
+| Carga triangular em viga biengastada | Martha, Figura 4.45 | qL²/30, qL²/20, 3qL/20, 7qL/20 |
+| Carga triangular em viga biapoiada | Gere, cap. 4 | qL/6, qL/3, qL²/(9√3) em L/√3 |
+| Carga uniforme parcial | Estática | Reações e momentos |
+| Momento concentrado em viga biengastada | Martha, Figura 4.45 | M·b(2a − b)/L², M·a(2b − a)/L², 6Mab/L³ |
+| Momento distribuído em viga biapoiada | Estática | Momento fletor nulo, cortante constante |
+| Torque distribuído em balanço | Gere, cap. 3 | t·L²/2GJ |
+| Normal liberada numa ponta | Estática | Toda a carga axial na outra ponta |
+| Cortante liberado numa ponta | Gere, cap. 10, por simetria | −qL²/3 e +qL²/6 |
+| Ligação semirrígida nas duas pontas | Pfeil, seção 1.9.3 (conceito); solução fechada | (qL²/12)/(1 + 2EI/kL) e os limites rígido e rotulado |
+| Liberações instáveis | Verificação do modelo | Barra solta recusada |
+| Trecho rígido com braço vertical | Cinemática de corpo rígido | PL/EA + Ph²L/EI e −PhL²/2EI |
+| Trechos rígidos nos pilares | Martha, seção 4.4.4, no vão livre | q·l₀²/12 e momento no eixo do pilar |
+| Empenamento impedido | Vlasov; Timoshenko e Gere | Giro com uma e com duas pontas impedidas |
+| Empenamento dominante | Limite analítico | Rigidez 12·E·Cw/L³ |
+| Apoio móvel inclinado | Logan, seções 3.9 e 5.3; estática | Reação normal ao plano, deslocamento ao longo do plano |
+| Recalque em viga hiperestática | Martha, seções 2.5 e 4.4.2 | 6EIρ/L², 12EIρ/L³, 3EIρ/L², 3EIρ/L³ |
+| Recalque em viga isostática | Martha, seção 2.5 | Movimento de corpo rígido, sem esforços |
+| Temperatura uniforme | Martha, seção 4.3.1.2 | N = −EAαΔT na barra impedida; alongamento livre αΔT·L |
+| Gradiente de temperatura | Martha, seção 4.3.1.2; Gere, cap. 9 | αgL²/8, αgL²/2 e momento EIαg na viga biengastada |
+| Encurtamento imposto | Solução fechada | N = EAδ/L |
 
 ## Próximos benchmarks
 
-- Hibbeler, cap. 15 (vigas) e cap. 16 (pórtico plano) pelo método da rigidez.
+- Logan, Exemplos 5.5 e 5.6 (grelhas) e Exemplo 3.9 (treliça espacial em SI).
 - Martha, cap. 6 (exemplos de viga contínua e pórticos simples).
-- Silva Castillo (2017), 10 problemas comparados com o Ftool.
+- Silva Castillo (2017): faltam os problemas 1 a 3 e 5 a 8 (os de linha de influência não se aplicam ainda).
+- Hibbeler: o PDF do acervo é digitalizado, sem texto; os exemplos dos caps. 15 e 16 dependem de OCR.
+- AFNOR SSLL04, 10, 12 e 13, quando o enunciado original estiver no acervo.
+- Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.

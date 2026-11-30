@@ -1,6 +1,6 @@
 # ADR 0003 — Solver da v0.1: pórtico plano, rigidez direta, Cholesky denso
 
-- **Situação:** aceita
+- **Situação:** substituída em parte pela ADR 0004 (modelo único 3D); continuam valendo rigidez direta, Cholesky denso, detecção de mecanismos e conferência de equilíbrio
 - **Data:** 30/11/2026
 
 ## Decisão

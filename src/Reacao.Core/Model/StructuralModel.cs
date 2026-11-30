@@ -2,8 +2,22 @@ using Reacao.Core.Validation;
 
 namespace Reacao.Core.Model;
 
+/// <summary>Espaço de trabalho do modelo.</summary>
+public enum ModelSpace
+{
+    /// <summary>Modelo espacial completo: seis graus de liberdade por nó.</summary>
+    Space,
+
+    /// <summary>
+    /// Modelo plano no plano XZ (Y = 0): caso particular do modelo espacial em que Uy, Rx e Rz ficam
+    /// impedidos em todos os nós. Restam Ux, Uz e Ry.
+    /// </summary>
+    PlaneXZ,
+}
+
 /// <summary>
-/// Modelo estrutural plano: nós, barras, apoios e casos de carga.
+/// Modelo estrutural de barras: nós, barras, apoios e casos de carga. O modelo é sempre espacial;
+/// pórtico plano e treliça plana são o caso particular <see cref="ModelSpace.PlaneXZ"/>.
 /// </summary>
 public sealed class StructuralModel
 {
@@ -12,22 +26,35 @@ public sealed class StructuralModel
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
 
+    public StructuralModel(ModelSpace space = ModelSpace.Space)
+    {
+        Space = space;
+    }
+
+    public ModelSpace Space { get; }
+
+    /// <summary>Cria um modelo plano no plano XZ.</summary>
+    public static StructuralModel Plane() => new(ModelSpace.PlaneXZ);
+
     public IReadOnlyCollection<Node> Nodes => _nodes.Values;
     public IReadOnlyCollection<Member> Members => _members.Values;
     public IReadOnlyCollection<Support> Supports => _supports.Values;
     public IReadOnlyList<LoadCase> LoadCases => _loadCases;
 
-    public Node AddNode(int id, double x, double y)
+    public Node AddNode(int id, double x, double y, double z)
     {
         if (_nodes.ContainsKey(id))
         {
             throw new ArgumentException($"Já existe um nó com id {id}.", nameof(id));
         }
 
-        var node = new Node(id, x, y);
+        var node = new Node(id, x, y, z);
         _nodes.Add(id, node);
         return node;
     }
+
+    /// <summary>Adiciona um nó no plano XZ (Y = 0): <paramref name="x"/> horizontal e <paramref name="z"/> vertical.</summary>
+    public Node AddPlaneNode(int id, double x, double z) => AddNode(id, x, 0.0, z);
 
     public Member AddMember(Member member)
     {

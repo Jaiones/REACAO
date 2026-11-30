@@ -10,13 +10,15 @@ Software aberto de análise estrutural, inspirado no conceito do Autodesk React 
 
 Versão **v0.1 (Núcleo)** em construção. Já funciona:
 
-- Modelo plano de nós e barras (pórtico e treliça), com rótulas nas extremidades das barras.
-- Apoios fixos e elásticos (molas) em Ux, Uy e Rz.
-- Cargas nodais, distribuídas uniformes (locais, globais ou projetadas), concentradas na barra e peso próprio.
+- Modelo único 3D de nós e barras (pórtico e treliça espaciais); o modelo plano é o caso particular no plano XZ.
+- Barra com torção, giro da seção, deformação por cortante (Timoshenko), trechos rígidos, liberações de força e momento, ligações semirrígidas e empenamento impedido.
+- Apoios fixos, elásticos (molas) e inclinados; recalques.
+- Cargas nodais; na barra: uniformes, trapezoidais e parciais (locais, globais ou projetadas), concentradas, momentos concentrados e distribuídos; temperatura e falta de ajuste; peso próprio.
 - Análise estática linear pelo método da rigidez direta.
-- Deslocamentos, reações, esforços de extremidade e diagramas N, V e M.
-- Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos) e detecção de mecanismos.
+- Deslocamentos, reações, esforços de extremidade e diagramas N, Vy, Vz, T, My e Mz.
+- Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
+- Validado contra 10 casos da série SSLL da AFNOR (os do manual de verificação do Robot), exemplos de Logan e Hibbeler e problemas conferidos no Ftool.
 
 O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
 
@@ -24,7 +26,7 @@ O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
 
 ```
 src/Reacao.Core      Modelo estrutural e verificação do modelo
-src/Reacao.Solver    Motores de cálculo (v0.1: pórtico plano linear)
+src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de barras, modelo único 3D)
 tests/               Testes automáticos e benchmarks de livros
 docs/                Convenções, decisões (ADRs) e roteiro
 ```
@@ -59,7 +61,7 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
-**Status:** v0.1 (Core) under construction: plane frame/truss model, end releases, fixed and spring supports, nodal, distributed, point and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/V/M diagrams, model checks, mechanism detection and global equilibrium check.
+**Status:** v0.1 (Core) under construction: single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check.
 
 **Build:** `dotnet build` and `dotnet test` (.NET 8 SDK).
 

@@ -1,21 +1,23 @@
 namespace Reacao.Core.Model;
 
 /// <summary>
-/// Nó do modelo plano. Coordenadas no sistema global: X horizontal (para a direita),
-/// Y vertical (para cima). Graus de liberdade: Ux, Uy e Rz (anti-horário positivo).
+/// Nó do modelo. Sistema global dextrogiro: X e Y horizontais, Z vertical (para cima).
+/// Graus de liberdade: Ux, Uy, Uz, Rx, Ry, Rz (rotações pela regra da mão direita, em radianos).
 /// </summary>
 public sealed class Node
 {
-    public Node(int id, double x, double y)
+    public Node(int id, double x, double y, double z)
     {
         Id = id;
         X = x;
         Y = y;
+        Z = z;
     }
 
     public int Id { get; }
     public double X { get; }
     public double Y { get; }
+    public double Z { get; }
 
-    public override string ToString() => $"N{Id} ({X}; {Y})";
+    public override string ToString() => $"N{Id} ({X}; {Y}; {Z})";
 }

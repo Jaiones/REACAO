@@ -1,41 +1,85 @@
 # Convenções do Reação
 
-Estas convenções valem para todo o código. Elas seguem o livro *Métodos Básicos da Análise de Estruturas* (Luiz Fernando Martha, PUC-Rio), o mesmo autor do Ftool e do LESM.
+Estas convenções valem para todo o código. Sinais e nomenclatura seguem *Métodos Básicos da Análise de Estruturas* (Luiz Fernando Martha, PUC-Rio); o elemento espacial segue Logan, *A First Course in the Finite Element Method*, 4ª ed., seção 5.5. Decisão registrada na ADR 0004.
 
 ## Unidades
 
 - O núcleo de cálculo **não converte unidades**. Use um sistema consistente.
-- Padrão do projeto e dos testes: **kN e m** (E em kN/m², I em m⁴, γ em kN/m³, momentos em kN·m).
+- Padrão do projeto e dos testes: **kN e m** (E e G em kN/m², I e J em m⁴, Cw em m⁶, γ em kN/m³, momentos em kN·m).
 - A conversão para unidades de exibição será responsabilidade da interface (v0.2).
 
-## Eixos globais (modelo plano, v0.1)
+## Modelo único
 
-- X horizontal, positivo para a direita.
-- Y vertical, positivo para cima. A gravidade atua em −Y.
-- Rotações e momentos: positivos no sentido anti-horário.
-- Graus de liberdade por nó: Ux, Uy, Rz.
+O modelo é sempre espacial. Pórtico plano e treliça plana são o caso particular **plano XZ**.
 
-> No modelo espacial (versões futuras), Z passará a ser o eixo vertical. O plano XY do modelo plano corresponde ao plano XZ do modelo espacial.
+## Eixos globais
+
+- Sistema dextrogiro: X e Y horizontais, Z vertical, positivo para cima. A gravidade atua em −Z.
+- Graus de liberdade por nó: Ux, Uy, Uz, Rx, Ry, Rz. Rotações e momentos pela regra da mão direita.
+
+### Modelo plano (plano XZ)
+
+- Nós em Y = 0. Uy, Rx e Rz ficam impedidos em todos os nós; restam Ux, Uz e Ry.
+- Num desenho com X para a direita e Z para cima, a rotação anti-horária é **−Ry**.
+- Na seção bastam A e Iy. Não se exige Iz, J nem G (G só entra se houver área de cisalhamento).
 
 ## Eixos locais da barra
 
-- x local: do nó inicial (I) para o nó final (J).
-- y local: x local girado 90° no sentido anti-horário.
+- x local: da extremidade inicial (I) para a final (J).
+- y local: Z global × x local, normalizado. Fica sempre horizontal.
+- z local: x local × y local. Numa viga horizontal, aponta para cima.
+- Barra vertical (x paralelo a Z): y local = Y global; z local = x × y.
+- Ângulo de giro da seção: gira y e z em torno de x, pela regra da mão direita, em radianos.
+
+Consequência prática: numa viga sem giro, a carga de gravidade flete a barra no plano local x–z, em torno de y. A inércia que trabalha é **Iy** e a área de cisalhamento é **Asz**. Carga lateral flete em torno de z e usa **Iz** e **Asy**.
+
+## Seção e material
+
+- Seção: A, Iy, Iz (eixos locais principais), J (torção de Saint-Venant), Asy e Asz (áreas de cisalhamento) e Cw (empenamento).
+- Asy = 0 ou Asz = 0 despreza a deformação por cortante naquele plano.
+- O material precisa do módulo transversal G para torção e para cortante. O núcleo não presume coeficiente de Poisson.
+
+## Ligações das extremidades
+
+- Cada extremidade tem seis rigidezes de ligação, nos eixos locais: Fx, Fy, Fz, Mx, My, Mz.
+- Rigidez infinita = ligação rígida. Zero = esforço liberado (rótula, apoio deslizante). Valor positivo = ligação semirrígida.
+- As rótulas ficam sempre nas **extremidades das barras**, nunca no nó.
+- Barra de treliça: flexão liberada nas duas pontas e sem rigidez à torção.
+- Torção liberada numa ponta zera a torção da barra inteira.
+- Esforço liberado nas duas pontas (normal, cortante ou torção) é erro de modelo. Combinações que soltam a barra são recusadas no cálculo.
+- Direção de rotação de nó sem rigidez nenhuma é travada automaticamente, mesmo quando é inclinada em relação aos eixos globais. O resultado registra isso nas observações.
+
+## Trechos rígidos
+
+- Cada extremidade pode ter um offset, em componentes globais, do nó até o começo da barra deformável.
+- Comprimento, eixos locais, posições de carga e esforços referem-se à barra deformável.
+- Peso próprio e cargas da barra atuam só no trecho deformável.
+
+## Cargas
+
+- Nodais: eixos globais.
+- Na barra: direção local (x, y, z) ou global (X, Y, Z). Para momentos, a direção é o eixo em torno do qual o momento atua.
+- Posições medidas da extremidade inicial da barra deformável.
+- Carga projetada (só direções globais): valor por comprimento projetado no plano perpendicular à carga.
+- Recalque: deslocamento imposto num grau de liberdade fixo, nos eixos do apoio, por caso de carga.
+- Temperatura: variação uniforme positiva = aquecimento. Gradiente em graus por unidade de comprimento ao longo de y ou z local; positivo = face +y ou +z mais quente. Exige o coeficiente α no material.
+- Variação de comprimento imposta: positiva = a barra livre ficaria mais longa.
 
 ## Esforços de extremidade (convenção do método da rigidez)
 
-Forças positivas no sentido dos eixos locais e momentos positivos no sentido anti-horário, atuando **sobre a barra**. Ordem: Ni, Vi, Mi, Nj, Vj, Mj.
+Forças e momentos positivos no sentido dos eixos locais (mão direita), atuando **sobre a barra**. Ordem: Fx, Fy, Fz, Mx, My, Mz na extremidade inicial e depois na final. Com trecho rígido, são os esforços no fim do trecho rígido, não no nó.
 
 ## Esforços internos (convenção de engenharia, Martha apêndice A)
 
-- Normal N: positivo = tração.
-- Cortante V: obtido pelo equilíbrio do trecho entre o nó inicial e a seção, positivo no sentido +y local na face da esquerda.
-- Momento M: positivo quando traciona a face do lado −y local. Numa viga horizontal desenhada da esquerda para a direita, momento positivo traciona a face de baixo.
+Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 
-## Reações
+- N: positivo = tração.
+- Vy e Vz: resultante das forças à esquerda da seção, nas direções y e z locais.
+- T: positivo quando o momento de torção na face de normal +x aponta para +x.
+- My: positivo quando traciona a face do lado −z local. Numa viga horizontal, traciona a face de baixo.
+- Mz: positivo quando traciona a face do lado −y local.
 
-Força que o apoio exerce sobre a estrutura, nos eixos globais. Molas entram como reação (−k·u).
+## Apoios e reações
 
-## Rótulas
-
-As rótulas ficam sempre nas **extremidades das barras** (liberação de momento), nunca no nó. Um nó ligado só a extremidades rotuladas tem a rotação travada automaticamente, e o resultado registra isso nas observações.
+- Reação: força ou momento que o apoio exerce sobre a estrutura, nos eixos **globais**. Molas entram como reação (−k·u).
+- Apoio inclinado: restrições, molas e recalques valem nos eixos próprios do apoio; as reações são devolvidas nos eixos globais.
