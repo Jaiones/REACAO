@@ -1539,4 +1539,55 @@ public class ShellFeatureTests
         Near(expected, r, relative: 1e-3);
         Near(r, radius + last.Displacements[nodes[n, 0].Id].Uy, relative: 1e-9);
     }
+    /// <summary>
+    /// Cortante através do perímetro de controle (punção). Laje quadrada de 6 m × 6 m, 0,20 m, apoiada nas bordas e num
+    /// pilar pontual no centro, 10 kPa. Pelo equilíbrio da região dentro de um contorno quadrado em volta do pilar, a
+    /// força que atravessa o contorno é a reação do pilar menos a carga dentro dele. Contornos a 0,6, 0,9 e 1,5 m do
+    /// pilar com malhas de 24, 36 e 60 divisões: erro abaixo de 0,5%, e o resultado praticamente não muda com a malha
+    /// (com 12 divisões, elementos de 0,5 m, o erro chega a 6%). O cortante máximo junto ao pilar, ao contrário,
+    /// cresce com o refino (singularidade do apoio pontual).
+    /// </summary>
+    [Fact]
+    public void Cortante_no_perimetro_de_controle_da_puncao()
+    {
+        var nearColumn = new List<double>();
+        foreach (var divisions in new[] { 24, 36, 60 })
+        {
+            var model = new StructuralModel();
+            var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(6, 0, 0), V(6, 6, 0), V(0, 6, 0), divisions, divisions,
+                new PanelProperties(0.2, Iso(30e6, 0.2)) { ThinPlate = true });
+            foreach (var n in mesh.Nodes)
+            {
+                var edge = n.X < 1e-9 || n.Y < 1e-9 || n.X > 6 - 1e-9 || n.Y > 6 - 1e-9;
+                var column = Math.Abs(n.X - 3) < 1e-9 && Math.Abs(n.Y - 3) < 1e-9;
+                if (edge || column)
+                {
+                    model.AddSupport(new Support(n, new[] { edge, edge, true, false, false, edge }));
+                }
+            }
+
+            var lc = new LoadCase("q");
+            foreach (var shell in mesh.Shells)
+            {
+                lc.Add(new ShellPressure(shell, -10, ShellLoadDirection.GlobalZ));
+            }
+
+            var r = LinearStaticAnalysis.Run(model, lc);
+            var columnNode = mesh.Nodes.First(n => Math.Abs(n.X - 3) < 1e-9 && Math.Abs(n.Y - 3) < 1e-9);
+            var reaction = r.Reaction(columnNode.Id).Fz;
+            foreach (var h in new[] { 0.6, 0.9, 1.5 })
+            {
+                var square = new[] { V(3 - h, 3 - h, 0), V(3 + h, 3 - h, 0), V(3 + h, 3 + h, 0), V(3 - h, 3 + h, 0) };
+                var (total, _, length) = r.ShearAcrossPerimeter(square, 0.02);
+                var expected = reaction - 10 * 4 * h * h;
+                _out.WriteLine($"{divisions} divisões, contorno a {h} m: {Math.Abs(total):F2} kN (equilíbrio {expected:F2}), perímetro {length:F2} m");
+                Assert.True(Math.Abs(Math.Abs(total) - expected) < 0.005 * expected, $"Contorno a {h} m: {total} contra {expected}.");
+            }
+
+            nearColumn.Add(mesh.Shells.Where(e => e.Nodes.Contains(columnNode)).Max(e => Math.Sqrt(r.Shell(e.Id).Qx * r.Shell(e.Id).Qx + r.Shell(e.Id).Qy * r.Shell(e.Id).Qy)));
+        }
+
+        _out.WriteLine($"cortante junto ao pilar: {string.Join(" / ", nearColumn.Select(q => q.ToString("F1")))} kN/m");
+        Assert.True(nearColumn[2] > 1.3 * nearColumn[0]);
+    }
 }

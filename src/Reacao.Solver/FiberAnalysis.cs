@@ -78,8 +78,8 @@ public abstract record UniaxialMaterial
     /// (força por comprimento; da ordem de 0,1 kN/m): em cada elemento de casca em camadas a deformação em que a
     /// tensão de tração chega a zero é 2·Gf/(ft·h), com h o tamanho do elemento, de modo que a energia gasta para
     /// abrir a fissura não depende da malha (modelo da faixa de fissuração; Bažant e Oh, "Crack band theory for
-    /// fracture of concrete", Matériaux et Constructions, 1983, citado de memória). Fora das cascas em camadas vale
-    /// como se h fosse 1.
+    /// fracture of concrete", Matériaux et Constructions, 1983, citado de memória). Nas fibras de barras, h é o
+    /// comprimento que cada ponto de integração representa (L/6 nas pontas e 2L/3 no meio do elemento).
     /// </summary>
     public static UniaxialMaterial ConcreteWithFractureEnergy(
         double strength, double tensileStrength, double fractureEnergy, double peakStrain = 0.002, double ultimateStrain = 0.0035)
@@ -279,6 +279,22 @@ public sealed class FiberSection
     /// <summary>A mesma seção com mais fibras (por exemplo, as barras de armadura).</summary>
     public FiberSection With(params Fiber[] more) => new(Fibers.Concat(more));
 
+    /// <summary>
+    /// A seção com o amolecimento das fibras ajustado ao comprimento <paramref name="length"/> do trecho de barra que
+    /// o ponto de integração representa (regularização pela energia de fratura; Coleman e Spacone, "Localization
+    /// issues in force-based frame elements", J. Struct. Eng., 2001, citado de memória). Sem energia de fratura nas
+    /// fibras, devolve a própria seção.
+    /// </summary>
+    internal FiberSection ForLength(double length)
+    {
+        var adjusted = Fibers.Select(f => f with { Material = f.Material.ForLength(length) }).ToList();
+        return adjusted.Zip(Fibers).All(p => ReferenceEquals(p.First.Material, p.Second.Material)) ? this : new FiberSection(adjusted);
+    }
+
+    /// <summary>Seções regularizadas dos três pontos de Gauss-Lobatto de um elemento de comprimento L (pesos L/6, 2L/3, L/6).</summary>
+    internal FiberSection[] ForPoints(double elementLength) =>
+        new[] { 1.0 / 6, 2.0 / 3, 1.0 / 6 }.Select(w => ForLength(w * elementLength)).ToArray();
+
     /// <summary>Esforços e rigidez tangente [[∂N/∂ε0, ∂N/∂κ], [∂M/∂ε0, ∂M/∂κ]] para a deformação dada (seção virgem).</summary>
     public (double N, double M, double[,] Tangent) Response(double axialStrain, double curvature)
     {
@@ -463,6 +479,9 @@ public static class FiberFrameAnalysis
         public required int B { get; init; }
         public required double Start { get; init; }
         public FiberSection? Section { get; init; }
+
+        /// <summary>Seção de cada ponto de integração, com o amolecimento regularizado pelo comprimento do ponto.</summary>
+        public FiberSection[] Points { get; set; } = Array.Empty<FiberSection>();
         public FiberState[][] Committed { get; set; } = Array.Empty<FiberState[]>();
         public FiberState[][] Trial { get; set; } = Array.Empty<FiberState[]>();
     }
@@ -527,6 +546,7 @@ public static class FiberFrameAnalysis
                 };
                 if (element.Section is { } fibers)
                 {
+                    element.Points = fibers.ForPoints(m.Length / options.Divisions);
                     element.Committed = Enumerable.Range(0, 3).Select(_ => new FiberState[fibers.Fibers.Count]).ToArray();
                     element.Trial = Enumerable.Range(0, 3).Select(_ => new FiberState[fibers.Fibers.Count]).ToArray();
                 }
@@ -769,7 +789,7 @@ public static class FiberFrameAnalysis
                     }
                     else
                     {
-                        (forces, d) = section.Evaluate(strain[0], strain[1], strain[2], e.Committed[g], e.Trial[g]);
+                        (forces, d) = e.Points[g].Evaluate(strain[0], strain[1], strain[2], e.Committed[g], e.Trial[g]);
                         var d0 = start0!;
 
                         if (!section.IsBiaxial)

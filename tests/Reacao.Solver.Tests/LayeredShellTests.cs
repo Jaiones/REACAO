@@ -467,6 +467,46 @@ public class LayeredShellTests
     }
 
     /// <summary>
+    /// Ruptura frágil por cortante regularizada pela energia: faixa em balanço com força na ponta e um elemento junto ao
+    /// engaste 10% mais fraco no cortante, resistência residual de 40% e energia de ruptura G. A distorção de
+    /// amolecimento de cada elemento é 2·G/((1 − r)·v_R·h); a parcela do deslocamento da ponta que vem da distorção
+    /// plástica é κ·h, que não depende de h. O tamanho h do elemento é a raiz da área, então a faixa tem largura igual
+    /// ao lado do elemento (elementos quadrados) e a força é comparada por metro de largura. Com 4 e com 8 elementos, a
+    /// carga no mesmo deslocamento do ramo descendente é a mesma.
+    /// </summary>
+    [Fact]
+    public void Ruptura_por_cortante_regularizada_nao_depende_da_malha()
+    {
+        const double e = 30e6, t = 0.2, length = 0.4, strength = 120, residual = 0.4, energy = 0.02;
+        var finals = new List<double>();
+        foreach (var n in new[] { 4, 8 })
+        {
+            var width = length / n;
+            var model = new StructuralModel();
+            var (nodes, shells) = Strip(model, length, width, n, t, Iso(e, 0), triangles: false);
+            foreach (var node in model.Nodes)
+            {
+                var root = node.X == 0;
+                model.AddSupport(Fix(node, true, true, root, true, root, true));
+            }
+
+            var lc = new LoadCase("P").Add(new NodalLoad(nodes[n, 0], Fz: -0.5 * width)).Add(new NodalLoad(nodes[n, 1], Fz: -0.5 * width));
+            LayeredSection Section(double v) => LayeredSection.Uniform(t, LayerMaterial.Elastic(e, 0), 20) with
+            {
+                ShearStrength = v, ShearResidual = residual, ShearFractureEnergy = energy,
+            };
+            var sections = shells.ToDictionary(sh => sh, sh => Section(sh.Id == 1 ? 0.9 * strength : strength));
+            var steps = LayeredShellAnalysis.Run(model, lc, sections,
+                new LayeredShellOptions { Steps = 60, ControlNode = nodes[n, 0], ControlComponent = 2, TargetDisplacement = -3e-4, MaxIterations = 200 });
+            _out.WriteLine($"{n} elementos: carga máxima {steps.Max(s => s.LoadFactor):F3}, final {steps[^1].LoadFactor:F3} kN/m");
+            finals.Add(steps[^1].LoadFactor);
+        }
+
+        Assert.InRange(finals[0], 0.9 * strength * residual * 1.05, 0.9 * strength * 0.95);
+        Near(finals[0], finals[1], relative: 0.02);
+    }
+
+    /// <summary>
     /// Amolecimento regularizado pela energia de fratura: tirante de concreto simples (membrana, ν = 0) com um
     /// elemento um pouco mais fraco, onde a fissura se concentra. Com a deformação final 2·Gf/(ft·h) no elemento de
     /// tamanho h, o deslocamento da ponta no ramo descendente é u = (L − h)·σ/E + h·ε(σ), e o termo em h some:

@@ -153,6 +153,119 @@ public sealed class AnalysisResult : IResultState
     /// <summary>Esforços no centro de um elemento de casca, nos eixos locais dele.</summary>
     public ShellForces Shell(int shellId) => ShellResults[shellId];
 
+    /// <summary>
+    /// Cortante transversal das cascas atravessando um contorno fechado no plano da laje (perímetro de controle da
+    /// punção, ABNT NBR 6118:2023, item 19.5). O contorno é amostrado em trechos de comprimento até
+    /// <paramref name="step"/>; em cada ponto, o cortante é interpolado dentro do elemento que contém o ponto a partir
+    /// dos valores recuperados nos nós (<see cref="ShellAtNode(int)"/>) e projetado na normal do contorno. Devolve a
+    /// força total que atravessa o contorno, com sinal (numa laje sobre pilar, em módulo, é a reação do pilar menos as
+    /// cargas dentro do contorno), o maior valor por unidade de comprimento e o comprimento do contorno. Longe do pilar
+    /// o campo é suave e o resultado depende pouco da malha, ao contrário do cortante junto ao apoio. Os vértices são
+    /// dados em sequência; o último liga ao primeiro. Só quadriláteros entram na busca do elemento.
+    /// </summary>
+    public (double Total, double MaxPerLength, double Length) ShearAcrossPerimeter(
+        IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement>? shells = null)
+    {
+        if (polygon.Count < 3 || step <= 0)
+        {
+            throw new ArgumentException("O contorno precisa de três vértices ou mais e passo positivo.");
+        }
+
+        var candidates = (shells ?? _model.Shells).Where(e => !e.IsTriangle).Select(e => (Element: e, Axes: e.LocalAxes())).ToList();
+        var recovered = new Dictionary<int, ShellForces>();
+        ShellForces At(Node n) => recovered.TryGetValue(n.Id, out var f) ? f : recovered[n.Id] = ShellAtNode(n.Id);
+        var centroid = new Vector3(polygon.Average(p => p.X), polygon.Average(p => p.Y), polygon.Average(p => p.Z));
+        double total = 0, max = 0, length = 0;
+        for (var k = 0; k < polygon.Count; k++)
+        {
+            var a = polygon[k];
+            var b = polygon[(k + 1) % polygon.Count];
+            var side = b - a;
+            var sideLength = side.Length;
+            var pieces = Math.Max(1, (int)Math.Ceiling(sideLength / step));
+            for (var i = 0; i < pieces; i++)
+            {
+                var t = (i + 0.5) / pieces;
+                var point = new Vector3(a.X + side.X * t, a.Y + side.Y * t, a.Z + side.Z * t);
+                var found = candidates
+                    .Select(c => (c.Element, c.Axes, Natural: Natural(c.Element, c.Axes, point)))
+                    .OrderBy(c => Math.Max(Math.Abs(c.Natural.Xi), Math.Abs(c.Natural.Eta)))
+                    .First();
+                var axes = found.Axes;
+                // Eixos comuns dos valores recuperados: z normal, x = projeção do X global (ou do Y) no plano.
+                var gx = Math.Abs(axes.Z.X) < 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+                var ex = (gx - axes.Z * Vector3.Dot(gx, axes.Z)).Normalized();
+                var ey = Vector3.Cross(axes.Z, ex);
+                double xi = found.Natural.Xi, eta = found.Natural.Eta, qx = 0, qy = 0;
+                double[] sx = { -1, 1, 1, -1 }, sy = { -1, -1, 1, 1 };
+                for (var j = 0; j < 4; j++)
+                {
+                    var weight = (1 + sx[j] * xi) * (1 + sy[j] * eta) / 4;
+                    var f = At(found.Element.Nodes[j]);
+                    qx += weight * f.Qx;
+                    qy += weight * f.Qy;
+                }
+
+                var normal = Vector3.Cross(side, axes.Z).Normalized();
+                if (Vector3.Dot(normal, point - centroid) < 0)
+                {
+                    normal = new Vector3(-normal.X, -normal.Y, -normal.Z);
+                }
+
+                var flow = qx * Vector3.Dot(ex, normal) + qy * Vector3.Dot(ey, normal);
+                var piece = sideLength / pieces;
+                total += flow * piece;
+                max = Math.Max(max, Math.Abs(flow));
+                length += piece;
+            }
+        }
+
+        return (total, max, length);
+    }
+
+    /// <summary>Coordenadas naturais (ξ, η) do ponto projetado no plano do quadrilátero (Newton na interpolação bilinear).</summary>
+    private static (double Xi, double Eta) Natural(ShellElement e, (Vector3 X, Vector3 Y, Vector3 Z, Vector3 Center) axes, Vector3 point)
+    {
+        var px = new double[4];
+        var py = new double[4];
+        for (var j = 0; j < 4; j++)
+        {
+            var d = new Vector3(e.Nodes[j].X, e.Nodes[j].Y, e.Nodes[j].Z) - axes.Center;
+            px[j] = Vector3.Dot(d, axes.X);
+            py[j] = Vector3.Dot(d, axes.Y);
+        }
+
+        var r = point - axes.Center;
+        double tx = Vector3.Dot(r, axes.X), ty = Vector3.Dot(r, axes.Y), xi = 0, eta = 0;
+        double[] sx = { -1, 1, 1, -1 }, sy = { -1, -1, 1, 1 };
+        for (var it = 0; it < 20; it++)
+        {
+            double fx = -tx, fy = -ty, a11 = 0, a12 = 0, a21 = 0, a22 = 0;
+            for (var j = 0; j < 4; j++)
+            {
+                var n = (1 + sx[j] * xi) * (1 + sy[j] * eta) / 4;
+                fx += n * px[j];
+                fy += n * py[j];
+                a11 += sx[j] * (1 + sy[j] * eta) / 4 * px[j];
+                a12 += sy[j] * (1 + sx[j] * xi) / 4 * px[j];
+                a21 += sx[j] * (1 + sy[j] * eta) / 4 * py[j];
+                a22 += sy[j] * (1 + sx[j] * xi) / 4 * py[j];
+            }
+
+            var det = a11 * a22 - a12 * a21;
+            var dxi = (a22 * fx - a12 * fy) / det;
+            var deta = (a11 * fy - a21 * fx) / det;
+            xi -= dxi;
+            eta -= deta;
+            if (Math.Abs(dxi) + Math.Abs(deta) < 1e-12)
+            {
+                break;
+            }
+        }
+
+        return (xi, eta);
+    }
+
     /// <summary>Tensões no centro de um elemento de casca (faces de cima e de baixo e plano médio), nos eixos locais dele.</summary>
     public ShellStresses ShellStress(int shellId) => ShellStresses.From(ShellResults[shellId], _model.GetShell(shellId).Thickness);
 

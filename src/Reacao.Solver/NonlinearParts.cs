@@ -288,6 +288,9 @@ internal sealed class LayeredPart : ElementPart
             _section = section with
             {
                 Layers = section.Layers.Select(l => l with { Material = l.Material.ForLength(size).Rotated(turn) }).ToList(),
+                ShearSofteningDistortion = section.ShearFractureEnergy > 0 && section.ShearStrength > 0
+                    ? 2 * section.ShearFractureEnergy / (Math.Max(1 - Math.Clamp(section.ShearResidual, 0, 1), 1e-9) * section.ShearStrength * size)
+                    : section.ShearSofteningDistortion,
             };
             section = _section;
             if (shell.Orthotropy is not null || shell.BendingThickness is not null || (shell.Modifiers ?? new ShellModifiers()) != new ShellModifiers())

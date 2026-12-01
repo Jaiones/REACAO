@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3, após a validação com Farshad, Martha, Pfeil, Bend and Break e Hibbeler).
+**Última revisão:** 1º dez. 2026 (PR #3, após atacar as pendências práticas e médias; decisões 66 a 69 da ADR 0012).
 
 ## Como ler
 
@@ -18,11 +18,7 @@ Os itens abertos estão em três classes, pelo esforço para resolver e pelo efe
 
 ## Abertas — práticas
 
-| Item | Situação | Efeito no projeto | Como contornar hoje |
-|---|---|---|---|
-| Flambagem de anel ou arco de barras retas com cargas de direção fixa | O anel de 64 barras dá 3,27·EI/R³; a faixa de casca e a energia exata do anel discretizado (elástica, montagem independente em Python) dão 4·EI/R³. Matriz geométrica usual e só de corda dão o mesmo 3,27 (Farshad P13.1). Causa ainda não achada. | Carga crítica de arcos e anéis modelados com barras fica cerca de 18% abaixo (a favor da segurança). Colunas e pórticos retos não são afetados (Euler, Hibbeler 13.x, AFNOR, Graitec conferem). | Para arcos e anéis sob pressão, usar casca; com barras, o valor é conservador. |
-| Punção em casca em camadas | A resistência ao cortante é verificada por ponto de integração; junto ao pilar o resultado depende da malha. | Só na análise não linear de laje em camadas. A verificação de punção pela NBR 6118 (perímetro de controle) não é afetada. | Usar a verificação de punção pela norma; tratar o resultado da casca em camadas como indicativo. |
-| Rigidez de carga da pressão seguidora | Simetrizada (ADR 0012, decisão 64): exata em superfície fechada ou de bordas fixas, aproximada em superfície aberta com borda livre. | Flambagem de casca aberta sob pressão de fluido. | Conferir com análise de grandes deslocamentos com a pressão seguidora. |
+Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
 
 ## Abertas — médias
 
@@ -30,10 +26,14 @@ Os itens abertos estão em três classes, pelo esforço para resolver e pelo efe
 |---|---|
 | Fibras | Cortante e torção elásticos (a ruptura por cortante se verifica pela norma); fluência de 1ª ordem (passos de tempo pequenos). |
 | Fluência com grandes deslocamentos | Cascas e sólidos não fluem (só barras e fibras). |
-| Cascas em camadas | Deslocamentos pequenos; não entram no histórico no tempo; só quadriláteros. |
-| Amolecimento | O cortante frágil das cascas e o concreto das fibras não são regularizados. |
+| Cascas em camadas | Deslocamentos pequenos; não entram no histórico no tempo; só quadriláteros. A resistência ao cortante é verificada por ponto, e junto a pilares o pico do cortante cresce com o refino (ver punção em "Resolvidas"). |
 | Ligações não lineares | Sólidos plásticos e cascas em camadas só na análise estática; a tangente não simétrica dos isoladores usa LU denso até 2000 incógnitas. |
 | Grandes deslocamentos em barras | Barras de seção variável não se dividem; as estações ficam nos nós dos trechos. |
+| Pressão seguidora em superfície aberta | A rigidez de carga simetrizada é aproximada quando há borda livre; a análise agora avisa e informa a parcela desprezada (decisão 68). Conferir com grandes deslocamentos. |
+
+Os itens acima, exceto o último, exigem novo desenvolvimento de formulação (cortante não linear nas fibras, fluência
+em cascas, casca em camadas com grandes deslocamentos e dinâmica); ficam para a fase de análise avançada e não
+afetam o dimensionamento corrente.
 
 ## Abertas — pesadas
 
@@ -72,6 +72,10 @@ Os itens abertos estão em três classes, pelo esforço para resolver e pelo efe
 
 | Item | Resolução |
 |---|---|
+| Flambagem do anel de barras (3,27 contra 4·EI/R³) | Não era erro do motor: com cargas de direção fixa, a rotação rígida do anel gera um binário desestabilizante, e a carga crítica depende dos apoios. Com dupla simetria o anel de barras dá 4·EI/R³; com três apoios tangenciais pontuais, 3,27 (Farshad P13.1, os dois casos no teste). A busca anterior que dava 4 com esses apoios pegava o autovalor errado. |
+| Punção em casca (cortante no perímetro de controle) | `AnalysisResult.ShearAcrossPerimeter` integra o cortante que atravessa um contorno a partir dos cortantes nodais recuperados, interpolados dentro do elemento; fecha o equilíbrio com a reação do pilar em 0,5% em três malhas (decisão 69). O valor pontual junto ao pilar continua dependendo da malha (item médio). |
+| Aviso da pressão seguidora | A análise mede a parte antissimétrica desprezada nos graus livres e avisa quando passa de 2% (decisão 68). |
+| Amolecimento das fibras e do cortante frágil das cascas | Regularizados pela energia de fratura (decisões 66 e 67); testes mostram a mesma resposta pós-pico com malhas diferentes. |
 | Deslocamento ao longo da barra com trecho rígido | A ponta da parte deformável passa a se mover com o nó como corpo rígido (u + θ × r); validado contra barras muito rígidas e solução fechada (ADR 0012, decisão 65). Afetava a flecha de vigas de concreto com trecho rígido. |
 | Flambagem com pressão de fluido | Rigidez de carga da pressão seguidora (ADR 0012, decisão 64). |
 | Mecanismo de colapso na análise com rótulas plásticas | ADR 0012, decisão 63. |

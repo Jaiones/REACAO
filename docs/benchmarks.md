@@ -667,12 +667,12 @@ Fonte: FARSHAD, M. *Design and Analysis of Shell Structures*. Dordrecht: Kluwer 
 | P4.1 | Tubo longo com carga em anel | M0 = P/(4β) a 1,8%; momentos ao longo do tubo até 1% |
 | P6.1 | Cúpula ogival sob peso próprio | Nφ e Nθ até 1,3% das fórmulas pedidas |
 | P13.1 | Anel sob pressão externa (e fórmula 13-32 do tubo longo) | 3EI/R³ a 0,2% com pressão seguidora; 4EI/R³ a 0,2% com pressão de direção fixa |
-| P13.2 | Arco biarticulado sob pressão | (EI/R³)(π²/α² − 1) a 0,2% com pressão seguidora |
+| P13.2 | Arco biarticulado sob pressão | (EI/R³)(π²/α² − 1) a 0,2% com pressão seguidora; sem aviso de simetrização com as pontas fixas e com aviso no arco em balanço |
 
 O que a comparação achou:
 
 - **Recurso novo do Reação:** a flambagem não tinha a rigidez de carga da pressão seguidora, e o anel e o arco de P13.1 e P13.2 davam 9% acima do livro. Agora a pressão de casca marcada como seguidora entra na flambagem com a rigidez de carga −∂f/∂x (simetrizada), e os dois casos fecham (ADR 0012, decisão 64).
-- **Anel de barras retas:** com forças nodais de direção fixa, o anel de 64 barras dá 3,276EI/R³, nem 3 (pressão seguidora) nem 4 (direção fixa, que a faixa de casca reproduz). Uma montagem independente em Python com a matriz geométrica usual da viga dá o mesmo (3,297; 3,278; 3,273 com 32, 64 e 128 barras). Fica para estudo; para anéis e arcos sob pressão, use casca com pressão seguidora.
+- **Anel de barras retas:** com forças nodais de direção fixa, a carga crítica depende dos apoios, porque a rotação rígida do anel sob cargas que não giram gera um binário desestabilizante. Com dupla simetria o anel de 64 barras dá 4·EI/R³ (como a faixa de casca); com três apoios tangenciais pontuais, 3,27. Não é erro do motor: a busca anterior que dava 4 com esses apoios pegava o autovalor errado. O teste cobre os dois casos.
 - **Exemplo 6.1:** o texto dá 2400 kgf/m³, mas as contas usam 2240 (w = 224 kgf/m²). No esforço de anel o livro divide Nφ por √(1 + K²) em vez de (1 + K²) e soma a parcela da neve com o sinal trocado, chegando a uma tração de 103,1 kgf/m na base; o equilíbrio dá compressão de 188,1 kgf/m.
 - **Exemplo 10.1:** a membrana põe toda a força acumulada nas vigas de borda e na cumeeira (−5,69 tf junto ao pilar, −10,8 tf no centro). Com vigas de 20 × 40 cm e casca de 6 cm, a casca ao lado das vigas leva a maior parte (viga de borda −4,4 tf; cumeeira −2,2 tf); a soma é a mesma, porque o equilíbrio do quadrante amarra a cumeeira ao tirante. Com um tirante deformável, as duas vigas de borda funcionam como um V invertido entre pilares e seguram parte do empuxo (tirante de 10 cm² de aço: 3,9 tf em vez de 5,4).
 - **Problema P4.1:** o livro imprime M0 = P·a/(4β), dimensionalmente incoerente com P em força por unidade de largura; a solução clássica, que o Reação reproduz, é P/(4β).

@@ -220,6 +220,12 @@ public static class LinearStaticAnalysis
 
         /// <summary>Massa total das barras e dos nós (soma das massas de translação).</summary>
         public double TotalMass { get; init; }
+
+        /// <summary>
+        /// Flambagem com pressão seguidora: razão entre as partes antissimétrica (desprezada) e simétrica da rigidez de
+        /// carga. Pequena em superfície fechada ou de bordas presas; grande em superfície aberta com borda livre.
+        /// </summary>
+        public double FollowerAsymmetry { get; init; }
         public required IReadOnlyList<(int Offset, double[,] Axes)> InclinedNodes { get; init; }
         public required IReadOnlyDictionary<int, (double[,] B, int[] Map)> Members { get; init; }
 
@@ -310,6 +316,9 @@ public static class LinearStaticAnalysis
         var wantsExtra = options.Mass is not null
             || (options.SeparateGeometric && (options.AxialForces is not null || options.ShellMembrane is not null || options.SolidStresses is not null));
         var extra = wantsExtra ? new SparseMatrix(nDof) : null;
+        // Partes simétrica e antissimétrica da rigidez de carga da pressão seguidora (aviso na flambagem).
+        var followerSymmetric = new Dictionary<(int, int), double>();
+        var followerSkew = new Dictionary<(int, int), double>();
         var totalMass = 0.0;
         var geometric = new Dictionary<int, double[,]>();
 
@@ -587,7 +596,11 @@ public static class LinearStaticAnalysis
                     {
                         for (var j = 0; j < 3 * count; j++)
                         {
-                            extra[map[DofPerNode * (i / 3) + i % 3], map[DofPerNode * (j / 3) + j % 3]] += 0.5 * (kl[i, j] + kl[j, i]);
+                            var gi = map[DofPerNode * (i / 3) + i % 3];
+                            var gj = map[DofPerNode * (j / 3) + j % 3];
+                            extra[gi, gj] += 0.5 * (kl[i, j] + kl[j, i]);
+                            followerSymmetric[(gi, gj)] = followerSymmetric.GetValueOrDefault((gi, gj)) + 0.5 * (kl[i, j] + kl[j, i]);
+                            followerSkew[(gi, gj)] = followerSkew.GetValueOrDefault((gi, gj)) + 0.5 * (kl[i, j] - kl[j, i]);
                         }
                     }
                 }
@@ -1450,6 +1463,7 @@ public static class LinearStaticAnalysis
                 ? null
                 : transform is null ? Reduce(extra, free, position) : Congruence(transform, Reduce(extra, free, position), independent.Length),
             TotalMass = totalMass,
+            FollowerAsymmetry = Asymmetry(followerSymmetric, followerSkew, position),
             InclinedNodes = inclined.Select(s => (DofPerNode * index[s.Node.Id], s.Axes!)).ToList(),
             Members = memberData.ToDictionary(kv => kv.Key, kv => (kv.Value.B, kv.Value.Map)),
             Elongation = elongation,
@@ -1654,6 +1668,19 @@ public static class LinearStaticAnalysis
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Razão entre as normas das partes antissimétrica e simétrica da rigidez de carga montada, só nos graus de
+    /// liberdade livres (nos apoios as parcelas de borda não contam). Zero sem pressão seguidora.
+    /// </summary>
+    private static double Asymmetry(Dictionary<(int, int), double> symmetric, Dictionary<(int, int), double> skew, int[] position)
+    {
+        static double Norm(Dictionary<(int, int), double> m, int[] position) =>
+            Math.Sqrt(m.Where(kv => position[kv.Key.Item1] >= 0 && position[kv.Key.Item2] >= 0).Sum(kv => kv.Value * kv.Value));
+
+        var s = Norm(symmetric, position);
+        return s == 0 ? 0 : Norm(skew, position) / s;
     }
 
     private static SparseMatrix Reduce(SparseMatrix full, int[] free, int[] position)

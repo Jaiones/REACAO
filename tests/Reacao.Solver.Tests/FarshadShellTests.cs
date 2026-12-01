@@ -654,9 +654,8 @@ public class FarshadShellTests
     /// pressão externa uniforme; o livro pede mostrar que pcr = 3EI/R³ (modo oval). 3EI/R³ é o valor da pressão
     /// que continua normal ao anel deformado (pressão de fluido), e o livro chama a carga de "permanente". A faixa
     /// de casca com pressão seguidora (rigidez de carga na flambagem) dá 3EI/R³; com a pressão de direção fixa dá
-    /// 4EI/R³, o valor clássico das cargas que não giram. O anel de 64 barras retas com forças nodais de direção
-    /// fixa dá 3,276EI/R³, nem um nem outro; a mesma conta refeita fora do programa com a matriz geométrica usual
-    /// da viga dá 3,297, 3,278 e 3,273 com 32, 64 e 128 barras. Fica registrado para estudo (anel de barras retas).
+    /// 4EI/R³, o valor clássico das cargas que não giram (energia: EI·n²/R³ com n = 2). O anel de barras retas com
+    /// a mesma dupla simetria também dá 4EI/R³.
     /// </summary>
     [Fact]
     public void P13_1_anel_sob_pressao_externa()
@@ -669,11 +668,30 @@ public class FarshadShellTests
         Restrain(fixedShell.Model, n => { var f = Symmetry(n); f[2] = f[3] = f[4] = true; return f; });
         Check("P13.1", "pcr·R³/EI, casca com pressão de direção fixa (4EI/R³)", 4, BucklingAnalysis.Run(fixedShell.Model, fixedLoad).Modes[0].Factor, 0.02);
 
+        // Anel de 64 barras com dupla simetria (pontos a 0°, 90°, 180° e 270° sem giro e sem deslocamento tangencial),
+        // como a faixa de casca: 4EI/R³.
         var (model, load, nodes) = Ring(1, 1, 0, 2 * Math.PI, 64, closed: true);
-        model.AddSupport(new Support(nodes[0], new[] { false, false, true, false, false, false }));
-        model.AddSupport(new Support(nodes[16], new[] { true, false, false, false, false, false }));
-        model.AddSupport(new Support(nodes[48], new[] { true, false, false, false, false, false }));
-        Report("P13.1", "pcr·R³/EI, 64 barras com forças nodais de direção fixa", 4, BucklingAnalysis.Run(model, load).Modes[0].Factor);
+        foreach (var k in new[] { 0, 32 })
+        {
+            model.AddSupport(new Support(nodes[k], new[] { false, false, true, false, true, false }));
+        }
+
+        foreach (var k in new[] { 16, 48 })
+        {
+            model.AddSupport(new Support(nodes[k], new[] { true, false, false, false, true, false }));
+        }
+
+        Check("P13.1", "pcr·R³/EI, 64 barras com dupla simetria", 4, BucklingAnalysis.Run(model, load).Modes[0].Factor, 0.01);
+
+        // Com só três apontamentos tangenciais (sem impedir o giro dos nós), o anel sob forças de direção fixa não é
+        // neutro ao giro de corpo rígido: as forças, que não giram com ele, dão um binário que desestabiliza. O modo
+        // mistura o giro com a ovalização e a carga cai para 3,27EI/R³; a energia exata do anel discretizado, com os
+        // mesmos apoios, dá o mesmo (3,18; 3,25; 3,26 com 16, 32 e 48 barras). Não é erro do motor: é o vínculo.
+        var (loose, looseLoad, looseNodes) = Ring(1, 1, 0, 2 * Math.PI, 64, closed: true);
+        loose.AddSupport(new Support(looseNodes[0], new[] { false, false, true, false, false, false }));
+        loose.AddSupport(new Support(looseNodes[16], new[] { true, false, false, false, false, false }));
+        loose.AddSupport(new Support(looseNodes[48], new[] { true, false, false, false, false, false }));
+        Check("P13.1", "pcr·R³/EI, 64 barras presas em três pontos (giro livre)", 3.27, BucklingAnalysis.Run(loose, looseLoad).Modes[0].Factor, 0.005);
     }
 
     /// <summary>
@@ -692,8 +710,22 @@ public class FarshadShellTests
             var end = Math.Abs(Math.Atan2(n.Y, n.X) - Math.PI / 2) > alpha - 1e-6;
             return new[] { end, end, true, true, true, false };
         });
-        var factor = BucklingAnalysis.Run(s.Model, lc).Modes[0].Factor;
+        var result = BucklingAnalysis.Run(s.Model, lc);
+        var factor = result.Modes[0].Factor;
         var classic = Math.PI * Math.PI / (alpha * alpha) - 1;
+        // Bordas presas: a parte não simétrica da rigidez de carga se anula e não há aviso.
+        Assert.DoesNotContain(result.Notes, n => n.Contains("simetrizada"));
+
+        // Arco engastado numa ponta e livre na outra: a rigidez de carga não é simétrica e a análise avisa.
+        var (free, freeLoad) = Strip(Math.PI / 2 - alpha, Math.PI / 2 + alpha, 32, follower: true);
+        Restrain(free.Model, n =>
+        {
+            var fixedEnd = Math.Atan2(n.Y, n.X) < Math.PI / 2 - alpha + 1e-6;
+            return new[] { fixedEnd, fixedEnd, true, true, true, fixedEnd };
+        });
+        var open = BucklingAnalysis.Run(free.Model, freeLoad);
+        _out.WriteLine(string.Join(" / ", open.Notes));
+        Assert.Contains(open.Notes, n => n.Contains("simetrizada"));
         Report("P13.2", "pcr·R³/EI, fórmula impressa", 3 * classic, factor);
         Check("P13.2", "pcr·R³/EI, (π²/α² − 1)", classic, factor, 0.02);
     }

@@ -3673,6 +3673,7 @@ internal sealed class FiberLaw
     private static readonly double[] Points = { -1, 0, 1 };
     private static readonly double[] Weights = { 1.0 / 3, 4.0 / 3, 1.0 / 3 };
     private readonly FiberSection _section;
+    private readonly FiberSection[] _points;
     private readonly double _length;
     private readonly double[,] _virgin;
     private FiberState[][] _committed;
@@ -3682,6 +3683,7 @@ internal sealed class FiberLaw
     {
         _section = section;
         _length = member.Length;
+        _points = section.ForPoints(_length);
         _virgin = section.Evaluate(0, 0, 0, null, null).Tangent;
         _committed = Enumerable.Range(0, 3).Select(_ => new FiberState[section.Fibers.Count]).ToArray();
         _trial = Enumerable.Range(0, 3).Select(_ => new FiberState[section.Fibers.Count]).ToArray();
@@ -3849,7 +3851,7 @@ internal sealed class FiberLaw
                 _stressTrial = NewArrays();
             }
 
-            var (forces, d) = _section.Evaluate(
+            var (forces, d) = _points[g].Evaluate(
                 stretch / _length, -first * ya - second * yb, first * za + second * zb, _committed[g], record ? _trial[g] : scratch,
                 Free(g), record ? _stressTrial[g] : null);
             var weight = Weights[g] * _length / 2;

@@ -52,6 +52,12 @@ public static class BucklingAnalysis
             out var snapshot);
 
         var notes = linear.Notes.ToList();
+        if (snapshot.FollowerAsymmetry > 0.02)
+        {
+            notes.Add($"A rigidez de carga da pressão seguidora foi simetrizada, mas a parte desprezada é {snapshot.FollowerAsymmetry:P0} " +
+                "da simétrica (superfície aberta com borda livre): o fator de flambagem é aproximado; confira com a análise de grandes " +
+                "deslocamentos com a pressão seguidora.");
+        }
         var result = new List<BucklingMode>();
         var n = snapshot.Independent.Length;
         if (snapshot.Extra is null || n == 0)

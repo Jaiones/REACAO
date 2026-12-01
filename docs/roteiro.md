@@ -67,6 +67,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Hibbeler (Resistência dos Materiais, 7ª ed.): amostra de 30 problemas dos caps. 4, 12 e 13 (carga axial hiperestática e temperatura, deflexão, vigas hiperestáticas, Euler)
 - [x] Deslocamento ao longo da barra com trecho rígido (ADR 0012, decisão 65)
 - [x] Registro único de limitações e pendências: `docs/limitacoes.md`
+- [x] Pendências práticas zeradas e médias atacadas (ADR 0012, decisões 66 a 69): anel de barras explicado pelos apoios, aviso da pressão seguidora, cortante no perímetro de controle das cascas, amolecimento regularizado nas fibras e no cortante das cascas em camadas
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
 - [x] Base elástica de casca sem tração (sapata e radier que descolam)

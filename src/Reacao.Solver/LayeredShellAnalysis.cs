@@ -272,6 +272,15 @@ public sealed record LayeredSection(IReadOnlyList<ShellLayer> Layers)
     public double ShearSofteningDistortion { get; init; }
 
     /// <summary>
+    /// Energia de ruptura por cortante por unidade de comprimento da linha de ruptura (força·comprimento/comprimento,
+    /// kN·m/m). Com valor positivo, a distorção de amolecimento de cada elemento passa a 2·G/(v_R·h), com h o tamanho
+    /// do elemento, de modo que a energia gasta na queda da resistência não depende da malha (faixa de fissuração
+    /// aplicada ao cortante). Substitui <see cref="ShearSofteningDistortion"/>; só importa com
+    /// <see cref="ShearResidual"/> menor que 1.
+    /// </summary>
+    public double ShearFractureEnergy { get; init; }
+
+    /// <summary>
     /// Resistência à punção por unidade de comprimento, para <see cref="ShearStrength"/>: v_R = τ_Rd1·d, com
     /// τ_Rd1 = 0,13·(1 + √(20/d))·(100·ρ·fck)^(1/3) + 0,10·σcp (MPa; d em cm), a tensão resistente de cálculo na
     /// superfície crítica C' de laje sem armadura de punção (ABNT NBR 6118:2014, item 19.5.3.2; expressão citada de

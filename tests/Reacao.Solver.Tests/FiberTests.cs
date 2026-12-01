@@ -459,4 +459,45 @@ public class FiberTests
         var bending = LinearStaticAnalysis.Run(euler2, new LoadCase("q").Add(new MemberUniformLoad(t1, LoadDirection.GlobalZ, -50)).Add(new NodalLoad(e2, Fz: -80)));
         Assert.True(Math.Abs(withShear.Displacements[2].Uz) > 1.1 * Math.Abs(bending.Displacement(2).Uz));
     }
+    /// <summary>
+    /// Regularização do amolecimento à tração do concreto nas fibras pela energia de fratura (Bažant e Oh, 1983;
+    /// Coleman e Spacone, 2001, citados de memória): viga de concreto simples biapoiada de 3 m, 0,20 m × 0,40 m,
+    /// fc = 30 MPa, ft = 3 MPa, Gf = 0,1 kN/m, com controle do deslocamento no meio até 1,2 mm. Com a deformação final
+    /// de tração tirada do comprimento de cada ponto de integração, a força no fim do amolecimento quase não muda de 4
+    /// para 16 elementos por barra (17,73 e 17,97 kN); com a deformação final fixa, a malha fina não acompanha o
+    /// retorno brusco da curva.
+    /// </summary>
+    [Fact]
+    public void Amolecimento_das_fibras_regularizado_pela_energia_de_fratura()
+    {
+        double Final(UniaxialMaterial concrete, int divisions)
+        {
+            var model = StructuralModel.Plane();
+            var a = model.AddPlaneNode(1, 0, 0);
+            var c = model.AddPlaneNode(2, 1.5, 0);
+            var b = model.AddPlaneNode(3, 3, 0);
+            var mat = new Material("concreto", 30e6, 0, 12.5e6);
+            var sec = Section.Plane("viga", 0.08, 0.2 * Math.Pow(0.4, 3) / 12);
+            var m1 = model.AddMember(new Member(1, a, c, sec, mat));
+            var m2 = model.AddMember(new Member(2, c, b, sec, mat));
+            model.AddSupport(new Support(a, new[] { true, false, true, false, false, false }));
+            model.AddSupport(new Support(b, new[] { false, false, true, false, false, false }));
+            var fibers = FiberSection.Rectangle(0.2, 0.4, concrete, 40);
+            var steps = FiberFrameAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(c, Fz: -1)),
+                new Dictionary<Member, FiberSection> { [m1] = fibers, [m2] = fibers },
+                new FiberFrameOptions { Divisions = divisions, Steps = 120, ControlNode = c, ControlComponent = 2, TargetDisplacement = -0.0012 });
+            return steps[^1].LoadFactor;
+        }
+
+        var regularized = UniaxialMaterial.ConcreteWithFractureEnergy(30e3, 3e3, 0.1);
+        // Sem regularizar: a deformação final que a regularização dá na malha grossa (ponto de L/6 com L = 1,5/4 m), fixa.
+        var fixedStrain = UniaxialMaterial.Concrete(30e3, tensileStrength: 3e3, tensileUltimateStrain: 2 * 0.1 / (3e3 * 1.5 / 4 / 6));
+        double Safe(UniaxialMaterial c, int d) { try { return Final(c, d); } catch (InvalidOperationException) { return double.NaN; } }
+        double r4 = Safe(regularized, 4), r16 = Safe(regularized, 16), f4 = Safe(fixedStrain, 4), f16 = Safe(fixedStrain, 16);
+        _out.WriteLine($"força final regularizada: {r4:F2} e {r16:F2} kN; sem regularizar: {f4:F2} e {f16:F2} kN");
+        Assert.True(Math.Abs(r16 / r4 - 1) < 0.03, $"Regularizada: {r4} e {r16}.");
+        // Sem regularizar, a malha fina localiza a fissura num trecho curto e a resposta muda (ou a análise não
+        // acompanha o retorno brusco da curva).
+        Assert.True(double.IsNaN(f16) || Math.Abs(f16 / f4 - 1) > 0.03);
+    }
 }
