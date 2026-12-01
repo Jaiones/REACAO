@@ -103,7 +103,19 @@ public static class PushoverAnalysis
 
         for (var iteration = 0; iteration < options.MaxEvents; iteration++)
         {
-            var increment = Solve(model, pattern, states);
+            AnalysisResult increment;
+            try
+            {
+                increment = Solve(model, pattern, states);
+            }
+            catch (MechanismException mechanism)
+            {
+                // As rótulas em patamar ficam com rigidez desprezível; quando formam um mecanismo de colapso em
+                // estrutura muito rígida axialmente, essa rigidez cai abaixo da tolerância da fatoração. O fator de
+                // carga do último evento é a carga de colapso.
+                Record($"Mecanismo de colapso formado ({mechanism.Message}).");
+                break;
+            }
 
             // Rótulas com interação N–M em escoamento: o momento precisa acompanhar o diagrama enquanto o esforço
             // normal muda. A rótula fica liberada e recebe um par de momentos de taxa ṁ (um na barra, o oposto no

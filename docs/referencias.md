@@ -129,6 +129,7 @@ Citadas de memória (autor, obra e assunto); falta conferir edição, capítulo 
 - AUTODESK. *Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks*. 2025: casos SSLP, SSLS, SSLV, SDLL e SDLS (p. 26–80). Fica fora do repositório.
 - Manual de exemplos do ETABS (apresentação com o exemplo ilustrativo do SP 22, Bureau of Indian Standards): https://www.slideshare.net/slideshow/38226024-etabs-examples-manualpdf/259703649
 - DLUBAL. Documentação da API do RFEM 6, exemplos: https://apidocs.dlubal.com/source/rst_examples/rfem_examples.html
+- McKENZIE, W. M. C. *Examples in Structural Analysis*. 2. ed. Boca Raton: CRC Press, 2014 (exemplos dos caps. 3 a 9; fica fora do repositório).
 - GRAITEC. *Guide de validation Advance Structure*, versão 2.1 beta, 9 jan. 2007: https://www.graitec.info/Common/Downloads/Documentation/AD-Validation%20Guide-2.1-FR.pdf (casos da AFNOR, do NAFEMS FV2, FV5 e T1 e testes internos; fica fora do repositório).
 - OpenSees, verificação e validação: https://opensees.berkeley.edu/wiki/index.php/VerificationAndValidation; exemplo PortalFrame2d: https://openseespydoc.readthedocs.io/en/stable/src/PortalFrame2d.html
 

@@ -624,6 +624,31 @@ Erros ou inconsistências do guia:
 
 Diferenças de formulação (não são erros): 01-0039 (a referência é a solução do elemento bilinear de quatro nós; o Reação usa outro elemento de membrana) e 01-0018 (média de programas com modelos desconhecidos; o 4º e o 5º modos ficam 5,7% e 4,3% acima).
 
+## Exemplos do McKenzie (Examples in Structural Analysis, 2ª ed.)
+
+Fonte: McKENZIE, W. M. C. *Examples in Structural Analysis*, 2ª ed., CRC Press, 2014 (o PDF não entra no repositório). Testes em `McKenzieExamplesTests.cs`; cada teste cita o exemplo e a página. O livro resolve à mão com coeficientes arredondados; quando a diferença vem disso, o teste confere a conta exata e mostra o valor impresso.
+
+| Exemplos | Assunto | Resultado |
+|---|---|---|
+| 3.1 a 3.3 | Treliças: seções, coeficientes de tração, treliça espacial | Iguais (até 0,1%) |
+| 3.4 e 3.5 | Deslocamentos pela carga unitária; falta de ajuste e temperatura | Exatos; o livro difere até 0,6% por arredondar as forças u (conferido também por montagem independente em Python) |
+| 3.6 e 3.7 | Treliças hiperestáticas | Exatos com u = 1/√2; o livro difere até 1% pelo arredondamento |
+| 4.1 a 4.10 | Vigas isostáticas, Macaulay, superposição | Iguais; no 4.4 o livro arredonda a constante de integração (−305,5 contra −305,17 exato) |
+| 4.11 a 4.16 | Carga unitária em balanços e vigas de inércia variável (4.13 numa só barra de inércia linear), viga com tirante | Iguais (até 0,25%) |
+| 4.17 a 4.21 | Vigas hiperestáticas (carga unitária, distribuição de momentos) | Iguais, exceto 4.18 (ver abaixo); 4.21 com distribuição truncada, até 0,75% |
+| 5.1 a 5.5 | Pórticos isostáticos, triarticulado, hiperestático com deslocamento de apoio, sem e com deslocamento lateral, recalques | Iguais; 5.2 com as equações do livro sem arredondar; 5.5 até 2,7% nos valores pequenos (distribuição arredondada) |
+| 7.1 e 7.2 | Método da rigidez | Exatos; o livro arredonda os coeficientes (MC = 4,30 contra 4,50 exato no 7.1) |
+| 8.1 a 8.7 | Colapso plástico de vigas e pórticos (mecanismos de viga, lateral, de nó e de duas águas) | Fator de colapso 1,000 (8.4: 1,700) com o Mpl do livro, até 0,02% |
+| 9.4 a 9.7 | Linhas de influência e cargas móveis | Iguais (até 0,2%), ver 9.7 abaixo |
+
+O que a comparação achou:
+
+- **Erro do Reação, corrigido:** a análise com rótulas plásticas parava com "mecanismo detectado" justamente ao formar o mecanismo de colapso, quando as barras eram muito rígidas axialmente (a rigidez desprezível das rótulas em patamar caía abaixo da tolerância da fatoração). Agora o mecanismo encerra a análise como evento de colapso, com o fator de carga do último evento.
+- **Exemplo 4.18:** o livro erra uma das áreas do diagrama de momentos (0,5 × 5,0 × 22,5 = 56,25, impressa 52,25), e VB sai 29,01 kN em vez de 29,54. A integração numérica independente confirma 29,537 kN, igual ao Reação; VA, VD, MB e MC mudam até 6%. O livro também imprime MC com o sinal trocado.
+- **Exemplo 9.7:** o VA máximo do livro (21,88 kN) é o das três cargas sobre o vão; com a carga de 5 kN já fora do vão, VA = 28,13 kN. O livro considera essa posição para o cortante a L/3, mas não para VA.
+
+Não rodados: o 2.1 (propriedades plásticas da seção, que é do catálogo de seções e não do motor), o 4.22 (redistribuição de momentos, critério de projeto), os 6.1 a 6.4 (flambagem pelas curvas europeias de dimensionamento), os 9.1 a 9.3 (só traçado das linhas de influência, já coberto pelo 9.4 a 9.7) e os 10.1 a 10.10 (métodos aproximados, cujo resultado é de propósito diferente da análise exata). Os problemas propostos de cada capítulo (com solução no livro) ficam para outra rodada.
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |

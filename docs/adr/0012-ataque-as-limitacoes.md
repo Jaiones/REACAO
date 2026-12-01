@@ -80,6 +80,7 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 60. **Escala da busca de rotações sem rigidez só com os graus livres** (correção de erro achado na validação com o guia da GRAITEC, teste 01-0014): no modelo plano, as rotações fora do plano (fixas, com a inércia fictícia de 1 m⁴ das seções planas) entravam na escala e faziam travar rotações verdadeiras de barras pequenas.
 61. **Massa consistente da viga de Timoshenko**: com área de cisalhamento, a massa de flexão usa as funções de forma da viga de Timoshenko, as mesmas da rigidez (Przemieniecki, 1968; Friedman e Kosmatka, 1993, citados de memória e conferidos pela fórmula fechada da viga biapoiada). Muda pouco os modos das barras esbeltas e corrige os das vigas curtas.
 62. **Inércia de rotação da seção opcional** (`ModalOptions.RotaryInertia`, desligada por padrão): soma ρ·I com a rotação da seção, para vigas curtas e altas (viga de Timoshenko completa).
+63. **Mecanismo de colapso na análise com rótulas plásticas** (correção achada nos exemplos do McKenzie): quando as rótulas em patamar formam o mecanismo e a rigidez residual delas cai abaixo da tolerância da fatoração, a análise registra o evento de colapso e para, em vez de acusar erro de modelo.
 
 ## Limites que continuam
 

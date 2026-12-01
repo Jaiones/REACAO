@@ -59,6 +59,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Cascas: base elástica de Winkler por área
 - [x] Manual antigo do SAP2000: exemplos 10, 14, 15 e 18
 - [x] Guia de validação do Advance Design (GRAITEC 2.1): 85 dos 90 casos de análise rodados (59 novos e 26 já cobertos pela AFNOR; 5 sem dados no texto); dois erros do motor corrigidos (rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko) e inércia de rotação opcional (ADR 0012, decisões 60 a 62)
+- [x] Exemplos resolvidos do McKenzie (Examples in Structural Analysis, 2ª ed.): 46 exemplos dos capítulos 3, 4, 5, 7, 8 e 9; correção na análise com rótulas plásticas ao formar o mecanismo (ADR 0012, decisão 63); os problemas propostos do livro ficam para outra rodada
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
 - [x] Base elástica de casca sem tração (sapata e radier que descolam)
