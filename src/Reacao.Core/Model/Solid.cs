@@ -71,3 +71,12 @@ public sealed record SolidFaceLoad(SolidElement Solid, int Face, Vector3 Tractio
 /// material.
 /// </summary>
 public sealed record SolidTemperature(SolidElement Solid, double Uniform);
+
+/// <summary>
+/// Pressão numa face de um sólido: positiva comprime (age contra a normal de fora). Com <see cref="Follower"/>, na
+/// análise de grandes deslocamentos a pressão acompanha a normal e a área da face deformada.
+/// </summary>
+public sealed record SolidPressure(SolidElement Solid, int Face, double Value)
+{
+    public bool Follower { get; init; }
+}

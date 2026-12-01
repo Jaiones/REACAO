@@ -691,6 +691,7 @@ public static class LinearStaticAnalysis
         var solidThermal = loadCase.SolidTemperatures.GroupBy(t => t.Solid.Id)
             .ToDictionary(g => g.Key, g => g.Sum(t => t.Solid.Material.ThermalExpansion * t.Uniform));
         var solidFaceLoads = loadCase.SolidFaceLoads.ToLookup(x => x.Solid);
+        var solidPressures = loadCase.SolidPressures.ToLookup(x => x.Solid);
         foreach (var solid in model.Solids)
         {
             var matrices = new SolidMatrices(solid);
@@ -751,6 +752,16 @@ public static class LinearStaticAnalysis
             foreach (var faceLoad in solidFaceLoads[solid])
             {
                 var part = matrices.FaceLoad(faceLoad.Face, new[] { faceLoad.Traction.X, faceLoad.Traction.Y, faceLoad.Traction.Z });
+                for (var i = 0; i < size; i++)
+                {
+                    fe[i] += part[i];
+                }
+            }
+
+            foreach (var pressure in solidPressures[solid])
+            {
+                var normal = matrices.OutwardNormal(pressure.Face);
+                var part = matrices.FaceLoad(pressure.Face, normal.Select(c => -pressure.Value * c).ToArray());
                 for (var i = 0; i < size; i++)
                 {
                     fe[i] += part[i];

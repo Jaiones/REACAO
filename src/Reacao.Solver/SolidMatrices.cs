@@ -42,6 +42,7 @@ internal sealed class SolidMatrices
     private readonly double[][] _x;
     private readonly double[,] _d = new double[6, 6];
     private double[,]? _recover;
+    private double[]? _enhanced;
 
     public SolidMatrices(SolidElement solid)
     {
@@ -389,6 +390,25 @@ internal sealed class SolidMatrices
     }
 
     /// <summary>Forças nodais de uma força por área uniforme numa face.</summary>
+/// <summary>Normal de fora de uma face (unitária), pela face tomada como plana.</summary>
+    public double[] OutwardNormal(int face)
+    {
+        var nodes = _solid.Faces[face];
+        double[] a = { _x[nodes[1]][0] - _x[nodes[0]][0], _x[nodes[1]][1] - _x[nodes[0]][1], _x[nodes[1]][2] - _x[nodes[0]][2] };
+        double[] b = { _x[nodes[2]][0] - _x[nodes[0]][0], _x[nodes[2]][1] - _x[nodes[0]][1], _x[nodes[2]][2] - _x[nodes[0]][2] };
+        double[] n = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        var length = Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        var corners = _count == 10 ? 4 : _count;
+        var outward = 0.0;
+        for (var c = 0; c < 3; c++)
+        {
+            n[c] /= length;
+            outward += n[c] * (_x[nodes[0]][c] - Enumerable.Range(0, corners).Average(i => _x[i][c]));
+        }
+
+        return outward >= 0 ? n : new[] { -n[0], -n[1], -n[2] };
+    }
+
     public double[] FaceLoad(int face, double[] traction)
     {
         var nodes = _solid.Faces[face];
@@ -505,31 +525,54 @@ internal sealed class SolidMatrices
     /// Grandes deslocamentos e grandes rotações com deformações moderadas (formulação lagrangiana total, material de
     /// Saint-Venant–Kirchhoff): em cada ponto de integração F = I + ∂u/∂X, E = ½·(Fᵀ·F − I) e S = D·E; a força
     /// interna é ∫ F·S·∇N dV e a tangente soma a parcela do material (Bᵀ·D·B com B dependente de F) e a geométrica
-    /// (∇Nᵢ·S·∇Nⱼ). Bathe, Finite Element Procedures, 1996, cap. 6. O hexaedro entra sem os modos incompatíveis.
+    /// (∇Nᵢ·S·∇Nⱼ). Bathe, Finite Element Procedures, 1996, cap. 6. No hexaedro o gradiente de deslocamentos recebe
+    /// os mesmos modos incompatíveis da análise linear (gradiente melhorado; Simo e Armero, "Geometrically non-linear
+    /// enhanced strain mixed methods and the method of incompatible modes", IJNME, 1992): os nove parâmetros internos
+    /// são achados por Newton dentro do elemento, a cada avaliação, e condensados da tangente.
     /// Devolve também a tensão de Cauchy no centro do elemento.
     /// </summary>
     public (double[] Force, double[,] Tangent, SolidStress Center) LargeDisplacement(double[] u)
     {
-        var force = new double[Size];
-        var tangent = new double[Size, Size];
-        (double[,] B, double[] S, double[,] Dx, double[,] F, double Det) At(double[] p)
+        var enhanced = _count == 8;
+        var functions = _count + (enhanced ? 3 : 0);
+        var total = 3 * functions;
+        _enhanced ??= new double[9];
+        var (_, d0) = Natural(new double[3]);
+        var (inv0, det0) = Jacobian(d0);
+
+        (double[,] B, double[] S, double[,] Dx, double[,] F, double Det) At(double[] p, double[] all)
         {
             var (_, d) = Natural(p);
             var (inv, det) = Jacobian(d);
-            var dx = new double[_count, 3];
-            var f = new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+            var dx = new double[functions, 3];
             for (var i = 0; i < _count; i++)
             {
                 for (var c = 0; c < 3; c++)
                 {
                     dx[i, c] = inv[c, 0] * d[i, 0] + inv[c, 1] * d[i, 1] + inv[c, 2] * d[i, 2];
                 }
+            }
 
+            if (enhanced)
+            {
+                // Modos 1 − ξ², 1 − η², 1 − ζ², com o jacobiano do centro e o fator det J0/det J.
+                for (var m = 0; m < 3; m++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        dx[_count + m, c] = inv0[c, m] * (-2 * p[m]) * det0 / det;
+                    }
+                }
+            }
+
+            var f = new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+            for (var i = 0; i < functions; i++)
+            {
                 for (var a = 0; a < 3; a++)
                 {
                     for (var c = 0; c < 3; c++)
                     {
-                        f[a, c] += u[3 * i + a] * dx[i, c];
+                        f[a, c] += all[3 * i + a] * dx[i, c];
                     }
                 }
             }
@@ -546,8 +589,8 @@ internal sealed class SolidMatrices
                 }
             }
 
-            var b = new double[6, Size];
-            for (var i = 0; i < _count; i++)
+            var b = new double[6, total];
+            for (var i = 0; i < functions; i++)
             {
                 for (var a = 0; a < 3; a++)
                 {
@@ -564,70 +607,175 @@ internal sealed class SolidMatrices
             return (b, stress, dx, f, det);
         }
 
-        foreach (var (p, w) in Points())
+        (double[] Force, double[,] Tangent) Integrate(double[] all)
         {
-            var (b, stress, dx, _, det) = At(p);
-            var weight = det * w;
-            double[,] s3 =
+            var force = new double[total];
+            var tangent = new double[total, total];
+            foreach (var (p, w) in Points())
             {
-                { stress[0], stress[3], stress[5] },
-                { stress[3], stress[1], stress[4] },
-                { stress[5], stress[4], stress[2] },
-            };
-            var db = new double[6, Size];
-            for (var r = 0; r < 6; r++)
-            {
-                for (var c = 0; c < Size; c++)
+                var (b, stress, dx, _, det) = At(p, all);
+                var weight = det * w;
+                double[,] s3 =
                 {
-                    for (var q = 0; q < 6; q++)
+                    { stress[0], stress[3], stress[5] },
+                    { stress[3], stress[1], stress[4] },
+                    { stress[5], stress[4], stress[2] },
+                };
+                var db = new double[6, total];
+                for (var r = 0; r < 6; r++)
+                {
+                    for (var c = 0; c < total; c++)
                     {
-                        db[r, c] += _d[r, q] * b[q, c];
+                        for (var q = 0; q < 6; q++)
+                        {
+                            db[r, c] += _d[r, q] * b[q, c];
+                        }
                     }
+                }
+
+                for (var i = 0; i < total; i++)
+                {
+                    for (var r = 0; r < 6; r++)
+                    {
+                        force[i] += b[r, i] * stress[r] * weight;
+                    }
+
+                    for (var j = 0; j < total; j++)
+                    {
+                        var sum = 0.0;
+                        for (var r = 0; r < 6; r++)
+                        {
+                            sum += b[r, i] * db[r, j];
+                        }
+
+                        tangent[i, j] += sum * weight;
+                    }
+                }
+
+                for (var i = 0; i < functions; i++)
+                {
+                    for (var j = 0; j < functions; j++)
+                    {
+                        var g = 0.0;
+                        for (var a = 0; a < 3; a++)
+                        {
+                            for (var c = 0; c < 3; c++)
+                            {
+                                g += dx[i, a] * s3[a, c] * dx[j, c];
+                            }
+                        }
+
+                        for (var a = 0; a < 3; a++)
+                        {
+                            tangent[3 * i + a, 3 * j + a] += g * weight;
+                        }
+                    }
+                }
+            }
+
+            return (force, tangent);
+        }
+
+        var all = new double[total];
+        u.CopyTo(all, 0);
+        double[] forceAll;
+        double[,] tangentAll;
+        if (!enhanced)
+        {
+            (forceAll, tangentAll) = Integrate(all);
+        }
+        else
+        {
+            // Newton local nos parâmetros dos modos incompatíveis: a força conjugada a eles tem de ser nula.
+            _enhanced.CopyTo(all, Size);
+            var iteration = 0;
+            while (true)
+            {
+                (forceAll, tangentAll) = Integrate(all);
+                var scale = Math.Max(forceAll.Take(Size).Max(Math.Abs), 1e-300);
+                var worst = 0.0;
+                for (var i = 0; i < 9; i++)
+                {
+                    worst = Math.Max(worst, Math.Abs(forceAll[Size + i]));
+                }
+
+                if (worst <= 1e-11 * scale + 1e-14 * Math.Abs(tangentAll[0, 0]) || ++iteration > 25)
+                {
+                    break;
+                }
+
+                var kaa = new double[9, 9];
+                var rhs = new double[9];
+                for (var i = 0; i < 9; i++)
+                {
+                    rhs[i] = -forceAll[Size + i];
+                    for (var j = 0; j < 9; j++)
+                    {
+                        kaa[i, j] = tangentAll[Size + i, Size + j];
+                    }
+                }
+
+                var step = Linear.DenseLu.Solve(kaa, rhs);
+                for (var i = 0; i < 9; i++)
+                {
+                    all[Size + i] += step[i];
+                }
+            }
+
+            Array.Copy(all, Size, _enhanced, 0, 9);
+        }
+
+        var force = forceAll.Take(Size).ToArray();
+        var tangent = new double[Size, Size];
+        if (!enhanced)
+        {
+            tangent = tangentAll;
+        }
+        else
+        {
+            // Condensação: K = Kuu − Kua·Kaa⁻¹·Kau.
+            var kaa = new double[9, 9];
+            for (var i = 0; i < 9; i++)
+            {
+                for (var j = 0; j < 9; j++)
+                {
+                    kaa[i, j] = tangentAll[Size + i, Size + j];
+                }
+            }
+
+            var x = new double[9, Size];
+            var column = new double[9];
+            for (var c = 0; c < Size; c++)
+            {
+                for (var i = 0; i < 9; i++)
+                {
+                    column[i] = tangentAll[Size + i, c];
+                }
+
+                var solution = Linear.DenseLu.Solve(kaa, column);
+                for (var i = 0; i < 9; i++)
+                {
+                    x[i, c] = solution[i];
                 }
             }
 
             for (var i = 0; i < Size; i++)
             {
-                for (var r = 0; r < 6; r++)
-                {
-                    force[i] += b[r, i] * stress[r] * weight;
-                }
-
                 for (var j = 0; j < Size; j++)
                 {
-                    var sum = 0.0;
-                    for (var r = 0; r < 6; r++)
+                    var value = tangentAll[i, j];
+                    for (var m = 0; m < 9; m++)
                     {
-                        sum += b[r, i] * db[r, j];
+                        value -= tangentAll[i, Size + m] * x[m, j];
                     }
 
-                    tangent[i, j] += sum * weight;
-                }
-            }
-
-            for (var i = 0; i < _count; i++)
-            {
-                for (var j = 0; j < _count; j++)
-                {
-                    var g = 0.0;
-                    for (var a = 0; a < 3; a++)
-                    {
-                        for (var c = 0; c < 3; c++)
-                        {
-                            g += dx[i, a] * s3[a, c] * dx[j, c];
-                        }
-                    }
-
-                    for (var a = 0; a < 3; a++)
-                    {
-                        tangent[3 * i + a, 3 * j + a] += g * weight;
-                    }
+                    tangent[i, j] = value;
                 }
             }
         }
 
         // Tensão de Cauchy no centro: σ = F·S·Fᵀ/det F.
-        var (_, sc, _, fc, _) = At(_count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 });
+        var (_, sc, _, fc, _) = At(_count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 }, all);
         double[,] s = { { sc[0], sc[3], sc[5] }, { sc[3], sc[1], sc[4] }, { sc[5], sc[4], sc[2] } };
         var detF = fc[0, 0] * (fc[1, 1] * fc[2, 2] - fc[1, 2] * fc[2, 1])
             - fc[0, 1] * (fc[1, 0] * fc[2, 2] - fc[1, 2] * fc[2, 0])

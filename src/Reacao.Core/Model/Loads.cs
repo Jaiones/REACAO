@@ -132,6 +132,7 @@ public sealed class LoadCase
     private readonly List<ShellEdgeLoad> _shellEdgeLoads = new();
     private readonly List<SolidFaceLoad> _solidFaceLoads = new();
     private readonly List<SolidTemperature> _solidTemperatures = new();
+    private readonly List<SolidPressure> _solidPressures = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
     {
@@ -232,6 +233,11 @@ public sealed class LoadCase
             {
                 merged.Add(l with { Uniform = f * l.Uniform });
             }
+
+            foreach (var l in c.SolidPressures)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
         }
 
         return merged;
@@ -252,6 +258,18 @@ public sealed class LoadCase
     public IReadOnlyList<ShellEdgeLoad> ShellEdgeLoads => _shellEdgeLoads;
     public IReadOnlyList<SolidFaceLoad> SolidFaceLoads => _solidFaceLoads;
     public IReadOnlyList<SolidTemperature> SolidTemperatures => _solidTemperatures;
+    public IReadOnlyList<SolidPressure> SolidPressures => _solidPressures;
+
+    public LoadCase Add(SolidPressure pressure)
+    {
+        if (pressure.Face < 0 || pressure.Face >= pressure.Solid.Faces.Count)
+        {
+            throw new ArgumentException($"O sólido {pressure.Solid.Id} não tem a face {pressure.Face}.", nameof(pressure));
+        }
+
+        _solidPressures.Add(pressure);
+        return this;
+    }
 
     public LoadCase Add(SolidTemperature temperature)
     {

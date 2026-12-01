@@ -514,16 +514,19 @@ public class SolidTests
     /// <summary>
     /// Balanço de sólidos com força na ponta em grandes deslocamentos, P·L²/(E·I) = 2: flecha w/L = 0,49346 e
     /// encurtamento da projeção u/L = 0,16064 (elástica; Mattiasson, "Numerical results from large deflection beam and
-    /// frame problems analysed by means of elliptic integrals", IJNME, 1981). Tetraedros de 10 nós, ν = 0.
+    /// frame problems analysed by means of elliptic integrals", IJNME, 1981). Tetraedros de 10 nós e hexaedros com
+    /// modos incompatíveis, ν = 0.
     /// </summary>
-    [Fact]
-    public void Solidos_em_grandes_deslocamentos_balanco_com_forca_na_ponta()
+    [Theory]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    [InlineData(SolidMeshType.Hexahedra)]
+    public void Solidos_em_grandes_deslocamentos_balanco_com_forca_na_ponta(SolidMeshType type)
     {
         const double length = 1, side = 0.05, e = 1e7;
         var inertia = Math.Pow(side, 4) / 12;
         var load = 2 * e * inertia / (length * length);
         var model = new StructuralModel();
-        SolidMesher.Box(model, V(0, 0, 0), V(length, side, side), 20, 1, 1, Iso(e, 0), SolidMeshType.QuadraticTetrahedra);
+        SolidMesher.Box(model, V(0, 0, 0), V(length, side, side), 20, 1, 1, Iso(e, 0), type);
         foreach (var n in model.Nodes.Where(n => n.X == 0))
         {
             model.AddSupport(Fix(n, true, true, true));
@@ -542,8 +545,92 @@ public class SolidTests
         var tip = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToList();
         var w = -tip.Average(n => last.Displacements[n.Id].Uz);
         var u = -tip.Average(n => last.Displacements[n.Id].Ux);
-        _out.WriteLine($"balanço de sólidos: w/L = {w / length:F4} (0,4935); u/L = {u / length:F4} (0,1606)");
+        _out.WriteLine($"balanço de sólidos ({type}): w/L = {w / length:F4} (0,4935); u/L = {u / length:F4} (0,1606)");
         Near(0.49346, w / length, relative: 0.02);
         Near(0.16064, u / length, relative: 0.03);
+    }
+
+    /// <summary>
+    /// Pressão em face de sólido, seguidora e de direção fixa: anel fino de hexaedros (ν = 0) com pressão interna.
+    /// Com a pressão seguidora, o equilíbrio na posição deformada dá σ·t = p·r e, no material de Saint-Venant–
+    /// Kirchhoff, λ² = 1 + 2·p·R/(E·t), com λ = r/R. Com a pressão de direção e área fixas, λ·(λ² − 1)/2 = p·R/(E·t).
+    /// Com pressão pequena as duas dão o resultado linear, Δr = p·R²/(E·t).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pressao_em_face_de_solido_seguidora_e_fixa(bool follower)
+    {
+        const double radius = 2, t = 0.01, e = 1e6, width = 0.1, ratio = 0.2;
+        const int n = 24;
+        double inner = radius - t / 2, outer = radius + t / 2;
+        var p = ratio * e * t / inner;
+        var model = new StructuralModel();
+        var mat = Iso(e, 0);
+        var nodes = new Node[n + 1, 2, 2];
+        var id = 0;
+        for (var i = 0; i <= n; i++)
+        {
+            var angle = Math.PI / 2 * i / n;
+            for (var k = 0; k < 2; k++)
+            {
+                for (var j = 0; j < 2; j++)
+                {
+                    var r = j == 0 ? inner : outer;
+                    nodes[i, j, k] = model.AddNode(++id, r * Math.Cos(angle), r * Math.Sin(angle), width * k);
+                    model.AddSupport(Fix(nodes[i, j, k], ux: i == n, uy: i == 0, uz: true));
+                }
+            }
+        }
+
+        var lc = new LoadCase("pressão");
+        var small = new LoadCase("pressão pequena");
+        for (var i = 0; i < n; i++)
+        {
+            var solid = model.AddSolid(new SolidElement(
+                i + 1,
+                new[]
+                {
+                    nodes[i, 0, 0], nodes[i, 1, 0], nodes[i + 1, 1, 0], nodes[i + 1, 0, 0],
+                    nodes[i, 0, 1], nodes[i, 1, 1], nodes[i + 1, 1, 1], nodes[i + 1, 0, 1],
+                },
+                mat));
+            lc.Add(new SolidPressure(solid, 5, p) { Follower = follower });
+            small.Add(new SolidPressure(solid, 5, 1e-6 * p) { Follower = follower });
+        }
+
+        var linear = LinearStaticAnalysis.Run(model, small).Displacement(nodes[0, 0, 0].Id).Ux;
+        Near(1e-6 * p * inner * radius / (e * t), linear, relative: 5e-3);
+        Near(linear, LargeDisplacementAnalysis.Run(model, small, steps: 1)[^1].Displacements[nodes[0, 0, 0].Id].Ux, relative: 1e-4);
+
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 6)[^1];
+        var stretch = 1 + last.Displacements[nodes[0, 0, 0].Id].Ux / inner;
+        double expected;
+        if (follower)
+        {
+            expected = Math.Sqrt(1 + 2 * ratio);
+        }
+        else
+        {
+            // λ·(λ² − 1)/2 = razão, por bissecção.
+            double lo = 1, hi = 2;
+            for (var it = 0; it < 100; it++)
+            {
+                var mid = 0.5 * (lo + hi);
+                if (mid * (mid * mid - 1) / 2 < ratio)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+
+            expected = 0.5 * (lo + hi);
+        }
+
+        _out.WriteLine($"anel de sólidos com pressão {(follower ? "seguidora" : "fixa")}: λ = {stretch:F5} (teoria {expected:F5})");
+        Near(expected, stretch, relative: 4e-3);
     }
 }
