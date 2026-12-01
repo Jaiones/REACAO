@@ -172,7 +172,8 @@ public static class StagedConstructionAnalysis
     /// todas as variações de tensão anteriores, mais a retração do intervalo. As variações de tensão são as das
     /// etapas (aplicadas no instante da etapa) e as redistribuições de cada intervalo (tratadas, nos intervalos
     /// seguintes, como aplicadas no meio do intervalo em que ocorreram). Com <paramref name="intervals"/> maior que
-    /// 1 cada intervalo é dividido, com passos menores no começo. Barras sem propriedades (aço) não fluem. Uma barra
+    /// 1 cada intervalo é dividido, com passos menores no começo, e cada passo usa χ = 0,5 (regra do trapézio) em
+    /// vez de <paramref name="aging"/>: o resultado converge com o número de passos e deixa de depender de χ. Barras sem propriedades (aço) não fluem. Uma barra
     /// que sai leva embora a sua história. Só barras: cascas e sólidos entram sem fluência.
     /// </remarks>
     public static IReadOnlyList<StagedCreepState> RunWithCreep(
@@ -318,7 +319,7 @@ public static class StagedConstructionAnalysis
                         throw new ArgumentException($"Barra {m.Id}: coeficiente de fluência negativo.");
                     }
 
-                    reductions[m.Id] = 1 / (1 + aging * phi);
+                    reductions[m.Id] = 1 / (1 + (intervals > 1 ? 0.5 : aging) * phi);
                 }
 
                 var adjusted = CreepAnalysis.AdjustedModel(model, reductions);

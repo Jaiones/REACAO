@@ -142,13 +142,13 @@ public class StagedCreepTests
         var single = StagedConstructionAnalysis.RunWithCreep(model, stage, properties, tEnd, Chi);
         Near(n0, single[0].State.InternalForcesAt(1, 2).N, relative: 1e-9);
         Near(n0 * (1 - Phi(tEnd, 0) / (1 + Chi * Phi(tEnd, 0))), single[1].State.InternalForcesAt(1, 2).N, relative: 1e-9);
-        var refined = StagedConstructionAnalysis.RunWithCreep(model, stage, properties, tEnd, Chi, intervals: 12);
-        _out.WriteLine($"relaxação: N0 = {n0:F1}; um intervalo {single[1].State.InternalForcesAt(1, 2).N:F1}; 12 passos {refined[1].State.InternalForcesAt(1, 2).N:F1}");
-        // O passo a passo não depende do coeficiente de envelhecimento adotado e converge com o número de passos; o
-        // intervalo único com χ = 0,8 é a estimativa de projeto (aqui a fluência envelhece depressa e χ real é maior).
-        var finer = StagedConstructionAnalysis.RunWithCreep(model, stage, properties, tEnd, Chi, intervals: 24);
+        var refined = StagedConstructionAnalysis.RunWithCreep(model, stage, properties, tEnd, Chi, intervals: 16);
+        _out.WriteLine($"relaxação: N0 = {n0:F1}; um intervalo {single[1].State.InternalForcesAt(1, 2).N:F1}; 16 passos {refined[1].State.InternalForcesAt(1, 2).N:F1}");
+        // Com o intervalo dividido, cada passo usa a regra do trapézio (χ = 0,5) e o resultado converge com o número
+        // de passos; o intervalo único com χ = 0,8 é a estimativa de projeto.
+        var finer = StagedConstructionAnalysis.RunWithCreep(model, stage, properties, tEnd, Chi, intervals: 48);
         Near(finer[1].State.InternalForcesAt(1, 2).N, refined[1].State.InternalForcesAt(1, 2).N, relative: 0.03);
-        Assert.InRange(refined[1].State.InternalForcesAt(1, 2).N, 0.08 * n0, 0.3 * n0);
+        Assert.InRange(finer[1].State.InternalForcesAt(1, 2).N, 0.1 * n0, 0.2 * n0);
 
         // Duas barras em paralelo com carga; a de concreto é retirada depois de fluir.
         const double p = 500;
