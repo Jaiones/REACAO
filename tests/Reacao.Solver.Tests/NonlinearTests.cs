@@ -787,6 +787,14 @@ public class NonlinearTests
         Near(-r * Math.Sin(theta), last.Displacements[2].Uz, relative: 1e-8);
         Near(p, last.Reactions[1].Fz, relative: 1e-9);
 
+        // Comprimento de arco com corpo rígido: cada ponto da curva satisfaz λ·P·r·cos θ = k·θ.
+        var arc = LargeDisplacementAnalysis.RunArcLength(plane, new LoadCase("P").Add(new NodalLoad(s, Fz: -p)), new ArcLengthOptions { MaxSteps = 8 });
+        foreach (var point in arc.Skip(2))
+        {
+            var angle = point.Displacements[1].Ry;
+            Near(k * angle, point.LoadFactor * p * r * Math.Cos(angle), relative: 1e-7);
+        }
+
         // Espaço: diafragma no plano XY, força em Y.
         var space = new StructuralModel();
         var sm = space.AddNode(1, 0, 0, 0);

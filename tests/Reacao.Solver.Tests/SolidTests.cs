@@ -388,4 +388,43 @@ public class SolidTests
         var error = Assert.Throws<MechanismException>(() => LinearStaticAnalysis.Run(model, lc, EquationSolver.Iterative));
         Assert.Contains(error.DegreeOfFreedom, new[] { "Ux", "Uy" });
     }
+
+    /// <summary>
+    /// Rigidez geométrica dos sólidos: pilar em balanço de hexaedros comprimido no topo. Flambagem na carga de
+    /// Euler, P = π²·E·I/(4·L²), e, em 2ª ordem com força lateral, flecha amplificada
+    /// u = H·L³/(3EI)·3·(tan kL − kL)/(kL)³ (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., caps. 1 e 2).
+    /// </summary>
+    [Fact]
+    public void Flambagem_e_segunda_ordem_em_pilar_de_solidos()
+    {
+        const double side = 0.2, height = 4, e = 2e7, lateral = 2;
+        var model = new StructuralModel();
+        var mesh = SolidMesher.Box(model, V(0, 0, 0), V(side, side, height), 1, 1, 20, Iso(e, 0));
+        foreach (var n in mesh.Plane(2, 0))
+        {
+            model.AddSupport(Fix(n, true, true, true));
+        }
+
+        var inertia = Math.Pow(side, 4) / 12;
+        var euler = Math.PI * Math.PI * e * inertia / (4 * height * height);
+        var top = model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Single(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].Z - height) < 1e-9));
+        LoadCase Case(double axial, double h) => new LoadCase("P")
+            .Add(new SolidFaceLoad(top.Solid, top.Face, V(h / (side * side), 0, -axial / (side * side))));
+
+        var buckling = BucklingAnalysis.Run(model, Case(100, 0));
+        _out.WriteLine($"P crítico = {buckling.Modes[0].Factor * 100:F2} (Euler {euler:F2})");
+        Near(euler, buckling.Modes[0].Factor * 100, relative: 0.015);
+
+        var axialLoad = 0.4 * euler;
+        var first = LinearStaticAnalysis.Run(model, Case(axialLoad, lateral));
+        var second = PDeltaAnalysis.Run(model, Case(axialLoad, lateral));
+        double Tip(AnalysisResult r) => mesh.Plane(2, 20).Average(n => r.Displacement(n.Id).Ux);
+        var kl = Math.Sqrt(axialLoad / (e * inertia)) * height;
+        var amplification = 3 * (Math.Tan(kl) - kl) / Math.Pow(kl, 3);
+        _out.WriteLine($"amplificação = {Tip(second) / Tip(first):F4} (teoria {amplification:F4})");
+        Near(amplification, Tip(second) / Tip(first), relative: 0.01);
+        Assert.True(second.Equilibrium.IsSatisfied(1e-6));
+    }
 }

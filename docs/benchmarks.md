@@ -380,6 +380,8 @@ O elemento de fibras é formulado em deslocamentos: a carga de colapso converge 
 | Idem: 2ª ordem | Flecha | Modelo com base nos dois sentidos e modelo sem base | 10⁻⁹ |
 | Bloco de sólidos aquecido, livre e com a dilatação impedida (três tipos de elemento) | Deslocamentos e tensões | α·ΔT·L; σ = −E·α·ΔT/(1 − 2ν) (Timoshenko e Goodier) | 10⁻⁹ |
 | Tensão nos nós de sólidos, balanço com força na ponta | σx na fibra extrema | P·(L − x)·(h/2)/I | Hexaedros: 3750,0 contra 3750,0; tetraedros de 10 nós: +0,4% |
+| Pilar em balanço de 20 hexaedros: flambagem e 2ª ordem | Carga crítica e amplificação da flecha | π²EI/(4L²) = 411,23; 3(tan kL − kL)/(kL)³ = 1,6576 (Timoshenko e Gere) | 411,02 (−0,05%); 1,6578 |
+| Braço rígido com mola de giro por comprimento de arco | Equilíbrio em cada ponto da curva | λ·P·r·cos θ = k·θ | 10⁻⁷ |
 | Solver iterativo em bloco apoiado só na vertical | Acusa mecanismo em Ux ou Uy | Solver direto | Acusa |
 | Cabo vertical com peso próprio e carga na ponta | Alongamento, reação e desvio lateral | P·L/EA + w·L²/(2EA); (H/w)·ln(1 + w·L/P) (Irvine) | 10⁻⁹; 10⁻⁶; 1% com o cabo já fora do prumo (catenária geral) |
 | Oscilador elastoplástico já carregado por W recebe F de repente | Deslocamento inicial e máximo | (W + F)(u_m − u0) = (Ry² − W²)/(2k) + Ry(u_m − u_y) (balanço de energia; Biggs) | 10⁻⁹ e 0,2% |

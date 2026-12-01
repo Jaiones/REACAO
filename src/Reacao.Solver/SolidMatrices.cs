@@ -454,6 +454,53 @@ internal sealed class SolidMatrices
         return f;
     }
 
+    /// <summary>
+    /// Rigidez geométrica (tensão inicial): g[i, j] = ∫ ∇Nᵢᵀ·σ·∇Nⱼ dV, o mesmo coeficiente nas três translações
+    /// (Cook, Malkus e Plesha, Concepts and Applications of Finite Element Analysis, cap. de rigidez de tensão).
+    /// </summary>
+    public double[,] Geometric(SolidStress stress)
+    {
+        double[,] sigma =
+        {
+            { stress.Sx, stress.Sxy, stress.Szx },
+            { stress.Sxy, stress.Sy, stress.Syz },
+            { stress.Szx, stress.Syz, stress.Sz },
+        };
+        var g = new double[_count, _count];
+        foreach (var (p, w) in Points())
+        {
+            var (_, d) = Natural(p);
+            var (inv, det) = Jacobian(d);
+            var dx = new double[_count, 3];
+            for (var i = 0; i < _count; i++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    dx[i, c] = inv[c, 0] * d[i, 0] + inv[c, 1] * d[i, 1] + inv[c, 2] * d[i, 2];
+                }
+            }
+
+            for (var i = 0; i < _count; i++)
+            {
+                for (var j = 0; j < _count; j++)
+                {
+                    var sum = 0.0;
+                    for (var a = 0; a < 3; a++)
+                    {
+                        for (var b = 0; b < 3; b++)
+                        {
+                            sum += dx[i, a] * sigma[a, b] * dx[j, b];
+                        }
+                    }
+
+                    g[i, j] += sum * det * w;
+                }
+            }
+        }
+
+        return g;
+    }
+
     /// <summary>Forças nodais equivalentes de uma deformação térmica uniforme ε0 = α·ΔT: ∫ Bᵀ·D·ε0 dV.</summary>
     public double[] ThermalLoad(double thermalStrain)
     {

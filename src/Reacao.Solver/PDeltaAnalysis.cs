@@ -77,6 +77,7 @@ public static class PDeltaAnalysis
 
         var axial = AxialForces(model, result);
         var membrane = ShellMembrane(model, result);
+        var solids = SolidStresses(model, result);
         for (var iteration = 1; iteration <= MaxIterations; iteration++)
         {
             var sameSet = true;
@@ -87,7 +88,8 @@ public static class PDeltaAnalysis
                     loadCase,
                     new LinearStaticAnalysis.SolveOptions
                     {
-                        AxialForces = axial, Inactive = inactive, ShellMembrane = membrane, FoundationContact = contact, LiftedShells = lifted,
+                        AxialForces = axial, Inactive = inactive, ShellMembrane = membrane, SolidStresses = solids,
+                        FoundationContact = contact, LiftedShells = lifted,
                     },
                     out var snapshot);
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
@@ -119,6 +121,12 @@ public static class PDeltaAnalysis
 
             var next = AxialForces(model, result);
             var nextMembrane = ShellMembrane(model, result);
+            var nextSolids = SolidStresses(model, result);
+            static double[] Components(SolidStress s) => new[] { s.Sx, s.Sy, s.Sz, s.Sxy, s.Syz, s.Szx };
+            var solidScale = nextSolids?.Values.SelectMany(Components).Select(Math.Abs).DefaultIfEmpty(0).Max() ?? 0.0;
+            var solidChange = nextSolids?.Select(kv => Components(kv.Value).Zip(Components(solids![kv.Key]), (a, b) => Math.Abs(a - b)).Max())
+                .DefaultIfEmpty(0).Max() ?? 0.0;
+            solids = nextSolids;
             var scale = next.Values.Select(Math.Abs)
                 .Concat(nextMembrane.Values.SelectMany(v => new[] { Math.Abs(v.Nx), Math.Abs(v.Ny), Math.Abs(v.Nxy) }))
                 .DefaultIfEmpty(0).Max();
@@ -132,7 +140,7 @@ public static class PDeltaAnalysis
                 .DefaultIfEmpty(0).Max();
             axial = next;
             membrane = nextMembrane;
-            if (sameSet && (change <= tolerance * scale || scale == 0))
+            if (sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon))
             {
                 var notes = result.Notes.ToList();
                 notes.Add($"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.");
@@ -149,6 +157,10 @@ public static class PDeltaAnalysis
 
         throw new InvalidOperationException("A análise P-Delta não convergiu.");
     }
+
+    /// <summary>Tensões no centro de cada sólido, para a rigidez geométrica; nulo quando o modelo não tem sólidos.</summary>
+    internal static Dictionary<int, SolidStress>? SolidStresses(StructuralModel model, AnalysisResult result) =>
+        model.Solids.Count == 0 ? null : model.Solids.ToDictionary(s => s.Id, s => result.Solid(s.Id));
 
     /// <summary>Esforços de membrana no centro de cada casca (eixos locais).</summary>
     internal static Dictionary<int, (double Nx, double Ny, double Nxy)> ShellMembrane(StructuralModel model, AnalysisResult result) =>

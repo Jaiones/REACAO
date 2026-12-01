@@ -16,7 +16,7 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 5. **Cascas corrotacionais.** A tangente passa a ser Bᵀ·K·B mais a parcela geométrica, com a tangente completa por diferenças só quando a iteração não converge (de 4 s para 0,4 s no semicírculo de teste).
 6. **Flambagem lateral.** Aceita esforço normal (viga-coluna: a compressão entra na flexão lateral e, com r0², na torção) e seção monossimétrica (βx).
 7. **Base de um só sentido fora da estática.** O resultado de um caso não linear guarda o estado das partes de um só sentido (barras desligadas, trechos em contato, cascas descoladas). A 2ª ordem atualiza o contato junto com o esforço normal; a análise modal usa o contato do caso de rigidez; a flambagem é calculada em torno do estado do caso (com as barras frouxas fora).
-8. **Sólidos.** Variação uniforme de temperatura (`SolidTemperature`) e tensões nos nós; no hexaedro as tensões nos nós incluem os modos incompatíveis recuperados dos deslocamentos, que dão a variação linear da tensão na flexão.
+8. **Sólidos.** Variação uniforme de temperatura (`SolidTemperature`) e tensões nos nós; no hexaedro as tensões nos nós incluem os modos incompatíveis recuperados dos deslocamentos, que dão a variação linear da tensão na flexão. Rigidez geométrica dos sólidos (∫ ∇Nᵀ·σ·∇N dV, com a tensão do centro de cada elemento) na flambagem e na 2ª ordem.
 9. **Solver iterativo.** Acusa mecanismo quando a direção de busca não tem rigidez (pᵀ·K·p desprezível diante de pᵀ·diag(K)·p) e aponta o nó e o grau de liberdade, como o solver direto.
 10. **Cabo.** Cabo vertical ou quase a prumo (desvio até 1% do comprimento) pela solução do fio pendurado; a catenária geral passa a usar o jacobiano exato das equações de Irvine com busca em linha, o que resolve a partida com cabo frouxo ou muito inclinado.
 11. **Ligações não lineares.** O histórico pode partir do equilíbrio estático não linear sob uma carga permanente (`initialLoad`), que continua atuando; a matriz efetiva só é fatorada de novo quando a rigidez tangente de alguma ligação muda.
@@ -38,9 +38,9 @@ Abertos, por ordem de utilidade:
 - **Rótula plástica:** com interação N–M a rótula é plástica perfeita e de um eixo de flexão; encruamento com interação e flexão oblíqua pedem o modelo de fibras, que hoje é só plano.
 - **Fibras:** só pórtico plano; sem descarga (análise monotônica), sem grandes deslocamentos e sem cisalhamento.
 - **Cascas em camadas:** só quadriláteros, modelo só de cascas, cortante transversal elástico (não capta punção), sem amolecimento à tração, sem descarga; tangente numérica (lento).
-- **Sólidos:** sem rigidez geométrica (flambagem, 2ª ordem) e sem grandes deslocamentos; malha automática só de blocos de seis faces.
+- **Sólidos:** sem grandes deslocamentos; a tensão dos sólidos ainda não entra na rigidez da análise modal, harmônica e de histórico; malha automática só de blocos de seis faces.
 - **Grandes deslocamentos em barras:** barra prismática com ligações rígidas (sem ligação semirrígida, sem base elástica, sem barra de um só sentido); gradiente de temperatura na seção não entra; os esforços ao longo da barra carregada saem só nas extremidades (dividir a barra).
-- **Comprimento de arco:** sem temperatura, sem deslocamentos impostos, sem corpo rígido nem diafragma.
+- **Comprimento de arco:** sem temperatura e sem deslocamentos impostos.
 - **Cascas na flambagem e na 2ª ordem:** esforços de membrana tomados no centro de cada elemento.
 - **Momentos nos nós junto a furos e cantos reentrantes:** a recuperação por trechos suaviza o pico; refinar a malha.
 - **Fluência:** um intervalo com esquema estático constante; com construção em etapas, intervalo a intervalo, à mão.

@@ -150,6 +150,9 @@ public static class LinearStaticAnalysis
         /// <summary>Esforços de membrana (Nx, Ny, Nxy locais) de cada casca para a rigidez geométrica.</summary>
         public IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? ShellMembrane { get; init; }
 
+        /// <summary>Tensões de cada sólido para a rigidez geométrica (flambagem e 2ª ordem).</summary>
+        public IReadOnlyDictionary<int, SolidStress>? SolidStresses { get; init; }
+
         /// <summary>Ligações de extremidade que substituem as do modelo nesta resolução (rótulas plásticas).</summary>
         public IReadOnlyDictionary<int, (EndConnection Start, EndConnection End)>? Connections { get; init; }
 
@@ -279,7 +282,7 @@ public static class LinearStaticAnalysis
         var k = new SparseMatrix(nDof);
         var f = new double[nDof];
         var wantsExtra = options.Mass is not null
-            || (options.SeparateGeometric && (options.AxialForces is not null || options.ShellMembrane is not null));
+            || (options.SeparateGeometric && (options.AxialForces is not null || options.ShellMembrane is not null || options.SolidStresses is not null));
         var extra = wantsExtra ? new SparseMatrix(nDof) : null;
         var totalMass = 0.0;
         var geometric = new Dictionary<int, double[,]>();
@@ -675,6 +678,7 @@ public static class LinearStaticAnalysis
 
         // Sólidos: rigidez nas três translações de cada nó, peso próprio, cargas de face e massa concentrada.
         var solidData = new Dictionary<int, (SolidMatrices Matrices, int[] Map)>();
+        var solidGeometric = new List<(SolidElement Solid, double[,] Matrix)>();
         var solidThermal = loadCase.SolidTemperatures.GroupBy(t => t.Solid.Id)
             .ToDictionary(g => g.Key, g => g.Sum(t => t.Solid.Material.ThermalExpansion * t.Uniform));
         var solidFaceLoads = loadCase.SolidFaceLoads.ToLookup(x => x.Solid);
@@ -699,6 +703,33 @@ public static class LinearStaticAnalysis
                 for (var i = 0; i < size; i++)
                 {
                     fe[i] += weight[i];
+                }
+            }
+
+            if (options.SolidStresses is not null && options.SolidStresses.TryGetValue(solid.Id, out var initialStress))
+            {
+                var g = matrices.Geometric(initialStress);
+                for (var i = 0; i < solid.Nodes.Count; i++)
+                {
+                    for (var j = 0; j < solid.Nodes.Count; j++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            if (options.SeparateGeometric)
+                            {
+                                extra![map[3 * i + c], map[3 * j + c]] += g[i, j];
+                            }
+                            else
+                            {
+                                ke[3 * i + c, 3 * j + c] += g[i, j];
+                            }
+                        }
+                    }
+                }
+
+                if (!options.SeparateGeometric)
+                {
+                    solidGeometric.Add((solid, g));
                 }
             }
 
@@ -1258,6 +1289,25 @@ public static class LinearStaticAnalysis
             var local = matrices.ToLocal(map.Select(d => u[d]).ToArray());
             shellForces[id] = matrices.Forces(local);
             shellNodal[id] = (Enumerable.Range(0, matrices.Size / DofPerNode).Select(n => matrices.ForcesAtNode(local, n)).ToArray(), matrices.Axes);
+        }
+
+        // Sólidos em 2ª ordem: a parcela geométrica K_g·u entra no balanço como força nos nós.
+        foreach (var (solid, g) in solidGeometric)
+        {
+            for (var i = 0; i < solid.Nodes.Count; i++)
+            {
+                var force = new double[3];
+                for (var j = 0; j < solid.Nodes.Count; j++)
+                {
+                    var o = DofPerNode * index[solid.Nodes[j].Id];
+                    for (var c = 0; c < 3; c++)
+                    {
+                        force[c] -= g[i, j] * u[o + c];
+                    }
+                }
+
+                secondOrder2.Add((solid.Nodes[i], force, new double[3]));
+            }
         }
 
         foreach (var (node, force, moment) in secondOrder2)

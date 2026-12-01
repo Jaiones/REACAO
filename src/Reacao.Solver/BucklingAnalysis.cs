@@ -43,6 +43,7 @@ public static class BucklingAnalysis
             new LinearStaticAnalysis.SolveOptions
             {
                 AxialForces = axial, SeparateGeometric = true, ShellMembrane = PDeltaAnalysis.ShellMembrane(model, linear),
+                SolidStresses = PDeltaAnalysis.SolidStresses(model, linear),
                 Inactive = state?.Inactive ?? new HashSet<int>(),
                 FoundationContact = state?.FoundationContact,
                 LiftedShells = state?.LiftedShells ?? new HashSet<int>(),

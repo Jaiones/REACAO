@@ -152,10 +152,10 @@ public static class LargeDisplacementAnalysis
             throw new NotSupportedException("O controle por comprimento de arco não aceita deslocamentos impostos.");
         }
 
-        if (loadCase.TemperatureLoads.Count + loadCase.Elongations.Count > 0 || model.Diaphragms.Count + model.RigidBodies.Count > 0)
+        if (loadCase.TemperatureLoads.Count + loadCase.Elongations.Count > 0)
         {
             throw new NotSupportedException(
-                "O controle por comprimento de arco não aceita variação de temperatura, alongamento imposto, diafragmas nem corpos rígidos (use a análise por passos de carga).");
+                "O controle por comprimento de arco não aceita variação de temperatura nem alongamento imposto (use a análise por passos de carga).");
         }
 
         var problem = new Problem(model, loadCase, cables);
@@ -180,7 +180,8 @@ public static class LargeDisplacementAnalysis
             double[] tangent;
             try
             {
-                tangent = problem.Solve(k, q);
+                // Com corpo rígido ou diafragma a carga reduzida depende da posição: é refeita a cada montagem.
+                tangent = problem.Solve(k, problem.ReferenceLoad());
             }
             catch (InvalidOperationException)
             {
@@ -223,7 +224,7 @@ public static class LargeDisplacementAnalysis
                 try
                 {
                     byResidual = problem.Solve(k, residual);
-                    byLoad = problem.Solve(k, q);
+                    byLoad = problem.Solve(k, problem.ReferenceLoad());
                 }
                 catch (InvalidOperationException)
                 {
