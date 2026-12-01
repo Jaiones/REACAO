@@ -681,6 +681,32 @@ O que a comparação achou:
 
 Não rodados: os casos (3) a (5) do 12.7 (laje de fundo flexível e cobertura), os exemplos 5.1 (método aproximado viga-arco), 8.6, 10.7, 11.6 e 12.11 (dimensionamento) e os problemas que só pedem projeto, armadura ou traçado sem dados numéricos (P3.1–P3.3, P3.5, P4.2, P5.1, P5.2, P6.2–P6.4, P7.1–P7.6, P8.1, P8.2, P9.1, P9.2, P10.1–P10.3, P11.1, P11.2, P12.1, P12.2, P13.3). Muitos deles repetem, com outra geometria, a teoria já conferida acima.
 
+## Exemplos do Martha (Métodos Básicos da Análise de Estruturas)
+
+Fonte: MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio (apostila; fica fora do repositório). Testes em `MarthaExamplesTests.cs`. O livro considera só a flexão (e a torção nas grelhas); as barras têm área 10⁵ vezes a inércia, exceto onde o livro dá A/I. Os valores impressos têm uma casa decimal; o teste aceita 0,06 kN·m de diferença.
+
+| Casos | Assunto | Resultado |
+|---|---|---|
+| Ex. 01 a 16 (seção 5.5) | Quadros com rótulas, recalques, temperatura uniforme e gradiente, viga contínua, treliça hiperestática com temperatura | Hiperestáticos e momentos finais iguais (até 0,06 kN·m) |
+| Ex. 17 a 23 (seção 5.5) | Grelhas com GJ/EI de 1,5 a 6 | Reações, momentos e torções iguais; no Ex. 20 o livro imprime X1 = 4,4 kN (exato 360/81 = 4,44) |
+| 6.5 e 6.6.1 a 6.6.3 | Método dos Deslocamentos: viga contínua, pórticos com A/I = 2 m⁻² e com barra inclinada | Iguais, inclusive os deslocamentos D1 a D3 do 6.6.3 |
+| 7.2.1, 7.3.1 a 7.3.3, 7.4.1 e 7.4.2 | Barras inextensíveis, articulações, vigas infinitamente rígidas, barra rígida com giro | Iguais |
+| 8.3, 8.4.1, 8.4.2 e 8.5 | Processo de Cross | Iguais à solução exata; no 8.4.1 o livro arredonda os coeficientes de distribuição (7,8 contra 7,94 exato) |
+
+Não rodados: o 10.7 (envoltória de cargas móveis, que depende do trem-tipo desenhado) e os do apêndice B (viga conjugada, já cobertos pelos exemplos acima). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
+
+## Estruturas de Aço do Pfeil (análise)
+
+Fonte: PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático de Acordo com a NBR 8800:2008*. 8. ed. Rio de Janeiro: LTC, 2009 (fica fora do repositório). O livro é de dimensionamento; entram só as partes de análise. Testes em `PfeilExamplesTests.cs`.
+
+| Caso | Assunto | Resultado |
+|---|---|---|
+| Probl. 8.7.1 | Esforços da treliça de cobertura de 18 m (tabela 8.1, combinação C1) | Até 1% (D3: 4,30 contra 4,2 impresso); o livro dá 0,4 kN num trecho que a estática da carga simétrica anula |
+| Probl. 7.6.6 | Rigidez do contraventamento em X, k = E·Ad·cos²θ/l | Igual à fórmula; Ad = 0,422 cm² para a rigidez pedida (livro 0,42) |
+| Ex. 11.3.1 e Probl. 11.4.1 | Viga contínua de três vãos: 0,100·qℓ² elástico e colapso plástico com Mp = 0,0858·qℓ² | Iguais; fator de colapso 1,100 com Mp = 653 kN·m |
+
+Não rodados: o 7.6.5 (o pórtico não tem geometria nem cargas no texto, só os esforços já calculados) e os demais problemas, que são de dimensionamento de peças e ligações.
+
 ## Casca em grelha de madeira do Bend and Break (TU Delft, grupo 2, 2024)
 
 Fonte: BOT, Y.; CAUWELS, F.; WIERINGA, R. *Shell Structure Design*, grupo 2, minor Bend and Break, TU Delft, 2024 (relatório de alunos, orientação de P. C. J. Hoogenboom, cálculo no SCIA Engineer; fica fora do repositório). Teste em `BendAndBreakGridShellTests.cs`.

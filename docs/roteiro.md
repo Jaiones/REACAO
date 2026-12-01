@@ -62,6 +62,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Exemplos resolvidos do McKenzie (Examples in Structural Analysis, 2ª ed.): 46 exemplos dos capítulos 3, 4, 5, 7, 8 e 9; correção na análise com rótulas plásticas ao formar o mecanismo (ADR 0012, decisão 63); os problemas propostos do livro ficam para outra rodada
 - [x] Exemplos e problemas de cascas do Farshad (Design and Analysis of Shell Structures, 1992): 13 casos (abóbada, reservatórios, cúpulas, flexão de borda, guarda-chuva de paraboloides hiperbólicos, chaminé, tubo com carga em anel, flambagem de cilindro, anel e arco); rigidez de carga da pressão seguidora na flambagem (ADR 0012, decisão 64); erros do livro listados em `docs/benchmarks.md`
 - [x] Casca em grelha de madeira do Bend and Break (TU Delft, grupo 2, 2024): fator de flambagem 1,909 contra 1,91 do SCIA, modo nas bordas livres
+- [x] Martha (Métodos Básicos da Análise de Estruturas): os 23 exemplos do Método das Forças (pórticos, treliça e grelhas) e 13 casos dos capítulos 6 a 8 (Método dos Deslocamentos, barras inextensíveis e Cross)
+- [x] Pfeil (Estruturas de Aço): treliça de cobertura 8.7.1, rigidez de contraventamento 7.6.6 e colapso plástico da viga contínua 11.3.1/11.4.1
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
 - [x] Base elástica de casca sem tração (sapata e radier que descolam)
