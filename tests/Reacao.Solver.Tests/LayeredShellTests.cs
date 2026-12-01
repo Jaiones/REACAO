@@ -426,18 +426,21 @@ public class LayeredShellTests
     /// <summary>
     /// Cortante transversal com resistência limitada (o mecanismo da punção): faixa em balanço com força na ponta,
     /// camadas elásticas e resistência v_R por unidade de largura. O cortante é constante ao longo da faixa, de modo
-    /// que a carga para em P = v_R·b; com ruptura frágil (resistência residual de 40%), a carga cai para 0,4·v_R·b.
+    /// que a carga para em P = v_R·b; com ruptura frágil (resistência residual de 40%), a carga cai para 0,4·v_R·b. Vale
+    /// em quadriláteros e em triângulos (cortante MITC3 nos três pontos do meio dos lados); nos triângulos só o patamar
+    /// (a ruptura frágil localiza num ponto e o ramo descendente volta para trás).
     /// </summary>
     [Theory]
-    [InlineData(1.0)]
-    [InlineData(0.4)]
-    public void Cortante_transversal_com_resistencia_limitada(double residual)
+    [InlineData(1.0, false)]
+    [InlineData(0.4, false)]
+    [InlineData(1.0, true)]
+    public void Cortante_transversal_com_resistencia_limitada(double residual, bool triangles)
     {
         const double e = 30e6, t = 0.2, length = 0.2, width = 0.5, strength = 120;
         const int n = 4;
         var model = new StructuralModel();
         var mat = Iso(e, 0);
-        var (nodes, shells) = Strip(model, length, width, n, t, mat, triangles: false);
+        var (nodes, shells) = Strip(model, length, width, n, t, mat, triangles);
         foreach (var node in model.Nodes)
         {
             var root = node.X == 0;
@@ -450,13 +453,17 @@ public class LayeredShellTests
         {
             ShearStrength = strength, ShearResidual = residual, ShearSofteningDistortion = 8 * strength / rigidity,
         };
-        var elastic = Math.Pow(length, 3) / (3 * e * width * t * t * t / 12) + length / (rigidity * width);
+        // Flecha elástica por unidade de carga: viga com cortante (quadriláteros) ou a análise linear da mesma malha
+        // (a faixa de triângulos é um pouco mais rígida).
+        var elastic = triangles
+            ? -LinearStaticAnalysis.Run(model, lc).Displacement(nodes[n, 0].Id).Uz
+            : Math.Pow(length, 3) / (3 * e * width * t * t * t / 12) + length / (rigidity * width);
         var capacity = strength * width;
         var steps = LayeredShellAnalysis.Run(
             model, lc, shells.ToDictionary(sh => sh, _ => section),
-            new LayeredShellOptions { Steps = 40, ControlNode = nodes[n, 0], ControlComponent = 2, TargetDisplacement = -8 * capacity * elastic });
+            new LayeredShellOptions { Steps = triangles ? 160 : 40, ControlNode = nodes[n, 0], ControlComponent = 2, TargetDisplacement = -8 * capacity * elastic });
         var peak = steps.Max(s => s.LoadFactor);
-        _out.WriteLine($"cortante limitado (resíduo {residual}): carga máxima {peak:F4} (v_R·b = {capacity:F4}); final {steps[^1].LoadFactor:F4} ({residual * capacity:F4}); cortante no 1º elemento {steps[^1].Shells[1].Qx:F3}");
+        _out.WriteLine($"cortante limitado (resíduo {residual}, triângulos {triangles}): carga máxima {peak:F4} (v_R·b = {capacity:F4}); final {steps[^1].LoadFactor:F4} ({residual * capacity:F4}); cortante no 1º elemento {steps[^1].Shells[1].Qx:F3}");
         // Primeiro passo (20% da capacidade): elástico, com a parcela de cortante na flecha.
         Near(steps[0].LoadFactor * elastic, -steps[0].Displacements[nodes[n, 0].Id].Uz, relative: 2e-2);
         // O pico cai entre dois passos do controle de deslocamento quando a ruptura é frágil.
@@ -620,5 +627,172 @@ public class LayeredShellTests
             new LayeredShellOptions { Steps = 20, ControlNode = nodes[4, 0], ControlComponent = 2, TargetDisplacement = -0.002 });
         _out.WriteLine($"punção pela norma: v_R = {strength:F2} kN/m; carga máxima {steps.Max(s => s.LoadFactor):F3} (v_R·b = {strength * width:F3})");
         Near(strength * width, steps[^1].LoadFactor, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Punção na análise não linear pelo perímetro de controle: laje de concreto armado de 6 × 6 m e 0,2 m, bordas
+    /// apoiadas e pilar pontual no centro, com fissuração do concreto e armaduras nas duas faces e nas duas direções.
+    /// O cortante que atravessa contornos quadrados a 0,6 e 1,2 m do pilar, tirado das cascas fissuradas, fecha com o
+    /// equilíbrio (reação do pilar menos a carga dentro do contorno) e quase não muda entre as malhas de 16 e 24
+    /// divisões, ao contrário do cortante no elemento junto ao pilar, que cresce com o refino.
+    /// </summary>
+    [Fact]
+    public void Puncao_pelo_perimetro_de_controle_na_laje_fissurada()
+    {
+        const double side = 6, t = 0.2, q = 40, ec = 30e6, es = 210e6, steel = 8e-4, cover = 0.07;
+        var totals = new List<double>();
+        var nearColumn = new List<double>();
+        foreach (var divisions in new[] { 16, 24 })
+        {
+            var model = new StructuralModel();
+            var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(side, 0, 0), V(side, side, 0), V(0, side, 0), divisions, divisions,
+                new PanelProperties(t, Iso(ec, 0.2)));
+            Node? columnNode = null;
+            foreach (var n in mesh.Nodes)
+            {
+                var edge = n.X < 1e-9 || n.Y < 1e-9 || n.X > side - 1e-9 || n.Y > side - 1e-9;
+                var column = Math.Abs(n.X - side / 2) < 1e-9 && Math.Abs(n.Y - side / 2) < 1e-9;
+                columnNode = column ? n : columnNode;
+                if (edge || column)
+                {
+                    model.AddSupport(new Support(n, new[] { edge || column, edge || column, true, false, false, edge || column }));
+                }
+            }
+
+            var lc = new LoadCase("q");
+            foreach (var shell in mesh.Shells)
+            {
+                lc.Add(new ShellPressure(shell, -q, ShellLoadDirection.GlobalZ));
+            }
+
+            var concrete = LayerMaterial.Concrete(UniaxialMaterial.Concrete(30e3, tensileStrength: 2e3, tensileUltimateStrain: 1e-3));
+            var section = LayeredSection.Uniform(t, concrete, 10).With(
+                new ShellLayer(t / 2 - cover, steel, LayerMaterial.Reinforcement(UniaxialMaterial.ElasticPlastic(es, 500e3))),
+                new ShellLayer(t / 2 - cover, steel, LayerMaterial.Reinforcement(UniaxialMaterial.ElasticPlastic(es, 500e3), Math.PI / 2)),
+                new ShellLayer(-t / 2 + cover, steel, LayerMaterial.Reinforcement(UniaxialMaterial.ElasticPlastic(es, 500e3))),
+                new ShellLayer(-t / 2 + cover, steel, LayerMaterial.Reinforcement(UniaxialMaterial.ElasticPlastic(es, 500e3), Math.PI / 2)));
+            var last = LayeredShellAnalysis.Run(model, lc, mesh.Shells.ToDictionary(sh => sh, _ => section), new LayeredShellOptions { Steps = 4 })[^1];
+            var reaction = last.Reactions[columnNode!.Id].Fz;
+            foreach (var h in new[] { 0.6, 1.2 })
+            {
+                var square = new[] { V(3 - h, 3 - h, 0), V(3 + h, 3 - h, 0), V(3 + h, 3 + h, 0), V(3 - h, 3 + h, 0) };
+                var (total, _, _) = last.ShearAcrossPerimeter(model, square, 0.02);
+                var expected = reaction - q * 4 * h * h;
+                _out.WriteLine($"{divisions} divisões, contorno a {h} m: {Math.Abs(total):F2} kN (equilíbrio {expected:F2}; reação {reaction:F2})");
+                Assert.True(Math.Abs(Math.Abs(total) - expected) < 0.03 * expected, $"Contorno a {h} m: {total} contra {expected}.");
+                if (h == 1.2)
+                {
+                    totals.Add(Math.Abs(total));
+                }
+            }
+
+            nearColumn.Add(mesh.Shells.Where(e => e.Nodes.Contains(columnNode)).Max(e => Math.Sqrt(last.Shells[e.Id].Qx * last.Shells[e.Id].Qx + last.Shells[e.Id].Qy * last.Shells[e.Id].Qy)));
+        }
+
+        _out.WriteLine($"cortante junto ao pilar: {nearColumn[0]:F1} → {nearColumn[1]:F1} kN/m; no contorno a 1,2 m: {totals[0]:F1} → {totals[1]:F1} kN");
+        Near(totals[0], totals[1], relative: 0.03);
+        Assert.True(nearColumn[1] > 1.15 * nearColumn[0]);
+    }
+
+    /// <summary>
+    /// Casca em camadas no histórico no tempo: faixa sem massa tracionada por uma força em degrau com a massa na ponta,
+    /// camadas elastoplásticas perfeitas (Von Mises, ν = 0, tensão uniaxial uniforme), logo um oscilador elastoplástico
+    /// de rigidez k = E·t·b/L e resistência R = fy·t·b. Sob degrau F0 o deslocamento máximo é 2·F0/k se F0 ≤ R/2 e
+    /// u_y·R/(2·(R − F0)) se R/2 &lt; F0 &lt; R (balanço de energia; Biggs, Introduction to Structural Dynamics, 1964,
+    /// cap. 2; Chopra, Dynamics of Structures, cap. 7). A massa só na direção da força: na transversal, a inércia
+    /// resistiria à contração do fluxo plástico e criaria tensão biaxial.
+    /// </summary>
+    [Theory]
+    [InlineData(0.4)]
+    [InlineData(0.75)]
+    public void Casca_em_camadas_no_historico_no_tempo(double ratio)
+    {
+        const double e = 200e6, t = 0.01, width = 0.5, length = 1, fy = 250e3, mass = 1000;
+        // Um elemento só: com nós internos sem massa, o patamar perfeito deixaria a posição deles indeterminada.
+        const int n = 1;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, n, t, Iso(e, 0), triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            // No engaste só Ux (e Uy num nó): a contração lateral do fluxo plástico fica livre e a tensão é uniaxial.
+            var root = node.X == 0;
+            model.AddSupport(Fix(node, root, root && node == nodes[0, 0], true, true, true, true));
+        }
+
+        var k = e * t * width / length;
+        var resistance = fy * t * width;
+        var yieldDisplacement = resistance / k;
+        var load = ratio * resistance;
+        var lc = new LoadCase("F").Add(new NodalLoad(nodes[n, 0], Fx: load / 2)).Add(new NodalLoad(nodes[n, 1], Fx: load / 2));
+        var period = 2 * Math.PI * Math.Sqrt(mass / k);
+        var section = LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0, fy), 2);
+        var history = NonlinearLinkAnalysis.RunTimeHistory(
+            model, new TimeHistoryOptions { TimeStep = period / 400, Duration = 1.5 * period, Load = lc },
+            Array.Empty<NonlinearLink>(),
+            new ModalOptions { MaterialMass = false, NodalMasses = new[] { new NodalMass(nodes[n, 0], mass / 2) { Y = 0 }, new NodalMass(nodes[n, 1], mass / 2) { Y = 0 } } },
+            layeredSections: shells.ToDictionary(sh => sh, _ => section));
+        var peak = history.Displacement(nodes[n, 0], 0).Max();
+        var expected = ratio <= 0.5 ? 2 * load / k : yieldDisplacement * resistance / (2 * (resistance - load));
+        _out.WriteLine($"F0 = {ratio}·R: deslocamento máximo {peak:E5} (fechada {expected:E5}); Nx no 1º elemento no fim {history.LayeredShells[^1][shells[0].Id].Nx:F1} (R/b = {resistance / width:F1})");
+        Near(expected, peak, relative: 5e-3);
+        Assert.Equal(history.Times.Count, history.LayeredShells.Count);
+    }
+
+    /// <summary>
+    /// Casca em camadas com grandes deslocamentos (casca corrotacional com a resposta local das camadas). (1) Camadas
+    /// elásticas iguais ao material: o mesmo que a casca homogênea com grandes deslocamentos. (2) Faixa em balanço de
+    /// aço elastoplástico (Von Mises, ν = 0) com momento na ponta M = 1,3·My: o momento é o mesmo em todas as seções
+    /// qualquer que seja a deformada, então a curvatura é a da análise de pequenos deslocamentos com as mesmas camadas,
+    /// e a faixa vira um arco de círculo: giro θ = κ·L de quase 2 rad, Ux = L·sen θ/θ − L e Uz = L·(1 − cos θ)/θ. A
+    /// curvatura fica cerca de 3% abaixo da de viga, M/My = 1,5·[1 − (κy/κ)²/3] (Hibbeler, Resistência dos Materiais,
+    /// 7ª ed., seção 6.10): na placa, a contração transversal do fluxo plástico não é linear na espessura e cria
+    /// tensão σy entre as camadas.
+    /// </summary>
+    [Fact]
+    public void Casca_em_camadas_com_grandes_deslocamentos()
+    {
+        const double e = 20e6, fy = 250e3, t = 0.02, width = 0.1, length = 1;
+        const int n = 20;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, n, t, Iso(e, 0), triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            // Contração lateral e curvatura transversal livres (flexão uniaxial): no engaste só Ux, Uz e Ry, e um nó
+            // trava o resto do movimento de corpo rígido.
+            var root = node.X == 0;
+            var anchor = node == nodes[0, 0];
+            model.AddSupport(Fix(node, root, anchor, root, anchor, root, anchor));
+        }
+
+        var my = fy * width * t * t / 6;
+        var moment = 1.3 * my;
+        var lc = new LoadCase("M").Add(new NodalLoad(nodes[n, 0], My: moment / 2)).Add(new NodalLoad(nodes[n, 1], My: moment / 2));
+
+        // (1) Camadas elásticas.
+        var homogeneous = LargeDisplacementAnalysis.Run(model, lc, steps: 10)[^1];
+        var elastic = LargeDisplacementAnalysis.Run(model, lc, steps: 10,
+            layeredSections: shells.ToDictionary(sh => sh, _ => LayeredSection.Uniform(t, LayerMaterial.Elastic(e, 0), 200)))[^1];
+        _out.WriteLine($"camadas elásticas: ponta Uz {elastic.Displacements[nodes[n, 0].Id].Uz:F6} (homogênea {homogeneous.Displacements[nodes[n, 0].Id].Uz:F6})");
+        // Com 200 camadas a inércia integrada pelo ponto médio fica 1/(4·200²) abaixo da exata.
+        Near(homogeneous.Displacements[nodes[n, 0].Id].Uz, elastic.Displacements[nodes[n, 0].Id].Uz, relative: 2e-4);
+        Near(homogeneous.Displacements[nodes[n, 0].Id].Ux, elastic.Displacements[nodes[n, 0].Id].Ux, relative: 2e-4);
+
+        // (2) Elastoplástica.
+        var plasticSection = shells.ToDictionary(sh => sh, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0, fy), 200));
+        var plastic = LargeDisplacementAnalysis.Run(model, lc, steps: 26, layeredSections: plasticSection)[^1];
+        var small = LayeredShellAnalysis.Run(model, lc, plasticSection, new LayeredShellOptions { Steps = 26 })[^1];
+        var ky = 2 * fy / (e * t);
+        var beamTheory = ky / Math.Sqrt(3 - 2 * moment / my) * length;
+        var tip = plastic.Displacements[nodes[n, 0].Id];
+        var theta = Math.Abs(small.Displacements[nodes[n, 0].Id].Ry);
+        var ux = length * Math.Sin(theta) / theta - length;
+        var uz = length * (1 - Math.Cos(theta)) / theta;
+        var elasticRotation = moment * length / (e * width * t * t * t / 12);
+        _out.WriteLine($"elastoplástica: giro {tip.Ry:F4} (pequenos deslocamentos {theta:F4}; viga {beamTheory:F4}; elástica {elasticRotation:F4}); Ux {tip.Ux:F5} ({ux:F5}); Uz {tip.Uz:F5} (±{uz:F5})");
+        Assert.True(theta > 1.15 * elasticRotation, "A plastificação precisa aumentar o giro.");
+        Near(theta, Math.Abs(tip.Ry), relative: 5e-3);
+        Near(ux, tip.Ux, relative: 1e-2);
+        Near(uz, Math.Abs(tip.Uz), relative: 1e-2);
+        Near(beamTheory, theta, relative: 0.05);
     }
 }

@@ -258,7 +258,7 @@ public sealed record LayeredSection(IReadOnlyList<ShellLayer> Layers)
     /// Resistência ao cortante transversal por unidade de comprimento (força/comprimento); zero = cortante elástico.
     /// Quando a resultante √(Qx² + Qy²) chega a esse valor num ponto, o cortante deixa de crescer ali: é o que
     /// limita a força que a laje passa ao pilar (punção) ou à linha de apoio. O valor vem da verificação da norma
-    /// (por exemplo, a tensão resistente da ABNT NBR 6118:2023, item 19.5, vezes a altura útil). Só em quadriláteros.
+    /// (por exemplo, a tensão resistente da ABNT NBR 6118:2023, item 19.5, vezes a altura útil). Em quadriláteros e triângulos.
     /// </summary>
     public double ShearStrength { get; init; }
 
@@ -338,12 +338,44 @@ public sealed record LayeredShellStep(
     double LoadFactor,
     IReadOnlyDictionary<int, NodeDisplacement> Displacements,
     IReadOnlyDictionary<int, SupportReaction> Reactions,
-    IReadOnlyDictionary<int, ShellForces> Shells);
+    IReadOnlyDictionary<int, ShellForces> Shells)
+{
+    /// <summary>
+    /// Cortante que atravessa um contorno fechado no plano da laje (perímetro de controle da punção, ABNT NBR
+    /// 6118:2023, item 19.5), como <see cref="AnalysisResult.ShearAcrossPerimeter"/>, com os cortantes de cada nó
+    /// tomados como a média dos cortantes dos quadriláteros vizinhos neste passo (já com a fissuração e a plastificação
+    /// das camadas). A força total que atravessa o contorno é fixada pelo equilíbrio e não depende da malha; serve para
+    /// verificar a punção ao longo da análise não linear sem depender do cortante pontual junto ao pilar.
+    /// </summary>
+    public (double Total, double MaxPerLength, double Length) ShearAcrossPerimeter(
+        StructuralModel model, IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement>? shells = null)
+    {
+        var quads = (shells ?? model.Shells).Where(e => !e.IsTriangle).ToList();
+        var sums = new Dictionary<int, (double Qx, double Qy, int Count)>();
+        foreach (var e in quads)
+        {
+            var (ax, ay, az, _) = e.LocalAxes();
+            var (cx, cy) = AnalysisResult.CommonAxes(az);
+            var f = Shells[e.Id];
+            // Cortante local (Qx em x local, Qy em y local) para os eixos comuns.
+            var gx = ax * f.Qx + ay * f.Qy;
+            double qx = Vector3.Dot(gx, cx), qy = Vector3.Dot(gx, cy);
+            foreach (var n in e.Nodes)
+            {
+                var (sx, sy, c) = sums.GetValueOrDefault(n.Id);
+                sums[n.Id] = (sx + qx, sy + qy, c + 1);
+            }
+        }
+
+        return AnalysisResult.PerimeterShear(polygon, step, quads,
+            n => sums.TryGetValue(n.Id, out var v) ? (v.Qx / v.Count, v.Qy / v.Count) : default);
+    }
+}
 
 /// <summary>
 /// Não linearidade do material em cascas: seção em camadas, cada uma em estado plano de tensões e com história (aço
 /// com plastificação, concreto com fissuração e amolecimento, armadura distribuída), integrada nos pontos de Gauss do
-/// quadrilátero ou no centro do triângulo, e cortante transversal com resistência limitada (quadriláteros). Parte-se
+/// quadrilátero ou no centro do triângulo, e cortante transversal com resistência limitada. Parte-se
 /// do modelo linear completo (barras, sólidos, molas e restrições entre nós continuam elásticos) e soma-se, em cada
 /// casca com seção em camadas, a diferença entre a resposta das camadas e a do material homogêneo. Com camadas
 /// elásticas iguais ao material do elemento, o resultado é o da análise linear. Deslocamentos pequenos; carga e
@@ -397,80 +429,102 @@ public static class LayeredShellAnalysis
         var lambda = 0.0;
         var origin = 0.0;
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
+        // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
+        bool TryStep(double target)
+        {
+            for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
+            {
+                var residual = k.Multiply(q);
+                for (var i = 0; i < n; i++)
+                {
+                    residual[i] = lambda * load[i] - residual[i];
+                }
+
+                part.Evaluate(q);
+                part.SubtractForces(residual);
+                var controlError = control < 0 ? 0.0 : target - q[control];
+                if (iteration > 1 && residual.Max(Math.Abs) <= options.Tolerance * Math.Max(Math.Abs(lambda) * scale, 1e-3 * part.MaxForce)
+                    && Math.Abs(controlError) <= 1e-10 * Math.Max(1e-12, Math.Abs(target)))
+                {
+                    return true;
+                }
+
+                var tangent = new SparseMatrix(n);
+                for (var i = 0; i < n; i++)
+                {
+                    foreach (var (j, value) in k.Row(i))
+                    {
+                        tangent[i, j] = value;
+                    }
+                }
+
+                part.AddTangent(tangent);
+                double[] delta;
+                try
+                {
+                    var byResidual = Solve(tangent, residual);
+                    if (control < 0)
+                    {
+                        delta = byResidual;
+                    }
+                    else
+                    {
+                        var byLoad = Solve(tangent, load);
+                        var change = (controlError - byResidual[control]) / byLoad[control];
+                        lambda += change;
+                        delta = byResidual.Select((x, i) => x + change * byLoad[i]).ToArray();
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    throw new InvalidOperationException(
+                        $"A rigidez tangente ficou singular no fator de carga {lambda:G4}: a estrutura chegou à carga de colapso. Use o controle de deslocamento.");
+                }
+
+                for (var i = 0; i < n; i++)
+                {
+                    q[i] += delta[i];
+                }
+            }
+
+            return false;
+        }
+
+        // Passo que não converge é dividido ao meio (até 2⁶ partes), voltando ao estado do início dele.
+        void Advance(double from, double to, int depth, int step)
+        {
+            var savedQ = (double[])q.Clone();
+            var savedLambda = lambda;
+            if (control < 0)
+            {
+                lambda = to;
+            }
+
+            if (TryStep(to))
+            {
+                part.Commit();
+                return;
+            }
+
+            if (depth >= 6)
+            {
+                throw new InvalidOperationException(
+                    $"A análise de cascas em camadas não convergiu no passo {step} de {options.Steps} (fator de carga {lambda:G4}).");
+            }
+
+            savedQ.CopyTo(q, 0);
+            lambda = savedLambda;
+            var middle = (from + to) / 2;
+            Advance(from, middle, depth + 1, step);
+            Advance(middle, to, depth + 1, step);
+        }
+
         foreach (var destination in path)
         {
             for (var step = 1; step <= options.Steps; step++)
             {
                 var target = origin + (destination - origin) * step / options.Steps;
-                if (control < 0)
-                {
-                    lambda = target;
-                }
-
-                var converged = false;
-                for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
-                {
-                    var residual = k.Multiply(q);
-                    for (var i = 0; i < n; i++)
-                    {
-                        residual[i] = lambda * load[i] - residual[i];
-                    }
-
-                    part.Evaluate(q);
-                    part.SubtractForces(residual);
-                    var controlError = control < 0 ? 0.0 : target - q[control];
-                    if (iteration > 1 && residual.Max(Math.Abs) <= options.Tolerance * Math.Max(Math.Abs(lambda) * scale, 1e-3 * part.MaxForce)
-                        && Math.Abs(controlError) <= 1e-10 * Math.Max(1e-12, Math.Abs(target)))
-                    {
-                        converged = true;
-                        break;
-                    }
-
-                    var tangent = new SparseMatrix(n);
-                    for (var i = 0; i < n; i++)
-                    {
-                        foreach (var (j, value) in k.Row(i))
-                        {
-                            tangent[i, j] = value;
-                        }
-                    }
-
-                    part.AddTangent(tangent);
-                    double[] delta;
-                    try
-                    {
-                        var byResidual = Solve(tangent, residual);
-                        if (control < 0)
-                        {
-                            delta = byResidual;
-                        }
-                        else
-                        {
-                            var byLoad = Solve(tangent, load);
-                            var change = (controlError - byResidual[control]) / byLoad[control];
-                            lambda += change;
-                            delta = byResidual.Select((x, i) => x + change * byLoad[i]).ToArray();
-                        }
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        throw new InvalidOperationException(
-                            $"A rigidez tangente ficou singular no fator de carga {lambda:G4}: a estrutura chegou à carga de colapso. Use o controle de deslocamento.");
-                    }
-
-                    for (var i = 0; i < n; i++)
-                    {
-                        q[i] += delta[i];
-                    }
-                }
-
-                if (!converged)
-                {
-                    throw new InvalidOperationException(
-                        $"A análise de cascas em camadas não convergiu no passo {step} de {options.Steps} (fator de carga {lambda:G4}).");
-                }
-
-                part.Commit();
+                Advance(origin + (destination - origin) * (step - 1) / options.Steps, target, 0, step);
                 var deformed = LinearStaticAnalysis.RunOnce(model, homogeneous, Options((double[])q.Clone()), out _);
                 var extra = new Dictionary<int, double[]>();
                 part.AddNodeForces(extra);

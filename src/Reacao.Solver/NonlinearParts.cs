@@ -256,7 +256,12 @@ internal sealed class LayeredPart : ElementPart
     /// <summary>Esforços no centro de uma casca em camadas (média dos pontos de integração); nulo se ela é linear.</summary>
     public ShellForces? Forces(int shellId) => _byShell.TryGetValue(shellId, out var i) ? _elements[i].Forces : null;
 
-    private sealed class Element
+    /// <summary>
+    /// Seção em camadas de um elemento de casca: dado o vetor de deslocamentos e giros dos nós (eixos globais),
+    /// calcula a diferença entre a resposta das camadas e a do material homogêneo (força e tangente). Usada pela
+    /// análise de pequenos deslocamentos (com as linhas para as incógnitas) e pela casca corrotacional.
+    /// </summary>
+    internal sealed class Element
     {
         private static readonly double Gauss = 1 / Math.Sqrt(3);
         private readonly IShellMatrices _matrices;
@@ -271,7 +276,7 @@ internal sealed class LayeredPart : ElementPart
         private readonly double[][] _shearCommitted;
         private readonly double[][] _shearTrial;
 
-        public Element(ShellElement shell, LayeredSection section, LinearStaticAnalysis.Snapshot snapshot, Dictionary<int, int> position)
+        public Element(ShellElement shell, LayeredSection section, LinearStaticAnalysis.Snapshot? snapshot, Dictionary<int, int>? position)
         {
             Shell = shell;
             // Tamanho do elemento para a regularização do amolecimento: lado do quadrado de mesma área (no
@@ -301,7 +306,9 @@ internal sealed class LayeredPart : ElementPart
 
             var count = shell.Nodes.Count;
             _size = Dof * count;
-            Rows = shell.Nodes.SelectMany(node => Enumerable.Range(0, Dof).Select(c => NonlinearLinkAnalysis.Row(snapshot, position, node, c))).ToArray();
+            Rows = snapshot is null
+                ? Array.Empty<List<(int, double)>>()
+                : shell.Nodes.SelectMany(node => Enumerable.Range(0, Dof).Select(c => NonlinearLinkAnalysis.Row(snapshot, position!, node, c))).ToArray();
             Force = new double[_size];
             Tangent = new double[_size, _size];
             Forces = new ShellForces(shell.Id, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -309,9 +316,10 @@ internal sealed class LayeredPart : ElementPart
             {
                 var triangle = new TriangleShellMatrices(shell);
                 _matrices = triangle;
-                if (section.ShearStrength > 0)
+                _shearRigidity = triangle.ShearRigidityValue;
+                if (section.ShearStrength > 0 && shell.ThinPlate)
                 {
-                    throw new NotSupportedException($"Casca {shell.Id}: a resistência ao cortante transversal vale para quadriláteros.");
+                    throw new NotSupportedException($"Casca {shell.Id}: a resistência ao cortante transversal não combina com a opção de placa fina.");
                 }
 
                 // Triângulo: deformações de membrana e curvaturas constantes, com as funções de forma lineares.
@@ -328,7 +336,18 @@ internal sealed class LayeredPart : ElementPart
                 var twice = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
                 var dx = new[] { (y[1] - y[2]) / twice, (y[2] - y[0]) / twice, (y[0] - y[1]) / twice };
                 var dy = new[] { (x[2] - x[1]) / twice, (x[0] - x[2]) / twice, (x[1] - x[0]) / twice };
-                _points = new[] { (Strain(dx, dy, 3), Math.Abs(twice) / 2, (double[,]?)null) };
+                var strain = Strain(dx, dy, 3);
+                if (section.ShearStrength > 0)
+                {
+                    // Com resistência ao cortante: os três pontos do cortante MITC3 (meio dos lados), cada um com um
+                    // terço da área, como na rigidez linear; membrana e flexão são constantes e dão o mesmo resultado.
+                    _points = new[] { (0.5, 0.0), (0.5, 0.5), (0.0, 0.5) }
+                        .Select(rs => (strain, Math.Abs(twice) / 6, (double[,]?)triangle.ShearRowsAt(rs.Item1, rs.Item2))).ToArray();
+                }
+                else
+                {
+                    _points = new[] { (strain, Math.Abs(twice) / 2, (double[,]?)null) };
+                }
             }
             else
             {
@@ -592,7 +611,8 @@ internal sealed class LayeredPart : ElementPart
                 }
 
                 var gamma = new double[2];
-                for (var j = 0; j < 12; j++)
+                var columns = shear.GetLength(1);
+                for (var j = 0; j < columns; j++)
                 {
                     var value = local[ShellMatrices.ShearDof(j)];
                     gamma[0] += shear[0, j] * value;
@@ -602,13 +622,13 @@ internal sealed class LayeredPart : ElementPart
                 var (q, dq) = Shear(gamma, _shearCommitted[p], _shearTrial[p]);
                 meanShear[0] += q[0] * weight / area;
                 meanShear[1] += q[1] * weight / area;
-                for (var i = 0; i < 12; i++)
+                for (var i = 0; i < columns; i++)
                 {
                     var row = ShellMatrices.ShearDof(i);
                     for (var r = 0; r < 2; r++)
                     {
                         fl[row] += weight * shear[r, i] * (q[r] - _shearRigidity * gamma[r]);
-                        for (var j = 0; j < 12; j++)
+                        for (var j = 0; j < columns; j++)
                         {
                             var sum = 0.0;
                             for (var c = 0; c < 2; c++)

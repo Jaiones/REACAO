@@ -255,6 +255,27 @@ public sealed class FiberSection
     public bool IsBiaxial { get; }
 
     /// <summary>
+    /// Torção não linear (opcional): lei momento de torção (kN·m) × giro por unidade de comprimento (rad/m), somada
+    /// à seção sem acoplamento com as fibras, como o agregador de seção do OpenSees (McKenna, Fenves e Scott; Marini e
+    /// Spacone, "Analysis of reinforced concrete elements including shear effects", ACI Structural Journal, 2006). Por
+    /// exemplo <c>UniaxialMaterial.ElasticPlastic(G·J, T_rd)</c>. Nula = torção elástica com G·J da barra.
+    /// </summary>
+    public UniaxialMaterial? TorsionLaw { get; init; }
+
+    /// <summary>
+    /// Cortante não linear em z local (opcional): lei cortante (kN) × distorção média γ, sem acoplamento com as
+    /// fibras (agregador de seção). O módulo inicial da lei é a rigidez G·As que define a deformação por cortante do
+    /// elemento. Nula = cortante elástico com a área de cisalhamento da seção da barra (ou viga de Euler-Bernoulli).
+    /// </summary>
+    public UniaxialMaterial? ShearLawZ { get; init; }
+
+    /// <summary>Cortante não linear em y local (opcional), como <see cref="ShearLawZ"/>.</summary>
+    public UniaxialMaterial? ShearLawY { get; init; }
+
+    private FiberSection Same(IEnumerable<Fiber> fibers) =>
+        new(fibers) { TorsionLaw = TorsionLaw, ShearLawZ = ShearLawZ, ShearLawY = ShearLawY };
+
+    /// <summary>
     /// Retângulo de largura b (em y) e altura h (em z) centrado no eixo, em camadas iguais ao longo da altura. Com
     /// <paramref name="layersAcross"/> maior que 1 a largura também é dividida, para flexão oblíqua.
     /// </summary>
@@ -277,7 +298,7 @@ public sealed class FiberSection
     }
 
     /// <summary>A mesma seção com mais fibras (por exemplo, as barras de armadura).</summary>
-    public FiberSection With(params Fiber[] more) => new(Fibers.Concat(more));
+    public FiberSection With(params Fiber[] more) => Same(Fibers.Concat(more));
 
     /// <summary>
     /// A seção com o amolecimento das fibras ajustado ao comprimento <paramref name="length"/> do trecho de barra que
@@ -288,7 +309,7 @@ public sealed class FiberSection
     internal FiberSection ForLength(double length)
     {
         var adjusted = Fibers.Select(f => f with { Material = f.Material.ForLength(length) }).ToList();
-        return adjusted.Zip(Fibers).All(p => ReferenceEquals(p.First.Material, p.Second.Material)) ? this : new FiberSection(adjusted);
+        return adjusted.Zip(Fibers).All(p => ReferenceEquals(p.First.Material, p.Second.Material)) ? this : Same(adjusted);
     }
 
     /// <summary>Seções regularizadas dos três pontos de Gauss-Lobatto de um elemento de comprimento L (pesos L/6, 2L/3, L/6).</summary>
@@ -484,6 +505,10 @@ public static class FiberFrameAnalysis
         public FiberSection[] Points { get; set; } = Array.Empty<FiberSection>();
         public FiberState[][] Committed { get; set; } = Array.Empty<FiberState[]>();
         public FiberState[][] Trial { get; set; } = Array.Empty<FiberState[]>();
+
+        /// <summary>Estado das leis de torção e de cortante (z e y) da seção, constantes no elemento.</summary>
+        public FiberState[] SpringCommitted { get; } = new FiberState[3];
+        public FiberState[] SpringTrial { get; } = new FiberState[3];
     }
 
     public static IReadOnlyList<FiberStep> Run(
@@ -695,21 +720,32 @@ public static class FiberFrameAnalysis
                     lateralState[m.Id] = new List<double>();
                 }
 
-                // Torção elástica.
-                var torque = gj / length * (local[9] - local[3]);
+                // Torção: elástica, ou pela lei da seção (giro por unidade de comprimento constante no elemento).
+                var twist = (local[9] - local[3]) / length;
+                var torque = gj * twist;
+                var torsionTangent = gj;
+                if (e.Section?.TorsionLaw is { } torsionLaw)
+                {
+                    (torque, torsionTangent, e.SpringTrial[0]) = torsionLaw.Evaluate(twist, e.SpringCommitted[0]);
+                    torsionTangent = Math.Max(torsionTangent, 1e-6 * torsionLaw.InitialModulus);
+                }
+
                 fl[3] -= torque;
                 fl[9] += torque;
-                kl[3, 3] += gj / length;
-                kl[9, 9] += gj / length;
-                kl[3, 9] -= gj / length;
-                kl[9, 3] -= gj / length;
+                kl[3, 3] += torsionTangent / length;
+                kl[9, 9] += torsionTangent / length;
+                kl[3, 9] -= torsionTangent / length;
+                kl[9, 3] -= torsionTangent / length;
 
                 // Deformação por cortante (elástica): funções de forma interdependentes da viga de Timoshenko, com
                 // Φ = 12·E·I/(G·As·L²) pela rigidez inicial da seção (Przemieniecki, Theory of Matrix Structural
                 // Analysis, 1968, cap. 5). Sem área de cisalhamento na seção, Φ = 0 (viga de Euler-Bernoulli).
                 var shearModulus = m.Material.ShearModulus;
-                double Phi(double bending, double shearArea) =>
-                    shearModulus > 0 && shearArea > 0 ? 12 * bending / (shearModulus * shearArea * length * length) : 0.0;
+                var lawZ = e.Section?.ShearLawZ;
+                var lawY = e.Section?.ShearLawY;
+                var rigidityZ = lawZ?.InitialModulus ?? shearModulus * m.Section.ShearAreaZ * factors.ShearZ;
+                var rigidityY = lawY?.InitialModulus ?? shearModulus * m.Section.ShearAreaY * factors.ShearY;
+                double Phi(double bending, double rigidity) => rigidity > 0 ? 12 * bending / (rigidity * length * length) : 0.0;
                 double[,]? start0 = null;
                 if (e.Section is { } fiberSection)
                 {
@@ -719,12 +755,12 @@ public static class FiberFrameAnalysis
                     }
                 }
 
-                var phiZ = Phi(start0 is null ? ei : start0[1, 1], m.Section.ShearAreaZ * factors.ShearZ);
-                var phiY = Phi(start0 is null || !e.Section!.IsBiaxial ? eiz : start0[2, 2], m.Section.ShearAreaY * factors.ShearY);
-                foreach (var (phi, area, translation, rotation, sign) in new[]
+                var phiZ = Phi(start0 is null ? ei : start0[1, 1], rigidityZ);
+                var phiY = Phi(start0 is null || !e.Section!.IsBiaxial ? eiz : start0[2, 2], rigidityY);
+                foreach (var (phi, rigidity, law, slot, translation, rotation, sign) in new[]
                 {
-                    (phiZ, m.Section.ShearAreaZ * factors.ShearZ, 2, 4, -1.0),
-                    (phiY, m.Section.ShearAreaY * factors.ShearY, 1, 5, 1.0),
+                    (phiZ, rigidityZ, lawZ, 1, 2, 4, -1.0),
+                    (phiY, rigidityY, lawY, 2, 1, 5, 1.0),
                 })
                 {
                     if (phi == 0)
@@ -738,19 +774,26 @@ public static class FiberFrameAnalysis
                     bs[translation] = -factor / length;
                     bs[translation + 6] = factor / length;
                     bs[rotation] = bs[rotation + 6] = -factor * sign / 2;
-                    var rigidity = shearModulus * area;
                     var gamma = 0.0;
                     for (var i = 0; i < 12; i++)
                     {
                         gamma += bs[i] * local[i];
                     }
 
+                    var shear = rigidity * gamma;
+                    var shearTangent = rigidity;
+                    if (law is not null)
+                    {
+                        (shear, shearTangent, e.SpringTrial[slot]) = law.Evaluate(gamma, e.SpringCommitted[slot]);
+                        shearTangent = Math.Max(shearTangent, 1e-6 * rigidity);
+                    }
+
                     for (var i = 0; i < 12; i++)
                     {
-                        fl[i] += length * rigidity * gamma * bs[i];
+                        fl[i] += length * shear * bs[i];
                         for (var j = 0; j < 12; j++)
                         {
-                            kl[i, j] += length * rigidity * bs[i] * bs[j];
+                            kl[i, j] += length * shearTangent * bs[i] * bs[j];
                         }
                     }
                 }
@@ -989,6 +1032,8 @@ public static class FiberFrameAnalysis
                         {
                             e.Trial[g].CopyTo(e.Committed[g], 0);
                         }
+
+                        e.SpringTrial.CopyTo(e.SpringCommitted, 0);
                     }
 
                     return true;

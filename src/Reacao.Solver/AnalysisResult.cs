@@ -171,9 +171,28 @@ public sealed class AnalysisResult : IResultState
             throw new ArgumentException("O contorno precisa de três vértices ou mais e passo positivo.");
         }
 
-        var candidates = (shells ?? _model.Shells).Where(e => !e.IsTriangle).Select(e => (Element: e, Axes: e.LocalAxes())).ToList();
         var recovered = new Dictionary<int, ShellForces>();
-        ShellForces At(Node n) => recovered.TryGetValue(n.Id, out var f) ? f : recovered[n.Id] = ShellAtNode(n.Id);
+        (double, double) Nodal(Node n)
+        {
+            if (!recovered.TryGetValue(n.Id, out var f))
+            {
+                recovered[n.Id] = f = ShellAtNode(n.Id);
+            }
+
+            return (f.Qx, f.Qy);
+        }
+
+        return PerimeterShear(polygon, step, shells ?? _model.Shells, Nodal);
+    }
+
+    /// <summary>
+    /// Integração do cortante através do contorno (ver <see cref="ShearAcrossPerimeter"/>) com os cortantes nodais
+    /// dados nos eixos comuns (z normal ao elemento, x = projeção do X global, ou do Y, no plano).
+    /// </summary>
+    internal static (double Total, double MaxPerLength, double Length) PerimeterShear(
+        IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement> shells, Func<Node, (double Qx, double Qy)> nodal)
+    {
+        var candidates = shells.Where(e => !e.IsTriangle).Select(e => (Element: e, Axes: e.LocalAxes())).ToList();
         var centroid = new Vector3(polygon.Average(p => p.X), polygon.Average(p => p.Y), polygon.Average(p => p.Z));
         double total = 0, max = 0, length = 0;
         for (var k = 0; k < polygon.Count; k++)
@@ -192,16 +211,13 @@ public sealed class AnalysisResult : IResultState
                     .OrderBy(c => Math.Max(Math.Abs(c.Natural.Xi), Math.Abs(c.Natural.Eta)))
                     .First();
                 var axes = found.Axes;
-                // Eixos comuns dos valores recuperados: z normal, x = projeção do X global (ou do Y) no plano.
-                var gx = Math.Abs(axes.Z.X) < 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
-                var ex = (gx - axes.Z * Vector3.Dot(gx, axes.Z)).Normalized();
-                var ey = Vector3.Cross(axes.Z, ex);
+                var (ex, ey) = CommonAxes(axes.Z);
                 double xi = found.Natural.Xi, eta = found.Natural.Eta, qx = 0, qy = 0;
                 double[] sx = { -1, 1, 1, -1 }, sy = { -1, -1, 1, 1 };
                 for (var j = 0; j < 4; j++)
                 {
                     var weight = (1 + sx[j] * xi) * (1 + sy[j] * eta) / 4;
-                    var f = At(found.Element.Nodes[j]);
+                    var f = nodal(found.Element.Nodes[j]);
                     qx += weight * f.Qx;
                     qy += weight * f.Qy;
                 }
@@ -221,6 +237,14 @@ public sealed class AnalysisResult : IResultState
         }
 
         return (total, max, length);
+    }
+
+    /// <summary>Eixos comuns dos valores nodais de casca: z normal, x = projeção do X global (ou do Y) no plano.</summary>
+    internal static (Vector3 X, Vector3 Y) CommonAxes(Vector3 z)
+    {
+        var gx = Math.Abs(z.X) < 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var ex = (gx - z * Vector3.Dot(gx, z)).Normalized();
+        return (ex, Vector3.Cross(z, ex));
     }
 
     /// <summary>Coordenadas naturais (ξ, η) do ponto projetado no plano do quadrilátero (Newton na interpolação bilinear).</summary>

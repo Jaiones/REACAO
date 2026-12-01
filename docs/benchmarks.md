@@ -824,3 +824,20 @@ O teste confere o modo 1 (10%) e a posição dele; os demais valores são mostra
 - Hibbeler: restam os Exemplos 15.1 a 15.3 e 16.3 (o PDF é digitalizado; os exemplos foram lidos das páginas).
 - Casos da AFNOR ainda sem enunciado no acervo (lista na seção dos casos de placas, cascas, sólidos e dinâmica).
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
+
+## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
+
+| Teste | Referência | Resultado |
+|---|---|---|
+| `Tangente_nao_simetrica_grande_por_GMRES_coincide_com_LU_denso` | LU denso | erro relativo < 1e-10 |
+| `Barra_de_secao_variavel_dividida_em_grandes_deslocamentos` | análise linear da barra variável; oito barras explícitas | 1e-5; 1e-7 |
+| `Torcao_nao_linear_em_eixo_biengastado` | equilíbrio e compatibilidade (torção inelástica, Hibbeler, seção 5.10) | 1e-6 em todos os passos |
+| `Cortante_nao_linear_em_viga_biengastada` | mesma solução, com G·As e Vu | 0,1% |
+| `Fluencia_por_fibra_converge_em_segunda_ordem` | análise linear em etapas, 960 intervalos | 0,017% com 24 intervalos; erro cai ~3,5× ao dobrar |
+| `Casca_em_camadas_no_historico_no_tempo` | oscilador elastoplástico sob degrau (Biggs, cap. 2) | 0,003% |
+| `Solido_plastico_no_historico_no_tempo` | idem | 0,003% |
+| `Casca_em_camadas_com_grandes_deslocamentos` | casca homogênea; arco de círculo com a curvatura da análise de pequenos deslocamentos | 2e-5; 0,1% |
+| `Fluencia_e_retracao_de_cascas_com_grandes_deslocamentos` | (1 + φ)·M·L/(E·I) em arco de 2,4 rad; ε_sh·L | 0,04%; exato |
+| `Fluencia_e_retracao_de_solidos_com_grandes_deslocamentos` | (1 + φ)·elástico + ε_sh·L; σ = F/A | 0,1%; 0,06% |
+| `Puncao_pelo_perimetro_de_controle_na_laje_fissurada` | equilíbrio (reação do pilar menos carga interna) | até 1,2%; 3% entre malhas (o pontual muda 48%) |
+| `Cortante_transversal_com_resistencia_limitada` (triângulos) | v_R·b | exato no patamar |

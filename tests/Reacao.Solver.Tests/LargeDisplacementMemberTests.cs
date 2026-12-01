@@ -73,6 +73,56 @@ public class LargeDisplacementMemberTests
     }
 
     /// <summary>
+    /// Barra de seção variável dividida pela análise de grandes deslocamentos: balanço retangular de altura 0,6 m no
+    /// engaste e 0,3 m na ponta (inércia pela lei cúbica). Com carga pequena, a flecha da ponta é a da análise linear
+    /// da barra variável (validada pelo SAP2000 e pelo McKenzie); com carga grande, a barra dividida em oito trechos dá o
+    /// mesmo que o modelo feito com oito barras variáveis explícitas.
+    /// </summary>
+    [Fact]
+    public void Barra_de_secao_variavel_dividida_em_grandes_deslocamentos()
+    {
+        const double length = 6, width = 0.2;
+        static Section Rect(double h) => Section.Plane($"h{h:0.###}", width * h, width * h * h * h / 12);
+        static double Depth(double t) => 0.6 + (0.3 - 0.6) * t;
+
+        StructuralModel Single(out Member bar)
+        {
+            var model = StructuralModel.Plane();
+            var a = model.AddPlaneNode(1, 0, 0);
+            var b = model.AddPlaneNode(2, length, 0);
+            bar = model.AddMember(new Member(1, a, b, Rect(0.6), Steel) { SectionAtEnd = Rect(0.3), InertiaVariation = InertiaVariation.Cubic });
+            model.AddSupport(Support.Fixed(a));
+            return model;
+        }
+
+        var one = Single(out _);
+        const double small = 1;
+        var linear = LinearStaticAnalysis.Run(one, new LoadCase("P").Add(new NodalLoad(one.Nodes.Last(), Fz: -small)));
+        var smallStep = LargeDisplacementAnalysis.Run(one, new LoadCase("P").Add(new NodalLoad(one.Nodes.Last(), Fz: -small)), steps: 1, memberDivisions: 8)[^1];
+        _out.WriteLine($"carga pequena: flecha {smallStep.Displacements[2].Uz:E6} (linear {linear.Displacement(2).Uz:E6})");
+        Near(linear.Displacement(2).Uz, smallStep.Displacements[2].Uz, relative: 1e-5);
+
+        const double big = 15000;
+        var divided = LargeDisplacementAnalysis.Run(one, new LoadCase("P").Add(new NodalLoad(one.Nodes.Last(), Fz: -big)), steps: 10, memberDivisions: 8)[^1];
+        var many = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, 9).Select(i => many.AddPlaneNode(i + 1, length * i / 8, 0)).ToArray();
+        for (var i = 0; i < 8; i++)
+        {
+            many.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], Rect(Depth(i / 8.0)), Steel)
+            {
+                SectionAtEnd = Rect(Depth((i + 1) / 8.0)), InertiaVariation = InertiaVariation.Cubic,
+            });
+        }
+
+        many.AddSupport(Support.Fixed(nodes[0]));
+        var explicitModel = LargeDisplacementAnalysis.Run(many, new LoadCase("P").Add(new NodalLoad(nodes[8], Fz: -big)), steps: 10)[^1];
+        _out.WriteLine($"carga grande: ponta Uz {divided.Displacements[2].Uz:F6}, Ux {divided.Displacements[2].Ux:F6} (oito barras {explicitModel.Displacements[9].Uz:F6}, {explicitModel.Displacements[9].Ux:F6})");
+        Assert.True(Math.Abs(divided.Displacements[2].Uz) > 0.25 * length, "A carga grande precisa dar giro finito.");
+        Near(explicitModel.Displacements[9].Uz, divided.Displacements[2].Uz, relative: 1e-7);
+        Near(explicitModel.Displacements[9].Ux, divided.Displacements[2].Ux, relative: 1e-7);
+    }
+
+    /// <summary>
     /// Base elástica distribuída: viga livre sobre base de Winkler com carga uniforme. Dividida pela análise, a base
     /// fica espalhada pelos nós internos: o recalque é w = q/k em todo o comprimento, sem esforços (Hetényi, Beams on
     /// Elastic Foundation, cap. 2, citado de memória), e a barra dividida dá o mesmo que o modelo com as barras

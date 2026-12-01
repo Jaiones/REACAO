@@ -500,4 +500,77 @@ public class FiberTests
         // acompanha o retorno brusco da curva).
         Assert.True(double.IsNaN(f16) || Math.Abs(f16 / f4 - 1) > 0.03);
     }
+
+    /// <summary>
+    /// Torção não linear na seção de fibras (lei agregada, sem acoplamento): eixo biengastado de comprimento L com
+    /// torque T a L/3 da esquerda, lei elastoplástica perfeita com rigidez G·J e torque de plastificação Tp. Solução
+    /// fechada por equilíbrio e compatibilidade (torção inelástica, Hibbeler, Resistência dos Materiais, 7ª ed., seção
+    /// 5.10): em regime elástico o trecho curto leva 2T/3 e o giro no ponto é T·L/(4,5·G·J); o trecho curto plastifica
+    /// com T = 1,5·Tp; depois o excedente vai todo para o trecho longo, θ = (T − Tp)·(2L/3)/(G·J), até o colapso em 2·Tp.
+    /// </summary>
+    [Fact]
+    public void Torcao_nao_linear_em_eixo_biengastado()
+    {
+        const double length = 3, gj = 5000, tp = 20;
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var c = model.AddNode(2, length / 3, 0, 0);
+        var b = model.AddNode(3, length, 0, 0);
+        var mat = new Material("aço", Es, 0, 80e6);
+        var sec = new Section("eixo", B * H, B * H * H * H / 12, H * B * B * B / 12, gj / 80e6);
+        var m1 = model.AddMember(new Member(1, a, c, sec, mat));
+        var m2 = model.AddMember(new Member(2, c, b, sec, mat));
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(b));
+        var section = new FiberSection(FiberSection.Rectangle(B, H, UniaxialMaterial.Elastic(Es), 10, 2).Fibers) { TorsionLaw = UniaxialMaterial.ElasticPlastic(gj, tp) };
+        const double load = 1.8 * tp;
+        var steps = FiberFrameAnalysis.Run(model, new LoadCase("T").Add(new NodalLoad(c, Mx: load)),
+            new Dictionary<Member, FiberSection> { [m1] = section, [m2] = section }, new FiberFrameOptions { Steps = 18, Divisions = 3 });
+        foreach (var step in steps)
+        {
+            var t = step.LoadFactor * load;
+            var expected = t <= 1.5 * tp ? t * length / (4.5 * gj) : (t - tp) * (2 * length / 3) / gj;
+            Near(expected, step.Displacements[2].Rx, relative: 1e-6);
+        }
+
+        _out.WriteLine($"T = 1,8·Tp: giro {steps[^1].Displacements[2].Rx:E6} (fechada {0.8 * tp * 2 * length / 3 / gj:E6}); reação à esquerda {steps[^1].Reactions[1].Mx:F4}");
+        Near(-tp, steps[^1].Reactions[1].Mx, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Cortante não linear na seção de fibras: viga biengastada muito rígida à flexão (só o cortante deforma), com
+    /// carga P a L/3 da esquerda e lei elastoplástica perfeita G·As e Vu. Mesma solução fechada do eixo à torção: o
+    /// trecho curto leva 2P/3 e plastifica com P = 1,5·Vu; depois w = (P − Vu)·(2L/3)/(G·As), colapso em 2·Vu.
+    /// </summary>
+    [Fact]
+    public void Cortante_nao_linear_em_viga_biengastada()
+    {
+        const double length = 3, ga = 2e5, vu = 50, stiff = 1e12;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var c = model.AddPlaneNode(2, length / 3, 0);
+        var b = model.AddPlaneNode(3, length, 0);
+        var mat = new Material("rígido", stiff, 0, stiff / 2.5);
+        var sec = Section.Plane("viga", B * H, B * H * H * H / 12);
+        var m1 = model.AddMember(new Member(1, a, c, sec, mat));
+        var m2 = model.AddMember(new Member(2, c, b, sec, mat));
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(b));
+        var section = new FiberSection(FiberSection.Rectangle(B, H, UniaxialMaterial.Elastic(stiff), 10).Fibers)
+        {
+            ShearLawZ = UniaxialMaterial.ElasticPlastic(ga, vu),
+        };
+        const double load = 1.8 * vu;
+        var steps = FiberFrameAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(c, Fz: -load)),
+            new Dictionary<Member, FiberSection> { [m1] = section, [m2] = section }, new FiberFrameOptions { Steps = 18, Divisions = 3 });
+        foreach (var step in steps)
+        {
+            var p = step.LoadFactor * load;
+            var expected = p <= 1.5 * vu ? p * length / (4.5 * ga) : (p - vu) * (2 * length / 3) / ga;
+            Near(-expected, step.Displacements[2].Uz, relative: 1e-3);
+        }
+
+        _out.WriteLine($"P = 1,8·Vu: flecha {steps[^1].Displacements[2].Uz:E6} (fechada {-0.8 * vu * 2 * length / 3 / ga:E6}); reação à esquerda {steps[^1].Reactions[1].Fz:F4}");
+        Near(vu, steps[^1].Reactions[1].Fz, relative: 1e-4);
+    }
 }

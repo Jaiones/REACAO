@@ -305,6 +305,9 @@ public sealed class NonlinearHistory
     /// <summary>Total de iterações de equilíbrio em todos os instantes.</summary>
     public int Iterations { get; init; }
 
+    /// <summary>Esforços no centro das cascas em camadas em cada instante [instante][casca] (vazio sem elas).</summary>
+    public IReadOnlyList<IReadOnlyDictionary<int, ShellForces>> LayeredShells { get; init; } = Array.Empty<IReadOnlyDictionary<int, ShellForces>>();
+
     /// <summary>Histórico de um deslocamento de nó: componente 0 a 5 = Ux, Uy, Uz, Rx, Ry, Rz (relativo ao terreno).</summary>
     public double[] Displacement(Node node, int component)
     {
@@ -679,10 +682,12 @@ public static class NonlinearLinkAnalysis
     }
 
     /// <summary>
-    /// Resolve com a tangente completa: Cholesky quando ela é simétrica; LU denso quando não é (até 2000 incógnitas;
-    /// acima disso, a parte simétrica, que custa iterações e não muda o resultado). Nulo = matriz singular.
+    /// Resolve com a tangente completa: Cholesky quando ela é simétrica; LU denso quando não é (até
+    /// <paramref name="denseLimit"/> incógnitas); acima disso, GMRES pré-condicionado pela parte simétrica fatorada,
+    /// que resolve a tangente completa sem montar a matriz densa (se não convergir, fica a parte simétrica, que só custa
+    /// iterações de Newton). Nulo = matriz singular.
     /// </summary>
-    private static Func<double[], double[]>? Factor(SparseMatrix tangent, int n, bool nonsymmetric, double tolerance = 1e-12)
+    internal static Func<double[], double[]>? Factor(SparseMatrix tangent, int n, bool nonsymmetric, double tolerance = 1e-12, int denseLimit = 2000)
     {
         if (!nonsymmetric)
         {
@@ -690,7 +695,7 @@ public static class NonlinearLinkAnalysis
             return chol is null ? null : chol.Solve;
         }
 
-        if (n <= 2000)
+        if (n <= denseLimit)
         {
             var dense = tangent.ToDense();
             return rhs =>
@@ -727,7 +732,16 @@ public static class NonlinearLinkAnalysis
         }
 
         var factor = Cholesky.TryFactor(symmetric, out _, tolerance);
-        return factor is null ? null : factor.Solve;
+        if (factor is null)
+        {
+            return null;
+        }
+
+        return rhs =>
+        {
+            var (x, converged, _) = Gmres.Solve(tangent.Multiply, factor.Solve, rhs, 1e-13);
+            return converged ? x : factor.Solve(rhs);
+        };
     }
 
     private static SparseMatrix Copy(SparseMatrix source, int n)
@@ -903,7 +917,10 @@ public static class NonlinearLinkAnalysis
 
     /// <summary>
     /// Histórico no tempo não linear por integração direta: aceleração do terreno e/ou carga variável no tempo,
-    /// amortecimento de Rayleigh na estrutura e ligações não lineares. Parte do repouso.
+    /// amortecimento de Rayleigh na estrutura e ligações não lineares. Parte do repouso. Sólidos plásticos
+    /// (<paramref name="solidMaterials"/>) e cascas em camadas (<paramref name="layeredSections"/>) entram como na
+    /// análise estática: a força interna deles é a das leis do material, com história, e a matriz efetiva é refeita a
+    /// cada iteração. O amortecimento proporcional à rigidez usa a rigidez elástica inicial (também a dos sólidos).
     /// </summary>
     /// <param name="initialLoad">
     /// Carga estática que já atua antes do histórico e continua durante ele (peso próprio, protensão): a estrutura
@@ -912,23 +929,52 @@ public static class NonlinearLinkAnalysis
     public static NonlinearHistory RunTimeHistory(
         StructuralModel model, TimeHistoryOptions options, IReadOnlyList<NonlinearLink> links, ModalOptions? massOptions = null,
         double tolerance = 1e-9, int maxIterations = 40, LoadCase? initialLoad = null,
-        IReadOnlyList<FrictionPendulumIsolator>? isolators = null)
+        IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
         massOptions ??= new ModalOptions();
         var loadCase = options.Load ?? new LoadCase("dinâmica");
-        LinearStaticAnalysis.RunOnce(
-            model,
-            loadCase,
-            new LinearStaticAnalysis.SolveOptions { AssembleOnly = true, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses, RotaryInertia = massOptions.RotaryInertia },
-            out var snapshot);
+        var hasSolids = solidMaterials is { Count: > 0 };
+        var mixed = hasSolids || layeredSections is { Count: > 0 };
+        if (mixed && model.Supports.Any(s => s.Axes is not null))
+        {
+            throw new NotSupportedException("Com sólidos plásticos ou cascas em camadas o histórico não aceita apoios inclinados.");
+        }
+
+        var solidScale = hasSolids ? SolidPlasticPart.LinearScale(solidMaterials!) : null;
+        LinearStaticAnalysis.SolveOptions Assembly(IReadOnlyDictionary<int, double>? scale) => new()
+        {
+            AssembleOnly = true, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses,
+            RotaryInertia = massOptions.RotaryInertia, SolidScale = scale,
+        };
+        LinearStaticAnalysis.RunOnce(model, loadCase, Assembly(solidScale), out var snapshot);
         var k = snapshot.Stiffness;
+        var kDamping = k;
+        if (hasSolids)
+        {
+            LinearStaticAnalysis.RunOnce(model, loadCase, Assembly(null), out var elasticSnapshot);
+            kDamping = elasticSnapshot.Stiffness;
+        }
+
+        var extras = new List<INonlinearPart>();
+        if (hasSolids)
+        {
+            extras.Add(new SolidPlasticPart(solidMaterials!, snapshot));
+        }
+
+        var layeredPart = layeredSections is { Count: > 0 } ? new LayeredPart(layeredSections, snapshot) : null;
+        if (layeredPart is not null)
+        {
+            extras.Add(layeredPart);
+        }
         var m = snapshot.Extra!;
         var n = snapshot.Independent.Length;
         var dt = options.TimeStep;
         var steps = (int)Math.Round(options.Duration / dt);
         var times = Enumerable.Range(0, steps + 1).Select(i => i * dt).ToArray();
         var totalIterations = 0;
-        var set = new LinkSet(snapshot, links, isolators);
+        var set = new LinkSet(snapshot, links, isolators, extras);
         var groundForce = m.Multiply(snapshot.Influence((int)options.GroundDirection));
         var load = options.Load is null ? null : snapshot.ReducedLoad;
         double a = options.MassProportional, b = options.StiffnessProportional;
@@ -992,13 +1038,18 @@ public static class NonlinearLinkAnalysis
             return f;
         }
 
-        // Parte linear da rigidez efetiva: K·(1 + 2b/Δt) + M·(2a/Δt + 4/Δt²).
+        // Parte linear da rigidez efetiva: K + K₀·2b/Δt + M·(2a/Δt + 4/Δt²).
         var linear = new SparseMatrix(n);
         for (var i = 0; i < n; i++)
         {
             foreach (var (j, value) in k.Row(i))
             {
-                linear[i, j] += (1 + 2 * b / dt) * value;
+                linear[i, j] += value;
+            }
+
+            foreach (var (j, value) in kDamping.Row(i))
+            {
+                linear[i, j] += 2 * b / dt * value;
             }
 
             foreach (var (j, value) in m.Row(i))
@@ -1015,8 +1066,14 @@ public static class NonlinearLinkAnalysis
         var deformations = links.Select(_ => new double[steps + 1]).ToArray();
         var forces = links.Select(_ => new double[steps + 1]).ToArray();
         var isolatorHistory = set.Isolators.Select(_ => new IsolatorState[steps + 1]).ToArray();
+        var layeredHistory = new List<IReadOnlyDictionary<int, ShellForces>>();
         void Record(int step)
         {
+            if (layeredPart is not null)
+            {
+                layeredHistory.Add(layeredSections!.Keys.ToDictionary(sh => sh.Id, sh => layeredPart.Forces(sh.Id)!));
+            }
+
             for (var l = 0; l < links.Count; l++)
             {
                 deformations[l][step] = set.States[l].D;
@@ -1054,7 +1111,15 @@ public static class NonlinearLinkAnalysis
                 }
 
                 var inertia = m.Multiply(damping);
-                var elastic = k.Multiply(next.Select((x, i) => x + b * vNext[i]).ToArray());
+                var elastic = k.Multiply(next);
+                if (b != 0)
+                {
+                    var viscous = kDamping.Multiply(vNext);
+                    for (var i = 0; i < n; i++)
+                    {
+                        elastic[i] += b * viscous[i];
+                    }
+                }
                 var residual = new double[n];
                 for (var i = 0; i < n; i++)
                 {
@@ -1072,7 +1137,7 @@ public static class NonlinearLinkAnalysis
                     break;
                 }
 
-                if (effective is null || !set.Signature.AsSpan().SequenceEqual(factored))
+                if (effective is null || extras.Count > 0 || !set.Signature.AsSpan().SequenceEqual(factored))
                 {
                     var tangent = Copy(linear, n);
                     set.AddTangent(tangent);
@@ -1106,6 +1171,9 @@ public static class NonlinearLinkAnalysis
             Record(step);
         }
 
-        return new NonlinearHistory(times, snapshot, history, deformations, forces) { IsolatorStates = isolatorHistory, Iterations = totalIterations };
+        return new NonlinearHistory(times, snapshot, history, deformations, forces)
+        {
+            IsolatorStates = isolatorHistory, Iterations = totalIterations, LayeredShells = layeredHistory,
+        };
     }
 }

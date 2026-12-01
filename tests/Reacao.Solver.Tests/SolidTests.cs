@@ -1053,4 +1053,43 @@ public class SolidTests
         _out.WriteLine($"cubo de {side} m: tensão a meio da queda {Stress(steps.Count / 2 - 1):F1} (fórmula {Expected(reach / 2):F1})");
         Assert.True(checkedSteps > 10);
     }
+
+    /// <summary>
+    /// Sólido plástico no histórico no tempo: barra de um hexaedro, sem massa própria, tracionada por força em degrau
+    /// com a massa na face da ponta (só na direção da força), Von Mises perfeito: oscilador elastoplástico de rigidez
+    /// E·A/L e resistência fy·A. Com F0 = 0,75·R o deslocamento máximo é u_y·R/(2·(R − F0)) = 2·u_y (Biggs,
+    /// Introduction to Structural Dynamics, 1964, cap. 2).
+    /// </summary>
+    [Fact]
+    public void Solido_plastico_no_historico_no_tempo()
+    {
+        const double e = 200e6, fy = 250e3, side = 0.1, length = 1, mass = 400;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(length, side, side), 1, 1, 1, Iso(e, 0), SolidMeshType.Hexahedra);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, n.Y == 0, n.Z == 0));
+        }
+
+        var face = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToArray();
+        var area = side * side;
+        var k = e * area / length;
+        var resistance = fy * area;
+        var load = 0.75 * resistance;
+        var lc = new LoadCase("F");
+        foreach (var n in face)
+        {
+            lc.Add(new NodalLoad(n, Fx: load / face.Length));
+        }
+
+        var period = 2 * Math.PI * Math.Sqrt(mass / k);
+        var history = NonlinearLinkAnalysis.RunTimeHistory(
+            model, new TimeHistoryOptions { TimeStep = period / 400, Duration = 1.5 * period, Load = lc }, Array.Empty<NonlinearLink>(),
+            new ModalOptions { MaterialMass = false, NodalMasses = face.Select(n => new NodalMass(n, mass / face.Length) { Y = 0, Z = 0 }).ToArray() },
+            solidMaterials: model.Solids.ToDictionary(so => so, _ => new SolidPlasticMaterial(fy)));
+        var peak = history.Displacement(face[0], 0).Max();
+        var expected = resistance / k * resistance / (2 * (resistance - load));
+        _out.WriteLine($"sólido no histórico: deslocamento máximo {peak:E5} (fechada {expected:E5})");
+        Near(expected, peak, relative: 5e-3);
+    }
 }

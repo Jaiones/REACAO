@@ -719,7 +719,7 @@ public class StagedLargeDisplacementTests
     /// momento constante na ponta e fibras elásticas que fluem: a tensão não muda, e o giro da ponta cresce para
     /// (1 + φ)·M·L/EI. (2) Pilar misto (fibras de concreto que fluem e de aço que não fluem) com força axial: igual à
     /// análise linear em etapas com o intervalo bem dividido (as duas convergem para a solução contínua; o método
-    /// das fibras é explícito, de 1ª ordem: com 60 passos fica a 0,6% e com 240, a 0,14%).
+    /// das fibras é passo a passo com corretor do ponto médio; ver o teste seguinte).
     /// </summary>
     [Fact]
     public void Fluencia_por_fibra()
@@ -775,6 +775,49 @@ public class StagedLargeDisplacementTests
     }
 
     /// <summary>
+    /// Ordem de convergência da fluência por fibra com o corretor do ponto médio: pilar misto do teste anterior contra
+    /// a análise linear em etapas com 960 intervalos (χ = 0,5). Sem o corretor o método era de 1ª ordem (0,6% com 60
+    /// intervalos); com ele o erro cai cerca de quatro vezes quando o número de intervalos dobra e fica abaixo de 0,03%
+    /// com 24.
+    /// </summary>
+    [Fact]
+    public void Fluencia_por_fibra_converge_em_segunda_ordem()
+    {
+        const double height = 3, p = 2000, t1 = 0, area = 0.16, steelArea = 8e-3, ec = 30e6, tEnd = 30;
+        var mat = new Material("concreto", ec, 0, ec / 2.4);
+        var bars = StructuralModel.Plane();
+        var d1 = bars.AddPlaneNode(1, 0, 0);
+        var d2 = bars.AddPlaneNode(2, 0, height);
+        var concreteBar = bars.AddMember(new Member(1, d1, d2, Section.Plane("concreto", area, 1e-3), new Material("concreto", ec), MemberBehavior.Truss));
+        var steelBar = bars.AddMember(new Member(2, d1, d2, Section.Plane("aço", steelArea, 1e-5), new Material("aço", 200e6), MemberBehavior.Truss));
+        bars.AddSupport(Support.Pinned(d1));
+        bars.AddSupport(new Support(d2, new[] { true, false, false, false, false, false }));
+        var reference = StagedConstructionAnalysis.RunWithCreep(
+            bars, new[] { new ConstructionStage("P") { Time = t1, Add = new[] { concreteBar, steelBar }, Loads = new LoadCase("P").Add(new NodalLoad(d2, Fz: -p)) } },
+            new Dictionary<Member, TimeProperties> { [concreteBar] = new(Phi) }, tEnd, intervals: 960)[^1].State.Displacement(2).Uz;
+        var errors = new Dictionary<int, double>();
+        foreach (var n in new[] { 12, 24, 48 })
+        {
+            var column = StructuralModel.Plane();
+            var c1 = column.AddPlaneNode(1, 0, 0);
+            var c2 = column.AddPlaneNode(2, 0, height);
+            var member = column.AddMember(new Member(1, c1, c2, Section.Plane("pilar", area + steelArea, 1e-3), mat));
+            column.AddSupport(Support.Fixed(c1));
+            column.AddSupport(new Support(c2, new[] { true, false, false, false, true, false }));
+            var section = FiberSection.Rectangle(0.4, 0.4, UniaxialMaterial.NoTension(ec), 10).With(new Fiber(0, steelArea, UniaxialMaterial.Elastic(200e6)));
+            var st = LargeDisplacementAnalysis.RunStaged(
+                column, new[] { new ConstructionStage("P") { Time = t1, Add = new[] { member }, Loads = new LoadCase("P").Add(new NodalLoad(c2, Fz: -p)) } },
+                stepsPerStage: 1, fibers: new Dictionary<Member, FiberSection> { [member] = section }, fiberDivisions: 1,
+                creep: new Dictionary<Member, TimeProperties> { [member] = new(Phi) }, finalTime: tEnd, creepIntervals: n);
+            errors[n] = Math.Abs((st[1].Displacements[2].Uz - reference) / reference);
+            _out.WriteLine($"{n} intervalos: erro {errors[n]:E3}");
+        }
+
+        Assert.True(errors[24] < 3e-4);
+        Assert.True(errors[12] / errors[48] > 8, "Ordem de convergência abaixo de 1,5.");
+    }
+
+    /// <summary>
     /// Fluência com fissuração: balanço de concreto armado com momento constante, concreto sem resistência à tração
     /// e aço que não flui, fluência sem envelhecimento φ(t, τ) = φ∞·(1 − e^(−(t − τ)/T)). Muito tempo depois, a
     /// resposta é a do módulo efetivo E/(1 + φ∞) (teorema do valor final da viscoelasticidade linear): seção no
@@ -814,5 +857,110 @@ public class StagedLargeDisplacementTests
         Near(shortTerm, r0, relative: 2e-3);
         Near(longTerm, r1, relative: 1e-2);
         Assert.True(r1 < 0.97 * (1 + infinity) * r0);
+    }
+
+    /// <summary>
+    /// Fluência de cascas com grandes deslocamentos: faixa de casca em balanço com momento na ponta que dá giro de
+    /// 0,8 rad, fluência sem envelhecimento φ(t, τ) = φ∞·(1 − e^(−(t − τ)/T)) com φ∞ = 2. O momento é o mesmo em
+    /// todas as seções em qualquer deformada (isostática), então a curvatura cresce para (1 + φ)·M/(E·I) e a faixa
+    /// continua um arco de círculo: giro θ = (1 + φ)·M·L/(E·I), Ux = L·sen θ/θ − L, Uz = L·(1 − cos θ)/θ. Numa segunda
+    /// faixa livre, a retração ε_sh encurta a faixa em ε_sh·L sem esforços.
+    /// </summary>
+    [Fact]
+    public void Fluencia_e_retracao_de_cascas_com_grandes_deslocamentos()
+    {
+        const double e = 30e6, t = 0.1, width = 0.4, length = 4, infinity = 2, tau = 10, tEnd = 200;
+        double Creep(double time, double t0) => time <= t0 ? 0 : infinity * (1 - Math.Exp(-(time - t0) / tau));
+        var inertia = width * t * t * t / 12;
+        var moment = 0.8 * e * inertia / length;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, new Vector3(0, 0, 0), new Vector3(length, 0, 0), new Vector3(length, width, 0), new Vector3(0, width, 0),
+            16, 1, new PanelProperties(t, new Material("concreto", e, 0, e / 2)));
+        foreach (var n in mesh.Nodes)
+        {
+            var root = n.X < 1e-9;
+            var anchor = root && n.Y < 1e-9;
+            model.AddSupport(new Support(n, new[] { root, anchor, root, anchor, root, anchor }));
+        }
+
+        var tip = mesh.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToArray();
+        var lc = new LoadCase("M");
+        foreach (var n in tip)
+        {
+            lc.Add(new NodalLoad(n, My: moment / tip.Length));
+        }
+
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model, new[] { new ConstructionStage("M") { Loads = lc } }, stepsPerStage: 4,
+            shellCreep: mesh.Shells.ToDictionary(sh => sh, _ => new TimeProperties(Creep)), finalTime: tEnd, creepIntervals: 12);
+        var theta0 = moment * length / (e * inertia);
+        var theta = (1 + Creep(tEnd, 0)) * theta0;
+        var end = states[^1].Displacements[tip[0].Id];
+        var ux = length * Math.Sin(theta) / theta - length;
+        var uz = length * (1 - Math.Cos(theta)) / theta;
+        _out.WriteLine($"cascas com fluência: giro {states[0].Displacements[tip[0].Id].Ry:F5} → {end.Ry:F5} ((1 + φ)·{theta0:F4} = {theta:F5}); Ux {end.Ux:F5} ({ux:F5}); Uz {end.Uz:F5} (±{uz:F5})");
+        Near(theta0, Math.Abs(states[0].Displacements[tip[0].Id].Ry), relative: 2e-3);
+        Near(theta, Math.Abs(end.Ry), relative: 2e-3);
+        Near(ux, end.Ux, relative: 5e-3);
+        Near(uz, Math.Abs(end.Uz), relative: 5e-3);
+
+        // Retração de uma faixa livre (só apoios isostáticos): encurta sem esforços.
+        const double shrinkage = -4e-4;
+        var free = new StructuralModel();
+        var strip = PanelMesher.Quadrilateral(free, new Vector3(0, 0, 0), new Vector3(length, 0, 0), new Vector3(length, width, 0), new Vector3(0, width, 0),
+            8, 1, new PanelProperties(t, new Material("concreto", e, 0, e / 2)));
+        foreach (var n in strip.Nodes)
+        {
+            var root = n.X < 1e-9;
+            var anchor = root && n.Y < 1e-9;
+            free.AddSupport(new Support(n, new[] { root, anchor, true, anchor, root, anchor }));
+        }
+
+        var shrunk = LargeDisplacementAnalysis.RunStaged(
+            free, new[] { new ConstructionStage("peso nulo") }, stepsPerStage: 1,
+            shellCreep: strip.Shells.ToDictionary(sh => sh, _ => new TimeProperties(Creep) { Shrinkage = time => shrinkage * time / tEnd }), finalTime: tEnd);
+        var far = strip.Nodes.First(n => Math.Abs(n.X - length) < 1e-9);
+        _out.WriteLine($"retração: Ux da ponta {shrunk[^1].Displacements[far.Id].Ux:E5} (ε·L = {shrinkage * length:E5}); Nx {shrunk[^1].Shells[strip.Shells[0].Id].Nx:E3}");
+        Near(shrinkage * length, shrunk[^1].Displacements[far.Id].Ux, relative: 1e-6);
+        Near(0, shrunk[^1].Shells[strip.Shells[0].Id].Nx, absolute: 1e-6);
+    }
+
+    /// <summary>
+    /// Fluência e retração de sólidos com grandes deslocamentos (por ponto de integração, sobre a deformação de Green):
+    /// bloco de 4 × 0,4 × 0,4 m apoiado sem restringir a contração lateral e comprimido por força constante na face
+    /// livre. A tensão não muda (isostático), então o encurtamento cresce para (1 + φ) vezes o elástico; com retração
+    /// ε_sh, soma ε_sh·L, e a tensão continua F/A.
+    /// </summary>
+    [Fact]
+    public void Fluencia_e_retracao_de_solidos_com_grandes_deslocamentos()
+    {
+        const double e = 30e6, side = 0.4, length = 4, force = 800, infinity = 2.2, tau = 15, tEnd = 300, shrinkage = -3e-4;
+        double Creep(double time, double t0) => time <= t0 ? 0 : infinity * (1 - Math.Exp(-(time - t0) / tau));
+        var model = new StructuralModel();
+        SolidMesher.Box(model, new Vector3(0, 0, 0), new Vector3(length, side, side), 4, 1, 1, new Material("concreto", e, 0, e / 2), SolidMeshType.Hexahedra);
+        foreach (var n in model.Nodes.Where(n => n.X < 1e-9))
+        {
+            model.AddSupport(new Support(n, new[] { true, n.Y < 1e-9, n.Z < 1e-9, false, false, false }));
+        }
+
+        var face = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToArray();
+        var lc = new LoadCase("P");
+        foreach (var n in face)
+        {
+            lc.Add(new NodalLoad(n, Fx: -force / face.Length));
+        }
+
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model, new[] { new ConstructionStage("P") { Loads = lc } }, stepsPerStage: 2,
+            solidCreep: model.Solids.ToDictionary(so => so, _ => new TimeProperties(Creep) { Shrinkage = time => shrinkage * time / tEnd }),
+            finalTime: tEnd, creepIntervals: 12);
+        var elastic = -force * length / (e * side * side);
+        var expected = (1 + Creep(tEnd, 0)) * elastic + shrinkage * length;
+        var end = states[^1].Displacements[face[0].Id].Ux;
+        var stress = states[^1].Solids[model.Solids.First().Id].Sx;
+        _out.WriteLine($"sólidos: encurtamento {states[0].Displacements[face[0].Id].Ux:E5} → {end:E5} ((1 + φ)·elástico + ε_sh·L = {expected:E5}); σx {stress:F2} (F/A = {-force / (side * side):F2})");
+        Near(elastic, states[0].Displacements[face[0].Id].Ux, relative: 1e-3);
+        Near(expected, end, relative: 2e-3);
+        Near(-force / (side * side), stress, relative: 2e-3);
     }
 }

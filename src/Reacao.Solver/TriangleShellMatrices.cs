@@ -343,6 +343,12 @@ internal sealed class TriangleShellMatrices : IShellMatrices
             factor * (gs[0, 0] * gxz + gs[0, 1] * gyz), factor * (gs[1, 0] * gxz + gs[1, 1] * gyz));
     }
 
+    /// <summary>Distorções [γxz; γyz] num ponto (r, s), em função de (w, θx, θy) dos nós (análises não lineares).</summary>
+    internal double[,] ShearRowsAt(double r, double s) => ShearRows(r, s);
+
+    /// <summary>Rigidez ao cortante transversal por unidade de comprimento, k·G·t (material isotrópico).</summary>
+    internal double ShearRigidityValue => ShearRigidity() * _material.G[0, 0];
+
     /// <summary>Fator k·t do cortante transversal (multiplica os módulos G).</summary>
     private double ShearRigidity() => ShearFactor * (_shell.Modifiers?.Shear ?? 1.0) * (_shell.BendingThickness ?? _shell.Thickness) * (_shell.ThinPlate ? 1000.0 : 1.0);
 

@@ -535,10 +535,13 @@ internal sealed class SolidMatrices
     /// os mesmos modos incompatíveis da análise linear (gradiente melhorado; Simo e Armero, "Geometrically non-linear
     /// enhanced strain mixed methods and the method of incompatible modes", IJNME, 1992): os nove parâmetros internos
     /// são achados por Newton dentro do elemento, a cada avaliação, e condensados da tangente.
-    /// Devolve também a tensão de Cauchy no centro do elemento.
+    /// Devolve também a tensão de Cauchy no centro do elemento. Com <paramref name="free"/>, a deformação livre de cada
+    /// ponto (fluência e retração, nas componentes de Green) é descontada antes da lei do material; com
+    /// <paramref name="strains"/>, a deformação de Green total de cada ponto é gravada.
     /// </summary>
     public (double[] Force, double[,] Tangent, SolidStress Center) LargeDisplacement(
-        double[] u, SolidPlasticMaterial? law = null, double[][]? committed = null, double[][]? trial = null)
+        double[] u, SolidPlasticMaterial? law = null, double[][]? committed = null, double[][]? trial = null,
+        double[][]? free = null, double[][]? strains = null)
     {
         var elasticModulus = _solid.Material.ElasticModulus;
         var poisson = _solid.PoissonRatio;
@@ -589,6 +592,22 @@ internal sealed class SolidMatrices
             // Deformação de Green (cisalhamentos de engenharia) e 2ª tensão de Piola-Kirchhoff.
             double C(int a, int b) => f[0, a] * f[0, b] + f[1, a] * f[1, b] + f[2, a] * f[2, b];
             double[] strain = { 0.5 * (C(0, 0) - 1), 0.5 * (C(1, 1) - 1), 0.5 * (C(2, 2) - 1), C(0, 1), C(1, 2), C(2, 0) };
+            if (index >= 0)
+            {
+                if (strains is not null)
+                {
+                    strains[index] = (double[])strain.Clone();
+                }
+
+                if (free is not null)
+                {
+                    for (var r = 0; r < 6; r++)
+                    {
+                        strain[r] -= free[index][r];
+                    }
+                }
+            }
+
             var stress = new double[6];
             var tangentModuli = _d;
             if (law is not null && index >= 0)
@@ -794,7 +813,7 @@ internal sealed class SolidMatrices
         }
 
         // Tensão de Cauchy, σ = F·S·Fᵀ/det F: no centro do elemento; com plasticidade, a média dos pontos de integração
-        // (o centro não tem estado guardado).
+        // (o centro não tem estado guardado), e também com deformação livre (que é dada por ponto).
         var cauchy = new double[3, 3];
         void Push(double[] sc, double[,] fc, double share)
         {
@@ -817,7 +836,7 @@ internal sealed class SolidMatrices
             }
         }
 
-        if (law is null)
+        if (law is null && free is null)
         {
             var (_, sc, _, fc, _, _) = At(_count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 }, all);
             Push(sc, fc, 1);

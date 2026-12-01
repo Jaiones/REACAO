@@ -8,6 +8,10 @@ namespace Reacao.Solver;
 /// movimento de corpo rígido, são pequenos e vale a rigidez linear do elemento. A matriz que liga as deformações
 /// locais aos deslocamentos e giros dos nós e a rigidez tangente saem por diferenças centrais, como no pórtico
 /// espacial, o que não altera o equilíbrio convergido.
+/// Com seção em camadas, a resposta local é a das camadas (fissuração, plastificação), somada como diferença para o
+/// material homogêneo: a formulação corrotacional independe do elemento e do material locais (Felippa e Haugen, "A
+/// unified formulation of small-strain corotational finite elements", CMAME, 2005), desde que as deformações locais
+/// sejam pequenas.
 /// Referências: Rankin e Brogan, "An element independent corotational procedure for the treatment of large
 /// rotations", Journal of Pressure Vessel Technology, 1986; Crisfield, Non-linear Finite Element Analysis of Solids
 /// and Structures, vol. 2, cap. 18 (cascas corrotacionais).
@@ -24,9 +28,11 @@ internal sealed class LargeDisplacementShell
     private readonly double[,] _stiffness;     // rigidez nos eixos locais, nos graus de liberdade dos nós
     private readonly IShellMatrices _matrices;
     private readonly double _length;
+    private readonly LayeredPart.Element? _layers;
 
-    public LargeDisplacementShell(ShellElement shell, IReadOnlyDictionary<int, int> index)
+    public LargeDisplacementShell(ShellElement shell, IReadOnlyDictionary<int, int> index, LayeredSection? layers = null)
     {
+        _layers = layers is null ? null : new LayeredPart.Element(shell, layers, null, null);
         Shell = shell;
         _count = shell.Nodes.Count;
         _size = Dof * _count;
@@ -67,6 +73,189 @@ internal sealed class LargeDisplacementShell
 
     public ShellElement Shell { get; }
 
+    /// <summary>Passo aceito: o estado das camadas e a deformação local passam a ser o ponto de partida do seguinte.</summary>
+    public void Commit()
+    {
+        _layers?.Commit();
+        _committedDeformation = (double[])_trialDeformation.Clone();
+    }
+
+    // Fluência (método passo a passo, como nas fibras, com o corretor do ponto médio): a deformação local tem uma
+    // parte livre (fluência e retração) e a lei elástica atua sobre o resto, e = d − d_livre. A fluência de um
+    // intervalo é Σ Δe_k·[φ(t_b, τ_k) − φ(t_a, τ_k)], com Δe_k as variações da deformação elástica registradas nas
+    // idades τ_k (viscoelasticidade linear com módulo constante: a fluência é φ vezes a deformação elástica).
+    private double[] _trialDeformation = Array.Empty<double>();
+    private double[] _committedDeformation = Array.Empty<double>();
+    private double[]? _free;
+    private double[]? _freeBase;
+    private double[]? _freeIncrement;
+    private double[]? _recorded;
+    private readonly List<(double Time, double[] Change)> _history = new();
+
+    /// <summary>Fração (0 a 1) do acréscimo de deformação livre do intervalo já aplicada.</summary>
+    public double CreepFraction { get; set; }
+
+    private double[] Elastic(double[] d)
+    {
+        if (_free is null)
+        {
+            return d;
+        }
+
+        var e = new double[_size];
+        for (var i = 0; i < _size; i++)
+        {
+            var free = _freeIncrement is null ? _free[i] : _freeBase![i] + CreepFraction * _freeIncrement[i];
+            e[i] = d[i] - free;
+        }
+
+        return e;
+    }
+
+    private double[] CommittedElastic()
+    {
+        var d = _committedDeformation.Length == 0 ? new double[_size] : _committedDeformation;
+        var e = new double[_size];
+        for (var i = 0; i < _size; i++)
+        {
+            e[i] = d[i] - (_free?[i] ?? 0);
+        }
+
+        return e;
+    }
+
+    /// <summary>Registra a variação da deformação elástica desde o último registro, com a idade dada.</summary>
+    public void RecordStress(double time)
+    {
+        if (_layers is not null)
+        {
+            throw new NotSupportedException($"Casca {Shell.Id}: a fluência não vale para cascas em camadas.");
+        }
+
+        var now = CommittedElastic();
+        _recorded ??= new double[_size];
+        var change = new double[_size];
+        var any = false;
+        for (var i = 0; i < _size; i++)
+        {
+            change[i] = now[i] - _recorded[i];
+            any |= change[i] != 0;
+        }
+
+        _recorded = now;
+        if (any)
+        {
+            _history.Add((time, change));
+        }
+    }
+
+    /// <summary>Começa um intervalo: acréscimo de deformação livre da fluência das variações anteriores e da retração.</summary>
+    public void BeginCreep(TimeProperties properties, double from, double to)
+    {
+        _free ??= new double[_size];
+        _freeBase = (double[])_free.Clone();
+        _freeIncrement = new double[_size];
+        foreach (var (time, change) in _history)
+        {
+            var coefficient = properties.Creep(to, time) - properties.Creep(Math.Max(from, time), time);
+            for (var i = 0; i < _size; i++)
+            {
+                _freeIncrement[i] += coefficient * change[i];
+            }
+        }
+
+        if (properties.Shrinkage is { } shrinkage)
+        {
+            // Retração: deformação de membrana uniforme, os nós se aproximam do centro no plano do elemento.
+            var strain = shrinkage(to) - shrinkage(from);
+            for (var i = 0; i < _count; i++)
+            {
+                _freeIncrement[Dof * i] += strain * _initialLocal[i][0];
+                _freeIncrement[Dof * i + 1] += strain * _initialLocal[i][1];
+            }
+        }
+
+        CreepFraction = 0;
+    }
+
+    /// <summary>Corretor do ponto médio (ver <see cref="FiberLaw.BeginCorrection"/>); falso sem variação no intervalo.</summary>
+    public bool BeginCorrection(TimeProperties properties, double from, double to)
+    {
+        var middle = (from + to) / 2;
+        if (_history.Count == 0 || _history[^1].Time != middle)
+        {
+            return false;
+        }
+
+        _freeBase = (double[])_free!.Clone();
+        var factor = properties.Creep(to, middle);
+        _freeIncrement = _history[^1].Change.Select(c => c * factor).ToArray();
+        CreepFraction = 0;
+        return true;
+    }
+
+    /// <summary>Fim do intervalo: o acréscimo entra na deformação livre e a variação elástica entra na história.</summary>
+    public void EndCreep(double from, double to)
+    {
+        for (var i = 0; i < _size; i++)
+        {
+            _free![i] = _freeBase![i] + _freeIncrement![i];
+        }
+
+        _freeBase = null;
+        _freeIncrement = null;
+        CreepFraction = 0;
+        RecordStress((from + to) / 2);
+    }
+
+    /// <summary>
+    /// Correção das camadas para as deformações locais d (nos eixos locais, bloco a bloco): força e tangente da
+    /// diferença para o material homogêneo, também nos eixos locais. O estado de tentativa das camadas fica o de d.
+    /// </summary>
+    private (double[] Force, double[,] Tangent) Layers(double[] local)
+    {
+        var blocks = 2 * _count;
+        var global = new double[_size];
+        for (var b = 0; b < blocks; b++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                global[3 * b + c] = _axes0[0, c] * local[3 * b] + _axes0[1, c] * local[3 * b + 1] + _axes0[2, c] * local[3 * b + 2];
+            }
+        }
+
+        _layers!.Compute(global);
+        var fg = _layers.Force;
+        var kg = _layers.Tangent;
+        var force = new double[_size];
+        var half = new double[_size, _size];
+        var tangent = new double[_size, _size];
+        for (var b = 0; b < blocks; b++)
+        {
+            for (var a = 0; a < 3; a++)
+            {
+                force[3 * b + a] = _axes0[a, 0] * fg[3 * b] + _axes0[a, 1] * fg[3 * b + 1] + _axes0[a, 2] * fg[3 * b + 2];
+                for (var j = 0; j < _size; j++)
+                {
+                    half[3 * b + a, j] = _axes0[a, 0] * kg[3 * b, j] + _axes0[a, 1] * kg[3 * b + 1, j] + _axes0[a, 2] * kg[3 * b + 2, j];
+                }
+            }
+        }
+
+        for (var b = 0; b < blocks; b++)
+        {
+            for (var i = 0; i < _size; i++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    tangent[i, 3 * b + a] = half[i, 3 * b] * _axes0[a, 0] + half[i, 3 * b + 1] * _axes0[a, 1] + half[i, 3 * b + 2] * _axes0[a, 2];
+                }
+            }
+        }
+
+        return (force, tangent);
+    }
+
     /// <summary>Índices dos nós do elemento na malha da análise.</summary>
     public IReadOnlyList<int> NodeIndices => _nodes;
 
@@ -96,8 +285,11 @@ internal sealed class LargeDisplacementShell
     /// <summary>Esforços no centro do elemento, nos eixos que o acompanham.</summary>
     public ShellForces Forces { get; private set; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-    /// <summary>Rigidez de membrana E·t, para o piso de arredondamento do resíduo.</summary>
-    public double MembraneRigidity => Shell.Material.ElasticModulus * Shell.Thickness * _length;
+    /// <summary>
+    /// Rigidez de membrana E·t, para o piso de arredondamento do resíduo. Com camadas, dez vezes: a força delas é a
+    /// diferença entre a soma das camadas e a resposta homogênea, o que perde mais dígitos.
+    /// </summary>
+    public double MembraneRigidity => Shell.Material.ElasticModulus * Shell.Thickness * _length * (_layers is null ? 1 : 10);
 
     /// <summary>Força interna (6 por nó, eixos globais) e rigidez tangente do elemento no estado dado.</summary>
     public (double[] Force, double[,] Tangent, int[] Map) Compute(double[] u, double[][,] rotations, bool exact = false)
@@ -128,6 +320,8 @@ internal sealed class LargeDisplacementShell
             // geométrica dos esforços de membrana atuais (matriz de tensões iniciais do elemento linear). O resíduo é
             // o exato; se o Newton demorar, a análise passa à tangente completa por diferenças.
             var d0 = Deformations(position, r);
+            _trialDeformation = d0;
+            var e0 = Elastic(d0);
             var b = new double[_size, _size];
             for (var j = 0; j < _size; j++)
             {
@@ -144,17 +338,32 @@ internal sealed class LargeDisplacementShell
 
             var kb = new double[_size, _size];
             var fl = new double[_size];
+            var material = _stiffness;
+            if (_layers is not null)
+            {
+                var (correction, correctionTangent) = Layers(e0);
+                material = (double[,])_stiffness.Clone();
+                for (var i = 0; i < _size; i++)
+                {
+                    fl[i] = correction[i];
+                    for (var j = 0; j < _size; j++)
+                    {
+                        material[i, j] += correctionTangent[i, j];
+                    }
+                }
+            }
+
             for (var i = 0; i < _size; i++)
             {
                 for (var q = 0; q < _size; q++)
                 {
-                    var kiq = _stiffness[i, q];
+                    var kiq = material[i, q];
                     if (kiq == 0)
                     {
                         continue;
                     }
 
-                    fl[i] += kiq * d0[q];
+                    fl[i] += _stiffness[i, q] * e0[q];
                     for (var j = 0; j < _size; j++)
                     {
                         kb[i, j] += kiq * b[q, j];
@@ -182,7 +391,7 @@ internal sealed class LargeDisplacementShell
                 }
             }
 
-            Forces = LocalForces(d0);
+            Forces = _layers?.Forces ?? LocalForces(e0);
             var g = _matrices.GeometricIntegrals(Forces.Nx, Forces.Ny, Forces.Nxy);
             for (var i = 0; i < _count; i++)
             {
@@ -199,7 +408,8 @@ internal sealed class LargeDisplacementShell
         }
 
         var force = InternalForce(position, r, out var local);
-        Forces = LocalForces(local);
+        _trialDeformation = local;
+        Forces = LocalForces(Elastic(local));
         // Rigidez tangente por diferenças centrais da força interna. As diferenças à frente custam a metade, mas
         // pioram a convergência nas grandes rotações (a faixa dobrada em semicírculo deixa de convergir).
         var tangent = new double[_size, _size];
@@ -212,6 +422,13 @@ internal sealed class LargeDisplacementShell
             {
                 tangent[i, j] = (plus[i] - minus[i]) / (2 * step);
             }
+        }
+
+        if (_layers is not null)
+        {
+            // As perturbações mudaram o estado de tentativa das camadas: volta ao do estado atual.
+            force = InternalForce(position, r, out _);
+            Forces = _layers.Forces;
         }
 
         return (force, tangent, map);
@@ -261,13 +478,14 @@ internal sealed class LargeDisplacementShell
     private double[] InternalForce(double[][] position, double[][,] r, out double[] local)
     {
         local = Deformations(position, r);
-        var fl = new double[_size];
+        var elastic = Elastic(local);
+        var fl = _layers is null ? new double[_size] : Layers(elastic).Force;
         for (var i = 0; i < _size; i++)
         {
-            var sum = 0.0;
+            var sum = fl[i];
             for (var j = 0; j < _size; j++)
             {
-                sum += _stiffness[i, j] * local[j];
+                sum += _stiffness[i, j] * elastic[j];
             }
 
             fl[i] = sum;

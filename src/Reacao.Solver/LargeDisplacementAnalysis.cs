@@ -93,9 +93,10 @@ public static class LargeDisplacementAnalysis
     public static IReadOnlyList<LargeDisplacementStep> Run(
         StructuralModel model, LoadCase loadCase, int steps = 10, double tolerance = 1e-9, int maxIterations = 50,
         IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
-        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1)
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
-        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions, memberDivisions);
+        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections);
         var previousLambda = 0.0;
         var results = new List<LargeDisplacementStep>();
         for (var step = 1; step <= steps; step++)
@@ -200,8 +201,12 @@ public static class LargeDisplacementAnalysis
     /// com o módulo efetivo ajustado pela idade (coeficiente <paramref name="aging"/>), como na análise linear em
     /// etapas; depois de cada intervalo em que o tempo corre a lista devolvida ganha mais um estado. Com
     /// <paramref name="creepIntervals"/> maior que 1, cada intervalo é dividido (χ = 0,5 em cada passo). Nas barras de
-    /// fibras flui cada fibra de concreto (fissuração e fluência juntas), pelo método explícito (1ª ordem), com pelo
-    /// menos 24 passos por intervalo.
+    /// fibras flui cada fibra de concreto (fissuração e fluência juntas), por preditor explícito com corretor do ponto
+    /// médio (2ª ordem no passo de tempo), com pelo menos 6 passos por intervalo. Com <paramref name="shellCreep"/>, as
+    /// cascas indicadas fluem e retraem pelo mesmo método, sobre a deformação local da casca corrotacional (a fluência é
+    /// φ vezes a deformação elástica; a retração encurta o plano do elemento). Com <paramref name="solidCreep"/>, os sólidos
+    /// indicados fluem do mesmo modo em cada ponto de integração, sobre a deformação de Green (a retração entra nas três
+    /// componentes normais).
     /// </summary>
     /// <param name="stepsPerStage">Passos de carga em que o incremento de cada etapa é aplicado.</param>
     /// <param name="newNodesFollow">
@@ -214,12 +219,16 @@ public static class LargeDisplacementAnalysis
         int maxIterations = 50, IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
         IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4,
         IReadOnlyDictionary<Member, TimeProperties>? creep = null, double aging = 0.8, double? finalTime = null,
-        int memberDivisions = 1, bool newNodesFollow = true, int creepIntervals = 1)
+        int memberDivisions = 1, bool newNodesFollow = true, int creepIntervals = 1,
+        IReadOnlyDictionary<ShellElement, TimeProperties>? shellCreep = null,
+        IReadOnlyDictionary<SolidElement, TimeProperties>? solidCreep = null)
     {
         var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials, fiberDivisions, memberDivisions)
         {
             LoadFactor = 1,
             NewNodesFollow = newNodesFollow,
+            ShellCreep = shellCreep?.ToDictionary(kv => kv.Key.Id, kv => kv.Value),
+            SolidCreep = solidCreep?.ToDictionary(kv => kv.Key.Id, kv => kv.Value),
         };
         var inactive = model.Members.Select(m => m.Id).ToHashSet();
         foreach (var id in inactive)
@@ -239,8 +248,9 @@ public static class LargeDisplacementAnalysis
             problem.SetSolidActive(id, false);
         }
 
-        var creepById = creep?.ToDictionary(kv => kv.Key.Id, kv => kv.Value);
-        if (creep is not null && (Enumerable.Range(1, stages.Count - 1).Any(i => stages[i].Time < stages[i - 1].Time)
+        var creepById = creep?.ToDictionary(kv => kv.Key.Id, kv => kv.Value)
+            ?? (shellCreep is null && solidCreep is null ? null : new Dictionary<int, TimeProperties>());
+        if (creepById is not null && (Enumerable.Range(1, stages.Count - 1).Any(i => stages[i].Time < stages[i - 1].Time)
             || (finalTime is { } last && stages.Count > 0 && last < stages[^1].Time)))
         {
             throw new ArgumentException("Os instantes das etapas não podem decrescer e o instante final não pode ser anterior à última etapa.");
@@ -338,7 +348,7 @@ public static class LargeDisplacementAnalysis
             var (inner, iterations) = Advance(
                 (fraction, previous) => problem.RampStage(actions, fraction, previous), $"na etapa \"{stage.Name}\"");
             results.Add(problem.Collect(inner, 1.0, iterations));
-            if (creep is null)
+            if (creepById is null)
             {
                 continue;
             }
@@ -350,9 +360,9 @@ public static class LargeDisplacementAnalysis
             problem.RecordCreepLoading(creepById!, from);
             if (to > from)
             {
-                // Barras de fibras usam o método explícito: o intervalo é dividido, com passos menores no começo
+                // Barras de fibras usam preditor explícito e corretor: o intervalo é dividido, com passos menores no começo
                 // (a fluência é mais rápida logo depois do carregamento); as outras barras passam a usar χ = 0,5.
-                var parts = Math.Max(creepIntervals, problem.HasFiberCreep(creepById!) ? 24 : 1);
+                var parts = Math.Max(creepIntervals, problem.HasFiberCreep(creepById!) ? 6 : 1);
                 for (var part = 1; part <= parts; part++)
                 {
                     double ta = from + (to - from) * Math.Pow((double)(part - 1) / parts, 2);
@@ -360,6 +370,11 @@ public static class LargeDisplacementAnalysis
                     problem.BeginCreepInterval(creepById!, ta, tb, parts > 1 ? 0.5 : aging);
                     (inner, iterations) = Advance((fraction, _) => problem.RampCreep(fraction), $"no intervalo de fluência depois da etapa \"{stage.Name}\"");
                     problem.EndCreepInterval(ta, tb);
+                    if (problem.BeginCreepCorrection(creepById!, ta, tb))
+                    {
+                        (inner, iterations) = Advance((fraction, _) => problem.RampCreep(fraction), $"no corretor da fluência depois da etapa \"{stage.Name}\"");
+                        problem.EndCreepCorrection(ta, tb);
+                    }
                 }
 
                 results.Add(problem.Collect(inner, 1.0, iterations));
@@ -381,12 +396,13 @@ public static class LargeDisplacementAnalysis
     public static IReadOnlyList<LargeDisplacementStep> RunArcLength(
         StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null, IReadOnlyList<CableElement>? cables = null,
         IReadOnlyDictionary<Member, FiberSection>? fibers = null,
-        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1)
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
         options ??= new ArcLengthOptions();
         // Temperatura, alongamento imposto e deslocamento imposto crescem com o fator de carga, como as forças: a
         // direção de carga do método passa a ser q − ∂f/∂λ, refeita a cada montagem.
-        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions, memberDivisions) { LoadFactor = 0 };
+        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections) { LoadFactor = 0 };
 
         var results = new List<LargeDisplacementStep>();
         var lambda = 0.0;
@@ -637,7 +653,8 @@ public static class LargeDisplacementAnalysis
         public Problem(
             StructuralModel model, LoadCase loadCase, IReadOnlyList<CableElement>? cables = null,
             IReadOnlyDictionary<Member, FiberSection>? fibers = null,
-            IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 1, int memberDivisions = 1)
+            IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 1, int memberDivisions = 1,
+            IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
         {
             var fiberOf = (fibers ?? new Dictionary<Member, FiberSection>()).ToDictionary(f => f.Key.Id, f => f.Value);
             foreach (var f in fibers ?? new Dictionary<Member, FiberSection>())
@@ -687,10 +704,10 @@ public static class LargeDisplacementAnalysis
                     continue;
                 }
 
-                if (m.SectionAtEnd is not null || m.AxialLimit != AxialLimit.None)
+                if ((m.SectionAtEnd is not null && fiberOf.ContainsKey(m.Id)) || m.AxialLimit != AxialLimit.None)
                 {
                     throw new NotSupportedException(
-                        $"Barra {m.Id}: a divisão da barra pela análise vale para barras prismáticas, sem limite de esforço normal.");
+                        $"Barra {m.Id}: a divisão da barra pela análise vale para barras sem limite de esforço normal (as de fibras, prismáticas).");
                 }
 
                 var from = m.StartPoint;
@@ -710,8 +727,12 @@ public static class LargeDisplacementAnalysis
                 for (var i = 0; i < divisions; i++)
                 {
                     pieces.Add((
-                        new Member(m.Id, chain[i], chain[i + 1], m.Section, m.Material, m.Behavior)
+                        new Member(m.Id, chain[i], chain[i + 1], SectionAt(m, (double)i / divisions), m.Material, m.Behavior)
                         {
+                            // Seção variável: cada trecho vai da seção interpolada no seu início à do seu fim, com a
+                            // mesma lei de inércia (a raiz de ordem n de I, linear na barra, é linear em cada trecho).
+                            SectionAtEnd = m.SectionAtEnd is null ? null : SectionAt(m, (double)(i + 1) / divisions),
+                            InertiaVariation = m.InertiaVariation,
                             RollAngle = m.RollAngle,
                             Modifiers = m.Modifiers,
                             Foundation = m.Foundation,
@@ -932,7 +953,7 @@ public static class LargeDisplacementAnalysis
             }
 
             _unknowns = count;
-            _shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, _index)).ToList();
+            _shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, _index, layeredSections?.GetValueOrDefault(sh))).ToList();
             foreach (var solid in model.Solids)
             {
                 var map = solid.Nodes.SelectMany(n => Enumerable.Range(Dof * _index[n.Id], 3)).ToArray();
@@ -1213,7 +1234,8 @@ public static class LargeDisplacementAnalysis
                     {
                         var birthOut = _solidBirth[i];
                         var force = _solids[i].Matrices.LargeDisplacement(
-                            map.Select((d, j) => _u[d] - (birthOut is null ? 0 : birthOut[j])).ToArray(), _solidLaw[i], _solidCommitted[i], _solidTrial[i]).Force;
+                            map.Select((d, j) => _u[d] - (birthOut is null ? 0 : birthOut[j])).ToArray(), _solidLaw[i], _solidCommitted[i], _solidTrial[i],
+                            SolidCreepOf(i)?.Free()).Force;
                         for (var j = 0; j < map.Length; j++)
                         {
                             f[map[j]] += force[j];
@@ -1247,6 +1269,16 @@ public static class LargeDisplacementAnalysis
         /// <summary>Registra, nas barras que fluem, a variação de esforços ocorrida até agora, com a idade dada.</summary>
         public void RecordCreepLoading(IReadOnlyDictionary<int, TimeProperties> properties, double time)
         {
+            foreach (var sh in CreepingShells())
+            {
+                sh.RecordStress(time);
+            }
+
+            foreach (var (state, _) in CreepingSolids())
+            {
+                state.RecordStress(time);
+            }
+
             foreach (var e in _elements.Where(e => properties.ContainsKey(e.Member.Id)))
             {
                 if (!e.Active)
@@ -1290,6 +1322,46 @@ public static class LargeDisplacementAnalysis
             }
         }
 
+        /// <summary>Fluência das cascas (por identificador da casca); nulo = as cascas não fluem.</summary>
+        public IReadOnlyDictionary<int, TimeProperties>? ShellCreep { get; init; }
+
+        /// <summary>Fluência dos sólidos (por identificador do sólido); nulo = os sólidos não fluem.</summary>
+        public IReadOnlyDictionary<int, TimeProperties>? SolidCreep
+        {
+            get => _solidCreepProperties;
+            init
+            {
+                _solidCreepProperties = value;
+                if (value is null)
+                {
+                    return;
+                }
+
+                for (var i = 0; i < _solids.Count; i++)
+                {
+                    if (value.ContainsKey(_solids[i].Id))
+                    {
+                        _solidCreep[i] = new SolidCreepState(_solids[i].Matrices.PointCount);
+                    }
+                }
+            }
+        }
+
+        private readonly IReadOnlyDictionary<int, TimeProperties>? _solidCreepProperties;
+        private readonly Dictionary<int, SolidCreepState> _solidCreep = new();
+
+        private SolidCreepState? SolidCreepOf(int i) => _solidCreep.GetValueOrDefault(i);
+
+        private IEnumerable<(SolidCreepState State, TimeProperties Properties)> CreepingSolids() =>
+            _solidCreep.Where(kv => _solidActive[kv.Key]).Select(kv => (kv.Value, _solidCreepProperties![_solids[kv.Key].Id]));
+
+        private List<SolidCreepState> _creepingSolids = new();
+
+        private IEnumerable<LargeDisplacementShell> CreepingShells() =>
+            ShellCreep is null ? Enumerable.Empty<LargeDisplacementShell>() : _shells.Where(sh => sh.Active && ShellCreep.ContainsKey(sh.Shell.Id));
+
+        private List<LargeDisplacementShell> _creepingShells = new();
+
         /// <summary>
         /// Começa um intervalo de fluência de <paramref name="from"/> a <paramref name="to"/>: cada barra que flui
         /// passa a ter o módulo efetivo ajustado pela idade e recebe a deformação de fluência de todas as variações
@@ -1297,6 +1369,19 @@ public static class LargeDisplacementAnalysis
         /// </summary>
         public void BeginCreepInterval(IReadOnlyDictionary<int, TimeProperties> properties, double from, double to, double aging)
         {
+            _creepingShells = CreepingShells().ToList();
+            foreach (var sh in _creepingShells)
+            {
+                sh.BeginCreep(ShellCreep![sh.Shell.Id], from, to);
+            }
+
+            _creepingSolids = new List<SolidCreepState>();
+            foreach (var (state, p) in CreepingSolids())
+            {
+                state.BeginCreep(p, from, to);
+                _creepingSolids.Add(state);
+            }
+
             _creepingFibers = _elements.Where(e => e.Active && e.Fibers is not null && properties.ContainsKey(e.Member.Id)).ToList();
             foreach (var e in _creepingFibers)
             {
@@ -1339,17 +1424,79 @@ public static class LargeDisplacementAnalysis
             {
                 e.Fibers!.CreepFraction = fraction;
             }
+
+            foreach (var sh in _creepingShells)
+            {
+                sh.CreepFraction = fraction;
+            }
+
+            foreach (var state in _creepingSolids)
+            {
+                state.CreepFraction = fraction;
+            }
         }
 
         private List<Element> _creepingFibers = new();
 
-        /// <summary>Há barras de fibras que fluem (pedem intervalos de tempo curtos: o método delas é explícito).</summary>
+        /// <summary>Há barras de fibras que fluem (o intervalo é dividido: o método delas é passo a passo).</summary>
         public bool HasFiberCreep(IReadOnlyDictionary<int, TimeProperties> properties) =>
-            _elements.Any(e => e.Fibers is { HasCreepingFibers: true } && properties.ContainsKey(e.Member.Id));
+            _elements.Any(e => e.Fibers is { HasCreepingFibers: true } && properties.ContainsKey(e.Member.Id)) || CreepingShells().Any()
+            || CreepingSolids().Any();
+
+        /// <summary>
+        /// Corretor das barras de fibras no fim do intervalo (ver <see cref="FiberLaw.BeginCorrection"/>): verdadeiro
+        /// se alguma barra recebeu deformação livre a aplicar (com <see cref="RampCreep"/> e
+        /// <see cref="EndCreepCorrection"/>).
+        /// </summary>
+        public bool BeginCreepCorrection(IReadOnlyDictionary<int, TimeProperties> properties, double from, double to)
+        {
+            _creepingFibers = _elements
+                .Where(e => e.Active && e.Fibers is not null && properties.ContainsKey(e.Member.Id))
+                .Where(e => e.Fibers!.BeginCorrection(properties[e.Member.Id], from, to))
+                .ToList();
+            _creepingShells = CreepingShells().Where(sh => sh.BeginCorrection(ShellCreep![sh.Shell.Id], from, to)).ToList();
+            _creepingSolids = CreepingSolids().Where(x => x.State.BeginCorrection(x.Properties, from, to)).Select(x => x.State).ToList();
+            _creeping = new List<Element>();
+            return _creepingFibers.Count + _creepingShells.Count + _creepingSolids.Count > 0;
+        }
+
+        public void EndCreepCorrection(double from, double to)
+        {
+            foreach (var e in _creepingFibers)
+            {
+                e.Fibers!.EndCreep(from, to);
+            }
+
+            foreach (var sh in _creepingShells)
+            {
+                sh.EndCreep(from, to);
+            }
+
+            foreach (var state in _creepingSolids)
+            {
+                state.EndCreep(from, to);
+            }
+
+            _creepingFibers = new List<Element>();
+            _creepingShells = new List<LargeDisplacementShell>();
+            _creepingSolids = new List<SolidCreepState>();
+        }
 
         /// <summary>Fim do intervalo: a redistribuição ocorrida fica na história, com a idade do meio do intervalo.</summary>
         public void EndCreepInterval(double from, double to)
         {
+            foreach (var sh in _creepingShells)
+            {
+                sh.EndCreep(from, to);
+            }
+
+            foreach (var state in _creepingSolids)
+            {
+                state.EndCreep(from, to);
+            }
+
+            _creepingShells = new List<LargeDisplacementShell>();
+            _creepingSolids = new List<SolidCreepState>();
             foreach (var e in _creepingFibers)
             {
                 e.Fibers!.EndCreep(from, to);
@@ -2138,9 +2285,10 @@ public static class LargeDisplacementAnalysis
                     }
 
                     var birth = _solidBirth[i];
+                    var creepState = SolidCreepOf(i);
                     solidParts[i] = _solids[i].Matrices.LargeDisplacement(
                         _solids[i].Map.Select((d, j) => displacement[d] - (birth is null ? 0 : birth[j])).ToArray(),
-                        _solidLaw[i], _solidCommitted[i], _solidTrial[i]);
+                        _solidLaw[i], _solidCommitted[i], _solidTrial[i], creepState?.Free(), creepState?.TrialStrain);
                 });
                 for (var s = 0; s < _solids.Count; s++)
                 {
@@ -2472,11 +2620,21 @@ public static class LargeDisplacementAnalysis
                 e.Commit();
             }
 
+            foreach (var sh in _shells)
+            {
+                sh.Commit();
+            }
+
             for (var i = 0; i < _solids.Count; i++)
             {
                 for (var g = 0; g < _solidTrial[i].Length && _solidActive[i]; g++)
                 {
                     _solidTrial[i][g].CopyTo(_solidCommitted[i][g], 0);
+                }
+
+                if (_solidActive[i])
+                {
+                    SolidCreepOf(i)?.Commit();
                 }
             }
         }
@@ -2487,6 +2645,27 @@ public static class LargeDisplacementAnalysis
         {
             _u = (double[])saved.U.Clone();
             _rotations = (double[][,])saved.Rotations.Clone();
+        }
+
+        /// <summary>
+        /// Seção de uma barra de seção variável na fração t do comprimento: área, constante de torção, áreas de
+        /// cisalhamento e Cw lineares; inércias pela lei da barra (raiz de ordem n linear), como na análise linear.
+        /// </summary>
+        private static Section SectionAt(Member m, double t)
+        {
+            if (m.SectionAtEnd is not { } b || t == 0)
+            {
+                return m.Section;
+            }
+
+            var a = m.Section;
+            var n = (double)(int)m.InertiaVariation;
+            double Linear(double x, double y) => x + (y - x) * t;
+            double Root(double x, double y) => Math.Pow(Math.Pow(x, 1 / n) * (1 - t) + Math.Pow(y, 1 / n) * t, n);
+            return new Section(
+                $"{a.Name}@{t:0.###}", Linear(a.Area, b.Area), Root(a.InertiaY, b.InertiaY), Root(a.InertiaZ, b.InertiaZ),
+                Linear(a.TorsionConstant, b.TorsionConstant), Linear(a.ShearAreaY, b.ShearAreaY), Linear(a.ShearAreaZ, b.ShearAreaZ),
+                Linear(a.WarpingConstant, b.WarpingConstant));
         }
 
         /// <summary>Momentos de engastamento atuais das cargas no vão de um trecho de barra dividida.</summary>
@@ -3795,6 +3974,43 @@ internal sealed class FiberLaw
         CreepFraction = 0;
     }
 
+    /// <summary>
+    /// Corretor do intervalo (regra do ponto médio, Bažant, "Numerical determination of long-range stress history
+    /// from strain history in concrete", Materials and Structures, 1972): a variação de tensão ocorrida dentro do
+    /// intervalo, registrada com a idade do meio t_m, já flui até o fim dele, Δσ·φ(t_b, t_m)/E. O preditor explícito só
+    /// conhece as variações anteriores; com o corretor o método passa de 1ª para 2ª ordem no passo de tempo.
+    /// Devolve falso se não houve variação no intervalo.
+    /// </summary>
+    public bool BeginCorrection(TimeProperties properties, double from, double to)
+    {
+        var middle = (from + to) / 2;
+        if (_history.Count == 0 || _history[^1].Time != middle)
+        {
+            return false;
+        }
+
+        var change = _history[^1].Change;
+        _freeBase = _free!.Select(a => (double[])a.Clone()).ToArray();
+        _freeIncrement = NewArrays();
+        for (var i = 0; i < _section.Fibers.Count; i++)
+        {
+            var material = _section.Fibers[i].Material;
+            if (!material.Creeps)
+            {
+                continue;
+            }
+
+            var factor = properties.Creep(to, middle) / material.InitialModulus;
+            for (var g = 0; g < 3; g++)
+            {
+                _freeIncrement[g][i] = change[g][i] * factor;
+            }
+        }
+
+        CreepFraction = 0;
+        return true;
+    }
+
     /// <summary>Fim do intervalo: o acréscimo passa a fazer parte da deformação livre e a redistribuição entra na história.</summary>
     public void EndCreep(double from, double to)
     {
@@ -3957,5 +4173,143 @@ internal static class Rotations
         }
 
         return axis.Select(x => x / norm * angle).ToArray();
+    }
+}
+
+/// <summary>
+/// Fluência de um sólido na análise de grandes deslocamentos, ponto a ponto (método passo a passo com corretor do ponto
+/// médio, como nas fibras): deformação livre nas componentes de Green; a deformação elástica é a total menos a livre.
+/// </summary>
+internal sealed class SolidCreepState
+{
+    private readonly int _points;
+    private double[][] _free;
+    private double[][]? _base;
+    private double[][]? _increment;
+    private double[][] _committed;
+    private double[][]? _recorded;
+    private readonly List<(double Time, double[][] Change)> _history = new();
+
+    public SolidCreepState(int points)
+    {
+        _points = points;
+        _free = New();
+        _committed = New();
+        TrialStrain = New();
+    }
+
+    private double[][] New() => Enumerable.Range(0, _points).Select(_ => new double[6]).ToArray();
+
+    /// <summary>Deformação de Green total de cada ponto no último estado avaliado.</summary>
+    public double[][] TrialStrain { get; }
+
+    public double CreepFraction { get; set; }
+
+    public double[][] Free()
+    {
+        if (_increment is null)
+        {
+            return _free;
+        }
+
+        var value = New();
+        for (var g = 0; g < _points; g++)
+        {
+            for (var r = 0; r < 6; r++)
+            {
+                value[g][r] = _base![g][r] + CreepFraction * _increment[g][r];
+            }
+        }
+
+        return value;
+    }
+
+    public void Commit()
+    {
+        for (var g = 0; g < _points; g++)
+        {
+            TrialStrain[g].CopyTo(_committed[g], 0);
+        }
+    }
+
+    public void RecordStress(double time)
+    {
+        _recorded ??= New();
+        var change = New();
+        var any = false;
+        for (var g = 0; g < _points; g++)
+        {
+            for (var r = 0; r < 6; r++)
+            {
+                var elastic = _committed[g][r] - _free[g][r];
+                change[g][r] = elastic - _recorded[g][r];
+                _recorded[g][r] = elastic;
+                any |= change[g][r] != 0;
+            }
+        }
+
+        if (any)
+        {
+            _history.Add((time, change));
+        }
+    }
+
+    public void BeginCreep(TimeProperties properties, double from, double to)
+    {
+        _base = _free.Select(a => (double[])a.Clone()).ToArray();
+        _increment = New();
+        var shrinkage = properties.Shrinkage is { } sh ? sh(to) - sh(from) : 0.0;
+        foreach (var (time, change) in _history)
+        {
+            var coefficient = properties.Creep(to, time) - properties.Creep(Math.Max(from, time), time);
+            for (var g = 0; g < _points; g++)
+            {
+                for (var r = 0; r < 6; r++)
+                {
+                    _increment[g][r] += coefficient * change[g][r];
+                }
+            }
+        }
+
+        for (var g = 0; g < _points; g++)
+        {
+            for (var r = 0; r < 3; r++)
+            {
+                _increment[g][r] += shrinkage;
+            }
+        }
+
+        CreepFraction = 0;
+    }
+
+    public bool BeginCorrection(TimeProperties properties, double from, double to)
+    {
+        var middle = (from + to) / 2;
+        if (_history.Count == 0 || _history[^1].Time != middle)
+        {
+            return false;
+        }
+
+        _base = _free.Select(a => (double[])a.Clone()).ToArray();
+        var factor = properties.Creep(to, middle);
+        _increment = _history[^1].Change.Select(a => a.Select(x => x * factor).ToArray()).ToArray();
+        CreepFraction = 0;
+        return true;
+    }
+
+    public void EndCreep(double from, double to)
+    {
+        for (var g = 0; g < _points; g++)
+        {
+            for (var r = 0; r < 6; r++)
+            {
+                _free[g][r] = _base![g][r] + _increment![g][r];
+            }
+        }
+
+        _base = null;
+        _increment = null;
+        CreepFraction = 0;
+        RecordStress((from + to) / 2);
     }
 }

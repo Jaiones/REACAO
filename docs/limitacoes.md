@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3, após atacar as pendências práticas e médias; decisões 66 a 69 da ADR 0012).
+**Última revisão:** 1º dez. 2026 (PR #3, segunda rodada nas pendências médias; decisões 66 a 77 da ADR 0012).
 
 ## Como ler
 
@@ -24,16 +24,10 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Limite |
 |---|---|
-| Fibras | Cortante e torção elásticos (a ruptura por cortante se verifica pela norma); fluência de 1ª ordem (passos de tempo pequenos). |
-| Fluência com grandes deslocamentos | Cascas e sólidos não fluem (só barras e fibras). |
-| Cascas em camadas | Deslocamentos pequenos; não entram no histórico no tempo; só quadriláteros. A resistência ao cortante é verificada por ponto, e junto a pilares o pico do cortante cresce com o refino (ver punção em "Resolvidas"). |
-| Ligações não lineares | Sólidos plásticos e cascas em camadas só na análise estática; a tangente não simétrica dos isoladores usa LU denso até 2000 incógnitas. |
-| Grandes deslocamentos em barras | Barras de seção variável não se dividem; as estações ficam nos nós dos trechos. |
-| Pressão seguidora em superfície aberta | A rigidez de carga simetrizada é aproximada quando há borda livre; a análise agora avisa e informa a parcela desprezada (decisão 68). Conferir com grandes deslocamentos. |
-
-Os itens acima, exceto o último, exigem novo desenvolvimento de formulação (cortante não linear nas fibras, fluência
-em cascas, casca em camadas com grandes deslocamentos e dinâmica); ficam para a fase de análise avançada e não
-afetam o dimensionamento corrente.
+| Pressão seguidora em superfície aberta | A rigidez de carga é simetrizada para o problema de autovalor simétrico; com borda livre é aproximada, e a análise avisa e informa a parcela desprezada (decisão 68). Conferir com grandes deslocamentos. Resolver exige autovalor não simétrico (e pode haver flutter, sem carga crítica estática). |
+| Cascas em camadas: ruptura frágil por cortante em triângulos | O patamar do cortante funciona em triângulos, mas o amolecimento localiza num dos três pontos MITC3 e o ramo descendente volta para trás; para ruptura frágil, usar quadriláteros. |
+| Fibras com grandes deslocamentos | A torção e o cortante não lineares (decisão 72) valem na análise de fibras de pequenos deslocamentos; na de grandes deslocamentos as fibras continuam com torção e cortante elásticos. |
+| Cascas em camadas: fluência e construção em etapas | As camadas valem na análise de grandes deslocamentos com carga crescente e no arco; a fluência das cascas (decisão 75) é para cascas sem camadas. |
 
 ## Abertas — pesadas
 
@@ -72,6 +66,14 @@ afetam o dimensionamento corrente.
 
 | Item | Resolução |
 |---|---|
+| LU denso dos isoladores acima de 2000 incógnitas | GMRES pré-condicionado pela parte simétrica fatorada resolve a tangente não simétrica completa sem matriz densa (decisão 70). |
+| Barras de seção variável em grandes deslocamentos | A barra é dividida em trechos variáveis com a mesma lei de inércia; confere com a análise linear e com o modelo de barras explícitas (decisão 71). |
+| Fibras: torção e cortante elásticos | Leis não lineares de torção e de cortante agregadas à seção (decisão 72); soluções fechadas de eixo e viga biengastados. |
+| Fibras: fluência de 1ª ordem | Corretor do ponto médio: 2ª ordem, erro de 0,02% com 24 intervalos (antes 0,6% com 60) (decisão 73). |
+| Cascas em camadas: só quadriláteros no cortante, sem histórico no tempo e sem grandes deslocamentos | Cortante limitado também em triângulos (patamar); camadas no histórico no tempo (oscilador elastoplástico exato) e na casca corrotacional (arco elastoplástico de 1,9 rad) (decisão 74). |
+| Sólidos plásticos só na análise estática | Entram no histórico no tempo como as cascas em camadas (decisão 74). |
+| Fluência com grandes deslocamentos só em barras e fibras | Cascas e sólidos fluem e retraem nas etapas com grandes deslocamentos (decisão 75). |
+| Punção na análise não linear dependente da malha | O cortante no perímetro de controle também na casca fissurada (`LayeredShellStep.ShearAcrossPerimeter`): fecha com o equilíbrio e muda 3% entre malhas, enquanto o pontual junto ao pilar muda 48% (decisão 76). A análise em camadas divide ao meio o passo que não converge (decisão 77). |
 | Flambagem do anel de barras (3,27 contra 4·EI/R³) | Não era erro do motor: com cargas de direção fixa, a rotação rígida do anel gera um binário desestabilizante, e a carga crítica depende dos apoios. Com dupla simetria o anel de barras dá 4·EI/R³; com três apoios tangenciais pontuais, 3,27 (Farshad P13.1, os dois casos no teste). A busca anterior que dava 4 com esses apoios pegava o autovalor errado. |
 | Punção em casca (cortante no perímetro de controle) | `AnalysisResult.ShearAcrossPerimeter` integra o cortante que atravessa um contorno a partir dos cortantes nodais recuperados, interpolados dentro do elemento; fecha o equilíbrio com a reação do pilar em 0,5% em três malhas (decisão 69). O valor pontual junto ao pilar continua dependendo da malha (item médio). |
 | Aviso da pressão seguidora | A análise mede a parte antissimétrica desprezada nos graus livres e avisa quando passa de 2% (decisão 68). |
