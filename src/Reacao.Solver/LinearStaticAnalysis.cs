@@ -150,6 +150,12 @@ public static class LinearStaticAnalysis
         /// <summary>Esforços de membrana (Nx, Ny, Nxy locais) de cada casca para a rigidez geométrica.</summary>
         public IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? ShellMembrane { get; init; }
 
+        /// <summary>
+        /// Esforços de membrana nos nós de cada casca de quatro nós (eixos locais): quando informados, a rigidez
+        /// geométrica usa o esforço interpolado dentro do elemento em vez do valor do centro.
+        /// </summary>
+        public IReadOnlyDictionary<int, ShellForces[]>? ShellMembraneNodes { get; init; }
+
         /// <summary>Tensões de cada sólido para a rigidez geométrica (flambagem e 2ª ordem).</summary>
         public IReadOnlyDictionary<int, SolidStress>? SolidStresses { get; init; }
 
@@ -502,7 +508,10 @@ public static class LinearStaticAnalysis
             if (options.ShellMembrane is not null && options.ShellMembrane.TryGetValue(shell.Id, out var membrane))
             {
                 // Rigidez geométrica da casca: o mesmo coeficiente nas três translações (não depende dos eixos).
-                var g = matrices.GeometricIntegrals(membrane.Nx, membrane.Ny, membrane.Nxy);
+                var g = matrices is ShellMatrices quad && options.ShellMembraneNodes is not null
+                    && options.ShellMembraneNodes.TryGetValue(shell.Id, out var nodal) && nodal.Length == 4
+                    ? quad.GeometricIntegrals(nodal)
+                    : matrices.GeometricIntegrals(membrane.Nx, membrane.Ny, membrane.Nxy);
                 for (var i = 0; i < count; i++)
                 {
                     for (var j = 0; j < count; j++)

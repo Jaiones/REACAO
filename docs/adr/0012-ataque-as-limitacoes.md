@@ -21,11 +21,17 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 10. **Cabo.** Cabo vertical ou quase a prumo (desvio até 1% do comprimento) pela solução do fio pendurado; a catenária geral passa a usar o jacobiano exato das equações de Irvine com busca em linha, o que resolve a partida com cabo frouxo ou muito inclinado.
 11. **Ligações não lineares.** O histórico pode partir do equilíbrio estático não linear sob uma carga permanente (`initialLoad`), que continua atuando; a matriz efetiva só é fatorada de novo quando a rigidez tangente de alguma ligação muda.
 
+12. **Valores de casca nos nós.** Além da recuperação por trechos (`ShellAtNode`), há a média dos valores que cada elemento calcula no nó (`ShellAverageAtNode`), que é a "tensão média na junta" dos programas comerciais e não alisa picos. Regra de uso: recuperação por trechos no interior e em bordas engastadas (converge mais depressa); média dos elementos em bordas livres carregadas no plano e para comparar com outros programas. Junto a furos as duas dão o mesmo pico e o que decide é a malha (caso SSLP02 da AFNOR).
+13. **Rigidez geométrica das cascas de quatro nós.** Na flambagem e na 2ª ordem o esforço de membrana é interpolado entre os nós do elemento, em vez de tomado no centro (flexão no plano de almas e paredes: k = 24,19 contra 23,9 com 12 × 18 elementos).
+14. **Superfície de influência.** A rigidez é montada e fatorada uma vez; cada posição da carga custa uma substituição e a recuperação dos resultados.
+15. **Cabo de protensão no plano das cascas** (`ShellTendon.Columns`): a força de cada ponto do cabo é repartida entre os dois nós vizinhos da linha da malha, sem momento no giro em torno da normal (exemplo 2-020 do SAP2000).
+
 ## Limites que continuam
 
 Sem dados para resolver:
 
-- Exemplos 2-011, 2-012, 2-015, 2-016 e 2-020 do SAP2000 e Exemplos 19 e 20 do manual antigo: os dados de entrada (ou os valores de comparação) não estão nos manuais nem foram achados na internet.
+- Exemplos 2-011 e 2-016 do SAP2000 e Exemplos 19 e 20 do manual antigo: as fichas não trazem geometria, vínculos e carregamento suficientes. Os exemplos 2-012, 2-015 e 2-020 foram reproduzidos com os dados reunidos pelo João.
+- Casos da AFNOR cujo enunciado original não está no acervo (lista em `docs/benchmarks.md`).
 
 Inerentes à formulação escolhida (não são defeitos):
 
@@ -41,12 +47,10 @@ Abertos, por ordem de utilidade:
 - **Sólidos:** sem grandes deslocamentos; a tensão dos sólidos ainda não entra na rigidez da análise modal, harmônica e de histórico; malha automática só de blocos de seis faces.
 - **Grandes deslocamentos em barras:** barra prismática com ligações rígidas (sem ligação semirrígida, sem base elástica, sem barra de um só sentido); gradiente de temperatura na seção não entra; os esforços ao longo da barra carregada saem só nas extremidades (dividir a barra).
 - **Comprimento de arco:** sem temperatura e sem deslocamentos impostos.
-- **Cascas na flambagem e na 2ª ordem:** esforços de membrana tomados no centro de cada elemento.
-- **Momentos nos nós junto a furos e cantos reentrantes:** a recuperação por trechos suaviza o pico; refinar a malha.
 - **Fluência:** um intervalo com esquema estático constante; com construção em etapas, intervalo a intervalo, à mão.
 - **Construção em etapas:** sem grandes deslocamentos e sem não linearidade do material.
-- **Ligações não lineares:** sem degradação; no pêndulo com atrito, força normal constante e movimento numa direção.
-- **Superfície de influência:** uma resolução por nó do tabuleiro.
+- **Cascas na vibração com caso de rigidez e nos triângulos:** o esforço de membrana da rigidez geométrica ainda é o do centro do elemento.
+- **Ligações não lineares:** sem degradação. No pêndulo com atrito a força normal é a do peso informado e o movimento é numa direção: serve ao pré-dimensionamento do isolamento, mas não capta a variação do atrito com o tombamento nem o movimento nas duas direções ao mesmo tempo.
 - **Histórico e espectro com barras de um só sentido:** as barras frouxas do caso de rigidez não são retiradas (só o contato com a base é levado).
 
 ## Consequências

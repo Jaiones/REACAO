@@ -78,6 +78,7 @@ public static class PDeltaAnalysis
         var axial = AxialForces(model, result);
         var membrane = ShellMembrane(model, result);
         var solids = SolidStresses(model, result);
+        var membraneNodes = ShellMembraneNodes(model, result);
         for (var iteration = 1; iteration <= MaxIterations; iteration++)
         {
             var sameSet = true;
@@ -88,7 +89,7 @@ public static class PDeltaAnalysis
                     loadCase,
                     new LinearStaticAnalysis.SolveOptions
                     {
-                        AxialForces = axial, Inactive = inactive, ShellMembrane = membrane, SolidStresses = solids,
+                        AxialForces = axial, Inactive = inactive, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
                         FoundationContact = contact, LiftedShells = lifted,
                     },
                     out var snapshot);
@@ -122,6 +123,7 @@ public static class PDeltaAnalysis
             var next = AxialForces(model, result);
             var nextMembrane = ShellMembrane(model, result);
             var nextSolids = SolidStresses(model, result);
+            membraneNodes = ShellMembraneNodes(model, result);
             static double[] Components(SolidStress s) => new[] { s.Sx, s.Sy, s.Sz, s.Sxy, s.Syz, s.Szx };
             var solidScale = nextSolids?.Values.SelectMany(Components).Select(Math.Abs).DefaultIfEmpty(0).Max() ?? 0.0;
             var solidChange = nextSolids?.Select(kv => Components(kv.Value).Zip(Components(solids![kv.Key]), (a, b) => Math.Abs(a - b)).Max())
@@ -161,6 +163,10 @@ public static class PDeltaAnalysis
     /// <summary>Tensões no centro de cada sólido, para a rigidez geométrica; nulo quando o modelo não tem sólidos.</summary>
     internal static Dictionary<int, SolidStress>? SolidStresses(StructuralModel model, AnalysisResult result) =>
         model.Solids.Count == 0 ? null : model.Solids.ToDictionary(s => s.Id, s => result.Solid(s.Id));
+
+    /// <summary>Esforços de membrana nos nós de cada casca (eixos locais do elemento).</summary>
+    internal static Dictionary<int, ShellForces[]> ShellMembraneNodes(StructuralModel model, AnalysisResult result) =>
+        model.Shells.ToDictionary(s => s.Id, s => result.ShellNodalResults[s.Id].AtNodes);
 
     /// <summary>Esforços de membrana no centro de cada casca (eixos locais).</summary>
     internal static Dictionary<int, (double Nx, double Ny, double Nxy)> ShellMembrane(StructuralModel model, AnalysisResult result) =>

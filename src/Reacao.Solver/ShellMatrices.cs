@@ -406,6 +406,37 @@ internal sealed class ShellMatrices : IShellMatrices
         return g;
     }
 
+    /// <summary>
+    /// Rigidez geométrica com os esforços de membrana variando dentro do elemento: os valores dos quatro nós são
+    /// interpolados em cada ponto de integração. Importa quando a tensão varia muito de um lado ao outro do
+    /// elemento (flexão no plano de almas e paredes).
+    /// </summary>
+    public double[,] GeometricIntegrals(IReadOnlyList<ShellForces> atNodes)
+    {
+        var g = new double[4, 4];
+        foreach (var (xi, eta, weight) in Points())
+        {
+            var (shape, dx, dy, det) = Shape(xi, eta);
+            double nx = 0, ny = 0, nxy = 0;
+            for (var k = 0; k < 4; k++)
+            {
+                nx += shape[k] * atNodes[k].Nx;
+                ny += shape[k] * atNodes[k].Ny;
+                nxy += shape[k] * atNodes[k].Nxy;
+            }
+
+            for (var i = 0; i < 4; i++)
+            {
+                for (var j = 0; j < 4; j++)
+                {
+                    g[i, j] += (dx[i] * (nx * dx[j] + nxy * dy[j]) + dy[i] * (nxy * dx[j] + ny * dy[j])) * det * weight;
+                }
+            }
+        }
+
+        return g;
+    }
+
     public double[,] ShapeIntegrals()
     {
         var k = new double[4, 4];

@@ -1294,4 +1294,44 @@ public class ShellTests
 
         return (model, nodes, shells);
     }
+
+    /// <summary>
+    /// Flambagem de placa apoiada sob flexão no próprio plano (alma de viga): tensão nas bordas variando de +σ a −σ,
+    /// a/b = 2/3. σ_cr = k·π²·D/(b²·t) com k = 23,9 (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 9,
+    /// tabela 9-6). A tensão varia de um lado ao outro de cada elemento, e a rigidez geométrica usa o esforço de
+    /// membrana interpolado entre os nós.
+    /// </summary>
+    [Fact]
+    public void Flambagem_de_placa_sob_flexao_no_plano()
+    {
+        const double b = 1.5, a = 1.0, t = 0.01, e = 200e6, nu = 0.3;
+        const int nx = 12, ny = 18;
+        var (model, nodes, _) = Grid(Isotropic(e, nu), t, a, b, nx, ny);
+        var lc = new LoadCase("flexão no plano");
+        double Stress(double y) => 1 - 2 * y / b; // compressão de valor 1 em y = 0, tração em y = b
+        for (var i = 0; i <= nx; i++)
+        {
+            for (var j = 0; j <= ny; j++)
+            {
+                var edge = i == 0 || j == 0 || i == nx || j == ny;
+                model.AddSupport(new Support(nodes[i, j], new[] { i == nx / 2, i == nx / 2 && j == ny / 2, edge, false, false, false }));
+            }
+        }
+
+        // Forças nodais consistentes da tensão linear em cada trecho das bordas x = 0 e x = a.
+        var h = b / ny;
+        for (var j = 0; j < ny; j++)
+        {
+            double p1 = Stress(j * h) * t, p2 = Stress((j + 1) * h) * t;
+            double f1 = h * (2 * p1 + p2) / 6, f2 = h * (p1 + 2 * p2) / 6;
+            lc.Add(new NodalLoad(nodes[0, j], Fx: f1)).Add(new NodalLoad(nodes[0, j + 1], Fx: f2));
+            lc.Add(new NodalLoad(nodes[nx, j], Fx: -f1)).Add(new NodalLoad(nodes[nx, j + 1], Fx: -f2));
+        }
+
+        var r = BucklingAnalysis.Run(model, lc);
+        var d = e * t * t * t / (12 * (1 - nu * nu));
+        var k = r.Modes[0].Factor * b * b * t / (Math.PI * Math.PI * d);
+        _out.WriteLine($"flambagem por flexão no plano: k = {k:F2} (23,9)");
+        Near(23.9, k, relative: 0.02);
+    }
 }

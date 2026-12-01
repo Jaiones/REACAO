@@ -244,7 +244,23 @@ Dados e valores independentes obtidos do manual de verificação do LARSA 4D (pr
 
 Com a malha de 9 × 16 o Reação dá exatamente os valores do elemento MITC4 do LARSA (0,01859; 0,00320; 2,182; 4,645). O momento tangencial é o valor do elemento no nó da borda do furo, onde o esforço varia com 1/r²; fica 5% acima mesmo com a malha fina.
 
-Exemplos do grupo de cascas do SAP2000 sem reprodução, depois de nova busca na internet: 2-011 (torre de resfriamento), 2-012 (placa anular espessa), 2-015 (placa ortotrópica; só os resultados foram achados, −1,069 in no centro), 2-016 (flambagem fora do plano) e 2-020 (protensão em área; só os resultados). Os dados de entrada não estão em nenhuma fonte aberta encontrada. A ortotropia e a flambagem de placa têm testes próprios com solução fechada.
+Exemplos do grupo de cascas do SAP2000 que continuam sem reprodução: 2-011 (torre de resfriamento) e 2-016 (flambagem fora do plano), cujas fichas não trazem geometria, vínculos e carregamento suficientes. Os exemplos 2-012, 2-015 e 2-020 foram reproduzidos depois, com os dados das fichas reunidos pelo João em planilha (ver abaixo).
+
+### SAP2000 2-012, 2-015 e 2-020 (dados da planilha do João)
+
+Antes de usar, os dados da planilha foram conferidos pela solução fechada: com eles, a fórmula de Ugural dá −1,0692 in, −80,71 e −40,35 k·in/in no 2-015, e o 2-020 é a mesma viga do 1-009.
+
+| Exemplo | Resultado | Independente | SAP2000 | Reação |
+| --- | --- | --- | --- | --- |
+| 2-012, placa anular fina (6 × 96) | Flecha na borda livre | −0,00521 in (Roark e Young) | −0,00522 | −0,005218 |
+| 2-012, placa espessa | Idem, com cortante | −0,00534 in | −0,00534 | −0,005343 |
+| 2-015, placa ortotrópica engastada, 8 × 16 | Flecha no centro | −1,069 in (Ugural) | −1,077 | −1,0690 |
+| Idem | M11 e M22 em A; M11 e M22 em B | −80,71; −16,14; −16,14; −40,35 | −81,54; −16,20; −15,94; −39,70 (fina); −89,90; −16,11; −14,12; −43,28 (espessa) | −88,02; −18,73; −18,68; −42,35 |
+| 2-015, 16 × 32 | Flecha; momentos | Idem | −1,070; −83,66; −16,35; −15,95; −41,66 | −1,0692; −82,45; −16,73; −16,82; −40,88 |
+| 2-020, protensão em cascas no plano (4 × 10) | Flecha no meio do vão | 0,16564 in | 0,16485 (por cargas) | 0,16482 |
+| Idem | S11 médio em cima e embaixo | 0,3681 e −1,1163 ksi | 0,3707 e −1,1297 | 0,3612 e −1,1227 |
+
+Os momentos de borda do 2-015 são os da recuperação por trechos; na malha de 8 × 16 ficam 5% a 16% acima, na mesma faixa do SAP2000 com placa espessa, e caem para 1% a 4% com 16 × 32. No 2-020 o "S11 médio" é a média dos valores dos elementos no nó (`ShellAverageAtNode`), e a força do cabo é repartida entre os dois nós vizinhos de cada linha vertical da malha (`ShellTendon.Columns`).
 
 ## Não linearidade: comprimento de arco e interação N–M
 
@@ -361,6 +377,42 @@ O elemento de fibras é formulado em deslocamentos: a carga de colapso converge 
 | Pilar do Exemplo 1-029 no modelo espacial, giro de π em torno de Y e de X, 16 barras | Ux = 63,764 in (SAP2000, modelo plano); M = π·EI/L | 63,764 in; momento exato nos dois eixos |
 | Viga curva de 45° com carga fora do plano (Bathe e Bolourchi, 1979), ponta com P = 300 e 600 | (22,33; 58,84; 40,08) e (15,79; 47,23; 53,37), Simo e Vu-Quoc; (22,16; 58,53; 40,53) e (15,61; 46,84; 53,71), Crisfield | (22,13; 58,56; 40,50) e (15,57; 46,89; 53,68) |
 
+## Casos da AFNOR de membranas, placas, cascas, sólidos e dinâmica
+
+Fonte dos valores: *Autodesk Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks* (2025), enviado pelo João. O manual traz só a figura do modelo e os resultados. Os dados de cada caso são os do guia da AFNOR e foram aceitos só quando a solução fechada com eles reproduz o valor de referência (a conta está no comentário de cada teste). Testes em `AfnorPlateShellSolidTests.cs`.
+
+| Caso | O que confere | AFNOR | Robot | Reação |
+| --- | --- | --- | --- | --- |
+| SSLP01, chapa em balanço 4 × 16 | Flecha (mm); tensão no engaste (MPa) | 0,3573; −80,0 | 0,3582; −79,56 | 0,3591; −80,57 |
+| SSLP02, chapa com furo, um quarto | σθθ na borda do furo (MPa) | 7,50 e −2,50 (placa infinita) | 7,40 e −2,49 | 8,42 e −3,22 na chapa de 100 mm; 7,57 e −2,54 com a chapa 4 vezes maior |
+| SSLS02, placa quadrada apoiada, peso próprio | Flecha (mm) | −0,1648 | −0,1647 | −0,1645 |
+| SSLS03, placa circular engastada | Flecha (mm) | −6,500 | −6,477 | −6,494 |
+| SSLS06, cilindro com pressão interna | δR; δL (m); σθ (kPa) | 2,380·10⁻⁶; −2,860·10⁻⁶; 500,0 | 2,371·10⁻⁶; −2,964·10⁻⁶; 498,1 | 2,376·10⁻⁶; −2,851·10⁻⁶; 498,9 |
+| SSLS07, cilindro com carga axial | δR; δL; σz | −7,140·10⁻⁷; 9,520·10⁻⁶; 500,0 | −7,152·10⁻⁷; 9,626·10⁻⁶; 500,6 | −7,148·10⁻⁷; 9,531·10⁻⁶; 500,4 |
+| SSLS08, cilindro com pressão hidrostática | δR; δL; σθ | 2,380·10⁻⁶; −2,860·10⁻⁶; 500,0 | 2,371·10⁻⁶; −2,964·10⁻⁶; 498,1 | 2,376·10⁻⁶; −2,851·10⁻⁶; 498,9 |
+| SSLS09, cilindro com peso próprio | δR; δL; σz na base | 2,245·10⁻⁷; −3,0·10⁻⁶; 314,2 | 2,243·10⁻⁷; −3,019·10⁻⁶; 312,5 | 2,243·10⁻⁷; −2,990·10⁻⁶; 304,2 |
+| SSLS24, placa retangular apoiada, b/a = 1 | Flecha; Mxx; Myy | 44,30; 4,79; 4,79 | 44,35; 4,82; 4,82 | 44,30; 4,775; 4,775 |
+| Idem, b/a = 2 | Idem | 110,06; 10,17; 4,64 | 110,16; 10,20; 4,63 | 110,22; 10,146; 4,613 |
+| Idem, b/a = 5 | Idem | 141,60; 12,46; 3,75 | 140,53; 12,46; 3,77 | 140,77; 12,415; 3,759 |
+| SSLV07, prisma pendurado, peso próprio | Uz da ponta (m); σzz a meia altura (MPa); contração | −1,72·10⁻⁶; 0,1145; 0,17·10⁻⁶ | −1,72·10⁻⁶; 0,1147; 0,17·10⁻⁶ | −1,730·10⁻⁶; 0,1146; 0,167·10⁻⁶ |
+| SDLL05, viga biapoiada, sem e com compressão | Frequências (Hz) | 28,702; 114,807; 22,434; 109,080 | 28,694; 114,701; 22,428; 108,981 | 28,702; 114,809; 22,434; 109,082 |
+| SDLS01, placa quadrada em balanço | Seis frequências (Hz) | 8,7266; 21,3042; 53,5542; 68,2984; 77,7448; 136,0471 | 8,6655; 21,2450; 53,6890; 68,5652; 77,9989; 137,1204 | 8,68; 21,29; 53,67; 68,39; 77,97; 136,71 |
+| SDLS03, placa retangular apoiada | Seis frequências (Hz) | 35,63; 68,51; 109,62; 123,32; 142,51; 197,32 | 35,72; 68,84; 110,85; 124,63; 143,99; 199,84 | 35,71; 68,79; 110,81; 124,53; 143,82; 199,44 |
+
+No SSLP02 o valor do guia é o da placa infinita (Kirsch). Na chapa do caso, com furo de 20% da largura, o pico real é maior, e a malha fina mostra isso; com a chapa quatro vezes maior o Reação chega a 0,9% de Kirsch. A média dos elementos no nó e a recuperação por trechos dão o mesmo pico (8,421 e 8,415): junto a furos o que decide é a malha.
+
+Casos do manual que ficaram de fora porque o dado não pôde ser conferido pela solução fechada: SSLS01, 04, 05, 10, 11, 16, 17, 20 a 23, 26 e 27, SSLV01 e 02, SDLL03, 06 a 15, SDLX01 e 02, SDLS02, 04 a 06, HSLL01 e HSLS01. Entram quando o enunciado original da AFNOR estiver no acervo.
+
+## Exemplos de outros programas
+
+| Fonte | Problema | Referência | Reação |
+| --- | --- | --- | --- |
+| Manual de exemplos do ETABS (exemplo do SP 22, 15 pavimentos, pórtico de cisalhamento) | Três períodos e massas participantes | 1,042; 0,348; 0,210 s e 83,67%; 9,15%; 3,18% (cálculo manual); ETABS com o pórtico completo: 83,64%; 9,16%; 3,20% | 1,0410; 0,3483; 0,2105 s e 83,65%; 9,16%; 3,20% |
+| Documentação da API do RFEM 6, exemplo "Column Buckling" (HEB 300 de 10 m, mola de giro de 5000 kN·m/rad na base) | Cargas críticas nos dois eixos | O exemplo não publica resultado; solução fechada tan(kL) = kL/(1 + (kL)²·EI/(c·L)): 2461,7 e 6087,6 kN | 2461,7 e 6087,6 kN |
+| OpenSees, exemplo de verificação PortalFrame2d | Pórtico de 7 andares: períodos e estática | É o Exemplo 1 do manual antigo do SAP2000, já validado em `DynamicsTests` (1,2732 s; 1,45076 in; 2324,68 kip·in); o OpenSees e o SeismoStruct publicam os mesmos valores | Igual |
+
+Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valor de referência publicado, e a página de verificação do OpenSees indicada não lista os casos (os testes ficam no repositório de código do programa). Do manual do ETABS, os exemplos de 5 e de 4 pavimentos dependem do espectro e das regras da norma indiana IS 1893 e têm os resultados só em figuras.
+
 ## Ataque às limitações (ADR 0012)
 
 | Teste | O que confere | Referência | Reação |
@@ -382,6 +434,7 @@ O elemento de fibras é formulado em deslocamentos: a carga de colapso converge 
 | Tensão nos nós de sólidos, balanço com força na ponta | σx na fibra extrema | P·(L − x)·(h/2)/I | Hexaedros: 3750,0 contra 3750,0; tetraedros de 10 nós: +0,4% |
 | Pilar em balanço de 20 hexaedros: flambagem e 2ª ordem | Carga crítica e amplificação da flecha | π²EI/(4L²) = 411,23; 3(tan kL − kL)/(kL)³ = 1,6576 (Timoshenko e Gere) | 411,02 (−0,05%); 1,6578 |
 | Braço rígido com mola de giro por comprimento de arco | Equilíbrio em cada ponto da curva | λ·P·r·cos θ = k·θ | 10⁻⁷ |
+| Placa apoiada sob flexão no próprio plano, a/b = 2/3 (12 × 18) | Coeficiente de flambagem | k = 23,9 (Timoshenko e Gere, tabela 9-6) | 24,19 (+1,2%), com o esforço de membrana interpolado entre os nós |
 | Solver iterativo em bloco apoiado só na vertical | Acusa mecanismo em Ux ou Uy | Solver direto | Acusa |
 | Cabo vertical com peso próprio e carga na ponta | Alongamento, reação e desvio lateral | P·L/EA + w·L²/(2EA); (H/w)·ln(1 + w·L/P) (Irvine) | 10⁻⁹; 10⁻⁶; 1% com o cabo já fora do prumo (catenária geral) |
 | Oscilador elastoplástico já carregado por W recebe F de repente | Deslocamento inicial e máximo | (W + F)(u_m − u0) = (Ry² − W²)/(2k) + Ry(u_m − u_y) (balanço de energia; Biggs) | 10⁻⁹ e 0,2% |
@@ -473,5 +526,5 @@ O elemento de fibras é formulado em deslocamentos: a carga de colapso converge 
 - Martha, cap. 6 (exemplos de viga contínua e pórticos simples).
 - Silva Castillo (2017): faltam os problemas 1 a 3 e 5 a 8 (os de linha de influência não se aplicam ainda).
 - Hibbeler: restam os Exemplos 15.1 a 15.3 e 16.3 (o PDF é digitalizado; os exemplos foram lidos das páginas).
-- AFNOR SSLL04, 10, 12 e 13, quando o enunciado original estiver no acervo.
+- Casos da AFNOR ainda sem enunciado no acervo (lista na seção dos casos de placas, cascas, sólidos e dinâmica).
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.

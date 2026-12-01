@@ -120,6 +120,16 @@ Citadas de memória (autor, obra e assunto); falta conferir edição, capítulo 
 - BIGGS, J. M. *Introduction to Structural Dynamics*. McGraw-Hill, 1964: sistema elastoplástico sob carga constante.
 - LIN, T. Y.; BURNS, N. H. *Design of Prestressed Concrete Structures*. 3ª ed. Wiley: cargas equivalentes de protensão.
 
+## Fontes da validação de dezembro de 2026
+
+- Planilha "Benchmarks SAP2000 — 3 exemplos completos", montada pelo João a partir das fichas dos exemplos 2-012, 2-015 e 2-020 do *SAP2000 Software Verification* (CSI). Fica fora do repositório; os dados usados estão no comentário de cada teste.
+- AUTODESK. *Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks*. 2025: casos SSLP, SSLS, SSLV, SDLL e SDLS (p. 26–80). Fica fora do repositório.
+- Manual de exemplos do ETABS (apresentação com o exemplo ilustrativo do SP 22, Bureau of Indian Standards): https://www.slideshare.net/slideshow/38226024-etabs-examples-manualpdf/259703649
+- DLUBAL. Documentação da API do RFEM 6, exemplos: https://apidocs.dlubal.com/source/rst_examples/rfem_examples.html
+- OpenSees, verificação e validação: https://opensees.berkeley.edu/wiki/index.php/VerificationAndValidation; exemplo PortalFrame2d: https://openseespydoc.readthedocs.io/en/stable/src/PortalFrame2d.html
+
+Citadas de memória (falta conferir edição e página no exemplar): ROARK e YOUNG, *Formulas for Stress and Strain*, 5ª ed., p. 376 (página dada na ficha do SAP2000); UGURAL, *Stresses in Plates and Shells*, 1981, cap. 6; LEISSA, *Vibration of Plates*, NASA SP-160, 1969 (coeficientes da placa em balanço); TIMOSHENKO e WOINOWSKY-KRIEGER, *Theory of Plates and Shells*, 2ª ed., tabela 8 e cap. 11; TIMOSHENKO e GERE, *Theory of Elastic Stability*, tabela 9-6; COOK e YOUNG, *Advanced Mechanics of Materials*, 1985, p. 244 (página dada na ficha).
+
 ## Softwares de referência
 
 React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3D, AltoQi Eberick, TQS, Ftool e LESM (PUC-Rio). Ver ADRs e o dossiê.

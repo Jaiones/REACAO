@@ -310,7 +310,9 @@ public static class MovingLoadAnalysis
 
     /// <summary>
     /// Superfície de influência de uma grandeza num tabuleiro de cascas: uma carga unitária para baixo em cada nó
-    /// dos elementos dados, cada posição resolvida como um caso estático.
+    /// dos elementos dados. A rigidez é montada e fatorada uma vez só; cada posição da carga custa uma substituição
+    /// e a recuperação dos resultados. Modelos com barras de um só sentido, base que descola ou apoio inclinado
+    /// usam o caminho geral (uma resolução completa por nó).
     /// </summary>
     public static InfluenceSurface InfluenceSurface(
         StructuralModel model, IReadOnlyList<ShellElement> deck, Func<AnalysisResult, double> quantity)
@@ -321,10 +323,53 @@ public static class MovingLoadAnalysis
         }
 
         var values = new Dictionary<int, double>();
-        foreach (var node in deck.SelectMany(s => s.Nodes).DistinctBy(n => n.Id))
+        var deckNodes = deck.SelectMany(s => s.Nodes).DistinctBy(n => n.Id).ToList();
+        var nonlinear = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { IsActive: true, Contact: not FoundationContact.Both })
+            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both)
+            || model.Supports.Any(s => s.Axes is not null);
+        Linear.Cholesky? factor = null;
+        LinearStaticAnalysis.Snapshot? snapshot = null;
+        if (!nonlinear)
         {
+            LinearStaticAnalysis.RunOnce(
+                model, new LoadCase("influência"), new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out snapshot);
+            factor = Linear.Cholesky.TryFactor(snapshot.Stiffness, out _);
+        }
+
+        if (factor is null || snapshot is null)
+        {
+            foreach (var node in deckNodes)
+            {
+                var unit = new LoadCase("carga unitária").Add(new NodalLoad(node, Fz: -1.0));
+                values[node.Id] = quantity(LinearStaticAnalysis.Run(model, unit));
+            }
+
+            return new InfluenceSurface(values, deck);
+        }
+
+        var nodeIndex = snapshot.Nodes.Select((n, i) => (n.Id, i)).ToDictionary(x => x.Id, x => x.i);
+        var freeIndex = snapshot.Free.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
+        foreach (var node in deckNodes)
+        {
+            // Carga unitária em Uz do nó, levada às incógnitas independentes (Tᵀ·f quando há restrições entre nós).
+            var load = new double[snapshot.Independent.Length];
+            if (freeIndex.TryGetValue(6 * nodeIndex[node.Id] + 2, out var position))
+            {
+                if (snapshot.Transform is null)
+                {
+                    load[position] = -1.0;
+                }
+                else
+                {
+                    foreach (var (q, coefficient) in snapshot.Transform[position])
+                    {
+                        load[q] -= coefficient;
+                    }
+                }
+            }
+
             var unit = new LoadCase("carga unitária").Add(new NodalLoad(node, Fz: -1.0));
-            values[node.Id] = quantity(LinearStaticAnalysis.RunOnce(model, unit, new LinearStaticAnalysis.SolveOptions(), out _));
+            values[node.Id] = quantity(ModalAnalysis.Recover(model, null, factor.Solve(load), unit));
         }
 
         return new InfluenceSurface(values, deck);

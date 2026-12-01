@@ -94,3 +94,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Seções de fibras (aço bilinear, concreto parábola-retângulo) e plasticidade distribuída em pórticos planos (ADR 0011)
 - [x] Não linearidade do material em cascas: seção em camadas com von Mises, concreto com fissura rotativa e armadura distribuída (ADR 0011)
 - [x] Ataque às limitações (ADR 0012): combinação como caso único para as análises não lineares; protensão em barra com excentricidade nos dois eixos e cabo por várias barras; grandes deslocamentos com cargas nas barras e cascas, temperatura, restrições (igualdade, corpo rígido e diafragma com rotação finita) e apoio inclinado; tangente rápida nas cascas corrotacionais; flambagem lateral de viga-coluna e de seção monossimétrica; base de um só sentido em 2ª ordem, vibração e flambagem; sólidos com temperatura, tensões nos nós e rigidez geométrica (flambagem e 2ª ordem); solver iterativo que acusa mecanismo; cabo vertical; histórico não linear a partir do equilíbrio estático
+- [x] SAP2000 2-012, 2-015 e 2-020 com os dados reunidos pelo João em planilha
+- [x] AFNOR: SSLP01 e 02, SSLS02, 03, 06 a 09 e 24, SSLV07, SDLL05, SDLS01 e 03 (manual de verificação do Robot)
+- [x] Exemplos de outros programas: SP 22 de 15 pavimentos (manual do ETABS) e pilar com mola de giro (API do RFEM)
+- [x] Limites menores: média dos elementos no nó, esforço de membrana interpolado na flambagem de cascas, superfície de influência com uma só fatoração, cabo de protensão no plano das cascas
