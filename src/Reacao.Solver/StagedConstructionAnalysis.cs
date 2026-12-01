@@ -11,6 +11,100 @@ public sealed record ConstructionStage(string Name)
     public IReadOnlyList<Member> Add { get; init; } = Array.Empty<Member>();
     public IReadOnlyList<Member> Remove { get; init; } = Array.Empty<Member>();
     public LoadCase? Loads { get; init; }
+
+    /// <summary>Instante da etapa (na mesma escala de tempo das funções de fluência), para a análise com fluência.</summary>
+    public double Time { get; init; }
+}
+
+/// <summary>
+/// Fluência e retração de uma barra ao longo do tempo. <paramref name="Creep"/>(t, t0) é o coeficiente de fluência
+/// no instante t para tensão aplicada em t0 (zero para t = t0); a idade do concreto entra na própria função.
+/// Os valores vêm da norma ou de ensaio — por exemplo, do anexo A da ABNT NBR 6118:2014 —; o motor não os calcula.
+/// </summary>
+public sealed record TimeProperties(Func<double, double, double> Creep)
+{
+    /// <summary>Deformação de retração acumulada até o instante t (negativa = encurta); nulo = sem retração.</summary>
+    public Func<double, double>? Shrinkage { get; init; }
+}
+
+/// <summary>Estado da estrutura num instante da construção com fluência.</summary>
+public sealed record StagedCreepState(string Name, double Time, StagedCreepResult State);
+
+/// <summary>
+/// Estado acumulado da construção em etapas com fluência: soma dos incrementos elásticos das etapas e dos
+/// incrementos de cada intervalo de tempo, com os esforços das barras corrigidos da deformação de fluência.
+/// </summary>
+public sealed class StagedCreepResult : IResultState
+{
+    private readonly IReadOnlyList<AnalysisResult> _parts;
+    private readonly IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> _members;
+
+    internal StagedCreepResult(IReadOnlyList<AnalysisResult> parts, IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> members)
+    {
+        _parts = parts;
+        _members = members;
+    }
+
+    public NodeDisplacement Displacement(int nodeId)
+    {
+        var v = new double[6];
+        foreach (var d in _parts.Select(p => p.Displacement(nodeId)))
+        {
+            Add(v, 1, d.Ux, d.Uy, d.Uz, d.Rx, d.Ry, d.Rz);
+        }
+
+        return new NodeDisplacement(nodeId, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    public SupportReaction Reaction(int nodeId)
+    {
+        var v = new double[6];
+        foreach (var d in _parts.Select(p => p.Reaction(nodeId)))
+        {
+            Add(v, 1, d.Fx, d.Fy, d.Fz, d.Mx, d.My, d.Mz);
+        }
+
+        return new SupportReaction(nodeId, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    /// <summary>Esforços internos da barra na seção x; nulos para barra fora da estrutura.</summary>
+    public InternalForces InternalForcesAt(int memberId, double x)
+    {
+        var v = new double[6];
+        if (_members.TryGetValue(memberId, out var terms))
+        {
+            foreach (var (result, factor) in terms)
+            {
+                var d = result.InternalForcesAt(memberId, x);
+                Add(v, factor, d.N, d.Vy, d.Vz, d.T, d.My, d.Mz);
+            }
+        }
+
+        return new InternalForces(x, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    public ShellForces Shell(int shellId)
+    {
+        var v = new double[8];
+        foreach (var d in _parts.Select(p => p.Shell(shellId)))
+        {
+            var values = new[] { d.Nx, d.Ny, d.Nxy, d.Mx, d.My, d.Mxy, d.Qx, d.Qy };
+            for (var i = 0; i < 8; i++)
+            {
+                v[i] += values[i];
+            }
+        }
+
+        return new ShellForces(shellId, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+    }
+
+    private static void Add(double[] v, double factor, params double[] values)
+    {
+        for (var i = 0; i < 6; i++)
+        {
+            v[i] += factor * values[i];
+        }
+    }
 }
 
 /// <summary>
@@ -64,6 +158,251 @@ public static class StagedConstructionAnalysis
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Construção em etapas com fluência e retração. Cada etapa acontece no instante <see cref="ConstructionStage.Time"/>
+    /// (incremento elástico na estrutura daquele momento); entre uma etapa e a seguinte, e da última até
+    /// <paramref name="finalTime"/>, o tempo corre com o esquema estático e as cargas mantidos.
+    /// </summary>
+    /// <remarks>
+    /// Método passo a passo com o módulo efetivo ajustado pela idade em cada intervalo (Bažant, ACI Journal, 1972;
+    /// Ghali, Favre e Elbadry, Concrete Structures: Stresses and Deformations, 3ª ed., cap. 5): no intervalo de t_a a
+    /// t_b, cada barra tem E/(1 + χ·φ(t_b, t_a)) e recebe a deformação imposta Σ Δσ_k·[φ(t_b, τ_k) − φ(t_a, τ_k)]/E de
+    /// todas as variações de tensão anteriores, mais a retração do intervalo. As variações de tensão são as das
+    /// etapas (aplicadas no instante da etapa) e as redistribuições de cada intervalo (tratadas, nos intervalos
+    /// seguintes, como aplicadas no meio do intervalo em que ocorreram). Com <paramref name="intervals"/> maior que
+    /// 1 cada intervalo é dividido, com passos menores no começo. Barras sem propriedades (aço) não fluem. Uma barra
+    /// que sai leva embora a sua história. Só barras: cascas e sólidos entram sem fluência.
+    /// </remarks>
+    public static IReadOnlyList<StagedCreepState> RunWithCreep(
+        StructuralModel model,
+        IReadOnlyList<ConstructionStage> stages,
+        IReadOnlyDictionary<Member, TimeProperties> properties,
+        double finalTime,
+        double aging = 0.8,
+        int intervals = 1)
+    {
+        if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both }))
+        {
+            throw new NotSupportedException("A construção em etapas com fluência não aceita barras de um só sentido nem base que descola.");
+        }
+
+        if (intervals < 1 || stages.Count == 0 || finalTime < stages[^1].Time
+            || Enumerable.Range(1, stages.Count - 1).Any(i => stages[i].Time < stages[i - 1].Time))
+        {
+            throw new ArgumentException("As etapas precisam estar em ordem de tempo e o instante final não pode ser anterior à última.");
+        }
+
+        var props = properties.ToDictionary(kv => kv.Key.Id, kv => kv.Value);
+        var inactive = model.Members.Select(m => m.Id).ToHashSet();
+        var parts = new List<AnalysisResult>();
+        var totals = new Dictionary<int, Dictionary<AnalysisResult, double>>();
+        // História de tensões de cada barra: instante, combinação de resultados que dá o diagrama e forças nos nós.
+        var history = new Dictionary<int, List<(double Time, Dictionary<AnalysisResult, double> Terms, double[] Nodal)>>();
+        var states = new List<StagedCreepState>();
+
+        static void Accumulate(Dictionary<AnalysisResult, double> target, Dictionary<AnalysisResult, double> source, double factor)
+        {
+            foreach (var (result, value) in source)
+            {
+                target[result] = target.GetValueOrDefault(result) + factor * value;
+            }
+        }
+
+        StagedCreepResult Snapshot() => new(
+            parts.ToList(), totals.ToDictionary(kv => kv.Key, kv => new Dictionary<AnalysisResult, double>(kv.Value)));
+
+        for (var index = 0; index < stages.Count; index++)
+        {
+            var stage = stages[index];
+            var loadCase = new LoadCase(stage.Name, stage.Loads?.IncludeSelfWeight ?? false)
+            {
+                SelfWeightFactor = stage.Loads?.SelfWeightFactor ?? 1.0,
+            };
+            var mechanical = new LoadCase(stage.Name, stage.Loads?.IncludeSelfWeight ?? false)
+            {
+                SelfWeightFactor = stage.Loads?.SelfWeightFactor ?? 1.0,
+            };
+            if (stage.Loads is { } loads)
+            {
+                CopyLoads(loads, loadCase);
+                foreach (var l in loads.UniformLoads) mechanical.Add(l);
+                foreach (var l in loads.DistributedLoads) mechanical.Add(l);
+                foreach (var l in loads.PointLoads) mechanical.Add(l);
+                foreach (var l in loads.PointMoments) mechanical.Add(l);
+                foreach (var l in loads.DistributedMoments) mechanical.Add(l);
+            }
+
+            foreach (var m in stage.Remove)
+            {
+                if (inactive.Contains(m.Id))
+                {
+                    throw new ArgumentException($"A etapa \"{stage.Name}\" remove a barra {m.Id}, que não está na estrutura.");
+                }
+
+                var f = new double[12];
+                foreach (var (result, factor) in totals[m.Id])
+                {
+                    var nodal = result.NodeForces[m.Id];
+                    for (var i = 0; i < 12; i++)
+                    {
+                        f[i] += factor * nodal[i];
+                    }
+                }
+
+                loadCase.Add(new NodalLoad(m.Start, f[0], f[1], f[2], f[3], f[4], f[5]));
+                loadCase.Add(new NodalLoad(m.End, f[6], f[7], f[8], f[9], f[10], f[11]));
+                inactive.Add(m.Id);
+                totals.Remove(m.Id);
+                history.Remove(m.Id);
+            }
+
+            foreach (var m in stage.Add)
+            {
+                inactive.Remove(m.Id);
+                totals[m.Id] = new Dictionary<AnalysisResult, double>();
+                history[m.Id] = new List<(double, Dictionary<AnalysisResult, double>, double[])>();
+            }
+
+            var active = new HashSet<int>(inactive);
+            var increment = LinearStaticAnalysis.RunOnce(
+                model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = active }, out var snapshot);
+            // Parcela de engastamento das cargas aplicadas ao longo das barras: não gera incompatibilidade nos nós
+            // ao fluir, por isso fica fora da história de tensões.
+            var hasSpanLoads = mechanical.IncludeSelfWeight || mechanical.UniformLoads.Count + mechanical.DistributedLoads.Count
+                + mechanical.PointLoads.Count + mechanical.PointMoments.Count + mechanical.DistributedMoments.Count > 0;
+            var fixedEnd = hasSpanLoads
+                ? LinearStaticAnalysis.RunOnce(
+                    model, mechanical,
+                    new LinearStaticAnalysis.SolveOptions { Inactive = active, Imposed = new double[snapshot.Independent.Length] }, out _)
+                : null;
+            parts.Add(increment);
+            foreach (var m in model.Members.Where(m => !active.Contains(m.Id)))
+            {
+                totals[m.Id][increment] = totals[m.Id].GetValueOrDefault(increment) + 1;
+                var terms = new Dictionary<AnalysisResult, double> { [increment] = 1 };
+                var nodal = (double[])increment.NodeForces[m.Id].Clone();
+                if (fixedEnd is not null)
+                {
+                    terms[fixedEnd] = -1;
+                    var fixedNodal = fixedEnd.NodeForces[m.Id];
+                    for (var i = 0; i < 12; i++)
+                    {
+                        nodal[i] -= fixedNodal[i];
+                    }
+                }
+
+                history[m.Id].Add((stage.Time, terms, nodal));
+            }
+
+            states.Add(new StagedCreepState(stage.Name, stage.Time, Snapshot()));
+
+            // Tempo até a etapa seguinte (ou até o instante final).
+            var end = index + 1 < stages.Count ? stages[index + 1].Time : finalTime;
+            if (end <= stage.Time)
+            {
+                continue;
+            }
+
+            for (var part = 1; part <= intervals; part++)
+            {
+                double Instant(int k) => stage.Time + (end - stage.Time) * Math.Pow((double)k / intervals, 2);
+                double ta = Instant(part - 1), tb = Instant(part);
+                var reductions = new Dictionary<int, double>();
+                foreach (var m in model.Members.Where(m => !active.Contains(m.Id) && props.ContainsKey(m.Id)))
+                {
+                    var phi = props[m.Id].Creep(tb, ta);
+                    if (phi < 0)
+                    {
+                        throw new ArgumentException($"Barra {m.Id}: coeficiente de fluência negativo.");
+                    }
+
+                    reductions[m.Id] = 1 / (1 + aging * phi);
+                }
+
+                var adjusted = CreepAnalysis.AdjustedModel(model, reductions);
+                var load = new LoadCase($"{stage.Name}: fluência e retração até t = {tb:G6}");
+                var nodalLoads = new Dictionary<int, double[]>();
+                var imposed = new Dictionary<int, (Dictionary<AnalysisResult, double> Terms, double[] Nodal)>();
+                foreach (var (id, reduction) in reductions)
+                {
+                    var member = model.GetMember(id);
+                    var terms = new Dictionary<AnalysisResult, double>();
+                    var nodal = new double[12];
+                    foreach (var (time, stateTerms, stateNodal) in history[id])
+                    {
+                        var coefficient = reduction * (props[id].Creep(tb, time) - props[id].Creep(Math.Max(ta, time), time));
+                        if (coefficient == 0)
+                        {
+                            continue;
+                        }
+
+                        Accumulate(terms, stateTerms, coefficient);
+                        for (var i = 0; i < 12; i++)
+                        {
+                            nodal[i] += coefficient * stateNodal[i];
+                        }
+                    }
+
+                    imposed[id] = (terms, nodal);
+                    foreach (var (node, offset) in new[] { (member.Start, 0), (member.End, 6) })
+                    {
+                        if (!nodalLoads.TryGetValue(node.Id, out var sum))
+                        {
+                            nodalLoads[node.Id] = sum = new double[6];
+                        }
+
+                        for (var c = 0; c < 6; c++)
+                        {
+                            sum[c] += nodal[offset + c];
+                        }
+                    }
+
+                    if (props[id].Shrinkage is { } shrinkage)
+                    {
+                        var strain = shrinkage(tb) - shrinkage(ta);
+                        if (strain != 0)
+                        {
+                            load.Add(new MemberElongation(adjusted.GetMember(id), strain * member.Length));
+                        }
+                    }
+                }
+
+                foreach (var (id, f) in nodalLoads)
+                {
+                    load.Add(new NodalLoad(adjusted.GetNode(id), f[0], f[1], f[2], f[3], f[4], f[5]));
+                }
+
+                var interval = LinearStaticAnalysis.RunOnce(
+                    adjusted, load, new LinearStaticAnalysis.SolveOptions { Inactive = active }, out _);
+                parts.Add(interval);
+                foreach (var m in model.Members.Where(m => !active.Contains(m.Id)))
+                {
+                    // Variação de tensão do intervalo: K'·Δu menos a parcela da deformação de fluência imposta.
+                    var terms = new Dictionary<AnalysisResult, double> { [interval] = 1 };
+                    var nodal = (double[])interval.NodeForces[m.Id].Clone();
+                    if (imposed.TryGetValue(m.Id, out var creep))
+                    {
+                        Accumulate(terms, creep.Terms, -1);
+                        for (var i = 0; i < 12; i++)
+                        {
+                            nodal[i] -= creep.Nodal[i];
+                        }
+                    }
+
+                    Accumulate(totals[m.Id], terms, 1);
+                    history[m.Id].Add(((ta + tb) / 2, terms, nodal));
+                }
+
+                if (part == intervals)
+                {
+                    states.Add(new StagedCreepState($"{stage.Name}, até t = {tb:G6}", tb, Snapshot()));
+                }
+            }
+        }
+
+        return states;
     }
 
     private static void CopyLoads(LoadCase source, LoadCase target)

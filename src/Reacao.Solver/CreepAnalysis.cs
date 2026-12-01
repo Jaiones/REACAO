@@ -101,37 +101,23 @@ public static class CreepAnalysis
         // Parte homogênea do estado inicial: os mesmos deslocamentos sem as cargas nas barras (K·u de cada barra).
         var homogeneous = ModalAnalysis.Recover(model, null, q0);
 
-        // Cópia do modelo com as rigidezes ajustadas.
-        var adjusted = ModelFile.FromJson(ModelFile.ToJson(model));
-        var factor = new Dictionary<int, double>();
-        var load = new LoadCase("fluência e retração");
-        var nodal = new Dictionary<int, double[]>();
         foreach (var (member, p) in properties)
         {
             if (p.Creep < 0)
             {
                 throw new ArgumentException($"Barra {member.Id}: coeficiente de fluência negativo.");
             }
+        }
 
+        // Cópia do modelo com as rigidezes ajustadas.
+        var adjusted = AdjustedModel(model, properties.ToDictionary(kv => kv.Key.Id, kv => 1 / (1 + aging * kv.Value.Creep)));
+        var factor = new Dictionary<int, double>();
+        var load = new LoadCase("fluência e retração");
+        var nodal = new Dictionary<int, double[]>();
+        foreach (var (member, p) in properties)
+        {
             var reduction = 1 / (1 + aging * p.Creep);
-            var copy = adjusted.GetMember(member.Id);
-            var current = (copy.Modifiers ?? new StiffnessModifiers()).Values;
-            adjusted.RemoveMember(copy.Id);
-            var replaced = adjusted.AddMember(new Member(copy.Id, copy.Start, copy.End, copy.Section, copy.Material, copy.Behavior)
-            {
-                RollAngle = copy.RollAngle,
-                ConnectionAtStart = copy.ConnectionAtStart,
-                ConnectionAtEnd = copy.ConnectionAtEnd,
-                OffsetAtStart = copy.OffsetAtStart,
-                OffsetAtEnd = copy.OffsetAtEnd,
-                WarpingRestraint = copy.WarpingRestraint,
-                SectionAtEnd = copy.SectionAtEnd,
-                InertiaVariation = copy.InertiaVariation,
-                Foundation = copy.Foundation,
-                Modifiers = new StiffnessModifiers(
-                    current[0] * reduction, current[1] * reduction, current[2] * reduction, current[3] * reduction,
-                    current[4] * reduction, current[5] * reduction),
-            });
+            var replaced = adjusted.GetMember(member.Id);
 
             var k = p.Creep * reduction;
             factor[member.Id] = k;
@@ -165,5 +151,34 @@ public static class CreepAnalysis
 
         var increment = LinearStaticAnalysis.Run(adjusted, load);
         return new CreepResult(initial, increment, homogeneous, factor);
+    }
+
+    /// <summary>Cópia do modelo com todas as rigidezes de cada barra listada multiplicadas pelo fator dado.</summary>
+    internal static StructuralModel AdjustedModel(StructuralModel model, IReadOnlyDictionary<int, double> reductions)
+    {
+        var adjusted = ModelFile.FromJson(ModelFile.ToJson(model));
+        foreach (var (id, reduction) in reductions)
+        {
+            var copy = adjusted.GetMember(id);
+            var current = (copy.Modifiers ?? new StiffnessModifiers()).Values;
+            adjusted.RemoveMember(copy.Id);
+            adjusted.AddMember(new Member(copy.Id, copy.Start, copy.End, copy.Section, copy.Material, copy.Behavior)
+            {
+                RollAngle = copy.RollAngle,
+                ConnectionAtStart = copy.ConnectionAtStart,
+                ConnectionAtEnd = copy.ConnectionAtEnd,
+                OffsetAtStart = copy.OffsetAtStart,
+                OffsetAtEnd = copy.OffsetAtEnd,
+                WarpingRestraint = copy.WarpingRestraint,
+                SectionAtEnd = copy.SectionAtEnd,
+                InertiaVariation = copy.InertiaVariation,
+                Foundation = copy.Foundation,
+                Modifiers = new StiffnessModifiers(
+                    current[0] * reduction, current[1] * reduction, current[2] * reduction, current[3] * reduction,
+                    current[4] * reduction, current[5] * reduction),
+            });
+        }
+
+        return adjusted;
     }
 }
