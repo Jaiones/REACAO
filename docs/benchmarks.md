@@ -681,6 +681,20 @@ O que a comparação achou:
 
 Não rodados: os casos (3) a (5) do 12.7 (laje de fundo flexível e cobertura), os exemplos 5.1 (método aproximado viga-arco), 8.6, 10.7, 11.6 e 12.11 (dimensionamento) e os problemas que só pedem projeto, armadura ou traçado sem dados numéricos (P3.1–P3.3, P3.5, P4.2, P5.1, P5.2, P6.2–P6.4, P7.1–P7.6, P8.1, P8.2, P9.1, P9.2, P10.1–P10.3, P11.1, P11.2, P12.1, P12.2, P13.3). Muitos deles repetem, com outra geometria, a teoria já conferida acima.
 
+## Casca em grelha de madeira do Bend and Break (TU Delft, grupo 2, 2024)
+
+Fonte: BOT, Y.; CAUWELS, F.; WIERINGA, R. *Shell Structure Design*, grupo 2, minor Bend and Break, TU Delft, 2024 (relatório de alunos, orientação de P. C. J. Hoogenboom, cálculo no SCIA Engineer; fica fora do repositório). Teste em `BendAndBreakGridShellTests.cs`.
+
+Grelha de 27 × 27 ripas de madeira C14 (80 × 40 mm, bordas livres de 80 × 120 mm), arcos de 10 m de vão com flecha de 3 m no meio e 2 m nas bordas livres inclinadas a 25,06°, neve de 1 kN/m² convertida em carga nas ripas mais o peso próprio. O relatório não dá a superfície por fórmula; a reconstrução (arcos circulares, flecha caindo em parábola) dá 601,6 m de ripas e 123,0 m² contra 598,8 m e 122 m² do SCIA.
+
+| Grandeza | SCIA (relatório) | Reação |
+|---|---|---|
+| Fator de flambagem linear, modo 1 | 1,91 | 1,909 (−0,03%), com o modo nas bordas livres, como no SCIA e no ensaio |
+| Modos 2 a 4 | 5,12; 5,44; 5,62 | 4,44; 5,48; 5,54 |
+| Deslocamento linear máximo | 23 mm (texto); escala da figura até 29 mm | 21,9 mm |
+
+O teste confere o modo 1 (10%) e a posição dele; os demais valores são mostrados, porque dependem da forma exata da superfície. A conta à mão do relatório (0,6·E·t²/a = 569) é a carga crítica do cilindro com compressão axial por unidade de largura (N/mm), lida como força total em N.
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |
