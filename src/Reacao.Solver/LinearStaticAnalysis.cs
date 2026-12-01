@@ -25,6 +25,15 @@ public static class LinearStaticAnalysis
     /// <summary>Número máximo de tentativas na análise com barras só de tração ou só de compressão.</summary>
     private const int MaxAxialLimitIterations = 50;
 
+    /// <summary>
+    /// Análise linear com a escolha do solver de equações. O iterativo não detecta mecanismos pelo pivô (acusa só a
+    /// falta de convergência) e não se aplica a casos com barras de um só sentido ou base que descola.
+    /// </summary>
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, EquationSolver solver) =>
+        solver == EquationSolver.Direct
+            ? Run(model, loadCase)
+            : RunOnce(model, loadCase, new SolveOptions { Iterative = true }, out _);
+
     public static AnalysisResult Run(StructuralModel model, LoadCase loadCase)
     {
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
@@ -119,6 +128,9 @@ public static class LinearStaticAnalysis
 
         /// <summary>Monta a matriz de massa em <see cref="Snapshot.ReducedExtra"/>.</summary>
         public MassFormulation? Mass { get; init; }
+
+        /// <summary>Resolve por gradientes conjugados precondicionados em vez da fatoração direta.</summary>
+        public bool Iterative { get; init; }
 
         /// <summary>Só monta as matrizes, sem resolver (para análises que resolvem por conta própria).</summary>
         public bool AssembleOnly { get; init; }
@@ -959,14 +971,23 @@ public static class LinearStaticAnalysis
             }
             else
             {
-                var chol = Cholesky.TryFactor(kq, out var failed);
-                if (chol is null)
+                if (options.Iterative)
                 {
-                    var dof = independent[failed];
-                    throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                    var (solution, iterations) = ConjugateGradient.Solve(kq, fq);
+                    uq = solution;
+                    notes.Add($"Sistema resolvido por gradientes conjugados precondicionados em {iterations} iterações ({kq.Size} incógnitas).");
                 }
+                else
+                {
+                    var chol = Cholesky.TryFactor(kq, out var failed);
+                    if (chol is null)
+                    {
+                        var dof = independent[failed];
+                        throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                    }
 
-                uq = chol.Solve(fq);
+                    uq = chol.Solve(fq);
+                }
             }
 
             var uf = transform is null ? uq : Apply(transform, uq);

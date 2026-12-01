@@ -100,3 +100,13 @@ public sealed record NodalMass(Reacao.Core.Model.Node Node, double Mass)
     /// <summary>Massas nas seis direções do nó (três translações e três rotações).</summary>
     public double[] Values => new[] { X ?? Mass, Y ?? Mass, Z ?? Mass, InertiaX, InertiaY, InertiaZ };
 }
+
+/// <summary>Solver do sistema de equações da análise linear.</summary>
+public enum EquationSolver
+{
+    /// <summary>Fatoração de Cholesky em perfil (padrão): exata, detecta mecanismos.</summary>
+    Direct,
+
+    /// <summary>Gradientes conjugados precondicionados: memória proporcional à matriz, para modelos muito grandes.</summary>
+    Iterative,
+}

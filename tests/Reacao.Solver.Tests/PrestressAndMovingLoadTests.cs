@@ -255,4 +255,49 @@ public class PrestressAndMovingLoadTests
         Near(one, mixed.Max, relative: 1e-9);
         Near(-0.3 * one, mixed.Min, relative: 1e-9);
     }
+
+    /// <summary>
+    /// Superfície de influência num tabuleiro de cascas biapoiado (8 × 3 m): a grandeza é o momento total na seção do
+    /// meio do vão (corte nas cascas), que é isostático — a superfície reproduz a linha de influência da viga,
+    /// x/2 até o meio (Hibbeler, Análise das Estruturas, 8ª ed., cap. 6), em qualquer posição transversal. Veículo de
+    /// dois eixos de duas rodas (P por roda, 3 m entre eixos): M = 2P·L/4 + 2P·(L/2 − 3)/2; multidão q: q·b·L²/8.
+    /// </summary>
+    [Fact]
+    public void Superficie_de_influencia_em_tabuleiro_de_cascas()
+    {
+        const double span = 8, width = 3, wheel = 75, crowd = 5;
+        var model = new StructuralModel();
+        var mat = new Material("C40", 35e6, 0, 17.5e6);
+        var mesh = Reacao.Core.Meshing.PanelMesher.Quadrilateral(
+            model, new(0, 0, 0), new(span, 0, 0), new(span, width, 0), new(0, width, 0), 16, 6,
+            new Reacao.Core.Meshing.PanelProperties(0.3, mat));
+        foreach (var n in mesh.Edge(3))
+        {
+            model.AddSupport(new Support(n, new[] { true, n.Y == 0, true, false, false, false }));
+        }
+
+        foreach (var n in mesh.Edge(1))
+        {
+            model.AddSupport(new Support(n, new[] { false, n.Y == 0, true, false, false, false }));
+        }
+
+        var cut = mesh.Nodes.Where(n => Math.Abs(n.X - span / 2) < 1e-9).ToList();
+        var right = mesh.Shells.Where(s => s.LocalAxes().Center.X > span / 2).ToList();
+        var centre = new Vector3(span / 2, width / 2, 0);
+        var surface = MovingLoadAnalysis.InfluenceSurface(model, mesh.Shells, r => Math.Abs(r.SectionCut(cut, right, about: centre).My));
+        foreach (var (x, y) in new[] { (4.0, 1.5), (2.0, 0.3), (5.1, 2.9), (6.37, 1.11), (0.8, 2.0) })
+        {
+            Near(Math.Min(x, span - x) / 2, surface.At(new Vector3(x, y, 0)), relative: 1e-6);
+        }
+
+        Near(0, surface.At(new Vector3(9, 1, 0)), absolute: 1e-12);
+        var truck = new SurfaceVehicle("dois eixos", new[] { (0.0, 1.0, wheel), (0.0, -1.0, wheel), (3.0, 1.0, wheel), (3.0, -1.0, wheel) })
+        {
+            UniformLoad = crowd,
+        };
+        var extremes = surface.Extremes(truck, new Vector3(0, width / 2, 0), new Vector3(span, width / 2, 0), 0.25, new[] { -0.4, 0.0, 0.4 });
+        var expected = 2 * wheel * span / 4 + 2 * wheel * (span / 2 - 3) / 2 + crowd * width * span * span / 8;
+        Near(expected, extremes.Max, relative: 1e-6);
+        Near(0, extremes.Min, absolute: 1e-9);
+    }
 }

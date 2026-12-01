@@ -229,4 +229,46 @@ public class SolidTests
         Near(40 * 4, r.Reactions.Sum(x => x.Fz * model.GetNode(x.NodeId).X), relative: 1e-6);
         Assert.True(r.Displacement(top.Id).Ux > 0);
     }
+
+    /// <summary>
+    /// Solver iterativo (gradientes conjugados precondicionados): o mesmo resultado da fatoração direta num bloco de
+    /// sólidos de 14 × 14 × 14 (10 mil incógnitas) e num pavimento de cascas com vigas e pilares.
+    /// </summary>
+    [Fact]
+    public void Solver_iterativo_da_o_mesmo_resultado_do_direto()
+    {
+        var model = new StructuralModel();
+        var mesh = SolidMesher.Box(model, V(0, 0, 0), V(2, 2, 3), 14, 14, 14, Iso(30e6, 0.2, 25));
+        foreach (var n in mesh.Plane(2, 0))
+        {
+            model.AddSupport(Fix(n, true, true, true));
+        }
+
+        var lc = new LoadCase("pp + H", includeSelfWeight: true).Add(new NodalLoad(mesh.Grid[14, 14, 14], Fx: 500, Fy: -300));
+        var direct = LinearStaticAnalysis.Run(model, lc);
+        var iterative = LinearStaticAnalysis.Run(model, lc, EquationSolver.Iterative);
+        _out.WriteLine(iterative.Notes.Last());
+        var top = mesh.Grid[14, 14, 14].Id;
+        Near(direct.Displacement(top).Ux, iterative.Displacement(top).Ux, relative: 1e-7);
+        Near(direct.Displacement(top).Uz, iterative.Displacement(top).Uz, relative: 1e-7);
+        Near(direct.Solid(1).Sz, iterative.Solid(1).Sz, relative: 1e-6);
+        Assert.True(iterative.Equilibrium.IsSatisfied(1e-7));
+
+        var floor = new StructuralModel();
+        var concrete = Iso(27e6, 0.2, 25);
+        var slab = PanelMesher.Quadrilateral(floor, V(0, 0, 3), V(6, 0, 3), V(6, 4, 3), V(0, 4, 3), 12, 8, new PanelProperties(0.12, concrete));
+        var corners = new[] { slab.Grid[0, 0]!, slab.Grid[12, 0]!, slab.Grid[12, 8]!, slab.Grid[0, 8]! };
+        for (var i = 0; i < 4; i++)
+        {
+            var foot = floor.AddNode(5000 + i, corners[i].X, corners[i].Y, 0);
+            floor.AddSupport(Support.Fixed(foot));
+            floor.AddMember(new Member(i + 1, foot, corners[i], SpaceSection, Steel3D));
+        }
+
+        var q = new LoadCase("q", includeSelfWeight: true);
+        var a = LinearStaticAnalysis.Run(floor, q);
+        var b = LinearStaticAnalysis.Run(floor, q, EquationSolver.Iterative);
+        Near(a.Displacement(slab.Grid[6, 4]!.Id).Uz, b.Displacement(slab.Grid[6, 4]!.Id).Uz, relative: 1e-6);
+        Near(a.Reaction(5000).Fz, b.Reaction(5000).Fz, relative: 1e-7);
+    }
 }

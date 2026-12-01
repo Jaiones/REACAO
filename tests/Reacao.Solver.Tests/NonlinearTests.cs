@@ -493,4 +493,149 @@ public class NonlinearTests
         Near(47.23, full.Y, relative: 0.015);
         Near(53.37, full.Z, relative: 0.015);
     }
+
+    /// <summary>
+    /// Cabo com catenária entre dois apoios no mesmo nível, só com o peso próprio: a componente horizontal H satisfaz
+    /// a equação da catenária elástica, h = H·L0/EA + (2H/w)·asenh(w·L0/(2H)) (Irvine, Cable Structures, 1981, cap. 1),
+    /// resolvida aqui por bissecção, e cada apoio recebe metade do peso. Com apoios desnivelados, as reações
+    /// verticais somam o peso e o momento em torno de um apoio fecha.
+    /// </summary>
+    [Fact]
+    public void Cabo_com_catenaria_entre_dois_apoios()
+    {
+        const double span = 100, l0 = 105, w = 0.5, ea = 2.0e5;
+        var mat = new Material("cabo", 2.0e8);
+        var sec = Section.Plane("cabo", 1e-3, 1e-9);
+        (StructuralModel, Member) Build(double rise)
+        {
+            var model = new StructuralModel();
+            var a = model.AddNode(1, 0, 0, 0);
+            var b = model.AddNode(2, span, 0, rise);
+            var cable = model.AddMember(new Member(1, a, b, sec, mat, MemberBehavior.Truss));
+            model.AddSupport(Support.Pinned(a));
+            model.AddSupport(Support.Pinned(b));
+            return (model, cable);
+        }
+
+        var (level, member) = Build(0);
+        var r = LargeDisplacementAnalysis.Run(level, new LoadCase("pp"), steps: 1, cables: new[] { new CableElement(member, l0, w) })[^1];
+        double lo = 1e-3, hi = 1e4;
+        for (var i = 0; i < 200; i++)
+        {
+            var mid = (lo + hi) / 2;
+            var h = mid * l0 / ea + 2 * mid / w * Math.Asinh(w * l0 / (2 * mid));
+            if (h < span)
+            {
+                lo = mid;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        _out.WriteLine($"H = {r.Reactions[1].Fx:F5} (catenária elástica {-lo:F5}); V = {r.Reactions[1].Fz:F4}; T máx = {r.Members[1].Axial:F4}");
+        Near(-lo, r.Reactions[1].Fx, relative: 1e-9);
+        Near(lo, r.Reactions[2].Fx, relative: 1e-9);
+        Near(w * l0 / 2, r.Reactions[1].Fz, relative: 1e-9);
+        Near(Math.Sqrt(lo * lo + Math.Pow(w * l0 / 2, 2)), r.Members[1].Axial, relative: 1e-9);
+
+        var (sloped, member2) = Build(20);
+        var rs = LargeDisplacementAnalysis.Run(sloped, new LoadCase("pp"), steps: 1, cables: new[] { new CableElement(member2, l0, w) })[^1];
+        Near(w * l0, rs.Reactions[1].Fz + rs.Reactions[2].Fz, relative: 1e-10);
+        Near(0, rs.Reactions[1].Fx + rs.Reactions[2].Fx, absolute: 1e-9);
+        Assert.True(rs.Reactions[2].Fz > rs.Reactions[1].Fz); // o apoio mais alto carrega mais
+    }
+
+    /// <summary>
+    /// Dois cabos com um nó no meio e carga concentrada P nesse nó (cabos leves e quase inextensíveis): o nó desce
+    /// até o triângulo de forças fechar. Com peso desprezível, cada cabo é reto e de comprimento L0: flecha
+    /// f = √(L0² − (L/2)²) e tração T = P·L0/(2·f) (estática do cabo com carga concentrada; Hibbeler, Análise das
+    /// Estruturas, 8ª ed., seção 5.2).
+    /// </summary>
+    [Fact]
+    public void Dois_cabos_com_carga_concentrada_no_meio()
+    {
+        const double span = 20, l0 = 10.5, p = 50;
+        var mat = new Material("cabo", 2.0e8);
+        var sec = Section.Plane("cabo", 5e-3, 1e-9);
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var m = model.AddNode(2, span / 2, 0, -3.25);
+        var b = model.AddNode(3, span, 0, 0);
+        var c1 = model.AddMember(new Member(1, a, m, sec, mat, MemberBehavior.Truss));
+        var c2 = model.AddMember(new Member(2, m, b, sec, mat, MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(a));
+        model.AddSupport(Support.Pinned(b));
+        model.AddSupport(new Support(m, new[] { false, true, false, false, false, false }));
+        var cables = new[] { new CableElement(c1, l0, 0.01), new CableElement(c2, l0, 0.01) };
+        var r = LargeDisplacementAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(m, Fz: -p)), steps: 4, cables: cables)[^1];
+        var sag = Math.Sqrt(l0 * l0 - span * span / 4);
+        var tension = p * l0 / (2 * sag);
+        _out.WriteLine($"flecha {3.25 - r.Displacements[2].Uz:F4} (teoria {sag:F4}); T = {r.Members[1].Axial:F3} (teoria {tension:F3})");
+        Near(-sag, -3.25 + r.Displacements[2].Uz, relative: 2e-3);
+        Near(tension, r.Members[1].Axial, relative: 2e-3);
+        Near(p / 2 + 0.01 * l0, r.Reactions[1].Fz, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Fluência pelo módulo efetivo ajustado pela idade (Bažant, 1972). Estrutura homogênea: os deslocamentos crescem
+    /// por (1 + φ) e os esforços não mudam. Barra biengastada com retração: N = E·A·|ε_cs|/(1 + χ·φ). Pilar misto
+    /// (concreto com fluência e aço sem, em paralelo): a carga migra do concreto para o aço, com
+    /// Δu = k_c'·(φ·u0 − ε_cs·L)/(k_s + k_c'), k_c' = k_c/(1 + χ·φ) (Ghali, Favre e Elbadry, Concrete Structures:
+    /// Stresses and Deformations, 3ª ed., cap. 2 e 3, seção composta sob carga mantida).
+    /// </summary>
+    [Fact]
+    public void Fluencia_e_retracao_pelo_modulo_efetivo_ajustado()
+    {
+        const double phi = 2.5, chi = 0.8, shrinkage = -3e-4;
+
+        // (1) Pórtico homogêneo com carga distribuída e lateral.
+        var frame = StructuralModel.Plane();
+        var n = new[] { frame.AddPlaneNode(1, 0, 0), frame.AddPlaneNode(2, 0, 3), frame.AddPlaneNode(3, 5, 3), frame.AddPlaneNode(4, 5, 0) };
+        var members = new[] { frame.AddMember(Frame(1, n[0], n[1])), frame.AddMember(Frame(2, n[1], n[2])), frame.AddMember(Frame(3, n[3], n[2])) };
+        frame.AddSupport(Support.Fixed(n[0]));
+        frame.AddSupport(Support.Pinned(n[3]));
+        var lc = new LoadCase("g").Add(new MemberUniformLoad(members[1], LoadDirection.GlobalZ, -20)).Add(new NodalLoad(n[1], Fx: 15));
+        var all = members.ToDictionary(m => m, _ => new CreepProperties(phi));
+        var creep = CreepAnalysis.Run(frame, lc, all, chi);
+        Near((1 + phi) * creep.Initial.Displacement(2).Ux, creep.Displacement(2).Ux, relative: 1e-9);
+        Near((1 + phi) * creep.Initial.Displacement(3).Ry, creep.Displacement(3).Ry, relative: 1e-9);
+        Near(creep.Initial.InternalForcesAt(2, 2.5).My, creep.InternalForcesAt(2, 2.5).My, relative: 1e-9);
+        Near(creep.Initial.InternalForcesAt(1, 0).My, creep.InternalForcesAt(1, 0).My, relative: 1e-9);
+        Near(creep.Initial.Reaction(4).Fz, creep.Reaction(4).Fz, relative: 1e-9);
+
+        // (2) Barra biengastada com retração.
+        var bar = StructuralModel.Plane();
+        var b1 = bar.AddPlaneNode(1, 0, 0);
+        var b2 = bar.AddPlaneNode(2, 4, 0);
+        var tie = bar.AddMember(Frame(1, b1, b2));
+        bar.AddSupport(Support.Fixed(b1));
+        bar.AddSupport(Support.Fixed(b2));
+        var restrained = CreepAnalysis.Run(bar, new LoadCase("nada"), new Dictionary<Member, CreepProperties> { [tie] = new(phi, shrinkage) }, chi);
+        Near(EA * -shrinkage / (1 + chi * phi), restrained.InternalForcesAt(1, 2).N, relative: 1e-9);
+
+        // (3) Pilar misto: concreto e aço em paralelo entre os mesmos nós.
+        const double height = 3, p = 2000;
+        var concrete = new Material("concreto", 30e6);
+        var steel = new Material("aço", 200e6);
+        var column = StructuralModel.Plane();
+        var c1 = column.AddPlaneNode(1, 0, 0);
+        var c2 = column.AddPlaneNode(2, 0, height);
+        var cc = column.AddMember(new Member(1, c1, c2, Section.Plane("concreto", 0.16, 1e-3), concrete, MemberBehavior.Truss));
+        column.AddMember(new Member(2, c1, c2, Section.Plane("aço", 8e-3, 1e-5), steel, MemberBehavior.Truss));
+        column.AddSupport(Support.Pinned(c1));
+        column.AddSupport(new Support(c2, new[] { true, false, false, false, false, false }));
+        var mixed = CreepAnalysis.Run(
+            column, new LoadCase("P").Add(new NodalLoad(c2, Fz: -p)), new Dictionary<Member, CreepProperties> { [cc] = new(phi, shrinkage) }, chi);
+        double kc = 30e6 * 0.16 / height, ks = 200e6 * 8e-3 / height, kca = kc / (1 + chi * phi);
+        var u0 = -p / (kc + ks);
+        var du = kca * (phi * u0 + shrinkage * height) / (ks + kca);
+        _out.WriteLine($"u0 = {u0:E4}; Δu = {du:E4}; N aço: {ks * u0:F1} → {ks * (u0 + du):F1}; N concreto: {kc * u0:F1} → {-p - ks * (u0 + du):F1}");
+        Near(u0, mixed.Initial.Displacement(2).Uz, relative: 1e-10);
+        Near(u0 + du, mixed.Displacement(2).Uz, relative: 1e-9);
+        Near(ks * (u0 + du), mixed.InternalForcesAt(2, 1).N, relative: 1e-9);
+        Near(-p - ks * (u0 + du), mixed.InternalForcesAt(1, 1).N, relative: 1e-9);
+        Near(p, mixed.Reaction(1).Fz, relative: 1e-9);
+    }
 }

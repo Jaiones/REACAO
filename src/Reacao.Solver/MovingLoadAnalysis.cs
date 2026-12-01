@@ -21,6 +21,130 @@ public sealed record Vehicle(string Name)
     public double? FloatingLoadForMoment { get; init; }
 }
 
+/// <summary>
+/// Veículo sobre um tabuleiro de cascas: rodas com posição em planta em relação ao ponto de referência (distância
+/// atrás da frente e afastamento lateral, positivo à esquerda do sentido de marcha) e carga por área de multidão.
+/// Forças positivas para baixo.
+/// </summary>
+public sealed record SurfaceVehicle(string Name, IReadOnlyList<(double Behind, double Left, double Load)> Wheels)
+{
+    /// <summary>Carga distribuída por área, aplicada só nas regiões desfavoráveis do tabuleiro.</summary>
+    public double UniformLoad { get; init; }
+}
+
+/// <summary>
+/// Superfície de influência de uma grandeza num tabuleiro de cascas: valor produzido por uma carga unitária para
+/// baixo em cada nó, interpolado dentro dos elementos pelas funções de forma.
+/// </summary>
+public sealed class InfluenceSurface
+{
+    private readonly IReadOnlyDictionary<int, double> _values;
+    private readonly List<(ShellElement Shell, IShellMatrices Matrices, double[] Min, double[] Max)> _shells;
+
+    internal InfluenceSurface(IReadOnlyDictionary<int, double> values, IEnumerable<ShellElement> shells)
+    {
+        _values = values;
+        _shells = shells.Select(s =>
+        {
+            IShellMatrices matrices = s.IsTriangle ? new TriangleShellMatrices(s) : new ShellMatrices(s);
+            var min = new[] { s.Nodes.Min(n => n.X), s.Nodes.Min(n => n.Y), s.Nodes.Min(n => n.Z) };
+            var max = new[] { s.Nodes.Max(n => n.X), s.Nodes.Max(n => n.Y), s.Nodes.Max(n => n.Z) };
+            return (s, matrices, min, max);
+        }).ToList();
+    }
+
+    /// <summary>Ordenada em cada nó do tabuleiro.</summary>
+    public IReadOnlyDictionary<int, double> NodeValues => _values;
+
+    /// <summary>Ordenada num ponto (projetado no elemento que o contém); zero fora do tabuleiro.</summary>
+    public double At(Vector3 point)
+    {
+        var p = new[] { point.X, point.Y, point.Z };
+        double[] unit = { 0, 0, 1 };
+        foreach (var (shell, matrices, min, max) in _shells)
+        {
+            const double margin = 1e-6;
+            if (p[0] < min[0] - margin || p[0] > max[0] + margin || p[1] < min[1] - margin || p[1] > max[1] + margin)
+            {
+                continue;
+            }
+
+            var weights = matrices.PointLoad(p, unit);
+            if (weights is null)
+            {
+                continue;
+            }
+
+            var value = 0.0;
+            for (var i = 0; i < shell.Nodes.Count; i++)
+            {
+                value += weights[6 * i + 2] * _values[shell.Nodes[i].Id];
+            }
+
+            return value;
+        }
+
+        return 0.0;
+    }
+
+    /// <summary>
+    /// Maior e menor valor da grandeza com o veículo percorrendo a reta de <paramref name="start"/> a
+    /// <paramref name="end"/> (ponto de referência na frente do veículo), nos dois sentidos e em cada afastamento
+    /// lateral da lista (posições da faixa no tabuleiro). A carga distribuída entra onde a superfície tem o sinal
+    /// desfavorável.
+    /// </summary>
+    public (double Max, double Min) Extremes(
+        SurfaceVehicle vehicle, Vector3 start, Vector3 end, double step, IReadOnlyList<double>? lateralOffsets = null)
+    {
+        double max = 0, min = 0;
+        if (vehicle.Wheels.Count > 0)
+        {
+            var axis = end - start;
+            var length = axis.Length;
+            var forward = axis.Normalized();
+            var left = Vector3.Cross(new Vector3(0, 0, 1), forward).Normalized();
+            var reach = vehicle.Wheels.Max(w => w.Behind);
+            var count = (int)Math.Ceiling((length + reach) / step);
+            double wheelMax = double.NegativeInfinity, wheelMin = double.PositiveInfinity;
+            foreach (var offset in lateralOffsets ?? new[] { 0.0 })
+            {
+                for (var i = 0; i <= count; i++)
+                {
+                    double one = 0, other = 0;
+                    foreach (var (behind, side, load) in vehicle.Wheels)
+                    {
+                        // Sentido de ida e sentido de volta (o veículo gira 180°: frente e esquerda trocam de lado).
+                        one += load * At(start + forward * (i * step - behind) + left * (offset + side));
+                        other += load * At(end - forward * (i * step - behind) + left * (offset - side));
+                    }
+
+                    wheelMax = Math.Max(wheelMax, Math.Max(one, other));
+                    wheelMin = Math.Min(wheelMin, Math.Min(one, other));
+                }
+            }
+
+            max += Math.Max(wheelMax, 0);
+            min += Math.Min(wheelMin, 0);
+        }
+
+        if (vehicle.UniformLoad != 0)
+        {
+            double positive = 0, negative = 0;
+            foreach (var (shell, _, _, _) in _shells)
+            {
+                var values = shell.Nodes.Select(n => _values[n.Id]).ToArray();
+                positive += shell.Area * values.Average(v => Math.Max(v, 0));
+                negative += shell.Area * values.Average(v => Math.Min(v, 0));
+            }
+
+            max += vehicle.UniformLoad * positive;
+            min += vehicle.UniformLoad * negative;
+        }
+
+        return (max, min);
+    }
+}
+
 /// <summary>Linha de influência de uma grandeza: valor produzido por uma carga unitária para baixo em cada estação da faixa.</summary>
 public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList<double> Values)
 {
@@ -182,6 +306,28 @@ public static class MovingLoadAnalysis
         return (
             distributed.Sum(x => x.Max) + concentrated.Max(x => x.Max),
             distributed.Sum(x => x.Min) + concentrated.Min(x => x.Min));
+    }
+
+    /// <summary>
+    /// Superfície de influência de uma grandeza num tabuleiro de cascas: uma carga unitária para baixo em cada nó
+    /// dos elementos dados, cada posição resolvida como um caso estático.
+    /// </summary>
+    public static InfluenceSurface InfluenceSurface(
+        StructuralModel model, IReadOnlyList<ShellElement> deck, Func<AnalysisResult, double> quantity)
+    {
+        if (deck.Count == 0)
+        {
+            throw new ArgumentException("O tabuleiro precisa de pelo menos um elemento.", nameof(deck));
+        }
+
+        var values = new Dictionary<int, double>();
+        foreach (var node in deck.SelectMany(s => s.Nodes).DistinctBy(n => n.Id))
+        {
+            var unit = new LoadCase("carga unitária").Add(new NodalLoad(node, Fz: -1.0));
+            values[node.Id] = quantity(LinearStaticAnalysis.RunOnce(model, unit, new LinearStaticAnalysis.SolveOptions(), out _));
+        }
+
+        return new InfluenceSurface(values, deck);
     }
 
     /// <param name="lane">Barras da faixa, na ordem do percurso (do início ao fim de cada uma).</param>

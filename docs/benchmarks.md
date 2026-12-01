@@ -319,6 +319,19 @@ Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e i
 | Vibração axial de barra de sólidos (massa concentrada) | 1ª frequência e massa total | (π/2H)·√(E/ρ) | 0,2% |
 | Bloco de sólidos com pilar de barra ligado por corpo rígido | Reações e momento de tombamento | Estática | 10⁻⁶ |
 
+## Solver iterativo, cabo com catenária, fluência e superfícies de influência
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Gradientes conjugados precondicionados: bloco de sólidos 14 × 14 × 14 e pavimento de cascas | Deslocamentos, tensões e reações | Fatoração direta | 10⁻⁷ (88 iterações para 19 575 incógnitas) |
+| Cabo com catenária, apoios no mesmo nível, peso próprio | Componente horizontal, reação vertical e tração máxima | h = H·L0/EA + (2H/w)·asenh(w·L0/2H) (Irvine, 1981), por bissecção | 45,85680 contra 45,85680 (10⁻⁹) |
+| Cabo com apoios desnivelados | Soma das reações e apoio mais carregado | Estática | 10⁻¹⁰ |
+| Dois cabos leves com carga no nó do meio | Flecha e tração | f = √(L0² − L²/4); T = P·L0/2f | 3,2044 contra 3,2016; 82,11 contra 81,99 (peso e alongamento do cabo) |
+| Fluência, estrutura homogênea (φ = 2,5) | Deslocamentos × (1 + φ); esforços e reações sem mudança | Módulo efetivo ajustado pela idade | 10⁻⁹ |
+| Retração em barra biengastada | Esforço normal | E·A·ε_cs/(1 + χ·φ) | 10⁻⁹ |
+| Pilar misto concreto–aço com fluência e retração | Encurtamento e migração da carga | Δu = k_c'(φ·u0 + ε_cs·L)/(k_s + k_c') | 10⁻⁹ (aço de 500 para 1365; concreto de 1500 para 635) |
+| Superfície de influência em tabuleiro de cascas biapoiado | Ordenada em cinco pontos, veículo de quatro rodas e multidão | Linha de influência da viga; 2P·L/4 + 2P·(L/2 − 3)/2 + q·b·L²/8 | 10⁻⁶ |
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

@@ -21,6 +21,14 @@ public sealed record LargeDisplacementStep(
     public IReadOnlyDictionary<int, ShellForces> Shells { get; init; } = new Dictionary<int, ShellForces>();
 }
 
+/// <summary>
+/// Cabo com catenária na análise de grandes deslocamentos: a barra de treliça <paramref name="Member"/> (que dá os
+/// nós e E·A) é tratada como cabo elástico com peso próprio <paramref name="WeightPerLength"/> (força por
+/// comprimento indeformado, para baixo em Z) e comprimento indeformado <paramref name="UnstressedLength"/>. O peso do
+/// cabo age sempre inteiro, não é multiplicado pelo fator de carga.
+/// </summary>
+public sealed record CableElement(Member Member, double UnstressedLength, double WeightPerLength);
+
 /// <summary>Opções do controle por comprimento de arco.</summary>
 public sealed record ArcLengthOptions
 {
@@ -69,9 +77,10 @@ public static class LargeDisplacementAnalysis
     /// <param name="steps">Número de passos de carga iguais.</param>
     /// <param name="tolerance">Tolerância relativa do desequilíbrio de forças.</param>
     public static IReadOnlyList<LargeDisplacementStep> Run(
-        StructuralModel model, LoadCase loadCase, int steps = 10, double tolerance = 1e-9, int maxIterations = 50)
+        StructuralModel model, LoadCase loadCase, int steps = 10, double tolerance = 1e-9, int maxIterations = 50,
+        IReadOnlyList<CableElement>? cables = null)
     {
-        var problem = new Problem(model, loadCase);
+        var problem = new Problem(model, loadCase, cables);
         var previousLambda = 0.0;
         var results = new List<LargeDisplacementStep>();
         for (var step = 1; step <= steps; step++)
@@ -133,7 +142,7 @@ public static class LargeDisplacementAnalysis
     /// iterações. Só cargas nos nós (sem deslocamentos impostos).
     /// </summary>
     public static IReadOnlyList<LargeDisplacementStep> RunArcLength(
-        StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null)
+        StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null, IReadOnlyList<CableElement>? cables = null)
     {
         options ??= new ArcLengthOptions();
         if (loadCase.SupportDisplacements.Any(sd => sd.Values.Any(v => v != 0)))
@@ -141,7 +150,7 @@ public static class LargeDisplacementAnalysis
             throw new NotSupportedException("O controle por comprimento de arco só aceita cargas nos nós, sem deslocamentos impostos.");
         }
 
-        var problem = new Problem(model, loadCase);
+        var problem = new Problem(model, loadCase, cables);
         var q = problem.ReferenceLoad();
         if (q.All(x => x == 0))
         {
@@ -302,8 +311,17 @@ public static class LargeDisplacementAnalysis
         private double[] _u;
         private readonly double _forceScale;
 
-        public Problem(StructuralModel model, LoadCase loadCase)
+        public Problem(StructuralModel model, LoadCase loadCase, IReadOnlyList<CableElement>? cables = null)
         {
+            var cableOf = (cables ?? Array.Empty<CableElement>()).ToDictionary(c => c.Member.Id);
+            foreach (var c in cableOf.Values)
+            {
+                if (c.Member.Behavior != MemberBehavior.Truss || c.UnstressedLength <= 0 || c.WeightPerLength <= 0)
+                {
+                    throw new ArgumentException($"Cabo na barra {c.Member.Id}: a barra precisa ser de treliça, com comprimento indeformado e peso por comprimento positivos.");
+                }
+            }
+
             var issues = model.Validate().Where(i => i.Severity == Core.Validation.IssueSeverity.Error).ToList();
             if (issues.Count > 0)
             {
@@ -396,7 +414,10 @@ public static class LargeDisplacementAnalysis
             }
 
             _elements = model.Members
-                .Select(m => new Element(m, Dof * _index[m.Start.Id], Dof * _index[m.End.Id], _index[m.Start.Id], _index[m.End.Id], _plane))
+                .Select(m => new Element(m, Dof * _index[m.Start.Id], Dof * _index[m.End.Id], _index[m.Start.Id], _index[m.End.Id], _plane)
+                {
+                    Cable = cableOf.GetValueOrDefault(m.Id),
+                })
                 .ToList();
             _shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, _index)).ToList();
 
@@ -720,7 +741,11 @@ public static class LargeDisplacementAnalysis
 
         public void Assemble(double[] u, double[][,] rotations, SparseMatrix k, double[] f)
         {
-            if (Member.Behavior == MemberBehavior.Truss)
+            if (Cable is not null)
+            {
+                Catenary(u, k, f);
+            }
+            else if (Member.Behavior == MemberBehavior.Truss)
             {
                 Truss(u, k, f);
             }
@@ -731,6 +756,119 @@ public static class LargeDisplacementAnalysis
             else
             {
                 Frame(u, k, f);
+            }
+        }
+
+        public CableElement? Cable { get; init; }
+
+        private double _cableH;
+        private double _cableV;
+
+        /// <summary>
+        /// Forças que os nós exercem sobre o cabo (I e J, 3 componentes cada) para as posições dadas: catenária
+        /// elástica de Irvine (Cable Structures, 1981, cap. 1), com H e V da extremidade I obtidos por Newton das
+        /// equações h(H, V) e v(H, V). O peso do cabo já está nas forças (soma vertical = peso).
+        /// </summary>
+        private double[] CableForces(double[] p, ref double hGuess, ref double vGuess, out double tension)
+        {
+            var cable = Cable!;
+            double l0 = cable.UnstressedLength, w = cable.WeightPerLength, weight = w * l0;
+            // v é o desnível para baixo de I para J (convenção de Irvine: z positivo para baixo).
+            double dx = p[3] - p[0], dy = p[4] - p[1], v = p[2] - p[5];
+            var h = Math.Sqrt(dx * dx + dy * dy);
+            if (h < 1e-9 * l0)
+            {
+                throw new NotSupportedException($"Cabo na barra {Member.Id}: cabo vertical não é aceito (use uma barra de treliça).");
+            }
+
+            (double H, double V) Span(double hh, double vv)
+            {
+                var a = vv / hh;
+                var b = (vv - weight) / hh;
+                return (
+                    hh * l0 / _ea + hh / w * (Math.Asinh(a) - Math.Asinh(b)),
+                    weight * l0 / _ea * (vv / weight - 0.5) + hh / w * (Math.Sqrt(1 + a * a) - Math.Sqrt(1 + b * b)));
+            }
+
+            if (hGuess <= 0)
+            {
+                // Partida de Peyrot e Goulois (1979).
+                var chord2 = l0 * l0 - v * v;
+                var lambda = chord2 > h * h ? Math.Sqrt(3 * (chord2 / (h * h) - 1)) : 0.2;
+                hGuess = w * h / (2 * lambda);
+                vGuess = w / 2 * (l0 + v / Math.Tanh(lambda));
+            }
+
+            double hh0 = hGuess, vv0 = vGuess;
+            for (var iteration = 0; iteration < 100; iteration++)
+            {
+                var (sh, sv) = Span(hh0, vv0);
+                double rh = h - sh, rv = v - sv;
+                if (Math.Abs(rh) + Math.Abs(rv) < 1e-13 * l0)
+                {
+                    break;
+                }
+
+                var eh = 1e-7 * Math.Max(hh0, weight);
+                var (ah, av) = Span(hh0 + eh, vv0);
+                var (bh, bv) = Span(hh0, vv0 + eh);
+                double j11 = (ah - sh) / eh, j21 = (av - sv) / eh, j12 = (bh - sh) / eh, j22 = (bv - sv) / eh;
+                var det = j11 * j22 - j12 * j21;
+                var dH = (rh * j22 - j12 * rv) / det;
+                var dV = (j11 * rv - j21 * rh) / det;
+                // Passo amortecido para H continuar positivo.
+                var scale = 1.0;
+                while (hh0 + scale * dH <= 0)
+                {
+                    scale /= 2;
+                }
+
+                hh0 += scale * dH;
+                vv0 += scale * dV;
+            }
+
+            hGuess = hh0;
+            vGuess = vv0;
+            tension = Math.Sqrt(hh0 * hh0 + Math.Max(vv0 * vv0, (weight - vv0) * (weight - vv0)));
+            double ex = dx / h, ey = dy / h;
+            return new[] { -hh0 * ex, -hh0 * ey, vv0, hh0 * ex, hh0 * ey, weight - vv0 };
+        }
+
+        private void Catenary(double[] u, SparseMatrix k, double[] f)
+        {
+            var p = new[]
+            {
+                Member.Start.X + u[_a], Member.Start.Y + u[_a + 1], Member.Start.Z + u[_a + 2],
+                Member.End.X + u[_b], Member.End.Y + u[_b + 1], Member.End.Z + u[_b + 2],
+            };
+            var force = CableForces(p, ref _cableH, ref _cableV, out var tension);
+            Forces = new LargeDisplacementMember(tension, 0, 0);
+            int[] map = { _a, _a + 1, _a + 2, _b, _b + 1, _b + 2 };
+            for (var i = 0; i < 6; i++)
+            {
+                f[map[i]] += force[i];
+            }
+
+            // Rigidez tangente por diferenças centrais (cada avaliação é uma solução 2 × 2).
+            var step = 1e-6 * Cable!.UnstressedLength;
+            for (var j = 0; j < 6; j++)
+            {
+                if (_plane && j % 3 == 1)
+                {
+                    continue;
+                }
+
+                var plus = (double[])p.Clone();
+                var minus = (double[])p.Clone();
+                plus[j] += step;
+                minus[j] -= step;
+                double h1 = _cableH, v1 = _cableV, h2 = _cableH, v2 = _cableV;
+                var fp = CableForces(plus, ref h1, ref v1, out _);
+                var fm = CableForces(minus, ref h2, ref v2, out _);
+                for (var i = 0; i < 6; i++)
+                {
+                    k[map[i], map[j]] += (fp[i] - fm[i]) / (2 * step);
+                }
             }
         }
 
