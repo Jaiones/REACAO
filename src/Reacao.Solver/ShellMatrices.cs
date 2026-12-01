@@ -350,11 +350,12 @@ internal sealed class ShellMatrices : IShellMatrices
     {
         _temperature = temperature;
         _gradient = gradient;
-        var t = _shell.Thickness;
-        var tb = _shell.BendingThickness ?? t;
+        var mod = _shell.Modifiers ?? new ShellModifiers();
+        var t = _shell.Thickness * mod.Membrane;
+        var tb = _shell.BendingThickness ?? _shell.Thickness;
         var stress = _material.Stress(_material.Alpha);
         var nt = new[] { t * temperature * stress[0], t * temperature * stress[1], t * temperature * stress[2] };
-        var bend = tb * tb * tb / 12 * gradient;
+        var bend = (mod.Bending * tb * tb * tb / 12) * gradient;
         var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
         var local = new double[Size];
         foreach (var (xi, eta, weight) in Points())
@@ -429,8 +430,9 @@ internal sealed class ShellMatrices : IShellMatrices
     /// <summary>Esforços num ponto (ξ, η) do elemento.</summary>
     private ShellForces Forces(double[] d, double xi, double eta)
     {
-        var t = _shell.Thickness;
-        var tb = _shell.BendingThickness ?? t;
+        var mod = _shell.Modifiers ?? new ShellModifiers();
+        var t = _shell.Thickness * mod.Membrane;
+        var tb = _shell.BendingThickness ?? _shell.Thickness;
         var (_, dx, dy, det) = Shape(xi, eta);
 
         double ex = 0, ey = 0, gxy = 0, kx = 0, ky = 0, kxy = 0;
@@ -472,7 +474,7 @@ internal sealed class ShellMatrices : IShellMatrices
         var alpha = _material.Alpha;
         var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature, ey - alpha[1] * _temperature, gxy - alpha[2] * _temperature });
         var moment = _material.Stress(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient });
-        var bend = tb * tb * tb / 12;
+        var bend = (mod.Bending * tb * tb * tb / 12);
         var shear = ShearRows(xi, eta);
         double gxz = 0, gyz = 0;
         for (var j = 0; j < 12; j++)
@@ -482,7 +484,7 @@ internal sealed class ShellMatrices : IShellMatrices
             gyz += shear[1, j] * value;
         }
 
-        var factor = ShearFactor * tb * (_shell.ThinPlate ? 1000.0 : 1.0);
+        var factor = ShearFactor * mod.Shear * tb * (_shell.ThinPlate ? 1000.0 : 1.0);
         var gs = _material.G;
         return new ShellForces(
             _shell.Id,
@@ -586,8 +588,9 @@ internal sealed class ShellMatrices : IShellMatrices
 
     private double[,] BuildLocalStiffness()
     {
-        var t = _shell.Thickness;
-        var tb = _shell.BendingThickness ?? t;
+        var mod = _shell.Modifiers ?? new ShellModifiers();
+        var t = _shell.Thickness * mod.Membrane;
+        var tb = _shell.BendingThickness ?? _shell.Thickness;
         var k = new double[Size, Size];
 
         // ----- Membrana com modos incompatíveis -----
@@ -655,9 +658,9 @@ internal sealed class ShellMatrices : IShellMatrices
         }
 
         // ----- Flexão (Mindlin) e cortante (MITC4) -----
-        var bend = tb * tb * tb / 12;
+        var bend = (mod.Bending * tb * tb * tb / 12);
         var db = ShellConstitutive.Scale(_material.Q, bend);
-        var shearFactor = ShearFactor * tb * (_shell.ThinPlate ? 1000.0 : 1.0);
+        var shearFactor = ShearFactor * mod.Shear * tb * (_shell.ThinPlate ? 1000.0 : 1.0);
         var ds = ShellConstitutive.Scale(_material.G, shearFactor);
         var kb = new double[12, 12];
         foreach (var (xi, eta, weight) in Points())

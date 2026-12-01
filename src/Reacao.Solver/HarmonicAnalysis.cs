@@ -48,7 +48,7 @@ public static class HarmonicAnalysis
         LinearStaticAnalysis.RunOnce(
             model,
             loadCase,
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, NodalMasses = massOptions.NodalMasses },
+            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses },
             out var snapshot);
         // Rigidez dinâmica K − Ω²·M + i·Ω·C, esparsa: u = Re(U)·sen(Ωt) + Im(U)·cos(Ωt).
         var k = snapshot.Stiffness;

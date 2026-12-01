@@ -77,6 +77,14 @@ public class ModelFileTests
         t.Add(new MemberElongation(model.GetMember(20), -0.001));
         t.Add(new ShellTemperature(mesh.Shells[5], 15, -40));
         model.AddLoadCase(t);
+        model.AddCombination("1,4 g + 1,2 T", (g, 1.4), (t, 1.2));
+        var extra1 = model.AddNode(950, 3, 2, 4);
+        var extra2 = model.AddNode(951, 3, 2, 5);
+        model.AddMember(new Member(950, extra1, extra2, column, steel) { Modifiers = new StiffnessModifiers(BendingY: 0.4, Torsion: 0.1) });
+        model.AddRigidBody("ligação", mesh.Grid[3, 2]!, extra1);
+        var twin = model.AddNode(952, 3, 2, 5);
+        model.AddEqualConstraint("junta", new[] { true, true, true, false, false, false }, extra2, twin);
+        model.AddShell(new ShellElement(901, mesh.Grid[1, 0]!, mesh.Grid[2, 0]!, bottom[1], 0.1, steel) { Modifiers = new ShellModifiers(0.9, 0.3, 0.5) });
         return model;
     }
 
@@ -91,6 +99,11 @@ public class ModelFileTests
         Assert.Equal(model.Nodes.Count, copy.Nodes.Count);
         Assert.Equal(model.Members.Count, copy.Members.Count);
         Assert.Equal(model.Shells.Count, copy.Shells.Count);
+        Assert.Equal(1, copy.Combinations.Count);
+        Assert.Equal(1.2, copy.Combinations[0].Terms[1].Factor);
+        Assert.Same(copy.LoadCases[1], copy.Combinations[0].Terms[1].Case);
+        Assert.Equal(1, copy.RigidBodies.Count);
+        Assert.Equal(1, copy.EqualConstraints.Count);
         for (var c = 0; c < model.LoadCases.Count; c++)
         {
             var a = LinearStaticAnalysis.Run(model, model.LoadCases[c]);

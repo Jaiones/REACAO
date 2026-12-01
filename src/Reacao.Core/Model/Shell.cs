@@ -42,6 +42,9 @@ public sealed class ShellElement
     /// </summary>
     public double? BendingThickness { get; init; }
 
+    /// <summary>Fatores de rigidez do elemento (membrana, flexão e cortante transversal); nulo = rigidez integral.</summary>
+    public ShellModifiers? Modifiers { get; init; }
+
     /// <summary>
     /// Placa fina (teoria de Kirchhoff): despreza a deformação por cortante transversal. O padrão é considerá-la
     /// (teoria de Mindlin), o que vale para placas finas e espessas.
@@ -179,3 +182,9 @@ public sealed record ShellEdgeLoad(ShellElement Shell, int Edge, Vector3 Force)
     /// <summary>Valor no fim do lado; nulo = carga uniforme.</summary>
     public Vector3? ForceAtEnd { get; init; }
 }
+
+/// <summary>
+/// Fatores que multiplicam as rigidezes de uma casca (1 = sem mudança): laje fissurada na análise global, parede
+/// com rigidez reduzida fora do plano. Não mudam o peso nem a massa.
+/// </summary>
+public sealed record ShellModifiers(double Membrane = 1.0, double Bending = 1.0, double Shear = 1.0);

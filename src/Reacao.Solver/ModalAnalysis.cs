@@ -9,6 +9,12 @@ public sealed record ModalOptions
     /// <summary>Formulação da massa das barras (massa específica do material × área).</summary>
     public MassFormulation Mass { get; init; } = MassFormulation.Consistent;
 
+    /// <summary>
+    /// Falso = a massa específica dos materiais não entra: a massa vem só de <see cref="NodalMasses"/> (por exemplo,
+    /// de <see cref="MassSource.FromLoads"/> com o peso próprio já incluído no caso de carga).
+    /// </summary>
+    public bool MaterialMass { get; init; } = true;
+
     /// <summary>Massas concentradas nos nós, além da massa das barras.</summary>
     public IReadOnlyList<NodalMass> NodalMasses { get; init; } = Array.Empty<NodalMass>();
 
@@ -88,6 +94,7 @@ public static class ModalAnalysis
                 AxialForces = axial,
                 ShellMembrane = membrane,
                 Mass = options.Mass,
+                MaterialMass = options.MaterialMass,
                 NodalMasses = options.NodalMasses,
             },
             out var snapshot);

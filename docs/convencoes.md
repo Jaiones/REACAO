@@ -119,6 +119,8 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Base elástica de casca de um só sentido: "abaixo" é o lado −z local (radier com z para cima); o elemento descola quando o seu centro sobe.
 - Viga sob a laje: a barra liga os nós da laje e leva trechos rígidos iguais nas duas pontas, com o vetor do plano médio da laje ao eixo da viga (para baixo, negativo em Z). Os esforços da barra referem-se ao eixo da viga; o esforço normal que aparece é o da seção T.
 - Casca com espessura de flexão própria: a espessura de membrana vale para a rigidez no plano, o peso e a massa; a de flexão, para a flexão, o cortante transversal e o gradiente de temperatura.
+- Corte: o resultado é a força que o resto da estrutura exerce sobre o grupo de elementos através dos nós do corte, em eixos globais, com momentos em torno do ponto dado (padrão: centro dos nós do corte).
+- Restrições: o primeiro nó da lista é a referência; os demais dependem dele. Apoios vão no nó de referência.
 - Flambagem lateral: deslocamento lateral no y local, torção em torno de x; altura da carga positiva no sentido de +z local a partir do centro de cisalhamento; posição das contenções medida ao longo da linha de barras.
 - Cabo de protensão em laje: excentricidade ao longo da normal informada (negativa abaixo do plano médio quando a normal é +Z); a ancoragem ativa é o primeiro nó do caminho.
 - Arquivo `.reacao`: JSON, chaves em inglês como no código, ligação rígida = `null`.

@@ -99,14 +99,15 @@ internal static class MemberMatrices
             // e um valor positivo evita a divisão por zero na condensação.
             var iy = s.InertiaY > 0 ? s.InertiaY : 1.0;
             var iz = s.InertiaZ > 0 ? s.InertiaZ : 1.0;
+            var f = m.Modifiers ?? new StiffnessModifiers();
             return new[]
             {
-                e * s.Area,
-                e * iy,
-                e * iz,
-                torsionFree ? 0.0 : g * s.TorsionConstant * torsionFactor,
-                frame && g > 0 ? g * s.ShearAreaY : 0.0,
-                frame && g > 0 ? g * s.ShearAreaZ : 0.0,
+                f.Axial * e * s.Area,
+                f.BendingY * e * iy,
+                f.BendingZ * e * iz,
+                torsionFree ? 0.0 : f.Torsion * g * s.TorsionConstant * torsionFactor,
+                frame && g > 0 ? f.ShearY * g * s.ShearAreaY : 0.0,
+                frame && g > 0 ? f.ShearZ * g * s.ShearAreaZ : 0.0,
             };
         }
 

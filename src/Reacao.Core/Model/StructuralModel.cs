@@ -26,6 +26,9 @@ public sealed class StructuralModel
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
     private readonly List<RigidDiaphragm> _diaphragms = new();
+    private readonly List<EqualConstraint> _equalConstraints = new();
+    private readonly List<RigidBodyConstraint> _rigidBodies = new();
+    private readonly List<LoadCombination> _combinations = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
 
     public StructuralModel(ModelSpace space = ModelSpace.Space)
@@ -43,6 +46,12 @@ public sealed class StructuralModel
     public IReadOnlyCollection<Support> Supports => _supports.Values;
     public IReadOnlyList<LoadCase> LoadCases => _loadCases;
     public IReadOnlyList<RigidDiaphragm> Diaphragms => _diaphragms;
+    public IReadOnlyList<EqualConstraint> EqualConstraints => _equalConstraints;
+    public IReadOnlyList<RigidBodyConstraint> RigidBodies => _rigidBodies;
+    public IReadOnlyList<LoadCombination> Combinations => _combinations;
+
+    /// <summary>Verdadeiro quando há diafragma, igualdade de graus de liberdade ou corpo rígido.</summary>
+    public bool HasConstraints => _diaphragms.Count + _equalConstraints.Count + _rigidBodies.Count > 0;
     public IReadOnlyCollection<ShellElement> Shells => _shells.Values;
 
     public Node AddNode(int id, double x, double y, double z)
@@ -117,6 +126,44 @@ public sealed class StructuralModel
         var diaphragm = new RigidDiaphragm(name, nodes.ToList());
         _diaphragms.Add(diaphragm);
         return diaphragm;
+    }
+
+    /// <summary>Iguala graus de liberdade (Ux, Uy, Uz, Rx, Ry, Rz) dos nós aos do primeiro.</summary>
+    public EqualConstraint AddEqualConstraint(string name, IReadOnlyList<bool> dofs, params Node[] nodes)
+    {
+        if (dofs.Count != 6)
+        {
+            throw new ArgumentException("Informe seis graus de liberdade: Ux, Uy, Uz, Rx, Ry, Rz.", nameof(dofs));
+        }
+
+        foreach (var n in nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        var constraint = new EqualConstraint(name, nodes.ToList(), dofs.ToArray());
+        _equalConstraints.Add(constraint);
+        return constraint;
+    }
+
+    /// <summary>Liga os nós ao primeiro como corpo rígido.</summary>
+    public RigidBodyConstraint AddRigidBody(string name, params Node[] nodes)
+    {
+        foreach (var n in nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        var body = new RigidBodyConstraint(name, nodes.ToList());
+        _rigidBodies.Add(body);
+        return body;
+    }
+
+    public LoadCombination AddCombination(string name, params (LoadCase Case, double Factor)[] terms)
+    {
+        var combination = new LoadCombination(name, terms.ToList());
+        _combinations.Add(combination);
+        return combination;
     }
 
     public LoadCase AddLoadCase(LoadCase loadCase)

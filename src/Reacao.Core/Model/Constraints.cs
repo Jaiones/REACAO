@@ -6,3 +6,19 @@ namespace Reacao.Core.Model;
 /// Uz, Rx e Ry de cada nó continuam livres. No modelo plano XZ sobra só a igualdade de Ux (piso indeformável).
 /// </summary>
 public sealed record RigidDiaphragm(string Name, IReadOnlyList<Node> Nodes);
+
+/// <summary>
+/// Igualdade de graus de liberdade: nos graus marcados em <paramref name="Dofs"/> (ordem Ux, Uy, Uz, Rx, Ry, Rz, eixos
+/// globais), todos os nós acompanham o primeiro. Serve para simetria, juntas que transmitem só algumas componentes
+/// e nós coincidentes ligados em parte.
+/// </summary>
+public sealed record EqualConstraint(string Name, IReadOnlyList<Node> Nodes, IReadOnlyList<bool> Dofs);
+
+/// <summary>
+/// Corpo rígido: todos os nós se movem como um sólido indeformável junto com o primeiro (translações e rotações).
+/// Serve para ligar o eixo de um pilar-parede às cascas, uma viga ao pilar fora do eixo, um bloco rígido.
+/// </summary>
+public sealed record RigidBodyConstraint(string Name, IReadOnlyList<Node> Nodes);
+
+/// <summary>Combinação linear de casos de carga: soma dos casos, cada um com o seu coeficiente.</summary>
+public sealed record LoadCombination(string Name, IReadOnlyList<(LoadCase Case, double Factor)> Terms);

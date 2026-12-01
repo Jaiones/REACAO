@@ -58,6 +58,11 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1)."));
             }
 
+            if (shell.Modifiers is { } sm && (sm.Membrane <= 0 || sm.Bending <= 0 || sm.Shear <= 0))
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem fator de rigidez nulo ou negativo."));
+            }
+
             if (shell.BendingThickness is <= 0)
             {
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem espessura de flexão nula ou negativa."));
@@ -94,8 +99,24 @@ public static class ModelValidator
         }
 
         var nodes = model.Nodes.ToList();
+        var tied = new HashSet<(int, int)>();
         for (var i = 0; i < nodes.Count; i++)
         {
+            if (i == 0)
+            {
+                // Nós na mesma posição são aceitos quando uma igualdade ou um corpo rígido os liga (junta, rótula).
+                foreach (var group in model.EqualConstraints.Select(c => c.Nodes).Concat(model.RigidBodies.Select(c => c.Nodes)))
+                {
+                    for (var a = 0; a < group.Count; a++)
+                    {
+                        for (var b = a + 1; b < group.Count; b++)
+                        {
+                            tied.Add((Math.Min(group[a].Id, group[b].Id), Math.Max(group[a].Id, group[b].Id)));
+                        }
+                    }
+                }
+            }
+
             if (plane && Math.Abs(nodes[i].Y) > tol)
             {
                 issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
@@ -106,7 +127,8 @@ public static class ModelValidator
             {
                 if (Math.Abs(nodes[i].X - nodes[j].X) < tol &&
                     Math.Abs(nodes[i].Y - nodes[j].Y) < tol &&
-                    Math.Abs(nodes[i].Z - nodes[j].Z) < tol)
+                    Math.Abs(nodes[i].Z - nodes[j].Z) < tol &&
+                    !tied.Contains((Math.Min(nodes[i].Id, nodes[j].Id), Math.Max(nodes[i].Id, nodes[j].Id))))
                 {
                     issues.Add(new(IssueSeverity.Error, "NOS_COINCIDENTES",
                         $"Os nós {nodes[i].Id} e {nodes[j].Id} estão na mesma posição."));
@@ -148,6 +170,75 @@ public static class ModelValidator
             ValidateSupport(s, plane, issues);
         }
 
+
+        // Igualdades e corpos rígidos: um nó dependente só pode depender de um mestre, e um mestre não pode depender
+        // de outro nó (sem encadeamento).
+        var masters = new HashSet<int>();
+        var dependents = new Dictionary<int, bool[]>();
+        void Depend(string kind, string name, IReadOnlyList<Node> group, IReadOnlyList<bool> dofs)
+        {
+            if (group.Count < 2 || group.Select(n => n.Id).Distinct().Count() < group.Count)
+            {
+                issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"{kind} \"{name}\" precisa de pelo menos dois nós diferentes."));
+                return;
+            }
+
+            masters.Add(group[0].Id);
+            foreach (var n in group.Skip(1))
+            {
+                if (!dependents.TryGetValue(n.Id, out var taken))
+                {
+                    dependents[n.Id] = taken = new bool[6];
+                }
+
+                for (var c = 0; c < 6; c++)
+                {
+                    if (!dofs[c])
+                    {
+                        continue;
+                    }
+
+                    if (taken[c])
+                    {
+                        issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó {n.Id} depende de mais de um nó no mesmo grau de liberdade ({kind.ToLowerInvariant()} \"{name}\")."));
+                    }
+
+                    taken[c] = true;
+                    if (model.GetSupport(n.Id) is { } support && (support.Fixes[c] || support.Springs[c] != 0 || support.Axes is not null))
+                    {
+                        issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó dependente {n.Id} ({kind.ToLowerInvariant()} \"{name}\") tem apoio ou mola no grau de liberdade que a restrição governa: apoie o primeiro nó da restrição."));
+                    }
+                }
+            }
+        }
+
+        var all6 = new[] { true, true, true, true, true, true };
+        foreach (var c in model.EqualConstraints)
+        {
+            Depend("A igualdade", c.Name, c.Nodes, c.Dofs);
+        }
+
+        foreach (var c in model.RigidBodies)
+        {
+            Depend("O corpo rígido", c.Name, c.Nodes, all6);
+        }
+
+        foreach (var d in model.Diaphragms.Where(d => d.Nodes.Count >= 2))
+        {
+            masters.Add(d.Nodes[0].Id);
+            foreach (var n in d.Nodes.Skip(1))
+            {
+                if (dependents.TryGetValue(n.Id, out var taken) && (taken[0] || taken[1] || taken[5]))
+                {
+                    issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó {n.Id} está num diafragma e em outra restrição nos mesmos graus de liberdade."));
+                }
+            }
+        }
+
+        foreach (var id in masters.Where(dependents.ContainsKey))
+        {
+            issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó {id} é o primeiro nó de uma restrição e depende de outra: restrições encadeadas não são aceitas. Use o mesmo nó de referência."));
+        }
 
         // Diafragmas rígidos
         var inDiaphragm = new HashSet<int>();
@@ -218,6 +309,11 @@ public static class ModelValidator
         {
             issues.Add(new(IssueSeverity.Error, "LIGACAO_INVALIDA",
                 $"A barra {m.Id} tem rigidez de ligação negativa ou indefinida."));
+        }
+
+        if (m.Modifiers is { } modifiers && modifiers.Values.Any(v => v <= 0 || double.IsNaN(v)))
+        {
+            issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", $"A barra {m.Id} tem fator de rigidez nulo ou negativo."));
         }
 
         if (m.SectionAtEnd is { } endSection)

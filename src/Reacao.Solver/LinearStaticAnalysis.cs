@@ -120,6 +120,9 @@ public static class LinearStaticAnalysis
         /// <summary>Monta a matriz de massa em <see cref="Snapshot.ReducedExtra"/>.</summary>
         public MassFormulation? Mass { get; init; }
 
+        /// <summary>Falso = a massa específica dos materiais não entra (a massa vem só dos nós, por exemplo das cargas).</summary>
+        public bool MaterialMass { get; init; } = true;
+
         /// <summary>Massas concentradas nos nós (somadas às três translações).</summary>
         public IReadOnlyList<NodalMass> NodalMasses { get; init; } = Array.Empty<NodalMass>();
 
@@ -167,6 +170,9 @@ public static class LinearStaticAnalysis
 
         /// <summary>Rigidez geométrica ou massa em matriz cheia, quando pedida nas opções.</summary>
         public double[,]? ReducedExtra => Extra is null ? null : _denseExtra ??= Extra.ToDense();
+
+        /// <summary>Vetor de cargas nodais equivalentes de todo o modelo (6 por nó, na ordem de <see cref="Nodes"/>).</summary>
+        public double[] NodalLoad { get; init; } = Array.Empty<double>();
 
         /// <summary>Massa total das barras e dos nós (soma das massas de translação).</summary>
         public double TotalMass { get; init; }
@@ -322,7 +328,7 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            if (options.Mass is { } formulation && !inactive && m.Material.MassDensity > 0)
+            if (options.Mass is { } formulation && options.MaterialMass && !inactive && m.Material.MassDensity > 0)
             {
                 // Seção variável: massa pela média das áreas das extremidades.
                 var endSection = m.SectionAtEnd ?? m.Section;
@@ -414,6 +420,7 @@ public static class LinearStaticAnalysis
 
         // Cascas: rigidez, cargas por área, peso próprio e massa (concentrada nos nós).
         var shellData = new Dictionary<int, (IShellMatrices Matrices, int[] Map)>();
+        var shellElastic = new Dictionary<int, (double[,] Stiffness, double[] Load)>();
         var shellLoads = new List<(Node Node, double[] Force, double[] Moment)>();
         var shellFoundations = new List<(ShellElement Shell, double[,] Matrix, double[] Normal)>();
         var shellGeometric = new List<(ShellElement Shell, double[,] Matrix)>();
@@ -438,7 +445,13 @@ public static class LinearStaticAnalysis
             }
 
             // Base elástica sob a casca: rigidez na direção normal, k_global = n·nᵀ·k_w entre os nós.
+            var elastic = ke;
             var foundationMatrix = matrices.FoundationStiffness();
+            if (foundationMatrix is not null || options.ShellMembrane is not null)
+            {
+                elastic = (double[,])ke.Clone();
+            }
+
             if (foundationMatrix is not null && shell.FoundationContact != FoundationContact.Both)
             {
                 oneSidedShells.Add((shell, matrices.Normal));
@@ -607,7 +620,7 @@ public static class LinearStaticAnalysis
                 shellLoads.Add((shell.Nodes[i], new[] { fe[6 * i], fe[6 * i + 1], fe[6 * i + 2] }, new[] { fe[6 * i + 3], fe[6 * i + 4], fe[6 * i + 5] }));
             }
 
-            if (extra is not null && options.Mass is not null && shell.Material.MassDensity > 0)
+            if (extra is not null && options.Mass is not null && options.MaterialMass && shell.Material.MassDensity > 0)
             {
                 var perArea = shell.Material.MassDensity * shell.Thickness;
                 if (options.Mass == MassFormulation.Lumped)
@@ -642,6 +655,7 @@ public static class LinearStaticAnalysis
             }
 
             shellData[shell.Id] = (matrices, map);
+            shellElastic[shell.Id] = (elastic, fe);
         }
 
         foreach (var nl in loadCase.NodalLoads)
@@ -767,6 +781,22 @@ public static class LinearStaticAnalysis
             foreach (var n in d.Nodes)
             {
                 skipLock[DofPerNode * index[n.Id] + 5] = true;
+            }
+        }
+
+        foreach (var n in model.RigidBodies.SelectMany(b => b.Nodes))
+        {
+            skipLock[DofPerNode * index[n.Id] + 3] = skipLock[DofPerNode * index[n.Id] + 4] = skipLock[DofPerNode * index[n.Id] + 5] = true;
+        }
+
+        foreach (var c in model.EqualConstraints)
+        {
+            foreach (var n in c.Nodes)
+            {
+                for (var r = 3; r < 6; r++)
+                {
+                    skipLock[DofPerNode * index[n.Id] + r] |= c.Dofs[r];
+                }
             }
         }
 
@@ -1092,8 +1122,24 @@ public static class LinearStaticAnalysis
 
         var shellForces = new Dictionary<int, ShellForces>();
         var shellNodal = new Dictionary<int, (ShellForces[] AtNodes, double[,] Axes)>();
+        var shellNodeForces = new Dictionary<int, double[]>();
         foreach (var (id, (matrices, map)) in shellData)
         {
+            // Forças que os nós exercem sobre o elemento (globais): K·u − cargas equivalentes do elemento.
+            var (elasticK, elementLoad) = shellElastic[id];
+            var nodal = new double[map.Length];
+            for (var i = 0; i < map.Length; i++)
+            {
+                var sum = -elementLoad[i];
+                for (var j = 0; j < map.Length; j++)
+                {
+                    sum += elasticK[i, j] * u[map[j]];
+                }
+
+                nodal[i] = sum;
+            }
+
+            shellNodeForces[id] = nodal;
             var local = matrices.ToLocal(map.Select(d => u[d]).ToArray());
             shellForces[id] = matrices.Forces(local);
             shellNodal[id] = (Enumerable.Range(0, matrices.Size / DofPerNode).Select(n => matrices.ForcesAtNode(local, n)).ToArray(), matrices.Axes);
@@ -1121,6 +1167,7 @@ public static class LinearStaticAnalysis
             Transform = transform,
             Stiffness = kq,
             ReducedLoad = fq,
+            NodalLoad = f,
             Extra = extra is null
                 ? null
                 : transform is null ? Reduce(extra, free, position) : Congruence(transform, Reduce(extra, free, position), independent.Length),
@@ -1151,6 +1198,7 @@ public static class LinearStaticAnalysis
             NodeForces = nodeForces,
             ConnectionJumps = jumps,
             ShellResults = shellForces,
+            ShellNodeForces = shellNodeForces,
             ShellNodalResults = shellNodal,
         };
     }
@@ -1162,7 +1210,7 @@ public static class LinearStaticAnalysis
     private static List<(int Q, double Coefficient)>[]? BuildTransform(
         StructuralModel model, IReadOnlyDictionary<int, int> index, int[] free, int[] position, out int[] independent)
     {
-        if (model.Diaphragms.Count == 0)
+        if (!model.HasConstraints)
         {
             independent = free;
             return null;
@@ -1180,6 +1228,40 @@ public static class LinearStaticAnalysis
                 slaves[a] = new[] { (m, 1.0), (m + 5, -(n.Y - master.Y)) };
                 slaves[a + 1] = new[] { (m + 1, 1.0), (m + 5, n.X - master.X) };
                 slaves[a + 5] = new[] { (m + 5, 1.0) };
+            }
+        }
+
+        // Corpo rígido: u = u_m + θ_m × r e θ = θ_m, com r do mestre ao nó.
+        foreach (var body in model.RigidBodies)
+        {
+            var master = body.Nodes[0];
+            var m = DofPerNode * index[master.Id];
+            foreach (var n in body.Nodes.Skip(1))
+            {
+                var a = DofPerNode * index[n.Id];
+                double rx = n.X - master.X, ry = n.Y - master.Y, rz = n.Z - master.Z;
+                slaves[a] = new[] { (m, 1.0), (m + 4, rz), (m + 5, -ry) };
+                slaves[a + 1] = new[] { (m + 1, 1.0), (m + 5, rx), (m + 3, -rz) };
+                slaves[a + 2] = new[] { (m + 2, 1.0), (m + 3, ry), (m + 4, -rx) };
+                slaves[a + 3] = new[] { (m + 3, 1.0) };
+                slaves[a + 4] = new[] { (m + 4, 1.0) };
+                slaves[a + 5] = new[] { (m + 5, 1.0) };
+            }
+        }
+
+        foreach (var equal in model.EqualConstraints)
+        {
+            var m = DofPerNode * index[equal.Nodes[0].Id];
+            foreach (var n in equal.Nodes.Skip(1))
+            {
+                var a = DofPerNode * index[n.Id];
+                for (var c = 0; c < DofPerNode; c++)
+                {
+                    if (equal.Dofs[c])
+                    {
+                        slaves[a + c] = new[] { (m + c, 1.0) };
+                    }
+                }
             }
         }
 

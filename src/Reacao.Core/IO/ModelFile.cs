@@ -75,6 +75,7 @@ public static class ModelFile
                 InertiaVariation = m.InertiaVariation,
                 AxialLimit = m.AxialLimit,
                 Foundation = m.Foundation,
+                Modifiers = m.Modifiers,
             }).ToList(),
             Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
             {
@@ -91,12 +92,19 @@ public static class ModelFile
                 Material = Index(materials, s.Material),
                 ThinPlate = s.ThinPlate,
                 BendingThickness = s.BendingThickness,
+                Modifiers = s.Modifiers,
                 FoundationModulus = s.FoundationModulus,
                 FoundationContact = s.FoundationContact,
                 Orthotropy = s.Orthotropy,
                 MaterialDirection = s.MaterialDirection is { } d ? Full(d) : null,
             }).ToList(),
             Diaphragms = model.Diaphragms.Select(d => new DiaphragmDto(d.Name, d.Nodes.Select(n => n.Id).ToArray())).ToList(),
+            RigidBodies = model.RigidBodies.Select(d => new DiaphragmDto(d.Name, d.Nodes.Select(n => n.Id).ToArray())).ToList(),
+            EqualConstraints = model.EqualConstraints
+                .Select(d => new EqualDto(d.Name, d.Nodes.Select(n => n.Id).ToArray(), d.Dofs.ToArray())).ToList(),
+            Combinations = model.Combinations.Select(c => new CombinationDto(
+                c.Name,
+                c.Terms.Select(t => new TermDto(IndexOfCase(model, t.Case, c.Name), t.Factor)).ToArray())).ToList(),
             LoadCases = model.LoadCases.Select(lc => new LoadCaseDto
             {
                 Name = lc.Name,
@@ -180,6 +188,7 @@ public static class ModelFile
                     InertiaVariation = m.InertiaVariation,
                     AxialLimit = m.AxialLimit,
                     Foundation = m.Foundation,
+                    Modifiers = m.Modifiers,
                 });
             }
 
@@ -205,12 +214,12 @@ public static class ModelFile
                 var shell = n.Length == 3
                     ? new ShellElement(s.Id, n[0], n[1], n[2], s.Thickness, material)
                     {
-                        ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                        ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, Modifiers = s.Modifiers, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
                         Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection is null ? null : Vector(s.MaterialDirection),
                     }
                     : new ShellElement(s.Id, n[0], n[1], n[2], n[3], s.Thickness, material)
                     {
-                        ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                        ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, Modifiers = s.Modifiers, FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
                         Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection is null ? null : Vector(s.MaterialDirection),
                     };
                 model.AddShell(shell);
@@ -298,9 +307,24 @@ public static class ModelFile
                 model.AddLoadCase(lc);
             }
 
+            foreach (var d in file.RigidBodies)
+            {
+                model.AddRigidBody(d.Name, d.Nodes.Select(model.GetNode).ToArray());
+            }
+
+            foreach (var d in file.EqualConstraints)
+            {
+                model.AddEqualConstraint(d.Name, d.Dofs, d.Nodes.Select(model.GetNode).ToArray());
+            }
+
+            foreach (var c in file.Combinations)
+            {
+                model.AddCombination(c.Name, c.Terms.Select(t => (model.LoadCases[t.Case], t.Factor)).ToArray());
+            }
+
             return model;
         }
-        catch (Exception e) when (e is KeyNotFoundException or ArgumentException or IndexOutOfRangeException or NullReferenceException)
+        catch (Exception e) when (e is KeyNotFoundException or ArgumentException or IndexOutOfRangeException or NullReferenceException or ArgumentOutOfRangeException)
         {
             throw new InvalidDataException($"O arquivo de modelo está inconsistente: {e.Message}", e);
         }
@@ -318,6 +342,9 @@ public static class ModelFile
         public List<SupportDto> Supports { get; set; } = new();
         public List<ShellDto> Shells { get; set; } = new();
         public List<DiaphragmDto> Diaphragms { get; set; } = new();
+        public List<DiaphragmDto> RigidBodies { get; set; } = new();
+        public List<EqualDto> EqualConstraints { get; set; } = new();
+        public List<CombinationDto> Combinations { get; set; } = new();
         public List<LoadCaseDto> LoadCases { get; set; } = new();
     }
 
@@ -341,6 +368,7 @@ public static class ModelFile
         public InertiaVariation InertiaVariation { get; set; } = InertiaVariation.Linear;
         public AxialLimit AxialLimit { get; set; }
         public ElasticFoundation? Foundation { get; set; }
+        public StiffnessModifiers? Modifiers { get; set; }
     }
 
     private sealed class SupportDto
@@ -359,6 +387,7 @@ public static class ModelFile
         public int Material { get; set; }
         public bool ThinPlate { get; set; }
         public double? BendingThickness { get; set; }
+        public ShellModifiers? Modifiers { get; set; }
         public double FoundationModulus { get; set; }
         public FoundationContact FoundationContact { get; set; }
         public OrthotropicMaterial? Orthotropy { get; set; }
@@ -366,6 +395,26 @@ public static class ModelFile
     }
 
     private sealed record DiaphragmDto(string Name, int[] Nodes);
+
+    private sealed record EqualDto(string Name, int[] Nodes, bool[] Dofs);
+
+    private sealed record TermDto(int Case, double Factor);
+
+    private sealed record CombinationDto(string Name, TermDto[] Terms);
+
+    private static int IndexOfCase(StructuralModel model, LoadCase loadCase, string combination)
+    {
+        for (var i = 0; i < model.LoadCases.Count; i++)
+        {
+            if (ReferenceEquals(model.LoadCases[i], loadCase))
+            {
+                return i;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"A combinação \"{combination}\" usa o caso \"{loadCase.Name}\", que não está na lista de casos do modelo.");
+    }
 
     private sealed class LoadCaseDto
     {

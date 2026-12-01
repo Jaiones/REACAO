@@ -7,6 +7,7 @@ public sealed record PanelProperties(double Thickness, Material Material)
 {
     public bool ThinPlate { get; init; }
     public double? BendingThickness { get; init; }
+    public ShellModifiers? Modifiers { get; init; }
     public double FoundationModulus { get; init; }
     public FoundationContact FoundationContact { get; init; } = FoundationContact.Both;
     public OrthotropicMaterial? Orthotropy { get; init; }
@@ -145,6 +146,7 @@ public static class PanelMesher
                 {
                     ThinPlate = properties.ThinPlate,
                     BendingThickness = properties.BendingThickness,
+                    Modifiers = properties.Modifiers,
                     FoundationModulus = properties.FoundationModulus,
                     FoundationContact = properties.FoundationContact,
                     Orthotropy = properties.Orthotropy,
@@ -527,6 +529,7 @@ public static class PanelMesher
             {
                 ThinPlate = properties.ThinPlate,
                 BendingThickness = properties.BendingThickness,
+                    Modifiers = properties.Modifiers,
                 FoundationModulus = properties.FoundationModulus,
                 FoundationContact = properties.FoundationContact,
                 Orthotropy = properties.Orthotropy,
@@ -749,6 +752,7 @@ public static class PanelMesher
                     OffsetAtStart = Offset(t0),
                     OffsetAtEnd = Offset(t1),
                     AxialLimit = m.AxialLimit,
+                    Modifiers = m.Modifiers,
                     Foundation = foundation,
                 };
                 pieces.Add(model.AddMember(piece));

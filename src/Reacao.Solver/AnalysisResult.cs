@@ -3,7 +3,7 @@ using Reacao.Core.Model;
 namespace Reacao.Solver;
 
 /// <summary>Resultado de uma análise estática (linear ou de 2ª ordem) para um caso de carga.</summary>
-public sealed class AnalysisResult
+public sealed class AnalysisResult : IResultState
 {
     private readonly IReadOnlyDictionary<int, NodeDisplacement> _displacements;
     private readonly IReadOnlyDictionary<int, SupportReaction> _reactions;
@@ -40,6 +40,7 @@ public sealed class AnalysisResult
     {
         SecondOrder = SecondOrder,
         NodeForces = NodeForces,
+        ShellNodeForces = ShellNodeForces,
         ConnectionJumps = ConnectionJumps,
         ShellResults = ShellResults,
         ShellNodalResults = ShellNodalResults,
@@ -49,6 +50,65 @@ public sealed class AnalysisResult
         new Dictionary<int, (ShellForces[], double[,])>();
 
     internal IReadOnlyDictionary<int, ShellForces> ShellResults { get; init; } = new Dictionary<int, ShellForces>();
+
+    /// <summary>Forças que os nós exercem sobre cada casca (globais, 6 por nó).</summary>
+    internal IReadOnlyDictionary<int, double[]> ShellNodeForces { get; init; } = new Dictionary<int, double[]>();
+
+    /// <summary>
+    /// Esforço resultante num corte: soma das forças que passam pelos nós <paramref name="cutNodes"/> para o grupo de
+    /// elementos dado (os que ficam de um lado do corte), em eixos globais, com os momentos em torno de
+    /// <paramref name="about"/> (padrão: o centro dos nós do corte). É a força que o resto da estrutura exerce sobre
+    /// o grupo através do corte — num pilar-parede, com o grupo acima do corte, a normal, os cortantes e os momentos
+    /// da seção. Sai do equilíbrio dos elementos (rigidez × deslocamentos menos as cargas do elemento), de modo que
+    /// fecha com a estática para qualquer malha.
+    /// </summary>
+    public Resultant SectionCut(
+        IEnumerable<Node> cutNodes, IEnumerable<ShellElement> shells, IEnumerable<Member>? members = null, Vector3? about = null)
+    {
+        var cut = cutNodes.ToDictionary(n => n.Id);
+        if (cut.Count == 0)
+        {
+            throw new ArgumentException("O corte precisa de pelo menos um nó.", nameof(cutNodes));
+        }
+
+        var origin = about ?? new Vector3(cut.Values.Average(n => n.X), cut.Values.Average(n => n.Y), cut.Values.Average(n => n.Z));
+        var total = new double[6];
+        void Add(Node node, double[] forces, int offset)
+        {
+            if (!cut.ContainsKey(node.Id))
+            {
+                return;
+            }
+
+            var r = new Vector3(node.X, node.Y, node.Z) - origin;
+            var f = new Vector3(forces[offset], forces[offset + 1], forces[offset + 2]);
+            var m = Vector3.Cross(r, f);
+            total[0] += f.X;
+            total[1] += f.Y;
+            total[2] += f.Z;
+            total[3] += forces[offset + 3] + m.X;
+            total[4] += forces[offset + 4] + m.Y;
+            total[5] += forces[offset + 5] + m.Z;
+        }
+
+        foreach (var shell in shells)
+        {
+            var forces = ShellNodeForces[shell.Id];
+            for (var i = 0; i < shell.Nodes.Count; i++)
+            {
+                Add(shell.Nodes[i], forces, 6 * i);
+            }
+        }
+
+        foreach (var member in members ?? Array.Empty<Member>())
+        {
+            var forces = NodeForces[member.Id];
+            Add(member.Start, forces, 0);
+            Add(member.End, forces, 6);
+        }
+
+        return new Resultant(total[0], total[1], total[2], total[3], total[4], total[5]);
+    }
 
     /// <summary>Esforços no centro de um elemento de casca, nos eixos locais dele.</summary>
     public ShellForces Shell(int shellId) => ShellResults[shellId];

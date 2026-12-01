@@ -7,7 +7,7 @@ namespace Reacao.Solver;
 /// lineares, cada um com um fator. Uma barra só soma os incrementos em que esteve ativa desde a última vez que
 /// entrou na estrutura; barra fora da estrutura tem esforço nulo.
 /// </summary>
-public sealed class CombinedResult
+public sealed class CombinedResult : IResultState
 {
     private readonly IReadOnlyList<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> _parts;
     private readonly IReadOnlySet<int> _inactive;
@@ -66,6 +66,44 @@ public sealed class CombinedResult
         }
 
         return new InternalForces(x, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    /// <summary>Esforços no centro de um elemento de casca (eixos locais dele).</summary>
+    public ShellForces Shell(int shellId)
+    {
+        var v = new double[8];
+        foreach (var (result, factor, _) in _parts)
+        {
+            var d = result.Shell(shellId);
+            var values = new[] { d.Nx, d.Ny, d.Nxy, d.Mx, d.My, d.Mxy, d.Qx, d.Qy };
+            for (var i = 0; i < 8; i++)
+            {
+                v[i] += factor * values[i];
+            }
+        }
+
+        return new ShellForces(shellId, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+    }
+
+    /// <summary>Tensões no centro de um elemento de casca.</summary>
+    public ShellStresses ShellStress(ShellElement shell) => ShellStresses.From(Shell(shell.Id), shell.Thickness);
+
+    /// <summary>Esforço resultante num corte (ver <see cref="AnalysisResult.SectionCut"/>).</summary>
+    public Resultant SectionCut(
+        IEnumerable<Node> cutNodes, IEnumerable<ShellElement> shells, IEnumerable<Member>? members = null, Vector3? about = null)
+    {
+        var nodes = cutNodes.ToList();
+        var shellList = shells.ToList();
+        var memberList = members?.ToList();
+        var origin = about ?? new Vector3(nodes.Average(n => n.X), nodes.Average(n => n.Y), nodes.Average(n => n.Z));
+        var v = new double[6];
+        foreach (var (result, factor, _) in _parts)
+        {
+            var r = result.SectionCut(nodes, shellList, memberList, origin);
+            Add(v, factor, r.Fx, r.Fy, r.Fz, r.Mx, r.My, r.Mz);
+        }
+
+        return new Resultant(v[0], v[1], v[2], v[3], v[4], v[5]);
     }
 
     /// <summary>Forças que os nós exercem sobre a barra (eixos globais, 6 por nó).</summary>

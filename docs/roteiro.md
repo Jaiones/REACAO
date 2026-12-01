@@ -76,10 +76,12 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Análise harmônica e grandes deslocamentos com matrizes esparsas
 - [x] Casca com espessura de flexão diferente da de membrana (laje nervurada por rigidez equivalente)
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
-- [ ] Cascas, o que falta: tensões nas faces, cargas dentro do elemento, viga excêntrica, malha automática (lista na ADR 0007)
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
 - [x] Armazenamento esparso da montagem e da redução
 - [x] Autovalores para modelos grandes (iteração de subespaços)
-- [ ] Histórico direto e análise harmônica para modelos grandes (hoje em matriz cheia)
-- [ ] Arquivo .reacao (JSON versionado)
 - [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)
+- [x] Combinações de casos e envoltórias (ADR 0010)
+- [x] Fatores de rigidez por barra e por casca (ADR 0010)
+- [x] Massa a partir das cargas (ADR 0010)
+- [x] Esforço resultante num corte de cascas e barras (ADR 0010)
+- [x] Restrições gerais: igualdade de graus de liberdade e corpo rígido (ADR 0010)

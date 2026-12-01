@@ -191,7 +191,7 @@ public static class TimeHistoryAnalysis
         LinearStaticAnalysis.RunOnce(
             model,
             new LoadCase("dinâmica"),
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, NodalMasses = massOptions.NodalMasses },
+            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses },
             out var snapshot);
         // Matrizes esparsas do começo ao fim: a integração direta serve a modelos grandes (cascas).
         var k = snapshot.Stiffness;

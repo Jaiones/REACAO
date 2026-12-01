@@ -69,7 +69,7 @@ public sealed class Cholesky
             foreach (var (column, value) in source)
             {
                 var j = position[column];
-                if (j <= i)
+                if (j <= i && j >= start)
                 {
                     row[j - start] = value;
                 }

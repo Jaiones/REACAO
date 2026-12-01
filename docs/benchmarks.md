@@ -279,6 +279,20 @@ Exemplos do grupo de cascas do SAP2000 sem reprodução, depois de nova busca na
 
 A análise harmônica passou a usar matriz esparsa complexa; os testes anteriores (ressonância, amortecimento, fase e quadratura) continuam passando sem mudança de tolerância.
 
+## Combinações, fatores de rigidez, massa das cargas, cortes e restrições
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Viga biapoiada, combinações 1,4g + 1,4q e 1,0g + 1,4w | Momento, flecha e reação de cada combinação; envoltória com o nome da combinação | p·L²/8, 5·p·L⁴/384EI, p·L/2 | 10⁻¹² |
+| Pórtico com 0,4·EI na viga e 0,8·EI nos pilares | Mesmos resultados do pórtico com as inércias já reduzidas; peso próprio sem mudança | Equivalência | 10⁻¹² |
+| Casca em balanço com fator de flexão 0,5 e de membrana 0,25 | Flecha dobra; alongamento quadruplica | Proporção | 10⁻⁹ e 10⁻⁶ |
+| Massa das cargas: pilar em balanço com P no topo (g + 0,25·q) | Massa e frequência | m = P/g; ω = √(3EI/mL³) | 10⁻⁹ |
+| Massa das cargas: carga distribuída em viga | Massa total e do nó do meio | q·L/g | 10⁻¹² |
+| Corte em pilar-parede de cascas (H, N excêntrica, vento e peso próprio) | Normal, cortantes e momentos no corte | Estática do trecho acima do corte | 10⁻⁹ |
+| Corpo rígido: balanço carregado por um nó num braço rígido | Flecha, rotação, reações | P·L³/3EI + P·a·L²/2EI; P·L²/2EI + P·a·L/EI | 10⁻¹⁰ |
+| Igualdade só da flecha entre duas pontas de balanço | Divisão da carga pelas rigidezes; rotações independentes | P/(ka + kb) | 10⁻¹⁰ |
+| Igualdade da flecha e da rotação | Viga biengastada contínua | P·L³/192EI | 10⁻¹⁰ |
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

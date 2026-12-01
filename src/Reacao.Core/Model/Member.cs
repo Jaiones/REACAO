@@ -79,6 +79,20 @@ public sealed record EndConnection(
     public IReadOnlyList<double> Stiffnesses => new[] { Fx, Fy, Fz, Mx, My, Mz };
 }
 
+/// <summary>
+/// Fatores que multiplicam as rigidezes da barra (1 = sem mudança): consideração aproximada da fissuração do
+/// concreto na análise global (por exemplo, 0,4·E·I nas vigas e 0,8·E·I nos pilares), ligações que só transmitem
+/// parte da rigidez, estudos de sensibilidade. Não mudam o peso nem a massa.
+/// </summary>
+public sealed record StiffnessModifiers(
+    double Axial = 1.0, double BendingY = 1.0, double BendingZ = 1.0, double Torsion = 1.0, double ShearY = 1.0, double ShearZ = 1.0)
+{
+    /// <summary>O mesmo fator nas duas flexões.</summary>
+    public static StiffnessModifiers Bending(double factor) => new(BendingY: factor, BendingZ: factor);
+
+    public IReadOnlyList<double> Values => new[] { Axial, BendingY, BendingZ, Torsion, ShearY, ShearZ };
+}
+
 /// <summary>Contato entre a barra e a base elástica na direção z local.</summary>
 public enum FoundationContact
 {
@@ -199,6 +213,9 @@ public sealed class Member
 
     /// <summary>Limite de esforço normal: barra só de tração ou só de compressão.</summary>
     public AxialLimit AxialLimit { get; init; } = AxialLimit.None;
+
+    /// <summary>Fatores de rigidez da barra; nulo = rigidez integral.</summary>
+    public StiffnessModifiers? Modifiers { get; init; }
 
     /// <summary>Base elástica de Winkler ao longo da barra deformável; nulo = sem base elástica.</summary>
     public ElasticFoundation? Foundation { get; init; }
