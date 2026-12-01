@@ -683,7 +683,7 @@ Não rodados: os casos (3) a (5) do 12.7 (laje de fundo flexível e cobertura), 
 
 ## Hibbeler, Resistência dos Materiais (7ª ed.)
 
-Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson, 2010, conferido com a resolução comentada de S. R. D. dos Santos (2016), que não é oficial (os dois ficam fora do repositório). Testes em `HibbelerMechanicsTests.cs`. Amostra de 30 problemas; os de resposta literal usam valores escolhidos e comparam com a fórmula da resposta.
+Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson, 2010, conferido com a resolução comentada de S. R. D. dos Santos (2016), que não é oficial (os dois ficam fora do repositório). Testes em `HibbelerMechanicsTests.cs`, `HibbelerDeflectionTests.cs` e `HibbelerAxialTorsionTests.cs`: 134 problemas. Os de resposta literal usam valores escolhidos (L = 4 m, a = 2 m, P = 10 kN, w = 10 kN/m, M0 = 10 kN·m) e comparam com a fórmula da resposta; as figuras foram lidas das páginas da resolução.
 
 | Problemas | Assunto | Resultado |
 |---|---|---|
@@ -693,7 +693,19 @@ Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson,
 | 12.103 a 12.127 (14 problemas) | Vigas hiperestáticas: reações e momentos de engaste, viga com tirante | Exatos |
 | 13.3, 13.10, 13.11, 13.14, 13.15, 13.18, 13.19 | Carga de Euler com vários vínculos | Exatos; com K = 0,7 (engastada e articulada) a resolução fica 0,24% abaixo do valor exato (K = 0,6992) |
 
-Faltam os demais problemas com resposta dos caps. 1, 5, 6, 12, 13 e 14 (ver [limitacoes.md](limitacoes.md)).
+| 4.33, 4.34, 4.53 | Peças em paralelo (tubo com núcleo, pilar armado, parafuso em luva) | Até 0,04% |
+| 4.36, 4.39 | Tubo entre paredes; dois cabos com falta de ajuste de 2,5 mm | Exato; 0,08% (a geometria usa 1250 mm nos dois cabos) |
+| 4.50, 4.57, 4.68 | Barras rígidas sobre tirantes e cabos inclinados | Até 0,04% |
+| 4.79, 4.82, 4.85 | Temperatura entre paredes, inclusive variando ao longo da barra | Até 0,03% |
+| 5.73, 5.76, 5.77, 5.83, 5.85, 5.87 | Torção hiperestática com trechos de diâmetros diferentes e torque distribuído (uniforme, linear e parabólico) | Exatos |
+| 6.1 a 6.38 (13 problemas) | Reações, momentos de engaste e momento máximo, com rótula, balanços, cargas triangulares e trapezoidais e binários | Até 0,11% (arredondamento) |
+| 12.3 a 12.28 (22 problemas) | Linha elástica por integração: flechas e rotações com forças, binários, cargas parciais e triangulares, inércia variável e apoio deslizante | Exatos |
+| 12.35 a 12.88 (35 problemas) | Funções de descontinuidade e superposição: vigas com balanços, eixos em mancais, binários e cargas numéricas | Exatos nos literais; até 0,16% nos numéricos |
+| 12.93 a 12.143 (16 problemas) | Superposição e hiperestáticas: binário que anula a flecha, mola de torção, viga contínua com mola, haste resfriada, reações de engaste | Exatos |
+| 13.2, 13.4, 13.16, 13.17, 13.20, 13.21, 13.42 a 13.44 | Cargas críticas (inclusive barra rígida com mola e apoio que impede o giro) | Até 0,17% (a resolução usa K = 0,7) |
+| 13.45, 13.46, 13.53, 13.54, 13.66 | Vigas-coluna em 2ª ordem (P-Delta): momento com força no meio e com peso próprio, colunas excêntricas pela fórmula da secante | Até 0,02% |
+
+Faltam os problemas de tensões e deformações em pontos (caps. 1 a 3, 7 a 10), dimensionamento (caps. 11 e 13 com AISC e NFPA) e os que dependem de figura com dados ilegíveis (ver [limitacoes.md](limitacoes.md)).
 
 ## Exemplos do Martha (Métodos Básicos da Análise de Estruturas)
 

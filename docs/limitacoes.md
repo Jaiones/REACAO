@@ -55,9 +55,12 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 ## Pendências de validação
 
-- **Hibbeler, Resistência dos Materiais (7ª ed.):** rodada uma amostra de 30 problemas (caps. 4, 12 e 13). Faltam os
-  demais problemas de esforços (cap. 1), torção (cap. 5), flexão (cap. 6), deflexão (cap. 12), flambagem (cap. 13) e
-  energia (cap. 14), cerca de 900 questões com resposta; a resolução comentada usada não é oficial e pode ter erros.
+- **Hibbeler, Resistência dos Materiais (7ª ed.):** 134 problemas rodados (caps. 4, 5, 6, 12 e 13), praticamente
+  todos os que testam o motor de cálculo (reações, esforços, flechas, rotações, hiperestáticas, temperatura, torção,
+  flambagem e 2ª ordem). O restante da resolução (cerca de 800 questões) é de tensões e deformações num ponto, círculo
+  de Mohr, propriedades de seções e dimensionamento por AISC e NFPA, que não passam pelo solver; alguns problemas
+  estruturais ficaram de fora por figura ilegível ou dado faltando. A resolução comentada não é oficial e pode ter
+  erros.
 - **McKenzie:** os problemas propostos de cada capítulo (com solução no livro).
 - **Martha:** exemplo 10.7 (envoltória de trem-tipo) e apêndice B.
 - **Guia da GRAITEC:** 5 casos sem dados no texto.
