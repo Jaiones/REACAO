@@ -123,7 +123,28 @@ internal static class ConjugateGradient
         for (var iteration = 1; iteration <= limit; iteration++)
         {
             var ap = Multiply(direction);
-            var alpha = rz / Dot(direction, ap);
+            var curvature = Dot(direction, ap);
+
+            // Direção sem rigidez (pᵀ·K·p ≈ 0 diante de pᵀ·diag(K)·p): a estrutura se move sem resistência nela, ou
+            // seja, é um mecanismo. A incógnita de maior participação identifica onde.
+            var reference = 0.0;
+            var largest = 0;
+            for (var i = 0; i < n; i++)
+            {
+                var weight = diagonal[i] * direction[i] * direction[i];
+                reference += weight;
+                if (Math.Abs(direction[i]) > Math.Abs(direction[largest]))
+                {
+                    largest = i;
+                }
+            }
+
+            if (curvature <= 1e-11 * reference)
+            {
+                throw new SingularDirectionException(largest);
+            }
+
+            var alpha = rz / curvature;
             if (double.IsNaN(alpha) || double.IsInfinity(alpha))
             {
                 break;
@@ -153,4 +174,16 @@ internal static class ConjugateGradient
         throw new InvalidOperationException(
             "O solver iterativo não convergiu: a estrutura pode ser um mecanismo ou estar mal condicionada. Use o solver direto para localizar o problema.");
     }
+}
+
+/// <summary>O solver iterativo achou uma direção sem rigidez; <see cref="Index"/> é a incógnita que mais participa dela.</summary>
+internal sealed class SingularDirectionException : InvalidOperationException
+{
+    public SingularDirectionException(int index)
+        : base("O sistema tem uma direção sem rigidez: a estrutura é um mecanismo.")
+    {
+        Index = index;
+    }
+
+    public int Index { get; }
 }

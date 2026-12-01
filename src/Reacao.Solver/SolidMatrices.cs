@@ -41,6 +41,7 @@ internal sealed class SolidMatrices
     private readonly int _count;
     private readonly double[][] _x;
     private readonly double[,] _d = new double[6, 6];
+    private double[,]? _recover;
 
     public SolidMatrices(SolidElement solid)
     {
@@ -312,6 +313,7 @@ internal sealed class SolidMatrices
             }
         }
 
+        _recover = x;
         var condensed = new double[Size, Size];
         for (var i = 0; i < Size; i++)
         {
@@ -452,18 +454,101 @@ internal sealed class SolidMatrices
         return f;
     }
 
-    /// <summary>Tensões no centro do elemento a partir dos deslocamentos (3 por nó).</summary>
-    public SolidStress Stress(double[] u)
+    /// <summary>Forças nodais equivalentes de uma deformação térmica uniforme ε0 = α·ΔT: ∫ Bᵀ·D·ε0 dV.</summary>
+    public double[] ThermalLoad(double thermalStrain)
     {
-        var center = _count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 };
-        var (b, _) = StrainMatrix(center, false);
+        var f = new double[Size];
+        var stress = new double[6];
+        for (var r = 0; r < 6; r++)
+        {
+            stress[r] = thermalStrain * (_d[r, 0] + _d[r, 1] + _d[r, 2]);
+        }
+
+        foreach (var (p, w) in Points())
+        {
+            var (b, det) = StrainMatrix(p, false);
+            for (var c = 0; c < Size; c++)
+            {
+                for (var r = 0; r < 6; r++)
+                {
+                    f[c] += b[r, c] * stress[r] * det * w;
+                }
+            }
+        }
+
+        return f;
+    }
+
+    /// <summary>Tensões no centro do elemento a partir dos deslocamentos (3 por nó).</summary>
+    public SolidStress Stress(double[] u, double thermalStrain = 0.0) =>
+        StressAt(_count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 }, u, thermalStrain);
+
+    /// <summary>
+    /// Tensões em cada nó do elemento. No hexaedro entram os modos incompatíveis, recuperados dos deslocamentos
+    /// (α = −Kaa⁻¹·Kau·u), que são os que dão a variação linear da tensão na flexão.
+    /// </summary>
+    public SolidStress[] StressAtNodes(double[] u, double thermalStrain = 0.0)
+    {
+        var result = new SolidStress[_count];
+        for (var i = 0; i < _count; i++)
+        {
+            double[] p;
+            if (_count == 8)
+            {
+                p = new[] { Hx[i], Hy[i], Hz[i] };
+            }
+            else if (i < 4)
+            {
+                p = new[] { i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0, i == 3 ? 1.0 : 0.0 };
+            }
+            else
+            {
+                // Nó de meio de aresta: média dos dois vértices.
+                var (a, b) = TetEdges[i - 4];
+                p = new[] { 0.5 * ((a == 1 ? 1 : 0) + (b == 1 ? 1 : 0)), 0.5 * ((a == 2 ? 1 : 0) + (b == 2 ? 1 : 0)), 0.5 * ((a == 3 ? 1 : 0) + (b == 3 ? 1 : 0)) };
+            }
+
+            result[i] = StressAt(p, u, thermalStrain);
+        }
+
+        return result;
+    }
+
+    private SolidStress StressAt(double[] p, double[] u, double thermalStrain)
+    {
+        var incompatible = _count == 8;
+        var full = u;
+        if (incompatible)
+        {
+            if (_recover is null)
+            {
+                Stiffness();
+            }
+
+            full = new double[Size + 9];
+            u.CopyTo(full, 0);
+            for (var a = 0; a < 9; a++)
+            {
+                for (var c = 0; c < Size; c++)
+                {
+                    full[Size + a] -= _recover![a, c] * u[c];
+                }
+            }
+        }
+
+        var (b, _) = StrainMatrix(p, incompatible);
         var strain = new double[6];
         for (var r = 0; r < 6; r++)
         {
-            for (var c = 0; c < Size; c++)
+            for (var c = 0; c < full.Length; c++)
             {
-                strain[r] += b[r, c] * u[c];
+                strain[r] += b[r, c] * full[c];
             }
+        }
+
+        for (var r = 0; r < 3; r++)
+        {
+            strain[r] -= thermalStrain;
         }
 
         var s = new double[6];

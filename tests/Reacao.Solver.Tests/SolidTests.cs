@@ -271,4 +271,121 @@ public class SolidTests
         Near(a.Displacement(slab.Grid[6, 4]!.Id).Uz, b.Displacement(slab.Grid[6, 4]!.Id).Uz, relative: 1e-6);
         Near(a.Reaction(5000).Fz, b.Reaction(5000).Fz, relative: 1e-7);
     }
+
+    /// <summary>
+    /// Variação uniforme de temperatura em sólidos: bloco livre dilata α·ΔT em todas as direções sem tensão; com a
+    /// dilatação impedida nas três direções, σ = −E·α·ΔT/(1 − 2ν) (Timoshenko e Goodier, Theory of Elasticity,
+    /// 3ª ed., cap. 13, tensões térmicas com deformação impedida).
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra)]
+    [InlineData(SolidMeshType.LinearTetrahedra)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    public void Solidos_com_variacao_de_temperatura(SolidMeshType type)
+    {
+        const double e = 30e6, nu = 0.2, alpha = 1e-5, dt = 40;
+        var material = new Material("concreto", e, 0, e / (2 * (1 + nu)), alpha);
+        StructuralModel Build(bool confined, out LoadCase lc)
+        {
+            var model = new StructuralModel();
+            SolidMesher.Box(model, V(0, 0, 0), V(2, 1, 1.5), 3, 2, 2, material, type);
+            foreach (var n in model.Nodes)
+            {
+                var x = n.X == 0 || (confined && Math.Abs(n.X - 2) < 1e-9);
+                var y = n.Y == 0 || (confined && Math.Abs(n.Y - 1) < 1e-9);
+                var z = n.Z == 0 || (confined && Math.Abs(n.Z - 1.5) < 1e-9);
+                if (x || y || z)
+                {
+                    model.AddSupport(Fix(n, x, y, z));
+                }
+            }
+
+            lc = new LoadCase("ΔT");
+            foreach (var solid in model.Solids)
+            {
+                lc.Add(new SolidTemperature(solid, dt));
+            }
+
+            return model;
+        }
+
+        var free = Build(false, out var lcFree);
+        var r = LinearStaticAnalysis.Run(free, lcFree);
+        var corner = free.Nodes.Single(n => Math.Abs(n.X - 2) < 1e-9 && Math.Abs(n.Y - 1) < 1e-9 && Math.Abs(n.Z - 1.5) < 1e-9);
+        Near(alpha * dt * 2, r.Displacement(corner.Id).Ux, relative: 1e-9);
+        Near(alpha * dt * 1.5, r.Displacement(corner.Id).Uz, relative: 1e-9);
+        foreach (var solid in free.Solids)
+        {
+            Near(0, r.Solid(solid.Id).VonMises, absolute: 1e-6);
+            Near(0, r.Solid(solid.Id).Sx, absolute: 1e-6);
+        }
+
+        var held = Build(true, out var lcHeld);
+        var rh = LinearStaticAnalysis.Run(held, lcHeld);
+        var expected = -e * alpha * dt / (1 - 2 * nu);
+        foreach (var solid in held.Solids)
+        {
+            Near(expected, rh.Solid(solid.Id).Sx, relative: 1e-9);
+            Near(expected, rh.Solid(solid.Id).Sz, relative: 1e-9);
+            Near(expected, rh.SolidAtNode(solid.Id, 0).Sy, relative: 1e-9);
+        }
+    }
+
+    /// <summary>
+    /// Tensões nos nós dos sólidos: viga em balanço com força na ponta, ν = 0. Na fibra de cima da seção do meio,
+    /// σx = P·(L − x)·(h/2)/I (flexão simples; Timoshenko e Goodier, Theory of Elasticity, 3ª ed., art. 21, viga em
+    /// balanço com carga na ponta). No centro do elemento a tensão de flexão é nula; no nó ela aparece.
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra, 8, 0.02)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra, 12, 0.06)]
+    public void Tensoes_nos_nos_dos_solidos_na_flexao(SolidMeshType type, int divisions, double tolerance)
+    {
+        const double length = 4, width = 0.2, height = 0.4, p = 10;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(length, width, height), divisions, 1, 2, Iso(2e7, 0), type);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, true, true));
+        }
+
+        var lc = new LoadCase("ponta");
+        foreach (var (solid, face) in model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - length) < 1e-9))
+            .Select(x => (x.Solid, x.Face)))
+        {
+            lc.Add(new SolidFaceLoad(solid, face, V(0, 0, -p / (width * height))));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        var x = length / 2;
+        var top = model.Nodes.First(n => Math.Abs(n.X - x) < 1e-9 && n.Y == 0 && Math.Abs(n.Z - height) < 1e-9);
+        var bottom = model.Nodes.First(n => Math.Abs(n.X - x) < 1e-9 && n.Y == 0 && n.Z == 0);
+        var inertia = width * Math.Pow(height, 3) / 12;
+        var sigma = p * (length - x) * (height / 2) / inertia;
+        _out.WriteLine($"{type}: σx em cima {r.SolidStressAtNode(top.Id).Sx:F1} (esperado {sigma:F1})");
+        Near(sigma, r.SolidStressAtNode(top.Id).Sx, relative: tolerance);
+        Near(-sigma, r.SolidStressAtNode(bottom.Id).Sx, relative: tolerance);
+    }
+
+    /// <summary>
+    /// O solver iterativo acusa mecanismo: bloco apoiado só na vertical (livre para deslizar e girar no plano) com
+    /// força horizontal. O solver direto acusa pelo pivô nulo; o iterativo, pela direção de busca sem rigidez.
+    /// </summary>
+    [Fact]
+    public void Solver_iterativo_acusa_mecanismo()
+    {
+        var model = new StructuralModel();
+        var mesh = SolidMesher.Box(model, V(0, 0, 0), V(2, 2, 1), 6, 6, 4, Iso(30e6, 0.2, 25));
+        foreach (var n in mesh.Plane(2, 0))
+        {
+            model.AddSupport(Fix(n, uz: true));
+        }
+
+        var lc = new LoadCase("H", includeSelfWeight: true).Add(new NodalLoad(mesh.Grid[6, 6, 4], Fx: 100));
+        Assert.Throws<MechanismException>(() => LinearStaticAnalysis.Run(model, lc));
+        var error = Assert.Throws<MechanismException>(() => LinearStaticAnalysis.Run(model, lc, EquationSolver.Iterative));
+        Assert.Contains(error.DegreeOfFreedom, new[] { "Ux", "Uy" });
+    }
 }

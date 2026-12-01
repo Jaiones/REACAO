@@ -44,6 +44,7 @@ public sealed class AnalysisResult : IResultState
         ConnectionJumps = ConnectionJumps,
         ShellResults = ShellResults,
         SolidResults = SolidResults,
+        SolidNodalResults = SolidNodalResults,
         ShellNodalResults = ShellNodalResults,
     };
 
@@ -56,6 +57,31 @@ public sealed class AnalysisResult : IResultState
 
     /// <summary>Tensões no centro de um sólido (eixos globais).</summary>
     public SolidStress Solid(int solidId) => SolidResults[solidId];
+
+    internal IReadOnlyDictionary<int, SolidStress[]> SolidNodalResults { get; init; } = new Dictionary<int, SolidStress[]>();
+
+    /// <summary>Tensões de um sólido num dos seus nós (índice local), em eixos globais.</summary>
+    public SolidStress SolidAtNode(int solidId, int localNode) => SolidNodalResults[solidId][localNode];
+
+    /// <summary>
+    /// Tensões num nó: média dos valores que cada sólido ligado ao nó calcula nele. Com <paramref name="solids"/>,
+    /// só esses elementos entram na média (para não misturar materiais diferentes numa interface).
+    /// </summary>
+    public SolidStress SolidStressAtNode(int nodeId, IEnumerable<SolidElement>? solids = null)
+    {
+        var values = (solids ?? _model.Solids)
+            .SelectMany(s => s.Nodes.Select((n, i) => (n, i, s)).Where(x => x.n.Id == nodeId))
+            .Select(x => SolidNodalResults[x.s.Id][x.i])
+            .ToList();
+        if (values.Count == 0)
+        {
+            throw new ArgumentException($"O nó {nodeId} não pertence a nenhum sólido.", nameof(nodeId));
+        }
+
+        return new SolidStress(
+            0, values.Average(v => v.Sx), values.Average(v => v.Sy), values.Average(v => v.Sz),
+            values.Average(v => v.Sxy), values.Average(v => v.Syz), values.Average(v => v.Szx));
+    }
 
     /// <summary>Forças que os nós exercem sobre cada casca (globais, 6 por nó).</summary>
     internal IReadOnlyDictionary<int, double[]> ShellNodeForces { get; init; } = new Dictionary<int, double[]>();

@@ -1261,7 +1261,17 @@ public static class LargeDisplacementAnalysis
 
         public LargeDisplacementMember Forces { get; private set; } = new(0, 0, 0);
 
-        public void Commit() => _alpha = _alphaTrial;
+        private bool _verticalSlack;
+
+        public void Commit()
+        {
+            _alpha = _alphaTrial;
+            if (Cable is not null && _verticalSlack)
+            {
+                throw new NotSupportedException(
+                    $"Cabo na barra {Member.Id}: cabo vertical frouxo (a ponta de baixo ficou comprimida). Afaste as pontas ou use um comprimento indeformado menor.");
+            }
+        }
 
         public void Assemble(double[] u, double[][,] rotations, SparseMatrix k, double[] f)
         {
@@ -1338,17 +1348,30 @@ public static class LargeDisplacementAnalysis
                     break;
                 }
 
-                var eh = 1e-7 * Math.Max(hh0, weight);
-                var (ah, av) = Span(hh0 + eh, vv0);
-                var (bh, bv) = Span(hh0, vv0 + eh);
-                double j11 = (ah - sh) / eh, j21 = (av - sv) / eh, j12 = (bh - sh) / eh, j22 = (bv - sv) / eh;
+                // Jacobiano exato das equações de Irvine.
+                double qa = vv0 / hh0, qb = (vv0 - weight) / hh0;
+                double ra = Math.Sqrt(1 + qa * qa), rb = Math.Sqrt(1 + qb * qb);
+                var j11 = l0 / _ea + (Math.Asinh(qa) - Math.Asinh(qb) - qa / ra + qb / rb) / w;
+                var j12 = (1 / ra - 1 / rb) / w;
+                var j21 = j12;
+                var j22 = l0 / _ea + (qa / ra - qb / rb) / w;
                 var det = j11 * j22 - j12 * j21;
                 var dH = (rh * j22 - j12 * rv) / det;
                 var dV = (j11 * rv - j21 * rh) / det;
-                // Passo amortecido para H continuar positivo.
+                // Passo amortecido: H continua positivo e o desequilíbrio não aumenta.
                 var scale = 1.0;
-                while (hh0 + scale * dH <= 0)
+                var current = Math.Abs(rh) + Math.Abs(rv);
+                for (var cut = 0; cut < 40; cut++)
                 {
+                    if (hh0 + scale * dH > 0)
+                    {
+                        var (th, tv) = Span(hh0 + scale * dH, vv0 + scale * dV);
+                        if (Math.Abs(h - th) + Math.Abs(v - tv) < current || cut == 39)
+                        {
+                            break;
+                        }
+                    }
+
                     scale /= 2;
                 }
 
@@ -1370,9 +1393,16 @@ public static class LargeDisplacementAnalysis
                 Member.Start.X + u[_a], Member.Start.Y + u[_a + 1], Member.Start.Z + u[_a + 2],
                 Member.End.X + u[_b], Member.End.Y + u[_b + 1], Member.End.Z + u[_b + 2],
             };
+            int[] map = { _a, _a + 1, _a + 2, _b, _b + 1, _b + 2 };
+            if (Math.Sqrt(Math.Pow(p[3] - p[0], 2) + Math.Pow(p[4] - p[1], 2)) < 1e-2 * Cable!.UnstressedLength)
+            {
+                VerticalCable(p, map, k, f);
+                return;
+            }
+
+            _verticalSlack = false;
             var force = CableForces(p, ref _cableH, ref _cableV, out var tension);
             Forces = new LargeDisplacementMember(tension, 0, 0);
-            int[] map = { _a, _a + 1, _a + 2, _b, _b + 1, _b + 2 };
             for (var i = 0; i < 6; i++)
             {
                 f[map[i]] += force[i];
@@ -1394,6 +1424,66 @@ public static class LargeDisplacementAnalysis
                 double h1 = _cableH, v1 = _cableV, h2 = _cableH, v2 = _cableV;
                 var fp = CableForces(plus, ref h1, ref v1, out _);
                 var fm = CableForces(minus, ref h2, ref v2, out _);
+                for (var i = 0; i < 6; i++)
+                {
+                    k[map[i], map[j]] += (fp[i] - fm[i]) / (2 * step);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cabo a prumo ou quase (desvio horizontal até 1% do comprimento): fio pendurado, esticado pelo próprio peso
+        /// e pela força da ponta de baixo. O comprimento esticado é l0 + (T_b·l0 + w·l0²/2)/EA, de onde sai a tração
+        /// na ponta de baixo, T_b; em cima a tração é T_b + w·l0. Com uma força horizontal H embaixo, a inclinação a
+        /// uma altura s é H/(T_b + w·s), e o desvio é (H/w)·ln(1 + w·l0/T_b): daí a rigidez lateral.
+        /// </summary>
+        private double[] SteepCableForces(double[] p, out double bottom)
+        {
+            var cable = Cable!;
+            double l0 = cable.UnstressedLength, w = cable.WeightPerLength, weight = w * l0;
+            double dx = p[3] - p[0], dy = p[4] - p[1], drop = p[2] - p[5];
+            var length = Math.Sqrt(dx * dx + dy * dy + drop * drop);
+            bottom = _ea * (length - l0) / l0 - weight / 2;
+            var lateral = w / Math.Log(1 + weight / Math.Max(bottom, 0.05 * weight));
+            var vertical = bottom * Math.Abs(drop) / length;
+            // Forças que os nós exercem sobre o cabo: o de cima segura T_b + peso; o de baixo puxa T_b para baixo.
+            var upper = drop > 0 ? 0 : 3;
+            var lower = 3 - upper;
+            var force = new double[6];
+            force[upper + 2] = vertical + weight;
+            force[lower + 2] = -vertical;
+            force[0] = -lateral * dx;
+            force[1] = -lateral * dy;
+            force[3] = lateral * dx;
+            force[4] = lateral * dy;
+            return force;
+        }
+
+        private void VerticalCable(double[] p, int[] map, SparseMatrix k, double[] f)
+        {
+            var force = SteepCableForces(p, out var bottom);
+            // Durante as iterações a ponta de baixo pode ficar comprimida; só o estado convergido precisa estar esticado.
+            _verticalSlack = bottom < 0;
+            Forces = new LargeDisplacementMember(bottom + Cable!.WeightPerLength * Cable.UnstressedLength, 0, 0);
+            for (var i = 0; i < 6; i++)
+            {
+                f[map[i]] += force[i];
+            }
+
+            var step = 1e-7 * Cable.UnstressedLength;
+            for (var j = 0; j < 6; j++)
+            {
+                if (_plane && j % 3 == 1)
+                {
+                    continue;
+                }
+
+                var plus = (double[])p.Clone();
+                var minus = (double[])p.Clone();
+                plus[j] += step;
+                minus[j] -= step;
+                var fp = SteepCableForces(plus, out _);
+                var fm = SteepCableForces(minus, out _);
                 for (var i = 0; i < 6; i++)
                 {
                     k[map[i], map[j]] += (fp[i] - fm[i]) / (2 * step);

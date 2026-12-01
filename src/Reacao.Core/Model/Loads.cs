@@ -131,6 +131,7 @@ public sealed class LoadCase
     private readonly List<ShellPointLoad> _shellPointLoads = new();
     private readonly List<ShellEdgeLoad> _shellEdgeLoads = new();
     private readonly List<SolidFaceLoad> _solidFaceLoads = new();
+    private readonly List<SolidTemperature> _solidTemperatures = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
     {
@@ -226,6 +227,11 @@ public sealed class LoadCase
             {
                 merged.Add(l with { Traction = l.Traction * f });
             }
+
+            foreach (var l in c.SolidTemperatures)
+            {
+                merged.Add(l with { Uniform = f * l.Uniform });
+            }
         }
 
         return merged;
@@ -245,6 +251,13 @@ public sealed class LoadCase
     public IReadOnlyList<ShellPointLoad> ShellPointLoads => _shellPointLoads;
     public IReadOnlyList<ShellEdgeLoad> ShellEdgeLoads => _shellEdgeLoads;
     public IReadOnlyList<SolidFaceLoad> SolidFaceLoads => _solidFaceLoads;
+    public IReadOnlyList<SolidTemperature> SolidTemperatures => _solidTemperatures;
+
+    public LoadCase Add(SolidTemperature temperature)
+    {
+        _solidTemperatures.Add(temperature);
+        return this;
+    }
 
     public LoadCase Add(SolidFaceLoad load)
     {

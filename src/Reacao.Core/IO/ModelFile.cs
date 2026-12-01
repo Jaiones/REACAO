@@ -129,6 +129,7 @@ public static class ModelFile
                 ShellTemperatures = lc.ShellTemperatures.Select(l => new ShellTemperatureDto(l.Shell.Id, l.Uniform, l.Gradient)).ToList(),
                 ShellPointLoads = lc.ShellPointLoads.Select(l => new ShellPointDto(l.Shell.Id, Full(l.Point), Full(l.Force))).ToList(),
                 SolidFaceLoads = lc.SolidFaceLoads.Select(l => new SolidFaceDto(l.Solid.Id, l.Face, Full(l.Traction))).ToList(),
+                SolidTemperatures = lc.SolidTemperatures.Select(l => new SolidTemperatureDto(l.Solid.Id, l.Uniform)).ToList(),
                 ShellEdgeLoads = lc.ShellEdgeLoads
                     .Select(l => new ShellEdgeDto(l.Shell.Id, l.Edge, Full(l.Force), l.ForceAtEnd is { } f ? Full(f) : null)).ToList(),
             }).ToList(),
@@ -318,6 +319,11 @@ public static class ModelFile
                     lc.Add(new SolidFaceLoad(model.GetSolid(l.Solid), l.Face, Vector(l.Traction)));
                 }
 
+                foreach (var l in c.SolidTemperatures)
+                {
+                    lc.Add(new SolidTemperature(model.GetSolid(l.Solid), l.Uniform));
+                }
+
                 model.AddLoadCase(lc);
             }
 
@@ -414,6 +420,7 @@ public static class ModelFile
     private sealed record SolidDto(int Id, int[] Nodes, int Material);
 
     private sealed record SolidFaceDto(int Solid, int Face, double[] Traction);
+    private sealed record SolidTemperatureDto(int Solid, double Uniform);
 
     private sealed record EqualDto(string Name, int[] Nodes, bool[] Dofs);
 
@@ -454,6 +461,7 @@ public static class ModelFile
         public List<ShellPointDto> ShellPointLoads { get; set; } = new();
         public List<ShellEdgeDto> ShellEdgeLoads { get; set; } = new();
         public List<SolidFaceDto> SolidFaceLoads { get; set; } = new();
+        public List<SolidTemperatureDto> SolidTemperatures { get; set; } = new();
     }
 
     private sealed record NodalDto(int Node, double[] Values);

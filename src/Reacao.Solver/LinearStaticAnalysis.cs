@@ -675,6 +675,8 @@ public static class LinearStaticAnalysis
 
         // Sólidos: rigidez nas três translações de cada nó, peso próprio, cargas de face e massa concentrada.
         var solidData = new Dictionary<int, (SolidMatrices Matrices, int[] Map)>();
+        var solidThermal = loadCase.SolidTemperatures.GroupBy(t => t.Solid.Id)
+            .ToDictionary(g => g.Key, g => g.Sum(t => t.Solid.Material.ThermalExpansion * t.Uniform));
         var solidFaceLoads = loadCase.SolidFaceLoads.ToLookup(x => x.Solid);
         foreach (var solid in model.Solids)
         {
@@ -700,6 +702,12 @@ public static class LinearStaticAnalysis
                 }
             }
 
+            var thermalNodal = new double[size];
+            if (solidThermal.TryGetValue(solid.Id, out var thermalStrain) && thermalStrain != 0)
+            {
+                thermalNodal = matrices.ThermalLoad(thermalStrain);
+            }
+
             foreach (var faceLoad in solidFaceLoads[solid])
             {
                 var part = matrices.FaceLoad(faceLoad.Face, new[] { faceLoad.Traction.X, faceLoad.Traction.Y, faceLoad.Traction.Z });
@@ -711,7 +719,8 @@ public static class LinearStaticAnalysis
 
             for (var i = 0; i < size; i++)
             {
-                f[map[i]] += fe[i];
+                // A parcela térmica é autoequilibrada: entra no vetor de forças, mas não nas cargas aplicadas.
+                f[map[i]] += fe[i] + thermalNodal[i];
                 for (var j = 0; j < size; j++)
                 {
                     k[map[i], map[j]] += ke[i, j];
@@ -973,7 +982,18 @@ public static class LinearStaticAnalysis
             {
                 if (options.Iterative)
                 {
-                    var (solution, iterations) = ConjugateGradient.Solve(kq, fq);
+                    double[] solution;
+                    int iterations;
+                    try
+                    {
+                        (solution, iterations) = ConjugateGradient.Solve(kq, fq);
+                    }
+                    catch (SingularDirectionException singular)
+                    {
+                        var dof = independent[singular.Index];
+                        throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                    }
+
                     uq = solution;
                     notes.Add($"Sistema resolvido por gradientes conjugados precondicionados em {iterations} iterações ({kq.Size} incógnitas).");
                 }
@@ -1293,7 +1313,8 @@ public static class LinearStaticAnalysis
             NodeForces = nodeForces,
             ConnectionJumps = jumps,
             ShellResults = shellForces,
-            SolidResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray())),
+            SolidResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))),
+            SolidNodalResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices.StressAtNodes(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))),
             ShellNodeForces = shellNodeForces,
             ShellNodalResults = shellNodal,
         };

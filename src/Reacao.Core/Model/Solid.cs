@@ -65,3 +65,9 @@ public sealed class SolidElement
 
 /// <summary>Força por unidade de área (eixos globais) numa face de um sólido (índice da face em <see cref="SolidElement.Faces"/>).</summary>
 public sealed record SolidFaceLoad(SolidElement Solid, int Face, Vector3 Traction);
+
+/// <summary>
+/// Variação uniforme de temperatura num sólido (positiva = aquece). Exige o coeficiente de dilatação térmica no
+/// material.
+/// </summary>
+public sealed record SolidTemperature(SolidElement Solid, double Uniform);

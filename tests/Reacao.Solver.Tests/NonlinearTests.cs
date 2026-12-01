@@ -854,4 +854,37 @@ public class NonlinearTests
         // Grande deslocamento de fato: a ponta encurta a projeção horizontal.
         Assert.True(point.Displacements[n + 1].Ux < -0.01 * length);
     }
+
+    /// <summary>
+    /// Cabo vertical com peso próprio e carga na ponta: alongamento P·L/(E·A) + w·L²/(2·E·A) e reação P + w·L (barra
+    /// pendurada sob o peso próprio; Timoshenko e Gere, Mecânica dos Sólidos, vol. 1, cap. 1). Com uma força
+    /// horizontal H na ponta, a inclinação à altura s é H/(P + w·s) e o desvio é (H/w)·ln(1 + w·L/P) (equilíbrio do
+    /// fio pesado; Irvine, Cable Structures, 1981, cap. 1); com H maior o cabo sai do prumo e passa à catenária geral.
+    /// </summary>
+    [Fact]
+    public void Cabo_vertical_com_peso_proprio()
+    {
+        const double length = 20, w = 0.08, p = 30, h = 0.002;
+        var model = new StructuralModel();
+        var top = model.AddNode(1, 0, 0, length);
+        var bottom = model.AddNode(2, 0, 0, 0);
+        var bar = model.AddMember(Truss(1, top, bottom));
+        model.AddSupport(Support.Pinned(top));
+        var cables = new[] { new CableElement(bar, length, w) };
+        var plumb = LargeDisplacementAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(bottom, Fz: -p)), steps: 2, cables: cables)[^1];
+        Near(-(p * length / EA + w * length * length / (2 * EA)), plumb.Displacements[2].Uz, relative: 1e-9);
+        Near(p + w * length, plumb.Reactions[1].Fz, relative: 1e-9);
+        Near(p + w * length, plumb.Members[1].Axial, relative: 1e-9);
+        var lc = new LoadCase("P").Add(new NodalLoad(bottom, Fx: h, Fz: -p));
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 2, cables: cables)[^1];
+        Near(h / w * Math.Log(1 + w * length / p), last.Displacements[2].Ux, relative: 1e-6);
+
+        const double strong = 2.4;
+        var inclined = LargeDisplacementAnalysis.Run(
+            model, new LoadCase("H").Add(new NodalLoad(bottom, Fx: strong, Fz: -p)), steps: 4, cables: cables)[^1];
+        Assert.True(inclined.Displacements[2].Ux > 0.05 * length);
+        Near(strong / w * Math.Log(1 + w * length / p), inclined.Displacements[2].Ux, relative: 0.01);
+        Near(-strong, inclined.Reactions[1].Fx, relative: 1e-8);
+        Near(p + w * length, inclined.Reactions[1].Fz, relative: 1e-8);
+    }
 }
