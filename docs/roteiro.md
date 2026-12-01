@@ -72,6 +72,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Terceira rodada nas médias (ADR 0012, decisões 78 a 81): ruptura frágil em triângulos pela energia, torção e cortante não lineares nas fibras com grandes deslocamentos, cascas em camadas nas etapas, flambagem com rigidez de carga não simétrica (e aviso de flutter)
 - [x] Quarta rodada (ADR 0012, decisões 82 a 84): flambagem não simétrica esparsa para modelos grandes, fluência das cascas em camadas e fissura distribuída de direção fixa nos sólidos com controle de deslocamento.
 - [x] Quinta rodada (ADR 0012, decisões 85 a 87): elemento de fibras formulado em forças com rótula de comprimento físico; fissura girante com esmagamento nos sólidos; divisão do passo, amortecimento e tangente não simétrica na análise plástica dos sólidos.
+- [x] Escopo do motor congelado (ADR 0013): novas formulações só por erro, por módulo do roteiro ou por projeto real; médios e pesados passam à lista de pesquisa. Próximo: revisão do PR #3, publicação da v0.1, depois v0.2 e frente de concreto C1.
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
 - [x] Base elástica de casca sem tração (sapata e radier que descolam)

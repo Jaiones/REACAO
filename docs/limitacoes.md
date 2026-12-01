@@ -4,30 +4,31 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3, quinta rodada: elemento de fibras em forças com rótula física e fissura girante com esmagamento; decisões 66 a 87 da ADR 0012).
+**Última revisão:** 1º dez. 2026 (PR #3: escopo do motor congelado, ADR 0013; decisões 66 a 87 da ADR 0012).
 
 ## Como ler
 
-Os itens abertos estão em três classes, pelo esforço para resolver e pelo efeito no uso:
+O escopo do motor está congelado na v0.1 (ADR 0013). Os itens abertos ficam em duas listas:
 
-- **Práticas:** podem mudar um resultado usado em projeto corrente (análise linear e de 2ª ordem de pórticos,
-  lajes e paredes, flechas, flambagem) ou exigem cuidado do usuário. Resolver antes dos módulos de dimensionamento.
-- **Médias:** recursos de análise avançada com limite conhecido; não afetam o dimensionamento corrente pela
-  NBR 6118 e pela NBR 8800, mas restringem estudos não lineares.
-- **Pesadas:** desenvolvimento grande (novo gerador, novo modelo constitutivo); ficam para fases futuras.
+- **Pendências:** o que impede o uso em projeto — pode mudar um resultado usado no projeto corrente (análise linear e
+  de 2ª ordem de pórticos, lajes e paredes, flechas, flambagem), foi achado pela validação ou é exigido por um módulo
+  do roteiro. Resolver antes dos módulos de dimensionamento.
+- **Lista de pesquisa:** recursos de análise avançada com limite conhecido (médios) ou que pedem desenvolvimento grande
+  (pesados). Não afetam o dimensionamento pela NBR 6118 e pela NBR 8800 e não têm prazo; um item só passa a pendência
+  por erro, por necessidade de um módulo do roteiro ou de um projeto real (ADR 0013, decisão 1).
 
-## Abertas — práticas
+## Pendências
 
-Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
+Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
 
-## Abertas — médias
+## Lista de pesquisa — médios
 
 | Item | Limite |
 |---|---|
 | Elemento de fibras em forças restrito | Só cargas nos nós e cortante elástico; vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. |
 | Pico do esmagamento com descarga ambígua | Num prisma longo com entalhe raso, o resto da peça está na parábola quando a faixa passa do pico; se a rigidez de carga e a de descarga dão sinais opostos ao conjunto, o Newton não escolhe a descarga e a análise para (o teste usa entalhe de 20%). Faltaria controle por comprimento de arco ou escolha da descarga. |
 
-## Abertas — pesadas
+## Lista de pesquisa — pesados
 
 | Item | Limite |
 |---|---|
