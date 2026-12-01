@@ -162,6 +162,67 @@ public sealed class AnalysisResult : IResultState
         return ShellStresses.From(ShellAtNode(nodeId), thickness);
     }
 
+    /// <summary>
+    /// Esforços de casca num nó pela média dos valores que cada elemento ligado a ele calcula no próprio nó (a
+    /// "tensão média na junta" dos programas comerciais), no mesmo sistema de eixos de <see cref="ShellAtNode(int)"/>.
+    /// Não suaviza: é a opção indicada em bordas livres, furos, cantos reentrantes e sob cargas concentradas, onde a
+    /// recuperação por trechos alisa o pico. Com <paramref name="shells"/>, só esses elementos entram na média.
+    /// </summary>
+    public ShellForces ShellAverageAtNode(int nodeId, IEnumerable<ShellElement>? shells = null)
+    {
+        var ring = (shells ?? _model.Shells).Where(s => s.Nodes.Any(n => n.Id == nodeId)).ToList();
+        if (ring.Count == 0)
+        {
+            throw new ArgumentException($"O nó {nodeId} não pertence a nenhuma casca.", nameof(nodeId));
+        }
+
+        var normal = Vector3.Zero;
+        foreach (var shell in ring)
+        {
+            normal += shell.LocalAxes().Z;
+        }
+
+        var z = normal.Normalized();
+        var reference = Math.Abs(z.X) < 0.99 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var x = (reference - z * Vector3.Dot(reference, z)).Normalized();
+        var basis = new[] { x, Vector3.Cross(z, x) };
+        var sum = new double[8];
+        foreach (var shell in ring)
+        {
+            var (ex, ey, _, _) = shell.LocalAxes();
+            var local = new[] { ex, ey };
+            var f = ShellNodalResults[shell.Id].AtNodes[shell.Nodes.ToList().FindIndex(n => n.Id == nodeId)];
+            double[,] n2 = { { f.Nx, f.Nxy }, { f.Nxy, f.Ny } };
+            double[,] m2 = { { f.Mx, f.Mxy }, { f.Mxy, f.My } };
+            double Rotate(double[,] tensor, int a, int b)
+            {
+                var value = 0.0;
+                for (var i = 0; i < 2; i++)
+                {
+                    for (var j = 0; j < 2; j++)
+                    {
+                        value += Vector3.Dot(basis[a], local[i]) * tensor[i, j] * Vector3.Dot(basis[b], local[j]);
+                    }
+                }
+
+                return value;
+            }
+
+            double RotateVector(int a) => Vector3.Dot(basis[a], local[0]) * f.Qx + Vector3.Dot(basis[a], local[1]) * f.Qy;
+            var values = new[]
+            {
+                Rotate(n2, 0, 0), Rotate(n2, 1, 1), Rotate(n2, 0, 1), Rotate(m2, 0, 0), Rotate(m2, 1, 1), Rotate(m2, 0, 1),
+                RotateVector(0), RotateVector(1),
+            };
+            for (var c = 0; c < 8; c++)
+            {
+                sum[c] += values[c] / ring.Count;
+            }
+        }
+
+        return new ShellForces(0, sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], sum[6], sum[7]);
+    }
+
     /// <summary>Esforços de um elemento de casca num dos seus nós (índice local 0 a 3), nos eixos locais do elemento.</summary>
     public ShellForces ShellAtNode(int shellId, int localNode) => ShellNodalResults[shellId].AtNodes[localNode];
 

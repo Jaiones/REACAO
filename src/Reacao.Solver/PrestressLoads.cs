@@ -76,6 +76,14 @@ public sealed record ShellTendon(IReadOnlyList<Node> Path, Vector3 Normal, IRead
 
     /// <summary>Fração das demais perdas (ancoragem, deformação imediata, fluência, retração, relaxação), de 0 a 1.</summary>
     public double OtherLosses { get; init; }
+
+    /// <summary>
+    /// Cabo no plano das cascas (viga-parede, alma de viga modelada com cascas): para cada nó do caminho, os nós da
+    /// malha alinhados com ele na direção <see cref="Normal"/>. A força de cada ponto do cabo é repartida entre os
+    /// dois nós vizinhos dessa linha (regra da alavanca), em vez de ir ao nó do caminho com um momento, porque a
+    /// casca não tem rigidez confiável ao giro em torno da própria normal.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<Node>>? Columns { get; init; }
 }
 
 public static class PrestressLoads
@@ -139,6 +147,28 @@ public static class PrestressLoads
             if (i > 0)
             {
                 force -= directions[i - 1] * forces[i - 1];
+            }
+
+            if (tendon.Columns is { } columns)
+            {
+                // Posição de cada nó da linha, medida do nó do caminho na direção da normal.
+                var origin = new Vector3(tendon.Path[i].X, tendon.Path[i].Y, tendon.Path[i].Z);
+                var line = columns[i]
+                    .Select(n => (Node: n, S: Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - origin, normal)))
+                    .OrderBy(x => x.S)
+                    .ToList();
+                var e = tendon.Eccentricities[i];
+                if (line.Count < 2 || e < line[0].S - 1e-9 || e > line[^1].S + 1e-9)
+                {
+                    throw new ArgumentException($"O cabo sai da linha de nós informada no ponto {i + 1} do caminho.", nameof(tendon));
+                }
+
+                var upper = Math.Max(1, line.FindIndex(x => x.S >= e - 1e-12));
+                var (below, above) = (line[upper - 1], line[upper]);
+                var share = (e - below.S) / (above.S - below.S);
+                loadCase.Add(new NodalLoad(below.Node, force.X * (1 - share), force.Y * (1 - share), force.Z * (1 - share)));
+                loadCase.Add(new NodalLoad(above.Node, force.X * share, force.Y * share, force.Z * share));
+                continue;
             }
 
             var moment = Vector3.Cross(normal * tendon.Eccentricities[i], force);

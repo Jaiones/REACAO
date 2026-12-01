@@ -1311,4 +1311,184 @@ public class ShellFeatureTests
         Near(p * Math.Pow(length, 3) / (3 * e * inertia) + p * length / (5.0 / 6 * e / 2 * width * bending), -d.Uz, relative: 5e-3);
         Assert.Contains("bendingThickness", Reacao.Core.IO.ModelFile.ToJson(model));
     }
+
+    /// <summary>
+    /// SAP2000, Exemplo 2-012 (placa anular: flexão com cortante transversal). Raio interno 1,4 in (apoiado), externo
+    /// 2,0 in (livre), espessura 0,5 in, E = 18·10⁶ psi, ν = 0,3, carga em linha de 800 lb/in no raio 1,8 in, malha de
+    /// 6 × 96. Solução independente (Roark e Young, Formulas for Stress and Strain, 5ª ed., 1975, p. 376): flecha na
+    /// borda externa de −0,00521 in só de flexão e −0,00534 in com a parcela de cortante (−0,000125 in). SAP2000:
+    /// −0,00522 (placa fina), −0,00534 (espessa) e −0,00521 (espessa com a rigidez ao cortante multiplicada por 1000).
+    /// Dados da ficha do exemplo, reunidos pelo João em planilha.
+    /// </summary>
+    [Theory]
+    [InlineData(true, -0.00521, 0.005)]
+    [InlineData(false, -0.00534, 0.005)]
+    public void Sap_2_012_placa_anular_com_cortante_transversal(bool thin, double expected, double tolerance)
+    {
+        const double inner = 1.4, outer = 2.0, t = 0.5, e = 18e6, nu = 0.3, line = 800, loadRadius = 1.8;
+        const int radial = 6, around = 96;
+        var model = new StructuralModel();
+        var mat = Iso(e, nu);
+        var nodes = new Node[radial + 1, around];
+        var lc = new LoadCase("anel");
+        var id = 0;
+        for (var i = 0; i <= radial; i++)
+        {
+            var r = inner + (outer - inner) * i / radial;
+            for (var j = 0; j < around; j++)
+            {
+                var angle = 2 * Math.PI * j / around;
+                nodes[i, j] = model.AddNode(++id, r * Math.Cos(angle), r * Math.Sin(angle), 0);
+                model.AddSupport(Fix(nodes[i, j], ux: true, uy: true, uz: i == 0, rz: true));
+                if (Math.Abs(r - loadRadius) < 1e-9)
+                {
+                    lc.Add(new NodalLoad(nodes[i, j], Fz: -line * 2 * Math.PI * loadRadius / around));
+                }
+            }
+        }
+
+        var shellId = 0;
+        for (var i = 0; i < radial; i++)
+        {
+            for (var j = 0; j < around; j++)
+            {
+                var k = (j + 1) % around;
+                model.AddShell(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, k], nodes[i, k], t, mat) { ThinPlate = thin });
+            }
+        }
+
+        var uz = LinearStaticAnalysis.Run(model, lc).Displacement(nodes[radial, 0].Id).Uz;
+        _out.WriteLine($"placa {(thin ? "fina" : "espessa")}: Uz na borda = {uz:F6} in (Roark {expected:F5})");
+        Near(expected, uz, relative: tolerance);
+    }
+
+    /// <summary>
+    /// SAP2000, Exemplo 2-015 (placa circular ortotrópica): raio 48 in, espessura 2 in, engastada, pressão de
+    /// 0,2 ksi; Ex = 30 000 ksi, Ey = 15 000 ksi, νx = 0,4, νy = 0,2, G = 6600 ksi, direção 1 do material no X global.
+    /// Solução independente (Ugural, Stresses in Plates and Shells, 1981, cap. 6; Timoshenko e Woinowsky-Krieger,
+    /// Theory of Plates and Shells, 2ª ed., cap. 11): w0 = q·a⁴/(24·Dx + 16·H + 24·Dy), H = Dxy + 2·Gxy, o que dá
+    /// −1,069 in no centro; momentos na borda −80,71 e −16,14 k·in/in no ponto sobre o eixo X e −16,14 e −40,35 no
+    /// ponto sobre o eixo Y. SAP2000 (placa fina, 8 × 16): −1,077; −81,54; −16,20; −15,94; −39,70. Dados da ficha
+    /// do exemplo (revisão 8), reunidos pelo João em planilha.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 16, 0.02, 0.17)]
+    [InlineData(16, 32, 0.006, 0.05)]
+    public void Sap_2_015_placa_circular_ortotropica(int radial, int around, double deflectionTolerance, double momentTolerance)
+    {
+        const double radius = 48, t = 2, q = 0.2, ex = 30000, ey = 15000, nux = 0.4, nuy = 0.2, g = 6600;
+        var model = new StructuralModel();
+        var mat = Iso(ex, 0.3);
+        var orthotropy = new OrthotropicMaterial(ex, ey, nux, g, g, g);
+        var center = model.AddNode(1, 0, 0, 0);
+        model.AddSupport(Fix(center, ux: true, uy: true, rz: true));
+        var nodes = new Node[radial + 1, around];
+        var id = 1;
+        for (var i = 1; i <= radial; i++)
+        {
+            for (var j = 0; j < around; j++)
+            {
+                var angle = 2 * Math.PI * j / around;
+                var r = radius * i / radial;
+                nodes[i, j] = model.AddNode(++id, r * Math.Cos(angle), r * Math.Sin(angle), 0);
+                model.AddSupport(i == radial ? Support.Fixed(nodes[i, j]) : Fix(nodes[i, j], ux: true, uy: true, rz: true));
+            }
+        }
+
+        var lc = new LoadCase("pressão");
+        var shellId = 0;
+        void Add(ShellElement shell)
+        {
+            model.AddShell(shell);
+            lc.Add(new ShellPressure(shell, -q));
+        }
+
+        for (var j = 0; j < around; j++)
+        {
+            var k = (j + 1) % around;
+            Add(new ShellElement(++shellId, center, nodes[1, j], nodes[1, k], t, mat)
+            {
+                ThinPlate = true, Orthotropy = orthotropy, MaterialDirection = V(1, 0, 0),
+            });
+            for (var i = 1; i < radial; i++)
+            {
+                Add(new ShellElement(++shellId, nodes[i, j], nodes[i + 1, j], nodes[i + 1, k], nodes[i, k], t, mat)
+                {
+                    ThinPlate = true, Orthotropy = orthotropy, MaterialDirection = V(1, 0, 0),
+                });
+            }
+        }
+
+        var result = LinearStaticAnalysis.Run(model, lc);
+        var factor = 12 * (1 - nux * nuy);
+        double dx = ex * t * t * t / factor, dy = ey * t * t * t / factor, dxy = nuy * dx, gxy = g * t * t * t / 12;
+        var w0 = q * Math.Pow(radius, 4) / (24 * dx + 16 * (dxy + 2 * gxy) + 24 * dy);
+        var curvature = 8 * w0 / (radius * radius);
+        var a = result.ShellAtNode(nodes[radial, 0].Id);
+        var b = result.ShellAtNode(nodes[radial, around / 4].Id);
+        var a2 = result.ShellAverageAtNode(nodes[radial, 0].Id);
+        var b2 = result.ShellAverageAtNode(nodes[radial, around / 4].Id);
+        _out.WriteLine($"média dos elementos no nó: A {a2.Mx:F2}, {a2.My:F2}; B {b2.Mx:F2}, {b2.My:F2}");
+        _out.WriteLine(
+            $"{radial} × {around}: Uz = {result.Displacement(1).Uz:F4} (−{w0:F4}); A: M11 = {a.Mx:F2} (−{dx * curvature:F2}), M22 = {a.My:F2} (−{dxy * curvature:F2}); " +
+            $"B: M11 = {b.Mx:F2} (−{dxy * curvature:F2}), M22 = {b.My:F2} (−{dy * curvature:F2})");
+        Near(1.069, w0, relative: 5e-4);
+        Near(80.71, dx * curvature, relative: 5e-4);
+        Near(40.35, dy * curvature, relative: 5e-4);
+        Near(-w0, result.Displacement(1).Uz, relative: deflectionTolerance);
+        Near(-dx * curvature, a.Mx, relative: momentTolerance);
+        Near(-dxy * curvature, a.My, relative: momentTolerance);
+        Near(-dxy * curvature, b.Mx, relative: momentTolerance);
+        Near(-dy * curvature, b.My, relative: momentTolerance);
+    }
+
+    /// <summary>
+    /// SAP2000, Exemplo 2-020 (protensão aplicada a objetos de área): a viga do Exemplo 1-009 (vão de 360 in, seção de
+    /// 18 × 30 in, E = 3600 ksi, ν = 0,2) modelada com cascas no próprio plano, malha de 4 × 10; cabo parabólico com
+    /// excentricidades de +10, −10 e +3 in, 220 kip pela esquerda, μ = 0,15, k = 0,0001/in e 4,6 kip de perda por
+    /// encurtamento elástico. Cálculo independente do exemplo (carga equivalente uniforme e carga unitária; Cook e
+    /// Young, Advanced Mechanics of Materials, 1985, p. 244): flecha de 0,16564 in e tensões médias de +0,3681 ksi em
+    /// cima e −1,1163 ksi embaixo, no meio do vão. SAP2000 com a protensão por cargas: 0,16485; 0,3707; −1,1297.
+    /// Dados da ficha do exemplo (revisões 7 e 20), reunidos pelo João em planilha.
+    /// </summary>
+    [Fact]
+    public void Sap_2_020_protensao_em_objetos_de_area()
+    {
+        const double span = 360, height = 30, width = 18;
+        const int nx = 10, nz = 4;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(
+            model, V(0, 0, 0), V(span, 0, 0), V(span, 0, height), V(0, 0, height), nx, nz, new PanelProperties(width, Iso(3600, 0.2)));
+        foreach (var node in model.Nodes)
+        {
+            var axis = Math.Abs(node.Z - height / 2) < 1e-9;
+            model.AddSupport(Fix(node, ux: axis && node.X == 0, uy: true, uz: axis && (node.X == 0 || Math.Abs(node.X - span) < 1e-9), rx: true, rz: true));
+        }
+
+        var path = Enumerable.Range(0, nx + 1).Select(i => mesh.Grid[i, nz / 2]!).ToList();
+        var columns = Enumerable.Range(0, nx + 1)
+            .Select(i => (IReadOnlyList<Node>)Enumerable.Range(0, nz + 1).Select(j => mesh.Grid[i, j]!).ToList())
+            .ToList();
+        var eccentricities = path.Select(node =>
+        {
+            var s = node.X / span;
+            return 10 * 2 * (s - 0.5) * (s - 1) + 10 * 4 * s * (s - 1) + 3 * 2 * s * (s - 0.5);
+        }).ToList();
+        var lc = new LoadCase("protensão");
+        var forces = PrestressLoads.AddTo(lc, new ShellTendon(path, V(0, 0, 1), eccentricities, 220)
+        {
+            CurvatureFriction = 0.15, Wobble = 0.0001, OtherLosses = 4.6 / 220, Columns = columns,
+        });
+        var r = LinearStaticAnalysis.Run(model, lc);
+        Assert.True(r.Equilibrium.IsSatisfied(1e-7));
+        var uz = r.Displacement(mesh.Grid[nx / 2, nz / 2]!.Id).Uz;
+        // "S11 médio" do exemplo: média dos valores dos elementos no nó (a recuperação por trechos alisaria a borda).
+        var top = r.ShellAverageAtNode(mesh.Grid[nx / 2, nz]!.Id).Nx / width;
+        var bottom = r.ShellAverageAtNode(mesh.Grid[nx / 2, 0]!.Id).Nx / width;
+        _out.WriteLine($"força no cabo de {forces[0]:F1} a {forces[^1]:F1} kip; Uz = {uz:F5} (0,16564; SAP 0,16485); S11 em cima {top:F4} (0,3681; SAP 0,3707); embaixo {bottom:F4} (−1,1163; SAP −1,1297)");
+        Near(0.16564, uz, relative: 0.01);
+        Near(0.16485, uz, relative: 1e-3);
+        Near(0.3681, top, relative: 0.03);
+        Near(-1.1163, bottom, relative: 0.01);
+    }
 }
