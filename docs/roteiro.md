@@ -7,10 +7,10 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
 | v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681, memorial básico |
 | v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento |
-| v0.4 | Aço e estabilidade | NBR 8800, P-Delta, γz, tipo de barra |
+| v0.4 | Aço e estabilidade | NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
 | v0.6 | Formatos e desempenho | IFC, DXF, CSV, formados a frio, solver iterativo |
-| v0.7 | Cascas e dinâmica | Lajes e paredes em casca, modal, sismo, flambagem |
+| v0.7 | Cascas e dinâmica | Lajes e paredes em casca, sismo pela NBR 15421 (os motores modal, de flambagem, espectral e de histórico no tempo já estão no núcleo, ADR 0005 e 0006) |
 | v0.8 | Ligações | Ligações de aço e rigidez de volta ao modelo |
 | v0.9 | Túnel virtual | Lattice Boltzmann em GPU ligado às cargas |
 | v1.0 | Revit e estável | Revit ida e volta, memorial completo, validação pública |
@@ -28,11 +28,93 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 ## v0.1 — andamento
 
 - [x] Estrutura do repositório, convenções e testes automáticos
-- [x] Modelo plano de nós e barras, apoios, molas e rótulas
-- [x] Solver linear de pórtico plano e treliça (rigidez direta)
+- [x] Modelo de nós e barras, apoios, molas e rótulas
+- [x] Solver linear pelo método da rigidez direta
 - [x] Resultados: deslocamentos, reações, esforços e diagramas
 - [x] Verificação do modelo e detecção de mecanismos
-- [ ] Pórtico espacial 3D e treliça espacial
-- [ ] Solver esparso
-- [ ] Arquivo .reacao (JSON versionado)
-- [ ] Benchmarks Hibbeler caps. 15 e 16
+- [x] Modelo único 3D: pórtico e treliça espaciais, com o plano XZ como caso particular (ADR 0004; benchmarks Logan 3.8, 4.5, 5.7 e 5.8)
+- [x] Elemento completo: deformação por cortante (Timoshenko), liberações de força e momento, ligações semirrígidas, trechos rígidos, empenamento impedido por barra
+- [x] Cargas na barra: trapezoidal e parcial, momento concentrado e distribuído
+- [x] Apoios inclinados e recalques
+- [x] Temperatura (uniforme e gradiente) e variação de comprimento imposta
+- [x] Validação externa: 12 casos AFNOR SSLL (manual de verificação do Robot), 5 exemplos do Hibbeler e 3 problemas de Castillo (Ftool)
+- [x] Base elástica de Winkler por barra, constante ou linear (AFNOR SSLL15 e SSLL16; estacas por Hetényi e Reese–Matlock)
+- [x] Validação com fontes publicadas: AFNOR SSLL04, 10 e 13, Code_Aster, Kleinlogel e estacas
+- [x] SAP2000 Analysis Verification Examples: os 30 exemplos do grupo de barras
+- [x] Barra de seção variável (inércia linear, parabólica ou cúbica; SAP2000 1-006)
+- [x] Barras só de tração ou só de compressão (SAP2000 1-012)
+- [x] Temperatura variando ao longo do eixo (SAP2000 1-002, caso 2)
+- [x] Análise de 2ª ordem P-Delta, adiantada da v0.4 (SAP2000 1-016; ADR 0005)
+- [x] Flambagem linear e análise modal, adiantadas da v0.7 (SAP2000 1-014, 1-017, 1-019 e 1-021; Cook; Logan 16.3, 16.5 e 16.6; ADR 0005)
+- [x] Diafragma rígido, massas nodais por direção e fatores de participação modal (ADR 0006)
+- [x] Espectro de resposta (SRSS, CQC, ABS, 10%), histórico no tempo (modal e direto) e regime harmônico (ADR 0006)
+- [x] Construção em etapas, rótulas plásticas evento a evento e grandes deslocamentos corrotacionais (ADR 0006)
+- [x] Protensão por cargas equivalentes e cargas móveis por linhas de influência (ADR 0006)
+- [x] P-Delta com barras de um só sentido; máximos dos diagramas
+- [x] Grandes deslocamentos em pórtico espacial (corrotacional com rotações finitas)
+- [x] Base elástica sem tração (descolamento)
+- [x] Cascas, primeira etapa: quadrilátero plano MITC4 com membrana de modos incompatíveis (ADR 0007)
+- [x] Cascas: elemento empenado, placa fina, esforços recuperados nos nós (viga torcida, hemisfério, RFEM 0073)
+- [x] Cascas: elemento triangular (CST + MITC3)
+- [x] Cascas: base elástica de Winkler por área
+- [x] Manual antigo do SAP2000: exemplos 10, 14, 15 e 18
+- [x] Guia de validação do Advance Design (GRAITEC 2.1): 85 dos 90 casos de análise rodados (59 novos e 26 já cobertos pela AFNOR; 5 sem dados no texto); dois erros do motor corrigidos (rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko) e inércia de rotação opcional (ADR 0012, decisões 60 a 62)
+- [x] Exemplos resolvidos do McKenzie (Examples in Structural Analysis, 2ª ed.): 46 exemplos dos capítulos 3, 4, 5, 7, 8 e 9; correção na análise com rótulas plásticas ao formar o mecanismo (ADR 0012, decisão 63); os problemas propostos do livro ficam para outra rodada
+- [x] Exemplos e problemas de cascas do Farshad (Design and Analysis of Shell Structures, 1992): 13 casos (abóbada, reservatórios, cúpulas, flexão de borda, guarda-chuva de paraboloides hiperbólicos, chaminé, tubo com carga em anel, flambagem de cilindro, anel e arco); rigidez de carga da pressão seguidora na flambagem (ADR 0012, decisão 64); erros do livro listados em `docs/benchmarks.md`
+- [x] Casca em grelha de madeira do Bend and Break (TU Delft, grupo 2, 2024): fator de flambagem 1,909 contra 1,91 do SCIA, modo nas bordas livres
+- [x] Martha (Métodos Básicos da Análise de Estruturas): os 23 exemplos do Método das Forças (pórticos, treliça e grelhas) e 13 casos dos capítulos 6 a 8 (Método dos Deslocamentos, barras inextensíveis e Cross)
+- [x] Pfeil (Estruturas de Aço): treliça de cobertura 8.7.1, rigidez de contraventamento 7.6.6 e colapso plástico da viga contínua 11.3.1/11.4.1
+- [x] Hibbeler (Resistência dos Materiais, 7ª ed.): amostra de 30 problemas dos caps. 4, 12 e 13 (carga axial hiperestática e temperatura, deflexão, vigas hiperestáticas, Euler)
+- [x] Deslocamento ao longo da barra com trecho rígido (ADR 0012, decisão 65)
+- [x] Registro único de limitações e pendências: `docs/limitacoes.md`
+- [x] Pendências práticas zeradas e médias atacadas (ADR 0012, decisões 66 a 69): anel de barras explicado pelos apoios, aviso da pressão seguidora, cortante no perímetro de controle das cascas, amolecimento regularizado nas fibras e no cortante das cascas em camadas
+- [x] Segunda rodada nas médias (ADR 0012, decisões 70 a 77): GMRES nos isoladores, barra variável em grandes deslocamentos, torção e cortante não lineares nas fibras, fluência de 2ª ordem, cascas em camadas em triângulos, no histórico no tempo e em grandes deslocamentos, sólidos plásticos no histórico, fluência de cascas e sólidos, punção pelo perímetro na laje fissurada
+- [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
+- [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
+- [x] Base elástica de casca sem tração (sapata e radier que descolam)
+- [x] Ortotropia em qualquer direção, no quadrilátero e no triângulo, com dilatação térmica
+- [x] Esforço de membrana das cascas na rigidez da análise modal, harmônica e de histórico no tempo; histórico direto com matrizes esparsas
+- [x] SAP2000, cascas: exemplos 2-008, 2-009, 2-010, 2-013 e 2-017
+- [x] Grandes deslocamentos em casca (corrotacional, quadrilátero e triângulo): equivalentes dos exemplos 2-018 e 2-019 e faixa em balanço de Sze, Liu e Lo
+- [x] Controle por comprimento de arco (passa de pontos limite, em barras e cascas)
+- [x] Rótula plástica com interação N–M
+- [x] Cargas móveis em várias faixas (presença simultânea; um só veículo com carga distribuída nas demais faixas)
+- [x] SAP2000 2-014 (gradiente de temperatura em placa anular)
+- [x] Flambagem lateral com torção: momento crítico elástico com empenamento, contenções e altura da carga (ADR 0009)
+- [x] Arquivo de modelo `.reacao` (JSON versionado; ADR 0009)
+- [x] Malha de triângulos para painel de contorno qualquer (Delaunay), com aberturas e pontos obrigatórios
+- [x] Protensão em laje (cabo sobre linha de nós, com atrito) e reação por metro em linha de apoio
+- [x] Análise harmônica e grandes deslocamentos com matrizes esparsas
+- [x] Casca com espessura de flexão diferente da de membrana (laje nervurada por rigidez equivalente)
+- [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
+- [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
+- [x] Armazenamento esparso da montagem e da redução
+- [x] Autovalores para modelos grandes (iteração de subespaços)
+- [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)
+- [x] Combinações de casos e envoltórias (ADR 0010)
+- [x] Fatores de rigidez por barra e por casca (ADR 0010)
+- [x] Massa a partir das cargas (ADR 0010)
+- [x] Esforço resultante num corte de cascas e barras (ADR 0010)
+- [x] Restrições gerais: igualdade de graus de liberdade e corpo rígido (ADR 0010)
+- [x] Ligações não lineares (folga, gancho, mola por pontos e p-y, amortecedor, elastoplástica, pêndulo com atrito), estática não linear e histórico no tempo não linear (ADR 0011)
+- [x] Elementos sólidos: hexaedro de 8 nós com modos incompatíveis, tetraedros de 4 e de 10 nós, malha de blocos, cargas de face, massa e tensões (ADR 0011)
+- [x] Solver iterativo (gradientes conjugados precondicionados) como opção da análise linear (ADR 0011)
+- [x] Cabo com catenária elástica na análise de grandes deslocamentos (ADR 0011)
+- [x] Fluência e retração pelo módulo efetivo ajustado pela idade (ADR 0011)
+- [x] Superfícies de influência em tabuleiro de cascas (ADR 0011)
+- [x] Seções de fibras (aço bilinear, concreto parábola-retângulo) e plasticidade distribuída em pórticos planos (ADR 0011)
+- [x] Não linearidade do material em cascas: seção em camadas com von Mises, concreto com fissura rotativa e armadura distribuída (ADR 0011)
+- [x] Ataque às limitações (ADR 0012): combinação como caso único para as análises não lineares; protensão em barra com excentricidade nos dois eixos e cabo por várias barras; grandes deslocamentos com cargas nas barras e cascas, temperatura, restrições (igualdade, corpo rígido e diafragma com rotação finita) e apoio inclinado; tangente rápida nas cascas corrotacionais; flambagem lateral de viga-coluna e de seção monossimétrica; base de um só sentido em 2ª ordem, vibração e flambagem; sólidos com temperatura, tensões nos nós e rigidez geométrica (flambagem e 2ª ordem); solver iterativo que acusa mecanismo; cabo vertical; histórico não linear a partir do equilíbrio estático
+- [x] SAP2000 2-012, 2-015 e 2-020 com os dados reunidos pelo João em planilha
+- [x] AFNOR: SSLP01 e 02, SSLS02, 03, 06 a 09 e 24, SSLV07, SDLL05, SDLS01 e 03 (manual de verificação do Robot)
+- [x] Exemplos de outros programas: SP 22 de 15 pavimentos (manual do ETABS) e pilar com mola de giro (API do RFEM)
+- [x] Limites menores: média dos elementos no nó, esforço de membrana interpolado na flambagem de cascas, superfície de influência com uma só fatoração, cabo de protensão no plano das cascas
+- [x] Rodada dos itens práticos (ADR 0012, decisões 16 a 18): grandes deslocamentos com ligação semirrígida, rótula, gradiente de temperatura, base elástica e barras de um só sentido; comprimento de arco com temperatura e deslocamento imposto; caso de rigidez completo na vibração, no espectro, na harmônica e no histórico
+- [x] Fibras com descarga (carregamento cíclico), flexão oblíqua e pórtico espacial; rótula de fibras com interação N–M nos dois eixos e encruamento (ADR 0012, decisões 19 e 20)
+- [x] Fluência e retração integradas à construção em etapas, com mudança de esquema estático (ADR 0012, decisão 21)
+- [x] Sólidos em grandes deslocamentos; pressão seguidora em cascas; isolador de pêndulo com atrito biaxial e normal variável; ligação com degradação de resistência (ADR 0012, decisões 22 a 25)
+- [x] Resíduos e primeiro item pesado (ADR 0012, decisões 30 a 35): plasticidade de von Mises em sólidos; grandes deslocamentos com seção variável, cortante e liberação de cortante; fibras com 2ª ordem e cortante; fluência em etapas para cascas e sólidos; atrito do isolador variável com a pressão; construção em etapas com grandes deslocamentos
+- [x] Fecho dos itens 9, 18 e 20 (ADR 0012, decisões 36 a 40): fibras na análise de grandes deslocamentos (grandes rotações, arco, etapas); colapso com fibras sem lentidão; cascas, sólidos, temperatura, recalque e pressão seguidora por etapa; Drucker–Prager; plasticidade dos sólidos com grandes deslocamentos
+- [x] Item 3 e pontos abertos dos itens 9, 18 e 20 (ADR 0012, decisões 41 a 49): cascas em camadas com história, triângulos, modelo misto, amolecimento à tração e cortante transversal limitado (punção); sólidos plásticos e cascas em camadas junto com ligações; Drucker–Prager com encruamento e amolecimento; barras com fibras divididas pela análise; retirada gradual e fluência nas etapas com grandes deslocamentos
+- [x] Rodada dos práticos e dos médios 7, 8 e 13 (ADR 0012, decisões 50 a 59): amolecimento regularizado; retração em cascas e sólidos; deslocamentos ao longo da barra (com fluência); barras divididas com cargas no vão, estações e base distribuída; trecho rígido com giro finito; peso próprio e nós novos nas etapas; armadura em direção global e triângulos fissurados; tangente completa do isolador; fluência com fissuração nas fibras; punção pela NBR 6118
+- [x] Hexaedro com modos incompatíveis em grandes deslocamentos; pressão em face de sólido; atrito do isolador variável com a velocidade; degradação de rigidez e carregamento cíclico estático nas ligações (ADR 0012, decisões 26 a 29)

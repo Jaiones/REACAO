@@ -3,28 +3,170 @@ namespace Reacao.Core.Model;
 /// <summary>Comportamento estrutural da barra.</summary>
 public enum MemberBehavior
 {
-    /// <summary>Barra de pórtico: esforço normal, cortante e momento.</summary>
+    /// <summary>Barra de pórtico: normal, cortantes, torção e momentos fletores.</summary>
     Frame,
 
-    /// <summary>Barra de treliça: rotuladas nas duas extremidades (só esforço normal sob cargas nodais).</summary>
+    /// <summary>Barra de treliça: rotulada nas duas extremidades e sem torção (só esforço normal sob cargas nodais).</summary>
     Truss,
 }
 
+/// <summary>Lei de variação do momento de inércia numa barra de seção variável.</summary>
+public enum InertiaVariation
+{
+    /// <summary>I varia linearmente entre as extremidades.</summary>
+    Linear = 1,
+
+    /// <summary>A raiz quadrada de I varia linearmente (altura variável com largura constante em I, T ou caixão).</summary>
+    Parabolic = 2,
+
+    /// <summary>A raiz cúbica de I varia linearmente (seção retangular de altura variável).</summary>
+    Cubic = 3,
+}
+
+/// <summary>Limite de esforço normal da barra (análise não linear por tentativas).</summary>
+public enum AxialLimit
+{
+    /// <summary>A barra resiste a tração e a compressão.</summary>
+    None,
+
+    /// <summary>A barra só resiste a tração (tirante, contraventamento em cabo ou barra esbelta).</summary>
+    TensionOnly,
+
+    /// <summary>A barra só resiste a compressão (escora, apoio de contato).</summary>
+    CompressionOnly,
+}
+
+/// <summary>Extremidades da barra em que o empenamento da seção está impedido (torção não uniforme).</summary>
+public enum WarpingRestraint
+{
+    /// <summary>Empenamento livre nas duas pontas: torção uniforme de Saint-Venant (rigidez G·J/L).</summary>
+    None,
+
+    /// <summary>Empenamento impedido só no nó inicial.</summary>
+    Start,
+
+    /// <summary>Empenamento impedido só no nó final.</summary>
+    End,
+
+    /// <summary>Empenamento impedido nas duas pontas.</summary>
+    Both,
+}
+
 /// <summary>
-/// Barra entre dois nós. O eixo local x vai do nó inicial (I) para o final (J);
-/// o eixo local y é o eixo x girado 90° no sentido anti-horário.
+/// Ligação de uma extremidade da barra ao nó, por grau de liberdade local.
+/// Cada valor é a rigidez da ligação: <see cref="Rigid"/> (infinita) transmite o esforço integralmente,
+/// zero libera o esforço (rótula, apoio deslizante) e um valor positivo é uma ligação semirrígida
+/// (força/comprimento para Fx, Fy, Fz; momento/radiano para Mx, My, Mz).
+/// </summary>
+public sealed record EndConnection(
+    double Fx = double.PositiveInfinity,
+    double Fy = double.PositiveInfinity,
+    double Fz = double.PositiveInfinity,
+    double Mx = double.PositiveInfinity,
+    double My = double.PositiveInfinity,
+    double Mz = double.PositiveInfinity)
+{
+    /// <summary>Valor de rigidez de uma ligação que transmite o esforço integralmente.</summary>
+    public const double RigidStiffness = double.PositiveInfinity;
+
+    /// <summary>Extremidade contínua: transmite todos os esforços.</summary>
+    public static EndConnection Rigid { get; } = new();
+
+    /// <summary>Rótula de flexão: libera os dois momentos fletores e mantém a torção.</summary>
+    public static EndConnection Pinned { get; } = new(My: 0, Mz: 0);
+
+    /// <summary>Rigidezes na ordem Fx, Fy, Fz, Mx, My, Mz.</summary>
+    public IReadOnlyList<double> Stiffnesses => new[] { Fx, Fy, Fz, Mx, My, Mz };
+}
+
+/// <summary>
+/// Fatores que multiplicam as rigidezes da barra (1 = sem mudança): consideração aproximada da fissuração do
+/// concreto na análise global (por exemplo, 0,4·E·I nas vigas e 0,8·E·I nos pilares), ligações que só transmitem
+/// parte da rigidez, estudos de sensibilidade. Não mudam o peso nem a massa.
+/// </summary>
+public sealed record StiffnessModifiers(
+    double Axial = 1.0, double BendingY = 1.0, double BendingZ = 1.0, double Torsion = 1.0, double ShearY = 1.0, double ShearZ = 1.0)
+{
+    /// <summary>O mesmo fator nas duas flexões.</summary>
+    public static StiffnessModifiers Bending(double factor) => new(BendingY: factor, BendingZ: factor);
+
+    public IReadOnlyList<double> Values => new[] { Axial, BendingY, BendingZ, Torsion, ShearY, ShearZ };
+}
+
+/// <summary>Contato entre a barra e a base elástica na direção z local.</summary>
+public enum FoundationContact
+{
+    /// <summary>A base age nos dois sentidos (não descola).</summary>
+    Both,
+
+    /// <summary>Base do lado −z: só reage quando a barra se desloca para −z (viga apoiada no solo, com z para cima).</summary>
+    BelowOnly,
+
+    /// <summary>Base do lado +z: só reage quando a barra se desloca para +z.</summary>
+    AboveOnly,
+}
+
+/// <summary>
+/// Base elástica de Winkler ao longo da barra: reação distribuída proporcional ao deslocamento, nos eixos locais
+/// (força por unidade de comprimento, por unidade de deslocamento). Age nos dois sentidos (não desliga à tração).
+/// </summary>
+/// <param name="Ky">Rigidez na direção y local.</param>
+/// <param name="Kz">Rigidez na direção z local (numa viga horizontal, a vertical).</param>
+/// <param name="Kx">Rigidez ao longo do eixo da barra (atrito lateral).</param>
+/// <param name="KyEnd">Rigidez em y na extremidade final; nulo = constante. Com valor, varia linearmente ao longo da barra
+/// (por exemplo, solo com rigidez crescente com a profundidade numa estaca).</param>
+/// <param name="KzEnd">Rigidez em z na extremidade final; nulo = constante.</param>
+/// <param name="KxEnd">Rigidez em x na extremidade final; nulo = constante.</param>
+public sealed record ElasticFoundation(
+    double Ky = 0.0,
+    double Kz = 0.0,
+    double Kx = 0.0,
+    double? KyEnd = null,
+    double? KzEnd = null,
+    double? KxEnd = null)
+{
+    /// <summary>Rigidezes [Kx, Ky, Kz] na posição relativa <paramref name="t"/> (0 = início, 1 = fim da barra).</summary>
+    public double[] At(double t) => new[]
+    {
+        Kx + ((KxEnd ?? Kx) - Kx) * t,
+        Ky + ((KyEnd ?? Ky) - Ky) * t,
+        Kz + ((KzEnd ?? Kz) - Kz) * t,
+    };
+
+    /// <summary>Lado em que a base encosta na barra (só para a rigidez em z local). Padrão: age nos dois sentidos.</summary>
+    public FoundationContact Contact { get; init; } = FoundationContact.Both;
+
+    /// <summary>Verdadeiro quando há alguma rigidez de base.</summary>
+    public bool IsActive => Kx > 0 || Ky > 0 || Kz > 0 || KxEnd > 0 || KyEnd > 0 || KzEnd > 0;
+
+    /// <summary>Verdadeiro quando alguma rigidez é negativa.</summary>
+    public bool HasNegative => Kx < 0 || Ky < 0 || Kz < 0 || KxEnd < 0 || KyEnd < 0 || KzEnd < 0;
+}
+
+/// <summary>
+/// Barra entre dois nós.
+/// <para>
+/// Eixos locais (Logan, seção 5.5): x vai da extremidade inicial (I) para a final (J); y = Z global × x
+/// (horizontal); z = x × y. Para barra vertical (x paralelo ao Z global), y é o Y global.
+/// O ângulo <see cref="RollAngle"/> gira y e z em torno de x (regra da mão direita).
+/// </para>
+/// <para>
+/// Com trechos rígidos (<see cref="OffsetAtStart"/>, <see cref="OffsetAtEnd"/>), a barra deformável vai de
+/// nó I + offset até nó J + offset; comprimento, eixos locais, posições de carga e esforços referem-se a esse trecho.
+/// </para>
 /// </summary>
 public sealed class Member
 {
+    /// <summary>Abaixo deste valor da projeção horizontal do eixo x (unitário), a barra é tratada como vertical.</summary>
+    public const double VerticalTolerance = 1e-9;
+
     public Member(
         int id,
         Node start,
         Node end,
         Section section,
         Material material,
-        MemberBehavior behavior = MemberBehavior.Frame,
-        bool releaseMomentAtStart = false,
-        bool releaseMomentAtEnd = false)
+        MemberBehavior behavior = MemberBehavior.Frame)
     {
         Id = id;
         Start = start;
@@ -32,8 +174,6 @@ public sealed class Member
         Section = section;
         Material = material;
         Behavior = behavior;
-        ReleaseMomentAtStart = releaseMomentAtStart;
-        ReleaseMomentAtEnd = releaseMomentAtEnd;
     }
 
     public int Id { get; }
@@ -43,33 +183,111 @@ public sealed class Member
     public Material Material { get; }
     public MemberBehavior Behavior { get; }
 
-    /// <summary>Rótula (liberação de momento) na extremidade inicial.</summary>
-    public bool ReleaseMomentAtStart { get; }
+    /// <summary>Giro da seção em torno do eixo local x, em radianos.</summary>
+    public double RollAngle { get; init; }
 
-    /// <summary>Rótula (liberação de momento) na extremidade final.</summary>
-    public bool ReleaseMomentAtEnd { get; }
+    /// <summary>Ligação da extremidade inicial ao nó (liberações e ligações semirrígidas).</summary>
+    public EndConnection ConnectionAtStart { get; init; } = EndConnection.Rigid;
 
-    /// <summary>Verdadeiro quando a extremidade inicial não transmite momento.</summary>
-    public bool IsMomentFreeAtStart => Behavior == MemberBehavior.Truss || ReleaseMomentAtStart;
+    /// <summary>Ligação da extremidade final ao nó.</summary>
+    public EndConnection ConnectionAtEnd { get; init; } = EndConnection.Rigid;
 
-    /// <summary>Verdadeiro quando a extremidade final não transmite momento.</summary>
-    public bool IsMomentFreeAtEnd => Behavior == MemberBehavior.Truss || ReleaseMomentAtEnd;
+    /// <summary>Trecho rígido do nó inicial até o começo da barra deformável (componentes globais).</summary>
+    public Vector3 OffsetAtStart { get; init; } = Vector3.Zero;
 
+    /// <summary>Trecho rígido do nó final até o fim da barra deformável (componentes globais).</summary>
+    public Vector3 OffsetAtEnd { get; init; } = Vector3.Zero;
+
+    /// <summary>Extremidades com empenamento impedido. Exige constante de empenamento Cw na seção.</summary>
+    public WarpingRestraint WarpingRestraint { get; init; } = WarpingRestraint.None;
+
+    /// <summary>
+    /// Seção na extremidade final, para barra de seção variável; nulo = barra prismática.
+    /// A área, a constante de torção e as áreas de cisalhamento variam linearmente da seção inicial à final;
+    /// os momentos de inércia seguem <see cref="InertiaVariation"/>.
+    /// </summary>
+    public Section? SectionAtEnd { get; init; }
+
+    /// <summary>Lei de variação dos momentos de inércia quando há <see cref="SectionAtEnd"/>.</summary>
+    public InertiaVariation InertiaVariation { get; init; } = InertiaVariation.Linear;
+
+    /// <summary>Limite de esforço normal: barra só de tração ou só de compressão.</summary>
+    public AxialLimit AxialLimit { get; init; } = AxialLimit.None;
+
+    /// <summary>Fatores de rigidez da barra; nulo = rigidez integral.</summary>
+    public StiffnessModifiers? Modifiers { get; init; }
+
+    /// <summary>Base elástica de Winkler ao longo da barra deformável; nulo = sem base elástica.</summary>
+    public ElasticFoundation? Foundation { get; init; }
+
+    /// <summary>Posição da extremidade inicial da barra deformável (nó + trecho rígido).</summary>
+    public Vector3 StartPoint => new(Start.X + OffsetAtStart.X, Start.Y + OffsetAtStart.Y, Start.Z + OffsetAtStart.Z);
+
+    /// <summary>Posição da extremidade final da barra deformável (nó + trecho rígido).</summary>
+    public Vector3 EndPoint => new(End.X + OffsetAtEnd.X, End.Y + OffsetAtEnd.Y, End.Z + OffsetAtEnd.Z);
+
+    /// <summary>Comprimento da barra deformável.</summary>
     public double Length
     {
         get
         {
-            var dx = End.X - Start.X;
-            var dy = End.Y - Start.Y;
-            return Math.Sqrt(dx * dx + dy * dy);
+            var a = StartPoint;
+            var b = EndPoint;
+            var dx = b.X - a.X;
+            var dy = b.Y - a.Y;
+            var dz = b.Z - a.Z;
+            return Math.Sqrt(dx * dx + dy * dy + dz * dz);
         }
     }
 
-    /// <summary>Cosseno diretor do eixo local x em relação ao X global.</summary>
-    public double Cos => (End.X - Start.X) / Length;
+    /// <summary>
+    /// Matriz de rotação 3×3 (global → local). Cada linha traz os cossenos diretores de um eixo local
+    /// (x, y, z) em relação aos eixos globais.
+    /// </summary>
+    public double[,] LocalAxes()
+    {
+        var a = StartPoint;
+        var b = EndPoint;
+        var length = Length;
+        var l = (b.X - a.X) / length;
+        var m = (b.Y - a.Y) / length;
+        var n = (b.Z - a.Z) / length;
+        var d = Math.Sqrt(l * l + m * m);
 
-    /// <summary>Seno diretor do eixo local x em relação ao X global.</summary>
-    public double Sin => (End.Y - Start.Y) / Length;
+        double[] y, z;
+        if (d < VerticalTolerance)
+        {
+            // Barra vertical: y local = Y global; z = x × y.
+            var sign = n >= 0 ? 1.0 : -1.0;
+            l = 0;
+            m = 0;
+            n = sign;
+            y = new[] { 0.0, 1.0, 0.0 };
+            z = new[] { -sign, 0.0, 0.0 };
+        }
+        else
+        {
+            y = new[] { -m / d, l / d, 0.0 };
+            z = new[] { -l * n / d, -m * n / d, d };
+        }
+
+        if (RollAngle != 0.0)
+        {
+            var c = Math.Cos(RollAngle);
+            var s = Math.Sin(RollAngle);
+            var yr = new[] { c * y[0] + s * z[0], c * y[1] + s * z[1], c * y[2] + s * z[2] };
+            var zr = new[] { -s * y[0] + c * z[0], -s * y[1] + c * z[1], -s * y[2] + c * z[2] };
+            y = yr;
+            z = zr;
+        }
+
+        return new[,]
+        {
+            { l, m, n },
+            { y[0], y[1], y[2] },
+            { z[0], z[1], z[2] },
+        };
+    }
 
     public override string ToString() => $"B{Id} (N{Start.Id} → N{End.Id})";
 }

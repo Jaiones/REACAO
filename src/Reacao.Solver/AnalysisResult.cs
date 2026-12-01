@@ -1,0 +1,755 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Solver;
+
+/// <summary>Resultado de uma análise estática (linear ou de 2ª ordem) para um caso de carga.</summary>
+public sealed class AnalysisResult : IResultState
+{
+    private readonly IReadOnlyDictionary<int, NodeDisplacement> _displacements;
+    private readonly IReadOnlyDictionary<int, SupportReaction> _reactions;
+    private readonly IReadOnlyDictionary<int, MemberEndForces> _endForces;
+    private readonly IReadOnlyDictionary<int, LocalLoadSet> _loads;
+    private readonly IReadOnlyDictionary<int, Resultant> _foundationReactions;
+    private readonly StructuralModel _model;
+
+    internal AnalysisResult(
+        string loadCaseName,
+        IReadOnlyDictionary<int, NodeDisplacement> displacements,
+        IReadOnlyDictionary<int, SupportReaction> reactions,
+        IReadOnlyDictionary<int, MemberEndForces> endForces,
+        IReadOnlyDictionary<int, LocalLoadSet> loads,
+        IReadOnlyDictionary<int, Resultant> foundationReactions,
+        StructuralModel model,
+        EquilibriumCheck equilibrium,
+        IReadOnlyList<string> notes)
+    {
+        LoadCaseName = loadCaseName;
+        _displacements = displacements;
+        _reactions = reactions;
+        _endForces = endForces;
+        _loads = loads;
+        _foundationReactions = foundationReactions;
+        _model = model;
+        Equilibrium = equilibrium;
+        Notes = notes;
+    }
+
+    /// <summary>Cópia do resultado com outra lista de observações.</summary>
+    internal AnalysisResult WithNotes(IReadOnlyList<string> notes, ActiveState? active = null) => new(
+        LoadCaseName, _displacements, _reactions, _endForces, _loads, _foundationReactions, _model, Equilibrium, notes)
+    {
+        Active = active ?? Active,
+        SecondOrder = SecondOrder,
+        NodeForces = NodeForces,
+        ShellNodeForces = ShellNodeForces,
+        ConnectionJumps = ConnectionJumps,
+        ShellResults = ShellResults,
+        SolidResults = SolidResults,
+        SolidNodalResults = SolidNodalResults,
+        SolidNodeForce = SolidNodeForce,
+        ShellNodalResults = ShellNodalResults,
+    };
+
+    internal IReadOnlyDictionary<int, (ShellForces[] AtNodes, double[,] Axes)> ShellNodalResults { get; init; } =
+        new Dictionary<int, (ShellForces[], double[,])>();
+
+    internal IReadOnlyDictionary<int, ShellForces> ShellResults { get; init; } = new Dictionary<int, ShellForces>();
+
+    /// <summary>Estado das partes de um só sentido no equilíbrio deste caso (nulo na análise linear comum).</summary>
+    internal ActiveState? Active { get; init; }
+
+    internal IReadOnlyDictionary<int, SolidStress> SolidResults { get; init; } = new Dictionary<int, SolidStress>();
+
+    /// <summary>Tensões no centro de um sólido (eixos globais).</summary>
+    public SolidStress Solid(int solidId) => SolidResults[solidId];
+
+    internal IReadOnlyDictionary<int, SolidStress[]> SolidNodalResults { get; init; } = new Dictionary<int, SolidStress[]>();
+
+    /// <summary>Forças K·u que os nós exercem sobre um sólido (3 por nó, eixos globais), calculadas quando pedidas.</summary>
+    internal Func<int, double[]>? SolidNodeForce { get; init; }
+
+    /// <summary>Tensões de um sólido num dos seus nós (índice local), em eixos globais.</summary>
+    public SolidStress SolidAtNode(int solidId, int localNode) => SolidNodalResults[solidId][localNode];
+
+    /// <summary>
+    /// Tensões num nó: média dos valores que cada sólido ligado ao nó calcula nele. Com <paramref name="solids"/>,
+    /// só esses elementos entram na média (para não misturar materiais diferentes numa interface).
+    /// </summary>
+    public SolidStress SolidStressAtNode(int nodeId, IEnumerable<SolidElement>? solids = null)
+    {
+        var values = (solids ?? _model.Solids)
+            .SelectMany(s => s.Nodes.Select((n, i) => (n, i, s)).Where(x => x.n.Id == nodeId))
+            .Select(x => SolidNodalResults[x.s.Id][x.i])
+            .ToList();
+        if (values.Count == 0)
+        {
+            throw new ArgumentException($"O nó {nodeId} não pertence a nenhum sólido.", nameof(nodeId));
+        }
+
+        return new SolidStress(
+            0, values.Average(v => v.Sx), values.Average(v => v.Sy), values.Average(v => v.Sz),
+            values.Average(v => v.Sxy), values.Average(v => v.Syz), values.Average(v => v.Szx));
+    }
+
+    /// <summary>Forças que os nós exercem sobre cada casca (globais, 6 por nó).</summary>
+    internal IReadOnlyDictionary<int, double[]> ShellNodeForces { get; init; } = new Dictionary<int, double[]>();
+
+    /// <summary>
+    /// Esforço resultante num corte: soma das forças que passam pelos nós <paramref name="cutNodes"/> para o grupo de
+    /// elementos dado (os que ficam de um lado do corte), em eixos globais, com os momentos em torno de
+    /// <paramref name="about"/> (padrão: o centro dos nós do corte). É a força que o resto da estrutura exerce sobre
+    /// o grupo através do corte — num pilar-parede, com o grupo acima do corte, a normal, os cortantes e os momentos
+    /// da seção. Sai do equilíbrio dos elementos (rigidez × deslocamentos menos as cargas do elemento), de modo que
+    /// fecha com a estática para qualquer malha.
+    /// </summary>
+    public Resultant SectionCut(
+        IEnumerable<Node> cutNodes, IEnumerable<ShellElement> shells, IEnumerable<Member>? members = null, Vector3? about = null)
+    {
+        var cut = cutNodes.ToDictionary(n => n.Id);
+        if (cut.Count == 0)
+        {
+            throw new ArgumentException("O corte precisa de pelo menos um nó.", nameof(cutNodes));
+        }
+
+        var origin = about ?? new Vector3(cut.Values.Average(n => n.X), cut.Values.Average(n => n.Y), cut.Values.Average(n => n.Z));
+        var total = new double[6];
+        void Add(Node node, double[] forces, int offset)
+        {
+            if (!cut.ContainsKey(node.Id))
+            {
+                return;
+            }
+
+            var r = new Vector3(node.X, node.Y, node.Z) - origin;
+            var f = new Vector3(forces[offset], forces[offset + 1], forces[offset + 2]);
+            var m = Vector3.Cross(r, f);
+            total[0] += f.X;
+            total[1] += f.Y;
+            total[2] += f.Z;
+            total[3] += forces[offset + 3] + m.X;
+            total[4] += forces[offset + 4] + m.Y;
+            total[5] += forces[offset + 5] + m.Z;
+        }
+
+        foreach (var shell in shells)
+        {
+            var forces = ShellNodeForces[shell.Id];
+            for (var i = 0; i < shell.Nodes.Count; i++)
+            {
+                Add(shell.Nodes[i], forces, 6 * i);
+            }
+        }
+
+        foreach (var member in members ?? Array.Empty<Member>())
+        {
+            var forces = NodeForces[member.Id];
+            Add(member.Start, forces, 0);
+            Add(member.End, forces, 6);
+        }
+
+        return new Resultant(total[0], total[1], total[2], total[3], total[4], total[5]);
+    }
+
+    /// <summary>Esforços no centro de um elemento de casca, nos eixos locais dele.</summary>
+    public ShellForces Shell(int shellId) => ShellResults[shellId];
+
+    /// <summary>
+    /// Cortante transversal das cascas atravessando um contorno fechado no plano da laje (perímetro de controle da
+    /// punção, ABNT NBR 6118:2023, item 19.5). O contorno é amostrado em trechos de comprimento até
+    /// <paramref name="step"/>; em cada ponto, o cortante é interpolado dentro do elemento que contém o ponto a partir
+    /// dos valores recuperados nos nós (<see cref="ShellAtNode(int)"/>) e projetado na normal do contorno. Devolve a
+    /// força total que atravessa o contorno, com sinal (numa laje sobre pilar, em módulo, é a reação do pilar menos as
+    /// cargas dentro do contorno), o maior valor por unidade de comprimento e o comprimento do contorno. Longe do pilar
+    /// o campo é suave e o resultado depende pouco da malha, ao contrário do cortante junto ao apoio. Os vértices são
+    /// dados em sequência; o último liga ao primeiro. Só quadriláteros entram na busca do elemento.
+    /// </summary>
+    public (double Total, double MaxPerLength, double Length) ShearAcrossPerimeter(
+        IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement>? shells = null)
+    {
+        if (polygon.Count < 3 || step <= 0)
+        {
+            throw new ArgumentException("O contorno precisa de três vértices ou mais e passo positivo.");
+        }
+
+        var recovered = new Dictionary<int, ShellForces>();
+        (double, double) Nodal(Node n)
+        {
+            if (!recovered.TryGetValue(n.Id, out var f))
+            {
+                recovered[n.Id] = f = ShellAtNode(n.Id);
+            }
+
+            return (f.Qx, f.Qy);
+        }
+
+        return PerimeterShear(polygon, step, shells ?? _model.Shells, Nodal);
+    }
+
+    /// <summary>
+    /// Integração do cortante através do contorno (ver <see cref="ShearAcrossPerimeter"/>) com os cortantes nodais
+    /// dados nos eixos comuns (z normal ao elemento, x = projeção do X global, ou do Y, no plano).
+    /// </summary>
+    internal static (double Total, double MaxPerLength, double Length) PerimeterShear(
+        IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement> shells, Func<Node, (double Qx, double Qy)> nodal)
+    {
+        var candidates = shells.Where(e => !e.IsTriangle).Select(e => (Element: e, Axes: e.LocalAxes())).ToList();
+        var centroid = new Vector3(polygon.Average(p => p.X), polygon.Average(p => p.Y), polygon.Average(p => p.Z));
+        double total = 0, max = 0, length = 0;
+        for (var k = 0; k < polygon.Count; k++)
+        {
+            var a = polygon[k];
+            var b = polygon[(k + 1) % polygon.Count];
+            var side = b - a;
+            var sideLength = side.Length;
+            var pieces = Math.Max(1, (int)Math.Ceiling(sideLength / step));
+            for (var i = 0; i < pieces; i++)
+            {
+                var t = (i + 0.5) / pieces;
+                var point = new Vector3(a.X + side.X * t, a.Y + side.Y * t, a.Z + side.Z * t);
+                var found = candidates
+                    .Select(c => (c.Element, c.Axes, Natural: Natural(c.Element, c.Axes, point)))
+                    .OrderBy(c => Math.Max(Math.Abs(c.Natural.Xi), Math.Abs(c.Natural.Eta)))
+                    .First();
+                var axes = found.Axes;
+                var (ex, ey) = CommonAxes(axes.Z);
+                double xi = found.Natural.Xi, eta = found.Natural.Eta, qx = 0, qy = 0;
+                double[] sx = { -1, 1, 1, -1 }, sy = { -1, -1, 1, 1 };
+                for (var j = 0; j < 4; j++)
+                {
+                    var weight = (1 + sx[j] * xi) * (1 + sy[j] * eta) / 4;
+                    var f = nodal(found.Element.Nodes[j]);
+                    qx += weight * f.Qx;
+                    qy += weight * f.Qy;
+                }
+
+                var normal = Vector3.Cross(side, axes.Z).Normalized();
+                if (Vector3.Dot(normal, point - centroid) < 0)
+                {
+                    normal = new Vector3(-normal.X, -normal.Y, -normal.Z);
+                }
+
+                var flow = qx * Vector3.Dot(ex, normal) + qy * Vector3.Dot(ey, normal);
+                var piece = sideLength / pieces;
+                total += flow * piece;
+                max = Math.Max(max, Math.Abs(flow));
+                length += piece;
+            }
+        }
+
+        return (total, max, length);
+    }
+
+    /// <summary>Eixos comuns dos valores nodais de casca: z normal, x = projeção do X global (ou do Y) no plano.</summary>
+    internal static (Vector3 X, Vector3 Y) CommonAxes(Vector3 z)
+    {
+        var gx = Math.Abs(z.X) < 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var ex = (gx - z * Vector3.Dot(gx, z)).Normalized();
+        return (ex, Vector3.Cross(z, ex));
+    }
+
+    /// <summary>Coordenadas naturais (ξ, η) do ponto projetado no plano do quadrilátero (Newton na interpolação bilinear).</summary>
+    private static (double Xi, double Eta) Natural(ShellElement e, (Vector3 X, Vector3 Y, Vector3 Z, Vector3 Center) axes, Vector3 point)
+    {
+        var px = new double[4];
+        var py = new double[4];
+        for (var j = 0; j < 4; j++)
+        {
+            var d = new Vector3(e.Nodes[j].X, e.Nodes[j].Y, e.Nodes[j].Z) - axes.Center;
+            px[j] = Vector3.Dot(d, axes.X);
+            py[j] = Vector3.Dot(d, axes.Y);
+        }
+
+        var r = point - axes.Center;
+        double tx = Vector3.Dot(r, axes.X), ty = Vector3.Dot(r, axes.Y), xi = 0, eta = 0;
+        double[] sx = { -1, 1, 1, -1 }, sy = { -1, -1, 1, 1 };
+        for (var it = 0; it < 20; it++)
+        {
+            double fx = -tx, fy = -ty, a11 = 0, a12 = 0, a21 = 0, a22 = 0;
+            for (var j = 0; j < 4; j++)
+            {
+                var n = (1 + sx[j] * xi) * (1 + sy[j] * eta) / 4;
+                fx += n * px[j];
+                fy += n * py[j];
+                a11 += sx[j] * (1 + sy[j] * eta) / 4 * px[j];
+                a12 += sy[j] * (1 + sx[j] * xi) / 4 * px[j];
+                a21 += sx[j] * (1 + sy[j] * eta) / 4 * py[j];
+                a22 += sy[j] * (1 + sx[j] * xi) / 4 * py[j];
+            }
+
+            var det = a11 * a22 - a12 * a21;
+            var dxi = (a22 * fx - a12 * fy) / det;
+            var deta = (a11 * fy - a21 * fx) / det;
+            xi -= dxi;
+            eta -= deta;
+            if (Math.Abs(dxi) + Math.Abs(deta) < 1e-12)
+            {
+                break;
+            }
+        }
+
+        return (xi, eta);
+    }
+
+    /// <summary>Tensões no centro de um elemento de casca (faces de cima e de baixo e plano médio), nos eixos locais dele.</summary>
+    public ShellStresses ShellStress(int shellId) => ShellStresses.From(ShellResults[shellId], _model.GetShell(shellId).Thickness);
+
+    /// <summary>
+    /// Tensões de casca num nó, a partir dos esforços recuperados por <see cref="ShellAtNode(int)"/> (mesmo sistema de
+    /// eixos). A espessura é a média dos elementos que chegam ao nó.
+    /// </summary>
+    public ShellStresses ShellStressAtNode(int nodeId)
+    {
+        var thickness = _model.Shells.Where(s => s.Nodes.Any(n => n.Id == nodeId)).Average(s => s.Thickness);
+        return ShellStresses.From(ShellAtNode(nodeId), thickness);
+    }
+
+    /// <summary>
+    /// Esforços de casca num nó pela média dos valores que cada elemento ligado a ele calcula no próprio nó (a
+    /// "tensão média na junta" dos programas comerciais), no mesmo sistema de eixos de <see cref="ShellAtNode(int)"/>.
+    /// Não suaviza: é a opção indicada em bordas livres, furos, cantos reentrantes e sob cargas concentradas, onde a
+    /// recuperação por trechos alisa o pico. Com <paramref name="shells"/>, só esses elementos entram na média.
+    /// </summary>
+    public ShellForces ShellAverageAtNode(int nodeId, IEnumerable<ShellElement>? shells = null)
+    {
+        var ring = (shells ?? _model.Shells).Where(s => s.Nodes.Any(n => n.Id == nodeId)).ToList();
+        if (ring.Count == 0)
+        {
+            throw new ArgumentException($"O nó {nodeId} não pertence a nenhuma casca.", nameof(nodeId));
+        }
+
+        var normal = Vector3.Zero;
+        foreach (var shell in ring)
+        {
+            normal += shell.LocalAxes().Z;
+        }
+
+        var z = normal.Normalized();
+        var reference = Math.Abs(z.X) < 0.99 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var x = (reference - z * Vector3.Dot(reference, z)).Normalized();
+        var basis = new[] { x, Vector3.Cross(z, x) };
+        var sum = new double[8];
+        foreach (var shell in ring)
+        {
+            var (ex, ey, _, _) = shell.LocalAxes();
+            var local = new[] { ex, ey };
+            var f = ShellNodalResults[shell.Id].AtNodes[shell.Nodes.ToList().FindIndex(n => n.Id == nodeId)];
+            double[,] n2 = { { f.Nx, f.Nxy }, { f.Nxy, f.Ny } };
+            double[,] m2 = { { f.Mx, f.Mxy }, { f.Mxy, f.My } };
+            double Rotate(double[,] tensor, int a, int b)
+            {
+                var value = 0.0;
+                for (var i = 0; i < 2; i++)
+                {
+                    for (var j = 0; j < 2; j++)
+                    {
+                        value += Vector3.Dot(basis[a], local[i]) * tensor[i, j] * Vector3.Dot(basis[b], local[j]);
+                    }
+                }
+
+                return value;
+            }
+
+            double RotateVector(int a) => Vector3.Dot(basis[a], local[0]) * f.Qx + Vector3.Dot(basis[a], local[1]) * f.Qy;
+            var values = new[]
+            {
+                Rotate(n2, 0, 0), Rotate(n2, 1, 1), Rotate(n2, 0, 1), Rotate(m2, 0, 0), Rotate(m2, 1, 1), Rotate(m2, 0, 1),
+                RotateVector(0), RotateVector(1),
+            };
+            for (var c = 0; c < 8; c++)
+            {
+                sum[c] += values[c] / ring.Count;
+            }
+        }
+
+        return new ShellForces(0, sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], sum[6], sum[7]);
+    }
+
+    /// <summary>Esforços de um elemento de casca num dos seus nós (índice local 0 a 3), nos eixos locais do elemento.</summary>
+    public ShellForces ShellAtNode(int shellId, int localNode) => ShellNodalResults[shellId].AtNodes[localNode];
+
+    /// <summary>
+    /// Esforços de casca num nó, recuperados dos valores nos centros dos elementos vizinhos (onde o elemento bilinear
+    /// é mais preciso): ajuste linear por mínimos quadrados sobre os elementos que chegam ao nó e os vizinhos deles,
+    /// avaliado no nó (recuperação por trechos de Zienkiewicz e Zhu, 1992). Os tensores são levados a um sistema
+    /// comum: z é a média das normais dos elementos do nó e x é a projeção do eixo X global no plano tangente (ou
+    /// do eixo Y global, quando a normal é paralela a X). Elementos em outro plano (dobras) ficam fora do ajuste.
+    /// </summary>
+    public ShellForces ShellAtNode(int nodeId)
+    {
+        var node = _model.GetNode(nodeId);
+        var ring = _model.Shells.Where(s => s.Nodes.Any(n => n.Id == nodeId)).ToList();
+        if (ring.Count == 0)
+        {
+            throw new ArgumentException($"O nó {nodeId} não pertence a nenhuma casca.", nameof(nodeId));
+        }
+
+        var normal = Vector3.Zero;
+        foreach (var shell in ring)
+        {
+            normal += shell.LocalAxes().Z;
+        }
+
+        var z = normal.Normalized();
+        var reference = Math.Abs(z.X) < 0.99 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var x = (reference - z * Vector3.Dot(reference, z)).Normalized();
+        var y = Vector3.Cross(z, x);
+        var basis = new[] { x, y };
+
+        // Conjunto de elementos por anéis em volta do nó (1 = os que chegam ao nó), sem os de outro plano.
+        List<ShellElement> Patch(int rings)
+        {
+            var current = ring;
+            for (var level = 1; level < rings; level++)
+            {
+                var ids = current.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+                current = _model.Shells
+                    .Where(s => s.Nodes.Any(n => ids.Contains(n.Id)) && Vector3.Dot(s.LocalAxes().Z, z) > 0.9)
+                    .ToList();
+            }
+
+            return current;
+        }
+
+        List<(double S, double T, double[] Values, bool Own)> Sample(List<ShellElement> patch)
+        {
+        // Valores no centro de cada elemento do conjunto, no sistema do nó, e posição do centro no plano tangente.
+            var samples = new List<(double S, double T, double[] Values, bool Own)>();
+        foreach (var shell in patch)
+        {
+            var (ex, ey, _, center) = shell.LocalAxes();
+            var f = ShellResults[shell.Id];
+            var local = new[] { ex, ey };
+            double[,] n2 = { { f.Nx, f.Nxy }, { f.Nxy, f.Ny } };
+            double[,] m2 = { { f.Mx, f.Mxy }, { f.Mxy, f.My } };
+            double[] q2 = { f.Qx, f.Qy };
+            double Rotate(double[,] tensor, int a, int b)
+            {
+                var sum = 0.0;
+                for (var i = 0; i < 2; i++)
+                {
+                    for (var j = 0; j < 2; j++)
+                    {
+                        sum += Vector3.Dot(basis[a], local[i]) * tensor[i, j] * Vector3.Dot(basis[b], local[j]);
+                    }
+                }
+
+                return sum;
+            }
+
+            double RotateVector(int a) => Vector3.Dot(basis[a], local[0]) * q2[0] + Vector3.Dot(basis[a], local[1]) * q2[1];
+            var offset = center - new Vector3(node.X, node.Y, node.Z);
+            samples.Add((
+                Vector3.Dot(offset, x),
+                Vector3.Dot(offset, y),
+                new[]
+                {
+                    Rotate(n2, 0, 0), Rotate(n2, 1, 1), Rotate(n2, 0, 1),
+                    Rotate(m2, 0, 0), Rotate(m2, 1, 1), Rotate(m2, 0, 1), RotateVector(0), RotateVector(1),
+                },
+                ring.Contains(shell)));
+        }
+
+            return samples;
+        }
+
+        // Ajuste por mínimos quadrados, do 2º grau quando há pelo menos seis centros (v = a + b·s + c·t + d·s² +
+        // e·s·t + f·t²) e linear quando há pelo menos três; no nó (s = t = 0) o valor é a.
+        // Tentativas: 2º grau com dois anéis (nó interno), 2º grau com três anéis (nó de borda) e linear com dois.
+        var result = new double[8];
+        var fitted = false;
+        var samples = Sample(Patch(2));
+        foreach (var (terms, rings) in new[] { (6, 2), (6, 3), (3, 2) })
+        {
+            if (fitted)
+            {
+                break;
+            }
+
+            samples = Sample(Patch(rings));
+            if (samples.Count < terms)
+            {
+                continue;
+            }
+
+            double[] Row(double sCoord, double tCoord) =>
+                new[] { 1, sCoord, tCoord, sCoord * sCoord, sCoord * tCoord, tCoord * tCoord }.Take(terms).ToArray();
+            var normalMatrix = new double[terms, terms];
+            foreach (var (sCoord, tCoord, _, _) in samples)
+            {
+                var row = Row(sCoord, tCoord);
+                for (var i = 0; i < terms; i++)
+                {
+                    for (var j = 0; j < terms; j++)
+                    {
+                        normalMatrix[i, j] += row[i] * row[j];
+                    }
+                }
+            }
+
+            try
+            {
+                for (var c = 0; c < 8; c++)
+                {
+                    var rhs = new double[terms];
+                    foreach (var (sCoord, tCoord, values, _) in samples)
+                    {
+                        var row = Row(sCoord, tCoord);
+                        for (var i = 0; i < terms; i++)
+                        {
+                            rhs[i] += row[i] * values[c];
+                        }
+                    }
+
+                    result[c] = Linear.DenseLu.Solve(normalMatrix, rhs)[0];
+                }
+
+                fitted = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // Centros alinhados ou insuficientes para este grau: tenta o seguinte.
+            }
+        }
+
+        if (!fitted)
+        {
+            var own = samples.Where(sample => sample.Own).ToList();
+            for (var c = 0; c < 8; c++)
+            {
+                result[c] = own.Average(sample => sample.Values[c]);
+            }
+        }
+
+        return new ShellForces(0, result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7]);
+    }
+
+    /// <summary>Forças que os nós exercem sobre cada barra (12 valores, eixos globais, aplicadas nos nós).</summary>
+    internal IReadOnlyDictionary<int, double[]> NodeForces { get; init; } = new Dictionary<int, double[]>();
+
+    /// <summary>Deslocamento relativo nas ligações (lado da barra menos lado do nó), em eixos locais, por barra.</summary>
+    internal IReadOnlyDictionary<int, double[]> ConnectionJumps { get; init; } = new Dictionary<int, double[]>();
+
+    /// <summary>
+    /// Análise de 2ª ordem: esforço normal usado na rigidez geométrica e deslocamentos locais das extremidades de
+    /// cada barra, para incluir o momento N·δ nos esforços ao longo da barra.
+    /// </summary>
+    internal IReadOnlyDictionary<int, (double Axial, double[] Ends)>? SecondOrder { get; init; }
+
+    public string LoadCaseName { get; }
+
+    /// <summary>Conferência Σ cargas + Σ reações = 0 (forças e momentos em torno da origem).</summary>
+    public EquilibriumCheck Equilibrium { get; }
+
+    /// <summary>Avisos do modelo e observações do cálculo.</summary>
+    public IReadOnlyList<string> Notes { get; }
+
+    public IEnumerable<NodeDisplacement> Displacements => _displacements.Values;
+    public IEnumerable<SupportReaction> Reactions => _reactions.Values;
+    public IEnumerable<MemberEndForces> EndForces => _endForces.Values;
+
+    public NodeDisplacement Displacement(int nodeId) => _displacements[nodeId];
+
+    internal StructuralModel Model => _model;
+
+    /// <summary>
+    /// Deslocamento (eixos globais) do ponto do eixo da barra a uma distância <paramref name="x"/> da extremidade
+    /// inicial: os deslocamentos dos nós mais a integração das curvaturas, do alongamento e das distorções ao longo
+    /// da barra (linha elástica, com as cargas aplicadas no vão).
+    /// </summary>
+    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    {
+        var m = _model.GetMember(memberId);
+        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t));
+    }
+
+    public SupportReaction Reaction(int nodeId) => _reactions[nodeId];
+
+    /// <summary>
+    /// Reação por unidade de comprimento ao longo de uma linha de nós apoiados (borda de laje sobre parede ou viga
+    /// rígida): a reação de cada nó dividida pelo seu comprimento de influência, que é a metade da distância a cada
+    /// vizinho da linha. Os nós são dados em sequência; todos precisam ter apoio.
+    /// </summary>
+    public IReadOnlyList<(int NodeId, double Fx, double Fy, double Fz)> LineReactions(IReadOnlyList<Node> line)
+    {
+        if (line.Count < 2)
+        {
+            throw new ArgumentException("A linha de apoio precisa de pelo menos dois nós.", nameof(line));
+        }
+
+        static double Distance(Node a, Node b) =>
+            Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
+
+        var result = new List<(int, double, double, double)>();
+        for (var i = 0; i < line.Count; i++)
+        {
+            var tributary = (i > 0 ? Distance(line[i - 1], line[i]) / 2 : 0.0) + (i + 1 < line.Count ? Distance(line[i], line[i + 1]) / 2 : 0.0);
+            if (!_reactions.TryGetValue(line[i].Id, out var r))
+            {
+                throw new ArgumentException($"O nó {line[i].Id} da linha não tem apoio.", nameof(line));
+            }
+
+            result.Add((line[i].Id, r.Fx / tributary, r.Fy / tributary, r.Fz / tributary));
+        }
+
+        return result;
+    }
+
+    public MemberEndForces MemberEnd(int memberId) => _endForces[memberId];
+
+    /// <summary>
+    /// Resultante da reação da base elástica sobre a barra (eixos globais, momentos em torno da origem).
+    /// Nula para barras sem base elástica. Já está incluída nas reações da conferência de equilíbrio.
+    /// </summary>
+    public Resultant FoundationReaction(int memberId) =>
+        _foundationReactions.TryGetValue(memberId, out var r) ? r : new Resultant(0, 0, 0, 0, 0, 0);
+
+    /// <summary>
+    /// Esforços internos a uma distância <paramref name="x"/> da extremidade inicial da barra
+    /// (convenção em <see cref="InternalForces"/>), pelo equilíbrio do trecho entre a extremidade inicial e a seção.
+    /// Numa seção com carga ou momento concentrado, devolve o valor imediatamente antes da carga.
+    /// Em barra sobre base elástica, a reação da base entra como carga distribuída, linear entre 33 pontos da barra.
+    /// </summary>
+    public InternalForces InternalForcesAt(int memberId, double x)
+    {
+        var m = _model.GetMember(memberId);
+        if (x < 0 || x > m.Length * (1 + 1e-12))
+        {
+            throw new ArgumentOutOfRangeException(nameof(x), "A seção precisa estar dentro da barra.");
+        }
+
+        var e = _endForces[memberId];
+        var b = _loads.TryGetValue(memberId, out var loads) ? loads.Before(x) : new double[6];
+
+        // Resultante de tudo que atua à esquerda da seção, com momentos em relação à seção:
+        // (−x, 0, 0) × F_I = (0, x·Fz, −x·Fy).
+        var fx = e.FxI + b[0];
+        var fy = e.FyI + b[1];
+        var fz = e.FzI + b[2];
+        var mx = e.MxI + b[3];
+        var my = e.MyI + x * e.FzI + b[4];
+        var mz = e.MzI - x * e.FyI + b[5];
+        if (SecondOrder is not null && SecondOrder.TryGetValue(memberId, out var second))
+        {
+            // 2ª ordem: o esforço normal ganha braço com o deslocamento transversal da seção em relação à
+            // extremidade inicial. A deformada entre as extremidades é a cúbica das funções de forma.
+            var (dv, dw) = Deflection(second.Ends, m.Length, x);
+            my += second.Axial * dw;
+            mz -= second.Axial * dv;
+        }
+
+        return new InternalForces(x, -fx, fy, fz, -mx, my, -mz);
+    }
+
+    /// <summary>
+    /// Maior e menor valor de cada esforço ao longo da barra, com a seção onde ocorrem. Procura nas seções de carga
+    /// concentrada (antes e depois), nas extremidades e, entre elas, numa malha fina refinada por interpolação
+    /// parabólica (o momento sob carga distribuída linear é um polinômio de 3º grau em cada trecho).
+    /// </summary>
+    public (InternalForces Max, InternalForces Min, IReadOnlyDictionary<string, (double X, double Value)> MaxAt,
+        IReadOnlyDictionary<string, (double X, double Value)> MinAt) Extremes(int memberId, int divisions = 200)
+    {
+        var length = _model.GetMember(memberId).Length;
+        var stations = new SortedSet<double>();
+        for (var i = 0; i <= divisions; i++)
+        {
+            stations.Add(length * i / divisions);
+        }
+
+        if (_loads.TryGetValue(memberId, out var loads))
+        {
+            foreach (var b in loads.Breakpoints)
+            {
+                if (b > 0 && b < length)
+                {
+                    stations.Add(b);
+                    stations.Add(Math.Min(length, b + 1e-9 * length));
+                }
+            }
+        }
+
+        var xs = stations.ToArray();
+        var samples = xs.Select(x => InternalForcesAt(memberId, x)).ToArray();
+        string[] names = { "N", "Vy", "Vz", "T", "My", "Mz" };
+        Func<InternalForces, double>[] pick = { f => f.N, f => f.Vy, f => f.Vz, f => f.T, f => f.My, f => f.Mz };
+        var maxAt = new Dictionary<string, (double, double)>();
+        var minAt = new Dictionary<string, (double, double)>();
+        for (var c = 0; c < 6; c++)
+        {
+            var best = (X: xs[0], Value: pick[c](samples[0]));
+            var worst = best;
+            for (var i = 0; i < xs.Length; i++)
+            {
+                var v = pick[c](samples[i]);
+                if (v > best.Value) best = (xs[i], v);
+                if (v < worst.Value) worst = (xs[i], v);
+                if (i == 0 || i == xs.Length - 1)
+                {
+                    continue;
+                }
+
+                // Vértice da parábola pelos três pontos vizinhos.
+                double x0 = xs[i - 1], x1 = xs[i], x2 = xs[i + 1];
+                double y0 = pick[c](samples[i - 1]), y2 = pick[c](samples[i + 1]);
+                var denominator = (x0 - x1) * (x0 - x2) * (x1 - x2);
+                if (denominator == 0)
+                {
+                    continue;
+                }
+
+                var a = (x2 * (v - y0) + x1 * (y0 - y2) + x0 * (y2 - v)) / denominator;
+                var b = (x2 * x2 * (y0 - v) + x1 * x1 * (y2 - y0) + x0 * x0 * (v - y2)) / denominator;
+                if (a == 0)
+                {
+                    continue;
+                }
+
+                var vertex = -b / (2 * a);
+                if (vertex > x0 && vertex < x2)
+                {
+                    var value = pick[c](InternalForcesAt(memberId, vertex));
+                    if (value > best.Value) best = (vertex, value);
+                    if (value < worst.Value) worst = (vertex, value);
+                }
+            }
+
+            maxAt[names[c]] = best;
+            minAt[names[c]] = worst;
+        }
+
+        InternalForces Pack(Dictionary<string, (double X, double Value)> d) => new(
+            double.NaN, d["N"].Value, d["Vy"].Value, d["Vz"].Value, d["T"].Value, d["My"].Value, d["Mz"].Value);
+        return (Pack(maxAt), Pack(minAt), maxAt, minAt);
+    }
+
+    /// <summary>
+    /// Deslocamentos transversais locais da seção em relação à extremidade inicial (interpolação cúbica de Hermite
+    /// com v′ = θz e w′ = −θy).
+    /// </summary>
+    private static (double V, double W) Deflection(double[] d, double length, double x)
+    {
+        var t = x / length;
+        var h2 = length * (t - 2 * t * t + t * t * t);
+        var h3 = 3 * t * t - 2 * t * t * t;
+        var h4 = length * (t * t * t - t * t);
+        var v = h2 * d[5] + h3 * (d[7] - d[1]) + h4 * d[11];
+        var w = -h2 * d[4] + h3 * (d[8] - d[2]) - h4 * d[10];
+        return (v, w);
+    }
+
+    /// <summary>Diagrama com <paramref name="divisions"/> + 1 seções igualmente espaçadas.</summary>
+    public IReadOnlyList<InternalForces> Diagram(int memberId, int divisions = 20)
+    {
+        var length = _model.GetMember(memberId).Length;
+        return Enumerable.Range(0, divisions + 1)
+            .Select(i => InternalForcesAt(memberId, length * i / divisions))
+            .ToList();
+    }
+}
+
+/// <summary>
+/// Estado das partes de um só sentido num caso equilibrado: barras desligadas (só tração ou só compressão), trechos
+/// de barra em contato com a base e cascas descoladas da base. Serve para as análises que linearizam em torno desse
+/// estado (2ª ordem, vibração, flambagem).
+/// </summary>
+internal sealed record ActiveState(
+    IReadOnlySet<int> Inactive, IReadOnlyDictionary<int, bool[]>? FoundationContact, IReadOnlySet<int> LiftedShells);

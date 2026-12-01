@@ -1,0 +1,826 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Core.Meshing;
+
+/// <summary>Propriedades comuns aos elementos de casca gerados para um painel (laje, parede, radier).</summary>
+public sealed record PanelProperties(double Thickness, Material Material)
+{
+    public bool ThinPlate { get; init; }
+    public double? BendingThickness { get; init; }
+    public ShellModifiers? Modifiers { get; init; }
+    public double FoundationModulus { get; init; }
+    public FoundationContact FoundationContact { get; init; } = FoundationContact.Both;
+    public OrthotropicMaterial? Orthotropy { get; init; }
+    public Vector3? MaterialDirection { get; init; }
+}
+
+/// <summary>
+/// Malha de um painel: <see cref="Grid"/> traz os nós por linha e coluna (i ao longo do lado 1–2, j ao longo do
+/// lado 1–4; nulo onde uma abertura retirou todos os elementos vizinhos) e <see cref="Shells"/> os elementos criados.
+/// </summary>
+public sealed record PanelMesh(Node?[,] Grid, IReadOnlyList<ShellElement> Shells)
+{
+    /// <summary>Nós da malha, sem os vazios das aberturas.</summary>
+    public IEnumerable<Node> Nodes => Grid.Cast<Node?>().Where(n => n is not null).Select(n => n!);
+
+    /// <summary>Nós de um dos quatro lados do painel: 0 = lado 1–2, 1 = lado 2–3, 2 = lado 4–3, 3 = lado 1–4.</summary>
+    public IReadOnlyList<Node> Edge(int edge)
+    {
+        var ni = Grid.GetLength(0);
+        var nj = Grid.GetLength(1);
+        var nodes = edge switch
+        {
+            0 => Enumerable.Range(0, ni).Select(i => Grid[i, 0]),
+            1 => Enumerable.Range(0, nj).Select(j => Grid[ni - 1, j]),
+            2 => Enumerable.Range(0, ni).Select(i => Grid[i, nj - 1]),
+            3 => Enumerable.Range(0, nj).Select(j => Grid[0, j]),
+            _ => throw new ArgumentOutOfRangeException(nameof(edge), "O lado vai de 0 a 3."),
+        };
+        return nodes.Where(n => n is not null).Select(n => n!).ToList();
+    }
+}
+
+/// <summary>Malha de triângulos de um painel de contorno qualquer.</summary>
+/// <param name="Nodes">Todos os nós da malha.</param>
+/// <param name="Shells">Elementos criados.</param>
+/// <param name="BoundaryNodes">Nós sobre o contorno e sobre as aberturas, na ordem em que foram percorridos.</param>
+public sealed record PolygonMesh(IReadOnlyList<Node> Nodes, IReadOnlyList<ShellElement> Shells, IReadOnlyList<Node> BoundaryNodes);
+
+/// <summary>
+/// Geração automática de malha de cascas para painéis de quatro lados retos e divisão das barras nos nós da malha,
+/// para que lajes, paredes e vigas fiquem ligadas nó a nó.
+/// </summary>
+public static class PanelMesher
+{
+    /// <summary>
+    /// Malha regular (mapeada) de um painel de quatro cantos, dados em sequência ao redor do painel. Os nós que
+    /// coincidem com nós já existentes no modelo (dentro de <paramref name="tolerance"/>) são reaproveitados: é assim
+    /// que painéis vizinhos, pilares e vigas ficam ligados.
+    /// </summary>
+    /// <param name="divisions12">Número de elementos ao longo dos lados 1–2 e 4–3.</param>
+    /// <param name="divisions14">Número de elementos ao longo dos lados 1–4 e 2–3.</param>
+    /// <param name="isOpening">Devolve verdadeiro para o centro de um elemento que cai numa abertura (não é criado).</param>
+    public static PanelMesh Quadrilateral(
+        StructuralModel model,
+        Vector3 corner1,
+        Vector3 corner2,
+        Vector3 corner3,
+        Vector3 corner4,
+        int divisions12,
+        int divisions14,
+        PanelProperties properties,
+        Func<Vector3, bool>? isOpening = null,
+        double tolerance = 1e-6)
+    {
+        if (divisions12 < 1 || divisions14 < 1)
+        {
+            throw new ArgumentException("O painel precisa de pelo menos um elemento em cada direção.");
+        }
+
+        Vector3 Point(double r, double s) =>
+            corner1 * ((1 - r) * (1 - s)) + corner2 * (r * (1 - s)) + corner3 * (r * s) + corner4 * ((1 - r) * s);
+
+        var keep = new bool[divisions12, divisions14];
+        for (var i = 0; i < divisions12; i++)
+        {
+            for (var j = 0; j < divisions14; j++)
+            {
+                keep[i, j] = isOpening is null || !isOpening(Point((i + 0.5) / divisions12, (j + 0.5) / divisions14));
+            }
+        }
+
+        return Build(
+            model, divisions12, divisions14, (i, j) => Point((double)i / divisions12, (double)j / divisions14), keep, properties, tolerance);
+    }
+
+    /// <summary>Cria os nós (reaproveitando os existentes) e os elementos de uma grade, sem as células retiradas.</summary>
+    private static PanelMesh Build(
+        StructuralModel model, int ni, int nj, Func<int, int, Vector3> point, bool[,] keep, PanelProperties properties, double tolerance)
+    {
+        var locator = new NodeLocator(model, tolerance);
+        var nextNode = model.Nodes.Count == 0 ? 1 : model.Nodes.Max(n => n.Id) + 1;
+        var grid = new Node?[ni + 1, nj + 1];
+        for (var i = 0; i <= ni; i++)
+        {
+            for (var j = 0; j <= nj; j++)
+            {
+                var used = false;
+                for (var a = Math.Max(0, i - 1); a <= Math.Min(ni - 1, i) && !used; a++)
+                {
+                    for (var b = Math.Max(0, j - 1); b <= Math.Min(nj - 1, j) && !used; b++)
+                    {
+                        used = keep[a, b];
+                    }
+                }
+
+                if (!used)
+                {
+                    continue;
+                }
+
+                var p = point(i, j);
+                var node = locator.Find(p);
+                if (node is null)
+                {
+                    node = model.AddNode(nextNode++, p.X, p.Y, p.Z);
+                    locator.Add(node);
+                }
+
+                grid[i, j] = node;
+            }
+        }
+
+        var nextShell = model.Shells.Count == 0 ? 1 : model.Shells.Max(s => s.Id) + 1;
+        var shells = new List<ShellElement>();
+        for (var j = 0; j < nj; j++)
+        {
+            for (var i = 0; i < ni; i++)
+            {
+                if (!keep[i, j])
+                {
+                    continue;
+                }
+
+                var shell = new ShellElement(
+                    nextShell++, grid[i, j]!, grid[i + 1, j]!, grid[i + 1, j + 1]!, grid[i, j + 1]!, properties.Thickness, properties.Material)
+                {
+                    ThinPlate = properties.ThinPlate,
+                    BendingThickness = properties.BendingThickness,
+                    Modifiers = properties.Modifiers,
+                    FoundationModulus = properties.FoundationModulus,
+                    FoundationContact = properties.FoundationContact,
+                    Orthotropy = properties.Orthotropy,
+                    MaterialDirection = properties.MaterialDirection,
+                };
+                shells.Add(model.AddShell(shell));
+            }
+        }
+
+        return new PanelMesh(grid, shells);
+    }
+
+    /// <summary>
+    /// Malha de um painel plano de contorno ortogonal (em L, T, U, com reentrâncias) e aberturas retangulares: todos
+    /// os lados do contorno e das aberturas precisam ser paralelos ou perpendiculares ao primeiro lado. As linhas da
+    /// malha passam por todos os vértices e nenhum elemento passa de <paramref name="maxSize"/>, de modo que o
+    /// contorno é representado exatamente. Contornos com lados inclinados ou curvos ainda não são malhados aqui:
+    /// divida-os em painéis de quatro lados (<see cref="Quadrilateral"/>), que se ligam pelos nós comuns.
+    /// </summary>
+    /// <param name="outline">Vértices do contorno, em sequência (o sentido define a normal dos elementos).</param>
+    /// <param name="openings">Vértices de cada abertura, em sequência.</param>
+    /// <param name="through">Pontos por onde a malha precisa passar (pilares, pontas de paredes e de vigas, cargas):
+    /// viram nós, e as linhas da malha por eles servem de lados para cargas em linha e para dividir as barras.</param>
+    public static PanelMesh Rectilinear(
+        StructuralModel model,
+        IReadOnlyList<Vector3> outline,
+        double maxSize,
+        PanelProperties properties,
+        IReadOnlyList<IReadOnlyList<Vector3>>? openings = null,
+        IReadOnlyList<Vector3>? through = null,
+        double tolerance = 1e-6)
+    {
+        if (outline.Count < 4)
+        {
+            throw new ArgumentException("O contorno ortogonal precisa de pelo menos quatro vértices.", nameof(outline));
+        }
+
+        if (maxSize <= 0)
+        {
+            throw new ArgumentException("O tamanho máximo do elemento precisa ser positivo.", nameof(maxSize));
+        }
+
+        // Normal pelo método de Newell (vale para contorno não convexo) e eixos do painel.
+        var normal = Vector3.Zero;
+        for (var i = 0; i < outline.Count; i++)
+        {
+            normal += Vector3.Cross(outline[i], outline[(i + 1) % outline.Count]);
+        }
+
+        normal = normal.Normalized();
+        var origin = outline[0];
+        var u = (outline[1] - origin).Normalized();
+        var v = Vector3.Cross(normal, u);
+
+        List<(double U, double V)> Project(IReadOnlyList<Vector3> polygon, string what)
+        {
+            var result = new List<(double, double)>();
+            foreach (var p in polygon)
+            {
+                var d = p - origin;
+                if (Math.Abs(Vector3.Dot(d, normal)) > tolerance)
+                {
+                    throw new ArgumentException($"{what}: os vértices precisam estar no mesmo plano.");
+                }
+
+                result.Add((Vector3.Dot(d, u), Vector3.Dot(d, v)));
+            }
+
+            for (var i = 0; i < result.Count; i++)
+            {
+                var (u0, v0) = result[i];
+                var (u1, v1) = result[(i + 1) % result.Count];
+                if (Math.Abs(u1 - u0) > tolerance && Math.Abs(v1 - v0) > tolerance)
+                {
+                    throw new NotSupportedException(
+                        $"{what}: há um lado inclinado. Esta malha só aceita contornos ortogonais; divida o painel em quadriláteros.");
+                }
+            }
+
+            return result;
+        }
+
+        var boundary = Project(outline, "Contorno");
+        var holes = (openings ?? Array.Empty<IReadOnlyList<Vector3>>()).Select(h => Project(h, "Abertura")).ToList();
+        var extra = (through ?? Array.Empty<Vector3>())
+            .Select(p => (U: Vector3.Dot(p - origin, u), V: Vector3.Dot(p - origin, v)))
+            .ToList();
+
+        List<double> Stations(Func<(double U, double V), double> pick)
+        {
+            var breaks = boundary.Concat(holes.SelectMany(h => h)).Concat(extra).Select(pick).OrderBy(x => x).ToList();
+            var unique = new List<double>();
+            foreach (var x in breaks)
+            {
+                if (unique.Count == 0 || x - unique[^1] > tolerance)
+                {
+                    unique.Add(x);
+                }
+            }
+
+            var stations = new List<double> { unique[0] };
+            for (var i = 0; i + 1 < unique.Count; i++)
+            {
+                var parts = Math.Max(1, (int)Math.Ceiling((unique[i + 1] - unique[i]) / maxSize - 1e-9));
+                for (var k = 1; k <= parts; k++)
+                {
+                    stations.Add(unique[i] + (unique[i + 1] - unique[i]) * k / parts);
+                }
+            }
+
+            return stations;
+        }
+
+        var us = Stations(p => p.U);
+        var vs = Stations(p => p.V);
+
+        static bool Inside(List<(double U, double V)> polygon, double pu, double pv)
+        {
+            var inside = false;
+            for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+            {
+                var (ui, vi) = polygon[i];
+                var (uj, vj) = polygon[j];
+                if ((vi > pv) != (vj > pv) && pu < (uj - ui) * (pv - vi) / (vj - vi) + ui)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
+
+        var keep = new bool[us.Count - 1, vs.Count - 1];
+        for (var i = 0; i + 1 < us.Count; i++)
+        {
+            for (var j = 0; j + 1 < vs.Count; j++)
+            {
+                var cu = (us[i] + us[i + 1]) / 2;
+                var cv = (vs[j] + vs[j + 1]) / 2;
+                keep[i, j] = Inside(boundary, cu, cv) && !holes.Any(h => Inside(h, cu, cv));
+            }
+        }
+
+        return Build(model, us.Count - 1, vs.Count - 1, (i, j) => origin + u * us[i] + v * vs[j], keep, properties, tolerance);
+    }
+
+    /// <summary>
+    /// Malha regular com o número de divisões escolhido para que nenhum lado de elemento passe de
+    /// <paramref name="maxSize"/>.
+    /// </summary>
+    public static PanelMesh QuadrilateralBySize(
+        StructuralModel model,
+        Vector3 corner1,
+        Vector3 corner2,
+        Vector3 corner3,
+        Vector3 corner4,
+        double maxSize,
+        PanelProperties properties,
+        Func<Vector3, bool>? isOpening = null,
+        double tolerance = 1e-6)
+    {
+        if (maxSize <= 0)
+        {
+            throw new ArgumentException("O tamanho máximo do elemento precisa ser positivo.", nameof(maxSize));
+        }
+
+        var side12 = Math.Max((corner2 - corner1).Length, (corner3 - corner4).Length);
+        var side14 = Math.Max((corner4 - corner1).Length, (corner3 - corner2).Length);
+        var n12 = Math.Max(1, (int)Math.Ceiling(side12 / maxSize - 1e-9));
+        var n14 = Math.Max(1, (int)Math.Ceiling(side14 / maxSize - 1e-9));
+        return Quadrilateral(model, corner1, corner2, corner3, corner4, n12, n14, properties, isOpening, tolerance);
+    }
+
+    /// <summary>
+    /// Malha de triângulos de um painel plano de contorno qualquer (lados inclinados, polígono que aproxima uma
+    /// curva), com aberturas e pontos de passagem obrigatória. Os lados do contorno e das aberturas são divididos em
+    /// trechos de até <paramref name="maxSize"/>, o interior recebe pontos em arranjo triangular e o conjunto é
+    /// triangulado por Delaunay (algoritmo de Bowyer e Watson, 1981). O contorno é conferido no fim: todo trecho de
+    /// lado precisa ser lado de um triângulo. Onde o painel tem quatro lados ou contorno ortogonal, prefira
+    /// <see cref="Quadrilateral"/> ou <see cref="Rectilinear"/>: o quadrilátero é mais preciso que o triângulo.
+    /// </summary>
+    public static PolygonMesh Polygon(
+        StructuralModel model,
+        IReadOnlyList<Vector3> outline,
+        double maxSize,
+        PanelProperties properties,
+        IReadOnlyList<IReadOnlyList<Vector3>>? openings = null,
+        IReadOnlyList<Vector3>? through = null,
+        double tolerance = 1e-6)
+    {
+        if (outline.Count < 3)
+        {
+            throw new ArgumentException("O contorno precisa de pelo menos três vértices.", nameof(outline));
+        }
+
+        if (maxSize <= 0)
+        {
+            throw new ArgumentException("O tamanho máximo do elemento precisa ser positivo.", nameof(maxSize));
+        }
+
+        var normal = Vector3.Zero;
+        for (var i = 0; i < outline.Count; i++)
+        {
+            normal += Vector3.Cross(outline[i], outline[(i + 1) % outline.Count]);
+        }
+
+        normal = normal.Normalized();
+        var origin = outline[0];
+        var u = (outline[1] - origin).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double U, double V) Flat(Vector3 p)
+        {
+            var d = p - origin;
+            if (Math.Abs(Vector3.Dot(d, normal)) > tolerance)
+            {
+                throw new ArgumentException("Os vértices do painel precisam estar no mesmo plano.");
+            }
+
+            return (Vector3.Dot(d, u), Vector3.Dot(d, v));
+        }
+
+        var loops = new List<List<(double U, double V)>> { outline.Select(Flat).ToList() };
+        loops.AddRange((openings ?? Array.Empty<IReadOnlyList<Vector3>>()).Select(h => h.Select(Flat).ToList()));
+
+        static bool Inside(List<(double U, double V)> polygon, double pu, double pv)
+        {
+            var inside = false;
+            for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+            {
+                var (ui, vi) = polygon[i];
+                var (uj, vj) = polygon[j];
+                if ((vi > pv) != (vj > pv) && pu < (uj - ui) * (pv - vi) / (vj - vi) + ui)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
+
+        bool InDomain(double pu, double pv) => Inside(loops[0], pu, pv) && !loops.Skip(1).Any(h => Inside(h, pu, pv));
+
+        // Pontos do contorno (lados divididos) e os trechos que a malha precisa respeitar.
+        var points = new List<(double U, double V)>();
+        var segments = new List<(int A, int B)>();
+        foreach (var loop in loops)
+        {
+            var first = points.Count;
+            for (var i = 0; i < loop.Count; i++)
+            {
+                var (u0, v0) = loop[i];
+                var (u1, v1) = loop[(i + 1) % loop.Count];
+                var length = Math.Sqrt((u1 - u0) * (u1 - u0) + (v1 - v0) * (v1 - v0));
+                var parts = Math.Max(1, (int)Math.Ceiling(length / maxSize - 1e-9));
+                for (var k = 0; k < parts; k++)
+                {
+                    points.Add((u0 + (u1 - u0) * k / parts, v0 + (v1 - v0) * k / parts));
+                }
+            }
+
+            for (var i = first; i < points.Count; i++)
+            {
+                segments.Add((i, i + 1 < points.Count ? i + 1 : first));
+            }
+        }
+
+        var boundaryCount = points.Count;
+        double DistanceToBoundary(double pu, double pv)
+        {
+            var best = double.PositiveInfinity;
+            foreach (var (a, b) in segments)
+            {
+                var (au, av) = points[a];
+                var (bu, bv) = points[b];
+                double du = bu - au, dv = bv - av;
+                var t = Math.Clamp(((pu - au) * du + (pv - av) * dv) / (du * du + dv * dv), 0, 1);
+                var d = Math.Sqrt(Math.Pow(pu - au - t * du, 2) + Math.Pow(pv - av - t * dv, 2));
+                best = Math.Min(best, d);
+            }
+
+            return best;
+        }
+
+        // Pontos de passagem obrigatória.
+        foreach (var p in through ?? Array.Empty<Vector3>())
+        {
+            var (pu, pv) = Flat(p);
+            if (!points.Any(q => Math.Abs(q.U - pu) + Math.Abs(q.V - pv) < tolerance))
+            {
+                points.Add((pu, pv));
+            }
+        }
+
+        var fixedCount = points.Count;
+
+        // Interior: arranjo triangular (linhas alternadas deslocadas de meio passo).
+        double minU = loops[0].Min(q => q.U), maxU = loops[0].Max(q => q.U), minV = loops[0].Min(q => q.V), maxV = loops[0].Max(q => q.V);
+        var rowHeight = maxSize * Math.Sqrt(3) / 2;
+        var rows = Math.Max(1, (int)Math.Ceiling((maxV - minV) / rowHeight));
+        var columns = Math.Max(1, (int)Math.Ceiling((maxU - minU) / maxSize));
+        double stepV = (maxV - minV) / rows, stepU = (maxU - minU) / columns;
+        for (var r = 1; r < rows; r++)
+        {
+            for (var c = 0; c <= columns; c++)
+            {
+                var pu = minU + (c + (r % 2 == 0 ? 0.0 : 0.5)) * stepU;
+                var pv = minV + r * stepV;
+                if (pu >= maxU || !InDomain(pu, pv) || DistanceToBoundary(pu, pv) < 0.6 * maxSize)
+                {
+                    continue;
+                }
+
+                var close = false;
+                for (var i = boundaryCount; i < fixedCount && !close; i++)
+                {
+                    close = Math.Sqrt(Math.Pow(points[i].U - pu, 2) + Math.Pow(points[i].V - pv, 2)) < 0.5 * maxSize;
+                }
+
+                if (!close)
+                {
+                    points.Add((pu, pv));
+                }
+            }
+        }
+
+        var triangles = Delaunay(points);
+        triangles = triangles.Where(t =>
+        {
+            var cu = (points[t.A].U + points[t.B].U + points[t.C].U) / 3;
+            var cv = (points[t.A].V + points[t.B].V + points[t.C].V) / 3;
+            var twice = Math.Abs((points[t.B].U - points[t.A].U) * (points[t.C].V - points[t.A].V)
+                - (points[t.C].U - points[t.A].U) * (points[t.B].V - points[t.A].V));
+            return twice > 1e-9 * maxSize * maxSize && InDomain(cu, cv);
+        }).ToList();
+
+        var edges = new HashSet<(int, int)>();
+        foreach (var (a, b, c) in triangles)
+        {
+            edges.Add((Math.Min(a, b), Math.Max(a, b)));
+            edges.Add((Math.Min(b, c), Math.Max(b, c)));
+            edges.Add((Math.Min(a, c), Math.Max(a, c)));
+        }
+
+        if (segments.Any(sg => !edges.Contains((Math.Min(sg.A, sg.B), Math.Max(sg.A, sg.B)))))
+        {
+            throw new InvalidOperationException(
+                "A malha não conseguiu respeitar o contorno do painel com este tamanho de elemento. Reduza o tamanho ou divida o painel.");
+        }
+
+        var locator = new NodeLocator(model, tolerance);
+        var nextNode = model.Nodes.Count == 0 ? 1 : model.Nodes.Max(n => n.Id) + 1;
+        var used = triangles.SelectMany(t => new[] { t.A, t.B, t.C }).ToHashSet();
+        var nodes = new Node?[points.Count];
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (!used.Contains(i))
+            {
+                continue;
+            }
+
+            var p = origin + u * points[i].U + v * points[i].V;
+            var node = locator.Find(p);
+            if (node is null)
+            {
+                node = model.AddNode(nextNode++, p.X, p.Y, p.Z);
+                locator.Add(node);
+            }
+
+            nodes[i] = node;
+        }
+
+        var nextShell = model.Shells.Count == 0 ? 1 : model.Shells.Max(sh => sh.Id) + 1;
+        var shells = new List<ShellElement>();
+        foreach (var (a, b, c) in triangles)
+        {
+            // Sentido anti-horário no plano (u, v): a normal dos elementos é a do contorno.
+            var area = (points[b].U - points[a].U) * (points[c].V - points[a].V) - (points[c].U - points[a].U) * (points[b].V - points[a].V);
+            var (second, third) = area > 0 ? (b, c) : (c, b);
+            shells.Add(model.AddShell(new ShellElement(nextShell++, nodes[a]!, nodes[second]!, nodes[third]!, properties.Thickness, properties.Material)
+            {
+                ThinPlate = properties.ThinPlate,
+                BendingThickness = properties.BendingThickness,
+                    Modifiers = properties.Modifiers,
+                FoundationModulus = properties.FoundationModulus,
+                FoundationContact = properties.FoundationContact,
+                Orthotropy = properties.Orthotropy,
+                MaterialDirection = properties.MaterialDirection,
+            }));
+        }
+
+        return new PolygonMesh(
+            nodes.Where(n => n is not null).Select(n => n!).ToList(),
+            shells,
+            Enumerable.Range(0, boundaryCount).Where(i => nodes[i] is not null).Select(i => nodes[i]!).ToList());
+    }
+
+    /// <summary>Triangulação de Delaunay por inserção de pontos (Bowyer e Watson).</summary>
+    private static List<(int A, int B, int C)> Delaunay(List<(double U, double V)> points)
+    {
+        var n = points.Count;
+        double minU = points.Min(p => p.U), maxU = points.Max(p => p.U), minV = points.Min(p => p.V), maxV = points.Max(p => p.V);
+        var span = Math.Max(maxU - minU, maxV - minV);
+        double midU = (minU + maxU) / 2, midV = (minV + maxV) / 2;
+        var all = new List<(double U, double V)>(points)
+        {
+            (midU - 20 * span, midV - span), (midU + 20 * span, midV - span), (midU, midV + 20 * span),
+        };
+        var triangles = new List<(int A, int B, int C)> { (n, n + 1, n + 2) };
+
+        bool InCircle((int A, int B, int C) t, (double U, double V) p)
+        {
+            double ax = all[t.A].U - p.U, ay = all[t.A].V - p.V;
+            double bx = all[t.B].U - p.U, by = all[t.B].V - p.V;
+            double cx = all[t.C].U - p.U, cy = all[t.C].V - p.V;
+            var det = (ax * ax + ay * ay) * (bx * cy - cx * by)
+                - (bx * bx + by * by) * (ax * cy - cx * ay)
+                + (cx * cx + cy * cy) * (ax * by - bx * ay);
+            var orientation = (all[t.B].U - all[t.A].U) * (all[t.C].V - all[t.A].V) - (all[t.C].U - all[t.A].U) * (all[t.B].V - all[t.A].V);
+            return orientation > 0 ? det > 0 : det < 0;
+        }
+
+        double Side((double U, double V) a, (double U, double V) b, (double U, double V) p) =>
+            (b.U - a.U) * (p.V - a.V) - (b.V - a.V) * (p.U - a.U);
+
+        bool Contains((int A, int B, int C) t, (double U, double V) p)
+        {
+            double d1 = Side(all[t.A], all[t.B], p), d2 = Side(all[t.B], all[t.C], p), d3 = Side(all[t.C], all[t.A], p);
+            var eps = 1e-12 * span * span;
+            return (d1 >= -eps && d2 >= -eps && d3 >= -eps) || (d1 <= eps && d2 <= eps && d3 <= eps);
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            // Cavidade: triângulos cujo círculo circunscrito contém o ponto, tomados por vizinhança a partir do
+            // triângulo que contém o ponto. A busca por vizinhança mantém a cavidade conexa mesmo com pontos sobre
+            // um mesmo círculo (contorno circular, arranjos regulares), em que o teste do círculo fica indeciso.
+            var byEdge = new Dictionary<(int, int), List<int>>();
+            for (var t = 0; t < triangles.Count; t++)
+            {
+                var (a, b, c) = triangles[t];
+                foreach (var edge in new[] { (a, b), (b, c), (c, a) })
+                {
+                    var key = (Math.Min(edge.Item1, edge.Item2), Math.Max(edge.Item1, edge.Item2));
+                    if (!byEdge.TryGetValue(key, out var list))
+                    {
+                        byEdge[key] = list = new List<int>(2);
+                    }
+
+                    list.Add(t);
+                }
+            }
+
+            var seed = triangles.FindIndex(t => Contains(t, points[i]));
+            var isBad = new bool[triangles.Count];
+            var stack = new Stack<int>();
+            if (seed >= 0)
+            {
+                isBad[seed] = true;
+                stack.Push(seed);
+            }
+
+            while (stack.Count > 0)
+            {
+                var (a, b, c) = triangles[stack.Pop()];
+                foreach (var edge in new[] { (a, b), (b, c), (c, a) })
+                {
+                    foreach (var neighbour in byEdge[(Math.Min(edge.Item1, edge.Item2), Math.Max(edge.Item1, edge.Item2))])
+                    {
+                        if (!isBad[neighbour] && InCircle(triangles[neighbour], points[i]))
+                        {
+                            isBad[neighbour] = true;
+                            stack.Push(neighbour);
+                        }
+                    }
+                }
+            }
+
+            var bad = new List<(int A, int B, int C)>();
+            var keep = new List<(int A, int B, int C)>();
+            for (var t = 0; t < triangles.Count; t++)
+            {
+                (isBad[t] ? bad : keep).Add(triangles[t]);
+            }
+
+            // Contorno da cavidade: lados que aparecem uma só vez entre os triângulos retirados.
+            var count = new Dictionary<(int, int), int>();
+            foreach (var (a, b, c) in bad)
+            {
+                foreach (var edge in new[] { (a, b), (b, c), (c, a) })
+                {
+                    var key = (Math.Min(edge.Item1, edge.Item2), Math.Max(edge.Item1, edge.Item2));
+                    count[key] = count.GetValueOrDefault(key) + 1;
+                }
+            }
+
+            foreach (var (edge, times) in count)
+            {
+                if (times == 1)
+                {
+                    keep.Add((edge.Item1, edge.Item2, i));
+                }
+            }
+
+            triangles = keep;
+        }
+
+        return triangles.Where(t => t.A < n && t.B < n && t.C < n).ToList();
+    }
+
+    /// <summary>
+    /// Divide as barras de pórtico nos nós do modelo que caem sobre o eixo entre os seus nós (por exemplo, os nós da
+    /// malha de uma laje sobre uma viga). O primeiro trecho mantém o número da barra; as ligações de extremidade ficam
+    /// só nas pontas originais; trechos rígidos e base elástica são interpolados. Barras de treliça, de seção variável
+    /// ou com carga aplicada não são divididas (as cargas referem-se à barra inteira: malhe antes de carregar).
+    /// Devolve, para cada barra dividida, a lista dos trechos na ordem do início para o fim.
+    /// </summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<Member>> SplitMembersAtNodes(StructuralModel model, double tolerance = 1e-6)
+    {
+        var loaded = new HashSet<int>();
+        foreach (var lc in model.LoadCases)
+        {
+            foreach (var id in lc.UniformLoads.Select(l => l.Member.Id)
+                .Concat(lc.DistributedLoads.Select(l => l.Member.Id))
+                .Concat(lc.PointLoads.Select(l => l.Member.Id))
+                .Concat(lc.PointMoments.Select(l => l.Member.Id))
+                .Concat(lc.DistributedMoments.Select(l => l.Member.Id))
+                .Concat(lc.TemperatureLoads.Select(l => l.Member.Id))
+                .Concat(lc.Elongations.Select(l => l.Member.Id)))
+            {
+                loaded.Add(id);
+            }
+        }
+
+        var result = new Dictionary<int, IReadOnlyList<Member>>();
+        var nextId = model.Members.Count == 0 ? 1 : model.Members.Max(m => m.Id) + 1;
+        foreach (var m in model.Members.ToList())
+        {
+            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || loaded.Contains(m.Id)
+                || m.WarpingRestraint != WarpingRestraint.None)
+            {
+                continue;
+            }
+
+            var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+            var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
+            var length = axis.Length;
+            if (length <= tolerance)
+            {
+                continue;
+            }
+
+            var cuts = new List<(double T, Node Node)>();
+            foreach (var n in model.Nodes)
+            {
+                if (ReferenceEquals(n, m.Start) || ReferenceEquals(n, m.End))
+                {
+                    continue;
+                }
+
+                var p = new Vector3(n.X, n.Y, n.Z) - a;
+                var t = Vector3.Dot(p, axis) / (length * length);
+                if (t <= tolerance / length || t >= 1 - tolerance / length)
+                {
+                    continue;
+                }
+
+                if ((p - axis * t).Length <= tolerance)
+                {
+                    cuts.Add((t, n));
+                }
+            }
+
+            if (cuts.Count == 0)
+            {
+                continue;
+            }
+
+            cuts.Sort((x, y) => x.T.CompareTo(y.T));
+            var stations = new List<(double T, Node Node)> { (0.0, m.Start) };
+            stations.AddRange(cuts);
+            stations.Add((1.0, m.End));
+
+            Vector3 Offset(double t) => m.OffsetAtStart * (1 - t) + m.OffsetAtEnd * t;
+            model.RemoveMember(m.Id);
+            var pieces = new List<Member>();
+            for (var i = 0; i + 1 < stations.Count; i++)
+            {
+                var (t0, n0) = stations[i];
+                var (t1, n1) = stations[i + 1];
+                ElasticFoundation? foundation = null;
+                if (m.Foundation is { } f)
+                {
+                    var k0 = f.At(t0);
+                    var k1 = f.At(t1);
+                    foundation = new ElasticFoundation(k0[1], k0[2], k0[0], k1[1], k1[2], k1[0]) { Contact = f.Contact };
+                }
+
+                var piece = new Member(i == 0 ? m.Id : nextId++, n0, n1, m.Section, m.Material, m.Behavior)
+                {
+                    RollAngle = m.RollAngle,
+                    ConnectionAtStart = i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
+                    ConnectionAtEnd = i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
+                    OffsetAtStart = Offset(t0),
+                    OffsetAtEnd = Offset(t1),
+                    AxialLimit = m.AxialLimit,
+                    Modifiers = m.Modifiers,
+                    Foundation = foundation,
+                };
+                pieces.Add(model.AddMember(piece));
+            }
+
+            result[m.Id] = pieces;
+        }
+
+        return result;
+    }
+
+    /// <summary>Busca de nó por posição, com tolerância (malha de células).</summary>
+    private sealed class NodeLocator
+    {
+        private readonly Dictionary<(long, long, long), List<Node>> _cells = new();
+        private readonly double _tolerance;
+        private readonly double _cell;
+
+        public NodeLocator(StructuralModel model, double tolerance)
+        {
+            _tolerance = tolerance;
+            _cell = Math.Max(4 * tolerance, 1e-12);
+            foreach (var n in model.Nodes)
+            {
+                Add(n);
+            }
+        }
+
+        private (long, long, long) Key(double x, double y, double z) =>
+            ((long)Math.Floor(x / _cell), (long)Math.Floor(y / _cell), (long)Math.Floor(z / _cell));
+
+        public void Add(Node n)
+        {
+            var key = Key(n.X, n.Y, n.Z);
+            if (!_cells.TryGetValue(key, out var list))
+            {
+                _cells[key] = list = new List<Node>();
+            }
+
+            list.Add(n);
+        }
+
+        public Node? Find(Vector3 p)
+        {
+            var (cx, cy, cz) = Key(p.X, p.Y, p.Z);
+            for (var dx = -1L; dx <= 1; dx++)
+            {
+                for (var dy = -1L; dy <= 1; dy++)
+                {
+                    for (var dz = -1L; dz <= 1; dz++)
+                    {
+                        if (!_cells.TryGetValue((cx + dx, cy + dy, cz + dz), out var list))
+                        {
+                            continue;
+                        }
+
+                        foreach (var n in list)
+                        {
+                            if ((new Vector3(n.X, n.Y, n.Z) - p).Length <= _tolerance)
+                            {
+                                return n;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+    }
+}

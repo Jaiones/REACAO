@@ -1,0 +1,216 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Solver;
+
+/// <summary>
+/// Análise estática de 2ª ordem pelo método P-Delta: a rigidez de cada barra recebe a rigidez geométrica do seu
+/// esforço normal (tração enrijece, compressão amolece) e o esforço normal é atualizado por iterações até
+/// estabilizar. Vale para deslocamentos pequenos: o equilíbrio leva em conta o efeito do esforço normal sobre a
+/// flexão (P-Δ entre os nós e, com as funções de forma cúbicas, P-δ ao longo da barra), mas a geometria não é
+/// atualizada (não é uma análise de grandes deslocamentos).
+/// Referências: Cook, Malkus e Plesha, Concepts and Applications of Finite Element Analysis, 3ª ed., cap. 14
+/// (seções 14.1 e 14.2: análise em dois estágios e matriz de rigidez de tensões); Timoshenko, Strength of
+/// Materials, Part II (viga-coluna). As normas pedem esta análise em ABNT NBR 8800:2008, item 4.9, e
+/// ABNT NBR 6118:2023, seção 15.
+/// </summary>
+/// <remarks>
+/// A precisão do efeito ao longo da barra depende da discretização: divida em duas ou mais barras as peças com
+/// esforço normal próximo da carga crítica. Os esforços ao longo da barra são calculados com as forças de
+/// extremidade (que já incluem o efeito de 2ª ordem); a parcela N·δ entre os nós não entra no diagrama.
+/// Os resultados não podem ser somados aos de outros casos. Barras só de tração ou só de compressão são
+/// desligadas e religadas durante as iterações.
+/// </remarks>
+public static class PDeltaAnalysis
+{
+    private const int MaxIterations = 50;
+
+    /// <summary>Resolve o caso de carga com efeitos de 2ª ordem.</summary>
+    /// <param name="model">Modelo estrutural.</param>
+    /// <param name="loadCase">Caso de carga (já com os coeficientes de ponderação, pois o efeito não é linear).</param>
+    /// <param name="tolerance">Variação relativa do esforço normal aceita entre duas iterações.</param>
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, double tolerance = 1e-9) =>
+        Solve(model, loadCase, tolerance, out _);
+
+    internal static AnalysisResult Solve(
+        StructuralModel model, LoadCase loadCase, double tolerance, out IReadOnlyDictionary<int, double> axialForces) =>
+        Solve(model, loadCase, tolerance, out axialForces, out _);
+
+    internal static AnalysisResult Solve(
+        StructuralModel model,
+        LoadCase loadCase,
+        double tolerance,
+        out IReadOnlyDictionary<int, double> axialForces,
+        out IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> shellMembrane)
+    {
+        // Barras só de tração ou só de compressão: o conjunto de barras desligadas é atualizado junto com o
+        // esforço normal, até os dois estabilizarem.
+        var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
+        var inactive = new HashSet<int>();
+        var result = LinearStaticAnalysis.Run(model, loadCase);
+        if (limited.Count > 0)
+        {
+            LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions(), out var first);
+            inactive = LinearStaticAnalysis.Forbidden(limited, first);
+            for (var i = 0; i < MaxIterations; i++)
+            {
+                result = LinearStaticAnalysis.RunOnce(
+                    model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive }, out var s);
+                var next = LinearStaticAnalysis.Forbidden(limited, s);
+                if (next.SetEquals(inactive))
+                {
+                    break;
+                }
+
+                inactive = next;
+            }
+        }
+
+        // Base elástica de um só sentido: o contato parte do equilíbrio de 1ª ordem e é atualizado a cada iteração.
+        var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
+            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
+        var contact = result.Active?.FoundationContact;
+        IReadOnlySet<int> lifted = result.Active?.LiftedShells ?? new HashSet<int>();
+        if (limited.Count == 0 && result.Active is { } state)
+        {
+            inactive = state.Inactive.ToHashSet();
+        }
+
+        var axial = AxialForces(model, result);
+        var membrane = ShellMembrane(model, result);
+        var solids = SolidStresses(model, result);
+        var membraneNodes = ShellMembraneNodes(model, result);
+        for (var iteration = 1; iteration <= MaxIterations; iteration++)
+        {
+            var sameSet = true;
+            try
+            {
+                result = LinearStaticAnalysis.RunOnce(
+                    model,
+                    loadCase,
+                    new LinearStaticAnalysis.SolveOptions
+                    {
+                        AxialForces = axial, Inactive = inactive, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
+                        FoundationContact = contact, LiftedShells = lifted,
+                    },
+                    out var snapshot);
+                var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
+                if (!nextInactive.SetEquals(inactive))
+                {
+                    inactive = nextInactive;
+                    sameSet = false;
+                }
+
+                if (oneSided)
+                {
+                    var nextContact = snapshot.FoundationContact;
+                    var sameContact = contact is null
+                        ? nextContact.Values.All(c => c.All(x => x))
+                        : nextContact.All(kv => kv.Value.SequenceEqual(contact[kv.Key]));
+                    if (!sameContact || !snapshot.LiftedShells.SetEquals(lifted))
+                    {
+                        contact = nextContact;
+                        lifted = snapshot.LiftedShells;
+                        sameSet = false;
+                    }
+                }
+            }
+            catch (MechanismException)
+            {
+                throw new InvalidOperationException(
+                    "A estrutura é instável sob este carregamento na análise de 2ª ordem: a compressão passa da carga crítica de flambagem.");
+            }
+
+            var next = AxialForces(model, result);
+            var nextMembrane = ShellMembrane(model, result);
+            var nextSolids = SolidStresses(model, result);
+            membraneNodes = ShellMembraneNodes(model, result);
+            static double[] Components(SolidStress s) => new[] { s.Sx, s.Sy, s.Sz, s.Sxy, s.Syz, s.Szx };
+            var solidScale = nextSolids?.Values.SelectMany(Components).Select(Math.Abs).DefaultIfEmpty(0).Max() ?? 0.0;
+            var solidChange = nextSolids?.Select(kv => Components(kv.Value).Zip(Components(solids![kv.Key]), (a, b) => Math.Abs(a - b)).Max())
+                .DefaultIfEmpty(0).Max() ?? 0.0;
+            solids = nextSolids;
+            var scale = next.Values.Select(Math.Abs)
+                .Concat(nextMembrane.Values.SelectMany(v => new[] { Math.Abs(v.Nx), Math.Abs(v.Ny), Math.Abs(v.Nxy) }))
+                .DefaultIfEmpty(0).Max();
+            var change = next.Select(kv => Math.Abs(kv.Value - axial[kv.Key]))
+                .Concat(nextMembrane.SelectMany(kv => new[]
+                {
+                    Math.Abs(kv.Value.Nx - membrane[kv.Key].Nx),
+                    Math.Abs(kv.Value.Ny - membrane[kv.Key].Ny),
+                    Math.Abs(kv.Value.Nxy - membrane[kv.Key].Nxy),
+                }))
+                .DefaultIfEmpty(0).Max();
+            axial = next;
+            membrane = nextMembrane;
+            if (sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon))
+            {
+                var notes = result.Notes.ToList();
+                notes.Add($"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.");
+                if (inactive.Count > 0)
+                {
+                    notes.Add($"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.");
+                }
+
+                axialForces = axial;
+                shellMembrane = membrane;
+                return result.WithNotes(notes, new ActiveState(inactive, contact, lifted));
+            }
+        }
+
+        throw new InvalidOperationException("A análise P-Delta não convergiu.");
+    }
+
+    /// <summary>Tensões no centro de cada sólido, para a rigidez geométrica; nulo quando o modelo não tem sólidos.</summary>
+    internal static Dictionary<int, SolidStress>? SolidStresses(StructuralModel model, AnalysisResult result) =>
+        model.Solids.Count == 0 ? null : model.Solids.ToDictionary(s => s.Id, s => result.Solid(s.Id));
+
+    /// <summary>Esforços de membrana nos nós de cada casca (eixos locais do elemento).</summary>
+    internal static Dictionary<int, ShellForces[]> ShellMembraneNodes(StructuralModel model, AnalysisResult result) =>
+        model.Shells.ToDictionary(s => s.Id, s => result.ShellNodalResults[s.Id].AtNodes);
+
+    /// <summary>Esforços de membrana no centro de cada casca (eixos locais).</summary>
+    internal static Dictionary<int, (double Nx, double Ny, double Nxy)> ShellMembrane(StructuralModel model, AnalysisResult result) =>
+        model.Shells.ToDictionary(s => s.Id, s => (result.Shell(s.Id).Nx, result.Shell(s.Id).Ny, result.Shell(s.Id).Nxy));
+
+    /// <summary>Esforço normal de cada barra no meio do comprimento (tração positiva).</summary>
+    internal static Dictionary<int, double> AxialForces(StructuralModel model, AnalysisResult result) =>
+        model.Members.ToDictionary(m => m.Id, m => result.InternalForcesAt(m.Id, m.Length / 2).N);
+}
+
+/// <summary>
+/// Estado de um caso de rigidez (resolvido em 2ª ordem) para as análises que linearizam em torno dele — vibração,
+/// espectro, harmônica e histórico no tempo: esforço normal das barras, esforços de membrana das cascas (no centro e
+/// nos nós), tensões dos sólidos e o estado das partes de um só sentido (barras frouxas fora, contato com a base).
+/// </summary>
+internal sealed record StiffnessState(
+    IReadOnlyDictionary<int, double> Axial,
+    IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> Membrane,
+    IReadOnlyDictionary<int, ShellForces[]> MembraneNodes,
+    IReadOnlyDictionary<int, SolidStress>? Solids,
+    ActiveState? Active)
+{
+    public static StiffnessState From(StructuralModel model, LoadCase stiffnessCase)
+    {
+        var result = PDeltaAnalysis.Solve(model, stiffnessCase, 1e-9, out var axial, out var membrane);
+        return new StiffnessState(
+            axial, membrane, PDeltaAnalysis.ShellMembraneNodes(model, result), PDeltaAnalysis.SolidStresses(model, result), result.Active);
+    }
+
+    /// <summary>Opções de montagem com este estado (ou sem estado nenhum, quando nulo).</summary>
+    public static LinearStaticAnalysis.SolveOptions Options(
+        StiffnessState? state, ModalOptions? mass = null, double[]? imposed = null) => new()
+    {
+        AxialForces = state?.Axial,
+        ShellMembrane = state?.Membrane,
+        ShellMembraneNodes = state?.MembraneNodes,
+        SolidStresses = state?.Solids,
+        Inactive = state?.Active?.Inactive ?? new HashSet<int>(),
+        FoundationContact = state?.Active?.FoundationContact,
+        LiftedShells = state?.Active?.LiftedShells ?? new HashSet<int>(),
+        Mass = mass?.Mass,
+        MaterialMass = mass?.MaterialMass ?? true,
+        NodalMasses = mass?.NodalMasses ?? Array.Empty<NodalMass>(),
+        RotaryInertia = mass?.RotaryInertia ?? false,
+        Imposed = imposed,
+    };
+}

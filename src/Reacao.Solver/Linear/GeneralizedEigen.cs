@@ -1,0 +1,195 @@
+namespace Reacao.Solver.Linear;
+
+/// <summary>
+/// Problema de autovalores generalizado simétrico B·φ = μ·K·φ, com K positiva definida.
+/// Reduz ao problema padrão pela fatoração de Cholesky K = L·Lᵀ: C = L⁻¹·B·L⁻ᵀ, C·y = μ·y, φ = L⁻ᵀ·y
+/// (transformação à forma padrão; Cook, Malkus e Plesha, 3ª ed., apêndice C). Os autovetores saem normalizados com φᵀ·K·φ = 1.
+/// Escrito com a rigidez do lado direito, serve para a flambagem (B = −Kg, μ = 1/λ) e para a vibração
+/// (B = M, μ = 1/ω²) mesmo quando B é singular, como a massa concentrada sem inércia de rotação.
+/// </summary>
+internal static class GeneralizedEigen
+{
+    /// <summary>Devolve os pares (μ, φ) em ordem decrescente de μ.</summary>
+    public static (double[] Values, double[][] Vectors) Solve(Cholesky stiffness, double[,] b)
+    {
+        var n = b.GetLength(0);
+
+        // W = L⁻¹·B (coluna a coluna) e C = W·L⁻ᵀ = (L⁻¹·Wᵀ)ᵀ.
+        var w = new double[n, n];
+        var column = new double[n];
+        for (var j = 0; j < n; j++)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                column[i] = b[i, j];
+            }
+
+            var y = stiffness.ForwardSolve(column);
+            for (var i = 0; i < n; i++)
+            {
+                w[i, j] = y[i];
+            }
+        }
+
+        var c = new double[n, n];
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = 0; j < n; j++)
+            {
+                column[j] = w[i, j];
+            }
+
+            var y = stiffness.ForwardSolve(column);
+            for (var j = 0; j < n; j++)
+            {
+                c[i, j] = y[j];
+            }
+        }
+
+        // Simetriza para tirar o arredondamento.
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = i + 1; j < n; j++)
+            {
+                c[i, j] = c[j, i] = 0.5 * (c[i, j] + c[j, i]);
+            }
+        }
+
+        var (values, vectors) = SymmetricEigen.DecomposeTridiagonal(c);
+        var order = Enumerable.Range(0, n).OrderByDescending(i => values[i]).ToArray();
+        var sortedValues = new double[n];
+        var sortedVectors = new double[n][];
+        for (var e = 0; e < n; e++)
+        {
+            var source = order[e];
+            for (var i = 0; i < n; i++)
+            {
+                column[i] = vectors[i, source];
+            }
+
+            sortedValues[e] = values[source];
+            sortedVectors[e] = stiffness.BackSolve(column);
+        }
+
+        return (sortedValues, sortedVectors);
+    }
+
+    /// <summary>Tamanho a partir do qual os autovalores saem por iteração de subespaços em vez da solução completa.</summary>
+    public const int SubspaceFrom = 600;
+
+    /// <summary>
+    /// Maiores autovalores μ de B·φ = μ·K·φ por iteração de subespaços (Bathe, Finite Element Procedures, seção
+    /// 11.6): a cada passo o subespaço é multiplicado por K⁻¹·B e o problema é resolvido projetado nele. Só usa
+    /// produtos pela matriz esparsa B e soluções com a fatoração de K, então serve para modelos grandes.
+    /// <paramref name="sign"/> = −1 troca o sinal de B (flambagem: B = −Kg). Devolve nulo se o subespaço degenerar
+    /// (B com posto menor que o subespaço); nesse caso use a solução completa.
+    /// </summary>
+    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count)
+    {
+        var n = b.Size;
+        var q = Math.Min(n, Math.Max(2 * count, count + 8));
+        var random = new Random(12345);
+        var x = new double[q][];
+        for (var j = 0; j < q; j++)
+        {
+            x[j] = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                x[j][i] = j == 0 ? 1.0 : random.NextDouble() - 0.5;
+            }
+        }
+
+        double[] Times(double[] v)
+        {
+            var result = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                var s = 0.0;
+                foreach (var (column, value) in b.Row(i))
+                {
+                    s += value * v[column];
+                }
+
+                result[i] = sign * s;
+            }
+
+            return result;
+        }
+
+        static double Dot(double[] u, double[] v)
+        {
+            var s = 0.0;
+            for (var i = 0; i < u.Length; i++)
+            {
+                s += u[i] * v[i];
+            }
+
+            return s;
+        }
+
+        double[]? previous = null;
+        for (var iteration = 0; iteration < 200; iteration++)
+        {
+            var bx = x.Select(Times).ToArray();
+            var y = bx.Select(stiffness.Solve).ToArray();
+            var by = y.Select(Times).ToArray();
+            var kr = new double[q, q];
+            var br = new double[q, q];
+            for (var i = 0; i < q; i++)
+            {
+                for (var j = i; j < q; j++)
+                {
+                    kr[i, j] = kr[j, i] = 0.5 * (Dot(y[i], bx[j]) + Dot(y[j], bx[i]));
+                    br[i, j] = br[j, i] = 0.5 * (Dot(y[i], by[j]) + Dot(y[j], by[i]));
+                }
+            }
+
+            var reduced = Cholesky.TryFactor(kr, out _, 1e-13);
+            if (reduced is null)
+            {
+                return null;
+            }
+
+            var (values, z) = Solve(reduced, br);
+            var next = new double[q][];
+            for (var j = 0; j < q; j++)
+            {
+                next[j] = new double[n];
+                for (var m = 0; m < q; m++)
+                {
+                    var c = z[j][m];
+                    if (c == 0)
+                    {
+                        continue;
+                    }
+
+                    var source = y[m];
+                    for (var i = 0; i < n; i++)
+                    {
+                        next[j][i] += c * source[i];
+                    }
+                }
+            }
+
+            x = next;
+            var top = values.Take(count).ToArray();
+            if (previous is not null)
+            {
+                var change = 0.0;
+                for (var i = 0; i < top.Length; i++)
+                {
+                    change = Math.Max(change, Math.Abs(top[i] - previous[i]) / Math.Max(Math.Abs(top[i]), 1e-300));
+                }
+
+                if (change < 1e-10)
+                {
+                    return (values, x);
+                }
+            }
+
+            previous = top;
+        }
+
+        return (previous is null ? Array.Empty<double>() : previous, x);
+    }
+}

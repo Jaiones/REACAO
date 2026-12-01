@@ -22,6 +22,7 @@ Software aberto de análise estrutural, inspirado no Autodesk React Structures. 
 - Decisões: `docs/adr/`.
 - Convenções: `docs/convencoes.md`.
 - Benchmarks e fontes: `docs/benchmarks.md`.
+- Limitações e pendências (práticas, médias e pesadas): `docs/limitacoes.md`.
 - Bibliografia e capítulos por módulo: `docs/referencias.md`.
 - Mapa mental completo (203 itens com caixas de marcar) e pesquisa de referência: dossiê "Reação — Dossiê de Referência" no Claude (link em `docs/referencias.md`).
 
@@ -33,7 +34,7 @@ Software aberto de análise estrutural, inspirado no Autodesk React Structures. 
 4. Verificação normativa cita o item da norma. Nunca copie texto de norma ABNT nem trechos de livros para o repositório.
 5. Livros, normas e PDFs com direitos autorais nunca entram neste repositório (ele é público).
 6. Rode `dotnet build` e `dotnet test` antes de entregar; os testes precisam passar.
-7. Ao fim de cada conversa de módulo: atualize `docs/roteiro.md` e, se houve decisão que cruza módulos, crie uma ADR.
+7. Ao fim de cada conversa de módulo: atualize `docs/roteiro.md` e `docs/limitacoes.md` e, se houve decisão que cruza módulos, crie uma ADR.
 8. Fale com o João em português do Brasil.
 
 ## Comandos

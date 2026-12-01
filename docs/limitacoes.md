@@ -1,0 +1,84 @@
+# Limitações e pendências do Reação
+
+Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do que falta validar. Toda conversa de
+módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
+ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
+
+**Última revisão:** 1º dez. 2026 (PR #3, segunda rodada nas pendências médias; decisões 66 a 77 da ADR 0012).
+
+## Como ler
+
+Os itens abertos estão em três classes, pelo esforço para resolver e pelo efeito no uso:
+
+- **Práticas:** podem mudar um resultado usado em projeto corrente (análise linear e de 2ª ordem de pórticos,
+  lajes e paredes, flechas, flambagem) ou exigem cuidado do usuário. Resolver antes dos módulos de dimensionamento.
+- **Médias:** recursos de análise avançada com limite conhecido; não afetam o dimensionamento corrente pela
+  NBR 6118 e pela NBR 8800, mas restringem estudos não lineares.
+- **Pesadas:** desenvolvimento grande (novo gerador, novo modelo constitutivo); ficam para fases futuras.
+
+## Abertas — práticas
+
+Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
+
+## Abertas — médias
+
+| Item | Limite |
+|---|---|
+| Pressão seguidora em superfície aberta | A rigidez de carga é simetrizada para o problema de autovalor simétrico; com borda livre é aproximada, e a análise avisa e informa a parcela desprezada (decisão 68). Conferir com grandes deslocamentos. Resolver exige autovalor não simétrico (e pode haver flutter, sem carga crítica estática). |
+| Cascas em camadas: ruptura frágil por cortante em triângulos | O patamar do cortante funciona em triângulos, mas o amolecimento localiza num dos três pontos MITC3 e o ramo descendente volta para trás; para ruptura frágil, usar quadriláteros. |
+| Fibras com grandes deslocamentos | A torção e o cortante não lineares (decisão 72) valem na análise de fibras de pequenos deslocamentos; na de grandes deslocamentos as fibras continuam com torção e cortante elásticos. |
+| Cascas em camadas: fluência e construção em etapas | As camadas valem na análise de grandes deslocamentos com carga crescente e no arco; a fluência das cascas (decisão 75) é para cascas sem camadas. |
+
+## Abertas — pesadas
+
+| Item | Limite |
+|---|---|
+| Sólidos de forma qualquer | A malha automática só faz blocos de seis faces (falta gerador de tetraedros; TetGen com licença a confirmar). |
+| Concreto em sólidos | Sem fissura com direção (o Drucker–Prager perde coesão de forma distribuída). |
+
+## Inerentes à formulação (não são defeitos)
+
+- Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
+- Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
+  quadrilátero, lineares no triângulo).
+- Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
+- Elementos de casca planos: em superfície curva a malha precisa acompanhar a curvatura (Farshad: 24 elementos em 90°
+  para erro abaixo de 1% nos esforços de anel).
+
+## Sem dados para resolver
+
+- SAP2000: exemplos 2-011 e 2-016 e exemplos 19 e 20 do manual antigo (as fichas não trazem geometria, vínculos e
+  carregamento suficientes).
+- AFNOR: casos cujo enunciado original não está no acervo (lista em [benchmarks.md](benchmarks.md)).
+- Pfeil, problema 7.6.5 (o pórtico não tem geometria nem cargas no texto).
+- Farshad, casos (3) a (5) do exemplo 12.7 e os problemas só de projeto ou dedução.
+
+## Pendências de validação
+
+- **Hibbeler, Resistência dos Materiais (7ª ed.):** rodada uma amostra de 30 problemas (caps. 4, 12 e 13). Faltam os
+  demais problemas de esforços (cap. 1), torção (cap. 5), flexão (cap. 6), deflexão (cap. 12), flambagem (cap. 13) e
+  energia (cap. 14), cerca de 900 questões com resposta; a resolução comentada usada não é oficial e pode ter erros.
+- **McKenzie:** os problemas propostos de cada capítulo (com solução no livro).
+- **Martha:** exemplo 10.7 (envoltória de trem-tipo) e apêndice B.
+- **Guia da GRAITEC:** 5 casos sem dados no texto.
+
+## Resolvidas recentemente
+
+| Item | Resolução |
+|---|---|
+| LU denso dos isoladores acima de 2000 incógnitas | GMRES pré-condicionado pela parte simétrica fatorada resolve a tangente não simétrica completa sem matriz densa (decisão 70). |
+| Barras de seção variável em grandes deslocamentos | A barra é dividida em trechos variáveis com a mesma lei de inércia; confere com a análise linear e com o modelo de barras explícitas (decisão 71). |
+| Fibras: torção e cortante elásticos | Leis não lineares de torção e de cortante agregadas à seção (decisão 72); soluções fechadas de eixo e viga biengastados. |
+| Fibras: fluência de 1ª ordem | Corretor do ponto médio: 2ª ordem, erro de 0,02% com 24 intervalos (antes 0,6% com 60) (decisão 73). |
+| Cascas em camadas: só quadriláteros no cortante, sem histórico no tempo e sem grandes deslocamentos | Cortante limitado também em triângulos (patamar); camadas no histórico no tempo (oscilador elastoplástico exato) e na casca corrotacional (arco elastoplástico de 1,9 rad) (decisão 74). |
+| Sólidos plásticos só na análise estática | Entram no histórico no tempo como as cascas em camadas (decisão 74). |
+| Fluência com grandes deslocamentos só em barras e fibras | Cascas e sólidos fluem e retraem nas etapas com grandes deslocamentos (decisão 75). |
+| Punção na análise não linear dependente da malha | O cortante no perímetro de controle também na casca fissurada (`LayeredShellStep.ShearAcrossPerimeter`): fecha com o equilíbrio e muda 3% entre malhas, enquanto o pontual junto ao pilar muda 48% (decisão 76). A análise em camadas divide ao meio o passo que não converge (decisão 77). |
+| Flambagem do anel de barras (3,27 contra 4·EI/R³) | Não era erro do motor: com cargas de direção fixa, a rotação rígida do anel gera um binário desestabilizante, e a carga crítica depende dos apoios. Com dupla simetria o anel de barras dá 4·EI/R³; com três apoios tangenciais pontuais, 3,27 (Farshad P13.1, os dois casos no teste). A busca anterior que dava 4 com esses apoios pegava o autovalor errado. |
+| Punção em casca (cortante no perímetro de controle) | `AnalysisResult.ShearAcrossPerimeter` integra o cortante que atravessa um contorno a partir dos cortantes nodais recuperados, interpolados dentro do elemento; fecha o equilíbrio com a reação do pilar em 0,5% em três malhas (decisão 69). O valor pontual junto ao pilar continua dependendo da malha (item médio). |
+| Aviso da pressão seguidora | A análise mede a parte antissimétrica desprezada nos graus livres e avisa quando passa de 2% (decisão 68). |
+| Amolecimento das fibras e do cortante frágil das cascas | Regularizados pela energia de fratura (decisões 66 e 67); testes mostram a mesma resposta pós-pico com malhas diferentes. |
+| Deslocamento ao longo da barra com trecho rígido | A ponta da parte deformável passa a se mover com o nó como corpo rígido (u + θ × r); validado contra barras muito rígidas e solução fechada (ADR 0012, decisão 65). Afetava a flecha de vigas de concreto com trecho rígido. |
+| Flambagem com pressão de fluido | Rigidez de carga da pressão seguidora (ADR 0012, decisão 64). |
+| Mecanismo de colapso na análise com rótulas plásticas | ADR 0012, decisão 63. |
+| Rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko | ADR 0012, decisões 60 e 61. |

@@ -1,55 +1,75 @@
 namespace Reacao.Core.Model;
 
 /// <summary>
-/// Apoio de um nó. Cada grau de liberdade pode estar fixo ou ter uma mola elástica.
+/// Apoio de um nó. Cada um dos seis graus de liberdade pode estar fixo ou ter mola elástica.
 /// Uma mola só é considerada quando o grau de liberdade correspondente não está fixo.
+/// Com <see cref="Axes"/>, as restrições e as molas valem nos eixos próprios do apoio (apoio inclinado).
 /// </summary>
 public sealed class Support
 {
-    public Support(
-        Node node,
-        bool fixUx,
-        bool fixUy,
-        bool fixRz,
-        double springUx = 0.0,
-        double springUy = 0.0,
-        double springRz = 0.0)
+    /// <param name="fixes">Seis valores na ordem Ux, Uy, Uz, Rx, Ry, Rz.</param>
+    /// <param name="springs">Rigidezes de mola na mesma ordem (força/comprimento ou momento/radiano); nulo = sem molas.</param>
+    public Support(Node node, IReadOnlyList<bool> fixes, IReadOnlyList<double>? springs = null)
     {
-        if (springUx < 0 || springUy < 0 || springRz < 0)
+        if (fixes.Count != 6)
         {
-            throw new ArgumentOutOfRangeException(nameof(springUx), "Rigidez de mola não pode ser negativa.");
+            throw new ArgumentException("Informe seis restrições: Ux, Uy, Uz, Rx, Ry, Rz.", nameof(fixes));
+        }
+
+        if (springs is not null && springs.Count != 6)
+        {
+            throw new ArgumentException("Informe seis rigidezes de mola: Ux, Uy, Uz, Rx, Ry, Rz.", nameof(springs));
+        }
+
+        if (springs is not null && springs.Any(k => k < 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(springs), "Rigidez de mola não pode ser negativa.");
         }
 
         Node = node;
-        FixUx = fixUx;
-        FixUy = fixUy;
-        FixRz = fixRz;
-        SpringUx = springUx;
-        SpringUy = springUy;
-        SpringRz = springRz;
+        Fixes = fixes.ToArray();
+        Springs = springs?.ToArray() ?? new double[6];
     }
 
     public Node Node { get; }
-    public bool FixUx { get; }
-    public bool FixUy { get; }
-    public bool FixRz { get; }
 
-    /// <summary>Rigidez da mola na direção X (força / comprimento).</summary>
-    public double SpringUx { get; }
+    /// <summary>Restrições na ordem Ux, Uy, Uz, Rx, Ry, Rz (nos eixos do apoio).</summary>
+    public IReadOnlyList<bool> Fixes { get; }
 
-    /// <summary>Rigidez da mola na direção Y (força / comprimento).</summary>
-    public double SpringUy { get; }
+    /// <summary>Molas na ordem Ux, Uy, Uz, Rx, Ry, Rz (nos eixos do apoio).</summary>
+    public IReadOnlyList<double> Springs { get; }
 
-    /// <summary>Rigidez da mola à rotação (momento / radiano).</summary>
-    public double SpringRz { get; }
+    /// <summary>
+    /// Eixos próprios do apoio: matriz 3×3 ortonormal cujas linhas são os eixos x', y', z' do apoio em
+    /// componentes globais. Nulo = eixos globais.
+    /// </summary>
+    public double[,]? Axes { get; init; }
 
-    public static Support Fixed(Node node) => new(node, true, true, true);
+    /// <summary>Engaste: os seis graus de liberdade fixos.</summary>
+    public static Support Fixed(Node node) => new(node, new[] { true, true, true, true, true, true });
 
-    public static Support Pinned(Node node) => new(node, true, true, false);
+    /// <summary>Apoio fixo (rótula): translações fixas, rotações livres.</summary>
+    public static Support Pinned(Node node) => new(node, new[] { true, true, true, false, false, false });
 
-    /// <summary>Apoio móvel que impede apenas o deslocamento vertical.</summary>
-    public static Support RollerY(Node node) => new(node, false, true, false);
+    /// <summary>Apoio móvel que impede apenas o deslocamento vertical (Z).</summary>
+    public static Support RollerZ(Node node) => new(node, new[] { false, false, true, false, false, false });
 
-    /// <summary>Apoio móvel que impede apenas o deslocamento horizontal.</summary>
-    public static Support RollerX(Node node) => new(node, true, false, false);
+    /// <summary>Apoio móvel que impede apenas o deslocamento em X.</summary>
+    public static Support RollerX(Node node) => new(node, new[] { true, false, false, false, false, false });
+
+    /// <summary>
+    /// Eixos de um apoio inclinado no plano XZ: x' faz o ângulo <paramref name="angle"/> (radianos) com o X global,
+    /// medido de X para Z; y' = Y global; z' é a normal ao plano de rolamento.
+    /// </summary>
+    public static double[,] AxesInclinedInPlaneXZ(double angle)
+    {
+        var c = Math.Cos(angle);
+        var s = Math.Sin(angle);
+        return new[,]
+        {
+            { c, 0, s },
+            { 0, 1, 0 },
+            { -s, 0, c },
+        };
+    }
 }

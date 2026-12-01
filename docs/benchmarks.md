@@ -2,23 +2,842 @@
 
 Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte.
 
+## Exemplos de livro
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Treliça plana de dois membros | Hibbeler, 8ª ed., Exemplo 14.3, p. 414–415 | Deslocamentos, esforços nas barras, reações |
+| Viga com balanço | Hibbeler, 8ª ed., Exemplo 15.1, p. 435–436 | Rotações, flecha na ponta e reações |
+| Viga composta com pino interno | Hibbeler, 8ª ed., Exemplo 15.2, p. 437–438 | Flecha do pino, rotações e cortante em função de M0, L e EI |
+| Viga de dois vãos com recalque do apoio central | Hibbeler, 8ª ed., Exemplo 15.3, p. 438–439 | Rotações nas pontas e as três reações |
+| Viga contínua | Hibbeler, 8ª ed., Exemplo 15.4, p. 440–441 | Rotações em B e C, momento de 108 kN·m em A |
+| Viga com apoio deslizante | Hibbeler, 8ª ed., Exemplo 15.5, p. 441–443 | Flechas, rotação, reações em função de P e EI |
+| Pórtico de dois membros | Hibbeler, 8ª ed., Exemplo 16.1, p. 451–453 | Cinco deslocamentos e quatro reações |
+| Pórtico com membro inclinado | Hibbeler, 8ª ed., Exemplo 16.2, p. 453–456 | Deslocamentos, reações e esforços (ver nota) |
+| Eixos locais de barra no espaço | Logan, 4ª ed., Exemplo 5.7, p. 259–260 | Cossenos diretores de x, y e z locais |
+| Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
+| Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
+| Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
+
+Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
+
+## Casos de validação da AFNOR (série SSLL)
+
+Fonte: AFNOR, *Guide de validation des progiciels de calcul de structures* (1990), com os valores de referência reproduzidos no *Autodesk Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks* (2025), p. 6–20. São os mesmos casos com que o Robot é validado.
+
+| Caso | Estrutura | O que confere | Resultado |
+| --- | --- | --- | --- |
+| SSLL01 | Viga biengastada com carga uniforme, forças axiais, força e momento concentrados | Cortante, momento, flecha, reação horizontal | Igual à referência |
+| SSLL02 | Viga de Timoshenko biapoiada | Flecha com deformação por cortante | Igual à referência |
+| SSLL03 | Viga com apoio elástico no meio | Momento, flecha, reação da mola | Igual à referência |
+| SSLL05 | Duas vigas unidas por ligação rígida | Flecha, reações e momentos (com trecho rígido) | Dentro de 0,01% |
+| SSLL06 | Arco de quarto de círculo engastado | Dois deslocamentos e a rotação da ponta | Dentro de 0,05% (poligonal de 90 barras) |
+| SSLL07 | Arco com carga fora do plano | Deslocamento, torção e flexão | Dentro de 0,05% |
+| SSLL08 | Arco semicircular biapoiado | Rotações nos apoios, flecha, deslocamento do apoio móvel | Dentro de 0,05% (poligonal de 180 barras) |
+| SSLL09 | Treliça de duas barras | Flecha e esforços | Igual à referência |
+| SSLL11 | Treliça de quatro barras | Quatro deslocamentos | Igual ao Robot; 0,008% da AFNOR num valor, como o próprio manual registra |
+| SSLL04 | Pórtico espacial sobre apoios elásticos, com rótula esférica | Deslocamentos, rotações e momentos, com barras incompressíveis (AFNOR) e com A = 0,001 m² (ICAB) | Igual às duas referências |
+| SSLL10 | Pórtico com ligações laterais (quatro barras num nó) | Rotação do nó e os quatro momentos | Igual à referência |
+| SSLL13 | Viga armada com tirante encurtado por temperatura | Tração no tirante, momento no meio e flecha (Timoshenko) | Igual à referência |
+| SSLL14 | Pórtico de duas águas rotulado nos pés | Reações e flecha da cumeeira | Igual à referência |
+| SSLL15 | Viga livre sobre base elástica (Winkler) | Momento, flechas e rotação | Igual ao Robot (elemento exato); 0,06% da AFNOR na flecha da ponta, como o manual registra |
+| SSLL16 | Viga biapoiada sobre base elástica | Rotação, reação, flecha e momento | Dentro de 0,01% |
+
+Casos da série que ainda não rodam:
+
+| Caso | Motivo |
+| --- | --- |
+| SSLL12 | Treliça com temperatura, recalques e apoio inclinado: as fontes consultadas não trazem a lista de barras nem a seção de cada uma |
+
+Os dados de entrada que o manual do Robot só mostra em figura (seções, módulo, cargas) foram conferidos com o enunciado original da AFNOR transcrito no guia de validação da ICAB: https://www.icab.eu/guide/valid/icab_guide_ssll.pdf. Conferem com os usados em SSLL06, 09, 11, 14, 15 e 16, e são a fonte de SSLL04, 10 e 13.
+
+## Exemplos de verificação do SAP2000
+
+Fonte: COMPUTERS AND STRUCTURES. *Analysis Verification Examples for SAP2000 and CSiBridge*. 2016, grupo 1 (Frames). Os resultados independentes do manual são cálculos manuais. Unidades: kip e polegada.
+
+| Exemplo | Estrutura | O que confere | Resultado |
+| --- | --- | --- | --- |
+| 1-001 | Pórtico isostático de três barras, sete carregamentos (peso próprio, distribuídas globais, locais, projetada, trapezoidais, concentradas, força e momento nodais) | Um deslocamento por caso | Os sete iguais |
+| 1-002 | Balanço sob temperatura uniforme e gradiente | Deslocamentos livres e reações com a ponta impedida | Iguais, inclusive o caso de temperatura variando ao longo do eixo |
+| 1-003 | Eixo com torque distribuído uniforme e triangular e torques concentrados | Reação e dois giros por caso | Iguais |
+| 1-004 | Balanço em W12X106 com a seção girada 30° | Uy e Uz na ponta, três carregamentos | Iguais |
+| 1-005 | Pórtico com seis condições no apoio: recalque, mola com recalque, giro imposto, mola de rotação com giro, rolo inclinado, rolo inclinado com recalque | Reações e giro | Os seis iguais |
+| 1-006 | Balanço de seção variável em quatro trechos (variação linear, parabólica e cúbica da inércia) | Momento do peso próprio e seis deslocamentos da ponta | Iguais (5 algarismos) |
+| 1-007 | Liberação de cortante, de normal e de momento | Reações no engaste | Iguais |
+| 1-008 | Balanço com engaste parcial (molas de rotação e de cortante) | Flecha com flexão e cortante | Igual |
+| 1-010 | Balanço com trecho rígido de 0%, 50% e 100% | Flecha na ponta | Iguais |
+| 1-011 | Barra lançada fora do eixo dos nós (ponto de inserção) | Momentos no engaste e na barra, carga no nó e no eixo | Iguais |
+| 1-012 | Pórtico contraventado com diagonal sem compressão ou sem tração | Deslocamento do topo e reações, três modelos | Iguais |
+| 1-013 | Viga biapoiada sobre base elástica (Timoshenko, 1956) | Flecha e momento no meio | Iguais, com duas barras (o SAP2000 precisa de 100 elementos por barra) |
+| 1-014 | Balanço: cinco primeiros modos de flexão | Períodos, seis discretizações | Iguais aos do SAP2000 com massa concentrada; com massa consistente e 10 barras, dentro de 0,04% da solução de Clough e Penzien |
+| 1-016 | Tirante com carga transversal (P-Delta) | Flecha e momento no meio, três discretizações | Iguais aos do SAP2000 em cada malha; com 32 barras, iguais a Timoshenko |
+| 1-017 | Corda tracionada (modal com rigidez do caso de tração) | Três frequências | Iguais aos do SAP2000 com 10 elementos; dentro de 0,03% da teoria da corda |
+| 1-018 | Pórtico com deformação de flexão, cortante e normal | Flecha com tudo e só com flexão | Iguais |
+| 1-019 | Flambagem de pórtico de bases rotuladas | Carga crítica, três discretizações | Iguais aos do SAP2000; 280,19 kip de Timoshenko e Gere com 4 barras por peça |
+| 1-021 | Pórtico de Bathe e Wilson, 10 vãos e 9 andares | Três primeiros autovalores | Iguais (6 algarismos) |
+
+Nota sobre o Exemplo 1-019: o enunciado imprime E = 29 900 ksi, mas o cálculo manual do próprio exemplo (e o resultado de 280,19 kip) usa E = 29 000 ksi. O teste usa 29 000.
+
+### Segunda leva: os exemplos que tinham ficado fora
+
+| Exemplo | Estrutura | O que confere | Resultado |
+| --- | --- | --- | --- |
+| 1-009 | Viga protendida com cabo parabólico, atrito e perda por encurtamento | Flecha e momento no meio | 0,17001 in e −2058,7 kip·in, contra 0,17028 e −2061,5 do SAP2000 com protensão por cargas (0,15%); cálculo manual simplificado do exemplo: 0,16564 e −2004,3 (o manual aceita 3%) |
+| 1-015 | Viga biengastada com carga harmônica | Flecha no meio em regime permanente | 0,0544 in, igual ao SAP2000; Paz (cinco modos): 0,0541 |
+| 1-020 | Pórtico de dois andares, espectro de resposta, SRSS | Períodos, deslocamentos e seis momentos | Iguais aos do SAP2000; dentro de 0,3% de Chopra |
+| 1-022 | Pórtico de sete andares com pisos indeformáveis | Estático, sete períodos, massa participante, espectro SRSS e CQC, histórico modal e direto | Estático, modal e espectro iguais (4 a 6 algarismos). Histórico: ver nota |
+| 1-023 | Pórtico espacial da ASME, 24 modos | Doze primeiras frequências | Dentro de 1% das independentes (Peterson; DeSalvo e Swanson) e de 3% do SAP2000 (ver nota) |
+| 1-024 | Pórtico espacial de dois andares com diafragmas rígidos e massa excêntrica | Quatro períodos e Ux por CQC, SRSS, ABS e 10% | Iguais |
+| 1-025 | Edifício em L contraventado, três diafragmas, massa com inércia de rotação | Frequências, deslocamentos e normais por CQC, SRSS e ABS | Iguais (17 valores) |
+| 1-026 | Balanço com rótulas plásticas de momento e de cortante, com queda de resistência | Carga, flecha e rotação nos três pontos | Iguais ao cálculo manual |
+| 1-027 | Construção em três etapas (entra e sai barra) | Flecha e reação por etapa | Iguais |
+| 1-028 | Arco triarticulado com 1 ft de deslocamento | Reação vertical de 3497 kip | Igual |
+| 1-029 | Pilar em balanço dobrado até 180° | Ux, Uz e momento com 4, 16 e 64 barras | Iguais aos do SAP2000 em cada malha (65,328; 63,764; 63,668 in); 63,662 in e 10 295 kip·in exatos |
+| 1-030 | Ponte biapoiada com caminhão H20-44 e carga de faixa (exemplo do CSiBridge) | Momento e reação máximos | 345,96 kip·ft na seção crítica (AASHTO: 346,0), 345,6 nas seções a cada 2 ft (igual ao programa), reações de 37,2 e 38,8 kip |
+
+Com isso os 30 exemplos do grupo de barras estão reproduzidos.
+
+Nota sobre o histórico no tempo do Exemplo 1-022: o arquivo de registro do SAP2000 (ELCENTRO) não é público e é outra digitalização do terremoto. O espectro tabelado no exemplo fica 13% acima do espectro do registro usado aqui (o de Chopra) no período do 1º modo. Por isso os picos do histórico (4,89 in contra 5,49 in) não são comparáveis em valor absoluto. O que o teste confere: (a) histórico modal e integração direta com o mesmo amortecimento dão o mesmo resultado, como o manual mostra para os casos MHIST2 e DHIST2; (b) a razão entre o pico do histórico e o resultado espectral bate com a do manual (1,01); (c) o mesmo registro reproduz os valores publicados por Chopra para osciladores simples (tabela abaixo).
+
+Nota sobre o Exemplo 1-023: o enunciado imprime E = 27 900 lb/in²; o valor coerente com as frequências é 27,9×10⁶. Com deformação por cortante (área de metade da seção do tubo) o Reação fica dentro de 1% das frequências independentes; o SAP2000 fica 2% a 3% acima delas nos modos 5 a 12, diferença que o próprio manual aceita.
+
+## Estabilidade e dinâmica: exemplos de livro e soluções fechadas
+
+| Teste | Fonte | O que confere | Resultado |
+| --- | --- | --- | --- |
+| Coluna engastada e livre com um elemento | Cook, Malkus e Plesha, 3ª ed., exemplo "Classical Linear Buckling", p. 443–444 (eqs. 14.5-8 a 14.5-10) | λcr = 2,4860·EI/L² e forma do modo | Iguais |
+| Coeficientes de flambagem de barras isoladas | ABNT NBR 8800:2008, Anexo E, Tabela E.1, casos (a) a (f), valores teóricos de K | K a partir da carga crítica, com 8 barras | Dentro de 0,05% (caso b: 0,699 contra 0,7 da tabela) |
+| Viga-coluna com carga uniforme e compressão de 60% da carga de Euler | Timoshenko e Gere, Theory of Elastic Stability, cap. 1 (solução fechada) | Flecha e momento no meio; recusa acima da carga crítica | Dentro de 0,01% com 16 barras |
+| Vibração axial de barra engastada | Logan, 4ª ed., Exemplo 16.3, p. 665–668 | λ = (2 ∓ √2)·μ com massa concentrada, 0,648μ com massa consistente, forma do 1º modo | Iguais |
+| Viga biengastada | Logan, 4ª ed., Exemplo 16.5, p. 675–678 | ω = 4,90 (dois elementos, massa concentrada) e 5,59 (exato) vezes √(EI/Aρ)/L² | Iguais |
+| Balanço | Logan, 4ª ed., Exemplo 16.6, p. 678–680 | 205 rad/s com dois elementos; 228 e 1434 rad/s da teoria de vigas | Iguais (ver nota) |
+| Massa no nó | Solução fechada do oscilador de um grau de liberdade | ω = √(3EI/mL³) e √(EA/mL) | Exatos |
+
+Nota sobre o Exemplo 16.6 do Logan: a conta manual do livro dá o coeficiente 3,148; o valor do modelo de dois elementos com massa concentrada é 3,156 (205,2 rad/s, os 205 rad/s da Tabela 16-3).
+
+| Oscilador sob o registro de El Centro, 2% de amortecimento | Chopra, *Dynamics of Structures*, Figura 6.4.1 | Deformação máxima de 2,67 in (T = 0,5 s) e 5,97 in (T = 1 s), por histórico modal e por integração direta | Dentro de 0,8% (valores do livro com 3 algarismos) |
+| Oscilador amortecido com força harmônica | Solução fechada (Chopra, cap. 3) | Amplitude em regime permanente pelo método harmônico, pelo histórico modal e pela integração direta | Exato; 0,02%; 0,2% |
+| Carga súbita | Solução fechada u = (F/k)(1 − cos ωt) | Histórico e máximo de 2F/k | Exato na integração modal |
+| Treliça abatida de duas barras | Equilíbrio na posição deformada (Crisfield, vol. 1, cap. 1) | Deslocamento com 40% da flecha e reações | Exato |
+| P-Delta com diagonais só de tração | Fator k/(k − ΣP/h) sobre a 1ª ordem | Deslocamento lateral | Dentro de 0,03% |
+| Cabo reto excêntrico e cabo parabólico sem perdas | Cargas equivalentes (Lin e Burns) | Momento −P·e, normal −P, contraflecha | Exatos; 0,02% com 200 trechos |
+| Linha de influência de viga contínua de dois vãos | Tabelas de vigas contínuas (Hibbeler, seção 10.10) | Reação central 11/16, momento no apoio −3L/32, carga de faixa só nos trechos desfavoráveis | Exatos; 0,3% nas áreas |
+| Máximos dos diagramas | Gere, cap. 10 | 9wL²/128 a 5L/8 do engaste; máximo sob carga concentrada | Exatos |
+
+## Cascas (primeira etapa)
+
+Fonte dos problemas: MACNEAL, R. H.; HARDER, R. L. A proposed standard set of problems to test finite element accuracy. *Finite Elements in Analysis and Design*, 1985. São os mesmos dos exemplos 2-001, 2-002, 2-005 e 2-006 do manual de verificação do SAP2000 (o PDF do acervo traz só o índice desse grupo).
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Teste da malha de membrana (malha fora de esquadro) | Deslocamentos internos e tensões constantes | Exato | Exato |
+| Teste da malha de flexão | Flechas, rotações e momentos constantes | 1,111×10⁻⁷ | Exato |
+| Placa quadrada apoiada, carga uniforme, malha 8 × 8 | Flecha no centro | 4,062 | 4,041 (−0,5%) |
+| Placa quadrada apoiada, carga concentrada | Flecha no centro | 11,60 | 11,54 (−0,5%) |
+| Placa quadrada engastada, carga uniforme | Flecha no centro | 1,26 | 1,251 (−0,7%) |
+| Placa quadrada engastada, carga concentrada | Flecha no centro | 5,60 | 5,40 (−3,5% com 8 × 8) |
+| Viga reta, seis elementos: tração | Deslocamento da ponta | 3,0×10⁻⁵ | 2,987×10⁻⁵ (−0,4%) |
+| Viga reta: cortante no plano | Deslocamento da ponta | 0,1081 | 0,1073 (−0,7%) |
+| Viga reta: cortante fora do plano | Deslocamento da ponta | 0,4321 | 0,4235 (−2,0%) |
+| Cobertura de Scordelis-Lo, 8 × 8 e 16 × 16 | Flecha no meio da borda livre | 0,3024 | 0,3016 com 16 × 16 (−0,3%) |
+| Viga curva, 6 elementos | Deslocamento da ponta, no plano e fora | 0,08734 e 0,5022 | 0,0766 e 0,4666 (−12% e −7%; ver ADR 0007) |
+| Viga curva, 24 elementos (24 × 4 fora do plano) | Idem | 0,08734 e 0,5022 | 0,0883 e 0,4853 (+1% e −3%) |
+| Triângulo: testes da malha de membrana e de flexão | Campos constantes | Exato | Exato |
+| Triângulo: placa quadrada 16 × 16, apoiada e engastada | Flecha no centro | 4,062 e 1,26 | 3,989 e 1,178 (−1,8% e −6,5%) |
+| Malha mista de quadriláteros e triângulos, placa apoiada | Flecha no centro | 4,062 | 4,051 (−0,3%) |
+| Viga torcida, 12 × 2 elementos empenados | Deslocamento da ponta nas duas direções | 0,005424 e 0,001754 | 0,005423 e 0,001761 |
+| Casca hemisférica com abertura, 8 × 8 e 16 × 16 | Deslocamento radial na carga | 0,0940 | 0,0928 e 0,0931 (−1%) |
+| Placa retangular 2 m × 1 m, teoria de placa fina (RFEM, exemplo de verificação 0073 da Dlubal) | Flecha no centro: uniforme, hidrostática, parcial, concentrada | 2,916; 2,916; 0,776; 7,848 mm | 2,907; 2,907; 0,774; 7,849 mm |
+| Placa quadrada engastada, 16 × 16: momentos recuperados nos nós | Centro e meio da borda | 0,0231·qa² e −0,0513·qa² | −0,6% e −3,2% |
+| Placa quadrada apoiada, 30 × 30 e 60 × 60 (montagem esparsa e fatoração em perfil) | Flecha e momento no centro | 0,00406·qa⁴/D e 0,0368(1+ν)·qa² | Dentro de 0,6% e 0,5%; 0,2 s e 2 s |
+| Placa quadrada apoiada, malha 10 × 10, massa concentrada | Frequência fundamental (2π²/a²)·√(D/ρt) | 125,9 rad/s | 124,6 (−1,0%) |
+| Laje sobre viga de borda | Equilíbrio global e trabalho conjunto de casca e barras | Estática | Fecha |
+
+O manual antigo do SAP2000 (COMPUTERS AND STRUCTURES, *SAP2000 Verification Manual*, 20 exemplos) traz os mesmos problemas com os resultados do elemento de casca do programa, o que dá uma segunda comparação:
+
+| Problema | Teórico | SAP2000 (casca) | Reação |
+| --- | --- | --- | --- |
+| Viga reta, cortante no plano | 0,1081 | 0,1072 | 0,1062 |
+| Viga reta, cortante fora do plano | 0,4321 | 0,4263 | 0,4235 |
+| Viga curva, no plano e fora | 0,0873 e 0,5022 | 0,0775 e 0,4518 | 0,0766 e 0,4666 |
+| Viga torcida | 0,005424 e 0,001754 | 0,005413 e 0,001770 | 0,005423 e 0,001761 |
+| Placa apoiada, uniforme e concentrada | 4,062 e 11,60 | 4,061 e 11,77 | 4,041 e 11,54 |
+| Placa engastada, uniforme e concentrada | 1,26 e 5,60 | 1,29 e 5,76 | 1,251 e 5,40 |
+| Scordelis-Lo | 0,3024 | 0,3068 (6 × 6) e 0,3012 (18 × 72) | 0,3038 (8 × 8) e 0,3016 (16 × 16) |
+| Casca hemisférica, 8 × 8 | 0,0940 | 0,0937 | 0,0928 |
+
+Outros exemplos do manual antigo:
+
+| Exemplo | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| 10, torção da viga reta | Giro da ponta | 0,03208 (MacNeal e Harder) | 0,0302 com um elemento na largura; 0,0334 com seis (ver nota) |
+| 14, placa 2 × 10, malha 12 × 30 | Flecha no centro: apoiada (uniforme, concentrada) e engastada | 12,97; 16,96; 2,56; 7,23 | 12,83; 16,77; 2,53; 7,00 |
+| 15, placa quadrada em balanço, 10 × 10 | Períodos dos cinco primeiros modos | Leissa (placa fina, ν = 0,3): 0,01708; 0,00700; 0,00278; 0,00218; 0,00192 s | 0,01726; 0,00713; 0,00284; 0,00227; 0,00198 s (ver nota) |
+| 18, pórtico com P-Delta, carga no meio | Rotação, momentos na base e no canto, empuxo | 0,09192; 4606,6; 8254,0; 128,6 (funções de estabilidade) | Dentro de 0,2% |
+| 18, carga a um quarto do vão | Deslocamento lateral, rotações, momentos | 1,893; 0,1013; 0,0367; 2544,9; 6088,6; 4456,9 | Deslocamento e rotações dentro de 1%; momentos dentro de 2,5% |
+| Placa apoiada sobre base elástica, 20 × 20 | Flecha no centro pela série de Navier | 2,901 mm | 2,916 mm (+0,5%) |
+
+Etapas seguintes das cascas:
+
+| Teste | Referência | Reação |
+| --- | --- | --- |
+| Temperatura uniforme e gradiente, placa livre e placa impedida | α·ΔT·L sem esforços; N = −E·α·ΔT·t/(1 − ν); curvatura α·g sem momentos; M = E·t³·α·g/(12(1 − ν)) | Exatos |
+| Flambagem de placa quadrada apoiada, 16 × 16, compressão numa e nas duas direções | k·π²·D/a² com k = 4 e k = 2 (Timoshenko e Gere) | +0,5% |
+| Flambagem de chapa no próprio plano (coluna engastada e livre) | π²·E·I/(4L²) | −0,5% |
+| P-Delta com cascas: tirante do Exemplo 1-016 em faixa de casca | 0,54330 in (Timoshenko) | 0,5416 in (−0,3%) |
+| Modos de placa apoiada, 24 × 24, massa consistente, iteração de subespaços | ω_mn = π²(m² + n²)/a²·√(D/ρt) | Dentro de 0,5% no 1º e de 1,5% até o 4º |
+| Placa ortotrópica apoiada, 20 × 16 | Série de Navier (Timoshenko e Woinowsky-Krieger, arts. 85 e 86) | −0,1% |
+
+Nota sobre o Exemplo 10: o manual imprime 0,00321 (teórico) e 0,00233 (casca do SAP2000), dez vezes menores que o valor de MacNeal e Harder; a torção de Saint-Venant da seção dá 0,0341. A razão entre o programa e o teórico no manual é 73%; no Reação, 94% com a mesma malha.
+
+Nota sobre o Exemplo 15: o manual não dá o coeficiente de Poisson. Com ν = 0,3 o Reação fica 1% a 4% acima da solução de placa fina de Leissa em todos os modos. Os períodos do SAP2000 no manual (0,01787; 0,00654; 0,00288; 0,00228; 0,00190) coincidem com os do Reação no 3º e no 4º modo e diferem 3% no 1º e 8% no 2º; no 2º modo o valor do manual fica 6% abaixo do de Leissa.
+
+Nota sobre o Exemplo 18: a solução teórica usa o engastamento perfeito de 1ª ordem para a carga no vão. Com a viga numa barra só o Reação reproduz essa hipótese; dividindo a viga num nó sob a carga, entra também a amplificação do engastamento pela compressão da viga e a rotação sobe 1,2%.
+
+## Cascas: recursos para o edifício e exemplos 2-008 a 2-017 do SAP2000
+
+Os enunciados dos exemplos de casca do SAP2000 que faltavam vieram de duas fontes públicas: o relatório de validação do SAP2000 v8.3.1 feito para a NRC dos Estados Unidos (ML063050178, com os dados de entrada dos exemplos 2-008, 2-009, 2-010 e 2-013) e as tabelas de resultados do manual de verificação da versão 14. O documento "Methodology" posto na pasta Manuais traz só o resumo de cada exemplo (o que testa e a referência independente), sem os dados.
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| SAP2000 2-008: placa em balanço 24 × 24 × 1 in, malha automática 12 × 12 | Períodos dos 5 primeiros modos | Harris e Crede, tabela 7.7: 0,01723; 0,00704; 0,00281; 0,00219; 0,00193 s | 0,01736; 0,00713; 0,00281; 0,00222; 0,00195 (até +1,4%; o SAP2000 10 × 10 fica de +1,3% a +5,0%) |
+| SAP2000 2-009: placa 300 × 300 × 1 in sobre base elástica, 50 kip no centro | Flecha sob a carga | Timoshenko e Woinowsky-Krieger, eq. 185: 0,1782 in (k = 800 k/ft³) e 0,9205 in (k = 30) | 0,1750 (−1,8%) e 0,9167 (−0,4%); SAP2000: +2,5% e +0,9% (fina), +0,1% e +0,5% (espessa) |
+| SAP2000 2-010: cilindro R = 60, t = 1, p = 1 ksi | Deslocamento radial, encurtamento e tensão circunferencial | Roark e Young, tabela 29, caso 1b: 0,12414 in; 0,12414 in; 60 ksi | 0,12387; 0,12387; 59,87 (−0,2%, igual ao SAP2000 com 24 × 48) |
+| SAP2000 2-013: temperatura constante na espessura, malha irregular | Dilatação livre e tensão com contorno impedido | 0,000132 in; 0,000066 in; −733,33 psi | Exato |
+| SAP2000 2-017: flambagem no plano de pilar-parede 100 × 12 × 1 in | Carga crítica | Euler, π²EI/4L² = 1030,4; com cortante 1021,0 | 1021,1 (−0,9% de Euler; 0,02% da solução com cortante) |
+| Viga T: nervura 20 × 50 com eixo 0,31 m abaixo da laje de 12 cm | Flecha, N e M da nervura | Seção composta (Steiner): 2,380 mm; 181,1 kN; 22,31 kN·m | 2,398 mm (+0,8%); 180,4 kN; 22,5 kN·m |
+| Mesma viga sem excentricidade | Flecha | Inércias somadas | Dentro de 1% |
+| Tensões nas faces, faixa em balanço com tração | σ nas duas faces, no plano médio e τ do cortante | N/t ± 6M/t²; 1,5·Q/t | Dentro de 0,2% |
+| Empuxo hidrostático em parede em balanço | Cortante e momento na base, flecha no topo | γH²/2, γH³/6, q0·H⁴/30EI mais cortante | Cortante exato; flecha +0,1% |
+| Força concentrada dentro de um elemento, placa apoiada | Flecha em quatro nós; resultante e posição da carga | Série de Navier (Timoshenko, art. 29) | Dentro de 0,4%; equilíbrio exato |
+| Carga em linha no lado do elemento | Flecha de balanço com carga de borda; resultante de carga linear | PL³/3EI mais cortante; (q1 + q2)·L/2 | Dentro de 0,5%; exato |
+| Sapata rígida com carga fora do núcleo, base sem tração | Pressão máxima e levantamento | c = 3(L/2 − e), p = 2P/(b·c): 133,33 kN/m² e 4,444 mm | Exato (133,33 e 4,444) |
+| Mesma sapata com base nos dois sentidos | Pressão máxima | P/A·(1 + 6e/L) | Dentro de 1% |
+| Ortotropia a 30° dos eixos, quadriláteros com eixos trocados e triângulos | Módulo aparente e dilatação livre | 1/Ex = c⁴/E1 + (1/G12 − 2ν12/E1)s²c² + s⁴/E2; αx = α1c² + α2s² | Exato (10⁻⁸) |
+| Faixa tracionada, análise modal com a rigidez de membrana | 1ª frequência com e sem tração | ω² = (π/L)²·[D(π/L)² + N]/(ρt): 17,976 e 90,450 rad/s | 17,990 e 90,452 |
+| Malha automática: painéis vizinhos, abertura, divisão de barras | Nós compartilhados, contagem de elementos, ligações nas pontas | Contagem | Confere |
+| Laje em L com abertura e parede em linha | Área da malha, vértices como nós, reação total | 30,3 m²; 5·A + 8·4 kN | Exato |
+| Pavimento: laje 6 × 4, vigas excêntricas, quatro pilares | Reação total, reação por pilar (simetria), modal e P-Delta no mesmo modelo | Peso próprio mais sobrecarga; um quarto por pilar | Exato (10⁻⁹ e 10⁻⁶) |
+
+### Grandes deslocamentos em casca
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| SAP2000 2-019 (o 1-029 em cascas): faixa em balanço dobrada em semicírculo, 16 quadriláteros | Deslocamentos da ponta e momento | 2L/π = 63,662; −100; π·EI/L = 303,69 (Roark e Young, art. 7.1) | 63,764 (o mesmo valor da barra e do SAP2000 com 16 elementos); −100,00; 303,69 |
+| Idem, com 32 triângulos | Idem | Idem | 63,770; −99,99; 303,24 |
+| SAP2000 2-018 (metade do 1-028 em cascas): painel inclinado levado 12 in para baixo | Reação vertical e esforço de membrana | Estática na posição deformada: 3497 kip | 3497,3 (exato) |
+| Faixa em balanço com força na ponta, P·L²/EI = 4 (Sze, Liu e Lo, 2004) | Flecha e encurtamento da ponta | 6,698 e 3,286 (elástica de Mattiasson) | 6,6984 e 3,2862 |
+| Mesma faixa com carga muito pequena | Flecha | Análise linear | Dentro de 10⁻⁵ |
+
+Os enunciados originais do 2-018 e do 2-019 não foram localizados; os testes reproduzem os problemas equivalentes do grupo de barras (1-028 e 1-029) com cascas, com a mesma solução independente que o resumo do manual cita.
+
+### SAP2000 2-014 (gradiente de temperatura em placa anular)
+
+Dados e valores independentes obtidos do manual de verificação do LARSA 4D (problema L28, que reproduz o exemplo e lista também os resultados do SAP2000): raio interno 3 in, externo 30 in, espessura 1 in, borda externa engastada, 100 °F/in, E = 29000 ksi, ν = 0,3, α = 6,5·10⁻⁶/°F. Referência: Roark e Young, tabela 24, caso 8e.
+
+| Grandeza | Roark | Reação 9 × 16 | Reação 27 × 48 | SAP2000 9 × 16 (fina / espessa) |
+| --- | --- | --- | --- | --- |
+| Flecha na borda interna (in) | 0,01931 | 0,01859 (−4%) | 0,01917 (−0,7%) | −1% / −8% |
+| Rotação na borda interna (rad) | 0,00352 | 0,00320 (−9%) | 0,00347 (−1,4%) | −1% / −12% |
+| Momento radial na borda externa (k·in/in) | 2,181 | 2,182 | 2,181 | 0% / 0% |
+| Momento tangencial na borda interna (k·in/in) | 4,406 | 4,645 (+5%) | 4,613 (+5%) | −9% / +2% |
+
+Com a malha de 9 × 16 o Reação dá exatamente os valores do elemento MITC4 do LARSA (0,01859; 0,00320; 2,182; 4,645). O momento tangencial é o valor do elemento no nó da borda do furo, onde o esforço varia com 1/r²; fica 5% acima mesmo com a malha fina.
+
+Exemplos do grupo de cascas do SAP2000 que continuam sem reprodução: 2-011 (torre de resfriamento) e 2-016 (flambagem fora do plano), cujas fichas não trazem geometria, vínculos e carregamento suficientes. Os exemplos 2-012, 2-015 e 2-020 foram reproduzidos depois, com os dados das fichas reunidos pelo João em planilha (ver abaixo).
+
+### SAP2000 2-012, 2-015 e 2-020 (dados da planilha do João)
+
+Antes de usar, os dados da planilha foram conferidos pela solução fechada: com eles, a fórmula de Ugural dá −1,0692 in, −80,71 e −40,35 k·in/in no 2-015, e o 2-020 é a mesma viga do 1-009.
+
+| Exemplo | Resultado | Independente | SAP2000 | Reação |
+| --- | --- | --- | --- | --- |
+| 2-012, placa anular fina (6 × 96) | Flecha na borda livre | −0,00521 in (Roark e Young) | −0,00522 | −0,005218 |
+| 2-012, placa espessa | Idem, com cortante | −0,00534 in | −0,00534 | −0,005343 |
+| 2-015, placa ortotrópica engastada, 8 × 16 | Flecha no centro | −1,069 in (Ugural) | −1,077 | −1,0690 |
+| Idem | M11 e M22 em A; M11 e M22 em B | −80,71; −16,14; −16,14; −40,35 | −81,54; −16,20; −15,94; −39,70 (fina); −89,90; −16,11; −14,12; −43,28 (espessa) | −88,02; −18,73; −18,68; −42,35 |
+| 2-015, 16 × 32 | Flecha; momentos | Idem | −1,070; −83,66; −16,35; −15,95; −41,66 | −1,0692; −82,45; −16,73; −16,82; −40,88 |
+| 2-020, protensão em cascas no plano (4 × 10) | Flecha no meio do vão | 0,16564 in | 0,16485 (por cargas) | 0,16482 |
+| Idem | S11 médio em cima e embaixo | 0,3681 e −1,1163 ksi | 0,3707 e −1,1297 | 0,3612 e −1,1227 |
+
+Os momentos de borda do 2-015 são os da recuperação por trechos; na malha de 8 × 16 ficam 5% a 16% acima, na mesma faixa do SAP2000 com placa espessa, e caem para 1% a 4% com 16 × 32. No 2-020 o "S11 médio" é a média dos valores dos elementos no nó (`ShellAverageAtNode`), e a força do cabo é repartida entre os dois nós vizinhos de cada linha vertical da malha (`ShellTendon.Columns`).
+
+## Não linearidade: comprimento de arco e interação N–M
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Treliça de von Mises por comprimento de arco (plano e espaço) | Curva completa com salto: carga máxima, mínima e ramo invertido | P(w) = 2·EA·(L − L0)/L0·(h + w)/L em todos os pontos | 10⁻⁷ em cada ponto; λ mínimo −0,9996 |
+| Painel abatido em cascas por comprimento de arco | Idem, com E·b·t | Mesma solução fechada | 10⁻⁶ em cada ponto |
+| Pórtico com rótulas de interação N–M linear | Carga de colapso, momento e normal nas quatro rótulas | Mp = M0/(1 + 2M0/(L·Ny)) = 90,909; H = 4Mp/h = 121,212; N = 45,455 | 121,2121 (10⁻⁶); todas as rótulas sobre o diagrama em todos os eventos |
+| Mesmo pórtico sem interação | Carga de colapso | 4·M0/h | 10⁻⁶ |
+| Pilar em balanço com carga inclinada, diagrama em dois trechos | Fator de carga do escoamento | 1,2·M0/(h + 1,2·M0·v/Ny) | 10⁻⁹ |
+| Cargas móveis em várias faixas sobre longarina biapoiada | Momento máximo com duas faixas, com fatores de presença simultânea, com um só veículo e com faixa que alivia | P·L/4 e q·L²/8 combinados | Exato |
+
+## Flambagem lateral com torção, arquivo de modelo e malha de contorno qualquer
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Viga I com momento uniforme e apoios de garfo | Momento crítico | (π/L)·√(E·Iz·G·J)·√(1 + π²·E·Cw/(G·J·L²)) (Timoshenko e Gere, cap. 6) | 106,902 contra 106,902 (10⁻⁵) |
+| Mesma viga com contenção no meio do vão; com empenamento e rotação lateral impedidos nas pontas | Momento crítico | Mesma fórmula com L/2 | 10⁻⁵ e 10⁻⁴ |
+| Seção retangular estreita, biapoiada, carga no meio | Coeficiente de P·L²/√(E·Iz·G·J) | 16,94 | 16,936 |
+| Idem, carga distribuída | Coeficiente de q·L·L² | 28,3 | 28,315 |
+| Balanço com carga na ponta | Coeficiente | 4,013 | 4,013 |
+| Balanço com carga distribuída | Coeficiente | 12,85 | 12,854 |
+| Carga 5 cm acima e abaixo do centro de cisalhamento | Carga crítica | 16,94·(1 − 1,74·a/L·√(E·Iz/G·J)), aproximação de Timoshenko e Gere | Dentro de 0,2% |
+| Arquivo `.reacao`: modelo com barras, cascas, apoios inclinados e todos os tipos de carga | Gravar, reler e recalcular | Mesmos resultados; regravar dá o mesmo texto | 10⁻¹² |
+| Malha de triângulos, placa circular engastada (polígono de 48 lados), 752 elementos | Flecha no centro, área e reação total | q·R⁴/(64·D) (Timoshenko e Woinowsky-Krieger, art. 16) | 9,579·10⁻⁴ contra 9,600·10⁻⁴ (−0,2%) |
+| Malha de triângulos, trapézio com furo triangular | Área e vértices como nós | Área do painel | Exato |
+| Protensão em laje: cabo parabólico numa faixa biapoiada | Contraflecha, compressão e momento no meio | 5·w·L⁴/384EI com w = 8·P·f/L²; P/A; P·f | 1,5442·10⁻² contra 1,5432·10⁻² |
+| Idem com atrito | Força no fim do cabo | P·exp(−μ·α − k·L) | Dentro de 0,5% |
+| Reação por metro em linha de apoio | Laje apoiada em dois lados, carga uniforme | q·L/2 em todos os nós | 10⁻⁶ |
+| Espessura de flexão diferente da de membrana, faixa em balanço | Alongamento e flecha | P·L/(E·b·t); P·L³/(3·E·b·tf³/12) mais cortante | 10⁻⁶ e 0,5% |
+| Grandes deslocamentos em casca com solução esparsa (26 × 4, mais de 600 incógnitas) | Faixa de Sze, Liu e Lo | 6,698 e 3,286 | 6,6995 e 3,2882 |
+
+A análise harmônica passou a usar matriz esparsa complexa; os testes anteriores (ressonância, amortecimento, fase e quadratura) continuam passando sem mudança de tolerância.
+
+## Combinações, fatores de rigidez, massa das cargas, cortes e restrições
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Viga biapoiada, combinações 1,4g + 1,4q e 1,0g + 1,4w | Momento, flecha e reação de cada combinação; envoltória com o nome da combinação | p·L²/8, 5·p·L⁴/384EI, p·L/2 | 10⁻¹² |
+| Pórtico com 0,4·EI na viga e 0,8·EI nos pilares | Mesmos resultados do pórtico com as inércias já reduzidas; peso próprio sem mudança | Equivalência | 10⁻¹² |
+| Casca em balanço com fator de flexão 0,5 e de membrana 0,25 | Flecha dobra; alongamento quadruplica | Proporção | 10⁻⁹ e 10⁻⁶ |
+| Massa das cargas: pilar em balanço com P no topo (g + 0,25·q) | Massa e frequência | m = P/g; ω = √(3EI/mL³) | 10⁻⁹ |
+| Massa das cargas: carga distribuída em viga | Massa total e do nó do meio | q·L/g | 10⁻¹² |
+| Corte em pilar-parede de cascas (H, N excêntrica, vento e peso próprio) | Normal, cortantes e momentos no corte | Estática do trecho acima do corte | 10⁻⁹ |
+| Corpo rígido: balanço carregado por um nó num braço rígido | Flecha, rotação, reações | P·L³/3EI + P·a·L²/2EI; P·L²/2EI + P·a·L/EI | 10⁻¹⁰ |
+| Igualdade só da flecha entre duas pontas de balanço | Divisão da carga pelas rigidezes; rotações independentes | P/(ka + kb) | 10⁻¹⁰ |
+| Igualdade da flecha e da rotação | Viga biengastada contínua | P·L³/192EI | 10⁻¹⁰ |
+
+## Ligações não lineares, estática e histórico no tempo não linear
+
+Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e isolamento de base com pêndulo de atrito) são "sample only": o manual não traz valores para comparação e a geometria está só nas figuras. Não foram reproduzidos; os mesmos recursos foram validados por solução fechada.
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Folga: balanço com batente elástico | Flecha e força no batente em 8 passos de carga | P/k_b até fechar; depois g + (P − k_b·g)/(k_b + k_s) | 10⁻⁹ |
+| Gancho: tirante com folga | Resultado espelhado | Idem | 10⁻⁹ |
+| Curvas p-y: estaca curta rígida, resistência última uniforme | Carga de ruptura e ponto de giro | Hu = pu·L·(√2 − 1); giro a L/√2 (Broms, 1964) | Converge a 0,97·Hu com giro entre 5,6 e 5,8 m (teoria 5,66); acusa mecanismo a 1,03·Hu |
+| Amortecedor viscoso linear, resposta ao degrau | Deslocamento em cinco instantes | Solução do oscilador amortecido (Chopra, cap. 4) | 0,2% |
+| Oscilador elastoplástico sob degrau | Deslocamento máximo e mínimo seguinte | u_m = Ry·u_y/(2(Ry − F)) (balanço de energia; Biggs) | 4,00000·10⁻² contra 4,00000·10⁻² |
+| Choque contra batente com folga | Deslocamento máximo e força no batente | Balanço de energia, equação do 2º grau | 6,00000·10⁻⁴ contra 6,00000·10⁻⁴ |
+| Isolador de pêndulo com atrito, empurrado devagar | Deslocamento | d = (H − μW)·R/W | 0,1% |
+| Isolador sem atrito | Período e amplitude | T = 2π√(R/g); pico 2·F·R/W | 0,5% e 0,1% |
+
+## Elementos sólidos
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Teste da malha (cubo com nó interno fora do lugar), hexaedro, tetraedro de 10 e de 4 nós | Deslocamentos internos e tensões constantes | Exato | Exato (10⁻⁹) |
+| Viga reta de MacNeal e Harder, 6 hexaedros com modos incompatíveis | Alongamento, flecha no plano e fora do plano | 3,0·10⁻⁵; 0,1081; 0,4321 | 2,963·10⁻⁵; 0,1057 (−2,2%); 0,4204 (−2,7%) — o artigo dá 0,981 para o HEXA(8) |
+| Mesma viga, tetraedros de 10 nós (12 células) | Idem | Idem | 2,990·10⁻⁵; 0,1062 (−1,8%); 0,4229 (−2,1%) |
+| Pilar de sólidos com peso próprio e pressão no topo | Reação, encurtamento, tensão vertical, von Mises e principal | p·H/E + γH²/2E; p + γ(H − z) | 10⁻⁹; 10⁻⁴; 10⁻⁶ |
+| Vibração axial de barra de sólidos (massa concentrada) | 1ª frequência e massa total | (π/2H)·√(E/ρ) | 0,2% |
+| Bloco de sólidos com pilar de barra ligado por corpo rígido | Reações e momento de tombamento | Estática | 10⁻⁶ |
+
+## Solver iterativo, cabo com catenária, fluência e superfícies de influência
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Gradientes conjugados precondicionados: bloco de sólidos 14 × 14 × 14 e pavimento de cascas | Deslocamentos, tensões e reações | Fatoração direta | 10⁻⁷ (88 iterações para 19 575 incógnitas) |
+| Cabo com catenária, apoios no mesmo nível, peso próprio | Componente horizontal, reação vertical e tração máxima | h = H·L0/EA + (2H/w)·asenh(w·L0/2H) (Irvine, 1981), por bissecção | 45,85680 contra 45,85680 (10⁻⁹) |
+| Cabo com apoios desnivelados | Soma das reações e apoio mais carregado | Estática | 10⁻¹⁰ |
+| Dois cabos leves com carga no nó do meio | Flecha e tração | f = √(L0² − L²/4); T = P·L0/2f | 3,2044 contra 3,2016; 82,11 contra 81,99 (peso e alongamento do cabo) |
+| Fluência, estrutura homogênea (φ = 2,5) | Deslocamentos × (1 + φ); esforços e reações sem mudança | Módulo efetivo ajustado pela idade | 10⁻⁹ |
+| Retração em barra biengastada | Esforço normal | E·A·ε_cs/(1 + χ·φ) | 10⁻⁹ |
+| Pilar misto concreto–aço com fluência e retração | Encurtamento e migração da carga | Δu = k_c'(φ·u0 + ε_cs·L)/(k_s + k_c') | 10⁻⁹ (aço de 500 para 1365; concreto de 1500 para 635) |
+| Superfície de influência em tabuleiro de cascas biapoiado | Ordenada em cinco pontos, veículo de quatro rodas e multidão | Linha de influência da viga; 2P·L/4 + 2P·(L/2 − 3)/2 + q·b·L²/8 | 10⁻⁶ |
+
+## Seções de fibras e plasticidade distribuída
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Seção retangular elastoplástica, 400 fibras | Momento × curvatura em cinco pontos | M/My = 1,5·[1 − (κy/κ)²/3] | 2·10⁻⁵ |
+| Idem com esforço normal de 0,4·Ny | Momento plástico reduzido | Mp·[1 − (N/Ny)²] | 0,1% |
+| Seção de concreto armado 20 × 50, parábola-retângulo | Momento último | Bloco parábola-retângulo: 0,8095·σ·b·x a 0,416·x | 136,04 contra 136,04 kN·m |
+| Pórtico com fibras elásticas | Deslocamentos e reações | Análise linear | 10⁻⁵ |
+| Balanço com força na ponta, controle de deslocamento | Carga de colapso | Mp/L = 187,5 | 188,15 (+0,35%, 96 elementos) |
+| Viga biengastada com carga uniforme | Carga de colapso | 16·Mp/L² = 250,0 | dentro de 1% (96 elementos por metade) |
+
+O elemento de fibras é formulado em deslocamentos: a carga de colapso converge por cima com o refinamento (1,4% com elementos de L/48; 0,35% com L/96).
+
+## Não linearidade do material em cascas (seção em camadas)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Camadas elásticas iguais ao material do elemento, malha fora de esquadro | Deslocamentos e esforços | Análise linear | 2·10⁻⁵ |
+| Faixa de aço em flexão cilíndrica, von Mises | Momento de colapso e carga | (2/√3)·fy·t²/4 = 28,868 | 28,849 no elemento do engaste; carga +1,2% (40 elementos) |
+| Placa quadrada de aço apoiada, pressão uniforme, von Mises | Carga de colapso q·a²/Mp | Entre 24,86 e 26,54 (Hodge e Belytschko, 1968); 25,02 em análises limite refinadas | 25,08 |
+| Laje de concreto armado fissurada (estádio II), momento constante | Rotação da ponta e momento | κ = M/(Ec·I_II), x de b·x²/2 = n·As·(d − x) | 1,8622·10⁻² contra 1,8622·10⁻² |
+
+### Grandes deslocamentos no espaço
+
+| Teste | Referência | Reação |
+| --- | --- | --- |
+| Pilar do Exemplo 1-029 no modelo espacial, giro de π em torno de Y e de X, 16 barras | Ux = 63,764 in (SAP2000, modelo plano); M = π·EI/L | 63,764 in; momento exato nos dois eixos |
+| Viga curva de 45° com carga fora do plano (Bathe e Bolourchi, 1979), ponta com P = 300 e 600 | (22,33; 58,84; 40,08) e (15,79; 47,23; 53,37), Simo e Vu-Quoc; (22,16; 58,53; 40,53) e (15,61; 46,84; 53,71), Crisfield | (22,13; 58,56; 40,50) e (15,57; 46,89; 53,68) |
+
+## Casos da AFNOR de membranas, placas, cascas, sólidos e dinâmica
+
+Fonte dos valores: *Autodesk Robot Structural Analysis Verification Manual — Comparison with AFNOR benchmarks* (2025), enviado pelo João. O manual traz só a figura do modelo e os resultados. Os dados de cada caso são os do guia da AFNOR e foram aceitos só quando a solução fechada com eles reproduz o valor de referência (a conta está no comentário de cada teste). Testes em `AfnorPlateShellSolidTests.cs`.
+
+| Caso | O que confere | AFNOR | Robot | Reação |
+| --- | --- | --- | --- | --- |
+| SSLP01, chapa em balanço 4 × 16 | Flecha (mm); tensão no engaste (MPa) | 0,3573; −80,0 | 0,3582; −79,56 | 0,3591; −80,57 |
+| SSLP02, chapa com furo, um quarto | σθθ na borda do furo (MPa) | 7,50 e −2,50 (placa infinita) | 7,40 e −2,49 | 8,42 e −3,22 na chapa de 100 mm; 7,57 e −2,54 com a chapa 4 vezes maior |
+| SSLS02, placa quadrada apoiada, peso próprio | Flecha (mm) | −0,1648 | −0,1647 | −0,1645 |
+| SSLS03, placa circular engastada | Flecha (mm) | −6,500 | −6,477 | −6,494 |
+| SSLS06, cilindro com pressão interna | δR; δL (m); σθ (kPa) | 2,380·10⁻⁶; −2,860·10⁻⁶; 500,0 | 2,371·10⁻⁶; −2,964·10⁻⁶; 498,1 | 2,376·10⁻⁶; −2,851·10⁻⁶; 498,9 |
+| SSLS07, cilindro com carga axial | δR; δL; σz | −7,140·10⁻⁷; 9,520·10⁻⁶; 500,0 | −7,152·10⁻⁷; 9,626·10⁻⁶; 500,6 | −7,148·10⁻⁷; 9,531·10⁻⁶; 500,4 |
+| SSLS08, cilindro com pressão hidrostática | δR; δL; σθ | 2,380·10⁻⁶; −2,860·10⁻⁶; 500,0 | 2,371·10⁻⁶; −2,964·10⁻⁶; 498,1 | 2,376·10⁻⁶; −2,851·10⁻⁶; 498,9 |
+| SSLS09, cilindro com peso próprio | δR; δL; σz na base | 2,245·10⁻⁷; −3,0·10⁻⁶; 314,2 | 2,243·10⁻⁷; −3,019·10⁻⁶; 312,5 | 2,243·10⁻⁷; −2,990·10⁻⁶; 304,2 |
+| SSLS24, placa retangular apoiada, b/a = 1 | Flecha; Mxx; Myy | 44,30; 4,79; 4,79 | 44,35; 4,82; 4,82 | 44,30; 4,775; 4,775 |
+| Idem, b/a = 2 | Idem | 110,06; 10,17; 4,64 | 110,16; 10,20; 4,63 | 110,22; 10,146; 4,613 |
+| Idem, b/a = 5 | Idem | 141,60; 12,46; 3,75 | 140,53; 12,46; 3,77 | 140,77; 12,415; 3,759 |
+| SSLV07, prisma pendurado, peso próprio | Uz da ponta (m); σzz a meia altura (MPa); contração | −1,72·10⁻⁶; 0,1145; 0,17·10⁻⁶ | −1,72·10⁻⁶; 0,1147; 0,17·10⁻⁶ | −1,730·10⁻⁶; 0,1146; 0,167·10⁻⁶ |
+| SDLL05, viga biapoiada, sem e com compressão | Frequências (Hz) | 28,702; 114,807; 22,434; 109,080 | 28,694; 114,701; 22,428; 108,981 | 28,702; 114,809; 22,434; 109,082 |
+| SDLS01, placa quadrada em balanço | Seis frequências (Hz) | 8,7266; 21,3042; 53,5542; 68,2984; 77,7448; 136,0471 | 8,6655; 21,2450; 53,6890; 68,5652; 77,9989; 137,1204 | 8,68; 21,29; 53,67; 68,39; 77,97; 136,71 |
+| SDLS03, placa retangular apoiada | Seis frequências (Hz) | 35,63; 68,51; 109,62; 123,32; 142,51; 197,32 | 35,72; 68,84; 110,85; 124,63; 143,99; 199,84 | 35,71; 68,79; 110,81; 124,53; 143,82; 199,44 |
+
+No SSLP02 o valor do guia é o da placa infinita (Kirsch). Na chapa do caso, com furo de 20% da largura, o pico real é maior, e a malha fina mostra isso; com a chapa quatro vezes maior o Reação chega a 0,9% de Kirsch. A média dos elementos no nó e a recuperação por trechos dão o mesmo pico (8,421 e 8,415): junto a furos o que decide é a malha.
+
+Casos do manual que ficaram de fora porque o dado não pôde ser conferido pela solução fechada: SSLS01, 04, 05, 10, 11, 16, 17, 20 a 23, 26 e 27, SSLV01 e 02, SDLL03, 06 a 15, SDLX01 e 02, SDLS02, 04 a 06, HSLL01 e HSLS01. Entram quando o enunciado original da AFNOR estiver no acervo.
+
+## Exemplos de outros programas
+
+| Fonte | Problema | Referência | Reação |
+| --- | --- | --- | --- |
+| Manual de exemplos do ETABS (exemplo do SP 22, 15 pavimentos, pórtico de cisalhamento) | Três períodos e massas participantes | 1,042; 0,348; 0,210 s e 83,67%; 9,15%; 3,18% (cálculo manual); ETABS com o pórtico completo: 83,64%; 9,16%; 3,20% | 1,0410; 0,3483; 0,2105 s e 83,65%; 9,16%; 3,20% |
+| Documentação da API do RFEM 6, exemplo "Column Buckling" (HEB 300 de 10 m, mola de giro de 5000 kN·m/rad na base) | Cargas críticas nos dois eixos | O exemplo não publica resultado; solução fechada tan(kL) = kL/(1 + (kL)²·EI/(c·L)): 2461,7 e 6087,6 kN | 2461,7 e 6087,6 kN |
+| OpenSees, exemplo de verificação PortalFrame2d | Pórtico de 7 andares: períodos e estática | É o Exemplo 1 do manual antigo do SAP2000, já validado em `DynamicsTests` (1,2732 s; 1,45076 in; 2324,68 kip·in); o OpenSees e o SeismoStruct publicam os mesmos valores | Igual |
+
+Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valor de referência publicado, e a página de verificação do OpenSees indicada não lista os casos (os testes ficam no repositório de código do programa). Do manual do ETABS, os exemplos de 5 e de 4 pavimentos dependem do espectro e das regras da norma indiana IS 1893 e têm os resultados só em figuras.
+
+## Ataque às limitações (ADR 0012)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Combinação 1,4g + 1,4q + 1,4w como caso único | Igual à superposição na análise linear, com peso próprio majorado; em 2ª ordem, flecha do pilar em balanço | u = H·L³/(3EI)·3(tan kL − kL)/(kL)³ (Timoshenko e Gere, viga-coluna) | 10⁻¹² e 2·10⁻⁴ |
+| Cabo de protensão reto com excentricidade nos dois eixos, em balanço | N, My, Mz e deslocamentos da ponta; dois cabos simétricos | N = −P; M = P·e; P·e·L²/(2EI) (carga equivalente; Lin e Burns) | 10⁻⁹ |
+| Cabo parabólico com atrito por duas barras | Forças por trecho, momentos e contraflecha | Mesmo cabo numa barra só; 5wL⁴/(384EI) | Idêntico; 2·10⁻⁴ |
+| Corrente com peso próprio em grandes deslocamentos (48 barras, a partir de uma parábola) | Flecha e tração horizontal | Catenária: 2c·senh(h/2c) = S; f = c(cosh(h/2c) − 1); H = w·c (Irvine) | 0,2% |
+| Treliça de duas barras aquecida; barra biengastada aquecida | Subida do topo sem esforço; normal | √(L0²(1 + αΔT)² − a²); −E·A·α·ΔT | 10⁻⁸ e 10⁻⁹ |
+| Barra com a ponta em apoio inclinado, grande deslizamento | Deslocamento, normal e reação normal | Equilíbrio na posição deformada (fechada) | 10⁻⁸ |
+| Braço rígido com mola de giro (corpo rígido no plano; diafragma no espaço) | Giro e posição da ponta | k·θ = P·r·cos θ | 10⁻⁸ |
+| Comprimento de arco com carga uniforme na barra | Ponto da curva carga–deslocamento | Análise por passos com a mesma carga | 10⁻⁶ |
+| Flambagem lateral de viga-coluna | Pz, Pφ e interação com o momento | M² = r0²·(Pz − P)·(Pφ − P) (Timoshenko e Gere) | Exato |
+| Flambagem lateral de seção monossimétrica, momento uniforme | Momento crítico | Fórmula com βx (Timoshenko e Gere; Trahair) | Exato |
+| Viga sobre base que só reage para baixo: vibração | 1ª frequência com a viga apertada e levantada | ω² = (π⁴EI/L⁴ + k)/(ρA) e sem k (Hetényi) | 2·10⁻⁴ |
+| Idem: flambagem | Carga crítica nos dois estados | π²EI/L²·(m² + kL⁴/(m²π⁴EI)) e Euler (Timoshenko e Gere, art. 2.10) | 10⁻³ |
+| Idem: 2ª ordem | Flecha | Modelo com base nos dois sentidos e modelo sem base | 10⁻⁹ |
+| Bloco de sólidos aquecido, livre e com a dilatação impedida (três tipos de elemento) | Deslocamentos e tensões | α·ΔT·L; σ = −E·α·ΔT/(1 − 2ν) (Timoshenko e Goodier) | 10⁻⁹ |
+| Tensão nos nós de sólidos, balanço com força na ponta | σx na fibra extrema | P·(L − x)·(h/2)/I | Hexaedros: 3750,0 contra 3750,0; tetraedros de 10 nós: +0,4% |
+| Pilar em balanço de 20 hexaedros: flambagem e 2ª ordem | Carga crítica e amplificação da flecha | π²EI/(4L²) = 411,23; 3(tan kL − kL)/(kL)³ = 1,6576 (Timoshenko e Gere) | 411,02 (−0,05%); 1,6578 |
+| Braço rígido com mola de giro por comprimento de arco | Equilíbrio em cada ponto da curva | λ·P·r·cos θ = k·θ | 10⁻⁷ |
+| Placa apoiada sob flexão no próprio plano, a/b = 2/3 (12 × 18) | Coeficiente de flambagem | k = 23,9 (Timoshenko e Gere, tabela 9-6) | 24,19 (+1,2%), com o esforço de membrana interpolado entre os nós |
+| Grandes deslocamentos com ligação semirrígida, rótula e gradiente de temperatura, ações pequenas (plano e espaço) | Deslocamentos, giros e reação | Análise linear | 10⁻⁵ (plano); 10⁻⁴ (espaço) |
+| Barra quase rígida com ligação semirrígida no engaste, força de direção fixa | Posição da ponta | c·θ = P·L·cos θ | 10⁻⁶ |
+| Viga sobre base elástica em grandes deslocamentos (48 barras) | Flecha com carga pequena; base de um só lado | Análise linear; viga sem base e com base nos dois sentidos | 2·10⁻³; 10⁻⁹ |
+| Nó entre dois tirantes só de tração | Deslocamento e esforços | F·L/(E·A), com o tirante frouxo sem esforço | 10⁻⁸ |
+| Comprimento de arco com temperatura (treliça aquecida) | Altura do topo em cada ponto | √(L0²·(1 + α·λ·ΔT)² − a²) | 10⁻⁷ |
+| Comprimento de arco com deslocamento imposto (balanço) | Ponto da curva | Análise por passos com o mesmo deslocamento | 10⁻⁶ |
+| Massa entre tirantes só de tração, com caso de rigidez | Frequência, resposta harmônica e espectral | ω² = E·A/(L·m); F/(k − Ω²·m); Sa/ω² | 10⁻⁹ |
+| Pilar de sólidos comprimido com metade da carga crítica | Queda da 1ª frequência | Pilar de barras: 0,7209; √(1 − P/P_cr) = 0,7071 | 0,7205 |
+| Placa sob flexão no plano com 98% da carga crítica | 1ª frequência | Vai a zero na carga crítica da própria malha | 34,86 → 6,30 Hz |
+| Solver iterativo em bloco apoiado só na vertical | Acusa mecanismo em Ux ou Uy | Solver direto | Acusa |
+| Cabo vertical com peso próprio e carga na ponta | Alongamento, reação e desvio lateral | P·L/EA + w·L²/(2EA); (H/w)·ln(1 + w·L/P) (Irvine) | 10⁻⁹; 10⁻⁶; 1% com o cabo já fora do prumo (catenária geral) |
+| Oscilador elastoplástico já carregado por W recebe F de repente | Deslocamento inicial e máximo | (W + F)(u_m − u0) = (Ry² − W²)/(2k) + Ry(u_m − u_y) (balanço de energia; Biggs) | 10⁻⁹ e 0,2% |
+
+## Fibras com descarga e no espaço; rótula de fibras; fluência em etapas (ADR 0012, decisões 19 a 21)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Aço bilinear com encruamento cinemático, ciclo de deformações | Tensões na descarga e na inversão | Retorno elástico com E; escoa de novo 2·fy abaixo (Simo e Hughes) | 10⁻¹⁰ |
+| Concreto parábola-retângulo, descarga e recarga | Tensões e deformação residual | Reta de módulo inicial até a envoltória | 10⁻¹² |
+| Seção retangular plastificada em flexão oblíqua (120 × 120 fibras) | Os dois momentos | m1 + (3/4)·m2² = 1 | 0,9999 a 1,0000 |
+| Balanço elastoplástico, ciclo +0,12 / −0,12 | Carga no pico, descarga e inversão | Mp/L = 187,5; ΔP = (3EI/L³)·Δδ; −Mp/L | 188,79; 10⁻⁴; −188,79 |
+| Pilar em balanço no espaço, força oblíqua (32 elementos, 40 × 40 fibras) | Carga de colapso | Superfície de interação: 142,08 | 143,53 (+1,0%) |
+| Rótula de fibras com N = 0,4·Ny (trecho de 0,1·L) | Fator de carga no colapso | M = Mp·(1 − n²) → 1 | 1,006 |
+| Rótula de fibras com encruamento de 5% | Inclinação final da curva carga–flecha | 1/f com r·E·I no trecho da rótula: 813,14 | 813,12 |
+| Pilar misto carregado em duas idades, com retração | Deslocamento e esforços nos quatro instantes | Solução fechada do método passo a passo | 10⁻⁹ |
+| Viga biapoiada que passa a engastada em t1 | Momento de engastamento no fim | q·L²/12·[φ(t, t0) − φ(t1, t0)]/[1 + χ·φ(t, t1)] = 89,381 (Ghali, Favre e Elbadry) | 89,381 |
+| Barra biengastada com encurtamento imposto | Relaxação num intervalo; convergência com passos | N0·[1 − φ/(1 + χφ)]; 16 e 48 passos | 10⁻⁹; 2% entre si |
+| Barra de concreto retirada depois de fluir | Esforço e deslocamento da barra que fica | Estática | 10⁻⁹ |
+
+## Sólidos em grandes deslocamentos, pressão seguidora, isolador biaxial e degradação (ADR 0012, decisões 22 a 25)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Barra de sólidos esticada 30% (três tipos de elemento) | Força e tensão de Cauchy | P = A0·λ·E·(λ² − 1)/2 (Bathe, cap. 6) | 10⁻⁹ |
+| Balanço de tetraedros de 10 nós, P·L²/(E·I) = 2 | w/L e u/L | 0,4935 e 0,1606 (Mattiasson, 1981) | 0,4944 e 0,1612 |
+| Mesmo balanço com 20 hexaedros (modos incompatíveis) | w/L e u/L | 0,49346 e 0,16064, recalculados no teste pela equação da elástica | 0,4942 e 0,1611 |
+| Anel fino de hexaedros com pressão interna na face, seguidora | λ = r/R | √(1 + 2·p·R/(E·t)) = 1,18322 | 1,18373 |
+| Mesmo anel com pressão de direção fixa | λ | λ·(λ² − 1)/2 = p·R/(E·t): 1,15970 | 1,16010 |
+| Degradação em ciclo (carga, descarga, recarga, inversão) | Deslocamentos e força da mola nos quatro pontos | Soluções por bissecção | 10⁻⁶ |
+| Degradação de rigidez | Inclinação da descarga | K + k(p) = 4427,7 (K + k0 = 5000) | 4427,7 |
+| Isolador com atrito dependente da velocidade | Deslocamento em 0,5 s; deslizamento lento | Runge-Kutta: 0,22703; (H − μ_lento·W)·R/W | 0,22713; 10⁻³ |
+| Anel com pressão interna seguidora, p·R/(E·t) = 0,2 | Raio deformado | R/(1 − p·R/(E·t)) = 2,5000 | 2,49967 |
+| Mesmo anel com pressão de direção fixa | Raio deformado | R·(1 + p·R/(E·t)) = 2,4000 | 2,39979 |
+| Isolador de pêndulo, força horizontal a 30° | Deslizamento nas duas direções | d = (H − μ·W)·R/W na direção da força | 10⁻³ |
+| Pórtico rígido sobre dois isoladores, com tombamento | Normais e força horizontal de cada isolador | W/2 ∓ H·h/b = 335 e 665; N·(d/R + μ) | 335,00 e 665,00; 36,85 e 73,15 |
+| Isolador sem atrito, a partir do equilíbrio sob o peso | Período e pico | 2π·√(R/g); 2·F·R/W | 0,5% e 0,1% |
+| Mola com degradação em paralelo com barra | Deslocamento e força da mola | K·u + Fy(p) = F com Fy(p) = Fy0·[ρ + (1 − ρ)·e^(−p/δ)] | 8,36812·10⁻² contra 8,36812·10⁻²; 66,319 contra 66,319 |
+
+## Plasticidade em sólidos, etapas com grandes deslocamentos e resíduos (ADR 0012, decisões 30 a 35)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Tração uniaxial elastoplástica com encruamento, carga e descarga (hexaedro, tetraedros de 4 e de 10 nós) | Simo e Hughes (1998), cap. 3; Hill (1950), cap. 2; solução fechada | Deformações axial e lateral e deformação residual, 10⁻⁷ |
+| Flexão pura elastoplástica, M = 1,35·My | Hibbeler, Resistência dos Materiais, 7ª ed., seção 6.10 | Flecha 1,128·10⁻² contra 1,141·10⁻² (1,2%) |
+| Pilar de fibras com compressão e força lateral | Timoshenko e Gere, Theory of Elastic Stability, cap. 1 | Amplificação 3·(tan kL − kL)/(kL)³ |
+| Viga curta de fibras com área de cisalhamento | Análise linear com viga de Timoshenko | Mesma flecha |
+| Seção variável e liberação de cortante em grandes deslocamentos | Análise linear (ações pequenas); corpo rígido com mola de giro, c·θ = P·L·cos θ | Mesmos deslocamentos; barra sem esforço no giro de corpo rígido |
+| Fluência de chapa (cascas) e de bloco (sólidos) em paralelo com aço | Solução fechada do módulo efetivo ajustado pela idade (Ghali, Favre e Elbadry, cap. 4) | Δu = k_c'·φ·u0/(k_s + k_c') |
+| Tirantes em linha, o segundo entrando com deformação de 10% | Estática na posição deformada (solução fechada) | Deslocamentos e esforços das três etapas, 10⁻⁹ |
+| SAP2000 1-027 com cargas divididas por mil, em grandes deslocamentos | Manual de verificação do SAP2000, Exemplo 1-027 | Igual à análise linear em etapas, 10⁻⁴ |
+| Viga que entra num pilar já fletido (giro de 0,59 rad), plano e espaço | Consistência: entrada sem esforço; saída devolve o pilar isolado com a carga total | 10⁻⁸ e 10⁻⁶ |
+
+## Fibras e plasticidade com grandes deslocamentos; etapas completas; Drucker–Prager (ADR 0012, decisões 36 a 40)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Fibras com deslocamentos pequenos, seção assimétrica escoada, plano e espaço (flexão oblíqua), carga nos dois sentidos | Análise de fibras de pequenos deslocamentos, mesma malha | Flechas a menos de 0,2% |
+| Flexão pura elastoplástica com grandes rotações (giro de 0,91 rad) e descarga, em etapas, plano e espaço | Hibbeler, Resistência dos Materiais, 7ª ed., seção 6.10 (κ = κy/√(3 − 2M/My)); arco de círculo; descarga elástica | Giro a 2·10⁻⁴; posição da ponta a 10⁻³; giro residual 0,23786 contra 0,23787 |
+| Pilar elastoplástico com compressão e força lateral além da carga máxima (comprimento de arco) | Equilíbrio na posição deformada com a rótula da base, M = Mp·(1 − n²) | Ramo descendente a menos de 3%; 38 passos |
+| Dois blocos de sólidos em série, o segundo entrando na forma deformada e o primeiro saindo (três elementos) | Bathe (1996), cap. 6: N(λ) = A0·λ·E·(λ² − 1)/2; estática | Deslocamentos, reações e tensões das quatro etapas, 10⁻⁷ |
+| Duas chapas de cascas em série, a segunda entrando deslocada e a primeira saindo | Estática (k = E·t·b/L) | Deslocamentos e reações, 10⁻⁷ |
+| Alongamento imposto, temperatura e recalque em etapas sucessivas | Solução fechada dos dois tirantes | 10⁻⁸ |
+| Pressão seguidora aplicada numa etapa | Análise por passos de carga | Mesma posição da ponta, 10⁻⁶ |
+| Drucker–Prager: resistências uniaxiais | Definição do critério | 99% de ft e de fc elástico; 101% sem equilíbrio |
+| Drucker–Prager: tração com as laterais impedidas, ψ = 1 e ψ = 0,8 (três elementos) | Solução fechada do estado axissimétrico (Chen, 1982; de Souza Neto, Perić e Owen, 2008) | Deformação e tensão lateral, 10⁻⁶ |
+| Barra de sólidos tracionada com encruamento e alongamento de 5%, em grandes deslocamentos | Bathe (1996), cap. 6: P = A0·λ·S, com S e E elastoplásticos | Alongamento, contração lateral e tensão de Cauchy, 10⁻⁶ |
+| Flexão elastoplástica de sólidos pela análise de grandes deslocamentos | Análise elastoplástica de pequenos deslocamentos | 1,1261·10⁻² contra 1,1280·10⁻² |
+
+## Cascas em camadas completas e pontos abertos dos itens 9, 18 e 20 (ADR 0012, decisões 41 a 49)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Flexão elastoplástica de faixa com descarga e recarga contrária (camadas de lei uniaxial) | Hibbeler, Resistência dos Materiais, 7ª ed., seção 6.10; descarga elástica | Giro 0,228217 contra 0,228218; residual 5,9466·10⁻² contra 5,9468·10⁻² |
+| Chapa de aço (von Mises, ν = 0,3) em ciclo de tração e compressão | Solução fechada do estado uniaxial | σ/fy = 1; 0,5; −1 e deformação lateral, 10⁻⁶ |
+| Faixa de aço em triângulos até o colapso e descarga | Chakrabarty, Theory of Plasticity: (2/√3)·Mp em flexão cilíndrica | 5,845 contra 5,774 (malha de curvatura constante); rigidez de descarga a 0,1% |
+| Laje em camadas com viga de bordo, tirante e nós presos entre si | Análise linear (camadas elásticas); rigidez do tirante depois da plastificação | 2·10⁻⁵; inclinação 800,07 contra 800 |
+| Tirante de concreto armado com amolecimento à tração, com duas descargas | N(ε) = as·Es·ε + t·σc(ε), solução fechada | Deformações nos quatro pontos, 10⁻⁶ |
+| Cortante transversal limitado numa faixa em balanço, dúctil e frágil | P = v_R·b e P = 0,4·v_R·b | 60,000 e 24,000 |
+| Drucker–Prager com encruamento e com amolecimento, tração confinada | Solução fechada do estado axissimétrico (duas equações lineares) | Deformação e tensão lateral, 10⁻⁶ |
+| Barra de sólidos plástica em série com mola elastoplástica | Solução fechada da cadeia | Alongamento da barra e deformação da mola, 10⁻⁷ |
+| Sólido plástico que escoa dentro das etapas, com outro bloco entrando e o primeiro saindo | Bathe (1996), cap. 6: N = A0·λ·S com S elastoplástico | Deslocamentos das quatro etapas, 10⁻⁶ |
+| Balanço elastoplástico como uma barra só, dividida pela análise em oito | Modelo com oito barras | 10⁻⁸ |
+| Fluência e retração em etapas com grandes deslocamentos, pilar misto em duas idades | Ghali, Favre e Elbadry, caps. 4 e 5: solução fechada do método | 10⁻⁸ |
+| Fluência na treliça abatida, com mudança de geometria | Equilíbrio na posição deformada com o módulo efetivo | Flecha −0,036317 contra −0,036317 (a elástica vezes 1 + φ daria −0,0327) |
+| Fluência na flexão de um balanço, plano e espaço | Estrutura isostática: flecha (1 + φ) vezes a elástica | 10⁻⁴ |
+
+## Rodada dos práticos e dos médios 7, 8 e 13 (ADR 0012, decisões 50 a 59)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Tirante de concreto com elemento mais fraco, malhas de 4 e 10 elementos | Bažant e Oh (1983): σ = (u − 2Gf/ft)/(L/E − 2Gf/ft²) | Igual nas duas malhas, 10⁻⁵ |
+| Cubo de Drucker–Prager com energia de fratura, lados 0,1 e 0,25 m | Mesma solução fechada | 2·10⁻³ |
+| Chapa e bloco de concreto com fluência e retração, em paralelo com aço | Ghali, Favre e Elbadry, cap. 4 | 10⁻⁹ |
+| Biapoiada, balanço com cortante nos dois planos, apoiada-engastada: deslocamentos ao longo da barra | Gere, Mecânica dos Materiais, cap. 9 | 10⁻⁷ |
+| Biengastada com carga uniforme e fluência: flecha a L/4 | q·x²·(L − x)²/(24EI) vezes (1 + φ) | 10⁻⁴ |
+| Barra dividida pela análise com carga uniforme | 5qL⁴/384EI e qL²/8; modelo com oito barras sob carga grande | 10⁻⁵ e 10⁻⁸ |
+| Viga sobre base elástica dividida pela análise | Modelo com as barras explícitas | 10⁻⁹ |
+| Trecho rígido: pórtico com carga pequena, giro de 90°, carga grande | Análise linear; corpo rígido; nó a mais com corpo rígido | 10⁻⁵; exato; 10⁻⁷ |
+| Peso próprio com uma casca fora da estrutura | Estática | 10⁻⁸ |
+| Segmento novo na tangente da deformada | Cinemática de corpo rígido | 10⁻⁹ |
+| Laje toda fissurada em triângulos e quadriláteros, armadura nas duas direções | Leonhardt e Mönnig, estádio II: ε = N/(as·Es) | 10⁻⁶ |
+| Isolador com atrito dependente da velocidade | Runge-Kutta (resultado igual); iterações de 1888 para 1803 | — |
+| Fluência por fibra: momento constante; pilar misto | (1 + φ)·M·L/EI; análise linear em etapas com 60 intervalos | 10⁻⁶; 0,14% com 240 passos |
+| Fluência com fissuração em laje de concreto armado | Módulo efetivo E/(1 + φ∞) no estádio II (Ghali, Favre e Elbadry, cap. 7) | 0,3% |
+| Resistência à punção | ABNT NBR 6118:2014, item 19.5.3.2 | 130,56 kN/m para d = 15 cm, ρ = 1%, fck = 30 MPa |
+
+## Guia de validação do Advance Design (GRAITEC, versão 2.1)
+
+Fonte: GRAITEC, "Guide de validation Advance Structure", versão 2.1 beta, 9 de janeiro de 2007 (o PDF não entra no repositório). Testes em `GraitecValidationTests` (arquivos `GraitecValidationTests.cs`, `GraitecModalTests.cs` e `GraitecShellTests.cs`); cada teste cita o caso e a página e mostra, na saída, a referência, o valor do Reação, a diferença e o valor do Advance Structure 2.1 (AS 2.1). Margens do guia: estática 2%; dinâmica, flambagem e sísmica 5%.
+
+### Casos rodados
+
+| Caso | Grandeza | Referência | Reação | AS 2.1 |
+|---|---|---|---|---|
+| 01-0001 placa em balanço | flecha na ponta | −9,71 cm | −9,58 (−1,4%) | −9,59 |
+| 01-0004 balanço de seção variável | 5 frequências | 54,18 a 1112,28 Hz | todas a 0,03% | até −3,3% |
+| 01-0006 anel engastado em dois pontos | 7 frequências | 235,3 a 2801,5 Hz | até −1,7% (7º modo) | até +0,6% |
+| 01-0007 a 0010 losangos engastados | 2 frequências × 4 ângulos | Barton/ensaio | modo 1 até 1,5%; modo 2 a 0,5% do AS 2.1 | ver nota |
+| 01-0011 a 0013 e 0067 a 0069 cotovelos | 2 no plano + 2 fora × 3 casos | Rayleigh | até 1,7% | até −5,4% |
+| 01-0014 anel com pata elástica | 6 frequências (ensaio) | 28,80 a 1063 Hz | até 0,1% | até 0,3% |
+| 01-0015 viga com mola no meio | flecha | −0,11905 mm | −0,119048 | −0,119 |
+| 01-0016 viga biengastada | flecha e 4 frequências | 0,05079 m; 2,937 a 26,228 Hz | 0,01%; até +0,7% | até −1,8% |
+| 01-0017 viga curta de Timoshenko | 6 frequências | 431,555 a 4377,837 Hz | até 0,2% | até 2,6% |
+| 01-0018 a mesma com apoios na face | 5 frequências (média de programas) | 392,8 a 3126,2 Hz | +0,4% a +5,7% | −4,4% a +4,5% |
+| 01-0021 flambagem do balanço | carga crítica | 98 696 N | 98 699 | 98 699 |
+| 01-0022 placa anular | 8 frequências por forma | 79,26 a 609,70 Hz | até 0,8% | até −2,6% |
+| 01-0023 pórtico de dois andares | 13 frequências | 8,8 a 335 Hz | até 0,2% | até 0,2% |
+| 01-0037 caixão em torção | deslocamentos, rotações, τ | −0,617 e −0,987·10⁻⁶ m | 0,08% e 0,03%; τ = 0,0997 MPa (Bredt 0,10) | −0,6159; −0,9868 |
+| 01-0039 chapa 2 × 2 m | deslocamentos | solução do elemento bilinear | outro elemento: −5% e +2% com 4 elementos | iguais |
+| 01-0041 viga com cortante | flecha | −1,017 cm | −1,0172 | −1,017 |
+| 01-0045 toro sob pressão | δR, σ₁₁, σ₂₂ | membrana | σ a 0,2%; δR externo −0,4%; δR interno −4,2% | +0,8% a −0,9% |
+| 01-0046 hemisfério sob pressão | δR e σ | 8,33·10⁻⁷ m; 2,5·10⁵ Pa | +0,08%; −0,09% | +0,12%; 0% |
+| 01-0047 hemisfério, peso próprio | δR e σ | 4,86·10⁻⁷ m; 7,85·10⁴ Pa | −0,13%; σ a 0,1% da membrana no centro do elemento | −0,25% |
+| 01-0048 cilindro apertado | deslocamento | −113,9·10⁻³ m (± 2%) | −113,39 (+0,45%) | −113,36 |
+| 01-0049 hemisfério com furo | deslocamento | 94,0 mm (± 2%) | 93,29 (−0,8%) | 95,149 |
+| 01-0050 calota engastada | deslocamento e tensão | −1,73 e −1,02·10⁻³ m; −74 e −68 MPa | −2,5%; +0,6%; −67,8 (ver nota); −1,2% | +24%; −1%; +10%; +1,5% |
+| 01-0054 placa com cargas de canto | w em C | −12,480 m | −1,561 com h = 1 m; −12,482 com h = 0,5 m (ver nota) | −12,667 |
+| 01-0055 placa em torção | w em C | 35,37·10⁻³ m (± 3%) | 35,77 (+1,1%) | 35,67 |
+| 01-0057 a 0066 placas engastadas de a/h = 100 a 10 | flecha, pressão e força | faixas Kirchhoff–Mindlin | todas dentro das faixas | dentro |
+| 01-0077 e 0078 pórtico de duas águas | reações e momentos | Kleinlogel | até 0,09% | até 0,21% |
+| 01-0085 balanço de seção variável (β = 5) | 5 frequências | 56,55 a 1117,63 Hz | até −0,04% | até +3,4% |
+| 01-0086 viga de largura exponencial | 4 frequências | 143,303 a 1289,577 Hz | +1,8% a +0,3% (ver nota) | igual ao Reação |
+| 01-0091 flambagem térmica, biengastada | N e N crítico | −29,925 kN; −117,724 kN | exato; −0,02% | −0,08%; +0,3% |
+| 01-0092 flambagem do balanço com temperatura | u, N, N crítico | −1,0 cm; −100 kN; 98 696 N | exatos; 0,003% | iguais |
+| 01-0094 barras espaciais com apoio elástico | v, N, reações | −1,885 mm; −1759 N | até 0,04% | iguais |
+| 01-0095 balanço com massa na ponta | 10 frequências | 1,65 a 103,2 Hz | até 0,3%; torção 80,47 exata | torção +10,2% |
+| 01-0096 balanço com massa excêntrica | 8 frequências | 1,636 a 63,93 Hz | até 0,04% | até +2,8% |
+| 01-0097 cruz dupla (NAFEMS FV2) | 16 frequências | 11,336 a 57,390 Hz | até 0,6% | até −2,3% |
+| 01-0098 viga biapoiada (NAFEMS FV5) | flexão, axial e torção | 42,649 a 284,55 Hz | flexão até 0,3%; axial 0,02%; torção ver nota | −5,3% no 8º; sem torção |
+| 01-0100 a 0102 viga com batente | rotações, flecha e momentos | fórmulas fechadas | até 1,2% (valores do guia com 2 algarismos) | iguais |
+| 01-0103 quadro de barras | 4 deslocamentos, 6 esforços | fórmulas fechadas | exatos | iguais |
+| 01-0104 quadro com diagonais só à tração | deslocamentos e esforços | fórmulas fechadas | exatos (ver nota) | −0,42% |
+| 02-0112 mastro sob sismo (PS92) | frequências, modos, participação, deslocamento, cortante | 2,085 e 10,742 Hz; 4,814·10⁻² m; 2,929·10⁵ N | até 0,05%; 0,00%; −0,01% | −8,6% e −8,6% |
+
+Casos do guia que repetem dados da AFNOR já cobertos com as mesmas referências (passam nos testes indicados): 01-0002 (SSLL09), 0003 (SSLS03), 0005 (SSLL13), 0019 (SDLS01), 0020 (SDLS03), 0024 a 0029 (SSLL01, 03, 05, 06, 07, 08), 0030 (SSLL10), 0031 (SSLL11), 0032 (SSLL15), 0034 (SSLL16), 0035 (SSLP01), 0036 (SSLS02), 0038 e 0042 a 0044 (SSLS06 a 09), 0051 a 0053 (SSLS24), 0084 (SSLL02) e 0089 (SSLL14). No 01-0028 o AS 2.1 erra o momento fletor a 15° em 1,8%; o Reação fica a 0,05%.
+
+Fora do escopo ou sem dados no texto: 01-0033 (pilone da EDF: geometria só no desenho), 01-0040 (Bathe, ex. 5.13: seção da barra só no desenho), 01-0056 (SSLL12: geometria só no desenho), 01-0090 (flambagem térmica de perfil em cascas: o Reação não faz flambagem de cascas), 01-0099 (NAFEMS T1: geometria só no desenho), 02-0158 e 02-0162 (BAEL), 03-0206 e 03-0207 (CM66) e 03-0208 (laje pelo BAEL 91): dimensionamento por normas francesas, fora do motor de análise.
+
+### O que a comparação achou
+
+Erros do Reação, corrigidos:
+
+- **Rotações travadas em barras pequenas no modelo plano** (achado no 01-0014, anel com pata de 27,5 mm): a busca de rotações sem rigidez usava como escala a maior rigidez à rotação de todos os graus de liberdade, inclusive os fora do plano, que no modelo plano usam a inércia fictícia de 1 m⁴. Com barras pequenas, a rotação verdadeira caía abaixo da tolerância e era travada: o balanço de 27,5 mm saía 4 vezes rígido demais com uma barra e 100 vezes com cinco, e o 1º modo do anel saía com 2015 Hz em vez de 28,8. Corrigido (a escala agora usa só os graus livres); regressão em `Rotacao_de_barras_pequenas_no_modelo_plano`.
+- **Massa da viga de Timoshenko**: a massa consistente usava as funções de forma da viga de Euler-Bernoulli mesmo quando a rigidez tinha deformação por cortante, e não havia inércia de rotação da seção. A viga curta (01-0017) saía 3,8% alta no 1º modo e 6% no 3º. Agora a massa usa as funções de forma da viga de Timoshenko (as mesmas da rigidez) e há a opção `ModalOptions.RotaryInertia`; com 40 barras o resultado converge para a fórmula fechada da viga de Timoshenko biapoiada (431,88; 1500,37; 2870,81 Hz).
+
+Erros ou inconsistências do guia:
+
+- **01-0017 e 01-0022**: o guia dá E = 2,1·10¹¹ Pa, mas as referências saem com E = 2·10¹¹ Pa (os modos axiais do 01-0017 batem exatamente com 2·10¹¹; a própria fórmula do 01-0022 dá 81,22 Hz com 2,1·10¹¹ e 79,26 com 2·10¹¹).
+- **01-0036 (SSLS02)**: referência −0,158 μm; a série de Navier com os dados dá −0,1647, que é o valor do Reação, do AFNOR e do AS 2.1 (+4,4% "de erro" no guia).
+- **01-0054**: com a espessura impressa (1 m) a flecha é −1,561 m (torção pura pela força de canto; os momentos de canto, com os sinais do guia, não trabalham nesse campo). A referência −12,48 é a da placa com 0,5 m.
+- **01-0086**: a integração numérica da equação da viga de seção exponencial dá 145,877; 400,295; 783,232; 1293,572 Hz. A referência impressa (143,303 …) está 1,8% abaixo no 1º modo; o Reação e o AS 2.1 concordam com a integração.
+- **01-0103 e 01-0104**: a área das diagonais é S/√2 (o radical se perde no texto); no 01-0104 a fórmula de u₃ = u₄ tem um "11" a mais e o valor está arredondado (5PL/ES = 1,1905 mm, impresso 1,195).
+- **01-0112**: o momento na base do guia (1,578·10⁷ N·m) combina as forças de cada nó antes de somar os braços; a combinação SRSS do momento de cada modo dá 1,312·10⁷ N·m. O AS 2.1 erra o deslocamento e o cortante em 8,6%.
+- **01-0050**: em ψ = 15° a flexão da borda engastada já se apagou (comprimento de amortecimento de 3,1°); o Reação dá a tensão de membrana, −67,8 MPa, contra −74 da referência (média de programas) e −81,1 do AS 2.1. O AS 2.1 também erra o deslocamento nesse ponto em 24%.
+- **01-0007 a 0010**: no 2º modo com 30° e 45°, a referência (Barton, que o próprio guia diz ter sido calculada com ordem insuficiente) difere 7%; o Reação e o AS 2.1 diferem entre si 0,5%.
+- **01-0098 (FV5)**: a torção da NAFEMS usa a inércia de massa ρ·J; o Reação usa ρ·Ip (Ip = Iy + Iz), a inércia de massa da seção, e dá 71,2 Hz em vez de 77,5. É convenção do modelo de referência, não erro.
+
+Diferenças de formulação (não são erros): 01-0039 (a referência é a solução do elemento bilinear de quatro nós; o Reação usa outro elemento de membrana) e 01-0018 (média de programas com modelos desconhecidos; o 4º e o 5º modos ficam 5,7% e 4,3% acima).
+
+## Exemplos do McKenzie (Examples in Structural Analysis, 2ª ed.)
+
+Fonte: McKENZIE, W. M. C. *Examples in Structural Analysis*, 2ª ed., CRC Press, 2014 (o PDF não entra no repositório). Testes em `McKenzieExamplesTests.cs`; cada teste cita o exemplo e a página. O livro resolve à mão com coeficientes arredondados; quando a diferença vem disso, o teste confere a conta exata e mostra o valor impresso.
+
+| Exemplos | Assunto | Resultado |
+|---|---|---|
+| 3.1 a 3.3 | Treliças: seções, coeficientes de tração, treliça espacial | Iguais (até 0,1%) |
+| 3.4 e 3.5 | Deslocamentos pela carga unitária; falta de ajuste e temperatura | Exatos; o livro difere até 0,6% por arredondar as forças u (conferido também por montagem independente em Python) |
+| 3.6 e 3.7 | Treliças hiperestáticas | Exatos com u = 1/√2; o livro difere até 1% pelo arredondamento |
+| 4.1 a 4.10 | Vigas isostáticas, Macaulay, superposição | Iguais; no 4.4 o livro arredonda a constante de integração (−305,5 contra −305,17 exato) |
+| 4.11 a 4.16 | Carga unitária em balanços e vigas de inércia variável (4.13 numa só barra de inércia linear), viga com tirante | Iguais (até 0,25%) |
+| 4.17 a 4.21 | Vigas hiperestáticas (carga unitária, distribuição de momentos) | Iguais, exceto 4.18 (ver abaixo); 4.21 com distribuição truncada, até 0,75% |
+| 5.1 a 5.5 | Pórticos isostáticos, triarticulado, hiperestático com deslocamento de apoio, sem e com deslocamento lateral, recalques | Iguais; 5.2 com as equações do livro sem arredondar; 5.5 até 2,7% nos valores pequenos (distribuição arredondada) |
+| 7.1 e 7.2 | Método da rigidez | Exatos; o livro arredonda os coeficientes (MC = 4,30 contra 4,50 exato no 7.1) |
+| 8.1 a 8.7 | Colapso plástico de vigas e pórticos (mecanismos de viga, lateral, de nó e de duas águas) | Fator de colapso 1,000 (8.4: 1,700) com o Mpl do livro, até 0,02% |
+| 9.4 a 9.7 | Linhas de influência e cargas móveis | Iguais (até 0,2%), ver 9.7 abaixo |
+
+O que a comparação achou:
+
+- **Erro do Reação, corrigido:** a análise com rótulas plásticas parava com "mecanismo detectado" justamente ao formar o mecanismo de colapso, quando as barras eram muito rígidas axialmente (a rigidez desprezível das rótulas em patamar caía abaixo da tolerância da fatoração). Agora o mecanismo encerra a análise como evento de colapso, com o fator de carga do último evento.
+- **Exemplo 4.18:** o livro erra uma das áreas do diagrama de momentos (0,5 × 5,0 × 22,5 = 56,25, impressa 52,25), e VB sai 29,01 kN em vez de 29,54. A integração numérica independente confirma 29,537 kN, igual ao Reação; VA, VD, MB e MC mudam até 6%. O livro também imprime MC com o sinal trocado.
+- **Exemplo 9.7:** o VA máximo do livro (21,88 kN) é o das três cargas sobre o vão; com a carga de 5 kN já fora do vão, VA = 28,13 kN. O livro considera essa posição para o cortante a L/3, mas não para VA.
+
+Não rodados: o 2.1 (propriedades plásticas da seção, que é do catálogo de seções e não do motor), o 4.22 (redistribuição de momentos, critério de projeto), os 6.1 a 6.4 (flambagem pelas curvas europeias de dimensionamento), os 9.1 a 9.3 (só traçado das linhas de influência, já coberto pelo 9.4 a 9.7) e os 10.1 a 10.10 (métodos aproximados, cujo resultado é de propósito diferente da análise exata). Os problemas propostos de cada capítulo (com solução no livro) ficam para outra rodada.
+
+## Exemplos e problemas do Farshad (Design and Analysis of Shell Structures)
+
+Fonte: FARSHAD, M. *Design and Analysis of Shell Structures*. Dordrecht: Kluwer (Springer), 1992 (o PDF não entra no repositório). Testes em `FarshadShellTests.cs`, em kgf e m como no livro; cada teste cita o exemplo ou problema e a página. O livro resolve pela teoria de membrana, pela flexão de borda aproximada e pela flambagem clássica; nos problemas que só pedem dedução, o teste escolhe dimensões e compara com a fórmula pedida.
+
+| Caso | Assunto | Resultado |
+|---|---|---|
+| Ex. 3.1 | Abóbada semicircular sob peso próprio (membrana, diafragmas nas pontas) | Nx e Nφ até 0,06%; flecha no topo 0,8% da fórmula do livro (o texto arredonda 0,665 mm para 0,6) |
+| Ex. 4.1 | Reservatório engastado na base (empuxo de água) | Momento de engaste 1,8% (nó extrapolado); momentos e esforço de anel ao longo da altura até 1,5% |
+| Ex. 6.1 | Cúpula em paraboloide, peso próprio e neve, apoio de membrana | Nφ até 0,1%; Nθ 2,4% (peso) e 5% (neve, valor pequeno) das fórmulas corretas; ver os erros abaixo |
+| Ex. 6.2 | Cúpula esférica, deslocamento do topo | 1,0% de 0,954·a²q/(Et) |
+| Ex. 7.8 | Cúpula engastada, flexão de borda (aproximação de Geckeler) | Nφ na borda 0,4%; momento de borda 4,6%, cortante de borda 7,7% e Nθ na borda 5,9% (diferença da aproximação do livro) |
+| Ex. 10.1 | Guarda-chuva de quatro paraboloides hiperbólicos | Reação do pilar exata, tirante 1,1%, cisalhamento puro da casca 1,2%; forças nas vigas de borda e cumeeira mostradas sem conferir (ver abaixo) |
+| Ex. 12.7 | Reservatório de concreto, base articulada e engastada | Momento máximo 0,7%, reações horizontais até 0,5%, momento de engaste 1,5% |
+| § 13.7.2 | Cilindro com compressão axial (flambagem clássica) | 2,9% acima de Et/[a√(3(1 − ν²))] |
+| P3.4 | Chaminé sob vento, membrana × viga em balanço | Nx, Nθ e Nxθ até 0,3% |
+| P4.1 | Tubo longo com carga em anel | M0 = P/(4β) a 1,8%; momentos ao longo do tubo até 1% |
+| P6.1 | Cúpula ogival sob peso próprio | Nφ e Nθ até 1,3% das fórmulas pedidas |
+| P13.1 | Anel sob pressão externa (e fórmula 13-32 do tubo longo) | 3EI/R³ a 0,2% com pressão seguidora; 4EI/R³ a 0,2% com pressão de direção fixa |
+| P13.2 | Arco biarticulado sob pressão | (EI/R³)(π²/α² − 1) a 0,2% com pressão seguidora; sem aviso de simetrização com as pontas fixas e com aviso no arco em balanço |
+
+O que a comparação achou:
+
+- **Recurso novo do Reação:** a flambagem não tinha a rigidez de carga da pressão seguidora, e o anel e o arco de P13.1 e P13.2 davam 9% acima do livro. Agora a pressão de casca marcada como seguidora entra na flambagem com a rigidez de carga −∂f/∂x (simetrizada), e os dois casos fecham (ADR 0012, decisão 64).
+- **Anel de barras retas:** com forças nodais de direção fixa, a carga crítica depende dos apoios, porque a rotação rígida do anel sob cargas que não giram gera um binário desestabilizante. Com dupla simetria o anel de 64 barras dá 4·EI/R³ (como a faixa de casca); com três apoios tangenciais pontuais, 3,27. Não é erro do motor: a busca anterior que dava 4 com esses apoios pegava o autovalor errado. O teste cobre os dois casos.
+- **Exemplo 6.1:** o texto dá 2400 kgf/m³, mas as contas usam 2240 (w = 224 kgf/m²). No esforço de anel o livro divide Nφ por √(1 + K²) em vez de (1 + K²) e soma a parcela da neve com o sinal trocado, chegando a uma tração de 103,1 kgf/m na base; o equilíbrio dá compressão de 188,1 kgf/m.
+- **Exemplo 10.1:** a membrana põe toda a força acumulada nas vigas de borda e na cumeeira (−5,69 tf junto ao pilar, −10,8 tf no centro). Com vigas de 20 × 40 cm e casca de 6 cm, a casca ao lado das vigas leva a maior parte (viga de borda −4,4 tf; cumeeira −2,2 tf); a soma é a mesma, porque o equilíbrio do quadrante amarra a cumeeira ao tirante. Com um tirante deformável, as duas vigas de borda funcionam como um V invertido entre pilares e seguram parte do empuxo (tirante de 10 cm² de aço: 3,9 tf em vez de 5,4).
+- **Problema P4.1:** o livro imprime M0 = P·a/(4β), dimensionalmente incoerente com P em força por unidade de largura; a solução clássica, que o Reação reproduz, é P/(4β).
+- **Problema P13.2:** o livro imprime (3EI/R³)(π²/α² − 1); a fórmula clássica (Timoshenko e Gere) não tem o fator 3. O Reação dá 8,01 para α = 60° (clássica 8; a do livro daria 24).
+- **Exemplos 3.1 e 6.2:** os valores impressos (0,06 cm e 0,03 mm) são arredondamentos de 0,665 mm e 0,026 mm.
+
+Não rodados: os casos (3) a (5) do 12.7 (laje de fundo flexível e cobertura), os exemplos 5.1 (método aproximado viga-arco), 8.6, 10.7, 11.6 e 12.11 (dimensionamento) e os problemas que só pedem projeto, armadura ou traçado sem dados numéricos (P3.1–P3.3, P3.5, P4.2, P5.1, P5.2, P6.2–P6.4, P7.1–P7.6, P8.1, P8.2, P9.1, P9.2, P10.1–P10.3, P11.1, P11.2, P12.1, P12.2, P13.3). Muitos deles repetem, com outra geometria, a teoria já conferida acima.
+
+## Hibbeler, Resistência dos Materiais (7ª ed.)
+
+Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson, 2010, conferido com a resolução comentada de S. R. D. dos Santos (2016), que não é oficial (os dois ficam fora do repositório). Testes em `HibbelerMechanicsTests.cs`. Amostra de 30 problemas; os de resposta literal usam valores escolhidos e comparam com a fórmula da resposta.
+
+| Problemas | Assunto | Resultado |
+|---|---|---|
+| 4.45, 4.65, 4.66 | Barras hiperestáticas (suspensão, raios de roda, poste com mola) | Iguais (4.66: 0,1% pelo arredondamento) |
+| 4.76, 4.77 | Temperatura entre paredes, com folga | Iguais; no 4.77 a resolução usa os comprimentos já dilatados (+0,13%) |
+| 12.89 a 12.92 | Flechas e rotações de balanço e de viga biapoiada com perfis W | Até 0,08% |
+| 12.103 a 12.127 (14 problemas) | Vigas hiperestáticas: reações e momentos de engaste, viga com tirante | Exatos |
+| 13.3, 13.10, 13.11, 13.14, 13.15, 13.18, 13.19 | Carga de Euler com vários vínculos | Exatos; com K = 0,7 (engastada e articulada) a resolução fica 0,24% abaixo do valor exato (K = 0,6992) |
+
+Faltam os demais problemas com resposta dos caps. 1, 5, 6, 12, 13 e 14 (ver [limitacoes.md](limitacoes.md)).
+
+## Exemplos do Martha (Métodos Básicos da Análise de Estruturas)
+
+Fonte: MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio (apostila; fica fora do repositório). Testes em `MarthaExamplesTests.cs`. O livro considera só a flexão (e a torção nas grelhas); as barras têm área 10⁵ vezes a inércia, exceto onde o livro dá A/I. Os valores impressos têm uma casa decimal; o teste aceita 0,06 kN·m de diferença.
+
+| Casos | Assunto | Resultado |
+|---|---|---|
+| Ex. 01 a 16 (seção 5.5) | Quadros com rótulas, recalques, temperatura uniforme e gradiente, viga contínua, treliça hiperestática com temperatura | Hiperestáticos e momentos finais iguais (até 0,06 kN·m) |
+| Ex. 17 a 23 (seção 5.5) | Grelhas com GJ/EI de 1,5 a 6 | Reações, momentos e torções iguais; no Ex. 20 o livro imprime X1 = 4,4 kN (exato 360/81 = 4,44) |
+| 6.5 e 6.6.1 a 6.6.3 | Método dos Deslocamentos: viga contínua, pórticos com A/I = 2 m⁻² e com barra inclinada | Iguais, inclusive os deslocamentos D1 a D3 do 6.6.3 |
+| 7.2.1, 7.3.1 a 7.3.3, 7.4.1 e 7.4.2 | Barras inextensíveis, articulações, vigas infinitamente rígidas, barra rígida com giro | Iguais |
+| 8.3, 8.4.1, 8.4.2 e 8.5 | Processo de Cross | Iguais à solução exata; no 8.4.1 o livro arredonda os coeficientes de distribuição (7,8 contra 7,94 exato) |
+
+Não rodados: o 10.7 (envoltória de cargas móveis, que depende do trem-tipo desenhado) e os do apêndice B (viga conjugada, já cobertos pelos exemplos acima). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
+
+## Estruturas de Aço do Pfeil (análise)
+
+Fonte: PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático de Acordo com a NBR 8800:2008*. 8. ed. Rio de Janeiro: LTC, 2009 (fica fora do repositório). O livro é de dimensionamento; entram só as partes de análise. Testes em `PfeilExamplesTests.cs`.
+
+| Caso | Assunto | Resultado |
+|---|---|---|
+| Probl. 8.7.1 | Esforços da treliça de cobertura de 18 m (tabela 8.1, combinação C1) | Até 1% (D3: 4,30 contra 4,2 impresso); o livro dá 0,4 kN num trecho que a estática da carga simétrica anula |
+| Probl. 7.6.6 | Rigidez do contraventamento em X, k = E·Ad·cos²θ/l | Igual à fórmula; Ad = 0,422 cm² para a rigidez pedida (livro 0,42) |
+| Ex. 11.3.1 e Probl. 11.4.1 | Viga contínua de três vãos: 0,100·qℓ² elástico e colapso plástico com Mp = 0,0858·qℓ² | Iguais; fator de colapso 1,100 com Mp = 653 kN·m |
+
+Não rodados: o 7.6.5 (o pórtico não tem geometria nem cargas no texto, só os esforços já calculados) e os demais problemas, que são de dimensionamento de peças e ligações.
+
+## Casca em grelha de madeira do Bend and Break (TU Delft, grupo 2, 2024)
+
+Fonte: BOT, Y.; CAUWELS, F.; WIERINGA, R. *Shell Structure Design*, grupo 2, minor Bend and Break, TU Delft, 2024 (relatório de alunos, orientação de P. C. J. Hoogenboom, cálculo no SCIA Engineer; fica fora do repositório). Teste em `BendAndBreakGridShellTests.cs`.
+
+Grelha de 27 × 27 ripas de madeira C14 (80 × 40 mm, bordas livres de 80 × 120 mm), arcos de 10 m de vão com flecha de 3 m no meio e 2 m nas bordas livres inclinadas a 25,06°, neve de 1 kN/m² convertida em carga nas ripas mais o peso próprio. O relatório não dá a superfície por fórmula; a reconstrução (arcos circulares, flecha caindo em parábola) dá 601,6 m de ripas e 123,0 m² contra 598,8 m e 122 m² do SCIA.
+
+| Grandeza | SCIA (relatório) | Reação |
+|---|---|---|
+| Fator de flambagem linear, modo 1 | 1,91 | 1,909 (−0,03%), com o modo nas bordas livres, como no SCIA e no ensaio |
+| Modos 2 a 4 | 5,12; 5,44; 5,62 | 4,44; 5,48; 5,54 |
+| Deslocamento linear máximo | 23 mm (texto); escala da figura até 29 mm | 21,9 mm |
+
+O teste confere o modo 1 (10%) e a posição dele; os demais valores são mostrados, porque dependem da forma exata da superfície. A conta à mão do relatório (0,6·E·t²/a = 569) é a carga crítica do cilindro com compressão axial por unidade de largura (N/mm), lida como força total em N.
+
+## Validação com fontes publicadas na internet
+
+| Teste | Fonte | O que confere | Resultado |
+| --- | --- | --- | --- |
+| Galpão de duas águas, quatro carregamentos em separado | Code_Aster, manual de validação V3.01.014 (SSLL14): https://ericca.uqtr.ca/fr11.7/man_v/v3/v3.01.014.pdf | Empuxo e reação vertical no pé, dois deslocamentos da cumeeira, por caso (carga na água, carga na cumeeira, força horizontal e momento no topo do pilar) | Iguais, com 6 a 7 algarismos |
+| Pórtico retangular, pés rotulados e engastados | Fórmulas de Kleinlogel, em New Steel Construction, fev. 2022: https://www.newsteelconstruction.com/wp/wp-content/uploads/2022/02/techFeb22.pdf | Momentos no canto e no pé, empuxo | Iguais |
+| Pórtico retangular com ligações flexíveis | Mesma fonte (fórmulas modificadas com molas no pé e na ligação viga–pilar) | Momentos no canto e no pé para três combinações de rigidez | Iguais |
+| Estaca longa, solo de rigidez constante, topo livre e topo impedido de girar | Solução de Winkler/Hetényi; rigidezes de topo em Agapaki, Karatzia e Mylonakis (2018): https://core.ac.uk/download/195282991.pdf | Deslocamento e rotação do topo, momento máximo e sua profundidade, momento de engastamento | Dentro de 0,01% a 0,05% |
+| Estaca em solo de rigidez crescente (Reese e Matlock) | Rocscience, exemplo do RSPile: https://www.rocscience.com/learning/reese-and-matlock-pile-response-to-lateral-loading-in-elastic-soil-using-rspile | Momento de engastamento no topo: 271,1 kN·m | 271,16 kN·m |
+
+## Problemas de Castillo (2017), conferidos no Ftool
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Viga contínua de três vãos | Castillo, Problema 04, p. 124–126 (Pytel e Singer, Prob. 812) | M2 = −7560/17 e M3 = −10365/17 N·m, exatos |
+| Viga contínua biengastada | Castillo, Problema 09, p. 158–163 (Pytel e Singer, Prob. 873) | 1200, 5600 e 9200 N·m, exatos |
+| Pórtico indeslocável | Castillo, Problema 10, p. 164–167 (Hibbeler, Exemplo 12.5) | Momentos dentro de 0,05% do Ftool e de 0,5% da distribuição de momentos |
+
+## Modelo plano (plano XZ)
+
 | Teste | Fonte | O que confere |
 | --- | --- | --- |
 | Viga em balanço com carga na ponta | Gere, cap. 9 | Flecha PL³/3EI, rotação, reação, momento no engaste |
 | Viga biapoiada com carga uniforme | Gere, cap. 9 | Reações, M = wL²/8, cortante, rotação no apoio |
 | Flecha no meio do vão | Gere, cap. 9 | 5wL⁴/384EI com nó intermediário |
-| Viga biengastada com carga uniforme | Martha, cap. 4.4.3 | Momentos wL²/12 e wL²/24 |
+| Viga biengastada com carga uniforme | Martha, seção 4.4.4 | Momentos wL²/12 e wL²/24 |
 | Viga engastada e apoiada | Gere, cap. 10 | Reação 3wL/8, momento wL²/8, máximo 9wL²/128 |
-| Carga concentrada em viga biengastada | Martha, cap. 4.4.3 | Momentos Pab²/L² e Pa²b/L² |
-| Treliça de dois membros | Hibbeler, 8ª ed., Exemplo 14.3, p. 414–415 | Deslocamentos, esforços nas barras, reações |
+| Carga concentrada em viga biengastada | Martha, seção 4.4.4 | Momentos Pab²/L² e Pa²b/L² |
 | Viga Gerber (rótula interna) | Estática | Momento nulo na rótula, reações |
 | Barra axial com mola | Solução fechada | u = P/(EA/L + k) |
 | Pórtico com carga lateral | Equilíbrio | Soma das cortantes, antissimetria |
 | Peso próprio e carga projetada | Estática | Resultantes e reações |
-| Mecanismo e nós coincidentes | Verificação do modelo | Erros detectados antes ou durante o cálculo |
+| Plano contra espacial | O mesmo pórtico nos dois espaços | Deslocamentos e N, V, M iguais |
+| Mecanismo, nós coincidentes, nó e carga fora do plano | Verificação do modelo | Erros detectados antes ou durante o cálculo |
+
+## Modelo espacial
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Balanço com carga na ponta, nos dois planos | Gere, cap. 9 | PL³/3EI com Iy e com Iz, rotações, sinais de My e Mz |
+| Torção e tração no balanço | Gere, caps. 2 e 3 | φ = TL/GJ e δ = PL/EA |
+| Giro da seção de 90° e de 30° | Gere, cap. 9, superposição | Troca de inércia e flexão oblíqua |
+| Pilar vertical | Logan, eq. 5.5.15 | Eixos locais do caso especial e inércia usada |
+| Balanço em L fora do plano | Gere, caps. 3 e 9, superposição | Flexão dos dois trechos mais torção do primeiro |
+| Viga biengastada ao longo de Y | Martha, seção 4.4.4 | qL²/12 e qL²/24 no plano x–z local |
+| Viga engastada e rotulada, inclinada em planta | Gere, cap. 10 | 3qL/8, 9qL²/128 e travamento de rotações inclinadas |
+| Pórtico espacial com todos os recursos | Estática | Equilíbrio global e estática de cada barra, com trecho rígido, ligação semirrígida, apoio inclinado, recalque e todas as cargas |
+| Grelha em T, com e sem torção | Estática | Torção de compatibilidade e liberação de torção |
+| Peso próprio e carga projetada no espaço | Estática | Resultantes |
+| Viga que gira livre no próprio eixo | Verificação do modelo | Mecanismo detectado |
+
+## Recursos da barra e dos apoios
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Timoshenko em balanço | Timoshenko e Gere; Martha, eq. 4.15 | PL³/3EI + PL/(G·As) |
+| Carga na barra × nó sob a carga | Consistência interna, com e sem cortante | Engastamento perfeito pelo PFV |
+| Carga triangular em viga biengastada | Martha, Figura 4.45 | qL²/30, qL²/20, 3qL/20, 7qL/20 |
+| Carga triangular em viga biapoiada | Gere, cap. 4 | qL/6, qL/3, qL²/(9√3) em L/√3 |
+| Carga uniforme parcial | Estática | Reações e momentos |
+| Momento concentrado em viga biengastada | Martha, Figura 4.45 | M·b(2a − b)/L², M·a(2b − a)/L², 6Mab/L³ |
+| Momento distribuído em viga biapoiada | Estática | Momento fletor nulo, cortante constante |
+| Torque distribuído em balanço | Gere, cap. 3 | t·L²/2GJ |
+| Normal liberada numa ponta | Estática | Toda a carga axial na outra ponta |
+| Cortante liberado numa ponta | Gere, cap. 10, por simetria | −qL²/3 e +qL²/6 |
+| Ligação semirrígida nas duas pontas | Pfeil, seção 1.9.3 (conceito); solução fechada | (qL²/12)/(1 + 2EI/kL) e os limites rígido e rotulado |
+| Liberações instáveis | Verificação do modelo | Barra solta recusada |
+| Trecho rígido com braço vertical | Cinemática de corpo rígido | PL/EA + Ph²L/EI e −PhL²/2EI |
+| Trechos rígidos nos pilares | Martha, seção 4.4.4, no vão livre | q·l₀²/12 e momento no eixo do pilar |
+| Empenamento impedido | Vlasov; Timoshenko e Gere | Giro com uma e com duas pontas impedidas |
+| Empenamento dominante | Limite analítico | Rigidez 12·E·Cw/L³ |
+| Apoio móvel inclinado | Logan, seções 3.9 e 5.3; estática | Reação normal ao plano, deslocamento ao longo do plano |
+| Recalque em viga hiperestática | Martha, seções 2.5 e 4.4.2 | 6EIρ/L², 12EIρ/L³, 3EIρ/L², 3EIρ/L³ |
+| Recalque em viga isostática | Martha, seção 2.5 | Movimento de corpo rígido, sem esforços |
+| Temperatura uniforme | Martha, seção 4.3.1.2 | N = −EAαΔT na barra impedida; alongamento livre αΔT·L |
+| Gradiente de temperatura | Martha, seção 4.3.1.2; Gere, cap. 9 | αgL²/8, αgL²/2 e momento EIαg na viga biengastada |
+| Encurtamento imposto | Solução fechada | N = EAδ/L |
+| Recalque transmitido por mola | SAP2000 Basic Analysis Reference, "Spring Displacements"; solução fechada | u = k·u_t/(EA/L + k) |
+| Liberações instáveis | SAP2000 Basic Analysis Reference, "Unstable End Releases" | Lista de combinações recusadas na verificação do modelo |
+| Base elástica com carga uniforme | Hetényi (modelo de Winkler); solução fechada | w = q/k, sem esforços; reação da base igual à carga |
 
 ## Próximos benchmarks
 
-- Hibbeler, cap. 15 (vigas) e cap. 16 (pórtico plano) pelo método da rigidez.
+- Logan, Exemplos 5.5 e 5.6 (grelhas) e Exemplo 3.9 (treliça espacial em SI).
 - Martha, cap. 6 (exemplos de viga contínua e pórticos simples).
-- Silva Castillo (2017), 10 problemas comparados com o Ftool.
+- Silva Castillo (2017): faltam os problemas 1 a 3 e 5 a 8 (os de linha de influência não se aplicam ainda).
+- Hibbeler: restam os Exemplos 15.1 a 15.3 e 16.3 (o PDF é digitalizado; os exemplos foram lidos das páginas).
+- Casos da AFNOR ainda sem enunciado no acervo (lista na seção dos casos de placas, cascas, sólidos e dinâmica).
+- Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
+
+## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
+
+| Teste | Referência | Resultado |
+|---|---|---|
+| `Tangente_nao_simetrica_grande_por_GMRES_coincide_com_LU_denso` | LU denso | erro relativo < 1e-10 |
+| `Barra_de_secao_variavel_dividida_em_grandes_deslocamentos` | análise linear da barra variável; oito barras explícitas | 1e-5; 1e-7 |
+| `Torcao_nao_linear_em_eixo_biengastado` | equilíbrio e compatibilidade (torção inelástica, Hibbeler, seção 5.10) | 1e-6 em todos os passos |
+| `Cortante_nao_linear_em_viga_biengastada` | mesma solução, com G·As e Vu | 0,1% |
+| `Fluencia_por_fibra_converge_em_segunda_ordem` | análise linear em etapas, 960 intervalos | 0,017% com 24 intervalos; erro cai ~3,5× ao dobrar |
+| `Casca_em_camadas_no_historico_no_tempo` | oscilador elastoplástico sob degrau (Biggs, cap. 2) | 0,003% |
+| `Solido_plastico_no_historico_no_tempo` | idem | 0,003% |
+| `Casca_em_camadas_com_grandes_deslocamentos` | casca homogênea; arco de círculo com a curvatura da análise de pequenos deslocamentos | 2e-5; 0,1% |
+| `Fluencia_e_retracao_de_cascas_com_grandes_deslocamentos` | (1 + φ)·M·L/(E·I) em arco de 2,4 rad; ε_sh·L | 0,04%; exato |
+| `Fluencia_e_retracao_de_solidos_com_grandes_deslocamentos` | (1 + φ)·elástico + ε_sh·L; σ = F/A | 0,1%; 0,06% |
+| `Puncao_pelo_perimetro_de_controle_na_laje_fissurada` | equilíbrio (reação do pilar menos carga interna) | até 1,2%; 3% entre malhas (o pontual muda 48%) |
+| `Cortante_transversal_com_resistencia_limitada` (triângulos) | v_R·b | exato no patamar |

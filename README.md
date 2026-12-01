@@ -10,23 +10,33 @@ Software aberto de análise estrutural, inspirado no conceito do Autodesk React 
 
 Versão **v0.1 (Núcleo)** em construção. Já funciona:
 
-- Modelo plano de nós e barras (pórtico e treliça), com rótulas nas extremidades das barras.
-- Apoios fixos e elásticos (molas) em Ux, Uy e Rz.
-- Cargas nodais, distribuídas uniformes (locais, globais ou projetadas), concentradas na barra e peso próprio.
+- Modelo único 3D de nós e barras (pórtico e treliça espaciais); o modelo plano é o caso particular no plano XZ.
+- Barra com torção, giro da seção, deformação por cortante (Timoshenko), trechos rígidos, liberações de força e momento, ligações semirrígidas, empenamento impedido e base elástica de Winkler.
+- Apoios fixos, elásticos (molas) e inclinados; recalques.
+- Cargas nodais; na barra: uniformes, trapezoidais e parciais (locais, globais ou projetadas), concentradas, momentos concentrados e distribuídos; temperatura e falta de ajuste; peso próprio.
+- Barra de seção variável e barras só de tração ou só de compressão.
 - Análise estática linear pelo método da rigidez direta.
-- Deslocamentos, reações, esforços de extremidade e diagramas N, V e M.
-- Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos) e detecção de mecanismos.
+- Análise de 2ª ordem (P-Delta), flambagem linear e análise modal.
+- Dinâmica: espectro de resposta, histórico no tempo (modal e integração direta) e regime harmônico; diafragmas rígidos.
+- Não linearidades: grandes deslocamentos (corrotacional, modelo plano e treliças), rótulas plásticas e construção em etapas.
+- Protensão por cargas equivalentes e cargas móveis por linhas de influência.
+- Arquivo de modelo `.reacao` (JSON) e flambagem lateral com torção de vigas.
+- Sólidos (hexaedro e tetraedros), ligações não lineares, histórico no tempo não linear, cabo com catenária, fluência e retração, seções de fibras e cascas em camadas.
+- Placas e cascas: quadrilátero e triângulo planos no mesmo modelo das barras, com malha automática de painéis, viga excêntrica sob a laje, tensões nas faces, base elástica que descola e material ortotrópico.
+- Deslocamentos, reações, esforços de extremidade e diagramas N, Vy, Vz, T, My e Mz.
+- Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
+- Validado contra cerca de 300 casos publicados: AFNOR, manuais de verificação do SAP2000 e do Advance Design (GRAITEC), livros de McKenzie, Martha, Hibbeler, Farshad, Pfeil, Logan e Cook e problemas conferidos no Ftool (lista em [docs/benchmarks.md](docs/benchmarks.md)).
 
-O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
+O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md). As limitações conhecidas e as pendências, classificadas em práticas, médias e pesadas, estão em [docs/limitacoes.md](docs/limitacoes.md).
 
 ## Estrutura
 
 ```
 src/Reacao.Core      Modelo estrutural e verificação do modelo
-src/Reacao.Solver    Motores de cálculo (v0.1: pórtico plano linear)
+src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de barras, modelo único 3D)
 tests/               Testes automáticos e benchmarks de livros
-docs/                Convenções, decisões (ADRs) e roteiro
+docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limitações
 ```
 
 ## Como compilar e testar
@@ -59,7 +69,9 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
-**Status:** v0.1 (Core) under construction: plane frame/truss model, end releases, fixed and spring supports, nodal, distributed, point and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/V/M diagrams, model checks, mechanism detection and global equilibrium check.
+**Status:** v0.1 (Core) under construction: single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check.
+
+**Known limitations:** see [docs/limitacoes.md](docs/limitacoes.md) (in Portuguese).
 
 **Build:** `dotnet build` and `dotnet test` (.NET 8 SDK).
 

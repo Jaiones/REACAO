@@ -1,0 +1,557 @@
+using Reacao.Core.Model;
+using Reacao.Solver.Linear;
+
+namespace Reacao.Solver;
+
+/// <summary>Material de uma camada de casca, em estado plano de tensões, com história.</summary>
+public abstract record LayerMaterial
+{
+    /// <summary>Número de variáveis de estado guardadas por ponto da camada.</summary>
+    internal abstract int StateSize { get; }
+
+    /// <summary>
+    /// Tensões [σx, σy, τxy] e matriz tangente para as deformações [εx, εy, γxy] (eixos locais do elemento), a
+    /// partir do estado confirmado; o estado novo é gravado em <paramref name="trial"/>.
+    /// </summary>
+    internal abstract (double[] Stress, double[,] Tangent) Update(double[] strain, double[] committed, double[] trial);
+
+    /// <summary>O material ajustado a um elemento de tamanho <paramref name="size"/> (regularização do amolecimento).</summary>
+    internal virtual LayerMaterial ForLength(double size) => this;
+
+    /// <summary>O material com as direções giradas de <paramref name="angle"/> em torno do z local (armaduras).</summary>
+    internal virtual LayerMaterial Rotated(double angle) => this;
+
+    /// <summary>Tensões do material virgem.</summary>
+    internal double[] Stress(double[] strain) => Update(strain, new double[StateSize], new double[StateSize]).Stress;
+
+    /// <summary>Elástico linear isotrópico.</summary>
+    public static LayerMaterial Elastic(double modulus, double poisson) => new ElasticLayer(modulus, poisson);
+
+    /// <summary>
+    /// Elastoplástico perfeito com o critério de von Mises em estado plano de tensões (aço): retorno à superfície de
+    /// escoamento e tangente consistente (Simo e Taylor, "A return mapping algorithm for plane stress
+    /// elastoplasticity", IJNME, 1986). Guarda a deformação plástica: descarrega com o módulo elástico.
+    /// </summary>
+    public static LayerMaterial VonMises(double modulus, double poisson, double yieldStress) =>
+        new VonMisesLayer(modulus, poisson, yieldStress);
+
+    /// <summary>
+    /// Concreto com fissuração distribuída de direção variável: a lei uniaxial é aplicada a cada deformação principal
+    /// e as tensões são giradas de volta (modelo de fissura rotativa, sem efeito de Poisson; Cook, Malkus e Plesha,
+    /// 3ª ed., seção 17.6, materiais sem resistência à tração). Cada direção principal (a maior e a menor) guarda a
+    /// história da lei uniaxial: esmagamento, deformação residual e abertura de fissura.
+    /// </summary>
+    public static LayerMaterial Concrete(UniaxialMaterial law) => new PrincipalLayer(law);
+
+    /// <summary>
+    /// Armadura distribuída numa direção (ângulo em radianos a partir do eixo x local, ou a partir da direção
+    /// <see cref="ShellElement.MaterialDirection"/> projetada no plano do elemento, quando a casca a tem): a espessura
+    /// da camada é a área de aço por unidade de largura. Com malha de triângulos, o eixo x local muda de elemento
+    /// para elemento; informe a direção do material na casca para a armadura seguir uma direção global.
+    /// </summary>
+    public static LayerMaterial Reinforcement(UniaxialMaterial law, double angle = 0) => new BarLayer(law, angle);
+
+    private static double[,] Outer(double factor, double[] a, double[] b)
+    {
+        var m = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                m[i, j] = factor * a[i] * b[j];
+            }
+        }
+
+        return m;
+    }
+
+    private sealed record ElasticLayer(double Modulus, double Poisson) : LayerMaterial
+    {
+        internal override int StateSize => 0;
+
+        internal override (double[], double[,]) Update(double[] e, double[] committed, double[] trial)
+        {
+            var c = Modulus / (1 - Poisson * Poisson);
+            double[,] d = { { c, c * Poisson, 0 }, { c * Poisson, c, 0 }, { 0, 0, c * (1 - Poisson) / 2 } };
+            return (new[] { c * (e[0] + Poisson * e[1]), c * (e[1] + Poisson * e[0]), c * (1 - Poisson) / 2 * e[2] }, d);
+        }
+    }
+
+    /// <summary>Estado: deformação plástica [εx, εy, γxy].</summary>
+    private sealed record VonMisesLayer(double Modulus, double Poisson, double YieldStress) : LayerMaterial
+    {
+        internal override int StateSize => 3;
+
+        internal override (double[], double[,]) Update(double[] strain, double[] committed, double[] trial)
+        {
+            var c = Modulus / (1 - Poisson * Poisson);
+            var g = Modulus / (2 * (1 + Poisson));
+            double[] e = { strain[0] - committed[0], strain[1] - committed[1], strain[2] - committed[2] };
+            double sx = c * (e[0] + Poisson * e[1]), sy = c * (e[1] + Poisson * e[0]), sxy = g * e[2];
+            double[,] elastic = { { c, c * Poisson, 0 }, { c * Poisson, c, 0 }, { 0, 0, g } };
+            committed.CopyTo(trial, 0);
+            double Mises(double a, double b, double t) => Math.Sqrt(a * a - a * b + b * b + 3 * t * t);
+            if (Mises(sx, sy, sxy) <= YieldStress * (1 + 1e-12))
+            {
+                return (new[] { sx, sy, sxy }, elastic);
+            }
+
+            // Componentes desacopladas: p = (σx + σy)/2, q = (σx − σy)/2 e τ, com fatores de retorno próprios.
+            double p = (sx + sy) / 2, q = (sx - sy) / 2;
+            double a1 = Modulus / (3 * (1 - Poisson)), a2 = 2 * g;
+            double Yield(double gamma)
+            {
+                var pp = p / (1 + a1 * gamma);
+                var qq = q / (1 + a2 * gamma);
+                var tt = sxy / (1 + a2 * gamma);
+                return Mises(pp + qq, pp - qq, tt) - YieldStress;
+            }
+
+            double lo = 0, hi = 1e-12;
+            while (Yield(hi) > 0)
+            {
+                hi *= 2;
+            }
+
+            for (var i = 0; i < 100; i++)
+            {
+                var mid = (lo + hi) / 2;
+                if (Yield(mid) > 0)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+
+            var gm = (lo + hi) / 2;
+            var p1 = p / (1 + a1 * gm);
+            var q1 = q / (1 + a2 * gm);
+            double[] stress = { p1 + q1, p1 - q1, sxy / (1 + a2 * gm) };
+            // Fluxo Δεp = Δγ·P·σ, com P = (1/3)·[2 −1 0; −1 2 0; 0 0 6] (cisalhamento de engenharia).
+            double[] flow = { (2 * stress[0] - stress[1]) / 3, (2 * stress[1] - stress[0]) / 3, 2 * stress[2] };
+            for (var i = 0; i < 3; i++)
+            {
+                trial[i] = committed[i] + gm * flow[i];
+            }
+
+            // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n), com n = P·σ.
+            double[,] compliance =
+            {
+                { 1 / Modulus + 2 * gm / 3, -Poisson / Modulus - gm / 3, 0 },
+                { -Poisson / Modulus - gm / 3, 1 / Modulus + 2 * gm / 3, 0 },
+                { 0, 0, 1 / g + 2 * gm },
+            };
+            var det = compliance[0, 0] * compliance[1, 1] - compliance[0, 1] * compliance[1, 0];
+            double[,] xi =
+            {
+                { compliance[1, 1] / det, -compliance[0, 1] / det, 0 },
+                { -compliance[1, 0] / det, compliance[0, 0] / det, 0 },
+                { 0, 0, 1 / compliance[2, 2] },
+            };
+            var xn = new double[3];
+            for (var i = 0; i < 3; i++)
+            {
+                xn[i] = xi[i, 0] * flow[0] + xi[i, 1] * flow[1] + xi[i, 2] * flow[2];
+            }
+
+            var denominator = flow[0] * xn[0] + flow[1] * xn[1] + flow[2] * xn[2];
+            for (var i = 0; i < 3; i++)
+            {
+                for (var j = 0; j < 3; j++)
+                {
+                    xi[i, j] -= xn[i] * xn[j] / denominator;
+                }
+            }
+
+            return (stress, xi);
+        }
+    }
+
+    /// <summary>Estado: o da lei uniaxial na maior deformação principal (3 valores) e na menor (3 valores).</summary>
+    private sealed record PrincipalLayer(UniaxialMaterial Law) : LayerMaterial
+    {
+        internal override int StateSize => 6;
+
+        private double? _initial;
+
+        internal override LayerMaterial ForLength(double size) => new PrincipalLayer(Law.ForLength(size));
+
+        internal override (double[], double[,]) Update(double[] e, double[] committed, double[] trial)
+        {
+            var mean = (e[0] + e[1]) / 2;
+            var radius = Math.Sqrt((e[0] - e[1]) * (e[0] - e[1]) / 4 + e[2] * e[2] / 4);
+            var angle = 0.5 * Math.Atan2(e[2], e[0] - e[1]);
+            var (s1, t1, state1) = Law.Evaluate(mean + radius, new FiberState(committed[0], committed[1], committed[2]));
+            var (s2, t2, state2) = Law.Evaluate(mean - radius, new FiberState(committed[3], committed[4], committed[5]));
+            (trial[0], trial[1], trial[2]) = (state1.A, state1.B, state1.C);
+            (trial[3], trial[4], trial[5]) = (state2.A, state2.B, state2.C);
+            double c = Math.Cos(angle), s = Math.Sin(angle);
+            double[] m1 = { c * c, s * s, s * c };
+            double[] m2 = { s * s, c * c, -s * c };
+            double[] m12 = { -2 * s * c, 2 * s * c, c * c - s * s };
+            // As direções principais giram com a deformação: G = (σ1 − σ2)/(2·(ε1 − ε2)) mantém tensão e deformação
+            // coaxiais.
+            var shear = radius > 1e-14 ? (s1 - s2) / (4 * radius) : (t1 + t2) / 4;
+            _initial ??= Law.Evaluate(0, default).Tangent;
+            var d = Outer(t1, m1, m1);
+            var d2 = Outer(t2, m2, m2);
+            var d3 = Outer(shear, m12, m12);
+            for (var i = 0; i < 3; i++)
+            {
+                for (var j = 0; j < 3; j++)
+                {
+                    d[i, j] += d2[i, j] + d3[i, j];
+                }
+            }
+
+            var stress = new[] { s1 * c * c + s2 * s * s, s1 * s * s + s2 * c * c, (s1 - s2) * s * c };
+            // Fissurado nas duas direções, o termo de giro das direções principais se anula e o cisalhamento no plano
+            // fica sem rigidez: a tangente recebe 1% do módulo de cisalhamento do concreto íntegro, nas direções
+            // principais (não muda as tensões nem o equilíbrio convergido; só evita a matriz singular).
+            if (shear < ShearFloor * _initial.Value / 2)
+            {
+                var extra = Outer(ShearFloor * _initial.Value / 2 - shear, m12, m12);
+                for (var i = 0; i < 3; i++)
+                {
+                    for (var j = 0; j < 3; j++)
+                    {
+                        d[i, j] += extra[i, j];
+                    }
+                }
+            }
+
+            return (stress, d);
+        }
+
+        private const double ShearFloor = 0.01;
+    }
+
+    /// <summary>Estado: o da lei uniaxial da barra.</summary>
+    private sealed record BarLayer(UniaxialMaterial Law, double Angle) : LayerMaterial
+    {
+        internal override int StateSize => 3;
+
+        internal override LayerMaterial Rotated(double angle) => this with { Angle = Angle + angle };
+
+        internal override (double[], double[,]) Update(double[] e, double[] committed, double[] trial)
+        {
+            double c = Math.Cos(Angle), s = Math.Sin(Angle);
+            double[] m = { c * c, s * s, s * c };
+            var (stress, tangent, state) = Law.Evaluate(
+                e[0] * m[0] + e[1] * m[1] + e[2] * m[2], new FiberState(committed[0], committed[1], committed[2]));
+            (trial[0], trial[1], trial[2]) = (state.A, state.B, state.C);
+            return (new[] { stress * m[0], stress * m[1], stress * m[2] }, Outer(tangent, m, m));
+        }
+    }
+}
+
+/// <summary>Camada de uma casca: cota do meio da camada (z local a partir do plano médio), espessura e material.</summary>
+public sealed record ShellLayer(double Z, double Thickness, LayerMaterial Material);
+
+/// <summary>Seção de casca em camadas.</summary>
+public sealed record LayeredSection(IReadOnlyList<ShellLayer> Layers)
+{
+    /// <summary>
+    /// Resistência ao cortante transversal por unidade de comprimento (força/comprimento); zero = cortante elástico.
+    /// Quando a resultante √(Qx² + Qy²) chega a esse valor num ponto, o cortante deixa de crescer ali: é o que
+    /// limita a força que a laje passa ao pilar (punção) ou à linha de apoio. O valor vem da verificação da norma
+    /// (por exemplo, a tensão resistente da ABNT NBR 6118:2023, item 19.5, vezes a altura útil). Em quadriláteros e triângulos.
+    /// </summary>
+    public double ShearStrength { get; init; }
+
+    /// <summary>Fração da resistência ao cortante que resta depois da ruptura (1 = patamar dúctil).</summary>
+    public double ShearResidual { get; init; } = 1;
+
+    /// <summary>
+    /// Distorção plástica de cortante ao longo da qual a resistência cai até o valor residual (ruptura frágil
+    /// progressiva). Só importa com <see cref="ShearResidual"/> menor que 1.
+    /// </summary>
+    public double ShearSofteningDistortion { get; init; }
+
+    /// <summary>
+    /// Energia de ruptura por cortante por unidade de comprimento da linha de ruptura (força·comprimento/comprimento,
+    /// kN·m/m). Com valor positivo, a distorção de amolecimento de cada elemento passa a 2·G/(v_R·h), com h o tamanho
+    /// do elemento, de modo que a energia gasta na queda da resistência não depende da malha (faixa de fissuração
+    /// aplicada ao cortante). Substitui <see cref="ShearSofteningDistortion"/>; só importa com
+    /// <see cref="ShearResidual"/> menor que 1.
+    /// </summary>
+    public double ShearFractureEnergy { get; init; }
+
+    /// <summary>
+    /// Resistência à punção por unidade de comprimento, para <see cref="ShearStrength"/>: v_R = τ_Rd1·d, com
+    /// τ_Rd1 = 0,13·(1 + √(20/d))·(100·ρ·fck)^(1/3) + 0,10·σcp (MPa; d em cm), a tensão resistente de cálculo na
+    /// superfície crítica C' de laje sem armadura de punção (ABNT NBR 6118:2014, item 19.5.3.2; expressão citada de
+    /// memória, conferir na norma). Unidades do modelo (kN e m): <paramref name="effectiveDepth"/> em m,
+    /// <paramref name="fck"/> e <paramref name="prestressCompression"/> em kPa; devolve kN/m.
+    /// </summary>
+    /// <param name="reinforcementRatio">Taxa de armadura de flexão ρ = √(ρx·ρy) junto ao pilar.</param>
+    public static double PunchingStrength(double effectiveDepth, double reinforcementRatio, double fck, double prestressCompression = 0)
+    {
+        if (effectiveDepth <= 0 || reinforcementRatio <= 0 || fck <= 0)
+        {
+            throw new ArgumentException("Altura útil, taxa de armadura e fck positivos.");
+        }
+
+        var depthCm = 100 * effectiveDepth;
+        var stress = 0.13 * (1 + Math.Sqrt(20 / depthCm)) * Math.Cbrt(100 * reinforcementRatio * fck / 1000) + 0.10 * prestressCompression / 1000;
+        return 1000 * stress * effectiveDepth;
+    }
+
+    /// <summary>Camadas iguais de um só material ao longo da espessura.</summary>
+    public static LayeredSection Uniform(double thickness, LayerMaterial material, int layers = 10) => new(
+        Enumerable.Range(0, layers).Select(i => new ShellLayer(-thickness / 2 + (i + 0.5) * thickness / layers, thickness / layers, material)).ToList());
+
+    /// <summary>A mesma seção com mais camadas (armaduras).</summary>
+    public LayeredSection With(params ShellLayer[] more) => this with { Layers = Layers.Concat(more).ToList() };
+}
+
+/// <summary>Opções da análise de cascas em camadas.</summary>
+public sealed record LayeredShellOptions
+{
+    /// <summary>Número de passos em cada trecho do carregamento.</summary>
+    public int Steps { get; init; } = 10;
+
+    /// <summary>Nó de controle para o controle de deslocamento; nulo = controle de carga até o fator 1.</summary>
+    public Node? ControlNode { get; init; }
+
+    /// <summary>Componente do deslocamento de controle: 0 a 5 = Ux, Uy, Uz, Rx, Ry, Rz.</summary>
+    public int ControlComponent { get; init; } = 2;
+
+    public double TargetDisplacement { get; init; }
+
+    /// <summary>
+    /// Carregamento cíclico: valores sucessivos do fator de carga (controle de carga) ou do deslocamento de controle
+    /// (controle de deslocamento), cada trecho percorrido em <see cref="Steps"/> passos. Nulo = um trecho só, até o
+    /// fator 1 ou até <see cref="TargetDisplacement"/>.
+    /// </summary>
+    public IReadOnlyList<double>? Path { get; init; }
+
+    public double Tolerance { get; init; } = 1e-7;
+    public int MaxIterations { get; init; } = 60;
+}
+
+/// <summary>Estado convergido de um passo da análise de cascas em camadas.</summary>
+public sealed record LayeredShellStep(
+    double LoadFactor,
+    IReadOnlyDictionary<int, NodeDisplacement> Displacements,
+    IReadOnlyDictionary<int, SupportReaction> Reactions,
+    IReadOnlyDictionary<int, ShellForces> Shells)
+{
+    /// <summary>
+    /// Cortante que atravessa um contorno fechado no plano da laje (perímetro de controle da punção, ABNT NBR
+    /// 6118:2023, item 19.5), como <see cref="AnalysisResult.ShearAcrossPerimeter"/>, com os cortantes de cada nó
+    /// tomados como a média dos cortantes dos quadriláteros vizinhos neste passo (já com a fissuração e a plastificação
+    /// das camadas). A força total que atravessa o contorno é fixada pelo equilíbrio e não depende da malha; serve para
+    /// verificar a punção ao longo da análise não linear sem depender do cortante pontual junto ao pilar.
+    /// </summary>
+    public (double Total, double MaxPerLength, double Length) ShearAcrossPerimeter(
+        StructuralModel model, IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement>? shells = null)
+    {
+        var quads = (shells ?? model.Shells).Where(e => !e.IsTriangle).ToList();
+        var sums = new Dictionary<int, (double Qx, double Qy, int Count)>();
+        foreach (var e in quads)
+        {
+            var (ax, ay, az, _) = e.LocalAxes();
+            var (cx, cy) = AnalysisResult.CommonAxes(az);
+            var f = Shells[e.Id];
+            // Cortante local (Qx em x local, Qy em y local) para os eixos comuns.
+            var gx = ax * f.Qx + ay * f.Qy;
+            double qx = Vector3.Dot(gx, cx), qy = Vector3.Dot(gx, cy);
+            foreach (var n in e.Nodes)
+            {
+                var (sx, sy, c) = sums.GetValueOrDefault(n.Id);
+                sums[n.Id] = (sx + qx, sy + qy, c + 1);
+            }
+        }
+
+        return AnalysisResult.PerimeterShear(polygon, step, quads,
+            n => sums.TryGetValue(n.Id, out var v) ? (v.Qx / v.Count, v.Qy / v.Count) : default);
+    }
+}
+
+/// <summary>
+/// Não linearidade do material em cascas: seção em camadas, cada uma em estado plano de tensões e com história (aço
+/// com plastificação, concreto com fissuração e amolecimento, armadura distribuída), integrada nos pontos de Gauss do
+/// quadrilátero ou no centro do triângulo, e cortante transversal com resistência limitada. Parte-se
+/// do modelo linear completo (barras, sólidos, molas e restrições entre nós continuam elásticos) e soma-se, em cada
+/// casca com seção em camadas, a diferença entre a resposta das camadas e a do material homogêneo. Com camadas
+/// elásticas iguais ao material do elemento, o resultado é o da análise linear. Deslocamentos pequenos; carga e
+/// descarga. Referências: Cook, Malkus e Plesha, 3ª ed., cap. 17; Owen e Hinton, Finite Elements in Plasticity,
+/// cap. 9 (placas em camadas).
+/// </summary>
+public static class LayeredShellAnalysis
+{
+    private const int Dof = 6;
+
+    public static IReadOnlyList<LayeredShellStep> Run(
+        StructuralModel model, LoadCase loadCase, IReadOnlyDictionary<ShellElement, LayeredSection> sections, LayeredShellOptions? options = null)
+    {
+        options ??= new LayeredShellOptions();
+        if (model.Supports.Any(s => s.Axes is not null))
+        {
+            throw new NotSupportedException("A análise de cascas em camadas não aceita apoios inclinados.");
+        }
+
+        if (loadCase.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)))
+        {
+            throw new NotSupportedException("A análise de cascas em camadas não aceita recalques impostos.");
+        }
+
+        LinearStaticAnalysis.SolveOptions Options(double[]? imposed) => new() { AssembleOnly = imposed is null, Imposed = imposed };
+        LinearStaticAnalysis.RunOnce(model, loadCase, Options(null), out var snapshot);
+        var k = snapshot.Stiffness;
+        var load = snapshot.ReducedLoad;
+        var n = load.Length;
+        var part = new LayeredPart(sections, snapshot);
+        var q = new double[n];
+        var homogeneous = new LoadCase(loadCase.Name);
+        var fixedState = LinearStaticAnalysis.RunOnce(model, loadCase, Options(new double[n]), out _);
+
+        var control = -1;
+        if (options.ControlNode is { } controlNode)
+        {
+            var row = NonlinearLinkAnalysis.Row(snapshot, NonlinearLinkAnalysis.Positions(snapshot), controlNode, options.ControlComponent);
+            if (row.Count != 1 || Math.Abs(row[0].Coefficient - 1) > 1e-12)
+            {
+                throw new ArgumentException("O deslocamento de controle está impedido por apoio ou depende de outros nós por uma restrição.");
+            }
+
+            control = row[0].Q;
+        }
+
+        double[] Solve(SparseMatrix tangent, double[] rhs) => ComplexSkyline.Solve(tangent, null, rhs).Select(x => x.Real).ToArray();
+
+        var scale = Math.Max(load.Max(Math.Abs), double.Epsilon);
+        var results = new List<LayeredShellStep>();
+        var lambda = 0.0;
+        var origin = 0.0;
+        var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
+        // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
+        bool TryStep(double target)
+        {
+            for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
+            {
+                var residual = k.Multiply(q);
+                for (var i = 0; i < n; i++)
+                {
+                    residual[i] = lambda * load[i] - residual[i];
+                }
+
+                part.Evaluate(q);
+                part.SubtractForces(residual);
+                var controlError = control < 0 ? 0.0 : target - q[control];
+                if (iteration > 1 && residual.Max(Math.Abs) <= options.Tolerance * Math.Max(Math.Abs(lambda) * scale, 1e-3 * part.MaxForce)
+                    && Math.Abs(controlError) <= 1e-10 * Math.Max(1e-12, Math.Abs(target)))
+                {
+                    return true;
+                }
+
+                var tangent = new SparseMatrix(n);
+                for (var i = 0; i < n; i++)
+                {
+                    foreach (var (j, value) in k.Row(i))
+                    {
+                        tangent[i, j] = value;
+                    }
+                }
+
+                part.AddTangent(tangent);
+                double[] delta;
+                try
+                {
+                    var byResidual = Solve(tangent, residual);
+                    if (control < 0)
+                    {
+                        delta = byResidual;
+                    }
+                    else
+                    {
+                        var byLoad = Solve(tangent, load);
+                        var change = (controlError - byResidual[control]) / byLoad[control];
+                        lambda += change;
+                        delta = byResidual.Select((x, i) => x + change * byLoad[i]).ToArray();
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    throw new InvalidOperationException(
+                        $"A rigidez tangente ficou singular no fator de carga {lambda:G4}: a estrutura chegou à carga de colapso. Use o controle de deslocamento.");
+                }
+
+                for (var i = 0; i < n; i++)
+                {
+                    q[i] += delta[i];
+                }
+            }
+
+            return false;
+        }
+
+        // Passo que não converge é dividido ao meio (até 2⁶ partes), voltando ao estado do início dele.
+        void Advance(double from, double to, int depth, int step)
+        {
+            var savedQ = (double[])q.Clone();
+            var savedLambda = lambda;
+            if (control < 0)
+            {
+                lambda = to;
+            }
+
+            if (TryStep(to))
+            {
+                part.Commit();
+                return;
+            }
+
+            if (depth >= 6)
+            {
+                throw new InvalidOperationException(
+                    $"A análise de cascas em camadas não convergiu no passo {step} de {options.Steps} (fator de carga {lambda:G4}).");
+            }
+
+            savedQ.CopyTo(q, 0);
+            lambda = savedLambda;
+            var middle = (from + to) / 2;
+            Advance(from, middle, depth + 1, step);
+            Advance(middle, to, depth + 1, step);
+        }
+
+        foreach (var destination in path)
+        {
+            for (var step = 1; step <= options.Steps; step++)
+            {
+                var target = origin + (destination - origin) * step / options.Steps;
+                Advance(origin + (destination - origin) * (step - 1) / options.Steps, target, 0, step);
+                var deformed = LinearStaticAnalysis.RunOnce(model, homogeneous, Options((double[])q.Clone()), out _);
+                var extra = new Dictionary<int, double[]>();
+                part.AddNodeForces(extra);
+                var factor = lambda;
+                var reactions = model.Supports.ToDictionary(s => s.Node.Id, s =>
+                {
+                    var a = deformed.Reaction(s.Node.Id);
+                    var b = fixedState.Reaction(s.Node.Id);
+                    var e = extra.GetValueOrDefault(s.Node.Id) ?? new double[6];
+                    double R(int c, double linear) => linear + (s.Fixes[c] ? e[c] : 0);
+                    return new SupportReaction(
+                        s.Node.Id,
+                        R(0, a.Fx + factor * b.Fx), R(1, a.Fy + factor * b.Fy), R(2, a.Fz + factor * b.Fz),
+                        R(3, a.Mx + factor * b.Mx), R(4, a.My + factor * b.My), R(5, a.Mz + factor * b.Mz));
+                });
+                var shells = model.Shells.ToDictionary(sh => sh.Id, sh => part.Forces(sh.Id) ?? Sum(deformed.Shell(sh.Id), fixedState.Shell(sh.Id), factor));
+                results.Add(new LayeredShellStep(
+                    lambda, model.Nodes.ToDictionary(node => node.Id, node => deformed.Displacement(node.Id)), reactions, shells));
+            }
+
+            origin = destination;
+        }
+
+        return results;
+    }
+
+    private static ShellForces Sum(ShellForces a, ShellForces b, double factor) => new(
+        a.ShellId, a.Nx + factor * b.Nx, a.Ny + factor * b.Ny, a.Nxy + factor * b.Nxy, a.Mx + factor * b.Mx, a.My + factor * b.My,
+        a.Mxy + factor * b.Mxy, a.Qx + factor * b.Qx, a.Qy + factor * b.Qy);
+}

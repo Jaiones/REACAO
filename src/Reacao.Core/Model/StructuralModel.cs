@@ -2,8 +2,22 @@ using Reacao.Core.Validation;
 
 namespace Reacao.Core.Model;
 
+/// <summary>Espaço de trabalho do modelo.</summary>
+public enum ModelSpace
+{
+    /// <summary>Modelo espacial completo: seis graus de liberdade por nó.</summary>
+    Space,
+
+    /// <summary>
+    /// Modelo plano no plano XZ (Y = 0): caso particular do modelo espacial em que Uy, Rx e Rz ficam
+    /// impedidos em todos os nós. Restam Ux, Uz e Ry.
+    /// </summary>
+    PlaneXZ,
+}
+
 /// <summary>
-/// Modelo estrutural plano: nós, barras, apoios e casos de carga.
+/// Modelo estrutural de barras: nós, barras, apoios e casos de carga. O modelo é sempre espacial;
+/// pórtico plano e treliça plana são o caso particular <see cref="ModelSpace.PlaneXZ"/>.
 /// </summary>
 public sealed class StructuralModel
 {
@@ -11,23 +25,50 @@ public sealed class StructuralModel
     private readonly Dictionary<int, Member> _members = new();
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
+    private readonly Dictionary<int, SolidElement> _solids = new();
+    private readonly List<RigidDiaphragm> _diaphragms = new();
+    private readonly List<EqualConstraint> _equalConstraints = new();
+    private readonly List<RigidBodyConstraint> _rigidBodies = new();
+    private readonly List<LoadCombination> _combinations = new();
+    private readonly Dictionary<int, ShellElement> _shells = new();
+
+    public StructuralModel(ModelSpace space = ModelSpace.Space)
+    {
+        Space = space;
+    }
+
+    public ModelSpace Space { get; }
+
+    /// <summary>Cria um modelo plano no plano XZ.</summary>
+    public static StructuralModel Plane() => new(ModelSpace.PlaneXZ);
 
     public IReadOnlyCollection<Node> Nodes => _nodes.Values;
     public IReadOnlyCollection<Member> Members => _members.Values;
     public IReadOnlyCollection<Support> Supports => _supports.Values;
     public IReadOnlyList<LoadCase> LoadCases => _loadCases;
+    public IReadOnlyList<RigidDiaphragm> Diaphragms => _diaphragms;
+    public IReadOnlyList<EqualConstraint> EqualConstraints => _equalConstraints;
+    public IReadOnlyList<RigidBodyConstraint> RigidBodies => _rigidBodies;
+    public IReadOnlyList<LoadCombination> Combinations => _combinations;
 
-    public Node AddNode(int id, double x, double y)
+    /// <summary>Verdadeiro quando há diafragma, igualdade de graus de liberdade ou corpo rígido.</summary>
+    public bool HasConstraints => _diaphragms.Count + _equalConstraints.Count + _rigidBodies.Count > 0;
+    public IReadOnlyCollection<ShellElement> Shells => _shells.Values;
+
+    public Node AddNode(int id, double x, double y, double z)
     {
         if (_nodes.ContainsKey(id))
         {
             throw new ArgumentException($"Já existe um nó com id {id}.", nameof(id));
         }
 
-        var node = new Node(id, x, y);
+        var node = new Node(id, x, y, z);
         _nodes.Add(id, node);
         return node;
     }
+
+    /// <summary>Adiciona um nó no plano XZ (Y = 0): <paramref name="x"/> horizontal e <paramref name="z"/> vertical.</summary>
+    public Node AddPlaneNode(int id, double x, double z) => AddNode(id, x, 0.0, z);
 
     public Member AddMember(Member member)
     {
@@ -42,6 +83,9 @@ public sealed class StructuralModel
         return member;
     }
 
+    /// <summary>Retira uma barra do modelo (usado ao dividir barras nos nós de uma malha).</summary>
+    public bool RemoveMember(int id) => _members.Remove(id);
+
     public Support AddSupport(Support support)
     {
         EnsureNodeBelongs(support.Node);
@@ -52,6 +96,95 @@ public sealed class StructuralModel
 
         _supports.Add(support.Node.Id, support);
         return support;
+    }
+
+    public ShellElement AddShell(ShellElement shell)
+    {
+        if (_shells.ContainsKey(shell.Id))
+        {
+            throw new ArgumentException($"Já existe uma casca com id {shell.Id}.", nameof(shell));
+        }
+
+        foreach (var n in shell.Nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        _shells.Add(shell.Id, shell);
+        return shell;
+    }
+
+    public ShellElement GetShell(int id) => _shells[id];
+
+    public IReadOnlyCollection<SolidElement> Solids => _solids.Values;
+
+    public SolidElement AddSolid(SolidElement solid)
+    {
+        if (_solids.ContainsKey(solid.Id))
+        {
+            throw new ArgumentException($"Já existe um sólido com id {solid.Id}.", nameof(solid));
+        }
+
+        foreach (var n in solid.Nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        _solids.Add(solid.Id, solid);
+        return solid;
+    }
+
+    public SolidElement GetSolid(int id) => _solids[id];
+
+    /// <summary>Acrescenta um diafragma rígido horizontal; o primeiro nó é o de referência.</summary>
+    public RigidDiaphragm AddDiaphragm(string name, params Node[] nodes)
+    {
+        foreach (var n in nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        var diaphragm = new RigidDiaphragm(name, nodes.ToList());
+        _diaphragms.Add(diaphragm);
+        return diaphragm;
+    }
+
+    /// <summary>Iguala graus de liberdade (Ux, Uy, Uz, Rx, Ry, Rz) dos nós aos do primeiro.</summary>
+    public EqualConstraint AddEqualConstraint(string name, IReadOnlyList<bool> dofs, params Node[] nodes)
+    {
+        if (dofs.Count != 6)
+        {
+            throw new ArgumentException("Informe seis graus de liberdade: Ux, Uy, Uz, Rx, Ry, Rz.", nameof(dofs));
+        }
+
+        foreach (var n in nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        var constraint = new EqualConstraint(name, nodes.ToList(), dofs.ToArray());
+        _equalConstraints.Add(constraint);
+        return constraint;
+    }
+
+    /// <summary>Liga os nós ao primeiro como corpo rígido.</summary>
+    public RigidBodyConstraint AddRigidBody(string name, params Node[] nodes)
+    {
+        foreach (var n in nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        var body = new RigidBodyConstraint(name, nodes.ToList());
+        _rigidBodies.Add(body);
+        return body;
+    }
+
+    public LoadCombination AddCombination(string name, params (LoadCase Case, double Factor)[] terms)
+    {
+        var combination = new LoadCombination(name, terms.ToList());
+        _combinations.Add(combination);
+        return combination;
     }
 
     public LoadCase AddLoadCase(LoadCase loadCase)
