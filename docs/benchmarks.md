@@ -332,6 +332,19 @@ Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e i
 | Pilar misto concreto–aço com fluência e retração | Encurtamento e migração da carga | Δu = k_c'(φ·u0 + ε_cs·L)/(k_s + k_c') | 10⁻⁹ (aço de 500 para 1365; concreto de 1500 para 635) |
 | Superfície de influência em tabuleiro de cascas biapoiado | Ordenada em cinco pontos, veículo de quatro rodas e multidão | Linha de influência da viga; 2P·L/4 + 2P·(L/2 − 3)/2 + q·b·L²/8 | 10⁻⁶ |
 
+## Seções de fibras e plasticidade distribuída
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Seção retangular elastoplástica, 400 fibras | Momento × curvatura em cinco pontos | M/My = 1,5·[1 − (κy/κ)²/3] | 2·10⁻⁵ |
+| Idem com esforço normal de 0,4·Ny | Momento plástico reduzido | Mp·[1 − (N/Ny)²] | 0,1% |
+| Seção de concreto armado 20 × 50, parábola-retângulo | Momento último | Bloco parábola-retângulo: 0,8095·σ·b·x a 0,416·x | 136,04 contra 136,04 kN·m |
+| Pórtico com fibras elásticas | Deslocamentos e reações | Análise linear | 10⁻⁵ |
+| Balanço com força na ponta, controle de deslocamento | Carga de colapso | Mp/L = 187,5 | 188,15 (+0,35%, 96 elementos) |
+| Viga biengastada com carga uniforme | Carga de colapso | 16·Mp/L² = 250,0 | dentro de 1% (96 elementos por metade) |
+
+O elemento de fibras é formulado em deslocamentos: a carga de colapso converge por cima com o refinamento (1,4% com elementos de L/48; 0,35% com L/96).
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |
