@@ -296,4 +296,53 @@ public class CombinationAndConstraintTests
         bad.AddEqualConstraint("outra", new[] { true, false, true, false, false, false }, bad.GetNode(3), bad.GetNode(2));
         Assert.Contains(bad.Validate(), i => i.Code == "RESTRICAO_INVALIDA");
     }
+
+    /// <summary>
+    /// Combinação como caso único nas análises não lineares. Na estrutura linear dá o mesmo que a superposição
+    /// (inclusive com peso próprio majorado). Em 2ª ordem, pilar em balanço com N = 1,4·(g + q) e força lateral
+    /// 1,4·H: flecha amplificada u = H·L³/(3·E·I)·3·(tan k·L − k·L)/(k·L)³, k² = N/(E·I) (Timoshenko e Gere, Theory
+    /// of Elastic Stability, 2ª ed., cap. 1, viga-coluna em balanço), que a soma dos casos em 2ª ordem não reproduz.
+    /// </summary>
+    [Fact]
+    public void Combinacao_como_caso_unico_em_analises_nao_lineares()
+    {
+        const double height = 4, g = 300, q = 150, h = 10;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, 0, height / 2);
+        var n3 = model.AddPlaneNode(3, 0, height);
+        var mat = new Material("aço", E, 78.5);
+        model.AddMember(new Member(1, n1, n2, PlaneSection, mat));
+        model.AddMember(new Member(2, n2, n3, PlaneSection, mat));
+        model.AddSupport(Support.Fixed(n1));
+        var dead = model.AddLoadCase(new LoadCase("g", includeSelfWeight: true).Add(new NodalLoad(n3, Fz: -g)));
+        var live = model.AddLoadCase(new LoadCase("q").Add(new NodalLoad(n3, Fz: -q)));
+        var wind = model.AddLoadCase(new LoadCase("vento").Add(new NodalLoad(n3, Fx: h)));
+        var combination = model.AddCombination("1,4g + 1,4q + 1,4w", (dead, 1.4), (live, 1.4), (wind, 1.4));
+
+        var superposed = CombinationAnalysis.Run(model, combination);
+        var single = CombinationAnalysis.RunAsSingleCase(model, combination);
+        Near(superposed.Displacement(3).Ux, single.Displacement(3).Ux, relative: 1e-12);
+        Near(superposed.Reaction(1).Fz, single.Reaction(1).Fz, relative: 1e-12);
+        Near(1.4 * (g + q + 78.5 * A * height), single.Reaction(1).Fz, relative: 1e-12);
+
+        // 2ª ordem sem o peso próprio (para a solução fechada com N constante).
+        var light = StructuralModel.Plane();
+        var a = light.AddPlaneNode(1, 0, 0);
+        var b = light.AddPlaneNode(2, 0, height / 2);
+        var c = light.AddPlaneNode(3, 0, height);
+        light.AddMember(Frame(1, a, b));
+        light.AddMember(Frame(2, b, c));
+        light.AddSupport(Support.Fixed(a));
+        var gl = new LoadCase("g").Add(new NodalLoad(c, Fz: -g));
+        var ql = new LoadCase("q").Add(new NodalLoad(c, Fz: -q));
+        var wl = new LoadCase("vento").Add(new NodalLoad(c, Fx: h));
+        var second = CombinationAnalysis.RunSecondOrder(light, new LoadCombination("ELU", new[] { (gl, 1.4), (ql, 1.4), (wl, 1.4) }));
+        var axial = 1.4 * (g + q);
+        var kl = Math.Sqrt(axial / EI) * height;
+        var first = 1.4 * h * Math.Pow(height, 3) / (3 * EI);
+        var exact = first * 3 * (Math.Tan(kl) - kl) / Math.Pow(kl, 3);
+        Near(exact, second.Displacement(3).Ux, relative: 2e-4);
+        Assert.True(second.Displacement(3).Ux > first);
+    }
 }

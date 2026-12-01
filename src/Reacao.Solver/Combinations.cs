@@ -25,6 +25,17 @@ public static class CombinationAnalysis
     public static CombinedResult Run(StructuralModel model, LoadCombination combination) =>
         Run(model, new[] { combination })[0];
 
+    /// <summary>
+    /// Combinação resolvida como um caso único, com as ações já majoradas, na análise linear com barras de um só
+    /// sentido e base que descola. É a forma correta quando a estrutura tem esses comportamentos.
+    /// </summary>
+    public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination) =>
+        LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination));
+
+    /// <summary>Combinação resolvida em 2ª ordem (P-Delta) como um caso único com as ações já majoradas.</summary>
+    public static AnalysisResult RunSecondOrder(StructuralModel model, LoadCombination combination, double tolerance = 1e-9) =>
+        PDeltaAnalysis.Run(model, LoadCase.FromCombination(combination), tolerance);
+
     /// <summary>Várias combinações, resolvendo cada caso de carga uma só vez.</summary>
     public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<LoadCombination> combinations)
     {

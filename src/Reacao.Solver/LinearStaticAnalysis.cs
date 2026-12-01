@@ -536,7 +536,7 @@ public static class LinearStaticAnalysis
 
             if (loadCase.IncludeSelfWeight && shell.Material.UnitWeight > 0)
             {
-                AddLoad(new[] { 0.0, 0.0, -1.0 }, shell.Material.UnitWeight * shell.Thickness);
+                AddLoad(new[] { 0.0, 0.0, -1.0 }, loadCase.SelfWeightFactor * shell.Material.UnitWeight * shell.Thickness);
             }
 
             double temperatureMean = 0, temperatureGradient = 0;
@@ -693,7 +693,7 @@ public static class LinearStaticAnalysis
             var fe = new double[size];
             if (loadCase.IncludeSelfWeight && solid.Material.UnitWeight > 0)
             {
-                var weight = matrices.BodyForce(new[] { 0.0, 0.0, -solid.Material.UnitWeight });
+                var weight = matrices.BodyForce(new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * solid.Material.UnitWeight });
                 for (var i = 0; i < size; i++)
                 {
                     fe[i] += weight[i];
@@ -1662,8 +1662,8 @@ public static class LinearStaticAnalysis
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
                 var axes = m.LocalAxes();
-                var q1 = ToLocal(axes, new[] { 0.0, 0.0, -m.Material.UnitWeight * m.Section.Area });
-                var q2 = ToLocal(axes, new[] { 0.0, 0.0, -m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area });
+                var q1 = ToLocal(axes, new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * m.Section.Area });
+                var q2 = ToLocal(axes, new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area });
                 For(m).AddDistributed(0, m.Length, q1, q2, isMoment: false);
             }
         }
@@ -1749,8 +1749,8 @@ public static class LinearStaticAnalysis
         {
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
-                var w1 = new[] { 0.0, 0.0, -m.Material.UnitWeight * m.Section.Area };
-                var w2 = new[] { 0.0, 0.0, -m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area };
+                var w1 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * m.Section.Area };
+                var w2 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area };
                 AddLinear(m, m.LocalAxes(), 0, m.Length, w1, w2);
             }
         }

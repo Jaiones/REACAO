@@ -111,6 +111,7 @@ public static class ModelFile
             {
                 Name = lc.Name,
                 IncludeSelfWeight = lc.IncludeSelfWeight,
+                SelfWeightFactor = lc.SelfWeightFactor,
                 NodalLoads = lc.NodalLoads.Select(l => new NodalDto(l.Node.Id, new[] { l.Fx, l.Fy, l.Fz, l.Mx, l.My, l.Mz })).ToList(),
                 UniformLoads = lc.UniformLoads.Select(l => new UniformDto(l.Member.Id, l.Direction, l.Value, l.Projected)).ToList(),
                 DistributedLoads = lc.DistributedLoads
@@ -240,7 +241,7 @@ public static class ModelFile
 
             foreach (var c in file.LoadCases)
             {
-                var lc = new LoadCase(c.Name, c.IncludeSelfWeight);
+                var lc = new LoadCase(c.Name, c.IncludeSelfWeight) { SelfWeightFactor = c.SelfWeightFactor };
                 foreach (var l in c.NodalLoads)
                 {
                     lc.Add(new NodalLoad(model.GetNode(l.Node), l.Values[0], l.Values[1], l.Values[2], l.Values[3], l.Values[4], l.Values[5]));
@@ -438,6 +439,7 @@ public static class ModelFile
     {
         public string Name { get; set; } = string.Empty;
         public bool IncludeSelfWeight { get; set; }
+        public double SelfWeightFactor { get; set; } = 1.0;
         public List<NodalDto> NodalLoads { get; set; } = new();
         public List<UniformDto> UniformLoads { get; set; } = new();
         public List<DistributedDto> DistributedLoads { get; set; } = new();

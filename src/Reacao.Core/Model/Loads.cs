@@ -143,6 +143,94 @@ public sealed class LoadCase
     /// <summary>Quando verdadeiro, gera o peso próprio de cada barra (γ·A) e de cada casca (γ·t) na direção −Z global.</summary>
     public bool IncludeSelfWeight { get; }
 
+    /// <summary>Fator que multiplica o peso próprio quando <see cref="IncludeSelfWeight"/> é verdadeiro (padrão 1).</summary>
+    public double SelfWeightFactor { get; init; } = 1.0;
+
+    /// <summary>
+    /// Caso de carga único equivalente a uma combinação: todas as ações dos casos, já multiplicadas pelos
+    /// coeficientes. É o que as análises não lineares (2ª ordem, barras de um só sentido, base que descola, grandes
+    /// deslocamentos) precisam, porque nelas os resultados dos casos não podem ser somados.
+    /// </summary>
+    public static LoadCase FromCombination(LoadCombination combination)
+    {
+        var weight = combination.Terms.Where(t => t.Case.IncludeSelfWeight).Sum(t => t.Factor * t.Case.SelfWeightFactor);
+        var merged = new LoadCase(combination.Name, weight != 0) { SelfWeightFactor = weight != 0 ? weight : 1.0 };
+        foreach (var (c, f) in combination.Terms)
+        {
+            foreach (var l in c.NodalLoads)
+            {
+                merged.Add(new NodalLoad(l.Node, f * l.Fx, f * l.Fy, f * l.Fz, f * l.Mx, f * l.My, f * l.Mz));
+            }
+
+            foreach (var l in c.UniformLoads)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
+
+            foreach (var l in c.DistributedLoads)
+            {
+                merged.Add(l with { StartValue = f * l.StartValue, EndValue = f * l.EndValue });
+            }
+
+            foreach (var l in c.PointLoads)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
+
+            foreach (var l in c.PointMoments)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
+
+            foreach (var l in c.DistributedMoments)
+            {
+                merged.Add(l with { StartValue = f * l.StartValue, EndValue = f * l.EndValue });
+            }
+
+            foreach (var l in c.SupportDisplacements)
+            {
+                merged.Add(new SupportDisplacement(l.Node, f * l.Ux, f * l.Uy, f * l.Uz, f * l.Rx, f * l.Ry, f * l.Rz));
+            }
+
+            foreach (var l in c.TemperatureLoads)
+            {
+                merged.Add(l with { Uniform = f * l.Uniform, GradientY = f * l.GradientY, GradientZ = f * l.GradientZ, UniformAtEnd = l.UniformAtEnd * f });
+            }
+
+            foreach (var l in c.Elongations)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
+
+            foreach (var l in c.ShellPressures)
+            {
+                merged.Add(l with { Value = f * l.Value, NodeValues = l.NodeValues?.Select(v => f * v).ToArray() });
+            }
+
+            foreach (var l in c.ShellTemperatures)
+            {
+                merged.Add(l with { Uniform = f * l.Uniform, Gradient = f * l.Gradient });
+            }
+
+            foreach (var l in c.ShellPointLoads)
+            {
+                merged.Add(l with { Force = l.Force * f });
+            }
+
+            foreach (var l in c.ShellEdgeLoads)
+            {
+                merged.Add(l with { Force = l.Force * f, ForceAtEnd = l.ForceAtEnd is { } e ? e * f : null });
+            }
+
+            foreach (var l in c.SolidFaceLoads)
+            {
+                merged.Add(l with { Traction = l.Traction * f });
+            }
+        }
+
+        return merged;
+    }
+
     public IReadOnlyList<NodalLoad> NodalLoads => _nodalLoads;
     public IReadOnlyList<MemberUniformLoad> UniformLoads => _uniformLoads;
     public IReadOnlyList<MemberDistributedLoad> DistributedLoads => _distributedLoads;
