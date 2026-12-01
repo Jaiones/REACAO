@@ -531,6 +531,26 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | Fluência na treliça abatida, com mudança de geometria | Equilíbrio na posição deformada com o módulo efetivo | Flecha −0,036317 contra −0,036317 (a elástica vezes 1 + φ daria −0,0327) |
 | Fluência na flexão de um balanço, plano e espaço | Estrutura isostática: flecha (1 + φ) vezes a elástica | 10⁻⁴ |
 
+## Rodada dos práticos e dos médios 7, 8 e 13 (ADR 0012, decisões 50 a 59)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Tirante de concreto com elemento mais fraco, malhas de 4 e 10 elementos | Bažant e Oh (1983): σ = (u − 2Gf/ft)/(L/E − 2Gf/ft²) | Igual nas duas malhas, 10⁻⁵ |
+| Cubo de Drucker–Prager com energia de fratura, lados 0,1 e 0,25 m | Mesma solução fechada | 2·10⁻³ |
+| Chapa e bloco de concreto com fluência e retração, em paralelo com aço | Ghali, Favre e Elbadry, cap. 4 | 10⁻⁹ |
+| Biapoiada, balanço com cortante nos dois planos, apoiada-engastada: deslocamentos ao longo da barra | Gere, Mecânica dos Materiais, cap. 9 | 10⁻⁷ |
+| Biengastada com carga uniforme e fluência: flecha a L/4 | q·x²·(L − x)²/(24EI) vezes (1 + φ) | 10⁻⁴ |
+| Barra dividida pela análise com carga uniforme | 5qL⁴/384EI e qL²/8; modelo com oito barras sob carga grande | 10⁻⁵ e 10⁻⁸ |
+| Viga sobre base elástica dividida pela análise | Modelo com as barras explícitas | 10⁻⁹ |
+| Trecho rígido: pórtico com carga pequena, giro de 90°, carga grande | Análise linear; corpo rígido; nó a mais com corpo rígido | 10⁻⁵; exato; 10⁻⁷ |
+| Peso próprio com uma casca fora da estrutura | Estática | 10⁻⁸ |
+| Segmento novo na tangente da deformada | Cinemática de corpo rígido | 10⁻⁹ |
+| Laje toda fissurada em triângulos e quadriláteros, armadura nas duas direções | Leonhardt e Mönnig, estádio II: ε = N/(as·Es) | 10⁻⁶ |
+| Isolador com atrito dependente da velocidade | Runge-Kutta (resultado igual); iterações de 1888 para 1803 | — |
+| Fluência por fibra: momento constante; pilar misto | (1 + φ)·M·L/EI; análise linear em etapas com 60 intervalos | 10⁻⁶; 0,14% com 240 passos |
+| Fluência com fissuração em laje de concreto armado | Módulo efetivo E/(1 + φ∞) no estádio II (Ghali, Favre e Elbadry, cap. 7) | 0,3% |
+| Resistência à punção | ABNT NBR 6118:2014, item 19.5.3.2 | 130,56 kN/m para d = 15 cm, ρ = 1%, fck = 30 MPa |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |

@@ -548,4 +548,37 @@ public class LayeredShellTests
         Near(nx / (steel * es), ex, relative: 1e-6);
         Near(ny / (steel * es), ey, relative: 1e-6);
     }
+
+    /// <summary>
+    /// Resistência à punção calculada pela ABNT NBR 6118:2014, item 19.5.3.2 (sem armadura de punção):
+    /// τ_Rd1 = 0,13·(1 + √(20/d))·(100·ρ·fck)^(1/3), d em cm. Para d = 15 cm, ρ = 1% e fck = 30 MPa,
+    /// τ_Rd1 = 0,8704 MPa e v_R = 130,6 kN/m; com protensão de 2 MPa, mais 0,10·2 MPa. Usada como resistência ao
+    /// cortante da casca, a faixa em balanço para em P = v_R·b.
+    /// </summary>
+    [Fact]
+    public void Resistencia_a_puncao_pela_norma()
+    {
+        var expected = 0.13 * (1 + Math.Sqrt(20.0 / 15)) * Math.Cbrt(100 * 0.01 * 30) * 1000 * 0.15;
+        Near(130.56, LayeredSection.PunchingStrength(0.15, 0.01, 30e3), relative: 1e-4);
+        Near(expected, LayeredSection.PunchingStrength(0.15, 0.01, 30e3), relative: 1e-12);
+        Near(expected + 0.10 * 2 * 1000 * 0.15, LayeredSection.PunchingStrength(0.15, 0.01, 30e3, 2e3), relative: 1e-12);
+
+        const double e = 30e6, t = 0.18, length = 0.2, width = 0.5;
+        var strength = LayeredSection.PunchingStrength(0.15, 0.01, 30e3);
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, 4, t, Iso(e, 0), triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            var root = node.X == 0;
+            model.AddSupport(Fix(node, true, true, root, true, root, true));
+        }
+
+        var lc = new LoadCase("P").Add(new NodalLoad(nodes[4, 0], Fz: -0.5)).Add(new NodalLoad(nodes[4, 1], Fz: -0.5));
+        var section = LayeredSection.Uniform(t, LayerMaterial.Elastic(e, 0), 10) with { ShearStrength = strength };
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, shells.ToDictionary(sh => sh, _ => section),
+            new LayeredShellOptions { Steps = 20, ControlNode = nodes[4, 0], ControlComponent = 2, TargetDisplacement = -0.002 });
+        _out.WriteLine($"punção pela norma: v_R = {strength:F2} kN/m; carga máxima {steps.Max(s => s.LoadFactor):F3} (v_R·b = {strength * width:F3})");
+        Near(strength * width, steps[^1].LoadFactor, relative: 1e-6);
+    }
 }

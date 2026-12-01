@@ -13,6 +13,16 @@ internal readonly record struct FiberState(double A, double B, double C);
 /// </summary>
 public abstract record UniaxialMaterial
 {
+    /// <summary>
+    /// Verdadeiro = a fibra flui e retrai quando a barra recebe propriedades de fluência (construção em etapas com
+    /// grandes deslocamentos). Vale para o concreto (<see cref="Concrete"/> e <see cref="NoTension"/>); o aço e a lei
+    /// elástica não fluem, a menos que se escreva <c>with { Creeps = true }</c>.
+    /// </summary>
+    public bool Creeps { get; init; }
+
+    /// <summary>Módulo inicial (tangente na origem), que converte a tensão em deformação de fluência.</summary>
+    internal double InitialModulus => Evaluate(0, default).Tangent;
+
     internal abstract (double Stress, double Tangent, FiberState State) Evaluate(double strain, FiberState committed);
 
     /// <summary>Resposta de uma fibra virgem (carregamento crescente a partir do zero).</summary>
@@ -61,7 +71,7 @@ public abstract record UniaxialMaterial
     public static UniaxialMaterial Concrete(
         double strength, double peakStrain = 0.002, double ultimateStrain = 0.0035, double tensileStrength = 0,
         double tensileUltimateStrain = 0) =>
-        new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength, tensileUltimateStrain);
+        new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength, tensileUltimateStrain) { Creeps = true };
 
     /// <summary>
     /// Concreto com amolecimento à tração regularizado pela energia de fratura <paramref name="fractureEnergy"/>
@@ -82,6 +92,7 @@ public abstract record UniaxialMaterial
         return new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength, 2 * fractureEnergy / tensileStrength)
         {
             FractureEnergy = fractureEnergy,
+            Creeps = true,
         };
     }
 
@@ -89,7 +100,7 @@ public abstract record UniaxialMaterial
     internal virtual UniaxialMaterial ForLength(double size) => this;
 
     /// <summary>Material elástico só na compressão (concreto fissurado sem resistência à tração, estádio II).</summary>
-    public static UniaxialMaterial NoTension(double modulus) => new NoTensionLaw(modulus);
+    public static UniaxialMaterial NoTension(double modulus) => new NoTensionLaw(modulus) { Creeps = true };
 
     private sealed record NoTensionLaw(double Modulus) : UniaxialMaterial
     {
@@ -287,15 +298,23 @@ public sealed class FiberSection
     /// estado novo de cada fibra é gravado em <paramref name="trial"/>.
     /// </summary>
     internal (double[] Forces, double[,] Tangent) Evaluate(
-        double axialStrain, double curvature, double lateralCurvature, FiberState[]? committed, FiberState[]? trial)
+        double axialStrain, double curvature, double lateralCurvature, FiberState[]? committed, FiberState[]? trial,
+        double[]? freeStrain = null, double[]? stresses = null)
     {
         var forces = new double[3];
         var d = new double[3, 3];
         for (var i = 0; i < Fibers.Count; i++)
         {
             var fiber = Fibers[i];
+            // Deformação mecânica: a total menos a livre (fluência e retração da fibra).
             var (stress, tangent, state) = fiber.Material.Evaluate(
-                axialStrain - curvature * fiber.Z - lateralCurvature * fiber.Y, committed is null ? default : committed[i]);
+                axialStrain - curvature * fiber.Z - lateralCurvature * fiber.Y - (freeStrain is null ? 0 : freeStrain[i]),
+                committed is null ? default : committed[i]);
+            if (stresses is not null)
+            {
+                stresses[i] = stress;
+            }
+
             if (trial is not null)
             {
                 trial[i] = state;

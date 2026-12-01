@@ -67,6 +67,17 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 48. **Retirada gradual de elementos nas etapas.** A força interna do elemento que sai vira uma força externa que segura a estrutura e é retirada ao longo dos passos da etapa. As incógnitas sem nenhum elemento ativo (nem por restrição) são seguradas na resolução, não na montagem.
 49. **Fluência e retração nas etapas com grandes deslocamentos** (`creep`, `aging` e `finalTime` em `RunStaged`): método passo a passo com o módulo efetivo ajustado pela idade, como na análise linear. Em cada intervalo a lei da barra é Q = Q0 + s·K·(d − d0 − d_fl), com s = 1/(1 + χ·φ) e d_fl a flexibilidade da barra prismática vezes a soma das variações de esforço anteriores ponderadas pelos acréscimos de φ; o equilíbrio é o da posição deformada. Só barras de treliça e de pórtico.
 
+50. **Amolecimento regularizado pela energia de fratura** (faixa de fissuração): no concreto das cascas em camadas (`UniaxialMaterial.ConcreteWithFractureEnergy`, tamanho do elemento √área) a deformação final da tração é 2·Gf/(ft·h); no Drucker–Prager (`FractureEnergy`, tamanho ∛volume) o módulo de amolecimento é −ft²·h/(2·Gf). A energia gasta para abrir a fissura deixa de depender da malha.
+51. **Retração em cascas e sólidos** na construção em etapas com fluência: deformação livre igual nas direções do plano (cascas) ou do volume (sólidos), com o módulo efetivo do intervalo (`ShellFreeStrain` e `SolidFreeStrain` na montagem linear).
+52. **Deslocamentos ao longo da barra** (`DeflectionAt`) nos resultados lineares, nas combinações e na construção em etapas com fluência: integração de N/EA, M/EI e −V/GAs, com a parte linear ajustada aos nós (vale com rótulas e ligações semirrígidas). Na fluência entra também a parcela de engastamento das cargas no vão, que não mexe nos nós.
+53. **Barras divididas pela análise em grandes deslocamentos** (`memberDivisions` para qualquer barra de pórtico; `fiberDivisions` para as de fibras): as cargas no vão vão para os nós internos de cada trecho; os resultados trazem estações (`Stations`) com esforço normal, momento verdadeiro (o da barra corrotacional mais o de engastamento do trecho) e deslocamentos; a base elástica fica distribuída pelos trechos.
+54. **Trecho rígido em grandes deslocamentos**: as pontas da parte deformável giram com o nó (giro finito), no plano (cadeia exata com a 2ª derivada do braço) e no espaço. O momento de extremidade das barras planas passa a seguir a convenção de My, como já fazia o pórtico espacial.
+55. **Etapas com grandes deslocamentos**: o peso próprio automático vale com cascas e sólidos fora da estrutura (só pesa o que existe); um nó livre que ainda não tem elemento entra acompanhando a estrutura quando uma barra o liga a ela (`newNodesFollow`, montagem em balanço sucessivo).
+56. **Armadura das cascas em camadas com direção global** (`MaterialDirection` da casca), necessária em malhas de triângulos; o concreto fissurado nas duas direções recebe uma rigidez residual ao cisalhamento só na tangente (1% de G).
+57. **Isolador com tangente completa**: variação da força horizontal com o deslocamento vertical (normal e atrito dependente da pressão) e com a velocidade; a matriz deixa de ser simétrica e é resolvida por LU (até 2000 incógnitas, com refinamento iterativo; acima disso, a parte simétrica).
+58. **Fluência com fissuração** (fibras nas etapas com grandes deslocamentos): cada fibra de concreto (`Creeps`) guarda a sua história de tensões e recebe a deformação de fluência e de retração como deformação livre; a lei do material (fissuração, esmagamento) atua sobre a deformação mecânica. Método passo a passo explícito, de 1ª ordem, com pelo menos 24 passos por intervalo.
+59. **Resistência à punção pela norma** (`LayeredSection.PunchingStrength`): v_R = τ_Rd1·d da ABNT NBR 6118:2014, item 19.5.3.2, sem armadura de punção, para usar como resistência ao cortante das cascas em camadas.
+
 ## Limites que continuam
 
 Sem dados para resolver:
@@ -82,14 +93,15 @@ Inerentes à formulação escolhida (não são defeitos):
 
 Abertos, por ordem de utilidade:
 
-- **Cascas em camadas:** a resistência ao cortante é um valor informado (não sai da armadura nem da norma sozinha), só em quadriláteros, e o resultado junto a pilares depende da malha; triângulos com camadas muito mais moles que o material de referência (concreto todo fissurado) podem ficar sem rigidez; deslocamentos pequenos; não entram no histórico no tempo.
-- **Amolecimento** (concreto à tração, cortante frágil, coesão do Drucker–Prager): é distribuído, sem regularização, e depende do tamanho dos elementos na zona que amolece; nos sólidos não há fissura com direção.
-- **Fibras:** cortante e torção elásticos (a ruptura por cortante se verifica pela norma, fora da análise); numa barra dividida as cargas ao longo dela entram só nos nós das pontas.
-- **Fluência:** com grandes deslocamentos só barras de treliça e de pórtico (sem fibras, cabos, cascas e sólidos), com a flexibilidade da barra prismática; em cascas e sólidos só fluência, sem retração.
-- **Sólidos:** plasticidade para deformações pequenas a moderadas; malha automática só de blocos de seis faces.
-- **Grandes deslocamentos em barras:** sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
-- **Construção em etapas com grandes deslocamentos:** peso próprio automático só quando não há cascas ou sólidos fora da estrutura; um nó que só recebe elementos mais tarde fica na posição inicial até lá.
-- **Ligações não lineares:** a variação do atrito com a normal, a pressão e a velocidade não entra na rigidez tangente (mais iterações, mesmo resultado); sólidos plásticos e cascas em camadas só na análise estática com ligações.
+- **Sólidos de forma qualquer:** a malha automática só faz blocos de seis faces (gerador de tetraedros, possivelmente com o TetGen; licença a confirmar).
+- **Concreto em sólidos:** sem fissura com direção (o Drucker–Prager perde coesão de forma distribuída).
+- **Fibras:** cortante e torção elásticos (a ruptura por cortante se verifica pela norma); a fluência das fibras é de 1ª ordem (precisa de passos de tempo pequenos).
+- **Fluência com grandes deslocamentos:** cascas e sólidos não fluem (só barras e fibras).
+- **Cascas em camadas:** deslocamentos pequenos; não entram no histórico no tempo; a resistência ao cortante (punção) é por ponto e o resultado junto ao pilar depende da malha; só em quadriláteros.
+- **Amolecimento:** o cortante frágil das cascas e o concreto das fibras não são regularizados.
+- **Ligações não lineares:** sólidos plásticos e cascas em camadas só na análise estática; a tangente não simétrica dos isoladores usa LU denso até 2000 incógnitas.
+- **Grandes deslocamentos em barras:** barras de seção variável não se dividem; as estações ficam nos nós dos trechos.
+- **Deslocamento ao longo da barra:** não vale com trecho rígido.
 
 ## Consequências
 

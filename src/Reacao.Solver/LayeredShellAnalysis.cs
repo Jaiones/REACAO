@@ -271,6 +271,26 @@ public sealed record LayeredSection(IReadOnlyList<ShellLayer> Layers)
     /// </summary>
     public double ShearSofteningDistortion { get; init; }
 
+    /// <summary>
+    /// Resistência à punção por unidade de comprimento, para <see cref="ShearStrength"/>: v_R = τ_Rd1·d, com
+    /// τ_Rd1 = 0,13·(1 + √(20/d))·(100·ρ·fck)^(1/3) + 0,10·σcp (MPa; d em cm), a tensão resistente de cálculo na
+    /// superfície crítica C' de laje sem armadura de punção (ABNT NBR 6118:2014, item 19.5.3.2; expressão citada de
+    /// memória, conferir na norma). Unidades do modelo (kN e m): <paramref name="effectiveDepth"/> em m,
+    /// <paramref name="fck"/> e <paramref name="prestressCompression"/> em kPa; devolve kN/m.
+    /// </summary>
+    /// <param name="reinforcementRatio">Taxa de armadura de flexão ρ = √(ρx·ρy) junto ao pilar.</param>
+    public static double PunchingStrength(double effectiveDepth, double reinforcementRatio, double fck, double prestressCompression = 0)
+    {
+        if (effectiveDepth <= 0 || reinforcementRatio <= 0 || fck <= 0)
+        {
+            throw new ArgumentException("Altura útil, taxa de armadura e fck positivos.");
+        }
+
+        var depthCm = 100 * effectiveDepth;
+        var stress = 0.13 * (1 + Math.Sqrt(20 / depthCm)) * Math.Cbrt(100 * reinforcementRatio * fck / 1000) + 0.10 * prestressCompression / 1000;
+        return 1000 * stress * effectiveDepth;
+    }
+
     /// <summary>Camadas iguais de um só material ao longo da espessura.</summary>
     public static LayeredSection Uniform(double thickness, LayerMaterial material, int layers = 10) => new(
         Enumerable.Range(0, layers).Select(i => new ShellLayer(-thickness / 2 + (i + 0.5) * thickness / layers, thickness / layers, material)).ToList());

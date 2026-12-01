@@ -713,4 +713,106 @@ public class StagedLargeDisplacementTests
         Near(plain[2].Displacements[5].Ux, withFibers[2].Displacements[5].Ux, relative: 1e-4);
         Near(plain[2].Members[100].Axial, withFibers[2].Members[100].Axial, relative: 1e-3);
     }
+
+    /// <summary>
+    /// Fluência por fibra em barra de fibras, na construção em etapas com grandes deslocamentos. (1) Balanço com
+    /// momento constante na ponta e fibras elásticas que fluem: a tensão não muda, e o giro da ponta cresce para
+    /// (1 + φ)·M·L/EI. (2) Pilar misto (fibras de concreto que fluem e de aço que não fluem) com força axial: igual à
+    /// análise linear em etapas com o intervalo bem dividido (as duas convergem para a solução contínua; o método
+    /// das fibras é explícito, de 1ª ordem: com 60 passos fica a 0,6% e com 240, a 0,14%).
+    /// </summary>
+    [Fact]
+    public void Fluencia_por_fibra()
+    {
+        const double length = 3, b = 0.2, h = 0.4, ec = 30e6, tEnd = 30;
+        var mat = new Material("concreto", ec, 0, ec / 2.4);
+        var sec = Section.Plane("viga", b * h, b * h * h * h / 12);
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var tip = model.AddPlaneNode(2, length, 0);
+        var beam = model.AddMember(new Member(1, a, tip, sec, mat));
+        model.AddSupport(Support.Fixed(a));
+        const double moment = 2;
+        var elasticCreeping = UniaxialMaterial.Elastic(ec) with { Creeps = true };
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model, new[] { new ConstructionStage("M") { Add = new[] { beam }, Loads = new LoadCase("M").Add(new NodalLoad(tip, My: moment)) } },
+            stepsPerStage: 1,
+            fibers: new Dictionary<Member, FiberSection> { [beam] = FiberSection.Rectangle(b, h, elasticCreeping, 40) },
+            creep: new Dictionary<Member, TimeProperties> { [beam] = new(Phi) }, finalTime: tEnd);
+        var instant = moment * length / (ec * b * h * h * h / 12);
+        _out.WriteLine($"fibras elásticas: giro {states[0].Displacements[2].Ry:E6} → {states[1].Displacements[2].Ry:E6} ((1 + φ)·{instant:E6})");
+        Near(instant, Math.Abs(states[0].Displacements[2].Ry), relative: 1e-3);
+        Near((1 + Phi(tEnd, 0)) * states[0].Displacements[2].Ry, states[1].Displacements[2].Ry, relative: 1e-6);
+
+        // (2) Pilar misto.
+        const double height = 3, p = 2000, t1 = 0, area = 0.16, steelArea = 8e-3;
+        var column = StructuralModel.Plane();
+        var c1 = column.AddPlaneNode(1, 0, 0);
+        var c2 = column.AddPlaneNode(2, 0, height);
+        var member = column.AddMember(new Member(1, c1, c2, Section.Plane("pilar", area + steelArea, 1e-3), mat));
+        column.AddSupport(Support.Fixed(c1));
+        column.AddSupport(new Support(c2, new[] { true, false, false, false, true, false }));
+        var section = FiberSection.Rectangle(0.4, 0.4, UniaxialMaterial.NoTension(ec), 10)
+            .With(new Fiber(0, steelArea, UniaxialMaterial.Elastic(200e6)));
+        var fiberStates = LargeDisplacementAnalysis.RunStaged(
+            column, new[] { new ConstructionStage("P") { Time = t1, Add = new[] { member }, Loads = new LoadCase("P").Add(new NodalLoad(c2, Fz: -p)) } },
+            stepsPerStage: 1, fibers: new Dictionary<Member, FiberSection> { [member] = section }, fiberDivisions: 1,
+            creep: new Dictionary<Member, TimeProperties> { [member] = new(Phi) }, finalTime: tEnd, creepIntervals: 240);
+
+        var bars = StructuralModel.Plane();
+        var d1 = bars.AddPlaneNode(1, 0, 0);
+        var d2 = bars.AddPlaneNode(2, 0, height);
+        var concreteBar = bars.AddMember(new Member(1, d1, d2, Section.Plane("concreto", area, 1e-3), new Material("concreto", ec), MemberBehavior.Truss));
+        var steelBar = bars.AddMember(new Member(2, d1, d2, Section.Plane("aço", steelArea, 1e-5), new Material("aço", 200e6), MemberBehavior.Truss));
+        bars.AddSupport(Support.Pinned(d1));
+        bars.AddSupport(new Support(d2, new[] { true, false, false, false, false, false }));
+        var linear = StagedConstructionAnalysis.RunWithCreep(
+            bars, new[] { new ConstructionStage("P") { Time = t1, Add = new[] { concreteBar, steelBar }, Loads = new LoadCase("P").Add(new NodalLoad(d2, Fz: -p)) } },
+            new Dictionary<Member, TimeProperties> { [concreteBar] = new(Phi) }, tEnd, intervals: 60);
+        _out.WriteLine($"pilar misto de fibras: {fiberStates[0].Displacements[2].Uz:E6} → {fiberStates[1].Displacements[2].Uz:E6} (linear em etapas {linear[^1].State.Displacement(2).Uz:E6})");
+        Near(linear[0].State.Displacement(2).Uz, fiberStates[0].Displacements[2].Uz, relative: 1e-6);
+        Near(linear[^1].State.Displacement(2).Uz, fiberStates[1].Displacements[2].Uz, relative: 2e-3);
+    }
+
+    /// <summary>
+    /// Fluência com fissuração: balanço de concreto armado com momento constante, concreto sem resistência à tração
+    /// e aço que não flui, fluência sem envelhecimento φ(t, τ) = φ∞·(1 − e^(−(t − τ)/T)). Muito tempo depois, a
+    /// resposta é a do módulo efetivo E/(1 + φ∞) (teorema do valor final da viscoelasticidade linear): seção no
+    /// estádio II com n' = Es·(1 + φ∞)/Ec, κ = M/(E'·I_II) (Ghali, Favre e Elbadry, cap. 7, citado de memória). A
+    /// linha neutra desce e a tensão no concreto cai.
+    /// </summary>
+    [Fact]
+    public void Fluencia_com_fissuracao_em_secao_de_concreto_armado()
+    {
+        const double length = 2, b = 0.5, h = 0.12, d = 0.095, steel = 5e-4, ec = 25e6, es = 210e6, moment = 6, infinity = 2.5, tau = 1;
+        double Creep(double t, double t0) => t <= t0 ? 0 : infinity * (1 - Math.Exp(-(t - t0) / tau));
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var tip = model.AddPlaneNode(2, length, 0);
+        var beam = model.AddMember(new Member(1, a, tip, Section.Plane("laje", b * h, b * h * h * h / 12), new Material("concreto", ec, 0, ec / 2.4)));
+        model.AddSupport(Support.Fixed(a));
+        // Momento que traciona a face de baixo: aço a d da face de cima.
+        var section = FiberSection.Rectangle(b, h, UniaxialMaterial.NoTension(ec), 120)
+            .With(new Fiber(h / 2 - d, steel, UniaxialMaterial.Elastic(es)));
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model, new[] { new ConstructionStage("M") { Add = new[] { beam }, Loads = new LoadCase("M").Add(new NodalLoad(tip, My: -moment)) } },
+            stepsPerStage: 4, fibers: new Dictionary<Member, FiberSection> { [beam] = section },
+            creep: new Dictionary<Member, TimeProperties> { [beam] = new(Creep) }, finalTime: 40 * tau, creepIntervals: 40);
+
+        double Curvature(double n, double modulus)
+        {
+            var x = (-n * steel + Math.Sqrt(n * n * steel * steel + 2 * n * steel * b * d)) / b;
+            var inertia = b * x * x * x / 3 + n * steel * (d - x) * (d - x);
+            return moment / (modulus * inertia);
+        }
+
+        var shortTerm = Curvature(es / ec, ec) * length;
+        var longTerm = Curvature(es * (1 + infinity) / ec, ec / (1 + infinity)) * length;
+        var r0 = Math.Abs(states[0].Displacements[2].Ry);
+        var r1 = Math.Abs(states[1].Displacements[2].Ry);
+        _out.WriteLine($"fissurada com fluência: giro {r0:E5} (estádio II {shortTerm:E5}) → {r1:E5} (módulo efetivo {longTerm:E5}; sem fissuração seria {(1 + infinity) * shortTerm:E5})");
+        Near(shortTerm, r0, relative: 2e-3);
+        Near(longTerm, r1, relative: 1e-2);
+        Assert.True(r1 < 0.97 * (1 + infinity) * r0);
+    }
 }
