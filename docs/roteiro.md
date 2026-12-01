@@ -92,3 +92,4 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Fluência e retração pelo módulo efetivo ajustado pela idade (ADR 0011)
 - [x] Superfícies de influência em tabuleiro de cascas (ADR 0011)
 - [x] Seções de fibras (aço bilinear, concreto parábola-retângulo) e plasticidade distribuída em pórticos planos (ADR 0011)
+- [x] Não linearidade do material em cascas: seção em camadas com von Mises, concreto com fissura rotativa e armadura distribuída (ADR 0011)

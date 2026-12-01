@@ -321,6 +321,9 @@ internal sealed class ShellMatrices : IShellMatrices
         return f;
     }
 
+    /// <summary>Funções de forma, derivadas nos eixos locais e determinante num ponto (para análises não lineares).</summary>
+    internal (double[] N, double[] Dx, double[] Dy, double Det) ShapeAt(double xi, double eta) => Shape(xi, eta);
+
     /// <summary>Direção global do eixo z local.</summary>
     public double[] Normal => new[] { _axes[2, 0], _axes[2, 1], _axes[2, 2] };
 

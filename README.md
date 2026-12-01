@@ -21,6 +21,7 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Não linearidades: grandes deslocamentos (corrotacional, modelo plano e treliças), rótulas plásticas e construção em etapas.
 - Protensão por cargas equivalentes e cargas móveis por linhas de influência.
 - Arquivo de modelo `.reacao` (JSON) e flambagem lateral com torção de vigas.
+- Sólidos (hexaedro e tetraedros), ligações não lineares, histórico no tempo não linear, cabo com catenária, fluência e retração, seções de fibras e cascas em camadas.
 - Placas e cascas: quadrilátero e triângulo planos no mesmo modelo das barras, com malha automática de painéis, viga excêntrica sob a laje, tensões nas faces, base elástica que descola e material ortotrópico.
 - Deslocamentos, reações, esforços de extremidade e diagramas N, Vy, Vz, T, My e Mz.
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.

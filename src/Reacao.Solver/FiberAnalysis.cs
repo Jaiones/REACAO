@@ -26,6 +26,14 @@ public abstract record UniaxialMaterial
     public static UniaxialMaterial Concrete(double strength, double peakStrain = 0.002, double ultimateStrain = 0.0035, double tensileStrength = 0) =>
         new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength);
 
+    /// <summary>Material elástico só na compressão (concreto fissurado sem resistência à tração, estádio II).</summary>
+    public static UniaxialMaterial NoTension(double modulus) => new NoTensionLaw(modulus);
+
+    private sealed record NoTensionLaw(double Modulus) : UniaxialMaterial
+    {
+        internal override (double, double) Evaluate(double strain) => strain < 0 ? (Modulus * strain, Modulus) : (0, 0);
+    }
+
     private sealed record ElasticLaw(double Modulus) : UniaxialMaterial
     {
         internal override (double, double) Evaluate(double strain) => (Modulus * strain, Modulus);

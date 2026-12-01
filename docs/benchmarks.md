@@ -345,6 +345,15 @@ Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e i
 
 O elemento de fibras é formulado em deslocamentos: a carga de colapso converge por cima com o refinamento (1,4% com elementos de L/48; 0,35% com L/96).
 
+## Não linearidade do material em cascas (seção em camadas)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Camadas elásticas iguais ao material do elemento, malha fora de esquadro | Deslocamentos e esforços | Análise linear | 2·10⁻⁵ |
+| Faixa de aço em flexão cilíndrica, von Mises | Momento de colapso e carga | (2/√3)·fy·t²/4 = 28,868 | 28,849 no elemento do engaste; carga +1,2% (40 elementos) |
+| Placa quadrada de aço apoiada, pressão uniforme, von Mises | Carga de colapso q·a²/Mp | Entre 24,86 e 26,54 (Hodge e Belytschko, 1968); 25,02 em análises limite refinadas | 25,08 |
+| Laje de concreto armado fissurada (estádio II), momento constante | Rotação da ponta e momento | κ = M/(Ec·I_II), x de b·x²/2 = n·As·(d − x) | 1,8622·10⁻² contra 1,8622·10⁻² |
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

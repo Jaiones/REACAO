@@ -76,6 +76,14 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - BARSOUM, R. S.; GALLAGHER, R. H. Finite element analysis of torsional and torsional-flexural stability problems. *IJNME*, 1970. Elemento de viga de parede fina da flambagem lateral (citado de memória).
 - TIMOSHENKO, S.; GERE, J. M. *Theory of Elastic Stability*, cap. 6: coeficientes 16,94; 28,3; 4,013; 12,85 e a correção da altura da carga (citados de memória; o programa reproduz os quatro com três algarismos, o que confirma os valores).
 - BOWYER, A.; WATSON, D. F. *The Computer Journal*, 1981 (dois artigos). Triangulação de Delaunay por inserção (citado de memória).
+- IRVINE, H. M. *Cable Structures*. MIT Press, 1981; PEYROT, A. H.; GOULOIS, A. M. Analysis of cable structures. *Computers and Structures*, 1979. Catenária elástica e estimativa inicial (citados de memória; conferido pela equação da catenária resolvida à parte).
+- BAŽANT, Z. P. Prediction of concrete creep effects using age-adjusted effective modulus method. *ACI Journal*, 1972; GHALI, A.; FAVRE, R.; ELBADRY, M. *Concrete Structures: Stresses and Deformations*. Módulo efetivo ajustado (citados de memória).
+- BROMS, B. B. Lateral resistance of piles in cohesive soils. *ASCE*, 1964. Mecanismo de estaca curta (citado de memória; o valor do teste sai da estática).
+- ZAYAS, V.; LOW, S. A simple pendulum technique for achieving seismic isolation. *Earthquake Spectra*, 1990 (via manual do SAP2000, Exemplo 20).
+- BIGGS, J. M. *Introduction to Structural Dynamics*. Oscilador elastoplástico (citado de memória; o valor do teste sai do balanço de energia).
+- WILSON, E. L. et al. Incompatible displacement models, 1973; SAAD, Y. *Iterative Methods for Sparse Linear Systems*. Hexaedro com modos incompatíveis e gradientes conjugados (citados de memória).
+- SPACONE, E.; FILIPPOU, F. C.; TAUCER, F. F. Fibre beam-column model. *EESD*, 1996; OWEN, D. R. J.; HINTON, E. *Finite Elements in Plasticity*; SIMO, J. C.; TAYLOR, R. L. *IJNME*, 1986. Fibras, placas em camadas e retorno em estado plano de tensões (citados de memória).
+- HODGE, P. G.; BELYTSCHKO, T. Numerical methods for the limit analysis of plates. *Journal of Applied Mechanics*, 1968. Limites 24,86 e 26,54 da placa quadrada apoiada; 25,02 de análises limite posteriores (valores citados de memória: conferir).
 - LEISSA, A. W. *Vibration of Plates*. NASA SP-160, 1969. Frequências de placa quadrada em balanço.
 - LIVESLEY, R. K.; CHANDLER, D. B. *Stability Functions for Structural Frameworks*. Manchester University Press, 1956 (via manual do SAP2000, Exemplo 18).
 - WILKINSON, J. H.; REINSCH, C. *Handbook for Automatic Computation*, vol. II. Springer, 1971. Algoritmos tred2 e tql2.
