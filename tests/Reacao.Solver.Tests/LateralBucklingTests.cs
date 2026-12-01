@@ -154,4 +154,67 @@ public class LateralBucklingTests
             Assert.True(a > 0 ? lb.Factor < centre : lb.Factor > centre);
         }
     }
+
+    /// <summary>
+    /// Viga-coluna com apoios de garfo. Só compressão: a menor entre a carga de Euler em torno de z, Pz = π²·E·Iz/L²,
+    /// e a de flambagem por torção, Pφ = (G·J + π²·E·Cw/L²)/r0². Compressão P e momento uniforme M juntos:
+    /// M² = r0²·(Pz − P)·(Pφ − P) (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 5 e 6; Trahair,
+    /// Flexural-Torsional Buckling of Structures, cap. 11). A tração aumenta o momento crítico.
+    /// </summary>
+    [Fact]
+    public void Viga_coluna_compressao_e_momento()
+    {
+        const double length = 6, area = 5.7e-3, iy = 1.22e-4, iz = 8.18e-6, j = 1.6e-7, cw = 2.4e-7;
+        var section = new Section("I", area, iy, iz, j, WarpingConstant: cw);
+        var (model, members, nodes) = Beam(length, section);
+        SimpleSupports(model, nodes);
+        var r0 = (iy + iz) / area;
+        var pz = Math.PI * Math.PI * E * iz / (length * length);
+        var pt = (G * j + Math.PI * Math.PI * E * cw / (length * length)) / r0;
+
+        var column = LinearStaticAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(nodes[^1], Fx: -1)));
+        var axial = LateralBucklingAnalysis.Run(members, column);
+        _out.WriteLine($"Pz = {pz:F2}; Pφ = {pt:F2}; crítico {axial.Factor:F2}");
+        Near(Math.Min(pz, pt), axial.Factor, relative: 1e-5);
+
+        // P = 0,3·Pz com momento crescente: o fator multiplica os dois.
+        const double p0 = 100, m0 = 40;
+        var both = LinearStaticAnalysis.Run(model, new LoadCase("P + M")
+            .Add(new NodalLoad(nodes[^1], Fx: -p0)).Add(new NodalLoad(nodes[0], My: m0)).Add(new NodalLoad(nodes[^1], My: -m0)));
+        var combined = LateralBucklingAnalysis.Run(members, both).Factor;
+        // (λ·m0)² = r0·(Pz − λ·p0)·(Pφ − λ·p0): menor raiz positiva.
+        double a = m0 * m0 - r0 * p0 * p0, b = r0 * p0 * (pz + pt), c = -r0 * pz * pt;
+        var expected = (-b + Math.Sqrt(b * b - 4 * a * c)) / (2 * a);
+        Near(expected, combined, relative: 1e-5);
+        var alone = LateralBucklingAnalysis.Run(members, both, new LateralBucklingOptions { IncludeAxialForce = false }).Factor;
+        Assert.True(combined < alone);
+
+        var tension = LinearStaticAnalysis.Run(model, new LoadCase("T + M")
+            .Add(new NodalLoad(nodes[^1], Fx: p0)).Add(new NodalLoad(nodes[0], My: m0)).Add(new NodalLoad(nodes[^1], My: -m0)));
+        Assert.True(LateralBucklingAnalysis.Run(members, tension).Factor > alone);
+    }
+
+    /// <summary>
+    /// Seção monossimétrica com momento uniforme: Mcr = (π²·E·Iz/L²)·[βx/2 ± √((βx/2)² + Cw/Iz + G·J·L²/(π²·E·Iz))]
+    /// (Trahair, Flexural-Torsional Buckling of Structures, cap. 5; Galambos, Guide to Stability Design Criteria for
+    /// Metal Structures). Com a mesa maior comprimida o momento crítico sobe; com a menor, desce.
+    /// </summary>
+    [Fact]
+    public void Secao_monossimetrica_com_momento_uniforme()
+    {
+        const double length = 6, iz = 8.18e-6, j = 1.6e-7, cw = 2.4e-7, beta = 0.12;
+        var section = new Section("T", 5.7e-3, 1.22e-4, iz, j, WarpingConstant: cw);
+        var (model, members, nodes) = Beam(length, section);
+        SimpleSupports(model, nodes);
+        var pz = Math.PI * Math.PI * E * iz / (length * length);
+        var root = Math.Sqrt(beta * beta / 4 + cw / iz + G * j * length * length / (Math.PI * Math.PI * E * iz));
+        var options = new LateralBucklingOptions { Monosymmetry = beta };
+        // My positivo (traciona a face de baixo) comprime a mesa de cima, a maior.
+        var sagging = LinearStaticAnalysis.Run(model, new LoadCase("M+").Add(new NodalLoad(nodes[0], My: 1)).Add(new NodalLoad(nodes[^1], My: -1)));
+        var hogging = LinearStaticAnalysis.Run(model, new LoadCase("M−").Add(new NodalLoad(nodes[0], My: -1)).Add(new NodalLoad(nodes[^1], My: 1)));
+        var positive = sagging.InternalForcesAt(1, 1).My > 0 ? sagging : hogging;
+        var negative = ReferenceEquals(positive, sagging) ? hogging : sagging;
+        Near(pz * (beta / 2 + root), LateralBucklingAnalysis.Run(members, positive, options).CriticalMoment, relative: 1e-5);
+        Near(pz * (-beta / 2 + root), LateralBucklingAnalysis.Run(members, negative, options).CriticalMoment, relative: 1e-5);
+    }
 }

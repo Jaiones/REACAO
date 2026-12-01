@@ -74,7 +74,7 @@ internal sealed class LargeDisplacementShell
     public double MembraneRigidity => Shell.Material.ElasticModulus * Shell.Thickness * _length;
 
     /// <summary>Força interna (6 por nó, eixos globais) e rigidez tangente do elemento no estado dado.</summary>
-    public (double[] Force, double[,] Tangent, int[] Map) Compute(double[] u, double[][,] rotations)
+    public (double[] Force, double[,] Tangent, int[] Map) Compute(double[] u, double[][,] rotations, bool exact = false)
     {
         var position = new double[_count][];
         var r = new double[_count][,];
@@ -88,6 +88,82 @@ internal sealed class LargeDisplacementShell
             {
                 map[Dof * i + c] = a + c;
             }
+        }
+
+        if (!exact)
+        {
+            // Tangente rápida: parcela material Bᵀ·K·B com B = ∂d/∂u por diferenças centrais (uma vez) e parcela
+            // geométrica dos esforços de membrana atuais (matriz de tensões iniciais do elemento linear). O resíduo é
+            // o exato; se o Newton demorar, a análise passa à tangente completa por diferenças.
+            var d0 = Deformations(position, r);
+            var b = new double[_size, _size];
+            for (var j = 0; j < _size; j++)
+            {
+                var step = j % Dof < 3 ? 1e-5 * _length : 1e-5;
+                var (pp, rp) = Perturb(position, r, j, step);
+                var (pm, rm) = Perturb(position, r, j, -step);
+                var plus = Deformations(pp, rp);
+                var minus = Deformations(pm, rm);
+                for (var i = 0; i < _size; i++)
+                {
+                    b[i, j] = (plus[i] - minus[i]) / (2 * step);
+                }
+            }
+
+            var kb = new double[_size, _size];
+            var fl = new double[_size];
+            for (var i = 0; i < _size; i++)
+            {
+                for (var q = 0; q < _size; q++)
+                {
+                    var kiq = _stiffness[i, q];
+                    if (kiq == 0)
+                    {
+                        continue;
+                    }
+
+                    fl[i] += kiq * d0[q];
+                    for (var j = 0; j < _size; j++)
+                    {
+                        kb[i, j] += kiq * b[q, j];
+                    }
+                }
+            }
+
+            var fastForce = new double[_size];
+            var fast = new double[_size, _size];
+            for (var i = 0; i < _size; i++)
+            {
+                for (var q = 0; q < _size; q++)
+                {
+                    var bqi = b[q, i];
+                    if (bqi == 0)
+                    {
+                        continue;
+                    }
+
+                    fastForce[i] += bqi * fl[q];
+                    for (var j = 0; j < _size; j++)
+                    {
+                        fast[i, j] += bqi * kb[q, j];
+                    }
+                }
+            }
+
+            Forces = LocalForces(d0);
+            var g = _matrices.GeometricIntegrals(Forces.Nx, Forces.Ny, Forces.Nxy);
+            for (var i = 0; i < _count; i++)
+            {
+                for (var j = 0; j < _count; j++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        fast[Dof * i + c, Dof * j + c] += g[i, j];
+                    }
+                }
+            }
+
+            return (fastForce, fast, map);
         }
 
         var force = InternalForce(position, r, out var local);

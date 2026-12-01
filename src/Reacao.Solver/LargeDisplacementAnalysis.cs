@@ -95,6 +95,7 @@ public static class LargeDisplacementAnalysis
             for (var iteration = 1; iteration <= maxIterations; iteration++)
             {
                 iterations = iteration;
+                problem.ExactTangent = iteration > 12;
                 problem.Assemble(out var k, out inner);
                 var residual = problem.Residual(lambda, inner, out var norm, out var scale);
 
@@ -202,6 +203,7 @@ public static class LargeDisplacementAnalysis
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
                 iterations = iteration;
+                problem.ExactTangent = iteration > 12;
                 problem.Assemble(out k, out inner);
                 var residual = problem.Residual(lambda, inner, out var norm, out var scale);
                 if (norm <= Math.Max(options.Tolerance * scale, 1e-12 * problem.Roundoff))
@@ -436,6 +438,9 @@ public static class LargeDisplacementAnalysis
 
         public double Roundoff { get; }
 
+        /// <summary>Cascas com a tangente completa por diferenças (mais lenta), para quando a rápida não converge.</summary>
+        public bool ExactTangent { get; set; }
+
         /// <summary>Carga de referência nos graus de liberdade livres.</summary>
         public double[] ReferenceLoad() => _free.Select(d => _external[d]).ToArray();
 
@@ -485,7 +490,8 @@ public static class LargeDisplacementAnalysis
             var parts = new (double[] Force, double[,] Tangent, int[] Map)[_shells.Count];
             var u = _u;
             var rotations = _rotations;
-            Parallel.For(0, _shells.Count, i => parts[i] = _shells[i].Compute(u, rotations));
+            var exact = ExactTangent;
+            Parallel.For(0, _shells.Count, i => parts[i] = _shells[i].Compute(u, rotations, exact));
             foreach (var (force, tangent, map) in parts)
             {
                 for (var i = 0; i < map.Length; i++)

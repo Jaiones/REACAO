@@ -24,6 +24,26 @@ public sealed record LateralBucklingOptions
     /// </summary>
     public double LoadHeight { get; init; }
 
+    /// <summary>
+    /// Parâmetro de monossimetria βx da seção (comprimento; zero na seção duplamente simétrica), positivo quando a
+    /// mesa comprimida por momento My positivo (a do lado +z) é a maior. Entra como o termo de Wagner M·βx·∫φ′² dx
+    /// (Trahair, Flexural-Torsional Buckling of Structures, cap. 5). Com seção monossimétrica, Iz, J e Cw da seção e
+    /// <see cref="PolarRadiusSquared"/> devem ser os referidos ao centro de cisalhamento.
+    /// </summary>
+    public double Monosymmetry { get; init; }
+
+    /// <summary>
+    /// Verdadeiro (padrão) = o esforço normal das barras entra na estabilidade (viga-coluna): a compressão reduz o
+    /// momento crítico e, sozinha, dá a flambagem por flexão em torno de z e a flambagem por torção.
+    /// </summary>
+    public bool IncludeAxialForce { get; init; } = true;
+
+    /// <summary>
+    /// Quadrado do raio de giração polar em relação ao centro de cisalhamento, r0² = (Iy + Iz)/A + y0² + z0²; nulo =
+    /// (Iy + Iz)/A da seção (centro de cisalhamento no centroide).
+    /// </summary>
+    public double? PolarRadiusSquared { get; init; }
+
     /// <summary>Número mínimo de elementos por barra.</summary>
     public int Divisions { get; init; } = 16;
 }
@@ -46,8 +66,10 @@ public sealed record LateralBucklingResult(
 /// analysis of torsional and torsional-flexural stability problems", IJNME, 1970.
 /// </summary>
 /// <remarks>
-/// A análise é feita à parte do modelo global (que continua com 6 graus de liberdade por nó): usa os momentos My do
-/// resultado e devolve o fator crítico. Não considera o esforço normal (viga-coluna) nem seção monossimétrica.
+/// A análise é feita à parte do modelo global (que continua com 6 graus de liberdade por nó): usa os momentos My e o
+/// esforço normal do resultado e devolve o fator crítico. Cobre a viga-coluna e, com o parâmetro βx informado, a
+/// seção monossimétrica. A flambagem por flexão em torno de y (no plano do carregamento) é a da análise de
+/// flambagem global, não desta.
 /// </remarks>
 public static class LateralBucklingAnalysis
 {
@@ -115,6 +137,7 @@ public static class LateralBucklingAnalysis
         double[] gauss = { -0.8611363115940526, -0.3399810435848563, 0.3399810435848563, 0.8611363115940526 };
         double[] weights = { 0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.3478548451374538 };
         var maxMoment = 0.0;
+        var maxAxial = 0.0;
         var midShear = new double[count - 1];
         for (var e = 0; e < count - 1; e++)
         {
@@ -143,14 +166,22 @@ public static class LateralBucklingAnalysis
                 {
                     (-6 + 12 * t) / (h * h), (-4 + 6 * t) / h, (6 - 12 * t) / (h * h), (6 * t - 2) / h,
                 };
-                var moment = result.InternalForcesAt(m.Id, Math.Clamp(x0 + t * h - start, 0, m.Length)).My;
+                var internalForces = result.InternalForcesAt(m.Id, Math.Clamp(x0 + t * h - start, 0, m.Length));
+                var moment = internalForces.My;
                 maxMoment = Math.Max(maxMoment, Math.Abs(moment));
+                var axial = options.IncludeAxialForce ? internalForces.N : 0.0;
+                maxAxial = Math.Max(maxAxial, Math.Abs(axial));
+                var polar = options.PolarRadiusSquared ?? (m.Section.InertiaY + m.Section.InertiaZ) / m.Section.Area;
+                var torsional = axial * polar + moment * options.Monosymmetry;
                 for (var i = 0; i < 4; i++)
                 {
                     for (var j = 0; j < 4; j++)
                     {
                         ke[lateral[i], lateral[j]] += w * eiz * d2[i] * d2[j];
                         ke[twist[i], twist[j]] += w * (ecw * d2[i] * d2[j] + gj * d1[i] * d1[j]);
+                        // Esforço normal (tração positiva) e termo de Wagner da seção monossimétrica.
+                        kg[lateral[i], lateral[j]] += w * axial * d1[i] * d1[j];
+                        kg[twist[i], twist[j]] += w * torsional * d1[i] * d1[j];
                         var coupling = w * moment * d2[i] * shape[j];
                         kg[lateral[i], twist[j]] += coupling;
                         kg[twist[j], lateral[i]] += coupling;
@@ -167,9 +198,9 @@ public static class LateralBucklingAnalysis
                 Math.Abs(result.InternalForcesAt(m.Id, 0).My), Math.Abs(result.InternalForcesAt(m.Id, m.Length).My)));
         }
 
-        if (maxMoment == 0)
+        if (maxMoment == 0 && maxAxial == 0)
         {
-            throw new InvalidOperationException("A viga não tem momento fletor My neste caso de carga.");
+            throw new InvalidOperationException("A viga não tem momento fletor My nem esforço normal neste caso de carga.");
         }
 
         // Carga fora do centro de cisalhamento: força transversal de cada estação (salto do cortante) vezes a altura.
