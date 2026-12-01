@@ -119,6 +119,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Rodada dos práticos e dos médios 7, 8 e 13 (ADR 0012, decisões 50 a 59): amolecimento regularizado; retração em cascas e sólidos; deslocamentos ao longo da barra (com fluência); barras divididas com cargas no vão, estações e base distribuída; trecho rígido com giro finito; peso próprio e nós novos nas etapas; armadura em direção global e triângulos fissurados; tangente completa do isolador; fluência com fissuração nas fibras; punção pela NBR 6118
 - [x] Hexaedro com modos incompatíveis em grandes deslocamentos; pressão em face de sólido; atrito do isolador variável com a velocidade; degradação de rigidez e carregamento cíclico estático nas ligações (ADR 0012, decisões 26 a 29)
 - [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 5.258 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo; biblioteca em três níveis, fabricação, formato e série (ADR 0013 e 0014, `docs/catalogos.md`)
+- [x] Cargas que citam nó, barra, casca ou sólido de outro modelo são recusadas (comparação pelo objeto, não pelo número; issue #4)
 
 ### Catálogo — pendências para as próximas versões
 

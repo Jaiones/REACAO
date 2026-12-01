@@ -674,7 +674,8 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
-            var issues = model.Validate().Where(i => i.Severity == Core.Validation.IssueSeverity.Error).ToList();
+            var issues = model.Validate().Concat(Core.Validation.ModelValidator.ValidateLoadCase(model, loadCase))
+                .Where(i => i.Severity == Core.Validation.IssueSeverity.Error).ToList();
             if (issues.Count > 0)
             {
                 throw new InvalidModelException(issues);

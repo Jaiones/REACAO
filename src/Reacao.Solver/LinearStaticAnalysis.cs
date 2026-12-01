@@ -294,7 +294,7 @@ public static class LinearStaticAnalysis
     internal static AnalysisResult RunOnce(
         StructuralModel model, LoadCase loadCase, SolveOptions options, out Snapshot snapshot)
     {
-        var issues = model.Validate();
+        var issues = model.Validate().Concat(ModelValidator.ValidateLoadCase(model, loadCase));
         var errors = issues.Where(i => i.Severity == IssueSeverity.Error).ToList();
         if (errors.Count > 0)
         {

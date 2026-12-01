@@ -515,6 +515,12 @@ public static class FiberFrameAnalysis
         StructuralModel model, LoadCase loadCase, IReadOnlyDictionary<Member, FiberSection> sections, FiberFrameOptions? options = null)
     {
         options ??= new FiberFrameOptions();
+        var foreign = Core.Validation.ModelValidator.ValidateLoadCase(model, loadCase);
+        if (foreign.Count > 0)
+        {
+            throw new InvalidModelException(foreign);
+        }
+
         var plane = model.Space == ModelSpace.PlaneXZ;
         if (model.Shells.Count + model.Solids.Count > 0 || model.HasConstraints)
         {
