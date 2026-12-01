@@ -46,6 +46,7 @@ public sealed class AnalysisResult : IResultState
         ShellResults = ShellResults,
         SolidResults = SolidResults,
         SolidNodalResults = SolidNodalResults,
+        SolidNodeForce = SolidNodeForce,
         ShellNodalResults = ShellNodalResults,
     };
 
@@ -63,6 +64,9 @@ public sealed class AnalysisResult : IResultState
     public SolidStress Solid(int solidId) => SolidResults[solidId];
 
     internal IReadOnlyDictionary<int, SolidStress[]> SolidNodalResults { get; init; } = new Dictionary<int, SolidStress[]>();
+
+    /// <summary>Forças K·u que os nós exercem sobre um sólido (3 por nó, eixos globais), calculadas quando pedidas.</summary>
+    internal Func<int, double[]>? SolidNodeForce { get; init; }
 
     /// <summary>Tensões de um sólido num dos seus nós (índice local), em eixos globais.</summary>
     public SolidStress SolidAtNode(int solidId, int localNode) => SolidNodalResults[solidId][localNode];

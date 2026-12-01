@@ -1423,6 +1423,22 @@ public static class LinearStaticAnalysis
             ShellResults = shellForces,
             SolidResults = solidData.ToDictionary(kv => kv.Key, kv => ScaleSolid(
                 kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key)), kv.Key)),
+            SolidNodeForce = id =>
+            {
+                var (matrices, map) = solidData[id];
+                var ke = matrices.Stiffness();
+                var factor = options.SolidScale is not null && options.SolidScale.TryGetValue(id, out var sc) ? sc : 1.0;
+                var force = new double[map.Length];
+                for (var i = 0; i < map.Length; i++)
+                {
+                    for (var j = 0; j < map.Length; j++)
+                    {
+                        force[i] += factor * ke[i, j] * u[map[j]];
+                    }
+                }
+
+                return force;
+            },
             SolidNodalResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices
                 .StressAtNodes(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))
                 .Select(st => ScaleSolid(st, kv.Key)).ToArray()),

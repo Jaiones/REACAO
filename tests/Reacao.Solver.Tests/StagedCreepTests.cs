@@ -174,4 +174,86 @@ public class StagedCreepTests
         Near(p * length / EA, removed[^1].State.Displacement(2).Ux, relative: 1e-9);
         Assert.True(removed[1].State.InternalForcesAt(2, 1).N > p / 2 * 1.2);
     }
+
+    /// <summary>
+    /// Fluência em cascas e em sólidos: chapa de concreto (cascas, ν = 0) e bloco de concreto (sólido, ν = 0), cada
+    /// um em paralelo com tirantes de aço, sob força axial mantida. É o mesmo pilar misto das barras:
+    /// Δu = k_c'·φ·u0/(k_s + k_c'), com k_c' = k_c/(1 + χ·φ), e a carga migra do concreto para o aço.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fluencia_em_cascas_e_em_solidos_em_paralelo_com_aco(bool solid)
+    {
+        const double length = 3, width = 0.4, thickness = 0.2, p = 2000, tEnd = 20, ec = 30e6;
+        var concrete = new Material("concreto", ec, 0, ec / 2);
+        var steel = new Material("aço", 200e6);
+        var tie = Section.Plane("tirante", 2e-3, 1e-8);
+        var model = new StructuralModel();
+        var shellProps = new Dictionary<ShellElement, TimeProperties>();
+        var solidProps = new Dictionary<SolidElement, TimeProperties>();
+        var ties = new List<Member>();
+        var loaded = new List<Node>();
+        int shellId = 0, solidId = 0;
+        if (!solid)
+        {
+            var n = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, length, 0, 0), model.AddNode(3, length, width, 0), model.AddNode(4, 0, width, 0) };
+            var shell = model.AddShell(new ShellElement(++shellId, n[0], n[1], n[2], n[3], thickness, concrete));
+            shellProps[shell] = new TimeProperties(Phi);
+            foreach (var node in n)
+            {
+                model.AddSupport(new Support(node, new[] { node.X == 0, true, true, true, true, true }));
+            }
+
+            ties.Add(model.AddMember(new Member(1, n[0], n[1], tie, steel, MemberBehavior.Truss)));
+            ties.Add(model.AddMember(new Member(2, n[3], n[2], tie, steel, MemberBehavior.Truss)));
+            loaded.AddRange(new[] { n[1], n[2] });
+        }
+        else
+        {
+            var n = new Node[8];
+            for (var i = 0; i < 8; i++)
+            {
+                n[i] = model.AddNode(i + 1, (i & 1) == 0 ? 0 : length, (i & 2) == 0 ? 0 : width, (i & 4) == 0 ? 0 : thickness);
+                model.AddSupport(new Support(n[i], new[] { n[i].X == 0, true, true, false, false, false }));
+            }
+
+            var block = model.AddSolid(new SolidElement(++solidId, new[] { n[0], n[1], n[3], n[2], n[4], n[5], n[7], n[6] }, concrete));
+            solidProps[block] = new TimeProperties(Phi);
+            for (var i = 0; i < 8; i += 2)
+            {
+                ties.Add(model.AddMember(new Member(i / 2 + 1, n[i], n[i + 1], Section.Plane("tirante", 1e-3, 1e-8), steel, MemberBehavior.Truss)));
+                loaded.Add(n[i + 1]);
+            }
+        }
+
+        var lc = new LoadCase("P");
+        foreach (var node in loaded)
+        {
+            lc.Add(new NodalLoad(node, Fx: -p / loaded.Count));
+        }
+
+        var states = StagedConstructionAnalysis.RunWithCreep(
+            model, new[] { new ConstructionStage("carga") { Add = ties, Loads = lc } }, new Dictionary<Member, TimeProperties>(), tEnd, Chi,
+            shellProperties: shellProps, solidProperties: solidProps);
+        double kc = ec * width * thickness / length, ks = 200e6 * 4e-3 / length, phi = Phi(tEnd, 0);
+        var u0 = -p / (kc + ks);
+        var kca = kc / (1 + Chi * phi);
+        var du = kca * phi * u0 / (ks + kca);
+        var last = states[^1].State;
+        Near(u0, states[0].State.Displacement(loaded[0].Id).Ux, relative: 1e-9);
+        Near(u0 + du, last.Displacement(loaded[0].Id).Ux, relative: 1e-9);
+        var steelForce = ks * (u0 + du);
+        Near(steelForce / ties.Count, last.InternalForcesAt(1, 1).N, relative: 1e-9);
+        var concreteStress = (-p - steelForce) / (width * thickness);
+        _out.WriteLine($"{(solid ? "sólido" : "casca")}: tensão no concreto {-p / (kc + ks) * kc / (width * thickness):F1} → {concreteStress:F1}; aço {ks * u0:F1} → {steelForce:F1}");
+        if (solid)
+        {
+            Near(concreteStress, last.Solid(1).Sx, relative: 1e-9);
+        }
+        else
+        {
+            Near(concreteStress * thickness, last.Shell(1).Nx, relative: 1e-9);
+        }
+    }
 }

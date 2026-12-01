@@ -368,4 +368,95 @@ public class FiberTests
         Assert.True(steps[^1].LoadFactor > 1.2 * mp / length);
         Near(1 / flexibility, slope, relative: 0.03);
     }
+
+    /// <summary>
+    /// Fibras com efeitos de 2ª ordem e com deformação por cortante. (1) Pilar em balanço elástico com compressão P e
+    /// força lateral H: flecha H·L³/(3·E·I)·3·(tan kL − kL)/(kL)³ (Timoshenko e Gere, Theory of Elastic Stability,
+    /// 2ª ed., cap. 1). (2) Pilar elastoplástico: com a compressão, a carga lateral de colapso cai abaixo de
+    /// Mp·(1 − n²)/L, porque o momento na base inclui P·δ. (3) Viga curta com área de cisalhamento: igual à análise
+    /// linear com a viga de Timoshenko.
+    /// </summary>
+    [Fact]
+    public void Fibras_com_segunda_ordem_e_com_cortante()
+    {
+        const double height = 3, lateral = 10;
+        var inertia = B * H * H * H / 12;
+        var euler = Math.PI * Math.PI * Es * inertia / (4 * height * height);
+        var axial = 0.4 * euler;
+        StructuralModel Column(out Node tip, out Member member)
+        {
+            var model = StructuralModel.Plane();
+            var a = model.AddPlaneNode(1, 0, 0);
+            tip = model.AddPlaneNode(2, 0, height);
+            member = model.AddMember(new Member(1, a, tip, Section.Plane("retângulo", B * H, inertia), new Material("aço", Es)));
+            model.AddSupport(Support.Fixed(a));
+            return model;
+        }
+
+        var elastic = Column(out var tip1, out var m1);
+        var fibers = FiberSection.Rectangle(B, H, UniaxialMaterial.Elastic(Es), 400);
+        var second = FiberFrameAnalysis.Run(
+            elastic, new LoadCase("P + H").Add(new NodalLoad(tip1, Fx: lateral, Fz: -axial)),
+            new Dictionary<Member, FiberSection> { [m1] = fibers },
+            new FiberFrameOptions { Divisions = 16, Steps = 4, SecondOrder = true })[^1];
+        var kl = Math.Sqrt(axial / (Es * inertia)) * height;
+        var exact = lateral * Math.Pow(height, 3) / (3 * Es * inertia) * 3 * (Math.Tan(kl) - kl) / Math.Pow(kl, 3);
+        _out.WriteLine($"2ª ordem com fibras: {second.Displacements[2].Ux:E5} (teoria {exact:E5})");
+        Near(exact, second.Displacements[2].Ux, relative: 5e-4);
+
+        // Colapso com compressão: abaixo do valor de 1ª ordem.
+        var squash = Fy * B * H;
+        var n = 0.3;
+        var firstOrder = Fy * B * H * H / 4 * (1 - n * n) / height;
+        double Collapse(bool secondOrder)
+        {
+            var model = Column(out var tip, out var member);
+            var steps = FiberFrameAnalysis.Run(
+                model, new LoadCase("P + H").Add(new NodalLoad(tip, Fx: firstOrder, Fz: -n * squash)),
+                new Dictionary<Member, FiberSection> { [member] = Steel() },
+                new FiberFrameOptions { Divisions = 32, Steps = 24, ControlNode = tip, ControlComponent = 0, TargetDisplacement = 0.09, SecondOrder = secondOrder });
+            return steps.Max(st => st.LoadFactor);
+        }
+
+        double without = Collapse(false), with = Collapse(true);
+        _out.WriteLine($"fator de carga máximo: {without:F4} sem 2ª ordem; {with:F4} com 2ª ordem");
+        Near(1.0, without, relative: 0.02);
+        Assert.InRange(with, 0.80, 0.97);
+
+        // Viga curta com cortante.
+        const double span = 1.2;
+        var deep = Section.Plane("alta", B * H, inertia, B * H / 1.2);
+        var material = new Material("aço", Es, 0, Es / 2.6);
+        var beamModel = StructuralModel.Plane();
+        var b1 = beamModel.AddPlaneNode(1, 0, 0);
+        var b2 = beamModel.AddPlaneNode(2, span, 0);
+        var b3 = beamModel.AddPlaneNode(3, 2 * span, 0);
+        var s1 = beamModel.AddMember(new Member(1, b1, b2, deep, material));
+        var s2 = beamModel.AddMember(new Member(2, b2, b3, deep, material));
+        beamModel.AddSupport(Support.Fixed(b1));
+        beamModel.AddSupport(Support.RollerZ(b3));
+        var lc = new LoadCase("q").Add(new MemberUniformLoad(s1, LoadDirection.GlobalZ, -50)).Add(new NodalLoad(b2, Fz: -80));
+        var linear = LinearStaticAnalysis.Run(beamModel, lc);
+        var withShear = FiberFrameAnalysis.Run(
+            beamModel, lc, new Dictionary<Member, FiberSection> { [s1] = fibers, [s2] = fibers }, new FiberFrameOptions { Divisions = 8, Steps = 1 })[^1];
+        Near(linear.Displacement(2).Uz, withShear.Displacements[2].Uz, relative: 1e-4);
+        Near(linear.Displacement(3).Ry, withShear.Displacements[3].Ry, relative: 1e-4);
+        Near(linear.Reaction(3).Fz, withShear.Reactions[3].Fz, relative: 1e-4);
+        // Sem o cortante a flecha seria bem menor nesta viga curta.
+        var slender = FiberFrameAnalysis.Run(
+            beamModel, lc, new Dictionary<Member, FiberSection> { [s1] = fibers, [s2] = fibers },
+            new FiberFrameOptions { Divisions = 8, Steps = 1 })[^1];
+        Assert.Equal(withShear.Displacements[2].Uz, slender.Displacements[2].Uz);
+        var euler2 = StructuralModel.Plane();
+        var e1 = euler2.AddPlaneNode(1, 0, 0);
+        var e2 = euler2.AddPlaneNode(2, span, 0);
+        var e3 = euler2.AddPlaneNode(3, 2 * span, 0);
+        var noShear = Section.Plane("alta", B * H, inertia);
+        var t1 = euler2.AddMember(new Member(1, e1, e2, noShear, material));
+        euler2.AddMember(new Member(2, e2, e3, noShear, material));
+        euler2.AddSupport(Support.Fixed(e1));
+        euler2.AddSupport(Support.RollerZ(e3));
+        var bending = LinearStaticAnalysis.Run(euler2, new LoadCase("q").Add(new MemberUniformLoad(t1, LoadDirection.GlobalZ, -50)).Add(new NodalLoad(e2, Fz: -80)));
+        Assert.True(Math.Abs(withShear.Displacements[2].Uz) > 1.1 * Math.Abs(bending.Displacement(2).Uz));
+    }
 }

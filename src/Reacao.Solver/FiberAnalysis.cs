@@ -325,6 +325,13 @@ public sealed record FiberFrameOptions
     /// </summary>
     public IReadOnlyDictionary<Member, (double AtStart, double AtEnd)>? HingeZones { get; init; }
 
+    /// <summary>
+    /// Efeitos de 2ª ordem (P-Δ e P-δ): a rigidez geométrica de cada elemento entra com o esforço normal das suas
+    /// seções. Vale para deslocamentos moderados; com a barra dividida em vários elementos, capta a flambagem
+    /// inelástica e a amplificação dos momentos.
+    /// </summary>
+    public bool SecondOrder { get; init; }
+
     public double Tolerance { get; init; } = 1e-8;
     public int MaxIterations { get; init; } = 60;
 }
@@ -585,21 +592,73 @@ public static class FiberFrameAnalysis
                 kl[3, 9] -= gj / length;
                 kl[9, 3] -= gj / length;
 
+                // Deformação por cortante (elástica): funções de forma interdependentes da viga de Timoshenko, com
+                // Φ = 12·E·I/(G·As·L²) pela rigidez inicial da seção (Przemieniecki, Theory of Matrix Structural
+                // Analysis, 1968, cap. 5). Sem área de cisalhamento na seção, Φ = 0 (viga de Euler-Bernoulli).
+                var shearModulus = m.Material.ShearModulus;
+                double Phi(double bending, double shearArea) =>
+                    shearModulus > 0 && shearArea > 0 ? 12 * bending / (shearModulus * shearArea * length * length) : 0.0;
+                double[,]? start0 = null;
+                if (e.Section is { } fiberSection)
+                {
+                    if (!initialTangent.TryGetValue(fiberSection, out start0))
+                    {
+                        initialTangent[fiberSection] = start0 = fiberSection.Evaluate(0, 0, 0, null, null).Tangent;
+                    }
+                }
+
+                var phiZ = Phi(start0 is null ? ei : start0[1, 1], m.Section.ShearAreaZ * factors.ShearZ);
+                var phiY = Phi(start0 is null || !e.Section!.IsBiaxial ? eiz : start0[2, 2], m.Section.ShearAreaY * factors.ShearY);
+                foreach (var (phi, area, translation, rotation, sign) in new[]
+                {
+                    (phiZ, m.Section.ShearAreaZ * factors.ShearZ, 2, 4, -1.0),
+                    (phiY, m.Section.ShearAreaY * factors.ShearY, 1, 5, 1.0),
+                })
+                {
+                    if (phi == 0)
+                    {
+                        continue;
+                    }
+
+                    // γ = Φ/(1 + Φ)·[(t2 − t1)/L − (φ1 + φ2)/2], com φ = sinal·θ a inclinação da seção.
+                    var bs = new double[12];
+                    var factor = phi / (1 + phi);
+                    bs[translation] = -factor / length;
+                    bs[translation + 6] = factor / length;
+                    bs[rotation] = bs[rotation + 6] = -factor * sign / 2;
+                    var rigidity = shearModulus * area;
+                    var gamma = 0.0;
+                    for (var i = 0; i < 12; i++)
+                    {
+                        gamma += bs[i] * local[i];
+                    }
+
+                    for (var i = 0; i < 12; i++)
+                    {
+                        fl[i] += length * rigidity * gamma * bs[i];
+                        for (var j = 0; j < 12; j++)
+                        {
+                            kl[i, j] += length * rigidity * bs[i] * bs[j];
+                        }
+                    }
+                }
+
+                var axialSum = 0.0;
                 for (var g = 0; g < 3; g++)
                 {
                     var xi = Points[g];
-                    // ε0 = (u2 − u1)/L; κ = w″ e χ = v″ pelas funções de Hermite.
+                    // ε0 = (u2 − u1)/L; κ = w″ e χ = v″ pelas funções de Hermite (corrigidas pelo cortante).
                     var b = new double[3, 12];
                     b[0, 0] = -1 / length;
                     b[0, 6] = 1 / length;
-                    b[1, 2] = 6 * xi / (length * length);
-                    b[1, 4] = -(3 * xi - 1) / length;
-                    b[1, 8] = -6 * xi / (length * length);
-                    b[1, 10] = -(3 * xi + 1) / length;
-                    b[2, 1] = 6 * xi / (length * length);
-                    b[2, 5] = (3 * xi - 1) / length;
-                    b[2, 7] = -6 * xi / (length * length);
-                    b[2, 11] = (3 * xi + 1) / length;
+                    b[1, 2] = 6 * xi / (length * length * (1 + phiZ));
+                    b[1, 4] = -(3 * xi - 1 - phiZ) / (length * (1 + phiZ));
+                    b[1, 8] = -6 * xi / (length * length * (1 + phiZ));
+                    b[1, 10] = -(3 * xi + 1 + phiZ) / (length * (1 + phiZ));
+                    b[2, 1] = 6 * xi / (length * length * (1 + phiY));
+                    b[2, 5] = (3 * xi - 1 - phiY) / (length * (1 + phiY));
+                    b[2, 7] = -6 * xi / (length * length * (1 + phiY));
+                    b[2, 11] = (3 * xi + 1 + phiY) / (length * (1 + phiY));
                     var strain = new double[3];
                     for (var row = 0; row < 3; row++)
                     {
@@ -619,10 +678,7 @@ public static class FiberFrameAnalysis
                     else
                     {
                         (forces, d) = section.Evaluate(strain[0], strain[1], strain[2], e.Committed[g], e.Trial[g]);
-                        if (!initialTangent.TryGetValue(section, out var d0))
-                        {
-                            initialTangent[section] = d0 = section.Evaluate(0, 0, 0, null, null).Tangent;
-                        }
+                        var d0 = start0!;
 
                         if (!section.IsBiaxial)
                         {
@@ -639,6 +695,7 @@ public static class FiberFrameAnalysis
                         }
                     }
 
+                    axialSum += Weights[g] / 2 * forces[0];
                     states.Add((e.Start + (xi + 1) / 2 * length, forces[0], forces[1]));
                     lateralState[m.Id].Add(forces[2]);
                     var weight = Weights[g] * length / 2;
@@ -658,6 +715,34 @@ public static class FiberFrameAnalysis
                                 {
                                     kl[i, j] += weight * b[row, i] * d[row, column] * b[column, j];
                                 }
+                            }
+                        }
+                    }
+                }
+
+                if (options.SecondOrder && axialSum != 0)
+                {
+                    // Rigidez geométrica consistente nos dois planos, com o esforço normal médio do elemento
+                    // (tração positiva): N/(30·L)·[36, 3L, −36, 3L; 3L, 4L², −3L, −L²; …] em (t1, φ1, t2, φ2).
+                    foreach (var (translation, rotation, sign) in new[] { (2, 4, -1.0), (1, 5, 1.0) })
+                    {
+                        int[] dofs = { translation, rotation, translation + 6, rotation + 6 };
+                        double[] signs = { 1, sign, 1, sign };
+                        double l2 = length * length, c = axialSum / (30 * length);
+                        double[,] kg =
+                        {
+                            { 36, 3 * length, -36, 3 * length },
+                            { 3 * length, 4 * l2, -3 * length, -l2 },
+                            { -36, -3 * length, 36, -3 * length },
+                            { 3 * length, -l2, -3 * length, 4 * l2 },
+                        };
+                        for (var i = 0; i < 4; i++)
+                        {
+                            for (var j = 0; j < 4; j++)
+                            {
+                                var value = c * kg[i, j] * signs[i] * signs[j];
+                                kl[dofs[i], dofs[j]] += value;
+                                fl[dofs[i]] += value * local[dofs[j]];
                             }
                         }
                     }

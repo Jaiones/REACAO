@@ -39,10 +39,32 @@ public sealed class StagedCreepResult : IResultState
     private readonly IReadOnlyList<AnalysisResult> _parts;
     private readonly IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> _members;
 
-    internal StagedCreepResult(IReadOnlyList<AnalysisResult> parts, IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> members)
+    private readonly IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> _shells;
+    private readonly IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> _solids;
+
+    internal StagedCreepResult(
+        IReadOnlyList<AnalysisResult> parts,
+        IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> members,
+        IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> shells,
+        IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> solids)
     {
         _parts = parts;
         _members = members;
+        _shells = shells;
+        _solids = solids;
+    }
+
+    /// <summary>Tensões no centro de um sólido (eixos globais).</summary>
+    public SolidStress Solid(int solidId)
+    {
+        var v = new double[6];
+        foreach (var (result, factor) in _solids[solidId])
+        {
+            var d = result.Solid(solidId);
+            Add(v, factor, d.Sx, d.Sy, d.Sz, d.Sxy, d.Syz, d.Szx);
+        }
+
+        return new SolidStress(solidId, v[0], v[1], v[2], v[3], v[4], v[5]);
     }
 
     public NodeDisplacement Displacement(int nodeId)
@@ -86,12 +108,13 @@ public sealed class StagedCreepResult : IResultState
     public ShellForces Shell(int shellId)
     {
         var v = new double[8];
-        foreach (var d in _parts.Select(p => p.Shell(shellId)))
+        foreach (var (result, factor) in _shells[shellId])
         {
+            var d = result.Shell(shellId);
             var values = new[] { d.Nx, d.Ny, d.Nxy, d.Mx, d.My, d.Mxy, d.Qx, d.Qy };
             for (var i = 0; i < 8; i++)
             {
-                v[i] += values[i];
+                v[i] += factor * values[i];
             }
         }
 
@@ -174,7 +197,9 @@ public static class StagedConstructionAnalysis
     /// seguintes, como aplicadas no meio do intervalo em que ocorreram). Com <paramref name="intervals"/> maior que
     /// 1 cada intervalo é dividido, com passos menores no começo, e cada passo usa χ = 0,5 (regra do trapézio) em
     /// vez de <paramref name="aging"/>: o resultado converge com o número de passos e deixa de depender de χ. Barras sem propriedades (aço) não fluem. Uma barra
-    /// que sai leva embora a sua história. Só barras: cascas e sólidos entram sem fluência.
+    /// que sai leva embora a sua história. Cascas e sólidos fluem do mesmo modo quando recebem propriedades
+    /// (<paramref name="shellProperties"/> e <paramref name="solidProperties"/>), mas só a fluência: a retração
+    /// deles não é considerada.
     /// </remarks>
     public static IReadOnlyList<StagedCreepState> RunWithCreep(
         StructuralModel model,
@@ -182,7 +207,9 @@ public static class StagedConstructionAnalysis
         IReadOnlyDictionary<Member, TimeProperties> properties,
         double finalTime,
         double aging = 0.8,
-        int intervals = 1)
+        int intervals = 1,
+        IReadOnlyDictionary<ShellElement, TimeProperties>? shellProperties = null,
+        IReadOnlyDictionary<SolidElement, TimeProperties>? solidProperties = null)
     {
         if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both }))
         {
@@ -202,6 +229,18 @@ public static class StagedConstructionAnalysis
         // História de tensões de cada barra: instante, combinação de resultados que dá o diagrama e forças nos nós.
         var history = new Dictionary<int, List<(double Time, Dictionary<AnalysisResult, double> Terms, double[] Nodal)>>();
         var states = new List<StagedCreepState>();
+        // Cascas e sólidos estão na estrutura desde o início; a história de cada um é guardada como a das barras.
+        var areaProps = (shellProperties ?? new Dictionary<ShellElement, TimeProperties>()).ToDictionary(kv => kv.Key.Id, kv => kv.Value);
+        var volumeProps = (solidProperties ?? new Dictionary<SolidElement, TimeProperties>()).ToDictionary(kv => kv.Key.Id, kv => kv.Value);
+        if (areaProps.Values.Concat(volumeProps.Values).Any(p => p.Shrinkage is not null))
+        {
+            throw new NotSupportedException("A retração de cascas e sólidos não é considerada na construção em etapas: informe só a fluência.");
+        }
+
+        var shellTotals = model.Shells.ToDictionary(sh => sh.Id, _ => new Dictionary<AnalysisResult, double>());
+        var solidTotals = model.Solids.ToDictionary(so => so.Id, _ => new Dictionary<AnalysisResult, double>());
+        var shellHistory = areaProps.Keys.ToDictionary(id => id, _ => new List<(double Time, Dictionary<AnalysisResult, double> Terms, double[] Nodal)>());
+        var solidHistory = volumeProps.Keys.ToDictionary(id => id, _ => new List<(double Time, Dictionary<AnalysisResult, double> Terms, double[] Nodal)>());
 
         static void Accumulate(Dictionary<AnalysisResult, double> target, Dictionary<AnalysisResult, double> source, double factor)
         {
@@ -211,8 +250,9 @@ public static class StagedConstructionAnalysis
             }
         }
 
-        StagedCreepResult Snapshot() => new(
-            parts.ToList(), totals.ToDictionary(kv => kv.Key, kv => new Dictionary<AnalysisResult, double>(kv.Value)));
+        static Dictionary<int, Dictionary<AnalysisResult, double>> Clone(Dictionary<int, Dictionary<AnalysisResult, double>> source) =>
+            source.ToDictionary(kv => kv.Key, kv => new Dictionary<AnalysisResult, double>(kv.Value));
+        StagedCreepResult Snapshot() => new(parts.ToList(), Clone(totals), Clone(shellTotals), Clone(solidTotals));
 
         for (var index = 0; index < stages.Count; index++)
         {
@@ -233,6 +273,9 @@ public static class StagedConstructionAnalysis
                 foreach (var l in loads.PointLoads) mechanical.Add(l);
                 foreach (var l in loads.PointMoments) mechanical.Add(l);
                 foreach (var l in loads.DistributedMoments) mechanical.Add(l);
+                foreach (var l in loads.ShellPressures) mechanical.Add(l);
+                foreach (var l in loads.ShellPointLoads) mechanical.Add(l);
+                foreach (var l in loads.ShellEdgeLoads) mechanical.Add(l);
             }
 
             foreach (var m in stage.Remove)
@@ -272,7 +315,8 @@ public static class StagedConstructionAnalysis
             // Parcela de engastamento das cargas aplicadas ao longo das barras: não gera incompatibilidade nos nós
             // ao fluir, por isso fica fora da história de tensões.
             var hasSpanLoads = mechanical.IncludeSelfWeight || mechanical.UniformLoads.Count + mechanical.DistributedLoads.Count
-                + mechanical.PointLoads.Count + mechanical.PointMoments.Count + mechanical.DistributedMoments.Count > 0;
+                + mechanical.PointLoads.Count + mechanical.PointMoments.Count + mechanical.DistributedMoments.Count
+                + mechanical.ShellPressures.Count + mechanical.ShellPointLoads.Count + mechanical.ShellEdgeLoads.Count > 0;
             var fixedEnd = hasSpanLoads
                 ? LinearStaticAnalysis.RunOnce(
                     model, mechanical,
@@ -295,6 +339,35 @@ public static class StagedConstructionAnalysis
                 }
 
                 history[m.Id].Add((stage.Time, terms, nodal));
+            }
+
+            foreach (var id in shellTotals.Keys)
+            {
+                shellTotals[id][increment] = 1;
+                if (shellHistory.TryGetValue(id, out var list))
+                {
+                    // K·u do elemento: as forças nos nós menos a parcela das cargas aplicadas nele.
+                    var nodal = (double[])increment.ShellNodeForces[id].Clone();
+                    if (fixedEnd is not null)
+                    {
+                        var fixedNodal = fixedEnd.ShellNodeForces[id];
+                        for (var i = 0; i < nodal.Length; i++)
+                        {
+                            nodal[i] -= fixedNodal[i];
+                        }
+                    }
+
+                    list.Add((stage.Time, new Dictionary<AnalysisResult, double> { [increment] = 1 }, nodal));
+                }
+            }
+
+            foreach (var id in solidTotals.Keys)
+            {
+                solidTotals[id][increment] = 1;
+                if (solidHistory.TryGetValue(id, out var list))
+                {
+                    list.Add((stage.Time, new Dictionary<AnalysisResult, double> { [increment] = 1 }, increment.SolidNodeForce!(id)));
+                }
             }
 
             states.Add(new StagedCreepState(stage.Name, stage.Time, Snapshot()));
@@ -370,13 +443,69 @@ public static class StagedConstructionAnalysis
                     }
                 }
 
+                // Cascas e sólidos: mesma conta, com a rigidez reduzida por fator na montagem.
+                var chi = intervals > 1 ? 0.5 : aging;
+                var shellScale = new Dictionary<int, double>();
+                var solidScale = new Dictionary<int, double>();
+                var areaImposed = new Dictionary<int, (Dictionary<AnalysisResult, double> Terms, double[] Nodal)>();
+                var volumeImposed = new Dictionary<int, (Dictionary<AnalysisResult, double> Terms, double[] Nodal)>();
+                void Impose(
+                    int id, TimeProperties p, List<(double Time, Dictionary<AnalysisResult, double> Terms, double[] Nodal)> list,
+                    IReadOnlyList<Node> nodes, int perNode, Dictionary<int, double> scales,
+                    Dictionary<int, (Dictionary<AnalysisResult, double>, double[])> store)
+                {
+                    var reduction = 1 / (1 + chi * p.Creep(tb, ta));
+                    scales[id] = reduction;
+                    var terms = new Dictionary<AnalysisResult, double>();
+                    var nodal = new double[perNode * nodes.Count];
+                    foreach (var (time, stateTerms, stateNodal) in list)
+                    {
+                        var coefficient = reduction * (p.Creep(tb, time) - p.Creep(Math.Max(ta, time), time));
+                        if (coefficient == 0)
+                        {
+                            continue;
+                        }
+
+                        Accumulate(terms, stateTerms, coefficient);
+                        for (var i = 0; i < nodal.Length; i++)
+                        {
+                            nodal[i] += coefficient * stateNodal[i];
+                        }
+                    }
+
+                    store[id] = (terms, nodal);
+                    for (var n = 0; n < nodes.Count; n++)
+                    {
+                        if (!nodalLoads.TryGetValue(nodes[n].Id, out var sum))
+                        {
+                            nodalLoads[nodes[n].Id] = sum = new double[6];
+                        }
+
+                        for (var c = 0; c < perNode; c++)
+                        {
+                            sum[c] += nodal[perNode * n + c];
+                        }
+                    }
+                }
+
+                foreach (var (id, p) in areaProps)
+                {
+                    Impose(id, p, shellHistory[id], model.GetShell(id).Nodes, 6, shellScale, areaImposed);
+                }
+
+                foreach (var (id, p) in volumeProps)
+                {
+                    Impose(id, p, solidHistory[id], model.GetSolid(id).Nodes, 3, solidScale, volumeImposed);
+                }
+
                 foreach (var (id, f) in nodalLoads)
                 {
                     load.Add(new NodalLoad(adjusted.GetNode(id), f[0], f[1], f[2], f[3], f[4], f[5]));
                 }
 
                 var interval = LinearStaticAnalysis.RunOnce(
-                    adjusted, load, new LinearStaticAnalysis.SolveOptions { Inactive = active }, out _);
+                    adjusted, load,
+                    new LinearStaticAnalysis.SolveOptions { Inactive = active, ShellScale = shellScale, SolidScale = solidScale }, out _);
                 parts.Add(interval);
                 foreach (var m in model.Members.Where(m => !active.Contains(m.Id)))
                 {
@@ -394,6 +523,42 @@ public static class StagedConstructionAnalysis
 
                     Accumulate(totals[m.Id], terms, 1);
                     history[m.Id].Add(((ta + tb) / 2, terms, nodal));
+                }
+
+                foreach (var id in shellTotals.Keys)
+                {
+                    var terms = new Dictionary<AnalysisResult, double> { [interval] = 1 };
+                    if (areaImposed.TryGetValue(id, out var creep))
+                    {
+                        Accumulate(terms, creep.Terms, -1);
+                        var nodal = (double[])interval.ShellNodeForces[id].Clone();
+                        for (var i = 0; i < nodal.Length; i++)
+                        {
+                            nodal[i] -= creep.Nodal[i];
+                        }
+
+                        shellHistory[id].Add(((ta + tb) / 2, terms, nodal));
+                    }
+
+                    Accumulate(shellTotals[id], terms, 1);
+                }
+
+                foreach (var id in solidTotals.Keys)
+                {
+                    var terms = new Dictionary<AnalysisResult, double> { [interval] = 1 };
+                    if (volumeImposed.TryGetValue(id, out var creep))
+                    {
+                        Accumulate(terms, creep.Terms, -1);
+                        var nodal = interval.SolidNodeForce!(id);
+                        for (var i = 0; i < nodal.Length; i++)
+                        {
+                            nodal[i] -= creep.Nodal[i];
+                        }
+
+                        solidHistory[id].Add(((ta + tb) / 2, terms, nodal));
+                    }
+
+                    Accumulate(solidTotals[id], terms, 1);
                 }
 
                 if (part == intervals)
@@ -417,5 +582,12 @@ public static class StagedConstructionAnalysis
         foreach (var l in source.TemperatureLoads) target.Add(l);
         foreach (var l in source.Elongations) target.Add(l);
         foreach (var l in source.SupportDisplacements) target.Add(l);
+        foreach (var l in source.ShellPressures) target.Add(l);
+        foreach (var l in source.ShellPointLoads) target.Add(l);
+        foreach (var l in source.ShellEdgeLoads) target.Add(l);
+        foreach (var l in source.ShellTemperatures) target.Add(l);
+        foreach (var l in source.SolidFaceLoads) target.Add(l);
+        foreach (var l in source.SolidPressures) target.Add(l);
+        foreach (var l in source.SolidTemperatures) target.Add(l);
     }
 }
