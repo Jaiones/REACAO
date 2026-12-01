@@ -57,6 +57,16 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 39. **Drucker–Prager nos sólidos** (`SolidPlasticMaterial.DruckerPrager`): resistência dependente da pressão, ajustada às resistências uniaxiais à compressão e à tração, α·I1 + √J2 = k, elástico perfeitamente plástico, com retorno ao cone ou ao vértice e dilatância de 0 a 1. A tangente vem por diferenças da própria atualização de tensões e é simetrizada (com fluxo não associado custa iterações, não precisão).
 40. **Plasticidade dos sólidos com grandes deslocamentos** (`solidMaterials` em `Run`, `RunArcLength` e `RunStaged`): a mesma atualização de tensões aplicada à deformação de Green e à 2ª tensão de Piola-Kirchhoff da formulação lagrangiana total. Vale para grandes deslocamentos e rotações com deformações pequenas a moderadas, nos três elementos (no hexaedro, junto com os modos incompatíveis). Com isso a plasticidade dos sólidos convive com barras, cascas, cabos e etapas.
 
+41. **Cascas em camadas completas.** Cada camada guarda a sua história em cada ponto de integração: o aço (von Mises em estado plano de tensões) guarda a deformação plástica e descarrega com o módulo elástico; o concreto de fissura rotativa e a armadura guardam o estado da lei uniaxial. As tangentes passam a ser analíticas (consistente no von Mises, a da fissura rotativa com o termo de giro das direções principais, a da barra), no lugar das diferenças na seção. O carregamento pode ser cíclico (`Path`), por carga ou por deslocamento.
+42. **Cascas em camadas em modelo misto e em triângulos.** A análise parte da rigidez linear do modelo inteiro (barras, sólidos, molas, restrições entre nós) e soma, só nas cascas com seção em camadas, a diferença entre a resposta das camadas e a do material homogêneo. O triângulo usa deformações de membrana e curvaturas constantes.
+43. **Amolecimento do concreto à tração** (`tensileUltimateStrain` na lei do concreto): depois de fissurar, a tensão cai em linha reta até zero e a descarga volta em linha reta à origem. Vale para as fibras e para as camadas.
+44. **Cortante transversal com resistência limitada nas cascas** (`LayeredSection.ShearStrength`), que é o mecanismo da punção: em cada ponto de integração do quadrilátero, a resultante do cortante é limitada pelo valor informado (da verificação da norma), com patamar dúctil ou queda até uma fração residual. A distorção usada é a própria interpolação mista do elemento, de modo que a soma com a parcela linear é exata.
+45. **Partes não lineares na análise com ligações** (`solidMaterials` e `layeredSections` em `NonlinearLinkAnalysis.RunStatic`): sólidos plásticos e cascas em camadas entram na mesma análise estática das ligações não lineares e dos isoladores.
+46. **Drucker–Prager com encruamento e com amolecimento**: a coesão varia linearmente com a plastificação (módulo dado como dft/dεp da tração uniaxial), limitada embaixo por uma fração residual.
+47. **Barras com fibras divididas pela análise** (`fiberDivisions`, padrão 4): a análise de grandes deslocamentos cria os nós internos, que não aparecem no modelo nem nos resultados; ao entrar numa etapa, os trechos entram alinhados entre as pontas já deslocadas.
+48. **Retirada gradual de elementos nas etapas.** A força interna do elemento que sai vira uma força externa que segura a estrutura e é retirada ao longo dos passos da etapa. As incógnitas sem nenhum elemento ativo (nem por restrição) são seguradas na resolução, não na montagem.
+49. **Fluência e retração nas etapas com grandes deslocamentos** (`creep`, `aging` e `finalTime` em `RunStaged`): método passo a passo com o módulo efetivo ajustado pela idade, como na análise linear. Em cada intervalo a lei da barra é Q = Q0 + s·K·(d − d0 − d_fl), com s = 1/(1 + χ·φ) e d_fl a flexibilidade da barra prismática vezes a soma das variações de esforço anteriores ponderadas pelos acréscimos de φ; o equilíbrio é o da posição deformada. Só barras de treliça e de pórtico.
+
 ## Limites que continuam
 
 Sem dados para resolver:
@@ -67,17 +77,19 @@ Sem dados para resolver:
 Inerentes à formulação escolhida (não são defeitos):
 
 - Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
+- Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no quadrilátero, lineares no triângulo), não com a formulação própria de cada elemento.
 - Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
 
 Abertos, por ordem de utilidade:
 
-- **Fibras:** em grandes deslocamentos cada barra é um elemento (dividir a barra); cortante e torção elásticos (sem ruptura por cortante); a análise de fibras de pequenos deslocamentos continua só para pórticos com ligações rígidas.
-- **Fluência:** não entra na construção em etapas com grandes deslocamentos (só na linear); em cascas e sólidos só fluência (sem retração); sem fissuração.
-- **Cascas em camadas:** só quadriláteros, modelo só de cascas, cortante transversal elástico (não capta punção), sem amolecimento à tração, sem descarga; tangente numérica (lento).
-- **Sólidos:** sem fissuração nem amolecimento (o Drucker–Prager é perfeitamente plástico, sem encruamento); plasticidade para deformações pequenas a moderadas; não se combina com as ligações não lineares; malha automática só de blocos de seis faces.
+- **Cascas em camadas:** a resistência ao cortante é um valor informado (não sai da armadura nem da norma sozinha), só em quadriláteros, e o resultado junto a pilares depende da malha; triângulos com camadas muito mais moles que o material de referência (concreto todo fissurado) podem ficar sem rigidez; deslocamentos pequenos; não entram no histórico no tempo.
+- **Amolecimento** (concreto à tração, cortante frágil, coesão do Drucker–Prager): é distribuído, sem regularização, e depende do tamanho dos elementos na zona que amolece; nos sólidos não há fissura com direção.
+- **Fibras:** cortante e torção elásticos (a ruptura por cortante se verifica pela norma, fora da análise); numa barra dividida as cargas ao longo dela entram só nos nós das pontas.
+- **Fluência:** com grandes deslocamentos só barras de treliça e de pórtico (sem fibras, cabos, cascas e sólidos), com a flexibilidade da barra prismática; em cascas e sólidos só fluência, sem retração.
+- **Sólidos:** plasticidade para deformações pequenas a moderadas; malha automática só de blocos de seis faces.
 - **Grandes deslocamentos em barras:** sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
-- **Construção em etapas com grandes deslocamentos:** a retirada de um elemento é instantânea (retirada muito brusca pode não convergir); peso próprio automático só quando não há cascas ou sólidos fora da estrutura; um nó que só recebe elementos mais tarde fica na posição inicial até lá.
-- **Ligações não lineares:** a variação do atrito com a normal, a pressão e a velocidade não entra na rigidez tangente (mais iterações, mesmo resultado).
+- **Construção em etapas com grandes deslocamentos:** peso próprio automático só quando não há cascas ou sólidos fora da estrutura; um nó que só recebe elementos mais tarde fica na posição inicial até lá.
+- **Ligações não lineares:** a variação do atrito com a normal, a pressão e a velocidade não entra na rigidez tangente (mais iterações, mesmo resultado); sólidos plásticos e cascas em camadas só na análise estática com ligações.
 
 ## Consequências
 

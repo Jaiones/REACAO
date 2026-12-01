@@ -259,6 +259,18 @@ public sealed record NonlinearLinkStep(
 {
     /// <summary>Estado de cada isolador de pêndulo com atrito.</summary>
     public IReadOnlyList<IsolatorState> Isolators { get; init; } = Array.Empty<IsolatorState>();
+
+    /// <summary>
+    /// Reações de apoio com as forças dos sólidos plásticos e das cascas em camadas (quando a análise os tem);
+    /// sem eles, são as de <see cref="State"/>.
+    /// </summary>
+    public IReadOnlyDictionary<int, SupportReaction>? Reactions { get; init; }
+
+    /// <summary>Tensão média de cada sólido plástico.</summary>
+    public IReadOnlyDictionary<int, SolidStress> SolidStresses { get; init; } = new Dictionary<int, SolidStress>();
+
+    /// <summary>Esforços no centro de cada casca com seção em camadas.</summary>
+    public IReadOnlyDictionary<int, ShellForces> LayeredShells { get; init; } = new Dictionary<int, ShellForces>();
 }
 
 /// <summary>Resposta no tempo de uma análise não linear com ligações.</summary>
@@ -371,9 +383,13 @@ public static class NonlinearLinkAnalysis
         private readonly double[][] _isolatorForce;
         private readonly double[][,] _isolatorTangent;
 
+        private readonly IReadOnlyList<INonlinearPart> _extras;
+
         public LinkSet(
-            LinearStaticAnalysis.Snapshot snapshot, IReadOnlyList<NonlinearLink> links, IReadOnlyList<FrictionPendulumIsolator>? isolators)
+            LinearStaticAnalysis.Snapshot snapshot, IReadOnlyList<NonlinearLink> links, IReadOnlyList<FrictionPendulumIsolator>? isolators,
+            IReadOnlyList<INonlinearPart>? extras = null)
         {
+            _extras = extras ?? Array.Empty<INonlinearPart>();
             _links = links;
             _isolators = isolators ?? Array.Empty<FrictionPendulumIsolator>();
             var position = Positions(snapshot);
@@ -518,6 +534,12 @@ public static class NonlinearLinkAnalysis
                 max = Math.Max(max, Math.Max(normal, Math.Sqrt(f[0] * f[0] + f[1] * f[1])));
             }
 
+            foreach (var extra in _extras)
+            {
+                extra.Evaluate(q);
+                max = Math.Max(max, extra.MaxForce);
+            }
+
             States = states;
             Isolators = isolators;
             MaxForce = max;
@@ -526,6 +548,11 @@ public static class NonlinearLinkAnalysis
 
         public void SubtractForces(double[] residual)
         {
+            foreach (var extra in _extras)
+            {
+                extra.SubtractForces(residual);
+            }
+
             for (var l = 0; l < _links.Count; l++)
             {
                 foreach (var (a, ca) in _rows[l])
@@ -552,6 +579,11 @@ public static class NonlinearLinkAnalysis
         /// </summary>
         public void AddTangent(SparseMatrix tangent)
         {
+            foreach (var extra in _extras)
+            {
+                extra.AddTangent(tangent);
+            }
+
             for (var l = 0; l < _links.Count; l++)
             {
                 foreach (var (a, ca) in _rows[l])
@@ -590,6 +622,11 @@ public static class NonlinearLinkAnalysis
         /// <summary>Passo convergido: o estado avaliado por último passa a ser o guardado.</summary>
         public void Commit()
         {
+            foreach (var extra in _extras)
+            {
+                extra.Commit();
+            }
+
             for (var l = 0; l < _links.Count; l++)
             {
                 _state[l] = _links[l].Law.Commit(States[l].D, _state[l]);
@@ -667,17 +704,44 @@ public static class NonlinearLinkAnalysis
     public static IReadOnlyList<NonlinearLinkStep> RunStatic(
         StructuralModel model, LoadCase loadCase, IReadOnlyList<NonlinearLink> links, int steps = 10,
         double tolerance = 1e-9, int maxIterations = 60, IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
-        IReadOnlyList<double>? path = null)
+        IReadOnlyList<double>? path = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
-        LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out var snapshot);
+        // Sólidos plásticos saem da rigidez linear (fator zero) e entram pela sua força interna; as cascas em camadas
+        // somam a diferença para o material homogêneo.
+        var mixed = solidMaterials is { Count: > 0 } || layeredSections is { Count: > 0 };
+        var solidScale = solidMaterials is null ? new Dictionary<int, double>() : SolidPlasticPart.LinearScale(solidMaterials);
+        LinearStaticAnalysis.SolveOptions Options(double[]? imposed) => new() { SolidScale = solidScale, AssembleOnly = imposed is null, Imposed = imposed };
+        if (mixed && (model.Supports.Any(s => s.Axes is not null) || loadCase.SupportDisplacements.Any(d => d.Values.Any(v => v != 0))))
+        {
+            throw new NotSupportedException("Com sólidos plásticos ou cascas em camadas a análise não aceita apoios inclinados nem recalques impostos.");
+        }
+
+        LinearStaticAnalysis.RunOnce(model, loadCase, Options(null), out var snapshot);
         var k = snapshot.Stiffness;
         var load = snapshot.ReducedLoad;
         var n = load.Length;
-        var set = new LinkSet(snapshot, links, isolators);
+        var solidPart = solidMaterials is { Count: > 0 } ? new SolidPlasticPart(solidMaterials, snapshot) : null;
+        var layeredPart = layeredSections is { Count: > 0 } ? new LayeredPart(layeredSections, snapshot) : null;
+        var extras = new List<INonlinearPart>();
+        if (solidPart is not null)
+        {
+            extras.Add(solidPart);
+        }
+
+        if (layeredPart is not null)
+        {
+            extras.Add(layeredPart);
+        }
+
+        var set = new LinkSet(snapshot, links, isolators, extras);
         var q = new double[n];
         var homogeneous = new LoadCase(loadCase.Name);
         var zeros = new double[n];
-        var fixedState = ModalAnalysis.Recover(model, null, zeros, loadCase);
+        AnalysisResult Recover(double[] values, LoadCase lc) =>
+            mixed ? LinearStaticAnalysis.RunOnce(model, lc, Options(values), out _) : ModalAnalysis.Recover(model, null, values, lc);
+        var fixedState = Recover(zeros, loadCase);
         var none = new HashSet<int>();
         var scale = Math.Max(load.Max(Math.Abs), double.Epsilon);
         var stiffnessScale = Enumerable.Range(0, n).Max(i => Math.Abs(k[i, i]));
@@ -702,14 +766,33 @@ public static class NonlinearLinkAnalysis
             }
 
             set.Commit();
-            var deformed = ModalAnalysis.Recover(model, null, (double[])q.Clone(), homogeneous);
-            results.Add(new NonlinearLinkStep(
-                lambda,
-                new CombinedResult(loadCase.Name, new[] { (deformed, 1.0, (IReadOnlySet<int>)none), (fixedState, lambda, none) }, none, Array.Empty<string>()),
-                set.States.ToList(),
-                iterations)
+            var deformed = Recover((double[])q.Clone(), homogeneous);
+            var state = new CombinedResult(
+                loadCase.Name, new[] { (deformed, 1.0, (IReadOnlySet<int>)none), (fixedState, lambda, none) }, none, Array.Empty<string>());
+            Dictionary<int, SupportReaction>? reactions = null;
+            if (mixed)
+            {
+                var extra = new Dictionary<int, double[]>();
+                foreach (var part in extras)
+                {
+                    part.AddNodeForces(extra);
+                }
+
+                reactions = model.Supports.ToDictionary(s => s.Node.Id, s =>
+                {
+                    var r = state.Reaction(s.Node.Id);
+                    var e = extra.GetValueOrDefault(s.Node.Id) ?? new double[6];
+                    double R(int c, double linear) => linear + (s.Fixes[c] ? e[c] : 0);
+                    return new SupportReaction(s.Node.Id, R(0, r.Fx), R(1, r.Fy), R(2, r.Fz), R(3, r.Mx), R(4, r.My), R(5, r.Mz));
+                });
+            }
+
+            results.Add(new NonlinearLinkStep(lambda, state, set.States.ToList(), iterations)
             {
                 Isolators = set.Isolators.ToList(),
+                Reactions = reactions,
+                SolidStresses = solidPart?.Stresses ?? new Dictionary<int, SolidStress>(),
+                LayeredShells = layeredSections?.Keys.ToDictionary(sh => sh.Id, sh => layeredPart!.Forces(sh.Id)!) ?? new Dictionary<int, ShellForces>(),
             });
           }
 

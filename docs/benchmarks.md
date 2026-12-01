@@ -513,6 +513,24 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | Barra de sólidos tracionada com encruamento e alongamento de 5%, em grandes deslocamentos | Bathe (1996), cap. 6: P = A0·λ·S, com S e E elastoplásticos | Alongamento, contração lateral e tensão de Cauchy, 10⁻⁶ |
 | Flexão elastoplástica de sólidos pela análise de grandes deslocamentos | Análise elastoplástica de pequenos deslocamentos | 1,1261·10⁻² contra 1,1280·10⁻² |
 
+## Cascas em camadas completas e pontos abertos dos itens 9, 18 e 20 (ADR 0012, decisões 41 a 49)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Flexão elastoplástica de faixa com descarga e recarga contrária (camadas de lei uniaxial) | Hibbeler, Resistência dos Materiais, 7ª ed., seção 6.10; descarga elástica | Giro 0,228217 contra 0,228218; residual 5,9466·10⁻² contra 5,9468·10⁻² |
+| Chapa de aço (von Mises, ν = 0,3) em ciclo de tração e compressão | Solução fechada do estado uniaxial | σ/fy = 1; 0,5; −1 e deformação lateral, 10⁻⁶ |
+| Faixa de aço em triângulos até o colapso e descarga | Chakrabarty, Theory of Plasticity: (2/√3)·Mp em flexão cilíndrica | 5,845 contra 5,774 (malha de curvatura constante); rigidez de descarga a 0,1% |
+| Laje em camadas com viga de bordo, tirante e nós presos entre si | Análise linear (camadas elásticas); rigidez do tirante depois da plastificação | 2·10⁻⁵; inclinação 800,07 contra 800 |
+| Tirante de concreto armado com amolecimento à tração, com duas descargas | N(ε) = as·Es·ε + t·σc(ε), solução fechada | Deformações nos quatro pontos, 10⁻⁶ |
+| Cortante transversal limitado numa faixa em balanço, dúctil e frágil | P = v_R·b e P = 0,4·v_R·b | 60,000 e 24,000 |
+| Drucker–Prager com encruamento e com amolecimento, tração confinada | Solução fechada do estado axissimétrico (duas equações lineares) | Deformação e tensão lateral, 10⁻⁶ |
+| Barra de sólidos plástica em série com mola elastoplástica | Solução fechada da cadeia | Alongamento da barra e deformação da mola, 10⁻⁷ |
+| Sólido plástico que escoa dentro das etapas, com outro bloco entrando e o primeiro saindo | Bathe (1996), cap. 6: N = A0·λ·S com S elastoplástico | Deslocamentos das quatro etapas, 10⁻⁶ |
+| Balanço elastoplástico como uma barra só, dividida pela análise em oito | Modelo com oito barras | 10⁻⁸ |
+| Fluência e retração em etapas com grandes deslocamentos, pilar misto em duas idades | Ghali, Favre e Elbadry, caps. 4 e 5: solução fechada do método | 10⁻⁸ |
+| Fluência na treliça abatida, com mudança de geometria | Equilíbrio na posição deformada com o módulo efetivo | Flecha −0,036317 contra −0,036317 (a elástica vezes 1 + φ daria −0,0327) |
+| Fluência na flexão de um balanço, plano e espaço | Estrutura isostática: flecha (1 + φ) vezes a elástica | 10⁻⁴ |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |

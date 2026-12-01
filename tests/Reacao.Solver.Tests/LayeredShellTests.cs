@@ -169,4 +169,299 @@ public class LayeredShellTests
         Near(moment, Math.Abs(last.Shells[4].Mx), relative: 1e-4);
         Assert.True(rotation > 2 * gross);
     }
+
+    /// <summary>Faixa de cascas ao longo de X (uma fileira de quadriláteros ou de pares de triângulos).</summary>
+    private static (Node[,] Nodes, List<ShellElement> Shells) Strip(StructuralModel model, double length, double width, int n, double t, Material mat, bool triangles)
+    {
+        var nodes = new Node[n + 1, 2];
+        for (var i = 0; i <= n; i++)
+        {
+            for (var j = 0; j < 2; j++)
+            {
+                nodes[i, j] = model.AddNode(10 * i + j + 1, length * i / n, j * width, 0);
+            }
+        }
+
+        var shells = new List<ShellElement>();
+        for (var i = 0; i < n; i++)
+        {
+            if (triangles)
+            {
+                shells.Add(model.AddShell(new ShellElement(2 * i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], t, mat)));
+                shells.Add(model.AddShell(new ShellElement(2 * i + 2, nodes[i, 0], nodes[i + 1, 1], nodes[i, 1], t, mat)));
+            }
+            else
+            {
+                shells.Add(model.AddShell(new ShellElement(i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], nodes[i, 1], t, mat)));
+            }
+        }
+
+        return (nodes, shells);
+    }
+
+    /// <summary>
+    /// Carga e descarga com história por camada: faixa em balanço com momento na
+    /// ponta e camadas de lei uniaxial elastoplástica na direção do vão (flexão de viga). Com M = 1,35·My a curvatura é κ = κy/√(3 − 2·M/My) (Hibbeler,
+    /// Resistência dos Materiais, 7ª ed., seção 6.10); retirado o momento, a descarga é elástica e fica a curvatura
+    /// κ − M/EI. O giro da ponta é κ·L.
+    /// </summary>
+    [Fact]
+    public void Flexao_elastoplastica_com_descarga()
+    {
+        const bool triangles = false;
+        const double e = 200e6, fy = 250e3, t = 0.02, length = 1.0, width = 0.2, ratio = 1.35;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, 6, t, Iso(e, 0), triangles);
+        foreach (var node in model.Nodes)
+        {
+            var root = node.X == 0;
+            model.AddSupport(Fix(node, root, true, root, true, root, true));
+        }
+
+        var yieldMoment = fy * t * t / 6 * width;
+        var lc = new LoadCase("M").Add(new NodalLoad(nodes[6, 0], My: -ratio * yieldMoment / 2)).Add(new NodalLoad(nodes[6, 1], My: -ratio * yieldMoment / 2));
+        // Camadas que só trabalham na direção x (lei uniaxial elastoplástica): a flexão é a da viga.
+        var section = LayeredSection.Uniform(t, LayerMaterial.Reinforcement(UniaxialMaterial.ElasticPlastic(e, fy)), 400);
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, shells.ToDictionary(sh => sh, _ => section), new LayeredShellOptions { Steps = 5, Path = new[] { 1.0, 0.0, -0.4 } });
+
+        var yieldCurvature = 2 * fy / (e * t);
+        var curvature = yieldCurvature / Math.Sqrt(3 - 2 * ratio);
+        var residual = curvature - ratio * yieldCurvature;
+        double Turn(int step) => Math.Abs(steps[step].Displacements[nodes[6, 0].Id].Ry);
+        _out.WriteLine($"{(triangles ? "triângulos" : "quadriláteros")}: giro {Turn(4):E5} ({curvature * length:E5}); depois da descarga {Turn(9):E5} ({residual * length:E5})");
+        // Primeiro passo (27% do momento de escoamento): elástico.
+        Near(ratio / 5 * yieldCurvature * length, Turn(0), relative: 2e-5);
+        Near(curvature * length, Turn(4), relative: 2e-4);
+        Near(ratio * yieldMoment / width, Math.Abs(steps[4].Shells[shells[2].Id].Mx), relative: 1e-6);
+        Near(residual * length, Turn(9), relative: 5e-4);
+        Near(0, steps[9].Shells[shells[2].Id].Mx, absolute: 1e-6 * yieldMoment);
+        // Recarga no sentido contrário até 40% do momento: ainda elástica a partir do estado descarregado (a fibra
+        // extrema ficou com −0,35·fy de tensão residual e recebe mais −0,54·fy).
+        Near(residual * length - 0.4 * ratio * yieldCurvature * length, steps[14].Displacements[nodes[6, 0].Id].Ry * Math.Sign(steps[4].Displacements[nodes[6, 0].Id].Ry), relative: 1e-3);
+    }
+
+    /// <summary>
+    /// A mesma faixa de aço em flexão cilíndrica com triângulos (curvatura constante em cada um): o colapso fica no
+    /// mesmo momento plástico (2/√3)·fy·t²/4 por largura, e a descarga a partir dele é elástica.
+    /// </summary>
+    [Fact]
+    public void Faixa_de_aco_em_triangulos_chega_ao_momento_plastico_e_descarrega()
+    {
+        const double e = 200e6, fy = 250e3, t = 0.02, length = 1.0, width = 0.2;
+        const int n = 40;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, n, t, Iso(e, 0), triangles: true);
+        foreach (var node in model.Nodes)
+        {
+            var root = node.X == 0;
+            model.AddSupport(Fix(node, true, true, root, true, root, true));
+        }
+
+        var lc = new LoadCase("P").Add(new NodalLoad(nodes[n, 0], Fz: -0.5)).Add(new NodalLoad(nodes[n, 1], Fz: -0.5));
+        var section = LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0, fy), 40);
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, shells.ToDictionary(sh => sh, _ => section),
+            new LayeredShellOptions { Steps = 30, ControlNode = nodes[n, 0], ControlComponent = 2, Path = new[] { -0.25, -0.24 } });
+        var mp = fy * t * t / 4;
+        var collapse = 2 / Math.Sqrt(3) * mp * width / length;
+        var elastic = Math.Pow(length, 3) / (3 * e * width * t * t * t / 12);
+        var loaded = steps[29];
+        var unloaded = steps[^1];
+        var stiffness = (loaded.LoadFactor - unloaded.LoadFactor) / 0.01;
+        _out.WriteLine($"triângulos: P = {loaded.LoadFactor:F4} ((2/√3)·Mp·b/L = {collapse:F4}); rigidez na descarga {stiffness:F3} (elástica {1 / elastic:F3})");
+        Near(collapse, loaded.LoadFactor, relative: 0.03);
+        Near(1 / elastic, stiffness, relative: 0.02);
+    }
+
+    /// <summary>
+    /// História do aço com o critério de von Mises (estado plano de tensões, ν = 0,3): chapa tracionada numa direção,
+    /// com a outra livre, por controle de deslocamento. Até 2·εy a tensão para em fy; voltando a 1,5·εy a descarga é
+    /// elástica, σ = fy − E·0,5·εy = fy/2; indo a −0,5·εy a tensão seria −1,5·fy e o aço escoa na compressão, σ = −fy.
+    /// A deformação lateral soma a parcela elástica −ν·σ/E com a plástica, −εp/2 (escoamento a volume constante).
+    /// </summary>
+    [Fact]
+    public void Chapa_de_aco_com_von_Mises_em_ciclo_de_tracao_e_compressao()
+    {
+        const double e = 200e6, nu = 0.3, fy = 250e3, t = 0.01, length = 1.0, width = 0.2;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, 3, t, Iso(e, nu), triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            model.AddSupport(Fix(node, node.X == 0, node.Y == 0, true, true, true, true));
+        }
+
+        var lc = new LoadCase("N").Add(new NodalLoad(nodes[3, 0], Fx: 0.5)).Add(new NodalLoad(nodes[3, 1], Fx: 0.5));
+        var section = LayeredSection.Uniform(t, LayerMaterial.VonMises(e, nu, fy), 2);
+        var yieldStrain = fy / e;
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, shells.ToDictionary(sh => sh, _ => section),
+            new LayeredShellOptions
+            {
+                Steps = 4, ControlNode = nodes[3, 0], ControlComponent = 0,
+                Path = new[] { 2 * yieldStrain * length, 1.5 * yieldStrain * length, -0.5 * yieldStrain * length },
+            });
+        double Stress(int step) => steps[step].LoadFactor / (width * t);
+        double Lateral(int step) => steps[step].Displacements[nodes[3, 1].Id].Uy / width;
+        _out.WriteLine($"von Mises em ciclo: σ/fy = {Stress(3) / fy:F6}; {Stress(7) / fy:F6}; {Stress(11) / fy:F6}; lateral {Lateral(3):E5} ({-nu * yieldStrain - yieldStrain / 2:E5})");
+        Near(fy, Stress(3), relative: 1e-6);
+        Near(-nu * yieldStrain - yieldStrain / 2, Lateral(3), relative: 1e-5);
+        Near(fy / 2, Stress(7), relative: 1e-6);
+        Near(-nu * yieldStrain / 2 - yieldStrain / 2, Lateral(7), relative: 1e-5);
+        Near(-fy, Stress(11), relative: 1e-6);
+        // Plástica: +εy na ida e −0,5·εy na volta; total 0,5·εy de alongamento plástico.
+        Near(nu * yieldStrain - 0.5 * yieldStrain / 2, Lateral(11), relative: 1e-5);
+    }
+
+    /// <summary>
+    /// Modelo misto: laje em balanço (cascas em camadas) com uma viga de bordo, um tirante na ponta e dois nós presos
+    /// um ao outro. (1) Com camadas elásticas o resultado é o da análise linear do mesmo modelo. (2) Com aço
+    /// elastoplástico e controle de deslocamento, depois de a laje e nada mais plastificar o acréscimo de carga vai
+    /// todo para as partes elásticas: a inclinação da curva carga-deslocamento passa a ser a rigidez delas.
+    /// </summary>
+    [Fact]
+    public void Modelo_misto_de_cascas_em_camadas_com_barras_e_restricoes()
+    {
+        const double e = 200e6, fy = 250e3, t = 0.02, length = 1.0, width = 0.2, drop = 0.5, tieArea = 2e-6;
+        const int n = 20;
+        StructuralModel Build(out Node[,] nodes, out List<ShellElement> shells, bool beam)
+        {
+            var model = new StructuralModel();
+            var mat = Iso(e, 0);
+            (nodes, shells) = Strip(model, length, width, n, t, mat, triangles: false);
+            foreach (var node in model.Nodes)
+            {
+                var root = node.X == 0;
+                model.AddSupport(Fix(node, true, true, root, true, root, true));
+            }
+
+            // Tirante vertical na ponta, até um apoio abaixo, e os dois nós da ponta com o mesmo Uz.
+            var ground = model.AddNode(1000, length, 0, -drop);
+            model.AddSupport(Fix(ground, true, true, true, true, true, true));
+            model.AddMember(new Member(1, nodes[n, 0], ground, new Section("tirante", tieArea, 1e-10, 1e-10, 1e-10), mat, MemberBehavior.Truss));
+            model.AddEqualConstraint("ponta", new[] { false, false, true, false, false, false }, nodes[n, 0], nodes[n, 1]);
+            if (beam)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    model.AddMember(new Member(10 + i, nodes[i, 1], nodes[i + 1, 1], new Section("viga", 1e-4, 2e-9, 2e-9, 1e-9), mat));
+                }
+            }
+
+            return model;
+        }
+
+        // (1) Camadas elásticas, com viga de bordo.
+        var elasticModel = Build(out var en, out var es, beam: true);
+        var lc = new LoadCase("P").Add(new NodalLoad(en[n, 0], Fz: -1));
+        var linear = LinearStaticAnalysis.Run(elasticModel, lc);
+        var same = LayeredShellAnalysis.Run(
+            elasticModel, lc, es.ToDictionary(sh => sh, _ => LayeredSection.Uniform(t, LayerMaterial.Elastic(e, 0), 400)), new LayeredShellOptions { Steps = 1 })[^1];
+        Near(linear.Displacement(en[n, 0].Id).Uz, same.Displacements[en[n, 0].Id].Uz, relative: 2e-5);
+        Near(linear.Displacement(en[n, 1].Id).Uz, same.Displacements[en[n, 1].Id].Uz, relative: 2e-5);
+        Near(linear.Reaction(1000).Fz, same.Reactions[1000].Fz, relative: 2e-5);
+
+        // (2) Laje plástica com o tirante elástico.
+        var model = Build(out var nodes, out var shells, beam: false);
+        var load = new LoadCase("P").Add(new NodalLoad(nodes[n, 0], Fz: -1));
+        var steps = LayeredShellAnalysis.Run(
+            model, load, shells.ToDictionary(sh => sh, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0, fy), 40)),
+            new LayeredShellOptions { Steps = 30, ControlNode = nodes[n, 0], ControlComponent = 2, TargetDisplacement = -0.3 });
+        var tie = e * tieArea / drop;
+        var a = steps[^6];
+        var b = steps[^1];
+        var slope = (b.LoadFactor - a.LoadFactor) / (a.Displacements[nodes[n, 0].Id].Uz - b.Displacements[nodes[n, 0].Id].Uz);
+        _out.WriteLine($"misto: inclinação final {slope:F4} (rigidez do tirante {tie:F4}); carga {b.LoadFactor:F4}; reação do tirante {b.Reactions[1000].Fz:F4}");
+        Near(tie, slope, relative: 0.02);
+        Near(tie * 0.3, b.Reactions[1000].Fz, relative: 1e-6);
+        Near(b.LoadFactor, model.Supports.Sum(s => b.Reactions[s.Node.Id].Fz), relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Amolecimento do concreto à tração num tirante de concreto armado (membrana): força por largura
+    /// N(ε) = as·Es·ε + t·σc(ε), com σc elástico até ft, caindo em linha reta até zero em ε_tu e voltando em linha reta
+    /// à origem na descarga (contribuição do concreto entre fissuras; ABNT NBR 6118:2023, item 17.3.2.1.1, cita o
+    /// efeito; a lei linear é a mais simples das usuais). Pontos conferidos: no ramo descendente, na descarga a partir
+    /// dele, depois de ε_tu (só o aço) e na descarga final.
+    /// </summary>
+    [Fact]
+    public void Tirante_de_concreto_armado_com_amolecimento_a_tracao()
+    {
+        const double ec = 25e6, es = 210e6, t = 0.1, steel = 2e-3, ft = 2500, ultimate = 0.002, length = 1.0, width = 0.2;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, 4, t, Iso(ec, 0), triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            model.AddSupport(Fix(node, node.X == 0, true, true, true, true, true));
+        }
+
+        var lc = new LoadCase("N").Add(new NodalLoad(nodes[4, 0], Fx: width / 2)).Add(new NodalLoad(nodes[4, 1], Fx: width / 2));
+        var cracking = ft / ec;
+        double Concrete(double strain) => strain <= cracking ? ec * strain : strain < ultimate ? ft * (ultimate - strain) / (ultimate - cracking) : 0;
+        double Force(double strain) => steel * es * strain + t * Concrete(strain);
+        const double first = 0.0008, second = 0.003;
+        var secant = Concrete(first) / first;
+        var back = 0.5 * Force(first);
+        var section = LayeredSection.Uniform(t, LayerMaterial.Concrete(UniaxialMaterial.Concrete(30e3, tensileStrength: ft, tensileUltimateStrain: ultimate)), 2)
+            .With(new ShellLayer(0, steel, LayerMaterial.Reinforcement(UniaxialMaterial.Elastic(es))));
+        // A lei parábola-retângulo tem módulo inicial 2·fc/ε_c2 = 30 GPa; o tirante usa esse módulo na tração.
+        const double initial = 2 * 30e3 / 0.002;
+        double Law(double strain) => strain <= ft / initial ? initial * strain : strain < ultimate ? ft * (ultimate - strain) / (ultimate - ft / initial) : 0;
+        double Total(double strain) => steel * es * strain + t * Law(strain);
+        var lawSecant = Law(first) / first;
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, shells.ToDictionary(sh => sh, _ => section),
+            new LayeredShellOptions { Steps = 8, Path = new[] { Total(first), 0.5 * Total(first), Total(second), 0.5 * Total(second) } });
+        double Strain(int step) => steps[step].Displacements[nodes[4, 0].Id].Ux / length;
+        _out.WriteLine($"tirante: ε = {Strain(7):E5} ({first:E5}); {Strain(15):E5} ({0.5 * Total(first) / (steel * es + t * lawSecant):E5}); {Strain(23):E5} ({second:E5}); {Strain(31):E5} ({0.5 * Total(second) / (steel * es):E5})");
+        Assert.True(secant > 0 && back > 0 && Law(first) < ft && Law(first) > 0.3 * ft);
+        Near(first, Strain(7), relative: 1e-6);
+        Near(0.5 * Total(first) / (steel * es + t * lawSecant), Strain(15), relative: 1e-6);
+        Near(second, Strain(23), relative: 1e-6);
+        Near(0.5 * Total(second) / (steel * es), Strain(31), relative: 1e-6);
+        Near(Total(second), steps[23].Shells[shells[1].Id].Nx, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Cortante transversal com resistência limitada (o mecanismo da punção): faixa em balanço com força na ponta,
+    /// camadas elásticas e resistência v_R por unidade de largura. O cortante é constante ao longo da faixa, de modo
+    /// que a carga para em P = v_R·b; com ruptura frágil (resistência residual de 40%), a carga cai para 0,4·v_R·b.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.4)]
+    public void Cortante_transversal_com_resistencia_limitada(double residual)
+    {
+        const double e = 30e6, t = 0.2, length = 0.2, width = 0.5, strength = 120;
+        const int n = 4;
+        var model = new StructuralModel();
+        var mat = Iso(e, 0);
+        var (nodes, shells) = Strip(model, length, width, n, t, mat, triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            var root = node.X == 0;
+            model.AddSupport(Fix(node, true, true, root, true, root, true));
+        }
+
+        var lc = new LoadCase("P").Add(new NodalLoad(nodes[n, 0], Fz: -0.5)).Add(new NodalLoad(nodes[n, 1], Fz: -0.5));
+        var rigidity = 5.0 / 6 * e / 2 * t;
+        var section = LayeredSection.Uniform(t, LayerMaterial.Elastic(e, 0), 20) with
+        {
+            ShearStrength = strength, ShearResidual = residual, ShearSofteningDistortion = 8 * strength / rigidity,
+        };
+        var elastic = Math.Pow(length, 3) / (3 * e * width * t * t * t / 12) + length / (rigidity * width);
+        var capacity = strength * width;
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, shells.ToDictionary(sh => sh, _ => section),
+            new LayeredShellOptions { Steps = 40, ControlNode = nodes[n, 0], ControlComponent = 2, TargetDisplacement = -8 * capacity * elastic });
+        var peak = steps.Max(s => s.LoadFactor);
+        _out.WriteLine($"cortante limitado (resíduo {residual}): carga máxima {peak:F4} (v_R·b = {capacity:F4}); final {steps[^1].LoadFactor:F4} ({residual * capacity:F4}); cortante no 1º elemento {steps[^1].Shells[1].Qx:F3}");
+        // Primeiro passo (20% da capacidade): elástico, com a parcela de cortante na flecha.
+        Near(steps[0].LoadFactor * elastic, -steps[0].Displacements[nodes[n, 0].Id].Uz, relative: 2e-2);
+        // O pico cai entre dois passos do controle de deslocamento quando a ruptura é frágil.
+        Assert.True(peak <= capacity * (1 + 1e-5));
+        Near(capacity, peak, relative: residual < 1 ? 0.01 : 1e-6);
+        Near(residual * capacity, steps[^1].LoadFactor, relative: 1e-6);
+        Near(steps[^1].LoadFactor, model.Supports.Sum(s => steps[^1].Reactions[s.Node.Id].Fz), relative: 1e-6);
+    }
 }

@@ -914,4 +914,98 @@ public class SolidTests
         Near(lateral, last.Stresses[id].Sz, relative: 1e-6);
         Assert.True(Tip(model, last) > 1.2 * axial / e * (1 - 2 * nu * elasticLateral));
     }
+
+    /// <summary>
+    /// Drucker–Prager com encruamento e com amolecimento da coesão, na tração com as laterais impedidas (estado
+    /// axissimétrico): k = k0 + h·λ, com h = H·(α + 1/√3)·(1/√3 + β) e H = dft/dεp da tração uniaxial. As duas
+    /// incógnitas (tensão lateral e multiplicador plástico) saem de duas equações lineares: a do cone,
+    /// α·(σa + 2σl) + (σa − σl)/√3 = k0 + h·λ, e a de a deformação lateral total ser nula.
+    /// </summary>
+    [Theory]
+    [InlineData(4e6)]
+    [InlineData(-1.5e6)]
+    public void Drucker_Prager_com_encruamento_e_com_amolecimento(double hardening)
+    {
+        const double e = 30e6, nu = 0.2, fc = 30e3, ft = 3e3, side = 0.2;
+        var law = SolidPlasticMaterial.DruckerPrager(fc, ft, hardeningModulus: hardening);
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(1, side, side), 2, 1, 1, Iso(e, nu), SolidMeshType.Hexahedra);
+        foreach (var n in model.Nodes)
+        {
+            model.AddSupport(Fix(n, n.X == 0, true, true));
+        }
+
+        var alpha = (fc - ft) / (Math.Sqrt(3) * (fc + ft));
+        var k0 = 2 * fc * ft / (Math.Sqrt(3) * (fc + ft));
+        var root = 1 / Math.Sqrt(3);
+        var h = hardening * (alpha + root) * (root + alpha);
+        var elasticLateral = nu / (1 - nu);
+        var onset = k0 / (alpha * (1 + 2 * elasticLateral) + root * (1 - elasticLateral));
+        var axial = 1.4 * onset;
+        // [2α − 1/√3, −h; (1 − ν)/E, α − 1/(2√3)]·[σl; λ] = [k0 − σa·(α + 1/√3); ν·σa/E].
+        double a11 = 2 * alpha - root, a12 = -h, a21 = (1 - nu) / e, a22 = alpha - root / 2;
+        double b1 = k0 - axial * (alpha + root), b2 = nu * axial / e;
+        var det = a11 * a22 - a12 * a21;
+        var lateral = (b1 * a22 - a12 * b2) / det;
+        var multiplier = (a11 * b2 - a21 * b1) / det;
+        var strain = multiplier * (root + alpha) + (axial - 2 * nu * lateral) / e;
+        Assert.True(multiplier > 0);
+
+        var lc = new LoadCase("axial");
+        foreach (var (solid, face) in model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - 1) < 1e-9))
+            .Select(x => (x.Solid, x.Face)))
+        {
+            lc.Add(new SolidFaceLoad(solid, face, V(axial, 0, 0)));
+        }
+
+        var last = SolidPlasticityAnalysis.Run(model, lc, model.Solids.ToDictionary(so => so, _ => law), steps: 7)[^1];
+        var tip = model.Nodes.Where(n => Math.Abs(n.X - 1) < 1e-9).Average(n => last.Displacements[n.Id].Ux);
+        var id = model.Solids.First().Id;
+        _out.WriteLine($"H = {hardening:E1}: deformação {tip:E6} ({strain:E6}); tensão lateral {last.Stresses[id].Sy:F3} ({lateral:F3}); coesão {(k0 + h * multiplier) / k0:F4}·k0");
+        Near(strain, tip, relative: 1e-6);
+        Near(lateral, last.Stresses[id].Sy, relative: 1e-6);
+        Assert.True(hardening > 0 ? k0 + h * multiplier > 1.02 * k0 : k0 + h * multiplier < 0.98 * k0);
+    }
+
+    /// <summary>
+    /// Sólido plástico junto com ligação não linear, na mesma análise: barra de sólidos (von Mises com encruamento,
+    /// ν = 0) puxada através de uma mola elastoplástica em série. Com a força F em toda a cadeia, o alongamento da
+    /// barra é F/(E·A) + (F/A − σy)/H e a deformação da mola é Fy/k + (F − Fy)/(r·k); o deslocamento do ponto de
+    /// carga é a soma.
+    /// </summary>
+    [Fact]
+    public void Solido_plastico_em_serie_com_ligacao_elastoplastica()
+    {
+        const double e = 200e6, fy = 250e3, hardening = 4e6, side = 0.1, stiffness = 4e5, linkYield = 1500, ratio = 0.25, force = 3200;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(1, side, side), 2, 1, 1, Iso(e, 0), SolidMeshType.Hexahedra);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, n.Y == 0, n.Z == 0));
+        }
+
+        var face = model.Nodes.Where(n => Math.Abs(n.X - 1) < 1e-9).ToArray();
+        model.AddEqualConstraint("face", new[] { true, false, false, false, false, false }, face);
+        var pull = model.AddNode(9000, 1.5, 0, 0);
+        model.AddSupport(new Support(pull, new[] { false, true, true, true, true, true }));
+        var link = new NonlinearLink(face[0], pull, V(1, 0, 0), LinkLaw.Plastic(stiffness, linkYield, ratio));
+        var lc = new LoadCase("F").Add(new NodalLoad(pull, Fx: force));
+        var law = model.Solids.ToDictionary(so => so, _ => new SolidPlasticMaterial(fy, hardening));
+
+        var last = NonlinearLinkAnalysis.RunStatic(model, lc, new[] { link }, steps: 8, solidMaterials: law)[^1];
+
+        var area = side * side;
+        var stress = force / area;
+        Assert.True(stress > fy && force > linkYield);
+        var bar = stress / e + (stress - fy) / hardening;
+        var spring = linkYield / stiffness + (force - linkYield) / (ratio * stiffness);
+        _out.WriteLine($"sólido + ligação: barra {last.State.Displacement(face[0].Id).Ux:E6} ({bar:E6}); mola {last.Links[0].Deformation:E6} ({spring:E6})");
+        Near(bar, last.State.Displacement(face[0].Id).Ux, relative: 1e-7);
+        Near(spring, last.Links[0].Deformation, relative: 1e-7);
+        Near(bar + spring, last.State.Displacement(pull.Id).Ux, relative: 1e-7);
+        Near(stress, last.SolidStresses[model.Solids.First().Id].Sx, relative: 1e-7);
+        Near(-force, model.Nodes.Where(n => n.X == 0).Sum(n => last.Reactions![n.Id].Fx), relative: 1e-7);
+    }
 }

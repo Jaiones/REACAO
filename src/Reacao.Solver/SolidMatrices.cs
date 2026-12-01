@@ -841,7 +841,7 @@ internal sealed class SolidMatrices
     /// <summary>
     /// Atualização da tensão num ponto: deformação total → tensão e matriz tangente, com o estado guardado
     /// (seis deformações plásticas, cisalhamentos de engenharia, e a deformação plástica acumulada). Von Mises:
-    /// retorno radial com tangente consistente. Drucker–Prager (α·I1 + √J2 = k, sem encruamento): retorno ao cone
+    /// retorno radial com tangente consistente. Drucker–Prager (α·I1 + √J2 = k, com k linear na plastificação): retorno ao cone
     /// ou ao vértice, fluxo com dilatância β = ψ·α, tangente por diferenças centrais da própria atualização.
     /// </summary>
     internal static (double[] Stress, double[,] Tangent) ConstitutiveUpdate(
@@ -882,8 +882,14 @@ internal sealed class SolidMatrices
                 // Drucker–Prager pelas resistências uniaxiais: α = (fc − ft)/(√3·(fc + ft)), k = 2·fc·ft/(√3·(fc + ft)).
                 var compressive = law.YieldStress;
                 var alpha = (compressive - tensile) / (Math.Sqrt(3) * (compressive + tensile));
-                var k = 2 * compressive * tensile / (Math.Sqrt(3) * (compressive + tensile));
+                var initial = 2 * compressive * tensile / (Math.Sqrt(3) * (compressive + tensile));
                 var beta = law.Dilatancy * alpha;
+                // Encruamento (ou amolecimento) da coesão: k = k0 + h·λ, limitado embaixo pela fração residual. O
+                // módulo informado é dft/dεp na tração uniaxial, em que ft = k/(α + 1/√3) e dεp = dλ·(1/√3 + β).
+                var root = 1 / Math.Sqrt(3);
+                var h = law.HardeningModulus * (alpha + root) * (root + beta);
+                var floor = law.ResidualStrength * initial;
+                var k = Math.Max(floor, initial + h * old[6]);
                 var first = 3 * bulk * trace;
                 var q = norm / Math.Sqrt(2);
                 var f = alpha * first + q - k;
@@ -897,7 +903,24 @@ internal sealed class SolidMatrices
                     return (stress, false, 1, 0, deviator, norm);
                 }
 
-                var slip = f / (g + 9 * bulk * alpha * beta);
+                var active = k > floor || h > 0 ? h : 0.0;
+                if (g + 9 * bulk * alpha * beta + active <= 0)
+                {
+                    throw new ArgumentException("Drucker–Prager: o amolecimento é mais brusco que a descarga elástica; reduza o módulo de amolecimento.");
+                }
+
+                var slip = f / (g + 9 * bulk * alpha * beta + active);
+                if (k + active * slip < floor)
+                {
+                    // Chegou ao valor residual dentro do passo: o resto do retorno é com a coesão residual.
+                    slip = (alpha * first + q - floor) / (g + 9 * bulk * alpha * beta);
+                    k = floor;
+                }
+                else
+                {
+                    k += active * slip;
+                }
+
                 double factor, invariant;
                 if (q - g * slip >= 0)
                 {

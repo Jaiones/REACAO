@@ -530,6 +530,23 @@ internal sealed class ShellMatrices : IShellMatrices
 
     private static int BendingDof(int j) => 6 * (j / 3) + 2 + j % 3;
 
+    /// <summary>Distorções de cortante [γxz; γyz] num ponto, em função de (w, θx, θy) dos nós (análises não lineares).</summary>
+    internal double[,] ShearRowsAt(double xi, double eta) => ShearRows(xi, eta);
+
+    /// <summary>Grau de liberdade local (0 a 23) da coluna j (0 a 11) de <see cref="ShearRowsAt"/>.</summary>
+    internal static int ShearDof(int j) => BendingDof(j);
+
+    /// <summary>Rigidez ao cortante transversal por unidade de comprimento, k·G·t (material isotrópico).</summary>
+    internal double ShearRigidity
+    {
+        get
+        {
+            var mod = _shell.Modifiers ?? new ShellModifiers();
+            var tb = _shell.BendingThickness ?? _shell.Thickness;
+            return ShearFactor * mod.Shear * tb * (_shell.ThinPlate ? 1000.0 : 1.0) * _material.G[0, 0];
+        }
+    }
+
     private static IEnumerable<(double Xi, double Eta, double Weight)> Points()
     {
         foreach (var a in new[] { -Gauss, Gauss })

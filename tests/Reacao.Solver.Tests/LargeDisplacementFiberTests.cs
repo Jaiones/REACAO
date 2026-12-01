@@ -50,7 +50,7 @@ public class LargeDisplacementFiberTests
         var sections = members.ToDictionary(m => m, _ => section);
 
         var small = FiberFrameAnalysis.Run(model, lc, sections, new FiberFrameOptions { Divisions = 1, Steps = 20 })[^1];
-        var large = LargeDisplacementAnalysis.Run(model, lc, steps: 20, fibers: sections)[^1];
+        var large = LargeDisplacementAnalysis.Run(model, lc, steps: 20, fibers: sections, fiberDivisions: 1)[^1];
 
         var tip = nodes[^1].Id;
         _out.WriteLine($"{(space ? "espaço" : "plano")} {sense:+0;-0}: Uz {large.Displacements[tip].Uz:E5} ({small.Displacements[tip].Uz:E5}); Uy {large.Displacements[tip].Uy:E4} ({small.Displacements[tip].Uy:E4}); Ux {large.Displacements[tip].Ux:E4} ({small.Displacements[tip].Ux:E4})");
@@ -98,7 +98,7 @@ public class LargeDisplacementFiberTests
             new ConstructionStage("momento") { Add = members, Loads = new LoadCase("M").Add(new NodalLoad(tip, My: ratio * my)) },
             new ConstructionStage("escora") { Add = new[] { strut } },
             new ConstructionStage("descarga") { Remove = new[] { strut }, Loads = new LoadCase("−M").Add(new NodalLoad(tip, My: -ratio * my)) },
-        }, stepsPerStage: 20, tolerance: 1e-7, fibers: members.ToDictionary(m => m, _ => section));
+        }, stepsPerStage: 20, tolerance: 1e-7, fibers: members.ToDictionary(m => m, _ => section), fiberDivisions: 1);
 
         var theta = curvature * length;
         var d = stages[0].Displacements[tip.Id];
@@ -146,7 +146,7 @@ public class LargeDisplacementFiberTests
         var fibers = members.ToDictionary(m => m, _ => section);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var path = LargeDisplacementAnalysis.RunArcLength(
-            model, lc, new ArcLengthOptions { InitialLoadFactor = 0.1, MaxSteps = 3000, MaxLoadFactor = 2, Stop = s => s.Displacements[top.Id].Ux > 0.45 }, fibers: fibers);
+            model, lc, new ArcLengthOptions { InitialLoadFactor = 0.1, MaxSteps = 3000, MaxLoadFactor = 2, Stop = s => s.Displacements[top.Id].Ux > 0.45 }, fibers: fibers, fiberDivisions: 1);
         watch.Stop();
 
         var peak = path.MaxBy(s => s.LoadFactor)!;

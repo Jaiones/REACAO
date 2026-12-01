@@ -13,9 +13,18 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
     /// <summary>
     /// Resistência à tração uniaxial. Quando informada, o critério passa a ser o de Drucker–Prager (resistência
     /// dependente da pressão, para concreto, rocha e solo), com <see cref="YieldStress"/> como resistência à
-    /// compressão uniaxial e sem encruamento.
+    /// compressão uniaxial. <see cref="HardeningModulus"/> passa a ser a variação da resistência à tração com a
+    /// deformação plástica na tração uniaxial (positivo = encruamento, negativo = amolecimento), e a razão fc/ft se
+    /// mantém.
     /// </summary>
     public double? TensileStrength { get; init; }
+
+    /// <summary>
+    /// Drucker–Prager com amolecimento: fração das resistências iniciais que resta depois de toda a queda (0 a 1).
+    /// O amolecimento representa a perda de coesão do concreto ou do solo de forma distribuída; o resultado depende
+    /// do tamanho dos elementos na zona que amolece.
+    /// </summary>
+    public double ResidualStrength { get; init; } = 0.1;
 
     /// <summary>
     /// Dilatância no critério de Drucker–Prager, de 0 (escoamento sem variação de volume) a 1 (fluxo associado).
@@ -24,22 +33,23 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
 
     /// <summary>
     /// Drucker–Prager ajustado às resistências uniaxiais: α·I1 + √J2 = k, com α = (fc − ft)/(√3·(fc + ft)) e
-    /// k = 2·fc·ft/(√3·(fc + ft)), elástico perfeitamente plástico.
+    /// k = 2·fc·ft/(√3·(fc + ft)); sem <paramref name="hardeningModulus"/> é elástico perfeitamente plástico.
     /// </summary>
-    public static SolidPlasticMaterial DruckerPrager(double compressiveStrength, double tensileStrength, double dilatancy = 1) =>
-        new(compressiveStrength) { TensileStrength = tensileStrength, Dilatancy = dilatancy };
+    public static SolidPlasticMaterial DruckerPrager(
+        double compressiveStrength, double tensileStrength, double dilatancy = 1, double hardeningModulus = 0, double residualStrength = 0.1) =>
+        new(compressiveStrength, hardeningModulus) { TensileStrength = tensileStrength, Dilatancy = dilatancy, ResidualStrength = residualStrength };
 
     internal void Check()
     {
-        if (YieldStress <= 0 || HardeningModulus < 0)
+        if (YieldStress <= 0 || (TensileStrength is null && HardeningModulus < 0))
         {
             throw new ArgumentException("Tensão de escoamento positiva e módulo de encruamento não negativo.");
         }
 
-        if (TensileStrength is { } tensile && (tensile <= 0 || tensile > YieldStress || HardeningModulus != 0 || Dilatancy < 0 || Dilatancy > 1))
+        if (TensileStrength is { } tensile && (tensile <= 0 || tensile > YieldStress || Dilatancy < 0 || Dilatancy > 1 || ResidualStrength < 0 || ResidualStrength > 1))
         {
             throw new ArgumentException(
-                "Drucker–Prager: resistência à tração positiva e não maior que a de compressão, sem encruamento, dilatância entre 0 e 1.");
+                "Drucker–Prager: resistência à tração positiva e não maior que a de compressão, dilatância e resistência residual entre 0 e 1.");
         }
     }
 }

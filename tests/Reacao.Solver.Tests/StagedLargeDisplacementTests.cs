@@ -428,4 +428,289 @@ public class StagedLargeDisplacementTests
         Near(byStep.Displacements[tip].Uz, staged.Displacements[tip].Uz, relative: 1e-6);
         Near(byStep.Displacements[tip].Ux, staged.Displacements[tip].Ux, relative: 1e-6);
     }
+
+    /// <summary>Coeficiente de fluência com envelhecimento: menor para carga aplicada mais tarde.</summary>
+    private static double Phi(double t, double t0) => t <= t0 ? 0 : 3.0 / (1 + 0.2 * t0) * (1 - Math.Exp(-(t - t0) / 4));
+
+    /// <summary>
+    /// Fluência e retração na construção em etapas com grandes deslocamentos, no caso em que a geometria não muda:
+    /// pilar misto (concreto e aço em paralelo) carregado em duas idades. Tem de dar a solução fechada do método
+    /// passo a passo com o módulo efetivo ajustado pela idade, a mesma da análise linear em etapas (Ghali, Favre e
+    /// Elbadry, Concrete Structures: Stresses and Deformations, 3ª ed., caps. 4 e 5, citado de memória): em cada
+    /// intervalo, Δu = k_c'·d/(k_s + k_c'), com k_c' = k_c/(1 + χ·φ) e d a deformação imposta.
+    /// </summary>
+    [Fact]
+    public void Fluencia_em_etapas_com_grandes_deslocamentos_pilar_misto()
+    {
+        const double height = 3, p1 = 2000, p2 = 800, t1 = 3, tEnd = 30, shrinkageEnd = -3e-4, chi = 0.8;
+        double Shrinkage(double t) => shrinkageEnd * (1 - Math.Exp(-t / 10));
+        var model = StructuralModel.Plane();
+        var c1 = model.AddPlaneNode(1, 0, 0);
+        var c2 = model.AddPlaneNode(2, 0, height);
+        var concrete = model.AddMember(new Member(1, c1, c2, Section.Plane("concreto", 0.16, 1e-3), new Material("concreto", 30e6), MemberBehavior.Truss));
+        var steel = model.AddMember(new Member(2, c1, c2, Section.Plane("aço", 8e-3, 1e-5), new Material("aço", 200e6), MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(c1));
+        model.AddSupport(new Support(c2, new[] { true, false, false, false, false, false }));
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model,
+            new[]
+            {
+                new ConstructionStage("P1") { Add = new[] { concrete, steel }, Loads = new LoadCase("P1").Add(new NodalLoad(c2, Fz: -p1)) },
+                new ConstructionStage("P2") { Time = t1, Loads = new LoadCase("P2").Add(new NodalLoad(c2, Fz: -p2)) },
+            },
+            stepsPerStage: 2,
+            creep: new Dictionary<Member, TimeProperties> { [concrete] = new(Phi) { Shrinkage = Shrinkage } },
+            aging: chi,
+            finalTime: tEnd);
+
+        double kc = 30e6 * 0.16 / height, ks = 200e6 * 8e-3 / height;
+        var u0 = -p1 / (kc + ks);
+        var k1 = kc / (1 + chi * Phi(t1, 0));
+        var du1 = k1 * (Phi(t1, 0) * u0 + Shrinkage(t1) * height) / (ks + k1);
+        var relaxed = -ks * du1;
+        var ub = -p2 / (kc + ks);
+        var k2 = kc / (1 + chi * Phi(tEnd, t1));
+        var imposed = u0 * (Phi(tEnd, 0) - Phi(t1, 0))
+            + relaxed / kc * (Phi(tEnd, t1 / 2) - Phi(t1, t1 / 2))
+            + ub * Phi(tEnd, t1)
+            + (Shrinkage(tEnd) - Shrinkage(t1)) * height;
+        var du2 = k2 * imposed / (ks + k2);
+
+        Assert.Equal(4, states.Count);
+        Near(u0, states[0].Displacements[2].Uz, relative: 1e-8);
+        Near(u0 + du1, states[1].Displacements[2].Uz, relative: 1e-8);
+        Near(u0 + du1 + ub, states[2].Displacements[2].Uz, relative: 1e-8);
+        Near(u0 + du1 + ub + du2, states[3].Displacements[2].Uz, relative: 1e-8);
+        var steelForce = ks * (u0 + du1 + ub + du2);
+        _out.WriteLine($"fluência em etapas (grandes deslocamentos): aço {states[3].Members[2].Axial:F1} ({steelForce:F1}); concreto {states[3].Members[1].Axial:F1} ({-p1 - p2 - steelForce:F1})");
+        Near(steelForce, states[3].Members[2].Axial, relative: 1e-8);
+        Near(-p1 - p2 - steelForce, states[3].Members[1].Axial, relative: 1e-8);
+        Near(p1 + p2, states[3].Reactions[1].Fz, relative: 1e-8);
+    }
+
+    /// <summary>
+    /// Fluência com mudança de geometria: treliça abatida de duas barras de concreto com a carga mantida. No fim do
+    /// intervalo o esforço de cada barra é N_b = N_a + [EA/(1 + χ·φ)]·(Δ − φ·N_a·L0/EA)/L0, com Δ a variação do
+    /// alongamento, e o equilíbrio é o da posição deformada, P = 2·N_b·(h + w)/L. A flecha cresce mais do que
+    /// (1 + φ) vezes a elástica, porque a treliça fica mais abatida.
+    /// </summary>
+    [Fact]
+    public void Fluencia_com_mudanca_de_geometria_na_trelica_abatida()
+    {
+        const double half = 2.0, rise = 0.3, e = 30e6, area = 0.01, chi = 0.8, tEnd = 2;
+        var ea = e * area;
+        var l0 = Math.Sqrt(half * half + rise * rise);
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, -half, 0);
+        var n2 = model.AddPlaneNode(2, 0, rise);
+        var n3 = model.AddPlaneNode(3, half, 0);
+        var mat = new Material("concreto", e);
+        var sec = Section.Plane("barra", area, 1e-6);
+        var left = model.AddMember(new Member(1, n1, n2, sec, mat, MemberBehavior.Truss));
+        var right = model.AddMember(new Member(2, n2, n3, sec, mat, MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.Pinned(n3));
+
+        double Length(double w) => Math.Sqrt(half * half + (rise + w) * (rise + w));
+        double Elastic(double w) => 2 * ea * (Length(w) - l0) / l0 * (rise + w) / Length(w);
+        var first = -0.05 * rise;
+        var p = Elastic(first);
+        var phi = Phi(tEnd, 0);
+        var before = ea * (Length(first) - l0) / l0;
+        double After(double w) => before + ea / (1 + chi * phi) * (Length(w) - Length(first) - phi * before * l0 / ea) / l0;
+        var second = Solve(w => 2 * After(w) * (rise + w) / Length(w) - p, first, -0.35 * rise);
+        Near(p, 2 * After(second) * (rise + second) / Length(second), relative: 1e-10);
+
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model,
+            new[] { new ConstructionStage("P") { Add = new[] { left, right }, Loads = new LoadCase("P").Add(new NodalLoad(n2, Fz: p)) } },
+            stepsPerStage: 4,
+            creep: new Dictionary<Member, TimeProperties> { [left] = new(Phi), [right] = new(Phi) },
+            aging: chi,
+            finalTime: tEnd);
+
+        _out.WriteLine($"treliça abatida com fluência: flecha {states[0].Displacements[2].Uz:F6} → {states[1].Displacements[2].Uz:F6} ({second:F6}); (1 + φ)·elástica = {(1 + phi) * first:F6}");
+        Near(first, states[0].Displacements[2].Uz, relative: 1e-7);
+        Near(second, states[1].Displacements[2].Uz, relative: 1e-7);
+        Near(After(second), states[1].Members[1].Axial, relative: 1e-7);
+        Assert.True(Math.Abs(second) > (1 + phi) * Math.Abs(first));
+    }
+
+    /// <summary>
+    /// Fluência na flexão: balanço de concreto com força na ponta, no plano e no espaço (força nas duas direções).
+    /// Numa estrutura isostática os esforços não mudam e a flecha cresce para (1 + φ) vezes a elástica (Ghali, Favre
+    /// e Elbadry, cap. 4, citado de memória).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fluencia_na_flexao_de_um_balanco(bool space)
+    {
+        const double length = 4, e = 30e6, tEnd = 50;
+        var mat = new Material("concreto", e, 0, e / 2.4);
+        var sec = new Section("viga", 0.06, 4.5e-4, 2e-4, 3e-4);
+        var model = space ? new StructuralModel() : StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, 5).Select(i => model.AddNode(i + 1, length * i / 4, 0, 0)).ToArray();
+        var members = Enumerable.Range(0, 4).Select(i => model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], sec, mat))).ToArray();
+        model.AddSupport(Support.Fixed(nodes[0]));
+        const double scale = 0.01;
+        var lc = new LoadCase("P").Add(new NodalLoad(nodes[^1], Fz: -2 * scale, Fy: space ? scale : 0, Mx: space ? 0.5 * scale : 0));
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model, new[] { new ConstructionStage("P") { Add = members, Loads = lc } }, stepsPerStage: 2,
+            creep: members.ToDictionary(m => m, _ => new TimeProperties(Phi)), finalTime: tEnd);
+
+        var phi = Phi(tEnd, 0);
+        var tip = nodes[^1].Id;
+        var elastic = -2 * scale * Math.Pow(length, 3) / (3 * e * sec.InertiaY);
+        _out.WriteLine($"{(space ? "espaço" : "plano")}: flecha {states[0].Displacements[tip].Uz:E5} → {states[1].Displacements[tip].Uz:E5} ((1 + φ)·elástica = {(1 + phi) * elastic:E5})");
+        Near(elastic, states[0].Displacements[tip].Uz, relative: 1e-4);
+        Near((1 + phi) * states[0].Displacements[tip].Uz, states[1].Displacements[tip].Uz, relative: 1e-4);
+        Near((1 + phi) * states[0].Displacements[tip].Ry, states[1].Displacements[tip].Ry, relative: 1e-4);
+        Near(states[0].Members[1].MomentStart, states[1].Members[1].MomentStart, relative: 1e-5);
+        if (space)
+        {
+            Near((1 + phi) * states[0].Displacements[tip].Uy, states[1].Displacements[tip].Uy, relative: 1e-4);
+            Near((1 + phi) * states[0].Displacements[tip].Rx, states[1].Displacements[tip].Rx, relative: 1e-4);
+        }
+    }
+
+    /// <summary>
+    /// Sólido plástico que escoa dentro da construção em etapas (ν = 0, deformação de Green E e 2ª tensão de
+    /// Piola-Kirchhoff S): o bloco A escoa com encruamento na etapa 1, S = (E + σy/H)/(1/E0 + 1/H); o bloco B, elástico,
+    /// entra sem tensão na forma deformada; a carga seguinte é repartida entre os dois, com o A continuando a escoar;
+    /// por fim o A sai. Força nominal de cada bloco: N = A0·λ·S.
+    /// </summary>
+    [Fact]
+    public void Solido_plastico_que_escoa_dentro_das_etapas()
+    {
+        const double e = 1000, fy = 20, hardening = 100, side = 0.5, p = 8, p2 = 4;
+        var area = side * side;
+        var model = new StructuralModel();
+        var mat = new Material("sólido", e, 0, e / 2);
+        // Dois blocos separados, com as faces vizinhas presas uma à outra só na direção da força: o escoamento do
+        // bloco A contrai a seção dele sem puxar o bloco B de lado.
+        var blockA = SolidMesher.Box(model, new Vector3(0, 0, 0), new Vector3(1, side, side), 1, 1, 1, mat, SolidMeshType.Hexahedra);
+        var blockB = SolidMesher.Box(model, new Vector3(1.5, 0, 0), new Vector3(1, side, side), 1, 1, 1, mat, SolidMeshType.Hexahedra);
+        foreach (var n in model.Nodes)
+        {
+            var end = n.X < 1e-9 || n.X > 2.5 - 1e-9;
+            model.AddSupport(new Support(n, new[] { end, n.Y < 1e-9, n.Z < 1e-9, false, false, false }));
+        }
+
+        var first = blockA.Solids.ToArray();
+        var second = blockB.Solids.ToArray();
+        model.AddEqualConstraint(
+            "interface", new[] { true, false, false, false, false, false },
+            model.Nodes.Where(n => Math.Abs(n.X - 1) < 1e-9 || Math.Abs(n.X - 1.5) < 1e-9).ToArray());
+        LoadCase Pull(double force)
+        {
+            var lc = new LoadCase("puxa");
+            foreach (var so in first)
+            {
+                for (var f = 0; f < so.Faces.Count; f++)
+                {
+                    if (so.Faces[f].All(i => Math.Abs(so.Nodes[i].X - 1) < 1e-9))
+                    {
+                        lc.Add(new SolidPressure(so, f, -force / area));
+                    }
+                }
+            }
+
+            return lc;
+        }
+
+        var stages = LargeDisplacementAnalysis.RunStaged(model, new[]
+        {
+            new ConstructionStage("A") { Loads = Pull(p) },
+            new ConstructionStage("entra B") { AddSolids = second },
+            new ConstructionStage("P2") { Loads = Pull(p2) },
+            new ConstructionStage("sai A") { RemoveSolids = first },
+        }, stepsPerStage: 4, solidMaterials: first.ToDictionary(so => so, _ => new SolidPlasticMaterial(fy, hardening)));
+
+        // Bloco A em carga crescente: S(E) elastoplástico; bloco B: elástico, S = E0·E.
+        double Plastic(double stretch)
+        {
+            var green = (stretch * stretch - 1) / 2;
+            var stress = e * green <= fy ? e * green : (green + fy / hardening) / (1 / e + 1 / hardening);
+            return area * stretch * stress;
+        }
+
+        double ElasticForce(double stretch) => area * stretch * e * (stretch * stretch - 1) / 2;
+        var u1 = Solve(u => Plastic(1 + u) - p, 0, 0.5);
+        var u3 = Solve(u => Plastic(1 + u) - ElasticForce((1 - u) / (1 - u1)) - (p + p2), u1, 0.5);
+        var u4 = Solve(u => -ElasticForce((1 - u) / (1 - u1)) - (p + p2), u1, 1 - 0.6 * (1 - u1));
+        var middle = model.Nodes.Where(n => Math.Abs(n.X - 1) < 1e-9).ToArray();
+        double Ux(int stage) => middle.Average(n => stages[stage].Displacements[n.Id].Ux);
+        _out.WriteLine($"sólido plástico em etapas: u = {Ux(0):F6} ({u1:F6}); {Ux(2):F6} ({u3:F6}); {Ux(3):F6} ({u4:F6})");
+        Assert.True(p / area > 1.2 * fy);
+        Near(u1, Ux(0), relative: 1e-6);
+        Near(u1, Ux(1), relative: 1e-6);
+        Near(u3, Ux(2), relative: 1e-6);
+        Near(u4, Ux(3), relative: 1e-6);
+        Near(-(p + p2), model.Nodes.Where(n => n.X > 2.5 - 1e-9).Sum(n => stages[3].Reactions[n.Id].Fx), relative: 1e-7);
+    }
+
+    /// <summary>
+    /// Divisão automática das barras com fibras: um balanço elastoplástico modelado como uma barra só, dividida pela
+    /// análise em oito trechos, tem de dar o mesmo que o modelo com oito barras; e uma viga com fibras que entra
+    /// numa etapa, dividida em quatro, entra reta e sem esforço entre os nós já deslocados.
+    /// </summary>
+    [Fact]
+    public void Barras_com_fibras_divididas_pela_analise()
+    {
+        const double e = 2e8, fy = 250e3, b = 0.1, h = 0.2, length = 2;
+        var mat = new Material("aço", e, 0, e / 2.6);
+        var sec = Section.Plane("retângulo", b * h, b * h * h * h / 12);
+        var section = FiberSection.Rectangle(b, h, UniaxialMaterial.ElasticPlastic(e, fy, 0.02), 60);
+        var load = 1.35 * fy * b * h * h / 6 / length;
+
+        var one = StructuralModel.Plane();
+        var a1 = one.AddPlaneNode(1, 0, 0);
+        var a2 = one.AddPlaneNode(2, length, 0);
+        var single = one.AddMember(new Member(1, a1, a2, sec, mat));
+        one.AddSupport(Support.Fixed(a1));
+        var whole = LargeDisplacementAnalysis.Run(
+            one, new LoadCase("P").Add(new NodalLoad(a2, Fz: -load)), steps: 10,
+            fibers: new Dictionary<Member, FiberSection> { [single] = section }, fiberDivisions: 8)[^1];
+
+        var many = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, 9).Select(i => many.AddPlaneNode(i + 1, length * i / 8, 0)).ToArray();
+        var members = Enumerable.Range(0, 8).Select(i => many.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], sec, mat))).ToArray();
+        many.AddSupport(Support.Fixed(nodes[0]));
+        var split = LargeDisplacementAnalysis.Run(
+            many, new LoadCase("P").Add(new NodalLoad(nodes[8], Fz: -load)), steps: 10,
+            fibers: members.ToDictionary(m => m, _ => section), fiberDivisions: 1)[^1];
+
+        _out.WriteLine($"barra dividida pela análise: flecha {whole.Displacements[2].Uz:E6} (oito barras {split.Displacements[9].Uz:E6}); momento no engaste {whole.Members[1].MomentStart:F3}");
+        Near(split.Displacements[9].Uz, whole.Displacements[2].Uz, relative: 1e-8);
+        Near(split.Displacements[9].Ux, whole.Displacements[2].Ux, relative: 1e-7);
+        Near(load * (length + whole.Displacements[2].Ux), Math.Abs(whole.Members[1].MomentStart), relative: 1e-6);
+        Near(0, whole.Members[1].MomentEnd, absolute: 1e-6 * load);
+
+        // Viga com fibras (elásticas) que entra dividida numa etapa, entre nós já deslocados.
+        var model = StructuralModel.Plane();
+        var column = Enumerable.Range(0, 5).Select(i => model.AddPlaneNode(i + 1, 0, 3.0 * i / 4)).ToArray();
+        var slender = new Section("perfil", 4e-3, 2e-6, 3e-6, 1e-6);
+        var pieces = Enumerable.Range(0, 4).Select(i => model.AddMember(new Member(i + 1, column[i], column[i + 1], slender, mat))).ToArray();
+        var far = model.AddPlaneNode(100, 4, 3);
+        var beam = model.AddMember(new Member(100, column[4], far, sec, mat));
+        model.AddSupport(Support.Fixed(column[0]));
+        model.AddSupport(Support.Pinned(far));
+        LoadCase Push() => new LoadCase("H").Add(new NodalLoad(column[4], Fx: 60));
+        var stages = new[]
+        {
+            new ConstructionStage("pilar") { Add = pieces, Loads = Push() },
+            new ConstructionStage("viga") { Add = new[] { beam } },
+            new ConstructionStage("carga") { Loads = Push() },
+        };
+        var elasticFibers = new Dictionary<Member, FiberSection> { [beam] = FiberSection.Rectangle(b, h, UniaxialMaterial.Elastic(e), 400) };
+        var withFibers = LargeDisplacementAnalysis.RunStaged(model, stages, stepsPerStage: 8, fibers: elasticFibers, fiberDivisions: 4);
+        var plain = LargeDisplacementAnalysis.RunStaged(model, stages, stepsPerStage: 8);
+        Assert.True(Math.Abs(withFibers[0].Displacements[5].Ry) > 0.3);
+        Near(0, withFibers[1].Members[100].Axial, absolute: 1e-6);
+        Near(0, withFibers[1].Members[100].MomentStart, absolute: 1e-6);
+        Near(withFibers[0].Displacements[5].Ux, withFibers[1].Displacements[5].Ux, relative: 1e-9);
+        Near(plain[2].Displacements[5].Ux, withFibers[2].Displacements[5].Ux, relative: 1e-4);
+        Near(plain[2].Members[100].Axial, withFibers[2].Members[100].Axial, relative: 1e-3);
+    }
 }

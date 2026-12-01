@@ -51,12 +51,17 @@ public abstract record UniaxialMaterial
     /// Concreto com diagrama parábola-retângulo na compressão (ABNT NBR 6118:2014, item 8.2.10.1, com n = 2): tensão
     /// de pico <paramref name="strength"/> (positiva; use 0,85·fcd no dimensionamento ou fcm na avaliação), deformação
     /// ε_c2 no início do patamar e ε_cu no esmagamento, depois do qual a fibra não resiste. Na tração é elástico com
-    /// o módulo tangente inicial até <paramref name="tensileStrength"/> e depois fissura (tensão nula, para sempre).
-    /// Na descarga a tensão cai pela reta de módulo inicial até zero, deixando deformação residual; na recarga volta
-    /// pela mesma reta até a envoltória.
+    /// o módulo tangente inicial até <paramref name="tensileStrength"/> e depois fissura. Com
+    /// <paramref name="tensileUltimateStrain"/> nulo a tensão cai a zero de uma vez (para sempre); com um valor
+    /// positivo, cai em linha reta até zero nessa deformação (amolecimento, que representa a contribuição do concreto
+    /// entre fissuras), e a descarga de uma fibra fissurada volta em linha reta à origem.
+    /// Na descarga da compressão a tensão cai pela reta de módulo inicial até zero, deixando deformação residual; na
+    /// recarga volta pela mesma reta até a envoltória.
     /// </summary>
-    public static UniaxialMaterial Concrete(double strength, double peakStrain = 0.002, double ultimateStrain = 0.0035, double tensileStrength = 0) =>
-        new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength);
+    public static UniaxialMaterial Concrete(
+        double strength, double peakStrain = 0.002, double ultimateStrain = 0.0035, double tensileStrength = 0,
+        double tensileUltimateStrain = 0) =>
+        new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength, tensileUltimateStrain);
 
     /// <summary>Material elástico só na compressão (concreto fissurado sem resistência à tração, estádio II).</summary>
     public static UniaxialMaterial NoTension(double modulus) => new NoTensionLaw(modulus);
@@ -64,7 +69,7 @@ public abstract record UniaxialMaterial
     private sealed record NoTensionLaw(double Modulus) : UniaxialMaterial
     {
         internal override (double, double, FiberState) Evaluate(double strain, FiberState committed) =>
-            strain < 0 ? (Modulus * strain, Modulus, committed) : (0, 0, committed);
+            strain <= 0 ? (Modulus * strain, Modulus, committed) : (0, 0, committed);
     }
 
     private sealed record ElasticLaw(double Modulus) : UniaxialMaterial
@@ -95,8 +100,11 @@ public abstract record UniaxialMaterial
         }
     }
 
-    /// <summary>Estado: A = maior compressão atingida (deformação, negativa), B = deformação residual, C = 1 se fissurou.</summary>
-    private sealed record ConcreteLaw(double Strength, double PeakStrain, double UltimateStrain, double TensileStrength) : UniaxialMaterial
+    /// <summary>
+    /// Estado: A = maior compressão atingida (deformação, negativa), B = deformação residual, C = maior deformação de
+    /// tração atingida depois de fissurar, medida de B (zero = não fissurou).
+    /// </summary>
+    private sealed record ConcreteLaw(double Strength, double PeakStrain, double UltimateStrain, double TensileStrength, double TensileUltimateStrain = 0) : UniaxialMaterial
     {
         internal override (double, double, FiberState) Evaluate(double strain, FiberState committed)
         {
@@ -129,13 +137,34 @@ public abstract record UniaxialMaterial
                 return (initial * (strain - committed.B), initial, committed);
             }
 
-            var tension = initial * (strain - committed.B);
-            if (TensileStrength > 0 && committed.C == 0 && tension <= TensileStrength)
+            var opening = strain - committed.B;
+            var tension = initial * opening;
+            if (TensileStrength <= 0)
+            {
+                // Exatamente no fechamento da fissura vale o módulo de compressão (rigidez inicial da seção virgem).
+                return (0, opening <= 0 ? initial : 0, committed);
+            }
+
+            if (committed.C == 0 && tension <= TensileStrength)
             {
                 return (tension, initial, committed);
             }
 
-            return (0, 0, TensileStrength > 0 ? committed with { C = 1 } : committed);
+            // Fissurado: envoltória descendente até ε_tu (ou queda imediata) e descarga em linha reta para a origem.
+            var cracking = TensileStrength / initial;
+            double Envelope(double x) => TensileUltimateStrain > cracking && x < TensileUltimateStrain
+                ? TensileStrength * (TensileUltimateStrain - x) / (TensileUltimateStrain - cracking)
+                : 0.0;
+            if (opening >= committed.C)
+            {
+                var falling = TensileUltimateStrain > cracking && opening < TensileUltimateStrain
+                    ? -TensileStrength / (TensileUltimateStrain - cracking)
+                    : 0.0;
+                return (Envelope(Math.Max(opening, cracking)), falling, committed with { C = Math.Max(opening, cracking) });
+            }
+
+            var secant = Envelope(committed.C) / committed.C;
+            return (secant * opening, secant, committed);
         }
     }
 }
