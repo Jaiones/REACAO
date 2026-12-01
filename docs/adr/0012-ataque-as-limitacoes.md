@@ -39,6 +39,11 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 24. **Isolador de pêndulo com atrito completo** (`FrictionPendulumIsolator`): duas direções horizontais acopladas (plasticidade com superfície circular), força normal do instante (tombamento e sismo vertical mudam o atrito e a força restauradora) e descolamento. A tangente fica simétrica, sem o termo da variação da normal; o resíduo é exato.
 25. **Ligação com degradação** (`LinkLaw.Degrading`): a força de escoamento cai com a deformação plástica acumulada até um valor residual; a degradação é resolvida dentro do passo.
 
+26. **Hexaedro em grandes deslocamentos com modos incompatíveis.** O gradiente de deslocamentos recebe os mesmos modos da análise linear; os nove parâmetros internos são achados por Newton dentro do elemento a cada avaliação e condensados. O hexaedro deixa de travar em flexão (balanço com 20 elementos: 0,4942 contra 0,4935).
+27. **Pressão em face de sólido** (`SolidPressure`), de direção fixa ou seguidora, e pressão seguidora variável entre os nós nas cascas.
+28. **Atrito do isolador variável com a velocidade** (`SlowFriction` e `RateParameter`): μ(v) = μ_rápido − (μ_rápido − μ_lento)·e^(−a·|v|).
+29. **Degradação de rigidez** na ligação com degradação, e carregamento cíclico na análise estática com ligações (`path`).
+
 ## Limites que continuam
 
 Sem dados para resolver:
@@ -56,10 +61,10 @@ Abertos, por ordem de utilidade:
 - **Fibras:** sem grandes deslocamentos e sem deformação por cortante; só barras de pórtico com ligações rígidas, cargas nos nós e uniformes; perto do colapso com patamar perfeito a análise fica lenta (divide passos).
 - **Fluência em etapas:** só barras (cascas e sólidos sem fluência); a parcela das cargas ao longo da barra não altera a flecha interna do vão, só os nós; sem fissuração.
 - **Cascas em camadas:** só quadriláteros, modelo só de cascas, cortante transversal elástico (não capta punção), sem amolecimento à tração, sem descarga; tangente numérica (lento).
-- **Sólidos:** em grandes deslocamentos o hexaedro trava em flexão (sem modos incompatíveis) e o material é elástico; sem pressão seguidora em face de sólido; malha automática só de blocos de seis faces.
+- **Sólidos:** material elástico (sem plasticidade nem fissuração); em grandes deslocamentos o material de Saint-Venant–Kirchhoff vale para deformações moderadas; malha automática só de blocos de seis faces.
 - **Grandes deslocamentos em barras:** sem seção variável, sem liberação de cortante na extremidade e sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
 - **Construção em etapas:** sem grandes deslocamentos e sem não linearidade do material.
-- **Ligações não lineares:** atrito do pêndulo constante (não varia com a velocidade nem com a pressão); a degradação é só de resistência (a rigidez não muda).
+- **Ligações não lineares:** o atrito do pêndulo não varia com a pressão de contato; a variação do atrito com a normal e com a velocidade não entra na rigidez tangente (mais iterações, mesmo resultado).
 
 ## Consequências
 

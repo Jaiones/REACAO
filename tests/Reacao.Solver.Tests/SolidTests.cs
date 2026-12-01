@@ -514,7 +514,8 @@ public class SolidTests
     /// <summary>
     /// Balanço de sólidos com força na ponta em grandes deslocamentos, P·L²/(E·I) = 2: flecha w/L = 0,49346 e
     /// encurtamento da projeção u/L = 0,16064 (elástica; Mattiasson, "Numerical results from large deflection beam and
-    /// frame problems analysed by means of elliptic integrals", IJNME, 1981). Tetraedros de 10 nós e hexaedros com
+    /// frame problems analyzed by means of elliptic integrals", IJNME, vol. 17, p. 145–153, 1981). Os dois valores
+    /// são recalculados no teste pela integração da equação da elástica. Tetraedros de 10 nós e hexaedros com
     /// modos incompatíveis, ν = 0.
     /// </summary>
     [Theory]
@@ -545,9 +546,50 @@ public class SolidTests
         var tip = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToList();
         var w = -tip.Average(n => last.Displacements[n.Id].Uz);
         var u = -tip.Average(n => last.Displacements[n.Id].Ux);
+        // Referência calculada aqui mesmo, sem depender de valor tabelado: elástica θ″ = −α·cos θ, θ(0) = 0,
+        // θ′(1) = 0, por Runge-Kutta com tiro na curvatura do engaste.
+        static (double W, double U, double End) Elastica(double alpha, double curvature)
+        {
+            const int n = 4000;
+            double h = 1.0 / n, theta = 0, rate = curvature, wSum = 0, xSum = 0;
+            for (var i = 0; i < n; i++)
+            {
+                double k1t = rate, k1r = -alpha * Math.Cos(theta);
+                double k2t = rate + h / 2 * k1r, k2r = -alpha * Math.Cos(theta + h / 2 * k1t);
+                double k3t = rate + h / 2 * k2r, k3r = -alpha * Math.Cos(theta + h / 2 * k2t);
+                double k4t = rate + h * k3r, k4r = -alpha * Math.Cos(theta + h * k3t);
+                var middle = theta + h / 2 * k1t + h * h / 8 * k1r;
+                var next = theta + h / 6 * (k1t + 2 * k2t + 2 * k3t + k4t);
+                // Simpson em cada passo para as projeções.
+                wSum += h / 6 * (Math.Sin(theta) + 4 * Math.Sin(middle) + Math.Sin(next));
+                xSum += h / 6 * (Math.Cos(theta) + 4 * Math.Cos(middle) + Math.Cos(next));
+                rate += h / 6 * (k1r + 2 * k2r + 2 * k3r + k4r);
+                theta = next;
+            }
+
+            return (wSum, 1 - xSum, rate);
+        }
+
+        double low = 0, high = 2;
+        for (var it = 0; it < 100; it++)
+        {
+            var mid = 0.5 * (low + high);
+            if (Elastica(2, mid).End < 0)
+            {
+                low = mid;
+            }
+            else
+            {
+                high = mid;
+            }
+        }
+
+        var (wExact, uExact, _) = Elastica(2, 0.5 * (low + high));
+        Near(0.49346, wExact, relative: 1e-4);
+        Near(0.16064, uExact, relative: 1e-4);
         _out.WriteLine($"balanço de sólidos ({type}): w/L = {w / length:F4} (0,4935); u/L = {u / length:F4} (0,1606)");
-        Near(0.49346, w / length, relative: 0.02);
-        Near(0.16064, u / length, relative: 0.03);
+        Near(wExact, w / length, relative: 0.02);
+        Near(uExact, u / length, relative: 0.03);
     }
 
     /// <summary>

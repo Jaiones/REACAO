@@ -470,6 +470,12 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | --- | --- | --- | --- |
 | Barra de sólidos esticada 30% (três tipos de elemento) | Força e tensão de Cauchy | P = A0·λ·E·(λ² − 1)/2 (Bathe, cap. 6) | 10⁻⁹ |
 | Balanço de tetraedros de 10 nós, P·L²/(E·I) = 2 | w/L e u/L | 0,4935 e 0,1606 (Mattiasson, 1981) | 0,4944 e 0,1612 |
+| Mesmo balanço com 20 hexaedros (modos incompatíveis) | w/L e u/L | 0,49346 e 0,16064, recalculados no teste pela equação da elástica | 0,4942 e 0,1611 |
+| Anel fino de hexaedros com pressão interna na face, seguidora | λ = r/R | √(1 + 2·p·R/(E·t)) = 1,18322 | 1,18373 |
+| Mesmo anel com pressão de direção fixa | λ | λ·(λ² − 1)/2 = p·R/(E·t): 1,15970 | 1,16010 |
+| Degradação em ciclo (carga, descarga, recarga, inversão) | Deslocamentos e força da mola nos quatro pontos | Soluções por bissecção | 10⁻⁶ |
+| Degradação de rigidez | Inclinação da descarga | K + k(p) = 4427,7 (K + k0 = 5000) | 4427,7 |
+| Isolador com atrito dependente da velocidade | Deslocamento em 0,5 s; deslizamento lento | Runge-Kutta: 0,22703; (H − μ_lento·W)·R/W | 0,22713; 10⁻³ |
 | Anel com pressão interna seguidora, p·R/(E·t) = 0,2 | Raio deformado | R/(1 − p·R/(E·t)) = 2,5000 | 2,49967 |
 | Mesmo anel com pressão de direção fixa | Raio deformado | R·(1 + p·R/(E·t)) = 2,4000 | 2,39979 |
 | Isolador de pêndulo, força horizontal a 30° | Deslizamento nas duas direções | d = (H − μ·W)·R/W na direção da força | 10⁻³ |

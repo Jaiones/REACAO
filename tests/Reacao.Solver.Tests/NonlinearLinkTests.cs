@@ -411,4 +411,128 @@ public class NonlinearLinkTests
         var coarse = NonlinearLinkAnalysis.RunStatic(model, new LoadCase("F").Add(new NodalLoad(n2, Fx: load)), links, steps: 15);
         Near(steps[^1].State.Displacement(2).Ux, coarse[^1].State.Displacement(2).Ux, relative: 1e-7);
     }
+
+    /// <summary>
+    /// Degradação em carregamento cíclico (mola em paralelo com barra elástica). Depois de deslizar até p1, a
+    /// descarga é elástica em torno de p1: com a carga zerada, u = k·p1/(K + k). Recarregando além do pico anterior,
+    /// o estado é o mesmo do carregamento direto até a nova carga. Invertendo a carga, a mola desliza no outro
+    /// sentido com a resistência já gasta: K·u − Fy(p + Δ) = −F e k·(u − (p − Δ)) = −Fy(p + Δ) (bissecção no teste).
+    /// Com degradação de rigidez, a descarga segue com K + k(p), e não com K + k0.
+    /// </summary>
+    [Fact]
+    public void Degradacao_em_carregamento_ciclico()
+    {
+        const double length = 2, kLink = 4000, fy0 = 80, rho = 0.4, decay = 0.2, load = 150;
+        var bar = E * A / length * 1e-3;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, length, 0);
+        model.AddMember(new Member(1, n1, n2, PlaneSection, new Material("barra", E * 1e-3), MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.RollerZ(n2));
+        double Strength(double p) => fy0 * (rho + (1 - rho) * Math.Exp(-p / decay));
+        static double Root(Func<double, double> f, double lo, double hi)
+        {
+            // f decrescente... ou crescente: a bissecção só precisa da troca de sinal.
+            var rising = f(hi) > f(lo);
+            for (var i = 0; i < 200; i++)
+            {
+                var mid = 0.5 * (lo + hi);
+                if ((f(mid) < 0) == rising)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+
+            return 0.5 * (lo + hi);
+        }
+
+        double Monotonic(double force) => Root(p => bar * (p + Strength(p) / kLink) + Strength(p) - force, 0, 1);
+        var p1 = Monotonic(load);
+        var p3 = Monotonic(1.2 * load);
+        var slip = Root(d => bar * (p3 - d - Strength(p3 + d) / kLink) - Strength(p3 + d) + load, 0, 1);
+
+        const int steps = 20;
+        var cyclic = NonlinearLinkAnalysis.RunStatic(
+            model, new LoadCase("F").Add(new NodalLoad(n2, Fx: load)),
+            new[] { new NonlinearLink(n1, n2, X, LinkLaw.Degrading(kLink, fy0, rho, decay)) },
+            steps: steps, path: new[] { 1.0, 0.0, 1.2, -1.0 });
+        double U(int leg) => cyclic[leg * steps - 1].State.Displacement(2).Ux;
+        double F(int leg) => cyclic[leg * steps - 1].Links[0].Force;
+        _out.WriteLine($"u: {U(1):F5}; {U(2):F5}; {U(3):F5}; {U(4):F5} — força da mola: {F(1):F2}; {F(2):F2}; {F(3):F2}; {F(4):F2}");
+        Near(p1 + Strength(p1) / kLink, U(1), relative: 1e-6);
+        Near(kLink * p1 / (bar + kLink), U(2), relative: 1e-6);
+        Near(p3 + Strength(p3) / kLink, U(3), relative: 1e-6);
+        Near(Strength(p3), F(3), relative: 1e-6);
+        Near(p3 - slip - Strength(p3 + slip) / kLink, U(4), relative: 1e-6);
+        Near(-Strength(p3 + slip), F(4), relative: 1e-6);
+        Assert.True(Math.Abs(F(4)) < F(3));
+
+        // Degradação de rigidez: inclinação da descarga.
+        const double stiffnessRatio = 0.5;
+        var soft = NonlinearLinkAnalysis.RunStatic(
+            model, new LoadCase("F").Add(new NodalLoad(n2, Fx: load)),
+            new[] { new NonlinearLink(n1, n2, X, LinkLaw.Degrading(kLink, fy0, rho, decay, stiffnessRatio)) },
+            steps: 30, path: new[] { 1.0, 0.9 });
+        var cumulative = -decay * Math.Log((soft[29].Links[0].Force / fy0 - rho) / (1 - rho));
+        var degraded = kLink * (stiffnessRatio + (1 - stiffnessRatio) * Math.Exp(-cumulative / decay));
+        var slope = 0.1 * load / (soft[29].State.Displacement(2).Ux - soft[^1].State.Displacement(2).Ux);
+        _out.WriteLine($"inclinação da descarga: {slope:F1} (K + k(p) = {bar + degraded:F1}; K + k0 = {bar + kLink:F1})");
+        Near(bar + degraded, slope, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Isolador com atrito que varia com a velocidade, μ(v) = μ_rápido − (μ_rápido − μ_lento)·e^(−a·|v|)
+    /// (Constantinou, Mokha e Reinhorn, 1990). Empurrado devagar (estática), vale o atrito lento:
+    /// d = (H − μ_lento·W)·R/W. Com força aplicada de repente, o movimento é o da equação
+    /// m·ü = F − μ(u̇)·W − W/R·u, integrada no teste por Runge-Kutta de 4ª ordem.
+    /// </summary>
+    [Fact]
+    public void Isolador_com_atrito_dependente_da_velocidade()
+    {
+        const double weight = 1000, radius = 2.0, fast = 0.10, slow = 0.03, rate = 20, gravity = 9.80665, force = 300, duration = 0.5;
+        var model = StructuralModel.Plane();
+        var p1 = model.AddPlaneNode(1, 0, 0);
+        var p2 = model.AddPlaneNode(2, 2, 0);
+        model.AddMember(new Member(1, p1, p2, PlaneSection, new Material("fio", 1e-6), MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(p1));
+        var isolators = new[] { new FrictionPendulumIsolator(p2, null, radius, fast, 1e7, 1e8) { SlowFriction = slow, RateParameter = rate } };
+
+        var pushed = NonlinearLinkAnalysis.RunStatic(
+            model, new LoadCase("W + H").Add(new NodalLoad(p2, Fx: 110, Fz: -weight)), Array.Empty<NonlinearLink>(), steps: 5, isolators: isolators)[^1];
+        Near((110 - slow * weight) * radius / weight, pushed.State.Displacement(2).Ux, relative: 1e-3);
+
+        var mass = weight / gravity;
+        const double dt = 1e-3;
+        var history = NonlinearLinkAnalysis.RunTimeHistory(
+            model,
+            new TimeHistoryOptions { TimeStep = dt, Duration = duration, Load = new LoadCase("F").Add(new NodalLoad(p2, Fx: force)) },
+            Array.Empty<NonlinearLink>(),
+            new ModalOptions { NodalMasses = new[] { new NodalMass(p2, mass) }, MaterialMass = false },
+            initialLoad: new LoadCase("W").Add(new NodalLoad(p2, Fz: -weight)),
+            isolators: isolators);
+
+        // Referência: Runge-Kutta com passo dez vezes menor (movimento sempre no mesmo sentido).
+        double Acceleration(double u, double v) => (force - (fast - (fast - slow) * Math.Exp(-rate * Math.Abs(v))) * weight - weight / radius * u) / mass;
+        double x = 0, speed = 0;
+        const double h = dt / 10;
+        for (var i = 0; i < (int)Math.Round(duration / h); i++)
+        {
+            double k1x = speed, k1v = Acceleration(x, speed);
+            double k2x = speed + h / 2 * k1v, k2v = Acceleration(x + h / 2 * k1x, speed + h / 2 * k1v);
+            double k3x = speed + h / 2 * k2v, k3v = Acceleration(x + h / 2 * k2x, speed + h / 2 * k2v);
+            double k4x = speed + h * k3v, k4v = Acceleration(x + h * k3x, speed + h * k3v);
+            x += h / 6 * (k1x + 2 * k2x + 2 * k3x + k4x);
+            speed += h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v);
+        }
+
+        var u = history.Displacement(p2, 0);
+        // Com atrito constante igual ao rápido ou ao lento o deslocamento seria bem diferente.
+        _out.WriteLine($"u(0,5 s) = {u[^1]:F5} (Runge-Kutta {x:F5})");
+        Near(x, u[^1], relative: 5e-3);
+    }
 }

@@ -16,12 +16,15 @@ public abstract record LinkLaw
     /// Mola elastoplástica com degradação de resistência: a força de escoamento cai com a deformação plástica
     /// acumulada p (soma dos deslizamentos, nos dois sentidos), Fy(p) = Fy0·[ρ + (1 − ρ)·e^(−p/δ)], até o valor
     /// residual ρ·Fy0. Ligações e dissipadores que perdem resistência com os ciclos, solo com amolecimento.
-    /// A rigidez elástica não muda.
+    /// Com <paramref name="stiffnessResidualRatio"/> menor que 1, a rigidez de descarga e recarga cai do mesmo modo,
+    /// k(p) = k0·[ρk + (1 − ρk)·e^(−p/δ)].
     /// </summary>
     /// <param name="residualRatio">Razão ρ entre a resistência residual e a inicial (0 a 1).</param>
     /// <param name="decay">Deformação plástica acumulada δ em que a parcela que degrada cai a 1/e.</param>
-    public static LinkLaw Degrading(double stiffness, double yieldForce, double residualRatio, double decay) =>
-        new DegradingLaw(stiffness, yieldForce, residualRatio, decay);
+    /// <param name="stiffnessResidualRatio">Razão ρk entre a rigidez residual e a inicial (1 = a rigidez não degrada).</param>
+    public static LinkLaw Degrading(
+        double stiffness, double yieldForce, double residualRatio, double decay, double stiffnessResidualRatio = 1.0) =>
+        new DegradingLaw(stiffness, yieldForce, residualRatio, decay, stiffnessResidualRatio);
 
     /// <summary>
     /// Folga (só compressão): reage quando o encurtamento passa da abertura, f = k·(d + abertura) para d &lt; −abertura.
@@ -146,25 +149,28 @@ public abstract record LinkLaw
         internal override LinkState Commit(double d, LinkState state) => new(Solve(d, state.A).Plastic, 0);
     }
 
-    /// <summary>Estado: A = deformação plástica, B = deformação plástica acumulada.</summary>
-    private sealed record DegradingLaw(double Stiffness, double YieldForce, double Residual, double Decay) : LinkLaw
+    /// <summary>Estado: A = deformação de força nula (onde a reta elástica cruza o zero), B = deformação plástica acumulada.</summary>
+    private sealed record DegradingLaw(double Stiffness, double YieldForce, double Residual, double Decay, double StiffnessResidual) : LinkLaw
     {
         private double Strength(double cumulative) => YieldForce * (Residual + (1 - Residual) * Math.Exp(-cumulative / Decay));
 
+        private double Elastic(double cumulative) => Stiffness * (StiffnessResidual + (1 - StiffnessResidual) * Math.Exp(-cumulative / Decay));
+
         private (double Force, double Tangent, LinkState State) Solve(double d, LinkState state)
         {
-            var trial = Stiffness * (d - state.A);
+            var k = Elastic(state.B);
+            var trial = k * (d - state.A);
             if (Math.Abs(trial) <= Strength(state.B))
             {
-                return (trial, Stiffness, state);
+                return (trial, k, state);
             }
 
             // Deslizamento Δ do passo: |trial| − k·Δ = Fy(p + Δ), função crescente de Δ menos decrescente: bissecção.
-            double lo = 0, hi = Math.Abs(trial) / Stiffness;
+            double lo = 0, hi = Math.Abs(trial) / k;
             for (var i = 0; i < 100; i++)
             {
                 var mid = 0.5 * (lo + hi);
-                if (Math.Abs(trial) - Stiffness * mid > Strength(state.B + mid))
+                if (Math.Abs(trial) - k * mid > Strength(state.B + mid))
                 {
                     lo = mid;
                 }
@@ -176,10 +182,11 @@ public abstract record LinkLaw
 
             var slip = 0.5 * (lo + hi);
             var cumulative = state.B + slip;
-            var sign = Math.Sign(trial);
+            var force = Math.Sign(trial) * Strength(cumulative);
             // Tangente: f = Fy(p) com k·(d − p) = Fy(p) ⇒ df/dd = h·k/(k + h), h = dFy/dp (negativo).
             var h = -YieldForce * (1 - Residual) / Decay * Math.Exp(-cumulative / Decay);
-            return (sign * Strength(cumulative), h * Stiffness / (Stiffness + h), new LinkState(state.A + sign * slip, cumulative));
+            // A reta de descarga passa pelo ponto atual com a rigidez já degradada.
+            return (force, h * k / (k + h), new LinkState(d - force / Elastic(cumulative), cumulative));
         }
 
         internal override (double, double, double) Evaluate(double d, double v, LinkState state)
@@ -204,10 +211,23 @@ internal readonly record struct LinkState(double A, double B);
 /// plasticidade bidirecional de Nagarajaiah, Reinhorn e Constantinou, "Nonlinear dynamic analysis of 3-D
 /// base-isolated structures", Journal of Structural Engineering, 1991). O eixo vertical é o Z global; a deformação
 /// é o deslocamento de <paramref name="Second"/> menos o de <paramref name="First"/> (com o terreno, o do nó).
-/// O coeficiente de atrito é constante (não varia com a velocidade nem com a pressão).
+/// O coeficiente de atrito pode variar com a velocidade de deslizamento (ver <see cref="SlowFriction"/>); não varia
+/// com a pressão de contato.
 /// </summary>
 public sealed record FrictionPendulumIsolator(
-    Node First, Node? Second, double Radius, double Friction, double Stiffness, double VerticalStiffness);
+    Node First, Node? Second, double Radius, double Friction, double Stiffness, double VerticalStiffness)
+{
+    /// <summary>
+    /// Coeficiente de atrito em velocidade muito baixa. Quando informado, o atrito varia com a velocidade de
+    /// deslizamento v: μ(v) = μ_rápido − (μ_rápido − μ_lento)·e^(−a·|v|), com μ_rápido = <see cref="Friction"/> e
+    /// a = <see cref="RateParameter"/> (Constantinou, Mokha e Reinhorn, "Teflon bearings in base isolation II:
+    /// modeling", Journal of Structural Engineering, 1990). Na análise estática vale o atrito lento.
+    /// </summary>
+    public double? SlowFriction { get; init; }
+
+    /// <summary>Parâmetro a da variação do atrito com a velocidade (tempo/comprimento).</summary>
+    public double RateParameter { get; init; }
+}
 
 /// <summary>Estado de um isolador: deslizamento horizontal, forças horizontais e compressão (positiva).</summary>
 public sealed record IsolatorState(double Dx, double Dy, double Fx, double Fy, double Normal);
@@ -440,6 +460,16 @@ public static class NonlinearLinkAnalysis
             {
                 var isolator = _isolators[i];
                 var d = _isolatorRows[i].Select(row => Deformation(row, q)).ToArray();
+                var friction = isolator.Friction;
+                if (isolator.SlowFriction is { } slow)
+                {
+                    // Atrito pela velocidade de deslizamento (a variação com a velocidade não entra na tangente).
+                    var speed = rate is null
+                        ? 0.0
+                        : Math.Sqrt(Math.Pow(Deformation(_isolatorRows[i][0], rate), 2) + Math.Pow(Deformation(_isolatorRows[i][1], rate), 2));
+                    friction -= (friction - slow) * Math.Exp(-isolator.RateParameter * speed);
+                }
+
                 var normal = Math.Max(0, -isolator.VerticalStiffness * d[2]);
                 var k = _isolatorTangent[i];
                 Array.Clear(k);
@@ -449,7 +479,7 @@ public static class NonlinearLinkAnalysis
                 // Atrito: plasticidade com superfície circular de raio μ·N.
                 double tx = isolator.Stiffness * (d[0] - _slip[i][0]), ty = isolator.Stiffness * (d[1] - _slip[i][1]);
                 var size = Math.Sqrt(tx * tx + ty * ty);
-                var limit = isolator.Friction * normal;
+                var limit = friction * normal;
                 var restoring = normal / isolator.Radius;
                 if (size <= limit)
                 {
@@ -616,10 +646,13 @@ public static class NonlinearLinkAnalysis
 
     /// <summary>
     /// Análise estática não linear: o caso de carga cresce em passos iguais e cada passo é equilibrado por Newton.
+    /// Com <paramref name="path"/>, o fator de carga visita os valores dados em sequência (carregamento cíclico), cada
+    /// trecho em <paramref name="steps"/> passos; sem ele, vai de 0 a 1.
     /// </summary>
     public static IReadOnlyList<NonlinearLinkStep> RunStatic(
         StructuralModel model, LoadCase loadCase, IReadOnlyList<NonlinearLink> links, int steps = 10,
-        double tolerance = 1e-9, int maxIterations = 60, IReadOnlyList<FrictionPendulumIsolator>? isolators = null)
+        double tolerance = 1e-9, int maxIterations = 60, IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
+        IReadOnlyList<double>? path = null)
     {
         LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out var snapshot);
         var k = snapshot.Stiffness;
@@ -634,10 +667,14 @@ public static class NonlinearLinkAnalysis
         var scale = Math.Max(load.Max(Math.Abs), double.Epsilon);
         var stiffnessScale = Enumerable.Range(0, n).Max(i => Math.Abs(k[i, i]));
         var results = new List<NonlinearLinkStep>();
-        for (var step = 1; step <= steps; step++)
+        var origin = 0.0;
+        foreach (var destination in path ?? new[] { 1.0 })
         {
-            var lambda = (double)step / steps;
-            var iterations = Equilibrate(k, load.Select(x => lambda * x).ToArray(), q, set, lambda * scale, stiffnessScale, tolerance, maxIterations);
+          for (var step = 1; step <= steps; step++)
+          {
+            var lambda = origin + (destination - origin) * step / steps;
+            var iterations = Equilibrate(
+                k, load.Select(x => lambda * x).ToArray(), q, set, Math.Max(Math.Abs(lambda), 1e-3) * scale, stiffnessScale, tolerance, maxIterations);
             if (iterations == -1)
             {
                 throw new InvalidOperationException(
@@ -659,6 +696,9 @@ public static class NonlinearLinkAnalysis
             {
                 Isolators = set.Isolators.ToList(),
             });
+          }
+
+          origin = destination;
         }
 
         return results;

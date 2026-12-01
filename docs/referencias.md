@@ -144,7 +144,9 @@ Citadas de memória (falta conferir edição, capítulo e página no exemplar):
 Citadas de memória (falta conferir no exemplar ou no artigo):
 
 - BATHE, K. J. *Finite Element Procedures*. Prentice Hall, 1996, cap. 6: formulação lagrangiana total.
-- MATTIASSON, K. "Numerical results from large deflection beam and frame problems analysed by means of elliptic integrals". *International Journal for Numerical Methods in Engineering*, 1981: os valores 0,49346 e 0,16064 do balanço com P·L²/(E·I) = 2.
+- MATTIASSON, K. "Numerical results from large deflection beam and frame problems analyzed by means of elliptic integrals". *International Journal for Numerical Methods in Engineering*, vol. 17, p. 145–153, 1981 (dados conferidos em https://research.chalmers.se/en/publication/24306). Os valores 0,49346 e 0,16064 deixaram de depender da memória: o teste os recalcula pela equação da elástica.
+- CONSTANTINOU, M. C.; MOKHA, A.; REINHORN, A. M. "Teflon bearings in base isolation II: modeling". *Journal of Structural Engineering*, 1990: atrito variável com a velocidade (citado de memória).
+- SIMO, J. C.; ARMERO, F. "Geometrically non-linear enhanced strain mixed methods and the method of incompatible modes". *IJNME*, 1992 (citado de memória).
 - NAGARAJAIAH, S.; REINHORN, A. M.; CONSTANTINOU, M. C. "Nonlinear dynamic analysis of 3-D base-isolated structures". *Journal of Structural Engineering*, 1991: atrito bidirecional.
 - ZAYAS, V. A.; LOW, S. S. "A simple pendulum technique for achieving seismic isolation". *Earthquake Spectra*, 1990.
 
