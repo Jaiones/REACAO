@@ -31,9 +31,9 @@ public static class ModelValidator
         var plane = model.Space == ModelSpace.PlaneXZ;
         var issues = new List<ModelIssue>();
 
-        if (model.Members.Count == 0 && model.Shells.Count == 0)
+        if (model.Members.Count == 0 && model.Shells.Count == 0 && model.Solids.Count == 0)
         {
-            issues.Add(new(IssueSeverity.Error, "MODELO_VAZIO", "O modelo não tem barras nem cascas."));
+            issues.Add(new(IssueSeverity.Error, "MODELO_VAZIO", "O modelo não tem barras, cascas nem sólidos."));
         }
 
         foreach (var shell in model.Shells)
@@ -99,6 +99,24 @@ public static class ModelValidator
         }
 
         var nodes = model.Nodes.ToList();
+        foreach (var solid in model.Solids)
+        {
+            if (plane)
+            {
+                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} está num modelo plano: sólidos só entram no modelo espacial."));
+            }
+
+            if (solid.Material.ElasticModulus <= 0 || solid.Material.ShearModulus <= 0 || solid.PoissonRatio is < 0 or >= 0.5)
+            {
+                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} precisa de E e G positivos e compatíveis com material isotrópico (0 ≤ ν < 0,5)."));
+            }
+
+            if (solid.Nodes.Select(n => n.Id).Distinct().Count() < solid.Nodes.Count || solid.Volume <= 0)
+            {
+                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} tem nós repetidos ou volume negativo (confira a ordem dos nós)."));
+            }
+        }
+
         var tied = new HashSet<(int, int)>();
         for (var i = 0; i < nodes.Count; i++)
         {
@@ -150,6 +168,11 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Warning, "BARRAS_SOBREPOSTAS",
                     $"Há mais de uma barra entre os nós {key.Item1} e {key.Item2}."));
             }
+        }
+
+        foreach (var n in model.Solids.SelectMany(x => x.Nodes))
+        {
+            connected.Add(n.Id);
         }
 
         foreach (var shell in model.Shells)

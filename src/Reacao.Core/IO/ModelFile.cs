@@ -98,6 +98,8 @@ public static class ModelFile
                 Orthotropy = s.Orthotropy,
                 MaterialDirection = s.MaterialDirection is { } d ? Full(d) : null,
             }).ToList(),
+            Solids = model.Solids.OrderBy(x => x.Id)
+                .Select(x => new SolidDto(x.Id, x.Nodes.Select(n => n.Id).ToArray(), Index(materials, x.Material))).ToList(),
             Diaphragms = model.Diaphragms.Select(d => new DiaphragmDto(d.Name, d.Nodes.Select(n => n.Id).ToArray())).ToList(),
             RigidBodies = model.RigidBodies.Select(d => new DiaphragmDto(d.Name, d.Nodes.Select(n => n.Id).ToArray())).ToList(),
             EqualConstraints = model.EqualConstraints
@@ -125,6 +127,7 @@ public static class ModelFile
                     .Select(l => new ShellPressureDto(l.Shell.Id, l.Value, l.Direction, l.NodeValues?.ToArray())).ToList(),
                 ShellTemperatures = lc.ShellTemperatures.Select(l => new ShellTemperatureDto(l.Shell.Id, l.Uniform, l.Gradient)).ToList(),
                 ShellPointLoads = lc.ShellPointLoads.Select(l => new ShellPointDto(l.Shell.Id, Full(l.Point), Full(l.Force))).ToList(),
+                SolidFaceLoads = lc.SolidFaceLoads.Select(l => new SolidFaceDto(l.Solid.Id, l.Face, Full(l.Traction))).ToList(),
                 ShellEdgeLoads = lc.ShellEdgeLoads
                     .Select(l => new ShellEdgeDto(l.Shell.Id, l.Edge, Full(l.Force), l.ForceAtEnd is { } f ? Full(f) : null)).ToList(),
             }).ToList(),
@@ -225,6 +228,11 @@ public static class ModelFile
                 model.AddShell(shell);
             }
 
+            foreach (var x in file.Solids)
+            {
+                model.AddSolid(new SolidElement(x.Id, x.Nodes.Select(model.GetNode).ToArray(), file.Materials[x.Material]));
+            }
+
             foreach (var d in file.Diaphragms)
             {
                 model.AddDiaphragm(d.Name, d.Nodes.Select(model.GetNode).ToArray());
@@ -304,6 +312,11 @@ public static class ModelFile
                     });
                 }
 
+                foreach (var l in c.SolidFaceLoads)
+                {
+                    lc.Add(new SolidFaceLoad(model.GetSolid(l.Solid), l.Face, Vector(l.Traction)));
+                }
+
                 model.AddLoadCase(lc);
             }
 
@@ -341,6 +354,7 @@ public static class ModelFile
         public List<MemberDto> Members { get; set; } = new();
         public List<SupportDto> Supports { get; set; } = new();
         public List<ShellDto> Shells { get; set; } = new();
+        public List<SolidDto> Solids { get; set; } = new();
         public List<DiaphragmDto> Diaphragms { get; set; } = new();
         public List<DiaphragmDto> RigidBodies { get; set; } = new();
         public List<EqualDto> EqualConstraints { get; set; } = new();
@@ -396,6 +410,10 @@ public static class ModelFile
 
     private sealed record DiaphragmDto(string Name, int[] Nodes);
 
+    private sealed record SolidDto(int Id, int[] Nodes, int Material);
+
+    private sealed record SolidFaceDto(int Solid, int Face, double[] Traction);
+
     private sealed record EqualDto(string Name, int[] Nodes, bool[] Dofs);
 
     private sealed record TermDto(int Case, double Factor);
@@ -433,6 +451,7 @@ public static class ModelFile
         public List<ShellTemperatureDto> ShellTemperatures { get; set; } = new();
         public List<ShellPointDto> ShellPointLoads { get; set; } = new();
         public List<ShellEdgeDto> ShellEdgeLoads { get; set; } = new();
+        public List<SolidFaceDto> SolidFaceLoads { get; set; } = new();
     }
 
     private sealed record NodalDto(int Node, double[] Values);

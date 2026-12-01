@@ -661,6 +661,73 @@ public static class LinearStaticAnalysis
             shellElastic[shell.Id] = (elastic, fe);
         }
 
+        // Sólidos: rigidez nas três translações de cada nó, peso próprio, cargas de face e massa concentrada.
+        var solidData = new Dictionary<int, (SolidMatrices Matrices, int[] Map)>();
+        var solidFaceLoads = loadCase.SolidFaceLoads.ToLookup(x => x.Solid);
+        foreach (var solid in model.Solids)
+        {
+            var matrices = new SolidMatrices(solid);
+            var size = matrices.Size;
+            var map = new int[size];
+            for (var i = 0; i < solid.Nodes.Count; i++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    map[3 * i + c] = DofPerNode * index[solid.Nodes[i].Id] + c;
+                }
+            }
+
+            var ke = matrices.Stiffness();
+            var fe = new double[size];
+            if (loadCase.IncludeSelfWeight && solid.Material.UnitWeight > 0)
+            {
+                var weight = matrices.BodyForce(new[] { 0.0, 0.0, -solid.Material.UnitWeight });
+                for (var i = 0; i < size; i++)
+                {
+                    fe[i] += weight[i];
+                }
+            }
+
+            foreach (var faceLoad in solidFaceLoads[solid])
+            {
+                var part = matrices.FaceLoad(faceLoad.Face, new[] { faceLoad.Traction.X, faceLoad.Traction.Y, faceLoad.Traction.Z });
+                for (var i = 0; i < size; i++)
+                {
+                    fe[i] += part[i];
+                }
+            }
+
+            for (var i = 0; i < size; i++)
+            {
+                f[map[i]] += fe[i];
+                for (var j = 0; j < size; j++)
+                {
+                    k[map[i], map[j]] += ke[i, j];
+                }
+            }
+
+            for (var i = 0; i < solid.Nodes.Count; i++)
+            {
+                shellLoads.Add((solid.Nodes[i], new[] { fe[3 * i], fe[3 * i + 1], fe[3 * i + 2] }, new double[3]));
+            }
+
+            if (extra is not null && options.Mass is not null && options.MaterialMass && solid.Material.MassDensity > 0)
+            {
+                var masses = matrices.LumpedMass(solid.Material.MassDensity);
+                for (var i = 0; i < solid.Nodes.Count; i++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        extra[map[3 * i + c], map[3 * i + c]] += masses[i];
+                    }
+
+                    totalMass += masses[i];
+                }
+            }
+
+            solidData[solid.Id] = (matrices, map);
+        }
+
         foreach (var nl in loadCase.NodalLoads)
         {
             var a = DofPerNode * index[nl.Node.Id];
@@ -1205,6 +1272,7 @@ public static class LinearStaticAnalysis
             NodeForces = nodeForces,
             ConnectionJumps = jumps,
             ShellResults = shellForces,
+            SolidResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray())),
             ShellNodeForces = shellNodeForces,
             ShellNodalResults = shellNodal,
         };

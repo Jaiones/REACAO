@@ -1,0 +1,232 @@
+using Reacao.Core.IO;
+using Reacao.Core.Meshing;
+using Reacao.Core.Model;
+using Xunit;
+using Xunit.Abstractions;
+using static Reacao.Solver.Tests.TestModels;
+
+namespace Reacao.Solver.Tests;
+
+/// <summary>
+/// Elementos sólidos: teste da malha, viga reta de MacNeal e Harder ("A proposed standard set of problems to test
+/// finite element accuracy", Finite Elements in Analysis and Design, 1985), soluções fechadas de barra e vibração axial.
+/// </summary>
+public class SolidTests
+{
+    private readonly ITestOutputHelper _out;
+
+    public SolidTests(ITestOutputHelper output) => _out = output;
+
+    private static Vector3 V(double x, double y, double z) => new(x, y, z);
+
+    private static Material Iso(double e, double nu, double weight = 0, double density = 0) =>
+        new("isotrópico", e, weight, e / (2 * (1 + nu)), 0, density);
+
+    private static Support Fix(Node n, bool ux = false, bool uy = false, bool uz = false) =>
+        new(n, new[] { ux, uy, uz, false, false, false });
+
+    /// <summary>
+    /// Teste da malha: cubo de 2 × 2 × 2 em oito elementos com o nó central fora do lugar; deslocamento linear
+    /// imposto no contorno. O nó interno segue o mesmo campo e as tensões são constantes (σ = D·ε).
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    [InlineData(SolidMeshType.LinearTetrahedra)]
+    public void Teste_da_malha_de_solidos(SolidMeshType type)
+    {
+        const double e = 1e6, nu = 0.25;
+        var model = new StructuralModel();
+        var mat = Iso(e, nu);
+        // Malha com o nó central deslocado: oito blocos de cantos gerais.
+        var centre = V(1.15, 0.9, 1.1);
+        Vector3 P(int i, int j, int k) => i == 1 && j == 1 && k == 1 ? centre : V(i, j, k);
+        for (var i = 0; i < 2; i++)
+        {
+            for (var j = 0; j < 2; j++)
+            {
+                for (var k = 0; k < 2; k++)
+                {
+                    SolidMesher.Block(
+                        model,
+                        new[]
+                        {
+                            P(i, j, k), P(i + 1, j, k), P(i + 1, j + 1, k), P(i, j + 1, k),
+                            P(i, j, k + 1), P(i + 1, j, k + 1), P(i + 1, j + 1, k + 1), P(i, j + 1, k + 1),
+                        },
+                        1, 1, 1, mat, type);
+                }
+            }
+        }
+
+        static (double, double, double) Field(Node n) =>
+            (1e-3 * (2 * n.X + n.Y + n.Z) / 2, 1e-3 * (n.X + 2 * n.Y + n.Z) / 2, 1e-3 * (n.X + n.Y + 2 * n.Z) / 2);
+        var lc = new LoadCase("contorno");
+        foreach (var n in model.Nodes)
+        {
+            var boundary = new[] { n.X, n.Y, n.Z }.Any(c => Math.Abs(c) < 1e-9 || Math.Abs(c - 2) < 1e-9);
+            if (boundary)
+            {
+                var (ux, uy, uz) = Field(n);
+                model.AddSupport(Fix(n, true, true, true));
+                lc.Add(new SupportDisplacement(n, ux, uy, uz));
+            }
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        foreach (var n in model.Nodes)
+        {
+            var (ux, uy, uz) = Field(n);
+            var d = r.Displacement(n.Id);
+            Near(ux, d.Ux, relative: 1e-9, absolute: 1e-12);
+            Near(uy, d.Uy, relative: 1e-9, absolute: 1e-12);
+            Near(uz, d.Uz, relative: 1e-9, absolute: 1e-12);
+        }
+
+        // ε = 10⁻³ nas normais e γ = 10⁻³ nas distorções.
+        var lambda = e * nu / ((1 + nu) * (1 - 2 * nu));
+        var g = e / (2 * (1 + nu));
+        foreach (var s in model.Solids)
+        {
+            var stress = r.Solid(s.Id);
+            Near(1e-3 * (3 * lambda + 2 * g), stress.Sx, relative: 1e-8);
+            Near(1e-3 * (3 * lambda + 2 * g), stress.Sz, relative: 1e-8);
+            Near(1e-3 * g, stress.Sxy, relative: 1e-8);
+            Near(1e-3 * g, stress.Szx, relative: 1e-8);
+        }
+    }
+
+    /// <summary>
+    /// Viga reta de MacNeal e Harder (6 × 0,2 × 0,1, E = 10⁷, ν = 0,3, carga unitária na ponta): alongamento 3,0·10⁻⁵,
+    /// flecha no plano 0,1081 e fora do plano 0,4321. Malha regular de seis hexaedros, como no artigo; o hexaedro
+    /// com modos incompatíveis fica dentro de 3%. Tetraedros de 10 nós numa malha de 12 × 1 × 1 células.
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra, 6, 0.03)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra, 12, 0.05)]
+    public void Viga_reta_de_MacNeal_e_Harder_em_solidos(SolidMeshType type, int divisions, double tolerance)
+    {
+        var model = new StructuralModel();
+        var mesh = SolidMesher.Box(model, V(0, 0, 0), V(6, 0.1, 0.2), divisions, 1, 1, Iso(1e7, 0.3), type);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, true, true));
+        }
+
+        var tip = model.Nodes.Where(n => Math.Abs(n.X - 6) < 1e-9).ToList();
+        // Carga unitária distribuída como tração uniforme na face da ponta (consistente com o elemento).
+        var faces = model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - 6) < 1e-9))
+            .ToList();
+        double Tip(Vector3 direction, Func<NodeDisplacement, double> component)
+        {
+            var lc = new LoadCase("ponta");
+            foreach (var (solid, face, _) in faces)
+            {
+                lc.Add(new SolidFaceLoad(solid, face, direction * (1 / (0.1 * 0.2))));
+            }
+
+            var r = LinearStaticAnalysis.Run(model, lc);
+            Assert.True(r.Equilibrium.IsSatisfied(1e-7));
+            return mesh.Plane(0, divisions).Average(n => component(r.Displacement(n.Id)));
+        }
+
+        var axial = Tip(V(1, 0, 0), d => d.Ux);
+        var inPlane = Tip(V(0, 0, 1), d => d.Uz);
+        var outOfPlane = Tip(V(0, 1, 0), d => d.Uy);
+        _out.WriteLine($"{type}: alongamento {axial:E4} (3,0E-5); no plano {inPlane:F4} (0,1081); fora do plano {outOfPlane:F4} (0,4321)");
+        Near(3.0e-5, axial, relative: 0.015);
+        Near(0.1081, inPlane, relative: tolerance);
+        Near(0.4321, outOfPlane, relative: tolerance);
+    }
+
+    /// <summary>
+    /// Pilar de sólidos com peso próprio e pressão no topo (ν = 0,3, laterais livres, base com apoios que deixam a
+    /// seção dilatar): tensão vertical p + γ·(H − z), encurtamento p·H/E + γ·H²/(2·E), reação igual ao peso mais a
+    /// carga, e 1ª frequência axial ω = (π/2H)·√(E/ρ) (barra fixa-livre; Chopra, Dynamics of Structures, cap. 17).
+    /// </summary>
+    [Fact]
+    public void Pilar_de_solidos_com_peso_proprio_pressao_e_vibracao_axial()
+    {
+        const double e = 30e6, nu = 0.3, height = 4, side = 0.5, gamma = 25, p = 800, rho = 2.5;
+        var model = new StructuralModel();
+        var mesh = SolidMesher.Box(model, V(0, 0, 0), V(side, side, height), 2, 2, 16, Iso(e, nu, gamma, rho));
+        foreach (var n in mesh.Plane(2, 0))
+        {
+            model.AddSupport(Fix(n, n.X == 0, n.Y == 0, true));
+        }
+
+        var lc = new LoadCase("pp + p", includeSelfWeight: true);
+        foreach (var s in model.Solids.Where(s => s.Nodes.Any(n => Math.Abs(n.Z - height) < 1e-9)))
+        {
+            lc.Add(new SolidFaceLoad(s, 1, V(0, 0, -p)));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        Assert.True(r.Equilibrium.IsSatisfied());
+        Near(gamma * side * side * height + p * side * side, r.Reactions.Sum(x => x.Fz), relative: 1e-9);
+        Near(-(p * height / e + gamma * height * height / (2 * e)), mesh.Plane(2, 16).Average(n => r.Displacement(n.Id).Uz), relative: 1e-4);
+        var bottom = model.Solids.First();
+        var z = bottom.Nodes.Average(n => n.Z);
+        Near(-(p + gamma * (height - z)), r.Solid(bottom.Id).Sz, relative: 1e-6);
+        Near(0, r.Solid(bottom.Id).Sx, absolute: 1e-3 * p);
+        Near(p + gamma * (height - z), r.Solid(bottom.Id).VonMises, relative: 1e-3);
+        Near(-(p + gamma * (height - z)), r.Solid(bottom.Id).Principal.S3, relative: 1e-6);
+
+        // Vibração axial: laterais guiadas para o modo ser de barra (ν não entra).
+        foreach (var n in model.Nodes.Where(n => model.GetSupport(n.Id) is null))
+        {
+            model.AddSupport(Fix(n, true, true));
+        }
+
+        var guided = new StructuralModel();
+        var guidedMesh = SolidMesher.Box(guided, V(0, 0, 0), V(side, side, height), 1, 1, 40, Iso(e, 0, gamma, rho));
+        foreach (var n in guided.Nodes)
+        {
+            guided.AddSupport(Fix(n, true, true, n.Z == 0));
+        }
+
+        var modal = ModalAnalysis.Run(guided, 1);
+        Near(rho * side * side * height, modal.TotalMass, relative: 1e-12);
+        Near(Math.PI / (2 * height) * Math.Sqrt(e / rho), modal.Modes[0].AngularFrequency, relative: 2e-3);
+        Assert.Equal(41 * 4, guidedMesh.Grid.Length);
+
+        // Arquivo de modelo: sólidos e cargas de face gravados e relidos.
+        model.AddLoadCase(lc);
+        var copy = ModelFile.FromJson(ModelFile.ToJson(model));
+        Assert.Equal(model.Solids.Count, copy.Solids.Count);
+        Assert.Equal(lc.SolidFaceLoads.Count, copy.LoadCases[0].SolidFaceLoads.Count);
+    }
+
+    /// <summary>
+    /// Sólido ligado a barra e a casca no mesmo modelo: bloco de sólidos com um pilar (barra) saindo do topo, ligado
+    /// aos nós do topo do bloco por corpo rígido. A força horizontal no topo do pilar chega à base do bloco: reações
+    /// fecham com a estática.
+    /// </summary>
+    [Fact]
+    public void Bloco_de_solidos_com_pilar_ligado_por_corpo_rigido()
+    {
+        var model = new StructuralModel();
+        var concrete = Iso(30e6, 0.2, 25);
+        var mesh = SolidMesher.Box(model, V(-1, -1, 0), V(2, 2, 1), 4, 4, 2, concrete);
+        foreach (var n in mesh.Plane(2, 0))
+        {
+            model.AddSupport(Fix(n, true, true, true));
+        }
+
+        var foot = mesh.Grid[2, 2, 2];
+        var top = model.AddNode(9000, 0, 0, 4);
+        model.AddMember(new Member(1, foot, top, SpaceSection, Steel3D));
+        // A barra precisa transmitir momento ao bloco: os nós vizinhos do topo acompanham o pé do pilar.
+        model.AddRigidBody("pé do pilar", foot, mesh.Grid[1, 2, 2], mesh.Grid[3, 2, 2], mesh.Grid[2, 1, 2], mesh.Grid[2, 3, 2]);
+        var lc = new LoadCase("H", includeSelfWeight: true).Add(new NodalLoad(top, Fx: 40, Fz: -200));
+        var r = LinearStaticAnalysis.Run(model, lc);
+        Assert.True(r.Equilibrium.IsSatisfied());
+        Near(-40, r.Reactions.Sum(x => x.Fx), relative: 1e-9);
+        Near(200 + 25 * 4, r.Reactions.Sum(x => x.Fz), relative: 1e-6);
+        // Momento de tombamento na base: 40 × 4, equilibrado pelas reações verticais.
+        Near(40 * 4, r.Reactions.Sum(x => x.Fz * model.GetNode(x.NodeId).X), relative: 1e-6);
+        Assert.True(r.Displacement(top.Id).Ux > 0);
+    }
+}

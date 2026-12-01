@@ -130,6 +130,7 @@ public sealed class LoadCase
     private readonly List<ShellTemperature> _shellTemperatures = new();
     private readonly List<ShellPointLoad> _shellPointLoads = new();
     private readonly List<ShellEdgeLoad> _shellEdgeLoads = new();
+    private readonly List<SolidFaceLoad> _solidFaceLoads = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
     {
@@ -155,6 +156,18 @@ public sealed class LoadCase
     public IReadOnlyList<ShellTemperature> ShellTemperatures => _shellTemperatures;
     public IReadOnlyList<ShellPointLoad> ShellPointLoads => _shellPointLoads;
     public IReadOnlyList<ShellEdgeLoad> ShellEdgeLoads => _shellEdgeLoads;
+    public IReadOnlyList<SolidFaceLoad> SolidFaceLoads => _solidFaceLoads;
+
+    public LoadCase Add(SolidFaceLoad load)
+    {
+        if (load.Face < 0 || load.Face >= load.Solid.Faces.Count)
+        {
+            throw new ArgumentException($"O sólido {load.Solid.Id} não tem a face {load.Face}.", nameof(load));
+        }
+
+        _solidFaceLoads.Add(load);
+        return this;
+    }
 
     public LoadCase Add(NodalLoad load)
     {

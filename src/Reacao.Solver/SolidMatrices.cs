@@ -1,0 +1,480 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Solver;
+
+/// <summary>
+/// Tensões no centro de um sólido, em eixos globais: normais Sx, Sy, Sz e cisalhantes Sxy, Syz, Szx.
+/// </summary>
+public sealed record SolidStress(int SolidId, double Sx, double Sy, double Sz, double Sxy, double Syz, double Szx)
+{
+    /// <summary>Tensão equivalente de von Mises.</summary>
+    public double VonMises => Math.Sqrt(
+        0.5 * ((Sx - Sy) * (Sx - Sy) + (Sy - Sz) * (Sy - Sz) + (Sz - Sx) * (Sz - Sx)) + 3 * (Sxy * Sxy + Syz * Syz + Szx * Szx));
+
+    /// <summary>Tensões principais em ordem decrescente.</summary>
+    public (double S1, double S2, double S3) Principal
+    {
+        get
+        {
+            var (values, _) = Linear.SymmetricEigen.Decompose(new[,] { { Sx, Sxy, Szx }, { Sxy, Sy, Syz }, { Szx, Syz, Sz } });
+            var sorted = values.OrderByDescending(x => x).ToArray();
+            return (sorted[0], sorted[1], sorted[2]);
+        }
+    }
+}
+
+/// <summary>
+/// Elementos sólidos isoparamétricos com três translações por nó: hexaedro de 8 nós com modos incompatíveis
+/// (Wilson, Taylor, Doherty e Ghaboussi, 1973, com a correção de Taylor, Beresford e Wilson, 1976, que usa o jacobiano
+/// do centro para passar no teste da malha), tetraedro linear de 4 nós e tetraedro quadrático de 10 nós.
+/// Referências: Cook, Malkus e Plesha, Concepts and Applications of Finite Element Analysis, 3ª ed., seções 6.5
+/// (sólidos isoparamétricos), 8.3 (modos incompatíveis) e 5.9 (tetraedros).
+/// </summary>
+internal sealed class SolidMatrices
+{
+    private static readonly double[] Hx = { -1, 1, 1, -1, -1, 1, 1, -1 };
+    private static readonly double[] Hy = { -1, -1, 1, 1, -1, -1, 1, 1 };
+    private static readonly double[] Hz = { -1, -1, -1, -1, 1, 1, 1, 1 };
+    private static readonly (int A, int B)[] TetEdges = { (0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3) };
+
+    private readonly SolidElement _solid;
+    private readonly int _count;
+    private readonly double[][] _x;
+    private readonly double[,] _d = new double[6, 6];
+
+    public SolidMatrices(SolidElement solid)
+    {
+        _solid = solid;
+        _count = solid.Nodes.Count;
+        _x = solid.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
+        var e = solid.Material.ElasticModulus;
+        var nu = solid.PoissonRatio;
+        var lambda = e * nu / ((1 + nu) * (1 - 2 * nu));
+        var g = e / (2 * (1 + nu));
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                _d[i, j] = lambda + (i == j ? 2 * g : 0);
+            }
+
+            _d[3 + i, 3 + i] = g;
+        }
+    }
+
+    public int Size => 3 * _count;
+
+    /// <summary>Pontos de integração: coordenadas naturais e peso.</summary>
+    private IEnumerable<(double[] P, double W)> Points()
+    {
+        if (_count == 8)
+        {
+            var g = 1 / Math.Sqrt(3);
+            foreach (var a in new[] { -g, g })
+            {
+                foreach (var b in new[] { -g, g })
+                {
+                    foreach (var c in new[] { -g, g })
+                    {
+                        yield return (new[] { a, b, c }, 1.0);
+                    }
+                }
+            }
+        }
+        else if (_count == 4)
+        {
+            yield return (new[] { 0.25, 0.25, 0.25 }, 1.0 / 6);
+        }
+        else
+        {
+            const double a = 0.5854101966249685, b = 0.1381966011250105;
+            foreach (var p in new[] { new[] { b, b, b }, new[] { a, b, b }, new[] { b, a, b }, new[] { b, b, a } })
+            {
+                yield return (p, 1.0 / 24);
+            }
+        }
+    }
+
+    /// <summary>Funções de forma e derivadas naturais [nó, direção].</summary>
+    private (double[] N, double[,] D) Natural(double[] p)
+    {
+        var n = new double[_count];
+        var d = new double[_count, 3];
+        if (_count == 8)
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                double a = 1 + Hx[i] * p[0], b = 1 + Hy[i] * p[1], c = 1 + Hz[i] * p[2];
+                n[i] = a * b * c / 8;
+                d[i, 0] = Hx[i] * b * c / 8;
+                d[i, 1] = Hy[i] * a * c / 8;
+                d[i, 2] = Hz[i] * a * b / 8;
+            }
+
+            return (n, d);
+        }
+
+        // Tetraedro: L1 = 1 − r − s − t, L2 = r, L3 = s, L4 = t.
+        double[] l = { 1 - p[0] - p[1] - p[2], p[0], p[1], p[2] };
+        double[,] dl = { { -1, -1, -1 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        if (_count == 4)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                n[i] = l[i];
+                for (var c = 0; c < 3; c++)
+                {
+                    d[i, c] = dl[i, c];
+                }
+            }
+
+            return (n, d);
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            n[i] = l[i] * (2 * l[i] - 1);
+            for (var c = 0; c < 3; c++)
+            {
+                d[i, c] = (4 * l[i] - 1) * dl[i, c];
+            }
+        }
+
+        for (var e = 0; e < 6; e++)
+        {
+            var (a, b) = TetEdges[e];
+            n[4 + e] = 4 * l[a] * l[b];
+            for (var c = 0; c < 3; c++)
+            {
+                d[4 + e, c] = 4 * (dl[a, c] * l[b] + l[a] * dl[b, c]);
+            }
+        }
+
+        return (n, d);
+    }
+
+    /// <summary>Jacobiano J[a, b] = ∂x_b/∂ξ_a, a sua inversa e o determinante.</summary>
+    private (double[,] Inverse, double Det) Jacobian(double[,] d)
+    {
+        var j = new double[3, 3];
+        for (var i = 0; i < _count; i++)
+        {
+            for (var a = 0; a < 3; a++)
+            {
+                for (var b = 0; b < 3; b++)
+                {
+                    j[a, b] += d[i, a] * _x[i][b];
+                }
+            }
+        }
+
+        var det = j[0, 0] * (j[1, 1] * j[2, 2] - j[1, 2] * j[2, 1])
+            - j[0, 1] * (j[1, 0] * j[2, 2] - j[1, 2] * j[2, 0])
+            + j[0, 2] * (j[1, 0] * j[2, 1] - j[1, 1] * j[2, 0]);
+        var inv = new double[3, 3];
+        inv[0, 0] = (j[1, 1] * j[2, 2] - j[1, 2] * j[2, 1]) / det;
+        inv[0, 1] = (j[0, 2] * j[2, 1] - j[0, 1] * j[2, 2]) / det;
+        inv[0, 2] = (j[0, 1] * j[1, 2] - j[0, 2] * j[1, 1]) / det;
+        inv[1, 0] = (j[1, 2] * j[2, 0] - j[1, 0] * j[2, 2]) / det;
+        inv[1, 1] = (j[0, 0] * j[2, 2] - j[0, 2] * j[2, 0]) / det;
+        inv[1, 2] = (j[0, 2] * j[1, 0] - j[0, 0] * j[1, 2]) / det;
+        inv[2, 0] = (j[1, 0] * j[2, 1] - j[1, 1] * j[2, 0]) / det;
+        inv[2, 1] = (j[0, 1] * j[2, 0] - j[0, 0] * j[2, 1]) / det;
+        inv[2, 2] = (j[0, 0] * j[1, 1] - j[0, 1] * j[1, 0]) / det;
+        return (inv, det);
+    }
+
+    /// <summary>Matriz deformação–deslocamento (6 × 3·funções) a partir das derivadas cartesianas das funções.</summary>
+    private static double[,] StrainRows(double[,] dx, int functions)
+    {
+        var b = new double[6, 3 * functions];
+        for (var i = 0; i < functions; i++)
+        {
+            b[0, 3 * i] = dx[i, 0];
+            b[1, 3 * i + 1] = dx[i, 1];
+            b[2, 3 * i + 2] = dx[i, 2];
+            b[3, 3 * i] = dx[i, 1];
+            b[3, 3 * i + 1] = dx[i, 0];
+            b[4, 3 * i + 1] = dx[i, 2];
+            b[4, 3 * i + 2] = dx[i, 1];
+            b[5, 3 * i] = dx[i, 2];
+            b[5, 3 * i + 2] = dx[i, 0];
+        }
+
+        return b;
+    }
+
+    private (double[,] B, double Det) StrainMatrix(double[] p, bool incompatible)
+    {
+        var (_, d) = Natural(p);
+        var (inv, det) = Jacobian(d);
+        var functions = _count + (incompatible ? 3 : 0);
+        var dx = new double[functions, 3];
+        for (var i = 0; i < _count; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                dx[i, c] = inv[c, 0] * d[i, 0] + inv[c, 1] * d[i, 1] + inv[c, 2] * d[i, 2];
+            }
+        }
+
+        if (incompatible)
+        {
+            // Modos 1 − ξ², 1 − η², 1 − ζ², com o jacobiano do centro e o fator det J0/det J.
+            var (_, d0) = Natural(new double[3]);
+            var (inv0, det0) = Jacobian(d0);
+            for (var m = 0; m < 3; m++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    dx[_count + m, c] = inv0[c, m] * (-2 * p[m]) * det0 / det;
+                }
+            }
+        }
+
+        return (StrainRows(dx, functions), det);
+    }
+
+    public double[,] Stiffness()
+    {
+        var incompatible = _count == 8;
+        var total = Size + (incompatible ? 9 : 0);
+        var k = new double[total, total];
+        foreach (var (p, w) in Points())
+        {
+            var (b, det) = StrainMatrix(p, incompatible);
+            var db = new double[6, total];
+            for (var r = 0; r < 6; r++)
+            {
+                for (var c = 0; c < total; c++)
+                {
+                    var sum = 0.0;
+                    for (var q = 0; q < 6; q++)
+                    {
+                        sum += _d[r, q] * b[q, c];
+                    }
+
+                    db[r, c] = sum;
+                }
+            }
+
+            for (var i = 0; i < total; i++)
+            {
+                for (var j = i; j < total; j++)
+                {
+                    var sum = 0.0;
+                    for (var r = 0; r < 6; r++)
+                    {
+                        sum += b[r, i] * db[r, j];
+                    }
+
+                    k[i, j] += sum * det * w;
+                }
+            }
+        }
+
+        for (var i = 0; i < total; i++)
+        {
+            for (var j = 0; j < i; j++)
+            {
+                k[i, j] = k[j, i];
+            }
+        }
+
+        if (!incompatible)
+        {
+            return k;
+        }
+
+        // Condensa os nove modos incompatíveis: K = Kuu − Kua·Kaa⁻¹·Kau.
+        var kaa = new double[9, 9];
+        for (var i = 0; i < 9; i++)
+        {
+            for (var j = 0; j < 9; j++)
+            {
+                kaa[i, j] = k[Size + i, Size + j];
+            }
+        }
+
+        var x = new double[9, Size];
+        var rhs = new double[9];
+        for (var c = 0; c < Size; c++)
+        {
+            for (var i = 0; i < 9; i++)
+            {
+                rhs[i] = k[Size + i, c];
+            }
+
+            var solution = Linear.DenseLu.Solve(kaa, rhs);
+            for (var i = 0; i < 9; i++)
+            {
+                x[i, c] = solution[i];
+            }
+        }
+
+        var condensed = new double[Size, Size];
+        for (var i = 0; i < Size; i++)
+        {
+            for (var j = 0; j < Size; j++)
+            {
+                var value = k[i, j];
+                for (var a = 0; a < 9; a++)
+                {
+                    value -= k[i, Size + a] * x[a, j];
+                }
+
+                condensed[i, j] = value;
+            }
+        }
+
+        return condensed;
+    }
+
+    /// <summary>∫ N_i dV de cada nó (para força de volume consistente).</summary>
+    private double[] ShapeVolumes()
+    {
+        var v = new double[_count];
+        foreach (var (p, w) in Points())
+        {
+            var (n, d) = Natural(p);
+            var (_, det) = Jacobian(d);
+            for (var i = 0; i < _count; i++)
+            {
+                v[i] += n[i] * det * w;
+            }
+        }
+
+        return v;
+    }
+
+    /// <summary>Forças nodais de uma força por volume (vetor global).</summary>
+    public double[] BodyForce(double[] perVolume)
+    {
+        var shares = ShapeVolumes();
+        var f = new double[Size];
+        for (var i = 0; i < _count; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                f[3 * i + c] = shares[i] * perVolume[c];
+            }
+        }
+
+        return f;
+    }
+
+    /// <summary>
+    /// Massa concentrada por nó: diagonal da massa consistente escalada para somar a massa total (método HRZ; Cook,
+    /// Malkus e Plesha, 3ª ed., seção 13.3), que dá massas positivas também no tetraedro de 10 nós.
+    /// </summary>
+    public double[] LumpedMass(double density)
+    {
+        var diagonal = new double[_count];
+        var volume = 0.0;
+        foreach (var (p, w) in Points())
+        {
+            var (n, d) = Natural(p);
+            var (_, det) = Jacobian(d);
+            volume += det * w;
+            for (var i = 0; i < _count; i++)
+            {
+                diagonal[i] += n[i] * n[i] * det * w;
+            }
+        }
+
+        var sum = diagonal.Sum();
+        return diagonal.Select(x => density * volume * x / sum).ToArray();
+    }
+
+    /// <summary>Forças nodais de uma força por área uniforme numa face.</summary>
+    public double[] FaceLoad(int face, double[] traction)
+    {
+        var nodes = _solid.Faces[face];
+        var f = new double[Size];
+        static double[] Cross(double[] a, double[] b) =>
+            new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        static double Norm(double[] a) => Math.Sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        double[] Sub(int a, int b) => new[] { _x[a][0] - _x[b][0], _x[a][1] - _x[b][1], _x[a][2] - _x[b][2] };
+
+        var share = new double[nodes.Length];
+        if (nodes.Length == 4)
+        {
+            // Face bilinear: Gauss 2 × 2.
+            var g = 1 / Math.Sqrt(3);
+            double[] sx = { -1, 1, 1, -1 }, sy = { -1, -1, 1, 1 };
+            foreach (var a in new[] { -g, g })
+            {
+                foreach (var b in new[] { -g, g })
+                {
+                    var tangentA = new double[3];
+                    var tangentB = new double[3];
+                    var shape = new double[4];
+                    for (var i = 0; i < 4; i++)
+                    {
+                        shape[i] = (1 + sx[i] * a) * (1 + sy[i] * b) / 4;
+                        for (var c = 0; c < 3; c++)
+                        {
+                            tangentA[c] += sx[i] * (1 + sy[i] * b) / 4 * _x[nodes[i]][c];
+                            tangentB[c] += sy[i] * (1 + sx[i] * a) / 4 * _x[nodes[i]][c];
+                        }
+                    }
+
+                    var area = Norm(Cross(tangentA, tangentB));
+                    for (var i = 0; i < 4; i++)
+                    {
+                        share[i] += shape[i] * area;
+                    }
+                }
+            }
+        }
+        else
+        {
+            var area = Norm(Cross(Sub(nodes[1], nodes[0]), Sub(nodes[2], nodes[0]))) / 2;
+            if (nodes.Length == 3)
+            {
+                share[0] = share[1] = share[2] = area / 3;
+            }
+            else
+            {
+                // Triângulo quadrático com carga uniforme: nada nos cantos e um terço em cada nó de meio de lado.
+                share[3] = share[4] = share[5] = area / 3;
+            }
+        }
+
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                f[3 * nodes[i] + c] = share[i] * traction[c];
+            }
+        }
+
+        return f;
+    }
+
+    /// <summary>Tensões no centro do elemento a partir dos deslocamentos (3 por nó).</summary>
+    public SolidStress Stress(double[] u)
+    {
+        var center = _count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 };
+        var (b, _) = StrainMatrix(center, false);
+        var strain = new double[6];
+        for (var r = 0; r < 6; r++)
+        {
+            for (var c = 0; c < Size; c++)
+            {
+                strain[r] += b[r, c] * u[c];
+            }
+        }
+
+        var s = new double[6];
+        for (var r = 0; r < 6; r++)
+        {
+            for (var c = 0; c < 6; c++)
+            {
+                s[r] += _d[r, c] * strain[c];
+            }
+        }
+
+        return new SolidStress(_solid.Id, s[0], s[1], s[2], s[3], s[4], s[5]);
+    }
+}

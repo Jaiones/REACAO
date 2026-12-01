@@ -43,6 +43,7 @@ public sealed class AnalysisResult : IResultState
         ShellNodeForces = ShellNodeForces,
         ConnectionJumps = ConnectionJumps,
         ShellResults = ShellResults,
+        SolidResults = SolidResults,
         ShellNodalResults = ShellNodalResults,
     };
 
@@ -50,6 +51,11 @@ public sealed class AnalysisResult : IResultState
         new Dictionary<int, (ShellForces[], double[,])>();
 
     internal IReadOnlyDictionary<int, ShellForces> ShellResults { get; init; } = new Dictionary<int, ShellForces>();
+
+    internal IReadOnlyDictionary<int, SolidStress> SolidResults { get; init; } = new Dictionary<int, SolidStress>();
+
+    /// <summary>Tensões no centro de um sólido (eixos globais).</summary>
+    public SolidStress Solid(int solidId) => SolidResults[solidId];
 
     /// <summary>Forças que os nós exercem sobre cada casca (globais, 6 por nó).</summary>
     internal IReadOnlyDictionary<int, double[]> ShellNodeForces { get; init; } = new Dictionary<int, double[]>();

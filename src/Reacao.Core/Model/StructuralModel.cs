@@ -25,6 +25,7 @@ public sealed class StructuralModel
     private readonly Dictionary<int, Member> _members = new();
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
+    private readonly Dictionary<int, SolidElement> _solids = new();
     private readonly List<RigidDiaphragm> _diaphragms = new();
     private readonly List<EqualConstraint> _equalConstraints = new();
     private readonly List<RigidBodyConstraint> _rigidBodies = new();
@@ -114,6 +115,26 @@ public sealed class StructuralModel
     }
 
     public ShellElement GetShell(int id) => _shells[id];
+
+    public IReadOnlyCollection<SolidElement> Solids => _solids.Values;
+
+    public SolidElement AddSolid(SolidElement solid)
+    {
+        if (_solids.ContainsKey(solid.Id))
+        {
+            throw new ArgumentException($"Já existe um sólido com id {solid.Id}.", nameof(solid));
+        }
+
+        foreach (var n in solid.Nodes)
+        {
+            EnsureNodeBelongs(n);
+        }
+
+        _solids.Add(solid.Id, solid);
+        return solid;
+    }
+
+    public SolidElement GetSolid(int id) => _solids[id];
 
     /// <summary>Acrescenta um diafragma rígido horizontal; o primeiro nó é o de referência.</summary>
     public RigidDiaphragm AddDiaphragm(string name, params Node[] nodes)

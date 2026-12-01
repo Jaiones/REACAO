@@ -308,6 +308,17 @@ Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e i
 | Isolador de pêndulo com atrito, empurrado devagar | Deslocamento | d = (H − μW)·R/W | 0,1% |
 | Isolador sem atrito | Período e amplitude | T = 2π√(R/g); pico 2·F·R/W | 0,5% e 0,1% |
 
+## Elementos sólidos
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Teste da malha (cubo com nó interno fora do lugar), hexaedro, tetraedro de 10 e de 4 nós | Deslocamentos internos e tensões constantes | Exato | Exato (10⁻⁹) |
+| Viga reta de MacNeal e Harder, 6 hexaedros com modos incompatíveis | Alongamento, flecha no plano e fora do plano | 3,0·10⁻⁵; 0,1081; 0,4321 | 2,963·10⁻⁵; 0,1057 (−2,2%); 0,4204 (−2,7%) — o artigo dá 0,981 para o HEXA(8) |
+| Mesma viga, tetraedros de 10 nós (12 células) | Idem | Idem | 2,990·10⁻⁵; 0,1062 (−1,8%); 0,4229 (−2,1%) |
+| Pilar de sólidos com peso próprio e pressão no topo | Reação, encurtamento, tensão vertical, von Mises e principal | p·H/E + γH²/2E; p + γ(H − z) | 10⁻⁹; 10⁻⁴; 10⁻⁶ |
+| Vibração axial de barra de sólidos (massa concentrada) | 1ª frequência e massa total | (π/2H)·√(E/ρ) | 0,2% |
+| Bloco de sólidos com pilar de barra ligado por corpo rígido | Reações e momento de tombamento | Estática | 10⁻⁶ |
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

@@ -86,3 +86,4 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Esforço resultante num corte de cascas e barras (ADR 0010)
 - [x] Restrições gerais: igualdade de graus de liberdade e corpo rígido (ADR 0010)
 - [x] Ligações não lineares (folga, gancho, mola por pontos e p-y, amortecedor, elastoplástica, pêndulo com atrito), estática não linear e histórico no tempo não linear (ADR 0011)
+- [x] Elementos sólidos: hexaedro de 8 nós com modos incompatíveis, tetraedros de 4 e de 10 nós, malha de blocos, cargas de face, massa e tensões (ADR 0011)
