@@ -118,3 +118,15 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Item 3 e pontos abertos dos itens 9, 18 e 20 (ADR 0012, decisões 41 a 49): cascas em camadas com história, triângulos, modelo misto, amolecimento à tração e cortante transversal limitado (punção); sólidos plásticos e cascas em camadas junto com ligações; Drucker–Prager com encruamento e amolecimento; barras com fibras divididas pela análise; retirada gradual e fluência nas etapas com grandes deslocamentos
 - [x] Rodada dos práticos e dos médios 7, 8 e 13 (ADR 0012, decisões 50 a 59): amolecimento regularizado; retração em cascas e sólidos; deslocamentos ao longo da barra (com fluência); barras divididas com cargas no vão, estações e base distribuída; trecho rígido com giro finito; peso próprio e nós novos nas etapas; armadura em direção global e triângulos fissurados; tangente completa do isolador; fluência com fissuração nas fibras; punção pela NBR 6118
 - [x] Hexaedro com modos incompatíveis em grandes deslocamentos; pressão em face de sólido; atrito do isolador variável com a velocidade; degradação de rigidez e carregamento cíclico estático nas ligações (ADR 0012, decisões 26 a 29)
+- [x] Catálogo de seções e materiais (`Reacao.Catalogs`): seções paramétricas, 5.258 perfis cadastrados só por formato e cotas (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense e as séries das NBR 6355, 15980, 5884 e 15279), aços e concretos, ponte para o núcleo; biblioteca em três níveis, fabricação, formato e série (ADR 0013 e 0014, `docs/catalogos.md`)
+
+### Catálogo — pendências para as próximas versões
+
+- [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
+- [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
+- [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
+- [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
+- [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
+- [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
+- [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
+- [ ] Tela de cadastro de perfil do usuário (v0.2)

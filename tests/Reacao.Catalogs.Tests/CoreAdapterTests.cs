@@ -1,0 +1,93 @@
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Sections;
+using Reacao.Core.Model;
+using Reacao.Solver;
+using static Reacao.Catalogs.Tests.Check;
+
+namespace Reacao.Catalogs.Tests;
+
+/// <summary>Ponte do catálogo para o modelo do núcleo e uso no solver. Unidades: kN e m.</summary>
+public class CoreAdapterTests
+{
+    [Fact]
+    public void Perfil_de_catalogo_vira_secao_do_nucleo()
+    {
+        var profile = ProfileCatalogs.Gerdau.Find("W 310 x 38,7");
+
+        var strong = profile.ToCoreSection();
+        var weak = profile.ToCoreSection(BendingAxis.Y);
+
+        // Área e inércias calculadas pelas cotas; os números são os da tabela da Gerdau, para conferir.
+        Assert.Equal("W 310 x 38,7", strong.Name);
+        Near(49.7e-4, strong.Area, relative: 3e-3);
+        Near(8581e-8, strong.InertiaY, relative: 1e-3);
+        Near(727e-8, strong.InertiaZ, relative: 6e-3);
+        Near(profile.Properties.Ix, strong.InertiaY);
+        Near(profile.Properties.Iy, strong.InertiaZ);
+        Near(profile.Properties.J, strong.TorsionConstant);
+        Near(profile.Properties.Cw ?? 0.0, strong.WarpingConstant);
+
+        // Perfil deitado: as inércias trocam de eixo.
+        Near(profile.Properties.Iy, weak.InertiaY);
+        Near(profile.Properties.Ix, weak.InertiaZ);
+    }
+
+    [Fact]
+    public void Secao_parametrica_e_materiais_viram_tipos_do_nucleo()
+    {
+        var section = new RectangleSection(0.2, 0.5, "V 20x50").ToCoreSection();
+        var concrete = Concrete.FromFck(30).ToCoreMaterial();
+        var steel = SteelGrades.A572Grade50.ToCoreMaterial();
+
+        Assert.Equal("V 20x50", section.Name);
+        Near(0.1, section.Area);
+        Near(0.2 * 0.125 / 12, section.InertiaY);
+        Near(0.5 * 0.008 / 12, section.InertiaZ);
+        Assert.Equal("C30", concrete.Name);
+        Near(0.875 * 5600 * Math.Sqrt(30) * 1000, concrete.ElasticModulus); // Ecs
+        Near(25, concrete.UnitWeight);
+        Near(concrete.ElasticModulus / 2.4, concrete.ShearModulus);
+        Near(25 / 9.80665, concrete.MassDensity);
+        Near(200e6, steel.ElasticModulus);
+        Near(7850 * 9.80665 / 1000, steel.UnitWeight);
+        Near(77e6, steel.ShearModulus);
+        Near(1.2e-5, steel.ThermalExpansion);
+        Near(7.85, steel.MassDensity);
+    }
+
+    [Fact]
+    public void Viga_biapoiada_de_perfil_W_no_solver_3D()
+    {
+        // Gere, cap. 9: flecha no meio do vão 5wL⁴/(384EI). Carga vertical (−Z) flete em torno do y local
+        // e usa Ix do perfil em pé; carga lateral (Y) flete em torno do z local e usa Iy do perfil.
+        const double w = 10, l = 6;
+        var profile = ProfileCatalogs.Gerdau.Find("W 310 x 38,7");
+        var section = profile.ToCoreSection();
+        var material = SteelGrades.A572Grade50.ToCoreMaterial();
+        var eiStrong = 200e6 * profile.Properties.Ix;
+        var eiWeak = 200e6 * profile.Properties.Iy;
+
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var mid = model.AddNode(2, l / 2, 0, 0);
+        var b = model.AddNode(3, l, 0, 0);
+        var m1 = model.AddMember(new Member(1, a, mid, section, material));
+        var m2 = model.AddMember(new Member(2, mid, b, section, material));
+        // Rótula com torção impedida num lado; no outro, só Y, Z e torção impedidos.
+        model.AddSupport(new Support(a, new[] { true, true, true, true, false, false }));
+        model.AddSupport(new Support(b, new[] { false, true, true, true, false, false }));
+        var lc = model.AddLoadCase(new LoadCase("q")
+            .Add(new MemberUniformLoad(m1, LoadDirection.GlobalZ, -w))
+            .Add(new MemberUniformLoad(m2, LoadDirection.GlobalZ, -w))
+            .Add(new MemberUniformLoad(m1, LoadDirection.GlobalY, w))
+            .Add(new MemberUniformLoad(m2, LoadDirection.GlobalY, w)));
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+
+        Near(-5 * w * Math.Pow(l, 4) / (384 * eiStrong), r.Displacement(2).Uz, relative: 1e-9);
+        Near(5 * w * Math.Pow(l, 4) / (384 * eiWeak), r.Displacement(2).Uy, relative: 1e-9);
+        Near(w * l / 2, r.Reaction(1).Fz);
+        Assert.True(r.Equilibrium.IsSatisfied());
+    }
+}

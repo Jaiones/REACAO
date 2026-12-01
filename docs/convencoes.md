@@ -75,6 +75,13 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Temperatura variando ao longo do eixo: valor na extremidade inicial e, opcionalmente, outro na final, com variação linear.
 - Variação de comprimento imposta: positiva = a barra livre ficaria mais longa.
 
+## Eixos da seção transversal (catálogo)
+
+- x horizontal e y vertical, passando pelo centroide, como nos catálogos de perfis: num perfil I em pé, X-X é o eixo de maior inércia.
+- No modelo plano, a barra flete em torno do eixo x da seção por padrão; para deitar o perfil, converta com `BendingAxis.Y`.
+- Ângulo dos eixos principais medido do eixo x, positivo no sentido anti-horário.
+- Seções paramétricas saem na unidade das dimensões informadas. Os perfis de catálogo guardam as cotas em milímetros e calculam as propriedades em metros.
+
 ## Esforços de extremidade (convenção do método da rigidez)
 
 Forças e momentos positivos no sentido dos eixos locais (mão direita), atuando **sobre a barra**. Ordem: Fx, Fy, Fz, Mx, My, Mz na extremidade inicial e depois na final. Com trecho rígido, são os esforços no fim do trecho rígido, não no nó.

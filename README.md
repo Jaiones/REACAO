@@ -27,6 +27,7 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
 - Validado contra cerca de 300 casos publicados: AFNOR, manuais de verificação do SAP2000 e do Advance Design (GRAITEC), livros de McKenzie, Martha, Hibbeler, Farshad, Pfeil, Logan e Cook e problemas conferidos no Ftool (lista em [docs/benchmarks.md](docs/benchmarks.md)).
+- Catálogo de seções e materiais: seções paramétricas (cheias, tubos, laminadas e formadas a frio), 5.258 perfis (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense e séries das NBR 6355, 15980, 5884 e 15279) cadastrados só por formato e cotas, com todas as propriedades calculadas; aços estruturais e concretos C20 a C90.
 
 O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md). As limitações conhecidas e as pendências, classificadas em práticas, médias e pesadas, estão em [docs/limitacoes.md](docs/limitacoes.md).
 
@@ -35,6 +36,7 @@ O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md). As
 ```
 src/Reacao.Core      Modelo estrutural e verificação do modelo
 src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de barras, modelo único 3D)
+src/Reacao.Catalogs  Seções paramétricas, perfis de catálogo e materiais
 tests/               Testes automáticos e benchmarks de livros
 docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limitações
 ```
@@ -69,7 +71,7 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
-**Status:** v0.1 (Core) under construction: single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check.
+**Status:** v0.1 (Core) under construction: single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes; 5,258 profiles (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense and the NBR 6355, 15980, 5884 and 15279 series) stored as shape and dimensions only, with every property computed; structural steels and C20–C90 concretes).
 
 **Known limitations:** see [docs/limitacoes.md](docs/limitacoes.md) (in Portuguese).
 

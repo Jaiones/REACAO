@@ -24,6 +24,7 @@ Software aberto de análise estrutural, inspirado no Autodesk React Structures. 
 - Benchmarks e fontes: `docs/benchmarks.md`.
 - Limitações e pendências (práticas, médias e pesadas): `docs/limitacoes.md`.
 - Bibliografia e capítulos por módulo: `docs/referencias.md`.
+- Catálogos de perfis (formato dos arquivos e como cadastrar): `docs/catalogos.md`.
 - Mapa mental completo (203 itens com caixas de marcar) e pesquisa de referência: dossiê "Reação — Dossiê de Referência" no Claude (link em `docs/referencias.md`).
 
 ## Regras de trabalho
