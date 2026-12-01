@@ -147,23 +147,9 @@ public static class LargeDisplacementAnalysis
         StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null, IReadOnlyList<CableElement>? cables = null)
     {
         options ??= new ArcLengthOptions();
-        if (loadCase.SupportDisplacements.Any(sd => sd.Values.Any(v => v != 0)))
-        {
-            throw new NotSupportedException("O controle por comprimento de arco não aceita deslocamentos impostos.");
-        }
-
-        if (loadCase.TemperatureLoads.Count + loadCase.Elongations.Count > 0)
-        {
-            throw new NotSupportedException(
-                "O controle por comprimento de arco não aceita variação de temperatura nem alongamento imposto (use a análise por passos de carga).");
-        }
-
-        var problem = new Problem(model, loadCase, cables);
-        var q = problem.ReferenceLoad();
-        if (q.All(x => x == 0))
-        {
-            throw new ArgumentException("O caso de carga não tem forças nos graus de liberdade livres.", nameof(loadCase));
-        }
+        // Temperatura, alongamento imposto e deslocamento imposto crescem com o fator de carga, como as forças: a
+        // direção de carga do método passa a ser q − ∂f/∂λ, refeita a cada montagem.
+        var problem = new Problem(model, loadCase, cables) { LoadFactor = 0 };
 
         var results = new List<LargeDisplacementStep>();
         var lambda = 0.0;
@@ -181,7 +167,7 @@ public static class LargeDisplacementAnalysis
             try
             {
                 // Com corpo rígido ou diafragma a carga reduzida depende da posição: é refeita a cada montagem.
-                tangent = problem.Solve(k, problem.ReferenceLoad());
+                tangent = problem.Solve(k, problem.ReferenceLoad(k));
             }
             catch (InvalidOperationException)
             {
@@ -189,6 +175,11 @@ public static class LargeDisplacementAnalysis
             }
 
             var tangentNorm = Math.Sqrt(Dot(tangent, tangent));
+            if (tangentNorm == 0)
+            {
+                throw new ArgumentException("O caso de carga não move nenhum grau de liberdade livre.", nameof(loadCase));
+            }
+
             if (step == 1 && arc == 0)
             {
                 arc = options.InitialLoadFactor * tangentNorm;
@@ -204,6 +195,7 @@ public static class LargeDisplacementAnalysis
             var total = tangent.Select(x => deltaLambda * x).ToArray();
             problem.Apply(total);
             lambda += deltaLambda;
+            problem.SetFactor(lambda, startLambda);
 
             var converged = false;
             var iterations = 0;
@@ -224,7 +216,7 @@ public static class LargeDisplacementAnalysis
                 try
                 {
                     byResidual = problem.Solve(k, residual);
-                    byLoad = problem.Solve(k, problem.ReferenceLoad());
+                    byLoad = problem.Solve(k, problem.ReferenceLoad(k));
                 }
                 catch (InvalidOperationException)
                 {
@@ -255,6 +247,7 @@ public static class LargeDisplacementAnalysis
                 }
 
                 problem.Apply(increment);
+                problem.SetFactor(lambda + change, lambda);
                 lambda += change;
             }
 
@@ -263,6 +256,7 @@ public static class LargeDisplacementAnalysis
                 // Passo recusado: volta ao estado anterior e tenta com metade do arco.
                 problem.Restore(saved);
                 lambda = startLambda;
+                problem.LoadFactor = lambda;
                 arc /= 2;
                 step--;
                 if (++cuts > 30)
@@ -514,11 +508,22 @@ public static class LargeDisplacementAnalysis
                 natural[e.Member.Id] = natural.GetValueOrDefault(e.Member.Id) + e.Value;
             }
 
+            // Gradiente de temperatura na seção: curvatura natural α·ΔT' em cada plano de flexão.
+            var curvature = new Dictionary<int, (double Y, double Z)>();
+            foreach (var t in loadCase.TemperatureLoads.Where(t => t.GradientY != 0 || t.GradientZ != 0))
+            {
+                var (y, z) = curvature.GetValueOrDefault(t.Member.Id);
+                var alpha = t.Member.Material.ThermalExpansion;
+                curvature[t.Member.Id] = (y + alpha * t.GradientY, z + alpha * t.GradientZ);
+            }
+
             _elements = model.Members
                 .Select(m => new Element(m, Dof * _index[m.Start.Id], Dof * _index[m.End.Id], _index[m.Start.Id], _index[m.End.Id], _plane)
                 {
                     Cable = cableOf.GetValueOrDefault(m.Id),
                     NaturalElongation = natural.GetValueOrDefault(m.Id),
+                    NaturalCurvatureY = curvature.GetValueOrDefault(m.Id).Y,
+                    NaturalCurvatureZ = curvature.GetValueOrDefault(m.Id).Z,
                 })
                 .ToList();
 
@@ -629,6 +634,54 @@ public static class LargeDisplacementAnalysis
 
         /// <summary>Carga de referência nos graus de liberdade livres.</summary>
         public double[] ReferenceLoad() => Reduce(_external);
+
+        /// <summary>Fator de carga novo: deformações impostas das barras e deslocamentos impostos dos apoios.</summary>
+        public void SetFactor(double lambda, double previousLambda)
+        {
+            LoadFactor = lambda;
+            Impose(lambda, previousLambda);
+        }
+
+        /// <summary>
+        /// Direção de carga do comprimento de arco: q − ∂f/∂λ, com f as forças internas. O deslocamento imposto entra
+        /// por K·u_imposto e a deformação imposta das barras (temperatura, alongamento) pela diferença das forças
+        /// internas entre dois fatores de carga, que é exata porque elas são lineares no fator.
+        /// </summary>
+        public double[] ReferenceLoad(SparseMatrix k)
+        {
+            var full = (double[])_external.Clone();
+            if (_imposed.Any(x => x != 0))
+            {
+                foreach (var d in _free)
+                {
+                    foreach (var (column, value) in k.Row(d))
+                    {
+                        if (_supported[column] && _imposed[column] != 0)
+                        {
+                            full[d] -= value * _imposed[column];
+                        }
+                    }
+                }
+            }
+
+            foreach (var e in _elements.Where(e => e.HasImposedDeformation))
+            {
+                var scratch = new SparseMatrix(_n);
+                var now = new double[_n];
+                var next = new double[_n];
+                e.Assemble(_u, _rotations, scratch, now);
+                e.LoadFactor += 1;
+                e.Assemble(_u, _rotations, scratch, next);
+                e.LoadFactor -= 1;
+                e.Assemble(_u, _rotations, scratch, new double[_n]);
+                foreach (var d in e.Dofs)
+                {
+                    full[d] -= next[d] - now[d];
+                }
+            }
+
+            return Reduce(full);
+        }
 
         /// <summary>Fator de carga do passo (para as deformações impostas das barras).</summary>
         public double LoadFactor
@@ -1030,6 +1083,7 @@ public static class LargeDisplacementAnalysis
                 }
 
                 ConstraintGeometric((i, j, value) => kq[i, j] += value);
+                StabilizeFreeRotations((i, j) => kq[i, j], (i, j, value) => kq[i, j] += value);
                 return DenseLu.Solve(kq, rhs);
             }
 
@@ -1054,7 +1108,133 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
+            StabilizeFreeRotations((i, j) => symmetric[i, j], (i, j, value) => symmetric[i, j] += value);
             return ComplexSkyline.Solve(symmetric, null, rhs).Select(x => x.Real).ToArray();
+        }
+
+        /// <summary>
+        /// Giro de nó sem rigidez nenhuma (nó em que todas as barras chegam rotuladas): a direção de giro livre
+        /// recebe uma rigidez fictícia, que não altera o resultado porque nenhum esforço chega a ela.
+        /// </summary>
+        private void StabilizeFreeRotations(Func<int, int, double> get, Action<int, int, double> add)
+        {
+            var inclined = _inclined.Select(n => n.Offset).ToHashSet();
+            for (var node = 0; node < _nodes.Count; node++)
+            {
+                var a = Dof * node;
+                if (inclined.Contains(a))
+                {
+                    continue;
+                }
+
+                var q = new[] { _unknown[a + 3], _unknown[a + 4], _unknown[a + 5] };
+                if (q.All(x => x < 0))
+                {
+                    continue;
+                }
+
+                // Bloco 3 × 3 das rotações (parte simétrica); os giros que não são incógnita ficam desacoplados.
+                var block = new double[3, 3];
+                var largest = 0.0;
+                for (var i = 0; i < 3; i++)
+                {
+                    for (var j = 0; j < 3; j++)
+                    {
+                        if (q[i] >= 0 && q[j] >= 0)
+                        {
+                            block[i, j] = 0.5 * (get(q[i], q[j]) + get(q[j], q[i]));
+                            largest = Math.Max(largest, Math.Abs(block[i, j]));
+                        }
+                    }
+                }
+
+                if (largest == 0)
+                {
+                    foreach (var x in q.Where(x => x >= 0))
+                    {
+                        add(x, x, 1.0);
+                    }
+
+                    continue;
+                }
+
+                for (var i = 0; i < 3; i++)
+                {
+                    if (q[i] < 0)
+                    {
+                        block[i, i] = largest;
+                    }
+                }
+
+                var (values, vectors) = JacobiEigen(block);
+                for (var m = 0; m < 3; m++)
+                {
+                    if (Math.Abs(values[m]) > 1e-12 * largest)
+                    {
+                        continue;
+                    }
+
+                    for (var i = 0; i < 3; i++)
+                    {
+                        for (var j = 0; j < 3; j++)
+                        {
+                            if (q[i] >= 0 && q[j] >= 0)
+                            {
+                                add(q[i], q[j], largest * vectors[i, m] * vectors[j, m]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>Autovalores e autovetores (colunas) de uma matriz simétrica 3 × 3, por rotações de Jacobi.</summary>
+        private static (double[] Values, double[,] Vectors) JacobiEigen(double[,] matrix)
+        {
+            var a = (double[,])matrix.Clone();
+            var v = new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+            for (var sweep = 0; sweep < 50; sweep++)
+            {
+                var off = Math.Abs(a[0, 1]) + Math.Abs(a[0, 2]) + Math.Abs(a[1, 2]);
+                if (off < 1e-300)
+                {
+                    break;
+                }
+
+                foreach (var (p, r) in new[] { (0, 1), (0, 2), (1, 2) })
+                {
+                    if (a[p, r] == 0)
+                    {
+                        continue;
+                    }
+
+                    var theta = (a[r, r] - a[p, p]) / (2 * a[p, r]);
+                    var t = Math.Sign(theta == 0 ? 1 : theta) / (Math.Abs(theta) + Math.Sqrt(theta * theta + 1));
+                    var c = 1 / Math.Sqrt(t * t + 1);
+                    var sn = t * c;
+                    for (var k = 0; k < 3; k++)
+                    {
+                        var akp = a[k, p];
+                        var akr = a[k, r];
+                        a[k, p] = c * akp - sn * akr;
+                        a[k, r] = sn * akp + c * akr;
+                    }
+
+                    for (var k = 0; k < 3; k++)
+                    {
+                        var apk = a[p, k];
+                        var ark = a[r, k];
+                        a[p, k] = c * apk - sn * ark;
+                        a[r, k] = sn * apk + c * ark;
+                        var vkp = v[k, p];
+                        var vkr = v[k, r];
+                        v[k, p] = c * vkp - sn * vkr;
+                        v[k, r] = sn * vkp + c * vkr;
+                    }
+                }
+            }
+
+            return (new[] { a[0, 0], a[1, 1], a[2, 2] }, v);
         }
 
         /// <summary>Soma um incremento aos deslocamentos livres; as rotações são compostas (giro em eixos fixos).</summary>
@@ -1191,12 +1371,6 @@ public static class LargeDisplacementAnalysis
 
     private static void CheckScope(StructuralModel model, LoadCase loadCase)
     {
-        if (loadCase.TemperatureLoads.Any(t => t.GradientY != 0 || t.GradientZ != 0))
-        {
-            throw new NotSupportedException(
-                "A análise de grandes deslocamentos aceita variação uniforme de temperatura nas barras, mas não gradiente na seção.");
-        }
-
         if (loadCase.ShellTemperatures.Count + loadCase.SolidFaceLoads.Count > 0 || model.Solids.Count > 0
             || model.Shells.Any(sh => sh.FoundationModulus > 0))
         {
@@ -1211,13 +1385,12 @@ public static class LargeDisplacementAnalysis
                 continue;
             }
 
-            var simple = m.ConnectionAtStart == EndConnection.Rigid && m.ConnectionAtEnd == EndConnection.Rigid
-                && m.SectionAtEnd is null && m.Foundation is not { IsActive: true }
-                && m.OffsetAtStart == Vector3.Zero && m.OffsetAtEnd == Vector3.Zero && m.AxialLimit == AxialLimit.None;
-            if (!simple)
+            static bool NoSlide(EndConnection c) => double.IsPositiveInfinity(c.Fy) && double.IsPositiveInfinity(c.Fz);
+            if (m.SectionAtEnd is not null || m.OffsetAtStart != Vector3.Zero || m.OffsetAtEnd != Vector3.Zero
+                || !NoSlide(m.ConnectionAtStart) || !NoSlide(m.ConnectionAtEnd))
             {
                 throw new NotSupportedException(
-                    $"Barra {m.Id}: a análise de grandes deslocamentos aceita treliças e barras de pórtico prismáticas, com ligações rígidas, sem trechos rígidos e sem base elástica.");
+                    $"Barra {m.Id}: a análise de grandes deslocamentos aceita barras prismáticas sem trechos rígidos (use um nó a mais e um corpo rígido) e sem liberação de cortante nas extremidades.");
             }
         }
     }
@@ -1250,13 +1423,78 @@ public static class LargeDisplacementAnalysis
             _nodeB = nodeB;
             _plane = plane;
             _axes0 = member.LocalAxes();
-            _gj = member.Material.ShearModulus * member.Section.TorsionConstant;
-            _eiz = member.Material.ElasticModulus * member.Section.InertiaZ;
             _l0 = member.Length;
-            _ea = member.Material.ElasticModulus * member.Section.Area;
-            _ei = member.Material.ElasticModulus * member.Section.InertiaY;
+            var factors = member.Modifiers ?? new StiffnessModifiers();
+            var (start, end) = (member.ConnectionAtStart, member.ConnectionAtEnd);
+            if (member.Behavior == MemberBehavior.Truss)
+            {
+                // Treliça: só o esforço normal; as liberações de momento não se aplicam.
+                (start, end) = (EndConnection.Rigid, EndConnection.Rigid);
+            }
+
+            // Molas das ligações em série com a barra: axial e torção direto; flexão pela condensação de cada ponta.
+            static double Series(double bar, double first, double second)
+            {
+                if (first <= 0 || second <= 0)
+                {
+                    return 0;
+                }
+
+                return 1 / (1 / bar + (double.IsPositiveInfinity(first) ? 0 : 1 / first) + (double.IsPositiveInfinity(second) ? 0 : 1 / second));
+            }
+
+            static double[,] Bending(double ei, double length, double first, double second)
+            {
+                double[,] k = { { 4 * ei / length, 2 * ei / length }, { 2 * ei / length, 4 * ei / length } };
+                foreach (var (index, spring) in new[] { (0, first), (1, second) })
+                {
+                    if (double.IsPositiveInfinity(spring))
+                    {
+                        continue;
+                    }
+
+                    // Mola c em série no grau de liberdade i: K' = K − K·eᵢ·eᵢᵀ·K/(c + Kᵢᵢ).
+                    var column = new[] { k[0, index], k[1, index] };
+                    var pivot = Math.Max(spring, 0) + k[index, index];
+                    for (var i = 0; i < 2; i++)
+                    {
+                        for (var j = 0; j < 2; j++)
+                        {
+                            k[i, j] -= column[i] * column[j] / pivot;
+                        }
+                    }
+                }
+
+                return k;
+            }
+
+            _ea = _l0 * Series(factors.Axial * member.Material.ElasticModulus * member.Section.Area / _l0, start.Fx, end.Fx);
+            _gj = _l0 * Series(Math.Max(factors.Torsion * member.Material.ShearModulus * member.Section.TorsionConstant, double.Epsilon) / _l0, start.Mx, end.Mx);
+            _ei = factors.BendingY * member.Material.ElasticModulus * member.Section.InertiaY;
+            _eiz = factors.BendingZ * member.Material.ElasticModulus * member.Section.InertiaZ;
+            _kby = Bending(_ei, _l0, start.My, end.My);
+            _kbz = Bending(_eiz, _l0, start.Mz, end.Mz);
             _beta0 = Math.Atan2(member.End.Z - member.Start.Z, member.End.X - member.Start.X);
+            // Sentido do z local em relação à normal à barra no plano XZ (giro de X para Z).
+            _planeSign = Math.Sign(-Math.Sin(_beta0) * _axes0[2, 0] + Math.Cos(_beta0) * _axes0[2, 2]);
+            if (_planeSign == 0)
+            {
+                _planeSign = 1;
+            }
         }
+
+        private readonly double[,] _kby;
+        private readonly double[,] _kbz;
+        private readonly double _planeSign;
+
+        /// <summary>Curvatura natural com fator de carga 1 (gradiente de temperatura): α·ΔT' ao longo de y e de z locais.</summary>
+        public double NaturalCurvatureY { get; init; }
+
+        public double NaturalCurvatureZ { get; init; }
+
+        public bool HasImposedDeformation => NaturalElongation != 0 || NaturalCurvatureY != 0 || NaturalCurvatureZ != 0;
+
+        public IEnumerable<int> Dofs => Enumerable.Range(_a, 6).Concat(Enumerable.Range(_b, 6));
 
         public Member Member { get; }
 
@@ -1276,6 +1514,25 @@ public static class LargeDisplacementAnalysis
 
         public void Assemble(double[] u, double[][,] rotations, SparseMatrix k, double[] f)
         {
+            Foundation(u, k, f);
+            if (Cable is null && Member.AxialLimit != AxialLimit.None && IsSlack(u))
+            {
+                // Barra de um só sentido com o esforço proibido: fora da estrutura neste estado. Fica uma rigidez
+                // desprezível para um nó preso só por ela não virar mecanismo.
+                Forces = new LargeDisplacementMember(0, 0, 0);
+                _alphaTrial = _alpha;
+                var tiny = 1e-10 * _ea / _l0;
+                for (var c = 0; c < 3; c++)
+                {
+                    k[_a + c, _a + c] += tiny;
+                    k[_b + c, _b + c] += tiny;
+                    k[_a + c, _b + c] -= tiny;
+                    k[_b + c, _a + c] -= tiny;
+                }
+
+                return;
+            }
+
             if (Cable is not null)
             {
                 Catenary(u, k, f);
@@ -1295,6 +1552,54 @@ public static class LargeDisplacementAnalysis
         }
 
         public CableElement? Cable { get; init; }
+
+        private bool IsSlack(double[] u)
+        {
+            double dx = Member.End.X - Member.Start.X + u[_b] - u[_a];
+            double dy = Member.End.Y - Member.Start.Y + u[_b + 1] - u[_a + 1];
+            double dz = Member.End.Z - Member.Start.Z + u[_b + 2] - u[_a + 2];
+            var l = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            var stretch = (l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation;
+            return Member.AxialLimit == AxialLimit.TensionOnly ? stretch < 0 : stretch > 0;
+        }
+
+        /// <summary>
+        /// Base elástica de Winkler em grandes deslocamentos: molas presas ao terreno, concentradas nos dois nós da
+        /// barra (comprimento de influência de cada um), nas direções dos eixos locais iniciais. A base de um só
+        /// lado só reage no nó que se desloca contra ela. Converge com a divisão da barra.
+        /// </summary>
+        private void Foundation(double[] u, SparseMatrix k, double[] f)
+        {
+            if (Member.Foundation is not { IsActive: true } foundation)
+            {
+                return;
+            }
+
+            var k0 = foundation.At(0);
+            var k1 = foundation.At(1);
+            foreach (var (offset, first, second) in new[] { (_a, 2.0, 1.0), (_b, 1.0, 2.0) })
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    var stiffness = _l0 / 6 * (first * k0[c] + second * k1[c]);
+                    var local = _axes0[c, 0] * u[offset] + _axes0[c, 1] * u[offset + 1] + _axes0[c, 2] * u[offset + 2];
+                    if (c == 2 && ((foundation.Contact == FoundationContact.BelowOnly && local > 0)
+                        || (foundation.Contact == FoundationContact.AboveOnly && local < 0)))
+                    {
+                        continue;
+                    }
+
+                    for (var i = 0; i < 3; i++)
+                    {
+                        f[offset + i] += stiffness * _axes0[c, i] * local;
+                        for (var j = 0; j < 3; j++)
+                        {
+                            k[offset + i, offset + j] += stiffness * _axes0[c, i] * _axes0[c, j];
+                        }
+                    }
+                }
+            }
+        }
 
         /// <summary>Aumento do comprimento natural da barra com fator de carga 1 (temperatura uniforme, alongamento imposto).</summary>
         public double NaturalElongation { get; init; }
@@ -1590,15 +1895,20 @@ public static class LargeDisplacementAnalysis
             var q = LocalDeformations(position, r1, r2);
             var axial = _ea * (q[0] - LoadFactor * NaturalElongation) / _l0;
             var torque = _gj / _l0 * (q[4] - q[1]);
+            // Rotações naturais da barra curvada pelo gradiente: face +z mais quente arqueia para +z (giro −y no
+            // início); face +y mais quente arqueia para +y (giro +z no início).
+            var ny = -LoadFactor * NaturalCurvatureZ * _l0 / 2;
+            var nz = LoadFactor * NaturalCurvatureY * _l0 / 2;
+            double y1 = q[2] - ny, y2 = q[5] + ny, z1 = q[3] - nz, z2 = q[6] + nz;
             local = new[]
             {
                 axial,
                 -torque,
-                _ei / _l0 * (4 * q[2] + 2 * q[5]),
-                _eiz / _l0 * (4 * q[3] + 2 * q[6]),
+                _kby[0, 0] * y1 + _kby[0, 1] * y2,
+                _kbz[0, 0] * z1 + _kbz[0, 1] * z2,
                 torque,
-                _ei / _l0 * (2 * q[2] + 4 * q[5]),
-                _eiz / _l0 * (2 * q[3] + 4 * q[6]),
+                _kby[1, 0] * y1 + _kby[1, 1] * y2,
+                _kbz[1, 0] * z1 + _kbz[1, 1] * z2,
             };
 
             var force = new double[12];
@@ -1679,11 +1989,13 @@ public static class LargeDisplacementAnalysis
             _alphaTrial = alpha;
 
             var stretch = (l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation;
-            var t1 = -u[_a + 4] - alpha;
-            var t2 = -u[_b + 4] - alpha;
+            // Gradiente com a face +z mais quente: a barra arqueia para +z (rotação natural positiva no início).
+            var natural = _planeSign * LoadFactor * NaturalCurvatureZ * _l0 / 2;
+            var t1 = -u[_a + 4] - alpha - natural;
+            var t2 = -u[_b + 4] - alpha + natural;
             var axial = _ea * stretch / _l0;
-            var m1 = _ei / _l0 * (4 * t1 + 2 * t2);
-            var m2 = _ei / _l0 * (2 * t1 + 4 * t2);
+            var m1 = _kby[0, 0] * t1 + _kby[0, 1] * t2;
+            var m2 = _kby[1, 0] * t1 + _kby[1, 1] * t2;
             // Momento fletor (convenção de My) nas duas extremidades, a partir dos momentos de extremidade em θ.
             Forces = new LargeDisplacementMember(axial, m1, -m2);
 
@@ -1702,8 +2014,8 @@ public static class LargeDisplacementAnalysis
             double[,] kl =
             {
                 { _ea / _l0, 0, 0 },
-                { 0, 4 * _ei / _l0, 2 * _ei / _l0 },
-                { 0, 2 * _ei / _l0, 4 * _ei / _l0 },
+                { 0, _kby[0, 0], _kby[0, 1] },
+                { 0, _kby[1, 0], _kby[1, 1] },
             };
             double[] q = { axial, m1, m2 };
             for (var i = 0; i < 6; i++)

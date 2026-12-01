@@ -895,4 +895,220 @@ public class NonlinearTests
         Near(-strong, inclined.Reactions[1].Fx, relative: 1e-8);
         Near(p + w * length, inclined.Reactions[1].Fz, relative: 1e-8);
     }
+
+    /// <summary>
+    /// Grandes deslocamentos com ligação semirrígida, rótula e gradiente de temperatura: com ações pequenas o
+    /// resultado tem de ser o da análise linear (pórtico plano e espacial). Com ação grande, barra muito rígida
+    /// presa por ligação de rigidez c e força P de direção fixa na ponta: c·θ = P·L·cos θ (barra rígida com mola
+    /// de rotação; Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 2).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_ligacao_semirrigida_rotula_e_gradiente()
+    {
+        var material = new Material("aço", E, 0, G, 1.2e-5);
+
+        // Pórtico plano: pilar, viga com ligação semirrígida no pilar e rótula na outra ponta.
+        var plane = StructuralModel.Plane();
+        var p1 = plane.AddPlaneNode(1, 0, 0);
+        var p2 = plane.AddPlaneNode(2, 0, 3);
+        var p3 = plane.AddPlaneNode(3, 4, 3);
+        var p4 = plane.AddPlaneNode(4, 4, 0);
+        plane.AddMember(new Member(1, p1, p2, PlaneSection, material));
+        var beam = plane.AddMember(new Member(2, p2, p3, PlaneSection, material)
+        {
+            ConnectionAtStart = new EndConnection(My: 3000), ConnectionAtEnd = EndConnection.Pinned,
+        });
+        plane.AddMember(new Member(3, p4, p3, PlaneSection, material));
+        plane.AddSupport(Support.Fixed(p1));
+        plane.AddSupport(Support.Fixed(p4));
+        var small = new LoadCase("pequeno")
+            .Add(new NodalLoad(p2, Fx: 1e-3))
+            .Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -2e-3))
+            .Add(new MemberTemperatureLoad(beam, 0, GradientZ: 1e-3))
+            .Add(new MemberTemperatureLoad(plane.Members.First(), 1e-3, GradientZ: -2e-3));
+        var linear = LinearStaticAnalysis.Run(plane, small);
+        var large = LargeDisplacementAnalysis.Run(plane, small, steps: 1)[^1];
+        foreach (var id in new[] { 2, 3 })
+        {
+            Near(linear.Displacement(id).Ux, large.Displacements[id].Ux, relative: 1e-5);
+            Near(linear.Displacement(id).Uz, large.Displacements[id].Uz, relative: 1e-5);
+            Near(linear.Displacement(id).Ry, large.Displacements[id].Ry, relative: 1e-5);
+        }
+
+        Near(linear.Reaction(1).My, large.Reactions[1].My, relative: 1e-5);
+
+        // Pórtico espacial: mesma conferência, com gradiente nos dois eixos e ligação semirrígida nos dois planos.
+        var space = new StructuralModel();
+        var s1 = space.AddNode(1, 0, 0, 0);
+        var s2 = space.AddNode(2, 0, 0, 3);
+        var s3 = space.AddNode(3, 4, 0, 3);
+        var s4 = space.AddNode(4, 4, 2, 3);
+        space.AddMember(new Member(1, s1, s2, SpaceSection, material));
+        var girder = space.AddMember(new Member(2, s2, s3, SpaceSection, material)
+        {
+            ConnectionAtStart = new EndConnection(My: 2000, Mz: 900), ConnectionAtEnd = new EndConnection(Mx: 500),
+        });
+        var arm = space.AddMember(new Member(3, s3, s4, SpaceSection, material) { ConnectionAtEnd = EndConnection.Pinned });
+        space.AddSupport(Support.Fixed(s1));
+        space.AddSupport(Support.Pinned(s4));
+        var smallSpace = new LoadCase("pequeno")
+            .Add(new NodalLoad(s3, Fy: 1e-3, Fz: -2e-3))
+            .Add(new MemberTemperatureLoad(girder, 0, GradientY: 1.5e-3, GradientZ: -1e-3))
+            .Add(new MemberTemperatureLoad(arm, 5e-4, GradientY: -1e-3, GradientZ: 2e-3));
+        var linearSpace = LinearStaticAnalysis.Run(space, smallSpace);
+        var largeSpace = LargeDisplacementAnalysis.Run(space, smallSpace, steps: 1)[^1];
+        foreach (var id in new[] { 2, 3 })
+        {
+            var a = linearSpace.Displacement(id);
+            var b = largeSpace.Displacements[id];
+            var scale = new[] { a.Ux, a.Uy, a.Uz }.Max(Math.Abs);
+            Near(a.Ux, b.Ux, relative: 1e-4, absolute: 1e-5 * scale);
+            Near(a.Uy, b.Uy, relative: 1e-4, absolute: 1e-5 * scale);
+            Near(a.Uz, b.Uz, relative: 1e-4, absolute: 1e-5 * scale);
+            Near(a.Rx, b.Rx, relative: 1e-4, absolute: 1e-5 * scale);
+            Near(a.Ry, b.Ry, relative: 1e-4, absolute: 1e-5 * scale);
+        }
+
+        // Rotação finita: barra quase rígida com ligação semirrígida no engaste.
+        const double length = 2, spring = 300, load = 200;
+        var theta = 0.0;
+        for (var it = 0; it < 200; it++)
+        {
+            theta = 0.5 * theta + 0.5 * load * length * Math.Cos(theta) / spring;
+        }
+
+        var rigid = StructuralModel.Plane();
+        var r1 = rigid.AddPlaneNode(1, 0, 0);
+        var r2 = rigid.AddPlaneNode(2, length, 0);
+        rigid.AddMember(new Member(1, r1, r2, Section.Plane("rígida", 1, 1), new Material("rígido", 1e12))
+        {
+            ConnectionAtStart = new EndConnection(My: spring),
+        });
+        rigid.AddSupport(Support.Fixed(r1));
+        var turned = LargeDisplacementAnalysis.Run(rigid, new LoadCase("P").Add(new NodalLoad(r2, Fz: -load)), steps: 10)[^1];
+        Near(length * (Math.Cos(theta) - 1), turned.Displacements[2].Ux, relative: 1e-6);
+        Near(-length * Math.Sin(theta), turned.Displacements[2].Uz, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Grandes deslocamentos com base elástica e com barras de um só sentido. Viga sobre base de Winkler com carga
+    /// pequena: igual à análise linear, a menos da concentração das molas nos nós (48 barras). Base que só reage
+    /// para baixo com carga para cima: igual à viga sem base. Nó entre dois tirantes que só resistem à tração,
+    /// puxado para um lado: só o tirante esticado trabalha, u = F·L/(E·A) (o dobro do caso com as duas barras).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_base_elastica_e_barras_de_um_so_sentido()
+    {
+        const double length = 6, kz = 5000;
+        const int n = 48;
+        (StructuralModel Model, Node Middle) Beam(ElasticFoundation? foundation)
+        {
+            var model = StructuralModel.Plane();
+            var previous = model.AddPlaneNode(1, 0, 0);
+            model.AddSupport(Support.Pinned(previous));
+            for (var i = 1; i <= n; i++)
+            {
+                var node = model.AddPlaneNode(i + 1, length * i / n, 0);
+                model.AddMember(new Member(i, previous, node, PlaneSection, Steel) { Foundation = foundation });
+                previous = node;
+            }
+
+            model.AddSupport(Support.RollerZ(previous));
+            return (model, model.GetNode(n / 2 + 1));
+        }
+
+        var (onBase, middle) = Beam(new ElasticFoundation(Kz: kz));
+        var down = new LoadCase("P").Add(new NodalLoad(middle, Fz: -1e-2));
+        Near(
+            LinearStaticAnalysis.Run(onBase, down).Displacement(middle.Id).Uz,
+            LargeDisplacementAnalysis.Run(onBase, down, steps: 1)[^1].Displacements[middle.Id].Uz,
+            relative: 2e-3);
+
+        var (oneSided, middleOne) = Beam(new ElasticFoundation(Kz: kz) { Contact = FoundationContact.BelowOnly });
+        var (bare, middleBare) = Beam(null);
+        Near(
+            LargeDisplacementAnalysis.Run(bare, new LoadCase("P").Add(new NodalLoad(middleBare, Fz: 5)), steps: 2)[^1].Displacements[middleBare.Id].Uz,
+            LargeDisplacementAnalysis.Run(oneSided, new LoadCase("P").Add(new NodalLoad(middleOne, Fz: 5)), steps: 2)[^1].Displacements[middleOne.Id].Uz,
+            relative: 1e-9);
+        Near(
+            LargeDisplacementAnalysis.Run(onBase, new LoadCase("P").Add(new NodalLoad(middle, Fz: -5)), steps: 2)[^1].Displacements[middle.Id].Uz,
+            LargeDisplacementAnalysis.Run(oneSided, new LoadCase("P").Add(new NodalLoad(middleOne, Fz: -5)), steps: 2)[^1].Displacements[middleOne.Id].Uz,
+            relative: 1e-9);
+
+        const double span = 3, force = 50;
+        var ties = StructuralModel.Plane();
+        var t1 = ties.AddPlaneNode(1, 0, 0);
+        var t2 = ties.AddPlaneNode(2, span, 0);
+        var t3 = ties.AddPlaneNode(3, 2 * span, 0);
+        ties.AddMember(new Member(1, t1, t2, PlaneSection, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        ties.AddMember(new Member(2, t2, t3, PlaneSection, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        ties.AddSupport(Support.Pinned(t1));
+        ties.AddSupport(Support.Pinned(t3));
+        ties.AddSupport(Support.RollerZ(t2));
+        var pulled = LargeDisplacementAnalysis.Run(ties, new LoadCase("F").Add(new NodalLoad(t2, Fx: force)), steps: 2)[^1];
+        Near(force * span / EA, pulled.Displacements[2].Ux, relative: 1e-8);
+        Near(force, pulled.Members[1].Axial, relative: 1e-8);
+        Near(0, pulled.Members[2].Axial, absolute: 1e-12);
+    }
+
+    /// <summary>
+    /// Comprimento de arco com temperatura e com deslocamento imposto, que crescem com o fator de carga. Treliça de
+    /// duas barras aquecida: em cada ponto da curva o topo está em √(L0²·(1 + α·λ·ΔT)² − a²), sem esforço. Balanço com
+    /// a ponta levada por deslocamento imposto: cada ponto é o equilíbrio da análise por passos com o mesmo
+    /// deslocamento.
+    /// </summary>
+    [Fact]
+    public void Comprimento_de_arco_com_temperatura_e_com_deslocamento_imposto()
+    {
+        const double a = 4, h = 0.5, alpha = 1.2e-5, dt = 400;
+        var material = new Material("aço", E, 0, 0, alpha);
+        var truss = StructuralModel.Plane();
+        var n1 = truss.AddPlaneNode(1, -a, 0);
+        var n2 = truss.AddPlaneNode(2, 0, h);
+        var n3 = truss.AddPlaneNode(3, a, 0);
+        var b1 = truss.AddMember(new Member(1, n1, n2, PlaneSection, material, MemberBehavior.Truss));
+        var b2 = truss.AddMember(new Member(2, n2, n3, PlaneSection, material, MemberBehavior.Truss));
+        truss.AddSupport(Support.Pinned(n1));
+        truss.AddSupport(Support.Pinned(n3));
+        var heat = new LoadCase("ΔT").Add(new MemberTemperatureLoad(b1, dt)).Add(new MemberTemperatureLoad(b2, dt));
+        var heated = LargeDisplacementAnalysis.RunArcLength(truss, heat, new ArcLengthOptions { MaxSteps = 12 });
+        var l0 = Math.Sqrt(a * a + h * h);
+        Assert.True(heated[^1].LoadFactor >= 1);
+        foreach (var point in heated)
+        {
+            Near(Math.Sqrt(Math.Pow(l0 * (1 + alpha * point.LoadFactor * dt), 2) - a * a) - h, point.Displacements[2].Uz, relative: 1e-7);
+            Near(0, point.Members[1].Axial, absolute: 1e-4);
+        }
+
+        const double length = 3, imposed = -1.2;
+        const int n = 10;
+        StructuralModel Cantilever(out Node tip)
+        {
+            var model = StructuralModel.Plane();
+            var previous = model.AddPlaneNode(1, 0, 0);
+            model.AddSupport(Support.Fixed(previous));
+            for (var i = 1; i <= n; i++)
+            {
+                var node = model.AddPlaneNode(i + 1, length * i / n, 0);
+                model.AddMember(Frame(i, previous, node));
+                previous = node;
+            }
+
+            model.AddSupport(new Support(previous, new[] { false, false, true, false, false, false }));
+            tip = previous;
+            return model;
+        }
+
+        var arcModel = Cantilever(out var arcTip);
+        var arc = LargeDisplacementAnalysis.RunArcLength(
+            arcModel, new LoadCase("δ").Add(new SupportDisplacement(arcTip, Uz: imposed)), new ArcLengthOptions { MaxSteps = 10 });
+        var chosen = arc.Last(st => st.LoadFactor > 0.4);
+        Near(chosen.LoadFactor * imposed, chosen.Displacements[n + 1].Uz, relative: 1e-12);
+        var stepModel = Cantilever(out var stepTip);
+        var byStep = LargeDisplacementAnalysis.Run(
+            stepModel, new LoadCase("δ").Add(new SupportDisplacement(stepTip, Uz: chosen.LoadFactor * imposed)), steps: 8)[^1];
+        Near(byStep.Displacements[n + 1].Ux, chosen.Displacements[n + 1].Ux, relative: 1e-6);
+        Near(byStep.Reactions[n + 1].Fz, chosen.Reactions[n + 1].Fz, relative: 1e-6);
+        Assert.True(chosen.Displacements[n + 1].Ux < -0.01 * length);
+    }
 }
