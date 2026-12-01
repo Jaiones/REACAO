@@ -480,9 +480,13 @@ public class LayeredShellTests
     /// plástica é κ·h, que não depende de h. O tamanho h do elemento é a raiz da área, então a faixa tem largura igual
     /// ao lado do elemento (elementos quadrados) e a força é comparada por metro de largura. Com 4 e com 8 elementos, a
     /// carga no mesmo deslocamento do ramo descendente é a mesma.
+    /// Em triângulos (cada quadrado dividido em dois; h = √(2·área) é o lado), com o amolecimento regularizado, o
+    /// resultado é o mesmo dos quadriláteros: sem a energia, a ruptura localiza num ponto MITC3 e o ramo volta para trás.
     /// </summary>
-    [Fact]
-    public void Ruptura_por_cortante_regularizada_nao_depende_da_malha()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ruptura_por_cortante_regularizada_nao_depende_da_malha(bool triangles)
     {
         const double e = 30e6, t = 0.2, length = 0.4, strength = 120, residual = 0.4, energy = 0.02;
         var finals = new List<double>();
@@ -490,7 +494,7 @@ public class LayeredShellTests
         {
             var width = length / n;
             var model = new StructuralModel();
-            var (nodes, shells) = Strip(model, length, width, n, t, Iso(e, 0), triangles: false);
+            var (nodes, shells) = Strip(model, length, width, n, t, Iso(e, 0), triangles);
             foreach (var node in model.Nodes)
             {
                 var root = node.X == 0;
@@ -502,10 +506,11 @@ public class LayeredShellTests
             {
                 ShearStrength = v, ShearResidual = residual, ShearFractureEnergy = energy,
             };
-            var sections = shells.ToDictionary(sh => sh, sh => Section(sh.Id == 1 ? 0.9 * strength : strength));
+            var weak = triangles ? new[] { 1, 2 } : new[] { 1 };
+            var sections = shells.ToDictionary(sh => sh, sh => Section(weak.Contains(sh.Id) ? 0.9 * strength : strength));
             var steps = LayeredShellAnalysis.Run(model, lc, sections,
                 new LayeredShellOptions { Steps = 60, ControlNode = nodes[n, 0], ControlComponent = 2, TargetDisplacement = -3e-4, MaxIterations = 200 });
-            _out.WriteLine($"{n} elementos: carga máxima {steps.Max(s => s.LoadFactor):F3}, final {steps[^1].LoadFactor:F3} kN/m");
+            _out.WriteLine($"{n} elementos ({(triangles ? "triângulos" : "quadriláteros")}): carga máxima {steps.Max(s => s.LoadFactor):F3}, final {steps[^1].LoadFactor:F3} kN/m");
             finals.Add(steps[^1].LoadFactor);
         }
 
@@ -794,5 +799,47 @@ public class LayeredShellTests
         Near(ux, tip.Ux, relative: 1e-2);
         Near(uz, Math.Abs(tip.Uz), relative: 1e-2);
         Near(beamTheory, theta, relative: 0.05);
+    }
+
+    /// <summary>
+    /// Cascas em camadas na análise em etapas com grandes deslocamentos: a faixa elastoplástica do teste anterior recebe
+    /// o momento em duas etapas (0,6·My e mais 0,7·My) e depois o perde (etapa com −1,3·My). Carregar em duas etapas dá o
+    /// mesmo que numa só (o caminho é monotônico); a descarga é elástica e o giro residual é o giro carregado menos o
+    /// elástico, θ − M·L/(E·I) (Hibbeler, Resistência dos Materiais, 7ª ed., seção 6.10).
+    /// </summary>
+    [Fact]
+    public void Casca_em_camadas_em_etapas_com_descarga()
+    {
+        const double e = 20e6, fy = 250e3, t = 0.02, width = 0.1, length = 1;
+        const int n = 20;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, length, width, n, t, Iso(e, 0), triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            var root = node.X == 0;
+            var anchor = node == nodes[0, 0];
+            model.AddSupport(Fix(node, root, anchor, root, anchor, root, anchor));
+        }
+
+        var my = fy * width * t * t / 6;
+        LoadCase Moment(double value, string name) =>
+            new LoadCase(name).Add(new NodalLoad(nodes[n, 0], My: value / 2)).Add(new NodalLoad(nodes[n, 1], My: value / 2));
+        var sections = shells.ToDictionary(sh => sh, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0, fy), 200));
+        var single = LargeDisplacementAnalysis.Run(model, Moment(1.3 * my, "M"), steps: 26, layeredSections: sections)[^1];
+        var staged = LargeDisplacementAnalysis.RunStaged(
+            model,
+            new[]
+            {
+                new ConstructionStage("1") { Loads = Moment(0.6 * my, "1") },
+                new ConstructionStage("2") { Loads = Moment(0.7 * my, "2") },
+                new ConstructionStage("descarga") { Loads = Moment(-1.3 * my, "3") },
+            },
+            stepsPerStage: 14, layeredSections: sections);
+        var loaded = staged[1].Displacements[nodes[n, 0].Id].Ry;
+        var residual = staged[2].Displacements[nodes[n, 0].Id].Ry;
+        var elastic = 1.3 * my * length / (e * width * t * t * t / 12);
+        _out.WriteLine($"giro numa etapa {single.Displacements[nodes[n, 0].Id].Ry:F5}; em duas {loaded:F5}; residual {residual:F5} (θ − ML/EI = {loaded - Math.Sign(loaded) * elastic:F5})");
+        Near(single.Displacements[nodes[n, 0].Id].Ry, loaded, relative: 1e-4);
+        Near(loaded - Math.Sign(loaded) * elastic, residual, relative: 2e-3);
     }
 }

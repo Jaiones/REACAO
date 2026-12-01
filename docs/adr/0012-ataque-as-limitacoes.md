@@ -95,6 +95,10 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 75. **Fluência de cascas e sólidos com grandes deslocamentos**: o mesmo método das fibras (preditor e corretor), na deformação local da casca corrotacional (fluência = φ vezes a deformação elástica; retração encurta o plano do elemento) e na deformação de Green de cada ponto do sólido.
 76. **Punção pelo perímetro de controle na análise em camadas**: `LayeredShellStep.ShearAcrossPerimeter` integra o cortante através do contorno com os cortantes nodais médios dos quadriláteros fissurados; a integração é a mesma da análise linear (`AnalysisResult.PerimeterShear`).
 77. **Divisão automática do passo na análise de cascas em camadas**: o passo que não converge é refeito em duas metades a partir do estado do início dele, até 2⁶ partes.
+78. **Ruptura frágil por cortante em triângulos pela energia**: com `ShearFractureEnergy`, a distorção de amolecimento usa h = √(2·área) no triângulo (o lado do quadrado que ele divide) e o ramo descendente fica igual ao dos quadriláteros; a distorção fixa (sem energia) continua possível, mas localiza num ponto MITC3.
+79. **Torção e cortante não lineares nas fibras com grandes deslocamentos**: a barra corrotacional usa a lei de torção da seção com o giro relativo das pontas, e o cortante entra como distorção γ uniforme em série com a flexão (θ = θ_flexão + γ), achada por Newton com M1 + M2 = L·V(γ) e condensada da tangente.
+80. **Cascas em camadas nas etapas construtivas**: `RunStaged` recebe as seções em camadas, com o estado das camadas carregado entre as etapas.
+81. **Flambagem com a rigidez de carga não simétrica**: com pressão seguidora e parte antissimétrica acima de 2%, cada modo simetrizado é refeito por iteração inversa com deslocamento em (K + λ·G)·x = 0 com G completa (matriz cheia até 2500 incógnitas). Sem autovalor real perto, a análise avisa que a instabilidade é dinâmica (flutter; Bolotin, 1963) e não há carga crítica estática. O arco em balanço sob pressão seguidora (Farshad P13.2) cai nesse caso, como a coluna de Beck.
 
 ## Limites que continuam
 

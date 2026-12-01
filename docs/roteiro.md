@@ -69,6 +69,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Registro único de limitações e pendências: `docs/limitacoes.md`
 - [x] Pendências práticas zeradas e médias atacadas (ADR 0012, decisões 66 a 69): anel de barras explicado pelos apoios, aviso da pressão seguidora, cortante no perímetro de controle das cascas, amolecimento regularizado nas fibras e no cortante das cascas em camadas
 - [x] Segunda rodada nas médias (ADR 0012, decisões 70 a 77): GMRES nos isoladores, barra variável em grandes deslocamentos, torção e cortante não lineares nas fibras, fluência de 2ª ordem, cascas em camadas em triângulos, no histórico no tempo e em grandes deslocamentos, sólidos plásticos no histórico, fluência de cascas e sólidos, punção pelo perímetro na laje fissurada
+- [x] Terceira rodada nas médias (ADR 0012, decisões 78 a 81): ruptura frágil em triângulos pela energia, torção e cortante não lineares nas fibras com grandes deslocamentos, cascas em camadas nas etapas, flambagem com rigidez de carga não simétrica (e aviso de flutter)
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
 - [x] Base elástica de casca sem tração (sapata e radier que descolam)

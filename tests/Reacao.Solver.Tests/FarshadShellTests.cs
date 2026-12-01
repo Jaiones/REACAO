@@ -716,16 +716,19 @@ public class FarshadShellTests
         // Bordas presas: a parte não simétrica da rigidez de carga se anula e não há aviso.
         Assert.DoesNotContain(result.Notes, n => n.Contains("simetrizada"));
 
-        // Arco engastado numa ponta e livre na outra: a rigidez de carga não é simétrica e a análise avisa.
+        // Arco engastado numa ponta e livre na outra: a rigidez de carga não é simétrica e a análise refaz o autovalor
+        // com a matriz completa.
         var (free, freeLoad) = Strip(Math.PI / 2 - alpha, Math.PI / 2 + alpha, 32, follower: true);
         Restrain(free.Model, n =>
         {
             var fixedEnd = Math.Atan2(n.Y, n.X) < Math.PI / 2 - alpha + 1e-6;
             return new[] { fixedEnd, fixedEnd, true, true, true, fixedEnd };
         });
-        var open = BucklingAnalysis.Run(free.Model, freeLoad);
+        var open = BucklingAnalysis.Run(free.Model, freeLoad, 3);
         _out.WriteLine(string.Join(" / ", open.Notes));
-        Assert.Contains(open.Notes, n => n.Contains("simetrizada"));
+        // Com a rigidez de carga completa não há autovalor real: o arco em balanço sob pressão seguidora só perde a
+        // estabilidade por flutter, como a coluna de Beck (ver Coluna_de_Ziegler_com_forca_parcialmente_seguidora).
+        Assert.Contains(open.Notes, n => n.Contains("flutter"));
         Report("P13.2", "pcr·R³/EI, fórmula impressa", 3 * classic, factor);
         Check("P13.2", "pcr·R³/EI, (π²/α² − 1)", classic, factor, 0.02);
     }

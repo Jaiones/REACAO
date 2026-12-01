@@ -58,4 +58,45 @@ public class LinearAlgebraTests
         var approximate = Cholesky.TryFactor(symmetric, out _)!.Solve(b);
         Assert.True(dense.Zip(approximate, (x, y) => Math.Abs(x - y)).Max() / dense.Max(Math.Abs) > 1e-3);
     }
+
+    /// <summary>
+    /// Coluna de Ziegler (duas barras rígidas de comprimento l com molas de giro k, força P no topo; Ziegler, 1952;
+    /// Bažant e Cedolin, Stability of Structures, 1991, seção 3.1), com a força inclinada de η vezes o giro da barra de
+    /// cima (η = 0: direção fixa; η = 1: seguidora). Equações (K − P·l·A)·θ = 0, K = k[2 −1; −1 1],
+    /// A = [1 −η; 0 1 − η]. Com η ≤ 5/9 há carga crítica estática P·l/k = [3 − √(9 − 4/(1 − η))]/2 (η = 0: 0,382;
+    /// η = 0,3: 0,594); com η = 1 não há raiz real (a coluna só perde a estabilidade por flutter, em P·l/k = 2,086).
+    /// A iteração não simétrica da flambagem parte do problema simetrizado, como na análise.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.3)]
+    [InlineData(0.5)]
+    [InlineData(1.0)]
+    public void Coluna_de_Ziegler_com_forca_parcialmente_seguidora(double eta)
+    {
+        double[,] k = { { 2, -1 }, { -1, 1 } };
+        double[,] g = { { -1, eta }, { 0, -(1 - eta) } };
+
+        // Ponto de partida: menor autovalor positivo do problema simetrizado (K + λ·Gs)·x = 0.
+        double[,] gs = { { g[0, 0], (g[0, 1] + g[1, 0]) / 2 }, { (g[0, 1] + g[1, 0]) / 2, g[1, 1] } };
+        double a = gs[0, 0] * gs[1, 1] - gs[0, 1] * gs[0, 1];
+        double b = k[0, 0] * gs[1, 1] + k[1, 1] * gs[0, 0] - 2 * k[0, 1] * gs[0, 1];
+        double c = k[0, 0] * k[1, 1] - k[0, 1] * k[0, 1];
+        var roots = new[] { (-b - Math.Sqrt(b * b - 4 * a * c)) / (2 * a), (-b + Math.Sqrt(b * b - 4 * a * c)) / (2 * a) }
+            .Where(r => r > 0).OrderBy(r => r).ToArray();
+        var start = roots[0];
+        double[] x0 = { -(k[0, 1] + start * gs[0, 1]), k[0, 0] + start * gs[0, 0] };
+
+        var (lambda, _, converged) = BucklingAnalysis.Refine(k, g, start, x0);
+        if (eta <= 5.0 / 9)
+        {
+            var exact = (3 - Math.Sqrt(9 - 4 / (1 - eta))) / 2;
+            Assert.True(converged, $"η = {eta}: devia achar a carga crítica estática.");
+            Assert.True(Math.Abs(lambda - exact) < 1e-10, $"η = {eta}: {lambda} contra {exact} (simetrizado {start}).");
+        }
+        else
+        {
+            Assert.False(converged, $"η = {eta}: não há carga crítica estática (flutter), mas a iteração deu {lambda}.");
+        }
+    }
 }

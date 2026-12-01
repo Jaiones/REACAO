@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3, segunda rodada nas pendências médias; decisões 66 a 77 da ADR 0012).
+**Última revisão:** 1º dez. 2026 (PR #3, terceira rodada nas pendências médias; decisões 66 a 81 da ADR 0012).
 
 ## Como ler
 
@@ -24,10 +24,8 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Limite |
 |---|---|
-| Pressão seguidora em superfície aberta | A rigidez de carga é simetrizada para o problema de autovalor simétrico; com borda livre é aproximada, e a análise avisa e informa a parcela desprezada (decisão 68). Conferir com grandes deslocamentos. Resolver exige autovalor não simétrico (e pode haver flutter, sem carga crítica estática). |
-| Cascas em camadas: ruptura frágil por cortante em triângulos | O patamar do cortante funciona em triângulos, mas o amolecimento localiza num dos três pontos MITC3 e o ramo descendente volta para trás; para ruptura frágil, usar quadriláteros. |
-| Fibras com grandes deslocamentos | A torção e o cortante não lineares (decisão 72) valem na análise de fibras de pequenos deslocamentos; na de grandes deslocamentos as fibras continuam com torção e cortante elásticos. |
-| Cascas em camadas: fluência e construção em etapas | As camadas valem na análise de grandes deslocamentos com carga crescente e no arco; a fluência das cascas (decisão 75) é para cascas sem camadas. |
+| Pressão seguidora em modelos grandes | A correção não simétrica da flambagem usa matriz cheia até 2500 incógnitas; acima disso a rigidez de carga fica simetrizada, com aviso. |
+| Cascas em camadas com fluência | As camadas entram em grandes deslocamentos, nas etapas e no histórico no tempo, mas não fluem (a fluência das cascas é para cascas sem camadas). |
 
 ## Abertas — pesadas
 
@@ -69,6 +67,10 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Resolução |
 |---|---|
+| Pressão seguidora em superfície aberta (simetrizada) | A flambagem refaz cada modo com a rigidez de carga completa, não simétrica, por iteração inversa; se não há autovalor real, avisa que a instabilidade é por flutter (decisão 81). Validado com a coluna de Ziegler com força parcialmente seguidora. |
+| Ruptura frágil por cortante em triângulos | Com a energia de ruptura (`ShearFractureEnergy`) os triângulos dão o mesmo ramo descendente que os quadriláteros (87,66 contra 87,67 kN/m) (decisão 78). Sem a energia, o amolecimento continua localizando num ponto. |
+| Fibras com grandes deslocamentos: torção e cortante elásticos | As leis de torção e de cortante da seção valem também na barra corrotacional (cortante condensado em cada barra) (decisão 79). |
+| Cascas em camadas fora das etapas | Entram na análise em etapas com grandes deslocamentos, inclusive com descarga (decisão 80). |
 | LU denso dos isoladores acima de 2000 incógnitas | GMRES pré-condicionado pela parte simétrica fatorada resolve a tangente não simétrica completa sem matriz densa (decisão 70). |
 | Barras de seção variável em grandes deslocamentos | A barra é dividida em trechos variáveis com a mesma lei de inércia; confere com a análise linear e com o modelo de barras explícitas (decisão 71). |
 | Fibras: torção e cortante elásticos | Leis não lineares de torção e de cortante agregadas à seção (decisão 72); soluções fechadas de eixo e viga biengastados. |

@@ -507,9 +507,12 @@ public class FiberTests
     /// fechada por equilíbrio e compatibilidade (torção inelástica, Hibbeler, Resistência dos Materiais, 7ª ed., seção
     /// 5.10): em regime elástico o trecho curto leva 2T/3 e o giro no ponto é T·L/(4,5·G·J); o trecho curto plastifica
     /// com T = 1,5·Tp; depois o excedente vai todo para o trecho longo, θ = (T − Tp)·(2L/3)/(G·J), até o colapso em 2·Tp.
+    /// Vale na análise de fibras e na de grandes deslocamentos (os giros são pequenos).
     /// </summary>
-    [Fact]
-    public void Torcao_nao_linear_em_eixo_biengastado()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Torcao_nao_linear_em_eixo_biengastado(bool largeDisplacements)
     {
         const double length = 3, gj = 5000, tp = 20;
         var model = new StructuralModel();
@@ -524,8 +527,13 @@ public class FiberTests
         model.AddSupport(Support.Fixed(b));
         var section = new FiberSection(FiberSection.Rectangle(B, H, UniaxialMaterial.Elastic(Es), 10, 2).Fibers) { TorsionLaw = UniaxialMaterial.ElasticPlastic(gj, tp) };
         const double load = 1.8 * tp;
-        var steps = FiberFrameAnalysis.Run(model, new LoadCase("T").Add(new NodalLoad(c, Mx: load)),
-            new Dictionary<Member, FiberSection> { [m1] = section, [m2] = section }, new FiberFrameOptions { Steps = 18, Divisions = 3 });
+        var lcT = new LoadCase("T").Add(new NodalLoad(c, Mx: load));
+        var fibersT = new Dictionary<Member, FiberSection> { [m1] = section, [m2] = section };
+        var steps = largeDisplacements
+            ? LargeDisplacementAnalysis.Run(model, lcT, steps: 18, fibers: fibersT, fiberDivisions: 3)
+                .Select(st => (st.LoadFactor, st.Displacements, st.Reactions)).ToList()
+            : FiberFrameAnalysis.Run(model, lcT, fibersT, new FiberFrameOptions { Steps = 18, Divisions = 3 })
+                .Select(st => (st.LoadFactor, st.Displacements, st.Reactions)).ToList();
         foreach (var step in steps)
         {
             var t = step.LoadFactor * load;
@@ -541,9 +549,12 @@ public class FiberTests
     /// Cortante não linear na seção de fibras: viga biengastada muito rígida à flexão (só o cortante deforma), com
     /// carga P a L/3 da esquerda e lei elastoplástica perfeita G·As e Vu. Mesma solução fechada do eixo à torção: o
     /// trecho curto leva 2P/3 e plastifica com P = 1,5·Vu; depois w = (P − Vu)·(2L/3)/(G·As), colapso em 2·Vu.
+    /// Vale na análise de fibras e na de grandes deslocamentos (na corrotacional, γ é condensado em cada barra).
     /// </summary>
-    [Fact]
-    public void Cortante_nao_linear_em_viga_biengastada()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cortante_nao_linear_em_viga_biengastada(bool largeDisplacements)
     {
         const double length = 3, ga = 2e5, vu = 50, stiff = 1e12;
         var model = StructuralModel.Plane();
@@ -555,14 +566,20 @@ public class FiberTests
         var m1 = model.AddMember(new Member(1, a, c, sec, mat));
         var m2 = model.AddMember(new Member(2, c, b, sec, mat));
         model.AddSupport(Support.Fixed(a));
-        model.AddSupport(Support.Fixed(b));
+        // Em B o deslocamento axial fica livre: com grandes deslocamentos, a viga presa nas duas pontas criaria tração.
+        model.AddSupport(new Support(b, new[] { false, true, true, true, true, true }));
         var section = new FiberSection(FiberSection.Rectangle(B, H, UniaxialMaterial.Elastic(stiff), 10).Fibers)
         {
             ShearLawZ = UniaxialMaterial.ElasticPlastic(ga, vu),
         };
         const double load = 1.8 * vu;
-        var steps = FiberFrameAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(c, Fz: -load)),
-            new Dictionary<Member, FiberSection> { [m1] = section, [m2] = section }, new FiberFrameOptions { Steps = 18, Divisions = 3 });
+        var lcP = new LoadCase("P").Add(new NodalLoad(c, Fz: -load));
+        var fibersP = new Dictionary<Member, FiberSection> { [m1] = section, [m2] = section };
+        var steps = largeDisplacements
+            ? LargeDisplacementAnalysis.Run(model, lcP, steps: 18, fibers: fibersP, fiberDivisions: 3)
+                .Select(st => (st.LoadFactor, st.Displacements, st.Reactions)).ToList()
+            : FiberFrameAnalysis.Run(model, lcP, fibersP, new FiberFrameOptions { Steps = 18, Divisions = 3 })
+                .Select(st => (st.LoadFactor, st.Displacements, st.Reactions)).ToList();
         foreach (var step in steps)
         {
             var p = step.LoadFactor * load;

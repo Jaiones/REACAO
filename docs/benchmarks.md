@@ -853,3 +853,7 @@ O teste confere o modo 1 (10%) e a posição dele; os demais valores são mostra
 | `Fluencia_e_retracao_de_solidos_com_grandes_deslocamentos` | (1 + φ)·elástico + ε_sh·L; σ = F/A | 0,1%; 0,06% |
 | `Puncao_pelo_perimetro_de_controle_na_laje_fissurada` | equilíbrio (reação do pilar menos carga interna) | até 1,2%; 3% entre malhas (o pontual muda 48%) |
 | `Cortante_transversal_com_resistencia_limitada` (triângulos) | v_R·b | exato no patamar |
+| `Ruptura_por_cortante_regularizada_nao_depende_da_malha` (triângulos) | quadriláteros, 4 e 8 elementos | 87,66 contra 87,67 kN/m |
+| `Torcao_nao_linear_em_eixo_biengastado` e `Cortante_nao_linear_em_viga_biengastada` (grandes deslocamentos) | mesmas soluções fechadas | 1e-6 e 0,04% |
+| `Casca_em_camadas_em_etapas_com_descarga` | carga numa etapa; descarga elástica θ − ML/EI | 1e-5; 0,035% |
+| `Coluna_de_Ziegler_com_forca_parcialmente_seguidora` | Ziegler (1952); Bažant e Cedolin, seção 3.1: P·l/k = [3 − √(9 − 4/(1 − η))]/2 para η ≤ 5/9, sem raiz real para η = 1 | 1e-10; flutter detectado |

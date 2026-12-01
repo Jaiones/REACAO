@@ -226,6 +226,12 @@ public static class LinearStaticAnalysis
         /// carga. Pequena em superfície fechada ou de bordas presas; grande em superfície aberta com borda livre.
         /// </summary>
         public double FollowerAsymmetry { get; init; }
+
+        /// <summary>
+        /// Parte antissimétrica da rigidez de carga da pressão seguidora, reduzida como <see cref="Extra"/> (nula sem
+        /// pressão seguidora). <see cref="Extra"/> + esta matriz é a rigidez de carga completa.
+        /// </summary>
+        public SparseMatrix? FollowerSkew { get; init; }
         public required IReadOnlyList<(int Offset, double[,] Axes)> InclinedNodes { get; init; }
         public required IReadOnlyDictionary<int, (double[,] B, int[] Map)> Members { get; init; }
 
@@ -1464,6 +1470,7 @@ public static class LinearStaticAnalysis
                 : transform is null ? Reduce(extra, free, position) : Congruence(transform, Reduce(extra, free, position), independent.Length),
             TotalMass = totalMass,
             FollowerAsymmetry = Asymmetry(followerSymmetric, followerSkew, position),
+            FollowerSkew = followerSkew.Count == 0 ? null : Skew(followerSkew, nDof, free, position, transform, independent.Length),
             InclinedNodes = inclined.Select(s => (DofPerNode * index[s.Node.Id], s.Axes!)).ToList(),
             Members = memberData.ToDictionary(kv => kv.Key, kv => (kv.Value.B, kv.Value.Map)),
             Elongation = elongation,
@@ -1681,6 +1688,18 @@ public static class LinearStaticAnalysis
 
         var s = Norm(symmetric, position);
         return s == 0 ? 0 : Norm(skew, position) / s;
+    }
+
+    private static SparseMatrix Skew(Dictionary<(int, int), double> skew, int size, int[] free, int[] position, List<(int Q, double Coefficient)>[]? transform, int independent)
+    {
+        var full = new SparseMatrix(size);
+        foreach (var ((i, j), value) in skew)
+        {
+            full[i, j] += value;
+        }
+
+        var reduced = Reduce(full, free, position);
+        return transform is null ? reduced : Congruence(transform, reduced, independent);
     }
 
     private static SparseMatrix Reduce(SparseMatrix full, int[] free, int[] position)

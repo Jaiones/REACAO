@@ -52,12 +52,6 @@ public static class BucklingAnalysis
             out var snapshot);
 
         var notes = linear.Notes.ToList();
-        if (snapshot.FollowerAsymmetry > 0.02)
-        {
-            notes.Add($"A rigidez de carga da pressão seguidora foi simetrizada, mas a parte desprezada é {snapshot.FollowerAsymmetry:P0} " +
-                "da simétrica (superfície aberta com borda livre): o fator de flambagem é aproximado; confira com a análise de grandes " +
-                "deslocamentos com a pressão seguidora.");
-        }
         var result = new List<BucklingMode>();
         var n = snapshot.Independent.Length;
         if (snapshot.Extra is null || n == 0)
@@ -107,8 +101,150 @@ public static class BucklingAnalysis
         {
             notes.Add("Nenhum fator de flambagem positivo: o carregamento não comprime a estrutura de modo a flambá-la.");
         }
+        else if (snapshot.FollowerAsymmetry > 0.02)
+        {
+            result = Nonsymmetric(snapshot, result, vectors, values, notes);
+        }
 
         return new BucklingResult(loadCase.Name, result, notes);
+    }
+
+    /// <summary>Maior número de incógnitas para a correção não simétrica (matriz cheia).</summary>
+    internal const int NonsymmetricLimit = 2500;
+
+    /// <summary>
+    /// Pressão seguidora em superfície aberta: a rigidez de carga completa G = G_sim + G_anti não é simétrica, e o
+    /// problema (K + λ·G)·x = 0 é resolvido por iteração inversa com deslocamento, partindo de cada modo simetrizado
+    /// (λ = σ − 1/ν, com ν o autovalor dominante de (K + σG)⁻¹·G; σ é atualizado a cada dez iterações). Se a iteração
+    /// não converge para um autovalor real, os autovalores mais próximos são complexos: a instabilidade é dinâmica
+    /// (flutter, Bolotin, Nonconservative Problems of the Theory of Elastic Stability, 1963) e não há carga crítica
+    /// estática; o fator simetrizado fica, com o aviso.
+    /// </summary>
+    private static List<BucklingMode> Nonsymmetric(
+        LinearStaticAnalysis.Snapshot snapshot, List<BucklingMode> modes, double[][] vectors, double[] values, List<string> notes)
+    {
+        var n = snapshot.Independent.Length;
+        if (snapshot.FollowerSkew is null || n > NonsymmetricLimit)
+        {
+            notes.Add($"A rigidez de carga da pressão seguidora foi simetrizada, mas a parte desprezada é {snapshot.FollowerAsymmetry:P0} " +
+                "da simétrica (superfície aberta com borda livre) e o modelo é grande demais para a correção não simétrica: o fator " +
+                "de flambagem é aproximado; confira com a análise de grandes deslocamentos com a pressão seguidora.");
+            return modes;
+        }
+
+        var k = snapshot.Stiffness.ToDense();
+        var g = (double[,])snapshot.ReducedExtra!.Clone();
+        var skew = snapshot.FollowerSkew.ToDense();
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = 0; j < n; j++)
+            {
+                g[i, j] += skew[i, j];
+            }
+        }
+
+        var corrected = new List<BucklingMode>();
+        var vectorIndex = 0;
+        foreach (var mode in modes)
+        {
+            while (vectorIndex < values.Length && Math.Abs(1.0 / values[vectorIndex] - mode.Factor) > 1e-9 * Math.Abs(mode.Factor))
+            {
+                vectorIndex++;
+            }
+
+            var (lambda, x, converged) = Refine(k, g, mode.Factor, vectors[Math.Min(vectorIndex, vectors.Length - 1)]);
+            vectorIndex++;
+            if (converged && lambda > 0)
+            {
+                corrected.Add(new BucklingMode(mode.Number, lambda, Normalized(snapshot, x)));
+                notes.Add($"Modo {mode.Number}: a rigidez de carga da pressão seguidora não é simétrica (parte antissimétrica de " +
+                    $"{snapshot.FollowerAsymmetry:P0}); o fator foi recalculado com a matriz completa: {mode.Factor:G5} (simetrizado) → {lambda:G5}.");
+            }
+            else
+            {
+                corrected.Add(mode);
+                notes.Add($"Modo {mode.Number}: com a rigidez de carga completa (não simétrica) a iteração não acha autovalor real perto " +
+                    $"de {mode.Factor:G5}: os autovalores próximos são complexos, a instabilidade é dinâmica (flutter) e não há carga " +
+                    "crítica estática; o fator simetrizado é só indicativo. Confira com a análise de grandes deslocamentos ou dinâmica.");
+            }
+        }
+
+        return corrected;
+    }
+
+    /// <summary>
+    /// Iteração inversa com deslocamento para (K + λ·G)·x = 0 com G não simétrica, partindo de (λ0, x0). Devolve o
+    /// autovalor real mais próximo e o vetor, ou Converged = falso se a iteração não converge (autovalores complexos).
+    /// </summary>
+    internal static (double Lambda, double[] Vector, bool Converged) Refine(double[,] k, double[,] g, double lambda0, double[] x0)
+    {
+        var n = x0.Length;
+        double[] Multiply(double[,] m, double[] v)
+        {
+            var r = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                var sum = 0.0;
+                for (var j = 0; j < n; j++)
+                {
+                    sum += m[i, j] * v[j];
+                }
+
+                r[i] = sum;
+            }
+
+            return r;
+        }
+
+        static double Dot(double[] a, double[] b) => a.Zip(b, (x, y) => x * y).Sum();
+
+        var x = (double[])x0.Clone();
+        var lambda = lambda0;
+        Func<double[], double[]>? solve = null;
+        var sigma = double.NaN;
+        for (var iteration = 0; iteration < 300; iteration++)
+        {
+            if (iteration % 10 == 0)
+            {
+                sigma = lambda * (1 + 1e-7) + (lambda == 0 ? 1e-9 : 0);
+                var a = new double[n, n];
+                for (var i = 0; i < n; i++)
+                {
+                    for (var j = 0; j < n; j++)
+                    {
+                        a[i, j] = k[i, j] + sigma * g[i, j];
+                    }
+                }
+
+                solve = Linear.DenseLu.Factor(a)?.Solve;
+                if (solve is null)
+                {
+                    return (sigma, x, true);
+                }
+            }
+
+            var norm = Math.Sqrt(Dot(x, x));
+            for (var i = 0; i < n; i++)
+            {
+                x[i] /= norm;
+            }
+
+            var y = solve!(Multiply(g, x));
+            var next = sigma - 1 / Dot(y, x);
+            var size = Math.Sqrt(Dot(y, y));
+            x = y.Select(v => v / size).ToArray();
+            var kx = Multiply(k, x);
+            var gx = Multiply(g, x);
+            var residual = Math.Sqrt(kx.Zip(gx, (p, q) => (p + next * q) * (p + next * q)).Sum()) / Math.Sqrt(Dot(kx, kx));
+            var settled = Math.Abs(next - lambda) <= 1e-10 * Math.Abs(next) && residual < 1e-7;
+            lambda = next;
+            if (settled)
+            {
+                return (lambda, x, true);
+            }
+        }
+
+        return (lambda, x, false);
     }
 
     /// <summary>Forma do modo com a maior translação igual a 1.</summary>
