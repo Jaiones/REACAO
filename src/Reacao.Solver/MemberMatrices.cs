@@ -334,18 +334,68 @@ internal static class MemberMatrices
     /// Matriz de massa consistente local 12×12 (Cook, Malkus e Plesha, 3ª ed., seção 13.3, eqs. 13.3-1 e 13.3-2; Logan,
     /// 4ª ed., eqs. 16.2.23 e 16.6.5): flexão ρAL/420·[[156, 22L, 54, −13L], …],
     /// axial e torção ρ·(A ou Ip)·L/6·[[2, 1], [1, 2]], com Ip = Iy + Iz.
+    /// Com deformação por cortante (φ = 12EI/(G·Av·L²) &gt; 0 em <paramref name="phiY"/> ou <paramref name="phiZ"/>), a
+    /// flexão usa as funções de forma da viga de Timoshenko, as mesmas da rigidez; com <paramref name="rotaryY"/> e
+    /// <paramref name="rotaryZ"/> (ρ·Iy e ρ·Iz) soma a inércia de rotação da seção, calculada com a rotação da seção e
+    /// não com a inclinação da elástica (Przemieniecki, Theory of Matrix Structural Analysis, 1968, seção 11.6;
+    /// Friedman e Kosmatka, Computers &amp; Structures 47, 1993 — citados de memória). Com φ = 0 a inércia de rotação
+    /// é ρI/(30L)·[[36, 3L, −36, 3L], [3L, 4L², −3L, −L²], …]. Conferida contra a solução fechada da viga de
+    /// Timoshenko biapoiada (teste 01-0017 da GRAITEC).
     /// </summary>
-    public static double[,] ConsistentMass(double length, double massPerLength, double polarMassPerLength)
+    public static double[,] ConsistentMass(
+        double length, double massPerLength, double polarMassPerLength,
+        double rotaryY = 0, double rotaryZ = 0, double phiY = 0, double phiZ = 0)
     {
         var m = new double[Size, Size];
-        var c = massPerLength * length / 420;
-        FillBendingPattern(m, c, length, 156, 22, 4, -3, 1, 5, 7, 11, 1, crossTranslation: 54, crossMixed: 13);
-        FillBendingPattern(m, c, length, 156, 22, 4, -3, 2, 4, 8, 10, -1, crossTranslation: 54, crossMixed: 13);
+        AddBendingMass(m, length, massPerLength, rotaryZ, phiZ, 1, 5, 7, 11, 1);
+        AddBendingMass(m, length, massPerLength, rotaryY, phiY, 2, 4, 8, 10, -1);
         m[0, 0] = m[6, 6] = massPerLength * length / 3;
         m[0, 6] = m[6, 0] = massPerLength * length / 6;
         m[3, 3] = m[9, 9] = polarMassPerLength * length / 3;
         m[3, 9] = m[9, 3] = polarMassPerLength * length / 6;
         return m;
+    }
+
+    /// <summary>Massa de flexão num plano (translação e, se houver, inércia de rotação) nos graus (t1, r1, t2, r2).</summary>
+    private static void AddBendingMass(double[,] m, double l, double massPerLength, double rotary, double phi, int t1, int r1, int t2, int r2, double sign)
+    {
+        double p = phi, p2 = phi * phi, d = (1 + p) * (1 + p);
+        // Translação: ρAL/(1+φ)²·[…]
+        double a11 = 13.0 / 35 + 7 * p / 10 + p2 / 3,
+            a12 = (11.0 / 210 + 11 * p / 120 + p2 / 24) * l,
+            a13 = 9.0 / 70 + 3 * p / 10 + p2 / 6,
+            a14 = (13.0 / 420 + 3 * p / 40 + p2 / 24) * l,
+            a22 = (1.0 / 105 + p / 60 + p2 / 120) * l * l,
+            a24 = (1.0 / 140 + p / 60 + p2 / 120) * l * l;
+        double[,] t =
+        {
+            { a11, a12, a13, -a14 },
+            { a12, a22, a14, -a24 },
+            { a13, a14, a11, -a12 },
+            { -a14, -a24, -a12, a22 },
+        };
+        // Inércia de rotação: ρI/((1+φ)²·L)·[…]
+        double b11 = 6.0 / 5,
+            b12 = (1.0 / 10 - p / 2) * l,
+            b22 = (2.0 / 15 + p / 6 + p2 / 3) * l * l,
+            b24 = (-1.0 / 30 - p / 6 + p2 / 6) * l * l;
+        double[,] r =
+        {
+            { b11, b12, -b11, b12 },
+            { b12, b22, -b12, b24 },
+            { -b11, -b12, b11, -b12 },
+            { b12, b24, -b12, b22 },
+        };
+        int[] dofs = { t1, r1, t2, r2 };
+        double[] signs = { 1, sign, 1, sign };
+        double ct = massPerLength * l / d, cr = rotary > 0 ? rotary / (d * l) : 0;
+        for (var i = 0; i < 4; i++)
+        {
+            for (var j = 0; j < 4; j++)
+            {
+                m[dofs[i], dofs[j]] += (ct * t[i, j] + cr * r[i, j]) * signs[i] * signs[j];
+            }
+        }
     }
 
     /// <summary>

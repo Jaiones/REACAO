@@ -77,6 +77,9 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 57. **Isolador com tangente completa**: variação da força horizontal com o deslocamento vertical (normal e atrito dependente da pressão) e com a velocidade; a matriz deixa de ser simétrica e é resolvida por LU (até 2000 incógnitas, com refinamento iterativo; acima disso, a parte simétrica).
 58. **Fluência com fissuração** (fibras nas etapas com grandes deslocamentos): cada fibra de concreto (`Creeps`) guarda a sua história de tensões e recebe a deformação de fluência e de retração como deformação livre; a lei do material (fissuração, esmagamento) atua sobre a deformação mecânica. Método passo a passo explícito, de 1ª ordem, com pelo menos 24 passos por intervalo.
 59. **Resistência à punção pela norma** (`LayeredSection.PunchingStrength`): v_R = τ_Rd1·d da ABNT NBR 6118:2014, item 19.5.3.2, sem armadura de punção, para usar como resistência ao cortante das cascas em camadas.
+60. **Escala da busca de rotações sem rigidez só com os graus livres** (correção de erro achado na validação com o guia da GRAITEC, teste 01-0014): no modelo plano, as rotações fora do plano (fixas, com a inércia fictícia de 1 m⁴ das seções planas) entravam na escala e faziam travar rotações verdadeiras de barras pequenas.
+61. **Massa consistente da viga de Timoshenko**: com área de cisalhamento, a massa de flexão usa as funções de forma da viga de Timoshenko, as mesmas da rigidez (Przemieniecki, 1968; Friedman e Kosmatka, 1993, citados de memória e conferidos pela fórmula fechada da viga biapoiada). Muda pouco os modos das barras esbeltas e corrige os das vigas curtas.
+62. **Inércia de rotação da seção opcional** (`ModalOptions.RotaryInertia`, desligada por padrão): soma ρ·I com a rotação da seção, para vigas curtas e altas (viga de Timoshenko completa).
 
 ## Limites que continuam
 

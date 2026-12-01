@@ -134,6 +134,9 @@ public static class LinearStaticAnalysis
         /// <summary>Monta a matriz de massa em <see cref="Snapshot.ReducedExtra"/>.</summary>
         public MassFormulation? Mass { get; init; }
 
+        /// <summary>Com a massa consistente, soma a inércia de rotação da seção (<see cref="ModalOptions.RotaryInertia"/>).</summary>
+        public bool RotaryInertia { get; init; }
+
         /// <summary>Resolve por gradientes conjugados precondicionados em vez da fatoração direta.</summary>
         public bool Iterative { get; init; }
 
@@ -378,7 +381,12 @@ public static class LinearStaticAnalysis
                 var rho = m.Material.MassDensity;
                 extraLocal = formulation == MassFormulation.Lumped
                     ? MemberMatrices.LumpedMass(stiffness.L, rho * area)
-                    : MemberMatrices.ConsistentMass(stiffness.L, rho * area, rho * polar);
+                    : MemberMatrices.ConsistentMass(
+                        stiffness.L, rho * area, rho * polar,
+                        options.RotaryInertia ? rho * 0.5 * (m.Section.InertiaY + endSection.InertiaY) : 0,
+                        options.RotaryInertia ? rho * 0.5 * (m.Section.InertiaZ + endSection.InertiaZ) : 0,
+                        stiffness.GAz > 0 ? 12 * stiffness.EIy / (stiffness.GAz * stiffness.L * stiffness.L) : 0,
+                        stiffness.GAy > 0 ? 12 * stiffness.EIz / (stiffness.GAy * stiffness.L * stiffness.L) : 0);
                 totalMass += rho * area * stiffness.L;
             }
 
@@ -1668,10 +1676,13 @@ public static class LinearStaticAnalysis
         bool[] restrained)
     {
         var nDof = k.Size;
+        // Escala: maior rigidez à rotação dos graus de liberdade livres. Os fixos ficam de fora: no modelo plano as
+        // rotações fora do plano usam a inércia fictícia de 1 m⁴ das seções planas e, somadas aqui, travavam
+        // rotações verdadeiras de barras pequenas (pata de 27,5 mm do teste 01-0014 da GRAITEC).
         var scale = 0.0;
         for (var d = 0; d < nDof; d++)
         {
-            if (d % DofPerNode >= 3)
+            if (d % DofPerNode >= 3 && !restrained[d])
             {
                 scale = Math.Max(scale, k[d, d] + springs[d]);
             }

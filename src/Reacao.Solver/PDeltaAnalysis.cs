@@ -210,6 +210,7 @@ internal sealed record StiffnessState(
         Mass = mass?.Mass,
         MaterialMass = mass?.MaterialMass ?? true,
         NodalMasses = mass?.NodalMasses ?? Array.Empty<NodalMass>(),
+        RotaryInertia = mass?.RotaryInertia ?? false,
         Imposed = imposed,
     };
 }

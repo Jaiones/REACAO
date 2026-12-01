@@ -919,7 +919,7 @@ public static class NonlinearLinkAnalysis
         LinearStaticAnalysis.RunOnce(
             model,
             loadCase,
-            new LinearStaticAnalysis.SolveOptions { AssembleOnly = true, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses },
+            new LinearStaticAnalysis.SolveOptions { AssembleOnly = true, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses, RotaryInertia = massOptions.RotaryInertia },
             out var snapshot);
         var k = snapshot.Stiffness;
         var m = snapshot.Extra!;

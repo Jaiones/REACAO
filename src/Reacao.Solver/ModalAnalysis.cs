@@ -19,6 +19,14 @@ public sealed record ModalOptions
     public IReadOnlyList<NodalMass> NodalMasses { get; init; } = Array.Empty<NodalMass>();
 
     /// <summary>
+    /// Soma à massa consistente das barras a inércia de rotação da seção, ρ·I/(30L)·[[36, 3L, −36, 3L], …] em cada
+    /// plano de flexão (viga de Rayleigh; Przemieniecki, Theory of Matrix Structural Analysis, 1968, seção 11.6, citado
+    /// de memória). Pesa nas vigas curtas e altas, com a deformação por cortante da área de cisalhamento da seção
+    /// (viga de Timoshenko). Desligada por padrão; não vale para a massa concentrada.
+    /// </summary>
+    public bool RotaryInertia { get; init; }
+
+    /// <summary>
     /// Caso de carga cujo esforço normal (análise P-Delta) entra na rigidez: tração aumenta as frequências e
     /// compressão as reduz. Nulo = rigidez da estrutura descarregada.
     /// </summary>

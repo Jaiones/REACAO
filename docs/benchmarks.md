@@ -551,6 +551,79 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | Fluência com fissuração em laje de concreto armado | Módulo efetivo E/(1 + φ∞) no estádio II (Ghali, Favre e Elbadry, cap. 7) | 0,3% |
 | Resistência à punção | ABNT NBR 6118:2014, item 19.5.3.2 | 130,56 kN/m para d = 15 cm, ρ = 1%, fck = 30 MPa |
 
+## Guia de validação do Advance Design (GRAITEC, versão 2.1)
+
+Fonte: GRAITEC, "Guide de validation Advance Structure", versão 2.1 beta, 9 de janeiro de 2007 (o PDF não entra no repositório). Testes em `GraitecValidationTests` (arquivos `GraitecValidationTests.cs`, `GraitecModalTests.cs` e `GraitecShellTests.cs`); cada teste cita o caso e a página e mostra, na saída, a referência, o valor do Reação, a diferença e o valor do Advance Structure 2.1 (AS 2.1). Margens do guia: estática 2%; dinâmica, flambagem e sísmica 5%.
+
+### Casos rodados
+
+| Caso | Grandeza | Referência | Reação | AS 2.1 |
+|---|---|---|---|---|
+| 01-0001 placa em balanço | flecha na ponta | −9,71 cm | −9,58 (−1,4%) | −9,59 |
+| 01-0004 balanço de seção variável | 5 frequências | 54,18 a 1112,28 Hz | todas a 0,03% | até −3,3% |
+| 01-0006 anel engastado em dois pontos | 7 frequências | 235,3 a 2801,5 Hz | até −1,7% (7º modo) | até +0,6% |
+| 01-0007 a 0010 losangos engastados | 2 frequências × 4 ângulos | Barton/ensaio | modo 1 até 1,5%; modo 2 a 0,5% do AS 2.1 | ver nota |
+| 01-0011 a 0013 e 0067 a 0069 cotovelos | 2 no plano + 2 fora × 3 casos | Rayleigh | até 1,7% | até −5,4% |
+| 01-0014 anel com pata elástica | 6 frequências (ensaio) | 28,80 a 1063 Hz | até 0,1% | até 0,3% |
+| 01-0015 viga com mola no meio | flecha | −0,11905 mm | −0,119048 | −0,119 |
+| 01-0016 viga biengastada | flecha e 4 frequências | 0,05079 m; 2,937 a 26,228 Hz | 0,01%; até +0,7% | até −1,8% |
+| 01-0017 viga curta de Timoshenko | 6 frequências | 431,555 a 4377,837 Hz | até 0,2% | até 2,6% |
+| 01-0018 a mesma com apoios na face | 5 frequências (média de programas) | 392,8 a 3126,2 Hz | +0,4% a +5,7% | −4,4% a +4,5% |
+| 01-0021 flambagem do balanço | carga crítica | 98 696 N | 98 699 | 98 699 |
+| 01-0022 placa anular | 8 frequências por forma | 79,26 a 609,70 Hz | até 0,8% | até −2,6% |
+| 01-0023 pórtico de dois andares | 13 frequências | 8,8 a 335 Hz | até 0,2% | até 0,2% |
+| 01-0037 caixão em torção | deslocamentos, rotações, τ | −0,617 e −0,987·10⁻⁶ m | 0,08% e 0,03%; τ = 0,0997 MPa (Bredt 0,10) | −0,6159; −0,9868 |
+| 01-0039 chapa 2 × 2 m | deslocamentos | solução do elemento bilinear | outro elemento: −5% e +2% com 4 elementos | iguais |
+| 01-0041 viga com cortante | flecha | −1,017 cm | −1,0172 | −1,017 |
+| 01-0045 toro sob pressão | δR, σ₁₁, σ₂₂ | membrana | σ a 0,2%; δR externo −0,4%; δR interno −4,2% | +0,8% a −0,9% |
+| 01-0046 hemisfério sob pressão | δR e σ | 8,33·10⁻⁷ m; 2,5·10⁵ Pa | +0,08%; −0,09% | +0,12%; 0% |
+| 01-0047 hemisfério, peso próprio | δR e σ | 4,86·10⁻⁷ m; 7,85·10⁴ Pa | −0,13%; σ a 0,1% da membrana no centro do elemento | −0,25% |
+| 01-0048 cilindro apertado | deslocamento | −113,9·10⁻³ m (± 2%) | −113,39 (+0,45%) | −113,36 |
+| 01-0049 hemisfério com furo | deslocamento | 94,0 mm (± 2%) | 93,29 (−0,8%) | 95,149 |
+| 01-0050 calota engastada | deslocamento e tensão | −1,73 e −1,02·10⁻³ m; −74 e −68 MPa | −2,5%; +0,6%; −67,8 (ver nota); −1,2% | +24%; −1%; +10%; +1,5% |
+| 01-0054 placa com cargas de canto | w em C | −12,480 m | −1,561 com h = 1 m; −12,482 com h = 0,5 m (ver nota) | −12,667 |
+| 01-0055 placa em torção | w em C | 35,37·10⁻³ m (± 3%) | 35,77 (+1,1%) | 35,67 |
+| 01-0057 a 0066 placas engastadas de a/h = 100 a 10 | flecha, pressão e força | faixas Kirchhoff–Mindlin | todas dentro das faixas | dentro |
+| 01-0077 e 0078 pórtico de duas águas | reações e momentos | Kleinlogel | até 0,09% | até 0,21% |
+| 01-0085 balanço de seção variável (β = 5) | 5 frequências | 56,55 a 1117,63 Hz | até −0,04% | até +3,4% |
+| 01-0086 viga de largura exponencial | 4 frequências | 143,303 a 1289,577 Hz | +1,8% a +0,3% (ver nota) | igual ao Reação |
+| 01-0091 flambagem térmica, biengastada | N e N crítico | −29,925 kN; −117,724 kN | exato; −0,02% | −0,08%; +0,3% |
+| 01-0092 flambagem do balanço com temperatura | u, N, N crítico | −1,0 cm; −100 kN; 98 696 N | exatos; 0,003% | iguais |
+| 01-0094 barras espaciais com apoio elástico | v, N, reações | −1,885 mm; −1759 N | até 0,04% | iguais |
+| 01-0095 balanço com massa na ponta | 10 frequências | 1,65 a 103,2 Hz | até 0,3%; torção 80,47 exata | torção +10,2% |
+| 01-0096 balanço com massa excêntrica | 8 frequências | 1,636 a 63,93 Hz | até 0,04% | até +2,8% |
+| 01-0097 cruz dupla (NAFEMS FV2) | 16 frequências | 11,336 a 57,390 Hz | até 0,6% | até −2,3% |
+| 01-0098 viga biapoiada (NAFEMS FV5) | flexão, axial e torção | 42,649 a 284,55 Hz | flexão até 0,3%; axial 0,02%; torção ver nota | −5,3% no 8º; sem torção |
+| 01-0100 a 0102 viga com batente | rotações, flecha e momentos | fórmulas fechadas | até 1,2% (valores do guia com 2 algarismos) | iguais |
+| 01-0103 quadro de barras | 4 deslocamentos, 6 esforços | fórmulas fechadas | exatos | iguais |
+| 01-0104 quadro com diagonais só à tração | deslocamentos e esforços | fórmulas fechadas | exatos (ver nota) | −0,42% |
+| 02-0112 mastro sob sismo (PS92) | frequências, modos, participação, deslocamento, cortante | 2,085 e 10,742 Hz; 4,814·10⁻² m; 2,929·10⁵ N | até 0,05%; 0,00%; −0,01% | −8,6% e −8,6% |
+
+Casos do guia que repetem dados da AFNOR já cobertos com as mesmas referências (passam nos testes indicados): 01-0002 (SSLL09), 0003 (SSLS03), 0005 (SSLL13), 0019 (SDLS01), 0020 (SDLS03), 0024 a 0029 (SSLL01, 03, 05, 06, 07, 08), 0030 (SSLL10), 0031 (SSLL11), 0032 (SSLL15), 0034 (SSLL16), 0035 (SSLP01), 0036 (SSLS02), 0038 e 0042 a 0044 (SSLS06 a 09), 0051 a 0053 (SSLS24), 0084 (SSLL02) e 0089 (SSLL14). No 01-0028 o AS 2.1 erra o momento fletor a 15° em 1,8%; o Reação fica a 0,05%.
+
+Fora do escopo ou sem dados no texto: 01-0033 (pilone da EDF: geometria só no desenho), 01-0040 (Bathe, ex. 5.13: seção da barra só no desenho), 01-0056 (SSLL12: geometria só no desenho), 01-0090 (flambagem térmica de perfil em cascas: o Reação não faz flambagem de cascas), 01-0099 (NAFEMS T1: geometria só no desenho), 02-0158 e 02-0162 (BAEL), 03-0206 e 03-0207 (CM66) e 03-0208 (laje pelo BAEL 91): dimensionamento por normas francesas, fora do motor de análise.
+
+### O que a comparação achou
+
+Erros do Reação, corrigidos:
+
+- **Rotações travadas em barras pequenas no modelo plano** (achado no 01-0014, anel com pata de 27,5 mm): a busca de rotações sem rigidez usava como escala a maior rigidez à rotação de todos os graus de liberdade, inclusive os fora do plano, que no modelo plano usam a inércia fictícia de 1 m⁴. Com barras pequenas, a rotação verdadeira caía abaixo da tolerância e era travada: o balanço de 27,5 mm saía 4 vezes rígido demais com uma barra e 100 vezes com cinco, e o 1º modo do anel saía com 2015 Hz em vez de 28,8. Corrigido (a escala agora usa só os graus livres); regressão em `Rotacao_de_barras_pequenas_no_modelo_plano`.
+- **Massa da viga de Timoshenko**: a massa consistente usava as funções de forma da viga de Euler-Bernoulli mesmo quando a rigidez tinha deformação por cortante, e não havia inércia de rotação da seção. A viga curta (01-0017) saía 3,8% alta no 1º modo e 6% no 3º. Agora a massa usa as funções de forma da viga de Timoshenko (as mesmas da rigidez) e há a opção `ModalOptions.RotaryInertia`; com 40 barras o resultado converge para a fórmula fechada da viga de Timoshenko biapoiada (431,88; 1500,37; 2870,81 Hz).
+
+Erros ou inconsistências do guia:
+
+- **01-0017 e 01-0022**: o guia dá E = 2,1·10¹¹ Pa, mas as referências saem com E = 2·10¹¹ Pa (os modos axiais do 01-0017 batem exatamente com 2·10¹¹; a própria fórmula do 01-0022 dá 81,22 Hz com 2,1·10¹¹ e 79,26 com 2·10¹¹).
+- **01-0036 (SSLS02)**: referência −0,158 μm; a série de Navier com os dados dá −0,1647, que é o valor do Reação, do AFNOR e do AS 2.1 (+4,4% "de erro" no guia).
+- **01-0054**: com a espessura impressa (1 m) a flecha é −1,561 m (torção pura pela força de canto; os momentos de canto, com os sinais do guia, não trabalham nesse campo). A referência −12,48 é a da placa com 0,5 m.
+- **01-0086**: a integração numérica da equação da viga de seção exponencial dá 145,877; 400,295; 783,232; 1293,572 Hz. A referência impressa (143,303 …) está 1,8% abaixo no 1º modo; o Reação e o AS 2.1 concordam com a integração.
+- **01-0103 e 01-0104**: a área das diagonais é S/√2 (o radical se perde no texto); no 01-0104 a fórmula de u₃ = u₄ tem um "11" a mais e o valor está arredondado (5PL/ES = 1,1905 mm, impresso 1,195).
+- **01-0112**: o momento na base do guia (1,578·10⁷ N·m) combina as forças de cada nó antes de somar os braços; a combinação SRSS do momento de cada modo dá 1,312·10⁷ N·m. O AS 2.1 erra o deslocamento e o cortante em 8,6%.
+- **01-0050**: em ψ = 15° a flexão da borda engastada já se apagou (comprimento de amortecimento de 3,1°); o Reação dá a tensão de membrana, −67,8 MPa, contra −74 da referência (média de programas) e −81,1 do AS 2.1. O AS 2.1 também erra o deslocamento nesse ponto em 24%.
+- **01-0007 a 0010**: no 2º modo com 30° e 45°, a referência (Barton, que o próprio guia diz ter sido calculada com ordem insuficiente) difere 7%; o Reação e o AS 2.1 diferem entre si 0,5%.
+- **01-0098 (FV5)**: a torção da NAFEMS usa a inércia de massa ρ·J; o Reação usa ρ·Ip (Ip = Iy + Iz), a inércia de massa da seção, e dá 71,2 Hz em vez de 77,5. É convenção do modelo de referência, não erro.
+
+Diferenças de formulação (não são erros): 01-0039 (a referência é a solução do elemento bilinear de quatro nós; o Reação usa outro elemento de membrana) e 01-0018 (média de programas com modelos desconhecidos; o 4º e o 5º modos ficam 5,7% e 4,3% acima).
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |
