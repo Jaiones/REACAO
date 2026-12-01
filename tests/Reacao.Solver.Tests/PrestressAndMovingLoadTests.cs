@@ -110,6 +110,89 @@ public class PrestressAndMovingLoadTests
         Near(-p * sag, rp.InternalForcesAt(1, l / 2).My, relative: 2e-4);
     }
 
+    /// <summary>
+    /// Cabo reto com excentricidade nos dois eixos da seção, em balanço no espaço: N = −P, |My| = P·|ez|,
+    /// |Mz| = P·|ey| e a ponta se curva para o lado do cabo, com P·e·L²/(2·E·I) em cada plano (carga equivalente;
+    /// Lin e Burns, Design of Prestressed Concrete Structures, 3ª ed., cap. 1, conceito de carga equivalente). Dois
+    /// cabos simétricos na mesma barra anulam a flexão e somam a compressão.
+    /// </summary>
+    [Fact]
+    public void Protensao_com_excentricidade_nos_dois_eixos_e_varios_cabos_na_barra()
+    {
+        const double l = 6, p = 800, ey = 0.12, ez = -0.2, e = 2.5e7, area = 0.3, iy = 0.009, iz = 0.004;
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, l, 0, 0);
+        var beam = model.AddMember(new Member(1, a, b, new Section("s", area, iy, iz, 0.01), new Material("c", e, 0, e / 2.4)));
+        model.AddSupport(Support.Fixed(a));
+
+        var one = new LoadCase("um cabo");
+        PrestressLoads.AddTo(one, new PrestressTendon(beam, p, new[] { (0.0, ez), (l, ez) }) { LateralProfile = new[] { ey, ey } });
+        var r = LinearStaticAnalysis.Run(model, one);
+        var f = r.InternalForcesAt(1, l / 2);
+        Near(-p, f.N, relative: 1e-9);
+        Near(p * Math.Abs(ez), Math.Abs(f.My), relative: 1e-9);
+        Near(p * Math.Abs(ey), Math.Abs(f.Mz), relative: 1e-9);
+        Near(0, f.T, absolute: 1e-9);
+        Near(p * ey * l * l / (2 * e * iz), r.Displacement(2).Uy, relative: 1e-9);
+        Near(p * ez * l * l / (2 * e * iy), r.Displacement(2).Uz, relative: 1e-9);
+
+        var two = new LoadCase("dois cabos");
+        PrestressLoads.AddTo(two, new PrestressTendon(beam, p, new[] { (0.0, ez), (l, ez) }) { LateralProfile = new[] { ey, ey } });
+        PrestressLoads.AddTo(two, new PrestressTendon(beam, p, new[] { (0.0, -ez), (l, -ez) }) { LateralProfile = new[] { -ey, -ey } });
+        var r2 = LinearStaticAnalysis.Run(model, two);
+        Near(-2 * p, r2.InternalForcesAt(1, l / 2).N, relative: 1e-9);
+        Near(0, r2.InternalForcesAt(1, l / 2).My, absolute: 1e-9);
+        Near(0, r2.Displacement(2).Uy, absolute: 1e-12);
+        Near(-2 * p * l / (e * area), r2.Displacement(2).Ux, relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Cabo que atravessa duas barras em sequência: as forças por trecho (com atrito acumulado de ponta a ponta) e a
+    /// resposta são as mesmas do cabo numa barra única com o mesmo traçado; no nó do meio, a contraflecha do cabo
+    /// parabólico sem perdas é 5·w·L⁴/(384·E·I), w = 8·P·f/L² (carga equivalente; Lin e Burns, 3ª ed., cap. 1).
+    /// </summary>
+    [Fact]
+    public void Protensao_com_cabo_que_atravessa_varias_barras()
+    {
+        const double l = 12, p = 1000, sag = 0.02;
+        var whole = StructuralModel.Plane();
+        var a = whole.AddPlaneNode(1, 0, 0);
+        var b = whole.AddPlaneNode(2, l, 0);
+        var beam = whole.AddMember(new Member(1, a, b, PlaneSection, Steel));
+        whole.AddSupport(Support.Pinned(a));
+        whole.AddSupport(Support.RollerZ(b));
+
+        var split = StructuralModel.Plane();
+        var s1 = split.AddPlaneNode(1, 0, 0);
+        var s2 = split.AddPlaneNode(2, l / 2, 0);
+        var s3 = split.AddPlaneNode(3, l, 0);
+        var left = split.AddMember(new Member(1, s1, s2, PlaneSection, Steel));
+        var right = split.AddMember(new Member(2, s2, s3, PlaneSection, Steel));
+        split.AddSupport(Support.Pinned(s1));
+        split.AddSupport(Support.RollerZ(s3));
+
+        var reference = PrestressTendon.Parabolic(beam, p, 0, -sag, 0, segments: 200) with { CurvatureFriction = 0.2, Wobble = 0.002 };
+        var lcWhole = new LoadCase("inteira");
+        var forcesWhole = PrestressLoads.AddTo(lcWhole, reference);
+        var lcSplit = new LoadCase("duas barras");
+        var forcesSplit = PrestressLoads.AddTo(lcSplit, new PrestressTendon(left, p, reference.Profile)
+        {
+            CurvatureFriction = 0.2, Wobble = 0.002, Continuation = new[] { right },
+        });
+        Assert.Equal(forcesWhole, forcesSplit);
+        var rw = LinearStaticAnalysis.Run(whole, lcWhole);
+        var rs = LinearStaticAnalysis.Run(split, lcSplit);
+        Near(rw.InternalForcesAt(1, l / 2).My, rs.InternalForcesAt(1, l / 2).My, relative: 1e-9);
+        Near(rw.InternalForcesAt(1, 0.75 * l).My, rs.InternalForcesAt(2, 0.25 * l).My, relative: 1e-9);
+        Near(rw.Displacement(2).Ux, rs.Displacement(3).Ux, relative: 1e-9);
+
+        var free = new LoadCase("sem perdas");
+        PrestressLoads.AddTo(free, new PrestressTendon(left, p, reference.Profile) { Continuation = new[] { right } });
+        var w = 8 * p * sag / (l * l);
+        Near(5 * w * Math.Pow(l, 4) / (384 * EI), LinearStaticAnalysis.Run(split, free).Displacement(2).Uz, relative: 2e-4);
+    }
+
     /// <summary>Flecha numa seção interna: resolve o mesmo caso com um nó a mais na seção.</summary>
     private static double Deflection(StructuralModel source, LoadCase lc, double x)
     {

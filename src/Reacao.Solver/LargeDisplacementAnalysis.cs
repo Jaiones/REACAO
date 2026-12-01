@@ -86,6 +86,7 @@ public static class LargeDisplacementAnalysis
         for (var step = 1; step <= steps; step++)
         {
             var lambda = (double)step / steps;
+            problem.LoadFactor = lambda;
             problem.Impose(lambda, previousLambda);
             previousLambda = lambda;
 
@@ -148,14 +149,20 @@ public static class LargeDisplacementAnalysis
         options ??= new ArcLengthOptions();
         if (loadCase.SupportDisplacements.Any(sd => sd.Values.Any(v => v != 0)))
         {
-            throw new NotSupportedException("O controle por comprimento de arco só aceita cargas nos nós, sem deslocamentos impostos.");
+            throw new NotSupportedException("O controle por comprimento de arco não aceita deslocamentos impostos.");
+        }
+
+        if (loadCase.TemperatureLoads.Count + loadCase.Elongations.Count > 0 || model.Diaphragms.Count + model.RigidBodies.Count > 0)
+        {
+            throw new NotSupportedException(
+                "O controle por comprimento de arco não aceita variação de temperatura, alongamento imposto, diafragmas nem corpos rígidos (use a análise por passos de carga).");
         }
 
         var problem = new Problem(model, loadCase, cables);
         var q = problem.ReferenceLoad();
         if (q.All(x => x == 0))
         {
-            throw new ArgumentException("O caso de carga não tem forças nos nós livres.", nameof(loadCase));
+            throw new ArgumentException("O caso de carga não tem forças nos graus de liberdade livres.", nameof(loadCase));
         }
 
         var results = new List<LargeDisplacementStep>();
@@ -312,6 +319,65 @@ public static class LargeDisplacementAnalysis
         private double[][,] _rotations;
         private double[] _u;
         private readonly double _forceScale;
+        private readonly List<(int Offset, double[,] Axes, bool[] Fixes, double[] Springs)> _inclined = new();
+        private readonly List<(int Master, int Slave, double[] R0)> _rigid = new();
+        private readonly List<(int Master, int Slave, double[] R0)> _diaphragm = new();
+        private readonly List<(int Master, int Slave)> _equal = new();
+        private readonly int[] _unknown;
+        private readonly int _unknowns;
+        private List<(int Q, double C)>[] _t = Array.Empty<List<(int, double)>>();
+        private double[] _unbalanced = Array.Empty<double>();
+
+        /// <summary>
+        /// Parcela geométrica das restrições rígidas: a força g que o nó dependente passa ao mestre dá o momento
+        /// r × g, e r gira com o mestre, de modo que −∂(r × g)/∂θ = (g·r)·I − r·gᵀ entra na rigidez das rotações do
+        /// mestre. Sem ela o equilíbrio convergido é o mesmo, mas o Newton perde a convergência quadrática.
+        /// </summary>
+        private void ConstraintGeometric(Action<int, int, double> add)
+        {
+            if (_unbalanced.Length != _n)
+            {
+                return;
+            }
+
+            void Body(int master, int slave, double[] r0, int[] components, int[] rotations)
+            {
+                int m = Dof * master, a = Dof * slave;
+                var r = new double[3];
+                var g = new double[3];
+                foreach (var c in components)
+                {
+                    if (!_restrained[a + c])
+                    {
+                        r[c] = r0[c] + _u[a + c] - _u[m + c];
+                        g[c] = _unbalanced[a + c];
+                    }
+                }
+
+                var dot = r[0] * g[0] + r[1] * g[1] + r[2] * g[2];
+                foreach (var i in rotations)
+                {
+                    foreach (var j in rotations)
+                    {
+                        int qi = _unknown[m + 3 + i], qj = _unknown[m + 3 + j];
+                        if (qi >= 0 && qj >= 0)
+                        {
+                            add(qi, qj, (i == j ? dot : 0.0) - r[i] * g[j]);
+                        }
+                    }
+                }
+            }
+
+            foreach (var (master, slave, r0) in _rigid)
+            {
+                Body(master, slave, r0, new[] { 0, 1, 2 }, new[] { 0, 1, 2 });
+            }
+
+            foreach (var (master, slave, r0) in _diaphragm)
+            {
+                Body(master, slave, r0, new[] { 0, 1 }, new[] { 2 });
+            }
+        }
 
         public Problem(StructuralModel model, LoadCase loadCase, IReadOnlyList<CableElement>? cables = null)
         {
@@ -350,6 +416,12 @@ public static class LargeDisplacementAnalysis
                 hasFrame.Add(shellNode.Id);
             }
 
+            // O mestre de um corpo rígido precisa das rotações livres: a rigidez vem dos nós ligados a ele.
+            foreach (var body in model.RigidBodies)
+            {
+                hasFrame.Add(body.Nodes[0].Id);
+            }
+
             foreach (var node in _nodes)
             {
                 var a = Dof * _index[node.Id];
@@ -364,10 +436,26 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
+            if (!_plane)
+            {
+                foreach (var d in model.Diaphragms)
+                {
+                    _restrained[Dof * _index[d.Nodes[0].Id] + 5] = false;
+                }
+            }
+
             _supported = new bool[_n];
             foreach (var s in model.Supports)
             {
                 var a = Dof * _index[s.Node.Id];
+                if (s.Axes is not null)
+                {
+                    // Apoio inclinado: os graus de liberdade do nó ficam livres nos eixos globais e a restrição
+                    // entra pela transformação para os eixos do apoio.
+                    _inclined.Add((a, s.Axes, s.Fixes.ToArray(), s.Springs.ToArray()));
+                    continue;
+                }
+
                 for (var c = 0; c < Dof; c++)
                 {
                     if (s.Fixes[c])
@@ -381,16 +469,7 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
-            _external = new double[_n];
-            foreach (var nl in loadCase.NodalLoads)
-            {
-                var a = Dof * _index[nl.Node.Id];
-                var values = new[] { nl.Fx, nl.Fy, nl.Fz, nl.Mx, nl.My, nl.Mz };
-                for (var c = 0; c < Dof; c++)
-                {
-                    _external[a + c] += values[c];
-                }
-            }
+            _external = EquivalentNodalLoads(model, loadCase);
 
             _imposed = new double[_n];
             foreach (var sd in loadCase.SupportDisplacements)
@@ -398,6 +477,12 @@ public static class LargeDisplacementAnalysis
                 var a = Dof * _index[sd.Node.Id];
                 for (var c = 0; c < Dof; c++)
                 {
+                    if (sd.Values[c] != 0 && _inclined.Any(n => n.Offset == a))
+                    {
+                        throw new NotSupportedException(
+                            $"Deslocamento imposto no nó {sd.Node.Id}: a análise de grandes deslocamentos não aceita recalque em apoio inclinado.");
+                    }
+
                     if (sd.Values[c] != 0 && !_supported[a + c])
                     {
                         throw new NotSupportedException(
@@ -415,12 +500,111 @@ public static class LargeDisplacementAnalysis
                 _position[_free[i]] = i;
             }
 
+            // Variação uniforme de temperatura e alongamento imposto: mudam o comprimento natural da barra.
+            var natural = new Dictionary<int, double>();
+            foreach (var t in loadCase.TemperatureLoads)
+            {
+                var mean = 0.5 * (t.Uniform + (t.UniformAtEnd ?? t.Uniform));
+                natural[t.Member.Id] = natural.GetValueOrDefault(t.Member.Id) + t.Member.Material.ThermalExpansion * mean * t.Member.Length;
+            }
+
+            foreach (var e in loadCase.Elongations)
+            {
+                natural[e.Member.Id] = natural.GetValueOrDefault(e.Member.Id) + e.Value;
+            }
+
             _elements = model.Members
                 .Select(m => new Element(m, Dof * _index[m.Start.Id], Dof * _index[m.End.Id], _index[m.Start.Id], _index[m.End.Id], _plane)
                 {
                     Cable = cableOf.GetValueOrDefault(m.Id),
+                    NaturalElongation = natural.GetValueOrDefault(m.Id),
                 })
                 .ToList();
+
+            // Restrições entre nós.
+            double[] Arm(Node master, Node node) => new[] { node.X - master.X, node.Y - master.Y, node.Z - master.Z };
+            foreach (var body in model.RigidBodies)
+            {
+                foreach (var node in body.Nodes.Skip(1))
+                {
+                    _rigid.Add((_index[body.Nodes[0].Id], _index[node.Id], Arm(body.Nodes[0], node)));
+                }
+            }
+
+            foreach (var d in model.Diaphragms)
+            {
+                foreach (var node in d.Nodes.Skip(1))
+                {
+                    _diaphragm.Add((_index[d.Nodes[0].Id], _index[node.Id], Arm(d.Nodes[0], node)));
+                }
+            }
+
+            foreach (var equal in model.EqualConstraints)
+            {
+                foreach (var node in equal.Nodes.Skip(1))
+                {
+                    for (var c = 0; c < Dof; c++)
+                    {
+                        if (equal.Dofs[c])
+                        {
+                            _equal.Add((Dof * _index[equal.Nodes[0].Id] + c, Dof * _index[node.Id] + c));
+                        }
+                    }
+                }
+            }
+
+            // Incógnitas: graus de liberdade livres que não dependem de outro nó; no apoio inclinado, as
+            // componentes livres nos eixos do apoio.
+            var dependent = new HashSet<int>();
+            foreach (var (_, slave, _) in _rigid)
+            {
+                for (var c = 0; c < Dof; c++)
+                {
+                    dependent.Add(Dof * slave + c);
+                }
+            }
+
+            foreach (var (_, slave, _) in _diaphragm)
+            {
+                dependent.Add(Dof * slave);
+                dependent.Add(Dof * slave + 1);
+                dependent.Add(Dof * slave + 5);
+            }
+
+            foreach (var (_, slave) in _equal)
+            {
+                dependent.Add(slave);
+            }
+
+            if (_inclined.Any(n => Enumerable.Range(n.Offset, Dof).Any(dependent.Contains)))
+            {
+                throw new NotSupportedException("Na análise de grandes deslocamentos, um nó com apoio inclinado não pode depender de outro nó por diafragma, igualdade ou corpo rígido.");
+            }
+
+            _unknown = Enumerable.Repeat(-1, _n).ToArray();
+            var inclinedOffsets = _inclined.Select(n => n.Offset).ToHashSet();
+            var count = 0;
+            for (var d = 0; d < _n; d++)
+            {
+                if (_restrained[d] || dependent.Contains(d))
+                {
+                    continue;
+                }
+
+                var offset = d - d % Dof;
+                if (inclinedOffsets.Contains(offset))
+                {
+                    // A incógnita d do nó inclinado é a componente d dos eixos do apoio.
+                    if (_inclined.First(n => n.Offset == offset).Fixes[d % Dof])
+                    {
+                        continue;
+                    }
+                }
+
+                _unknown[d] = count++;
+            }
+
+            _unknowns = count;
             _shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, _index)).ToList();
 
             // Pórtico espacial e cascas: a rotação de cada nó é guardada como matriz (rotações finitas não se somam).
@@ -432,6 +616,7 @@ public static class LargeDisplacementAnalysis
 
             _u = new double[_n];
             _forceScale = Math.Max(_external.Max(Math.Abs), 0);
+            BuildTransform();
             Roundoff = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area)
                 .Concat(_shells.Select(sh => sh.MembraneRigidity)).Max() * 1e-3;
         }
@@ -442,7 +627,251 @@ public static class LargeDisplacementAnalysis
         public bool ExactTangent { get; set; }
 
         /// <summary>Carga de referência nos graus de liberdade livres.</summary>
-        public double[] ReferenceLoad() => _free.Select(d => _external[d]).ToArray();
+        public double[] ReferenceLoad() => Reduce(_external);
+
+        /// <summary>Fator de carga do passo (para as deformações impostas das barras).</summary>
+        public double LoadFactor
+        {
+            set
+            {
+                foreach (var e in _elements)
+                {
+                    e.LoadFactor = value;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cargas nodais equivalentes de todas as ações do caso (cargas nas barras, peso próprio, pressões e cargas
+        /// nas cascas), montadas na geometria inicial: são forças de direção fixa aplicadas nos nós.
+        /// </summary>
+        private double[] EquivalentNodalLoads(StructuralModel model, LoadCase loadCase)
+        {
+            var external = new double[_n];
+            var onlyNodal = !loadCase.IncludeSelfWeight && loadCase.UniformLoads.Count + loadCase.DistributedLoads.Count
+                + loadCase.PointLoads.Count + loadCase.PointMoments.Count + loadCase.DistributedMoments.Count
+                + loadCase.ShellPressures.Count + loadCase.ShellPointLoads.Count + loadCase.ShellEdgeLoads.Count == 0;
+            if (onlyNodal)
+            {
+                foreach (var nl in loadCase.NodalLoads)
+                {
+                    var a = Dof * _index[nl.Node.Id];
+                    var values = new[] { nl.Fx, nl.Fy, nl.Fz, nl.Mx, nl.My, nl.Mz };
+                    for (var c = 0; c < Dof; c++)
+                    {
+                        external[a + c] += values[c];
+                    }
+                }
+
+                return external;
+            }
+
+            var forces = new LoadCase(loadCase.Name, loadCase.IncludeSelfWeight) { SelfWeightFactor = loadCase.SelfWeightFactor };
+            foreach (var l in loadCase.NodalLoads) forces.Add(l);
+            foreach (var l in loadCase.UniformLoads) forces.Add(l);
+            foreach (var l in loadCase.DistributedLoads) forces.Add(l);
+            foreach (var l in loadCase.PointLoads) forces.Add(l);
+            foreach (var l in loadCase.PointMoments) forces.Add(l);
+            foreach (var l in loadCase.DistributedMoments) forces.Add(l);
+            foreach (var l in loadCase.ShellPressures) forces.Add(l);
+            foreach (var l in loadCase.ShellPointLoads) forces.Add(l);
+            foreach (var l in loadCase.ShellEdgeLoads) forces.Add(l);
+            LinearStaticAnalysis.RunOnce(model, forces, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out var snapshot);
+            snapshot.NodalLoad.CopyTo(external, 0);
+
+            // A montagem linear deixa as cargas dos nós com apoio inclinado nos eixos do apoio: volta aos globais.
+            foreach (var (offset, axes) in snapshot.InclinedNodes)
+            {
+                for (var block = 0; block < 2; block++)
+                {
+                    var o = offset + 3 * block;
+                    var local = new[] { external[o], external[o + 1], external[o + 2] };
+                    for (var c = 0; c < 3; c++)
+                    {
+                        external[o + c] = axes[0, c] * local[0] + axes[1, c] * local[1] + axes[2, c] * local[2];
+                    }
+                }
+            }
+
+            return external;
+        }
+
+        /// <summary>
+        /// Transformação u = T·q do estado atual: cada grau de liberdade livre como combinação das incógnitas. Nos
+        /// corpos rígidos e diafragmas o braço é o da posição deformada (δu = δu_m + δθ_m × r).
+        /// </summary>
+        private void BuildTransform()
+        {
+            var t = new List<(int, double)>[_n];
+            for (var d = 0; d < _n; d++)
+            {
+                t[d] = new List<(int, double)>();
+                if (_unknown[d] >= 0)
+                {
+                    t[d].Add((_unknown[d], 1.0));
+                }
+            }
+
+            foreach (var (offset, axes, fixes, _) in _inclined)
+            {
+                for (var block = 0; block < 2; block++)
+                {
+                    var o = offset + 3 * block;
+                    for (var c = 0; c < 3; c++)
+                    {
+                        t[o + c].Clear();
+                    }
+
+                    for (var c = 0; c < 3; c++)
+                    {
+                        if (_restrained[o + c])
+                        {
+                            continue;
+                        }
+
+                        for (var i = 0; i < 3; i++)
+                        {
+                            if (_unknown[o + i] >= 0 && axes[i, c] != 0)
+                            {
+                                t[o + c].Add((_unknown[o + i], axes[i, c]));
+                            }
+                        }
+                    }
+                }
+            }
+
+            void Slave(int dof, params (int Master, double C)[] terms)
+            {
+                if (_restrained[dof])
+                {
+                    return;
+                }
+
+                foreach (var (master, c) in terms)
+                {
+                    if (c != 0 && _unknown[master] >= 0)
+                    {
+                        t[dof].Add((_unknown[master], c));
+                    }
+                }
+            }
+
+            double[] Current(int master, int slave, double[] r0) => new[]
+            {
+                r0[0] + _u[Dof * slave] - _u[Dof * master],
+                r0[1] + _u[Dof * slave + 1] - _u[Dof * master + 1],
+                r0[2] + _u[Dof * slave + 2] - _u[Dof * master + 2],
+            };
+
+            foreach (var (master, slave, r0) in _rigid)
+            {
+                int m = Dof * master, a = Dof * slave;
+                var r = Current(master, slave, r0);
+                Slave(a, (m, 1.0), (m + 4, r[2]), (m + 5, -r[1]));
+                Slave(a + 1, (m + 1, 1.0), (m + 5, r[0]), (m + 3, -r[2]));
+                Slave(a + 2, (m + 2, 1.0), (m + 3, r[1]), (m + 4, -r[0]));
+                Slave(a + 3, (m + 3, 1.0));
+                Slave(a + 4, (m + 4, 1.0));
+                Slave(a + 5, (m + 5, 1.0));
+            }
+
+            foreach (var (master, slave, r0) in _diaphragm)
+            {
+                int m = Dof * master, a = Dof * slave;
+                var r = Current(master, slave, r0);
+                Slave(a, (m, 1.0), (m + 5, -r[1]));
+                Slave(a + 1, (m + 1, 1.0), (m + 5, r[0]));
+                Slave(a + 5, (m + 5, 1.0));
+            }
+
+            foreach (var (master, slave) in _equal)
+            {
+                Slave(slave, (master, 1.0));
+            }
+
+            _t = t;
+        }
+
+        /// <summary>Tᵀ·v: vetor de forças nos graus de liberdade levado às incógnitas.</summary>
+        private double[] Reduce(double[] full)
+        {
+            var reduced = new double[_unknowns];
+            foreach (var d in _free)
+            {
+                foreach (var (q, c) in _t[d])
+                {
+                    reduced[q] += c * full[d];
+                }
+            }
+
+            return reduced;
+        }
+
+        /// <summary>Recoloca os nós dependentes exatamente na posição dada pelo mestre (rotação finita).</summary>
+        private void Enforce()
+        {
+            foreach (var (master, slave, r0) in _rigid)
+            {
+                int m = Dof * master, a = Dof * slave;
+                double[] r;
+                if (_plane)
+                {
+                    // Giro Ry do mestre: δu = θ × r.
+                    double c = Math.Cos(_u[m + 4]), s = Math.Sin(_u[m + 4]);
+                    r = new[] { c * r0[0] + s * r0[2], r0[1], -s * r0[0] + c * r0[2] };
+                    if (!_restrained[a + 4])
+                    {
+                        _u[a + 4] = _u[m + 4];
+                    }
+                }
+                else
+                {
+                    var rm = _rotations[master];
+                    r = new double[3];
+                    for (var i = 0; i < 3; i++)
+                    {
+                        r[i] = rm[i, 0] * r0[0] + rm[i, 1] * r0[1] + rm[i, 2] * r0[2];
+                    }
+
+                    if (!_restrained[a + 3])
+                    {
+                        _rotations[slave] = (double[,])rm.Clone();
+                        Rotations.Logarithm(rm).CopyTo(_u, a + 3);
+                    }
+                }
+
+                for (var i = 0; i < 3; i++)
+                {
+                    if (!_restrained[a + i])
+                    {
+                        _u[a + i] = _u[m + i] + r[i] - r0[i];
+                    }
+                }
+            }
+
+            foreach (var (master, slave, r0) in _diaphragm)
+            {
+                int m = Dof * master, a = Dof * slave;
+                double c = Math.Cos(_u[m + 5]), s = Math.Sin(_u[m + 5]);
+                if (!_restrained[a])
+                {
+                    _u[a] = _u[m] + c * r0[0] - s * r0[1] - r0[0];
+                }
+
+                if (!_restrained[a + 1])
+                {
+                    _u[a + 1] = _u[m + 1] + s * r0[0] + c * r0[1] - r0[1];
+                }
+            }
+
+            foreach (var (master, slave) in _equal)
+            {
+                if (!_restrained[slave] && slave % Dof < 3)
+                {
+                    _u[slave] = _u[master];
+                }
+            }
+        }
 
         /// <summary>Aplica os deslocamentos impostos do fator de carga dado.</summary>
         public void Impose(double lambda, double previousLambda)
@@ -512,19 +941,50 @@ public static class LargeDisplacementAnalysis
                     k[d, d] += _springs[d];
                 }
             }
+
+            // Molas dos apoios inclinados, nos eixos do apoio: K = Aᵀ·diag(k)·A.
+            foreach (var (offset, axes, fixes, springs) in _inclined)
+            {
+                for (var block = 0; block < 2; block++)
+                {
+                    var o = offset + 3 * block;
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var stiffness = fixes[3 * block + c] ? 0.0 : springs[3 * block + c];
+                        if (stiffness == 0)
+                        {
+                            continue;
+                        }
+
+                        var local = axes[c, 0] * _u[o] + axes[c, 1] * _u[o + 1] + axes[c, 2] * _u[o + 2];
+                        for (var i = 0; i < 3; i++)
+                        {
+                            inner[o + i] += stiffness * axes[c, i] * local;
+                            for (var j = 0; j < 3; j++)
+                            {
+                                k[o + i, o + j] += stiffness * axes[c, i] * axes[c, j];
+                            }
+                        }
+                    }
+                }
+            }
+
+            BuildTransform();
         }
 
         /// <summary>Desequilíbrio nos graus de liberdade livres, a sua maior componente e a escala de forças.</summary>
         public double[] Residual(double lambda, double[] inner, out double norm, out double scale)
         {
-            var residual = new double[_free.Length];
-            norm = 0.0;
-            scale = Math.Abs(lambda) * _forceScale;
-            for (var i = 0; i < _free.Length; i++)
+            var full = new double[_n];
+            foreach (var d in _free)
             {
-                residual[i] = lambda * _external[_free[i]] - inner[_free[i]];
-                norm = Math.Max(norm, Math.Abs(residual[i]));
+                full[d] = lambda * _external[d] - inner[d];
             }
+
+            _unbalanced = full;
+            var residual = Reduce(full);
+            norm = residual.Length == 0 ? 0.0 : residual.Max(Math.Abs);
+            scale = Math.Abs(lambda) * _forceScale;
 
             for (var d = 0; d < _n; d++)
             {
@@ -545,39 +1005,50 @@ public static class LargeDisplacementAnalysis
         /// </summary>
         public double[] Solve(SparseMatrix k, double[] rhs)
         {
-            if (_free.Length == 0)
+            if (_unknowns == 0)
             {
                 return Array.Empty<double>();
             }
 
-            if (_free.Length <= DenseLimit)
+            // Rigidez nas incógnitas: Tᵀ·K·T.
+            if (_unknowns <= DenseLimit)
             {
-                var kff = new double[_free.Length, _free.Length];
-                for (var i = 0; i < _free.Length; i++)
+                var kq = new double[_unknowns, _unknowns];
+                foreach (var d in _free)
                 {
-                    foreach (var (column, value) in k.Row(_free[i]))
+                    foreach (var (column, value) in k.Row(d))
                     {
-                        var j = _position[column];
-                        if (j >= 0)
+                        foreach (var (qi, ci) in _t[d])
                         {
-                            kff[i, j] = value;
+                            foreach (var (qj, cj) in _t[column])
+                            {
+                                kq[qi, qj] += ci * value * cj;
+                            }
                         }
                     }
                 }
 
-                return DenseLu.Solve(kff, rhs);
+                ConstraintGeometric((i, j, value) => kq[i, j] += value);
+                return DenseLu.Solve(kq, rhs);
             }
 
-            var symmetric = new SparseMatrix(_free.Length);
-            for (var i = 0; i < _free.Length; i++)
+            var symmetric = new SparseMatrix(_unknowns);
+            ConstraintGeometric((i, j, value) =>
             {
-                foreach (var (column, value) in k.Row(_free[i]))
+                symmetric[i, j] += 0.5 * value;
+                symmetric[j, i] += 0.5 * value;
+            });
+            foreach (var d in _free)
+            {
+                foreach (var (column, value) in k.Row(d))
                 {
-                    var j = _position[column];
-                    if (j >= 0)
+                    foreach (var (qi, ci) in _t[d])
                     {
-                        symmetric[i, j] += 0.5 * value;
-                        symmetric[j, i] += 0.5 * value;
+                        foreach (var (qj, cj) in _t[column])
+                        {
+                            symmetric[qi, qj] += 0.5 * ci * value * cj;
+                            symmetric[qj, qi] += 0.5 * ci * value * cj;
+                        }
                     }
                 }
             }
@@ -588,20 +1059,21 @@ public static class LargeDisplacementAnalysis
         /// <summary>Soma um incremento aos deslocamentos livres; as rotações são compostas (giro em eixos fixos).</summary>
         public void Apply(double[] delta)
         {
-            for (var i = 0; i < _free.Length; i++)
+            var spin = new double[_n];
+            foreach (var d in _free)
             {
-                _u[_free[i]] += delta[i];
+                foreach (var (q, c) in _t[d])
+                {
+                    spin[d] += c * delta[q];
+                }
+
+                _u[d] += spin[d];
             }
 
             if (_plane)
             {
+                Enforce();
                 return;
-            }
-
-            var spin = new double[_n];
-            for (var i = 0; i < _free.Length; i++)
-            {
-                spin[_free[i]] = delta[i];
             }
 
             for (var node = 0; node < _nodes.Count; node++)
@@ -614,6 +1086,8 @@ public static class LargeDisplacementAnalysis
                     Rotations.Logarithm(_rotations[node]).CopyTo(_u, a + 3);
                 }
             }
+
+            Enforce();
         }
 
         public void Commit()
@@ -641,15 +1115,66 @@ public static class LargeDisplacementAnalysis
                     var a = Dof * _index[node.Id];
                     return new NodeDisplacement(node.Id, _u[a], _u[a + 1], _u[a + 2], _u[a + 3], _u[a + 4], _u[a + 5]);
                 });
+            // Força que os nós dependentes passam ao mestre (restrições): entra na reação do mestre.
+            var transferred = new double[_n];
+            double Out(int d) => _restrained[d] ? 0.0 : inner[d] - lambda * _external[d];
+            foreach (var (master, slave, r0) in _rigid)
+            {
+                int m = Dof * master, a = Dof * slave;
+                var g = new[] { Out(a), Out(a + 1), Out(a + 2) };
+                var arm = new[] { r0[0] + _u[a] - _u[m], r0[1] + _u[a + 1] - _u[m + 1], r0[2] + _u[a + 2] - _u[m + 2] };
+                for (var c = 0; c < 3; c++)
+                {
+                    transferred[m + c] += g[c];
+                    transferred[m + 3 + c] += Out(a + 3 + c);
+                }
+
+                transferred[m + 3] += arm[1] * g[2] - arm[2] * g[1];
+                transferred[m + 4] += arm[2] * g[0] - arm[0] * g[2];
+                transferred[m + 5] += arm[0] * g[1] - arm[1] * g[0];
+            }
+
+            foreach (var (master, slave, r0) in _diaphragm)
+            {
+                int m = Dof * master, a = Dof * slave;
+                double gx = Out(a), gy = Out(a + 1);
+                transferred[m] += gx;
+                transferred[m + 1] += gy;
+                transferred[m + 5] += Out(a + 5) + (r0[0] + _u[a] - _u[m]) * gy - (r0[1] + _u[a + 1] - _u[m + 1]) * gx;
+            }
+
+            foreach (var (master, slave) in _equal)
+            {
+                transferred[master] += Out(slave);
+            }
+
             var reactions = new Dictionary<int, SupportReaction>();
             foreach (var s in _model.Supports)
             {
                 var a = Dof * _index[s.Node.Id];
                 var r = new double[Dof];
+                if (s.Axes is { } axes)
+                {
+                    // Reação nos eixos do apoio: componentes fixas pelo equilíbrio do nó, molas por −k·u.
+                    for (var c = 0; c < Dof; c++)
+                    {
+                        var o = a + 3 * (c / 3);
+                        var i = c % 3;
+                        double Local(double[] v, double factor) =>
+                            factor * (axes[i, 0] * v[o] + axes[i, 1] * v[o + 1] + axes[i, 2] * v[o + 2]);
+                        r[c] = s.Fixes[c]
+                            ? Local(inner, 1) - Local(_external, lambda)
+                            : -s.Springs[c] * Local(_u, 1);
+                    }
+
+                    reactions[s.Node.Id] = new SupportReaction(s.Node.Id, r[0], r[1], r[2], r[3], r[4], r[5]);
+                    continue;
+                }
+
                 for (var c = 0; c < Dof; c++)
                 {
                     var d = a + c;
-                    r[c] = _supported[d] ? inner[d] - lambda * _external[d] : -_springs[d] * _u[d];
+                    r[c] = _supported[d] ? inner[d] - lambda * _external[d] + transferred[d] : -_springs[d] * _u[d];
                 }
 
                 reactions[s.Node.Id] = new SupportReaction(s.Node.Id, r[0], r[1], r[2], r[3], r[4], r[5]);
@@ -665,24 +1190,17 @@ public static class LargeDisplacementAnalysis
 
     private static void CheckScope(StructuralModel model, LoadCase loadCase)
     {
-        if (loadCase.IncludeSelfWeight || loadCase.UniformLoads.Count + loadCase.DistributedLoads.Count
-            + loadCase.PointLoads.Count + loadCase.PointMoments.Count + loadCase.DistributedMoments.Count
-            + loadCase.TemperatureLoads.Count + loadCase.Elongations.Count > 0)
+        if (loadCase.TemperatureLoads.Any(t => t.GradientY != 0 || t.GradientZ != 0))
         {
             throw new NotSupportedException(
-                "A análise de grandes deslocamentos só aceita cargas nos nós e deslocamentos impostos. Divida a barra e aplique as cargas nos nós.");
+                "A análise de grandes deslocamentos aceita variação uniforme de temperatura nas barras, mas não gradiente na seção.");
         }
 
-        if (model.HasConstraints || model.Supports.Any(s => s.Axes is not null))
-        {
-            throw new NotSupportedException("A análise de grandes deslocamentos ainda não aceita diafragmas, igualdades, corpos rígidos nem apoios inclinados.");
-        }
-
-        if (loadCase.ShellPressures.Count + loadCase.ShellTemperatures.Count + loadCase.ShellPointLoads.Count
-            + loadCase.ShellEdgeLoads.Count > 0 || model.Shells.Any(sh => sh.FoundationModulus > 0))
+        if (loadCase.ShellTemperatures.Count + loadCase.SolidFaceLoads.Count > 0 || model.Solids.Count > 0
+            || model.Shells.Any(sh => sh.FoundationModulus > 0))
         {
             throw new NotSupportedException(
-                "A análise de grandes deslocamentos com cascas só aceita cargas nos nós e não aceita base elástica.");
+                "A análise de grandes deslocamentos não aceita sólidos, temperatura em cascas nem cascas sobre base elástica.");
         }
 
         foreach (var m in model.Members)
@@ -766,6 +1284,11 @@ public static class LargeDisplacementAnalysis
         }
 
         public CableElement? Cable { get; init; }
+
+        /// <summary>Aumento do comprimento natural da barra com fator de carga 1 (temperatura uniforme, alongamento imposto).</summary>
+        public double NaturalElongation { get; init; }
+
+        public double LoadFactor { get; set; } = 1.0;
 
         private double _cableH;
         private double _cableV;
@@ -887,7 +1410,7 @@ public static class LargeDisplacementAnalysis
                 Member.End.Z - Member.Start.Z + u[_b + 2] - u[_a + 2],
             };
             var l = Math.Sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-            var axial = _ea * (l * l - _l0 * _l0) / (_l0 * (l + _l0));
+            var axial = _ea * ((l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation) / _l0;
             Forces = new LargeDisplacementMember(axial, 0, 0);
             for (var i = 0; i < 3; i++)
             {
@@ -974,7 +1497,7 @@ public static class LargeDisplacementAnalysis
         private double[] InternalForce(double[] position, double[,] r1, double[,] r2, out double[] local)
         {
             var q = LocalDeformations(position, r1, r2);
-            var axial = _ea * q[0] / _l0;
+            var axial = _ea * (q[0] - LoadFactor * NaturalElongation) / _l0;
             var torque = _gj / _l0 * (q[4] - q[1]);
             local = new[]
             {
@@ -1064,7 +1587,7 @@ public static class LargeDisplacementAnalysis
             var alpha = raw + 2 * Math.PI * Math.Round((_alpha - raw) / (2 * Math.PI));
             _alphaTrial = alpha;
 
-            var stretch = (l * l - _l0 * _l0) / (l + _l0);
+            var stretch = (l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation;
             var t1 = -u[_a + 4] - alpha;
             var t2 = -u[_b + 4] - alpha;
             var axial = _ea * stretch / _l0;

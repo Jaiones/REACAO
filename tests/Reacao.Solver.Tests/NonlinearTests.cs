@@ -638,4 +638,220 @@ public class NonlinearTests
         Near(-p - ks * (u0 + du), mixed.InternalForcesAt(1, 1).N, relative: 1e-9);
         Near(p, mixed.Reaction(1).Fz, relative: 1e-9);
     }
+
+    /// <summary>
+    /// Grandes deslocamentos com peso próprio: corrente de barras muito flexíveis presa nas duas pontas, partindo de
+    /// uma parábola, acomoda-se na catenária de mesmo comprimento — flecha f = c·(cosh(h/2c) − 1), com 2c·senh(h/2c) = S, e tração horizontal
+    /// H = w·c (Irvine, Cable Structures, MIT Press, 1981, cap. 1, catenária inextensível).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_peso_proprio_corrente_vira_catenaria()
+    {
+        const double span = 10, initialSag = 3, weight = 0.5; // peso por comprimento
+        const int n = 48;
+        var material = new Material("corrente", 2e8, weight / 1e-3);
+        var section = Section.Plane("fio", 1e-3, 1e-10);
+        var model = StructuralModel.Plane();
+        var nodes = new Node[n + 1];
+        for (var i = 0; i <= n; i++)
+        {
+            var t = (double)i / n;
+            nodes[i] = model.AddPlaneNode(i + 1, span * t, -initialSag * 4 * t * (1 - t));
+        }
+
+        var length = 0.0;
+        for (var i = 0; i < n; i++)
+        {
+            length += model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], section, material)).Length;
+        }
+
+        model.AddSupport(Support.Pinned(nodes[0]));
+        model.AddSupport(Support.Pinned(nodes[n]));
+        var steps = LargeDisplacementAnalysis.Run(model, new LoadCase("g", includeSelfWeight: true), steps: 20, maxIterations: 300);
+        var last = steps[^1];
+
+        // 2c·senh(h/2c) = S por bisseção.
+        double lo = 0.5, hi = 100;
+        for (var it = 0; it < 200; it++)
+        {
+            var c = 0.5 * (lo + hi);
+            if (2 * c * Math.Sinh(span / (2 * c)) > length)
+            {
+                lo = c;
+            }
+            else
+            {
+                hi = c;
+            }
+        }
+
+        var catenary = 0.5 * (lo + hi);
+        var sag = catenary * (Math.Cosh(span / (2 * catenary)) - 1);
+        Near(-sag, nodes[n / 2].Z + last.Displacements[n / 2 + 1].Uz, relative: 2e-3);
+        Near(weight * catenary, Math.Abs(last.Reactions[1].Fx), relative: 2e-3);
+        Near(weight * length, last.Reactions[1].Fz + last.Reactions[n + 1].Fz, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Variação uniforme de temperatura em grandes deslocamentos: treliça de duas barras (von Mises) aquecida sobe
+    /// sem esforço até a altura √(L0²·(1 + α·ΔT)² − a²); com o topo impedido, a normal é −E·A·α·ΔT nas barras
+    /// deitadas (dilatação impedida; Timoshenko e Gere, Mecânica dos Sólidos, vol. 1, tensões térmicas).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_variacao_de_temperatura()
+    {
+        const double a = 4, h = 0.5, alpha = 1.2e-5, dt = 400;
+        var material = new Material("aço", E, 0, 0, alpha);
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, -a, 0);
+        var n2 = model.AddPlaneNode(2, 0, h);
+        var n3 = model.AddPlaneNode(3, a, 0);
+        var b1 = model.AddMember(new Member(1, n1, n2, PlaneSection, material, MemberBehavior.Truss));
+        var b2 = model.AddMember(new Member(2, n2, n3, PlaneSection, material, MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.Pinned(n3));
+        var lc = new LoadCase("ΔT").Add(new MemberTemperatureLoad(b1, dt)).Add(new MemberTemperatureLoad(b2, dt));
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 4)[^1];
+        var l0 = Math.Sqrt(a * a + h * h);
+        Near(Math.Sqrt(Math.Pow(l0 * (1 + alpha * dt), 2) - a * a) - h, last.Displacements[2].Uz, relative: 1e-8);
+        Near(0, last.Members[1].Axial, absolute: 1e-5);
+
+        var flat = StructuralModel.Plane();
+        var f1 = flat.AddPlaneNode(1, 0, 0);
+        var f2 = flat.AddPlaneNode(2, a, 0);
+        var bar = flat.AddMember(new Member(1, f1, f2, PlaneSection, material));
+        flat.AddSupport(Support.Fixed(f1));
+        flat.AddSupport(Support.Fixed(f2));
+        var held = LargeDisplacementAnalysis.Run(flat, new LoadCase("ΔT").Add(new MemberTemperatureLoad(bar, dt)), steps: 2)[^1];
+        Near(-EA * alpha * dt, held.Members[1].Axial, relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Apoio inclinado em grandes deslocamentos: barra de treliça horizontal com a ponta num apoio que desliza numa
+    /// reta a φ da barra, puxada por F ao longo da reta. Com s o deslizamento, l(s) = √((L + s·cos φ)² + (s·sen φ)²),
+    /// N = E·A·(l − L)/L e o equilíbrio na direção livre dá F = N·(L·cos φ + s)/l; a reação normal à reta é
+    /// N·L·sen φ/l (equilíbrio do nó na posição deformada; solução fechada).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_apoio_inclinado()
+    {
+        const double length = 3, phi = 0.6, slide = 0.4, ea = 5000;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, length, 0);
+        model.AddMember(new Member(1, n1, n2, Section.Plane("s", 1, 1), new Material("m", ea), MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(new Support(n2, new[] { false, false, true, false, false, false }) { Axes = Support.AxesInclinedInPlaneXZ(phi) });
+        var l = Math.Sqrt(Math.Pow(length + slide * Math.Cos(phi), 2) + Math.Pow(slide * Math.Sin(phi), 2));
+        var axial = ea * (l - length) / length;
+        var force = axial * (length * Math.Cos(phi) + slide) / l;
+        var lc = new LoadCase("F").Add(new NodalLoad(n2, Fx: force * Math.Cos(phi), Fz: force * Math.Sin(phi)));
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 5)[^1];
+        Near(slide * Math.Cos(phi), last.Displacements[2].Ux, relative: 1e-8);
+        Near(slide * Math.Sin(phi), last.Displacements[2].Uz, relative: 1e-8);
+        Near(axial, last.Members[1].Axial, relative: 1e-8);
+        Near(axial * length * Math.Sin(phi) / l, Math.Abs(last.Reactions[2].Fz), relative: 1e-8);
+        Near(0, last.Reactions[2].Fx, absolute: 1e-9);
+    }
+
+    /// <summary>
+    /// Corpo rígido e diafragma em grandes deslocamentos, com rotação finita: braço rígido de comprimento r preso a um
+    /// nó com mola de giro k e força P de direção fixa na ponta. O equilíbrio na posição girada é k·θ = P·r·cos θ, e
+    /// a ponta fica em r·(cos θ − 1) e r·sen θ (barra rígida com mola de rotação; Timoshenko e Gere, Theory of
+    /// Elastic Stability, 2ª ed., cap. 2, sistemas de barras rígidas com molas).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_corpo_rigido_e_diafragma()
+    {
+        const double r = 2, k = 300, p = 200;
+        var theta = 0.0;
+        for (var it = 0; it < 200; it++)
+        {
+            theta = p * r * Math.Cos(theta) / k * 0.5 + 0.5 * theta;
+        }
+
+        // Plano XZ: corpo rígido, força para baixo.
+        var plane = StructuralModel.Plane();
+        var m = plane.AddPlaneNode(1, 0, 0);
+        var s = plane.AddPlaneNode(2, r, 0);
+        var d1 = plane.AddPlaneNode(3, 0, 5);
+        var d2 = plane.AddPlaneNode(4, 1, 5);
+        plane.AddMember(Truss(1, d1, d2));
+        plane.AddSupport(Support.Pinned(d1));
+        plane.AddSupport(Support.Pinned(d2));
+        plane.AddSupport(new Support(m, new[] { true, true, true, false, false, false }, new[] { 0, 0, 0, 0, k, 0.0 }));
+        plane.AddRigidBody("braço", m, s);
+        var last = LargeDisplacementAnalysis.Run(plane, new LoadCase("P").Add(new NodalLoad(s, Fz: -p)), steps: 10)[^1];
+        Near(theta, last.Displacements[1].Ry, relative: 1e-8);
+        Near(r * (Math.Cos(theta) - 1), last.Displacements[2].Ux, relative: 1e-8);
+        Near(-r * Math.Sin(theta), last.Displacements[2].Uz, relative: 1e-8);
+        Near(p, last.Reactions[1].Fz, relative: 1e-9);
+
+        // Espaço: diafragma no plano XY, força em Y.
+        var space = new StructuralModel();
+        var sm = space.AddNode(1, 0, 0, 0);
+        var ss = space.AddNode(2, r, 0, 0);
+        var e1 = space.AddNode(3, 0, 0, 5);
+        var e2 = space.AddNode(4, 1, 0, 5);
+        space.AddMember(Truss(1, e1, e2));
+        space.AddSupport(Support.Pinned(e1));
+        space.AddSupport(Support.Pinned(e2));
+        space.AddSupport(new Support(sm, new[] { true, true, true, false, false, false }, new[] { 0, 0, 0, 0, 0, k }));
+        space.AddSupport(new Support(ss, new[] { false, false, true, false, false, false }));
+        space.AddDiaphragm("piso", sm, ss);
+        var lastSpace = LargeDisplacementAnalysis.Run(space, new LoadCase("P").Add(new NodalLoad(ss, Fy: p)), steps: 10)[^1];
+        Near(theta, lastSpace.Displacements[1].Rz, relative: 1e-8);
+        Near(r * (Math.Cos(theta) - 1), lastSpace.Displacements[2].Ux, relative: 1e-8);
+        Near(r * Math.Sin(theta), lastSpace.Displacements[2].Uy, relative: 1e-8);
+    }
+
+    /// <summary>
+    /// Comprimento de arco com carga distribuída na barra: cada ponto da curva tem de ser um estado de equilíbrio,
+    /// igual ao da análise por passos de carga com a mesma carga multiplicada pelo fator do ponto (as duas usam as
+    /// cargas nodais equivalentes da geometria inicial). Balanço com carga uniforme, w·L³/(E·I) = 6.
+    /// </summary>
+    [Fact]
+    public void Comprimento_de_arco_com_carga_distribuida_na_barra()
+    {
+        const double length = 3;
+        const int n = 12;
+        var w = 6 * EI / Math.Pow(length, 3);
+        StructuralModel Build(out List<Member> members)
+        {
+            var model = StructuralModel.Plane();
+            members = new List<Member>();
+            var previous = model.AddPlaneNode(1, 0, 0);
+            model.AddSupport(Support.Fixed(previous));
+            for (var i = 1; i <= n; i++)
+            {
+                var node = model.AddPlaneNode(i + 1, length * i / n, 0);
+                members.Add(model.AddMember(Frame(i, previous, node)));
+                previous = node;
+            }
+
+            return model;
+        }
+
+        var arcModel = Build(out var arcMembers);
+        var lc = new LoadCase("w");
+        foreach (var m in arcMembers)
+        {
+            lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -w));
+        }
+
+        var arc = LargeDisplacementAnalysis.RunArcLength(arcModel, lc, new ArcLengthOptions { MaxSteps = 12 });
+        var point = arc.Last(st => st.LoadFactor > 0.3);
+        var stepModel = Build(out var stepMembers);
+        var scaled = new LoadCase("w");
+        foreach (var m in stepMembers)
+        {
+            scaled.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -w * point.LoadFactor));
+        }
+
+        var byStep = LargeDisplacementAnalysis.Run(stepModel, scaled, steps: 8)[^1];
+        Near(byStep.Displacements[n + 1].Uz, point.Displacements[n + 1].Uz, relative: 1e-6);
+        Near(byStep.Displacements[n + 1].Ux, point.Displacements[n + 1].Ux, relative: 1e-6);
+        // Grande deslocamento de fato: a ponta encurta a projeção horizontal.
+        Assert.True(point.Displacements[n + 1].Ux < -0.01 * length);
+    }
 }
