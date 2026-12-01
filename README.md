@@ -43,7 +43,7 @@ docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limit
 
 ## Como compilar e testar
 
-Requer o [.NET 8 SDK](https://dotnet.microsoft.com/download).
+Requer o [.NET 8 SDK](https://dotnet.microsoft.com/download) 8.0.400 ou mais novo (fixado em `global.json`; o mesmo do CI).
 
 ```bash
 dotnet build
@@ -75,6 +75,6 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 **Known limitations:** see [docs/limitacoes.md](docs/limitacoes.md) (in Portuguese).
 
-**Build:** `dotnet build` and `dotnet test` (.NET 8 SDK).
+**Build:** `dotnet build` and `dotnet test` (.NET 8 SDK 8.0.400 or newer, pinned in `global.json`).
 
 **License:** [AGPL-3.0-or-later](LICENSE). Contributions require accepting the CLA in [CONTRIBUTING.md](CONTRIBUTING.md).
