@@ -34,11 +34,42 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
     /// </summary>
     public double FractureEnergy { get; init; }
 
+    /// <summary>
+    /// Concreto com fissura distribuída de direção fixa (modelo de deformação total com fissura fixa; Rots e
+    /// Blaauwendraad, "Crack models for concrete: discrete or smeared? Fixed, multi-directional or rotating?", Heron,
+    /// 1989; Feenstra, tese, TU Delft, 1993). Elástico até a maior tensão principal chegar a <see cref="TensileStrength"/>;
+    /// aí os eixos principais ficam fixos e, em cada um, a tensão normal segue a lei uniaxial da deformação
+    /// equivalente ε̃ = σ_elástica/E: tração linear até ft, abertura de fissura com amolecimento linear e energia
+    /// <see cref="FractureEnergy"/> na faixa de tamanho h (raiz cúbica do volume do sólido; Bažant e Oh, 1983),
+    /// descarga secante para a origem; compressão elástica. O
+    /// cortante nos planos de uma direção fissurada fica com a fração <see cref="ShearRetention"/> do módulo G.
+    /// </summary>
+    public bool FixedCrack { get; init; }
+
+    /// <summary>Fissura fixa: fração do módulo de cisalhamento que fica nos planos fissurados (0 a 1).</summary>
+    public double ShearRetention { get; init; } = 0.2;
+
+    /// <summary>Tamanho h da faixa de fissuração (raiz cúbica do volume do sólido); preenchido por elemento.</summary>
+    internal double CharacteristicLength { get; init; }
+
+    /// <summary>Tamanho do estado guardado em cada ponto de integração.</summary>
+    internal int StateSize => FixedCrack ? 13 : 7;
+
+    /// <summary>
+    /// Concreto com fissura distribuída de direção fixa (ver <see cref="FixedCrack"/>): resistências à compressão
+    /// (só para conferência; a compressão fica elástica) e à tração, energia de fratura (força por comprimento) e
+    /// retenção de cortante.
+    /// </summary>
+    public static SolidPlasticMaterial SmearedCrack(double compressiveStrength, double tensileStrength, double fractureEnergy, double shearRetention = 0.2) =>
+        new(compressiveStrength) { TensileStrength = tensileStrength, FractureEnergy = fractureEnergy, FixedCrack = true, ShearRetention = shearRetention };
+
     /// <summary>O material de um sólido dado (com a energia de fratura, o amolecimento depende do tamanho dele).</summary>
     internal SolidPlasticMaterial ForElement(SolidElement solid) =>
-        FractureEnergy > 0 && TensileStrength is { } ft
-            ? this with { HardeningModulus = -ft * ft * Math.Cbrt(solid.Volume) / (2 * FractureEnergy) }
-            : this;
+        FixedCrack
+            ? this with { CharacteristicLength = Math.Cbrt(solid.Volume) }
+            : FractureEnergy > 0 && TensileStrength is { } ft
+                ? this with { HardeningModulus = -ft * ft * Math.Cbrt(solid.Volume) / (2 * FractureEnergy) }
+                : this;
 
     /// <summary>
     /// Dilatância no critério de Drucker–Prager, de 0 (escoamento sem variação de volume) a 1 (fluxo associado).
@@ -58,6 +89,11 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
         if (YieldStress <= 0 || (TensileStrength is null && HardeningModulus < 0))
         {
             throw new ArgumentException("Tensão de escoamento positiva e módulo de encruamento não negativo.");
+        }
+
+        if (FixedCrack && (TensileStrength is not > 0 || FractureEnergy <= 0 || ShearRetention < 0 || ShearRetention > 1))
+        {
+            throw new ArgumentException("Fissura fixa: resistência à tração e energia de fratura positivas, retenção de cortante entre 0 e 1.");
         }
 
         if (FractureEnergy < 0 || (FractureEnergy > 0 && TensileStrength is null))
@@ -88,7 +124,9 @@ public sealed record SolidPlasticStep(
 /// Análise estática com plasticidade nos sólidos (pequenos deslocamentos): os sólidos listados seguem o critério de
 /// von Mises com retorno radial e tangente consistente; o resto do modelo (barras, cascas, sólidos não listados,
 /// restrições entre nós) entra pela sua rigidez linear. A carga cresce em passos e cada passo é equilibrado por
-/// Newton-Raphson; com <c>path</c> o fator de carga visita uma sequência de valores (descarga, ciclos).
+/// Newton-Raphson; com <c>path</c> o fator de carga visita uma sequência de valores (descarga, ciclos); com
+/// <c>control</c> o deslocamento de um nó segue o alvo e o fator de carga é incógnita (ramo descendente). Com
+/// <see cref="SolidPlasticMaterial.SmearedCrack"/> o concreto fissura com direção fixa.
 /// Referências: Simo e Hughes, Computational Inelasticity, 1998, cap. 3; Hughes, "Generalization of selective
 /// integration procedures to anisotropic and nonlinear media", IJNME, 1980 (B-barra).
 /// </summary>
@@ -106,7 +144,8 @@ public static class SolidPlasticityAnalysis
         int steps = 10,
         double tolerance = 1e-8,
         int maxIterations = 40,
-        IReadOnlyList<double>? path = null)
+        IReadOnlyList<double>? path = null,
+        (Node Node, int Component, double Target)? control = null)
     {
         if (loadCase.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)) || loadCase.SolidTemperatures.Count > 0)
         {
@@ -140,8 +179,8 @@ public static class SolidPlasticityAnalysis
             var count = matrices.PointCount;
             return (
                 Solid: kv.Key, Law: kv.Value.ForElement(kv.Key), Matrices: matrices, Rows: rows,
-                Committed: Enumerable.Range(0, count).Select(_ => new double[7]).ToArray(),
-                Trial: Enumerable.Range(0, count).Select(_ => new double[7]).ToArray());
+                Committed: Enumerable.Range(0, count).Select(_ => new double[kv.Value.StateSize]).ToArray(),
+                Trial: Enumerable.Range(0, count).Select(_ => new double[kv.Value.StateSize]).ToArray());
         }).ToList();
 
         var q = new double[n];
@@ -152,11 +191,17 @@ public static class SolidPlasticityAnalysis
         var forceScale = Math.Max(load.Max(Math.Abs), double.Epsilon);
         var results = new List<SolidPlasticStep>();
         var origin = 0.0;
+        // Controle de deslocamento (Batoz e Dhatt, 1979): o fator de carga é incógnita e o deslocamento do nó de
+        // controle segue o alvo; permite seguir o ramo descendente do amolecimento.
+        var controlRow = control is { } ctl ? NonlinearLinkAnalysis.Row(snapshot, position, ctl.Node, ctl.Component) : null;
+        double Controlled(double[] v) => controlRow!.Sum(t => t.Coefficient * v[t.Q]);
+        var lambdaState = 0.0;
         foreach (var destination in path ?? new[] { 1.0 })
         {
             for (var step = 1; step <= steps; step++)
             {
-                var lambda = origin + (destination - origin) * step / steps;
+                var lambda = controlRow is null ? origin + (destination - origin) * step / steps : lambdaState;
+                var controlTarget = control is { } c0 ? c0.Target * destination * step / steps : 0.0;
                 var parts = new (double[] Force, double[,] Tangent, SolidStress Mean, double Plastic)[elements.Count];
                 var converged = false;
                 var iterations = 0;
@@ -191,7 +236,9 @@ public static class SolidPlasticityAnalysis
                     }
 
                     forceScale = Math.Max(forceScale, Math.Abs(lambda) * load.Max(Math.Abs));
-                    if (residual.Max(Math.Abs) <= tolerance * Math.Max(forceScale, 1e-3 * largest))
+                    var controlError = controlRow is null ? 0.0 : Math.Abs(controlTarget - Controlled(q));
+                    if (residual.Max(Math.Abs) <= tolerance * Math.Max(forceScale, 1e-3 * largest)
+                        && controlError <= 1e-9 * Math.Max(Math.Abs(controlTarget), 1e-12) && (controlRow is null || iteration > 1))
                     {
                         converged = true;
                         break;
@@ -230,10 +277,31 @@ public static class SolidPlasticityAnalysis
                         }
                     }
 
-                    var chol = Cholesky.TryFactor(tangent, out _)
-                        ?? throw new InvalidOperationException(
+                    // Com amolecimento a tangente deixa de ser positiva definida: aí vai a eliminação densa.
+                    Func<double[], double[]>? solve = Cholesky.TryFactor(tangent, out _) is { } chol ? chol.Solve : null;
+                    if (solve is null && n <= 3000)
+                    {
+                        solve = Linear.DenseLu.Factor(tangent.ToDense())?.Solve;
+                    }
+
+                    if (solve is null)
+                    {
+                        throw new InvalidOperationException(
                             $"A estrutura ficou sem rigidez no fator de carga {lambda:G4}: a plastificação chegou à carga de colapso.");
-                    var delta = chol.Solve(residual);
+                    }
+
+                    var delta = solve(residual);
+                    if (controlRow is not null)
+                    {
+                        var byLoad = solve(load);
+                        var increment = (controlTarget - Controlled(q) - Controlled(delta)) / Controlled(byLoad);
+                        lambda += increment;
+                        for (var i = 0; i < n; i++)
+                        {
+                            delta[i] += increment * byLoad[i];
+                        }
+                    }
+
                     for (var i = 0; i < n; i++)
                     {
                         q[i] += delta[i];
@@ -286,6 +354,7 @@ public static class SolidPlasticityAnalysis
                         a.Fz + lambda * b.Fz + (s.Fixes[2] ? extra[2] : 0),
                         a.Mx + lambda * b.Mx, a.My + lambda * b.My, a.Mz + lambda * b.Mz);
                 });
+                lambdaState = lambda;
                 results.Add(new SolidPlasticStep(
                     lambda,
                     model.Nodes.ToDictionary(node => node.Id, node => deformed.Displacement(node.Id)),

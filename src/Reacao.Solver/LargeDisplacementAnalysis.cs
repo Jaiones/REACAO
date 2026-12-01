@@ -967,8 +967,8 @@ public static class LargeDisplacementAnalysis
                 law = law?.ForElement(solid);
                 var points = law is null ? 0 : _solids[^1].Matrices.PointCount;
                 _solidLaw.Add(law);
-                _solidCommitted.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
-                _solidTrial.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
+                _solidCommitted.Add(Enumerable.Range(0, points).Select(_ => new double[law!.StateSize]).ToArray());
+                _solidTrial.Add(Enumerable.Range(0, points).Select(_ => new double[law!.StateSize]).ToArray());
             }
 
             _external = EquivalentNodalLoads(model, loadCase, null, _spanReference);

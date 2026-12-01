@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3, terceira rodada nas pendências médias; decisões 66 a 81 da ADR 0012).
+**Última revisão:** 1º dez. 2026 (PR #3, quarta rodada: as duas médias e o concreto em sólidos; decisões 66 a 84 da ADR 0012).
 
 ## Como ler
 
@@ -24,15 +24,14 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Limite |
 |---|---|
-| Pressão seguidora em modelos grandes | A correção não simétrica da flambagem usa matriz cheia até 2500 incógnitas; acima disso a rigidez de carga fica simetrizada, com aviso. |
-| Cascas em camadas com fluência | As camadas entram em grandes deslocamentos, nas etapas e no histórico no tempo, mas não fluem (a fluência das cascas é para cascas sem camadas). |
+| Amolecimento das fibras e camadas em deformação total | O amolecimento regularizado (`ConcreteWithFractureEnergy`) conta a queda a partir de εt na deformação total, e não só a deformação de fissura; sobra pequena dependência da malha (1,3% no pilar de fibras com malhas diferentes). Os sólidos já usam a forma da faixa de fissura, sem essa diferença. |
 
 ## Abertas — pesadas
 
 | Item | Limite |
 |---|---|
 | Sólidos de forma qualquer | A malha automática só faz blocos de seis faces (falta gerador de tetraedros; TetGen com licença a confirmar). |
-| Concreto em sólidos | Sem fissura com direção (o Drucker–Prager perde coesão de forma distribuída). |
+| Fissura girante e fissuras múltiplas nos sólidos | A fissura distribuída é de direção fixa (eixos da primeira fissuração, retenção de cortante constante β); não há fissura girante nem esmagamento do concreto comprimido (compressão elástica). |
 
 ## Inerentes à formulação (não são defeitos)
 
@@ -67,6 +66,9 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Resolução |
 |---|---|
+| Concreto em sólidos sem fissura com direção | Fissura distribuída de direção fixa em deformação total (Rots e Blaauwendraad, 1989), amolecimento pela faixa de fissura com h = ∛volume, retenção de cortante β; controle de deslocamento na análise plástica dos sólidos. O tirante com duas malhas dá a mesma curva e confere com u = Lσ/E + 2Gf/ft·(1 − σ/ft) (decisão 84). |
+| Cascas em camadas com fluência | Cada camada marcada `Creeps` flui por ponto, com preditor e corretor do ponto médio; o aço não flui. Confere com (1 + φ) na flexão e com duas barras em paralelo na placa com aço (0,002%) (decisão 83). |
+| Pressão seguidora em modelos grandes | Acima de 2500 incógnitas a correção não simétrica usa iteração inversa esparsa com GMRES pré-condicionado por Cholesky de K + σ·Gsim; igual à densa na coluna de Ziegler e num modelo de 300 graus (decisão 82). |
 | Pressão seguidora em superfície aberta (simetrizada) | A flambagem refaz cada modo com a rigidez de carga completa, não simétrica, por iteração inversa; se não há autovalor real, avisa que a instabilidade é por flutter (decisão 81). Validado com a coluna de Ziegler com força parcialmente seguidora. |
 | Ruptura frágil por cortante em triângulos | Com a energia de ruptura (`ShearFractureEnergy`) os triângulos dão o mesmo ramo descendente que os quadriláteros (87,66 contra 87,67 kN/m) (decisão 78). Sem a energia, o amolecimento continua localizando num ponto. |
 | Fibras com grandes deslocamentos: torção e cortante elásticos | As leis de torção e de cortante da seção valem também na barra corrotacional (cortante condensado em cada barra) (decisão 79). |

@@ -857,3 +857,8 @@ O teste confere o modo 1 (10%) e a posição dele; os demais valores são mostra
 | `Torcao_nao_linear_em_eixo_biengastado` e `Cortante_nao_linear_em_viga_biengastada` (grandes deslocamentos) | mesmas soluções fechadas | 1e-6 e 0,04% |
 | `Casca_em_camadas_em_etapas_com_descarga` | carga numa etapa; descarga elástica θ − ML/EI | 1e-5; 0,035% |
 | `Coluna_de_Ziegler_com_forca_parcialmente_seguidora` | Ziegler (1952); Bažant e Cedolin, seção 3.1: P·l/k = [3 − √(9 − 4/(1 − η))]/2 para η ≤ 5/9, sem raiz real para η = 1 | 1e-10; flutter detectado |
+| `Flambagem_nao_simetrica_esparsa_igual_a_densa` | iteração inversa densa (mesmo problema, 300 graus) | 1e-7 |
+| `Fluencia_e_retracao_de_cascas_com_grandes_deslocamentos` (em camadas) | giro (1 + φ)·θ0 | 2e-5 |
+| `Fluencia_de_casca_em_camadas_com_aco_redistribui` | duas barras em paralelo, análise linear em etapas (960 intervalos) | 0,002% |
+| `Fissura_fixa_no_cisalhamento_puro` | Rots e Blaauwendraad (1989): tensões no eixo da fissura a 45°, retenção β | 1e-9 |
+| `Fissura_fixa_no_tirante_regularizada` (h = 0,1 e 0,05 m) | faixa de fissura: u = Lσ/E + 2Gf/ft·(1 − σ/ft) | 0,2%; malhas iguais |

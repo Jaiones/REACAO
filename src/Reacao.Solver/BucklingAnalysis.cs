@@ -124,12 +124,44 @@ public static class BucklingAnalysis
         LinearStaticAnalysis.Snapshot snapshot, List<BucklingMode> modes, double[][] vectors, double[] values, List<string> notes)
     {
         var n = snapshot.Independent.Length;
-        if (snapshot.FollowerSkew is null || n > NonsymmetricLimit)
+        if (snapshot.FollowerSkew is null)
         {
-            notes.Add($"A rigidez de carga da pressão seguidora foi simetrizada, mas a parte desprezada é {snapshot.FollowerAsymmetry:P0} " +
-                "da simétrica (superfície aberta com borda livre) e o modelo é grande demais para a correção não simétrica: o fator " +
-                "de flambagem é aproximado; confira com a análise de grandes deslocamentos com a pressão seguidora.");
             return modes;
+        }
+
+        if (n > NonsymmetricLimit)
+        {
+            // Modelo grande: iteração inversa com o sistema não simétrico resolvido por GMRES.
+            var sparse = new List<BucklingMode>();
+            var index = 0;
+            foreach (var mode in modes)
+            {
+                while (index < values.Length && Math.Abs(1.0 / values[index] - mode.Factor) > 1e-9 * Math.Abs(mode.Factor))
+                {
+                    index++;
+                }
+
+                var (lambda, x, converged) = RefineSparse(snapshot.Stiffness, snapshot.Extra!, snapshot.FollowerSkew, mode.Factor, vectors[Math.Min(index, vectors.Length - 1)]);
+                index++;
+                sparse.Add(Report(mode, lambda, x, converged));
+            }
+
+            return sparse;
+        }
+
+        BucklingMode Report(BucklingMode mode, double lambda, double[] x, bool converged)
+        {
+            if (converged && lambda > 0)
+            {
+                notes.Add($"Modo {mode.Number}: a rigidez de carga da pressão seguidora não é simétrica (parte antissimétrica de " +
+                    $"{snapshot.FollowerAsymmetry:P0}); o fator foi recalculado com a matriz completa: {mode.Factor:G5} (simetrizado) → {lambda:G5}.");
+                return new BucklingMode(mode.Number, lambda, Normalized(snapshot, x));
+            }
+
+            notes.Add($"Modo {mode.Number}: com a rigidez de carga completa (não simétrica) a iteração não acha autovalor real perto " +
+                $"de {mode.Factor:G5}: os autovalores próximos são complexos, a instabilidade é dinâmica (flutter) e não há carga " +
+                "crítica estática; o fator simetrizado é só indicativo. Confira com a análise de grandes deslocamentos ou dinâmica.");
+            return mode;
         }
 
         var k = snapshot.Stiffness.ToDense();
@@ -154,19 +186,7 @@ public static class BucklingAnalysis
 
             var (lambda, x, converged) = Refine(k, g, mode.Factor, vectors[Math.Min(vectorIndex, vectors.Length - 1)]);
             vectorIndex++;
-            if (converged && lambda > 0)
-            {
-                corrected.Add(new BucklingMode(mode.Number, lambda, Normalized(snapshot, x)));
-                notes.Add($"Modo {mode.Number}: a rigidez de carga da pressão seguidora não é simétrica (parte antissimétrica de " +
-                    $"{snapshot.FollowerAsymmetry:P0}); o fator foi recalculado com a matriz completa: {mode.Factor:G5} (simetrizado) → {lambda:G5}.");
-            }
-            else
-            {
-                corrected.Add(mode);
-                notes.Add($"Modo {mode.Number}: com a rigidez de carga completa (não simétrica) a iteração não acha autovalor real perto " +
-                    $"de {mode.Factor:G5}: os autovalores próximos são complexos, a instabilidade é dinâmica (flutter) e não há carga " +
-                    "crítica estática; o fator simetrizado é só indicativo. Confira com a análise de grandes deslocamentos ou dinâmica.");
-            }
+            corrected.Add(Report(mode, lambda, x, converged));
         }
 
         return corrected;
@@ -235,6 +255,94 @@ public static class BucklingAnalysis
             x = y.Select(v => v / size).ToArray();
             var kx = Multiply(k, x);
             var gx = Multiply(g, x);
+            var residual = Math.Sqrt(kx.Zip(gx, (p, q) => (p + next * q) * (p + next * q)).Sum()) / Math.Sqrt(Dot(kx, kx));
+            var settled = Math.Abs(next - lambda) <= 1e-10 * Math.Abs(next) && residual < 1e-7;
+            lambda = next;
+            if (settled)
+            {
+                return (lambda, x, true);
+            }
+        }
+
+        return (lambda, x, false);
+    }
+
+    /// <summary>
+    /// Como <see cref="Refine"/>, para matrizes esparsas: deslocamento fixo σ = 0,97·λ0 (abaixo do primeiro autovalor
+    /// simetrizado, onde K + σ·G_sim é positiva definida e serve de pré-condicionador fatorado por Cholesky) e o sistema
+    /// não simétrico (K + σ·G)·y = G·x resolvido por GMRES.
+    /// </summary>
+    internal static (double Lambda, double[] Vector, bool Converged) RefineSparse(
+        SparseMatrix k, SparseMatrix symmetric, SparseMatrix skew, double lambda0, double[] x0)
+    {
+        var n = x0.Length;
+        var sigma = 0.97 * lambda0;
+        var shifted = new SparseMatrix(n);
+        for (var i = 0; i < n; i++)
+        {
+            foreach (var (j, v) in k.Row(i))
+            {
+                shifted[i, j] += v;
+            }
+
+            foreach (var (j, v) in symmetric.Row(i))
+            {
+                shifted[i, j] += sigma * v;
+            }
+        }
+
+        var preconditioner = Cholesky.TryFactor(shifted, out _);
+        if (preconditioner is null)
+        {
+            return (lambda0, x0, false);
+        }
+
+        double[] G(double[] v)
+        {
+            var a = symmetric.Multiply(v);
+            var b = skew.Multiply(v);
+            for (var i = 0; i < n; i++)
+            {
+                a[i] += b[i];
+            }
+
+            return a;
+        }
+
+        double[] A(double[] v)
+        {
+            var a = k.Multiply(v);
+            var b = G(v);
+            for (var i = 0; i < n; i++)
+            {
+                a[i] += sigma * b[i];
+            }
+
+            return a;
+        }
+
+        static double Dot(double[] a, double[] b) => a.Zip(b, (x, y) => x * y).Sum();
+        var x = (double[])x0.Clone();
+        var lambda = lambda0;
+        for (var iteration = 0; iteration < 500; iteration++)
+        {
+            var norm = Math.Sqrt(Dot(x, x));
+            for (var i = 0; i < n; i++)
+            {
+                x[i] /= norm;
+            }
+
+            var (y, solved, _) = Linear.Gmres.Solve(A, preconditioner.Solve, G(x), 1e-12);
+            if (!solved)
+            {
+                return (lambda, x, false);
+            }
+
+            var next = sigma - 1 / Dot(y, x);
+            var size = Math.Sqrt(Dot(y, y));
+            x = y.Select(v => v / size).ToArray();
+            var kx = k.Multiply(x);
+            var gx = G(x);
             var residual = Math.Sqrt(kx.Zip(gx, (p, q) => (p + next * q) * (p + next * q)).Sum()) / Math.Sqrt(Dot(kx, kx));
             var settled = Math.Abs(next - lambda) <= 1e-10 * Math.Abs(next) && residual < 1e-7;
             lambda = next;

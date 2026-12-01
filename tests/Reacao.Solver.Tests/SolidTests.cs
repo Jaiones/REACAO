@@ -1092,4 +1092,91 @@ public class SolidTests
         _out.WriteLine($"sólido no histórico: deslocamento máximo {peak:E5} (fechada {expected:E5})");
         Near(expected, peak, relative: 5e-3);
     }
+
+    /// <summary>
+    /// Fissura distribuída de direção fixa, na lei do material: cisalhamento puro γ (ν = 0). A maior tensão principal
+    /// é τ, a 45°; a fissura nasce com τ = ft e fica nesse eixo. Depois, nos eixos da fissura ε_nn = γ/2 e
+    /// ε_tt = −γ/2: σ_nn segue o amolecimento (σ = ft·(1 − ε/Δ)/(1 − εt/Δ), Δ = 2Gf/(ft·h)) e σ_tt = −E·γ/2 (compressão elástica), logo τ = (σ_nn − σ_tt)/2 e
+    /// σx = σy = (σ_nn + σ_tt)/2 (transformação de tensões, Hibbeler, Resistência dos Materiais, 7ª ed., seção 9.2).
+    /// </summary>
+    [Fact]
+    public void Fissura_fixa_no_cisalhamento_puro()
+    {
+        const double e = 30e6, ft = 3e3, gf = 0.1, h = 0.1;
+        var law = SolidPlasticMaterial.SmearedCrack(30e3, ft, gf) with { CharacteristicLength = h };
+        var committed = new double[law.StateSize];
+        double et = ft / e, delta = 2 * gf / (ft * h);
+        double Soft(double x) => x <= et ? e * x : Math.Max(ft * (1 - x / delta) / (1 - et / delta), 0);
+        foreach (var gamma in new[] { 0.5 * 2 * et, 1.5 * 2 * et, 3 * 2 * et, 0.5 * (et + delta) * 2, 1.2 * delta * 2 })
+        {
+            var state = new double[law.StateSize];
+            var (stress, _) = SolidMatrices.ConstitutiveUpdate(new[] { 0, 0, 0, gamma, 0, 0 }, committed, state, law, e, 0);
+            var nn = Soft(gamma / 2);
+            var tt = -e * gamma / 2;
+            var tau = gamma <= 2 * et ? e / 2 * gamma : (nn - tt) / 2;
+            var normal = gamma <= 2 * et ? 0 : (nn + tt) / 2;
+            _out.WriteLine($"γ = {gamma:E3}: τ {stress[3]:F2} ({tau:F2}), σx {stress[0]:F2} ({normal:F2}), normal da fissura ({state[0]:F4}, {state[1]:F4}, {state[2]:F4})");
+            Near(tau, stress[3], relative: 1e-6);
+            Near(normal, stress[0], absolute: 1e-6 * ft);
+            Near(normal, stress[1], absolute: 1e-6 * ft);
+            if (gamma > 2 * et)
+            {
+                Near(1 / Math.Sqrt(2), Math.Abs(state[0]), relative: 1e-9);
+                Near(1 / Math.Sqrt(2), Math.Abs(state[1]), relative: 1e-9);
+                committed = state;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fissura fixa num tirante de concreto simples (ν = 0) com controle de deslocamento e a primeira camada de
+    /// elementos 5% mais fraca: a fissura se concentra nela (faixa de tamanho h) e o resto descarrega. Com amolecimento
+    /// linear da abertura e energia Gf na faixa, u = L·σ/E + (2Gf/ft)·(1 − σ/ft), sem h (Bažant e Oh, "Crack band theory
+    /// for fracture of concrete", Materials and Structures, 1983): malhas de cubos de 0,1 m e de 0,05 m dão a mesma
+    /// curva no ramo descendente.
+    /// </summary>
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(0.05)]
+    public void Fissura_fixa_no_tirante_regularizada(double size)
+    {
+        const double e = 30e6, ft = 3e3, gf = 0.1, length = 0.4, side = 0.1;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(length, side, side), (int)Math.Round(length / size), (int)Math.Round(side / size), (int)Math.Round(side / size),
+            Iso(e, 0), SolidMeshType.Hexahedra);
+        foreach (var n in model.Nodes.Where(n => n.X < 1e-9))
+        {
+            model.AddSupport(Fix(n, true, n.Y < 1e-9, n.Z < 1e-9));
+        }
+
+        var face = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToArray();
+        var lc = new LoadCase("P");
+        foreach (var n in face)
+        {
+            // Forças proporcionais à área de influência de cada nó: σ = λ.
+            var wy = n.Y < 1e-9 || n.Y > side - 1e-9 ? 0.5 : 1;
+            var wz = n.Z < 1e-9 || n.Z > side - 1e-9 ? 0.5 : 1;
+            lc.Add(new NodalLoad(n, Fx: wy * wz * size * size));
+        }
+
+        var weak = 0.95 * ft;
+        var materials = model.Solids.ToDictionary(so => so, so =>
+            so.Nodes.Max(n => n.X) <= size + 1e-9 ? SolidPlasticMaterial.SmearedCrack(30e3, weak, gf) : SolidPlasticMaterial.SmearedCrack(30e3, ft, gf));
+        var corner = face.First(n => n.Y < 1e-9 && n.Z < 1e-9);
+        var steps = SolidPlasticityAnalysis.Run(model, lc, materials, steps: 40, control: (corner, 0, 1.2e-4));
+        double Displacement(double sigma) => length * sigma / e + 2 * gf / weak * (1 - sigma / weak);
+        var peak = steps.Max(st => st.LoadFactor);
+        _out.WriteLine($"cubos de {size} m: pico {peak:F1} kPa (ft da camada fraca {weak:F0})");
+        Assert.True(peak <= weak * (1 + 1e-9));
+        var checkedPoints = 0;
+        foreach (var st in steps.Where(st => st.LoadFactor < 0.9 * weak && st.LoadFactor > 1e-6 * weak && st.Displacements[corner.Id].Ux > weak * length / e))
+        {
+            var u = st.Displacements[corner.Id].Ux;
+            _out.WriteLine($"  u = {u:E4}: σ = {st.LoadFactor:F2} (fechada {Displacement(st.LoadFactor):E4} para esse σ)");
+            Near(Displacement(st.LoadFactor), u, relative: 2e-3);
+            checkedPoints++;
+        }
+
+        Assert.True(checkedPoints >= 10, "O ramo descendente precisa ter pontos.");
+    }
 }
