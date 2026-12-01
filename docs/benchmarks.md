@@ -361,6 +361,29 @@ O elemento de fibras é formulado em deslocamentos: a carga de colapso converge 
 | Pilar do Exemplo 1-029 no modelo espacial, giro de π em torno de Y e de X, 16 barras | Ux = 63,764 in (SAP2000, modelo plano); M = π·EI/L | 63,764 in; momento exato nos dois eixos |
 | Viga curva de 45° com carga fora do plano (Bathe e Bolourchi, 1979), ponta com P = 300 e 600 | (22,33; 58,84; 40,08) e (15,79; 47,23; 53,37), Simo e Vu-Quoc; (22,16; 58,53; 40,53) e (15,61; 46,84; 53,71), Crisfield | (22,13; 58,56; 40,50) e (15,57; 46,89; 53,68) |
 
+## Ataque às limitações (ADR 0012)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Combinação 1,4g + 1,4q + 1,4w como caso único | Igual à superposição na análise linear, com peso próprio majorado; em 2ª ordem, flecha do pilar em balanço | u = H·L³/(3EI)·3(tan kL − kL)/(kL)³ (Timoshenko e Gere, viga-coluna) | 10⁻¹² e 2·10⁻⁴ |
+| Cabo de protensão reto com excentricidade nos dois eixos, em balanço | N, My, Mz e deslocamentos da ponta; dois cabos simétricos | N = −P; M = P·e; P·e·L²/(2EI) (carga equivalente; Lin e Burns) | 10⁻⁹ |
+| Cabo parabólico com atrito por duas barras | Forças por trecho, momentos e contraflecha | Mesmo cabo numa barra só; 5wL⁴/(384EI) | Idêntico; 2·10⁻⁴ |
+| Corrente com peso próprio em grandes deslocamentos (48 barras, a partir de uma parábola) | Flecha e tração horizontal | Catenária: 2c·senh(h/2c) = S; f = c(cosh(h/2c) − 1); H = w·c (Irvine) | 0,2% |
+| Treliça de duas barras aquecida; barra biengastada aquecida | Subida do topo sem esforço; normal | √(L0²(1 + αΔT)² − a²); −E·A·α·ΔT | 10⁻⁸ e 10⁻⁹ |
+| Barra com a ponta em apoio inclinado, grande deslizamento | Deslocamento, normal e reação normal | Equilíbrio na posição deformada (fechada) | 10⁻⁸ |
+| Braço rígido com mola de giro (corpo rígido no plano; diafragma no espaço) | Giro e posição da ponta | k·θ = P·r·cos θ | 10⁻⁸ |
+| Comprimento de arco com carga uniforme na barra | Ponto da curva carga–deslocamento | Análise por passos com a mesma carga | 10⁻⁶ |
+| Flambagem lateral de viga-coluna | Pz, Pφ e interação com o momento | M² = r0²·(Pz − P)·(Pφ − P) (Timoshenko e Gere) | Exato |
+| Flambagem lateral de seção monossimétrica, momento uniforme | Momento crítico | Fórmula com βx (Timoshenko e Gere; Trahair) | Exato |
+| Viga sobre base que só reage para baixo: vibração | 1ª frequência com a viga apertada e levantada | ω² = (π⁴EI/L⁴ + k)/(ρA) e sem k (Hetényi) | 2·10⁻⁴ |
+| Idem: flambagem | Carga crítica nos dois estados | π²EI/L²·(m² + kL⁴/(m²π⁴EI)) e Euler (Timoshenko e Gere, art. 2.10) | 10⁻³ |
+| Idem: 2ª ordem | Flecha | Modelo com base nos dois sentidos e modelo sem base | 10⁻⁹ |
+| Bloco de sólidos aquecido, livre e com a dilatação impedida (três tipos de elemento) | Deslocamentos e tensões | α·ΔT·L; σ = −E·α·ΔT/(1 − 2ν) (Timoshenko e Goodier) | 10⁻⁹ |
+| Tensão nos nós de sólidos, balanço com força na ponta | σx na fibra extrema | P·(L − x)·(h/2)/I | Hexaedros: 3750,0 contra 3750,0; tetraedros de 10 nós: +0,4% |
+| Solver iterativo em bloco apoiado só na vertical | Acusa mecanismo em Ux ou Uy | Solver direto | Acusa |
+| Cabo vertical com peso próprio e carga na ponta | Alongamento, reação e desvio lateral | P·L/EA + w·L²/(2EA); (H/w)·ln(1 + w·L/P) (Irvine) | 10⁻⁹; 10⁻⁶; 1% com o cabo já fora do prumo (catenária geral) |
+| Oscilador elastoplástico já carregado por W recebe F de repente | Deslocamento inicial e máximo | (W + F)(u_m − u0) = (Ry² − W²)/(2k) + Ry(u_m − u_y) (balanço de energia; Biggs) | 10⁻⁹ e 0,2% |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |

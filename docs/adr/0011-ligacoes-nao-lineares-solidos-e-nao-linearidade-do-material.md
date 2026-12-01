@@ -21,6 +21,8 @@ Fechamento da lista de recursos que estavam como "podem esperar", para o motor f
 
 ## Limites conhecidos
 
+> Lista superada pela ADR 0012, que traz o que foi resolvido depois e os limites atuais.
+
 - **Ligações:** leis sem degradação nem dependência da velocidade no atrito; sem carga estática prévia no histórico (parte do repouso); rigidez efetiva refatorada a cada iteração (lento em modelos grandes).
 - **Exemplos 19 e 20 do manual antigo do SAP2000:** sem valores de comparação ("sample only") e com a geometria só nas figuras; não reproduzidos.
 - **Sólidos:** só análise linear (estática, modal com massa concentrada); sem temperatura, sem rigidez geométrica, sem grandes deslocamentos; tensões só no centro do elemento; malha só de blocos de seis faces.

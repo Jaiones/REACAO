@@ -18,6 +18,8 @@ Cinco recursos que a interface pede no primeiro uso e que o motor ainda não tin
 
 ## Limites
 
+> Lista superada pela ADR 0012, que traz o que foi resolvido depois e os limites atuais.
+
 - Combinações só da análise linear; envoltória de resultados de 2ª ordem exige um caso por combinação.
 - Igualdade só em eixos globais; restrições não entram na análise de grandes deslocamentos.
 - O corte não inclui a parcela geométrica (P-Delta) das cascas.

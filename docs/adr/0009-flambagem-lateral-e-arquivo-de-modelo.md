@@ -20,6 +20,8 @@ Dois itens que cruzam módulos estavam abertos: o 7º grau de liberdade (empenam
 
 ## Limites que continuam
 
+> Lista superada pela ADR 0012, que traz o que foi resolvido depois e os limites atuais.
+
 - Grandes deslocamentos em casca: a rigidez tangente por diferenças centrais custa cerca de 2 ms por elemento por iteração. Serve a centenas de elementos, não a milhares.
 - Rótula com interação N–M: plástica perfeita, um eixo de flexão por rótula.
 - Comprimento de arco: só cargas nos nós.

@@ -109,6 +109,17 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 | HSU, T. T. C.; MO, Y. L. *Unified Theory of Concrete Structures*. Wiley. | 2–7 (modelos de treliça, cisalhamento, torção), 9 (MEF) | Concreto, não linear |
 | SILVA, R. C.; GIONGO, J. S. *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*. EESC-USP, 2000. | 2–6 | Concreto (regiões D) |
 
+## Referências da rodada de limitações (ADR 0012)
+
+Citadas de memória (autor, obra e assunto); falta conferir edição, capítulo e página no exemplar:
+
+- HETÉNYI, M. *Beams on Elastic Foundation*. University of Michigan Press, 1946: vibração e flambagem de viga sobre base elástica.
+- TIMOSHENKO, S.; GOODIER, J. N. *Theory of Elasticity*. 3ª ed. McGraw-Hill: tensões térmicas com deformação impedida; viga em balanço com carga na ponta.
+- TIMOSHENKO, S.; GERE, J. M. *Theory of Elastic Stability*. 2ª ed.: viga-coluna em balanço; barra sobre base elástica (art. 2.10); barras rígidas com molas.
+- IRVINE, H. M. *Cable Structures*. MIT Press, 1981: catenária e fio pesado pendurado.
+- BIGGS, J. M. *Introduction to Structural Dynamics*. McGraw-Hill, 1964: sistema elastoplástico sob carga constante.
+- LIN, T. Y.; BURNS, N. H. *Design of Prestressed Concrete Structures*. 3ª ed. Wiley: cargas equivalentes de protensão.
+
 ## Softwares de referência
 
 React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3D, AltoQi Eberick, TQS, Ftool e LESM (PUC-Rio). Ver ADRs e o dossiê.
