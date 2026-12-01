@@ -1,0 +1,221 @@
+using Reacao.Catalogs.Sections;
+
+namespace Reacao.Catalogs.Profiles;
+
+/// <summary>Formato do perfil de catálogo, que define quais cotas ele tem e como a seção é montada.</summary>
+public enum ProfileShape
+{
+    /// <summary>I ou H de mesas paralelas. Cotas: d, bf, tw, tf, r.</summary>
+    ParallelFlangeI,
+
+    /// <summary>
+    /// I monossimétrico soldado. Cotas: d, bf, tw, tfs, tfi (mesas de mesma largura) ou d, bfs, bfi,
+    /// tw, tfs, tfi (s = mesa superior, i = mesa inferior).
+    /// </summary>
+    MonosymmetricI,
+
+    /// <summary>I de mesas inclinadas (padrão americano). Cotas: d, bf, tw, tf.</summary>
+    TaperedFlangeI,
+
+    /// <summary>U de mesas inclinadas (padrão americano). Cotas: d, bf, tw, tf.</summary>
+    TaperedFlangeChannel,
+
+    /// <summary>T laminado de cantos vivos. Cotas: d (altura total), bf, tw, tf.</summary>
+    Tee,
+
+    /// <summary>
+    /// Trilho Vignole. Cotas: h, b (patim), c (boleto), tw, hc (altura do boleto no eixo), hp (altura do
+    /// patim no eixo), i (inclinação das superfícies de ajuste); opcionais rc e rp (concordâncias da
+    /// alma com o boleto e com o patim), rb (cantos do boleto), ra e ya (raio das faces da alma e altura do
+    /// seu centro) e rt (raio de coroamento do topo do boleto).
+    /// </summary>
+    Rail,
+
+    /// <summary>Cantoneira laminada. Cotas: b, t (abas iguais) ou a, b, t; opcionais r1 (raio interno) e r2 (raio das pontas).</summary>
+    Angle,
+
+    /// <summary>Barra redonda. Cota: d.</summary>
+    RoundBar,
+
+    /// <summary>Barra chata. Cotas: b (largura), t.</summary>
+    FlatBar,
+
+    /// <summary>Tubo circular. Cotas: d, t.</summary>
+    CircularTube,
+
+    /// <summary>Tubo quadrado ou retangular. Cotas: b, h, t, r (raio externo dos cantos).</summary>
+    RectangularTube,
+
+    /// <summary>U simples formado a frio. Cotas: bw, bf, t, ri.</summary>
+    ColdFormedChannel,
+
+    /// <summary>U enrijecido formado a frio. Cotas: bw, bf, D, t, ri.</summary>
+    ColdFormedLippedChannel,
+
+    /// <summary>Cantoneira formada a frio. Cotas: a, b, t, ri.</summary>
+    ColdFormedAngle,
+
+    /// <summary>
+    /// Z enrijecido formado a frio. Cotas: bw, bf, D, t, ri (abas iguais) ou bw, bfs, bfi (abas superior
+    /// e inferior), Ds, Di (enrijecedores), t, ri. O ângulo do enrijecedor é da família (90° ou 45°).
+    /// </summary>
+    ColdFormedLippedZ,
+
+    /// <summary>Cartola formada a frio. Cotas: bw, bf, D, t, ri.</summary>
+    ColdFormedHat,
+
+    /// <summary>Z simples formado a frio. Cotas: bw, bf, t, ri (abas iguais) ou bw, bfs, bfi, t, ri.</summary>
+    ColdFormedZ,
+
+    /// <summary>Cantoneira enrijecida formada a frio. Cotas: a, b, D, t, ri.</summary>
+    ColdFormedLippedAngle,
+
+    /// <summary>
+    /// Cartola (ômega) de almas inclinadas formada a frio. Cotas: h, bt (mesa superior), bb (largura
+    /// na base), bf (aba), t, ri; opcional D (enrijecedor na ponta das abas).
+    /// </summary>
+    ColdFormedTrapezoidalHat,
+}
+
+/// <summary>
+/// Perfil de catálogo: guarda só a designação, o formato e as cotas em milímetros. Todas as
+/// propriedades geométricas são calculadas pelo Reação a partir dessas cotas, em metros.
+/// </summary>
+public sealed class CatalogProfile : ISectionShape
+{
+    /// <summary>Massa específica do aço usada na massa linear: 7850 kg/m³.</summary>
+    public const double SteelDensity = 7850.0;
+
+    private readonly double _slope;
+    private readonly double _lipAngle;
+    private readonly double _flangeGauge;
+    private ISectionShape? _section;
+
+    internal CatalogProfile(string designation, string family, ProfileShape shape,
+        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope, double lipAngle = 90, double flangeGauge = 0)
+    {
+        Designation = designation;
+        Family = family;
+        Shape = shape;
+        Dimensions = dimensions;
+        Alias = alias;
+        _slope = slope;
+        _lipAngle = lipAngle;
+        _flangeGauge = flangeGauge;
+    }
+
+    /// <summary>Designação do catálogo. Ex.: "W 310 x 38,7", "L 50,80 x 6,35", "Tubo 100 x 50 x 2,00".</summary>
+    public string Designation { get; }
+
+    /// <summary>Família dentro do catálogo. Ex.: "W", "HP", "Tubo redondo".</summary>
+    public string Family { get; }
+
+    public ProfileShape Shape { get; }
+
+    /// <summary>Cotas em milímetros, pelo nome usado no arquivo de dados (d, bf, tw, tf, r, b, t...).</summary>
+    public IReadOnlyDictionary<string, double> Dimensions { get; }
+
+    /// <summary>Designação alternativa, em geral em polegadas. Ex.: "W 12 x 26", "2\" x 1/4\"".</summary>
+    public string? Alias { get; }
+
+    public string Name => Designation;
+
+    /// <summary>Seção paramétrica montada com as cotas do perfil, em metros.</summary>
+    public ISectionShape Section => _section ??= Build();
+
+    /// <summary>Propriedades calculadas a partir das cotas, em metros.</summary>
+    public SectionProperties Properties => Section.Properties;
+
+    /// <summary>Massa linear calculada, em kg/m: área vezes 7850 kg/m³.</summary>
+    public double MassPerMeter => Properties.Area * SteelDensity;
+
+    /// <summary>Cota em milímetros pelo nome.</summary>
+    public double this[string dimension] =>
+        Dimensions.TryGetValue(dimension, out var v)
+            ? v
+            : throw new KeyNotFoundException($"O perfil {Designation} não tem a cota \"{dimension}\".");
+
+    private double M(string dimension) => this[dimension] * 1e-3;
+
+    private double M(string dimension, double fallbackMm) =>
+        (Dimensions.TryGetValue(dimension, out var v) ? v : fallbackMm) * 1e-3;
+
+    /// <summary>
+    /// Espessura da mesa inclinada no meio do balanço, que é a cota da seção paramétrica. Quando a
+    /// norma mede tf a um quarto ou à metade da largura total da mesa (a partir da ponta), o ponto
+    /// fica tw/4 ou tw/2 além do meio do balanço e a espessura ali é maior: desconta-se a diferença.
+    /// </summary>
+    private double MidOutstandThickness() => M("tf") - _slope * M("tw") * _flangeGauge;
+
+    private ISectionShape Build() => Shape switch
+    {
+        ProfileShape.ParallelFlangeI => new ISection(M("d"), M("bf"), M("tw"), M("tf"), M("r", 0), Designation),
+        ProfileShape.MonosymmetricI => Dimensions.ContainsKey("bf")
+            ? new MonosymmetricISection(M("d"), M("bf"), M("tfs"), M("bf"), M("tfi"), M("tw"), Designation)
+            : new MonosymmetricISection(M("d"), M("bfs"), M("tfs"), M("bfi"), M("tfi"), M("tw"), Designation),
+        ProfileShape.TaperedFlangeI => new TaperedISection(M("d"), M("bf"), M("tw"), MidOutstandThickness(), _slope, M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), MidOutstandThickness(), _slope, M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.Tee => new TeeSection(M("d"), M("bf"), M("tw"), M("tf"), Designation),
+        ProfileShape.Rail => new RailSection(M("h"), M("b"), M("c"), M("tw"), M("hc"), M("hp"), this["i"],
+            M("rc", 0), M("rp", 0), M("rb", 0), M("ra", 0), M("ya", 0), M("rt", 0), Designation),
+        ProfileShape.Angle => Dimensions.ContainsKey("a")
+            ? new AngleSection(M("a"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation)
+            : new AngleSection(M("b"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation),
+        ProfileShape.RoundBar => new CircleSection(M("d"), Designation),
+        ProfileShape.FlatBar => new RectangleSection(M("t"), M("b"), Designation), // largura na vertical
+        ProfileShape.CircularTube => new CircularTubeSection(M("d"), M("t"), Designation),
+        ProfileShape.RectangularTube => new RectangularTubeSection(M("b"), M("h"), M("t"), M("r", 0), Designation),
+        ProfileShape.ColdFormedChannel => new ColdFormedChannelSection(M("bw"), M("bf"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedLippedChannel => new ColdFormedLippedChannelSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedAngle => new ColdFormedAngleSection(M("a"), M("b"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedLippedZ => Dimensions.ContainsKey("bf")
+            ? new ColdFormedLippedZSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), _lipAngle, Designation)
+            : new ColdFormedLippedZSection(M("bw"), M("bfs"), M("bfi"), M("Ds"), M("Di"), M("t"), M("ri"), _lipAngle, Designation),
+        ProfileShape.ColdFormedHat => new ColdFormedHatSection(M("bw"), M("bf"), M("D"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedZ => Dimensions.ContainsKey("bf")
+            ? new ColdFormedZSection(M("bw"), M("bf"), M("t"), M("ri"), Designation)
+            : new ColdFormedZSection(M("bw"), M("bfs"), M("bfi"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedLippedAngle => new ColdFormedLippedAngleSection(M("a"), M("b"), M("D"), M("t"), M("ri"), Designation),
+        ProfileShape.ColdFormedTrapezoidalHat => new ColdFormedTrapezoidalHatSection(M("h"), M("bt"), M("bb"), M("bf"), M("t"), M("ri"), M("D", 0), Designation),
+        _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
+    };
+
+    public override string ToString() => Designation;
+}
+
+/// <summary>Família de perfis de um catálogo: mesmo formato e mesmas cotas.</summary>
+public sealed class ProfileFamily
+{
+    internal ProfileFamily(string name, string description, ProfileShape shape, Fabrication fabrication, string standard, string? note,
+        IReadOnlyList<string> dimensionNames, IReadOnlyList<CatalogProfile> profiles)
+    {
+        Name = name;
+        Description = description;
+        Shape = shape;
+        Fabrication = fabrication;
+        Standard = standard;
+        Note = note;
+        DimensionNames = dimensionNames;
+        Profiles = profiles;
+    }
+
+    public string Name { get; }
+    public string Description { get; }
+    public ProfileShape Shape { get; }
+
+    /// <summary>Processo de fabricação: o primeiro nível da biblioteca de perfis.</summary>
+    public Fabrication Fabrication { get; }
+
+    /// <summary>Norma de dimensões citada pelo catálogo.</summary>
+    public string Standard { get; }
+
+    /// <summary>Observação sobre as cotas (por exemplo, raios adotados que o catálogo não informa).</summary>
+    public string? Note { get; }
+
+    /// <summary>Nomes das cotas, na ordem do arquivo de dados.</summary>
+    public IReadOnlyList<string> DimensionNames { get; }
+
+    public IReadOnlyList<CatalogProfile> Profiles { get; }
+
+    public override string ToString() => Name;
+}

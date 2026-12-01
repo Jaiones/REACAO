@@ -1,0 +1,15 @@
+{
+  "catalogo": "ABNT NBR 7590:2012 — Trilho Vignole",
+  "fabricante": "ABNT",
+  "fonte": "ABNT NBR 7590:2012, Trilho Vignole — Requisitos, Anexo A, Figuras A.1 a A.4 e A.7.",
+  "unidade": "mm",
+  "familias": [
+    {"familia": "TR", "descricao": "Trilho Vignole", "formato": "trilho", "fabricacao": "laminado", "norma": "ABNT NBR 7590:2012, Anexo A", "cotas": ["h", "b", "c", "tw", "hc", "hp", "i", "rc", "rp", "rb", "ra", "ya", "rt"], "observacao": "h: altura; b: patim; c: boleto; tw: espessura mínima da alma; hc e hp: alturas do boleto e do patim medidas no eixo; i: inclinação das superfícies de ajuste da tala (1:4, ou 13° no TR37); rc e rp: concordâncias da alma com o boleto e com o patim; rb: cantos do boleto; ra e ya: raio das faces da alma e altura do seu centro; rt: raio de coroamento do boleto. Simplificações: laterais do boleto verticais, um só raio na alma (o principal) e no coroamento, sem os raios de 1,59 mm.", "perfis": [
+      ["TR37", 122.24, 122.24, 62.72, 13.49, 36.12, 21.43, 0.2309, 6.35, 6.35, 7.94, 304.8, 53.78, 304.8],
+      ["TR45", 142.88, 130.18, 65.09, 14.29, 37.31, 25.4, 0.25, 9.53, 9.53, 9.53, 355.6, 73.81, 355.6],
+      ["TR50", 152.4, 136.52, 68.26, 14.29, 42.08, 26.99, 0.25, 9.53, 15.88, 9.53, 355.6, 75.4, 355.6],
+      ["TR57", 168.28, 139.7, 69.05, 15.88, 42.86, 28.58, 0.25, 19.05, 19.05, 9.53, 355.6, 82.55, 254],
+      ["TR68", 185.73, 152.4, 74.61, 17.46, 49.21, 30.16, 0.25, 19.05, 19.05, 14.29, 508, 98.43, 355.6]
+    ]}
+  ]
+}
