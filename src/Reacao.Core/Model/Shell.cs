@@ -168,7 +168,8 @@ public sealed record ShellPressure(ShellElement Shell, double Value, ShellLoadDi
     /// <summary>
     /// Pressão seguidora: na análise de grandes deslocamentos continua normal à superfície deformada e proporcional à
     /// área deformada (pressão de fluido, insuflamento). Só na direção normal (uniforme ou variável entre os nós). Nas análises de
-    /// pequenos deslocamentos não faz diferença.
+    /// pequenos deslocamentos só faz diferença na flambagem, onde entra com a rigidez de carga (anel e arco sob
+    /// pressão de fluido).
     /// </summary>
     public bool Follower { get; init; }
 }

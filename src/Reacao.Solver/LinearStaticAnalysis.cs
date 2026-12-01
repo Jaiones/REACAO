@@ -572,6 +572,27 @@ public static class LinearStaticAnalysis
                 }
             }
 
+            if (options.SeparateGeometric && extra is not null)
+            {
+                // Flambagem com pressão seguidora: a carga gira com a superfície. Rigidez de carga −∂f/∂x por fator de
+                // carga unitário, simetrizada (é simétrica na soma sobre uma superfície fechada ou de bordas fixas).
+                foreach (var pressure in shellPressures[shell].Where(p => p.Follower && p.Direction == ShellLoadDirection.LocalZ))
+                {
+                    var x = shell.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
+                    var unit = FollowerPressure.Forces(x, Enumerable.Repeat(1.0, count).ToArray());
+                    var along = Enumerable.Range(0, count).Sum(i => unit[3 * i] * matrices.Normal[0] + unit[3 * i + 1] * matrices.Normal[1] + unit[3 * i + 2] * matrices.Normal[2]);
+                    var values = (pressure.NodeValues ?? Enumerable.Repeat(pressure.Value, count).ToArray()).Select(v => along >= 0 ? v : -v).ToArray();
+                    var kl = FollowerPressure.LoadStiffness(x, values);
+                    for (var i = 0; i < 3 * count; i++)
+                    {
+                        for (var j = 0; j < 3 * count; j++)
+                        {
+                            extra[map[DofPerNode * (i / 3) + i % 3], map[DofPerNode * (j / 3) + j % 3]] += 0.5 * (kl[i, j] + kl[j, i]);
+                        }
+                    }
+                }
+            }
+
             var fe = new double[size];
             void AddLoad(double[] direction, double value)
             {

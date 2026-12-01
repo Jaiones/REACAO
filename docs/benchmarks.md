@@ -649,6 +649,38 @@ O que a comparação achou:
 
 Não rodados: o 2.1 (propriedades plásticas da seção, que é do catálogo de seções e não do motor), o 4.22 (redistribuição de momentos, critério de projeto), os 6.1 a 6.4 (flambagem pelas curvas europeias de dimensionamento), os 9.1 a 9.3 (só traçado das linhas de influência, já coberto pelo 9.4 a 9.7) e os 10.1 a 10.10 (métodos aproximados, cujo resultado é de propósito diferente da análise exata). Os problemas propostos de cada capítulo (com solução no livro) ficam para outra rodada.
 
+## Exemplos e problemas do Farshad (Design and Analysis of Shell Structures)
+
+Fonte: FARSHAD, M. *Design and Analysis of Shell Structures*. Dordrecht: Kluwer (Springer), 1992 (o PDF não entra no repositório). Testes em `FarshadShellTests.cs`, em kgf e m como no livro; cada teste cita o exemplo ou problema e a página. O livro resolve pela teoria de membrana, pela flexão de borda aproximada e pela flambagem clássica; nos problemas que só pedem dedução, o teste escolhe dimensões e compara com a fórmula pedida.
+
+| Caso | Assunto | Resultado |
+|---|---|---|
+| Ex. 3.1 | Abóbada semicircular sob peso próprio (membrana, diafragmas nas pontas) | Nx e Nφ até 0,06%; flecha no topo 0,8% da fórmula do livro (o texto arredonda 0,665 mm para 0,6) |
+| Ex. 4.1 | Reservatório engastado na base (empuxo de água) | Momento de engaste 1,8% (nó extrapolado); momentos e esforço de anel ao longo da altura até 1,5% |
+| Ex. 6.1 | Cúpula em paraboloide, peso próprio e neve, apoio de membrana | Nφ até 0,1%; Nθ 2,4% (peso) e 5% (neve, valor pequeno) das fórmulas corretas; ver os erros abaixo |
+| Ex. 6.2 | Cúpula esférica, deslocamento do topo | 1,0% de 0,954·a²q/(Et) |
+| Ex. 7.8 | Cúpula engastada, flexão de borda (aproximação de Geckeler) | Nφ na borda 0,4%; momento de borda 4,6%, cortante de borda 7,7% e Nθ na borda 5,9% (diferença da aproximação do livro) |
+| Ex. 10.1 | Guarda-chuva de quatro paraboloides hiperbólicos | Reação do pilar exata, tirante 1,1%, cisalhamento puro da casca 1,2%; forças nas vigas de borda e cumeeira mostradas sem conferir (ver abaixo) |
+| Ex. 12.7 | Reservatório de concreto, base articulada e engastada | Momento máximo 0,7%, reações horizontais até 0,5%, momento de engaste 1,5% |
+| § 13.7.2 | Cilindro com compressão axial (flambagem clássica) | 2,9% acima de Et/[a√(3(1 − ν²))] |
+| P3.4 | Chaminé sob vento, membrana × viga em balanço | Nx, Nθ e Nxθ até 0,3% |
+| P4.1 | Tubo longo com carga em anel | M0 = P/(4β) a 1,8%; momentos ao longo do tubo até 1% |
+| P6.1 | Cúpula ogival sob peso próprio | Nφ e Nθ até 1,3% das fórmulas pedidas |
+| P13.1 | Anel sob pressão externa (e fórmula 13-32 do tubo longo) | 3EI/R³ a 0,2% com pressão seguidora; 4EI/R³ a 0,2% com pressão de direção fixa |
+| P13.2 | Arco biarticulado sob pressão | (EI/R³)(π²/α² − 1) a 0,2% com pressão seguidora |
+
+O que a comparação achou:
+
+- **Recurso novo do Reação:** a flambagem não tinha a rigidez de carga da pressão seguidora, e o anel e o arco de P13.1 e P13.2 davam 9% acima do livro. Agora a pressão de casca marcada como seguidora entra na flambagem com a rigidez de carga −∂f/∂x (simetrizada), e os dois casos fecham (ADR 0012, decisão 64).
+- **Anel de barras retas:** com forças nodais de direção fixa, o anel de 64 barras dá 3,276EI/R³, nem 3 (pressão seguidora) nem 4 (direção fixa, que a faixa de casca reproduz). Uma montagem independente em Python com a matriz geométrica usual da viga dá o mesmo (3,297; 3,278; 3,273 com 32, 64 e 128 barras). Fica para estudo; para anéis e arcos sob pressão, use casca com pressão seguidora.
+- **Exemplo 6.1:** o texto dá 2400 kgf/m³, mas as contas usam 2240 (w = 224 kgf/m²). No esforço de anel o livro divide Nφ por √(1 + K²) em vez de (1 + K²) e soma a parcela da neve com o sinal trocado, chegando a uma tração de 103,1 kgf/m na base; o equilíbrio dá compressão de 188,1 kgf/m.
+- **Exemplo 10.1:** a membrana põe toda a força acumulada nas vigas de borda e na cumeeira (−5,69 tf junto ao pilar, −10,8 tf no centro). Com vigas de 20 × 40 cm e casca de 6 cm, a casca ao lado das vigas leva a maior parte (viga de borda −4,4 tf; cumeeira −2,2 tf); a soma é a mesma, porque o equilíbrio do quadrante amarra a cumeeira ao tirante. Com um tirante deformável, as duas vigas de borda funcionam como um V invertido entre pilares e seguram parte do empuxo (tirante de 10 cm² de aço: 3,9 tf em vez de 5,4).
+- **Problema P4.1:** o livro imprime M0 = P·a/(4β), dimensionalmente incoerente com P em força por unidade de largura; a solução clássica, que o Reação reproduz, é P/(4β).
+- **Problema P13.2:** o livro imprime (3EI/R³)(π²/α² − 1); a fórmula clássica (Timoshenko e Gere) não tem o fator 3. O Reação dá 8,01 para α = 60° (clássica 8; a do livro daria 24).
+- **Exemplos 3.1 e 6.2:** os valores impressos (0,06 cm e 0,03 mm) são arredondamentos de 0,665 mm e 0,026 mm.
+
+Não rodados: os casos (3) a (5) do 12.7 (laje de fundo flexível e cobertura), os exemplos 5.1 (método aproximado viga-arco), 8.6, 10.7, 11.6 e 12.11 (dimensionamento) e os problemas que só pedem projeto, armadura ou traçado sem dados numéricos (P3.1–P3.3, P3.5, P4.2, P5.1, P5.2, P6.2–P6.4, P7.1–P7.6, P8.1, P8.2, P9.1, P9.2, P10.1–P10.3, P11.1, P11.2, P12.1, P12.2, P13.3). Muitos deles repetem, com outra geometria, a teoria já conferida acima.
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |
