@@ -675,4 +675,97 @@ public class SolidTests
         _out.WriteLine($"anel de sólidos com pressão {(follower ? "seguidora" : "fixa")}: λ = {stretch:F5} (teoria {expected:F5})");
         Near(expected, stretch, relative: 4e-3);
     }
+
+    /// <summary>
+    /// Plasticidade de von Mises em sólidos, tração uniaxial com encruamento (ν = 0,3, laterais livres): depois do
+    /// escoamento, ε = σ/E + (σ − σy)/H na direção da carga e −ν·σ/E − (σ − σy)/(2·H) nas laterais (escoamento a
+    /// volume constante); descarregando, fica a deformação plástica (σ − σy)/H (Simo e Hughes, Computational
+    /// Inelasticity, 1998, cap. 3; Hill, The Mathematical Theory of Plasticity, 1950, cap. 2).
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra)]
+    [InlineData(SolidMeshType.LinearTetrahedra)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    public void Plasticidade_em_solidos_tracao_uniaxial(SolidMeshType type)
+    {
+        const double e = 200e6, nu = 0.3, fy = 250e3, hardening = 2e6, stress = 1.4 * fy, side = 0.2;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(1, side, side), 3, 1, 1, Iso(e, nu), type);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, n.Y == 0, n.Z == 0));
+        }
+
+        var lc = new LoadCase("tração");
+        foreach (var (solid, face) in model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - 1) < 1e-9))
+            .Select(x => (x.Solid, x.Face)))
+        {
+            lc.Add(new SolidFaceLoad(solid, face, V(stress, 0, 0)));
+        }
+
+        var law = model.Solids.ToDictionary(so => so, _ => new SolidPlasticMaterial(fy, hardening));
+        var steps = SolidPlasticityAnalysis.Run(model, lc, law, steps: 7, path: new[] { 1.0, 0.0 });
+        var corner = model.Nodes.Single(n => Math.Abs(n.X - 1) < 1e-9 && Math.Abs(n.Y - side) < 1e-9 && Math.Abs(n.Z - side) < 1e-9);
+        var loaded = steps[6];
+        var plastic = (stress - fy) / hardening;
+        Near(stress / e + plastic, loaded.Displacements[corner.Id].Ux, relative: 1e-7);
+        Near((-nu * stress / e - plastic / 2) * side, loaded.Displacements[corner.Id].Uy, relative: 1e-7);
+        Near(stress, loaded.Stresses[model.Solids.First().Id].Sx, relative: 1e-7);
+        Near(plastic, loaded.PlasticStrains[model.Solids.First().Id], relative: 1e-7);
+        Near(-stress * side * side, model.Nodes.Where(n => n.X == 0).Sum(n => loaded.Reactions[n.Id].Fx), relative: 1e-8);
+        // Passo ainda elástico e descarga total.
+        Near(4.0 / 7 * stress / e, steps[3].Displacements[corner.Id].Ux, relative: 1e-9);
+        Near(plastic, steps[^1].Displacements[corner.Id].Ux, relative: 1e-6);
+        Near(0, steps[^1].Stresses[model.Solids.First().Id].Sx, absolute: 1e-6 * stress);
+    }
+
+    /// <summary>
+    /// Flexão pura elastoplástica de uma viga de tetraedros de 10 nós (patamar perfeito, ν = 0): com M = 1,35·My a
+    /// curvatura é κy/√(3 − 2·M/My), e a flecha da ponta do balanço, κ·L²/2 (Hibbeler, Resistência dos Materiais,
+    /// 7ª ed., seção 6.10, flexão inelástica da seção retangular). O momento é aplicado por trações na face da ponta,
+    /// uniformes em cada camada de elementos.
+    /// </summary>
+    [Fact]
+    public void Plasticidade_em_solidos_flexao_pura()
+    {
+        const double e = 200e6, fy = 250e3, length = 1.0, width = 0.04, height = 0.2, ratio = 1.35;
+        const int layers = 8;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(length, width, height), 10, 1, layers, Iso(e, 0), SolidMeshType.QuadraticTetrahedra);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, true, true));
+        }
+
+        // Trações lineares na altura (por camada), escaladas para dar exatamente o momento desejado.
+        var faces = model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - length) < 1e-9))
+            .ToList();
+        var yieldMoment = fy * width * height * height / 6;
+        var layer = height / layers;
+        var unit = Enumerable.Range(0, layers).Sum(i =>
+        {
+            var z = (i + 0.5) * layer - height / 2;
+            return z * z * width * layer;
+        });
+        var lc = new LoadCase("momento");
+        foreach (var (solid, face, nodes) in faces)
+        {
+            var z = Math.Floor(nodes.Take(3).Average(i => solid.Nodes[i].Z) / layer) * layer + layer / 2 - height / 2;
+            lc.Add(new SolidFaceLoad(solid, face, V(-ratio * yieldMoment * z / unit, 0, 0)));
+        }
+
+        var law = model.Solids.ToDictionary(so => so, _ => new SolidPlasticMaterial(fy));
+        var steps = SolidPlasticityAnalysis.Run(model, lc, law, steps: 12);
+        var tip = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9 && Math.Abs(n.Z - height / 2) < 1e-9).Average(n => steps[^1].Displacements[n.Id].Uz);
+        var elasticTip = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9 && Math.Abs(n.Z - height / 2) < 1e-9).Average(n => steps[3].Displacements[n.Id].Uz);
+        var yieldCurvature = 2 * fy / (e * height);
+        var expected = yieldCurvature / Math.Sqrt(3 - 2 * ratio) * length * length / 2;
+        _out.WriteLine($"flexão elastoplástica: flecha {Math.Abs(tip):E4} (teoria {expected:E4}); no passo elástico {Math.Abs(elasticTip):E4} ({0.45 * yieldCurvature * length * length / 2:E4})");
+        Near(0.45 * yieldCurvature * length * length / 2, Math.Abs(elasticTip), relative: 0.02);
+        Near(expected, Math.Abs(tip), relative: 0.05);
+    }
 }

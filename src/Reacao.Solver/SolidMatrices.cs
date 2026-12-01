@@ -798,6 +798,172 @@ internal sealed class SolidMatrices
         return (force, tangent, new SolidStress(_solid.Id, cauchy[0, 0], cauchy[1, 1], cauchy[2, 2], cauchy[0, 1], cauchy[1, 2], cauchy[2, 0]));
     }
 
+    /// <summary>Número de pontos de integração do elemento.</summary>
+    public int PointCount => Points().Count();
+
+    /// <summary>
+    /// Plasticidade de von Mises com encruamento isótropo linear, em pequenas deformações: em cada ponto de integração
+    /// a tensão é obtida pelo retorno radial e a tangente é a consistente (Simo e Hughes, Computational Inelasticity,
+    /// 1998, cap. 3). O estado de cada ponto são as seis deformações plásticas (cisalhamentos de engenharia) e a
+    /// deformação plástica equivalente. No hexaedro a parte volumétrica da deformação é a média do elemento (B-barra;
+    /// Hughes, 1980), para o escoamento a volume constante não travar o elemento.
+    /// Devolve a força interna, a tangente, a tensão média e a deformação plástica equivalente média.
+    /// </summary>
+    public (double[] Force, double[,] Tangent, SolidStress Mean, double Plastic) Plasticity(
+        double[] u, double yieldStress, double hardening, double[][] committed, double[][] trial)
+    {
+        var force = new double[Size];
+        var tangent = new double[Size, Size];
+        var e = _solid.Material.ElasticModulus;
+        var nu = _solid.PoissonRatio;
+        var g = e / (2 * (1 + nu));
+        var bulk = e / (3 * (1 - 2 * nu));
+        var points = Points().ToList();
+        var matrices = points.Select(p => StrainMatrix(p.P, false)).ToList();
+        if (_count == 8)
+        {
+            // B-barra: troca o traço da deformação de cada ponto pela média no volume.
+            var mean = new double[Size];
+            var volume = 0.0;
+            foreach (var ((b, det), (_, w)) in matrices.Zip(points))
+            {
+                volume += det * w;
+                for (var c = 0; c < Size; c++)
+                {
+                    mean[c] += (b[0, c] + b[1, c] + b[2, c]) * det * w;
+                }
+            }
+
+            foreach (var (b, _) in matrices)
+            {
+                for (var c = 0; c < Size; c++)
+                {
+                    var correction = (mean[c] / volume - (b[0, c] + b[1, c] + b[2, c])) / 3;
+                    b[0, c] += correction;
+                    b[1, c] += correction;
+                    b[2, c] += correction;
+                }
+            }
+        }
+
+        var sum = new double[6];
+        double total = 0, plastic = 0;
+        for (var index = 0; index < points.Count; index++)
+        {
+            var (b, det) = matrices[index];
+            var weight = det * points[index].W;
+            var strain = new double[6];
+            for (var r = 0; r < 6; r++)
+            {
+                for (var c = 0; c < Size; c++)
+                {
+                    strain[r] += b[r, c] * u[c];
+                }
+            }
+
+            var old = committed[index];
+            // Tensão de tentativa: σ = K·tr(εe)·1 + 2G·dev(εe), com cisalhamentos de engenharia.
+            var elastic = new double[6];
+            for (var r = 0; r < 6; r++)
+            {
+                elastic[r] = strain[r] - old[r];
+            }
+
+            var trace = elastic[0] + elastic[1] + elastic[2];
+            var deviator = new[]
+            {
+                2 * g * (elastic[0] - trace / 3), 2 * g * (elastic[1] - trace / 3), 2 * g * (elastic[2] - trace / 3),
+                g * elastic[3], g * elastic[4], g * elastic[5],
+            };
+            var norm = Math.Sqrt(
+                deviator[0] * deviator[0] + deviator[1] * deviator[1] + deviator[2] * deviator[2]
+                + 2 * (deviator[3] * deviator[3] + deviator[4] * deviator[4] + deviator[5] * deviator[5]));
+            var equivalent = Math.Sqrt(1.5) * norm;
+            var excess = equivalent - (yieldStress + hardening * old[6]);
+            var d = new double[6, 6];
+            double theta = 1, thetaBar = 0, slip = 0;
+            if (excess > 0)
+            {
+                slip = excess / (3 * g + hardening);
+                theta = 1 - 3 * g * slip / equivalent;
+                thetaBar = 3 * g / (3 * g + hardening) - (1 - theta);
+            }
+
+            var stress = new double[6];
+            var state = trial[index];
+            for (var r = 0; r < 6; r++)
+            {
+                stress[r] = theta * deviator[r] + (r < 3 ? bulk * trace : 0);
+                // Δεp = Δγ·(3/2)·s/q; nos cisalhamentos de engenharia, o dobro.
+                state[r] = old[r] + (excess > 0 ? slip * 1.5 * deviator[r] / equivalent * (r < 3 ? 1 : 2) : 0);
+            }
+
+            state[6] = old[6] + slip;
+            for (var r = 0; r < 6; r++)
+            {
+                for (var c = 0; c < 6; c++)
+                {
+                    var value = 0.0;
+                    if (r < 3 && c < 3)
+                    {
+                        value = bulk + 2 * g * theta * ((r == c ? 1.0 : 0.0) - 1.0 / 3);
+                    }
+                    else if (r == c)
+                    {
+                        value = g * theta;
+                    }
+
+                    if (excess > 0)
+                    {
+                        value -= 2 * g * thetaBar * deviator[r] * deviator[c] / (norm * norm);
+                    }
+
+                    d[r, c] = value;
+                }
+            }
+
+            var db = new double[6, Size];
+            for (var r = 0; r < 6; r++)
+            {
+                for (var c = 0; c < Size; c++)
+                {
+                    for (var q = 0; q < 6; q++)
+                    {
+                        db[r, c] += d[r, q] * b[q, c];
+                    }
+                }
+
+                sum[r] += stress[r] * weight;
+            }
+
+            total += weight;
+            plastic += state[6] * weight;
+            for (var i = 0; i < Size; i++)
+            {
+                for (var r = 0; r < 6; r++)
+                {
+                    force[i] += b[r, i] * stress[r] * weight;
+                }
+
+                for (var j = 0; j < Size; j++)
+                {
+                    var value = 0.0;
+                    for (var r = 0; r < 6; r++)
+                    {
+                        value += b[r, i] * db[r, j];
+                    }
+
+                    tangent[i, j] += value * weight;
+                }
+            }
+        }
+
+        return (
+            force, tangent,
+            new SolidStress(_solid.Id, sum[0] / total, sum[1] / total, sum[2] / total, sum[3] / total, sum[4] / total, sum[5] / total),
+            plastic / total);
+    }
+
     /// <summary>Forças nodais equivalentes de uma deformação térmica uniforme ε0 = α·ΔT: ∫ Bᵀ·D·ε0 dV.</summary>
     public double[] ThermalLoad(double thermalStrain)
     {

@@ -102,4 +102,5 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Fibras com descarga (carregamento cíclico), flexão oblíqua e pórtico espacial; rótula de fibras com interação N–M nos dois eixos e encruamento (ADR 0012, decisões 19 e 20)
 - [x] Fluência e retração integradas à construção em etapas, com mudança de esquema estático (ADR 0012, decisão 21)
 - [x] Sólidos em grandes deslocamentos; pressão seguidora em cascas; isolador de pêndulo com atrito biaxial e normal variável; ligação com degradação de resistência (ADR 0012, decisões 22 a 25)
+- [x] Resíduos e primeiro item pesado (ADR 0012, decisões 30 a 35): plasticidade de von Mises em sólidos; grandes deslocamentos com seção variável, cortante e liberação de cortante; fibras com 2ª ordem e cortante; fluência em etapas para cascas e sólidos; atrito do isolador variável com a pressão; construção em etapas com grandes deslocamentos
 - [x] Hexaedro com modos incompatíveis em grandes deslocamentos; pressão em face de sólido; atrito do isolador variável com a velocidade; degradação de rigidez e carregamento cíclico estático nas ligações (ADR 0012, decisões 26 a 29)

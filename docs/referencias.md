@@ -149,6 +149,11 @@ Citadas de memória (falta conferir no exemplar ou no artigo):
 - SIMO, J. C.; ARMERO, F. "Geometrically non-linear enhanced strain mixed methods and the method of incompatible modes". *IJNME*, 1992 (citado de memória).
 - NAGARAJAIAH, S.; REINHORN, A. M.; CONSTANTINOU, M. C. "Nonlinear dynamic analysis of 3-D base-isolated structures". *Journal of Structural Engineering*, 1991: atrito bidirecional.
 - ZAYAS, V. A.; LOW, S. S. "A simple pendulum technique for achieving seismic isolation". *Earthquake Spectra*, 1990.
+- SIMO, J. C.; HUGHES, T. J. R. *Computational Inelasticity*. Springer, 1998, cap. 3: retorno radial e tangente consistente (citado de memória; conferir no exemplar).
+- HUGHES, T. J. R. "Generalization of selective integration procedures to anisotropic and nonlinear media". *IJNME*, vol. 15, 1980: B-barra (citado de memória).
+- HILL, R. *The Mathematical Theory of Plasticity*. Oxford, 1950, cap. 2 (citado de memória).
+- PRZEMIENIECKI, J. S. *Theory of Matrix Structural Analysis*. McGraw-Hill, 1968: viga com deformação por cortante e rigidez geométrica (citado de memória).
+- HIBBELER, R. C. *Resistência dos Materiais*, 7ª ed., seção 6.10: flexão inelástica (seção citada de memória; conferir no exemplar).
 
 ## Softwares de referência
 

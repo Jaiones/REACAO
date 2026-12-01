@@ -138,6 +138,93 @@ public static class LargeDisplacementAnalysis
     }
 
     /// <summary>
+    /// Construção em etapas com grandes deslocamentos: cada etapa acrescenta ou retira barras e aplica cargas, e a
+    /// estrutura que existe naquele momento é equilibrada na posição deformada, a partir do estado da etapa anterior.
+    /// Uma barra entra sem esforço na posição em que os seus nós estão (o comprimento e os giros desse instante passam
+    /// a ser a sua referência); ao sair, o seu esforço some e o resto da estrutura se reequilibra. As cargas das
+    /// etapas se acumulam. Cascas e sólidos estão na estrutura desde o início. Devolve o estado ao fim de cada etapa.
+    /// </summary>
+    /// <param name="stepsPerStage">Passos de carga em que o incremento de cada etapa é aplicado.</param>
+    public static IReadOnlyList<LargeDisplacementStep> RunStaged(
+        StructuralModel model, IReadOnlyList<ConstructionStage> stages, int stepsPerStage = 4, double tolerance = 1e-9,
+        int maxIterations = 50, IReadOnlyList<CableElement>? cables = null)
+    {
+        var problem = new Problem(model, new LoadCase("etapas"), cables);
+        var inactive = model.Members.Select(m => m.Id).ToHashSet();
+        foreach (var id in inactive)
+        {
+            problem.SetActive(id, false);
+        }
+
+        var results = new List<LargeDisplacementStep>();
+        foreach (var stage in stages)
+        {
+            foreach (var m in stage.Remove)
+            {
+                if (!inactive.Add(m.Id))
+                {
+                    throw new ArgumentException($"A etapa \"{stage.Name}\" remove a barra {m.Id}, que não está na estrutura.");
+                }
+
+                problem.SetActive(m.Id, false);
+            }
+
+            foreach (var m in stage.Add)
+            {
+                inactive.Remove(m.Id);
+                problem.SetActive(m.Id, true);
+            }
+
+            var before = problem.External;
+            var increment = stage.Loads is null ? new double[before.Length] : problem.StageLoads(model, stage.Loads, inactive);
+            var iterations = 0;
+            double[] inner = Array.Empty<double>();
+            for (var step = 1; step <= stepsPerStage; step++)
+            {
+                problem.SetExternal(before.Select((x, i) => x + increment[i] * step / stepsPerStage).ToArray());
+                var converged = false;
+                for (var iteration = 1; iteration <= maxIterations; iteration++)
+                {
+                    iterations = iteration;
+                    problem.ExactTangent = iteration > 12;
+                    problem.Assemble(out var k, out inner);
+                    var residual = problem.Residual(1.0, inner, out var norm, out var scale);
+                    if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
+                    {
+                        converged = true;
+                        break;
+                    }
+
+                    double[] delta;
+                    try
+                    {
+                        delta = problem.Solve(k, residual);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        throw new InvalidOperationException(
+                            $"A rigidez tangente ficou singular na etapa \"{stage.Name}\": a estrutura dessa etapa é um mecanismo ou chegou a um ponto limite.");
+                    }
+
+                    problem.Apply(delta);
+                }
+
+                if (!converged)
+                {
+                    throw new InvalidOperationException(
+                        $"A construção em etapas com grandes deslocamentos não convergiu na etapa \"{stage.Name}\". Aumente o número de passos por etapa.");
+                }
+
+                problem.Commit();
+            }
+
+            results.Add(problem.Collect(inner, 1.0, iterations));
+        }
+
+        return results;
+    }
+
+    /// <summary>
     /// Grandes deslocamentos com controle por comprimento de arco: o fator de carga é uma incógnita a mais e cada
     /// passo avança um comprimento fixo no espaço dos deslocamentos, o que permite passar de pontos limite (carga
     /// máxima, salto dinâmico) e seguir o trecho descendente da curva carga–deslocamento. Método cilíndrico de
@@ -316,7 +403,7 @@ public static class LargeDisplacementAnalysis
         private int[] _position = Array.Empty<int>();
         private double[][,] _rotations;
         private double[] _u;
-        private readonly double _forceScale;
+        private double _forceScale;
         private readonly List<(int Offset, double[,] Axes, bool[] Fixes, double[] Springs)> _inclined = new();
         private readonly List<(int Master, int Slave, double[] R0)> _rigid = new();
         private readonly List<(int Master, int Slave, double[] R0)> _diaphragm = new();
@@ -680,6 +767,42 @@ public static class LargeDisplacementAnalysis
         /// <summary>Carga de referência nos graus de liberdade livres.</summary>
         public double[] ReferenceLoad() => Reduce(Applied());
 
+        /// <summary>Cargas de direção fixa aplicadas no momento (cópia).</summary>
+        public double[] External => (double[])_external.Clone();
+
+        public void SetExternal(double[] values)
+        {
+            values.CopyTo(_external, 0);
+            _forceScale = Math.Max(_forceScale, values.Max(Math.Abs));
+        }
+
+        /// <summary>Barra que entra (sem esforço, na posição atual dos nós) ou sai da estrutura.</summary>
+        public void SetActive(int memberId, bool active)
+        {
+            var element = _elements.First(e => e.Member.Id == memberId);
+            if (active)
+            {
+                element.Activate(_u, _rotations);
+            }
+            else
+            {
+                element.Active = false;
+            }
+        }
+
+        /// <summary>Cargas nodais equivalentes das ações de uma etapa, só com as barras que existem nela.</summary>
+        public double[] StageLoads(StructuralModel model, LoadCase loadCase, IReadOnlySet<int> inactive)
+        {
+            if (loadCase.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)) || loadCase.TemperatureLoads.Count + loadCase.Elongations.Count > 0
+                || loadCase.ShellPressures.Any(p => p.Follower) || loadCase.SolidPressures.Any(p => p.Follower))
+            {
+                throw new NotSupportedException(
+                    "A construção em etapas com grandes deslocamentos aceita forças de direção fixa; recalque, temperatura e pressão seguidora não entram por etapa.");
+            }
+
+            return EquivalentNodalLoads(model, loadCase, inactive);
+        }
+
         /// <summary>Carga de referência completa: a de direção fixa mais a pressão seguidora da posição atual.</summary>
         private double[] Applied()
         {
@@ -880,7 +1003,7 @@ public static class LargeDisplacementAnalysis
         /// Cargas nodais equivalentes de todas as ações do caso (cargas nas barras, peso próprio, pressões e cargas
         /// nas cascas), montadas na geometria inicial: são forças de direção fixa aplicadas nos nós.
         /// </summary>
-        private double[] EquivalentNodalLoads(StructuralModel model, LoadCase loadCase)
+        private double[] EquivalentNodalLoads(StructuralModel model, LoadCase loadCase, IReadOnlySet<int>? inactive = null)
         {
             var external = new double[_n];
             var onlyNodal = !loadCase.IncludeSelfWeight && loadCase.UniformLoads.Count + loadCase.DistributedLoads.Count
@@ -914,7 +1037,8 @@ public static class LargeDisplacementAnalysis
             foreach (var l in loadCase.SolidPressures.Where(p => !p.Follower)) forces.Add(l);
             foreach (var l in loadCase.ShellPointLoads) forces.Add(l);
             foreach (var l in loadCase.ShellEdgeLoads) forces.Add(l);
-            LinearStaticAnalysis.RunOnce(model, forces, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out var snapshot);
+            LinearStaticAnalysis.RunOnce(
+                model, forces, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true, Inactive = inactive ?? new HashSet<int>() }, out var snapshot);
             snapshot.NodalLoad.CopyTo(external, 0);
 
             // A montagem linear deixa as cargas dos nós com apoio inclinado nos eixos do apoio: volta aos globais.
@@ -1681,9 +1805,10 @@ public static class LargeDisplacementAnalysis
             _kby = Bending(_ei, _l0, start.My, end.My);
             _kbz = Bending(_eiz, _l0, start.Mz, end.Mz);
             static bool Slides(EndConnection c) => !double.IsPositiveInfinity(c.Fy) || !double.IsPositiveInfinity(c.Fz);
-            if (member.Behavior == MemberBehavior.Frame && (member.SectionAtEnd is not null || Slides(start) || Slides(end)))
+            var sheared = member.Material.ShearModulus > 0 && (member.Section.ShearAreaY > 0 || member.Section.ShearAreaZ > 0);
+            if (member.Behavior == MemberBehavior.Frame && (member.SectionAtEnd is not null || sheared || Slides(start) || Slides(end)))
             {
-                // Seção variável ou liberação de cortante: as rigidezes das deformações naturais (alongamento, torção
+                // Seção variável, deformação por cortante ou liberação de cortante: as rigidezes das deformações naturais (alongamento, torção
                 // e rotações das pontas em relação à corda) são lidas da matriz local da análise linear, já com as
                 // ligações. Com as translações transversais nulas nas duas pontas, são os próprios coeficientes dos
                 // graus de liberdade de rotação e do axial.
@@ -1741,8 +1866,72 @@ public static class LargeDisplacementAnalysis
             }
         }
 
+        /// <summary>Falso = a barra não está na estrutura (construção em etapas).</summary>
+        public bool Active { get; set; } = true;
+
+        // Deformações naturais no instante em que a barra entrou: são a sua referência sem esforço.
+        private double _birthStretch;
+        private double _birthFirst;
+        private double _birthSecond;
+        private double[]? _birthLocal;
+
+        /// <summary>A barra entra na estrutura sem esforço, na posição atual dos seus nós.</summary>
+        public void Activate(double[] u, double[][,] rotations)
+        {
+            Active = true;
+            _birthStretch = _birthFirst = _birthSecond = 0;
+            _birthLocal = null;
+            if (Cable is not null)
+            {
+                return;
+            }
+
+            double dx = Member.End.X - Member.Start.X + u[_b] - u[_a];
+            double dy = Member.End.Y - Member.Start.Y + u[_b + 1] - u[_a + 1];
+            double dz = Member.End.Z - Member.Start.Z + u[_b + 2] - u[_a + 2];
+            var l = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            _birthStretch = (l * l - _l0 * _l0) / (l + _l0);
+            if (Member.Behavior == MemberBehavior.Truss)
+            {
+                return;
+            }
+
+            if (_plane)
+            {
+                var raw = Math.Atan2(dz, dx) - _beta0;
+                var alpha = raw + 2 * Math.PI * Math.Round((_alpha - raw) / (2 * Math.PI));
+                _alpha = _alphaTrial = alpha;
+                _birthFirst = -u[_a + 4] - alpha;
+                _birthSecond = -u[_b + 4] - alpha;
+                return;
+            }
+
+            var position = new[]
+            {
+                Member.Start.X + u[_a], Member.Start.Y + u[_a + 1], Member.Start.Z + u[_a + 2],
+                Member.End.X + u[_b], Member.End.Y + u[_b + 1], Member.End.Z + u[_b + 2],
+            };
+            _birthLocal = LocalDeformations(position, rotations[_nodeA], rotations[_nodeB]);
+        }
+
         public void Assemble(double[] u, double[][,] rotations, SparseMatrix k, double[] f)
         {
+            if (!Active)
+            {
+                // Fora da estrutura: sem esforço. Uma rigidez desprezível segura os nós que ainda não têm outra barra.
+                Forces = new LargeDisplacementMember(0, 0, 0);
+                _alphaTrial = _alpha;
+                var hold = 1e-10 * _ea / _l0;
+                for (var c = 0; c < 6; c++)
+                {
+                    var scale = c < 3 ? 1.0 : _l0 * _l0;
+                    k[_a + c, _a + c] += hold * scale;
+                    k[_b + c, _b + c] += hold * scale;
+                }
+
+                return;
+            }
+
             Foundation(u, k, f);
             if (Cable is null && Member.AxialLimit != AxialLimit.None && IsSlack(u))
             {
@@ -1788,7 +1977,7 @@ public static class LargeDisplacementAnalysis
             double dy = Member.End.Y - Member.Start.Y + u[_b + 1] - u[_a + 1];
             double dz = Member.End.Z - Member.Start.Z + u[_b + 2] - u[_a + 2];
             var l = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            var stretch = (l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation;
+            var stretch = (l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation - _birthStretch;
             return Member.AxialLimit == AxialLimit.TensionOnly ? stretch < 0 : stretch > 0;
         }
 
@@ -2035,7 +2224,7 @@ public static class LargeDisplacementAnalysis
                 Member.End.Z - Member.Start.Z + u[_b + 2] - u[_a + 2],
             };
             var l = Math.Sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-            var axial = _ea * ((l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation) / _l0;
+            var axial = _ea * ((l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation - _birthStretch) / _l0;
             Forces = new LargeDisplacementMember(axial, 0, 0);
             for (var i = 0; i < 3; i++)
             {
@@ -2122,6 +2311,14 @@ public static class LargeDisplacementAnalysis
         private double[] InternalForce(double[] position, double[,] r1, double[,] r2, out double[] local)
         {
             var q = LocalDeformations(position, r1, r2);
+            if (_birthLocal is not null)
+            {
+                for (var i = 0; i < q.Length; i++)
+                {
+                    q[i] -= _birthLocal[i];
+                }
+            }
+
             var axial = _ea * (q[0] - LoadFactor * NaturalElongation) / _l0;
             var torque = _gj / _l0 * (q[4] - q[1]);
             // Rotações naturais da barra curvada pelo gradiente: face +z mais quente arqueia para +z (giro −y no
@@ -2217,11 +2414,11 @@ public static class LargeDisplacementAnalysis
             var alpha = raw + 2 * Math.PI * Math.Round((_alpha - raw) / (2 * Math.PI));
             _alphaTrial = alpha;
 
-            var stretch = (l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation;
+            var stretch = (l * l - _l0 * _l0) / (l + _l0) - LoadFactor * NaturalElongation - _birthStretch;
             // Gradiente com a face +z mais quente: a barra arqueia para +z (rotação natural positiva no início).
             var natural = _planeSign * LoadFactor * NaturalCurvatureZ * _l0 / 2;
-            var t1 = -u[_a + 4] - alpha - natural;
-            var t2 = -u[_b + 4] - alpha + natural;
+            var t1 = -u[_a + 4] - alpha - natural - _birthFirst;
+            var t2 = -u[_b + 4] - alpha + natural - _birthSecond;
             var axial = _ea * stretch / _l0;
             var m1 = _kby[0, 0] * t1 + _kby[0, 1] * t2;
             var m2 = _kby[1, 0] * t1 + _kby[1, 1] * t2;

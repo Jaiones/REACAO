@@ -44,6 +44,13 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 28. **Atrito do isolador variável com a velocidade** (`SlowFriction` e `RateParameter`): μ(v) = μ_rápido − (μ_rápido − μ_lento)·e^(−a·|v|).
 29. **Degradação de rigidez** na ligação com degradação, e carregamento cíclico na análise estática com ligações (`path`).
 
+30. **Plasticidade em sólidos** (`SolidPlasticityAnalysis`): critério de von Mises com encruamento isótropo linear, retorno radial e tangente consistente, em pequenos deslocamentos, para os três elementos. No hexaedro a parte volumétrica da deformação é a média do elemento (B-barra), para não travar no escoamento a volume constante. Carregamento cíclico por `path`.
+31. **Grandes deslocamentos em barras com seção variável, deformação por cortante e liberação de cortante.** As rigidezes das deformações naturais (alongamento, torção e rotações das pontas em relação à corda) são lidas da matriz local da análise linear, já com as ligações. Só o trecho rígido próprio continua fora (usar nó e corpo rígido).
+32. **Fibras com 2ª ordem e com cortante.** `SecondOrder` soma a rigidez geométrica consistente com o esforço normal médio do elemento (P–Δ e P–δ; rotações moderadas, não grandes rotações). A deformação por cortante entra elástica, pela interpolação interdependente da viga de Timoshenko.
+33. **Fluência em etapas para cascas e sólidos.** O módulo efetivo ajustado pela idade entra por um fator de rigidez por elemento, e a deformação de fluência das variações de tensão anteriores entra como forças nodais do elemento. Só fluência: retração em cascas e sólidos não entra.
+34. **Atrito do isolador variável com a pressão** (`PressureExponent` e `ReferenceNormal`): μ = μ_ref·(N/N_ref)^(−n).
+35. **Construção em etapas com grandes deslocamentos** (`LargeDisplacementAnalysis.RunStaged`). Cada etapa é equilibrada na posição deformada a partir do estado da anterior. A barra que entra guarda as deformações naturais do instante da entrada (comprimento e giros das pontas em relação à corda) como referência sem esforço; a que sai deixa de contribuir e o resto se reequilibra. Barras fora da estrutura deixam uma rigidez desprezível nos seus nós. As cargas das etapas se acumulam, com direção fixa. Cascas e sólidos estão presentes desde o início; recalque, temperatura e pressão seguidora não entram por etapa.
+
 ## Limites que continuam
 
 Sem dados para resolver:
@@ -58,13 +65,13 @@ Inerentes à formulação escolhida (não são defeitos):
 
 Abertos, por ordem de utilidade:
 
-- **Fibras:** sem grandes deslocamentos e sem deformação por cortante; só barras de pórtico com ligações rígidas, cargas nos nós e uniformes; perto do colapso com patamar perfeito a análise fica lenta (divide passos).
-- **Fluência em etapas:** só barras (cascas e sólidos sem fluência); a parcela das cargas ao longo da barra não altera a flecha interna do vão, só os nós; sem fissuração.
+- **Fibras:** a 2ª ordem é de rotações moderadas (sem grandes rotações); o cortante é elástico (sem ruptura por cortante); só barras de pórtico com ligações rígidas, cargas nos nós e uniformes; perto do colapso com patamar perfeito a análise fica lenta (divide passos).
+- **Fluência em etapas:** em cascas e sólidos só fluência (sem retração); a parcela das cargas ao longo da barra não altera a flecha interna do vão, só os nós; sem fissuração.
 - **Cascas em camadas:** só quadriláteros, modelo só de cascas, cortante transversal elástico (não capta punção), sem amolecimento à tração, sem descarga; tangente numérica (lento).
-- **Sólidos:** material elástico (sem plasticidade nem fissuração); em grandes deslocamentos o material de Saint-Venant–Kirchhoff vale para deformações moderadas; malha automática só de blocos de seis faces.
-- **Grandes deslocamentos em barras:** sem seção variável, sem liberação de cortante na extremidade e sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
-- **Construção em etapas:** sem grandes deslocamentos e sem não linearidade do material.
-- **Ligações não lineares:** o atrito do pêndulo não varia com a pressão de contato; a variação do atrito com a normal e com a velocidade não entra na rigidez tangente (mais iterações, mesmo resultado).
+- **Sólidos:** plasticidade só de von Mises (metais), em pequenos deslocamentos e numa análise própria, sem combinar com ligações não lineares nem grandes deslocamentos; sem modelo de concreto (fissuração, Drucker–Prager); em grandes deslocamentos o material de Saint-Venant–Kirchhoff vale para deformações moderadas; malha automática só de blocos de seis faces.
+- **Grandes deslocamentos em barras:** sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
+- **Construção em etapas com grandes deslocamentos:** só barras entram e saem (cascas e sólidos ficam desde o início); forças de direção fixa; sem fluência e sem não linearidade do material nas etapas; um nó que só recebe barras mais tarde fica na posição inicial até lá (sem "nó fantasma" que acompanha a estrutura).
+- **Ligações não lineares:** a variação do atrito com a normal, a pressão e a velocidade não entra na rigidez tangente (mais iterações, mesmo resultado).
 
 ## Consequências
 

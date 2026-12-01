@@ -483,6 +483,20 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | Isolador sem atrito, a partir do equilíbrio sob o peso | Período e pico | 2π·√(R/g); 2·F·R/W | 0,5% e 0,1% |
 | Mola com degradação em paralelo com barra | Deslocamento e força da mola | K·u + Fy(p) = F com Fy(p) = Fy0·[ρ + (1 − ρ)·e^(−p/δ)] | 8,36812·10⁻² contra 8,36812·10⁻²; 66,319 contra 66,319 |
 
+## Plasticidade em sólidos, etapas com grandes deslocamentos e resíduos (ADR 0012, decisões 30 a 35)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Tração uniaxial elastoplástica com encruamento, carga e descarga (hexaedro, tetraedros de 4 e de 10 nós) | Simo e Hughes (1998), cap. 3; Hill (1950), cap. 2; solução fechada | Deformações axial e lateral e deformação residual, 10⁻⁷ |
+| Flexão pura elastoplástica, M = 1,35·My | Hibbeler, Resistência dos Materiais, 7ª ed., seção 6.10 | Flecha 1,128·10⁻² contra 1,141·10⁻² (1,2%) |
+| Pilar de fibras com compressão e força lateral | Timoshenko e Gere, Theory of Elastic Stability, cap. 1 | Amplificação 3·(tan kL − kL)/(kL)³ |
+| Viga curta de fibras com área de cisalhamento | Análise linear com viga de Timoshenko | Mesma flecha |
+| Seção variável e liberação de cortante em grandes deslocamentos | Análise linear (ações pequenas); corpo rígido com mola de giro, c·θ = P·L·cos θ | Mesmos deslocamentos; barra sem esforço no giro de corpo rígido |
+| Fluência de chapa (cascas) e de bloco (sólidos) em paralelo com aço | Solução fechada do módulo efetivo ajustado pela idade (Ghali, Favre e Elbadry, cap. 4) | Δu = k_c'·φ·u0/(k_s + k_c') |
+| Tirantes em linha, o segundo entrando com deformação de 10% | Estática na posição deformada (solução fechada) | Deslocamentos e esforços das três etapas, 10⁻⁹ |
+| SAP2000 1-027 com cargas divididas por mil, em grandes deslocamentos | Manual de verificação do SAP2000, Exemplo 1-027 | Igual à análise linear em etapas, 10⁻⁴ |
+| Viga que entra num pilar já fletido (giro de 0,59 rad), plano e espaço | Consistência: entrada sem esforço; saída devolve o pilar isolado com a carga total | 10⁻⁸ e 10⁻⁶ |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |
