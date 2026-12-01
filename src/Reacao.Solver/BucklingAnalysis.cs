@@ -32,7 +32,10 @@ public static class BucklingAnalysis
             throw new ArgumentOutOfRangeException(nameof(modes));
         }
 
-        var linear = LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions(), out _);
+        // Com barras de um só sentido ou base que descola, a flambagem é calculada em torno do estado de equilíbrio
+        // do caso: barras frouxas fora, contato com a base como ficou.
+        var linear = LinearStaticAnalysis.Run(model, loadCase);
+        var state = linear.Active;
         var axial = PDeltaAnalysis.AxialForces(model, linear);
         LinearStaticAnalysis.RunOnce(
             model,
@@ -40,6 +43,9 @@ public static class BucklingAnalysis
             new LinearStaticAnalysis.SolveOptions
             {
                 AxialForces = axial, SeparateGeometric = true, ShellMembrane = PDeltaAnalysis.ShellMembrane(model, linear),
+                Inactive = state?.Inactive ?? new HashSet<int>(),
+                FoundationContact = state?.FoundationContact,
+                LiftedShells = state?.LiftedShells ?? new HashSet<int>(),
             },
             out var snapshot);
 

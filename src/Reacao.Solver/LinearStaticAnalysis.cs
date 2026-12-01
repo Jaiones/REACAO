@@ -82,7 +82,7 @@ public static class LinearStaticAnalysis
                     notes.Add($"Cascas descoladas da base elástica: {liftedShells.Count} de {model.Shells.Count(sh => sh.FoundationModulus > 0)} elementos com base.");
                 }
 
-                return result.WithNotes(notes);
+                return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells));
             }
 
             inactive = next;

@@ -35,9 +35,10 @@ public sealed class AnalysisResult : IResultState
     }
 
     /// <summary>Cópia do resultado com outra lista de observações.</summary>
-    internal AnalysisResult WithNotes(IReadOnlyList<string> notes) => new(
+    internal AnalysisResult WithNotes(IReadOnlyList<string> notes, ActiveState? active = null) => new(
         LoadCaseName, _displacements, _reactions, _endForces, _loads, _foundationReactions, _model, Equilibrium, notes)
     {
+        Active = active ?? Active,
         SecondOrder = SecondOrder,
         NodeForces = NodeForces,
         ShellNodeForces = ShellNodeForces,
@@ -52,6 +53,9 @@ public sealed class AnalysisResult : IResultState
         new Dictionary<int, (ShellForces[], double[,])>();
 
     internal IReadOnlyDictionary<int, ShellForces> ShellResults { get; init; } = new Dictionary<int, ShellForces>();
+
+    /// <summary>Estado das partes de um só sentido no equilíbrio deste caso (nulo na análise linear comum).</summary>
+    internal ActiveState? Active { get; init; }
 
     internal IReadOnlyDictionary<int, SolidStress> SolidResults { get; init; } = new Dictionary<int, SolidStress>();
 
@@ -526,3 +530,11 @@ public sealed class AnalysisResult : IResultState
             .ToList();
     }
 }
+
+/// <summary>
+/// Estado das partes de um só sentido num caso equilibrado: barras desligadas (só tração ou só compressão), trechos
+/// de barra em contato com a base e cascas descoladas da base. Serve para as análises que linearizam em torno desse
+/// estado (2ª ordem, vibração, flambagem).
+/// </summary>
+internal sealed record ActiveState(
+    IReadOnlySet<int> Inactive, IReadOnlyDictionary<int, bool[]>? FoundationContact, IReadOnlySet<int> LiftedShells);

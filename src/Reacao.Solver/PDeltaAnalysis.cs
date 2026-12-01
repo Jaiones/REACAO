@@ -65,6 +65,16 @@ public static class PDeltaAnalysis
             }
         }
 
+        // Base elástica de um só sentido: o contato parte do equilíbrio de 1ª ordem e é atualizado a cada iteração.
+        var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
+            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
+        var contact = result.Active?.FoundationContact;
+        IReadOnlySet<int> lifted = result.Active?.LiftedShells ?? new HashSet<int>();
+        if (limited.Count == 0 && result.Active is { } state)
+        {
+            inactive = state.Inactive.ToHashSet();
+        }
+
         var axial = AxialForces(model, result);
         var membrane = ShellMembrane(model, result);
         for (var iteration = 1; iteration <= MaxIterations; iteration++)
@@ -75,13 +85,30 @@ public static class PDeltaAnalysis
                 result = LinearStaticAnalysis.RunOnce(
                     model,
                     loadCase,
-                    new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Inactive = inactive, ShellMembrane = membrane },
+                    new LinearStaticAnalysis.SolveOptions
+                    {
+                        AxialForces = axial, Inactive = inactive, ShellMembrane = membrane, FoundationContact = contact, LiftedShells = lifted,
+                    },
                     out var snapshot);
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
                 if (!nextInactive.SetEquals(inactive))
                 {
                     inactive = nextInactive;
                     sameSet = false;
+                }
+
+                if (oneSided)
+                {
+                    var nextContact = snapshot.FoundationContact;
+                    var sameContact = contact is null
+                        ? nextContact.Values.All(c => c.All(x => x))
+                        : nextContact.All(kv => kv.Value.SequenceEqual(contact[kv.Key]));
+                    if (!sameContact || !snapshot.LiftedShells.SetEquals(lifted))
+                    {
+                        contact = nextContact;
+                        lifted = snapshot.LiftedShells;
+                        sameSet = false;
+                    }
                 }
             }
             catch (MechanismException)
@@ -116,7 +143,7 @@ public static class PDeltaAnalysis
 
                 axialForces = axial;
                 shellMembrane = membrane;
-                return result.WithNotes(notes);
+                return result.WithNotes(notes, new ActiveState(inactive, contact, lifted));
             }
         }
 

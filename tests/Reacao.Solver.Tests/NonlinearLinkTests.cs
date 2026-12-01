@@ -238,4 +238,46 @@ public class NonlinearLinkTests
         Near(period / 2, history.Times[Array.IndexOf(u, u.Max())], relative: 5e-3);
         Assert.True(Math.Abs(u[2000]) < 1e-3 * u.Max());
     }
+
+    /// <summary>
+    /// Histórico não linear a partir do equilíbrio estático: oscilador elastoplástico já carregado por W (parado em
+    /// u0 = W/k) recebe de repente a força F, com W + F &lt; Ry &lt; W + 2F. Pelo balanço de energia entre u0 e o pico,
+    /// (W + F)·(u_m − u0) = (Ry² − W²)/(2k) + Ry·(u_m − u_y) (Biggs, Introduction to Structural Dynamics, cap. 2,
+    /// sistema elastoplástico sob carga constante, com o estado inicial carregado). Sem a força dinâmica, a estrutura
+    /// fica parada em u0.
+    /// </summary>
+    [Fact]
+    public void Historico_nao_linear_a_partir_do_equilibrio_estatico()
+    {
+        const double mass = 20, ky = 4000, ry = 80, weight = 30, force = 40;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, 2, 0);
+        model.AddMember(new Member(1, n1, n2, PlaneSection, new Material("fio", 1e-6), MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.RollerZ(n2));
+        var options = new ModalOptions { NodalMasses = new[] { new NodalMass(n2, mass) }, MaterialMass = false };
+        var period = 2 * Math.PI / Math.Sqrt(ky / mass);
+        var links = new[] { new NonlinearLink(n1, n2, X, LinkLaw.Plastic(ky, ry)) };
+        var permanent = new LoadCase("W").Add(new NodalLoad(n2, Fx: weight));
+
+        var rest = NonlinearLinkAnalysis.RunTimeHistory(
+            model, new TimeHistoryOptions { TimeStep = period / 200, Duration = period }, links, options, initialLoad: permanent);
+        var still = rest.Displacement(n2, 0);
+        Near(weight / ky, still[0], relative: 1e-9);
+        Near(weight / ky, still[^1], relative: 1e-9);
+        Near(weight, rest.LinkForces[0][^1], relative: 1e-9);
+
+        var history = NonlinearLinkAnalysis.RunTimeHistory(
+            model,
+            new TimeHistoryOptions { TimeStep = period / 2000, Duration = 2.5 * period, Load = new LoadCase("F").Add(new NodalLoad(n2, Fx: force)) },
+            links,
+            options,
+            initialLoad: permanent);
+        var u = history.Displacement(n2, 0);
+        var expected = (weight * weight / 2 + force * weight - ry * ry / 2) / (ky * (weight + force - ry));
+        Near(weight / ky, u[0], relative: 1e-9);
+        Near(expected, u.Max(), relative: 2e-3);
+        Near(ry, history.LinkForces[0].Max(), relative: 1e-9);
+    }
 }

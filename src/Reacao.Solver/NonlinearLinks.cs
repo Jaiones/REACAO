@@ -383,9 +383,13 @@ public static class NonlinearLinkAnalysis
     /// Histórico no tempo não linear por integração direta: aceleração do terreno e/ou carga variável no tempo,
     /// amortecimento de Rayleigh na estrutura e ligações não lineares. Parte do repouso.
     /// </summary>
+    /// <param name="initialLoad">
+    /// Carga estática que já atua antes do histórico e continua durante ele (peso próprio, protensão): a estrutura
+    /// parte do equilíbrio estático não linear sob essa carga, com as ligações no estado correspondente.
+    /// </param>
     public static NonlinearHistory RunTimeHistory(
         StructuralModel model, TimeHistoryOptions options, IReadOnlyList<NonlinearLink> links, ModalOptions? massOptions = null,
-        double tolerance = 1e-9, int maxIterations = 40)
+        double tolerance = 1e-9, int maxIterations = 40, LoadCase? initialLoad = null)
     {
         massOptions ??= new ModalOptions();
         var loadCase = options.Load ?? new LoadCase("dinâmica");
@@ -405,7 +409,79 @@ public static class NonlinearLinkAnalysis
         var load = options.Load is null ? null : snapshot.ReducedLoad;
         double a = options.MassProportional, b = options.StiffnessProportional;
 
-        double[] Force(double t)
+        // Estado inicial: equilíbrio estático sob a carga permanente, em passos, com as ligações.
+        var q = new double[n];
+        var plastic = new double[links.Count];
+        var initialState = new (double D, double F)[links.Count];
+        double[]? permanent = null;
+        if (initialLoad is not null)
+        {
+            LinearStaticAnalysis.RunOnce(model, initialLoad, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out var preload);
+            permanent = preload.ReducedLoad;
+            var scale = Math.Max(permanent.Max(Math.Abs), double.Epsilon);
+            var stiffnessScale = Enumerable.Range(0, n).Max(i => Math.Abs(k[i, i]));
+            const int preloadSteps = 10;
+            for (var step = 1; step <= preloadSteps; step++)
+            {
+                var lambda = (double)step / preloadSteps;
+                var done = false;
+                for (var iteration = 1; iteration <= 60 && !done; iteration++)
+                {
+                    var residual = k.Multiply(q);
+                    var tangent = new SparseMatrix(n);
+                    for (var i = 0; i < n; i++)
+                    {
+                        residual[i] = lambda * permanent[i] - residual[i];
+                        foreach (var (j, value) in k.Row(i))
+                        {
+                            tangent[i, j] = value;
+                        }
+                    }
+
+                    for (var l = 0; l < links.Count; l++)
+                    {
+                        var d = Deformation(rows[l], q);
+                        var (force, stiffness, _) = links[l].Law.Evaluate(d, 0, plastic[l]);
+                        initialState[l] = (d, force);
+                        foreach (var (ia, ca) in rows[l])
+                        {
+                            residual[ia] -= ca * force;
+                            foreach (var (ib, cb) in rows[l])
+                            {
+                                tangent[ia, ib] += stiffness * ca * cb;
+                            }
+                        }
+                    }
+
+                    var roundoff = 1e-13 * stiffnessScale * q.Max(Math.Abs);
+                    if (residual.Max(Math.Abs) <= Math.Max(roundoff, tolerance * Math.Max(lambda * scale, initialState.Select(st => Math.Abs(st.F)).DefaultIfEmpty(0).Max())))
+                    {
+                        done = true;
+                        break;
+                    }
+
+                    var factor = Cholesky.TryFactor(tangent, out _)
+                        ?? throw new InvalidOperationException("A estrutura não tem rigidez para a carga estática inicial do histórico (mecanismo).");
+                    var delta = factor.Solve(residual);
+                    for (var i = 0; i < n; i++)
+                    {
+                        q[i] += delta[i];
+                    }
+                }
+
+                if (!done)
+                {
+                    throw new InvalidOperationException("O equilíbrio estático inicial do histórico não linear não convergiu.");
+                }
+
+                for (var l = 0; l < links.Count; l++)
+                {
+                    plastic[l] = links[l].Law.Commit(initialState[l].D, plastic[l]);
+                }
+            }
+        }
+
+        double[] Dynamic(double t)
         {
             var f = new double[n];
             var ag = options.GroundAcceleration?.At(t) ?? 0.0;
@@ -413,6 +489,20 @@ public static class NonlinearLinkAnalysis
             for (var i = 0; i < n; i++)
             {
                 f[i] = -groundForce[i] * ag + (load is null ? 0.0 : load[i] * g);
+            }
+
+            return f;
+        }
+
+        double[] Force(double t)
+        {
+            var f = Dynamic(t);
+            if (permanent is not null)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    f[i] += permanent[i];
+                }
             }
 
             return f;
@@ -433,14 +523,22 @@ public static class NonlinearLinkAnalysis
             }
         }
 
-        var q = new double[n];
         var v = new double[n];
-        var plastic = new double[links.Count];
-        var acc = TimeHistoryAnalysis.InitialAcceleration(m, Force(0));
+        // A carga permanente já está equilibrada: só a parcela dinâmica acelera a estrutura no instante inicial.
+        var acc = TimeHistoryAnalysis.InitialAcceleration(m, Dynamic(0));
         var history = new double[steps + 1][];
-        history[0] = new double[n];
+        history[0] = (double[])q.Clone();
         var deformations = links.Select(_ => new double[steps + 1]).ToArray();
         var forces = links.Select(_ => new double[steps + 1]).ToArray();
+        for (var l = 0; l < links.Count; l++)
+        {
+            deformations[l][0] = initialState[l].D;
+            forces[l][0] = initialState[l].F;
+        }
+
+        // A fatoração da matriz efetiva só é refeita quando a rigidez tangente de alguma ligação muda.
+        Cholesky? effective = null;
+        double[]? factored = null;
         var forceScale = 0.0;
         for (var step = 1; step <= steps; step++)
         {
@@ -469,16 +567,8 @@ public static class NonlinearLinkAnalysis
                     residual[i] = p[i] - inertia[i] - elastic[i];
                 }
 
-                var tangent = new SparseMatrix(n);
-                for (var i = 0; i < n; i++)
-                {
-                    foreach (var (j, value) in linear.Row(i))
-                    {
-                        tangent[i, j] = value;
-                    }
-                }
-
                 var linkScale = 0.0;
+                var tangents = new double[links.Count];
                 for (var l = 0; l < links.Count; l++)
                 {
                     var d = Deformation(rows[l], next);
@@ -486,14 +576,10 @@ public static class NonlinearLinkAnalysis
                     var (force, stiffness, viscous) = links[l].Law.Evaluate(d, rate, plastic[l]);
                     state[l] = (d, force);
                     linkScale = Math.Max(linkScale, Math.Abs(force));
-                    var kt = stiffness + 2 / dt * viscous;
+                    tangents[l] = stiffness + 2 / dt * viscous;
                     foreach (var (ia, ca) in rows[l])
                     {
                         residual[ia] -= ca * force;
-                        foreach (var (ib, cb) in rows[l])
-                        {
-                            tangent[ia, ib] += kt * ca * cb;
-                        }
                     }
                 }
 
@@ -505,9 +591,34 @@ public static class NonlinearLinkAnalysis
                     break;
                 }
 
-                var chol = Cholesky.TryFactor(tangent, out _, 1e-24)
-                    ?? throw new InvalidOperationException($"A matriz efetiva não é positiva definida no instante {times[step]:G5}.");
-                var delta = chol.Solve(residual);
+                if (effective is null || !tangents.AsSpan().SequenceEqual(factored))
+                {
+                    var tangent = new SparseMatrix(n);
+                    for (var i = 0; i < n; i++)
+                    {
+                        foreach (var (j, value) in linear.Row(i))
+                        {
+                            tangent[i, j] = value;
+                        }
+                    }
+
+                    for (var l = 0; l < links.Count; l++)
+                    {
+                        foreach (var (ia, ca) in rows[l])
+                        {
+                            foreach (var (ib, cb) in rows[l])
+                            {
+                                tangent[ia, ib] += tangents[l] * ca * cb;
+                            }
+                        }
+                    }
+
+                    effective = Cholesky.TryFactor(tangent, out _, 1e-24)
+                        ?? throw new InvalidOperationException($"A matriz efetiva não é positiva definida no instante {times[step]:G5}.");
+                    factored = tangents;
+                }
+
+                var delta = effective.Solve(residual);
                 for (var i = 0; i < n; i++)
                 {
                     next[i] += delta[i];

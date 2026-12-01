@@ -818,4 +818,79 @@ public class MemberFeatureTests
         pinned.AddSupport(Support.RollerZ(pn[^1]));
         Near(5 * 3 * Math.Pow(l, 4) / (384 * EI), LinearStaticAnalysis.Run(pinned, upward).Displacement(count / 2 + 1).Uz, relative: 1e-9);
     }
+
+    /// <summary>
+    /// Base elástica de um só sentido nas análises que linearizam em torno de um equilíbrio. Viga biapoiada sobre
+    /// base que só reage para baixo: com o caso de rigidez empurrando a viga contra a base, a vibração é a da viga
+    /// sobre base elástica, ω² = (π⁴·E·I/L⁴ + k)/(ρ·A), e a flambagem é P = π²·E·I/L²·(m² + k·L⁴/(m²·π⁴·E·I))
+    /// (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art. 2.10; Hetényi, Beams on Elastic Foundation,
+    /// cap. 8); com o caso levantando a viga, valem os resultados sem base (ω² = π⁴·E·I/(ρ·A·L⁴) e a carga de Euler).
+    /// Na 2ª ordem, o contato é atualizado junto com o esforço normal.
+    /// </summary>
+    [Fact]
+    public void Base_de_um_so_sentido_em_vibracao_flambagem_e_segunda_ordem()
+    {
+        const double l = 6, k = 800, rho = 7.85, axialLoad = 500, q = 3;
+        const int n = 12;
+        var material = new Material("aço", E, 0, 0, 0, rho);
+        (StructuralModel Model, List<Member> Members, Node End) Build(FoundationContact? contact)
+        {
+            var model = StructuralModel.Plane();
+            var members = new List<Member>();
+            var previous = model.AddPlaneNode(1, 0, 0);
+            model.AddSupport(Support.Pinned(previous));
+            for (var i = 1; i <= n; i++)
+            {
+                var node = model.AddPlaneNode(i + 1, l * i / n, 0);
+                members.Add(model.AddMember(new Member(i, previous, node, PlaneSection, material)
+                {
+                    Foundation = contact is { } c ? new ElasticFoundation(Kz: k) { Contact = c } : null,
+                }));
+                previous = node;
+            }
+
+            model.AddSupport(Support.RollerZ(previous));
+            return (model, members, previous);
+        }
+
+        LoadCase Case(List<Member> members, Node end, double transverse, double axial)
+        {
+            var lc = new LoadCase("estado");
+            foreach (var m in members)
+            {
+                lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, transverse));
+            }
+
+            return axial == 0 ? lc : lc.Add(new NodalLoad(end, Fx: -axial));
+        }
+
+        var (oneSided, members1, end1) = Build(FoundationContact.BelowOnly);
+        var down = Case(members1, end1, -q, 0);
+        var up = Case(members1, end1, q, 0);
+        var beam = Math.Pow(Math.PI / l, 4) * EI;
+        var pressed = ModalAnalysis.Run(oneSided, 1, new ModalOptions { StiffnessCase = down });
+        var liftedModes = ModalAnalysis.Run(oneSided, 1, new ModalOptions { StiffnessCase = up });
+        Near(Math.Sqrt((beam + k) / (rho * A)), pressed.Modes[0].AngularFrequency, relative: 2e-4);
+        Near(Math.Sqrt(beam / (rho * A)), liftedModes.Modes[0].AngularFrequency, relative: 2e-4);
+
+        var euler = Math.PI * Math.PI * EI / (l * l);
+        var onBase = Enumerable.Range(1, 4).Min(m => euler * (m * m + k * Math.Pow(l, 4) / (m * m * Math.Pow(Math.PI, 4) * EI)));
+        var bucklingPressed = BucklingAnalysis.Run(oneSided, Case(members1, end1, -q, axialLoad));
+        var bucklingLifted = BucklingAnalysis.Run(oneSided, Case(members1, end1, q, axialLoad));
+        Near(onBase, bucklingPressed.Modes[0].Factor * axialLoad, relative: 1e-3);
+        Near(euler, bucklingLifted.Modes[0].Factor * axialLoad, relative: 1e-3);
+
+        // 2ª ordem: igual ao modelo com base nos dois sentidos (viga apertada) e ao modelo sem base (viga levantada).
+        var (twoSided, members2, end2) = Build(FoundationContact.Both);
+        var (bare, members3, end3) = Build(null);
+        var middle = n / 2 + 1;
+        Near(
+            PDeltaAnalysis.Run(twoSided, Case(members2, end2, -q, axialLoad)).Displacement(middle).Uz,
+            PDeltaAnalysis.Run(oneSided, Case(members1, end1, -q, axialLoad)).Displacement(middle).Uz,
+            relative: 1e-9);
+        Near(
+            PDeltaAnalysis.Run(bare, Case(members3, end3, q, axialLoad)).Displacement(middle).Uz,
+            PDeltaAnalysis.Run(oneSided, Case(members1, end1, q, axialLoad)).Displacement(middle).Uz,
+            relative: 1e-9);
+    }
 }

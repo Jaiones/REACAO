@@ -79,9 +79,10 @@ public static class ModalAnalysis
         IReadOnlyDictionary<int, double>? axial = null;
         IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? membrane = null;
         var notes = new List<string>();
+        ActiveState? state = null;
         if (options.StiffnessCase is not null)
         {
-            PDeltaAnalysis.Solve(model, options.StiffnessCase, 1e-9, out axial, out var shellMembrane);
+            state = PDeltaAnalysis.Solve(model, options.StiffnessCase, 1e-9, out axial, out var shellMembrane).Active;
             membrane = shellMembrane;
             notes.Add($"Rigidez com o esforço normal do caso \"{options.StiffnessCase.Name}\" e os esforços de membrana das cascas (P-Delta).");
         }
@@ -93,6 +94,9 @@ public static class ModalAnalysis
             {
                 AxialForces = axial,
                 ShellMembrane = membrane,
+                // Base de um só sentido: vale o contato do caso de rigidez (vibração em torno desse equilíbrio).
+                FoundationContact = state?.FoundationContact,
+                LiftedShells = state?.LiftedShells ?? new HashSet<int>(),
                 Mass = options.Mass,
                 MaterialMass = options.MaterialMass,
                 NodalMasses = options.NodalMasses,
