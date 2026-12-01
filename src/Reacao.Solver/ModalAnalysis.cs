@@ -54,7 +54,7 @@ public sealed record ModalResult(IReadOnlyList<VibrationMode> Modes, double Tota
 
     internal StructuralModel? Model { get; init; }
     internal ModalOptions Options { get; init; } = new();
-    internal IReadOnlyDictionary<int, double>? AxialForces { get; init; }
+    internal StiffnessState? Stiffness { get; init; }
     internal LinearStaticAnalysis.Snapshot? Snapshot { get; init; }
 }
 
@@ -76,32 +76,15 @@ public static class ModalAnalysis
         }
 
         options ??= new ModalOptions();
-        IReadOnlyDictionary<int, double>? axial = null;
-        IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? membrane = null;
         var notes = new List<string>();
-        ActiveState? state = null;
+        StiffnessState? state = null;
         if (options.StiffnessCase is not null)
         {
-            state = PDeltaAnalysis.Solve(model, options.StiffnessCase, 1e-9, out axial, out var shellMembrane).Active;
-            membrane = shellMembrane;
-            notes.Add($"Rigidez com o esforço normal do caso \"{options.StiffnessCase.Name}\" e os esforços de membrana das cascas (P-Delta).");
+            state = StiffnessState.From(model, options.StiffnessCase);
+            notes.Add($"Rigidez com o esforço normal do caso \"{options.StiffnessCase.Name}\", os esforços de membrana das cascas e as tensões dos sólidos (P-Delta); barras frouxas e trechos descolados da base ficam como nesse caso.");
         }
 
-        LinearStaticAnalysis.RunOnce(
-            model,
-            new LoadCase("modal"),
-            new LinearStaticAnalysis.SolveOptions
-            {
-                AxialForces = axial,
-                ShellMembrane = membrane,
-                // Base de um só sentido: vale o contato do caso de rigidez (vibração em torno desse equilíbrio).
-                FoundationContact = state?.FoundationContact,
-                LiftedShells = state?.LiftedShells ?? new HashSet<int>(),
-                Mass = options.Mass,
-                MaterialMass = options.MaterialMass,
-                NodalMasses = options.NodalMasses,
-            },
-            out var snapshot);
+        LinearStaticAnalysis.RunOnce(model, new LoadCase("modal"), StiffnessState.Options(state, options), out var snapshot);
 
         if (snapshot.TotalMass <= 0)
         {
@@ -168,7 +151,7 @@ public static class ModalAnalysis
             DirectionalMass = directional,
             Model = model,
             Options = options,
-            AxialForces = axial,
+            Stiffness = state,
             Snapshot = snapshot,
         };
     }
@@ -204,10 +187,6 @@ public static class ModalAnalysis
 
     /// <summary>Resultados (deslocamentos, reações, esforços) de uma deformada dada nas incógnitas independentes.</summary>
     internal static AnalysisResult Recover(
-        StructuralModel model, IReadOnlyDictionary<int, double>? axial, double[] q, LoadCase? loadCase = null) =>
-        LinearStaticAnalysis.RunOnce(
-            model,
-            loadCase ?? new LoadCase("modal"),
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, Imposed = q },
-            out _);
+        StructuralModel model, StiffnessState? state, double[] q, LoadCase? loadCase = null) =>
+        LinearStaticAnalysis.RunOnce(model, loadCase ?? new LoadCase("modal"), StiffnessState.Options(state, imposed: q), out _);
 }

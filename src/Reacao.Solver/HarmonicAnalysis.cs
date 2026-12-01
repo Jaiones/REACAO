@@ -37,19 +37,8 @@ public static class HarmonicAnalysis
         double stiffnessProportional = 0)
     {
         massOptions ??= new ModalOptions();
-        IReadOnlyDictionary<int, double>? axial = null;
-        IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? membrane = null;
-        if (massOptions.StiffnessCase is not null)
-        {
-            PDeltaAnalysis.Solve(model, massOptions.StiffnessCase, 1e-9, out axial, out var shellMembrane);
-            membrane = shellMembrane;
-        }
-
-        LinearStaticAnalysis.RunOnce(
-            model,
-            loadCase,
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses },
-            out var snapshot);
+        var state = massOptions.StiffnessCase is null ? null : StiffnessState.From(model, massOptions.StiffnessCase);
+        LinearStaticAnalysis.RunOnce(model, loadCase, StiffnessState.Options(state, massOptions), out var snapshot);
         // Rigidez dinâmica K − Ω²·M + i·Ω·C, esparsa: u = Re(U)·sen(Ωt) + Im(U)·cos(Ωt).
         var k = snapshot.Stiffness;
         var m = snapshot.Extra!;
@@ -96,7 +85,7 @@ public static class HarmonicAnalysis
 
         return new HarmonicResult(
             w,
-            ModalAnalysis.Recover(model, axial, inPhase, loadCase),
-            ModalAnalysis.Recover(model, axial, quadrature));
+            ModalAnalysis.Recover(model, state, inPhase, loadCase),
+            ModalAnalysis.Recover(model, state, quadrature));
     }
 }

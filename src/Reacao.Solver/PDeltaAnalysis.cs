@@ -176,3 +176,40 @@ public static class PDeltaAnalysis
     internal static Dictionary<int, double> AxialForces(StructuralModel model, AnalysisResult result) =>
         model.Members.ToDictionary(m => m.Id, m => result.InternalForcesAt(m.Id, m.Length / 2).N);
 }
+
+/// <summary>
+/// Estado de um caso de rigidez (resolvido em 2ª ordem) para as análises que linearizam em torno dele — vibração,
+/// espectro, harmônica e histórico no tempo: esforço normal das barras, esforços de membrana das cascas (no centro e
+/// nos nós), tensões dos sólidos e o estado das partes de um só sentido (barras frouxas fora, contato com a base).
+/// </summary>
+internal sealed record StiffnessState(
+    IReadOnlyDictionary<int, double> Axial,
+    IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> Membrane,
+    IReadOnlyDictionary<int, ShellForces[]> MembraneNodes,
+    IReadOnlyDictionary<int, SolidStress>? Solids,
+    ActiveState? Active)
+{
+    public static StiffnessState From(StructuralModel model, LoadCase stiffnessCase)
+    {
+        var result = PDeltaAnalysis.Solve(model, stiffnessCase, 1e-9, out var axial, out var membrane);
+        return new StiffnessState(
+            axial, membrane, PDeltaAnalysis.ShellMembraneNodes(model, result), PDeltaAnalysis.SolidStresses(model, result), result.Active);
+    }
+
+    /// <summary>Opções de montagem com este estado (ou sem estado nenhum, quando nulo).</summary>
+    public static LinearStaticAnalysis.SolveOptions Options(
+        StiffnessState? state, ModalOptions? mass = null, double[]? imposed = null) => new()
+    {
+        AxialForces = state?.Axial,
+        ShellMembrane = state?.Membrane,
+        ShellMembraneNodes = state?.MembraneNodes,
+        SolidStresses = state?.Solids,
+        Inactive = state?.Active?.Inactive ?? new HashSet<int>(),
+        FoundationContact = state?.Active?.FoundationContact,
+        LiftedShells = state?.Active?.LiftedShells ?? new HashSet<int>(),
+        Mass = mass?.Mass,
+        MaterialMass = mass?.MaterialMass ?? true,
+        NodalMasses = mass?.NodalMasses ?? Array.Empty<NodalMass>(),
+        Imposed = imposed,
+    };
+}

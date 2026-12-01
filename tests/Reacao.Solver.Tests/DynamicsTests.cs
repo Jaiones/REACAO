@@ -662,4 +662,38 @@ public class DynamicsTests
             Near(sap[i], modal.Modes[i].Frequency, relative: 3e-2);
         }
     }
+
+    /// <summary>
+    /// Vibração em torno de um caso de rigidez com barras de um só sentido: massa entre dois tirantes que só
+    /// resistem à tração, puxada para um lado pelo caso de rigidez. O tirante frouxo sai da estrutura também na
+    /// dinâmica: ω² = E·A/(L·m), e não 2·E·A/(L·m); na resposta harmônica, u = F/(k − Ω²·m) com k = E·A/L
+    /// (oscilador de um grau de liberdade; Chopra, Dynamics of Structures, 4ª ed., cap. 3).
+    /// </summary>
+    [Fact]
+    public void Vibracao_e_resposta_harmonica_com_barra_frouxa_fora_da_estrutura()
+    {
+        const double span = 3, mass = 40, force = 5;
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, span, 0);
+        var n3 = model.AddPlaneNode(3, 2 * span, 0);
+        model.AddMember(new Member(1, n1, n2, PlaneSection, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        model.AddMember(new Member(2, n2, n3, PlaneSection, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.Pinned(n3));
+        model.AddSupport(Support.RollerZ(n2));
+        var pull = new LoadCase("puxa").Add(new NodalLoad(n2, Fx: 100));
+        var options = new ModalOptions { NodalMasses = new[] { new NodalMass(n2, mass) }, MaterialMass = false, StiffnessCase = pull };
+        var k = EA / span;
+        var omega = ModalAnalysis.Run(model, 1, options).Modes[0].AngularFrequency;
+        Near(Math.Sqrt(k / mass), omega, relative: 1e-9);
+
+        var excitation = 0.6 * omega;
+        var harmonic = HarmonicAnalysis.Run(model, new LoadCase("F").Add(new NodalLoad(n2, Fx: force)), excitation, options);
+        Near(force / (k - excitation * excitation * mass), harmonic.Amplitude(r => r.Displacement(2).Ux), relative: 1e-9);
+        Near(0, harmonic.InPhase.InternalForcesAt(2, span / 2).N, absolute: 1e-9);
+
+        var spectrum = ResponseSpectrumAnalysis.Run(ModalAnalysis.Run(model, 1, options), ResponseSpectrum.Constant(2.0), GroundDirection.X);
+        Near(2.0 / (omega * omega), Math.Abs(spectrum.Displacement(2).Ux), relative: 1e-9);
+    }
 }

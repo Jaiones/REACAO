@@ -435,6 +435,15 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | Pilar em balanço de 20 hexaedros: flambagem e 2ª ordem | Carga crítica e amplificação da flecha | π²EI/(4L²) = 411,23; 3(tan kL − kL)/(kL)³ = 1,6576 (Timoshenko e Gere) | 411,02 (−0,05%); 1,6578 |
 | Braço rígido com mola de giro por comprimento de arco | Equilíbrio em cada ponto da curva | λ·P·r·cos θ = k·θ | 10⁻⁷ |
 | Placa apoiada sob flexão no próprio plano, a/b = 2/3 (12 × 18) | Coeficiente de flambagem | k = 23,9 (Timoshenko e Gere, tabela 9-6) | 24,19 (+1,2%), com o esforço de membrana interpolado entre os nós |
+| Grandes deslocamentos com ligação semirrígida, rótula e gradiente de temperatura, ações pequenas (plano e espaço) | Deslocamentos, giros e reação | Análise linear | 10⁻⁵ (plano); 10⁻⁴ (espaço) |
+| Barra quase rígida com ligação semirrígida no engaste, força de direção fixa | Posição da ponta | c·θ = P·L·cos θ | 10⁻⁶ |
+| Viga sobre base elástica em grandes deslocamentos (48 barras) | Flecha com carga pequena; base de um só lado | Análise linear; viga sem base e com base nos dois sentidos | 2·10⁻³; 10⁻⁹ |
+| Nó entre dois tirantes só de tração | Deslocamento e esforços | F·L/(E·A), com o tirante frouxo sem esforço | 10⁻⁸ |
+| Comprimento de arco com temperatura (treliça aquecida) | Altura do topo em cada ponto | √(L0²·(1 + α·λ·ΔT)² − a²) | 10⁻⁷ |
+| Comprimento de arco com deslocamento imposto (balanço) | Ponto da curva | Análise por passos com o mesmo deslocamento | 10⁻⁶ |
+| Massa entre tirantes só de tração, com caso de rigidez | Frequência, resposta harmônica e espectral | ω² = E·A/(L·m); F/(k − Ω²·m); Sa/ω² | 10⁻⁹ |
+| Pilar de sólidos comprimido com metade da carga crítica | Queda da 1ª frequência | Pilar de barras: 0,7209; √(1 − P/P_cr) = 0,7071 | 0,7205 |
+| Placa sob flexão no plano com 98% da carga crítica | 1ª frequência | Vai a zero na carga crítica da própria malha | 34,86 → 6,30 Hz |
 | Solver iterativo em bloco apoiado só na vertical | Acusa mecanismo em Ux ou Uy | Solver direto | Acusa |
 | Cabo vertical com peso próprio e carga na ponta | Alongamento, reação e desvio lateral | P·L/EA + w·L²/(2EA); (H/w)·ln(1 + w·L/P) (Irvine) | 10⁻⁹; 10⁻⁶; 1% com o cabo já fora do prumo (catenária geral) |
 | Oscilador elastoplástico já carregado por W recebe F de repente | Deslocamento inicial e máximo | (W + F)(u_m − u0) = (Ry² − W²)/(2k) + Ry(u_m − u_y) (balanço de energia; Biggs) | 10⁻⁹ e 0,2% |

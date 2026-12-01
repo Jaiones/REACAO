@@ -98,3 +98,4 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] AFNOR: SSLP01 e 02, SSLS02, 03, 06 a 09 e 24, SSLV07, SDLL05, SDLS01 e 03 (manual de verificação do Robot)
 - [x] Exemplos de outros programas: SP 22 de 15 pavimentos (manual do ETABS) e pilar com mola de giro (API do RFEM)
 - [x] Limites menores: média dos elementos no nó, esforço de membrana interpolado na flambagem de cascas, superfície de influência com uma só fatoração, cabo de protensão no plano das cascas
+- [x] Rodada dos itens práticos (ADR 0012, decisões 16 a 18): grandes deslocamentos com ligação semirrígida, rótula, gradiente de temperatura, base elástica e barras de um só sentido; comprimento de arco com temperatura e deslocamento imposto; caso de rigidez completo na vibração, no espectro, na harmônica e no histórico

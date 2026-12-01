@@ -427,4 +427,51 @@ public class SolidTests
         Near(amplification, Tip(second) / Tip(first), relative: 0.01);
         Assert.True(second.Equilibrium.IsSatisfied(1e-6));
     }
+
+    /// <summary>
+    /// Tensão dos sólidos na rigidez da análise modal: pilar em balanço de hexaedros comprimido com metade da carga
+    /// crítica. A queda da 1ª frequência tem de ser a mesma do pilar modelado com barras (mesma seção, mesma carga),
+    /// e fica perto de √(1 − P/P_cr) (Timoshenko, Young e Weaver, Vibration Problems in Engineering, 4ª ed.,
+    /// vibração de barras com força axial).
+    /// </summary>
+    [Fact]
+    public void Vibracao_de_pilar_de_solidos_comprimido()
+    {
+        const double side = 0.2, height = 4, e = 2e7, rho = 2.5;
+        var inertia = Math.Pow(side, 4) / 12;
+        var load = 0.5 * Math.PI * Math.PI * e * inertia / (4 * height * height);
+
+        var solids = new StructuralModel();
+        var mesh = SolidMesher.Box(solids, V(0, 0, 0), V(side, side, height), 1, 1, 20, Iso(e, 0, 0, rho));
+        foreach (var n in mesh.Plane(2, 0))
+        {
+            solids.AddSupport(Fix(n, true, true, true));
+        }
+
+        var top = solids.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Single(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].Z - height) < 1e-9));
+        var press = new LoadCase("P").Add(new SolidFaceLoad(top.Solid, top.Face, V(0, 0, -load / (side * side))));
+        var free = ModalAnalysis.Run(solids, 1).Modes[0].Frequency;
+        var loaded = ModalAnalysis.Run(solids, 1, new ModalOptions { StiffnessCase = press }).Modes[0].Frequency;
+
+        var bars = new StructuralModel();
+        var material = new Material("barra", e, 0, e / 2, 0, rho);
+        var section = new Section("20x20", side * side, inertia, inertia, 2.25 * Math.Pow(side / 2, 4));
+        var previous = bars.AddNode(1, 0, 0, 0);
+        bars.AddSupport(Support.Fixed(previous));
+        for (var i = 1; i <= 20; i++)
+        {
+            var node = bars.AddNode(i + 1, 0, 0, height * i / 20);
+            bars.AddMember(new Member(i, previous, node, section, material));
+            previous = node;
+        }
+
+        var barFree = ModalAnalysis.Run(bars, 1).Modes[0].Frequency;
+        var barLoaded = ModalAnalysis.Run(bars, 1, new ModalOptions { StiffnessCase = new LoadCase("P").Add(new NodalLoad(previous, Fz: -load)) }).Modes[0].Frequency;
+        _out.WriteLine($"sólidos: {free:F3} → {loaded:F3} Hz (razão {loaded / free:F4}); barras: {barFree:F3} → {barLoaded:F3} Hz (razão {barLoaded / barFree:F4}); √(1 − P/Pcr) = {Math.Sqrt(0.5):F4}");
+        Near(barLoaded / barFree, loaded / free, relative: 5e-3);
+        Near(Math.Sqrt(0.5), loaded / free, relative: 0.02);
+        Near(barFree, free, relative: 0.02);
+    }
 }

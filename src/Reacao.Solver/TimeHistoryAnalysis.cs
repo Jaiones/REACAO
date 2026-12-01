@@ -142,7 +142,7 @@ public static class TimeHistoryAnalysis
         var model = modal.Model ?? throw new ArgumentException("O resultado modal não veio de ModalAnalysis.Run.", nameof(modal));
         var steps = StepCount(options);
         var times = Enumerable.Range(0, steps + 1).Select(i => i * options.TimeStep).ToArray();
-        var load = LoadVector(model, modal.AxialForces, options, out var fixedState);
+        var load = LoadVector(model, modal.Stiffness, options, out var fixedState);
 
         var basis = new List<Func<AnalysisResult>>();
         var coordinates = new List<double[]>();
@@ -166,7 +166,7 @@ public static class TimeHistoryAnalysis
 
             coordinates.Add(IntegrateOscillator(w, zeta, options.TimeStep, p));
             var vector = mode.Vector;
-            basis.Add(() => ModalAnalysis.Recover(model, modal.AxialForces, vector));
+            basis.Add(() => ModalAnalysis.Recover(model, modal.Stiffness, vector));
         }
 
         AddFixedState(basis, coordinates, fixedState, options, times);
@@ -180,19 +180,8 @@ public static class TimeHistoryAnalysis
     public static TimeHistoryResult RunDirect(StructuralModel model, TimeHistoryOptions options, ModalOptions? massOptions = null)
     {
         massOptions ??= new ModalOptions();
-        IReadOnlyDictionary<int, double>? axial = null;
-        IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)>? membrane = null;
-        if (massOptions.StiffnessCase is not null)
-        {
-            PDeltaAnalysis.Solve(model, massOptions.StiffnessCase, 1e-9, out axial, out var shellMembrane);
-            membrane = shellMembrane;
-        }
-
-        LinearStaticAnalysis.RunOnce(
-            model,
-            new LoadCase("dinâmica"),
-            new LinearStaticAnalysis.SolveOptions { AxialForces = axial, ShellMembrane = membrane, Mass = massOptions.Mass, MaterialMass = massOptions.MaterialMass, NodalMasses = massOptions.NodalMasses },
-            out var snapshot);
+        var axial = massOptions.StiffnessCase is null ? null : StiffnessState.From(model, massOptions.StiffnessCase);
+        LinearStaticAnalysis.RunOnce(model, new LoadCase("dinâmica"), StiffnessState.Options(axial, massOptions), out var snapshot);
         // Matrizes esparsas do começo ao fim: a integração direta serve a modelos grandes (cascas).
         var k = snapshot.Stiffness;
         var m = snapshot.Extra!;
@@ -352,7 +341,7 @@ public static class TimeHistoryAnalysis
 
     /// <summary>Vetor de cargas do caso dinâmico e o estado de engastamento (todas as incógnitas nulas) das cargas de barra.</summary>
     private static double[]? LoadVector(
-        StructuralModel model, IReadOnlyDictionary<int, double>? axial, TimeHistoryOptions options, out Func<AnalysisResult>? fixedState)
+        StructuralModel model, StiffnessState? axial, TimeHistoryOptions options, out Func<AnalysisResult>? fixedState)
     {
         fixedState = null;
         if (options.Load is null)
@@ -362,7 +351,7 @@ public static class TimeHistoryAnalysis
 
         var loadCase = options.Load;
         LinearStaticAnalysis.RunOnce(
-            model, loadCase, new LinearStaticAnalysis.SolveOptions { AxialForces = axial }, out var snapshot);
+            model, loadCase, StiffnessState.Options(axial), out var snapshot);
         var zeros = new double[snapshot.Independent.Length];
         fixedState = () => ModalAnalysis.Recover(model, axial, zeros, loadCase);
         return snapshot.ReducedLoad;

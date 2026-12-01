@@ -26,6 +26,10 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 14. **Superfície de influência.** A rigidez é montada e fatorada uma vez; cada posição da carga custa uma substituição e a recuperação dos resultados.
 15. **Cabo de protensão no plano das cascas** (`ShellTendon.Columns`): a força de cada ponto do cabo é repartida entre os dois nós vizinhos da linha da malha, sem momento no giro em torno da normal (exemplo 2-020 do SAP2000).
 
+16. **Grandes deslocamentos em barras, recursos que faltavam.** Ligação semirrígida e rótula (mola em série com a rigidez local da barra, por condensação), fatores de rigidez, gradiente de temperatura na seção (curvatura natural), base elástica de Winkler (molas presas ao terreno, concentradas nos nós da barra, inclusive de um só lado) e barras só de tração ou só de compressão (saem da estrutura enquanto o alongamento tem o sinal proibido). Um nó em que todas as barras chegam rotuladas recebe rigidez fictícia no giro livre, que não altera o resultado.
+17. **Comprimento de arco com ações que não são forças.** Temperatura, alongamento imposto e deslocamento imposto crescem com o fator de carga; a direção de carga do método passa a ser q − ∂f/∂λ, refeita a cada montagem.
+18. **Caso de rigidez nas análises dinâmicas.** Vibração, espectro, harmônica e histórico no tempo recebem o estado completo do caso de rigidez (`StiffnessState`): esforço normal, esforço de membrana interpolado nas cascas, tensões dos sólidos, barras frouxas fora e contato com a base. Nos triângulos a membrana é de deformação constante, de modo que o valor do centro já é o do elemento inteiro.
+
 ## Limites que continuam
 
 Sem dados para resolver:
@@ -44,14 +48,11 @@ Abertos, por ordem de utilidade:
 - **Rótula plástica:** com interação N–M a rótula é plástica perfeita e de um eixo de flexão; encruamento com interação e flexão oblíqua pedem o modelo de fibras, que hoje é só plano.
 - **Fibras:** só pórtico plano; sem descarga (análise monotônica), sem grandes deslocamentos e sem cisalhamento.
 - **Cascas em camadas:** só quadriláteros, modelo só de cascas, cortante transversal elástico (não capta punção), sem amolecimento à tração, sem descarga; tangente numérica (lento).
-- **Sólidos:** sem grandes deslocamentos; a tensão dos sólidos ainda não entra na rigidez da análise modal, harmônica e de histórico; malha automática só de blocos de seis faces.
-- **Grandes deslocamentos em barras:** barra prismática com ligações rígidas (sem ligação semirrígida, sem base elástica, sem barra de um só sentido); gradiente de temperatura na seção não entra; os esforços ao longo da barra carregada saem só nas extremidades (dividir a barra).
-- **Comprimento de arco:** sem temperatura e sem deslocamentos impostos.
+- **Sólidos:** sem grandes deslocamentos; malha automática só de blocos de seis faces.
+- **Grandes deslocamentos em barras:** sem seção variável, sem liberação de cortante na extremidade e sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
 - **Fluência:** um intervalo com esquema estático constante; com construção em etapas, intervalo a intervalo, à mão.
 - **Construção em etapas:** sem grandes deslocamentos e sem não linearidade do material.
-- **Cascas na vibração com caso de rigidez e nos triângulos:** o esforço de membrana da rigidez geométrica ainda é o do centro do elemento.
 - **Ligações não lineares:** sem degradação. No pêndulo com atrito a força normal é a do peso informado e o movimento é numa direção: serve ao pré-dimensionamento do isolamento, mas não capta a variação do atrito com o tombamento nem o movimento nas duas direções ao mesmo tempo.
-- **Histórico e espectro com barras de um só sentido:** as barras frouxas do caso de rigidez não são retiradas (só o contato com a base é levado).
 
 ## Consequências
 

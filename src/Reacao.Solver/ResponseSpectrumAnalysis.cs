@@ -202,7 +202,7 @@ public static class ResponseSpectrumAnalysis
             var sa = spectrum.At(mode.Period);
             var amplitude = mode.Participation[(int)direction] * sa / mode.Eigenvalue;
             var q = mode.Vector.Select(v => v * amplitude).ToArray();
-            responses.Add(ModalAnalysis.Recover(model, modal.AxialForces, q));
+            responses.Add(ModalAnalysis.Recover(model, modal.Stiffness, q));
             accelerations.Add(sa);
         }
 

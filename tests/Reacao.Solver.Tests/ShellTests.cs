@@ -1306,7 +1306,7 @@ public class ShellTests
     {
         const double b = 1.5, a = 1.0, t = 0.01, e = 200e6, nu = 0.3;
         const int nx = 12, ny = 18;
-        var (model, nodes, _) = Grid(Isotropic(e, nu), t, a, b, nx, ny);
+        var (model, nodes, _) = Grid(Isotropic(e, nu, 7.85), t, a, b, nx, ny);
         var lc = new LoadCase("flexão no plano");
         double Stress(double y) => 1 - 2 * y / b; // compressão de valor 1 em y = 0, tração em y = b
         for (var i = 0; i <= nx; i++)
@@ -1333,5 +1333,19 @@ public class ShellTests
         var k = r.Modes[0].Factor * b * b * t / (Math.PI * Math.PI * d);
         _out.WriteLine($"flambagem por flexão no plano: k = {k:F2} (23,9)");
         Near(23.9, k, relative: 0.02);
+
+        // Vibração em torno do caso de rigidez: usa o mesmo esforço de membrana interpolado, de modo que a frequência
+        // do modo de flambagem vai a zero na mesma carga. Com 98% da carga crítica, ω² desse modo é 2% do valor sem
+        // carga: a 1ª frequência cai para bem menos que a da placa descarregada e continua real.
+        var loaded = new LoadCase("98%");
+        foreach (var load in lc.NodalLoads)
+        {
+            loaded.Add(new NodalLoad(load.Node, Fx: 0.98 * r.Modes[0].Factor * load.Fx));
+        }
+
+        var free = ModalAnalysis.Run(model, 1).Modes[0].Frequency;
+        var near = ModalAnalysis.Run(model, 1, new ModalOptions { StiffnessCase = loaded }).Modes[0].Frequency;
+        _out.WriteLine($"1ª frequência: {free:F3} Hz sem carga; {near:F3} Hz com 98% da carga crítica");
+        Assert.InRange(near / free, 0.05, 0.6);
     }
 }
