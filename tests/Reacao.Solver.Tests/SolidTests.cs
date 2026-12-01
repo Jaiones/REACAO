@@ -474,4 +474,76 @@ public class SolidTests
         Near(Math.Sqrt(0.5), loaded / free, relative: 0.02);
         Near(barFree, free, relative: 0.02);
     }
+
+    /// <summary>
+    /// Sólidos em grandes deslocamentos, tração uniaxial com alongamento de 30% (ν = 0, material de Saint-Venant–
+    /// Kirchhoff): força nominal P = A0·λ·E·(λ² − 1)/2 e tensão de Cauchy σ = λ·E·(λ² − 1)/2 (Bathe, Finite Element
+    /// Procedures, 1996, cap. 6, barra na formulação lagrangiana total).
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra)]
+    [InlineData(SolidMeshType.LinearTetrahedra)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    public void Solidos_em_grandes_deslocamentos_tracao_uniaxial(SolidMeshType type)
+    {
+        const double e = 1000, stretch = 1.3, side = 0.2;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(1, side, side), 4, 1, 1, Iso(e, 0), type);
+        var lc = new LoadCase("puxa");
+        foreach (var n in model.Nodes)
+        {
+            if (n.X == 0)
+            {
+                model.AddSupport(Fix(n, true, true, true));
+            }
+            else if (Math.Abs(n.X - 1) < 1e-9)
+            {
+                model.AddSupport(Fix(n, true, true, true));
+                lc.Add(new SupportDisplacement(n, Ux: stretch - 1));
+            }
+        }
+
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 3)[^1];
+        var expected = stretch * e * (stretch * stretch - 1) / 2;
+        var pulled = model.Nodes.Where(n => Math.Abs(n.X - 1) < 1e-9).Sum(n => last.Reactions[n.Id].Fx);
+        Near(side * side * expected, pulled, relative: 1e-9);
+        Near(-pulled, model.Nodes.Where(n => n.X == 0).Sum(n => last.Reactions[n.Id].Fx), relative: 1e-9);
+        Near(expected, last.Solids[model.Solids.First().Id].Sx, relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Balanço de sólidos com força na ponta em grandes deslocamentos, P·L²/(E·I) = 2: flecha w/L = 0,49346 e
+    /// encurtamento da projeção u/L = 0,16064 (elástica; Mattiasson, "Numerical results from large deflection beam and
+    /// frame problems analysed by means of elliptic integrals", IJNME, 1981). Tetraedros de 10 nós, ν = 0.
+    /// </summary>
+    [Fact]
+    public void Solidos_em_grandes_deslocamentos_balanco_com_forca_na_ponta()
+    {
+        const double length = 1, side = 0.05, e = 1e7;
+        var inertia = Math.Pow(side, 4) / 12;
+        var load = 2 * e * inertia / (length * length);
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(length, side, side), 20, 1, 1, Iso(e, 0), SolidMeshType.QuadraticTetrahedra);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, true, true));
+        }
+
+        var lc = new LoadCase("P");
+        foreach (var (solid, face) in model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - length) < 1e-9))
+            .Select(x => (x.Solid, x.Face)))
+        {
+            lc.Add(new SolidFaceLoad(solid, face, V(0, 0, -load / (side * side))));
+        }
+
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 8)[^1];
+        var tip = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToList();
+        var w = -tip.Average(n => last.Displacements[n.Id].Uz);
+        var u = -tip.Average(n => last.Displacements[n.Id].Ux);
+        _out.WriteLine($"balanço de sólidos: w/L = {w / length:F4} (0,4935); u/L = {u / length:F4} (0,1606)");
+        Near(0.49346, w / length, relative: 0.02);
+        Near(0.16064, u / length, relative: 0.03);
+    }
 }

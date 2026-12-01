@@ -1491,4 +1491,52 @@ public class ShellFeatureTests
         Near(0.3681, top, relative: 0.03);
         Near(-1.1163, bottom, relative: 0.01);
     }
+
+    /// <summary>
+    /// Pressão seguidora: anel fino (faixa de casca, ν = 0) com pressão interna que acompanha a superfície. O esforço
+    /// circunferencial equilibra a pressão no raio deformado, N = p·r, e com N = E·t·(r − R)/R resulta
+    /// r = R/(1 − p·R/(E·t)). Com a pressão de direção e área fixas (carga morta), N = p·R e r = R·(1 + p·R/(E·t))
+    /// (equilíbrio do anel na posição deformada; Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 7, anel
+    /// sob pressão que permanece normal).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pressao_seguidora_em_anel(bool follower)
+    {
+        const double radius = 2, t = 0.01, e = 1e6, width = 0.2, ratio = 0.2;
+        const int n = 24;
+        var p = ratio * e * t / radius;
+        var model = new StructuralModel();
+        var mat = Iso(e, 0);
+        var nodes = new Node[n + 1, 2];
+        var id = 0;
+        for (var i = 0; i <= n; i++)
+        {
+            var angle = Math.PI / 2 * i / n;
+            for (var j = 0; j < 2; j++)
+            {
+                nodes[i, j] = model.AddNode(++id, radius * Math.Cos(angle), radius * Math.Sin(angle), width * j);
+                // Quarto de anel com simetria; sem giros e sem movimento ao longo do eixo (só membrana).
+                model.AddSupport(Fix(nodes[i, j], ux: i == n, uy: i == 0, uz: true, rx: true, ry: true, rz: true));
+            }
+        }
+
+        var lc = new LoadCase("pressão");
+        for (var i = 0; i < n; i++)
+        {
+            var shell = model.AddShell(new ShellElement(i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], nodes[i, 1], t, mat));
+            var (_, _, normal, center) = shell.LocalAxes();
+            var outward = Vector3.Dot(normal, center) > 0 ? 1.0 : -1.0;
+            lc.Add(new ShellPressure(shell, outward * p) { Follower = follower });
+        }
+
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 6)[^1];
+        var r = radius + last.Displacements[nodes[0, 0].Id].Ux;
+        // O polígono de 24 lados por quadrante tem o apótema 0,05% menor que o raio.
+        var expected = follower ? radius / (1 - ratio) : radius * (1 + ratio);
+        _out.WriteLine($"anel com pressão {(follower ? "seguidora" : "de direção fixa")}: r = {r:F5} (teoria {expected:F5})");
+        Near(expected, r, relative: 1e-3);
+        Near(r, radius + last.Displacements[nodes[n, 0].Id].Uy, relative: 1e-9);
+    }
 }

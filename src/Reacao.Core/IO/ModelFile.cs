@@ -125,7 +125,7 @@ public static class ModelFile
                     .Select(l => new MemberTemperatureDto(l.Member.Id, l.Uniform, l.GradientY, l.GradientZ, l.UniformAtEnd)).ToList(),
                 Elongations = lc.Elongations.Select(l => new ElongationDto(l.Member.Id, l.Value)).ToList(),
                 ShellPressures = lc.ShellPressures
-                    .Select(l => new ShellPressureDto(l.Shell.Id, l.Value, l.Direction, l.NodeValues?.ToArray())).ToList(),
+                    .Select(l => new ShellPressureDto(l.Shell.Id, l.Value, l.Direction, l.NodeValues?.ToArray(), l.Follower)).ToList(),
                 ShellTemperatures = lc.ShellTemperatures.Select(l => new ShellTemperatureDto(l.Shell.Id, l.Uniform, l.Gradient)).ToList(),
                 ShellPointLoads = lc.ShellPointLoads.Select(l => new ShellPointDto(l.Shell.Id, Full(l.Point), Full(l.Force))).ToList(),
                 SolidFaceLoads = lc.SolidFaceLoads.Select(l => new SolidFaceDto(l.Solid.Id, l.Face, Full(l.Traction))).ToList(),
@@ -293,7 +293,7 @@ public static class ModelFile
 
                 foreach (var l in c.ShellPressures)
                 {
-                    lc.Add(new ShellPressure(model.GetShell(l.Shell), l.Value, l.Direction) { NodeValues = l.NodeValues });
+                    lc.Add(new ShellPressure(model.GetShell(l.Shell), l.Value, l.Direction) { NodeValues = l.NodeValues, Follower = l.Follower });
                 }
 
                 foreach (var l in c.ShellTemperatures)
@@ -477,7 +477,7 @@ public static class ModelFile
 
     private sealed record ElongationDto(int Member, double Value);
 
-    private sealed record ShellPressureDto(int Shell, double Value, ShellLoadDirection Direction, double[]? NodeValues);
+    private sealed record ShellPressureDto(int Shell, double Value, ShellLoadDirection Direction, double[]? NodeValues, bool Follower = false);
 
     private sealed record ShellTemperatureDto(int Shell, double Uniform, double Gradient);
 

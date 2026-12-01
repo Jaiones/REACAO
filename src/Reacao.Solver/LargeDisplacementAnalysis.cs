@@ -19,6 +19,9 @@ public sealed record LargeDisplacementStep(
 {
     /// <summary>Esforços no centro de cada casca, nos eixos que acompanham o elemento deformado.</summary>
     public IReadOnlyDictionary<int, ShellForces> Shells { get; init; } = new Dictionary<int, ShellForces>();
+
+    /// <summary>Tensão de Cauchy no centro de cada sólido (eixos globais).</summary>
+    public IReadOnlyDictionary<int, SolidStress> Solids { get; init; } = new Dictionary<int, SolidStress>();
 }
 
 /// <summary>
@@ -321,6 +324,11 @@ public static class LargeDisplacementAnalysis
         private readonly int[] _unknown;
         private readonly int _unknowns;
         private List<(int Q, double C)>[] _t = Array.Empty<List<(int, double)>>();
+        private readonly List<(SolidMatrices Matrices, int[] Map, int Id)> _solids = new();
+        private readonly Dictionary<int, SolidStress> _solidStress = new();
+        private readonly List<(int[] Nodes, double[][] Initial, double Pressure)> _followers = new();
+        private double[] _follower;
+        private double _lambda = 1.0;
         private double[] _unbalanced = Array.Empty<double>();
 
         /// <summary>
@@ -612,6 +620,26 @@ public static class LargeDisplacementAnalysis
 
             _unknowns = count;
             _shells = model.Shells.Select(sh => new LargeDisplacementShell(sh, _index)).ToList();
+            foreach (var solid in model.Solids)
+            {
+                var map = solid.Nodes.SelectMany(n => Enumerable.Range(Dof * _index[n.Id], 3)).ToArray();
+                _solids.Add((new SolidMatrices(solid), map, solid.Id));
+            }
+
+            // Pressão seguidora nas cascas: acompanha a superfície deformada.
+            foreach (var pressure in loadCase.ShellPressures.Where(p => p.Follower))
+            {
+                if (pressure.Direction != ShellLoadDirection.LocalZ || pressure.NodeValues is not null)
+                {
+                    throw new NotSupportedException("A pressão seguidora vale para carga uniforme na direção normal da casca.");
+                }
+
+                _followers.Add((
+                    pressure.Shell.Nodes.Select(n => _index[n.Id]).ToArray(),
+                    pressure.Shell.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray(),
+                    pressure.Value));
+            }
+
 
             // Pórtico espacial e cascas: a rotação de cada nó é guardada como matriz (rotações finitas não se somam).
             _rotations = new double[_nodes.Count][,];
@@ -621,10 +649,14 @@ public static class LargeDisplacementAnalysis
             }
 
             _u = new double[_n];
-            _forceScale = Math.Max(_external.Max(Math.Abs), 0);
+            _follower = new double[_n];
+            FollowerLoad(null);
+            _forceScale = Math.Max(_external.Max(Math.Abs), _follower.Max(Math.Abs));
             BuildTransform();
             Roundoff = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area)
-                .Concat(_shells.Select(sh => sh.MembraneRigidity)).Max() * 1e-3;
+                .Concat(_shells.Select(sh => sh.MembraneRigidity))
+                .Concat(model.Solids.Select(so => so.Material.ElasticModulus * Math.Pow(so.Volume, 2.0 / 3)))
+                .Max() * 1e-3;
         }
 
         public double Roundoff { get; }
@@ -633,7 +665,136 @@ public static class LargeDisplacementAnalysis
         public bool ExactTangent { get; set; }
 
         /// <summary>Carga de referência nos graus de liberdade livres.</summary>
-        public double[] ReferenceLoad() => Reduce(_external);
+        public double[] ReferenceLoad() => Reduce(Applied());
+
+        /// <summary>Carga de referência completa: a de direção fixa mais a pressão seguidora da posição atual.</summary>
+        private double[] Applied()
+        {
+            if (_followers.Count == 0)
+            {
+                return _external;
+            }
+
+            var total = (double[])_external.Clone();
+            for (var d = 0; d < _n; d++)
+            {
+                total[d] += _follower[d];
+            }
+
+            return total;
+        }
+
+        /// <summary>
+        /// Forças nodais da pressão seguidora na posição atual, p·∫ N·(∂x/∂ξ × ∂x/∂η) dξ dη, para fator de carga 1.
+        /// Com <paramref name="k"/>, subtrai dele a rigidez de carga λ·∂f/∂u (diferenças centrais; não é simétrica).
+        /// </summary>
+        private void FollowerLoad(SparseMatrix? k)
+        {
+            if (_followers.Count == 0)
+            {
+                return;
+            }
+
+            Array.Clear(_follower);
+            foreach (var (nodes, initial, pressure) in _followers)
+            {
+                var count = nodes.Length;
+                var x = new double[count][];
+                for (var i = 0; i < count; i++)
+                {
+                    x[i] = new[] { initial[i][0] + _u[Dof * nodes[i]], initial[i][1] + _u[Dof * nodes[i] + 1], initial[i][2] + _u[Dof * nodes[i] + 2] };
+                }
+
+                var force = PressureForces(x, pressure);
+                for (var i = 0; i < count; i++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        _follower[Dof * nodes[i] + c] += force[3 * i + c];
+                    }
+                }
+
+                if (k is null || _lambda == 0)
+                {
+                    continue;
+                }
+
+                var step = 1e-6 * Math.Sqrt(Enumerable.Range(0, 3).Sum(c => Math.Pow(initial[1][c] - initial[0][c], 2)));
+                for (var j = 0; j < count; j++)
+                {
+                    for (var cj = 0; cj < 3; cj++)
+                    {
+                        var saved = x[j][cj];
+                        x[j][cj] = saved + step;
+                        var plus = PressureForces(x, pressure);
+                        x[j][cj] = saved - step;
+                        var minus = PressureForces(x, pressure);
+                        x[j][cj] = saved;
+                        for (var i = 0; i < count; i++)
+                        {
+                            for (var ci = 0; ci < 3; ci++)
+                            {
+                                k[Dof * nodes[i] + ci, Dof * nodes[j] + cj] -= _lambda * (plus[3 * i + ci] - minus[3 * i + ci]) / (2 * step);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private static double[] PressureForces(double[][] x, double pressure)
+        {
+            static double[] Cross(double[] a, double[] b) =>
+                new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+            var force = new double[3 * x.Length];
+            if (x.Length == 3)
+            {
+                var n = Cross(
+                    new[] { x[1][0] - x[0][0], x[1][1] - x[0][1], x[1][2] - x[0][2] },
+                    new[] { x[2][0] - x[0][0], x[2][1] - x[0][1], x[2][2] - x[0][2] });
+                for (var i = 0; i < 3; i++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        force[3 * i + c] = pressure * n[c] / 6;
+                    }
+                }
+
+                return force;
+            }
+
+            var g = 1 / Math.Sqrt(3);
+            double[] xi = { -1, 1, 1, -1 }, eta = { -1, -1, 1, 1 };
+            foreach (var a in new[] { -g, g })
+            {
+                foreach (var b in new[] { -g, g })
+                {
+                    var g1 = new double[3];
+                    var g2 = new double[3];
+                    var shape = new double[4];
+                    for (var i = 0; i < 4; i++)
+                    {
+                        shape[i] = (1 + xi[i] * a) * (1 + eta[i] * b) / 4;
+                        for (var c = 0; c < 3; c++)
+                        {
+                            g1[c] += xi[i] * (1 + eta[i] * b) / 4 * x[i][c];
+                            g2[c] += eta[i] * (1 + xi[i] * a) / 4 * x[i][c];
+                        }
+                    }
+
+                    var n = Cross(g1, g2);
+                    for (var i = 0; i < 4; i++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            force[3 * i + c] += pressure * shape[i] * n[c];
+                        }
+                    }
+                }
+            }
+
+            return force;
+        }
 
         /// <summary>Fator de carga novo: deformações impostas das barras e deslocamentos impostos dos apoios.</summary>
         public void SetFactor(double lambda, double previousLambda)
@@ -649,7 +810,7 @@ public static class LargeDisplacementAnalysis
         /// </summary>
         public double[] ReferenceLoad(SparseMatrix k)
         {
-            var full = (double[])_external.Clone();
+            var full = (double[])Applied().Clone();
             if (_imposed.Any(x => x != 0))
             {
                 foreach (var d in _free)
@@ -688,6 +849,7 @@ public static class LargeDisplacementAnalysis
         {
             set
             {
+                _lambda = value;
                 foreach (var e in _elements)
                 {
                     e.LoadFactor = value;
@@ -704,7 +866,8 @@ public static class LargeDisplacementAnalysis
             var external = new double[_n];
             var onlyNodal = !loadCase.IncludeSelfWeight && loadCase.UniformLoads.Count + loadCase.DistributedLoads.Count
                 + loadCase.PointLoads.Count + loadCase.PointMoments.Count + loadCase.DistributedMoments.Count
-                + loadCase.ShellPressures.Count + loadCase.ShellPointLoads.Count + loadCase.ShellEdgeLoads.Count == 0;
+                + loadCase.ShellPressures.Count(p => !p.Follower) + loadCase.ShellPointLoads.Count + loadCase.ShellEdgeLoads.Count
+                + loadCase.SolidFaceLoads.Count == 0;
             if (onlyNodal)
             {
                 foreach (var nl in loadCase.NodalLoads)
@@ -727,7 +890,8 @@ public static class LargeDisplacementAnalysis
             foreach (var l in loadCase.PointLoads) forces.Add(l);
             foreach (var l in loadCase.PointMoments) forces.Add(l);
             foreach (var l in loadCase.DistributedMoments) forces.Add(l);
-            foreach (var l in loadCase.ShellPressures) forces.Add(l);
+            foreach (var l in loadCase.ShellPressures.Where(p => !p.Follower)) forces.Add(l);
+            foreach (var l in loadCase.SolidFaceLoads) forces.Add(l);
             foreach (var l in loadCase.ShellPointLoads) forces.Add(l);
             foreach (var l in loadCase.ShellEdgeLoads) forces.Add(l);
             LinearStaticAnalysis.RunOnce(model, forces, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out var snapshot);
@@ -987,6 +1151,28 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
+            if (_solids.Count > 0)
+            {
+                var solidParts = new (double[] Force, double[,] Tangent, SolidStress Center)[_solids.Count];
+                var displacement = _u;
+                Parallel.For(0, _solids.Count, i => solidParts[i] = _solids[i].Matrices.LargeDisplacement(
+                    _solids[i].Map.Select(d => displacement[d]).ToArray()));
+                for (var s = 0; s < _solids.Count; s++)
+                {
+                    var map = _solids[s].Map;
+                    _solidStress[_solids[s].Id] = solidParts[s].Center;
+                    for (var i = 0; i < map.Length; i++)
+                    {
+                        inner[map[i]] += solidParts[s].Force[i];
+                        for (var j = 0; j < map.Length; j++)
+                        {
+                            k[map[i], map[j]] += solidParts[s].Tangent[i, j];
+                        }
+                    }
+                }
+            }
+
+            FollowerLoad(k);
             for (var d = 0; d < _n; d++)
             {
                 if (_springs[d] != 0)
@@ -1030,9 +1216,10 @@ public static class LargeDisplacementAnalysis
         public double[] Residual(double lambda, double[] inner, out double norm, out double scale)
         {
             var full = new double[_n];
+            var applied = Applied();
             foreach (var d in _free)
             {
-                full[d] = lambda * _external[d] - inner[d];
+                full[d] = lambda * applied[d] - inner[d];
             }
 
             _unbalanced = full;
@@ -1298,7 +1485,8 @@ public static class LargeDisplacementAnalysis
                 });
             // Força que os nós dependentes passam ao mestre (restrições): entra na reação do mestre.
             var transferred = new double[_n];
-            double Out(int d) => _restrained[d] ? 0.0 : inner[d] - lambda * _external[d];
+            var appliedNow = Applied();
+            double Out(int d) => _restrained[d] ? 0.0 : inner[d] - lambda * appliedNow[d];
             foreach (var (master, slave, r0) in _rigid)
             {
                 int m = Dof * master, a = Dof * slave;
@@ -1344,7 +1532,7 @@ public static class LargeDisplacementAnalysis
                         double Local(double[] v, double factor) =>
                             factor * (axes[i, 0] * v[o] + axes[i, 1] * v[o + 1] + axes[i, 2] * v[o + 2]);
                         r[c] = s.Fixes[c]
-                            ? Local(inner, 1) - Local(_external, lambda)
+                            ? Local(inner, 1) - Local(appliedNow, lambda)
                             : -s.Springs[c] * Local(_u, 1);
                     }
 
@@ -1355,7 +1543,7 @@ public static class LargeDisplacementAnalysis
                 for (var c = 0; c < Dof; c++)
                 {
                     var d = a + c;
-                    r[c] = _supported[d] ? inner[d] - lambda * _external[d] + transferred[d] : -_springs[d] * _u[d];
+                    r[c] = _supported[d] ? inner[d] - lambda * appliedNow[d] + transferred[d] : -_springs[d] * _u[d];
                 }
 
                 reactions[s.Node.Id] = new SupportReaction(s.Node.Id, r[0], r[1], r[2], r[3], r[4], r[5]);
@@ -1365,17 +1553,17 @@ public static class LargeDisplacementAnalysis
                 lambda, displacements, reactions, _elements.ToDictionary(e => e.Member.Id, e => e.Forces), iterations)
             {
                 Shells = _shells.ToDictionary(sh => sh.Shell.Id, sh => sh.Forces),
+                Solids = new Dictionary<int, SolidStress>(_solidStress),
             };
         }
     }
 
     private static void CheckScope(StructuralModel model, LoadCase loadCase)
     {
-        if (loadCase.ShellTemperatures.Count + loadCase.SolidFaceLoads.Count > 0 || model.Solids.Count > 0
-            || model.Shells.Any(sh => sh.FoundationModulus > 0))
+        if (loadCase.ShellTemperatures.Count + loadCase.SolidTemperatures.Count > 0 || model.Shells.Any(sh => sh.FoundationModulus > 0))
         {
             throw new NotSupportedException(
-                "A análise de grandes deslocamentos não aceita sólidos, temperatura em cascas nem cascas sobre base elástica.");
+                "A análise de grandes deslocamentos não aceita temperatura em cascas e sólidos nem cascas sobre base elástica.");
         }
 
         foreach (var m in model.Members)

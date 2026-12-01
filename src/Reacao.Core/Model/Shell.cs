@@ -164,6 +164,13 @@ public sealed record ShellPressure(ShellElement Shell, double Value, ShellLoadDi
 {
     /// <summary>Intensidade em cada nó do elemento, na ordem dos nós; nulo = carga uniforme <see cref="Value"/>.</summary>
     public IReadOnlyList<double>? NodeValues { get; init; }
+
+    /// <summary>
+    /// Pressão seguidora: na análise de grandes deslocamentos continua normal à superfície deformada e proporcional à
+    /// área deformada (pressão de fluido, insuflamento). Só para carga uniforme na direção normal. Nas análises de
+    /// pequenos deslocamentos não faz diferença.
+    /// </summary>
+    public bool Follower { get; init; }
 }
 
 /// <summary>

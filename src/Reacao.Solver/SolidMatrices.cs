@@ -501,6 +501,155 @@ internal sealed class SolidMatrices
         return g;
     }
 
+    /// <summary>
+    /// Grandes deslocamentos e grandes rotações com deformações moderadas (formulação lagrangiana total, material de
+    /// Saint-Venant–Kirchhoff): em cada ponto de integração F = I + ∂u/∂X, E = ½·(Fᵀ·F − I) e S = D·E; a força
+    /// interna é ∫ F·S·∇N dV e a tangente soma a parcela do material (Bᵀ·D·B com B dependente de F) e a geométrica
+    /// (∇Nᵢ·S·∇Nⱼ). Bathe, Finite Element Procedures, 1996, cap. 6. O hexaedro entra sem os modos incompatíveis.
+    /// Devolve também a tensão de Cauchy no centro do elemento.
+    /// </summary>
+    public (double[] Force, double[,] Tangent, SolidStress Center) LargeDisplacement(double[] u)
+    {
+        var force = new double[Size];
+        var tangent = new double[Size, Size];
+        (double[,] B, double[] S, double[,] Dx, double[,] F, double Det) At(double[] p)
+        {
+            var (_, d) = Natural(p);
+            var (inv, det) = Jacobian(d);
+            var dx = new double[_count, 3];
+            var f = new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+            for (var i = 0; i < _count; i++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    dx[i, c] = inv[c, 0] * d[i, 0] + inv[c, 1] * d[i, 1] + inv[c, 2] * d[i, 2];
+                }
+
+                for (var a = 0; a < 3; a++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        f[a, c] += u[3 * i + a] * dx[i, c];
+                    }
+                }
+            }
+
+            // Deformação de Green (cisalhamentos de engenharia) e 2ª tensão de Piola-Kirchhoff.
+            double C(int a, int b) => f[0, a] * f[0, b] + f[1, a] * f[1, b] + f[2, a] * f[2, b];
+            double[] strain = { 0.5 * (C(0, 0) - 1), 0.5 * (C(1, 1) - 1), 0.5 * (C(2, 2) - 1), C(0, 1), C(1, 2), C(2, 0) };
+            var stress = new double[6];
+            for (var r = 0; r < 6; r++)
+            {
+                for (var c = 0; c < 6; c++)
+                {
+                    stress[r] += _d[r, c] * strain[c];
+                }
+            }
+
+            var b = new double[6, Size];
+            for (var i = 0; i < _count; i++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    var column = 3 * i + a;
+                    b[0, column] = f[a, 0] * dx[i, 0];
+                    b[1, column] = f[a, 1] * dx[i, 1];
+                    b[2, column] = f[a, 2] * dx[i, 2];
+                    b[3, column] = f[a, 0] * dx[i, 1] + f[a, 1] * dx[i, 0];
+                    b[4, column] = f[a, 1] * dx[i, 2] + f[a, 2] * dx[i, 1];
+                    b[5, column] = f[a, 2] * dx[i, 0] + f[a, 0] * dx[i, 2];
+                }
+            }
+
+            return (b, stress, dx, f, det);
+        }
+
+        foreach (var (p, w) in Points())
+        {
+            var (b, stress, dx, _, det) = At(p);
+            var weight = det * w;
+            double[,] s3 =
+            {
+                { stress[0], stress[3], stress[5] },
+                { stress[3], stress[1], stress[4] },
+                { stress[5], stress[4], stress[2] },
+            };
+            var db = new double[6, Size];
+            for (var r = 0; r < 6; r++)
+            {
+                for (var c = 0; c < Size; c++)
+                {
+                    for (var q = 0; q < 6; q++)
+                    {
+                        db[r, c] += _d[r, q] * b[q, c];
+                    }
+                }
+            }
+
+            for (var i = 0; i < Size; i++)
+            {
+                for (var r = 0; r < 6; r++)
+                {
+                    force[i] += b[r, i] * stress[r] * weight;
+                }
+
+                for (var j = 0; j < Size; j++)
+                {
+                    var sum = 0.0;
+                    for (var r = 0; r < 6; r++)
+                    {
+                        sum += b[r, i] * db[r, j];
+                    }
+
+                    tangent[i, j] += sum * weight;
+                }
+            }
+
+            for (var i = 0; i < _count; i++)
+            {
+                for (var j = 0; j < _count; j++)
+                {
+                    var g = 0.0;
+                    for (var a = 0; a < 3; a++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            g += dx[i, a] * s3[a, c] * dx[j, c];
+                        }
+                    }
+
+                    for (var a = 0; a < 3; a++)
+                    {
+                        tangent[3 * i + a, 3 * j + a] += g * weight;
+                    }
+                }
+            }
+        }
+
+        // Tensão de Cauchy no centro: σ = F·S·Fᵀ/det F.
+        var (_, sc, _, fc, _) = At(_count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 });
+        double[,] s = { { sc[0], sc[3], sc[5] }, { sc[3], sc[1], sc[4] }, { sc[5], sc[4], sc[2] } };
+        var detF = fc[0, 0] * (fc[1, 1] * fc[2, 2] - fc[1, 2] * fc[2, 1])
+            - fc[0, 1] * (fc[1, 0] * fc[2, 2] - fc[1, 2] * fc[2, 0])
+            + fc[0, 2] * (fc[1, 0] * fc[2, 1] - fc[1, 1] * fc[2, 0]);
+        var cauchy = new double[3, 3];
+        for (var a = 0; a < 3; a++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                for (var m = 0; m < 3; m++)
+                {
+                    for (var n = 0; n < 3; n++)
+                    {
+                        cauchy[a, c] += fc[a, m] * s[m, n] * fc[c, n] / detF;
+                    }
+                }
+            }
+        }
+
+        return (force, tangent, new SolidStress(_solid.Id, cauchy[0, 0], cauchy[1, 1], cauchy[2, 2], cauchy[0, 1], cauchy[1, 2], cauchy[2, 0]));
+    }
+
     /// <summary>Forças nodais equivalentes de uma deformação térmica uniforme ε0 = α·ΔT: ∫ Bᵀ·D·ε0 dV.</summary>
     public double[] ThermalLoad(double thermalStrain)
     {
