@@ -99,3 +99,5 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Exemplos de outros programas: SP 22 de 15 pavimentos (manual do ETABS) e pilar com mola de giro (API do RFEM)
 - [x] Limites menores: média dos elementos no nó, esforço de membrana interpolado na flambagem de cascas, superfície de influência com uma só fatoração, cabo de protensão no plano das cascas
 - [x] Rodada dos itens práticos (ADR 0012, decisões 16 a 18): grandes deslocamentos com ligação semirrígida, rótula, gradiente de temperatura, base elástica e barras de um só sentido; comprimento de arco com temperatura e deslocamento imposto; caso de rigidez completo na vibração, no espectro, na harmônica e no histórico
+- [x] Fibras com descarga (carregamento cíclico), flexão oblíqua e pórtico espacial; rótula de fibras com interação N–M nos dois eixos e encruamento (ADR 0012, decisões 19 e 20)
+- [x] Fluência e retração integradas à construção em etapas, com mudança de esquema estático (ADR 0012, decisão 21)

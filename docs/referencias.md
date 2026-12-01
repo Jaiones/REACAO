@@ -130,6 +130,15 @@ Citadas de memória (autor, obra e assunto); falta conferir edição, capítulo 
 
 Citadas de memória (falta conferir edição e página no exemplar): ROARK e YOUNG, *Formulas for Stress and Strain*, 5ª ed., p. 376 (página dada na ficha do SAP2000); UGURAL, *Stresses in Plates and Shells*, 1981, cap. 6; LEISSA, *Vibration of Plates*, NASA SP-160, 1969 (coeficientes da placa em balanço); TIMOSHENKO e WOINOWSKY-KRIEGER, *Theory of Plates and Shells*, 2ª ed., tabela 8 e cap. 11; TIMOSHENKO e GERE, *Theory of Elastic Stability*, tabela 9-6; COOK e YOUNG, *Advanced Mechanics of Materials*, 1985, p. 244 (página dada na ficha).
 
+## Referências de fibras com história e de fluência em etapas
+
+Citadas de memória (falta conferir edição, capítulo e página no exemplar):
+
+- SIMO, J. C.; HUGHES, T. J. R. *Computational Inelasticity*. Springer, 1998, cap. 1: plasticidade unidimensional com encruamento cinemático e algoritmo de retorno.
+- CHEN, W. F.; ATSUTA, T. *Theory of Beam-Columns*, vol. 2. McGraw-Hill, 1977: superfícies de interação em flexão oblíqua. A fórmula usada no teste (m1 + 0,75·m2² = 1) foi deduzida no próprio teste pela integração do bloco de tensões.
+- GHALI, A.; FAVRE, R.; ELBADRY, M. *Concrete Structures: Stresses and Deformations*. 3ª ed. Spon, 2002, caps. 4 e 5: método passo a passo, módulo efetivo ajustado pela idade e mudança de esquema estático.
+- NEAL, B. G. *The Plastic Methods of Structural Analysis*. 3ª ed.: interação N–M da seção retangular e descarga elástica.
+
 ## Softwares de referência
 
 React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3D, AltoQi Eberick, TQS, Ftool e LESM (PUC-Rio). Ver ADRs e o dossiê.

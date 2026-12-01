@@ -30,6 +30,10 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 17. **Comprimento de arco com ações que não são forças.** Temperatura, alongamento imposto e deslocamento imposto crescem com o fator de carga; a direção de carga do método passa a ser q − ∂f/∂λ, refeita a cada montagem.
 18. **Caso de rigidez nas análises dinâmicas.** Vibração, espectro, harmônica e histórico no tempo recebem o estado completo do caso de rigidez (`StiffnessState`): esforço normal, esforço de membrana interpolado nas cascas, tensões dos sólidos, barras frouxas fora e contato com a base. Nos triângulos a membrana é de deformação constante, de modo que o valor do centro já é o do elemento inteiro.
 
+19. **Fibras com história e no espaço.** Cada fibra guarda o seu estado: o aço tem encruamento cinemático com retorno elástico (efeito Bauschinger) e o concreto descarrega com o módulo inicial e fica com deformação residual. A seção aceita fibras nas duas direções (flexão oblíqua) e a análise vale para pórticos planos e espaciais, com torção elástica. O carregamento pode ser cíclico (`Path`). Com a descarga, o Newton pode oscilar entre a rigidez de carga e a de descarga; o passo que não converge é dividido automaticamente.
+20. **Rótula plástica com encruamento, interação e flexão oblíqua.** É a rótula de fibras: `HingeZones` limita as fibras a um comprimento junto às extremidades e deixa o resto da barra elástico. A interação N–M (nos dois eixos) e o encruamento vêm do material das fibras, sem diagrama de interação informado à mão. A rótula da análise por eventos (`PushoverAnalysis`) continua plástica perfeita, de um eixo, e serve aos casos simples.
+21. **Fluência e retração na construção em etapas** (`StagedConstructionAnalysis.RunWithCreep`). Método passo a passo: cada etapa tem um instante; entre etapas, cada barra recebe a deformação de fluência de todas as variações de tensão anteriores, Σ Δσ_k·[φ(t_b, τ_k) − φ(t_a, τ_k)]/E, mais a retração, e trabalha com o módulo efetivo ajustado pela idade. As funções φ(t, t0) e ε_cs(t) são dadas por barra. Com o intervalo dividido, cada passo usa a regra do trapézio e o resultado converge sem depender do coeficiente de envelhecimento.
+
 ## Limites que continuam
 
 Sem dados para resolver:
@@ -45,12 +49,11 @@ Inerentes à formulação escolhida (não são defeitos):
 
 Abertos, por ordem de utilidade:
 
-- **Rótula plástica:** com interação N–M a rótula é plástica perfeita e de um eixo de flexão; encruamento com interação e flexão oblíqua pedem o modelo de fibras, que hoje é só plano.
-- **Fibras:** só pórtico plano; sem descarga (análise monotônica), sem grandes deslocamentos e sem cisalhamento.
+- **Fibras:** sem grandes deslocamentos e sem deformação por cortante; só barras de pórtico com ligações rígidas, cargas nos nós e uniformes; perto do colapso com patamar perfeito a análise fica lenta (divide passos).
+- **Fluência em etapas:** só barras (cascas e sólidos sem fluência); a parcela das cargas ao longo da barra não altera a flecha interna do vão, só os nós; sem fissuração.
 - **Cascas em camadas:** só quadriláteros, modelo só de cascas, cortante transversal elástico (não capta punção), sem amolecimento à tração, sem descarga; tangente numérica (lento).
 - **Sólidos:** sem grandes deslocamentos; malha automática só de blocos de seis faces.
 - **Grandes deslocamentos em barras:** sem seção variável, sem liberação de cortante na extremidade e sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
-- **Fluência:** um intervalo com esquema estático constante; com construção em etapas, intervalo a intervalo, à mão.
 - **Construção em etapas:** sem grandes deslocamentos e sem não linearidade do material.
 - **Ligações não lineares:** sem degradação. No pêndulo com atrito a força normal é a do peso informado e o movimento é numa direção: serve ao pré-dimensionamento do isolamento, mas não capta a variação do atrito com o tombamento nem o movimento nas duas direções ao mesmo tempo.
 

@@ -146,4 +146,226 @@ public class FiberTests
         Near(16 * mp / (span * span), collapse[^1].LoadFactor, relative: 0.01);
         Near(collapse[^1].LoadFactor * span, collapse[^1].Reactions[1].Fz + collapse[^1].Reactions[3].Fz, relative: 1e-6);
     }
+
+    /// <summary>
+    /// Leis com descarga. Aço com encruamento cinemático: depois de plastificar na tração, volta com o módulo E e
+    /// plastifica na compressão quando a tensão cai 2·fy (efeito Bauschinger; Simo e Hughes, Computational
+    /// Inelasticity, 1998, cap. 1). Concreto: descarrega com o módulo inicial, fica com deformação residual e
+    /// recarrega pela mesma reta até a envoltória.
+    /// </summary>
+    [Fact]
+    public void Leis_dos_materiais_com_descarga()
+    {
+        const double ratio = 0.02;
+        var ey = Fy / Es;
+        var steel = UniaxialMaterial.ElasticPlastic(Es, Fy, ratio);
+        var top = Fy + ratio * Es * 2 * ey;
+        var stresses = steel.StressHistory(new[] { 3 * ey, 2 * ey, ey, 0, -2 * ey });
+        Near(top, stresses[0], relative: 1e-12);
+        Near(top - Es * ey, stresses[1], relative: 1e-12);
+        Near(top - 2 * Es * ey, stresses[2], relative: 1e-10, absolute: 1e-6);
+        // De ε = ey em diante já está escoando na compressão: a tensão segue com o módulo de encruamento.
+        Near(top - 2 * Fy - ratio * Es * ey, stresses[3], relative: 1e-10);
+        Near(top - 2 * Fy - ratio * Es * 3 * ey, stresses[4], relative: 1e-10);
+
+        var perfect = UniaxialMaterial.ElasticPlastic(Es, Fy).StressHistory(new[] { 4 * ey, 4 * ey - 0.5 * ey, 0, 5 * ey });
+        Near(Fy, perfect[0], relative: 1e-12);
+        Near(0.5 * Fy, perfect[1], relative: 1e-12);
+        Near(-Fy, perfect[2], relative: 1e-12);
+        Near(Fy, perfect[3], relative: 1e-12);
+
+        const double fc = 20e3, peak = 0.002;
+        var concrete = UniaxialMaterial.Concrete(fc);
+        var initial = 2 * fc / peak;
+        var envelope = -fc * (1 - 0.25);
+        var residual = -0.001 - envelope / initial;
+        var history = concrete.StressHistory(new[] { -0.001, -0.0008, residual / 2, 0.0005, -0.0009, -0.0015 });
+        Near(envelope, history[0], relative: 1e-12);
+        Near(envelope + initial * 0.0002, history[1], relative: 1e-12);
+        Near(0, history[2], absolute: 1e-9);
+        Near(0, history[3], absolute: 1e-9);
+        Near(envelope + initial * 0.0001, history[4], relative: 1e-12);
+        Near(-fc * (1 - 0.0625), history[5], relative: 1e-12);
+    }
+
+    /// <summary>
+    /// Flexão oblíqua da seção retangular totalmente plastificada, sem esforço normal: com a linha neutra cortando
+    /// os dois lados de altura h, m1 + (3/4)·m2² = 1, com m1 = M/(fy·b·h²/4) e m2 = M_lateral/(fy·h·b²/4) (integração
+    /// direta do bloco de tensões; é a superfície de interação de Chen e Atsuta, Theory of Beam-Columns, vol. 2,
+    /// para a seção retangular).
+    /// </summary>
+    [Theory]
+    [InlineData(0.3)]
+    [InlineData(1.0)]
+    [InlineData(2.5)]
+    public void Flexao_obliqua_da_secao_retangular_plastificada(double slope)
+    {
+        var section = FiberSection.Rectangle(B, H, UniaxialMaterial.ElasticPlastic(Es, Fy), 120, 120);
+        // Linha neutra z = −(χ/κ)·y; inclinação t = slope·(h/b) limitada a cortar os lados verticais.
+        var t = Math.Min(slope, 0.999) * H / B;
+        const double curvature = 5.0;
+        var (m, lateral) = section.Moments(curvature, t * curvature);
+        var m1 = m / (Fy * B * H * H / 4);
+        var m2 = lateral / (Fy * H * B * B / 4);
+        _out.WriteLine($"inclinação {slope}: m1 = {m1:F4}, m2 = {m2:F4}; m1 + 0,75·m2² = {m1 + 0.75 * m2 * m2:F4}");
+        Near(1 - t * t * B * B / (3 * H * H), m1, relative: 6e-3);
+        Near(2.0 / 3 * t * B / H, Math.Abs(m2), relative: 6e-3);
+        Near(1.0, m1 + 0.75 * m2 * m2, relative: 2e-3);
+    }
+
+    /// <summary>
+    /// Carregamento cíclico num balanço elastoplástico: depois de formar a rótula (P = Mp/L), a descarga é elástica,
+    /// com a rigidez 3·E·I/L³, e deixa flecha residual δ1 − Pu·L³/(3·E·I); invertendo o deslocamento, a rótula se
+    /// forma no outro sentido com a mesma carga (Neal, The Plastic Methods of Structural Analysis, 3ª ed., cap. 2;
+    /// a descarga elástica é hipótese da teoria).
+    /// </summary>
+    [Fact]
+    public void Carregamento_ciclico_em_balanco_elastoplastico()
+    {
+        const double length = 3, peakDisplacement = 0.12;
+        var mp = Fy * B * H * H / 4;
+        var inertia = B * H * H * H / 12;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, length, 0);
+        var beam = model.AddMember(new Member(1, a, b, Section.Plane("retângulo", B * H, inertia), new Material("aço", Es)));
+        model.AddSupport(Support.Fixed(a));
+        const int steps = 12;
+        var history = FiberFrameAnalysis.Run(
+            model,
+            new LoadCase("P").Add(new NodalLoad(b, Fz: 1)),
+            new Dictionary<Member, FiberSection> { [beam] = Steel() },
+            new FiberFrameOptions
+            {
+                Divisions = 48, Steps = steps, ControlNode = b, ControlComponent = 2,
+                Path = new[] { peakDisplacement, peakDisplacement - 0.02, -peakDisplacement, 0.0 },
+            });
+        var loaded = history[steps - 1];
+        var unloaded = history[2 * steps - 1];
+        var reversed = history[3 * steps - 1];
+        var stiffness = 3 * Es * inertia / Math.Pow(length, 3);
+        _out.WriteLine($"P no pico {loaded.LoadFactor:F2} (Mp/L = {mp / length:F2}); depois de recuar 0,02: {unloaded.LoadFactor:F2}; no pico inverso {reversed.LoadFactor:F2}; na volta a zero {history[^1].LoadFactor:F2}");
+        Near(mp / length, loaded.LoadFactor, relative: 0.01);
+        // Descarga elástica: ΔP = k·Δδ.
+        Near(stiffness * 0.02, loaded.LoadFactor - unloaded.LoadFactor, relative: 1e-4);
+        Near(-mp / length, reversed.LoadFactor, relative: 0.01);
+        // Laço de histerese: na volta a deslocamento zero a carga é positiva (a barra guarda deformação plástica).
+        Assert.True(history[^1].LoadFactor > 0.5 * mp / length);
+        // Flecha residual ao zerar a carga, pela reta de descarga.
+        var residual = peakDisplacement - loaded.LoadFactor / stiffness;
+        Near(peakDisplacement - 0.02 - unloaded.LoadFactor / stiffness, residual, relative: 1e-4);
+    }
+
+    /// <summary>
+    /// Pilar em balanço no espaço com força horizontal oblíqua na ponta (flexão oblíqua na base): a carga de colapso
+    /// é a que leva os momentos da base à superfície m1 + (3/4)·m2² = 1 da seção retangular (ver o teste da seção).
+    /// </summary>
+    [Fact]
+    public void Colapso_de_pilar_em_balanco_com_flexao_obliqua()
+    {
+        const double height = 3;
+        var model = new StructuralModel();
+        var bottom = model.AddNode(1, 0, 0, 0);
+        var top = model.AddNode(2, 0, 0, height);
+        var column = model.AddMember(new Member(
+            1, bottom, top, new Section("retângulo", B * H, B * H * H * H / 12, H * B * B * B / 12, 1e-4), new Material("aço", Es, 0, Es / 2.6)));
+        model.AddSupport(Support.Fixed(bottom));
+        var axes = column.LocalAxes();
+        // Força com componentes locais (y, z) = (0,25; 1): o momento maior é o da flexão em z local.
+        double fy = 0.25, fz = 1.0;
+        var direction = new Vector3(
+            fy * axes[1, 0] + fz * axes[2, 0], fy * axes[1, 1] + fz * axes[2, 1], fy * axes[1, 2] + fz * axes[2, 2]);
+        var component = Math.Abs(direction.X) > Math.Abs(direction.Y) ? 0 : 1;
+        var history = FiberFrameAnalysis.Run(
+            model,
+            new LoadCase("P").Add(new NodalLoad(top, Fx: direction.X, Fy: direction.Y)),
+            new Dictionary<Member, FiberSection> { [column] = FiberSection.Rectangle(B, H, UniaxialMaterial.ElasticPlastic(Es, Fy), 40, 40) },
+            new FiberFrameOptions
+            {
+                Divisions = 32, Steps = 20, ControlNode = top, ControlComponent = component,
+                TargetDisplacement = 0.4 * Math.Sign(component == 0 ? direction.X : direction.Y),
+            });
+        // m1 = P·fz·L/(fy·b·h²/4) e m2 = P·fy·L/(fy·h·b²/4): raiz positiva de m1 + 0,75·m2² = 1.
+        var c1 = fz * height / (Fy * B * H * H / 4);
+        var c2 = fy * height / (Fy * H * B * B / 4);
+        var expected = (-c1 + Math.Sqrt(c1 * c1 + 3 * c2 * c2)) / (1.5 * c2 * c2);
+        Assert.True(c2 * expected < 2.0 / 3);
+        var last = history[^1];
+        _out.WriteLine($"P = {last.LoadFactor:F3} (superfície de interação {expected:F3}); só flexão em z: {1 / c1:F3}");
+        Near(expected, last.LoadFactor, relative: 0.015);
+        // O elemento é formulado em deslocamentos: o momento da seção fica um pouco abaixo do momento estático.
+        Near(last.LoadFactor * fz * height, Math.Abs(last.Sections[1][0].M), relative: 0.02);
+        Near(last.LoadFactor * fy * height, Math.Abs(last.LateralMoments[1][0]), relative: 0.02);
+        Near(last.LoadFactor * fz * height, Math.Sqrt(Math.Pow(last.Reactions[1].Mx, 2) + Math.Pow(last.Reactions[1].My, 2) + 0) * fz / Math.Sqrt(fy * fy + fz * fz), relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Rótula plástica de comprimento definido (fibras só num trecho junto ao engaste; o resto da barra elástico).
+    /// Com esforço normal de 0,4·Ny a rótula se forma em Mp·[1 − (N/Ny)²] (Neal, interação da seção retangular).
+    /// Com encruamento de razão r, depois de plastificada a rótula tem rigidez r·E·I e a curva carga–flecha segue com
+    /// a inclinação 1/f, f = [L³ − (L − a)³]/(3·r·E·I) + (L − a)³/(3·E·I) (trabalhos virtuais com a rigidez de cada
+    /// trecho). Antes do escoamento a rigidez é a elástica, 3·E·I/L³.
+    /// </summary>
+    [Fact]
+    public void Rotula_de_fibras_com_interacao_e_com_encruamento()
+    {
+        const double length = 3, zone = 0.3, ratio = 0.05;
+        var mp = Fy * B * H * H / 4;
+        var inertia = B * H * H * H / 12;
+        (StructuralModel Model, Node Tip, Member Beam) Build()
+        {
+            var model = StructuralModel.Plane();
+            var a = model.AddPlaneNode(1, 0, 0);
+            var b = model.AddPlaneNode(2, 0, length);
+            var beam = model.AddMember(new Member(1, a, b, Section.Plane("retângulo", B * H, inertia), new Material("aço", Es)));
+            model.AddSupport(Support.Fixed(a));
+            return (model, b, beam);
+        }
+
+        // (1) Interação N–M, patamar.
+        var axial = 0.4 * Fy * B * H;
+        var (column, tip, member) = Build();
+        var zones = new Dictionary<Member, (double, double)> { [member] = (zone, 0) };
+        var compressed = FiberFrameAnalysis.Run(
+            column,
+            new LoadCase("N").Add(new NodalLoad(tip, Fz: -axial)),
+            new Dictionary<Member, FiberSection> { [member] = Steel() },
+            new FiberFrameOptions { Divisions = 60, Steps = 2, HingeZones = zones });
+        Near(-axial, compressed[^1].Sections[1][0].N, relative: 1e-9);
+        // A força lateral e a normal crescem juntas, na proporção que dá N = 0,4·Ny quando M chega ao momento
+        // plástico reduzido: o colapso tem de acontecer no fator de carga 1.
+        var expectedMoment = mp * (1 - 0.4 * 0.4);
+        var lateral = expectedMoment / length;
+        var (frame, tip2, member2) = Build();
+        var pushed = FiberFrameAnalysis.Run(
+            frame,
+            new LoadCase("H + N").Add(new NodalLoad(tip2, Fx: lateral, Fz: -axial)),
+            new Dictionary<Member, FiberSection> { [member2] = Steel() },
+            new FiberFrameOptions
+            {
+                Divisions = 60, Steps = 30, ControlNode = tip2, ControlComponent = 0, TargetDisplacement = 0.12,
+                HingeZones = new Dictionary<Member, (double, double)> { [member2] = (zone, 0) },
+            });
+        _out.WriteLine($"rótula com N: fator de carga no colapso {pushed[^1].LoadFactor:F4} (1 se M = Mp·(1 − n²) com N = 0,4·Ny)");
+        Near(1.0, pushed[^1].LoadFactor, relative: 0.015);
+
+        // (2) Encruamento.
+        var (hardening, tip3, member3) = Build();
+        var steps = FiberFrameAnalysis.Run(
+            hardening,
+            new LoadCase("H").Add(new NodalLoad(tip3, Fx: 1)),
+            new Dictionary<Member, FiberSection> { [member3] = FiberSection.Rectangle(B, H, UniaxialMaterial.ElasticPlastic(Es, Fy, ratio), 200) },
+            new FiberFrameOptions
+            {
+                Divisions = 60, Steps = 40, ControlNode = tip3, ControlComponent = 0, Path = new[] { 0.01, 2.0 },
+                HingeZones = new Dictionary<Member, (double, double)> { [member3] = (zone, 0) },
+            });
+        var elastic = 3 * Es * inertia / Math.Pow(length, 3);
+        Near(elastic, steps[0].LoadFactor / steps[0].Displacements[2].Ux, relative: 1e-4);
+        var flexibility = (Math.Pow(length, 3) - Math.Pow(length - zone, 3)) / (3 * ratio * Es * inertia) + Math.Pow(length - zone, 3) / (3 * Es * inertia);
+        var slope = (steps[^1].LoadFactor - steps[^5].LoadFactor) / (steps[^1].Displacements[2].Ux - steps[^5].Displacements[2].Ux);
+        _out.WriteLine($"rótula com encruamento: P final {steps[^1].LoadFactor:F1} (Mp/L = {mp / length:F1}); inclinação final {slope:F2} (teoria {1 / flexibility:F2}; elástica {elastic:F2})");
+        Assert.True(steps[^1].LoadFactor > 1.2 * mp / length);
+        Near(1 / flexibility, slope, relative: 0.03);
+    }
 }

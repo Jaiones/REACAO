@@ -448,6 +448,22 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | Cabo vertical com peso próprio e carga na ponta | Alongamento, reação e desvio lateral | P·L/EA + w·L²/(2EA); (H/w)·ln(1 + w·L/P) (Irvine) | 10⁻⁹; 10⁻⁶; 1% com o cabo já fora do prumo (catenária geral) |
 | Oscilador elastoplástico já carregado por W recebe F de repente | Deslocamento inicial e máximo | (W + F)(u_m − u0) = (Ry² − W²)/(2k) + Ry(u_m − u_y) (balanço de energia; Biggs) | 10⁻⁹ e 0,2% |
 
+## Fibras com descarga e no espaço; rótula de fibras; fluência em etapas (ADR 0012, decisões 19 a 21)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Aço bilinear com encruamento cinemático, ciclo de deformações | Tensões na descarga e na inversão | Retorno elástico com E; escoa de novo 2·fy abaixo (Simo e Hughes) | 10⁻¹⁰ |
+| Concreto parábola-retângulo, descarga e recarga | Tensões e deformação residual | Reta de módulo inicial até a envoltória | 10⁻¹² |
+| Seção retangular plastificada em flexão oblíqua (120 × 120 fibras) | Os dois momentos | m1 + (3/4)·m2² = 1 | 0,9999 a 1,0000 |
+| Balanço elastoplástico, ciclo +0,12 / −0,12 | Carga no pico, descarga e inversão | Mp/L = 187,5; ΔP = (3EI/L³)·Δδ; −Mp/L | 188,79; 10⁻⁴; −188,79 |
+| Pilar em balanço no espaço, força oblíqua (32 elementos, 40 × 40 fibras) | Carga de colapso | Superfície de interação: 142,08 | 143,53 (+1,0%) |
+| Rótula de fibras com N = 0,4·Ny (trecho de 0,1·L) | Fator de carga no colapso | M = Mp·(1 − n²) → 1 | 1,006 |
+| Rótula de fibras com encruamento de 5% | Inclinação final da curva carga–flecha | 1/f com r·E·I no trecho da rótula: 813,14 | 813,12 |
+| Pilar misto carregado em duas idades, com retração | Deslocamento e esforços nos quatro instantes | Solução fechada do método passo a passo | 10⁻⁹ |
+| Viga biapoiada que passa a engastada em t1 | Momento de engastamento no fim | q·L²/12·[φ(t, t0) − φ(t1, t0)]/[1 + χ·φ(t, t1)] = 89,381 (Ghali, Favre e Elbadry) | 89,381 |
+| Barra biengastada com encurtamento imposto | Relaxação num intervalo; convergência com passos | N0·[1 − φ/(1 + χφ)]; 16 e 48 passos | 10⁻⁹; 2% entre si |
+| Barra de concreto retirada depois de fluir | Esforço e deslocamento da barra que fica | Estática | 10⁻⁹ |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |
