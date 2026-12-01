@@ -64,6 +64,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Casca em grelha de madeira do Bend and Break (TU Delft, grupo 2, 2024): fator de flambagem 1,909 contra 1,91 do SCIA, modo nas bordas livres
 - [x] Martha (Métodos Básicos da Análise de Estruturas): os 23 exemplos do Método das Forças (pórticos, treliça e grelhas) e 13 casos dos capítulos 6 a 8 (Método dos Deslocamentos, barras inextensíveis e Cross)
 - [x] Pfeil (Estruturas de Aço): treliça de cobertura 8.7.1, rigidez de contraventamento 7.6.6 e colapso plástico da viga contínua 11.3.1/11.4.1
+- [x] Hibbeler (Resistência dos Materiais, 7ª ed.): amostra de 30 problemas dos caps. 4, 12 e 13 (carga axial hiperestática e temperatura, deflexão, vigas hiperestáticas, Euler)
+- [x] Deslocamento ao longo da barra com trecho rígido (ADR 0012, decisão 65)
+- [x] Registro único de limitações e pendências: `docs/limitacoes.md`
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
 - [x] Base elástica de casca sem tração (sapata e radier que descolam)

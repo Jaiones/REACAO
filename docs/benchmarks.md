@@ -681,6 +681,20 @@ O que a comparação achou:
 
 Não rodados: os casos (3) a (5) do 12.7 (laje de fundo flexível e cobertura), os exemplos 5.1 (método aproximado viga-arco), 8.6, 10.7, 11.6 e 12.11 (dimensionamento) e os problemas que só pedem projeto, armadura ou traçado sem dados numéricos (P3.1–P3.3, P3.5, P4.2, P5.1, P5.2, P6.2–P6.4, P7.1–P7.6, P8.1, P8.2, P9.1, P9.2, P10.1–P10.3, P11.1, P11.2, P12.1, P12.2, P13.3). Muitos deles repetem, com outra geometria, a teoria já conferida acima.
 
+## Hibbeler, Resistência dos Materiais (7ª ed.)
+
+Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson, 2010, conferido com a resolução comentada de S. R. D. dos Santos (2016), que não é oficial (os dois ficam fora do repositório). Testes em `HibbelerMechanicsTests.cs`. Amostra de 30 problemas; os de resposta literal usam valores escolhidos e comparam com a fórmula da resposta.
+
+| Problemas | Assunto | Resultado |
+|---|---|---|
+| 4.45, 4.65, 4.66 | Barras hiperestáticas (suspensão, raios de roda, poste com mola) | Iguais (4.66: 0,1% pelo arredondamento) |
+| 4.76, 4.77 | Temperatura entre paredes, com folga | Iguais; no 4.77 a resolução usa os comprimentos já dilatados (+0,13%) |
+| 12.89 a 12.92 | Flechas e rotações de balanço e de viga biapoiada com perfis W | Até 0,08% |
+| 12.103 a 12.127 (14 problemas) | Vigas hiperestáticas: reações e momentos de engaste, viga com tirante | Exatos |
+| 13.3, 13.10, 13.11, 13.14, 13.15, 13.18, 13.19 | Carga de Euler com vários vínculos | Exatos; com K = 0,7 (engastada e articulada) a resolução fica 0,24% abaixo do valor exato (K = 0,6992) |
+
+Faltam os demais problemas com resposta dos caps. 1, 5, 6, 12, 13 e 14 (ver [limitacoes.md](limitacoes.md)).
+
 ## Exemplos do Martha (Métodos Básicos da Análise de Estruturas)
 
 Fonte: MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio (apostila; fica fora do repositório). Testes em `MarthaExamplesTests.cs`. O livro considera só a flexão (e a torção nas grelhas); as barras têm área 10⁵ vezes a inércia, exceto onde o livro dá A/I. Os valores impressos têm uma casa decimal; o teste aceita 0,06 kN·m de diferença.

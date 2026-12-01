@@ -1215,4 +1215,76 @@ public class NonlinearTests
         double Propped(double x) => -q * x * (Math.Pow(length, 3) - 3 * length * x * x + 2 * x * x * x) / (48 * e * inertia);
         Near(Propped(length / 3), rp.DeflectionAt(1, length / 3).Uz, relative: 1e-7);
     }
+
+    /// <summary>
+    /// Deslocamento ao longo da barra com trecho rígido (Martha, Métodos Básicos da Análise de Estruturas, seção 7.4:
+    /// a barra infinitamente rígida só se move como corpo rígido). (1) Balanço engastado com trecho rígido de 0,5 m na
+    /// ponta do engaste e força na ponta livre: a parte deformável é um balanço de comprimento L, com
+    /// w(x) = P·x²·(3L − x)/(6EI). (2) Viga biapoiada nos nós, com trechos rígidos de 0,4 m nas duas pontas e carga
+    /// uniforme só na parte deformável, comparada com o mesmo modelo em que os trechos rígidos são barras com EI 10⁶
+    /// vezes maior (os nós giram, e a ponta da parte deformável sobe e desce com o giro). (3) Trecho rígido vertical
+    /// (excentricidade de viga sob laje): o deslocamento horizontal da ponta inclui θ·e.
+    /// </summary>
+    [Fact]
+    public void Deslocamentos_ao_longo_da_barra_com_trecho_rigido()
+    {
+        const double length = 4, e = 200e6, inertia = 8e-5, p = 5, q = 10;
+        var mat = new Material("aço", e, 0, 77e6);
+        var sec = Section.Plane("viga", 0.01, inertia);
+
+        var cantilever = StructuralModel.Plane();
+        var a = cantilever.AddPlaneNode(1, 0, 0);
+        var b = cantilever.AddPlaneNode(2, 0.5 + length, 0);
+        cantilever.AddMember(new Member(1, a, b, sec, mat) { OffsetAtStart = new Vector3(0.5, 0, 0) });
+        cantilever.AddSupport(Support.Fixed(a));
+        var rc = LinearStaticAnalysis.Run(cantilever, new LoadCase("P").Add(new NodalLoad(b, Fz: -p)));
+        foreach (var x in new[] { 0.0, length / 3, length })
+        {
+            Near(-p * x * x * (3 * length - x) / (6 * e * inertia), rc.DeflectionAt(1, x).Uz, relative: 1e-7, absolute: 1e-15);
+        }
+
+        // (2) Biapoiada com trechos rígidos de 0,4 m: offsets × barras muito rígidas.
+        const double arm = 0.4;
+        var withOffsets = StructuralModel.Plane();
+        var c = withOffsets.AddPlaneNode(1, 0, 0);
+        var d = withOffsets.AddPlaneNode(2, length + 2 * arm, 0);
+        var span = withOffsets.AddMember(new Member(1, c, d, sec, mat) { OffsetAtStart = new Vector3(arm, 0, 0), OffsetAtEnd = new Vector3(-arm, 0, 0) });
+        withOffsets.AddSupport(Support.Pinned(c));
+        withOffsets.AddSupport(Support.RollerZ(d));
+        var ro = LinearStaticAnalysis.Run(withOffsets, new LoadCase("q").Add(new MemberUniformLoad(span, LoadDirection.GlobalZ, -q)));
+
+        var withBars = StructuralModel.Plane();
+        var n1 = withBars.AddPlaneNode(1, 0, 0);
+        var n2 = withBars.AddPlaneNode(2, arm, 0);
+        var n3 = withBars.AddPlaneNode(3, arm + length, 0);
+        var n4 = withBars.AddPlaneNode(4, length + 2 * arm, 0);
+        var stiff = Section.Plane("rígida", 0.01 * 1e6, inertia * 1e6);
+        withBars.AddMember(new Member(1, n1, n2, stiff, mat));
+        var middle = withBars.AddMember(new Member(2, n2, n3, sec, mat));
+        withBars.AddMember(new Member(3, n3, n4, stiff, mat));
+        withBars.AddSupport(Support.Pinned(n1));
+        withBars.AddSupport(Support.RollerZ(n4));
+        var rb = LinearStaticAnalysis.Run(withBars, new LoadCase("q").Add(new MemberUniformLoad(middle, LoadDirection.GlobalZ, -q)));
+        foreach (var x in new[] { 0.0, length / 4, length / 2 })
+        {
+            var expected = rb.DeflectionAt(2, x);
+            var got = ro.DeflectionAt(1, x);
+            _out.WriteLine($"trechos rígidos, x = {x}: Uz = {got.Uz:E6} (barras rígidas {expected.Uz:E6}), Ux = {got.Ux:E6} ({expected.Ux:E6})");
+            Near(expected.Uz, got.Uz, relative: 1e-5);
+            Near(expected.Ux, got.Ux, relative: 1e-4, absolute: 1e-12);
+        }
+
+        // (3) Excentricidade vertical: viga engastada com trecho rígido vertical na ponta livre e força horizontal.
+        const double ecc = 0.3, h = 2;
+        var eccentric = StructuralModel.Plane();
+        var f = eccentric.AddPlaneNode(1, 0, 0);
+        var g = eccentric.AddPlaneNode(2, length, 0);
+        eccentric.AddMember(new Member(1, f, g, sec, mat) { OffsetAtEnd = new Vector3(0, 0, -ecc) });
+        eccentric.AddSupport(Support.Fixed(f));
+        var re = LinearStaticAnalysis.Run(eccentric, new LoadCase("H").Add(new NodalLoad(g, Fx: h)));
+        var tip = re.Displacement(g.Id);
+        var end = re.DeflectionAt(1, re.InternalForcesAt(1, 0).X + eccentric.GetMember(1).Length);
+        Near(tip.Ux + tip.Ry * -ecc, end.Ux, relative: 1e-9);
+        Near(tip.Uz, end.Uz, relative: 1e-9, absolute: 1e-15);
+    }
 }

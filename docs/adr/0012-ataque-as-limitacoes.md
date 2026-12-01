@@ -82,31 +82,12 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 62. **Inércia de rotação da seção opcional** (`ModalOptions.RotaryInertia`, desligada por padrão): soma ρ·I com a rotação da seção, para vigas curtas e altas (viga de Timoshenko completa).
 63. **Mecanismo de colapso na análise com rótulas plásticas** (correção achada nos exemplos do McKenzie): quando as rótulas em patamar formam o mecanismo e a rigidez residual delas cai abaixo da tolerância da fatoração, a análise registra o evento de colapso e para, em vez de acusar erro de modelo.
 64. **Rigidez de carga da pressão seguidora na flambagem** (achado nos problemas P13.1 e P13.2 do Farshad): a pressão de casca marcada como seguidora (`ShellPressure.Follower`) soma à rigidez geométrica a rigidez de carga −∂f/∂x por fator unitário, calculada por diferenças centrais das forças de pressão na geometria inicial (as mesmas da análise de grandes deslocamentos, agora em `FollowerPressure`) e simetrizada para o problema de autovalor simétrico. É exata na soma sobre superfícies fechadas ou de bordas fixas (anel, tubo, arco biarticulado); em superfície aberta com bordas livres é uma aproximação. Sem a marca, a pressão continua de direção fixa.
+65. **Deslocamento ao longo da barra com trecho rígido** (pendência prática levantada na revisão de limitações): a ponta da parte deformável se desloca com o nó como corpo rígido, u + θ × r, sendo r o trecho rígido; as rótulas ficam entre o trecho rígido e a parte deformável e não mudam as translações. Antes o cálculo recusava barras com trecho rígido, o que impedia a flecha de vigas de concreto modeladas com trecho rígido.
 
 ## Limites que continuam
 
-Sem dados para resolver:
-
-- Exemplos 2-011 e 2-016 do SAP2000 e Exemplos 19 e 20 do manual antigo: as fichas não trazem geometria, vínculos e carregamento suficientes. Os exemplos 2-012, 2-015 e 2-020 foram reproduzidos com os dados reunidos pelo João.
-- Casos da AFNOR cujo enunciado original não está no acervo (lista em `docs/benchmarks.md`).
-
-Inerentes à formulação escolhida (não são defeitos):
-
-- Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
-- Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no quadrilátero, lineares no triângulo), não com a formulação própria de cada elemento.
-- Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
-
-Abertos, por ordem de utilidade:
-
-- **Sólidos de forma qualquer:** a malha automática só faz blocos de seis faces (gerador de tetraedros, possivelmente com o TetGen; licença a confirmar).
-- **Concreto em sólidos:** sem fissura com direção (o Drucker–Prager perde coesão de forma distribuída).
-- **Fibras:** cortante e torção elásticos (a ruptura por cortante se verifica pela norma); a fluência das fibras é de 1ª ordem (precisa de passos de tempo pequenos).
-- **Fluência com grandes deslocamentos:** cascas e sólidos não fluem (só barras e fibras).
-- **Cascas em camadas:** deslocamentos pequenos; não entram no histórico no tempo; a resistência ao cortante (punção) é por ponto e o resultado junto ao pilar depende da malha; só em quadriláteros.
-- **Amolecimento:** o cortante frágil das cascas e o concreto das fibras não são regularizados.
-- **Ligações não lineares:** sólidos plásticos e cascas em camadas só na análise estática; a tangente não simétrica dos isoladores usa LU denso até 2000 incógnitas.
-- **Grandes deslocamentos em barras:** barras de seção variável não se dividem; as estações ficam nos nós dos trechos.
-- **Deslocamento ao longo da barra:** não vale com trecho rígido.
+A lista viva de limitações e pendências, classificada em práticas, médias e pesadas, passou para
+[`docs/limitacoes.md`](../limitacoes.md). Esta seção só registra o que mudou com as decisões acima.
 
 ## Consequências
 

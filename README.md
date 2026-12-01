@@ -26,9 +26,9 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Deslocamentos, reações, esforços de extremidade e diagramas N, Vy, Vz, T, My e Mz.
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
-- Validado contra 15 casos da série SSLL da AFNOR, os 30 exemplos de barras do manual de verificação do SAP2000, exemplos de Logan, Hibbeler e Cook e problemas conferidos no Ftool.
+- Validado contra cerca de 300 casos publicados: AFNOR, manuais de verificação do SAP2000 e do Advance Design (GRAITEC), livros de McKenzie, Martha, Hibbeler, Farshad, Pfeil, Logan e Cook e problemas conferidos no Ftool (lista em [docs/benchmarks.md](docs/benchmarks.md)).
 
-O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
+O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md). As limitações conhecidas e as pendências, classificadas em práticas, médias e pesadas, estão em [docs/limitacoes.md](docs/limitacoes.md).
 
 ## Estrutura
 
@@ -36,7 +36,7 @@ O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md).
 src/Reacao.Core      Modelo estrutural e verificação do modelo
 src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de barras, modelo único 3D)
 tests/               Testes automáticos e benchmarks de livros
-docs/                Convenções, decisões (ADRs) e roteiro
+docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limitações
 ```
 
 ## Como compilar e testar
@@ -70,6 +70,8 @@ Open-source structural analysis software, inspired by the concept of the discont
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
 **Status:** v0.1 (Core) under construction: single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check.
+
+**Known limitations:** see [docs/limitacoes.md](docs/limitacoes.md) (in Portuguese).
 
 **Build:** `dotnet build` and `dotnet test` (.NET 8 SDK).
 

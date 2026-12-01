@@ -10,6 +10,8 @@ public sealed record MemberPointDisplacement(int MemberId, double X, double Ux, 
 /// w'' = My/EIy e v'' = Mz/EIz (convenção de <see cref="InternalForces"/>: momento positivo traciona a face do
 /// lado negativo do eixo) e distorções −V/GAs. A parcela linear é ajustada para coincidir com os deslocamentos dos
 /// nós, de modo que a rotação das pontas não é necessária (vale também com rótulas e ligações semirrígidas).
+/// Com trecho rígido, a ponta da parte deformável se desloca com o nó como corpo rígido: u + θ × r, sendo r o
+/// trecho rígido (as rótulas ficam entre o trecho rígido e a parte deformável e não mudam as translações).
 /// Referência: equação da linha elástica (Martha, Métodos Básicos da Análise de Estruturas, cap. 4; Gere, Mecânica
 /// dos Materiais, cap. 9).
 /// </summary>
@@ -21,10 +23,8 @@ internal static class MemberDeflection
     public static MemberPointDisplacement At(
         Member member, double x, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32)
     {
-        if (member.OffsetAtStart != Vector3.Zero || member.OffsetAtEnd != Vector3.Zero)
-        {
-            throw new NotSupportedException($"Barra {member.Id}: o deslocamento ao longo da barra não vale para barras com trecho rígido.");
-        }
+        start = Shifted(start, member.OffsetAtStart);
+        end = Shifted(end, member.OffsetAtEnd);
 
         var length = member.Length;
         if (x < 0 || x > length * (1 + 1e-12))
@@ -90,4 +90,15 @@ internal static class MemberDeflection
             axes[0, 1] * u + axes[1, 1] * v + axes[2, 1] * w,
             axes[0, 2] * u + axes[1, 2] * v + axes[2, 2] * w);
     }
+
+    /// <summary>Translação da ponta do trecho rígido r preso ao nó: u + θ × r.</summary>
+    private static NodeDisplacement Shifted(NodeDisplacement d, Vector3 r) =>
+        r == Vector3.Zero
+            ? d
+            : d with
+            {
+                Ux = d.Ux + d.Ry * r.Z - d.Rz * r.Y,
+                Uy = d.Uy + d.Rz * r.X - d.Rx * r.Z,
+                Uz = d.Uz + d.Rx * r.Y - d.Ry * r.X,
+            };
 }
