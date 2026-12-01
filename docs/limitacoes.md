@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3, quarta rodada: as duas médias e o concreto em sólidos; decisões 66 a 84 da ADR 0012).
+**Última revisão:** 1º dez. 2026 (PR #3, quinta rodada: elemento de fibras em forças com rótula física e fissura girante com esmagamento; decisões 66 a 87 da ADR 0012).
 
 ## Como ler
 
@@ -24,18 +24,22 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Limite |
 |---|---|
-| Amolecimento das fibras e camadas em deformação total | O amolecimento regularizado (`ConcreteWithFractureEnergy`) conta a queda a partir de εt na deformação total, e não só a deformação de fissura; sobra pequena dependência da malha (1,3% no pilar de fibras com malhas diferentes). Os sólidos já usam a forma da faixa de fissura, sem essa diferença. |
+| Elemento de fibras em forças restrito | Só cargas nos nós e cortante elástico; vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. |
+| Pico do esmagamento com descarga ambígua | Num prisma longo com entalhe raso, o resto da peça está na parábola quando a faixa passa do pico; se a rigidez de carga e a de descarga dão sinais opostos ao conjunto, o Newton não escolhe a descarga e a análise para (o teste usa entalhe de 20%). Faltaria controle por comprimento de arco ou escolha da descarga. |
 
 ## Abertas — pesadas
 
 | Item | Limite |
 |---|---|
 | Sólidos de forma qualquer | A malha automática só faz blocos de seis faces (falta gerador de tetraedros; TetGen com licença a confirmar). |
-| Fissura girante e fissuras múltiplas nos sólidos | A fissura distribuída é de direção fixa (eixos da primeira fissuração, retenção de cortante constante β); não há fissura girante nem esmagamento do concreto comprimido (compressão elástica). |
+| Interação tração–compressão e confinamento no concreto dos sólidos | A compressão de cada eixo não perde resistência com a fissura transversal (amolecimento de Vecchio e Collins) nem ganha com a compressão lateral (confinamento); o esmagamento só existe na fissura girante. |
 
 ## Inerentes à formulação (não são defeitos)
 
 - Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
+- Amolecimento na flexão com seções planas: o pico e o ramo descendente dependem do comprimento que regulariza as
+  fibras (o da faixa de fissura). Por isso a regularização deve usar um comprimento físico (rótula `HingeLength` no
+  elemento em forças); com o peso de um ponto de integração, refinar a malha muda a resposta.
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
 - Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
@@ -66,6 +70,8 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Resolução |
 |---|---|
+| Amolecimento das fibras dependente da malha | A lei já era a da faixa de fissura (as camadas conferem exato com u = Lσ/E + 2Gf/ft·(1 − σ/ft)); a dependência vinha do elemento em deslocamentos e do comprimento numérico. Novo elemento de fibras formulado em forças com rótula de comprimento físico (Radau, Scott e Fenves 2006): a curva toda confere com a solução da rótula em 0,1% do pico (decisão 85). |
+| Fissura girante e esmagamento nos sólidos | Fissura distribuída girante (coaxial) com esmagamento regularizado pela energia Gc: teste de Willam sem travamento (2996 kPa contra 3232 kPa da fixa, ft = 3000) e prisma comprimido conferindo com a faixa de esmagamento em 0,2% em duas malhas (decisão 86). |
 | Concreto em sólidos sem fissura com direção | Fissura distribuída de direção fixa em deformação total (Rots e Blaauwendraad, 1989), amolecimento pela faixa de fissura com h = ∛volume, retenção de cortante β; controle de deslocamento na análise plástica dos sólidos. O tirante com duas malhas dá a mesma curva e confere com u = Lσ/E + 2Gf/ft·(1 − σ/ft) (decisão 84). |
 | Cascas em camadas com fluência | Cada camada marcada `Creeps` flui por ponto, com preditor e corretor do ponto médio; o aço não flui. Confere com (1 + φ) na flexão e com duas barras em paralelo na placa com aço (0,002%) (decisão 83). |
 | Pressão seguidora em modelos grandes | Acima de 2500 incógnitas a correção não simétrica usa iteração inversa esparsa com GMRES pré-condicionado por Cholesky de K + σ·Gsim; igual à densa na coluna de Ziegler e num modelo de 300 graus (decisão 82). |

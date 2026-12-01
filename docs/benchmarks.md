@@ -862,3 +862,7 @@ O teste confere o modo 1 (10%) e a posição dele; os demais valores são mostra
 | `Fluencia_de_casca_em_camadas_com_aco_redistribui` | duas barras em paralelo, análise linear em etapas (960 intervalos) | 0,002% |
 | `Fissura_fixa_no_cisalhamento_puro` | Rots e Blaauwendraad (1989): tensões no eixo da fissura a 45°, retenção β | 1e-9 |
 | `Fissura_fixa_no_tirante_regularizada` (h = 0,1 e 0,05 m) | faixa de fissura: u = Lσ/E + 2Gf/ft·(1 − σ/ft) | 0,2%; malhas iguais |
+| `Elemento_em_forcas_elastico_igual_a_viga_de_Timoshenko` (3, 5 e 7 pontos) | balanço espacial: P·L³/(3EI) + P·L/(G·As), P·L²/(2EI), N·L/(EA) | 1e-9 |
+| `Rotula_de_comprimento_fisico_no_elemento_em_forcas` (lp = 0,1 e 0,2 m) | Scott e Fenves (2006): δ = M·L²/(3EI) + lp·L·(κ − M/EI), M(κ) da seção da rótula com história | 0,1% do pico em toda a curva |
+| `Fissura_girante_no_teste_de_Willam` | Willam, Pramono e Sture (1987); Rots e Blaauwendraad (1989): tensões principais = lei uniaxial das deformações principais, coaxiais; fixa com β = 0,2 trava acima de ft | 1e-6·ft; 2996 contra 3232 kPa |
+| `Esmagamento_regularizado_na_fissura_girante` (h = 0,1 e 0,05 m) | faixa de esmagamento: u = (L − h)·ε_s(σ) + h·ε_c0·σ/fc + 2Gc/fc·(1 − σ/fc) | 0,2% |

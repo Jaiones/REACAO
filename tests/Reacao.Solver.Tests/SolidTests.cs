@@ -1179,4 +1179,152 @@ public class SolidTests
 
         Assert.True(checkedPoints >= 10, "O ramo descendente precisa ter pontos.");
     }
+
+    /// <summary>
+    /// Teste de Willam (Willam, Pramono e Sture, "Fundamental issues of smeared crack models", SEM-RILEM, 1987; Rots e
+    /// Blaauwendraad, Heron, 1989), ν = 0, estado plano: tração em x até fissurar, depois Δεx : Δεy : Δγxy =
+    /// 0,5 : 0,75 : 1, que gira as direções principais. Na fissura girante a tensão é coaxial com a deformação e cada
+    /// tensão principal segue a lei uniaxial da deformação principal (com a história por eixo): σ1 = ft·(1 − ε/Δ)/(1 −
+    /// εt/Δ) no ramo descendente e a maior tensão principal nunca passa de ft. Na fissura fixa com β = 0,2 o cortante
+    /// retido nos eixos da fissura faz a maior tensão principal subir acima de ft (travamento de tensões).
+    /// </summary>
+    [Fact]
+    public void Fissura_girante_no_teste_de_Willam()
+    {
+        const double e = 30e6, ft = 3e3, gf = 0.1, h = 0.1;
+        double et = ft / e, delta = 2 * gf / (ft * h);
+        double Soft(double x) => x <= et ? e * x : Math.Max(ft * (1 - x / delta) / (1 - et / delta), 0);
+        var rotating = SolidPlasticMaterial.RotatingSmearedCrack(30e3, ft, gf) with { CharacteristicLength = h };
+        var fixedCrack = SolidPlasticMaterial.SmearedCrack(30e3, ft, gf, 0.2) with { CharacteristicLength = h };
+        double maxRotating = 0, maxFixed = 0;
+        var checkedPoints = 0;
+        foreach (var law in new[] { rotating, fixedCrack })
+        {
+            var committed = new double[law.StateSize];
+            var history = new double[3];
+            for (var k = 1; k <= 200; k++)
+            {
+                // Fase 1 até εx = 1,2·εt (fissurado); fase 2 com os incrementos de Willam; εz e os γ fora do plano nulos.
+                double ex, ey, gxy;
+                if (k <= 20)
+                {
+                    (ex, ey, gxy) = (1.2 * et * k / 20, 0, 0);
+                }
+                else
+                {
+                    var t = (k - 20) * 1.5 * delta / 180;
+                    (ex, ey, gxy) = (1.2 * et + 0.5 * t, 0.75 * t, t);
+                }
+
+                var state = new double[law.StateSize];
+                var (stress, _) = SolidMatrices.ConstitutiveUpdate(new[] { ex, ey, 0, gxy, 0, 0 }, committed, state, law, e, 0);
+                committed = state;
+                double sx = stress[0], sy = stress[1], txy = stress[3];
+                var s1 = (sx + sy) / 2 + Math.Sqrt(Math.Pow((sx - sy) / 2, 2) + txy * txy);
+                if (law.RotatingCrack)
+                {
+                    maxRotating = Math.Max(maxRotating, s1);
+                    // Deformações principais no plano (ν = 0: equivalentes = deformações) e a lei uniaxial com a
+                    // história de cada uma; as tensões principais são essas, em qualquer ordem.
+                    var c = (ex + ey) / 2;
+                    var r = Math.Sqrt(Math.Pow((ex - ey) / 2, 2) + gxy * gxy / 4);
+                    double Law(double strain, ref double max)
+                    {
+                        var value = strain >= max ? Soft(strain) : max > et ? (strain > 0 ? Soft(max) / max * strain : e * strain) : e * strain;
+                        max = Math.Max(max, strain);
+                        return value;
+                    }
+
+                    var sa = Law(c + r, ref history[0]);
+                    var sb = Law(c - r, ref history[1]);
+                    var s2 = (sx + sy) / 2 - Math.Sqrt(Math.Pow((sx - sy) / 2, 2) + txy * txy);
+                    Near(Math.Max(sa, sb), s1, absolute: 1e-6 * ft);
+                    Near(Math.Min(sa, sb), s2, absolute: 1e-6 * ft);
+                    // Coaxialidade: as direções principais da tensão são as da deformação.
+                    if (r > 1e-12 && Math.Abs(sa - sb) > 1e-6 * ft)
+                    {
+                        var strainAngle = Math.Atan2(gxy, ex - ey);
+                        var stressAngle = Math.Atan2(2 * txy, sx - sy) + (sa < sb ? Math.PI : 0);
+                        Near(0, Math.Sin((strainAngle - stressAngle) / 2), absolute: 1e-6);
+                    }
+
+                    checkedPoints++;
+                }
+                else
+                {
+                    maxFixed = Math.Max(maxFixed, s1);
+                }
+            }
+        }
+
+        _out.WriteLine($"maior tensão principal: girante {maxRotating:F1} kPa, fixa (β = 0,2) {maxFixed:F1} kPa, ft = {ft}");
+        Assert.True(maxRotating <= ft * (1 + 1e-9));
+        Assert.True(maxFixed > 1.05 * ft, "A fissura fixa deveria travar tensões acima de ft.");
+        Assert.True(checkedPoints == 200);
+    }
+
+    /// <summary>
+    /// Esmagamento regularizado na fissura girante: prisma de concreto (ν = 0) comprimido com controle de
+    /// deslocamento e a primeira camada de elementos 20% mais fraca (entalhe). A camada fraca sobe pela parábola até fc' em
+    /// ε_c0' = 2·fc'/E e amolece; o resto descarrega pela secante do ponto em que parou (parábola do concreto mais
+    /// forte em σ = fc'). Com a queda na deformação total σ = fc'·(Δc − ε)/(Δc − ε_c0'), Δc = 2·Gc/(fc'·h):
+    /// u = (L − h)·ε_s(σ) + h·ε_c0'·σ/fc' + (2·Gc/fc')·(1 − σ/fc') (faixa de esmagamento, como a de fissuração de
+    /// Bažant e Oh, 1983; Feenstra, 1993). Malhas de cubos de 0,1 e 0,05 m conferem com a fórmula, e a diferença
+    /// entre elas fica no termo h·(ε_c0' − ε_s) do trecho elástico da faixa.
+    /// </summary>
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(0.05)]
+    public void Esmagamento_regularizado_na_fissura_girante(double size)
+    {
+        const double e = 30e6, fc = 30e3, ft = 3e3, gf = 0.1, gc = 15, length = 0.4, side = 0.1;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(length, side, side), (int)Math.Round(length / size), (int)Math.Round(side / size), (int)Math.Round(side / size),
+            Iso(e, 0), SolidMeshType.Hexahedra);
+        foreach (var n in model.Nodes.Where(n => n.X < 1e-9))
+        {
+            model.AddSupport(Fix(n, true, n.Y < 1e-9, n.Z < 1e-9));
+        }
+
+        var face = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToArray();
+        var lc = new LoadCase("P");
+        foreach (var n in face)
+        {
+            var wy = n.Y < 1e-9 || n.Y > side - 1e-9 ? 0.5 : 1;
+            var wz = n.Z < 1e-9 || n.Z > side - 1e-9 ? 0.5 : 1;
+            lc.Add(new NodalLoad(n, Fx: -wy * wz * size * size));
+        }
+
+        var weak = 0.8 * fc;
+        var materials = model.Solids.ToDictionary(so => so, so =>
+            SolidPlasticMaterial.RotatingSmearedCrack(so.Nodes.Max(n => n.X) <= size + 1e-9 ? weak : fc, ft, gf, gc));
+        var corner = face.First(n => n.Y < 1e-9 && n.Z < 1e-9);
+        var steps = SolidPlasticityAnalysis.Run(model, lc, materials, steps: 100, control: (corner, 0, -1.15e-3));
+
+        // Parte forte: ponto da parábola de fc com σ = fc' e descarga pela secante dele.
+        double peakWeak = 2 * weak / e, peakStrong = 2 * fc / e;
+        var strongStrain = peakStrong * (1 - Math.Sqrt(1 - weak / fc));
+        double Shortening(double sigma) =>
+            (length - size) * strongStrain * sigma / weak + size * peakWeak * sigma / weak + 2 * gc / weak * (1 - sigma / weak);
+        var peak = steps.Max(st => st.LoadFactor);
+        _out.WriteLine($"cubos de {size} m: pico {peak:F1} kPa (fc da camada fraca {weak:F0})");
+        Assert.True(peak <= weak * (1 + 1e-6) && peak > 0.99 * weak);
+        Assert.True(steps[^1].LoadFactor < 0.2 * weak, "O prisma deveria estar quase esmagado.");
+        var checkedPoints = 0;
+        var top = steps.ToList().FindIndex(st => st.LoadFactor == peak);
+        foreach (var st in steps.Skip(top + 1))
+        {
+            if (st.LoadFactor > 0.95 * weak || st.LoadFactor < 0.05 * weak)
+            {
+                continue;
+            }
+
+            var u = -st.Displacements[corner.Id].Ux;
+            _out.WriteLine($"  u = {u:E4}: σ = {st.LoadFactor:F1} (fechada {Shortening(st.LoadFactor):E4})");
+            Near(Shortening(st.LoadFactor), u, relative: 2e-3);
+            checkedPoints++;
+        }
+
+        Assert.True(checkedPoints >= 10, "O ramo descendente precisa ter pontos.");
+    }
 }

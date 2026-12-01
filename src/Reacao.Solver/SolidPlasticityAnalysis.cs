@@ -49,11 +49,32 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
     /// <summary>Fissura fixa: fração do módulo de cisalhamento que fica nos planos fissurados (0 a 1).</summary>
     public double ShearRetention { get; init; } = 0.2;
 
+    /// <summary>
+    /// Concreto com fissura distribuída girante (modelo de deformação total coaxial; Rots e Blaauwendraad, 1989;
+    /// Feenstra, 1993; Vecchio e Collins, teoria do campo de compressão modificada, ACI Journal, 1986): os eixos são
+    /// sempre os principais da deformação e, em cada um, a tensão segue a lei uniaxial da deformação equivalente,
+    /// com a história guardada por eixo (na ordem das tensões principais). Sem cortante nos eixos principais, a maior
+    /// tensão principal nunca passa de ft (sem o travamento de tensões da fissura fixa). Com
+    /// <see cref="CompressiveFractureEnergy"/>, a compressão segue a parábola até fc em ε_c0 = 2·fc/E e amolece em
+    /// linha reta, regularizada pela energia de esmagamento na faixa h.
+    /// </summary>
+    public bool RotatingCrack { get; init; }
+
+    /// <summary>
+    /// Fissura girante: energia de esmagamento Gc (força por comprimento; da ordem de 10 a 50 kN/m). Zero = compressão
+    /// elástica. A queda depois do pico, na deformação total, é σ = fc·(Δc − ε)/(Δc − ε_c0), com Δc = 2·Gc/(fc·h): a
+    /// energia além da reta secante do pico é Gc/h, e o encurtamento da faixa depois do pico não depende de h.
+    /// </summary>
+    public double CompressiveFractureEnergy { get; init; }
+
+    /// <summary>Fissura distribuída (fixa ou girante).</summary>
+    internal bool SmearedCrackModel => FixedCrack || RotatingCrack;
+
     /// <summary>Tamanho h da faixa de fissuração (raiz cúbica do volume do sólido); preenchido por elemento.</summary>
     internal double CharacteristicLength { get; init; }
 
     /// <summary>Tamanho do estado guardado em cada ponto de integração.</summary>
-    internal int StateSize => FixedCrack ? 13 : 7;
+    internal int StateSize => SmearedCrackModel ? 16 : 7;
 
     /// <summary>
     /// Concreto com fissura distribuída de direção fixa (ver <see cref="FixedCrack"/>): resistências à compressão
@@ -63,9 +84,17 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
     public static SolidPlasticMaterial SmearedCrack(double compressiveStrength, double tensileStrength, double fractureEnergy, double shearRetention = 0.2) =>
         new(compressiveStrength) { TensileStrength = tensileStrength, FractureEnergy = fractureEnergy, FixedCrack = true, ShearRetention = shearRetention };
 
+    /// <summary>
+    /// Concreto com fissura distribuída girante e esmagamento (ver <see cref="RotatingCrack"/>): resistências à
+    /// compressão e à tração (positivas), energias de fratura na tração e de esmagamento na compressão (zero =
+    /// compressão elástica).
+    /// </summary>
+    public static SolidPlasticMaterial RotatingSmearedCrack(double compressiveStrength, double tensileStrength, double fractureEnergy, double crushingEnergy = 0) =>
+        new(compressiveStrength) { TensileStrength = tensileStrength, FractureEnergy = fractureEnergy, RotatingCrack = true, CompressiveFractureEnergy = crushingEnergy };
+
     /// <summary>O material de um sólido dado (com a energia de fratura, o amolecimento depende do tamanho dele).</summary>
     internal SolidPlasticMaterial ForElement(SolidElement solid) =>
-        FixedCrack
+        SmearedCrackModel
             ? this with { CharacteristicLength = Math.Cbrt(solid.Volume) }
             : FractureEnergy > 0 && TensileStrength is { } ft
                 ? this with { HardeningModulus = -ft * ft * Math.Cbrt(solid.Volume) / (2 * FractureEnergy) }
@@ -89,6 +118,21 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
         if (YieldStress <= 0 || (TensileStrength is null && HardeningModulus < 0))
         {
             throw new ArgumentException("Tensão de escoamento positiva e módulo de encruamento não negativo.");
+        }
+
+        if (FixedCrack && RotatingCrack)
+        {
+            throw new ArgumentException("Fissura fixa ou girante, não as duas.");
+        }
+
+        if (CompressiveFractureEnergy < 0 || (CompressiveFractureEnergy > 0 && !RotatingCrack))
+        {
+            throw new ArgumentException("A energia de esmagamento vale para a fissura girante e não pode ser negativa.");
+        }
+
+        if (RotatingCrack && (TensileStrength is not > 0 || FractureEnergy <= 0))
+        {
+            throw new ArgumentException("Fissura girante: resistência à tração e energia de fratura positivas.");
         }
 
         if (FixedCrack && (TensileStrength is not > 0 || FractureEnergy <= 0 || ShearRetention < 0 || ShearRetention > 1))
@@ -147,6 +191,7 @@ public static class SolidPlasticityAnalysis
         IReadOnlyList<double>? path = null,
         (Node Node, int Component, double Target)? control = null)
     {
+        var nonsymmetric = materials.Values.Any(m => m.SmearedCrackModel);
         if (loadCase.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)) || loadCase.SolidTemperatures.Count > 0)
         {
             throw new NotSupportedException("A análise elastoplástica de sólidos não aceita recalques impostos nem temperatura nos sólidos.");
@@ -200,127 +245,213 @@ public static class SolidPlasticityAnalysis
         {
             for (var step = 1; step <= steps; step++)
             {
-                var lambda = controlRow is null ? origin + (destination - origin) * step / steps : lambdaState;
-                var controlTarget = control is { } c0 ? c0.Target * destination * step / steps : 0.0;
+                var lambda = lambdaState;
                 var parts = new (double[] Force, double[,] Tangent, SolidStress Mean, double Plastic)[elements.Count];
-                var converged = false;
                 var iterations = 0;
-                for (var iteration = 1; iteration <= maxIterations; iteration++)
+                string failure = "";
+
+                // Um passo (ou um pedaço dele): Newton até o equilíbrio; se não convergir, volta ao início do pedaço.
+                bool Attempt(double lambdaTarget, double ctlTarget)
                 {
-                    iterations = iteration;
-                    var residual = k.Multiply(q);
-                    for (var i = 0; i < n; i++)
+                    var qSaved = (double[])q.Clone();
+                    var lambdaSaved = lambda;
+                    if (controlRow is null)
                     {
-                        residual[i] = lambda * load[i] - residual[i];
+                        lambda = lambdaTarget;
                     }
 
-                    var current = q;
-                    Parallel.For(0, elements.Count, e =>
+                    var converged = false;
+                    // Amortecimento: se o resíduo deixa de cair (o Newton fica alternando entre carga e descarga em
+                    // volta de um pico ou de uma inversão), as correções passam a ser parciais.
+                    var norms = new List<double>();
+                    var damping = 1.0;
+                    try
                     {
-                        var element = elements[e];
-                        var u = element.Rows.Select(row => row.Sum(t => t.Coefficient * current[t.Q])).ToArray();
-                        parts[e] = element.Matrices.Plasticity(u, element.Law, element.Committed, element.Trial);
-                    });
-                    var largest = 0.0;
-                    for (var e = 0; e < elements.Count; e++)
-                    {
-                        var rows = elements[e].Rows;
-                        for (var i = 0; i < rows.Length; i++)
+                        for (var iteration = 1; iteration <= maxIterations; iteration++)
                         {
-                            largest = Math.Max(largest, Math.Abs(parts[e].Force[i]));
-                            foreach (var (a, ca) in rows[i])
+                            iterations = iteration;
+                            var residual = k.Multiply(q);
+                            for (var i = 0; i < n; i++)
                             {
-                                residual[a] -= ca * parts[e].Force[i];
+                                residual[i] = lambda * load[i] - residual[i];
                             }
-                        }
-                    }
 
-                    forceScale = Math.Max(forceScale, Math.Abs(lambda) * load.Max(Math.Abs));
-                    var controlError = controlRow is null ? 0.0 : Math.Abs(controlTarget - Controlled(q));
-                    if (residual.Max(Math.Abs) <= tolerance * Math.Max(forceScale, 1e-3 * largest)
-                        && controlError <= 1e-9 * Math.Max(Math.Abs(controlTarget), 1e-12) && (controlRow is null || iteration > 1))
-                    {
-                        converged = true;
-                        break;
-                    }
-
-                    var tangent = new SparseMatrix(n);
-                    for (var i = 0; i < n; i++)
-                    {
-                        foreach (var (j, value) in k.Row(i))
-                        {
-                            tangent[i, j] = value;
-                        }
-                    }
-
-                    for (var e = 0; e < elements.Count; e++)
-                    {
-                        var rows = elements[e].Rows;
-                        for (var i = 0; i < rows.Length; i++)
-                        {
-                            for (var j = 0; j < rows.Length; j++)
+                            var current = q;
+                            Parallel.For(0, elements.Count, e =>
                             {
-                                var value = parts[e].Tangent[i, j];
-                                if (value == 0)
+                                var element = elements[e];
+                                var u = element.Rows.Select(row => row.Sum(t => t.Coefficient * current[t.Q])).ToArray();
+                                parts[e] = element.Matrices.Plasticity(u, element.Law, element.Committed, element.Trial);
+                            });
+                            var largest = 0.0;
+                            for (var e = 0; e < elements.Count; e++)
+                            {
+                                var rows = elements[e].Rows;
+                                for (var i = 0; i < rows.Length; i++)
                                 {
-                                    continue;
-                                }
-
-                                foreach (var (a, ca) in rows[i])
-                                {
-                                    foreach (var (b, cb) in rows[j])
+                                    largest = Math.Max(largest, Math.Abs(parts[e].Force[i]));
+                                    foreach (var (a, ca) in rows[i])
                                     {
-                                        tangent[a, b] += value * ca * cb;
+                                        residual[a] -= ca * parts[e].Force[i];
                                     }
                                 }
                             }
+
+                            forceScale = Math.Max(forceScale, Math.Abs(lambda) * load.Max(Math.Abs));
+                            var controlError = controlRow is null ? 0.0 : Math.Abs(ctlTarget - Controlled(q));
+                            if (residual.Max(Math.Abs) <= tolerance * Math.Max(forceScale, 1e-3 * largest)
+                                && controlError <= 1e-9 * Math.Max(Math.Abs(ctlTarget), 1e-12) && (controlRow is null || iteration > 1))
+                            {
+                                converged = true;
+                                break;
+                            }
+
+                            var tangent = new SparseMatrix(n);
+                            for (var i = 0; i < n; i++)
+                            {
+                                foreach (var (j, value) in k.Row(i))
+                                {
+                                    tangent[i, j] = value;
+                                }
+                            }
+
+                            for (var e = 0; e < elements.Count; e++)
+                            {
+                                var rows = elements[e].Rows;
+                                for (var i = 0; i < rows.Length; i++)
+                                {
+                                    for (var j = 0; j < rows.Length; j++)
+                                    {
+                                        var value = parts[e].Tangent[i, j];
+                                        if (value == 0)
+                                        {
+                                            continue;
+                                        }
+
+                                        foreach (var (a, ca) in rows[i])
+                                        {
+                                            foreach (var (b, cb) in rows[j])
+                                            {
+                                                tangent[a, b] += value * ca * cb;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Com amolecimento a tangente deixa de ser positiva definida: aí vai a eliminação densa. A tangente
+                            // da fissura distribuída (por diferenças finitas, e a da girante por natureza) não é simétrica:
+                            // LU denso até 3000 incógnitas e, acima, GMRES pré-condicionado pela parte simétrica fatorada.
+                            Func<double[], double[]>? solve = null;
+                            if (!nonsymmetric)
+                            {
+                                solve = Cholesky.TryFactor(tangent, out _) is { } chol ? chol.Solve : null;
+                            }
+
+                            if (solve is null && n <= 3000)
+                            {
+                                solve = Linear.DenseLu.Factor(tangent.ToDense())?.Solve;
+                            }
+                            else if (solve is null && nonsymmetric)
+                            {
+                                var symmetricPart = new SparseMatrix(n);
+                                for (var i = 0; i < n; i++)
+                                {
+                                    foreach (var (j, value) in tangent.Row(i))
+                                    {
+                                        symmetricPart[i, j] += value / 2;
+                                        symmetricPart[j, i] += value / 2;
+                                    }
+                                }
+
+                                if (Cholesky.TryFactor(symmetricPart, out _) is { } pre)
+                                {
+                                    var full = tangent;
+                                    solve = b =>
+                                    {
+                                        var (x, ok, _) = Linear.Gmres.Solve(full.Multiply, pre.Solve, b, 1e-12);
+                                        return ok ? x : throw new InvalidOperationException("GMRES não convergiu na tangente da fissura distribuída.");
+                                    };
+                                }
+                            }
+
+                            if (solve is null)
+                            {
+                                throw new InvalidOperationException(
+                                    $"A estrutura ficou sem rigidez no fator de carga {lambda:G4}: a plastificação chegou à carga de colapso.");
+                            }
+
+                            norms.Add(residual.Max(Math.Abs));
+                            if (norms.Count > 6 && norms[^1] > 0.5 * norms[^3])
+                            {
+                                damping = Math.Max(damping / 2, 1.0 / 16);
+                            }
+
+                            var delta = solve(residual);
+                            if (controlRow is not null)
+                            {
+                                var byLoad = solve(load);
+                                var increment = (ctlTarget - Controlled(q) - Controlled(delta)) / Controlled(byLoad);
+                                lambda += damping * increment;
+                                for (var i = 0; i < n; i++)
+                                {
+                                    delta[i] += increment * byLoad[i];
+                                }
+                            }
+
+                            for (var i = 0; i < n; i++)
+                            {
+                                q[i] += damping * delta[i];
+                            }
                         }
+
+
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        failure = ex.Message;
                     }
 
-                    // Com amolecimento a tangente deixa de ser positiva definida: aí vai a eliminação densa.
-                    Func<double[], double[]>? solve = Cholesky.TryFactor(tangent, out _) is { } chol ? chol.Solve : null;
-                    if (solve is null && n <= 3000)
+                    if (!converged)
                     {
-                        solve = Linear.DenseLu.Factor(tangent.ToDense())?.Solve;
+                        failure = failure.Length > 0 ? failure : $"A análise elastoplástica de sólidos não convergiu no fator de carga {lambda:G4}. Aumente o número de passos.";
+                        qSaved.CopyTo(q, 0);
+                        lambda = lambdaSaved;
+                        return false;
                     }
 
-                    if (solve is null)
+                    foreach (var element in elements)
                     {
-                        throw new InvalidOperationException(
-                            $"A estrutura ficou sem rigidez no fator de carga {lambda:G4}: a plastificação chegou à carga de colapso.");
-                    }
-
-                    var delta = solve(residual);
-                    if (controlRow is not null)
-                    {
-                        var byLoad = solve(load);
-                        var increment = (controlTarget - Controlled(q) - Controlled(delta)) / Controlled(byLoad);
-                        lambda += increment;
-                        for (var i = 0; i < n; i++)
+                        for (var g = 0; g < element.Committed.Length; g++)
                         {
-                            delta[i] += increment * byLoad[i];
+                            element.Trial[g].CopyTo(element.Committed[g], 0);
                         }
                     }
 
-                    for (var i = 0; i < n; i++)
-                    {
-                        q[i] += delta[i];
-                    }
+                    return true;
                 }
 
-                if (!converged)
+                // Passo que não converge é refeito em duas metades, até 2⁶ partes (com descarga e recarga o Newton pode
+                // oscilar entre as duas rigidezes quando o passo é grande).
+                void Reach(double l0, double l1, double c0, double c1, int depth)
                 {
-                    throw new InvalidOperationException(
-                        $"A análise elastoplástica de sólidos não convergiu no fator de carga {lambda:G4}. Aumente o número de passos.");
+                    if (Attempt(l1, c1))
+                    {
+                        return;
+                    }
+
+                    if (depth >= 6)
+                    {
+                        throw new InvalidOperationException(failure);
+                    }
+
+                    Reach(l0, (l0 + l1) / 2, c0, (c0 + c1) / 2, depth + 1);
+                    Reach((l0 + l1) / 2, l1, (c0 + c1) / 2, c1, depth + 1);
                 }
 
-                foreach (var element in elements)
-                {
-                    for (var g = 0; g < element.Committed.Length; g++)
-                    {
-                        element.Trial[g].CopyTo(element.Committed[g], 0);
-                    }
-                }
+                var targetBefore = control is { } cb ? cb.Target * (origin + (destination - origin) * (step - 1) / steps) : 0.0;
+                var targetAfter = control is { } ca ? ca.Target * (origin + (destination - origin) * step / steps) : 0.0;
+                Reach(origin + (destination - origin) * (step - 1) / steps, origin + (destination - origin) * step / steps, targetBefore, targetAfter, 0);
 
                 // Deslocamentos e reações: parte linear mais as forças internas dos sólidos plásticos nos apoios.
                 var deformed = LinearStaticAnalysis.RunOnce(model, homogeneous, Options((double[])q.Clone()), out _);

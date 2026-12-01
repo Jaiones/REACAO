@@ -910,6 +910,11 @@ internal sealed class SolidMatrices
         var elastic = Elastic(epsilon);
         old.CopyTo(state, 0);
         var ft = law.TensileStrength!.Value;
+        if (law.RotatingCrack)
+        {
+            return RotatingCrackStress(elastic, old, state, law, e);
+        }
+
         double[] n1, n2;
         if (old[6] == 0)
         {
@@ -1003,6 +1008,86 @@ internal sealed class SolidMatrices
         return new[] { global[0, 0], global[1, 1], global[2, 2], global[0, 1], global[1, 2], global[2, 0] };
     }
 
+    /// <summary>
+    /// Fissura girante: eixos principais da tensão elástica (os da deformação, no material isótropo) a cada chamada;
+    /// em cada eixo, a lei uniaxial da deformação equivalente ε̃ = σ_elástica/E, com o maior valor de tração
+    /// (posições 7 a 9) e de compressão (10 a 12) já atingido por eixo.
+    /// </summary>
+    private static double[] RotatingCrackStress(double[,] elastic, double[] old, double[] state, SolidPlasticMaterial law, double e)
+    {
+        var ft = law.TensileStrength!.Value;
+        var fc = law.YieldStress;
+        var h = law.CharacteristicLength;
+        var et = ft / e;
+        var delta = 2 * law.FractureEnergy / (ft * h);
+        double Soft(double x) => x <= et ? e * x : delta <= et ? 0 : Math.Max(ft * (1 - x / delta) / (1 - et / delta), 0);
+        var peak = 2 * fc / e;
+        var crushing = law.CompressiveFractureEnergy > 0 ? 2 * law.CompressiveFractureEnergy / (fc * h) : 0;
+        double Crush(double x)
+        {
+            if (x <= peak)
+            {
+                var r = x / peak;
+                return fc * (2 * r - r * r);
+            }
+
+            return crushing <= peak ? 0 : Math.Max(fc * (crushing - x) / (crushing - peak), 0);
+        }
+
+        var (values, vectors) = Symmetric3(elastic);
+        var principal = new double[3];
+        for (var i = 0; i < 3; i++)
+        {
+            var equivalent = values[i] / e;
+            if (equivalent >= 0)
+            {
+                var max = old[7 + i];
+                if (equivalent >= max && equivalent > et)
+                {
+                    principal[i] = Soft(equivalent);
+                    state[7 + i] = equivalent;
+                }
+                else
+                {
+                    principal[i] = max > et ? Soft(max) / max * equivalent : e * equivalent;
+                }
+            }
+            else if (law.CompressiveFractureEnergy <= 0)
+            {
+                principal[i] = e * equivalent;
+            }
+            else
+            {
+                var x = -equivalent;
+                var max = old[10 + i];
+                if (x >= max)
+                {
+                    principal[i] = -Crush(x);
+                    state[10 + i] = x;
+                }
+                else
+                {
+                    principal[i] = -Crush(max) / max * x;
+                }
+            }
+        }
+
+        state[6] = 1;
+        var global = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var a = 0; a < 3; a++)
+            {
+                for (var b = 0; b < 3; b++)
+                {
+                    global[a, b] += principal[i] * vectors[i][a] * vectors[i][b];
+                }
+            }
+        }
+
+        return new[] { global[0, 0], global[1, 1], global[2, 2], global[0, 1], global[1, 2], global[2, 0] };
+    }
+
     /// <summary>Autovalores (decrescentes) e autovetores de uma matriz simétrica 3 × 3, pelo método de Jacobi.</summary>
     internal static (double[] Values, double[][] Vectors) Symmetric3(double[,] m)
     {
@@ -1069,7 +1154,7 @@ internal sealed class SolidMatrices
     internal static (double[] Stress, double[,] Tangent) ConstitutiveUpdate(
         double[] strain, double[] old, double[] state, SolidPlasticMaterial law, double e, double nu)
     {
-        if (law.FixedCrack)
+        if (law.SmearedCrackModel)
         {
             return FixedCrackUpdate(strain, old, state, law, e, nu);
         }

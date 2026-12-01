@@ -590,4 +590,124 @@ public class FiberTests
         _out.WriteLine($"P = 1,8·Vu: flecha {steps[^1].Displacements[2].Uz:E6} (fechada {-0.8 * vu * 2 * length / 3 / ga:E6}); reação à esquerda {steps[^1].Reactions[1].Fz:F4}");
         Near(vu, steps[^1].Reactions[1].Fz, relative: 1e-4);
     }
+
+    /// <summary>
+    /// Elemento de fibras formulado em forças no regime elástico: balanço espacial de comprimento L com cargas na ponta
+    /// nas duas direções transversais e axial. Um elemento por barra dá a solução fechada da viga de Timoshenko
+    /// (Timoshenko e Gere, Mecânica dos Sólidos, vol. 1): w = P·L³/(3·E·I) + P·L/(G·As), giro P·L²/(2·E·I) e
+    /// alongamento N·L/(E·A), com 3 a 7 pontos de Gauss–Lobatto.
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(7)]
+    public void Elemento_em_forcas_elastico_igual_a_viga_de_Timoshenko(int points)
+    {
+        const double length = 2.5, width = 0.3, height = 0.5, pz = 40, py = 15, n = 100;
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, length, 0, 0);
+        var g = Es / 2.6;
+        var area = width * height;
+        var iy = width * Math.Pow(height, 3) / 12;
+        var iz = height * Math.Pow(width, 3) / 12;
+        var m = model.AddMember(new Member(1, a, b, new Section("viga", area, iy, iz, 1e-3, 5.0 / 6 * area, 5.0 / 6 * area), new Material("aço", Es, 0, g)));
+        model.AddSupport(Support.Fixed(a));
+        var fibers = FiberSection.Rectangle(width, height, UniaxialMaterial.Elastic(Es), 200, 200);
+        var step = FiberFrameAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(b, Fx: n, Fy: py, Fz: -pz)),
+            new Dictionary<Member, FiberSection> { [m] = fibers },
+            new FiberFrameOptions { ForceBased = true, IntegrationPoints = points, Divisions = 1, Steps = 1 })[^1];
+        var d = step.Displacements[b.Id];
+        // Inércias das fibras (soma discreta) para isolar o erro da formulação do da discretização da seção.
+        var fiy = fibers.Fibers.Sum(f => f.Area * f.Z * f.Z);
+        var fiz = fibers.Fibers.Sum(f => f.Area * f.Y * f.Y);
+        var shearArea = 5.0 / 6 * area;
+        _out.WriteLine($"{points} pontos: w = {d.Uz:E8} (fechada {-(pz * Math.Pow(length, 3) / (3 * Es * fiy) + pz * length / (g * shearArea)):E8})");
+        Near(-(pz * Math.Pow(length, 3) / (3 * Es * fiy) + pz * length / (g * shearArea)), d.Uz, relative: 1e-9);
+        Near(py * Math.Pow(length, 3) / (3 * Es * fiz) + py * length / (g * shearArea), d.Uy, relative: 1e-9);
+        Near(pz * length * length / (2 * Es * fiy), d.Ry, relative: 1e-9);
+        Near(n * length / (Es * area), d.Ux, relative: 1e-9);
+        Near(-pz * length, step.Reactions[a.Id].My, relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Rótula de comprimento físico no elemento formulado em forças (Scott e Fenves, J. Struct. Eng., 2006; Coleman e
+    /// Spacone, J. Struct. Eng., 2001): balanço de concreto simples com carga na ponta, fibras só na rótula do engaste
+    /// (amolecimento regularizado por lp) e interior elástico. A integração de Radau é exata para a parte elástica, e
+    /// o deslocamento da ponta é δ = M·L²/(3·E·I) + lp·L·(κ − M/(E·I)), com M(κ) da seção da rótula seguida em
+    /// curvatura com N = 0 (solução da rótula). A curva toda, inclusive o ramo descendente, depende só de lp, que é
+    /// dado físico, e não de divisões nem de pesos numéricos.
+    /// </summary>
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(0.2)]
+    public void Rotula_de_comprimento_fisico_no_elemento_em_forcas(double lp)
+    {
+        const double length = 2, width = 0.2, height = 0.4, fc = 30e3, ft = 3e3, gf = 0.3, target = 2.5e-3;
+        var e = 2 * fc / 0.002;
+        var concrete = UniaxialMaterial.ConcreteWithFractureEnergy(fc, ft, gf);
+        var section = FiberSection.Rectangle(width, height, concrete, 80);
+        var inertia = section.Fibers.Sum(f => f.Area * f.Z * f.Z);
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, length, 0);
+        var m = model.AddMember(new Member(1, a, b, Section.Plane("viga", width * height, inertia), new Material("concreto", e, 0, 12.5e6)));
+        model.AddSupport(Support.Fixed(a));
+        var steps = FiberFrameAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(b, Fz: -1)),
+            new Dictionary<Member, FiberSection> { [m] = section },
+            new FiberFrameOptions { ForceBased = true, HingeLength = lp, Divisions = 1, Steps = 100, ControlNode = b, ControlComponent = 2, TargetDisplacement = -target });
+
+        // Seção da rótula com o amolecimento regularizado por lp: ε_tu = 2·Gf/(ft·lp) (Bažant e Oh, 1983). Curva de
+        // referência pela curvatura da rótula, crescente no balanço com deslocamento crescente, seguindo a história
+        // de cada fibra (a linha neutra sobe e fibras fissuradas descarregam): em cada κ, ε0 com N = 0 por Newton.
+        var hinge = FiberSection.Rectangle(width, height, UniaxialMaterial.Concrete(fc, tensileStrength: ft, tensileUltimateStrain: 2 * gf / (ft * lp)), 80);
+        var committed = new FiberState[hinge.Fibers.Count];
+        var trial = new FiberState[hinge.Fibers.Count];
+        var axial = 0.0;
+        var curve = new List<(double Delta, double Force)> { (0, 0) };
+        for (var i = 1; i <= 6000; i++)
+        {
+            var kappa = 3e-2 * i / 6000;
+            for (var it = 0; it < 100; it++)
+            {
+                var (f, d) = hinge.Evaluate(axial, kappa, 0, committed, trial);
+                if (Math.Abs(f[0]) < 1e-12 * e * width * height * 1e-4)
+                {
+                    break;
+                }
+
+                axial -= f[0] / d[0, 0];
+            }
+
+            var moment = hinge.Evaluate(axial, kappa, 0, committed, trial).Forces[1];
+            trial.CopyTo(committed, 0);
+            var delta = moment * length * length / (3 * e * inertia) + lp * length * (kappa - moment / (e * inertia));
+            Assert.True(delta > curve[^1].Delta, "A referência voltou (snap-back); escolha outros dados.");
+            curve.Add((delta, moment / length));
+            if (delta > 1.1 * target)
+            {
+                break;
+            }
+        }
+
+        double Reference(double delta)
+        {
+            var j = curve.FindIndex(c => c.Delta >= delta);
+            var (d0, f0) = curve[j - 1];
+            var (d1, f1) = curve[j];
+            return f0 + (f1 - f0) * (delta - d0) / (d1 - d0);
+        }
+
+        var peakReference = curve.Max(c => c.Force);
+        foreach (var step in steps)
+        {
+            Near(Reference(-step.Displacements[b.Id].Uz), step.LoadFactor, absolute: 1e-3 * peakReference);
+        }
+
+        var checkedPoints = steps.Count;
+        var peak = steps.Max(s => s.LoadFactor);
+        _out.WriteLine($"lp = {lp}: pico {peak:F3} kN, força final {steps[^1].LoadFactor:F3} kN, {checkedPoints} pontos conferidos");
+        Assert.True(checkedPoints > 50);
+        Assert.True(steps[^1].LoadFactor < 0.6 * peak, "O balanço deveria estar no ramo descendente.");
+    }
 }
