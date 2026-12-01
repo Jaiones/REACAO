@@ -171,7 +171,8 @@ public class LayeredShellTests
     }
 
     /// <summary>Faixa de cascas ao longo de X (uma fileira de quadriláteros ou de pares de triângulos).</summary>
-    private static (Node[,] Nodes, List<ShellElement> Shells) Strip(StructuralModel model, double length, double width, int n, double t, Material mat, bool triangles)
+    private static (Node[,] Nodes, List<ShellElement> Shells) Strip(
+        StructuralModel model, double length, double width, int n, double t, Material mat, bool triangles, Vector3? direction = null)
     {
         var nodes = new Node[n + 1, 2];
         for (var i = 0; i <= n; i++)
@@ -187,12 +188,12 @@ public class LayeredShellTests
         {
             if (triangles)
             {
-                shells.Add(model.AddShell(new ShellElement(2 * i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], t, mat)));
-                shells.Add(model.AddShell(new ShellElement(2 * i + 2, nodes[i, 0], nodes[i + 1, 1], nodes[i, 1], t, mat)));
+                shells.Add(model.AddShell(new ShellElement(2 * i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], t, mat) { MaterialDirection = direction }));
+                shells.Add(model.AddShell(new ShellElement(2 * i + 2, nodes[i, 0], nodes[i + 1, 1], nodes[i, 1], t, mat) { MaterialDirection = direction }));
             }
             else
             {
-                shells.Add(model.AddShell(new ShellElement(i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], nodes[i, 1], t, mat)));
+                shells.Add(model.AddShell(new ShellElement(i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], nodes[i, 1], t, mat) { MaterialDirection = direction }));
             }
         }
 
@@ -507,5 +508,44 @@ public class LayeredShellTests
 
         _out.WriteLine($"{n} elementos: tensão no fim {steps[^1].LoadFactor / area:F2} (fórmula {Stress(target):F2}); pico {steps.Max(s => s.LoadFactor) / area:F1}");
         Assert.True(Stress(target) > 0.1 * ft && Stress(target) < 0.6 * ft);
+    }
+
+    /// <summary>
+    /// Laje de concreto armado toda fissurada, em triângulos e em quadriláteros: chapa tracionada nas duas direções
+    /// com concreto sem resistência à tração e armadura nas duas direções. Depois de fissurar, só o aço trabalha:
+    /// a deformação em cada direção é N/(as·Es) (Leonhardt e Mönnig, Construções de Concreto, vol. 1, estádio II,
+    /// citado de memória). Nos triângulos o eixo x local muda de elemento para elemento: a armadura segue a direção
+    /// global dada na casca (<c>MaterialDirection</c>).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Laje_toda_fissurada_em_triangulos_e_quadrilateros(bool triangles)
+    {
+        const double ec = 25e6, es = 210e6, t = 0.12, steel = 6e-4, side = 1.0, nx = 30, ny = 20;
+        var model = new StructuralModel();
+        var (nodes, shells) = Strip(model, side, side, 4, t, Iso(ec, 0), triangles, new Vector3(1, 0, 0));
+        foreach (var node in model.Nodes)
+        {
+            model.AddSupport(Fix(node, node.X == 0, node.Y == 0, true, true, true, true));
+        }
+
+        model.AddEqualConstraint("ponta x", new[] { true, false, false, false, false, false }, nodes[4, 0], nodes[4, 1]);
+        model.AddEqualConstraint("borda y", new[] { false, true, false, false, false, false }, Enumerable.Range(0, 5).Select(i => nodes[i, 1]).ToArray());
+        var lc = new LoadCase("N").Add(new NodalLoad(nodes[4, 0], Fx: nx * side / 2)).Add(new NodalLoad(nodes[4, 1], Fx: nx * side / 2));
+        foreach (var i in Enumerable.Range(0, 5))
+        {
+            lc.Add(new NodalLoad(nodes[i, 1], Fy: ny * side / 4 * (i == 0 || i == 4 ? 0.5 : 1)));
+        }
+
+        var section = LayeredSection.Uniform(t, LayerMaterial.Concrete(UniaxialMaterial.NoTension(ec)), 4)
+            .With(new ShellLayer(0, steel, LayerMaterial.Reinforcement(UniaxialMaterial.Elastic(es))),
+                  new ShellLayer(0, steel, LayerMaterial.Reinforcement(UniaxialMaterial.Elastic(es), Math.PI / 2)));
+        var last = LayeredShellAnalysis.Run(model, lc, shells.ToDictionary(sh => sh, _ => section), new LayeredShellOptions { Steps = 2 })[^1];
+        var ex = last.Displacements[nodes[4, 0].Id].Ux / side;
+        var ey = last.Displacements[nodes[0, 1].Id].Uy / side;
+        _out.WriteLine($"{(triangles ? "triângulos" : "quadriláteros")}: εx = {ex:E5} ({nx / (steel * es):E5}); εy = {ey:E5} ({ny / (steel * es):E5})");
+        Near(nx / (steel * es), ex, relative: 1e-6);
+        Near(ny / (steel * es), ey, relative: 1e-6);
     }
 }

@@ -359,6 +359,8 @@ public class NonlinearLinkTests
                 new FrictionPendulumIsolator(a, null, radius, mu, 1e6, 1e9) { PressureExponent = exponent, ReferenceNormal = weight / 2 },
                 new FrictionPendulumIsolator(b, null, radius, mu, 1e6, 1e9) { PressureExponent = exponent, ReferenceNormal = weight / 2 },
             })[^1];
+        _out.WriteLine($"atrito com a pressão: {pressure.Iterations} iterações no último passo");
+        Assert.True(pressure.Iterations <= 4);
         Near(slidePressure, pressure.Isolators[0].Dx, relative: 1e-3);
         Near(na * (slidePressure / radius + mua), pressure.Isolators[0].Fx, relative: 1e-3);
         Near(nb * (slidePressure / radius + mub), pressure.Isolators[1].Fx, relative: 1e-3);
@@ -550,7 +552,9 @@ public class NonlinearLinkTests
 
         var u = history.Displacement(p2, 0);
         // Com atrito constante igual ao rápido ou ao lento o deslocamento seria bem diferente.
-        _out.WriteLine($"u(0,5 s) = {u[^1]:F5} (Runge-Kutta {x:F5})");
+        _out.WriteLine($"u(0,5 s) = {u[^1]:F5} (Runge-Kutta {x:F5}); {history.Iterations} iterações em {history.Times.Count - 1} instantes");
         Near(x, u[^1], relative: 5e-3);
+        // Com a derivada dμ/dv na tangente o Newton gasta menos iterações (eram 1888 sem ela).
+        Assert.True(history.Iterations <= 1810);
     }
 }

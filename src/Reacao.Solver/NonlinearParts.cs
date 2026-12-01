@@ -277,7 +277,18 @@ internal sealed class LayeredPart : ElementPart
             // Tamanho do elemento para a regularização do amolecimento: lado do quadrado de mesma área (no
             // triângulo, do par de triângulos que forma o quadrado).
             var size = Math.Sqrt((shell.IsTriangle ? 2 : 1) * shell.Area);
-            _section = section with { Layers = section.Layers.Select(l => l with { Material = l.Material.ForLength(size) }).ToList() };
+            // Armaduras com direção global: ângulo da direção do material projetada no plano do elemento.
+            var turn = 0.0;
+            if (shell.MaterialDirection is { } direction)
+            {
+                var (ax, ay, _, _) = shell.LocalAxes();
+                turn = Math.Atan2(Vector3.Dot(direction, ay), Vector3.Dot(direction, ax));
+            }
+
+            _section = section with
+            {
+                Layers = section.Layers.Select(l => l with { Material = l.Material.ForLength(size).Rotated(turn) }).ToList(),
+            };
             section = _section;
             if (shell.Orthotropy is not null || shell.BendingThickness is not null || (shell.Modifiers ?? new ShellModifiers()) != new ShellModifiers())
             {

@@ -156,7 +156,6 @@ public static class LargeDisplacementAnalysis
             problem.ExactTangent = iteration > 12;
             problem.Assemble(out var k, out inner);
             var residual = problem.Residual(lambda, inner, out var norm, out var scale);
-            if (Environment.GetEnvironmentVariable("REACAO_DEBUG") == "1") System.IO.File.AppendAllText("/tmp/work/dbg2.txt", $"it {iteration} norma {norm:E3} escala {scale:E3} piso {1e-12 * problem.Roundoff:E3}\n");
 
             // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
             if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))

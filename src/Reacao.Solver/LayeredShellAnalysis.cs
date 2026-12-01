@@ -18,6 +18,9 @@ public abstract record LayerMaterial
     /// <summary>O material ajustado a um elemento de tamanho <paramref name="size"/> (regularização do amolecimento).</summary>
     internal virtual LayerMaterial ForLength(double size) => this;
 
+    /// <summary>O material com as direções giradas de <paramref name="angle"/> em torno do z local (armaduras).</summary>
+    internal virtual LayerMaterial Rotated(double angle) => this;
+
     /// <summary>Tensões do material virgem.</summary>
     internal double[] Stress(double[] strain) => Update(strain, new double[StateSize], new double[StateSize]).Stress;
 
@@ -41,8 +44,10 @@ public abstract record LayerMaterial
     public static LayerMaterial Concrete(UniaxialMaterial law) => new PrincipalLayer(law);
 
     /// <summary>
-    /// Armadura distribuída numa direção (ângulo em radianos a partir do eixo x local): a espessura da camada é a
-    /// área de aço por unidade de largura.
+    /// Armadura distribuída numa direção (ângulo em radianos a partir do eixo x local, ou a partir da direção
+    /// <see cref="ShellElement.MaterialDirection"/> projetada no plano do elemento, quando a casca a tem): a espessura
+    /// da camada é a área de aço por unidade de largura. Com malha de triângulos, o eixo x local muda de elemento
+    /// para elemento; informe a direção do material na casca para a armadura seguir uma direção global.
     /// </summary>
     public static LayerMaterial Reinforcement(UniaxialMaterial law, double angle = 0) => new BarLayer(law, angle);
 
@@ -170,6 +175,8 @@ public abstract record LayerMaterial
     {
         internal override int StateSize => 6;
 
+        private double? _initial;
+
         internal override LayerMaterial ForLength(double size) => new PrincipalLayer(Law.ForLength(size));
 
         internal override (double[], double[,]) Update(double[] e, double[] committed, double[] trial)
@@ -188,6 +195,7 @@ public abstract record LayerMaterial
             // As direções principais giram com a deformação: G = (σ1 − σ2)/(2·(ε1 − ε2)) mantém tensão e deformação
             // coaxiais.
             var shear = radius > 1e-14 ? (s1 - s2) / (4 * radius) : (t1 + t2) / 4;
+            _initial ??= Law.Evaluate(0, default).Tangent;
             var d = Outer(t1, m1, m1);
             var d2 = Outer(t2, m2, m2);
             var d3 = Outer(shear, m12, m12);
@@ -199,14 +207,34 @@ public abstract record LayerMaterial
                 }
             }
 
-            return (new[] { s1 * c * c + s2 * s * s, s1 * s * s + s2 * c * c, (s1 - s2) * s * c }, d);
+            var stress = new[] { s1 * c * c + s2 * s * s, s1 * s * s + s2 * c * c, (s1 - s2) * s * c };
+            // Fissurado nas duas direções, o termo de giro das direções principais se anula e o cisalhamento no plano
+            // fica sem rigidez: a tangente recebe 1% do módulo de cisalhamento do concreto íntegro, nas direções
+            // principais (não muda as tensões nem o equilíbrio convergido; só evita a matriz singular).
+            if (shear < ShearFloor * _initial.Value / 2)
+            {
+                var extra = Outer(ShearFloor * _initial.Value / 2 - shear, m12, m12);
+                for (var i = 0; i < 3; i++)
+                {
+                    for (var j = 0; j < 3; j++)
+                    {
+                        d[i, j] += extra[i, j];
+                    }
+                }
+            }
+
+            return (stress, d);
         }
+
+        private const double ShearFloor = 0.01;
     }
 
     /// <summary>Estado: o da lei uniaxial da barra.</summary>
     private sealed record BarLayer(UniaxialMaterial Law, double Angle) : LayerMaterial
     {
         internal override int StateSize => 3;
+
+        internal override LayerMaterial Rotated(double angle) => this with { Angle = Angle + angle };
 
         internal override (double[], double[,]) Update(double[] e, double[] committed, double[] trial)
         {

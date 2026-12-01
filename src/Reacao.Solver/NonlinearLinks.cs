@@ -302,6 +302,9 @@ public sealed class NonlinearHistory
     /// <summary>Estado de cada isolador de pêndulo com atrito em cada instante [isolador][instante].</summary>
     public IReadOnlyList<IsolatorState[]> IsolatorStates { get; init; } = Array.Empty<IsolatorState[]>();
 
+    /// <summary>Total de iterações de equilíbrio em todos os instantes.</summary>
+    public int Iterations { get; init; }
+
     /// <summary>Histórico de um deslocamento de nó: componente 0 a 5 = Ux, Uy, Uz, Rx, Ry, Rz (relativo ao terreno).</summary>
     public double[] Displacement(Node node, int component)
     {
@@ -465,9 +468,13 @@ public static class NonlinearLinkAnalysis
         /// <summary>Rigidezes tangentes atuais, para saber se a matriz fatorada ainda serve.</summary>
         public double[] Signature { get; private set; } = Array.Empty<double>();
 
+        /// <summary>A tangente dos isoladores tem termos não simétricos (resolução por LU).</summary>
+        public bool Nonsymmetric { get; private set; }
+
         /// <summary>Avalia tudo para as incógnitas q (e velocidades, quando houver); a parcela viscosa entra na tangente multiplicada por <paramref name="viscousFactor"/>.</summary>
         public void Evaluate(double[] q, double[]? rate, double viscousFactor)
         {
+            Nonsymmetric = false;
             var states = new (double D, double F)[_links.Count];
             var isolators = new IsolatorState[_isolators.Count];
             var max = 0.0;
@@ -487,20 +494,35 @@ public static class NonlinearLinkAnalysis
                 var isolator = _isolators[i];
                 var d = _isolatorRows[i].Select(row => Deformation(row, q)).ToArray();
                 var friction = isolator.Friction;
+                double speed = 0, frictionRate = 0;
+                double[] velocity = { 0, 0 };
                 if (isolator.SlowFriction is { } slow)
                 {
-                    // Atrito pela velocidade de deslizamento (a variação com a velocidade não entra na tangente).
-                    var speed = rate is null
-                        ? 0.0
-                        : Math.Sqrt(Math.Pow(Deformation(_isolatorRows[i][0], rate), 2) + Math.Pow(Deformation(_isolatorRows[i][1], rate), 2));
-                    friction -= (friction - slow) * Math.Exp(-isolator.RateParameter * speed);
+                    // Atrito pela velocidade de deslizamento, com a derivada dμ/dv para a tangente.
+                    if (rate is not null)
+                    {
+                        velocity = new[] { Deformation(_isolatorRows[i][0], rate), Deformation(_isolatorRows[i][1], rate) };
+                        speed = Math.Sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1]);
+                    }
+
+                    var decay = Math.Exp(-isolator.RateParameter * speed);
+                    frictionRate = (friction - slow) * isolator.RateParameter * decay;
+                    friction -= (friction - slow) * decay;
                 }
 
                 var normal = Math.Max(0, -isolator.VerticalStiffness * d[2]);
+                var pressureFactor = 1.0;
                 if (isolator.PressureExponent != 0 && isolator.ReferenceNormal > 0 && normal > 0)
                 {
-                    friction *= Math.Pow(normal / isolator.ReferenceNormal, -isolator.PressureExponent);
+                    pressureFactor = Math.Pow(normal / isolator.ReferenceNormal, -isolator.PressureExponent);
+                    friction *= pressureFactor;
+                    frictionRate *= pressureFactor;
                 }
+
+                // Variação da força normal com o deslocamento vertical (contato) e do limite μ·N com a normal:
+                // d(μ·N)/dN = μ·(1 − n), com μ ∝ N^(−n).
+                var normalRate = d[2] <= 0 && normal > 0 ? -isolator.VerticalStiffness : 0.0;
+                var limitRate = friction * (1 - (pressureFactor != 1.0 ? isolator.PressureExponent : 0));
 
                 var k = _isolatorTangent[i];
                 Array.Clear(k);
@@ -516,6 +538,8 @@ public static class NonlinearLinkAnalysis
                 {
                     (f[0], f[1]) = (restoring * d[0] + tx, restoring * d[1] + ty);
                     k[0, 0] = k[1, 1] = restoring + isolator.Stiffness;
+                    k[0, 2] = d[0] / isolator.Radius * normalRate;
+                    k[1, 2] = d[1] / isolator.Radius * normalRate;
                     _slip[i].CopyTo(_trialSlip[i], 0);
                 }
                 else
@@ -526,9 +550,24 @@ public static class NonlinearLinkAnalysis
                     k[0, 0] = restoring + ratio * (1 - nx * nx);
                     k[1, 1] = restoring + ratio * (1 - ny * ny);
                     k[0, 1] = k[1, 0] = -ratio * nx * ny;
+                    // Termos não simétricos: a força horizontal muda com o deslocamento vertical (normal) e com a
+                    // velocidade (μ(v)); a vertical não depende dos horizontais.
+                    k[0, 2] = (d[0] / isolator.Radius + limitRate * nx) * normalRate;
+                    k[1, 2] = (d[1] / isolator.Radius + limitRate * ny) * normalRate;
+                    if (speed > 0 && frictionRate != 0)
+                    {
+                        var dLimit = normal * frictionRate * viscousFactor / speed;
+                        k[0, 0] += nx * dLimit * velocity[0];
+                        k[0, 1] += nx * dLimit * velocity[1];
+                        k[1, 0] += ny * dLimit * velocity[0];
+                        k[1, 1] += ny * dLimit * velocity[1];
+                    }
+
                     _trialSlip[i][0] = d[0] - limit * nx / isolator.Stiffness;
                     _trialSlip[i][1] = d[1] - limit * ny / isolator.Stiffness;
                 }
+
+                Nonsymmetric |= k[0, 2] != 0 || k[1, 2] != 0 || k[0, 1] != k[1, 0];
 
                 isolators[i] = new IsolatorState(d[0], d[1], f[0], f[1], normal);
                 max = Math.Max(max, Math.Max(normal, Math.Sqrt(f[0] * f[0] + f[1] * f[1])));
@@ -639,6 +678,58 @@ public static class NonlinearLinkAnalysis
         }
     }
 
+    /// <summary>
+    /// Resolve com a tangente completa: Cholesky quando ela é simétrica; LU denso quando não é (até 2000 incógnitas;
+    /// acima disso, a parte simétrica, que custa iterações e não muda o resultado). Nulo = matriz singular.
+    /// </summary>
+    private static Func<double[], double[]>? Factor(SparseMatrix tangent, int n, bool nonsymmetric, double tolerance = 1e-12)
+    {
+        if (!nonsymmetric)
+        {
+            var chol = Cholesky.TryFactor(tangent, out _, tolerance);
+            return chol is null ? null : chol.Solve;
+        }
+
+        if (n <= 2000)
+        {
+            var dense = tangent.ToDense();
+            return rhs =>
+            {
+                var solution = DenseLu.Solve(dense, rhs);
+                if (solution.Any(x => !double.IsFinite(x)))
+                {
+                    throw new InvalidOperationException("Matriz singular.");
+                }
+
+                // Dois passos de refinamento iterativo: com partes muito rígidas o LU perde dígitos.
+                for (var pass = 0; pass < 2; pass++)
+                {
+                    var product = tangent.Multiply(solution);
+                    var correction = DenseLu.Solve(dense, rhs.Select((b, i) => b - product[i]).ToArray());
+                    for (var i = 0; i < n; i++)
+                    {
+                        solution[i] += correction[i];
+                    }
+                }
+
+                return solution;
+            };
+        }
+
+        var symmetric = new SparseMatrix(n);
+        for (var i = 0; i < n; i++)
+        {
+            foreach (var (j, value) in tangent.Row(i))
+            {
+                symmetric[i, j] += 0.5 * value;
+                symmetric[j, i] += 0.5 * value;
+            }
+        }
+
+        var factor = Cholesky.TryFactor(symmetric, out _, tolerance);
+        return factor is null ? null : factor.Solve;
+    }
+
     private static SparseMatrix Copy(SparseMatrix source, int n)
     {
         var copy = new SparseMatrix(n);
@@ -680,13 +771,21 @@ public static class NonlinearLinkAnalysis
 
             var tangent = Copy(k, n);
             set.AddTangent(tangent);
-            var chol = Cholesky.TryFactor(tangent, out _);
-            if (chol is null)
+            var solve = Factor(tangent, n, set.Nonsymmetric);
+            if (solve is null)
             {
                 return -1;
             }
 
-            var delta = chol.Solve(residual);
+            double[] delta;
+            try
+            {
+                delta = solve(residual);
+            }
+            catch (InvalidOperationException)
+            {
+                return -1;
+            }
             for (var i = 0; i < n; i++)
             {
                 q[i] += delta[i];
@@ -828,6 +927,7 @@ public static class NonlinearLinkAnalysis
         var dt = options.TimeStep;
         var steps = (int)Math.Round(options.Duration / dt);
         var times = Enumerable.Range(0, steps + 1).Select(i => i * dt).ToArray();
+        var totalIterations = 0;
         var set = new LinkSet(snapshot, links, isolators);
         var groundForce = m.Multiply(snapshot.Influence((int)options.GroundDirection));
         var load = options.Load is null ? null : snapshot.ReducedLoad;
@@ -932,7 +1032,7 @@ public static class NonlinearLinkAnalysis
         Record(0);
 
         // A fatoração da matriz efetiva só é refeita quando a rigidez tangente de alguma ligação muda.
-        Cholesky? effective = null;
+        Func<double[], double[]>? effective = null;
         double[]? factored = null;
         var forceScale = 0.0;
         for (var step = 1; step <= steps; step++)
@@ -961,6 +1061,7 @@ public static class NonlinearLinkAnalysis
                     residual[i] = p[i] - inertia[i] - elastic[i];
                 }
 
+                totalIterations++;
                 set.Evaluate(next, vNext, 2 / dt);
                 set.SubtractForces(residual);
                 var norm = residual.Max(Math.Abs);
@@ -975,12 +1076,12 @@ public static class NonlinearLinkAnalysis
                 {
                     var tangent = Copy(linear, n);
                     set.AddTangent(tangent);
-                    effective = Cholesky.TryFactor(tangent, out _, 1e-24)
+                    effective = Factor(tangent, n, set.Nonsymmetric, 1e-24)
                         ?? throw new InvalidOperationException($"A matriz efetiva não é positiva definida no instante {times[step]:G5}.");
                     factored = set.Signature;
                 }
 
-                var delta = effective.Solve(residual);
+                var delta = effective(residual);
                 for (var i = 0; i < n; i++)
                 {
                     next[i] += delta[i];
@@ -1005,6 +1106,6 @@ public static class NonlinearLinkAnalysis
             Record(step);
         }
 
-        return new NonlinearHistory(times, snapshot, history, deformations, forces) { IsolatorStates = isolatorHistory };
+        return new NonlinearHistory(times, snapshot, history, deformations, forces) { IsolatorStates = isolatorHistory, Iterations = totalIterations };
     }
 }
