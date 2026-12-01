@@ -80,10 +80,14 @@ public abstract record UniaxialMaterial
             var trial = Modulus * (strain - committed.A);
             var relative = trial - committed.B;
             var excess = Math.Abs(relative) - YieldStress;
-            if (excess <= 0)
+            if (excess < -1e-12 * YieldStress)
             {
                 return (trial, Modulus, committed);
             }
+
+            // Fibra parada sobre o escoamento (incremento nulo): vale a rigidez de carga, que é a continuação mais
+            // provável; se ela descarregar, a iteração seguinte volta ao módulo elástico.
+            excess = Math.Max(excess, 0);
 
             var hardening = Ratio > 0 ? Ratio * Modulus / (1 - Ratio) : 0.0;
             var slip = excess / (Modulus + hardening) * Math.Sign(relative);

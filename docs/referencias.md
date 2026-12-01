@@ -154,6 +154,9 @@ Citadas de memória (falta conferir no exemplar ou no artigo):
 - HILL, R. *The Mathematical Theory of Plasticity*. Oxford, 1950, cap. 2 (citado de memória).
 - PRZEMIENIECKI, J. S. *Theory of Matrix Structural Analysis*. McGraw-Hill, 1968: viga com deformação por cortante e rigidez geométrica (citado de memória).
 - HIBBELER, R. C. *Resistência dos Materiais*, 7ª ed., seção 6.10: flexão inelástica (seção citada de memória; conferir no exemplar).
+- CHEN, W. F. *Plasticity in Reinforced Concrete*. McGraw-Hill, 1982, cap. 6: critério de Drucker–Prager ajustado às resistências uniaxiais (citado de memória; conferir no exemplar).
+- DE SOUZA NETO, E. A.; PERIĆ, D.; OWEN, D. R. J. *Computational Methods for Plasticity*. Wiley, 2008, cap. 8: retorno ao cone e ao vértice no Drucker–Prager (citado de memória).
+- NEAL, B. G. *The Plastic Methods of Structural Analysis*. Chapman and Hall, cap. 5: efeito do esforço normal no momento plástico (citado de memória).
 
 ## Softwares de referência
 

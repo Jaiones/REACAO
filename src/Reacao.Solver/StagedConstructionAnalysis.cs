@@ -10,6 +10,20 @@ public sealed record ConstructionStage(string Name)
 {
     public IReadOnlyList<Member> Add { get; init; } = Array.Empty<Member>();
     public IReadOnlyList<Member> Remove { get; init; } = Array.Empty<Member>();
+    /// <summary>Cascas que entram nesta etapa (só na análise em etapas com grandes deslocamentos).</summary>
+    public IReadOnlyList<ShellElement> AddShells { get; init; } = Array.Empty<ShellElement>();
+
+    /// <summary>Cascas que saem nesta etapa (só na análise em etapas com grandes deslocamentos).</summary>
+    public IReadOnlyList<ShellElement> RemoveShells { get; init; } = Array.Empty<ShellElement>();
+
+    /// <summary>Sólidos que entram nesta etapa (só na análise em etapas com grandes deslocamentos).</summary>
+    public IReadOnlyList<SolidElement> AddSolids { get; init; } = Array.Empty<SolidElement>();
+
+    /// <summary>Sólidos que saem nesta etapa (só na análise em etapas com grandes deslocamentos).</summary>
+    public IReadOnlyList<SolidElement> RemoveSolids { get; init; } = Array.Empty<SolidElement>();
+
+    internal bool StagesSurfaces => AddShells.Count + RemoveShells.Count + AddSolids.Count + RemoveSolids.Count > 0;
+
     public LoadCase? Loads { get; init; }
 
     /// <summary>Instante da etapa (na mesma escala de tempo das funções de fluência), para a análise com fluência.</summary>
@@ -142,6 +156,12 @@ public static class StagedConstructionAnalysis
     /// <summary>Devolve o estado acumulado ao fim de cada etapa.</summary>
     public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<ConstructionStage> stages)
     {
+        if (stages.Any(st => st.StagesSurfaces))
+        {
+            throw new NotSupportedException(
+                "Na construção em etapas linear as cascas e os sólidos estão na estrutura desde o início; para fazê-los entrar e sair por etapa use LargeDisplacementAnalysis.RunStaged.");
+        }
+
         var inactive = model.Members.Select(m => m.Id).ToHashSet();
         var parts = new List<(AnalysisResult, double, IReadOnlySet<int>)>();
         var results = new List<CombinedResult>();
@@ -214,6 +234,12 @@ public static class StagedConstructionAnalysis
         if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both }))
         {
             throw new NotSupportedException("A construção em etapas com fluência não aceita barras de um só sentido nem base que descola.");
+        }
+
+        if (stages.Any(st => st.StagesSurfaces))
+        {
+            throw new NotSupportedException(
+                "Na construção em etapas linear as cascas e os sólidos estão na estrutura desde o início; para fazê-los entrar e sair por etapa use LargeDisplacementAnalysis.RunStaged.");
         }
 
         if (intervals < 1 || stages.Count == 0 || finalTime < stages[^1].Time

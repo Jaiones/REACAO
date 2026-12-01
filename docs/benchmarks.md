@@ -497,6 +497,22 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | SAP2000 1-027 com cargas divididas por mil, em grandes deslocamentos | Manual de verificação do SAP2000, Exemplo 1-027 | Igual à análise linear em etapas, 10⁻⁴ |
 | Viga que entra num pilar já fletido (giro de 0,59 rad), plano e espaço | Consistência: entrada sem esforço; saída devolve o pilar isolado com a carga total | 10⁻⁸ e 10⁻⁶ |
 
+## Fibras e plasticidade com grandes deslocamentos; etapas completas; Drucker–Prager (ADR 0012, decisões 36 a 40)
+
+| Caso | Fonte | Conferido |
+|---|---|---|
+| Fibras com deslocamentos pequenos, seção assimétrica escoada, plano e espaço (flexão oblíqua), carga nos dois sentidos | Análise de fibras de pequenos deslocamentos, mesma malha | Flechas a menos de 0,2% |
+| Flexão pura elastoplástica com grandes rotações (giro de 0,91 rad) e descarga, em etapas, plano e espaço | Hibbeler, Resistência dos Materiais, 7ª ed., seção 6.10 (κ = κy/√(3 − 2M/My)); arco de círculo; descarga elástica | Giro a 2·10⁻⁴; posição da ponta a 10⁻³; giro residual 0,23786 contra 0,23787 |
+| Pilar elastoplástico com compressão e força lateral além da carga máxima (comprimento de arco) | Equilíbrio na posição deformada com a rótula da base, M = Mp·(1 − n²) | Ramo descendente a menos de 3%; 38 passos |
+| Dois blocos de sólidos em série, o segundo entrando na forma deformada e o primeiro saindo (três elementos) | Bathe (1996), cap. 6: N(λ) = A0·λ·E·(λ² − 1)/2; estática | Deslocamentos, reações e tensões das quatro etapas, 10⁻⁷ |
+| Duas chapas de cascas em série, a segunda entrando deslocada e a primeira saindo | Estática (k = E·t·b/L) | Deslocamentos e reações, 10⁻⁷ |
+| Alongamento imposto, temperatura e recalque em etapas sucessivas | Solução fechada dos dois tirantes | 10⁻⁸ |
+| Pressão seguidora aplicada numa etapa | Análise por passos de carga | Mesma posição da ponta, 10⁻⁶ |
+| Drucker–Prager: resistências uniaxiais | Definição do critério | 99% de ft e de fc elástico; 101% sem equilíbrio |
+| Drucker–Prager: tração com as laterais impedidas, ψ = 1 e ψ = 0,8 (três elementos) | Solução fechada do estado axissimétrico (Chen, 1982; de Souza Neto, Perić e Owen, 2008) | Deformação e tensão lateral, 10⁻⁶ |
+| Barra de sólidos tracionada com encruamento e alongamento de 5%, em grandes deslocamentos | Bathe (1996), cap. 6: P = A0·λ·S, com S e E elastoplásticos | Alongamento, contração lateral e tensão de Cauchy, 10⁻⁶ |
+| Flexão elastoplástica de sólidos pela análise de grandes deslocamentos | Análise elastoplástica de pequenos deslocamentos | 1,1261·10⁻² contra 1,1280·10⁻² |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |

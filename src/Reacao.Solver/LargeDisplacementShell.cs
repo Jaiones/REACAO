@@ -67,6 +67,32 @@ internal sealed class LargeDisplacementShell
 
     public ShellElement Shell { get; }
 
+    /// <summary>Índices dos nós do elemento na malha da análise.</summary>
+    public IReadOnlyList<int> NodeIndices => _nodes;
+
+    /// <summary>Falso = a casca não está na estrutura (construção em etapas).</summary>
+    public bool Active { get; set; } = true;
+
+    // Deformações locais no instante em que a casca entrou: são a sua referência sem esforço.
+    private double[]? _birth;
+
+    /// <summary>A casca entra na estrutura sem esforço, na posição atual dos seus nós.</summary>
+    public void Activate(double[] u, double[][,] rotations)
+    {
+        Active = true;
+        _birth = null;
+        var position = new double[_count][];
+        var r = new double[_count][,];
+        for (var i = 0; i < _count; i++)
+        {
+            var a = Dof * _nodes[i];
+            position[i] = new[] { _initial[i][0] + u[a], _initial[i][1] + u[a + 1], _initial[i][2] + u[a + 2] };
+            r[i] = rotations[_nodes[i]];
+        }
+
+        _birth = Deformations(position, r);
+    }
+
     /// <summary>Esforços no centro do elemento, nos eixos que o acompanham.</summary>
     public ShellForces Forces { get; private set; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
 
@@ -88,6 +114,12 @@ internal sealed class LargeDisplacementShell
             {
                 map[Dof * i + c] = a + c;
             }
+        }
+
+        if (!Active)
+        {
+            Forces = new ShellForces(0, 0, 0, 0, 0, 0, 0, 0, 0);
+            return (new double[_size], new double[_size, _size], map);
         }
 
         if (!exact)
@@ -300,6 +332,14 @@ internal sealed class LargeDisplacementShell
             d[Dof * i + 3] = Math.Asin(Math.Clamp(0.5 * (m[2, 1] - m[1, 2]), -1, 1));
             d[Dof * i + 4] = Math.Asin(Math.Clamp(0.5 * (m[0, 2] - m[2, 0]), -1, 1));
             d[Dof * i + 5] = Math.Asin(Math.Clamp(0.5 * (m[1, 0] - m[0, 1]), -1, 1));
+        }
+
+        if (_birth is not null)
+        {
+            for (var i = 0; i < _size; i++)
+            {
+                d[i] -= _birth[i];
+            }
         }
 
         return d;

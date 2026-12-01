@@ -8,7 +8,41 @@ namespace Reacao.Solver;
 /// e encruamento isótropo linear de módulo plástico <paramref name="HardeningModulus"/> (dσ/dε_p; zero = patamar). As
 /// constantes elásticas são as do material do elemento.
 /// </summary>
-public sealed record SolidPlasticMaterial(double YieldStress, double HardeningModulus = 0);
+public sealed record SolidPlasticMaterial(double YieldStress, double HardeningModulus = 0)
+{
+    /// <summary>
+    /// Resistência à tração uniaxial. Quando informada, o critério passa a ser o de Drucker–Prager (resistência
+    /// dependente da pressão, para concreto, rocha e solo), com <see cref="YieldStress"/> como resistência à
+    /// compressão uniaxial e sem encruamento.
+    /// </summary>
+    public double? TensileStrength { get; init; }
+
+    /// <summary>
+    /// Dilatância no critério de Drucker–Prager, de 0 (escoamento sem variação de volume) a 1 (fluxo associado).
+    /// </summary>
+    public double Dilatancy { get; init; } = 1;
+
+    /// <summary>
+    /// Drucker–Prager ajustado às resistências uniaxiais: α·I1 + √J2 = k, com α = (fc − ft)/(√3·(fc + ft)) e
+    /// k = 2·fc·ft/(√3·(fc + ft)), elástico perfeitamente plástico.
+    /// </summary>
+    public static SolidPlasticMaterial DruckerPrager(double compressiveStrength, double tensileStrength, double dilatancy = 1) =>
+        new(compressiveStrength) { TensileStrength = tensileStrength, Dilatancy = dilatancy };
+
+    internal void Check()
+    {
+        if (YieldStress <= 0 || HardeningModulus < 0)
+        {
+            throw new ArgumentException("Tensão de escoamento positiva e módulo de encruamento não negativo.");
+        }
+
+        if (TensileStrength is { } tensile && (tensile <= 0 || tensile > YieldStress || HardeningModulus != 0 || Dilatancy < 0 || Dilatancy > 1))
+        {
+            throw new ArgumentException(
+                "Drucker–Prager: resistência à tração positiva e não maior que a de compressão, sem encruamento, dilatância entre 0 e 1.");
+        }
+    }
+}
 
 /// <summary>Estado convergido de um passo da análise elastoplástica de sólidos.</summary>
 /// <param name="Stresses">Tensão média de cada sólido plástico.</param>
@@ -55,9 +89,9 @@ public static class SolidPlasticityAnalysis
             throw new NotSupportedException("A análise elastoplástica de sólidos não aceita apoios inclinados.");
         }
 
-        if (materials.Values.Any(m => m.YieldStress <= 0 || m.HardeningModulus < 0))
+        foreach (var m in materials.Values)
         {
-            throw new ArgumentException("Tensão de escoamento positiva e módulo de encruamento não negativo.");
+            m.Check();
         }
 
         // Os sólidos plásticos saem da rigidez linear (fator zero) e entram pela sua força interna.
@@ -111,7 +145,7 @@ public static class SolidPlasticityAnalysis
                     {
                         var element = elements[e];
                         var u = element.Rows.Select(row => row.Sum(t => t.Coefficient * current[t.Q])).ToArray();
-                        parts[e] = element.Matrices.Plasticity(u, element.Law.YieldStress, element.Law.HardeningModulus, element.Committed, element.Trial);
+                        parts[e] = element.Matrices.Plasticity(u, element.Law, element.Committed, element.Trial);
                     });
                     var largest = 0.0;
                     for (var e = 0; e < elements.Count; e++)

@@ -67,11 +67,12 @@ public sealed record ArcLengthOptions
 /// corrotacional plana) e cap. 3 (treliça); Cook, Malkus e Plesha, 3ª ed., cap. 17 (problemas não lineares).
 /// </summary>
 /// <remarks>
-/// Aceita barras de treliça e barras de pórtico (plano ou espaço), prismáticas, com ligações rígidas, sem trechos
-/// rígidos, sem base elástica e sem deformação por cortante, e cascas (modelo espacial; ver
-/// <see cref="LargeDisplacementShell"/>), sem base elástica. Cargas só nos nós. No modelo espacial as rotações são
-/// finitas: a rotação devolvida é o vetor de rotação (eixo × ângulo) de cada nó, e um giro imposto num apoio é
-/// aplicado em torno de eixos fixos.
+/// Aceita barras de treliça, cabos e barras de pórtico (plano ou espaço; seção variável, deformação por cortante,
+/// ligações semirrígidas e liberações; sem trecho rígido próprio), cascas (ver <see cref="LargeDisplacementShell"/>)
+/// e sólidos. As cargas nas barras e nas superfícies entram como cargas nodais equivalentes da geometria inicial.
+/// Barras com seção de fibras e sólidos com plasticidade têm material não linear com história. Um passo que não
+/// converge é dividido automaticamente. No modelo espacial as rotações são finitas: a rotação devolvida é o vetor de
+/// rotação (eixo × ângulo) de cada nó, e um giro imposto num apoio é aplicado em torno de eixos fixos.
 /// </remarks>
 public static class LargeDisplacementAnalysis
 {
@@ -81,79 +82,133 @@ public static class LargeDisplacementAnalysis
     /// <param name="tolerance">Tolerância relativa do desequilíbrio de forças.</param>
     public static IReadOnlyList<LargeDisplacementStep> Run(
         StructuralModel model, LoadCase loadCase, int steps = 10, double tolerance = 1e-9, int maxIterations = 50,
-        IReadOnlyList<CableElement>? cables = null)
+        IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null)
     {
-        var problem = new Problem(model, loadCase, cables);
+        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials);
         var previousLambda = 0.0;
         var results = new List<LargeDisplacementStep>();
         for (var step = 1; step <= steps; step++)
         {
             var lambda = (double)step / steps;
-            problem.LoadFactor = lambda;
-            problem.Impose(lambda, previousLambda);
-            previousLambda = lambda;
-
-            var converged = false;
+            var increment = lambda - previousLambda;
             var iterations = 0;
+            var cuts = 0;
             double[] inner = Array.Empty<double>();
-            for (var iteration = 1; iteration <= maxIterations; iteration++)
+            while (previousLambda < lambda - 1e-14)
             {
-                iterations = iteration;
-                problem.ExactTangent = iteration > 12;
-                problem.Assemble(out var k, out inner);
-                var residual = problem.Residual(lambda, inner, out var norm, out var scale);
-
-                // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
-                if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
+                // Passo que não converge é dividido ao meio (até mil vezes menor) antes de desistir.
+                var target = Math.Min(lambda, previousLambda + increment);
+                var saved = problem.Save();
+                problem.LoadFactor = target;
+                problem.Impose(target, previousLambda);
+                var outcome = Equilibrate(problem, target, tolerance, maxIterations, out inner, out iterations);
+                if (outcome == Outcome.Converged)
                 {
-                    converged = true;
-                    break;
+                    problem.Commit();
+                    previousLambda = target;
+                    continue;
                 }
 
-                double[] delta;
-                try
+                if (++cuts > 10)
                 {
-                    delta = problem.Solve(k, residual);
-                }
-                catch (InvalidOperationException)
-                {
-                    throw new InvalidOperationException(
-                        $"A rigidez tangente ficou singular no passo {step}: a estrutura chegou a um ponto limite ou é um mecanismo. Use a análise por comprimento de arco para passar de pontos limite.");
+                    throw new InvalidOperationException(outcome == Outcome.Singular
+                        ? $"A rigidez tangente ficou singular no passo {step}: a estrutura chegou a um ponto limite ou é um mecanismo. Use a análise por comprimento de arco para passar de pontos limite."
+                        : $"A análise de grandes deslocamentos não convergiu no passo {step} de {steps}. Aumente o número de passos.");
                 }
 
-                problem.Apply(delta);
+                problem.Restore(saved);
+                increment /= 2;
             }
 
-            if (!converged)
-            {
-                throw new InvalidOperationException(
-                    $"A análise de grandes deslocamentos não convergiu no passo {step} de {steps}. Aumente o número de passos.");
-            }
-
-            problem.Commit();
+            previousLambda = lambda;
             results.Add(problem.Collect(inner, lambda, iterations));
         }
 
         return results;
     }
 
+    private enum Outcome
+    {
+        Converged,
+        NotConverged,
+        Singular,
+    }
+
+    /// <summary>Newton-Raphson até o equilíbrio com o fator de carga dado; não confirma o passo.</summary>
+    private static Outcome Equilibrate(Problem problem, double lambda, double tolerance, int maxIterations, out double[] inner, out int iterations)
+    {
+        inner = Array.Empty<double>();
+        iterations = 0;
+        for (var iteration = 1; iteration <= maxIterations; iteration++)
+        {
+            iterations = iteration;
+            problem.ExactTangent = iteration > 12;
+            problem.Assemble(out var k, out inner);
+            var residual = problem.Residual(lambda, inner, out var norm, out var scale);
+
+            // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
+            if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
+            {
+                return Outcome.Converged;
+            }
+
+            if (!double.IsFinite(norm))
+            {
+                return Outcome.NotConverged;
+            }
+
+            double[] delta;
+            try
+            {
+                delta = problem.Solve(k, residual);
+            }
+            catch (InvalidOperationException)
+            {
+                return Outcome.Singular;
+            }
+
+            problem.Apply(delta);
+        }
+
+        return Outcome.NotConverged;
+    }
+
     /// <summary>
-    /// Construção em etapas com grandes deslocamentos: cada etapa acrescenta ou retira barras e aplica cargas, e a
-    /// estrutura que existe naquele momento é equilibrada na posição deformada, a partir do estado da etapa anterior.
-    /// Uma barra entra sem esforço na posição em que os seus nós estão (o comprimento e os giros desse instante passam
-    /// a ser a sua referência); ao sair, o seu esforço some e o resto da estrutura se reequilibra. As cargas das
-    /// etapas se acumulam. Cascas e sólidos estão na estrutura desde o início. Devolve o estado ao fim de cada etapa.
+    /// Construção em etapas com grandes deslocamentos: cada etapa acrescenta ou retira barras, cascas e sólidos e
+    /// aplica ações, e a estrutura que existe naquele momento é equilibrada na posição deformada, a partir do estado
+    /// da etapa anterior. Um elemento entra sem esforço na posição em que os seus nós estão: a barra e a casca
+    /// guardam as deformações desse instante como referência, e o sólido passa a ter a forma desse instante como
+    /// forma sem tensão. Ao sair, o esforço do elemento some e o resto da estrutura se reequilibra. As ações das
+    /// etapas se acumulam: forças (de direção fixa), temperatura e alongamento imposto nas barras, recalque de apoio
+    /// e pressão seguidora. Com <paramref name="fibers"/>, as barras indicadas têm material não linear com história.
+    /// Todas as barras começam fora da estrutura; cascas e sólidos que não aparecem em nenhum
+    /// <see cref="ConstructionStage.AddShells"/> ou <see cref="ConstructionStage.AddSolids"/> estão presentes desde
+    /// o início. Devolve o estado ao fim de cada etapa.
     /// </summary>
     /// <param name="stepsPerStage">Passos de carga em que o incremento de cada etapa é aplicado.</param>
     public static IReadOnlyList<LargeDisplacementStep> RunStaged(
         StructuralModel model, IReadOnlyList<ConstructionStage> stages, int stepsPerStage = 4, double tolerance = 1e-9,
-        int maxIterations = 50, IReadOnlyList<CableElement>? cables = null)
+        int maxIterations = 50, IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null)
     {
-        var problem = new Problem(model, new LoadCase("etapas"), cables);
+        var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials) { LoadFactor = 1 };
         var inactive = model.Members.Select(m => m.Id).ToHashSet();
         foreach (var id in inactive)
         {
             problem.SetActive(id, false);
+        }
+
+        var shellsOut = stages.SelectMany(st => st.AddShells).Select(sh => sh.Id).ToHashSet();
+        var solidsOut = stages.SelectMany(st => st.AddSolids).Select(so => so.Id).ToHashSet();
+        foreach (var id in shellsOut)
+        {
+            problem.SetShellActive(id, false);
+        }
+
+        foreach (var id in solidsOut)
+        {
+            problem.SetSolidActive(id, false);
         }
 
         var results = new List<LargeDisplacementStep>();
@@ -169,53 +224,75 @@ public static class LargeDisplacementAnalysis
                 problem.SetActive(m.Id, false);
             }
 
+            foreach (var sh in stage.RemoveShells)
+            {
+                if (!shellsOut.Add(sh.Id))
+                {
+                    throw new ArgumentException($"A etapa \"{stage.Name}\" remove a casca {sh.Id}, que não está na estrutura.");
+                }
+
+                problem.SetShellActive(sh.Id, false);
+            }
+
+            foreach (var so in stage.RemoveSolids)
+            {
+                if (!solidsOut.Add(so.Id))
+                {
+                    throw new ArgumentException($"A etapa \"{stage.Name}\" remove o sólido {so.Id}, que não está na estrutura.");
+                }
+
+                problem.SetSolidActive(so.Id, false);
+            }
+
             foreach (var m in stage.Add)
             {
                 inactive.Remove(m.Id);
                 problem.SetActive(m.Id, true);
             }
 
-            var before = problem.External;
-            var increment = stage.Loads is null ? new double[before.Length] : problem.StageLoads(model, stage.Loads, inactive);
+            foreach (var sh in stage.AddShells)
+            {
+                shellsOut.Remove(sh.Id);
+                problem.SetShellActive(sh.Id, true);
+            }
+
+            foreach (var so in stage.AddSolids)
+            {
+                solidsOut.Remove(so.Id);
+                problem.SetSolidActive(so.Id, true);
+            }
+
+            var actions = problem.BeginStage(model, stage.Loads, inactive);
             var iterations = 0;
             double[] inner = Array.Empty<double>();
-            for (var step = 1; step <= stepsPerStage; step++)
+            var fraction = 0.0;
+            var increment = 1.0 / stepsPerStage;
+            var cuts = 0;
+            while (fraction < 1 - 1e-12)
             {
-                problem.SetExternal(before.Select((x, i) => x + increment[i] * step / stepsPerStage).ToArray());
-                var converged = false;
-                for (var iteration = 1; iteration <= maxIterations; iteration++)
+                // Passo que não converge é dividido ao meio antes de desistir.
+                var target = Math.Min(1.0, fraction + increment);
+                var saved = problem.Save();
+                problem.RampStage(actions, target, fraction);
+                var outcome = Equilibrate(problem, 1.0, tolerance, maxIterations, out inner, out iterations);
+                if (outcome == Outcome.Converged)
                 {
-                    iterations = iteration;
-                    problem.ExactTangent = iteration > 12;
-                    problem.Assemble(out var k, out inner);
-                    var residual = problem.Residual(1.0, inner, out var norm, out var scale);
-                    if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
-                    {
-                        converged = true;
-                        break;
-                    }
-
-                    double[] delta;
-                    try
-                    {
-                        delta = problem.Solve(k, residual);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        throw new InvalidOperationException(
-                            $"A rigidez tangente ficou singular na etapa \"{stage.Name}\": a estrutura dessa etapa é um mecanismo ou chegou a um ponto limite.");
-                    }
-
-                    problem.Apply(delta);
+                    problem.Commit();
+                    fraction = target;
+                    increment = Math.Min(1.0 / stepsPerStage, 1.5 * increment);
+                    continue;
                 }
 
-                if (!converged)
+                if (++cuts > 40 || increment < 1e-4 / stepsPerStage)
                 {
-                    throw new InvalidOperationException(
-                        $"A construção em etapas com grandes deslocamentos não convergiu na etapa \"{stage.Name}\". Aumente o número de passos por etapa.");
+                    throw new InvalidOperationException(outcome == Outcome.Singular
+                        ? $"A rigidez tangente ficou singular na etapa \"{stage.Name}\": a estrutura dessa etapa é um mecanismo ou chegou a um ponto limite."
+                        : $"A construção em etapas com grandes deslocamentos não convergiu na etapa \"{stage.Name}\". Aumente o número de passos por etapa.");
                 }
 
-                problem.Commit();
+                problem.Restore(saved);
+                problem.RampStage(actions, fraction, fraction);
+                increment /= 2;
             }
 
             results.Add(problem.Collect(inner, 1.0, iterations));
@@ -234,12 +311,14 @@ public static class LargeDisplacementAnalysis
     /// iterações. Só cargas nos nós (sem deslocamentos impostos).
     /// </summary>
     public static IReadOnlyList<LargeDisplacementStep> RunArcLength(
-        StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null, IReadOnlyList<CableElement>? cables = null)
+        StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null, IReadOnlyList<CableElement>? cables = null,
+        IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null)
     {
         options ??= new ArcLengthOptions();
         // Temperatura, alongamento imposto e deslocamento imposto crescem com o fator de carga, como as forças: a
         // direção de carga do método passa a ser q − ∂f/∂λ, refeita a cada montagem.
-        var problem = new Problem(model, loadCase, cables) { LoadFactor = 0 };
+        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials) { LoadFactor = 0 };
 
         var results = new List<LargeDisplacementStep>();
         var lambda = 0.0;
@@ -404,6 +483,7 @@ public static class LargeDisplacementAnalysis
         private double[][,] _rotations;
         private double[] _u;
         private double _forceScale;
+        private double _holdStiffness;
         private readonly List<(int Offset, double[,] Axes, bool[] Fixes, double[] Springs)> _inclined = new();
         private readonly List<(int Master, int Slave, double[] R0)> _rigid = new();
         private readonly List<(int Master, int Slave, double[] R0)> _diaphragm = new();
@@ -412,6 +492,12 @@ public static class LargeDisplacementAnalysis
         private readonly int _unknowns;
         private List<(int Q, double C)>[] _t = Array.Empty<List<(int, double)>>();
         private readonly List<(SolidMatrices Matrices, int[] Map, int Id)> _solids = new();
+        private readonly List<SolidElement> _solidElements = new();
+        private readonly List<bool> _solidActive = new();
+        private readonly List<double[]?> _solidBirth = new();
+        private readonly List<SolidPlasticMaterial?> _solidLaw = new();
+        private readonly List<double[][]> _solidCommitted = new();
+        private readonly List<double[][]> _solidTrial = new();
         private readonly Dictionary<int, SolidStress> _solidStress = new();
         private readonly List<(int[] Nodes, double[][] Initial, double[] Pressure)> _followers = new();
         private double[] _follower;
@@ -469,8 +555,20 @@ public static class LargeDisplacementAnalysis
             }
         }
 
-        public Problem(StructuralModel model, LoadCase loadCase, IReadOnlyList<CableElement>? cables = null)
+        public Problem(
+            StructuralModel model, LoadCase loadCase, IReadOnlyList<CableElement>? cables = null,
+            IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+            IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null)
         {
+            var fiberOf = (fibers ?? new Dictionary<Member, FiberSection>()).ToDictionary(f => f.Key.Id, f => f.Value);
+            foreach (var f in fibers ?? new Dictionary<Member, FiberSection>())
+            {
+                if (f.Key.Behavior != MemberBehavior.Frame || cables?.Any(c => c.Member.Id == f.Key.Id) == true)
+                {
+                    throw new ArgumentException($"Barra {f.Key.Id}: a seção de fibras vale para barras de pórtico.", nameof(fibers));
+                }
+            }
+
             var cableOf = (cables ?? Array.Empty<CableElement>()).ToDictionary(c => c.Member.Id);
             foreach (var c in cableOf.Values)
             {
@@ -590,32 +688,15 @@ public static class LargeDisplacementAnalysis
                 _position[_free[i]] = i;
             }
 
-            // Variação uniforme de temperatura e alongamento imposto: mudam o comprimento natural da barra.
-            var natural = new Dictionary<int, double>();
-            foreach (var t in loadCase.TemperatureLoads)
-            {
-                var mean = 0.5 * (t.Uniform + (t.UniformAtEnd ?? t.Uniform));
-                natural[t.Member.Id] = natural.GetValueOrDefault(t.Member.Id) + t.Member.Material.ThermalExpansion * mean * t.Member.Length;
-            }
-
-            foreach (var e in loadCase.Elongations)
-            {
-                natural[e.Member.Id] = natural.GetValueOrDefault(e.Member.Id) + e.Value;
-            }
-
-            // Gradiente de temperatura na seção: curvatura natural α·ΔT' em cada plano de flexão.
-            var curvature = new Dictionary<int, (double Y, double Z)>();
-            foreach (var t in loadCase.TemperatureLoads.Where(t => t.GradientY != 0 || t.GradientZ != 0))
-            {
-                var (y, z) = curvature.GetValueOrDefault(t.Member.Id);
-                var alpha = t.Member.Material.ThermalExpansion;
-                curvature[t.Member.Id] = (y + alpha * t.GradientY, z + alpha * t.GradientZ);
-            }
+            // Variação uniforme de temperatura e alongamento imposto mudam o comprimento natural da barra; o gradiente
+            // de temperatura na seção dá a curvatura natural α·ΔT' em cada plano de flexão.
+            var (natural, curvature) = NaturalDeformations(loadCase);
 
             _elements = model.Members
                 .Select(m => new Element(m, Dof * _index[m.Start.Id], Dof * _index[m.End.Id], _index[m.Start.Id], _index[m.End.Id], _plane)
                 {
                     Cable = cableOf.GetValueOrDefault(m.Id),
+                    Fibers = fiberOf.TryGetValue(m.Id, out var fiberSection) ? new FiberLaw(fiberSection, m) : null,
                     NaturalElongation = natural.GetValueOrDefault(m.Id),
                     NaturalCurvatureY = curvature.GetValueOrDefault(m.Id).Y,
                     NaturalCurvatureZ = curvature.GetValueOrDefault(m.Id).Z,
@@ -711,35 +792,18 @@ public static class LargeDisplacementAnalysis
             {
                 var map = solid.Nodes.SelectMany(n => Enumerable.Range(Dof * _index[n.Id], 3)).ToArray();
                 _solids.Add((new SolidMatrices(solid), map, solid.Id));
+                _solidElements.Add(solid);
+                _solidActive.Add(true);
+                _solidBirth.Add(null);
+                var law = solidMaterials?.GetValueOrDefault(solid);
+                law?.Check();
+                var points = law is null ? 0 : _solids[^1].Matrices.PointCount;
+                _solidLaw.Add(law);
+                _solidCommitted.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
+                _solidTrial.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
             }
 
-            // Pressão seguidora nas cascas e nas faces dos sólidos: acompanha a superfície deformada.
-            foreach (var pressure in loadCase.ShellPressures.Where(p => p.Follower))
-            {
-                if (pressure.Direction != ShellLoadDirection.LocalZ)
-                {
-                    throw new NotSupportedException("A pressão seguidora vale para a direção normal da casca.");
-                }
-
-                var initial = pressure.Shell.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
-                var values = pressure.NodeValues?.ToArray() ?? Enumerable.Repeat(pressure.Value, initial.Length).ToArray();
-                // Sentido +z local: a ordem dos nós pode dar o produto vetorial no sentido contrário.
-                var z = pressure.Shell.LocalAxes().Z;
-                var sample = PressureForces(initial, Enumerable.Repeat(1.0, initial.Length).ToArray());
-                var along = Enumerable.Range(0, initial.Length).Sum(i => sample[3 * i] * z.X + sample[3 * i + 1] * z.Y + sample[3 * i + 2] * z.Z);
-                _followers.Add((pressure.Shell.Nodes.Select(n => _index[n.Id]).ToArray(), initial, values.Select(v => along >= 0 ? v : -v).ToArray()));
-            }
-
-            foreach (var pressure in loadCase.SolidPressures.Where(p => p.Follower))
-            {
-                var face = pressure.Solid.Faces[pressure.Face].Select(i => pressure.Solid.Nodes[i]).ToArray();
-                var initial = face.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
-                var outward = new SolidMatrices(pressure.Solid).OutwardNormal(pressure.Face);
-                var sample = PressureForces(initial, Enumerable.Repeat(1.0, initial.Length).ToArray());
-                var along = Enumerable.Range(0, initial.Length).Sum(i => sample[3 * i] * outward[0] + sample[3 * i + 1] * outward[1] + sample[3 * i + 2] * outward[2]);
-                // Pressão positiva comprime: força contra a normal de fora.
-                _followers.Add((face.Select(n => _index[n.Id]).ToArray(), initial, Enumerable.Repeat(along >= 0 ? -pressure.Value : pressure.Value, initial.Length).ToArray()));
-            }
+            AddFollowers(loadCase);
 
             // Pórtico espacial e cascas: a rotação de cada nó é guardada como matriz (rotações finitas não se somam).
             _rotations = new double[_nodes.Count][,];
@@ -757,6 +821,10 @@ public static class LargeDisplacementAnalysis
                 .Concat(_shells.Select(sh => sh.MembraneRigidity))
                 .Concat(model.Solids.Select(so => so.Material.ElasticModulus * Math.Pow(so.Volume, 2.0 / 3)))
                 .Max() * 1e-3;
+            _holdStiffness = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area / m.Length)
+                .Concat(model.Shells.Select(sh => sh.Material.ElasticModulus * sh.Thickness))
+                .Concat(model.Solids.Select(so => so.Material.ElasticModulus * Math.Pow(so.Volume, 1.0 / 3)))
+                .Max();
         }
 
         public double Roundoff { get; }
@@ -790,17 +858,222 @@ public static class LargeDisplacementAnalysis
             }
         }
 
-        /// <summary>Cargas nodais equivalentes das ações de uma etapa, só com as barras que existem nela.</summary>
-        public double[] StageLoads(StructuralModel model, LoadCase loadCase, IReadOnlySet<int> inactive)
+        private void AddFollowers(LoadCase loadCase)
         {
-            if (loadCase.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)) || loadCase.TemperatureLoads.Count + loadCase.Elongations.Count > 0
-                || loadCase.ShellPressures.Any(p => p.Follower) || loadCase.SolidPressures.Any(p => p.Follower))
+            // Pressão seguidora nas cascas e nas faces dos sólidos: acompanha a superfície deformada.
+            foreach (var pressure in loadCase.ShellPressures.Where(p => p.Follower))
             {
-                throw new NotSupportedException(
-                    "A construção em etapas com grandes deslocamentos aceita forças de direção fixa; recalque, temperatura e pressão seguidora não entram por etapa.");
+                if (pressure.Direction != ShellLoadDirection.LocalZ)
+                {
+                    throw new NotSupportedException("A pressão seguidora vale para a direção normal da casca.");
+                }
+
+                var initial = pressure.Shell.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
+                var values = pressure.NodeValues?.ToArray() ?? Enumerable.Repeat(pressure.Value, initial.Length).ToArray();
+                // Sentido +z local: a ordem dos nós pode dar o produto vetorial no sentido contrário.
+                var z = pressure.Shell.LocalAxes().Z;
+                var sample = PressureForces(initial, Enumerable.Repeat(1.0, initial.Length).ToArray());
+                var along = Enumerable.Range(0, initial.Length).Sum(i => sample[3 * i] * z.X + sample[3 * i + 1] * z.Y + sample[3 * i + 2] * z.Z);
+                _followers.Add((pressure.Shell.Nodes.Select(n => _index[n.Id]).ToArray(), initial, values.Select(v => along >= 0 ? v : -v).ToArray()));
             }
 
-            return EquivalentNodalLoads(model, loadCase, inactive);
+            foreach (var pressure in loadCase.SolidPressures.Where(p => p.Follower))
+            {
+                var face = pressure.Solid.Faces[pressure.Face].Select(i => pressure.Solid.Nodes[i]).ToArray();
+                var initial = face.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
+                var outward = new SolidMatrices(pressure.Solid).OutwardNormal(pressure.Face);
+                var sample = PressureForces(initial, Enumerable.Repeat(1.0, initial.Length).ToArray());
+                var along = Enumerable.Range(0, initial.Length).Sum(i => sample[3 * i] * outward[0] + sample[3 * i + 1] * outward[1] + sample[3 * i + 2] * outward[2]);
+                // Pressão positiva comprime: força contra a normal de fora.
+                _followers.Add((face.Select(n => _index[n.Id]).ToArray(), initial, Enumerable.Repeat(along >= 0 ? -pressure.Value : pressure.Value, initial.Length).ToArray()));
+            }
+        }
+
+        /// <summary>Casca que entra (sem esforço, na posição atual dos nós) ou sai da estrutura.</summary>
+        public void SetShellActive(int shellId, bool active)
+        {
+            var shell = _shells.FirstOrDefault(sh => sh.Shell.Id == shellId)
+                ?? throw new ArgumentException($"A casca {shellId} não está no modelo.");
+            if (active)
+            {
+                shell.Activate(_u, _rotations);
+            }
+            else
+            {
+                shell.Active = false;
+            }
+        }
+
+        /// <summary>
+        /// Sólido que entra ou sai da estrutura. Ao entrar, a posição atual dos seus nós passa a ser a forma de
+        /// referência sem tensão (o elemento é refeito com essas coordenadas).
+        /// </summary>
+        public void SetSolidActive(int solidId, bool active)
+        {
+            var i = _solids.FindIndex(so => so.Id == solidId);
+            if (i < 0)
+            {
+                throw new ArgumentException($"O sólido {solidId} não está no modelo.");
+            }
+
+            _solidActive[i] = active;
+            if (!active)
+            {
+                return;
+            }
+
+            var map = _solids[i].Map;
+            var birth = map.Select(d => _u[d]).ToArray();
+            var solid = _solidElements[i];
+            var positions = solid.Nodes.Select((n, k) => new[] { n.X + birth[3 * k], n.Y + birth[3 * k + 1], n.Z + birth[3 * k + 2] }).ToArray();
+            _solids[i] = (new SolidMatrices(solid, positions), map, solidId);
+            _solidBirth[i] = birth;
+            foreach (var state in _solidCommitted[i].Concat(_solidTrial[i]))
+            {
+                Array.Clear(state);
+            }
+        }
+
+        public bool AnySurfaceInactive => _shells.Any(sh => !sh.Active) || _solidActive.Contains(false);
+
+        /// <summary>
+        /// Ações de uma etapa: as forças de direção fixa viram cargas nodais equivalentes (só com as barras que
+        /// existem na etapa); temperatura e alongamento imposto mudam a forma natural das barras; o recalque move os
+        /// apoios; a pressão seguidora passa a acompanhar a superfície. Tudo cresce com a fração da etapa em
+        /// <see cref="RampStage"/>.
+        /// </summary>
+        public StageActions BeginStage(StructuralModel model, LoadCase? loadCase, IReadOnlySet<int> inactive)
+        {
+            var actions = new StageActions
+            {
+                ExternalBefore = (double[])_external.Clone(),
+                Increment = new double[_n],
+                DisplacementBefore = (double[])_u.Clone(),
+                Imposed = new double[_n],
+            };
+            if (loadCase is null)
+            {
+                return actions;
+            }
+
+            if (loadCase.IncludeSelfWeight && AnySurfaceInactive)
+            {
+                throw new NotSupportedException(
+                    "Peso próprio numa etapa em que há cascas ou sólidos fora da estrutura: aplique o peso das partes existentes como carga da etapa.");
+            }
+
+            actions.Increment = EquivalentNodalLoads(model, loadCase, inactive);
+            foreach (var sd in loadCase.SupportDisplacements)
+            {
+                var a = Dof * _index[sd.Node.Id];
+                for (var c = 0; c < Dof; c++)
+                {
+                    if (sd.Values[c] != 0 && !_supported[a + c])
+                    {
+                        throw new NotSupportedException(
+                            $"Deslocamento imposto no nó {sd.Node.Id} num grau de liberdade sem apoio fixo: na análise de grandes deslocamentos ele precisa de apoio fixo.");
+                    }
+
+                    actions.Imposed[a + c] += sd.Values[c];
+                }
+            }
+
+            var (natural, curvature) = NaturalDeformations(loadCase);
+            foreach (var e in _elements)
+            {
+                var (cy, cz) = curvature.GetValueOrDefault(e.Member.Id);
+                var elongation = natural.GetValueOrDefault(e.Member.Id);
+                if (elongation != 0 || cy != 0 || cz != 0)
+                {
+                    actions.Natural.Add((e, e.NaturalElongation, e.NaturalCurvatureY, e.NaturalCurvatureZ, elongation, cy, cz));
+                }
+            }
+
+            var first = _followers.Count;
+            AddFollowers(loadCase);
+            for (var i = first; i < _followers.Count; i++)
+            {
+                actions.Followers.Add((_followers[i].Pressure, (double[])_followers[i].Pressure.Clone()));
+            }
+
+            return actions;
+        }
+
+        /// <summary>Leva as ações da etapa à fração dada (0 a 1).</summary>
+        public void RampStage(StageActions actions, double fraction, double previousFraction)
+        {
+            for (var d = 0; d < _n; d++)
+            {
+                _external[d] = actions.ExternalBefore[d] + fraction * actions.Increment[d];
+                if (actions.Imposed[d] != 0 && (_plane || d % Dof < 3))
+                {
+                    _u[d] = actions.DisplacementBefore[d] + fraction * actions.Imposed[d];
+                }
+            }
+
+            _forceScale = Math.Max(_forceScale, _external.Max(Math.Abs));
+            for (var node = 0; node < _nodes.Count && !_plane; node++)
+            {
+                var a = Dof * node;
+                var turn = new[] { actions.Imposed[a + 3], actions.Imposed[a + 4], actions.Imposed[a + 5] };
+                if (turn.Any(x => x != 0))
+                {
+                    var step = turn.Select(x => (fraction - previousFraction) * x).ToArray();
+                    _rotations[node] = Rotations.Multiply(Rotations.Exponential(step), _rotations[node]);
+                    Rotations.Logarithm(_rotations[node]).CopyTo(_u, a + 3);
+                }
+            }
+
+            foreach (var (e, n0, y0, z0, dn, dy, dz) in actions.Natural)
+            {
+                e.NaturalElongation = n0 + fraction * dn;
+                e.NaturalCurvatureY = y0 + fraction * dy;
+                e.NaturalCurvatureZ = z0 + fraction * dz;
+            }
+
+            foreach (var (pressure, target) in actions.Followers)
+            {
+                for (var i = 0; i < pressure.Length; i++)
+                {
+                    pressure[i] = fraction * target[i];
+                }
+            }
+        }
+
+        public sealed class StageActions
+        {
+            public required double[] ExternalBefore { get; init; }
+            public required double[] Increment { get; set; }
+            public required double[] DisplacementBefore { get; init; }
+            public required double[] Imposed { get; init; }
+            public List<(Element Element, double Elongation, double CurvatureY, double CurvatureZ, double DeltaElongation, double DeltaY, double DeltaZ)> Natural { get; } = new();
+            public List<(double[] Pressure, double[] Target)> Followers { get; } = new();
+        }
+
+        /// <summary>Alongamento natural e curvaturas naturais das barras num caso (temperatura e alongamento imposto).</summary>
+        private static (Dictionary<int, double> Natural, Dictionary<int, (double Y, double Z)> Curvature) NaturalDeformations(LoadCase loadCase)
+        {
+            var natural = new Dictionary<int, double>();
+            foreach (var t in loadCase.TemperatureLoads)
+            {
+                var mean = 0.5 * (t.Uniform + (t.UniformAtEnd ?? t.Uniform));
+                natural[t.Member.Id] = natural.GetValueOrDefault(t.Member.Id) + t.Member.Material.ThermalExpansion * mean * t.Member.Length;
+            }
+
+            foreach (var e in loadCase.Elongations)
+            {
+                natural[e.Member.Id] = natural.GetValueOrDefault(e.Member.Id) + e.Value;
+            }
+
+            var curvature = new Dictionary<int, (double Y, double Z)>();
+            foreach (var t in loadCase.TemperatureLoads.Where(t => t.GradientY != 0 || t.GradientZ != 0))
+            {
+                var (y, z) = curvature.GetValueOrDefault(t.Member.Id);
+                var alpha = t.Member.Material.ThermalExpansion;
+                curvature[t.Member.Id] = (y + alpha * t.GradientY, z + alpha * t.GradientZ);
+            }
+
+            return (natural, curvature);
         }
 
         /// <summary>Carga de referência completa: a de direção fixa mais a pressão seguidora da posição atual.</summary>
@@ -1277,6 +1550,35 @@ public static class LargeDisplacementAnalysis
                 e.Assemble(_u, _rotations, k, inner);
             }
 
+            if (_elements.Any(e => !e.Active) || AnySurfaceInactive)
+            {
+                // Construção em etapas: nó que ainda não tem (ou já não tem) nenhum elemento fica onde está.
+                var live = new bool[_nodes.Count];
+                foreach (var e in _elements.Where(e => e.Active))
+                {
+                    live[e.NodeA] = live[e.NodeB] = true;
+                }
+
+                foreach (var node in _shells.Where(sh => sh.Active).SelectMany(sh => sh.NodeIndices))
+                {
+                    live[node] = true;
+                }
+
+                foreach (var d in _solids.Where((_, i) => _solidActive[i]).SelectMany(so => so.Map))
+                {
+                    live[d / Dof] = true;
+                }
+
+                var hold = _holdStiffness;
+                for (var node = 0; node < live.Length; node++)
+                {
+                    for (var c = 0; c < Dof && !live[node]; c++)
+                    {
+                        k[Dof * node + c, Dof * node + c] += hold;
+                    }
+                }
+            }
+
             // Cascas: cada elemento é calculado em paralelo (diferenças centrais) e somado em seguida.
             var parts = new (double[] Force, double[,] Tangent, int[] Map)[_shells.Count];
             var u = _u;
@@ -1299,11 +1601,27 @@ public static class LargeDisplacementAnalysis
             {
                 var solidParts = new (double[] Force, double[,] Tangent, SolidStress Center)[_solids.Count];
                 var displacement = _u;
-                Parallel.For(0, _solids.Count, i => solidParts[i] = _solids[i].Matrices.LargeDisplacement(
-                    _solids[i].Map.Select(d => displacement[d]).ToArray()));
+                Parallel.For(0, _solids.Count, i =>
+                {
+                    if (!_solidActive[i])
+                    {
+                        return;
+                    }
+
+                    var birth = _solidBirth[i];
+                    solidParts[i] = _solids[i].Matrices.LargeDisplacement(
+                        _solids[i].Map.Select((d, j) => displacement[d] - (birth is null ? 0 : birth[j])).ToArray(),
+                        _solidLaw[i], _solidCommitted[i], _solidTrial[i]);
+                });
                 for (var s = 0; s < _solids.Count; s++)
                 {
                     var map = _solids[s].Map;
+                    if (!_solidActive[s])
+                    {
+                        _solidStress[_solids[s].Id] = new SolidStress(_solids[s].Id, 0, 0, 0, 0, 0, 0);
+                        continue;
+                    }
+
                     _solidStress[_solids[s].Id] = solidParts[s].Center;
                     for (var i = 0; i < map.Length; i++)
                     {
@@ -1608,6 +1926,14 @@ public static class LargeDisplacementAnalysis
             {
                 e.Commit();
             }
+
+            for (var i = 0; i < _solids.Count; i++)
+            {
+                for (var g = 0; g < _solidTrial[i].Length && _solidActive[i]; g++)
+                {
+                    _solidTrial[i][g].CopyTo(_solidCommitted[i][g], 0);
+                }
+            }
         }
 
         public (double[] U, double[][,] Rotations) Save() => ((double[])_u.Clone(), (double[][,])_rotations.Clone());
@@ -1842,9 +2168,9 @@ public static class LargeDisplacementAnalysis
         private readonly double _planeSign;
 
         /// <summary>Curvatura natural com fator de carga 1 (gradiente de temperatura): α·ΔT' ao longo de y e de z locais.</summary>
-        public double NaturalCurvatureY { get; init; }
+        public double NaturalCurvatureY { get; set; }
 
-        public double NaturalCurvatureZ { get; init; }
+        public double NaturalCurvatureZ { get; set; }
 
         public bool HasImposedDeformation => NaturalElongation != 0 || NaturalCurvatureY != 0 || NaturalCurvatureZ != 0;
 
@@ -1856,15 +2182,27 @@ public static class LargeDisplacementAnalysis
 
         private bool _verticalSlack;
 
+        private (double[] Natural, double[] Forces, double[,] Tangent)? _fiberBase;
+
+        /// <summary>Seção de fibras: substitui a rigidez elástica de flexão e axial pela resposta do material.</summary>
+        public FiberLaw? Fibers { get; init; }
+
         public void Commit()
         {
             _alpha = _alphaTrial;
+            Fibers?.Commit();
             if (Cable is not null && _verticalSlack)
             {
                 throw new NotSupportedException(
                     $"Cabo na barra {Member.Id}: cabo vertical frouxo (a ponta de baixo ficou comprimida). Afaste as pontas ou use um comprimento indeformado menor.");
             }
         }
+
+        public int NodeA => _nodeA;
+
+        public int NodeB => _nodeB;
+
+        public double AxialStiffness => _ea / _l0;
 
         /// <summary>Falso = a barra não está na estrutura (construção em etapas).</summary>
         public bool Active { get; set; } = true;
@@ -1918,17 +2256,9 @@ public static class LargeDisplacementAnalysis
         {
             if (!Active)
             {
-                // Fora da estrutura: sem esforço. Uma rigidez desprezível segura os nós que ainda não têm outra barra.
+                // Fora da estrutura: sem esforço (os nós que ficam sem nenhum elemento são seguros na montagem).
                 Forces = new LargeDisplacementMember(0, 0, 0);
                 _alphaTrial = _alpha;
-                var hold = 1e-10 * _ea / _l0;
-                for (var c = 0; c < 6; c++)
-                {
-                    var scale = c < 3 ? 1.0 : _l0 * _l0;
-                    k[_a + c, _a + c] += hold * scale;
-                    k[_b + c, _b + c] += hold * scale;
-                }
-
                 return;
             }
 
@@ -2020,7 +2350,7 @@ public static class LargeDisplacementAnalysis
         }
 
         /// <summary>Aumento do comprimento natural da barra com fator de carga 1 (temperatura uniforme, alongamento imposto).</summary>
-        public double NaturalElongation { get; init; }
+        public double NaturalElongation { get; set; }
 
         public double LoadFactor { get; set; } = 1.0;
 
@@ -2262,7 +2592,7 @@ public static class LargeDisplacementAnalysis
             var r1 = rotations[_nodeA];
             var r2 = rotations[_nodeB];
 
-            var force = InternalForce(position, r1, r2, out var local);
+            var force = InternalForce(position, r1, r2, out var local, record: true);
             Forces = new LargeDisplacementMember(local[0], local[2], -local[5]);
             int[] map = { _a, _a + 1, _a + 2, _a + 3, _a + 4, _a + 5, _b, _b + 1, _b + 2, _b + 3, _b + 4, _b + 5 };
             for (var i = 0; i < 12; i++)
@@ -2308,7 +2638,7 @@ public static class LargeDisplacementAnalysis
         }
 
         /// <summary>Força interna nos 12 graus de liberdade: Bᵀ·f_local, com B por diferenças centrais.</summary>
-        private double[] InternalForce(double[] position, double[,] r1, double[,] r2, out double[] local)
+        private double[] InternalForce(double[] position, double[,] r1, double[,] r2, out double[] local, bool record = false)
         {
             var q = LocalDeformations(position, r1, r2);
             if (_birthLocal is not null)
@@ -2336,6 +2666,41 @@ public static class LargeDisplacementAnalysis
                 _kby[1, 0] * y1 + _kby[1, 1] * y2,
                 _kbz[1, 0] * z1 + _kbz[1, 1] * z2,
             };
+            if (Fibers is not null)
+            {
+                // A resposta das fibras é calculada uma vez por montagem; nas avaliações perturbadas (rigidez tangente
+                // por diferenças) entra linearizada em torno desse ponto, com a tangente do material.
+                double[] natural = { q[0] - LoadFactor * NaturalElongation, y1, y2, z1, z2 };
+                double[] ff;
+                if (record || _fiberBase is null)
+                {
+                    var (f0, k0) = Fibers.Evaluate(natural[0], y1, y2, z1, z2, record);
+                    _fiberBase = (natural, f0, k0);
+                    ff = f0;
+                }
+                else
+                {
+                    var (n0, f0, k0) = _fiberBase.Value;
+                    ff = (double[])f0.Clone();
+                    for (var i = 0; i < 5; i++)
+                    {
+                        for (var j = 0; j < 5; j++)
+                        {
+                            ff[i] += k0[i, j] * (natural[j] - n0[j]);
+                        }
+                    }
+                }
+
+                local[0] = ff[0];
+                local[2] = ff[1];
+                local[5] = ff[2];
+                if (Fibers.IsBiaxial)
+                {
+                    // Seção com fibras numa só direção: a flexão lateral continua elástica.
+                    local[3] = ff[3];
+                    local[6] = ff[4];
+                }
+            }
 
             var force = new double[12];
             for (var j = 0; j < 12; j++)
@@ -2422,6 +2787,29 @@ public static class LargeDisplacementAnalysis
             var axial = _ea * stretch / _l0;
             var m1 = _kby[0, 0] * t1 + _kby[0, 1] * t2;
             var m2 = _kby[1, 0] * t1 + _kby[1, 1] * t2;
+            double[,] kl =
+            {
+                { _ea / _l0, 0, 0 },
+                { 0, _kby[0, 0], _kby[0, 1] },
+                { 0, _kby[1, 0], _kby[1, 1] },
+            };
+            if (Fibers is not null)
+            {
+                // Giro em torno do y local: −θ quando o z local coincide com a normal à barra no plano.
+                var (ff, kf) = Fibers.Evaluate(stretch, -_planeSign * t1, -_planeSign * t2, 0, 0, record: true);
+                axial = ff[0];
+                m1 = -_planeSign * ff[1];
+                m2 = -_planeSign * ff[2];
+                double[] turn = { 1, -_planeSign, -_planeSign };
+                for (var i = 0; i < 3; i++)
+                {
+                    for (var j = 0; j < 3; j++)
+                    {
+                        kl[i, j] = turn[i] * turn[j] * kf[i, j];
+                    }
+                }
+            }
+
             // Momento fletor (convenção de My) nas duas extremidades, a partir dos momentos de extremidade em θ.
             Forces = new LargeDisplacementMember(axial, m1, -m2);
 
@@ -2437,12 +2825,6 @@ public static class LargeDisplacementAnalysis
 
             b[1, 2] += 1;
             b[2, 5] += 1;
-            double[,] kl =
-            {
-                { _ea / _l0, 0, 0 },
-                { 0, _kby[0, 0], _kby[0, 1] },
-                { 0, _kby[1, 0], _kby[1, 1] },
-            };
             double[] q = { axial, m1, m2 };
             for (var i = 0; i < 6; i++)
             {
@@ -2468,6 +2850,94 @@ public static class LargeDisplacementAnalysis
                 }
             }
         }
+    }
+}
+
+/// <summary>
+/// Seção de fibras como lei das deformações naturais da barra corrotacional (alongamento e rotações das pontas em
+/// relação à corda): elemento formulado em deslocamentos, com três seções de Gauss–Lobatto, deformação axial
+/// constante e curvatura linear. Cada fibra guarda a sua história. A torção e o cortante continuam elásticos.
+/// </summary>
+internal sealed class FiberLaw
+{
+    private static readonly double[] Points = { -1, 0, 1 };
+    private static readonly double[] Weights = { 1.0 / 3, 4.0 / 3, 1.0 / 3 };
+    private readonly FiberSection _section;
+    private readonly double _length;
+    private readonly double[,] _virgin;
+    private FiberState[][] _committed;
+    private FiberState[][] _trial;
+
+    public FiberLaw(FiberSection section, Member member)
+    {
+        _section = section;
+        _length = member.Length;
+        _virgin = section.Evaluate(0, 0, 0, null, null).Tangent;
+        _committed = Enumerable.Range(0, 3).Select(_ => new FiberState[section.Fibers.Count]).ToArray();
+        _trial = Enumerable.Range(0, 3).Select(_ => new FiberState[section.Fibers.Count]).ToArray();
+    }
+
+    public bool IsBiaxial => _section.IsBiaxial;
+
+    public void Commit()
+    {
+        for (var g = 0; g < 3; g++)
+        {
+            _trial[g].CopyTo(_committed[g], 0);
+        }
+    }
+
+    /// <summary>
+    /// Esforços conjugados de (alongamento, giro y no início, giro y no fim, giro z no início, giro z no fim) e a
+    /// rigidez tangente 5 × 5. Com <paramref name="record"/> o estado das fibras fica guardado para a confirmação
+    /// do passo.
+    /// </summary>
+    public (double[] Forces, double[,] Tangent) Evaluate(
+        double stretch, double ya, double yb, double za, double zb, bool record, bool tangent = true)
+    {
+        var f = new double[5];
+        var k = new double[5, 5];
+        var scratch = record ? null : new FiberState[_section.Fibers.Count];
+        for (var g = 0; g < 3; g++)
+        {
+            var xi = Points[g];
+            double first = (3 * xi - 1) / _length, second = (3 * xi + 1) / _length;
+            var b = new double[3, 5];
+            b[0, 0] = 1 / _length;
+            b[1, 1] = -first;
+            b[1, 2] = -second;
+            b[2, 3] = first;
+            b[2, 4] = second;
+            var (forces, d) = _section.Evaluate(
+                stretch / _length, -first * ya - second * yb, first * za + second * zb, _committed[g], record ? _trial[g] : scratch);
+            var weight = Weights[g] * _length / 2;
+            for (var i = 0; i < 5; i++)
+            {
+                for (var r = 0; r < 3; r++)
+                {
+                    f[i] += weight * b[r, i] * forces[r];
+                }
+
+                if (!tangent)
+                {
+                    continue;
+                }
+
+                for (var j = 0; j < 5; j++)
+                {
+                    for (var r = 0; r < 3; r++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            // Piso de rigidez (só na tangente): seção toda no patamar não deixa a matriz singular.
+                            k[i, j] += weight * b[r, i] * (d[r, c] + 1e-6 * _virgin[r, c]) * b[c, j];
+                        }
+                    }
+                }
+            }
+        }
+
+        return (f, k);
     }
 }
 

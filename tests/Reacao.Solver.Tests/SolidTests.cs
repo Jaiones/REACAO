@@ -767,5 +767,151 @@ public class SolidTests
         _out.WriteLine($"flexão elastoplástica: flecha {Math.Abs(tip):E4} (teoria {expected:E4}); no passo elástico {Math.Abs(elasticTip):E4} ({0.45 * yieldCurvature * length * length / 2:E4})");
         Near(0.45 * yieldCurvature * length * length / 2, Math.Abs(elasticTip), relative: 0.02);
         Near(expected, Math.Abs(tip), relative: 0.05);
+
+        // A mesma viga na análise de grandes deslocamentos com plasticidade: com a flecha de 1% do vão, o resultado
+        // tem de ser o da análise de pequenos deslocamentos.
+        var large = LargeDisplacementAnalysis.Run(model, lc, steps: 12, solidMaterials: law)[^1];
+        var largeTip = model.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9 && Math.Abs(n.Z - height / 2) < 1e-9).Average(n => large.Displacements[n.Id].Uz);
+        _out.WriteLine($"  em grandes deslocamentos: {Math.Abs(largeTip):E4}");
+        Near(tip, largeTip, relative: 5e-3);
+    }
+
+    /// <summary>
+    /// Plasticidade com grandes deslocamentos (formulação lagrangiana total, deformação de Green E e 2ª tensão de
+    /// Piola-Kirchhoff S): barra tracionada com encruamento, laterais livres. Na direção da carga S = σy + H·Ep e
+    /// E = S/E0 + (S − σy)/H; o alongamento é λ = √(1 + 2E) e a força nominal, P = A0·λ·S (Bathe, Finite Element
+    /// Procedures, 1996, cap. 6). Dada a força, S sai dessa equação.
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra)]
+    [InlineData(SolidMeshType.LinearTetrahedra)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    public void Plasticidade_em_solidos_com_grandes_deslocamentos(SolidMeshType type)
+    {
+        const double e = 200e6, nu = 0.3, fy = 250e3, hardening = 2e6, traction = 1.5 * fy, side = 0.2;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(1, side, side), 3, 1, 1, Iso(e, nu), type);
+        foreach (var n in model.Nodes.Where(n => n.X == 0))
+        {
+            model.AddSupport(Fix(n, true, n.Y == 0, n.Z == 0));
+        }
+
+        var lc = new LoadCase("tração");
+        foreach (var (solid, face) in model.Solids
+            .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+            .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - 1) < 1e-9))
+            .Select(x => (x.Solid, x.Face)))
+        {
+            lc.Add(new SolidFaceLoad(solid, face, V(traction, 0, 0)));
+        }
+
+        var law = model.Solids.ToDictionary(so => so, _ => new SolidPlasticMaterial(fy, hardening));
+        var last = LargeDisplacementAnalysis.Run(model, lc, steps: 6, solidMaterials: law)[^1];
+
+        double Strain(double s) => s / e + (s - fy) / hardening;
+        double lo = fy, hi = traction;
+        for (var i = 0; i < 200; i++)
+        {
+            var mid = 0.5 * (lo + hi);
+            if (Math.Sqrt(1 + 2 * Strain(mid)) * mid < traction)
+            {
+                lo = mid;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        var stretch = Math.Sqrt(1 + 2 * Strain(lo));
+        var corner = model.Nodes.Single(n => Math.Abs(n.X - 1) < 1e-9 && Math.Abs(n.Y - side) < 1e-9 && Math.Abs(n.Z - side) < 1e-9);
+        // Lateral: Ep = −(S − σy)/(2H) (volume constante) e a parcela elástica −ν·S/E0.
+        var lateral = Math.Sqrt(1 + 2 * (-nu * lo / e - (lo - fy) / (2 * hardening)));
+        _out.WriteLine($"{type}: alongamento {1 + last.Displacements[corner.Id].Ux:F6} ({stretch:F6}); lateral {1 + last.Displacements[corner.Id].Uy / side:F6} ({lateral:F6})");
+        Assert.True(stretch > 1.05);
+        Near(stretch - 1, last.Displacements[corner.Id].Ux, relative: 1e-6);
+        Near((lateral - 1) * side, last.Displacements[corner.Id].Uy, relative: 1e-6);
+        Near(-traction * side * side, model.Nodes.Where(n => n.X == 0).Sum(n => last.Reactions[n.Id].Fx), relative: 1e-8);
+        // Tensão de Cauchy: σ = λ²·S/J, com J = λ·λ_lateral².
+        Near(stretch * lo / (lateral * lateral), last.Solids[model.Solids.First().Id].Sx, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Drucker–Prager ajustado às resistências uniaxiais fc e ft (α·I1 + √J2 = k). (1) Sem confinamento o material
+    /// aguenta até ft na tração e até fc na compressão, e não além. (2) Tração com as laterais impedidas (estado
+    /// axissimétrico, direção do escoamento constante): depois do escoamento a tensão fica sobre o cone,
+    /// σ_l = [k − σ_a·(α + 1/√3)]/(2α − 1/√3); a deformação plástica é λ·(1/√3 + β) na direção da carga e
+    /// λ·(β − 1/(2√3)) nas laterais, com β = ψ·α, e λ sai de a deformação lateral total ser nula (Chen, Plasticity
+    /// in Reinforced Concrete, 1982, cap. 6; de Souza Neto, Perić e Owen, Computational Methods for Plasticity,
+    /// 2008, cap. 8; citados de memória).
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra, 1.0)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra, 1.0)]
+    [InlineData(SolidMeshType.LinearTetrahedra, 0.8)]
+    public void Drucker_Prager_resistencias_uniaxiais_e_tracao_confinada(SolidMeshType type, double dilatancy)
+    {
+        const double e = 30e6, nu = 0.2, fc = 30e3, ft = 3e3, side = 0.2;
+        var law = SolidPlasticMaterial.DruckerPrager(fc, ft, dilatancy);
+
+        (StructuralModel Model, LoadCase Load, Dictionary<SolidElement, SolidPlasticMaterial> Law) Bar(double traction, bool confined)
+        {
+            var model = new StructuralModel();
+            SolidMesher.Box(model, V(0, 0, 0), V(1, side, side), 2, 1, 1, Iso(e, nu), type);
+            foreach (var n in model.Nodes)
+            {
+                model.AddSupport(Fix(n, n.X == 0, confined || (n.X == 0 && n.Y == 0), confined || (n.X == 0 && n.Z == 0)));
+            }
+
+            var lc = new LoadCase("axial");
+            foreach (var (solid, face) in model.Solids
+                .SelectMany(s => s.Faces.Select((f, i) => (Solid: s, Face: i, Nodes: f)))
+                .Where(x => x.Nodes.All(i => Math.Abs(x.Solid.Nodes[i].X - 1) < 1e-9))
+                .Select(x => (x.Solid, x.Face)))
+            {
+                lc.Add(new SolidFaceLoad(solid, face, V(traction, 0, 0)));
+            }
+
+            return (model, lc, model.Solids.ToDictionary(so => so, _ => law));
+        }
+
+        double Tip(StructuralModel model, SolidPlasticStep step) => model.Nodes.Where(n => Math.Abs(n.X - 1) < 1e-9).Average(n => step.Displacements[n.Id].Ux);
+
+        // (1) Resistências uniaxiais: 99% passa e continua elástico; 101% não tem equilíbrio.
+        foreach (var strength in new[] { ft, -fc })
+        {
+            var (below, lcBelow, lawBelow) = Bar(0.99 * strength, confined: false);
+            var ok = SolidPlasticityAnalysis.Run(below, lcBelow, lawBelow, steps: 2)[^1];
+            Near(0.99 * strength / e, Tip(below, ok), relative: 1e-8);
+            Near(0, ok.PlasticStrains[below.Solids.First().Id], absolute: 1e-15);
+            var (above, lcAbove, lawAbove) = Bar(1.01 * strength, confined: false);
+            Assert.ThrowsAny<Exception>(() => SolidPlasticityAnalysis.Run(above, lcAbove, lawAbove, steps: 2));
+        }
+
+        // (2) Tração confinada até 1,5 vez a tensão de escoamento desse estado.
+        var alpha = (fc - ft) / (Math.Sqrt(3) * (fc + ft));
+        var k = 2 * fc * ft / (Math.Sqrt(3) * (fc + ft));
+        var beta = dilatancy * alpha;
+        var root = 1 / Math.Sqrt(3);
+        var elasticLateral = nu / (1 - nu);
+        var onset = k / (alpha * (1 + 2 * elasticLateral) + root * (1 - elasticLateral));
+        var axial = 1.5 * onset;
+        var lateral = (k - axial * (alpha + root)) / (2 * alpha - root);
+        var multiplier = -(lateral * (1 - nu) - nu * axial) / e / (beta - root / 2);
+        var strain = multiplier * (root + beta) + (axial - 2 * nu * lateral) / e;
+        Assert.True(multiplier > 0);
+
+        var (model, lc, laws) = Bar(axial, confined: true);
+        var steps = SolidPlasticityAnalysis.Run(model, lc, laws, steps: 6);
+        var last = steps[^1];
+        var id = model.Solids.First().Id;
+        _out.WriteLine($"{type}, ψ = {dilatancy}: início do escoamento {onset:F2}; deformação {Tip(model, last):E6} ({strain:E6}); tensão lateral {last.Stresses[id].Sy:F3} ({lateral:F3})");
+        // Primeiro passo (um sexto da carga, um quarto da de escoamento): ainda elástico.
+        Near(axial / 6 / e * (1 - 2 * nu * elasticLateral), Tip(model, steps[0]), relative: 1e-8);
+        Near(strain, Tip(model, last), relative: 1e-6);
+        Near(axial, last.Stresses[id].Sx, relative: 1e-7);
+        Near(lateral, last.Stresses[id].Sy, relative: 1e-6);
+        Near(lateral, last.Stresses[id].Sz, relative: 1e-6);
+        Assert.True(Tip(model, last) > 1.2 * axial / e * (1 - 2 * nu * elasticLateral));
     }
 }

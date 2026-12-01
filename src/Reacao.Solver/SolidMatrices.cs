@@ -45,10 +45,16 @@ internal sealed class SolidMatrices
     private double[]? _enhanced;
 
     public SolidMatrices(SolidElement solid)
+        : this(solid, null)
+    {
+    }
+
+    /// <param name="positions">Posição dos nós que serve de referência sem tensão (nulo = a do modelo).</param>
+    internal SolidMatrices(SolidElement solid, double[][]? positions)
     {
         _solid = solid;
         _count = solid.Nodes.Count;
-        _x = solid.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
+        _x = positions ?? solid.Nodes.Select(n => new[] { n.X, n.Y, n.Z }).ToArray();
         var e = solid.Material.ElasticModulus;
         var nu = solid.PoissonRatio;
         var lambda = e * nu / ((1 + nu) * (1 - 2 * nu));
@@ -531,8 +537,11 @@ internal sealed class SolidMatrices
     /// são achados por Newton dentro do elemento, a cada avaliação, e condensados da tangente.
     /// Devolve também a tensão de Cauchy no centro do elemento.
     /// </summary>
-    public (double[] Force, double[,] Tangent, SolidStress Center) LargeDisplacement(double[] u)
+    public (double[] Force, double[,] Tangent, SolidStress Center) LargeDisplacement(
+        double[] u, SolidPlasticMaterial? law = null, double[][]? committed = null, double[][]? trial = null)
     {
+        var elasticModulus = _solid.Material.ElasticModulus;
+        var poisson = _solid.PoissonRatio;
         var enhanced = _count == 8;
         var functions = _count + (enhanced ? 3 : 0);
         var total = 3 * functions;
@@ -540,7 +549,7 @@ internal sealed class SolidMatrices
         var (_, d0) = Natural(new double[3]);
         var (inv0, det0) = Jacobian(d0);
 
-        (double[,] B, double[] S, double[,] Dx, double[,] F, double Det) At(double[] p, double[] all)
+        (double[,] B, double[] S, double[,] Dx, double[,] F, double Det, double[,] D) At(double[] p, double[] all, int index = -1)
         {
             var (_, d) = Natural(p);
             var (inv, det) = Jacobian(d);
@@ -581,11 +590,20 @@ internal sealed class SolidMatrices
             double C(int a, int b) => f[0, a] * f[0, b] + f[1, a] * f[1, b] + f[2, a] * f[2, b];
             double[] strain = { 0.5 * (C(0, 0) - 1), 0.5 * (C(1, 1) - 1), 0.5 * (C(2, 2) - 1), C(0, 1), C(1, 2), C(2, 0) };
             var stress = new double[6];
-            for (var r = 0; r < 6; r++)
+            var tangentModuli = _d;
+            if (law is not null && index >= 0)
             {
-                for (var c = 0; c < 6; c++)
+                // Plasticidade nas medidas de Green e de Piola-Kirchhoff: grandes rotações, deformações pequenas.
+                (stress, tangentModuli) = ConstitutiveUpdate(strain, committed![index], trial![index], law, elasticModulus, poisson);
+            }
+            else
+            {
+                for (var r = 0; r < 6; r++)
                 {
-                    stress[r] += _d[r, c] * strain[c];
+                    for (var c = 0; c < 6; c++)
+                    {
+                        stress[r] += _d[r, c] * strain[c];
+                    }
                 }
             }
 
@@ -604,16 +622,17 @@ internal sealed class SolidMatrices
                 }
             }
 
-            return (b, stress, dx, f, det);
+            return (b, stress, dx, f, det, tangentModuli);
         }
 
         (double[] Force, double[,] Tangent) Integrate(double[] all)
         {
             var force = new double[total];
             var tangent = new double[total, total];
+            var point = 0;
             foreach (var (p, w) in Points())
             {
-                var (b, stress, dx, _, det) = At(p, all);
+                var (b, stress, dx, _, det, moduli) = At(p, all, point++);
                 var weight = det * w;
                 double[,] s3 =
                 {
@@ -628,7 +647,7 @@ internal sealed class SolidMatrices
                     {
                         for (var q = 0; q < 6; q++)
                         {
-                            db[r, c] += _d[r, q] * b[q, c];
+                            db[r, c] += moduli[r, q] * b[q, c];
                         }
                     }
                 }
@@ -774,24 +793,42 @@ internal sealed class SolidMatrices
             }
         }
 
-        // Tensão de Cauchy no centro: σ = F·S·Fᵀ/det F.
-        var (_, sc, _, fc, _) = At(_count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 }, all);
-        double[,] s = { { sc[0], sc[3], sc[5] }, { sc[3], sc[1], sc[4] }, { sc[5], sc[4], sc[2] } };
-        var detF = fc[0, 0] * (fc[1, 1] * fc[2, 2] - fc[1, 2] * fc[2, 1])
-            - fc[0, 1] * (fc[1, 0] * fc[2, 2] - fc[1, 2] * fc[2, 0])
-            + fc[0, 2] * (fc[1, 0] * fc[2, 1] - fc[1, 1] * fc[2, 0]);
+        // Tensão de Cauchy, σ = F·S·Fᵀ/det F: no centro do elemento; com plasticidade, a média dos pontos de integração
+        // (o centro não tem estado guardado).
         var cauchy = new double[3, 3];
-        for (var a = 0; a < 3; a++)
+        void Push(double[] sc, double[,] fc, double share)
         {
-            for (var c = 0; c < 3; c++)
+            double[,] s = { { sc[0], sc[3], sc[5] }, { sc[3], sc[1], sc[4] }, { sc[5], sc[4], sc[2] } };
+            var detF = fc[0, 0] * (fc[1, 1] * fc[2, 2] - fc[1, 2] * fc[2, 1])
+                - fc[0, 1] * (fc[1, 0] * fc[2, 2] - fc[1, 2] * fc[2, 0])
+                + fc[0, 2] * (fc[1, 0] * fc[2, 1] - fc[1, 1] * fc[2, 0]);
+            for (var a = 0; a < 3; a++)
             {
-                for (var m = 0; m < 3; m++)
+                for (var c = 0; c < 3; c++)
                 {
-                    for (var n = 0; n < 3; n++)
+                    for (var m = 0; m < 3; m++)
                     {
-                        cauchy[a, c] += fc[a, m] * s[m, n] * fc[c, n] / detF;
+                        for (var n = 0; n < 3; n++)
+                        {
+                            cauchy[a, c] += share * fc[a, m] * s[m, n] * fc[c, n] / detF;
+                        }
                     }
                 }
+            }
+        }
+
+        if (law is null)
+        {
+            var (_, sc, _, fc, _, _) = At(_count == 8 ? new double[3] : new[] { 0.25, 0.25, 0.25 }, all);
+            Push(sc, fc, 1);
+        }
+        else
+        {
+            var sampled = Points().Select((pw, i) => (At(pw.P, all, i), pw.W)).ToList();
+            var volume = sampled.Sum(x => x.Item1.Det * x.W);
+            foreach (var (at, w) in sampled)
+            {
+                Push(at.S, at.F, at.Det * w / volume);
             }
         }
 
@@ -802,6 +839,160 @@ internal sealed class SolidMatrices
     public int PointCount => Points().Count();
 
     /// <summary>
+    /// Atualização da tensão num ponto: deformação total → tensão e matriz tangente, com o estado guardado
+    /// (seis deformações plásticas, cisalhamentos de engenharia, e a deformação plástica acumulada). Von Mises:
+    /// retorno radial com tangente consistente. Drucker–Prager (α·I1 + √J2 = k, sem encruamento): retorno ao cone
+    /// ou ao vértice, fluxo com dilatância β = ψ·α, tangente por diferenças centrais da própria atualização.
+    /// </summary>
+    internal static (double[] Stress, double[,] Tangent) ConstitutiveUpdate(
+        double[] strain, double[] old, double[] state, SolidPlasticMaterial law, double e, double nu)
+    {
+        var g = e / (2 * (1 + nu));
+        var bulk = e / (3 * (1 - 2 * nu));
+        var d = new double[6, 6];
+        for (var r = 0; r < 6; r++)
+        {
+            for (var c = 0; c < 6; c++)
+            {
+                d[r, c] = r < 3 && c < 3 ? bulk + 2 * g * ((r == c ? 1.0 : 0.0) - 1.0 / 3) : r == c ? g : 0.0;
+            }
+        }
+
+        (double[] Stress, bool Plastic, double Theta, double ThetaBar, double[] Deviator, double Norm) Return(double[] total, double[] target)
+        {
+            var elastic = new double[6];
+            for (var r = 0; r < 6; r++)
+            {
+                elastic[r] = total[r] - old[r];
+            }
+
+            var trace = elastic[0] + elastic[1] + elastic[2];
+            var deviator = new[]
+            {
+                2 * g * (elastic[0] - trace / 3), 2 * g * (elastic[1] - trace / 3), 2 * g * (elastic[2] - trace / 3),
+                g * elastic[3], g * elastic[4], g * elastic[5],
+            };
+            var norm = Math.Sqrt(
+                deviator[0] * deviator[0] + deviator[1] * deviator[1] + deviator[2] * deviator[2]
+                + 2 * (deviator[3] * deviator[3] + deviator[4] * deviator[4] + deviator[5] * deviator[5]));
+            var stress = new double[6];
+            old.CopyTo(target, 0);
+            if (law.TensileStrength is { } tensile)
+            {
+                // Drucker–Prager pelas resistências uniaxiais: α = (fc − ft)/(√3·(fc + ft)), k = 2·fc·ft/(√3·(fc + ft)).
+                var compressive = law.YieldStress;
+                var alpha = (compressive - tensile) / (Math.Sqrt(3) * (compressive + tensile));
+                var k = 2 * compressive * tensile / (Math.Sqrt(3) * (compressive + tensile));
+                var beta = law.Dilatancy * alpha;
+                var first = 3 * bulk * trace;
+                var q = norm / Math.Sqrt(2);
+                var f = alpha * first + q - k;
+                if (f <= 0)
+                {
+                    for (var r = 0; r < 6; r++)
+                    {
+                        stress[r] = deviator[r] + (r < 3 ? bulk * trace : 0);
+                    }
+
+                    return (stress, false, 1, 0, deviator, norm);
+                }
+
+                var slip = f / (g + 9 * bulk * alpha * beta);
+                double factor, invariant;
+                if (q - g * slip >= 0)
+                {
+                    factor = q > 0 ? 1 - g * slip / q : 0;
+                    invariant = first - 9 * bulk * beta * slip;
+                }
+                else
+                {
+                    // Vértice do cone: tensão hidrostática k/α.
+                    factor = 0;
+                    invariant = k / alpha;
+                }
+
+                for (var r = 0; r < 6; r++)
+                {
+                    stress[r] = factor * deviator[r] + (r < 3 ? invariant / 3 : 0);
+                    // Δεp = C⁻¹·(σ_tentativa − σ).
+                    target[r] = old[r] + (1 - factor) * deviator[r] / (r < 3 ? 2 * g : g) + (r < 3 ? (first - invariant) / (9 * bulk) : 0);
+                }
+
+                target[6] = old[6] + slip;
+                return (stress, true, 1, 0, deviator, norm);
+            }
+
+            var equivalent = Math.Sqrt(1.5) * norm;
+            var excess = equivalent - (law.YieldStress + law.HardeningModulus * old[6]);
+            double theta = 1, thetaBar = 0, gamma = 0;
+            if (excess > 0)
+            {
+                gamma = excess / (3 * g + law.HardeningModulus);
+                theta = 1 - 3 * g * gamma / equivalent;
+                thetaBar = 3 * g / (3 * g + law.HardeningModulus) - (1 - theta);
+            }
+
+            for (var r = 0; r < 6; r++)
+            {
+                stress[r] = theta * deviator[r] + (r < 3 ? bulk * trace : 0);
+                // Δεp = Δγ·(3/2)·s/q; nos cisalhamentos de engenharia, o dobro.
+                target[r] = old[r] + (excess > 0 ? gamma * 1.5 * deviator[r] / equivalent * (r < 3 ? 1 : 2) : 0);
+            }
+
+            target[6] = old[6] + gamma;
+            return (stress, excess > 0, theta, thetaBar, deviator, norm);
+        }
+
+        var (result, plastic, th, thBar, dev, devNorm) = Return(strain, state);
+        if (!plastic)
+        {
+            return (result, d);
+        }
+
+        if (law.TensileStrength is null)
+        {
+            for (var r = 0; r < 6; r++)
+            {
+                for (var c = 0; c < 6; c++)
+                {
+                    var value = r < 3 && c < 3 ? bulk + 2 * g * th * ((r == c ? 1.0 : 0.0) - 1.0 / 3) : r == c ? g * th : 0.0;
+                    d[r, c] = value - 2 * g * thBar * dev[r] * dev[c] / (devNorm * devNorm);
+                }
+            }
+
+            return (result, d);
+        }
+
+        var scratch = new double[7];
+        var step = 1e-8 * Math.Max(1.0, law.YieldStress / e * 1e4);
+        for (var c = 0; c < 6; c++)
+        {
+            var plus = (double[])strain.Clone();
+            var minus = (double[])strain.Clone();
+            plus[c] += step;
+            minus[c] -= step;
+            var up = Return(plus, scratch).Stress;
+            var down = Return(minus, scratch).Stress;
+            for (var r = 0; r < 6; r++)
+            {
+                d[r, c] = (up[r] - down[r]) / (2 * step);
+            }
+        }
+
+        // Com fluxo não associado a tangente não é simétrica; fica a parte simétrica (as resoluções são simétricas),
+        // o que custa iterações, não precisão: o resíduo é o exato.
+        for (var r = 0; r < 6; r++)
+        {
+            for (var c = r + 1; c < 6; c++)
+            {
+                d[r, c] = d[c, r] = 0.5 * (d[r, c] + d[c, r]);
+            }
+        }
+
+        return (result, d);
+    }
+
+    /// <summary>
     /// Plasticidade de von Mises com encruamento isótropo linear, em pequenas deformações: em cada ponto de integração
     /// a tensão é obtida pelo retorno radial e a tangente é a consistente (Simo e Hughes, Computational Inelasticity,
     /// 1998, cap. 3). O estado de cada ponto são as seis deformações plásticas (cisalhamentos de engenharia) e a
@@ -810,14 +1001,12 @@ internal sealed class SolidMatrices
     /// Devolve a força interna, a tangente, a tensão média e a deformação plástica equivalente média.
     /// </summary>
     public (double[] Force, double[,] Tangent, SolidStress Mean, double Plastic) Plasticity(
-        double[] u, double yieldStress, double hardening, double[][] committed, double[][] trial)
+        double[] u, SolidPlasticMaterial law, double[][] committed, double[][] trial)
     {
         var force = new double[Size];
         var tangent = new double[Size, Size];
         var e = _solid.Material.ElasticModulus;
         var nu = _solid.PoissonRatio;
-        var g = e / (2 * (1 + nu));
-        var bulk = e / (3 * (1 - 2 * nu));
         var points = Points().ToList();
         var matrices = points.Select(p => StrainMatrix(p.P, false)).ToList();
         if (_count == 8)
@@ -861,66 +1050,8 @@ internal sealed class SolidMatrices
                 }
             }
 
-            var old = committed[index];
-            // Tensão de tentativa: σ = K·tr(εe)·1 + 2G·dev(εe), com cisalhamentos de engenharia.
-            var elastic = new double[6];
-            for (var r = 0; r < 6; r++)
-            {
-                elastic[r] = strain[r] - old[r];
-            }
-
-            var trace = elastic[0] + elastic[1] + elastic[2];
-            var deviator = new[]
-            {
-                2 * g * (elastic[0] - trace / 3), 2 * g * (elastic[1] - trace / 3), 2 * g * (elastic[2] - trace / 3),
-                g * elastic[3], g * elastic[4], g * elastic[5],
-            };
-            var norm = Math.Sqrt(
-                deviator[0] * deviator[0] + deviator[1] * deviator[1] + deviator[2] * deviator[2]
-                + 2 * (deviator[3] * deviator[3] + deviator[4] * deviator[4] + deviator[5] * deviator[5]));
-            var equivalent = Math.Sqrt(1.5) * norm;
-            var excess = equivalent - (yieldStress + hardening * old[6]);
-            var d = new double[6, 6];
-            double theta = 1, thetaBar = 0, slip = 0;
-            if (excess > 0)
-            {
-                slip = excess / (3 * g + hardening);
-                theta = 1 - 3 * g * slip / equivalent;
-                thetaBar = 3 * g / (3 * g + hardening) - (1 - theta);
-            }
-
-            var stress = new double[6];
             var state = trial[index];
-            for (var r = 0; r < 6; r++)
-            {
-                stress[r] = theta * deviator[r] + (r < 3 ? bulk * trace : 0);
-                // Δεp = Δγ·(3/2)·s/q; nos cisalhamentos de engenharia, o dobro.
-                state[r] = old[r] + (excess > 0 ? slip * 1.5 * deviator[r] / equivalent * (r < 3 ? 1 : 2) : 0);
-            }
-
-            state[6] = old[6] + slip;
-            for (var r = 0; r < 6; r++)
-            {
-                for (var c = 0; c < 6; c++)
-                {
-                    var value = 0.0;
-                    if (r < 3 && c < 3)
-                    {
-                        value = bulk + 2 * g * theta * ((r == c ? 1.0 : 0.0) - 1.0 / 3);
-                    }
-                    else if (r == c)
-                    {
-                        value = g * theta;
-                    }
-
-                    if (excess > 0)
-                    {
-                        value -= 2 * g * thetaBar * deviator[r] * deviator[c] / (norm * norm);
-                    }
-
-                    d[r, c] = value;
-                }
-            }
+            var (stress, d) = ConstitutiveUpdate(strain, committed[index], state, law, e, nu);
 
             var db = new double[6, Size];
             for (var r = 0; r < 6; r++)

@@ -1,3 +1,4 @@
+using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 using Xunit;
 using Xunit.Abstractions;
@@ -28,7 +29,7 @@ public class StagedLargeDisplacementTests
     {
         const double length = 2.0, area = 1e-3, e = 2e8, p = 2e4, p2 = 1e4;
         var k = e * area / length;
-        var mat = new Material("aço", e, 0.3);
+        var mat = new Material("aço", e);
         var sec = Section.Plane("tirante", area, 1e-8);
         var model = StructuralModel.Plane();
         var top = model.AddPlaneNode(1, 0, length);
@@ -125,7 +126,7 @@ public class StagedLargeDisplacementTests
     {
         const int elements = 8;
         const double height = 3.0, span = 4.0, load = 60.0;
-        var mat = new Material("aço", 2e8, 0.3, 7.7e7);
+        var mat = new Material("aço", 2e8, 0, 7.7e7);
         var sec = new Section("perfil", 4e-3, 2e-6, 3e-6, 1e-6);
         var model = space ? new StructuralModel() : StructuralModel.Plane();
         var nodes = Enumerable.Range(0, elements + 1).Select(i => model.AddNode(i + 1, 0, 0, height * i / elements)).ToArray();
@@ -188,5 +189,243 @@ public class StagedLargeDisplacementTests
         Near(twice.Displacements[top.Id].Uz, d3.Uz, relative: 1e-6);
         Near(twice.Displacements[top.Id].Uy, d3.Uy, relative: 1e-6, absolute: 1e-9);
         Near(0, stages[3].Members[100].Axial, absolute: 1e-12);
+    }
+
+    private static double Solve(Func<double, double> f, double lo, double hi)
+    {
+        var sign = Math.Sign(f(lo));
+        for (var i = 0; i < 200; i++)
+        {
+            var mid = 0.5 * (lo + hi);
+            if (Math.Sign(f(mid)) == sign)
+            {
+                lo = mid;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        return 0.5 * (lo + hi);
+    }
+
+    /// <summary>
+    /// Sólidos que entram e saem: dois blocos em série (ν = 0, material de Saint-Venant–Kirchhoff), presos nas duas
+    /// pontas, com a força na seção do meio. Força nominal da barra na formulação lagrangiana total:
+    /// N(λ) = A0·λ·E·(λ² − 1)/2 (Bathe, Finite Element Procedures, 1996, cap. 6). Etapa 1: só o bloco A, força P,
+    /// N(λ1) = P. Etapa 2: entra o bloco B, sem tensão, com a forma que os seus nós têm nesse instante (comprimento
+    /// 1 − u1). Etapa 3: mais P2, N_A(1 + u) − N_B((1 − u)/(1 − u1)) = P + P2. Etapa 4: sai o bloco A e o B fica com
+    /// tudo, −N_B = P + P2.
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.Hexahedra)]
+    [InlineData(SolidMeshType.LinearTetrahedra)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    public void Solidos_que_entram_na_forma_deformada(SolidMeshType type)
+    {
+        const double e = 1000, side = 0.5, p = 20, p2 = 10;
+        var area = side * side;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, new Vector3(0, 0, 0), new Vector3(2, side, side), 2, 1, 1, new Material("svk", e, 0, e / 2), type);
+        foreach (var n in model.Nodes.Where(n => n.X < 1e-9 || n.X > 2 - 1e-9))
+        {
+            model.AddSupport(new Support(n, new[] { true, true, true, false, false, false }));
+        }
+
+        var first = model.Solids.Where(so => so.Nodes.Average(n => n.X) < 1).ToArray();
+        var second = model.Solids.Where(so => so.Nodes.Average(n => n.X) > 1).ToArray();
+        LoadCase Pull(double force)
+        {
+            var lc = new LoadCase("puxa");
+            foreach (var so in first)
+            {
+                for (var f = 0; f < so.Faces.Count; f++)
+                {
+                    if (so.Faces[f].All(i => Math.Abs(so.Nodes[i].X - 1) < 1e-9))
+                    {
+                        // Pressão positiva comprime: tração é pressão negativa.
+                        lc.Add(new SolidPressure(so, f, -force / area));
+                    }
+                }
+            }
+
+            return lc;
+        }
+
+        var stages = LargeDisplacementAnalysis.RunStaged(model, new[]
+        {
+            new ConstructionStage("A") { Loads = Pull(p) },
+            new ConstructionStage("entra B") { AddSolids = second },
+            new ConstructionStage("P2") { Loads = Pull(p2) },
+            new ConstructionStage("sai A") { RemoveSolids = first },
+        }, stepsPerStage: 4,
+            // Com tetraedros lineares o caminho com plasticidade é exercitado com um escoamento que nunca é atingido.
+            solidMaterials: type == SolidMeshType.LinearTetrahedra ? model.Solids.ToDictionary(so => so, _ => new SolidPlasticMaterial(1e9)) : null);
+
+        double N(double stretch) => area * stretch * e * (stretch * stretch - 1) / 2;
+        var u1 = Solve(u => N(1 + u) - p, 0, 0.5);
+        var u3 = Solve(u => N(1 + u) - N((1 - u) / (1 - u1)) - (p + p2), 0, 0.5);
+        var u4 = Solve(u => -N((1 - u) / (1 - u1)) - (p + p2), 0, 1 - 0.6 * (1 - u1));
+        var middle = model.Nodes.Where(n => Math.Abs(n.X - 1) < 1e-9).ToArray();
+        double Ux(int stage) => middle.Average(n => stages[stage].Displacements[n.Id].Ux);
+        double Left(int stage) => model.Nodes.Where(n => n.X < 1e-9).Sum(n => stages[stage].Reactions[n.Id].Fx);
+        double Right(int stage) => model.Nodes.Where(n => n.X > 2 - 1e-9).Sum(n => stages[stage].Reactions[n.Id].Fx);
+        _out.WriteLine($"{type}: u = {Ux(0):F6} ({u1:F6}); {Ux(2):F6} ({u3:F6}); {Ux(3):F6} ({u4:F6})");
+
+        Near(u1, Ux(0), relative: 1e-7);
+        Assert.True(u1 > 0.05);
+        Near(-p, Left(0), relative: 1e-8);
+        Near(0, Right(0), absolute: 1e-9);
+
+        // B entra sem tensão e nada se move.
+        Near(u1, Ux(1), relative: 1e-7);
+        Near(0, stages[1].Solids[second[0].Id].Sx, absolute: 1e-9);
+        Near(0, Right(1), absolute: 1e-9);
+
+        Near(u3, Ux(2), relative: 1e-7);
+        Near(-N(1 + u3), Left(2), relative: 1e-7);
+        Near(N((1 - u3) / (1 - u1)), Right(2), relative: 1e-7);
+        Near(N((1 - u3) / (1 - u1)) / area, stages[2].Solids[second[0].Id].Sx, relative: 1e-7);
+
+        Near(u4, Ux(3), relative: 1e-7);
+        Near(0, Left(3), absolute: 1e-9);
+        Near(-(p + p2), Right(3), relative: 1e-8);
+        Near(0, stages[3].Solids[first[0].Id].Sx, absolute: 1e-12);
+    }
+
+    /// <summary>
+    /// Cascas que entram e saem: duas chapas em série (ν = 0), presas nas duas pontas, com a força na linha do
+    /// meio. É o caso dos dois tirantes em linha, com k = E·t·b/L: P/k; depois P2/(2k) a mais, com a chapa nova só
+    /// com metade do acréscimo; e, ao sair a primeira, a segunda fica com P + P2 medido da posição em que entrou.
+    /// </summary>
+    [Fact]
+    public void Cascas_que_entram_na_posicao_deformada()
+    {
+        const double e = 2e7, thickness = 0.01, width = 0.5, length = 1, p = 4000, p2 = 2000;
+        var k = e * thickness * width / length;
+        var mat = new Material("chapa", e, 0, e / 2);
+        var model = new StructuralModel();
+        var nodes = new Node[3, 2];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 2; j++)
+            {
+                nodes[i, j] = model.AddNode(10 * i + j + 1, i * length, j * width, 0);
+                // Só a membrana trabalha: giros e deslocamento fora do plano presos; as pontas presas em tudo.
+                model.AddSupport(new Support(nodes[i, j], new[] { i != 1, i != 1, true, true, true, true }));
+            }
+        }
+
+        var a = model.AddShell(new ShellElement(1, nodes[0, 0], nodes[1, 0], nodes[1, 1], nodes[0, 1], thickness, mat));
+        var b = model.AddShell(new ShellElement(2, nodes[1, 0], nodes[2, 0], nodes[2, 1], nodes[1, 1], thickness, mat));
+        LoadCase Pull(double force) => new LoadCase("puxa").Add(new NodalLoad(nodes[1, 0], Fx: force / 2)).Add(new NodalLoad(nodes[1, 1], Fx: force / 2));
+
+        var stages = LargeDisplacementAnalysis.RunStaged(model, new[]
+        {
+            new ConstructionStage("A") { Loads = Pull(p) },
+            new ConstructionStage("entra B") { AddShells = new[] { b } },
+            new ConstructionStage("P2") { Loads = Pull(p2) },
+            new ConstructionStage("sai A") { RemoveShells = new[] { a } },
+        }, stepsPerStage: 2);
+
+        double Ux(int stage) => 0.5 * (stages[stage].Displacements[nodes[1, 0].Id].Ux + stages[stage].Displacements[nodes[1, 1].Id].Ux);
+        double Right(int stage) => stages[stage].Reactions[nodes[2, 0].Id].Fx + stages[stage].Reactions[nodes[2, 1].Id].Fx;
+        double Left(int stage) => stages[stage].Reactions[nodes[0, 0].Id].Fx + stages[stage].Reactions[nodes[0, 1].Id].Fx;
+        _out.WriteLine($"cascas: u = {Ux(0):E6} ({p / k:E6}); {Ux(2):E6} ({(p + p2 / 2) / k:E6}); {Ux(3):E6} ({(2 * p + p2) / k:E6})");
+        Near(p / k, Ux(0), relative: 1e-7);
+        Near(-p, Left(0), relative: 1e-7);
+        Near(p / k, Ux(1), relative: 1e-7);
+        Near(0, Right(1), absolute: 1e-4);
+        Near(0, stages[1].Shells[2].Nx, absolute: 1e-4);
+        Near((p + p2 / 2) / k, Ux(2), relative: 1e-7);
+        Near(-(p + p2 / 2), Left(2), relative: 1e-7);
+        Near(-p2 / 2, Right(2), relative: 1e-7);
+        Near((2 * p + p2) / k, Ux(3), relative: 1e-7);
+        Near(-(p + p2), Right(3), relative: 1e-7);
+        Near(0, Left(3), absolute: 1e-4);
+    }
+
+    /// <summary>
+    /// Ações que não são forças, por etapa, nos dois tirantes em linha (k = EA/L). Etapa 1: só o de cima, com
+    /// alongamento imposto δ: o nó desce δ sem esforço. Etapa 2: entra o de baixo e o de cima aquece ΔT: quer
+    /// alongar a = α·ΔT·L e o de baixo se opõe; o nó desce a/2 e os dois ficam comprimidos de k·a/2. Etapa 3: o
+    /// apoio de baixo sobe s: o nó sobe s/2 e a compressão cresce k·s/2.
+    /// </summary>
+    [Fact]
+    public void Temperatura_alongamento_e_recalque_por_etapa()
+    {
+        const double length = 2.0, area = 1e-3, e = 2e8, alpha = 1.2e-5, delta = 0.05, heat = 400, settlement = 0.02;
+        var k = e * area / length;
+        var free = alpha * heat * length;
+        var mat = new Material("aço", e, 0, 0, alpha);
+        var sec = Section.Plane("tirante", area, 1e-8);
+        var model = StructuralModel.Plane();
+        var top = model.AddPlaneNode(1, 0, length);
+        var mid = model.AddPlaneNode(2, 0, 0);
+        var bottom = model.AddPlaneNode(3, 0, -length);
+        var upper = model.AddMember(new Member(1, top, mid, sec, mat, MemberBehavior.Truss));
+        var lower = model.AddMember(new Member(2, mid, bottom, sec, mat, MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(top));
+        model.AddSupport(Support.Pinned(bottom));
+        model.AddSupport(Support.RollerX(mid));
+
+        var stages = LargeDisplacementAnalysis.RunStaged(model, new[]
+        {
+            new ConstructionStage("alongamento") { Add = new[] { upper }, Loads = new LoadCase("δ").Add(new MemberElongation(upper, delta)) },
+            new ConstructionStage("calor") { Add = new[] { lower }, Loads = new LoadCase("ΔT").Add(new MemberTemperatureLoad(upper, heat)) },
+            new ConstructionStage("recalque") { Loads = new LoadCase("s").Add(new SupportDisplacement(bottom, Uz: settlement)) },
+        });
+
+        Near(-delta, stages[0].Displacements[2].Uz, relative: 1e-9);
+        Near(0, stages[0].Members[1].Axial, absolute: 1e-6);
+        Near(-delta - free / 2, stages[1].Displacements[2].Uz, relative: 1e-9);
+        Near(-k * free / 2, stages[1].Members[1].Axial, relative: 1e-8);
+        Near(-k * free / 2, stages[1].Members[2].Axial, relative: 1e-8);
+        Near(-delta - free / 2 + settlement / 2, stages[2].Displacements[2].Uz, relative: 1e-9);
+        Near(settlement, stages[2].Displacements[3].Uz, relative: 1e-12);
+        Near(-k * (free + settlement) / 2, stages[2].Members[1].Axial, relative: 1e-8);
+        Near(-k * (free + settlement) / 2, stages[2].Members[2].Axial, relative: 1e-8);
+        Near(k * (free + settlement) / 2, stages[2].Reactions[3].Fz, relative: 1e-8);
+    }
+
+    /// <summary>
+    /// Pressão seguidora aplicada numa etapa: faixa de cascas em balanço com pressão que acompanha a superfície. A
+    /// análise em etapas (uma etapa só) tem de repetir a análise por passos de carga.
+    /// </summary>
+    [Fact]
+    public void Pressao_seguidora_numa_etapa_repete_a_analise_por_passos()
+    {
+        const int elements = 8;
+        const double length = 2.0, width = 0.2, thickness = 0.02, pressure = 40;
+        var mat = new Material("chapa", 2e8, 0, 1e8);
+        var model = new StructuralModel();
+        var nodes = new Node[elements + 1, 2];
+        for (var i = 0; i <= elements; i++)
+        {
+            for (var j = 0; j < 2; j++)
+            {
+                nodes[i, j] = model.AddNode(10 * i + j + 1, length * i / elements, j * width, 0);
+                if (i == 0)
+                {
+                    model.AddSupport(Support.Fixed(nodes[i, j]));
+                }
+            }
+        }
+
+        var lc = new LoadCase("p");
+        for (var i = 0; i < elements; i++)
+        {
+            var shell = model.AddShell(new ShellElement(i + 1, nodes[i, 0], nodes[i + 1, 0], nodes[i + 1, 1], nodes[i, 1], thickness, mat));
+            lc.Add(new ShellPressure(shell, pressure) { Follower = true });
+        }
+
+        var tip = nodes[elements, 0].Id;
+        var byStep = LargeDisplacementAnalysis.Run(model, lc, steps: 8)[^1];
+        var staged = LargeDisplacementAnalysis.RunStaged(model, new[] { new ConstructionStage("p") { Loads = lc } }, stepsPerStage: 8)[^1];
+        _out.WriteLine($"pressão seguidora: ponta Ux = {staged.Displacements[tip].Ux:F5}, Uz = {staged.Displacements[tip].Uz:F5} (por passos {byStep.Displacements[tip].Ux:F5}, {byStep.Displacements[tip].Uz:F5})");
+        Assert.True(Math.Abs(byStep.Displacements[tip].Uz) > 0.2 * length);
+        Near(byStep.Displacements[tip].Uz, staged.Displacements[tip].Uz, relative: 1e-6);
+        Near(byStep.Displacements[tip].Ux, staged.Displacements[tip].Ux, relative: 1e-6);
     }
 }
