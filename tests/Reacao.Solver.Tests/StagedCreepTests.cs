@@ -178,13 +178,19 @@ public class StagedCreepTests
     /// <summary>
     /// Fluência em cascas e em sólidos: chapa de concreto (cascas, ν = 0) e bloco de concreto (sólido, ν = 0), cada
     /// um em paralelo com tirantes de aço, sob força axial mantida. É o mesmo pilar misto das barras:
-    /// Δu = k_c'·φ·u0/(k_s + k_c'), com k_c' = k_c/(1 + χ·φ), e a carga migra do concreto para o aço.
+    /// Δu = k_c'·(φ·u0 + ε_cs·L)/(k_s + k_c'), com k_c' = k_c/(1 + χ·φ), e a carga migra do concreto para o aço. Com
+    /// retração, ε_cs é a deformação livre do concreto no intervalo (nas cascas, no plano; nos sólidos, nas três
+    /// direções, com as laterais presas e ν = 0).
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Fluencia_em_cascas_e_em_solidos_em_paralelo_com_aco(bool solid)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Fluencia_em_cascas_e_em_solidos_em_paralelo_com_aco(bool solid, bool shrinks)
     {
+        const double shrinkageEnd = -3e-4;
+        double Shrinkage(double t) => shrinks ? shrinkageEnd * (1 - Math.Exp(-t / 10)) : 0;
         const double length = 3, width = 0.4, thickness = 0.2, p = 2000, tEnd = 20, ec = 30e6;
         var concrete = new Material("concreto", ec, 0, ec / 2);
         var steel = new Material("aço", 200e6);
@@ -199,7 +205,7 @@ public class StagedCreepTests
         {
             var n = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, length, 0, 0), model.AddNode(3, length, width, 0), model.AddNode(4, 0, width, 0) };
             var shell = model.AddShell(new ShellElement(++shellId, n[0], n[1], n[2], n[3], thickness, concrete));
-            shellProps[shell] = new TimeProperties(Phi);
+            shellProps[shell] = new TimeProperties(Phi) { Shrinkage = Shrinkage };
             foreach (var node in n)
             {
                 model.AddSupport(new Support(node, new[] { node.X == 0, true, true, true, true, true }));
@@ -219,7 +225,7 @@ public class StagedCreepTests
             }
 
             var block = model.AddSolid(new SolidElement(++solidId, new[] { n[0], n[1], n[3], n[2], n[4], n[5], n[7], n[6] }, concrete));
-            solidProps[block] = new TimeProperties(Phi);
+            solidProps[block] = new TimeProperties(Phi) { Shrinkage = Shrinkage };
             for (var i = 0; i < 8; i += 2)
             {
                 ties.Add(model.AddMember(new Member(i / 2 + 1, n[i], n[i + 1], Section.Plane("tirante", 1e-3, 1e-8), steel, MemberBehavior.Truss)));
@@ -239,7 +245,7 @@ public class StagedCreepTests
         double kc = ec * width * thickness / length, ks = 200e6 * 4e-3 / length, phi = Phi(tEnd, 0);
         var u0 = -p / (kc + ks);
         var kca = kc / (1 + Chi * phi);
-        var du = kca * phi * u0 / (ks + kca);
+        var du = kca * (phi * u0 + Shrinkage(tEnd) * length) / (ks + kca);
         var last = states[^1].State;
         Near(u0, states[0].State.Displacement(loaded[0].Id).Ux, relative: 1e-9);
         Near(u0 + du, last.Displacement(loaded[0].Id).Ux, relative: 1e-9);
@@ -255,5 +261,50 @@ public class StagedCreepTests
         {
             Near(concreteStress * thickness, last.Shell(1).Nx, relative: 1e-9);
         }
+    }
+
+    /// <summary>
+    /// Fluência numa viga biengastada de material homogêneo com carga uniforme: os esforços não mudam (não há
+    /// redistribuição) e os deslocamentos crescem (1 + φ) vezes, inclusive dentro do vão de cada barra (Ghali, Favre e
+    /// Elbadry, cap. 4, citado de memória). Viga em duas barras; a flecha no meio do vão de cada barra vem de
+    /// <c>DeflectionAt</c>: nos nós e dentro das barras, qL⁴/384EI no centro da viga.
+    /// </summary>
+    [Fact]
+    public void Fluencia_em_viga_biengastada_com_carga_ao_longo_das_barras()
+    {
+        const double span = 6, q = 10, e = 30e6, inertia = 1e-3, tEnd = 40;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, span / 2, 0);
+        var c = model.AddPlaneNode(3, span, 0);
+        var sec = Section.Plane("viga", 0.1, inertia);
+        var mat = new Material("concreto", e);
+        var m1 = model.AddMember(new Member(1, a, b, sec, mat));
+        var m2 = model.AddMember(new Member(2, b, c, sec, mat));
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(c));
+        var lc = new LoadCase("q").Add(new MemberUniformLoad(m1, LoadDirection.GlobalZ, -q)).Add(new MemberUniformLoad(m2, LoadDirection.GlobalZ, -q));
+        var states = StagedConstructionAnalysis.RunWithCreep(
+            model, new[] { new ConstructionStage("q") { Add = new[] { m1, m2 }, Loads = lc } },
+            new Dictionary<Member, TimeProperties> { [m1] = new(Phi), [m2] = new(Phi) }, tEnd, Chi);
+        var phi = Phi(tEnd, 0);
+        var first = states[0].State;
+        var last = states[^1].State;
+        var center = -q * Math.Pow(span, 4) / (384 * e * inertia);
+        _out.WriteLine($"biengastada: flecha no centro {first.Displacement(2).Uz:E5} → {last.Displacement(2).Uz:E5} ((1 + φ) = {1 + phi:F3}); M no engaste {first.InternalForcesAt(1, 0).My:F3} → {last.InternalForcesAt(1, 0).My:F3}; M a L/4 {first.InternalForcesAt(1, span / 4).My:F4} → {last.InternalForcesAt(1, span / 4).My:F4}");
+        Near(center, first.Displacement(2).Uz, relative: 1e-9);
+        Near((1 + phi) * center, last.Displacement(2).Uz, relative: 1e-9);
+        Near(first.InternalForcesAt(1, 0).My, last.InternalForcesAt(1, 0).My, relative: 1e-9);
+        Near(first.InternalForcesAt(1, span / 4).My, last.InternalForcesAt(1, span / 4).My, relative: 1e-9, absolute: 1e-9);
+        Near(first.InternalForcesAt(2, span / 4).My, last.InternalForcesAt(2, span / 4).My, relative: 1e-9, absolute: 1e-9);
+        Near(first.InternalForcesAt(1, 0.7).My, last.InternalForcesAt(1, 0.7).My, relative: 1e-9, absolute: 1e-9);
+
+        // Dentro da barra: w(x) = q·x²·(L − x)²/(24·EI) a L/4 do apoio (meio da barra 1).
+        var quarter = -q * Math.Pow(span / 4, 2) * Math.Pow(3 * span / 4, 2) / (24 * e * inertia);
+        _out.WriteLine($"  a L/4: {first.DeflectionAt(1, span / 4).Uz:E5} → {last.DeflectionAt(1, span / 4).Uz:E5} ((1 + φ)·{quarter:E5})");
+        Near(quarter, first.DeflectionAt(1, span / 4).Uz, relative: 1e-6);
+        Near((1 + phi) * quarter, last.DeflectionAt(1, span / 4).Uz, relative: 1e-4);
+        Near((1 + phi) * quarter, last.DeflectionAt(2, span / 4).Uz, relative: 1e-4);
+        Near(first.InternalForcesAt(1, 0.7).Vz, last.InternalForcesAt(1, 0.7).Vz, relative: 1e-9, absolute: 1e-9);
     }
 }

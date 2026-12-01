@@ -464,4 +464,48 @@ public class LayeredShellTests
         Near(residual * capacity, steps[^1].LoadFactor, relative: 1e-6);
         Near(steps[^1].LoadFactor, model.Supports.Sum(s => steps[^1].Reactions[s.Node.Id].Fz), relative: 1e-6);
     }
+
+    /// <summary>
+    /// Amolecimento regularizado pela energia de fratura: tirante de concreto simples (membrana, ν = 0) com um
+    /// elemento um pouco mais fraco, onde a fissura se concentra. Com a deformação final 2·Gf/(ft·h) no elemento de
+    /// tamanho h, o deslocamento da ponta no ramo descendente é u = (L − h)·σ/E + h·ε(σ), e o termo em h some:
+    /// σ = (u − 2·Gf/ft)/(L/E − 2·Gf/ft²), igual para qualquer malha (Bažant e Oh, 1983, citado de memória). Malhas de
+    /// 4 e de 10 elementos quadrados.
+    /// </summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(10)]
+    public void Amolecimento_regularizado_nao_depende_da_malha(int n)
+    {
+        const double fc = 30e3, ft = 3000, gf = 0.3, length = 1.0, t = 0.1, weaker = 0.9;
+        var model = new StructuralModel();
+        var e = 2 * fc / 0.002;
+        var (nodes, shells) = Strip(model, length, length / n, n, t, Iso(e, 0), triangles: false);
+        foreach (var node in model.Nodes)
+        {
+            model.AddSupport(Fix(node, node.X == 0, node.Y == 0, true, true, true, true));
+        }
+
+        model.AddEqualConstraint("ponta", new[] { true, false, false, false, false, false }, nodes[n, 0], nodes[n, 1]);
+        var lc = new LoadCase("N").Add(new NodalLoad(nodes[n, 0], Fx: 0.5)).Add(new NodalLoad(nodes[n, 1], Fx: 0.5));
+        LayeredSection Section(double strength) =>
+            LayeredSection.Uniform(t, LayerMaterial.Concrete(UniaxialMaterial.ConcreteWithFractureEnergy(fc, strength, gf)), 1);
+        var sections = shells.ToDictionary(sh => sh, sh => Section(sh.Id == 1 ? weaker * ft : ft));
+        const double target = 1.6e-4;
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, sections, new LayeredShellOptions { Steps = 64, ControlNode = nodes[n, 0], ControlComponent = 0, TargetDisplacement = target, MaxIterations = 200 });
+
+        var weak = weaker * ft;
+        double Stress(double u) => (u - 2 * gf / weak) / (length / e - 2 * gf / (weak * weak));
+        var width = length / n;
+        var area = width * t;
+        foreach (var step in steps.Where(s => s.Displacements[nodes[n, 0].Id].Ux > 1.2 * length * weak / e))
+        {
+            var u = step.Displacements[nodes[n, 0].Id].Ux;
+            Near(Stress(u), step.LoadFactor / area, relative: 1e-5, absolute: 1e-6 * ft);
+        }
+
+        _out.WriteLine($"{n} elementos: tensão no fim {steps[^1].LoadFactor / area:F2} (fórmula {Stress(target):F2}); pico {steps.Max(s => s.LoadFactor) / area:F1}");
+        Assert.True(Stress(target) > 0.1 * ft && Stress(target) < 0.6 * ft);
+    }
 }

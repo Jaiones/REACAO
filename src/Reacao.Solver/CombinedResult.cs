@@ -31,6 +31,13 @@ public sealed class CombinedResult : IResultState
     /// <summary>Barras fora da estrutura neste estado.</summary>
     public IReadOnlySet<int> InactiveMembers => _inactive;
 
+    /// <summary>Deslocamento de um ponto do eixo da barra (ver <see cref="AnalysisResult.DeflectionAt"/>).</summary>
+    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    {
+        var m = _parts[0].Result.Model.GetMember(memberId);
+        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t));
+    }
+
     public NodeDisplacement Displacement(int nodeId)
     {
         var v = new double[6];

@@ -9,6 +9,12 @@ namespace Reacao.Solver;
 /// <param name="MomentEnd">Momento fletor na extremidade final (mesma convenção).</param>
 public sealed record LargeDisplacementMember(double Axial, double MomentStart, double MomentEnd);
 
+/// <summary>
+/// Esforços e deslocamentos (eixos globais) numa seção de uma barra dividida pela análise: na ponta inicial e no fim
+/// de cada trecho. O momento segue a convenção de <see cref="LargeDisplacementMember"/>.
+/// </summary>
+public sealed record LargeDisplacementStation(double X, double Axial, double Moment, double Ux, double Uy, double Uz);
+
 /// <summary>Estado convergido de um passo de carga.</summary>
 public sealed record LargeDisplacementStep(
     double LoadFactor,
@@ -22,6 +28,10 @@ public sealed record LargeDisplacementStep(
 
     /// <summary>Tensão de Cauchy no centro de cada sólido (eixos globais).</summary>
     public IReadOnlyDictionary<int, SolidStress> Solids { get; init; } = new Dictionary<int, SolidStress>();
+
+    /// <summary>Seções ao longo das barras divididas pela análise (com <c>memberDivisions</c> ou <c>fiberDivisions</c>).</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<LargeDisplacementStation>> Stations { get; init; } =
+        new Dictionary<int, IReadOnlyList<LargeDisplacementStation>>();
 }
 
 /// <summary>
@@ -83,9 +93,9 @@ public static class LargeDisplacementAnalysis
     public static IReadOnlyList<LargeDisplacementStep> Run(
         StructuralModel model, LoadCase loadCase, int steps = 10, double tolerance = 1e-9, int maxIterations = 50,
         IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
-        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4)
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1)
     {
-        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions);
+        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions, memberDivisions);
         var previousLambda = 0.0;
         var results = new List<LargeDisplacementStep>();
         for (var step = 1; step <= steps; step++)
@@ -146,6 +156,7 @@ public static class LargeDisplacementAnalysis
             problem.ExactTangent = iteration > 12;
             problem.Assemble(out var k, out inner);
             var residual = problem.Residual(lambda, inner, out var norm, out var scale);
+            if (Environment.GetEnvironmentVariable("REACAO_DEBUG") == "1") System.IO.File.AppendAllText("/tmp/work/dbg2.txt", $"it {iteration} norma {norm:E3} escala {scale:E3} piso {1e-12 * problem.Roundoff:E3}\n");
 
             // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
             if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
@@ -191,13 +202,23 @@ public static class LargeDisplacementAnalysis
     /// etapas; depois de cada intervalo em que o tempo corre a lista devolvida ganha mais um estado.
     /// </summary>
     /// <param name="stepsPerStage">Passos de carga em que o incremento de cada etapa é aplicado.</param>
+    /// <param name="newNodesFollow">
+    /// Um nó livre (sem apoio nem restrição) que ainda não tem elemento entra acompanhando a estrutura: quando entra
+    /// uma barra que liga um nó já ativo a ele, ele é levado com o deslocamento e o giro do nó ativo, como na
+    /// montagem em balanço sucessivo (a barra nova sai na tangente da deformada). Falso = fica na posição inicial.
+    /// </param>
     public static IReadOnlyList<LargeDisplacementStep> RunStaged(
         StructuralModel model, IReadOnlyList<ConstructionStage> stages, int stepsPerStage = 4, double tolerance = 1e-9,
         int maxIterations = 50, IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
         IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4,
-        IReadOnlyDictionary<Member, TimeProperties>? creep = null, double aging = 0.8, double? finalTime = null)
+        IReadOnlyDictionary<Member, TimeProperties>? creep = null, double aging = 0.8, double? finalTime = null,
+        int memberDivisions = 1, bool newNodesFollow = true)
     {
-        var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials, fiberDivisions) { LoadFactor = 1 };
+        var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials, fiberDivisions, memberDivisions)
+        {
+            LoadFactor = 1,
+            NewNodesFollow = newNodesFollow,
+        };
         var inactive = model.Members.Select(m => m.Id).ToHashSet();
         foreach (var id in inactive)
         {
@@ -349,12 +370,12 @@ public static class LargeDisplacementAnalysis
     public static IReadOnlyList<LargeDisplacementStep> RunArcLength(
         StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null, IReadOnlyList<CableElement>? cables = null,
         IReadOnlyDictionary<Member, FiberSection>? fibers = null,
-        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4)
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1)
     {
         options ??= new ArcLengthOptions();
         // Temperatura, alongamento imposto e deslocamento imposto crescem com o fator de carga, como as forças: a
         // direção de carga do método passa a ser q − ∂f/∂λ, refeita a cada montagem.
-        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions) { LoadFactor = 0 };
+        var problem = new Problem(model, loadCase, cables, fibers, solidMaterials, fiberDivisions, memberDivisions) { LoadFactor = 0 };
 
         var results = new List<LargeDisplacementStep>();
         var lambda = 0.0;
@@ -516,6 +537,14 @@ public static class LargeDisplacementAnalysis
         private readonly Dictionary<int, Member> _parents;
         private readonly int _modelNodes;
         private double[] _pendingRelease = Array.Empty<double>();
+
+        // Momentos de engastamento das cargas no vão dos trechos de barras divididas: os do caso (multiplicados pelo
+        // fator de carga) e, na construção em etapas, os acumulados mais a fração da etapa.
+        private readonly Dictionary<Element, (double Start, double End)> _spanReference = new();
+        private Dictionary<Element, (double Start, double End)> _spanBefore = new();
+        private Dictionary<Element, (double Start, double End)> _spanStage = new();
+        private double _spanFraction;
+        private bool _staged;
         private readonly List<LargeDisplacementShell> _shells;
         private const int DenseLimit = 600;
         private int[] _position = Array.Empty<int>();
@@ -597,7 +626,7 @@ public static class LargeDisplacementAnalysis
         public Problem(
             StructuralModel model, LoadCase loadCase, IReadOnlyList<CableElement>? cables = null,
             IReadOnlyDictionary<Member, FiberSection>? fibers = null,
-            IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 1)
+            IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 1, int memberDivisions = 1)
         {
             var fiberOf = (fibers ?? new Dictionary<Member, FiberSection>()).ToDictionary(f => f.Key.Id, f => f.Value);
             foreach (var f in fibers ?? new Dictionary<Member, FiberSection>())
@@ -629,32 +658,37 @@ public static class LargeDisplacementAnalysis
             _nodes = model.Nodes.OrderBy(n => n.Id).ToList();
             _modelNodes = _nodes.Count;
 
-            // Barras com fibras são divididas em trechos iguais, com nós internos que só existem na análise: a
-            // plasticidade se espalha ao longo da barra e cada trecho tem as suas três seções de integração.
+            // Barras divididas em trechos iguais (as de fibras por fiberDivisions, as outras de pórtico por
+            // memberDivisions), com nós internos que só existem na análise: a plasticidade se espalha ao longo da
+            // barra, a carga no vão entra nos nós internos, a base elástica fica distribuída e os esforços saem ao
+            // longo da barra.
             var pieces = new List<(Member Piece, double Share, int[] Inner)>();
             var nextId = _nodes.Count == 0 ? 1 : _nodes[^1].Id + 1;
             var innerNodes = new HashSet<int>();
             foreach (var m in model.Members)
             {
-                var divisions = fiberOf.ContainsKey(m.Id) ? Math.Max(1, fiberDivisions) : 1;
+                var divisions = m.Behavior != MemberBehavior.Frame || cableOf.ContainsKey(m.Id)
+                    ? 1
+                    : Math.Max(1, fiberOf.ContainsKey(m.Id) ? fiberDivisions : memberDivisions);
                 if (divisions == 1)
                 {
                     pieces.Add((m, 1.0, Array.Empty<int>()));
                     continue;
                 }
 
-                if (m.SectionAtEnd is not null || m.ConnectionAtStart != EndConnection.Rigid || m.ConnectionAtEnd != EndConnection.Rigid
-                    || m.Foundation is not null || m.AxialLimit != AxialLimit.None)
+                if (m.SectionAtEnd is not null || m.AxialLimit != AxialLimit.None)
                 {
                     throw new NotSupportedException(
-                        $"Barra {m.Id}: a seção de fibras vale para barras prismáticas com ligações rígidas, sem base elástica nem limite de esforço normal.");
+                        $"Barra {m.Id}: a divisão da barra pela análise vale para barras prismáticas, sem limite de esforço normal.");
                 }
 
+                var from = m.StartPoint;
+                var to = m.EndPoint;
                 var chain = new List<Node> { m.Start };
                 for (var i = 1; i < divisions; i++)
                 {
                     var f = (double)i / divisions;
-                    var node = new Node(nextId++, m.Start.X + f * (m.End.X - m.Start.X), m.Start.Y + f * (m.End.Y - m.Start.Y), m.Start.Z + f * (m.End.Z - m.Start.Z));
+                    var node = new Node(nextId++, from.X + f * (to.X - from.X), from.Y + f * (to.Y - from.Y), from.Z + f * (to.Z - from.Z));
                     _nodes.Add(node);
                     innerNodes.Add(node.Id);
                     chain.Add(node);
@@ -664,7 +698,19 @@ public static class LargeDisplacementAnalysis
                 var inner = chain.Skip(1).Take(divisions - 1).Select(n => n.Id).ToArray();
                 for (var i = 0; i < divisions; i++)
                 {
-                    pieces.Add((new Member(m.Id, chain[i], chain[i + 1], m.Section, m.Material, m.Behavior) { RollAngle = m.RollAngle, Modifiers = m.Modifiers }, 1.0 / divisions, inner));
+                    pieces.Add((
+                        new Member(m.Id, chain[i], chain[i + 1], m.Section, m.Material, m.Behavior)
+                        {
+                            RollAngle = m.RollAngle,
+                            Modifiers = m.Modifiers,
+                            Foundation = m.Foundation,
+                            ConnectionAtStart = i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
+                            ConnectionAtEnd = i == divisions - 1 ? m.ConnectionAtEnd : EndConnection.Rigid,
+                            OffsetAtStart = i == 0 ? m.OffsetAtStart : Vector3.Zero,
+                            OffsetAtEnd = i == divisions - 1 ? m.OffsetAtEnd : Vector3.Zero,
+                        },
+                        1.0 / divisions,
+                        inner));
                 }
             }
 
@@ -739,7 +785,6 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
-            _external = EquivalentNodalLoads(model, loadCase);
 
             _imposed = new double[_n];
             foreach (var sd in loadCase.SupportDisplacements)
@@ -886,12 +931,14 @@ public static class LargeDisplacementAnalysis
                 _solidBirth.Add(null);
                 var law = solidMaterials?.GetValueOrDefault(solid);
                 law?.Check();
+                law = law?.ForElement(solid);
                 var points = law is null ? 0 : _solids[^1].Matrices.PointCount;
                 _solidLaw.Add(law);
                 _solidCommitted.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
                 _solidTrial.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
             }
 
+            _external = EquivalentNodalLoads(model, loadCase, null, _spanReference);
             AddFollowers(loadCase);
 
             // Pórtico espacial e cascas: a rotação de cada nó é guardada como matriz (rotações finitas não se somam).
@@ -953,8 +1000,13 @@ public static class LargeDisplacementAnalysis
                 return;
             }
 
-            // Os nós internos de uma barra dividida entram alinhados entre as pontas, na posição atual delas.
             var parent = _parents[memberId];
+            if (NewNodesFollow)
+            {
+                Follow(parent);
+            }
+
+            // Os nós internos de uma barra dividida entram alinhados entre as pontas, na posição atual delas.
             var inner = elements[0].InnerNodes;
             int a = Dof * _index[parent.Start.Id], b = Dof * _index[parent.End.Id];
             for (var i = 0; i < inner.Length; i++)
@@ -969,6 +1021,90 @@ public static class LargeDisplacementAnalysis
             foreach (var element in elements)
             {
                 element.Activate(_u, _rotations);
+            }
+        }
+
+        /// <summary>Nós livres sem elemento acompanham a estrutura quando um elemento os liga a ela (construção em etapas).</summary>
+        public bool NewNodesFollow { get; init; }
+
+        /// <summary>
+        /// Barra que liga um nó já na estrutura a um nó livre que ainda não tem elemento: o nó livre é levado com o
+        /// deslocamento e o giro do outro, de modo que a barra entra na tangente da deformada.
+        /// </summary>
+        private void Follow(Member member)
+        {
+            var live = LiveNodes();
+            var movable = new bool[_nodes.Count];
+            for (var i = 0; i < _modelNodes; i++)
+            {
+                movable[i] = true;
+            }
+
+            foreach (var support in _model.Supports)
+            {
+                movable[_index[support.Node.Id]] = false;
+            }
+
+            foreach (var node in _model.RigidBodies.SelectMany(c => c.Nodes).Concat(_model.Diaphragms.SelectMany(c => c.Nodes))
+                .Concat(_model.EqualConstraints.SelectMany(c => c.Nodes)))
+            {
+                movable[_index[node.Id]] = false;
+            }
+
+            int s = _index[member.Start.Id], e = _index[member.End.Id];
+            foreach (var (from, to) in new[] { (s, e), (e, s) })
+            {
+                if (!live[from] || live[to] || !movable[to])
+                {
+                    continue;
+                }
+
+                var f = Dof * from;
+                var t = Dof * to;
+                var origin = _nodes[from];
+                var target = _nodes[to];
+                double[] arm = { target.X - origin.X, target.Y - origin.Y, target.Z - origin.Z };
+                double[] turned;
+                if (_plane)
+                {
+                    // Giro Ry em torno de Y: leva Z para X.
+                    double c = Math.Cos(_u[f + 4]), si = Math.Sin(_u[f + 4]);
+                    turned = new[] { c * arm[0] + si * arm[2], arm[1], -si * arm[0] + c * arm[2] };
+                }
+                else
+                {
+                    var r = _rotations[from];
+                    turned = new[]
+                    {
+                        r[0, 0] * arm[0] + r[0, 1] * arm[1] + r[0, 2] * arm[2],
+                        r[1, 0] * arm[0] + r[1, 1] * arm[1] + r[1, 2] * arm[2],
+                        r[2, 0] * arm[0] + r[2, 1] * arm[1] + r[2, 2] * arm[2],
+                    };
+                }
+
+                for (var c = 0; c < 3; c++)
+                {
+                    if (!_restrained[t + c])
+                    {
+                        _u[t + c] = _u[f + c] + turned[c] - arm[c];
+                    }
+                }
+
+                if (member.Behavior == MemberBehavior.Frame)
+                {
+                    for (var c = 3; c < Dof; c++)
+                    {
+                        if (!_restrained[t + c])
+                        {
+                            _u[t + c] = _u[f + c];
+                        }
+                    }
+
+                    if (!_plane)
+                    {
+                        _rotations[to] = (double[,])_rotations[from].Clone();
+                    }
+                }
             }
         }
 
@@ -1261,6 +1397,16 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
+            // Momentos de engastamento: o que a etapa anterior trouxe passa a ser acumulado.
+            _staged = true;
+            foreach (var (e, (a, b)) in _spanStage)
+            {
+                var (pa, pb) = _spanBefore.GetValueOrDefault(e);
+                _spanBefore[e] = (pa + _spanFraction * a, pb + _spanFraction * b);
+            }
+
+            _spanStage = new Dictionary<Element, (double, double)>();
+            _spanFraction = 0;
             var actions = new StageActions
             {
                 ExternalBefore = (double[])_external.Clone(),
@@ -1274,13 +1420,9 @@ public static class LargeDisplacementAnalysis
                 return actions;
             }
 
-            if (loadCase.IncludeSelfWeight && AnySurfaceInactive)
-            {
-                throw new NotSupportedException(
-                    "Peso próprio numa etapa em que há cascas ou sólidos fora da estrutura: aplique o peso das partes existentes como carga da etapa.");
-            }
-
-            actions.Increment = EquivalentNodalLoads(model, loadCase, inactive);
+            var stageSpan = new Dictionary<Element, (double, double)>();
+            actions.Increment = EquivalentNodalLoads(model, loadCase, inactive, stageSpan);
+            _spanStage = stageSpan;
             foreach (var sd in loadCase.SupportDisplacements)
             {
                 var a = Dof * _index[sd.Node.Id];
@@ -1320,6 +1462,7 @@ public static class LargeDisplacementAnalysis
         /// <summary>Leva as ações da etapa à fração dada (0 a 1).</summary>
         public void RampStage(StageActions actions, double fraction, double previousFraction)
         {
+            _spanFraction = fraction;
             for (var d = 0; d < _n; d++)
             {
                 _external[d] = actions.ExternalBefore[d] + fraction * actions.Increment[d] + (1 - fraction) * actions.Release[d];
@@ -1596,6 +1739,11 @@ public static class LargeDisplacementAnalysis
         /// nas cascas), montadas na geometria inicial: são forças de direção fixa aplicadas nos nós.
         /// </summary>
         private double[] EquivalentNodalLoads(StructuralModel model, LoadCase loadCase, IReadOnlySet<int>? inactive = null)
+            => EquivalentNodalLoads(model, loadCase, inactive, new Dictionary<Element, (double, double)>());
+
+        /// <param name="span">Recebe, por trecho de barra dividida, os momentos de engastamento das cargas no vão.</param>
+        private double[] EquivalentNodalLoads(
+            StructuralModel model, LoadCase loadCase, IReadOnlySet<int>? inactive, Dictionary<Element, (double Start, double End)> span)
         {
             var external = new double[_n];
             var onlyNodal = !loadCase.IncludeSelfWeight && loadCase.UniformLoads.Count + loadCase.DistributedLoads.Count
@@ -1629,9 +1777,41 @@ public static class LargeDisplacementAnalysis
             foreach (var l in loadCase.SolidPressures.Where(p => !p.Follower)) forces.Add(l);
             foreach (var l in loadCase.ShellPointLoads) forces.Add(l);
             foreach (var l in loadCase.ShellEdgeLoads) forces.Add(l);
+
+            // Barras divididas: saem da montagem do modelo e cada trecho recebe a sua parte da carga.
+            var divided = _elements.Where(e => e.InnerNodes.Length > 0).Select(e => e.Member.Id).ToHashSet();
+            var excluded = new HashSet<int>(inactive ?? new HashSet<int>());
+            excluded.UnionWith(divided);
             LinearStaticAnalysis.RunOnce(
-                model, forces, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true, Inactive = inactive ?? new HashSet<int>() }, out var snapshot);
+                model, forces,
+                new LinearStaticAnalysis.SolveOptions
+                {
+                    AssembleOnly = true, Inactive = excluded,
+                    ShellsWithoutSelfWeight = _shells.Where(sh => !sh.Active).Select(sh => sh.Shell.Id).ToHashSet(),
+                    SolidsWithoutSelfWeight = _solids.Where((_, i) => !_solidActive[i]).Select(so => so.Id).ToHashSet(),
+                },
+                out var snapshot);
             snapshot.NodalLoad.CopyTo(external, 0);
+            foreach (var group in _elements.Where(e => divided.Contains(e.Member.Id) && inactive?.Contains(e.Member.Id) != true).GroupBy(e => e.Member.Id))
+            {
+                var parent = _parents[group.Key];
+                var start = 0.0;
+                foreach (var piece in group)
+                {
+                    var length = piece.Member.Length;
+                    var (part, spanStart, spanEnd) = PieceLoads(model, loadCase, parent, piece.Member, start, start + length);
+                    start += length;
+                    span[piece] = (spanStart, spanEnd);
+                    foreach (var (node, offset) in new[] { (piece.Member.Start, 0), (piece.Member.End, 6) })
+                    {
+                        var a = Dof * _index[node.Id];
+                        for (var c = 0; c < Dof; c++)
+                        {
+                            external[a + c] += part[offset + c];
+                        }
+                    }
+                }
+            }
 
             // A montagem linear deixa as cargas dos nós com apoio inclinado nos eixos do apoio: volta aos globais.
             foreach (var (offset, axes) in snapshot.InclinedNodes)
@@ -1648,6 +1828,79 @@ public static class LargeDisplacementAnalysis
             }
 
             return external;
+        }
+
+        /// <summary>
+        /// Forças nodais equivalentes (12, eixos globais) das cargas de uma barra dividida que caem no trecho de
+        /// <paramref name="from"/> a <paramref name="to"/> (distâncias ao longo da barra original), com o peso
+        /// próprio, pela montagem linear de um modelo só com esse trecho.
+        /// </summary>
+        private static (double[] Nodal, double MomentStart, double MomentEnd) PieceLoads(
+            StructuralModel model, LoadCase loadCase, Member parent, Member piece, double from, double to)
+        {
+            var last = Math.Abs(to - parent.Length) < 1e-9 * parent.Length;
+            var mini = model.Space == ModelSpace.PlaneXZ ? StructuralModel.Plane() : new StructuralModel();
+            var a = mini.AddNode(1, piece.Start.X, piece.Start.Y, piece.Start.Z);
+            var b = mini.AddNode(2, piece.End.X, piece.End.Y, piece.End.Z);
+            var copy = mini.AddMember(new Member(1, a, b, piece.Section, piece.Material, piece.Behavior)
+            {
+                RollAngle = piece.RollAngle,
+                OffsetAtStart = piece.OffsetAtStart,
+                OffsetAtEnd = piece.OffsetAtEnd,
+            });
+            mini.AddSupport(Support.Fixed(a));
+            mini.AddSupport(Support.Fixed(b));
+            var lc = new LoadCase("trecho", loadCase.IncludeSelfWeight) { SelfWeightFactor = loadCase.SelfWeightFactor };
+            bool Inside(double x) => x >= from && (x < to || (last && x <= to));
+            (double Start, double End)? Overlap(double s0, double s1)
+            {
+                var lo = Math.Max(s0, from);
+                var hi = Math.Min(s1, to);
+                return hi > lo ? (lo, hi) : null;
+            }
+
+            double Interpolate(double v0, double v1, double s0, double s1, double x) => s1 > s0 ? v0 + (v1 - v0) * (x - s0) / (s1 - s0) : v0;
+            foreach (var l in loadCase.UniformLoads.Where(l => l.Member.Id == parent.Id))
+            {
+                lc.Add(new MemberUniformLoad(copy, l.Direction, l.Value, l.Projected));
+            }
+
+            foreach (var l in loadCase.DistributedLoads.Where(l => l.Member.Id == parent.Id))
+            {
+                var s1 = l.EndPosition ?? parent.Length;
+                if (Overlap(l.StartPosition, s1) is { } o)
+                {
+                    lc.Add(new MemberDistributedLoad(
+                        copy, l.Direction, Interpolate(l.StartValue, l.EndValue, l.StartPosition, s1, o.Start),
+                        Interpolate(l.StartValue, l.EndValue, l.StartPosition, s1, o.End), o.Start - from, o.End - from, l.Projected));
+                }
+            }
+
+            foreach (var l in loadCase.DistributedMoments.Where(l => l.Member.Id == parent.Id))
+            {
+                var s1 = l.EndPosition ?? parent.Length;
+                if (Overlap(l.StartPosition, s1) is { } o)
+                {
+                    lc.Add(new MemberDistributedMoment(
+                        copy, l.Direction, Interpolate(l.StartValue, l.EndValue, l.StartPosition, s1, o.Start),
+                        Interpolate(l.StartValue, l.EndValue, l.StartPosition, s1, o.End), o.Start - from, o.End - from));
+                }
+            }
+
+            foreach (var l in loadCase.PointLoads.Where(l => l.Member.Id == parent.Id && Inside(l.Position)))
+            {
+                lc.Add(new MemberPointLoad(copy, l.Direction, l.Value, Math.Min(l.Position - from, piece.Length)));
+            }
+
+            foreach (var l in loadCase.PointMoments.Where(l => l.Member.Id == parent.Id && Inside(l.Position)))
+            {
+                lc.Add(new MemberPointMoment(copy, l.Direction, l.Value, Math.Min(l.Position - from, piece.Length)));
+            }
+
+            // Trecho biengastado: as forças nodais equivalentes e os momentos de engastamento (convenção de My), que
+            // somados aos da barra corrotacional dão o momento verdadeiro nas pontas do trecho.
+            var fixedEnd = LinearStaticAnalysis.RunOnce(mini, lc, new LinearStaticAnalysis.SolveOptions(), out var snapshot);
+            return (snapshot.NodalLoad.Take(12).ToArray(), fixedEnd.InternalForcesAt(1, 0).My, fixedEnd.InternalForcesAt(1, copy.Length).My);
         }
 
         /// <summary>
@@ -2253,6 +2506,20 @@ public static class LargeDisplacementAnalysis
             _rotations = (double[][,])saved.Rotations.Clone();
         }
 
+        /// <summary>Momentos de engastamento atuais das cargas no vão de um trecho de barra dividida.</summary>
+        private (double Start, double End) Span(Element e)
+        {
+            if (!_staged)
+            {
+                var (a, b) = _spanReference.GetValueOrDefault(e);
+                return (_lambda * a, _lambda * b);
+            }
+
+            var (sa, sb) = _spanBefore.GetValueOrDefault(e);
+            var (ia, ib) = _spanStage.GetValueOrDefault(e);
+            return (sa + _spanFraction * ia, sb + _spanFraction * ib);
+        }
+
         public LargeDisplacementStep Collect(double[] inner, double lambda, int iterations)
         {
             var displacements = _nodes.Take(_modelNodes).ToDictionary(
@@ -2335,6 +2602,25 @@ public static class LargeDisplacementAnalysis
                 iterations)
             {
                 Shells = _shells.ToDictionary(sh => sh.Shell.Id, sh => sh.Forces),
+                Stations = _elements.Where(e => e.InnerNodes.Length > 0).GroupBy(e => e.Member.Id).ToDictionary(
+                    g => g.Key,
+                    g =>
+                    {
+                        var list = new List<LargeDisplacementStation>();
+                        var x = 0.0;
+                        double[] At(int node) => new[] { _u[Dof * node], _u[Dof * node + 1], _u[Dof * node + 2] };
+                        foreach (var e in g)
+                        {
+                            var d = At(e.NodeA);
+                            list.Add(new LargeDisplacementStation(x, e.Forces.Axial, e.Forces.MomentStart + Span(e).Start, d[0], d[1], d[2]));
+                            x += e.Member.Length;
+                        }
+
+                        var tail = g.Last();
+                        var end = At(tail.NodeB);
+                        list.Add(new LargeDisplacementStation(x, tail.Forces.Axial, tail.Forces.MomentEnd + Span(tail).End, end[0], end[1], end[2]));
+                        return (IReadOnlyList<LargeDisplacementStation>)list;
+                    }),
                 Solids = new Dictionary<int, SolidStress>(_solidStress),
             };
         }
@@ -2350,15 +2636,11 @@ public static class LargeDisplacementAnalysis
 
         foreach (var m in model.Members)
         {
-            if (m.Behavior == MemberBehavior.Truss)
-            {
-                continue;
-            }
-
-            if (m.OffsetAtStart != Vector3.Zero || m.OffsetAtEnd != Vector3.Zero)
+            var offsets = m.OffsetAtStart != Vector3.Zero || m.OffsetAtEnd != Vector3.Zero;
+            if (offsets && (m.Behavior == MemberBehavior.Truss || m.AxialLimit != AxialLimit.None))
             {
                 throw new NotSupportedException(
-                    $"Barra {m.Id}: na análise de grandes deslocamentos o trecho rígido se modela com um nó a mais e um corpo rígido.");
+                    $"Barra {m.Id}: na análise de grandes deslocamentos o trecho rígido vale para barras de pórtico sem limite de esforço normal.");
             }
         }
     }
@@ -2377,6 +2659,11 @@ public static class LargeDisplacementAnalysis
 
         private readonly int _nodeA;
         private readonly int _nodeB;
+
+        // Trechos rígidos nas pontas (eixos globais, geometria inicial): acompanham o giro finito do nó.
+        private readonly double[] _offA;
+        private readonly double[] _offB;
+        private readonly bool _hasOffsets;
         private readonly bool _plane;
         private readonly double[,] _axes0;
         private readonly double _gj;
@@ -2466,7 +2753,10 @@ public static class LargeDisplacementAnalysis
                     }
                 }
             }
-            _beta0 = Math.Atan2(member.End.Z - member.Start.Z, member.End.X - member.Start.X);
+            _beta0 = Math.Atan2(member.EndPoint.Z - member.StartPoint.Z, member.EndPoint.X - member.StartPoint.X);
+            _offA = new[] { member.OffsetAtStart.X, member.OffsetAtStart.Y, member.OffsetAtStart.Z };
+            _offB = new[] { member.OffsetAtEnd.X, member.OffsetAtEnd.Y, member.OffsetAtEnd.Z };
+            _hasOffsets = member.OffsetAtStart != Vector3.Zero || member.OffsetAtEnd != Vector3.Zero;
             // Sentido do z local em relação à normal à barra no plano XZ (giro de X para Z).
             _planeSign = Math.Sign(-Math.Sin(_beta0) * _axes0[2, 0] + Math.Cos(_beta0) * _axes0[2, 2]);
             if (_planeSign == 0)
@@ -2640,6 +2930,42 @@ public static class LargeDisplacementAnalysis
         private double _birthSecond;
         private double[]? _birthLocal;
 
+        /// <summary>Trecho rígido girado: R·o, com R do nó (no plano, o giro Ry em torno de Y).</summary>
+        private double[] Turn(double[] offset, double[] u, int dof, double[,]? rotation)
+        {
+            if (offset[0] == 0 && offset[1] == 0 && offset[2] == 0)
+            {
+                return offset;
+            }
+
+            if (_plane || rotation is null)
+            {
+                double c = Math.Cos(u[dof + 4]), si = Math.Sin(u[dof + 4]);
+                return new[] { c * offset[0] + si * offset[2], offset[1], -si * offset[0] + c * offset[2] };
+            }
+
+            var r = rotation;
+            return new[]
+            {
+                r[0, 0] * offset[0] + r[0, 1] * offset[1] + r[0, 2] * offset[2],
+                r[1, 0] * offset[0] + r[1, 1] * offset[1] + r[1, 2] * offset[2],
+                r[2, 0] * offset[0] + r[2, 1] * offset[1] + r[2, 2] * offset[2],
+            };
+        }
+
+        /// <summary>Corda atual entre as pontas da parte deformável (com os trechos rígidos girados).</summary>
+        private double[] Chord(double[] u, double[][,]? rotations)
+        {
+            var a = Turn(_offA, u, _a, rotations?[_nodeA]);
+            var b = Turn(_offB, u, _b, rotations?[_nodeB]);
+            return new[]
+            {
+                (Member.End.X - Member.Start.X) + (u[_b] - u[_a]) + (b[0] - a[0]),
+                (Member.End.Y - Member.Start.Y) + (u[_b + 1] - u[_a + 1]) + (b[1] - a[1]),
+                (Member.End.Z - Member.Start.Z) + (u[_b + 2] - u[_a + 2]) + (b[2] - a[2]),
+            };
+        }
+
         /// <summary>A barra entra na estrutura sem esforço, na posição atual dos seus nós.</summary>
         public void Activate(double[] u, double[][,] rotations)
         {
@@ -2654,9 +2980,8 @@ public static class LargeDisplacementAnalysis
                 return;
             }
 
-            double dx = Member.End.X - Member.Start.X + u[_b] - u[_a];
-            double dy = Member.End.Y - Member.Start.Y + u[_b + 1] - u[_a + 1];
-            double dz = Member.End.Z - Member.Start.Z + u[_b + 2] - u[_a + 2];
+            var chord = Chord(u, _plane ? null : rotations);
+            double dx = chord[0], dy = chord[1], dz = chord[2];
             var l = Math.Sqrt(dx * dx + dy * dy + dz * dz);
             _birthStretch = (l * l - _l0 * _l0) / (l + _l0);
             if (Member.Behavior == MemberBehavior.Truss)
@@ -3156,6 +3481,14 @@ public static class LargeDisplacementAnalysis
         /// <summary>Deformações locais: alongamento e rotações (x, y, z) de cada nó em relação ao sistema da barra.</summary>
         private double[] LocalDeformations(double[] p, double[,] r1, double[,] r2)
         {
+            if (_hasOffsets)
+            {
+                // Pontas da parte deformável: nó mais o trecho rígido girado com o nó.
+                var a = Turn(_offA, Array.Empty<double>(), 0, r1);
+                var b = Turn(_offB, Array.Empty<double>(), 0, r2);
+                p = new[] { p[0] + a[0], p[1] + a[1], p[2] + a[2], p[3] + b[0], p[4] + b[1], p[5] + b[2] };
+            }
+
             double[] e1 = { p[3] - p[0], p[4] - p[1], p[5] - p[2] };
             var l = Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
             for (var i = 0; i < 3; i++)
@@ -3202,8 +3535,9 @@ public static class LargeDisplacementAnalysis
             // Graus de liberdade no plano: (Ux, Uz, θ) por nó, com θ = −Ry (giro de X para Z).
             int[] map = { _a, _a + 2, _a + 4, _b, _b + 2, _b + 4 };
             double[] sign = { 1, 1, -1, 1, 1, -1 };
-            var dx = Member.End.X - Member.Start.X + u[_b] - u[_a];
-            var dz = Member.End.Z - Member.Start.Z + u[_b + 2] - u[_a + 2];
+            var chord = Chord(u, null);
+            var dx = chord[0];
+            var dz = chord[2];
             var l = Math.Sqrt(dx * dx + dz * dz);
             var c = dx / l;
             var s = dz / l;
@@ -3247,8 +3581,9 @@ public static class LargeDisplacementAnalysis
                 }
             }
 
-            // Momento fletor (convenção de My) nas duas extremidades, a partir dos momentos de extremidade em θ.
-            Forces = new LargeDisplacementMember(axial, m1, -m2);
+            // Momento fletor (convenção de My: positivo traciona a face −z local) nas duas extremidades, a partir dos
+            // momentos de extremidade em θ (anti-horários): M(0) = −m1 e M(L) = m2.
+            Forces = new LargeDisplacementMember(axial, -m1, m2);
 
             double[] r = { -c, -s, 0, c, s, 0 };
             double[] z = { s, -c, 0, -s, c, 0 };
@@ -3263,15 +3598,15 @@ public static class LargeDisplacementAnalysis
             b[1, 2] += 1;
             b[2, 5] += 1;
             double[] q = { axial, m1, m2 };
+            var fe = new double[6];
+            var ke = new double[6, 6];
             for (var i = 0; i < 6; i++)
             {
-                var fi = 0.0;
                 for (var p = 0; p < 3; p++)
                 {
-                    fi += b[p, i] * q[p];
+                    fe[i] += b[p, i] * q[p];
                 }
 
-                f[map[i]] += sign[i] * fi;
                 for (var j = 0; j < 6; j++)
                 {
                     var value = axial / l * z[i] * z[j] + (m1 + m2) / (l * l) * (r[i] * z[j] + z[i] * r[j]);
@@ -3283,7 +3618,62 @@ public static class LargeDisplacementAnalysis
                         }
                     }
 
-                    k[map[i], map[j]] += sign[i] * sign[j] * value;
+                    ke[i, j] = value;
+                }
+            }
+
+            if (_hasOffsets)
+            {
+                // Das pontas da parte deformável para os nós (θ = −Ry): u' = u + o(θ) − o0, com
+                // ∂o'x/∂θ = −o'z e ∂o'z/∂θ = o'x; a 2ª derivada dá a parcela f·∂²o/∂θ² na rigidez.
+                var j6 = new double[6, 6];
+                var extra = new double[6, 6];
+                foreach (var (offset, dof, at) in new[] { (_offA, _a, 0), (_offB, _b, 3) })
+                {
+                    var turned = Turn(offset, u, dof, null);
+                    j6[at, at] = j6[at + 1, at + 1] = j6[at + 2, at + 2] = 1;
+                    j6[at, at + 2] = -turned[2];
+                    j6[at + 1, at + 2] = turned[0];
+                    extra[at + 2, at + 2] = -fe[at] * turned[0] - fe[at + 1] * turned[2];
+                }
+
+                var fn = new double[6];
+                var kn = new double[6, 6];
+                for (var i = 0; i < 6; i++)
+                {
+                    for (var a = 0; a < 6; a++)
+                    {
+                        fn[i] += j6[a, i] * fe[a];
+                    }
+                }
+
+                for (var i = 0; i < 6; i++)
+                {
+                    for (var j = 0; j < 6; j++)
+                    {
+                        var value = extra[i, j];
+                        for (var a = 0; a < 6; a++)
+                        {
+                            for (var w = 0; w < 6; w++)
+                            {
+                                value += j6[a, i] * ke[a, w] * j6[w, j];
+                            }
+                        }
+
+                        kn[i, j] = value;
+                    }
+                }
+
+                fe = fn;
+                ke = kn;
+            }
+
+            for (var i = 0; i < 6; i++)
+            {
+                f[map[i]] += sign[i] * fe[i];
+                for (var j = 0; j < 6; j++)
+                {
+                    k[map[i], map[j]] += sign[i] * sign[j] * ke[i, j];
                 }
             }
         }

@@ -349,6 +349,11 @@ internal sealed class ShellMatrices : IShellMatrices
     private double _temperature;
     private double _gradient;
 
+    private double _free;
+
+    /// <summary>Deformação livre de membrana, igual nas duas direções (retração), somada à térmica.</summary>
+    public void SetFreeStrain(double strain) => _free = strain;
+
     public double[] ThermalLoad(double temperature, double gradient)
     {
         _temperature = temperature;
@@ -356,8 +361,10 @@ internal sealed class ShellMatrices : IShellMatrices
         var mod = _shell.Modifiers ?? new ShellModifiers();
         var t = _shell.Thickness * mod.Membrane;
         var tb = _shell.BendingThickness ?? _shell.Thickness;
+        // Deformação de membrana imposta: α·T mais a deformação livre.
+        var imposed = _material.Stress(new[] { _material.Alpha[0] * temperature + _free, _material.Alpha[1] * temperature + _free, _material.Alpha[2] * temperature });
         var stress = _material.Stress(_material.Alpha);
-        var nt = new[] { t * temperature * stress[0], t * temperature * stress[1], t * temperature * stress[2] };
+        var nt = new[] { t * imposed[0], t * imposed[1], t * imposed[2] };
         var bend = (mod.Bending * tb * tb * tb / 12) * gradient;
         var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
         var local = new double[Size];
@@ -506,7 +513,7 @@ internal sealed class ShellMatrices : IShellMatrices
         }
 
         var alpha = _material.Alpha;
-        var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature, ey - alpha[1] * _temperature, gxy - alpha[2] * _temperature });
+        var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature - _free, ey - alpha[1] * _temperature - _free, gxy - alpha[2] * _temperature });
         var moment = _material.Stress(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient });
         var bend = (mod.Bending * tb * tb * tb / 12);
         var shear = ShearRows(xi, eta);

@@ -130,12 +130,13 @@ internal sealed class SolidPlasticPart : ElementPart
         {
             kv.Value.Check();
             var matrices = new SolidMatrices(kv.Key);
+            var law = kv.Value.ForElement(kv.Key);
             var rows = kv.Key.Nodes
                 .SelectMany(node => Enumerable.Range(0, 3).Select(c => NonlinearLinkAnalysis.Row(snapshot, position, node, c)))
                 .ToArray();
             var count = matrices.PointCount;
             return (
-                kv.Key, kv.Value, matrices, rows,
+                kv.Key, law, matrices, rows,
                 Enumerable.Range(0, count).Select(_ => new double[7]).ToArray(),
                 Enumerable.Range(0, count).Select(_ => new double[7]).ToArray());
         }).ToArray();
@@ -273,7 +274,11 @@ internal sealed class LayeredPart : ElementPart
         public Element(ShellElement shell, LayeredSection section, LinearStaticAnalysis.Snapshot snapshot, Dictionary<int, int> position)
         {
             Shell = shell;
-            _section = section;
+            // Tamanho do elemento para a regularização do amolecimento: lado do quadrado de mesma área (no
+            // triângulo, do par de triângulos que forma o quadrado).
+            var size = Math.Sqrt((shell.IsTriangle ? 2 : 1) * shell.Area);
+            _section = section with { Layers = section.Layers.Select(l => l with { Material = l.Material.ForLength(size) }).ToList() };
+            section = _section;
             if (shell.Orthotropy is not null || shell.BendingThickness is not null || (shell.Modifiers ?? new ShellModifiers()) != new ShellModifiers())
             {
                 throw new NotSupportedException(

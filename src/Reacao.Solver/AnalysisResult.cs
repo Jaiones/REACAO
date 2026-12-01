@@ -412,6 +412,19 @@ public sealed class AnalysisResult : IResultState
 
     public NodeDisplacement Displacement(int nodeId) => _displacements[nodeId];
 
+    internal StructuralModel Model => _model;
+
+    /// <summary>
+    /// Deslocamento (eixos globais) do ponto do eixo da barra a uma distância <paramref name="x"/> da extremidade
+    /// inicial: os deslocamentos dos nós mais a integração das curvaturas, do alongamento e das distorções ao longo
+    /// da barra (linha elástica, com as cargas aplicadas no vão).
+    /// </summary>
+    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    {
+        var m = _model.GetMember(memberId);
+        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t));
+    }
+
     public SupportReaction Reaction(int nodeId) => _reactions[nodeId];
 
     /// <summary>

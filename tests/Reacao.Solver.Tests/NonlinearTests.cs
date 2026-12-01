@@ -1163,4 +1163,56 @@ public class NonlinearTests
         Near(length * (Math.Cos(theta) - 1), turned.Displacements[2].Ux, relative: 1e-6);
         Near(-length * Math.Sin(theta), turned.Displacements[2].Uz, relative: 1e-6);
     }
+
+    /// <summary>
+    /// Deslocamentos ao longo da barra (linha elástica). (1) Viga biapoiada com carga uniforme: 5qL⁴/384EI no meio e
+    /// q·x·(L³ − 2Lx² + x³)/24EI a L/4. (2) Balanço com força na ponta e área de cortante: no meio,
+    /// P·a²·(3L − a)/(6EI) + P·a/(G·As) com a = L/2, nos dois planos de flexão do pórtico espacial. (3) Barra com
+    /// rótula na ponta (viga apoiada-engastada com carga uniforme): q·x·(L³ − 3Lx² + 2x³)/(48EI) (Gere, Mecânica dos
+    /// Materiais, cap. 9 e apêndice G, citado de memória).
+    /// </summary>
+    [Fact]
+    public void Deslocamentos_ao_longo_da_barra()
+    {
+        const double length = 6, q = 10, e = 200e6, inertia = 8e-5;
+        var mat = new Material("aço", e, 0, 77e6);
+
+        var simple = StructuralModel.Plane();
+        var a = simple.AddPlaneNode(1, 0, 0);
+        var b = simple.AddPlaneNode(2, length, 0);
+        var beam = simple.AddMember(new Member(1, a, b, Section.Plane("viga", 0.01, inertia), mat));
+        simple.AddSupport(Support.Pinned(a));
+        simple.AddSupport(Support.RollerZ(b));
+        var r = LinearStaticAnalysis.Run(simple, new LoadCase("q").Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -q)));
+        double Simple(double x) => -q * x * (Math.Pow(length, 3) - 2 * length * x * x + x * x * x) / (24 * e * inertia);
+        Near(-5 * q * Math.Pow(length, 4) / (384 * e * inertia), r.DeflectionAt(1, length / 2).Uz, relative: 1e-7);
+        Near(Simple(length / 4), r.DeflectionAt(1, length / 4).Uz, relative: 1e-7);
+        Near(0, r.DeflectionAt(1, length).Uz, absolute: 1e-14);
+
+        // (2) Balanço espacial, força inclinada na ponta, com área de cortante nos dois planos.
+        const double p = 3, shearArea = 4e-4;
+        var space = new StructuralModel();
+        var c = space.AddNode(1, 0, 0, 0);
+        var d = space.AddNode(2, length, 0, 0);
+        var sec = new Section("perfil", 0.01, inertia, inertia / 2, 1e-5, shearArea, shearArea);
+        space.AddMember(new Member(1, c, d, sec, mat));
+        space.AddSupport(Support.Fixed(c));
+        var rs = LinearStaticAnalysis.Run(space, new LoadCase("P").Add(new NodalLoad(d, Fy: p, Fz: -p)));
+        double Tip(double force, double i, double at) => force * at * at * (3 * length - at) / (6 * e * i) + force * at / (77e6 * shearArea);
+        var middle = rs.DeflectionAt(1, length / 2);
+        _out.WriteLine($"balanço: meio Uy = {middle.Uy:E6} ({Tip(p, inertia / 2, length / 2):E6}); Uz = {middle.Uz:E6} ({Tip(-p, inertia, length / 2):E6})");
+        Near(Tip(p, inertia / 2, length / 2), middle.Uy, relative: 1e-7);
+        Near(Tip(-p, inertia, length / 2), middle.Uz, relative: 1e-7);
+
+        // (3) Rótula na ponta inicial: apoiada-engastada.
+        var propped = StructuralModel.Plane();
+        var f = propped.AddPlaneNode(1, 0, 0);
+        var g = propped.AddPlaneNode(2, length, 0);
+        var hinged = propped.AddMember(new Member(1, f, g, Section.Plane("viga", 0.01, inertia), mat) { ConnectionAtStart = EndConnection.Pinned });
+        propped.AddSupport(Support.Fixed(f));
+        propped.AddSupport(Support.Fixed(g));
+        var rp = LinearStaticAnalysis.Run(propped, new LoadCase("q").Add(new MemberUniformLoad(hinged, LoadDirection.GlobalZ, -q)));
+        double Propped(double x) => -q * x * (Math.Pow(length, 3) - 3 * length * x * x + 2 * x * x * x) / (48 * e * inertia);
+        Near(Propped(length / 3), rp.DeflectionAt(1, length / 3).Uz, relative: 1e-7);
+    }
 }

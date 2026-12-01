@@ -1008,4 +1008,49 @@ public class SolidTests
         Near(stress, last.SolidStresses[model.Solids.First().Id].Sx, relative: 1e-7);
         Near(-force, model.Nodes.Where(n => n.X == 0).Sum(n => last.Reactions![n.Id].Fx), relative: 1e-7);
     }
+
+    /// <summary>
+    /// Drucker–Prager com amolecimento regularizado pela energia de fratura: um cubo de lado h puxado por
+    /// deslocamento imposto. Com o módulo de amolecimento −ft²·h/(2·Gf), depois do pico a tensão é
+    /// σ = (2·Gf/ft − u)/(2·Gf/ft² − h/E), e no fim da queda o deslocamento é 2·Gf/ft para qualquer h (Bažant e Oh,
+    /// 1983, citado de memória). Cubos de 0,1 m e de 0,25 m.
+    /// </summary>
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(0.25)]
+    public void Drucker_Prager_com_energia_de_fratura(double side)
+    {
+        const double e = 30e6, nu = 0.2, fc = 30e3, ft = 3e3, gf = 0.1;
+        var model = new StructuralModel();
+        SolidMesher.Box(model, V(0, 0, 0), V(side, side, side), 1, 1, 1, Iso(e, nu), SolidMeshType.Hexahedra);
+        var lc = new LoadCase("u");
+        const double reach = 1.8 * gf / ft;
+        foreach (var n in model.Nodes)
+        {
+            var far = Math.Abs(n.X - side) < 1e-9;
+            model.AddSupport(Fix(n, n.X == 0 || far, n.X == 0 && n.Y == 0, n.X == 0 && n.Z == 0));
+            if (far)
+            {
+                lc.Add(new SupportDisplacement(n, Ux: reach));
+            }
+        }
+
+        var law = SolidPlasticMaterial.DruckerPrager(fc, ft, residualStrength: 0) with { FractureEnergy = gf };
+        var steps = LargeDisplacementAnalysis.Run(model, lc, steps: 36, solidMaterials: model.Solids.ToDictionary(so => so, _ => law));
+        double Stress(int i) => -model.Nodes.Where(n => n.X == 0).Sum(n => steps[i].Reactions[n.Id].Fx) / (side * side);
+        double Expected(double u) => (2 * gf / ft - u) / (2 * gf / (ft * ft) - side / e);
+        var checkedSteps = 0;
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var u = (i + 1) * reach / steps.Count;
+            if (u > 1.5 * side * ft / e && u < 1.9 * gf / ft)
+            {
+                Near(Expected(u), Stress(i), relative: 2e-3, absolute: 2e-3 * ft);
+                checkedSteps++;
+            }
+        }
+
+        _out.WriteLine($"cubo de {side} m: tensão a meio da queda {Stress(steps.Count / 2 - 1):F1} (fórmula {Expected(reach / 2):F1})");
+        Assert.True(checkedSteps > 10);
+    }
 }

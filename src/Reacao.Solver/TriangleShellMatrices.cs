@@ -40,6 +40,9 @@ internal interface IShellMatrices
     /// </summary>
     double[] ThermalLoad(double temperature, double gradient);
 
+    /// <summary>Deformação livre de membrana (retração), considerada na próxima chamada de <see cref="ThermalLoad"/>.</summary>
+    void SetFreeStrain(double strain);
+
     /// <summary>
     /// Rigidez geométrica dos esforços de membrana (eixos locais): g[i, j] = ∫ ∇Nᵢᵀ·[[Nx, Nxy], [Nxy, Ny]]·∇Nⱼ dA,
     /// a aplicar às três translações de cada par de nós (Cook, Malkus e Plesha, 3ª ed., seções 14.3 e 14.4).
@@ -233,6 +236,11 @@ internal sealed class TriangleShellMatrices : IShellMatrices
     private double _temperature;
     private double _gradient;
 
+    private double _free;
+
+    /// <summary>Deformação livre de membrana, igual nas duas direções (retração), somada à térmica.</summary>
+    public void SetFreeStrain(double strain) => _free = strain;
+
     public double[] ThermalLoad(double temperature, double gradient)
     {
         _temperature = temperature;
@@ -241,8 +249,10 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         var t = _shell.Thickness * mod.Membrane;
         var tb = _shell.BendingThickness ?? _shell.Thickness;
         var area = _det / 2;
+        // Deformação de membrana imposta: α·T mais a deformação livre.
+        var imposed = _material.Stress(new[] { _material.Alpha[0] * temperature + _free, _material.Alpha[1] * temperature + _free, _material.Alpha[2] * temperature });
         var stress = _material.Stress(_material.Alpha);
-        var nt = new[] { t * temperature * stress[0] * area, t * temperature * stress[1] * area, t * temperature * stress[2] * area };
+        var nt = new[] { t * imposed[0] * area, t * imposed[1] * area, t * imposed[2] * area };
         var bend = (mod.Bending * tb * tb * tb / 12) * gradient * area;
         var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
         var local = new double[18];
@@ -321,7 +331,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         }
 
         var alpha = _material.Alpha;
-        var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature, ey - alpha[1] * _temperature, gxy - alpha[2] * _temperature });
+        var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature - _free, ey - alpha[1] * _temperature - _free, gxy - alpha[2] * _temperature });
         var moment = _material.Stress(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient });
         var bend = (mod.Bending * tb * tb * tb / 12);
         var factor = ShearRigidity();

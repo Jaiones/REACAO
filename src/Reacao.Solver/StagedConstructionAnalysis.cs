@@ -56,12 +56,19 @@ public sealed class StagedCreepResult : IResultState
     private readonly IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> _shells;
     private readonly IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> _solids;
 
+    private readonly StructuralModel _model;
+    private readonly IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> _curvatures;
+
     internal StagedCreepResult(
         IReadOnlyList<AnalysisResult> parts,
         IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> members,
         IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> shells,
-        IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> solids)
+        IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> solids,
+        StructuralModel model,
+        IReadOnlyDictionary<int, Dictionary<AnalysisResult, double>> curvatures)
     {
+        _model = model;
+        _curvatures = curvatures;
         _parts = parts;
         _members = members;
         _shells = shells;
@@ -79,6 +86,29 @@ public sealed class StagedCreepResult : IResultState
         }
 
         return new SolidStress(solidId, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    /// <summary>
+    /// Deslocamento de um ponto do eixo da barra, com a deformação de fluência e de retração ao longo dela (inclusive
+    /// a da parcela de engastamento das cargas aplicadas no vão, que não mexe nos nós).
+    /// </summary>
+    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    {
+        var m = _model.GetMember(memberId);
+        var terms = _curvatures.GetValueOrDefault(memberId) ?? new Dictionary<AnalysisResult, double>();
+        InternalForces Effective(double t)
+        {
+            var v = new double[6];
+            foreach (var (result, factor) in terms)
+            {
+                var d = result.InternalForcesAt(memberId, t);
+                Add(v, factor, d.N, d.Vy, d.Vz, d.T, d.My, d.Mz);
+            }
+
+            return new InternalForces(t, v[0], v[1], v[2], v[3], v[4], v[5]);
+        }
+
+        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), Effective);
     }
 
     public NodeDisplacement Displacement(int nodeId)
@@ -218,8 +248,8 @@ public static class StagedConstructionAnalysis
     /// 1 cada intervalo é dividido, com passos menores no começo, e cada passo usa χ = 0,5 (regra do trapézio) em
     /// vez de <paramref name="aging"/>: o resultado converge com o número de passos e deixa de depender de χ. Barras sem propriedades (aço) não fluem. Uma barra
     /// que sai leva embora a sua história. Cascas e sólidos fluem do mesmo modo quando recebem propriedades
-    /// (<paramref name="shellProperties"/> e <paramref name="solidProperties"/>), mas só a fluência: a retração
-    /// deles não é considerada.
+    /// (<paramref name="shellProperties"/> e <paramref name="solidProperties"/>); a retração deles é uma
+    /// deformação livre igual em todas as direções do plano (cascas) ou do volume (sólidos).
     /// </remarks>
     public static IReadOnlyList<StagedCreepState> RunWithCreep(
         StructuralModel model,
@@ -258,11 +288,6 @@ public static class StagedConstructionAnalysis
         // Cascas e sólidos estão na estrutura desde o início; a história de cada um é guardada como a das barras.
         var areaProps = (shellProperties ?? new Dictionary<ShellElement, TimeProperties>()).ToDictionary(kv => kv.Key.Id, kv => kv.Value);
         var volumeProps = (solidProperties ?? new Dictionary<SolidElement, TimeProperties>()).ToDictionary(kv => kv.Key.Id, kv => kv.Value);
-        if (areaProps.Values.Concat(volumeProps.Values).Any(p => p.Shrinkage is not null))
-        {
-            throw new NotSupportedException("A retração de cascas e sólidos não é considerada na construção em etapas: informe só a fluência.");
-        }
-
         var shellTotals = model.Shells.ToDictionary(sh => sh.Id, _ => new Dictionary<AnalysisResult, double>());
         var solidTotals = model.Solids.ToDictionary(so => so.Id, _ => new Dictionary<AnalysisResult, double>());
         var shellHistory = areaProps.Keys.ToDictionary(id => id, _ => new List<(double Time, Dictionary<AnalysisResult, double> Terms, double[] Nodal)>());
@@ -278,7 +303,11 @@ public static class StagedConstructionAnalysis
 
         static Dictionary<int, Dictionary<AnalysisResult, double>> Clone(Dictionary<int, Dictionary<AnalysisResult, double>> source) =>
             source.ToDictionary(kv => kv.Key, kv => new Dictionary<AnalysisResult, double>(kv.Value));
-        StagedCreepResult Snapshot() => new(parts.ToList(), Clone(totals), Clone(shellTotals), Clone(solidTotals));
+        // Deformações acumuladas de cada barra, como combinação de resultados: deformação = Σ c·esforço/rigidez
+        // original (para os deslocamentos ao longo da barra). Guardam também a fluência da parcela de engastamento.
+        var curvatures = new Dictionary<int, Dictionary<AnalysisResult, double>>();
+        var curvatureHistory = new Dictionary<int, List<(double Time, Dictionary<AnalysisResult, double> Full)>>();
+        StagedCreepResult Snapshot() => new(parts.ToList(), Clone(totals), Clone(shellTotals), Clone(solidTotals), model, Clone(curvatures));
 
         for (var index = 0; index < stages.Count; index++)
         {
@@ -326,6 +355,8 @@ public static class StagedConstructionAnalysis
                 inactive.Add(m.Id);
                 totals.Remove(m.Id);
                 history.Remove(m.Id);
+                curvatures.Remove(m.Id);
+                curvatureHistory.Remove(m.Id);
             }
 
             foreach (var m in stage.Add)
@@ -333,6 +364,8 @@ public static class StagedConstructionAnalysis
                 inactive.Remove(m.Id);
                 totals[m.Id] = new Dictionary<AnalysisResult, double>();
                 history[m.Id] = new List<(double, Dictionary<AnalysisResult, double>, double[])>();
+                curvatures[m.Id] = new Dictionary<AnalysisResult, double>();
+                curvatureHistory[m.Id] = new List<(double, Dictionary<AnalysisResult, double>)>();
             }
 
             var active = new HashSet<int>(inactive);
@@ -365,6 +398,8 @@ public static class StagedConstructionAnalysis
                 }
 
                 history[m.Id].Add((stage.Time, terms, nodal));
+                curvatures[m.Id][increment] = curvatures[m.Id].GetValueOrDefault(increment) + 1;
+                curvatureHistory[m.Id].Add((stage.Time, new Dictionary<AnalysisResult, double> { [increment] = 1 }));
             }
 
             foreach (var id in shellTotals.Keys)
@@ -529,9 +564,17 @@ public static class StagedConstructionAnalysis
                     load.Add(new NodalLoad(adjusted.GetNode(id), f[0], f[1], f[2], f[3], f[4], f[5]));
                 }
 
+                // Retração de cascas e sólidos no intervalo: deformação livre, com o módulo efetivo.
+                double Shrink(TimeProperties p) => p.Shrinkage is { } shrinkage ? shrinkage(tb) - shrinkage(ta) : 0.0;
                 var interval = LinearStaticAnalysis.RunOnce(
                     adjusted, load,
-                    new LinearStaticAnalysis.SolveOptions { Inactive = active, ShellScale = shellScale, SolidScale = solidScale }, out _);
+                    new LinearStaticAnalysis.SolveOptions
+                    {
+                        Inactive = active, ShellScale = shellScale, SolidScale = solidScale,
+                        ShellFreeStrain = areaProps.ToDictionary(kv => kv.Key, kv => Shrink(kv.Value)),
+                        SolidFreeStrain = volumeProps.ToDictionary(kv => kv.Key, kv => Shrink(kv.Value)),
+                    },
+                    out _);
                 parts.Add(interval);
                 foreach (var m in model.Members.Where(m => !active.Contains(m.Id)))
                 {
@@ -549,6 +592,20 @@ public static class StagedConstructionAnalysis
 
                     Accumulate(totals[m.Id], terms, 1);
                     history[m.Id].Add(((ta + tb) / 2, terms, nodal));
+
+                    // Deformação do intervalo: variação de esforço com o módulo efetivo mais a fluência de toda a
+                    // história (com a parcela de engastamento das cargas no vão).
+                    var reduction = reductions.GetValueOrDefault(m.Id, 1.0);
+                    Accumulate(curvatures[m.Id], terms, 1 / reduction);
+                    if (props.TryGetValue(m.Id, out var p))
+                    {
+                        foreach (var (time, full) in curvatureHistory[m.Id])
+                        {
+                            Accumulate(curvatures[m.Id], full, p.Creep(tb, time) - p.Creep(Math.Max(ta, time), time));
+                        }
+                    }
+
+                    curvatureHistory[m.Id].Add(((ta + tb) / 2, terms));
                 }
 
                 foreach (var id in shellTotals.Keys)

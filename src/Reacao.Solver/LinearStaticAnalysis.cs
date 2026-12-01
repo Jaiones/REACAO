@@ -117,6 +117,11 @@ public static class LinearStaticAnalysis
         /// <summary>Barras sem rigidez nesta resolução (só de tração ou só de compressão, desligadas).</summary>
         public IReadOnlySet<int> Inactive { get; init; } = new HashSet<int>();
 
+        /// <summary>Cascas e sólidos fora da estrutura (construção em etapas): não recebem o peso próprio.</summary>
+        public IReadOnlySet<int>? ShellsWithoutSelfWeight { get; init; }
+
+        public IReadOnlySet<int>? SolidsWithoutSelfWeight { get; init; }
+
         /// <summary>Esforço normal por barra (tração positiva) para a rigidez geométrica; nulo = análise de 1ª ordem.</summary>
         public IReadOnlyDictionary<int, double>? AxialForces { get; init; }
 
@@ -161,6 +166,12 @@ public static class LinearStaticAnalysis
 
         /// <summary>Fator que multiplica a rigidez (e as tensões calculadas) de cada sólido listado.</summary>
         public IReadOnlyDictionary<int, double>? SolidScale { get; init; }
+
+        /// <summary>Deformação livre (retração) de cascas, no plano, igual nas duas direções; multiplicada pelo fator da casca.</summary>
+        public IReadOnlyDictionary<int, double>? ShellFreeStrain { get; init; }
+
+        /// <summary>Deformação livre volumétrica (retração) de sólidos, igual nas três direções.</summary>
+        public IReadOnlyDictionary<int, double>? SolidFreeStrain { get; init; }
 
         /// <summary>Tensões de cada sólido para a rigidez geométrica (flambagem e 2ª ordem).</summary>
         public IReadOnlyDictionary<int, SolidStress>? SolidStresses { get; init; }
@@ -563,7 +574,7 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            if (loadCase.IncludeSelfWeight && shell.Material.UnitWeight > 0)
+            if (loadCase.IncludeSelfWeight && shell.Material.UnitWeight > 0 && options.ShellsWithoutSelfWeight?.Contains(shell.Id) != true)
             {
                 AddLoad(new[] { 0.0, 0.0, -1.0 }, loadCase.SelfWeightFactor * shell.Material.UnitWeight * shell.Thickness);
             }
@@ -581,12 +592,16 @@ public static class LinearStaticAnalysis
                 temperatureGradient += temperature.Gradient;
             }
 
-            if (temperatureMean != 0 || temperatureGradient != 0)
+            var freeStrain = options.ShellFreeStrain?.GetValueOrDefault(shell.Id) ?? 0.0;
+            if (temperatureMean != 0 || temperatureGradient != 0 || freeStrain != 0)
             {
+                matrices.SetFreeStrain(freeStrain);
                 var thermal = matrices.ThermalLoad(temperatureMean, temperatureGradient);
+                // Com fator de rigidez (módulo efetivo da fluência), a força da deformação imposta segue o fator.
+                var thermalScale = options.ShellScale is not null && options.ShellScale.TryGetValue(shell.Id, out var ts) ? ts : 1.0;
                 for (var i = 0; i < size; i++)
                 {
-                    fe[i] += thermal[i];
+                    fe[i] += thermalScale * thermal[i];
                 }
             }
 
@@ -707,6 +722,10 @@ public static class LinearStaticAnalysis
         var solidGeometric = new List<(SolidElement Solid, double[,] Matrix)>();
         var solidThermal = loadCase.SolidTemperatures.GroupBy(t => t.Solid.Id)
             .ToDictionary(g => g.Key, g => g.Sum(t => t.Solid.Material.ThermalExpansion * t.Uniform));
+        foreach (var (id, strain) in options.SolidFreeStrain ?? new Dictionary<int, double>())
+        {
+            solidThermal[id] = solidThermal.GetValueOrDefault(id) + strain;
+        }
         var solidFaceLoads = loadCase.SolidFaceLoads.ToLookup(x => x.Solid);
         var solidPressures = loadCase.SolidPressures.ToLookup(x => x.Solid);
         foreach (var solid in model.Solids)
@@ -736,7 +755,7 @@ public static class LinearStaticAnalysis
             }
 
             var fe = new double[size];
-            if (loadCase.IncludeSelfWeight && solid.Material.UnitWeight > 0)
+            if (loadCase.IncludeSelfWeight && solid.Material.UnitWeight > 0 && options.SolidsWithoutSelfWeight?.Contains(solid.Id) != true)
             {
                 var weight = matrices.BodyForce(new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * solid.Material.UnitWeight });
                 for (var i = 0; i < size; i++)
@@ -776,6 +795,13 @@ public static class LinearStaticAnalysis
             if (solidThermal.TryGetValue(solid.Id, out var thermalStrain) && thermalStrain != 0)
             {
                 thermalNodal = matrices.ThermalLoad(thermalStrain);
+                if (options.SolidScale is not null && options.SolidScale.TryGetValue(solid.Id, out var thermalScale))
+                {
+                    for (var i = 0; i < size; i++)
+                    {
+                        thermalNodal[i] *= thermalScale;
+                    }
+                }
             }
 
             foreach (var faceLoad in solidFaceLoads[solid])
@@ -1434,6 +1460,16 @@ public static class LinearStaticAnalysis
                     for (var j = 0; j < map.Length; j++)
                     {
                         force[i] += factor * ke[i, j] * u[map[j]];
+                    }
+                }
+
+                // Deformação imposta (temperatura, retração): a força nodal do elemento é K·(u − u_livre).
+                if (solidThermal.TryGetValue(id, out var imposedStrain) && imposedStrain != 0)
+                {
+                    var thermal = matrices.ThermalLoad(imposedStrain);
+                    for (var i = 0; i < map.Length; i++)
+                    {
+                        force[i] -= factor * thermal[i];
                     }
                 }
 

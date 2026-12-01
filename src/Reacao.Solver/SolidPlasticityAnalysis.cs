@@ -27,6 +27,20 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
     public double ResidualStrength { get; init; } = 0.1;
 
     /// <summary>
+    /// Drucker–Prager com amolecimento regularizado: energia de fratura Gf (força por comprimento). Em cada sólido
+    /// o módulo de amolecimento na tração uniaxial passa a ser −ft²·h/(2·Gf), com h a raiz cúbica do volume, de modo
+    /// que a energia gasta até a resistência se anular não depende da malha (faixa de fissuração; Bažant e Oh,
+    /// 1983). Substitui <see cref="HardeningModulus"/>.
+    /// </summary>
+    public double FractureEnergy { get; init; }
+
+    /// <summary>O material de um sólido dado (com a energia de fratura, o amolecimento depende do tamanho dele).</summary>
+    internal SolidPlasticMaterial ForElement(SolidElement solid) =>
+        FractureEnergy > 0 && TensileStrength is { } ft
+            ? this with { HardeningModulus = -ft * ft * Math.Cbrt(solid.Volume) / (2 * FractureEnergy) }
+            : this;
+
+    /// <summary>
     /// Dilatância no critério de Drucker–Prager, de 0 (escoamento sem variação de volume) a 1 (fluxo associado).
     /// </summary>
     public double Dilatancy { get; init; } = 1;
@@ -44,6 +58,11 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
         if (YieldStress <= 0 || (TensileStrength is null && HardeningModulus < 0))
         {
             throw new ArgumentException("Tensão de escoamento positiva e módulo de encruamento não negativo.");
+        }
+
+        if (FractureEnergy < 0 || (FractureEnergy > 0 && TensileStrength is null))
+        {
+            throw new ArgumentException("A energia de fratura vale para o Drucker–Prager e precisa ser positiva.");
         }
 
         if (TensileStrength is { } tensile && (tensile <= 0 || tensile > YieldStress || Dilatancy < 0 || Dilatancy > 1 || ResidualStrength < 0 || ResidualStrength > 1))
@@ -120,7 +139,7 @@ public static class SolidPlasticityAnalysis
                 .ToArray();
             var count = matrices.PointCount;
             return (
-                Solid: kv.Key, Law: kv.Value, Matrices: matrices, Rows: rows,
+                Solid: kv.Key, Law: kv.Value.ForElement(kv.Key), Matrices: matrices, Rows: rows,
                 Committed: Enumerable.Range(0, count).Select(_ => new double[7]).ToArray(),
                 Trial: Enumerable.Range(0, count).Select(_ => new double[7]).ToArray());
         }).ToList();

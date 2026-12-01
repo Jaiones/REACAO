@@ -15,6 +15,9 @@ public abstract record LayerMaterial
     /// </summary>
     internal abstract (double[] Stress, double[,] Tangent) Update(double[] strain, double[] committed, double[] trial);
 
+    /// <summary>O material ajustado a um elemento de tamanho <paramref name="size"/> (regularização do amolecimento).</summary>
+    internal virtual LayerMaterial ForLength(double size) => this;
+
     /// <summary>Tensões do material virgem.</summary>
     internal double[] Stress(double[] strain) => Update(strain, new double[StateSize], new double[StateSize]).Stress;
 
@@ -166,6 +169,8 @@ public abstract record LayerMaterial
     private sealed record PrincipalLayer(UniaxialMaterial Law) : LayerMaterial
     {
         internal override int StateSize => 6;
+
+        internal override LayerMaterial ForLength(double size) => new PrincipalLayer(Law.ForLength(size));
 
         internal override (double[], double[,]) Update(double[] e, double[] committed, double[] trial)
         {

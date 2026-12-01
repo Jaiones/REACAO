@@ -63,6 +63,31 @@ public abstract record UniaxialMaterial
         double tensileUltimateStrain = 0) =>
         new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength, tensileUltimateStrain);
 
+    /// <summary>
+    /// Concreto com amolecimento à tração regularizado pela energia de fratura <paramref name="fractureEnergy"/>
+    /// (força por comprimento; da ordem de 0,1 kN/m): em cada elemento de casca em camadas a deformação em que a
+    /// tensão de tração chega a zero é 2·Gf/(ft·h), com h o tamanho do elemento, de modo que a energia gasta para
+    /// abrir a fissura não depende da malha (modelo da faixa de fissuração; Bažant e Oh, "Crack band theory for
+    /// fracture of concrete", Matériaux et Constructions, 1983, citado de memória). Fora das cascas em camadas vale
+    /// como se h fosse 1.
+    /// </summary>
+    public static UniaxialMaterial ConcreteWithFractureEnergy(
+        double strength, double tensileStrength, double fractureEnergy, double peakStrain = 0.002, double ultimateStrain = 0.0035)
+    {
+        if (tensileStrength <= 0 || fractureEnergy <= 0)
+        {
+            throw new ArgumentException("Resistência à tração e energia de fratura positivas.");
+        }
+
+        return new ConcreteLaw(strength, peakStrain, ultimateStrain, tensileStrength, 2 * fractureEnergy / tensileStrength)
+        {
+            FractureEnergy = fractureEnergy,
+        };
+    }
+
+    /// <summary>A lei ajustada a um elemento de tamanho <paramref name="size"/> (regularização do amolecimento).</summary>
+    internal virtual UniaxialMaterial ForLength(double size) => this;
+
     /// <summary>Material elástico só na compressão (concreto fissurado sem resistência à tração, estádio II).</summary>
     public static UniaxialMaterial NoTension(double modulus) => new NoTensionLaw(modulus);
 
@@ -106,6 +131,21 @@ public abstract record UniaxialMaterial
     /// </summary>
     private sealed record ConcreteLaw(double Strength, double PeakStrain, double UltimateStrain, double TensileStrength, double TensileUltimateStrain = 0) : UniaxialMaterial
     {
+        public double FractureEnergy { get; init; }
+
+        internal override UniaxialMaterial ForLength(double size)
+        {
+            if (FractureEnergy <= 0)
+            {
+                return this;
+            }
+
+            // A deformação final não pode ficar abaixo da de fissuração: elemento grande demais para a energia dada
+            // vira ruptura quase frágil (e o resultado volta a depender da malha).
+            var cracking = TensileStrength * PeakStrain / (2 * Strength);
+            return this with { TensileUltimateStrain = Math.Max(2 * FractureEnergy / (TensileStrength * size), 1.001 * cracking) };
+        }
+
         internal override (double, double, FiberState) Evaluate(double strain, FiberState committed)
         {
             var initial = 2 * Strength / PeakStrain;
