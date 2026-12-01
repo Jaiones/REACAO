@@ -1593,12 +1593,10 @@ public static class LargeDisplacementAnalysis
                 continue;
             }
 
-            static bool NoSlide(EndConnection c) => double.IsPositiveInfinity(c.Fy) && double.IsPositiveInfinity(c.Fz);
-            if (m.SectionAtEnd is not null || m.OffsetAtStart != Vector3.Zero || m.OffsetAtEnd != Vector3.Zero
-                || !NoSlide(m.ConnectionAtStart) || !NoSlide(m.ConnectionAtEnd))
+            if (m.OffsetAtStart != Vector3.Zero || m.OffsetAtEnd != Vector3.Zero)
             {
                 throw new NotSupportedException(
-                    $"Barra {m.Id}: a análise de grandes deslocamentos aceita barras prismáticas sem trechos rígidos (use um nó a mais e um corpo rígido) e sem liberação de cortante nas extremidades.");
+                    $"Barra {m.Id}: na análise de grandes deslocamentos o trecho rígido se modela com um nó a mais e um corpo rígido.");
             }
         }
     }
@@ -1682,6 +1680,29 @@ public static class LargeDisplacementAnalysis
             _eiz = factors.BendingZ * member.Material.ElasticModulus * member.Section.InertiaZ;
             _kby = Bending(_ei, _l0, start.My, end.My);
             _kbz = Bending(_eiz, _l0, start.Mz, end.Mz);
+            static bool Slides(EndConnection c) => !double.IsPositiveInfinity(c.Fy) || !double.IsPositiveInfinity(c.Fz);
+            if (member.Behavior == MemberBehavior.Frame && (member.SectionAtEnd is not null || Slides(start) || Slides(end)))
+            {
+                // Seção variável ou liberação de cortante: as rigidezes das deformações naturais (alongamento, torção
+                // e rotações das pontas em relação à corda) são lidas da matriz local da análise linear, já com as
+                // ligações. Com as translações transversais nulas nas duas pontas, são os próprios coeficientes dos
+                // graus de liberdade de rotação e do axial.
+                var stiffness = MemberMatrices.Stiffness(member);
+                var local = MemberMatrices.ApplyConnections(
+                    member, stiffness.GJ, MemberMatrices.LocalStiffness(stiffness), new double[MemberMatrices.Size]).K;
+                _ea = local[6, 6] * _l0 * factors.Axial;
+                _gj = local[9, 9] * _l0 * factors.Torsion;
+                _kby = new[,] { { local[4, 4], local[4, 10] }, { local[10, 4], local[10, 10] } };
+                _kbz = new[,] { { local[5, 5], local[5, 11] }, { local[11, 5], local[11, 11] } };
+                for (var i = 0; i < 2; i++)
+                {
+                    for (var j = 0; j < 2; j++)
+                    {
+                        _kby[i, j] *= factors.BendingY;
+                        _kbz[i, j] *= factors.BendingZ;
+                    }
+                }
+            }
             _beta0 = Math.Atan2(member.End.Z - member.Start.Z, member.End.X - member.Start.X);
             // Sentido do z local em relação à normal à barra no plano XZ (giro de X para Z).
             _planeSign = Math.Sign(-Math.Sin(_beta0) * _axes0[2, 0] + Math.Cos(_beta0) * _axes0[2, 2]);

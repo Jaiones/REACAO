@@ -345,6 +345,24 @@ public class NonlinearLinkTests
         Near(nb * (slide / radius + mu), rocking.Isolators[1].Fx, relative: 1e-3);
         Near(push, rocking.Isolators[0].Fx + rocking.Isolators[1].Fx, relative: 1e-8);
 
+        // (2b) Atrito que cai com a pressão: μ·(N/N_ref)^(−n) em cada isolador, com as normais do tombamento.
+        const double exponent = 0.2;
+        double mua = mu * Math.Pow(na / (weight / 2), -exponent), mub = mu * Math.Pow(nb / (weight / 2), -exponent);
+        var slidePressure = (push - mua * na - mub * nb) * radius / weight;
+        var pressure = NonlinearLinkAnalysis.RunStatic(
+            frame,
+            new LoadCase("W + H").Add(new NodalLoad(top, Fx: push, Fz: -weight)),
+            Array.Empty<NonlinearLink>(),
+            steps: 5,
+            isolators: new[]
+            {
+                new FrictionPendulumIsolator(a, null, radius, mu, 1e6, 1e9) { PressureExponent = exponent, ReferenceNormal = weight / 2 },
+                new FrictionPendulumIsolator(b, null, radius, mu, 1e6, 1e9) { PressureExponent = exponent, ReferenceNormal = weight / 2 },
+            })[^1];
+        Near(slidePressure, pressure.Isolators[0].Dx, relative: 1e-3);
+        Near(na * (slidePressure / radius + mua), pressure.Isolators[0].Fx, relative: 1e-3);
+        Near(nb * (slidePressure / radius + mub), pressure.Isolators[1].Fx, relative: 1e-3);
+
         // (3) Dinâmica a partir do peso.
         var pendulum = StructuralModel.Plane();
         var p1 = pendulum.AddPlaneNode(1, 0, 0);

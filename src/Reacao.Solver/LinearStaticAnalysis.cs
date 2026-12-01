@@ -156,6 +156,12 @@ public static class LinearStaticAnalysis
         /// </summary>
         public IReadOnlyDictionary<int, ShellForces[]>? ShellMembraneNodes { get; init; }
 
+        /// <summary>Fator que multiplica a rigidez (e os esforços calculados) de cada casca listada.</summary>
+        public IReadOnlyDictionary<int, double>? ShellScale { get; init; }
+
+        /// <summary>Fator que multiplica a rigidez (e as tensões calculadas) de cada sólido listado.</summary>
+        public IReadOnlyDictionary<int, double>? SolidScale { get; init; }
+
         /// <summary>Tensões de cada sólido para a rigidez geométrica (flambagem e 2ª ordem).</summary>
         public IReadOnlyDictionary<int, SolidStress>? SolidStresses { get; init; }
 
@@ -459,6 +465,17 @@ public static class LinearStaticAnalysis
             var size = matrices.Size;
             var count = shell.Nodes.Count;
             var ke = matrices.GlobalStiffness();
+            if (options.ShellScale is not null && options.ShellScale.TryGetValue(shell.Id, out var shellScale))
+            {
+                for (var i = 0; i < size; i++)
+                {
+                    for (var j = 0; j < size; j++)
+                    {
+                        ke[i, j] *= shellScale;
+                    }
+                }
+            }
+
             var map = new int[size];
             for (var i = 0; i < count; i++)
             {
@@ -706,6 +723,18 @@ public static class LinearStaticAnalysis
             }
 
             var ke = matrices.Stiffness();
+            if (options.SolidScale is not null && options.SolidScale.TryGetValue(solid.Id, out var solidScale))
+            {
+                ke = (double[,])ke.Clone();
+                for (var i = 0; i < size; i++)
+                {
+                    for (var j = 0; j < size; j++)
+                    {
+                        ke[i, j] *= solidScale;
+                    }
+                }
+            }
+
             var fe = new double[size];
             if (loadCase.IncludeSelfWeight && solid.Material.UnitWeight > 0)
             {
@@ -1307,8 +1336,12 @@ public static class LinearStaticAnalysis
 
             shellNodeForces[id] = nodal;
             var local = matrices.ToLocal(map.Select(d => u[d]).ToArray());
-            shellForces[id] = matrices.Forces(local);
-            shellNodal[id] = (Enumerable.Range(0, matrices.Size / DofPerNode).Select(n => matrices.ForcesAtNode(local, n)).ToArray(), matrices.Axes);
+            var shellFactor = options.ShellScale is not null && options.ShellScale.TryGetValue(id, out var sf) ? sf : 1.0;
+            ShellForces Scaled(ShellForces f) => shellFactor == 1.0
+                ? f
+                : new ShellForces(f.ShellId, shellFactor * f.Nx, shellFactor * f.Ny, shellFactor * f.Nxy, shellFactor * f.Mx, shellFactor * f.My, shellFactor * f.Mxy, shellFactor * f.Qx, shellFactor * f.Qy);
+            shellForces[id] = Scaled(matrices.Forces(local));
+            shellNodal[id] = (Enumerable.Range(0, matrices.Size / DofPerNode).Select(n => Scaled(matrices.ForcesAtNode(local, n))).ToArray(), matrices.Axes);
         }
 
         // Sólidos em 2ª ordem: a parcela geométrica K_g·u entra no balanço como força nos nós.
@@ -1343,6 +1376,11 @@ public static class LinearStaticAnalysis
             reactionAcc.AddForce(new Vector3(n.X, n.Y, n.Z), new[] { r.Fx, r.Fy, r.Fz });
             reactionAcc.AddMoment(new[] { r.Mx, r.My, r.Mz });
         }
+
+        SolidStress ScaleSolid(SolidStress st, int id) =>
+            options.SolidScale is not null && options.SolidScale.TryGetValue(id, out var factor)
+                ? new SolidStress(st.SolidId, factor * st.Sx, factor * st.Sy, factor * st.Sz, factor * st.Sxy, factor * st.Syz, factor * st.Szx)
+                : st;
 
         snapshot = new Snapshot
         {
@@ -1383,8 +1421,11 @@ public static class LinearStaticAnalysis
             NodeForces = nodeForces,
             ConnectionJumps = jumps,
             ShellResults = shellForces,
-            SolidResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))),
-            SolidNodalResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices.StressAtNodes(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))),
+            SolidResults = solidData.ToDictionary(kv => kv.Key, kv => ScaleSolid(
+                kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key)), kv.Key)),
+            SolidNodalResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices
+                .StressAtNodes(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))
+                .Select(st => ScaleSolid(st, kv.Key)).ToArray()),
             ShellNodeForces = shellNodeForces,
             ShellNodalResults = shellNodal,
         };

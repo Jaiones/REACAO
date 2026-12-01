@@ -211,8 +211,8 @@ internal readonly record struct LinkState(double A, double B);
 /// plasticidade bidirecional de Nagarajaiah, Reinhorn e Constantinou, "Nonlinear dynamic analysis of 3-D
 /// base-isolated structures", Journal of Structural Engineering, 1991). O eixo vertical é o Z global; a deformação
 /// é o deslocamento de <paramref name="Second"/> menos o de <paramref name="First"/> (com o terreno, o do nó).
-/// O coeficiente de atrito pode variar com a velocidade de deslizamento (ver <see cref="SlowFriction"/>); não varia
-/// com a pressão de contato.
+/// O coeficiente de atrito pode variar com a velocidade de deslizamento (<see cref="SlowFriction"/>) e com a pressão
+/// de contato (<see cref="PressureExponent"/>).
 /// </summary>
 public sealed record FrictionPendulumIsolator(
     Node First, Node? Second, double Radius, double Friction, double Stiffness, double VerticalStiffness)
@@ -227,6 +227,16 @@ public sealed record FrictionPendulumIsolator(
 
     /// <summary>Parâmetro a da variação do atrito com a velocidade (tempo/comprimento).</summary>
     public double RateParameter { get; init; }
+
+    /// <summary>
+    /// Variação do atrito com a pressão de contato: o coeficiente é multiplicado por (N/N_ref)^(−n), com
+    /// N_ref = <see cref="ReferenceNormal"/> e n = <see cref="PressureExponent"/> (o atrito do PTFE cai quando a
+    /// pressão sobe; n entre 0 e 0,3 nos ensaios de Constantinou, Mokha e Reinhorn, 1990). Zero = não varia.
+    /// </summary>
+    public double PressureExponent { get; init; }
+
+    /// <summary>Força normal em que o coeficiente de atrito informado foi medido.</summary>
+    public double ReferenceNormal { get; init; }
 }
 
 /// <summary>Estado de um isolador: deslizamento horizontal, forças horizontais e compressão (positiva).</summary>
@@ -471,6 +481,11 @@ public static class NonlinearLinkAnalysis
                 }
 
                 var normal = Math.Max(0, -isolator.VerticalStiffness * d[2]);
+                if (isolator.PressureExponent != 0 && isolator.ReferenceNormal > 0 && normal > 0)
+                {
+                    friction *= Math.Pow(normal / isolator.ReferenceNormal, -isolator.PressureExponent);
+                }
+
                 var k = _isolatorTangent[i];
                 Array.Clear(k);
                 var f = _isolatorForce[i];

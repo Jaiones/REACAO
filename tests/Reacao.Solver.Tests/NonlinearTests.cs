@@ -1111,4 +1111,56 @@ public class NonlinearTests
         Near(byStep.Reactions[n + 1].Fz, chosen.Reactions[n + 1].Fz, relative: 1e-6);
         Assert.True(chosen.Displacements[n + 1].Ux < -0.01 * length);
     }
+
+    /// <summary>
+    /// Grandes deslocamentos com barra de seção variável e com liberação de cortante na extremidade: com ações
+    /// pequenas o resultado é o da análise linear. Com rotação finita, barra de seção variável com as duas pontas
+    /// girando o mesmo ângulo θ (corpo rígido) não tem esforço: balanço muito rígido preso por mola de giro,
+    /// c·θ = P·L·cos θ.
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_secao_variavel_e_liberacao_de_cortante()
+    {
+        var material = new Material("aço", E, 0, G);
+        var slim = Section.Plane("ponta", A / 2, I / 8);
+        var model = StructuralModel.Plane();
+        var p1 = model.AddPlaneNode(1, 0, 0);
+        var p2 = model.AddPlaneNode(2, 0, 3);
+        var p3 = model.AddPlaneNode(3, 4, 3);
+        var p4 = model.AddPlaneNode(4, 4, 0);
+        model.AddMember(new Member(1, p1, p2, PlaneSection, material) { SectionAtEnd = slim });
+        model.AddMember(new Member(2, p2, p3, PlaneSection, material) { SectionAtEnd = slim, ConnectionAtEnd = new EndConnection(Fz: 0) });
+        model.AddMember(new Member(3, p4, p3, PlaneSection, material));
+        model.AddSupport(Support.Fixed(p1));
+        model.AddSupport(Support.Fixed(p4));
+        var small = new LoadCase("pequeno").Add(new NodalLoad(p2, Fx: 1e-3, Fz: -2e-3)).Add(new NodalLoad(p3, Fx: 5e-4));
+        var linear = LinearStaticAnalysis.Run(model, small);
+        var large = LargeDisplacementAnalysis.Run(model, small, steps: 1)[^1];
+        foreach (var id in new[] { 2, 3 })
+        {
+            Near(linear.Displacement(id).Ux, large.Displacements[id].Ux, relative: 1e-5);
+            Near(linear.Displacement(id).Uz, large.Displacements[id].Uz, relative: 1e-5);
+            Near(linear.Displacement(id).Ry, large.Displacements[id].Ry, relative: 1e-5);
+        }
+
+        Near(linear.Reaction(1).My, large.Reactions[1].My, relative: 1e-5);
+        Near(linear.Reaction(4).Fx, large.Reactions[4].Fx, relative: 1e-5);
+
+        const double length = 2, spring = 300, load = 200;
+        var theta = 0.0;
+        for (var it = 0; it < 200; it++)
+        {
+            theta = 0.5 * theta + 0.5 * load * length * Math.Cos(theta) / spring;
+        }
+
+        var rigid = StructuralModel.Plane();
+        var r1 = rigid.AddPlaneNode(1, 0, 0);
+        var r2 = rigid.AddPlaneNode(2, length, 0);
+        var stiff = new Material("rígido", 1e12);
+        rigid.AddMember(new Member(1, r1, r2, Section.Plane("grossa", 1, 1), stiff) { SectionAtEnd = Section.Plane("fina", 0.5, 0.2) });
+        rigid.AddSupport(new Support(r1, new[] { true, true, true, false, false, false }, new[] { 0, 0, 0, 0, spring, 0.0 }));
+        var turned = LargeDisplacementAnalysis.Run(rigid, new LoadCase("P").Add(new NodalLoad(r2, Fz: -load)), steps: 10)[^1];
+        Near(length * (Math.Cos(theta) - 1), turned.Displacements[2].Ux, relative: 1e-6);
+        Near(-length * Math.Sin(theta), turned.Displacements[2].Uz, relative: 1e-6);
+    }
 }
