@@ -768,9 +768,9 @@ public class MemberFeatureTests
         var (bilateral, _, _) = Build(FoundationContact.Both, false);
         var (oneSided, nodes, members) = Build(FoundationContact.BelowOnly, false);
         var mid = nodes[count / 2];
-        var load = new LoadCase("P").Add(new NodalLoad(mid, Fz: -p));
-        var both = LinearStaticAnalysis.Run(bilateral, load);
-        var lifted = LinearStaticAnalysis.Run(oneSided, load);
+        // Cada modelo recebe a carga no seu próprio nó (carga de outro modelo é recusada; issue #4).
+        var both = LinearStaticAnalysis.Run(bilateral, new LoadCase("P").Add(new NodalLoad(bilateral.GetNode(mid.Id), Fz: -p)));
+        var lifted = LinearStaticAnalysis.Run(oneSided, new LoadCase("P").Add(new NodalLoad(mid, Fz: -p)));
 
         Assert.True(both.Displacement(1).Uz > 0);
         Assert.True(lifted.Displacement(1).Uz > 1.5 * both.Displacement(1).Uz);

@@ -306,6 +306,12 @@ public static class ModelValidator
             }
         }
 
+        var cases = model.LoadCases.Concat(model.Combinations.SelectMany(c => c.Terms.Select(t => t.Case)));
+        foreach (var loadCase in cases.Distinct())
+        {
+            issues.AddRange(ValidateLoadCase(model, loadCase));
+        }
+
         return issues;
     }
 
@@ -476,5 +482,44 @@ public static class ModelValidator
             issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
                 $"No modelo plano, o apoio inclinado do nó {s.Node.Id} precisa manter o eixo y' igual ao Y global."));
         }
+    }
+
+    /// <summary>
+    /// Confere se cada nó, barra, casca e sólido citado pelas cargas do caso pertence a este modelo. Compara o
+    /// objeto, não só o número: uma barra de outro modelo com o mesmo número levaria a carga para a barra errada
+    /// (issue #4). Devolve um erro <c>CARGA_FORA_DO_MODELO</c> por referência estranha.
+    /// </summary>
+    public static IReadOnlyList<ModelIssue> ValidateLoadCase(StructuralModel model, LoadCase loadCase)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(loadCase);
+        var issues = new List<ModelIssue>();
+        void Foreign(string what, int id, string load) => issues.Add(new(IssueSeverity.Error, "CARGA_FORA_DO_MODELO",
+            $"Caso \"{loadCase.Name}\": {load} cita {what} {id}, que não pertence a este modelo."));
+
+        foreach (var l in loadCase.NodalLoads) { if (!model.Contains(l.Node)) Foreign("o nó", l.Node.Id, "carga nodal"); }
+        foreach (var l in loadCase.SupportDisplacements) { if (!model.Contains(l.Node)) Foreign("o nó", l.Node.Id, "recalque"); }
+
+        var members = loadCase.UniformLoads.Select(l => (l.Member, "carga uniforme"))
+            .Concat(loadCase.DistributedLoads.Select(l => (l.Member, "carga distribuída")))
+            .Concat(loadCase.PointLoads.Select(l => (l.Member, "carga concentrada")))
+            .Concat(loadCase.PointMoments.Select(l => (l.Member, "momento concentrado")))
+            .Concat(loadCase.DistributedMoments.Select(l => (l.Member, "momento distribuído")))
+            .Concat(loadCase.TemperatureLoads.Select(l => (l.Member, "temperatura")))
+            .Concat(loadCase.Elongations.Select(l => (l.Member, "variação de comprimento")));
+        foreach (var (member, load) in members) { if (!model.Contains(member)) Foreign("a barra", member.Id, load); }
+
+        var shells = loadCase.ShellPressures.Select(l => (l.Shell, "pressão"))
+            .Concat(loadCase.ShellTemperatures.Select(l => (l.Shell, "temperatura")))
+            .Concat(loadCase.ShellPointLoads.Select(l => (l.Shell, "força concentrada")))
+            .Concat(loadCase.ShellEdgeLoads.Select(l => (l.Shell, "carga no lado")));
+        foreach (var (shell, load) in shells) { if (!model.Contains(shell)) Foreign("a casca", shell.Id, load); }
+
+        var solids = loadCase.SolidFaceLoads.Select(l => (l.Solid, "carga de face"))
+            .Concat(loadCase.SolidTemperatures.Select(l => (l.Solid, "temperatura")))
+            .Concat(loadCase.SolidPressures.Select(l => (l.Solid, "pressão")));
+        foreach (var (solid, load) in solids) { if (!model.Contains(solid)) Foreign("o sólido", solid.Id, load); }
+
+        return issues;
     }
 }

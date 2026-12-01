@@ -189,6 +189,13 @@ public sealed class StructuralModel
 
     public LoadCase AddLoadCase(LoadCase loadCase)
     {
+        ArgumentNullException.ThrowIfNull(loadCase);
+        var foreign = ModelValidator.ValidateLoadCase(this, loadCase);
+        if (foreign.Count > 0)
+        {
+            throw new ArgumentException(string.Join(" ", foreign.Select(i => i.Message)), nameof(loadCase));
+        }
+
         _loadCases.Add(loadCase);
         return loadCase;
     }
@@ -201,6 +208,18 @@ public sealed class StructuralModel
 
     /// <summary>Verifica a consistência do modelo antes do cálculo.</summary>
     public IReadOnlyList<ModelIssue> Validate() => ModelValidator.Validate(this);
+
+    /// <summary>Verdadeiro se este nó (o mesmo objeto, não só o mesmo número) pertence ao modelo.</summary>
+    public bool Contains(Node node) => _nodes.TryGetValue(node.Id, out var existing) && ReferenceEquals(existing, node);
+
+    /// <summary>Verdadeiro se esta barra (o mesmo objeto, não só o mesmo número) pertence ao modelo.</summary>
+    public bool Contains(Member member) => _members.TryGetValue(member.Id, out var existing) && ReferenceEquals(existing, member);
+
+    /// <summary>Verdadeiro se esta casca (o mesmo objeto, não só o mesmo número) pertence ao modelo.</summary>
+    public bool Contains(ShellElement shell) => _shells.TryGetValue(shell.Id, out var existing) && ReferenceEquals(existing, shell);
+
+    /// <summary>Verdadeiro se este sólido (o mesmo objeto, não só o mesmo número) pertence ao modelo.</summary>
+    public bool Contains(SolidElement solid) => _solids.TryGetValue(solid.Id, out var existing) && ReferenceEquals(existing, solid);
 
     private void EnsureNodeBelongs(Node node)
     {
