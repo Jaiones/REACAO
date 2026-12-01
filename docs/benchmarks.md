@@ -293,6 +293,21 @@ A análise harmônica passou a usar matriz esparsa complexa; os testes anteriore
 | Igualdade só da flecha entre duas pontas de balanço | Divisão da carga pelas rigidezes; rotações independentes | P/(ka + kb) | 10⁻¹⁰ |
 | Igualdade da flecha e da rotação | Viga biengastada contínua | P·L³/192EI | 10⁻¹⁰ |
 
+## Ligações não lineares, estática e histórico no tempo não linear
+
+Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e isolamento de base com pêndulo de atrito) são "sample only": o manual não traz valores para comparação e a geometria está só nas figuras. Não foram reproduzidos; os mesmos recursos foram validados por solução fechada.
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Folga: balanço com batente elástico | Flecha e força no batente em 8 passos de carga | P/k_b até fechar; depois g + (P − k_b·g)/(k_b + k_s) | 10⁻⁹ |
+| Gancho: tirante com folga | Resultado espelhado | Idem | 10⁻⁹ |
+| Curvas p-y: estaca curta rígida, resistência última uniforme | Carga de ruptura e ponto de giro | Hu = pu·L·(√2 − 1); giro a L/√2 (Broms, 1964) | Converge a 0,97·Hu com giro entre 5,6 e 5,8 m (teoria 5,66); acusa mecanismo a 1,03·Hu |
+| Amortecedor viscoso linear, resposta ao degrau | Deslocamento em cinco instantes | Solução do oscilador amortecido (Chopra, cap. 4) | 0,2% |
+| Oscilador elastoplástico sob degrau | Deslocamento máximo e mínimo seguinte | u_m = Ry·u_y/(2(Ry − F)) (balanço de energia; Biggs) | 4,00000·10⁻² contra 4,00000·10⁻² |
+| Choque contra batente com folga | Deslocamento máximo e força no batente | Balanço de energia, equação do 2º grau | 6,00000·10⁻⁴ contra 6,00000·10⁻⁴ |
+| Isolador de pêndulo com atrito, empurrado devagar | Deslocamento | d = (H − μW)·R/W | 0,1% |
+| Isolador sem atrito | Período e amplitude | T = 2π√(R/g); pico 2·F·R/W | 0,5% e 0,1% |
+
 ### Grandes deslocamentos no espaço
 
 | Teste | Referência | Reação |

@@ -120,6 +120,9 @@ public static class LinearStaticAnalysis
         /// <summary>Monta a matriz de massa em <see cref="Snapshot.ReducedExtra"/>.</summary>
         public MassFormulation? Mass { get; init; }
 
+        /// <summary>Só monta as matrizes, sem resolver (para análises que resolvem por conta própria).</summary>
+        public bool AssembleOnly { get; init; }
+
         /// <summary>Falso = a massa específica dos materiais não entra (a massa vem só dos nós, por exemplo das cargas).</summary>
         public bool MaterialMass { get; init; } = true;
 
@@ -882,6 +885,10 @@ public static class LinearStaticAnalysis
             if (options.Imposed is not null)
             {
                 uq = options.Imposed;
+            }
+            else if (options.AssembleOnly)
+            {
+                uq = new double[independent.Length];
             }
             else
             {

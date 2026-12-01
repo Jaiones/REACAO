@@ -234,7 +234,7 @@ public static class TimeHistoryAnalysis
             }
         }
 
-        var chol = Cholesky.TryFactor(effective, out _)
+        var chol = Cholesky.TryFactor(effective, out _, 1e-24)
             ?? throw new InvalidOperationException("A matriz efetiva da integração não é positiva definida.");
         var u = new double[n];
         var v = new double[n];
@@ -381,7 +381,7 @@ public static class TimeHistoryAnalysis
         coordinates.Add(times.Select(t => options.LoadFunction?.At(t) ?? 0.0).ToArray());
     }
 
-    private static double[] InitialAcceleration(SparseMatrix sparse, double[] f)
+    internal static double[] InitialAcceleration(SparseMatrix sparse, double[] f)
     {
         var n = f.Length;
         if (f.All(x => x == 0))
