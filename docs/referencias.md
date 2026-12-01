@@ -139,6 +139,15 @@ Citadas de memória (falta conferir edição, capítulo e página no exemplar):
 - GHALI, A.; FAVRE, R.; ELBADRY, M. *Concrete Structures: Stresses and Deformations*. 3ª ed. Spon, 2002, caps. 4 e 5: método passo a passo, módulo efetivo ajustado pela idade e mudança de esquema estático.
 - NEAL, B. G. *The Plastic Methods of Structural Analysis*. 3ª ed.: interação N–M da seção retangular e descarga elástica.
 
+## Referências de sólidos em grandes deslocamentos e de isoladores
+
+Citadas de memória (falta conferir no exemplar ou no artigo):
+
+- BATHE, K. J. *Finite Element Procedures*. Prentice Hall, 1996, cap. 6: formulação lagrangiana total.
+- MATTIASSON, K. "Numerical results from large deflection beam and frame problems analysed by means of elliptic integrals". *International Journal for Numerical Methods in Engineering*, 1981: os valores 0,49346 e 0,16064 do balanço com P·L²/(E·I) = 2.
+- NAGARAJAIAH, S.; REINHORN, A. M.; CONSTANTINOU, M. C. "Nonlinear dynamic analysis of 3-D base-isolated structures". *Journal of Structural Engineering*, 1991: atrito bidirecional.
+- ZAYAS, V. A.; LOW, S. S. "A simple pendulum technique for achieving seismic isolation". *Earthquake Spectra*, 1990.
+
 ## Softwares de referência
 
 React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3D, AltoQi Eberick, TQS, Ftool e LESM (PUC-Rio). Ver ADRs e o dossiê.

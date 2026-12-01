@@ -464,6 +464,19 @@ Os demais exemplos da página da API do RFEM são roteiros de modelagem sem valo
 | Barra biengastada com encurtamento imposto | Relaxação num intervalo; convergência com passos | N0·[1 − φ/(1 + χφ)]; 16 e 48 passos | 10⁻⁹; 2% entre si |
 | Barra de concreto retirada depois de fluir | Esforço e deslocamento da barra que fica | Estática | 10⁻⁹ |
 
+## Sólidos em grandes deslocamentos, pressão seguidora, isolador biaxial e degradação (ADR 0012, decisões 22 a 25)
+
+| Teste | O que confere | Referência | Reação |
+| --- | --- | --- | --- |
+| Barra de sólidos esticada 30% (três tipos de elemento) | Força e tensão de Cauchy | P = A0·λ·E·(λ² − 1)/2 (Bathe, cap. 6) | 10⁻⁹ |
+| Balanço de tetraedros de 10 nós, P·L²/(E·I) = 2 | w/L e u/L | 0,4935 e 0,1606 (Mattiasson, 1981) | 0,4944 e 0,1612 |
+| Anel com pressão interna seguidora, p·R/(E·t) = 0,2 | Raio deformado | R/(1 − p·R/(E·t)) = 2,5000 | 2,49967 |
+| Mesmo anel com pressão de direção fixa | Raio deformado | R·(1 + p·R/(E·t)) = 2,4000 | 2,39979 |
+| Isolador de pêndulo, força horizontal a 30° | Deslizamento nas duas direções | d = (H − μ·W)·R/W na direção da força | 10⁻³ |
+| Pórtico rígido sobre dois isoladores, com tombamento | Normais e força horizontal de cada isolador | W/2 ∓ H·h/b = 335 e 665; N·(d/R + μ) | 335,00 e 665,00; 36,85 e 73,15 |
+| Isolador sem atrito, a partir do equilíbrio sob o peso | Período e pico | 2π·√(R/g); 2·F·R/W | 0,5% e 0,1% |
+| Mola com degradação em paralelo com barra | Deslocamento e força da mola | K·u + Fy(p) = F com Fy(p) = Fy0·[ρ + (1 − ρ)·e^(−p/δ)] | 8,36812·10⁻² contra 8,36812·10⁻²; 66,319 contra 66,319 |
+
 ## Validação com fontes publicadas na internet
 
 | Teste | Fonte | O que confere | Resultado |

@@ -101,3 +101,4 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Rodada dos itens práticos (ADR 0012, decisões 16 a 18): grandes deslocamentos com ligação semirrígida, rótula, gradiente de temperatura, base elástica e barras de um só sentido; comprimento de arco com temperatura e deslocamento imposto; caso de rigidez completo na vibração, no espectro, na harmônica e no histórico
 - [x] Fibras com descarga (carregamento cíclico), flexão oblíqua e pórtico espacial; rótula de fibras com interação N–M nos dois eixos e encruamento (ADR 0012, decisões 19 e 20)
 - [x] Fluência e retração integradas à construção em etapas, com mudança de esquema estático (ADR 0012, decisão 21)
+- [x] Sólidos em grandes deslocamentos; pressão seguidora em cascas; isolador de pêndulo com atrito biaxial e normal variável; ligação com degradação de resistência (ADR 0012, decisões 22 a 25)

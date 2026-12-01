@@ -7,10 +7,21 @@ namespace Reacao.Solver;
 public abstract record LinkLaw
 {
     /// <summary>Força e rigidez tangente para a deformação <paramref name="d"/> e a velocidade <paramref name="v"/>.</summary>
-    internal abstract (double Force, double Stiffness, double Damping) Evaluate(double d, double v, double plastic);
+    internal abstract (double Force, double Stiffness, double Damping) Evaluate(double d, double v, LinkState state);
 
-    /// <summary>Deformação plástica depois de o passo convergir.</summary>
-    internal virtual double Commit(double d, double plastic) => plastic;
+    /// <summary>Estado da ligação (deformação plástica etc.) depois de o passo convergir.</summary>
+    internal virtual LinkState Commit(double d, LinkState state) => state;
+
+    /// <summary>
+    /// Mola elastoplástica com degradação de resistência: a força de escoamento cai com a deformação plástica
+    /// acumulada p (soma dos deslizamentos, nos dois sentidos), Fy(p) = Fy0·[ρ + (1 − ρ)·e^(−p/δ)], até o valor
+    /// residual ρ·Fy0. Ligações e dissipadores que perdem resistência com os ciclos, solo com amolecimento.
+    /// A rigidez elástica não muda.
+    /// </summary>
+    /// <param name="residualRatio">Razão ρ entre a resistência residual e a inicial (0 a 1).</param>
+    /// <param name="decay">Deformação plástica acumulada δ em que a parcela que degrada cai a 1/e.</param>
+    public static LinkLaw Degrading(double stiffness, double yieldForce, double residualRatio, double decay) =>
+        new DegradingLaw(stiffness, yieldForce, residualRatio, decay);
 
     /// <summary>
     /// Folga (só compressão): reage quando o encurtamento passa da abertura, f = k·(d + abertura) para d &lt; −abertura.
@@ -53,7 +64,7 @@ public abstract record LinkLaw
 
     private sealed record GapLaw(double Stiffness, double Opening, int Sign) : LinkLaw
     {
-        internal override (double, double, double) Evaluate(double d, double v, double plastic)
+        internal override (double, double, double) Evaluate(double d, double v, LinkState state)
         {
             var travel = Sign * d - Opening;
             return travel > 0 ? (Sign * Stiffness * travel, Stiffness, 0) : (0, 0, 0);
@@ -62,7 +73,7 @@ public abstract record LinkLaw
 
     private sealed record MultiLinearLaw(IReadOnlyList<(double Deformation, double Force)> Points) : LinkLaw
     {
-        internal override (double, double, double) Evaluate(double d, double v, double plastic)
+        internal override (double, double, double) Evaluate(double d, double v, LinkState state)
         {
             var odd = Points[0].Deformation >= 0;
             var x = odd ? Math.Abs(d) : d;
@@ -96,7 +107,7 @@ public abstract record LinkLaw
 
     private sealed record DamperLaw(double Coefficient, double Exponent) : LinkLaw
     {
-        internal override (double, double, double) Evaluate(double d, double v, double plastic)
+        internal override (double, double, double) Evaluate(double d, double v, LinkState state)
         {
             if (Exponent == 1.0)
             {
@@ -126,15 +137,80 @@ public abstract record LinkLaw
             return (Ratio * Stiffness * d + force, Ratio * Stiffness, d - force / k);
         }
 
-        internal override (double, double, double) Evaluate(double d, double v, double plastic)
+        internal override (double, double, double) Evaluate(double d, double v, LinkState state)
         {
-            var (force, stiffness, _) = Solve(d, plastic);
+            var (force, stiffness, _) = Solve(d, state.A);
             return (force, stiffness, 0);
         }
 
-        internal override double Commit(double d, double plastic) => Solve(d, plastic).Plastic;
+        internal override LinkState Commit(double d, LinkState state) => new(Solve(d, state.A).Plastic, 0);
+    }
+
+    /// <summary>Estado: A = deformação plástica, B = deformação plástica acumulada.</summary>
+    private sealed record DegradingLaw(double Stiffness, double YieldForce, double Residual, double Decay) : LinkLaw
+    {
+        private double Strength(double cumulative) => YieldForce * (Residual + (1 - Residual) * Math.Exp(-cumulative / Decay));
+
+        private (double Force, double Tangent, LinkState State) Solve(double d, LinkState state)
+        {
+            var trial = Stiffness * (d - state.A);
+            if (Math.Abs(trial) <= Strength(state.B))
+            {
+                return (trial, Stiffness, state);
+            }
+
+            // Deslizamento Δ do passo: |trial| − k·Δ = Fy(p + Δ), função crescente de Δ menos decrescente: bissecção.
+            double lo = 0, hi = Math.Abs(trial) / Stiffness;
+            for (var i = 0; i < 100; i++)
+            {
+                var mid = 0.5 * (lo + hi);
+                if (Math.Abs(trial) - Stiffness * mid > Strength(state.B + mid))
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+
+            var slip = 0.5 * (lo + hi);
+            var cumulative = state.B + slip;
+            var sign = Math.Sign(trial);
+            // Tangente: f = Fy(p) com k·(d − p) = Fy(p) ⇒ df/dd = h·k/(k + h), h = dFy/dp (negativo).
+            var h = -YieldForce * (1 - Residual) / Decay * Math.Exp(-cumulative / Decay);
+            return (sign * Strength(cumulative), h * Stiffness / (Stiffness + h), new LinkState(state.A + sign * slip, cumulative));
+        }
+
+        internal override (double, double, double) Evaluate(double d, double v, LinkState state)
+        {
+            var (force, tangent, _) = Solve(d, state);
+            return (force, tangent, 0);
+        }
+
+        internal override LinkState Commit(double d, LinkState state) => Solve(d, state).State;
     }
 }
+
+/// <summary>Variáveis de história de uma ligação (o significado é da lei).</summary>
+internal readonly record struct LinkState(double A, double B);
+
+/// <summary>
+/// Isolador de pêndulo com atrito nas duas direções horizontais, com a força normal que estiver atuando: o apoio só
+/// trabalha comprimido (rigidez vertical <paramref name="VerticalStiffness"/>; descola se a normal zerar), a força
+/// restauradora é N/R·d e o atrito é μ·N na direção contrária ao deslizamento, com rigidez elástica
+/// <paramref name="Stiffness"/> antes de deslizar. N é a compressão do instante, de modo que o tombamento e a
+/// componente vertical do sismo mudam o atrito e a força restauradora de cada apoio (Zayas e Low, 1990; modelo de
+/// plasticidade bidirecional de Nagarajaiah, Reinhorn e Constantinou, "Nonlinear dynamic analysis of 3-D
+/// base-isolated structures", Journal of Structural Engineering, 1991). O eixo vertical é o Z global; a deformação
+/// é o deslocamento de <paramref name="Second"/> menos o de <paramref name="First"/> (com o terreno, o do nó).
+/// O coeficiente de atrito é constante (não varia com a velocidade nem com a pressão).
+/// </summary>
+public sealed record FrictionPendulumIsolator(
+    Node First, Node? Second, double Radius, double Friction, double Stiffness, double VerticalStiffness);
+
+/// <summary>Estado de um isolador: deslizamento horizontal, forças horizontais e compressão (positiva).</summary>
+public sealed record IsolatorState(double Dx, double Dy, double Fx, double Fy, double Normal);
 
 /// <summary>
 /// Elemento de ligação não linear entre dois nós (ou entre um nó e o terreno, com <paramref name="Second"/> nulo),
@@ -149,7 +225,11 @@ public sealed record NonlinearLink(Node First, Node? Second, Vector3 Direction, 
 
 /// <summary>Estado de um passo da análise estática não linear com ligações.</summary>
 public sealed record NonlinearLinkStep(
-    double LoadFactor, CombinedResult State, IReadOnlyList<(double Deformation, double Force)> Links, int Iterations);
+    double LoadFactor, CombinedResult State, IReadOnlyList<(double Deformation, double Force)> Links, int Iterations)
+{
+    /// <summary>Estado de cada isolador de pêndulo com atrito.</summary>
+    public IReadOnlyList<IsolatorState> Isolators { get; init; } = Array.Empty<IsolatorState>();
+}
 
 /// <summary>Resposta no tempo de uma análise não linear com ligações.</summary>
 public sealed class NonlinearHistory
@@ -176,6 +256,9 @@ public sealed class NonlinearHistory
 
     /// <summary>Força de cada ligação em cada instante [ligação][instante].</summary>
     public IReadOnlyList<double[]> LinkForces { get; }
+
+    /// <summary>Estado de cada isolador de pêndulo com atrito em cada instante [isolador][instante].</summary>
+    public IReadOnlyList<IsolatorState[]> IsolatorStates { get; init; } = Array.Empty<IsolatorState[]>();
 
     /// <summary>Histórico de um deslocamento de nó: componente 0 a 5 = Ux, Uy, Uz, Rx, Ry, Rz (relativo ao terreno).</summary>
     public double[] Displacement(Node node, int component)
@@ -238,64 +321,311 @@ public static class NonlinearLinkAnalysis
         return snapshot.Transform is null ? new List<(int, double)> { (free, 1.0) } : snapshot.Transform[free];
     }
 
-    private static List<(int Q, double Coefficient)>[] LinkRows(
-        LinearStaticAnalysis.Snapshot snapshot, IReadOnlyList<NonlinearLink> links)
+    private static double Deformation(List<(int Q, double Coefficient)> row, double[] q) => row.Sum(t => t.Coefficient * q[t.Q]);
+
+    /// <summary>
+    /// Conjunto das ligações e dos isoladores de uma análise: deformações a partir das incógnitas, forças, rigidez
+    /// tangente e estado de cada um.
+    /// </summary>
+    private sealed class LinkSet
     {
-        var position = Positions(snapshot);
-        var rows = new List<(int, double)>[links.Count];
-        for (var l = 0; l < links.Count; l++)
+        private readonly IReadOnlyList<NonlinearLink> _links;
+        private readonly IReadOnlyList<FrictionPendulumIsolator> _isolators;
+        private readonly List<(int Q, double Coefficient)>[] _rows;
+        private readonly List<(int Q, double Coefficient)>[][] _isolatorRows;
+        private readonly LinkState[] _state;
+        private readonly double[][] _slip;
+        private readonly double[][] _trialSlip;
+        private readonly double[] _force;
+        private readonly double[] _tangent;
+        private readonly double[][] _isolatorForce;
+        private readonly double[][,] _isolatorTangent;
+
+        public LinkSet(
+            LinearStaticAnalysis.Snapshot snapshot, IReadOnlyList<NonlinearLink> links, IReadOnlyList<FrictionPendulumIsolator>? isolators)
         {
-            var link = links[l];
-            var direction = link.Direction.Normalized();
-            var components = new[] { direction.X, direction.Y, direction.Z };
-            var terms = new Dictionary<int, double>();
-            void Add(Node node, double sign)
+            _links = links;
+            _isolators = isolators ?? Array.Empty<FrictionPendulumIsolator>();
+            var position = Positions(snapshot);
+            List<(int, double)> Relative(Node first, Node? second, double[] components, int offset)
+            {
+                var terms = new Dictionary<int, double>();
+                void Add(Node node, double sign)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        if (components[c] == 0)
+                        {
+                            continue;
+                        }
+
+                        foreach (var (q, coefficient) in Row(snapshot, position, node, c + offset))
+                        {
+                            terms[q] = terms.GetValueOrDefault(q) + sign * components[c] * coefficient;
+                        }
+                    }
+                }
+
+                if (second is null)
+                {
+                    Add(first, 1.0);
+                }
+                else
+                {
+                    Add(first, -1.0);
+                    Add(second, 1.0);
+                }
+
+                return terms.Select(kv => (kv.Key, kv.Value)).ToList();
+            }
+
+            _rows = links.Select(link =>
+            {
+                var direction = link.Direction.Normalized();
+                return Relative(link.First, link.Second, new[] { direction.X, direction.Y, direction.Z }, link.Rotational ? 3 : 0);
+            }).ToArray();
+            _isolatorRows = _isolators.Select(i =>
+            {
+                if (i.Radius <= 0 || i.Friction < 0 || i.Stiffness <= 0 || i.VerticalStiffness <= 0)
+                {
+                    throw new ArgumentException("Isolador de pêndulo: raio e rigidezes positivos e atrito não negativo.");
+                }
+
+                return new[]
+                {
+                    Relative(i.First, i.Second, new[] { 1.0, 0, 0 }, 0),
+                    Relative(i.First, i.Second, new[] { 0, 1.0, 0 }, 0),
+                    Relative(i.First, i.Second, new[] { 0, 0, 1.0 }, 0),
+                };
+            }).ToArray();
+            _state = new LinkState[links.Count];
+            _slip = _isolators.Select(_ => new double[2]).ToArray();
+            _trialSlip = _isolators.Select(_ => new double[2]).ToArray();
+            _force = new double[links.Count];
+            _tangent = new double[links.Count];
+            _isolatorForce = _isolators.Select(_ => new double[3]).ToArray();
+            _isolatorTangent = _isolators.Select(_ => new double[3, 3]).ToArray();
+            States = new (double D, double F)[links.Count];
+            Isolators = new IsolatorState[_isolators.Count];
+        }
+
+        public (double D, double F)[] States { get; private set; }
+
+        public IsolatorState[] Isolators { get; private set; }
+
+        /// <summary>Maior força entre as ligações e os isoladores (escala da tolerância).</summary>
+        public double MaxForce { get; private set; }
+
+        /// <summary>Rigidezes tangentes atuais, para saber se a matriz fatorada ainda serve.</summary>
+        public double[] Signature { get; private set; } = Array.Empty<double>();
+
+        /// <summary>Avalia tudo para as incógnitas q (e velocidades, quando houver); a parcela viscosa entra na tangente multiplicada por <paramref name="viscousFactor"/>.</summary>
+        public void Evaluate(double[] q, double[]? rate, double viscousFactor)
+        {
+            var states = new (double D, double F)[_links.Count];
+            var isolators = new IsolatorState[_isolators.Count];
+            var max = 0.0;
+            for (var l = 0; l < _links.Count; l++)
+            {
+                var d = Deformation(_rows[l], q);
+                var v = rate is null ? 0.0 : Deformation(_rows[l], rate);
+                var (force, stiffness, viscous) = _links[l].Law.Evaluate(d, v, _state[l]);
+                states[l] = (d, force);
+                _force[l] = force;
+                _tangent[l] = stiffness + viscousFactor * viscous;
+                max = Math.Max(max, Math.Abs(force));
+            }
+
+            for (var i = 0; i < _isolators.Count; i++)
+            {
+                var isolator = _isolators[i];
+                var d = _isolatorRows[i].Select(row => Deformation(row, q)).ToArray();
+                var normal = Math.Max(0, -isolator.VerticalStiffness * d[2]);
+                var k = _isolatorTangent[i];
+                Array.Clear(k);
+                var f = _isolatorForce[i];
+                f[2] = -normal;
+                k[2, 2] = d[2] <= 0 ? isolator.VerticalStiffness : 0;
+                // Atrito: plasticidade com superfície circular de raio μ·N.
+                double tx = isolator.Stiffness * (d[0] - _slip[i][0]), ty = isolator.Stiffness * (d[1] - _slip[i][1]);
+                var size = Math.Sqrt(tx * tx + ty * ty);
+                var limit = isolator.Friction * normal;
+                var restoring = normal / isolator.Radius;
+                if (size <= limit)
+                {
+                    (f[0], f[1]) = (restoring * d[0] + tx, restoring * d[1] + ty);
+                    k[0, 0] = k[1, 1] = restoring + isolator.Stiffness;
+                    _slip[i].CopyTo(_trialSlip[i], 0);
+                }
+                else
+                {
+                    double nx = tx / size, ny = ty / size;
+                    (f[0], f[1]) = (restoring * d[0] + limit * nx, restoring * d[1] + limit * ny);
+                    var ratio = limit / size * isolator.Stiffness;
+                    k[0, 0] = restoring + ratio * (1 - nx * nx);
+                    k[1, 1] = restoring + ratio * (1 - ny * ny);
+                    k[0, 1] = k[1, 0] = -ratio * nx * ny;
+                    _trialSlip[i][0] = d[0] - limit * nx / isolator.Stiffness;
+                    _trialSlip[i][1] = d[1] - limit * ny / isolator.Stiffness;
+                }
+
+                isolators[i] = new IsolatorState(d[0], d[1], f[0], f[1], normal);
+                max = Math.Max(max, Math.Max(normal, Math.Sqrt(f[0] * f[0] + f[1] * f[1])));
+            }
+
+            States = states;
+            Isolators = isolators;
+            MaxForce = max;
+            Signature = _tangent.Concat(_isolatorTangent.SelectMany(k => k.Cast<double>())).ToArray();
+        }
+
+        public void SubtractForces(double[] residual)
+        {
+            for (var l = 0; l < _links.Count; l++)
+            {
+                foreach (var (a, ca) in _rows[l])
+                {
+                    residual[a] -= ca * _force[l];
+                }
+            }
+
+            for (var i = 0; i < _isolators.Count; i++)
             {
                 for (var c = 0; c < 3; c++)
                 {
-                    if (components[c] == 0)
+                    foreach (var (a, ca) in _isolatorRows[i][c])
                     {
-                        continue;
+                        residual[a] -= ca * _isolatorForce[i][c];
                     }
+                }
+            }
+        }
 
-                    foreach (var (q, coefficient) in Row(snapshot, position, node, c + (link.Rotational ? 3 : 0)))
+        /// <summary>
+        /// Soma a rigidez tangente. A do isolador fica simétrica: a variação do atrito e da força restauradora com a
+        /// normal não entra na tangente (o resíduo é exato; o Newton fecha em algumas iterações a mais).
+        /// </summary>
+        public void AddTangent(SparseMatrix tangent)
+        {
+            for (var l = 0; l < _links.Count; l++)
+            {
+                foreach (var (a, ca) in _rows[l])
+                {
+                    foreach (var (b, cb) in _rows[l])
                     {
-                        terms[q] = terms.GetValueOrDefault(q) + sign * components[c] * coefficient;
+                        tangent[a, b] += _tangent[l] * ca * cb;
                     }
                 }
             }
 
-            if (link.Second is null)
+            for (var i = 0; i < _isolators.Count; i++)
             {
-                Add(link.First, 1.0);
-            }
-            else
-            {
-                Add(link.First, -1.0);
-                Add(link.Second, 1.0);
-            }
+                for (var r = 0; r < 3; r++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var value = _isolatorTangent[i][r, c];
+                        if (value == 0)
+                        {
+                            continue;
+                        }
 
-            rows[l] = terms.Select(kv => (kv.Key, kv.Value)).ToList();
+                        foreach (var (a, ca) in _isolatorRows[i][r])
+                        {
+                            foreach (var (b, cb) in _isolatorRows[i][c])
+                            {
+                                tangent[a, b] += value * ca * cb;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        return rows;
+        /// <summary>Passo convergido: o estado avaliado por último passa a ser o guardado.</summary>
+        public void Commit()
+        {
+            for (var l = 0; l < _links.Count; l++)
+            {
+                _state[l] = _links[l].Law.Commit(States[l].D, _state[l]);
+            }
+
+            for (var i = 0; i < _isolators.Count; i++)
+            {
+                _trialSlip[i].CopyTo(_slip[i], 0);
+            }
+        }
     }
 
-    private static double Deformation(List<(int Q, double Coefficient)> row, double[] q) => row.Sum(t => t.Coefficient * q[t.Q]);
+    private static SparseMatrix Copy(SparseMatrix source, int n)
+    {
+        var copy = new SparseMatrix(n);
+        for (var i = 0; i < n; i++)
+        {
+            foreach (var (j, value) in source.Row(i))
+            {
+                copy[i, j] = value;
+            }
+        }
+
+        return copy;
+    }
+
+    /// <summary>
+    /// Equilíbrio estático com as ligações para a carga dada (Newton a partir de q, que é atualizado). Devolve o
+    /// número de iterações, ou −1 se a rigidez ficar singular e −2 se não convergir.
+    /// </summary>
+    private static int Equilibrate(
+        SparseMatrix k, double[] load, double[] q, LinkSet set, double scale, double stiffnessScale, double tolerance, int maxIterations)
+    {
+        var n = q.Length;
+        for (var iteration = 1; iteration <= maxIterations; iteration++)
+        {
+            var residual = k.Multiply(q);
+            for (var i = 0; i < n; i++)
+            {
+                residual[i] = load[i] - residual[i];
+            }
+
+            set.Evaluate(q, null, 0);
+            set.SubtractForces(residual);
+            // Piso de arredondamento: K·q é a diferença de parcelas da ordem de K_ii·q.
+            var roundoff = 1e-13 * stiffnessScale * q.Max(Math.Abs);
+            if (residual.Max(Math.Abs) <= Math.Max(roundoff, tolerance * Math.Max(scale, set.MaxForce)))
+            {
+                return iteration;
+            }
+
+            var tangent = Copy(k, n);
+            set.AddTangent(tangent);
+            var chol = Cholesky.TryFactor(tangent, out _);
+            if (chol is null)
+            {
+                return -1;
+            }
+
+            var delta = chol.Solve(residual);
+            for (var i = 0; i < n; i++)
+            {
+                q[i] += delta[i];
+            }
+        }
+
+        return -2;
+    }
 
     /// <summary>
     /// Análise estática não linear: o caso de carga cresce em passos iguais e cada passo é equilibrado por Newton.
     /// </summary>
     public static IReadOnlyList<NonlinearLinkStep> RunStatic(
         StructuralModel model, LoadCase loadCase, IReadOnlyList<NonlinearLink> links, int steps = 10,
-        double tolerance = 1e-9, int maxIterations = 60)
+        double tolerance = 1e-9, int maxIterations = 60, IReadOnlyList<FrictionPendulumIsolator>? isolators = null)
     {
         LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions { AssembleOnly = true }, out var snapshot);
         var k = snapshot.Stiffness;
         var load = snapshot.ReducedLoad;
         var n = load.Length;
-        var rows = LinkRows(snapshot, links);
-        var plastic = new double[links.Count];
+        var set = new LinkSet(snapshot, links, isolators);
         var q = new double[n];
         var homogeneous = new LoadCase(loadCase.Name);
         var zeros = new double[n];
@@ -307,73 +637,28 @@ public static class NonlinearLinkAnalysis
         for (var step = 1; step <= steps; step++)
         {
             var lambda = (double)step / steps;
-            var converged = false;
-            var iterations = 0;
-            var state = new (double D, double F)[links.Count];
-            for (var iteration = 1; iteration <= maxIterations; iteration++)
+            var iterations = Equilibrate(k, load.Select(x => lambda * x).ToArray(), q, set, lambda * scale, stiffnessScale, tolerance, maxIterations);
+            if (iterations == -1)
             {
-                iterations = iteration;
-                var residual = k.Multiply(q);
-                var tangent = new SparseMatrix(n);
-                for (var i = 0; i < n; i++)
-                {
-                    residual[i] = lambda * load[i] - residual[i];
-                    foreach (var (j, value) in k.Row(i))
-                    {
-                        tangent[i, j] = value;
-                    }
-                }
-
-                for (var l = 0; l < links.Count; l++)
-                {
-                    var d = Deformation(rows[l], q);
-                    var (force, stiffness, _) = links[l].Law.Evaluate(d, 0, plastic[l]);
-                    state[l] = (d, force);
-                    foreach (var (a, ca) in rows[l])
-                    {
-                        residual[a] -= ca * force;
-                        foreach (var (b, cb) in rows[l])
-                        {
-                            tangent[a, b] += stiffness * ca * cb;
-                        }
-                    }
-                }
-
-                // Piso de arredondamento: K·q é a diferença de parcelas da ordem de K_ii·q.
-                var norm = residual.Max(Math.Abs);
-                var roundoff = 1e-13 * stiffnessScale * q.Max(Math.Abs);
-                if (norm <= Math.Max(roundoff, tolerance * Math.Max(lambda * scale, state.Select(s => Math.Abs(s.F)).DefaultIfEmpty(0).Max())))
-                {
-                    converged = true;
-                    break;
-                }
-
-                var chol = Cholesky.TryFactor(tangent, out _)
-                    ?? throw new InvalidOperationException(
-                        $"A estrutura ficou sem rigidez no passo {step} de {steps} (fator de carga {lambda:G4}): as ligações chegaram ao patamar e formou-se um mecanismo.");
-                var delta = chol.Solve(residual);
-                for (var i = 0; i < n; i++)
-                {
-                    q[i] += delta[i];
-                }
+                throw new InvalidOperationException(
+                    $"A estrutura ficou sem rigidez no passo {step} de {steps} (fator de carga {lambda:G4}): as ligações chegaram ao patamar e formou-se um mecanismo.");
             }
 
-            if (!converged)
+            if (iterations < 0)
             {
                 throw new InvalidOperationException($"A análise não linear com ligações não convergiu no passo {step} de {steps}.");
             }
 
-            for (var l = 0; l < links.Count; l++)
-            {
-                plastic[l] = links[l].Law.Commit(state[l].D, plastic[l]);
-            }
-
+            set.Commit();
             var deformed = ModalAnalysis.Recover(model, null, (double[])q.Clone(), homogeneous);
             results.Add(new NonlinearLinkStep(
                 lambda,
                 new CombinedResult(loadCase.Name, new[] { (deformed, 1.0, (IReadOnlySet<int>)none), (fixedState, lambda, none) }, none, Array.Empty<string>()),
-                state.Select(s => (s.D, s.F)).ToList(),
-                iterations));
+                set.States.ToList(),
+                iterations)
+            {
+                Isolators = set.Isolators.ToList(),
+            });
         }
 
         return results;
@@ -389,7 +674,8 @@ public static class NonlinearLinkAnalysis
     /// </param>
     public static NonlinearHistory RunTimeHistory(
         StructuralModel model, TimeHistoryOptions options, IReadOnlyList<NonlinearLink> links, ModalOptions? massOptions = null,
-        double tolerance = 1e-9, int maxIterations = 40, LoadCase? initialLoad = null)
+        double tolerance = 1e-9, int maxIterations = 40, LoadCase? initialLoad = null,
+        IReadOnlyList<FrictionPendulumIsolator>? isolators = null)
     {
         massOptions ??= new ModalOptions();
         var loadCase = options.Load ?? new LoadCase("dinâmica");
@@ -404,15 +690,13 @@ public static class NonlinearLinkAnalysis
         var dt = options.TimeStep;
         var steps = (int)Math.Round(options.Duration / dt);
         var times = Enumerable.Range(0, steps + 1).Select(i => i * dt).ToArray();
-        var rows = LinkRows(snapshot, links);
+        var set = new LinkSet(snapshot, links, isolators);
         var groundForce = m.Multiply(snapshot.Influence((int)options.GroundDirection));
         var load = options.Load is null ? null : snapshot.ReducedLoad;
         double a = options.MassProportional, b = options.StiffnessProportional;
 
         // Estado inicial: equilíbrio estático sob a carga permanente, em passos, com as ligações.
         var q = new double[n];
-        var plastic = new double[links.Count];
-        var initialState = new (double D, double F)[links.Count];
         double[]? permanent = null;
         if (initialLoad is not null)
         {
@@ -424,61 +708,23 @@ public static class NonlinearLinkAnalysis
             for (var step = 1; step <= preloadSteps; step++)
             {
                 var lambda = (double)step / preloadSteps;
-                var done = false;
-                for (var iteration = 1; iteration <= 60 && !done; iteration++)
+                var outcome = Equilibrate(k, permanent.Select(x => lambda * x).ToArray(), q, set, lambda * scale, stiffnessScale, tolerance, 60);
+                if (outcome == -1)
                 {
-                    var residual = k.Multiply(q);
-                    var tangent = new SparseMatrix(n);
-                    for (var i = 0; i < n; i++)
-                    {
-                        residual[i] = lambda * permanent[i] - residual[i];
-                        foreach (var (j, value) in k.Row(i))
-                        {
-                            tangent[i, j] = value;
-                        }
-                    }
-
-                    for (var l = 0; l < links.Count; l++)
-                    {
-                        var d = Deformation(rows[l], q);
-                        var (force, stiffness, _) = links[l].Law.Evaluate(d, 0, plastic[l]);
-                        initialState[l] = (d, force);
-                        foreach (var (ia, ca) in rows[l])
-                        {
-                            residual[ia] -= ca * force;
-                            foreach (var (ib, cb) in rows[l])
-                            {
-                                tangent[ia, ib] += stiffness * ca * cb;
-                            }
-                        }
-                    }
-
-                    var roundoff = 1e-13 * stiffnessScale * q.Max(Math.Abs);
-                    if (residual.Max(Math.Abs) <= Math.Max(roundoff, tolerance * Math.Max(lambda * scale, initialState.Select(st => Math.Abs(st.F)).DefaultIfEmpty(0).Max())))
-                    {
-                        done = true;
-                        break;
-                    }
-
-                    var factor = Cholesky.TryFactor(tangent, out _)
-                        ?? throw new InvalidOperationException("A estrutura não tem rigidez para a carga estática inicial do histórico (mecanismo).");
-                    var delta = factor.Solve(residual);
-                    for (var i = 0; i < n; i++)
-                    {
-                        q[i] += delta[i];
-                    }
+                    throw new InvalidOperationException("A estrutura não tem rigidez para a carga estática inicial do histórico (mecanismo).");
                 }
 
-                if (!done)
+                if (outcome < 0)
                 {
                     throw new InvalidOperationException("O equilíbrio estático inicial do histórico não linear não convergiu.");
                 }
 
-                for (var l = 0; l < links.Count; l++)
-                {
-                    plastic[l] = links[l].Law.Commit(initialState[l].D, plastic[l]);
-                }
+                set.Commit();
             }
+        }
+        else
+        {
+            set.Evaluate(q, null, 0);
         }
 
         double[] Dynamic(double t)
@@ -530,11 +776,22 @@ public static class NonlinearLinkAnalysis
         history[0] = (double[])q.Clone();
         var deformations = links.Select(_ => new double[steps + 1]).ToArray();
         var forces = links.Select(_ => new double[steps + 1]).ToArray();
-        for (var l = 0; l < links.Count; l++)
+        var isolatorHistory = set.Isolators.Select(_ => new IsolatorState[steps + 1]).ToArray();
+        void Record(int step)
         {
-            deformations[l][0] = initialState[l].D;
-            forces[l][0] = initialState[l].F;
+            for (var l = 0; l < links.Count; l++)
+            {
+                deformations[l][step] = set.States[l].D;
+                forces[l][step] = set.States[l].F;
+            }
+
+            for (var i = 0; i < isolatorHistory.Length; i++)
+            {
+                isolatorHistory[i][step] = set.Isolators[i];
+            }
         }
+
+        Record(0);
 
         // A fatoração da matriz efetiva só é refeita quando a rigidez tangente de alguma ligação muda.
         Cholesky? effective = null;
@@ -545,7 +802,6 @@ public static class NonlinearLinkAnalysis
             var p = Force(times[step]);
             forceScale = Math.Max(forceScale, p.Max(Math.Abs));
             var next = (double[])q.Clone();
-            var state = new (double D, double F)[links.Count];
             var converged = false;
             for (var iteration = 1; iteration <= maxIterations; iteration++)
             {
@@ -567,55 +823,23 @@ public static class NonlinearLinkAnalysis
                     residual[i] = p[i] - inertia[i] - elastic[i];
                 }
 
-                var linkScale = 0.0;
-                var tangents = new double[links.Count];
-                for (var l = 0; l < links.Count; l++)
-                {
-                    var d = Deformation(rows[l], next);
-                    var rate = Deformation(rows[l], vNext);
-                    var (force, stiffness, viscous) = links[l].Law.Evaluate(d, rate, plastic[l]);
-                    state[l] = (d, force);
-                    linkScale = Math.Max(linkScale, Math.Abs(force));
-                    tangents[l] = stiffness + 2 / dt * viscous;
-                    foreach (var (ia, ca) in rows[l])
-                    {
-                        residual[ia] -= ca * force;
-                    }
-                }
-
+                set.Evaluate(next, vNext, 2 / dt);
+                set.SubtractForces(residual);
                 var norm = residual.Max(Math.Abs);
-                var reference = Math.Max(Math.Max(forceScale, linkScale), Math.Max(inertia.Max(Math.Abs), elastic.Max(Math.Abs)));
+                var reference = Math.Max(Math.Max(forceScale, set.MaxForce), Math.Max(inertia.Max(Math.Abs), elastic.Max(Math.Abs)));
                 if (iteration > 1 && norm <= tolerance * Math.Max(reference, double.Epsilon))
                 {
                     converged = true;
                     break;
                 }
 
-                if (effective is null || !tangents.AsSpan().SequenceEqual(factored))
+                if (effective is null || !set.Signature.AsSpan().SequenceEqual(factored))
                 {
-                    var tangent = new SparseMatrix(n);
-                    for (var i = 0; i < n; i++)
-                    {
-                        foreach (var (j, value) in linear.Row(i))
-                        {
-                            tangent[i, j] = value;
-                        }
-                    }
-
-                    for (var l = 0; l < links.Count; l++)
-                    {
-                        foreach (var (ia, ca) in rows[l])
-                        {
-                            foreach (var (ib, cb) in rows[l])
-                            {
-                                tangent[ia, ib] += tangents[l] * ca * cb;
-                            }
-                        }
-                    }
-
+                    var tangent = Copy(linear, n);
+                    set.AddTangent(tangent);
                     effective = Cholesky.TryFactor(tangent, out _, 1e-24)
                         ?? throw new InvalidOperationException($"A matriz efetiva não é positiva definida no instante {times[step]:G5}.");
-                    factored = tangents;
+                    factored = set.Signature;
                 }
 
                 var delta = effective.Solve(residual);
@@ -639,14 +863,10 @@ public static class NonlinearLinkAnalysis
             }
 
             history[step] = (double[])q.Clone();
-            for (var l = 0; l < links.Count; l++)
-            {
-                plastic[l] = links[l].Law.Commit(state[l].D, plastic[l]);
-                deformations[l][step] = state[l].D;
-                forces[l][step] = state[l].F;
-            }
+            set.Commit();
+            Record(step);
         }
 
-        return new NonlinearHistory(times, snapshot, history, deformations, forces);
+        return new NonlinearHistory(times, snapshot, history, deformations, forces) { IsolatorStates = isolatorHistory };
     }
 }

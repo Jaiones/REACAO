@@ -280,4 +280,135 @@ public class NonlinearLinkTests
         Near(expected, u.Max(), relative: 2e-3);
         Near(ry, history.LinkForces[0].Max(), relative: 1e-9);
     }
+
+    /// <summary>
+    /// Isolador de pêndulo com atrito nas duas direções e com a força normal do instante. (1) Massa empurrada na
+    /// horizontal a 30°: desliza na direção da força, d = (H − μ·W)·R/W. (2) Pórtico rígido de largura b e altura h
+    /// sobre dois isoladores, com força horizontal H no topo: o tombamento muda as normais para W/2 ∓ H·h/b, e a
+    /// força horizontal de cada isolador é N·(d/R + μ) — proporcional à sua normal —, com o mesmo d do caso anterior
+    /// (Zayas e Low, 1990; estática do corpo rígido). (3) Sem atrito, a partir do equilíbrio sob o peso, a massa
+    /// oscila com T = 2π·√(R/g) e pico 2·F·R/W.
+    /// </summary>
+    [Fact]
+    public void Isolador_de_pendulo_biaxial_com_normal_variavel()
+    {
+        const double weight = 1000, radius = 2.0, mu = 0.05, push = 110, gravity = 9.80665;
+        var slide = (push - mu * weight) * radius / weight;
+
+        // (1) Duas direções.
+        var space = new StructuralModel();
+        var anchor = space.AddNode(1, 0, 0, 0);
+        var mass = space.AddNode(2, 2, 0, 0);
+        space.AddMember(new Member(1, anchor, mass, PlaneSection, new Material("fio", 1e-6), MemberBehavior.Truss));
+        space.AddSupport(Support.Pinned(anchor));
+        double cos = Math.Cos(Math.PI / 6), sin = Math.Sin(Math.PI / 6);
+        var oblique = NonlinearLinkAnalysis.RunStatic(
+            space,
+            new LoadCase("W + H").Add(new NodalLoad(mass, Fx: push * cos, Fy: push * sin, Fz: -weight)),
+            Array.Empty<NonlinearLink>(),
+            steps: 5,
+            isolators: new[] { new FrictionPendulumIsolator(mass, null, radius, mu, 1e6, 1e8) })[^1];
+        Near(slide * cos, oblique.State.Displacement(2).Ux, relative: 1e-3);
+        Near(slide * sin, oblique.State.Displacement(2).Uy, relative: 1e-3);
+        Near(weight, oblique.Isolators[0].Normal, relative: 1e-9);
+        Near(push * cos, oblique.Isolators[0].Fx, relative: 1e-8);
+
+        // (2) Tombamento.
+        const double width = 4, height = 6;
+        var frame = StructuralModel.Plane();
+        var far = frame.AddPlaneNode(1, -10, 0);
+        var a = frame.AddPlaneNode(2, 0, 0);
+        var b = frame.AddPlaneNode(3, width, 0);
+        var top = frame.AddPlaneNode(4, width / 2, height);
+        frame.AddMember(new Member(1, far, a, PlaneSection, new Material("fio", 1e-6), MemberBehavior.Truss));
+        var rigid = new Material("rígido", 1e4 * E);
+        frame.AddMember(new Member(2, a, b, PlaneSection, rigid));
+        frame.AddMember(new Member(3, a, top, PlaneSection, rigid));
+        frame.AddMember(new Member(4, b, top, PlaneSection, rigid));
+        frame.AddSupport(Support.Pinned(far));
+        var rocking = NonlinearLinkAnalysis.RunStatic(
+            frame,
+            new LoadCase("W + H").Add(new NodalLoad(top, Fx: push, Fz: -weight)),
+            Array.Empty<NonlinearLink>(),
+            steps: 5,
+            isolators: new[]
+            {
+                new FrictionPendulumIsolator(a, null, radius, mu, 1e6, 1e9),
+                new FrictionPendulumIsolator(b, null, radius, mu, 1e6, 1e9),
+            })[^1];
+        double na = weight / 2 - push * height / width, nb = weight / 2 + push * height / width;
+        _out.WriteLine($"normais {rocking.Isolators[0].Normal:F2} e {rocking.Isolators[1].Normal:F2} ({na:F2} e {nb:F2}); forças horizontais {rocking.Isolators[0].Fx:F3} e {rocking.Isolators[1].Fx:F3}; d = {rocking.Isolators[0].Dx:F5} ({slide:F5})");
+        Near(na, rocking.Isolators[0].Normal, relative: 1e-5);
+        Near(nb, rocking.Isolators[1].Normal, relative: 1e-5);
+        Near(slide, rocking.Isolators[0].Dx, relative: 1e-3);
+        Near(na * (slide / radius + mu), rocking.Isolators[0].Fx, relative: 1e-3);
+        Near(nb * (slide / radius + mu), rocking.Isolators[1].Fx, relative: 1e-3);
+        Near(push, rocking.Isolators[0].Fx + rocking.Isolators[1].Fx, relative: 1e-8);
+
+        // (3) Dinâmica a partir do peso.
+        var pendulum = StructuralModel.Plane();
+        var p1 = pendulum.AddPlaneNode(1, 0, 0);
+        var p2 = pendulum.AddPlaneNode(2, 2, 0);
+        pendulum.AddMember(new Member(1, p1, p2, PlaneSection, new Material("fio", 1e-6), MemberBehavior.Truss));
+        pendulum.AddSupport(Support.Pinned(p1));
+        var period = 2 * Math.PI * Math.Sqrt(radius / gravity);
+        var history = NonlinearLinkAnalysis.RunTimeHistory(
+            pendulum,
+            new TimeHistoryOptions { TimeStep = period / 2000, Duration = 1.25 * period, Load = new LoadCase("F").Add(new NodalLoad(p2, Fx: 10)) },
+            Array.Empty<NonlinearLink>(),
+            new ModalOptions { NodalMasses = new[] { new NodalMass(p2, weight / gravity) }, MaterialMass = false },
+            initialLoad: new LoadCase("W").Add(new NodalLoad(p2, Fz: -weight)),
+            isolators: new[] { new FrictionPendulumIsolator(p2, null, radius, 0, 1e6, 1e8) });
+        var u = history.Displacement(p2, 0);
+        Near(2 * 10 * radius / weight, u.Max(), relative: 1e-3);
+        Near(period / 2, history.Times[Array.IndexOf(u, u.Max())], relative: 5e-3);
+        Near(weight, history.IsolatorStates[0][^1].Normal, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Mola com degradação de resistência em paralelo com uma barra elástica, sob carga crescente: no trecho que
+    /// desliza, a força da mola é Fy(p) = Fy0·[ρ + (1 − ρ)·e^(−p/δ)] com k·(u − p) = Fy(p), e o equilíbrio é
+    /// K·u + Fy(p) = F (solução por bissecção no teste). O resultado não depende do número de passos.
+    /// </summary>
+    [Fact]
+    public void Mola_com_degradacao_de_resistencia()
+    {
+        const double length = 2, kLink = 4000, fy0 = 80, rho = 0.4, decay = 0.2, load = 150;
+        var bar = E * A / length * 1e-3; // barra de rigidez moderada, para o conjunto continuar estável no amolecimento
+        var model = StructuralModel.Plane();
+        var n1 = model.AddPlaneNode(1, 0, 0);
+        var n2 = model.AddPlaneNode(2, length, 0);
+        model.AddMember(new Member(1, n1, n2, PlaneSection, new Material("barra", E * 1e-3), MemberBehavior.Truss));
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.RollerZ(n2));
+        var links = new[] { new NonlinearLink(n1, n2, X, LinkLaw.Degrading(kLink, fy0, rho, decay)) };
+        double Strength(double p) => fy0 * (rho + (1 - rho) * Math.Exp(-p / decay));
+
+        // Equilíbrio no fim: K·u + Fy(p) = F e k·(u − p) = Fy(p).
+        double lo = 0, hi = 1;
+        for (var i = 0; i < 200; i++)
+        {
+            var p = 0.5 * (lo + hi);
+            var u = p + Strength(p) / kLink;
+            if (bar * u + Strength(p) < load)
+            {
+                lo = p;
+            }
+            else
+            {
+                hi = p;
+            }
+        }
+
+        var plastic = 0.5 * (lo + hi);
+        var expected = plastic + Strength(plastic) / kLink;
+        var steps = NonlinearLinkAnalysis.RunStatic(model, new LoadCase("F").Add(new NodalLoad(n2, Fx: load)), links, steps: 30);
+        _out.WriteLine($"u = {steps[^1].State.Displacement(2).Ux:E5} ({expected:E5}); força na mola {steps[^1].Links[0].Force:F3} (Fy(p) = {Strength(plastic):F3}; inicial {fy0})");
+        Near(expected, steps[^1].State.Displacement(2).Ux, relative: 1e-6);
+        Near(Strength(plastic), steps[^1].Links[0].Force, relative: 1e-6);
+        Assert.True(steps[^1].Links[0].Force < 0.9 * fy0);
+        // Com metade dos passos o resultado é o mesmo: a degradação é resolvida dentro do passo.
+        var coarse = NonlinearLinkAnalysis.RunStatic(model, new LoadCase("F").Add(new NodalLoad(n2, Fx: load)), links, steps: 15);
+        Near(steps[^1].State.Displacement(2).Ux, coarse[^1].State.Displacement(2).Ux, relative: 1e-7);
+    }
 }

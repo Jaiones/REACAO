@@ -34,6 +34,11 @@ Com todos os recursos do motor prontos (ADRs 0005 a 0011), ficou uma lista de li
 20. **Rótula plástica com encruamento, interação e flexão oblíqua.** É a rótula de fibras: `HingeZones` limita as fibras a um comprimento junto às extremidades e deixa o resto da barra elástico. A interação N–M (nos dois eixos) e o encruamento vêm do material das fibras, sem diagrama de interação informado à mão. A rótula da análise por eventos (`PushoverAnalysis`) continua plástica perfeita, de um eixo, e serve aos casos simples.
 21. **Fluência e retração na construção em etapas** (`StagedConstructionAnalysis.RunWithCreep`). Método passo a passo: cada etapa tem um instante; entre etapas, cada barra recebe a deformação de fluência de todas as variações de tensão anteriores, Σ Δσ_k·[φ(t_b, τ_k) − φ(t_a, τ_k)]/E, mais a retração, e trabalha com o módulo efetivo ajustado pela idade. As funções φ(t, t0) e ε_cs(t) são dadas por barra. Com o intervalo dividido, cada passo usa a regra do trapézio e o resultado converge sem depender do coeficiente de envelhecimento.
 
+22. **Sólidos em grandes deslocamentos.** Formulação lagrangiana total com material de Saint-Venant–Kirchhoff (grandes deslocamentos e rotações, deformações moderadas), para os três elementos, dentro da mesma análise das barras e cascas. O hexaedro entra sem os modos incompatíveis: em flexão, usar tetraedros de 10 nós ou refinar.
+23. **Pressão seguidora** (`ShellPressure.Follower`): nas cascas, a pressão acompanha a normal e a área da superfície deformada. A rigidez de carga não é simétrica e entra por diferenças; acima de 600 incógnitas a resolução usa a parte simétrica (o resíduo é exato).
+24. **Isolador de pêndulo com atrito completo** (`FrictionPendulumIsolator`): duas direções horizontais acopladas (plasticidade com superfície circular), força normal do instante (tombamento e sismo vertical mudam o atrito e a força restauradora) e descolamento. A tangente fica simétrica, sem o termo da variação da normal; o resíduo é exato.
+25. **Ligação com degradação** (`LinkLaw.Degrading`): a força de escoamento cai com a deformação plástica acumulada até um valor residual; a degradação é resolvida dentro do passo.
+
 ## Limites que continuam
 
 Sem dados para resolver:
@@ -44,7 +49,6 @@ Sem dados para resolver:
 Inerentes à formulação escolhida (não são defeitos):
 
 - Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
-- Cargas em grandes deslocamentos têm direção fixa; carga que acompanha a superfície (pressão seguidora) não é modelada.
 - Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
 
 Abertos, por ordem de utilidade:
@@ -52,10 +56,10 @@ Abertos, por ordem de utilidade:
 - **Fibras:** sem grandes deslocamentos e sem deformação por cortante; só barras de pórtico com ligações rígidas, cargas nos nós e uniformes; perto do colapso com patamar perfeito a análise fica lenta (divide passos).
 - **Fluência em etapas:** só barras (cascas e sólidos sem fluência); a parcela das cargas ao longo da barra não altera a flecha interna do vão, só os nós; sem fissuração.
 - **Cascas em camadas:** só quadriláteros, modelo só de cascas, cortante transversal elástico (não capta punção), sem amolecimento à tração, sem descarga; tangente numérica (lento).
-- **Sólidos:** sem grandes deslocamentos; malha automática só de blocos de seis faces.
+- **Sólidos:** em grandes deslocamentos o hexaedro trava em flexão (sem modos incompatíveis) e o material é elástico; sem pressão seguidora em face de sólido; malha automática só de blocos de seis faces.
 - **Grandes deslocamentos em barras:** sem seção variável, sem liberação de cortante na extremidade e sem trecho rígido próprio (usar nó e corpo rígido); a base elástica é concentrada nos nós (dividir a barra); os esforços ao longo da barra carregada saem só nas extremidades.
 - **Construção em etapas:** sem grandes deslocamentos e sem não linearidade do material.
-- **Ligações não lineares:** sem degradação. No pêndulo com atrito a força normal é a do peso informado e o movimento é numa direção: serve ao pré-dimensionamento do isolamento, mas não capta a variação do atrito com o tombamento nem o movimento nas duas direções ao mesmo tempo.
+- **Ligações não lineares:** atrito do pêndulo constante (não varia com a velocidade nem com a pressão); a degradação é só de resistência (a rigidez não muda).
 
 ## Consequências
 
