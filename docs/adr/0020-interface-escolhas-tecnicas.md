@@ -142,6 +142,27 @@ Proteções contra a repetição: (a) teste de ida e volta, em que todo arquivo 
 
 Projetos: `tests/Reacao.App.Tests` em xUnit v3. Os testes atuais continuam em xUnit 2.4; os dois convivem em projetos separados.
 
+## Decisão 7 — Módulos futuros visíveis desde já
+
+A interface mostra desde a v0.2 os módulos do roteiro que ainda não existem (dimensionamento, vento, ligações, memorial, assistente), para que o plano fique visível dentro do programa e os módulos sejam ligados aos poucos.
+
+- Cada comando futuro entra no registro único de comandos (Decisão 3) com o campo "disponível na versão". A faixa mostra o item apagado, com uma etiqueta da versão, e a dica de ferramenta diz quando ele chega.
+- Ligar um módulo é trocar esse campo e escrever a ação; não há outro lugar a mexer.
+- Só a interface antecipa. O `.reacao` não ganha campos vazios para módulos que não existem: o formato muda quando o módulo chegar.
+- A opção "Mostrar recursos futuros" fica ligada durante a 0.x; quem quiser a faixa limpa desliga.
+- Um teste falha se algum comando marcado como futuro tiver ação ligada, para que nenhum botão finja funcionar.
+
+## Identidade visual
+
+Referência aprovada pelo João em 02/12/2026: `docs/interface/mockup-v0.2.png` (gerada por `docs/interface/mockup-v0.2.html`).
+
+- Tema escuro por padrão, com destaque vermelho (`#E5383B`) para a aba contextual, o botão ativo e a seleção no navegador; azul só para o elemento selecionado no desenho.
+- Três painéis com cantos arredondados: Projeto à esquerda (estreito, com seletor Modelo · Vistas · Cargas · Grupos e caso ativo no rodapé), vistas em abas no centro com barra de ferramentas flutuante, Propriedades à direita com os resultados do elemento.
+- Faixa com alturas fixas, ícones de traço único e botões de mesma largura; barra de status com pílulas de liga/desliga.
+- Cores de resultado: positivo vermelho, negativo verde, apoios amarelos.
+
+O levantamento do React Structures que orientou o desenho está em `docs/interface/referencia-react-structures.md`.
+
 ## Organização dos projetos
 
 - `src/Reacao.Editor`: documento, comandos, histórico, ponte, cena, seleção e snap. Sem Avalonia. Depende de `Reacao.Core`, `Reacao.Solver` e `Reacao.Catalogs`.
