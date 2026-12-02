@@ -97,6 +97,33 @@ public sealed class ShellElement
     public double PoissonRatio => Material.ElasticModulus / (2 * Material.ShearModulus) - 1;
 
     /// <summary>Eixos locais (x, y, z) e centro do elemento.</summary>
+    /// <summary>
+    /// Quadrilátero: menor razão entre o jacobiano do mapeamento bilinear num canto e o jacobiano médio (área/4),
+    /// no plano do elemento. O jacobiano bilinear tem o mínimo num canto, então razão positiva em todos os cantos
+    /// garante det J &gt; 0 em todos os pontos de Gauss; zero ou negativa = canto reentrante (côncavo), degenerado ou
+    /// invertido. Triângulo: 1 (jacobiano constante, coberto pela área positiva).
+    /// </summary>
+    public double MinimumJacobianRatio()
+    {
+        if (Nodes.Count != 4 || Area <= 0)
+        {
+            return Area > 0 ? 1 : 0;
+        }
+
+        var (_, _, z, _) = LocalAxes();
+        var p = Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToArray();
+        var worst = double.PositiveInfinity;
+        for (var i = 0; i < 4; i++)
+        {
+            var next = p[(i + 1) % 4] - p[i];
+            var previous = p[(i + 3) % 4] - p[i];
+            // Canto i: det J = (lado para o próximo × lado para o anterior)·n / 4, e a média é área / 4.
+            worst = Math.Min(worst, Vector3.Dot(Vector3.Cross(next, previous), z) / Area);
+        }
+
+        return worst;
+    }
+
     public (Vector3 X, Vector3 Y, Vector3 Z, Vector3 Center) LocalAxes()
     {
         Vector3 P(int i) => new(Nodes[i].X, Nodes[i].Y, Nodes[i].Z);

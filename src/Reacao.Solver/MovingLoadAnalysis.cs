@@ -53,6 +53,84 @@ public sealed class InfluenceSurface
         }).ToList();
     }
 
+    /// <summary>
+    /// Integrais da parte positiva e da negativa da superfície num elemento. Sem troca de sinal, área × média (exato no
+    /// triângulo e no paralelogramo). Com troca de sinal: no triângulo, a parte positiva do campo linear é exata
+    /// (recorte pela reta de valor nulo); no quadrilátero, subdivisão em 16 × 16 células, cada uma em dois triângulos
+    /// recortados do mesmo modo. Antes, a média das partes truncadas nos nós superestimava as duas áreas.
+    /// </summary>
+    internal static (double Positive, double Negative) SignedIntegrals(ShellElement shell, double[] v)
+    {
+        if (v.All(x => x >= 0) || v.All(x => x <= 0))
+        {
+            var total = shell.Area * v.Average();
+            return total >= 0 ? (total, 0) : (0, total);
+        }
+
+        var p = shell.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToArray();
+        if (shell.IsTriangle)
+        {
+            return Triangle(p[0], p[1], p[2], v[0], v[1], v[2]);
+        }
+
+        const int k = 16;
+        double positive = 0, negative = 0;
+        (Vector3 X, double V) At(double a, double b)
+        {
+            double[] w = { (1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b };
+            var x = p[0] * w[0] + p[1] * w[1] + p[2] * w[2] + p[3] * w[3];
+            return (x, v[0] * w[0] + v[1] * w[1] + v[2] * w[2] + v[3] * w[3]);
+        }
+
+        for (var i = 0; i < k; i++)
+        {
+            for (var j = 0; j < k; j++)
+            {
+                var c00 = At((double)i / k, (double)j / k);
+                var c10 = At((double)(i + 1) / k, (double)j / k);
+                var c11 = At((double)(i + 1) / k, (double)(j + 1) / k);
+                var c01 = At((double)i / k, (double)(j + 1) / k);
+                var (p1, n1) = Triangle(c00.X, c10.X, c11.X, c00.V, c10.V, c11.V);
+                var (p2, n2) = Triangle(c00.X, c11.X, c01.X, c00.V, c11.V, c01.V);
+                positive += p1 + p2;
+                negative += n1 + n2;
+            }
+        }
+
+        return (positive, negative);
+    }
+
+    /// <summary>Partes positiva e negativa da integral de um campo linear num triângulo (exato).</summary>
+    internal static (double Positive, double Negative) Triangle(Vector3 a, Vector3 b, Vector3 c, double va, double vb, double vc)
+    {
+        var area = Vector3.Cross(b - a, c - a).Length / 2;
+        var total = area * (va + vb + vc) / 3;
+
+        // Parte do sinal minoritário: um vértice isolado (valor s) e os outros dois (u, w) do outro lado; a região
+        // dele é o triângulo de lados s/(s − u) e s/(s − w), com integral área·t1·t2·s/3.
+        static double Lone(double s, double u, double w, double area) => area * (s / (s - u)) * (s / (s - w)) * s / 3;
+        var values = new[] { va, vb, vc };
+        var positiveCount = values.Count(x => x > 0);
+        var negativeCount = values.Count(x => x < 0);
+        if (negativeCount == 0)
+        {
+            return (total, 0);
+        }
+
+        if (positiveCount == 0)
+        {
+            return (0, total);
+        }
+
+        // Um vértice de um sinal e os outros dois do outro (ou zero).
+        var lone = positiveCount == 1 ? Array.FindIndex(values, x => x > 0) : Array.FindIndex(values, x => x < 0);
+        var s = values[lone];
+        var u = values[(lone + 1) % 3];
+        var w = values[(lone + 2) % 3];
+        var part = Lone(s, u, w, area);
+        return positiveCount == 1 ? (part, total - part) : (total - part, part);
+    }
+
     /// <summary>Ordenada em cada nó do tabuleiro.</summary>
     public IReadOnlyDictionary<int, double> NodeValues => _values;
 
@@ -132,9 +210,9 @@ public sealed class InfluenceSurface
             double positive = 0, negative = 0;
             foreach (var (shell, _, _, _) in _shells)
             {
-                var values = shell.Nodes.Select(n => _values[n.Id]).ToArray();
-                positive += shell.Area * values.Average(v => Math.Max(v, 0));
-                negative += shell.Area * values.Average(v => Math.Min(v, 0));
+                var (p, n) = SignedIntegrals(shell, shell.Nodes.Select(x => _values[x.Id]).ToArray());
+                positive += p;
+                negative += n;
             }
 
             max += vehicle.UniformLoad * positive;

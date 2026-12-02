@@ -43,17 +43,19 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} está num modelo plano: cascas só entram no modelo espacial."));
             }
 
-            if (shell.Thickness <= 0 || shell.Material.ElasticModulus <= 0 || shell.Material.ShearModulus <= 0)
+            // Com ortotropia completa a rigidez vem só de E1, E2, ν12, G12, G13 e G23: E e G isótropos não são exigidos.
+            var isotropic = shell.Orthotropy is null;
+            if (!(shell.Thickness > 0) || (isotropic && (!(shell.Material.ElasticModulus > 0) || !(shell.Material.ShearModulus > 0))))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de espessura, E e G positivos."));
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de espessura{(isotropic ? ", E e G" : "")} positivos."));
             }
-            else if (shell.PoissonRatio is < 0 or >= 0.5)
+            else if (isotropic && !IsotropicPoisson(shell.PoissonRatio))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (ν = E/2G − 1 = {shell.PoissonRatio:F3})."));
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (−1 < ν < 0,5; ν = E/2G − 1 = {shell.PoissonRatio:F3})."));
             }
 
-            if (shell.Orthotropy is { } o && (o.E1 <= 0 || o.E2 <= 0 || o.G12 <= 0 || o.G13 <= 0 || o.G23 <= 0
-                || o.Nu12 * o.Nu12 * o.E2 / o.E1 >= 1))
+            if (shell.Orthotropy is { } o && !(o.E1 > 0 && o.E2 > 0 && o.G12 > 0 && o.G13 > 0 && o.G23 > 0
+                && double.IsFinite(o.E1 + o.E2 + o.G12 + o.G13 + o.G23 + o.Nu12) && o.Nu12 * o.Nu12 * o.E2 / o.E1 < 1))
             {
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1)."));
             }
@@ -78,10 +80,16 @@ public static class ModelValidator
                 }
             }
 
-            if (shell.Nodes.Select(n => n.Id).Distinct().Count() < shell.Nodes.Count || shell.Area <= 0)
+            if (shell.Nodes.Select(n => n.Id).Distinct().Count() < shell.Nodes.Count || !(shell.Area > 0))
             {
                 issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de nós diferentes e área positiva."));
                 continue;
+            }
+
+            if (shell.MinimumJacobianRatio() is var shellJacobian && !(shellJacobian > JacobianTolerance))
+            {
+                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA",
+                    $"A casca {shell.Id} tem canto reentrante, degenerado ou invertido (jacobiano mínimo {shellJacobian:G3} do médio): o mapeamento bilinear perde a positividade. Corrija a ordem dos nós ou divida o elemento."));
             }
 
             // Empenamento: distância dos nós ao plano médio, em relação ao tamanho do elemento.
@@ -99,6 +107,11 @@ public static class ModelValidator
         }
 
         var nodes = model.Nodes.ToList();
+        foreach (var node in nodes.Where(n => !double.IsFinite(n.X) || !double.IsFinite(n.Y) || !double.IsFinite(n.Z)))
+        {
+            issues.Add(new(IssueSeverity.Error, "NO_INVALIDO", $"O nó {node.Id} tem coordenada que não é um número finito."));
+        }
+
         foreach (var solid in model.Solids)
         {
             if (plane)
@@ -106,14 +119,19 @@ public static class ModelValidator
                 issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} está num modelo plano: sólidos só entram no modelo espacial."));
             }
 
-            if (solid.Material.ElasticModulus <= 0 || solid.Material.ShearModulus <= 0 || solid.PoissonRatio is < 0 or >= 0.5)
+            if (!(solid.Material.ElasticModulus > 0) || !(solid.Material.ShearModulus > 0) || !IsotropicPoisson(solid.PoissonRatio))
             {
-                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} precisa de E e G positivos e compatíveis com material isotrópico (0 ≤ ν < 0,5)."));
+                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} precisa de E e G positivos e compatíveis com material isotrópico (−1 < ν < 0,5)."));
             }
 
-            if (solid.Nodes.Select(n => n.Id).Distinct().Count() < solid.Nodes.Count || solid.Volume <= 0)
+            if (solid.Nodes.Select(n => n.Id).Distinct().Count() < solid.Nodes.Count || !(solid.Volume > 0))
             {
                 issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} tem nós repetidos ou volume negativo (confira a ordem dos nós)."));
+            }
+            else if (solid.MinimumJacobianRatio() is var solidJacobian && !(solidJacobian > JacobianTolerance))
+            {
+                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO",
+                    $"O sólido {solid.Id} tem jacobiano nulo ou negativo num nó ou ponto de integração (mínimo {solidJacobian:G3} do ideal), embora o volume seja positivo: elemento distorcido demais ou invertido em parte."));
             }
         }
 
@@ -328,7 +346,7 @@ public static class ModelValidator
             issues.Add(new(IssueSeverity.Error, "BARRA_COMPRIMENTO_NULO", $"A barra {m.Id} tem comprimento nulo."));
         }
 
-        if (s.Area <= 0 || m.Material.ElasticModulus <= 0)
+        if (!(s.Area > 0) || !(m.Material.ElasticModulus > 0))
         {
             issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
                 $"A barra {m.Id} precisa de área e módulo de elasticidade positivos."));
@@ -347,10 +365,10 @@ public static class ModelValidator
 
         if (m.SectionAtEnd is { } endSection)
         {
-            if (endSection.Area <= 0 || (frame && (endSection.InertiaY <= 0 || s.InertiaY <= 0)))
+            if (!(endSection.Area > 0))
             {
                 issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                    $"A barra de seção variável {m.Id} precisa de área e inércia positivas nas duas extremidades."));
+                    $"A barra de seção variável {m.Id} precisa de área positiva nas duas extremidades (as inércias são conferidas com os planos de flexão)."));
             }
 
             if (m.Foundation is { IsActive: true })
@@ -411,7 +429,7 @@ public static class ModelValidator
             var torsionFree = a[3] == 0 || b[3] == 0;
             var needsG = false;
 
-            if (!bendingYFree && s.InertiaY <= 0)
+            if (!bendingYFree && !(s.InertiaY > 0 && (m.SectionAtEnd is not { } endY || endY.InertiaY > 0)))
             {
                 issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
                     $"A barra de pórtico {m.Id} precisa de momento de inércia Iy positivo."));
@@ -420,10 +438,10 @@ public static class ModelValidator
             // No modelo plano não há flexão fora do plano nem torção: Iz, J e G não são exigidos.
             if (!plane)
             {
-                if (!bendingZFree && s.InertiaZ <= 0)
+                if (!bendingZFree && !(s.InertiaZ > 0 && (m.SectionAtEnd is not { } end || end.InertiaZ > 0)))
                 {
                     issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                        $"A barra de pórtico {m.Id} precisa de momento de inércia Iz positivo."));
+                        $"A barra de pórtico {m.Id} precisa de momento de inércia Iz positivo{(m.SectionAtEnd is null ? "" : " nas duas extremidades")}."));
                 }
 
                 if (!torsionFree && (s.TorsionConstant <= 0 || m.Material.ShearModulus <= 0))
@@ -520,6 +538,72 @@ public static class ModelValidator
             .Concat(loadCase.SolidPressures.Select(l => (l.Solid, "pressão")));
         foreach (var (solid, load) in solids) { if (!model.Contains(solid)) Foreign("o sólido", solid.Id, load); }
 
+        // Valores não finitos (NaN, ±∞) em qualquer número das cargas: comparações comuns deixam NaN passar e o erro
+        // apareceria longe da entrada, no meio das matrizes.
+        if (!double.IsFinite(loadCase.SelfWeightFactor))
+        {
+            issues.Add(new(IssueSeverity.Error, "CARGA_NAO_FINITA", $"Caso \"{loadCase.Name}\": o fator do peso próprio não é um número finito."));
+        }
+
+        var families = new (string Name, System.Collections.IEnumerable Items)[]
+        {
+            ("carga nodal", loadCase.NodalLoads), ("carga uniforme", loadCase.UniformLoads), ("carga distribuída", loadCase.DistributedLoads),
+            ("carga concentrada", loadCase.PointLoads), ("momento concentrado", loadCase.PointMoments),
+            ("momento distribuído", loadCase.DistributedMoments), ("recalque", loadCase.SupportDisplacements),
+            ("temperatura em barra", loadCase.TemperatureLoads), ("variação de comprimento", loadCase.Elongations),
+            ("pressão em casca", loadCase.ShellPressures), ("temperatura em casca", loadCase.ShellTemperatures),
+            ("força concentrada em casca", loadCase.ShellPointLoads), ("carga no lado da casca", loadCase.ShellEdgeLoads),
+            ("carga de face", loadCase.SolidFaceLoads), ("temperatura em sólido", loadCase.SolidTemperatures),
+            ("pressão em sólido", loadCase.SolidPressures),
+        };
+        foreach (var (name, items) in families)
+        {
+            var index = 0;
+            foreach (var item in items)
+            {
+                index++;
+                foreach (var property in NonFinite(item!))
+                {
+                    issues.Add(new(IssueSeverity.Error, "CARGA_NAO_FINITA",
+                        $"Caso \"{loadCase.Name}\": {name} nº {index} tem {property} que não é um número finito (NaN ou infinito)."));
+                }
+            }
+        }
+
         return issues;
+    }
+
+    /// <summary>Menor razão de jacobiano aceita (det J mínimo sobre o ideal) em sólidos e cascas.</summary>
+    public const double JacobianTolerance = 1e-6;
+
+    /// <summary>Coeficiente de Poisson admissível no material isotrópico (−1 &lt; ν &lt; 0,5; recusa NaN).</summary>
+    private static bool IsotropicPoisson(double nu) => nu > -1 && nu < 0.5;
+
+    /// <summary>
+    /// Propriedades numéricas (double, double?, Vector3, Vector3? e listas de double) de um registro de carga que não
+    /// são finitas. As referências a nós e elementos ficam de fora.
+    /// </summary>
+    private static IEnumerable<string> NonFinite(object item)
+    {
+        foreach (var property in item.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (property.GetIndexParameters().Length > 0)
+            {
+                continue;
+            }
+
+            var value = property.GetValue(item);
+            var bad = value switch
+            {
+                double d => !double.IsFinite(d),
+                Vector3 v => !double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z),
+                IEnumerable<double> list => list.Any(x => !double.IsFinite(x)),
+                _ => false,
+            };
+            if (bad)
+            {
+                yield return property.Name;
+            }
+        }
     }
 }

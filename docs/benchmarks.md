@@ -902,3 +902,28 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | `Rotula_de_comprimento_fisico_no_elemento_em_forcas` (lp = 0,1 e 0,2 m) | Scott e Fenves (2006): δ = M·L²/(3EI) + lp·L·(κ − M/EI), M(κ) da seção da rótula com história | 0,1% do pico em toda a curva |
 | `Fissura_girante_no_teste_de_Willam` | Willam, Pramono e Sture (1987); Rots e Blaauwendraad (1989): tensões principais = lei uniaxial das deformações principais, coaxiais; fixa com β = 0,2 trava acima de ft | 1e-6·ft; 2996 contra 3232 kPa |
 | `Esmagamento_regularizado_na_fissura_girante` (h = 0,1 e 0,05 m) | faixa de esmagamento: u = (L − h)·ε_s(σ) + h·ε_c0·σ/fc + 2Gc/fc·(1 − σ/fc) | 0,2% |
+
+## Auditoria técnica de 02/12/2026 (`AuditTests`)
+
+| Teste | Referência | Tolerância |
+|---|---|---|
+| `Subespacos_conferem_residuo_e_recusam_nao_convergido` | autovalores fechados de tridiag(−1, 2, −1), n = 700 (Strang, seção 1.5); resíduo de cada par | 1e-8; 1e-6 |
+| `Achado03_Poisson_negativo_admissivel` | tração uniaxial com ν = −0,3: alongamento σ/E e engorda lateral −ν·σ/E (Timoshenko e Goodier) | 1e-9 |
+| `Achado04_segunda_ordem_preserva_o_mecanismo` | balanço com 1,5·Pcr, Pcr = π²EI/(4L²) | exceção interna preservada |
+| `Achado05_jacobiano_dos_solidos_em_todos_os_pontos` | cubo (razão 1), hexaedro invertido num canto com volume positivo, tetraedro de 10 nós com nó de meio de aresta além de 1/4 | sinal |
+| `Achado06_jacobiano_das_cascas_nos_cantos` | quadrado (razão 1) e quadrilátero côncavo de área positiva | sinal |
+| `Achados07a10_entradas_da_dinamica` | interpolação linear das funções e do espectro; durações múltiplas e não múltiplas | 1e-9 |
+| `Achado11_cargas_nao_finitas_recusadas` | NaN e ±∞ em cada família de carga | recusa |
+| `Achado12_face_curva_do_tetraedro_quadratico` | resultante da pressão = ½·∮ x × dx no contorno quadrático; área da face curva por 400² subtriângulos | 1e-12; 2e-4 |
+| `Achados13e14_recuperacao_nodal_por_grupo` | Nx = E·t·ε e σ = E·ε de cada lado da interface (cascas e sólidos) | 1e-6 |
+| `Achado15_condicao_inicial_nos_graus_sem_massa` | momento súbito com giro sem massa: u = u_st·(1 − cos ωt), u_st = M·L²/(2EI) (Chopra, caps. 4 e 9); giro inicial M·L/(4EI) | 0,1% (0,023%; antes 0,81%) |
+| `Achado16_pivo_nulo_nao_e_ressonancia` | duas massas em série em Ω² = k/m: K − Ω²M = [0 −k; −k 0], u_meio = −F/k, u_ponta = 0 | 1e-9 |
+| `Itens16e39_validacao_pelos_parametros_usados` | casca só ortotrópica aceita; seção variável sem Iz na ponta recusada | recusa |
+| `Itens19a35_dominios_das_leis` | domínios das leis (fibras, ligações, sólidos, fluência, camadas) | recusa |
+| `Item23_ligacao_ve_recalque_do_apoio` | mola e treliça em série sob recalque δ: u = k·δ/(k + k_b), força k·(u − δ) | 1e-9 |
+| `Item25_superficie_de_influencia_com_troca_de_sinal` | triângulo (1, −1, −1): A/12 e −5A/12; quadrado com v = x − 0,5: ±1/8 | 1e-12 |
+| `Item26_pushover_parcial_avisa` | exemplo 1-026 do SAP2000 com um evento só | aviso |
+| `Item31_carga_sem_funcao_do_tempo_e_constante` | degrau: u = (F/k)·(1 − cos ωt) (Chopra, cap. 4); histórico com ligações igual ao direto | 1e-9; 1e-6 |
+| `Item37_grau_de_controle_sem_resposta` | Ux da ponta de balanço sob carga transversal | recusa |
+| `Item38_escala_de_momentos_separada` | resíduo de momento 10⁻³ com forças 10⁶ e escala de momentos 10 | recusa |
+

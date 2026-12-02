@@ -863,8 +863,7 @@ public static class LinearStaticAnalysis
 
             foreach (var pressure in solidPressures[solid])
             {
-                var normal = matrices.OutwardNormal(pressure.Face);
-                var part = matrices.FaceLoad(pressure.Face, normal.Select(c => -pressure.Value * c).ToArray());
+                var part = matrices.FacePressure(pressure.Face, pressure.Value);
                 for (var i = 0; i < size; i++)
                 {
                     fe[i] += part[i];
