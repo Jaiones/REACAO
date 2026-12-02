@@ -343,12 +343,62 @@ public static class SolidPlasticityAnalysis
                             // da fissura distribuída (por diferenças finitas, e a da girante por natureza) não é simétrica:
                             // LU denso até 3000 incógnitas e, acima, GMRES pré-condicionado pela parte simétrica fatorada.
                             Func<double[], double[]>? solve = null;
+                            Func<double[], double[]>? bordered = null;
+                            var borderScale = 1.0;
                             if (!nonsymmetric)
                             {
                                 solve = Cholesky.TryFactor(tangent, out _) is { } chol ? chol.Solve : null;
                             }
 
-                            if (solve is null && n <= 3000)
+                            if (solve is null && n <= 3000 && controlRow is not null)
+                            {
+                                // Controle por deslocamento: sistema aumentado [K −α·f; α·c 0]·[Δq; Δλ/α] = [r; α·(u* − c·q)]
+                                // (Batoz e Dhatt, 1979, na forma com borda). Depois que uma faixa abre por inteiro a
+                                // tangente K é singular de verdade (o trecho além dela fica solto), mas a matriz com borda
+                                // não é, enquanto a carga e o deslocamento controlado agem sobre o trecho solto. Resolver K
+                                // sozinho dependeria do ruído de arredondamento no pivô e, portanto, da plataforma. α põe a
+                                // borda na escala da rigidez.
+                                var dense = tangent.ToDense();
+                                var stiffnessScale = 0.0;
+                                foreach (var v in dense)
+                                {
+                                    stiffnessScale = Math.Max(stiffnessScale, Math.Abs(v));
+                                }
+
+                                var loadScale = load.Max(Math.Abs);
+                                borderScale = loadScale > 0 ? stiffnessScale / loadScale : 1;
+                                var coefficientScale = controlRow.Max(t => Math.Abs(t.Coefficient));
+                                var rowScale = coefficientScale > 0 ? stiffnessScale / coefficientScale : 1;
+                                var augmented = new double[n + 1, n + 1];
+                                for (var i = 0; i < n; i++)
+                                {
+                                    for (var j = 0; j < n; j++)
+                                    {
+                                        augmented[i, j] = dense[i, j];
+                                    }
+
+                                    augmented[i, n] = -borderScale * load[i];
+                                }
+
+                                foreach (var (row, coefficient) in controlRow)
+                                {
+                                    augmented[n, row] += rowScale * coefficient;
+                                }
+
+                                if (Linear.DenseLu.Factor(augmented) is { } lu)
+                                {
+                                    bordered = rhs =>
+                                    {
+                                        var full = new double[n + 1];
+                                        Array.Copy(rhs, full, n);
+                                        full[n] = rowScale * rhs[n];
+                                        var x = lu.Solve(full);
+                                        x[n] *= borderScale;
+                                        return x;
+                                    };
+                                }
+                            }
+                            else if (solve is null && n <= 3000)
                             {
                                 solve = Linear.DenseLu.Factor(tangent.ToDense())?.Solve;
                             }
@@ -375,7 +425,7 @@ public static class SolidPlasticityAnalysis
                                 }
                             }
 
-                            if (solve is null)
+                            if (solve is null && bordered is null)
                             {
                                 throw new InvalidOperationException(
                                     $"A estrutura ficou sem rigidez no fator de carga {lambda:G4}: a plastificação chegou à carga de colapso.");
@@ -387,7 +437,22 @@ public static class SolidPlasticityAnalysis
                                 damping = Math.Max(damping / 2, 1.0 / 16);
                             }
 
-                            var delta = solve(residual);
+                            if (bordered is not null)
+                            {
+                                var rhs = new double[n + 1];
+                                Array.Copy(residual, rhs, n);
+                                rhs[n] = ctlTarget - Controlled(q);
+                                var correction = bordered(rhs);
+                                lambda += damping * correction[n];
+                                for (var i = 0; i < n; i++)
+                                {
+                                    q[i] += damping * correction[i];
+                                }
+
+                                continue;
+                            }
+
+                            var delta = solve!(residual);
                             if (controlRow is not null)
                             {
                                 var byLoad = solve(load);
