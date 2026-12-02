@@ -1,0 +1,339 @@
+using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests;
+
+/// <summary>
+/// Combinações da ABNT NBR 8681:2025. Os valores esperados são montados à mão com as expressões dos itens 5.1.3
+/// (últimas) e 5.1.5 (serviço) e os coeficientes das Tabelas 1 a 6, e um exemplo é conferido com W. Pfeil e
+/// M. Pfeil, <i>Estruturas de Aço</i>, 8ª ed., LTC, 2009.
+/// </summary>
+public class Nbr8681Tests
+{
+    private static readonly Nbr8681 Code = Nbr8681.Edition2025;
+
+    private static (StructuralModel Model, ProjectCriteria Criteria) Start(CriteriaLevel level = CriteriaLevel.Advanced)
+    {
+        var model = new StructuralModel();
+        model.Criteria = new ProjectCriteria { Code = Code.Id, Level = level };
+        return (model, model.Criteria);
+    }
+
+    private static LoadCase Case(StructuralModel model, string name, LoadNature nature, string? gamma = null, string? psi = null) =>
+        model.AddLoadCase(new LoadCase(name) { Nature = nature, GammaClass = gamma, PsiClass = psi });
+
+    /// <summary>Coeficientes de uma combinação na ordem dos casos dados (zero quando o caso não entra).</summary>
+    private static double[] Factors(GeneratedCombination c, params LoadCase[] cases) =>
+        cases.Select(x => c.Terms.Where(t => ReferenceEquals(t.Case, x)).Sum(t => t.Factor)).ToArray();
+
+    private static bool Has(IEnumerable<GeneratedCombination> set, CombinationKind kind, LoadCase[] cases, params double[] expected) =>
+        set.Any(c => c.Kind == kind && Factors(c, cases).Zip(expected).All(p => Math.Abs(p.First - p.Second) < 1e-9));
+
+    /// <summary>
+    /// Pfeil e Pfeil, Estruturas de Aço, 8ª ed., problema resolvido 1.10.1: viga de edifício comercial com momentos
+    /// Mg1 = 10 kN·m (peso próprio da estrutura metálica), Mg2 = 50 kN·m (outros componentes permanentes),
+    /// Mq = 30 kN·m (ocupação) e Mv = 20 kN·m (vento). O livro obtém Md = 149,3 kN·m com a ocupação como variável
+    /// principal e 147,0 kN·m com o vento como principal. O livro usa os coeficientes da NBR 8800:2008, que para
+    /// estas quatro ações são os mesmos das Tabelas 1, 4 e 6 da NBR 8681:2025 (1,25; 1,5; 1,5; 1,4; ψ0 0,7 e 0,6).
+    /// </summary>
+    [Fact]
+    public void PfeilBeamDesignMoment()
+    {
+        var (model, criteria) = Start();
+        var g1 = Case(model, "g1", LoadNature.Permanent, "pp-metalica");
+        var g2 = Case(model, "g2", LoadNature.Permanent, "construtivos-gerais");
+        var q = Case(model, "q", LoadNature.Variable, psi: "uso-com-predominancia");
+        var v = Case(model, "v", LoadNature.Wind);
+        var set = Code.Generate(model, criteria);
+        Assert.False(set.HasErrors);
+
+        var moments = new Dictionary<LoadCase, double> { [g1] = 10, [g2] = 50, [q] = 30, [v] = 20 };
+        double Moment(GeneratedCombination c) => c.Terms.Sum(t => t.Factor * moments[t.Case]);
+        var ultimate = set.Combinations.Where(c => c.Kind == CombinationKind.UltimateNormal).ToList();
+
+        Assert.Equal(149.3, ultimate.Max(Moment), 9);
+        var all = new[] { g1, g2, q, v };
+        Assert.True(Has(ultimate, CombinationKind.UltimateNormal, all, 1.25, 1.5, 1.5, 1.4 * 0.6));
+        Assert.True(Has(ultimate, CombinationKind.UltimateNormal, all, 1.25, 1.5, 1.5 * 0.7, 1.4));
+        Assert.Equal(147.0, Moment(ultimate.First(c => Factors(c, v)[0] == 1.4 && Factors(c, q)[0] > 0 && Factors(c, g1)[0] == 1.25)), 9);
+    }
+
+    /// <summary>
+    /// Caso pequeno conferido à mão: uma permanente G (estrutura moldada no local: 1,35 e 1,0), uma carga de uso Q
+    /// (1,5; ψ 0,5/0,4/0,3) e vento W (1,4; ψ 0,6/0,3/0). NBR 8681:2025, 5.1.3.1 e Tabelas 1, 4 e 6.
+    /// </summary>
+    [Fact]
+    public void SmallCaseUltimateNormalByHand()
+    {
+        var (model, criteria) = Start();
+        var g = Case(model, "G", LoadNature.Permanent, "pp-moldada-no-local");
+        var q = Case(model, "Q", LoadNature.Variable, psi: "uso-sem-predominancia");
+        var w = Case(model, "W", LoadNature.Wind);
+        var set = Code.Generate(model, criteria);
+        var ultimate = set.Combinations.Where(c => c.Kind == CombinationKind.UltimateNormal).ToList();
+        var all = new[] { g, q, w };
+
+        // Para cada γg (1,35 e 1,0): só G; G+Q; G+W; G+Q+ψ0·W; G+W+ψ0·Q → 10 combinações.
+        var expected = new List<double[]>();
+        foreach (var gg in new[] { 1.35, 1.0 })
+        {
+            expected.Add(new[] { gg, 0, 0 });
+            expected.Add(new[] { gg, 1.5, 0 });
+            expected.Add(new[] { gg, 0, 1.4 });
+            expected.Add(new[] { gg, 1.5, 1.4 * 0.6 });
+            expected.Add(new[] { gg, 1.5 * 0.5, 1.4 });
+        }
+
+        Assert.Equal(expected.Count, ultimate.Count);
+        Assert.All(expected, e => Assert.True(Has(ultimate, CombinationKind.UltimateNormal, all, e), string.Join(" ", e)));
+        Assert.All(ultimate, c => Assert.Equal("5.1.3.1", c.Rule.Item));
+        Assert.Contains(ultimate, c => c.Description == "1,35·G + 1,5·Q + 0,84·W");
+    }
+
+    /// <summary>
+    /// Serviço, mesmo caso pequeno, à mão (NBR 8681:2025, 5.1.5.2 a 5.1.5.4): quase permanente G + ψ2·Q;
+    /// frequente G + ψ1·Q1 + ψ2·Qj; rara G + Q1 + ψ1·Qj. Com ψ2 do vento igual a zero, o vento some das parcelas
+    /// secundárias e as combinações repetidas são eliminadas.
+    /// </summary>
+    [Fact]
+    public void SmallCaseServiceByHand()
+    {
+        var (model, criteria) = Start();
+        var g = Case(model, "G", LoadNature.Permanent, "pp-moldada-no-local");
+        var q = Case(model, "Q", LoadNature.Variable, psi: "uso-sem-predominancia");
+        var w = Case(model, "W", LoadNature.Wind);
+        var set = Code.Generate(model, criteria).Combinations;
+        var all = new[] { g, q, w };
+
+        var quasi = set.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).ToList();
+        Assert.Equal(2, quasi.Count);
+        Assert.True(Has(quasi, CombinationKind.ServiceQuasiPermanent, all, 1, 0.3, 0));
+        Assert.True(Has(quasi, CombinationKind.ServiceQuasiPermanent, all, 1, 0, 0));
+
+        var frequent = set.Where(c => c.Kind == CombinationKind.ServiceFrequent).ToList();
+        Assert.Equal(3, frequent.Count);
+        Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0.4, 0));
+        Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0, 0.3));
+        Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0.3, 0.3));
+
+        var rare = set.Where(c => c.Kind == CombinationKind.ServiceRare).ToList();
+        Assert.Equal(4, rare.Count);
+        Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 1, 0));
+        Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 0, 1));
+        Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 1, 0.3));
+        Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 0.4, 1));
+    }
+
+    /// <summary>
+    /// Combinações especiais (5.1.3.2) e excepcionais (5.1.3.3), à mão, com estrutura metálica: coluna "especial ou
+    /// de construção" (γg 1,15; γq 1,3) e coluna "excepcional" (γg 1,10; γq 1,0; ação excepcional com 1,0;
+    /// secundárias com ψ2, por a ação excepcional ser de duração muito curta).
+    /// </summary>
+    [Fact]
+    public void SpecialAndExceptionalByHand()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "nao";
+        var g = Case(model, "G", LoadNature.Permanent, "pp-metalica");
+        var q = Case(model, "Q", LoadNature.Variable, psi: "uso-com-predominancia");
+        var m = Case(model, "Montagem", LoadNature.Variable, psi: "uso-com-predominancia");
+        m.Occurrence = LoadOccurrence.SpecialOrConstruction;
+        var x = Case(model, "Choque", LoadNature.Exceptional);
+        var set = Code.Generate(model, criteria);
+        var all = new[] { g, q, m, x };
+
+        var special = set.Combinations.Where(c => c.Kind == CombinationKind.UltimateSpecial).ToList();
+        Assert.Equal(2, special.Count);
+        Assert.True(Has(special, CombinationKind.UltimateSpecial, all, 1.15, 1.3 * 0.7, 1.3, 0));
+        Assert.True(Has(special, CombinationKind.UltimateSpecial, all, 1.15, 0, 1.3, 0));
+
+        var exceptional = set.Combinations.Where(c => c.Kind == CombinationKind.UltimateExceptional).ToList();
+        Assert.Equal(2, exceptional.Count);
+        Assert.True(Has(exceptional, CombinationKind.UltimateExceptional, all, 1.10, 1.0 * 0.4, 0, 1.0));
+        Assert.True(Has(exceptional, CombinationKind.UltimateExceptional, all, 1.10, 0, 0, 1.0));
+
+        // A ação de construção não entra nas combinações normais nem nas de serviço.
+        Assert.DoesNotContain(set.Combinations, c => c.Kind is not CombinationKind.UltimateSpecial && c.Terms.Any(t => ReferenceEquals(t.Case, m)));
+        Assert.Contains(set.Issues, i => i.Id == "PSI_EFETIVO_EXCEPCIONAL");
+        Assert.Contains(set.Deviations, i => i.Id == "DESVIO_SEM_FAVORAVEIS");
+    }
+
+    /// <summary>Grupo de casos alternativos: o vento entra numa direção de cada vez; grupo de casos que atuam juntos é uma ação só.</summary>
+    [Fact]
+    public void GroupsAlternativeAndTogether()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal";
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "nao";
+        var g1 = Case(model, "PP", LoadNature.Permanent, "pp-metalica");
+        var g2 = Case(model, "Revestimento", LoadNature.Permanent, "construtivos-gerais");
+        var winds = new[] { "V0", "V90", "V180", "V270" }.Select(n => Case(model, n, LoadNature.Wind)).ToArray();
+        model.AddLoadGroup("Permanentes", LoadGroupRelation.Together, g1, g2);
+        model.AddLoadGroup("Vento", LoadGroupRelation.Alternative, winds);
+        var set = Code.Generate(model, criteria).Combinations;
+
+        // Só permanentes (1) + vento em cada uma das quatro direções (4).
+        Assert.Equal(5, set.Count);
+        Assert.All(set, c => Assert.True(c.Terms.Count(t => winds.Contains(t.Case)) <= 1));
+        Assert.All(winds, w => Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g1, g2, w }, 1.25, 1.5, 1.4)));
+    }
+
+    /// <summary>
+    /// Ações agrupadas (NBR 8681:2025, Tabelas 2 e 5): 1,35 para as permanentes e 1,5 para as variáveis. As variáveis
+    /// conjuntas exigem as permanentes agrupadas (nota da Tabela 5), e a temperatura pode ficar com o 1,2 da Tabela 4.
+    /// </summary>
+    [Fact]
+    public void GroupedActions()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Permanent] = "agrupadas";
+        criteria.Options[Nbr8681.OptionKeys.Variable] = "conjuntas";
+        criteria.Options[Nbr8681.OptionKeys.Use] = "uso-sem-predominancia";
+        var g = Case(model, "G", LoadNature.Permanent);
+        var q = Case(model, "Q", LoadNature.Variable);
+        var w = Case(model, "W", LoadNature.Wind);
+        var t = Case(model, "T", LoadNature.Temperature);
+        var set = Code.Generate(model, criteria);
+        Assert.False(set.HasErrors);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q, w, t }, 1.35, 1.5, 1.5 * 0.6, 1.2 * 0.6));
+
+        criteria.Options[Nbr8681.OptionKeys.Permanent] = "separadas";
+        Assert.Contains(Code.Generate(model, criteria).Issues, i => i.Kind == CriteriaIssueKind.Error && i.Id == "OPCAO_INVALIDA");
+        criteria.Options[Nbr8681.OptionKeys.Permanent] = "agrupadas";
+        var term = set.Combinations.First(c => c.Kind == CombinationKind.UltimateNormal).Terms.First(t => ReferenceEquals(t.Case, g));
+        Assert.Equal("Tabela 2", term.Coefficients[0].Source!.Table);
+    }
+
+    /// <summary>
+    /// NBR 8681:2025, Tabela 3: os efeitos de recalque e retração somem quando favoráveis (coeficiente zero tira o caso
+    /// da combinação); a protensão fica com 1,20 desfavorável e 0,90 favorável.
+    /// </summary>
+    [Fact]
+    public void SettlementDropsOutWhenFavorable()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal";
+        var g = Case(model, "G", LoadNature.Permanent, "pp-moldada-no-local");
+        var r = Case(model, "Recalque", LoadNature.Permanent, "recalque-retracao");
+        var set = Code.Generate(model, criteria).Combinations;
+        Assert.Equal(2, set.Count);
+        Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, r }, 1.35, 1.2));
+        Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, r }, 1.0, 0));
+
+        var p = Case(model, "Protensão", LoadNature.Permanent, "protensao");
+        set = Code.Generate(model, criteria).Combinations;
+        Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, r, p }, 1.35, 1.2, 1.2));
+        Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, r, p }, 1.0, 0, 0.9));
+    }
+
+    /// <summary>Os três níveis do perfil: o básico só aceita as opções gerais; trocar coeficiente exige o especialista e fica registrado como desvio.</summary>
+    [Fact]
+    public void CriteriaLevelsAndDeviations()
+    {
+        var (model, criteria) = Start(CriteriaLevel.Basic);
+        criteria.Options[Nbr8681.OptionKeys.Structure] = "metalica";
+        criteria.Options[Nbr8681.OptionKeys.Use] = "uso-sem-predominancia";
+        var g = model.AddLoadCase(new LoadCase("PP", includeSelfWeight: true) { Nature = LoadNature.Permanent });
+        var q = Case(model, "SC", LoadNature.Variable);
+        var basic = Code.Generate(model, criteria);
+        Assert.False(basic.HasErrors);
+        Assert.Empty(basic.Deviations);
+        Assert.True(Has(basic.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.25, 1.5));
+
+        // Opção de nível avançado no perfil básico: erro, e nada é gerado.
+        criteria.Options[Nbr8681.OptionKeys.Subsets] = "nao";
+        var blocked = Code.Generate(model, criteria);
+        Assert.True(blocked.HasErrors);
+        Assert.Empty(blocked.Combinations);
+        Assert.Contains(blocked.Issues, i => i.Id == "NIVEL");
+        criteria.Options.Remove(Nbr8681.OptionKeys.Subsets);
+
+        // Coeficiente trocado fora do nível especialista: erro.
+        criteria.Overrides.Add(new CoefficientOverride("gamma:pp-metalica:normal:desfavoravel", 1.10, "Controle rigoroso de peso"));
+        criteria.Level = CriteriaLevel.Advanced;
+        Assert.True(Code.Generate(model, criteria).HasErrors);
+
+        // No especialista vale, com aviso de desvio que cita o valor e a tabela da norma.
+        criteria.Level = CriteriaLevel.Expert;
+        var expert = Code.Generate(model, criteria);
+        Assert.False(expert.HasErrors);
+        Assert.True(Has(expert.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.10, 1.5));
+        var deviation = Assert.Single(expert.Deviations);
+        Assert.Equal("DESVIO_COEFICIENTE", deviation.Id);
+        Assert.Contains("1,25", deviation.Message);
+        Assert.Contains("Tabela 1", deviation.Message);
+        var coefficient = expert.Combinations.First(c => Factors(c, g)[0] == 1.10).Terms.First(t => ReferenceEquals(t.Case, g)).Coefficients[0];
+        Assert.True(coefficient.IsOverridden);
+        Assert.Equal(1.25, coefficient.CodeValue);
+
+        criteria.Overrides.Add(new CoefficientOverride("gamma:nao-existe", 1.0));
+        Assert.Contains(Code.Check(model, criteria), i => i.Id == "COEFICIENTE_DESCONHECIDO");
+    }
+
+    /// <summary>Sem classe informada, a norma adota a mais desfavorável e avisa; caso sem natureza fica de fora, com aviso.</summary>
+    [Fact]
+    public void DefaultsAreConservativeAndReported()
+    {
+        var (model, criteria) = Start(CriteriaLevel.Basic);
+        var g = Case(model, "G", LoadNature.Permanent);
+        var q = Case(model, "Q", LoadNature.Variable);
+        var w = Case(model, "W", LoadNature.Wind);
+        var other = Case(model, "Sem natureza", LoadNature.Unspecified);
+        var set = Code.Generate(model, criteria);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q, w }, 1.5, 1.5 * 0.8, 1.4));
+        Assert.Contains(set.Issues, i => i.Id == "PADRAO_GAMMA");
+        Assert.Contains(set.Issues, i => i.Id == "PADRAO_PSI");
+        Assert.Contains(set.Issues, i => i.Id == "SEM_NATUREZA");
+        Assert.DoesNotContain(set.Combinations, c => c.Terms.Any(t => ReferenceEquals(t.Case, other)));
+    }
+
+    [Fact]
+    public void LimitStopsRunawayGeneration()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Limit] = "20";
+        Case(model, "G", LoadNature.Permanent);
+        for (var i = 0; i < 6; i++)
+        {
+            Case(model, $"Q{i}", LoadNature.Variable);
+        }
+
+        var set = Code.Generate(model, criteria);
+        Assert.True(set.HasErrors);
+        Assert.Empty(set.Combinations);
+        Assert.Contains(set.Issues, i => i.Id == "LIMITE");
+    }
+
+    /// <summary>Cada coeficiente cadastrado tem norma, edição, item e tabela (o γ da ação excepcional tem só o item).</summary>
+    [Fact]
+    public void EveryCoefficientHasItsSource()
+    {
+        Assert.Equal("NBR8681:2025", Code.Id);
+        Assert.NotEmpty(Code.OverridableCoefficients);
+        Assert.All(Code.OverridableCoefficients, c =>
+        {
+            Assert.NotNull(c.Source);
+            Assert.Equal("ABNT NBR 8681", c.Source!.Code);
+            Assert.Equal("2025", c.Source.Edition);
+            Assert.False(string.IsNullOrEmpty(c.Source.Item));
+            Assert.True(c.Symbol == "gamma:excepcional" || !string.IsNullOrEmpty(c.Source.Table), c.Symbol);
+            Assert.InRange(c.Value, 0.0, 1.5);
+        });
+        Assert.Equal(Code.OverridableCoefficients.Count, Code.OverridableCoefficients.Select(c => c.Symbol).Distinct().Count());
+        Assert.Same(Code, CodeRegistry.Find("nbr8681:2025"));
+        Assert.Equal("ABNT NBR 8681:2025, 5.1.4.4, Tabela 6", Code.PsiClasses.First(p => p.Key == "vento").Source.ToString());
+    }
+
+    /// <summary>
+    /// Os dados da NBR 8681:2025 foram conferidos contra o texto da norma (ver o campo "fonte" do arquivo de dados):
+    /// a situação é "conferida" e a geração não leva o aviso de dados a conferir.
+    /// </summary>
+    [Fact]
+    public void DataIsReviewed()
+    {
+        Assert.Equal(DataStatus.Reviewed, Code.Status);
+        var (model, criteria) = Start();
+        Case(model, "G", LoadNature.Permanent);
+        Assert.DoesNotContain(Code.Generate(model, criteria).Issues, i => i.Id == "DADOS_A_CONFERIR");
+    }
+}

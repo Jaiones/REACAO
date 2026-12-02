@@ -9,13 +9,42 @@ namespace Reacao.Editor.Document;
 /// As cargas são os registros do núcleo (<see cref="NodalLoad"/>, <see cref="MemberUniformLoad"/>...);
 /// as referências a nós, barras, cascas e sólidos valem pelo número (ver <see cref="ModelDocument"/>).
 /// </summary>
-public sealed record LoadCaseEntry(int Key, string Name, bool IncludeSelfWeight, double SelfWeightFactor, ImmutableList<object> Loads);
+public sealed record LoadCaseEntry(int Key, string Name, bool IncludeSelfWeight, double SelfWeightFactor, ImmutableList<object> Loads)
+{
+    /// <summary>Natureza da ação (frente de normas, ADR 0015).</summary>
+    public LoadNature Nature { get; init; }
+
+    /// <summary>Situação em que a ação variável ocorre.</summary>
+    public LoadOccurrence Occurrence { get; init; }
+
+    /// <summary>Classe da ação para o γ, pela chave da norma; nulo = a norma escolhe.</summary>
+    public string? GammaClass { get; init; }
+
+    /// <summary>Classe da ação para os ψ, pela chave da norma; nulo = a norma escolhe.</summary>
+    public string? PsiClass { get; init; }
+
+    /// <summary>Preenchido quando o caso é uma imperfeição global gerada a partir de outro caso (pela chave).</summary>
+    public ImperfectionEntry? Imperfection { get; init; }
+}
+
+/// <summary>Vínculo de imperfeição global: caso de origem (pela chave), direção e ângulo.</summary>
+public sealed record ImperfectionEntry(int SourceKey, LoadDirection Direction, double Angle);
+
+/// <summary>Grupo de cargas: casos (pela chave) que formam uma única ação nas combinações.</summary>
+public sealed record LoadGroupEntry(string Name, LoadGroupRelation Relation, ImmutableArray<int> CaseKeys);
 
 /// <summary>Termo de combinação: caso (pela chave) e fator.</summary>
 public readonly record struct CombinationTerm(int CaseKey, double Factor);
 
 /// <summary>Combinação de casos.</summary>
-public sealed record CombinationEntry(string Name, ImmutableArray<CombinationTerm> Terms);
+public sealed record CombinationEntry(string Name, ImmutableArray<CombinationTerm> Terms)
+{
+    /// <summary>Tipo da combinação (do usuário ou gerada pela norma).</summary>
+    public CombinationKind Kind { get; init; } = CombinationKind.User;
+
+    /// <summary>Descrição, quando gerada pela norma.</summary>
+    public string? Description { get; init; }
+}
 
 /// <summary>
 /// Documento editável do modelo (ADR 0020, decisão 5): imutável, com coleções persistentes, de modo que cada
@@ -51,6 +80,15 @@ public sealed record ModelDocument
     public ImmutableList<LoadCaseEntry> LoadCases { get; init; } = ImmutableList<LoadCaseEntry>.Empty;
 
     public ImmutableList<CombinationEntry> Combinations { get; init; } = ImmutableList<CombinationEntry>.Empty;
+
+    /// <summary>Grupos de cargas.</summary>
+    public ImmutableList<LoadGroupEntry> LoadGroups { get; init; } = ImmutableList<LoadGroupEntry>.Empty;
+
+    /// <summary>
+    /// Critérios de projeto. O <see cref="ProjectCriteria"/> do núcleo é mutável: o documento guarda uma cópia só
+    /// dele (<see cref="CoreCopy.Clone(ProjectCriteria)"/>) e nunca a altera; editar é trocar por outra cópia.
+    /// </summary>
+    public ProjectCriteria? Criteria { get; init; }
 
     /// <summary>Próxima chave livre para um caso de carga.</summary>
     public int NextLoadCaseKey { get; init; } = 1;

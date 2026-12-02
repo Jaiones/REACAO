@@ -29,11 +29,21 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Load_case_has_known_properties_and_load_lists() =>
-        Assert.Equal("DistributedLoads,DistributedMoments,Elongations,IncludeSelfWeight,Name,NodalLoads,PointLoads,PointMoments,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads",
+        Assert.Equal("DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads",
             Shape(typeof(LoadCase)));
 
     [Fact]
     public void Model_has_known_collections() =>
-        Assert.Equal("Combinations,Diaphragms,EqualConstraints,HasConstraints,LoadCases,Members,Nodes,RigidBodies,Shells,Solids,Space,Supports",
+        Assert.Equal("Combinations,Criteria,Diaphragms,EqualConstraints,HasConstraints,LoadCases,LoadGroups,Members,Nodes,RigidBodies,Shells,Solids,Space,Supports",
             Shape(typeof(StructuralModel)));
+
+    [Fact]
+    public void Normas_entities_have_known_properties()
+    {
+        // Frente de normas (PR #24): critérios, grupos, imperfeição e combinação gerada passam pela ponte campo a campo.
+        Assert.Equal("Code,Level,Options,Overrides", Shape(typeof(ProjectCriteria)));
+        Assert.Equal("Cases,Name,Relation", Shape(typeof(LoadGroup)));
+        Assert.Equal("Angle,Direction,Source", Shape(typeof(ImperfectionLink)));
+        Assert.Equal("Description,IsGenerated,Kind,Name,Terms", Shape(typeof(LoadCombination)));
+    }
 }

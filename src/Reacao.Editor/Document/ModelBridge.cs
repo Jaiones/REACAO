@@ -21,8 +21,21 @@ public static class ModelBridge
         foreach (var lc in model.LoadCases)
         {
             keys[lc] = next;
-            cases.Add(new LoadCaseEntry(next, lc.Name, lc.IncludeSelfWeight, lc.SelfWeightFactor, LoadsOf(lc)));
             next++;
+        }
+
+        foreach (var lc in model.LoadCases)
+        {
+            cases.Add(new LoadCaseEntry(keys[lc], lc.Name, lc.IncludeSelfWeight, lc.SelfWeightFactor, LoadsOf(lc))
+            {
+                Nature = lc.Nature,
+                Occurrence = lc.Occurrence,
+                GammaClass = lc.GammaClass,
+                PsiClass = lc.PsiClass,
+                Imperfection = lc.Imperfection is { } imp
+                    ? new ImperfectionEntry(keys[imp.Source], imp.Direction, imp.Angle)
+                    : null,
+            });
         }
 
         return new ModelDocument
@@ -38,8 +51,16 @@ public static class ModelBridge
             EqualConstraints = model.EqualConstraints.ToImmutableList(),
             LoadCases = cases.ToImmutable(),
             Combinations = model.Combinations
-                .Select(c => new CombinationEntry(c.Name, c.Terms.Select(t => new CombinationTerm(keys[t.Case], t.Factor)).ToImmutableArray()))
+                .Select(c => new CombinationEntry(c.Name, c.Terms.Select(t => new CombinationTerm(keys[t.Case], t.Factor)).ToImmutableArray())
+                {
+                    Kind = c.Kind,
+                    Description = c.Description,
+                })
                 .ToImmutableList(),
+            LoadGroups = model.LoadGroups
+                .Select(g => new LoadGroupEntry(g.Name, g.Relation, g.Cases.Select(c => keys[c]).ToImmutableArray()))
+                .ToImmutableList(),
+            Criteria = model.Criteria?.Clone(),
             NextLoadCaseKey = next,
         };
     }
@@ -87,7 +108,14 @@ public static class ModelBridge
         var byKey = new Dictionary<int, LoadCase>();
         foreach (var entry in doc.LoadCases)
         {
-            var lc = new LoadCase(entry.Name, entry.IncludeSelfWeight) { SelfWeightFactor = entry.SelfWeightFactor };
+            var lc = new LoadCase(entry.Name, entry.IncludeSelfWeight)
+            {
+                SelfWeightFactor = entry.SelfWeightFactor,
+                Nature = entry.Nature,
+                Occurrence = entry.Occurrence,
+                GammaClass = entry.GammaClass,
+                PsiClass = entry.PsiClass,
+            };
             foreach (var load in entry.Loads)
             {
                 switch (load)
@@ -116,13 +144,30 @@ public static class ModelBridge
             byKey[entry.Key] = lc;
         }
 
+        LoadCase Case(int key, string who) => byKey.TryGetValue(key, out var lc)
+            ? lc
+            : throw new InvalidOperationException($"{who} aponta para um caso de carga que não existe.");
+
+        // Imperfeições depois de todos os casos: o caso de origem pode vir depois na lista.
+        foreach (var entry in doc.LoadCases)
+        {
+            if (entry.Imperfection is { } imp)
+            {
+                byKey[entry.Key].Imperfection = new ImperfectionLink(
+                    Case(imp.SourceKey, $"A imperfeição \"{entry.Name}\""), imp.Direction, imp.Angle);
+            }
+        }
+
+        foreach (var g in doc.LoadGroups)
+            model.AddLoadGroup(g.Name, g.Relation, g.CaseKeys.Select(k => Case(k, $"O grupo \"{g.Name}\"")).ToArray());
+
         foreach (var c in doc.Combinations)
         {
-            var terms = c.Terms.Select(t => byKey.TryGetValue(t.CaseKey, out var lc)
-                ? (lc, t.Factor)
-                : throw new InvalidOperationException($"A combinação \"{c.Name}\" aponta para um caso de carga que não existe."));
-            model.AddCombination(c.Name, terms.ToArray());
+            var terms = c.Terms.Select(t => (Case(t.CaseKey, $"A combinação \"{c.Name}\""), t.Factor)).ToList();
+            model.AddCombination(new LoadCombination(c.Name, terms) { Kind = c.Kind, Description = c.Description });
         }
+
+        model.Criteria = doc.Criteria?.Clone();
 
         return model;
     }

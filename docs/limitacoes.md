@@ -151,3 +151,16 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 | Desfazer sem edições na tela | O histórico funciona (testado), mas as ferramentas que editam o modelo pela tela chegam nos itens 4 a 6; até lá desfazer e refazer ficam desabilitados. |
 | Diálogos de arquivo | Abrir e Salvar como usam os seletores do sistema; foram testados só com dublês; falta conferir no Windows, no Linux e no macOS. Sem lista de arquivos recentes nem salvamento automático. |
 | Barra de título própria | A área de título é do Reação e os botões da janela são do sistema; no Linux o resultado depende do gerenciador de janelas. |
+
+## Normas, critérios e cargas (v0.2)
+
+Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
+
+| Item | Tipo | Limite |
+|---|---|---|
+| NBR 6120:2019 parcial | Pendência | Cadastradas as Tabelas 1 e 10. Faltam as Tabelas 2 a 9 (componentes construtivos), 11 a 19, as cargas concentradas dadas por nota e a redução de cargas (6.12). |
+| NBR 8681:2003 | Prática | Só a edição de 2025 está cadastrada; a de 2003 não tem texto disponível para conferência. |
+| Permanentes favoráveis em bloco | Prática | As combinações usam todas as permanentes desfavoráveis ou todas favoráveis; não há uma variante por ação permanente. |
+| Imperfeição em todas as combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento (v0.4 e frente de concreto); o valor da inclinação é dado de entrada. |
+| CSV só de cargas nodais e em barras | Prática | Cargas em casca e sólido, temperatura e recalque não entram pela tabela. |
+| Incêndio, fadiga, silos | Média | Redução de ψ2 em incêndio, Tabela 7 (fadiga) e fatores 1,0 de silos e reservatórios da NBR 8681:2025 não tratados. |

@@ -140,7 +140,7 @@ public class ModelFileTests
 
         Assert.Throws<InvalidDataException>(() => ModelFile.FromJson("isto não é JSON"));
         Assert.Throws<InvalidDataException>(() => ModelFile.FromJson("{}"));
-        var newer = ModelFile.ToJson(new StructuralModel()).Replace("\"format\": 1", "\"format\": 99");
+        var newer = ModelFile.ToJson(new StructuralModel()).Replace($"\"format\": {ModelFile.FormatVersion}", "\"format\": 99");
         var error = Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(newer));
         Assert.Contains("mais nova", error.Message);
         var broken = ModelFile.ToJson(model).Replace("\"start\": 5,", "\"start\": 5555,");

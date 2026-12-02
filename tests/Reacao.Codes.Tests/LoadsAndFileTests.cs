@@ -1,0 +1,359 @@
+using System.Text.Json.Nodes;
+using Reacao.Codes.Imperfections;
+using Reacao.Codes.Memorial;
+using Reacao.Codes.Nbr;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Reacao.Solver;
+
+namespace Reacao.Codes.Tests;
+
+/// <summary>
+/// Arquivo <c>.reacao</c> versão 2, importação de cargas por CSV, imperfeições globais, dados da NBR 6120 e dados do
+/// memorial. Unidades kN e m. Os valores esperados vêm da estática do próprio exemplo (equilíbrio de um pórtico e
+/// de uma viga biapoiada), calculados à mão nos comentários.
+/// </summary>
+public class LoadsAndFileTests
+{
+    /// <summary>Pórtico plano de um vão: pilares de 4 m, viga de 6 m, engastado nas bases.</summary>
+    private static (StructuralModel Model, Member Beam, LoadCase Dead, LoadCase Live, LoadCase Wind) Portal()
+    {
+        var steel = new Material("aço", 200e6, 77.0);
+        var section = Section.Plane("perfil", 0.01, 2e-4);
+        var model = StructuralModel.Plane();
+        var n1 = model.AddNode(1, 0, 0, 0);
+        var n2 = model.AddNode(2, 0, 0, 4);
+        var n3 = model.AddNode(3, 6, 0, 4);
+        var n4 = model.AddNode(4, 6, 0, 0);
+        model.AddMember(new Member(1, n1, n2, section, steel));
+        var beam = model.AddMember(new Member(2, n2, n3, section, steel));
+        model.AddMember(new Member(3, n4, n3, section, steel));
+        model.AddSupport(Support.Fixed(n1));
+        model.AddSupport(Support.Fixed(n4));
+        var dead = model.AddLoadCase(new LoadCase("PP", includeSelfWeight: true) { Nature = LoadNature.Permanent });
+        dead.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -10.0));
+        var live = model.AddLoadCase(new LoadCase("SC") { Nature = LoadNature.Variable });
+        live.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -5.0));
+        live.Add(new NodalLoad(n2, Fz: -20.0));
+        var wind = model.AddLoadCase(new LoadCase("V") { Nature = LoadNature.Wind });
+        wind.Add(new NodalLoad(n2, Fx: 12.0));
+        model.Criteria = new ProjectCriteria { Code = Nbr8681.Edition2025.Id, Level = CriteriaLevel.Basic };
+        model.Criteria.Options[Nbr8681.OptionKeys.Structure] = "metalica";
+        model.Criteria.Options[Nbr8681.OptionKeys.Use] = "uso-sem-predominancia";
+        return (model, beam, dead, live, wind);
+    }
+
+    /// <summary>
+    /// Imperfeição global: a soma das reações horizontais do caso de imperfeição é a inclinação vezes a soma das
+    /// reações verticais do caso de origem. À mão, para o caso PP: peso próprio 77 × 0,01 × (4 + 6 + 4) = 10,78 kN
+    /// mais 10 × 6 = 60 kN → 70,78 kN; com inclinação 0,003, força horizontal total 0,21234 kN.
+    /// </summary>
+    [Fact]
+    public void NotionalLoadsFollowGravityLoads()
+    {
+        var (model, _, dead, live, wind) = Portal();
+        const double angle = 0.003;
+        var results = NotionalLoads.CreateForGravityCases(model, angle);
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r => Assert.Empty(r.Notes));
+        Assert.DoesNotContain(results, r => ReferenceEquals(r.Case.Imperfection!.Source, wind));
+
+        foreach (var (source, vertical) in new[] { (dead, 70.78), (live, 50.0) })
+        {
+            var imperfection = results.Single(r => ReferenceEquals(r.Case.Imperfection!.Source, source)).Case;
+            var gravity = LinearStaticAnalysis.Run(model, source);
+            var notional = LinearStaticAnalysis.Run(model, imperfection);
+            Assert.Equal(vertical, gravity.Reactions.Sum(r => r.Fz), 9);
+            Assert.Equal(-angle * vertical, notional.Reactions.Sum(r => r.Fx), 9);
+            Assert.Equal(0.0, notional.Reactions.Sum(r => r.Fz), 9);
+        }
+
+        // Gerar de novo não duplica; modelo plano não aceita a direção Y.
+        Assert.Empty(NotionalLoads.CreateForGravityCases(model, angle));
+        Assert.Throws<ArgumentException>(() => NotionalLoads.Create(model, live, angle, LoadDirection.GlobalY));
+    }
+
+    /// <summary>
+    /// Nas combinações últimas, a imperfeição entra nos dois sentidos com o coeficiente do caso de origem; nas de
+    /// serviço não entra. Conferência pela análise: na combinação 1,25·PP + 1,5·SC + imperfeição, a reação
+    /// horizontal total é −0,003 × (1,25 × 70,78 + 1,5 × 50) = −0,490425 kN.
+    /// </summary>
+    [Fact]
+    public void ImperfectionsEnterUltimateCombinationsBothWays()
+    {
+        var (model, _, dead, live, _) = Portal();
+        NotionalLoads.CreateForGravityCases(model, 0.003);
+        var set = Nbr8681.Edition2025.Generate(model, model.Criteria!);
+        Assert.False(set.HasErrors);
+        Assert.Equal(set.Combinations.Count, set.ApplyTo(model));
+
+        var ultimate = set.Combinations.Where(c => c.Kind == CombinationKind.UltimateNormal).ToList();
+        Assert.All(ultimate, c => Assert.Contains(c.Terms, t => t.Case.Imperfection is not null));
+        Assert.All(ultimate, c => Assert.All(c.Terms.Where(t => t.Case.Imperfection is not null), t =>
+            Assert.Equal(Math.Abs(c.Terms.First(s => ReferenceEquals(s.Case, t.Case.Imperfection!.Source)).Factor), Math.Abs(t.Factor), 12)));
+        Assert.DoesNotContain(
+            set.Combinations.Where(c => c.Kind is CombinationKind.ServiceQuasiPermanent or CombinationKind.ServiceFrequent or CombinationKind.ServiceRare),
+            c => c.Terms.Any(t => t.Case.Imperfection is not null));
+
+        var target = model.Combinations.Single(c =>
+            c.Terms.Count == 4
+            && c.Terms.Any(t => ReferenceEquals(t.Case, dead) && t.Factor == 1.25)
+            && c.Terms.Any(t => ReferenceEquals(t.Case, live) && t.Factor == 1.5)
+            && c.Terms.Where(t => t.Case.Imperfection is not null).All(t => t.Factor > 0));
+        var result = CombinationAnalysis.Run(model, target);
+        var horizontal = model.Supports.Sum(s => result.Reaction(s.Node.Id).Fx);
+        Assert.Equal(-0.003 * (1.25 * 70.78 + 1.5 * 50.0), horizontal, 9);
+    }
+
+    /// <summary>O arquivo versão 2 guarda natureza, classes, grupos, imperfeições, combinações geradas e critérios.</summary>
+    [Fact]
+    public void FormatVersion2RoundTrip()
+    {
+        var (model, _, dead, live, wind) = Portal();
+        live.PsiClass = "uso-deposito";
+        model.Criteria!.Level = CriteriaLevel.Expert;
+        model.Criteria.Overrides.Add(new CoefficientOverride("psi0:vento", 0.5, "Ensaio em túnel de vento"));
+        var wind2 = model.AddLoadCase(new LoadCase("V180") { Nature = LoadNature.Wind, Occurrence = LoadOccurrence.Normal });
+        model.AddLoadGroup("Vento", LoadGroupRelation.Alternative, wind, wind2);
+        NotionalLoads.Create(model, dead, 0.003, LoadDirection.GlobalX);
+        model.AddCombination("do usuário", (dead, 1.0), (live, 1.0));
+        Nbr8681.Edition2025.Generate(model, model.Criteria).ApplyTo(model);
+
+        var json = ModelFile.ToJson(model);
+        var copy = ModelFile.FromJson(json, out var migration);
+        Assert.Null(migration);
+        Assert.Equal(2, ModelFile.FormatVersion);
+        Assert.Equal(json, ModelFile.ToJson(copy));
+        Assert.Equal(model.LoadCases.Select(c => (c.Name, c.Nature, c.Occurrence, c.GammaClass, c.PsiClass)),
+            copy.LoadCases.Select(c => (c.Name, c.Nature, c.Occurrence, c.GammaClass, c.PsiClass)));
+        var imperfection = copy.LoadCases.Single(c => c.Imperfection is not null).Imperfection!;
+        Assert.Same(copy.LoadCases[0], imperfection.Source);
+        Assert.Equal(0.003, imperfection.Angle);
+        Assert.Equal(LoadGroupRelation.Alternative, Assert.Single(copy.LoadGroups).Relation);
+        Assert.Equal(model.Combinations.Select(c => (c.Name, c.Kind, c.Description)), copy.Combinations.Select(c => (c.Name, c.Kind, c.Description)));
+        Assert.Equal(CriteriaLevel.Expert, copy.Criteria!.Level);
+        Assert.Equal("metalica", copy.Criteria.Options[Nbr8681.OptionKeys.Structure]);
+        Assert.Equal(new CoefficientOverride("psi0:vento", 0.5, "Ensaio em túnel de vento"), Assert.Single(copy.Criteria.Overrides));
+
+        // Gerar de novo no modelo relido dá as mesmas combinações e mantém a do usuário.
+        var before = copy.Combinations.Count;
+        Nbr8681.Edition2025.Generate(copy, copy.Criteria).ApplyTo(copy);
+        Assert.Equal(before, copy.Combinations.Count);
+        Assert.Single(copy.Combinations, c => !c.IsGenerated);
+    }
+
+    /// <summary>
+    /// Arquivo da versão 1 (sem natureza, grupos, tipo de combinação nem critérios): é lido, o caso com peso próprio
+    /// vira permanente, os demais ficam sem natureza, as combinações continuam do usuário e a gravação sai na versão 2.
+    /// </summary>
+    [Fact]
+    public void FormatVersion1IsMigrated()
+    {
+        var (model, _, dead, live, _) = Portal();
+        model.Criteria = null;
+        model.AddCombination("1,4 g + 1,4 q", (dead, 1.4), (live, 1.4));
+        var root = JsonNode.Parse(ModelFile.ToJson(model))!.AsObject();
+        root["format"] = 1;
+        root.Remove("loadGroups");
+        root.Remove("criteria");
+        foreach (var c in root["loadCases"]!.AsArray())
+        {
+            foreach (var key in new[] { "nature", "occurrence", "gammaClass", "psiClass", "imperfection" })
+            {
+                c!.AsObject().Remove(key);
+            }
+        }
+
+        foreach (var c in root["combinations"]!.AsArray())
+        {
+            c!.AsObject().Remove("kind");
+            c.AsObject().Remove("description");
+        }
+
+        var old = ModelFile.FromJson(root.ToJsonString(), out var migration);
+        Assert.NotNull(migration);
+        Assert.Equal((1, 2), (migration!.FromVersion, migration.ToVersion));
+        Assert.Equal(new[] { LoadNature.Permanent, LoadNature.Unspecified, LoadNature.Unspecified }, old.LoadCases.Select(c => c.Nature));
+        Assert.Equal(CombinationKind.User, Assert.Single(old.Combinations).Kind);
+        Assert.Null(old.Criteria);
+        Assert.Contains(migration.Notes, n => n.Contains("SC"));
+        Assert.Contains("\"format\": 2", ModelFile.ToJson(old));
+
+        // A migração não muda o cálculo: mesma reação vertical do caso PP (70,78 kN, ver NotionalLoadsFollowGravityLoads).
+        Assert.Equal(70.78, LinearStaticAnalysis.Run(old, old.LoadCases[0]).Reactions.Sum(r => r.Fz), 9);
+
+        var future = root.DeepClone().AsObject();
+        future["format"] = 3;
+        Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(future.ToJsonString()));
+    }
+
+    /// <summary>
+    /// Importação de cargas por CSV com ponto e vírgula e decimal com vírgula. Conferência pela estática: o caso
+    /// "Alvenaria" tem 6,5 kN/m em 6 m (39 kN) mais 12,5 kN concentrados → reação vertical total 51,5 kN.
+    /// </summary>
+    [Fact]
+    public void CsvImport()
+    {
+        var (model, beam, _, live, _) = Portal();
+        var csv = string.Join("\n",
+            "Caso;Natureza;Tipo;Alvo;Direção;Valor;Valor2;Posição;Posição2;Projetada",
+            "# cargas de alvenaria",
+            "Alvenaria;permanente;uniforme;2;Z;-6,5;;;;",
+            "Alvenaria;;pontual;2;Z;-12,5;;1,5;;",
+            "SC;;nodal;3;FZ;-8;;;;",
+            "Vento 90;vento;distribuida;1;X;1,2;2,4;0;4;não",
+            "");
+        var result = LoadTableCsv.Import(model, csv);
+        Assert.True(result.Succeeded, string.Join(" | ", result.Errors.Select(e => $"{e.Line}: {e.Message}")));
+        Assert.Equal(4, result.LoadsAdded);
+        Assert.Equal(new[] { "Alvenaria", "Vento 90" }, result.CreatedCases.Select(c => c.Name));
+        Assert.Equal(LoadNature.Permanent, result.CreatedCases[0].Nature);
+        Assert.Equal(LoadNature.Wind, result.CreatedCases[1].Nature);
+        Assert.Equal(-8.0, Assert.Single(live.NodalLoads, l => l.Node.Id == 3).Fz);
+        Assert.Equal(51.5, LinearStaticAnalysis.Run(model, result.CreatedCases[0]).Reactions.Sum(r => r.Fz), 9);
+        var wind = Assert.Single(result.CreatedCases[1].DistributedLoads);
+        Assert.Equal((1.2, 2.4, 0.0, 4.0), (wind.StartValue, wind.EndValue, wind.StartPosition, wind.EndPosition!.Value));
+        Assert.Same(beam, result.CreatedCases[0].UniformLoads[0].Member);
+
+        // Com vírgula como separador, o decimal é ponto.
+        var comma = LoadTableCsv.Import(model, "case,type,target,direction,value\nSC,nodal,2,FX,1.5\n");
+        Assert.True(comma.Succeeded);
+        Assert.Contains(live.NodalLoads, l => l.Fx == 1.5);
+    }
+
+    /// <summary>Tabela com erro não altera o modelo e aponta a linha de cada erro.</summary>
+    [Fact]
+    public void CsvImportIsAllOrNothing()
+    {
+        var (model, _, _, live, _) = Portal();
+        var cases = model.LoadCases.Count;
+        var loads = live.NodalLoads.Count;
+        var csv = string.Join("\n",
+            "caso;tipo;alvo;direcao;valor;natureza",
+            "SC;nodal;3;FZ;-8;",
+            "SC;nodal;99;FZ;-8;",
+            "Novo;uniforme;2;W;-1;",
+            "Novo;carga;2;Z;abc;",
+            "SC;nodal;3;FZ;-1;vento");
+        var result = LoadTableCsv.Import(model, csv);
+        Assert.False(result.Succeeded);
+        Assert.Equal(new[] { 3, 4, 5, 6 }, result.Errors.Select(e => e.Line));
+        Assert.Equal(cases, model.LoadCases.Count);
+        Assert.Equal(loads, live.NodalLoads.Count);
+        Assert.Contains("coluna", Assert.Single(LoadTableCsv.Import(model, "caso;tipo;alvo;valor\n").Errors).Message);
+    }
+
+    /// <summary>
+    /// Dados da NBR 6120:2019, conferidos contra o texto: Tabela 1 (5.3, pesos específicos, 64 linhas) e Tabela 10
+    /// (6.2, cargas de uso, 190 linhas). Valores de referência: concreto armado 25 kN/m³; aço 77 a 78,5 (77,8) kN/m³;
+    /// dormitórios residenciais 1,5 kN/m²; sala de aula 3 kN/m², sem redução; loja com mezanino metálico 7,5 kN/m²
+    /// e 20 kN; depósito de supermercado 20 kN/m² até 3 m de altura de estoque.
+    /// </summary>
+    [Fact]
+    public void Nbr6120DataIsQueryable()
+    {
+        var code = Nbr6120.Edition2019;
+        Assert.Equal("NBR6120:2019", code.Id);
+        Assert.Equal(DataStatus.Reviewed, code.Status);
+        Assert.Equal(190, code.UseLoads.Count);
+        Assert.Equal(64, code.MaterialWeights.Count);
+        Assert.Equal(code.UseLoads.Count, code.UseLoads.Select(u => u.Id).Distinct().Count());
+        Assert.Equal(code.MaterialWeights.Count, code.MaterialWeights.Select(u => u.Id).Distinct().Count());
+        Assert.All(code.UseLoads, u => Assert.True(u.Distributed > 0 && u.Source.Table == "Tabela 10" && u.Source.Item == "6.2", u.Id));
+        Assert.All(code.MaterialWeights, m => Assert.True(
+            m.Weight > 0 && m.Source.Table == "Tabela 1" && m.Source.Item == "5.3"
+            && (m.Minimum ?? m.Weight) <= m.Weight && m.Weight <= (m.Maximum ?? m.Weight), m.Id));
+
+        Assert.Equal(25.0, Assert.Single(code.SearchMaterialWeights("concreto armado")).Weight);
+        var steel = code.FindMaterialWeight("aco")!;
+        Assert.Equal((77.8, 77.0, 78.5), (steel.Weight, steel.Minimum!.Value, steel.Maximum!.Value));
+
+        var bedroom = Assert.Single(code.SearchUseLoads("residenciais dormitorios"));
+        Assert.Equal(1.5, bedroom.Distributed);
+        Assert.True(bedroom.ReductionAllowed);
+        var classroom = Assert.Single(code.SearchUseLoads("escolas sala de aula"));
+        Assert.Equal(3.0, classroom.Distributed);
+        Assert.False(classroom.ReductionAllowed);
+        var mezzanine = Assert.Single(code.UseLoads, u => u.Place == "Lojas com mezanino metálico");
+        Assert.Equal((7.5, 20.0), (mezzanine.Distributed, mezzanine.Concentrated!.Value));
+        var storage = Assert.Single(code.SearchUseLoads("supermercados depositos"));
+        Assert.Equal(20.0, storage.Distributed);
+        Assert.Contains("5 kN/m²", storage.Note);
+        Assert.Empty(code.SearchUseLoads("heliponto lunar"));
+    }
+
+    /// <summary>Memorial básico: modelo, critérios, casos e combinações, cada coeficiente com a tabela de origem.</summary>
+    [Fact]
+    public void MemorialCarriesTheSourceOfEachCoefficient()
+    {
+        var (model, _, dead, live, _) = Portal();
+        model.AddCombination("do usuário", (dead, 1.0), (live, 1.0));
+        Nbr8681.Edition2025.Generate(model, model.Criteria!).ApplyTo(model);
+        var memorial = MemorialBuilder.Build(model);
+
+        Assert.Equal((4, 3, 2), (memorial.Model.Nodes, memorial.Model.Members, memorial.Model.Supports));
+        Assert.Equal(3, Assert.Single(memorial.Model.Materials).Members);
+        Assert.Equal("NBR8681:2025", memorial.Criteria.Code!.Id);
+        Assert.Equal("metalica", memorial.Criteria.Options.Single(o => o.Key == Nbr8681.OptionKeys.Structure).Value);
+        Assert.DoesNotContain(memorial.Criteria.Issues, i => i.Id == "DADOS_A_CONFERIR");
+        Assert.Equal(DataStatus.Reviewed, memorial.Criteria.Code.Status);
+
+        var pp = memorial.Cases.Single(c => c.Name == "PP");
+        Assert.Equal("pp-metalica", pp.GammaClass);
+        Assert.Equal(1.0, pp.SelfWeightFactor);
+        Assert.Equal(1, pp.LoadCount);
+        Assert.Equal(1.25, pp.Coefficients.Single(c => c.Symbol == "γg (normal, desfavorável)").Value);
+        var sc = memorial.Cases.Single(c => c.Name == "SC");
+        Assert.Equal(new[] { 0.5, 0.4, 0.3 }, sc.Coefficients.Where(c => c.Symbol.StartsWith('ψ')).Select(c => c.Value));
+
+        Assert.All(memorial.Combinations, c => Assert.True(c.Traceable));
+        var user = memorial.Combinations.Single(c => c.Kind == CombinationKind.User);
+        Assert.Null(user.Rule);
+        Assert.Equal("1·PP + 1·SC", user.Description);
+        var generated = memorial.Combinations.Where(c => c.Kind != CombinationKind.User).ToList();
+        Assert.NotEmpty(generated);
+        Assert.All(generated, c => Assert.NotNull(c.Rule));
+        Assert.All(generated.Where(c => c.Kind == CombinationKind.UltimateNormal).SelectMany(c => c.Terms), t =>
+        {
+            Assert.NotEmpty(t.Coefficients);
+            Assert.All(t.Coefficients, k => Assert.StartsWith("Tabela", k.Source!.Table));
+            Assert.Equal(t.Factor, t.Coefficients.Aggregate(1.0, (p, k) => p * k.Value), 12);
+        });
+
+        // Critérios mudaram depois da geração: o memorial acusa as combinações desatualizadas.
+        model.Criteria!.Options[Nbr8681.OptionKeys.Structure] = "moldada-no-local";
+        var stale = MemorialBuilder.Build(model);
+        Assert.Contains(stale.Criteria.Issues, i => i.Id == "COMBINACOES_DESATUALIZADAS");
+        Assert.Contains(stale.Combinations, c => !c.Traceable);
+
+        var bare = new StructuralModel();
+        Assert.Contains(MemorialBuilder.Build(bare).Criteria.Issues, i => i.Id == "SEM_CRITERIOS");
+    }
+
+    /// <summary>
+    /// Do critério ao resultado: viga biapoiada de 6 m com g = 10 kN/m e q = 5 kN/m. Maior reação de apoio nas
+    /// combinações últimas normais: (1,35 × 10 + 1,5 × 5) × 6 / 2 = 63 kN (NBR 8681:2025, 5.1.3.1, Tabelas 1 e 4).
+    /// </summary>
+    [Fact]
+    public void GeneratedCombinationsRunInTheSolver()
+    {
+        var model = StructuralModel.Plane();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 6, 0, 0);
+        var beam = model.AddMember(new Member(1, a, b, Section.Plane("V", 0.1, 2e-3), new Material("C30", 27e6)));
+        model.AddSupport(new Support(a, new[] { true, false, true, false, false, false }));
+        model.AddSupport(Support.RollerZ(b));
+        var g = model.AddLoadCase(new LoadCase("g") { Nature = LoadNature.Permanent, GammaClass = "pp-moldada-no-local" });
+        g.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -10));
+        var q = model.AddLoadCase(new LoadCase("q") { Nature = LoadNature.Variable, PsiClass = "uso-sem-predominancia" });
+        q.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -5));
+        model.Criteria = new ProjectCriteria { Code = "NBR8681:2025", Level = CriteriaLevel.Advanced };
+        var code = CodeRegistry.For(model)!;
+        code.Actions!.Generate(model, model.Criteria).ApplyTo(model);
+
+        var ultimate = model.Combinations.Where(c => c.Kind == CombinationKind.UltimateNormal).ToList();
+        var results = CombinationAnalysis.Run(model, ultimate);
+        Assert.Equal(63.0, results.Max(r => r.Reaction(1).Fz), 9);
+        Assert.Equal(30.0, results.Min(r => r.Reaction(1).Fz), 9);
+    }
+}

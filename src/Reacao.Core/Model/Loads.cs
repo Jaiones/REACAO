@@ -148,6 +148,30 @@ public sealed class LoadCase
     /// <summary>Fator que multiplica o peso próprio quando <see cref="IncludeSelfWeight"/> é verdadeiro (padrão 1).</summary>
     public double SelfWeightFactor { get; init; } = 1.0;
 
+    /// <summary>Natureza da ação (permanente, variável, vento…). Usada pela camada de normas; o motor não a usa.</summary>
+    public LoadNature Nature { get; set; }
+
+    /// <summary>Situação em que a ação variável ocorre: uso normal, ou especial ou de construção.</summary>
+    public LoadOccurrence Occurrence { get; set; }
+
+    /// <summary>
+    /// Classe da ação para o coeficiente de ponderação γ, pela chave da norma do projeto (por exemplo
+    /// <c>pp-metalica</c>). Nulo = a norma escolhe pelo perfil de critérios e pela natureza.
+    /// </summary>
+    public string? GammaClass { get; set; }
+
+    /// <summary>
+    /// Classe da ação variável para os fatores ψ, pela chave da norma do projeto (por exemplo
+    /// <c>uso-sem-predominancia</c>). Nulo = a norma escolhe pelo perfil de critérios e pela natureza.
+    /// </summary>
+    public string? PsiClass { get; set; }
+
+    /// <summary>
+    /// Preenchido quando o caso é uma imperfeição global gerada a partir de outro caso. Um caso assim não é uma ação
+    /// independente: acompanha o caso de origem nas combinações.
+    /// </summary>
+    public ImperfectionLink? Imperfection { get; set; }
+
     /// <summary>
     /// Caso de carga único equivalente a uma combinação: todas as ações dos casos, já multiplicadas pelos
     /// coeficientes. É o que as análises não lineares (2ª ordem, barras de um só sentido, base que descola, grandes

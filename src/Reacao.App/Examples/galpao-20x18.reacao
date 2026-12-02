@@ -1,6 +1,6 @@
 {
   "program": "Rea\u00E7\u00E3o",
-  "format": 1,
+  "format": 2,
   "space": "Space",
   "materials": [
     {
@@ -1145,7 +1145,8 @@
           "case": 1,
           "factor": 1.5
         }
-      ]
+      ],
+      "kind": "User"
     },
     {
       "name": "ELU 02 \u2014 1,0 G \u002B 1,4 V0",
@@ -1158,7 +1159,8 @@
           "case": 2,
           "factor": 1.4
         }
-      ]
+      ],
+      "kind": "User"
     },
     {
       "name": "ELS 01 \u2014 G \u002B Q",
@@ -1171,7 +1173,8 @@
           "case": 1,
           "factor": 1
         }
-      ]
+      ],
+      "kind": "User"
     }
   ],
   "loadCases": [
@@ -1179,6 +1182,8 @@
       "name": "G \u2014 permanente",
       "includeSelfWeight": true,
       "selfWeightFactor": 1,
+      "nature": "Permanent",
+      "occurrence": "Normal",
       "nodalLoads": [],
       "uniformLoads": [
         {
@@ -1297,6 +1302,8 @@
       "name": "Q \u2014 sobrecarga de cobertura",
       "includeSelfWeight": false,
       "selfWeightFactor": 1,
+      "nature": "Unspecified",
+      "occurrence": "Normal",
       "nodalLoads": [],
       "uniformLoads": [
         {
@@ -1415,6 +1422,8 @@
       "name": "V0 \u2014 vento a 0\u00B0",
       "includeSelfWeight": false,
       "selfWeightFactor": 1,
+      "nature": "Unspecified",
+      "occurrence": "Normal",
       "nodalLoads": [],
       "uniformLoads": [
         {
@@ -1577,5 +1586,6 @@
       "solidTemperatures": [],
       "solidPressures": []
     }
-  ]
+  ],
+  "loadGroups": []
 }

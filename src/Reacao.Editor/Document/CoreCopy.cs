@@ -54,4 +54,14 @@ public static class CoreCopy
     /// <summary>Cópia de um sólido, com os nós informados.</summary>
     public static SolidElement With(this SolidElement s, IReadOnlyList<Node> nodes) => new(s.Id, nodes, s.Material);
 
+    /// <summary>Cópia independente dos critérios de projeto (opções e desvios inclusive).</summary>
+    public static ProjectCriteria Clone(this ProjectCriteria c)
+    {
+        var copy = new ProjectCriteria { Code = c.Code, Level = c.Level };
+        foreach (var (key, value) in c.Options)
+            copy.Options[key] = value;
+        foreach (var o in c.Overrides)
+            copy.Overrides.Add(o);
+        return copy;
+    }
 }

@@ -1,0 +1,84 @@
+# Normas, critérios e cargas (`Reacao.Codes`)
+
+Guia de uso para quem consome a camada de normas (a interface, principalmente). Decisões nas ADRs 0040 a 0045.
+
+> **Situação dos dados.** NBR 8681:2025 (Tabelas 1 a 6) e NBR 6120:2019 (Tabelas 1 e 10) estão conferidas contra o texto das normas. O que ficou de fora de cada uma está no campo `fonte` do arquivo de dados e na ADR 0041.
+
+## Fluxo
+
+```csharp
+// 1. Classificar os casos (núcleo)
+pp.Nature = LoadNature.Permanent;
+sc.Nature = LoadNature.Variable;
+model.AddLoadGroup("Vento", LoadGroupRelation.Alternative, v0, v90, v180, v270);
+
+// 2. Critérios do projeto
+var code = Nbr8681.Edition2025;                 // ou CodeRegistry.Find("NBR8681:2025")
+model.Criteria = code.NewCriteria();            // nível básico
+model.Criteria.Options[Nbr8681.OptionKeys.Structure] = "metalica";
+model.Criteria.Options[Nbr8681.OptionKeys.Use] = "uso-sem-predominancia";
+
+// 3. Imperfeições globais (opcional; a inclinação é dado de entrada)
+NotionalLoads.CreateForGravityCases(model, 0.003);
+
+// 4. Gerar, mostrar as observações e gravar no modelo
+var set = code.Actions.Generate(model, model.Criteria);
+foreach (var issue in set.Issues) { /* Error, Deviation ou Note; issue.Id é estável */ }
+set.ApplyTo(model);                             // troca as geradas, mantém as do usuário
+
+// 5. Resolver (Reacao.Solver) e montar o memorial
+var results = CombinationAnalysis.Run(model, model.Combinations);
+var memorial = MemorialBuilder.Build(model);
+```
+
+## Para montar as telas
+
+| Necessidade | Onde está |
+| --- | --- |
+| Normas disponíveis | `CodeRegistry.All` |
+| Classes para a lista de escolha de cada caso | `IActionRules.PermanentClasses`, `VariableClasses`, `PsiClasses` (`Selectable` indica as que o usuário escolhe) |
+| Opções de cada nível do perfil | `IActionRules.Options` (chave, descrição, valores, padrão, nível mínimo) |
+| Coeficientes que o especialista pode trocar | `IActionRules.OverridableCoefficients` (chave, valor e origem) |
+| Coeficientes de cada caso | `IActionRules.Describe` |
+| Conferir os critérios sem gerar | `IActionRules.Check` |
+| Cargas de uso e pesos específicos | `Nbr6120.Edition2019.SearchUseLoads`, `SearchMaterialWeights` |
+| Abrir arquivo antigo e mostrar o que mudou | `ModelFile.Load(path, out migration)` |
+| Importar cargas de planilha | `LoadTableCsv.Import` |
+
+## Opções da NBR 8681
+
+| Chave | Valores (padrão primeiro) | Nível |
+| --- | --- | --- |
+| `estrutura` | `nao-informada`, `metalica`, `pre-moldada-ou-madeira`, `moldada-no-local` | básico |
+| `uso` | vazio (adota a mais desfavorável), `uso-sem-predominancia`, `uso-com-predominancia`, `uso-deposito` | básico |
+| `permanentes` | `separadas`, `agrupadas` | avançado |
+| `variaveis` | `separadas`, `conjuntas` (exige `permanentes = agrupadas`) | avançado |
+| `familias` | `todas`, ou lista de `elu-normal`, `elu-especial`, `elu-excepcional`, `els-quase-permanente`, `els-frequente`, `els-rara` | avançado |
+| `permanentes-favoraveis` | `sim`, `nao` | avançado |
+| `subconjuntos` | `sim`, `nao` | avançado |
+| `psi0-efetivo-especial` | `psi0`, `psi2` | avançado |
+| `psi0-efetivo-excepcional` | `psi2`, `psi0` | avançado |
+| `imperfeicoes` | `elu`, `nao` | avançado |
+| `limite` | `2000` | avançado |
+
+## Códigos das observações
+
+`DADOS_A_CONFERIR`, `SEM_NATUREZA`, `PADRAO_GAMMA`, `PADRAO_PSI`, `PSI_EFETIVO_EXCEPCIONAL` (observações); `DESVIO_COEFICIENTE`, `DESVIO_SEM_FAVORAVEIS`, `DESVIO_SEM_SUBCONJUNTOS`, `DESVIO_FAMILIAS` (desvios); `NORMA`, `NIVEL`, `OPCAO_DESCONHECIDA`, `OPCAO_INVALIDA`, `CLASSE_DESCONHECIDA`, `COEFICIENTE_DESCONHECIDO`, `COEFICIENTE_INVALIDO`, `IMPERFEICAO`, `LIMITE` (erros); no memorial, também `SEM_CRITERIOS` e `COMBINACOES_DESATUALIZADAS`.
+
+## Tabela de cargas (CSV)
+
+```
+Caso;Natureza;Tipo;Alvo;Direção;Valor;Valor2;Posição;Posição2;Projetada
+Alvenaria;permanente;uniforme;2;Z;-6,5;;;;
+Alvenaria;;pontual;2;Z;-12,5;;1,5;;
+SC;variavel;nodal;3;FZ;-8;;;;
+Vento 90;vento;distribuida;1;X;1,2;2,4;0;4;
+```
+
+Tipos: `nodal` (direção FX, FY, FZ, MX, MY, MZ), `uniforme`, `distribuida`, `pontual`, `momento` (direção X, Y, Z globais ou LX, LY, LZ locais). Unidades e sinais do modelo (`docs/convencoes.md`).
+
+## Como cadastrar ou conferir valores de norma
+
+1. Edite o arquivo em `src/Reacao.Codes/Data` (um por norma e edição). Cada linha tem chave, descrição curta própria, valor, `item` e `tabela`. Não copie texto da norma.
+2. Depois de conferir todas as linhas contra a norma, troque `"conferencia": "pendente"` por `"conferida"`, ajuste o campo `fonte` e atualize o teste que trava a situação.
+3. Edição nova de uma norma: arquivo novo com outro `id` e registro no `CodeRegistry`.

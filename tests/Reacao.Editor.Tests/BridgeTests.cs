@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -24,6 +25,51 @@ public class BridgeTests
         var json = ModelFile.ToJson(SampleModels.Everything());
         var doc = ModelBridge.FromModel(ModelFile.FromJson(json));
         Assert.Equal(json, ModelFile.ToJson(ModelBridge.ToModel(doc)));
+    }
+
+    // Frente de normas (PR #24, .reacao versão 2): natureza, ocorrência, classes de γ e ψ, imperfeição, grupos,
+    // combinação gerada e critérios precisam sobreviver à ida e volta; sem isso, desfazer apagaria esses dados.
+    [Fact]
+    public void Round_trip_keeps_load_classification_groups_imperfections_and_criteria()
+    {
+        var model = SampleModels.Everything();
+        var g = model.LoadCases[0];
+        g.Nature = LoadNature.Permanent;
+        g.GammaClass = "pp-metalica";
+        var q = model.LoadCases.First(c => c.Name == "Q");
+        q.Nature = LoadNature.Variable;
+        q.Occurrence = LoadOccurrence.SpecialOrConstruction;
+        q.PsiClass = "uso-sem-predominancia";
+        var q2 = model.AddLoadCase(new LoadCase("Q2") { Nature = LoadNature.Variable, Occurrence = LoadOccurrence.SpecialOrConstruction });
+        model.AddLoadGroup("Sobrecargas", LoadGroupRelation.Alternative, q, q2);
+        // a imperfeição vem antes do caso de origem na lista, para testar a religação em segunda passagem
+        var imp = new LoadCase("Imperfeição de G") { Nature = LoadNature.Permanent };
+        imp.Imperfection = new ImperfectionLink(g, LoadDirection.GlobalX, 1.0 / 300);
+        model.AddLoadCase(imp);
+        model.AddCombination(new LoadCombination("ELU gerada", [(g, 1.25), (q, 1.5), (q2, 1.5 * 0.7)])
+        {
+            Kind = CombinationKind.UltimateSpecial,
+            Description = "Combinação gerada para o teste",
+        });
+        model.Criteria = new ProjectCriteria { Code = "NBR 8681:2025", Level = CriteriaLevel.Expert };
+        model.Criteria.Options["construcao"] = "metalica";
+        model.Criteria.Overrides.Add(new CoefficientOverride("gamma:pp-metalica", 1.30, "Teste de desvio"));
+
+        var expected = ModelFile.ToJson(model);
+        var doc = ModelBridge.FromModel(model);
+        Assert.Equal(expected, ModelFile.ToJson(ModelBridge.ToModel(doc)));
+
+        // imperfeição antes da origem na lista do documento: a ponte religa mesmo assim
+        var reordered = doc with { LoadCases = doc.LoadCases.Reverse().ToImmutableList() };
+        var back = ModelBridge.ToModel(reordered);
+        var link = back.LoadCases.Single(c => c.Name == "Imperfeição de G").Imperfection!;
+        Assert.Same(back.LoadCases.Single(c => c.Name == g.Name), link.Source);
+
+        // o documento não compartilha os critérios mutáveis com o modelo de origem nem com o modelo montado
+        model.Criteria.Options["construcao"] = "concreto";
+        Assert.Equal("metalica", doc.Criteria!.Options["construcao"]);
+        back.Criteria!.Options["construcao"] = "madeira";
+        Assert.Equal("metalica", doc.Criteria.Options["construcao"]);
     }
 
     [Fact]
