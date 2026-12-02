@@ -1,0 +1,144 @@
+using System.Globalization;
+using System.Text;
+
+namespace Reacao.Codes.Nbr;
+
+/// <summary>Carga variável de uso e ocupação de um local, da ABNT NBR 6120.</summary>
+/// <param name="Id">Identificador estável do registro.</param>
+/// <param name="Group">Tipo de edificação ou de área.</param>
+/// <param name="Place">Local dentro da edificação.</param>
+/// <param name="Distributed">Carga uniformemente distribuída, em kN/m².</param>
+/// <param name="Concentrated">Carga concentrada, em kN; nulo quando a tabela não indica valor numérico.</param>
+/// <param name="Note">Condição de aplicação resumida (redação própria); nulo quando não há. As notas completas estão na norma.</param>
+/// <param name="ReductionAllowed">Falso quando a tabela não permite a redução de cargas variáveis para o local.</param>
+/// <param name="Source">Tabela de origem.</param>
+public sealed record UseLoad(
+    string Id, string Group, string Place, double Distributed, double? Concentrated, string? Note, bool ReductionAllowed, NormReference Source);
+
+/// <summary>Peso específico aparente de um material de construção, da ABNT NBR 6120.</summary>
+/// <param name="Id">Identificador estável do registro.</param>
+/// <param name="Group">Grupo de materiais.</param>
+/// <param name="Material">Material.</param>
+/// <param name="Weight">Peso específico adotado, em kN/m³.</param>
+/// <param name="Minimum">Limite inferior da faixa da tabela, quando há.</param>
+/// <param name="Maximum">Limite superior da faixa da tabela, quando há.</param>
+/// <param name="Source">Tabela de origem.</param>
+public sealed record MaterialWeight(string Id, string Group, string Material, double Weight, double? Minimum, double? Maximum, NormReference Source);
+
+/// <summary>
+/// ABNT NBR 6120 — Ações para o cálculo de estruturas de edificações: cargas de uso e pesos específicos como dados
+/// consultáveis (ADR 0041). Valores em kN e m, cada um com a tabela de origem. A consulta não lança cargas no
+/// modelo: a interface mostra a lista, o usuário escolhe e o valor vai para a carga que ele cria.
+/// </summary>
+public sealed class Nbr6120
+{
+    private static readonly Lazy<Nbr6120> Lazy2019 = new(() => new Nbr6120(EmbeddedData.Read<Data>("nbr6120-2019.json")));
+
+    private Nbr6120(Data data)
+    {
+        Id = data.Id;
+        Designation = data.Norma;
+        Edition = data.Edicao;
+        Title = data.Titulo;
+        DataSource = data.Fonte;
+        Status = data.Conferencia == "conferida" ? DataStatus.Reviewed : DataStatus.PendingReview;
+        NormReference Ref(string item, string table) => new(data.Norma, data.Edicao, item, table);
+        UseLoads = data.CargasDeUso.Select(r => new UseLoad(r.Id, r.Grupo, r.Local, r.Q, r.QConcentrada, r.Observacao, r.ReducaoPermitida, Ref(r.Item, r.Tabela))).ToList();
+        MaterialWeights = data.PesosEspecificos
+            .Select(r => new MaterialWeight(r.Id, r.Grupo, r.Material, r.Peso, r.Min, r.Max, Ref(r.Item, r.Tabela))).ToList();
+    }
+
+    /// <summary>Edição de 2019 da norma.</summary>
+    public static Nbr6120 Edition2019 => Lazy2019.Value;
+
+    /// <summary>Identificador estável (por exemplo <c>NBR6120:2019</c>).</summary>
+    public string Id { get; }
+
+    public string Designation { get; }
+
+    public string Edition { get; }
+
+    public string Title { get; }
+
+    /// <summary>Situação dos dados cadastrados.</summary>
+    public DataStatus Status { get; }
+
+    /// <summary>De onde vieram os dados e o que falta cadastrar ou conferir.</summary>
+    public string DataSource { get; }
+
+    /// <summary>Cargas de uso cadastradas.</summary>
+    public IReadOnlyList<UseLoad> UseLoads { get; }
+
+    /// <summary>Pesos específicos cadastrados.</summary>
+    public IReadOnlyList<MaterialWeight> MaterialWeights { get; }
+
+    /// <summary>Carga de uso pelo identificador, ou nulo.</summary>
+    public UseLoad? FindUseLoad(string id) => UseLoads.FirstOrDefault(u => u.Id == id);
+
+    /// <summary>Peso específico pelo identificador, ou nulo.</summary>
+    public MaterialWeight? FindMaterialWeight(string id) => MaterialWeights.FirstOrDefault(m => m.Id == id);
+
+    /// <summary>Cargas de uso cujo grupo ou local contém todas as palavras do texto (sem diferenciar maiúsculas nem acentos).</summary>
+    public IReadOnlyList<UseLoad> SearchUseLoads(string text) => UseLoads.Where(u => Matches(text, u.Group, u.Place)).ToList();
+
+    /// <summary>Pesos específicos cujo grupo ou material contém todas as palavras do texto.</summary>
+    public IReadOnlyList<MaterialWeight> SearchMaterialWeights(string text) =>
+        MaterialWeights.Where(m => Matches(text, m.Group, m.Material)).ToList();
+
+    private static bool Matches(string text, params string[] fields)
+    {
+        var haystack = Fold(string.Join(" ", fields));
+        return Fold(text).Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => haystack.Contains(word, StringComparison.Ordinal));
+    }
+
+    private static string Fold(string text)
+    {
+        var builder = new StringBuilder();
+        foreach (var c in text.ToLowerInvariant().Normalize(NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    internal sealed class Data
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Norma { get; set; } = string.Empty;
+        public string Edicao { get; set; } = string.Empty;
+        public string Titulo { get; set; } = string.Empty;
+        public string Conferencia { get; set; } = string.Empty;
+        public string Fonte { get; set; } = string.Empty;
+        public List<UseRow> CargasDeUso { get; set; } = new();
+        public List<WeightRow> PesosEspecificos { get; set; } = new();
+    }
+
+    internal sealed class UseRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Grupo { get; set; } = string.Empty;
+        public string Local { get; set; } = string.Empty;
+        public double Q { get; set; }
+        public double? QConcentrada { get; set; }
+        public string? Observacao { get; set; }
+        public bool ReducaoPermitida { get; set; } = true;
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+    }
+
+    internal sealed class WeightRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Grupo { get; set; } = string.Empty;
+        public string Material { get; set; } = string.Empty;
+        public double Peso { get; set; }
+        public double? Min { get; set; }
+        public double? Max { get; set; }
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+    }
+}

@@ -43,16 +43,19 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 
-- [ ] Projeto `Reacao.Codes` e interface de norma plugável
-- [ ] Natureza dos casos de carga (permanente, variável, vento, temperatura, excepcional, sismo) e grupos de cargas
-- [ ] Combinações da NBR 8681: ELU normal, especial ou de construção e excepcional; ELS quase permanente, frequente e rara
-- [ ] Coeficientes γ e ψ como dados, cada valor com item e tabela de origem
-- [ ] Cargas de uso e pesos de materiais da NBR 6120 como dados consultáveis
-- [ ] Imperfeições globais como casos de carga
-- [ ] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma
-- [ ] Importar cargas de tabela (CSV)
-- [ ] Formato `.reacao` versão 2 (natureza, combinações geradas e critérios), com migração da versão 1
-- [ ] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente
+Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no branch `v0.2/normas-base`, aguardando revisão.
+
+- [x] Projeto `Reacao.Codes` e interface de norma plugável (`IDesignCode`, `IActionRules`, `CodeRegistry`; ADR 0041)
+- [x] Natureza dos casos de carga (permanente, variável, vento, temperatura, excepcional, sismo), ocorrência e grupos de cargas (ADR 0040)
+- [x] Combinações da NBR 8681: ELU normal, especial ou de construção e excepcional; ELS quase permanente, frequente e rara (ADR 0042)
+- [x] Coeficientes γ e ψ como dados, cada valor com item e tabela de origem (NBR 8681:2025, Tabelas 1 a 6, conferidas contra o texto)
+- [x] Cargas de uso e pesos de materiais da NBR 6120:2019 como dados consultáveis (Tabela 10, 190 linhas; Tabela 1, 64 linhas; conferidas contra o texto)
+- [ ] NBR 6120: componentes construtivos (Tabelas 2 a 9: alvenarias, revestimentos, telhados, forros) e redução de cargas (6.12)
+- [x] Imperfeições globais como casos de carga, com a inclinação como dado de entrada (ADR 0044)
+- [x] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma (ADR 0045)
+- [x] Importar cargas de tabela (CSV): cargas nodais e em barras (ADR 0043)
+- [x] Formato `.reacao` versão 2 (natureza, grupos, combinações geradas e critérios), com migração da versão 1 (ADR 0040)
+- [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045)
 
 ### Ponte OpenSees (`Reacao.OpenSees`) — abre depois do esqueleto da interface
 
