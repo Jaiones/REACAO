@@ -1178,6 +1178,12 @@ public class SolidTests
         }
 
         Assert.True(checkedPoints >= 10, "O ramo descendente precisa ter pontos.");
+
+        // Depois que a faixa abre por inteiro (u > 2·Gf/ft' + L·0) a tangente é singular (o trecho além da fissura fica
+        // solto); o controle por deslocamento segue com o sistema com borda e a força é nula.
+        var separated = steps.Where(st => st.Displacements[corner.Id].Ux > 1.05 * 2 * gf / weak).ToList();
+        Assert.True(separated.Count >= 5, "Faltam passos depois da separação.");
+        Assert.All(separated, st => Assert.True(Math.Abs(st.LoadFactor) <= 1e-6 * weak, $"σ = {st.LoadFactor} depois da separação."));
     }
 
     /// <summary>
