@@ -282,6 +282,49 @@ public class LoadsAndFileTests
         Assert.Empty(code.SearchUseLoads("heliponto lunar"));
     }
 
+    /// <summary>
+    /// Componentes construtivos da NBR 6120:2019, item 5.4, Tabelas 2 a 9 (192 linhas), conferidos contra o texto.
+    /// Valores de referência: alvenaria de vedação de bloco cerâmico vazado de 14 cm com 2 cm de revestimento por
+    /// face, 1,9 kN/m² (Tabela 2); drywall 0,5 kN/m² (Tabela 3); telha cerâmica em geral 0,45 kN/m² (Tabela 5);
+    /// forro de gesso acartonado 0,25 kN/m² (Tabela 8); tubo DN 100 schedule 40 cheio d'água 239,2 N/m (Tabela 9).
+    /// Conferência de coerência da Tabela 2: cada centímetro de revestimento por face acrescenta 2 × 0,01 × 19 =
+    /// 0,38 kN/m², que a tabela arredonda para 0,3 a 0,5.
+    /// </summary>
+    [Fact]
+    public void Nbr6120ComponentsAreQueryable()
+    {
+        var code = Nbr6120.Edition2019;
+        Assert.Equal(192, code.Components.Count);
+        Assert.Equal(code.Components.Count, code.Components.Select(c => c.Id).Distinct().Count());
+        Assert.Equal(
+            new[] { "Tabela 2", "Tabela 3", "Tabela 4", "Tabela 5", "Tabela 6", "Tabela 7", "Tabela 8", "Tabela 9" },
+            code.Components.Select(c => c.Source.Table).Distinct());
+        Assert.All(code.Components, c => Assert.True(
+            c.Weight > 0 && c.Source.Item == "5.4" && c.Unit is "kN/m²" or "kN/m³" or "kN/m"
+            && (c.Minimum ?? c.Weight) <= c.Weight && c.Weight <= (c.Maximum ?? c.Weight), c.Id));
+        Assert.All(code.Components.Where(c => c.Source.Table == "Tabela 7"), c => Assert.Equal("kN/m³", c.Unit));
+        Assert.All(code.Components.Where(c => c.Source.Table == "Tabela 9"), c => Assert.Equal("kN/m", c.Unit));
+
+        var wall = Assert.Single(code.Components, c =>
+            c.Component == "Bloco cerâmico vazado (furo horizontal)" && c.Thickness == 14 && c.CoatingPerFace == 2);
+        Assert.Equal((1.9, "kN/m²", "Alvenaria de vedação"), (wall.Weight, wall.Unit, wall.Group));
+        Assert.Equal(0.5, Assert.Single(code.SearchComponents("drywall")).Weight);
+        Assert.Equal(0.45, Assert.Single(code.SearchComponents("telha ceramica em geral"), c => c.Source.Table == "Tabela 5").Weight);
+        Assert.Equal(0.25, Assert.Single(code.SearchComponents("forro gesso acartonado")).Weight);
+        Assert.Equal(0.2392, Assert.Single(code.SearchComponents("tubo dn 100 schedule 40")).Weight, 10);
+        Assert.Equal(3, code.SearchComponents("tubo dn 200").Count);
+
+        // Tabela 2: mesma parede, revestimento crescente, peso crescente em 0,3 a 0,5 kN/m² por centímetro por face.
+        foreach (var group in code.Components.Where(c => c.Source.Table == "Tabela 2").GroupBy(c => (c.Component, c.Thickness)))
+        {
+            var byCoating = group.OrderBy(c => c.CoatingPerFace).ToList();
+            for (var i = 1; i < byCoating.Count; i++)
+            {
+                Assert.InRange(byCoating[i].Weight - byCoating[i - 1].Weight, 0.3 - 1e-9, 0.5 + 1e-9);
+            }
+        }
+    }
+
     /// <summary>Memorial básico: modelo, critérios, casos e combinações, cada coeficiente com a tabela de origem.</summary>
     [Fact]
     public void MemorialCarriesTheSourceOfEachCoefficient()
