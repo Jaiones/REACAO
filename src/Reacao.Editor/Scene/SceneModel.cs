@@ -27,6 +27,15 @@ public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start,
 
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
+/// <summary>Carga nodal do caso mostrado: força resultante em kN (eixos globais).</summary>
+public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force);
+
+/// <summary>
+/// Carga distribuída numa barra do caso mostrado, entre os pontos <see cref="A"/> e <see cref="B"/> do eixo, com
+/// direção unitária e valores (kN/m) nas duas pontas, no sentido da direção.
+/// </summary>
+public sealed record SceneMemberLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, double StartValue, double EndValue);
+
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
 
@@ -37,8 +46,10 @@ public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
 public sealed class SceneModel
 {
     private SceneModel(IReadOnlyList<SceneNode> nodes, IReadOnlyList<SceneMember> members, IReadOnlyList<SceneSupport> supports,
-        IReadOnlyList<SceneShell> shells)
+        IReadOnlyList<SceneShell> shells, IReadOnlyList<SceneNodalLoad>? nodalLoads = null, IReadOnlyList<SceneMemberLoad>? memberLoads = null)
     {
+        NodalLoads = nodalLoads ?? [];
+        MemberLoads = memberLoads ?? [];
         Nodes = nodes;
         Members = members;
         Supports = supports;
@@ -70,13 +81,19 @@ public sealed class SceneModel
 
     public IReadOnlyList<SceneShell> Shells { get; }
 
+    /// <summary>Cargas nodais do caso mostrado (vazio se nenhum caso foi pedido).</summary>
+    public IReadOnlyList<SceneNodalLoad> NodalLoads { get; }
+
+    /// <summary>Cargas distribuídas em barras do caso mostrado (uniformes e trapezoidais).</summary>
+    public IReadOnlyList<SceneMemberLoad> MemberLoads { get; }
+
     /// <summary>Caixa envolvente dos nós e barras (vazia sem nada).</summary>
     public Bounds3 Bounds { get; }
 
     public bool IsEmpty => Nodes.Count == 0;
 
     /// <summary>Monta a cena; as referências do documento valem pelo número do nó (ver <see cref="ModelDocument"/>).</summary>
-    public static SceneModel Build(ModelDocument document, IProfileOutlineSource? outlines = null)
+    public static SceneModel Build(ModelDocument document, IProfileOutlineSource? outlines = null, int? loadCaseKey = null)
     {
         outlines ??= CatalogOutlineSource.Instance;
         var nodes = document.Nodes.Values.Select(n => new SceneNode(n.Id, new Vec3(n.X, n.Y, n.Z))).ToList();
@@ -112,8 +129,47 @@ public sealed class SceneModel
                 shells.Add(new SceneShell(sh.Id, corners.Select(c => c!.Value).ToArray()));
         }
 
-        return new SceneModel(nodes, members, supports, shells);
+        var nodal = new List<SceneNodalLoad>();
+        var distributed = new List<SceneMemberLoad>();
+        if (loadCaseKey is { } key && document.LoadCases.FirstOrDefault(c => c.Key == key) is { } lc)
+        {
+            var byId = members.ToDictionary(m => m.Id);
+            foreach (var load in lc.Loads)
+            {
+                switch (load)
+                {
+                    case NodalLoad l when document.Nodes.TryGetValue(l.Node.Id, out var n):
+                        var f = new Vec3(l.Fx, l.Fy, l.Fz);
+                        if (f.Length > 0)
+                            nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), f));
+                        break;
+                    case MemberUniformLoad l when byId.TryGetValue(l.Member.Id, out var m):
+                        distributed.Add(new SceneMemberLoad(m.Id, m.Start, m.End, DirectionOf(m, l.Direction), l.Value, l.Value));
+                        break;
+                    case MemberDistributedLoad l when byId.TryGetValue(l.Member.Id, out var m):
+                        var length = (m.End - m.Start).Length;
+                        var axis = (m.End - m.Start).Normalized();
+                        var s0 = Math.Clamp(l.StartPosition, 0, length);
+                        var s1 = Math.Clamp(l.EndPosition ?? length, 0, length);
+                        distributed.Add(new SceneMemberLoad(m.Id, m.Start + axis * s0, m.Start + axis * s1, DirectionOf(m, l.Direction), l.StartValue, l.EndValue));
+                        break;
+                }
+            }
+        }
+
+        return new SceneModel(nodes, members, supports, shells, nodal, distributed);
     }
+
+    /// <summary>Direção unitária de uma carga de barra (eixos globais ou locais da barra).</summary>
+    public static Vec3 DirectionOf(SceneMember m, LoadDirection direction) => direction switch
+    {
+        LoadDirection.LocalX => (m.End - m.Start).Normalized(),
+        LoadDirection.LocalY => m.LocalY,
+        LoadDirection.LocalZ => m.LocalZ,
+        LoadDirection.GlobalX => Vec3.UnitX,
+        LoadDirection.GlobalY => Vec3.UnitY,
+        _ => Vec3.UnitZ,
+    };
 
     /// <summary>Classifica o apoio pelas restrições e molas.</summary>
     public static SupportKind KindOf(Support s)

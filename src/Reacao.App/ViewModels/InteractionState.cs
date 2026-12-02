@@ -12,6 +12,33 @@ public enum ToolMode
 
     /// <summary>Cada clique (ou coordenada digitada) cria um nó.</summary>
     Node,
+
+    /// <summary>Dois pontos por barra; encadeada por padrão.</summary>
+    Member,
+
+    /// <summary>Clique em nós: põe o apoio escolhido.</summary>
+    Support,
+
+    /// <summary>Clique em nós: carga nodal no caso ativo.</summary>
+    NodalLoad,
+
+    /// <summary>Clique em barras: carga distribuída uniforme no caso ativo.</summary>
+    MemberLoad,
+
+    /// <summary>Ponto base e destino: move a seleção.</summary>
+    Move,
+
+    /// <summary>Ponto base e destino: copia a seleção.</summary>
+    Copy,
+
+    /// <summary>Dois pontos do eixo no plano da vista: espelha a seleção (mantém o original).</summary>
+    Mirror,
+
+    /// <summary>Ponto base e destino: n cópias repetindo o vetor.</summary>
+    Array,
+
+    /// <summary>Dois pontos: distância e componentes.</summary>
+    Measure,
 }
 
 /// <summary>
@@ -41,8 +68,27 @@ public sealed partial class InteractionState : ObservableObject
     [ObservableProperty]
     private Vec3? _lastPoint;
 
-    /// <summary>Quem recebe os pontos das ferramentas (a janela principal cria o nó com desfazer).</summary>
-    public Func<Vec3, bool>? PlacePoint { get; set; }
+    /// <summary>Quem recebe os pontos das ferramentas, com o plano da vista onde foram dados.</summary>
+    public Func<Vec3, WorkPlane, bool>? PlacePoint { get; set; }
+
+    /// <summary>Quem recebe os elementos clicados com uma ferramenta de clique (apoio e cargas).</summary>
+    public Action<SelectionSet>? PickElements { get; set; }
+
+    /// <summary>Instrução da ferramenta ativa, mostrada sobre as vistas.</summary>
+    [ObservableProperty]
+    private string _prompt = "";
+
+    /// <summary>A ferramenta ativa pede pontos (com snap); as outras pedem elementos.</summary>
+    public bool IsPointTool => Tool is ToolMode.Node or ToolMode.Member or ToolMode.Move or ToolMode.Copy
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure;
+
+    /// <summary>Elementos que a ferramenta ativa aceita no clique.</summary>
+    public ElementKinds ActiveKinds => Tool switch
+    {
+        ToolMode.Support or ToolMode.NodalLoad => ElementKinds.Nodes,
+        ToolMode.MemberLoad => ElementKinds.Members,
+        _ => Filter,
+    };
 
     public SnapOptions SnapOptions => new() { Snap = Snap, Ortho = Ortho, Grid = Grid };
 
@@ -68,6 +114,8 @@ public sealed partial class InteractionState : ObservableObject
     {
         if (value == ToolMode.Select)
             LastPoint = null;
+        OnPropertyChanged(nameof(IsPointTool));
+        OnPropertyChanged(nameof(ActiveKinds));
     }
 
     private void SetFilter(ElementKinds kind, bool on) => Filter = on ? Filter | kind : Filter & ~kind;

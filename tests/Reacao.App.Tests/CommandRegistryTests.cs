@@ -24,6 +24,7 @@ public class CommandRegistryTests
         public void Escape() => Calls.Add("esc");
         public void DeleteSelection() => Calls.Add("delete");
         public void NodeTool() => Calls.Add("node");
+        public void StartTool(Reacao.App.ViewModels.ToolMode tool) => Calls.Add("tool." + tool);
         public bool HasSelection => false;
         public bool HasMemberSelection => false;
         public void ToggleTheme() => Theme++;
@@ -106,7 +107,7 @@ public class CommandRegistryTests
         Assert.Equal(1, shell.Theme);
         Assert.True(r.Run("file.open"));
         Assert.Equal(1, shell.Opened);
-        Assert.False(r.Run("model.member"));   // em desenvolvimento
+        Assert.False(r.Run("model.releases")); // em desenvolvimento
         Assert.False(r.Run("design.steel"));   // v0.4
         Assert.False(r.Run("nao.existe"));
     }

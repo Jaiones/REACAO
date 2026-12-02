@@ -44,6 +44,9 @@ public sealed record DisplayOptions
 
     public bool ShowGrid { get; init; } = true;
 
+    /// <summary>Setas das cargas do caso da cena.</summary>
+    public bool ShowLoads { get; init; }
+
     /// <summary>Elementos fora da faixa da vista aparecem apagados (senão somem).</summary>
     public bool ShowGhosts { get; init; } = true;
 
@@ -82,6 +85,12 @@ public sealed record SupportPrim(Vec2 P, SupportKind Kind, Vec2 Down, int NodeId
 
 public sealed record LabelPrim(Vec2 P, string Text);
 
+/// <summary>Seta de carga na tela, com a ponta em <see cref="Head"/>; o rótulo vai perto da cauda.</summary>
+public sealed record ArrowPrim(Vec2 Tail, Vec2 Head, int ElementId, bool IsNodal);
+
+/// <summary>Valor de carga escrito na tela (kN ou kN/m, já com sinal pelo sentido da seta).</summary>
+public sealed record LoadLabelPrim(Vec2 P, double Value, bool IsNodal);
+
 /// <summary>Elemento atingido por um clique.</summary>
 public enum PickKind
 {
@@ -112,6 +121,13 @@ public sealed class Frame
     public IReadOnlyList<SupportPrim> Supports { get; init; } = [];
 
     public IReadOnlyList<LabelPrim> Labels { get; init; } = [];
+
+    public IReadOnlyList<ArrowPrim> Arrows { get; init; } = [];
+
+    /// <summary>Linhas que unem as caudas das setas das cargas distribuídas.</summary>
+    public IReadOnlyList<(Vec2 A, Vec2 B)> LoadLines { get; init; } = [];
+
+    public IReadOnlyList<LoadLabelPrim> LoadLabels { get; init; } = [];
 
     /// <summary>Eixos das barras na tela (para o clique), só os dentro da faixa.</summary>
     public IReadOnlyList<(Vec2 A, Vec2 B, int Id)> MemberAxes { get; init; } = [];

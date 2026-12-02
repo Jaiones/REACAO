@@ -24,6 +24,11 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         _l = l;
         Interaction = interaction ?? new InteractionState();
+        Interaction.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(InteractionState.Tool))
+                RefreshTool();
+        };
         Id = "Properties";
         CanClose = false;
         Refresh();
@@ -34,6 +39,45 @@ public sealed partial class PropertiesPaneViewModel : Tool
     public InteractionState Interaction { get; }
 
     public ObservableCollection<PropertyRow> Rows { get; } = [];
+
+    /// <summary>Executor das ferramentas (opções da ferramenta ativa).</summary>
+    [ObservableProperty]
+    private ToolRunner? _tools;
+
+    [ObservableProperty]
+    private string _toolTitle = "";
+
+    public bool ShowTool => Interaction.Tool != ToolMode.Select;
+
+    public bool ShowSelectionPanel => !ShowTool;
+
+    public bool IsMemberTool => Interaction.Tool == ToolMode.Member;
+
+    public bool IsSupportTool => Interaction.Tool == ToolMode.Support;
+
+    public bool IsNodalLoadTool => Interaction.Tool == ToolMode.NodalLoad;
+
+    public bool IsMemberLoadTool => Interaction.Tool == ToolMode.MemberLoad;
+
+    public bool IsArrayTool => Interaction.Tool == ToolMode.Array;
+
+    private void RefreshTool()
+    {
+        ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
+        foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool) })
+            OnPropertyChanged(n);
+    }
+
+    private static string ToolTitleKey(ToolMode t) => t switch
+    {
+        ToolMode.Node => "cmd.model.node",
+        ToolMode.Member => "cmd.model.member",
+        ToolMode.Support => "cmd.model.support",
+        ToolMode.NodalLoad => "cmd.loads.nodal",
+        ToolMode.MemberLoad => "cmd.loads.member",
+        _ => "cmd.edit." + t.ToString().ToLowerInvariant(),
+    };
 
     [ObservableProperty]
     private bool _hasSelection;
@@ -116,6 +160,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         FilterNodesLabel = _l["properties.filter.nodes"];
         FilterMembersLabel = _l["properties.filter.members"];
         ComingSoon = _l["properties.editSoon"];
+        RefreshTool();
         Show(_selection, _document);
     }
 }

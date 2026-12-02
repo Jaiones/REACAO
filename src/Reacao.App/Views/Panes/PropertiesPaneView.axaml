@@ -1,12 +1,69 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:Reacao.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:vm="using:Reacao.App.ViewModels"
+             xmlns:core="using:Reacao.Core.Model"
              x:Class="Reacao.App.Views.Panes.PropertiesPaneView"
              x:DataType="p:PropertiesPaneViewModel"
              Background="{DynamicResource R.Bg1}">
   <DockPanel>
+    <!-- Opções da ferramenta ativa -->
+    <Border DockPanel.Dock="Top" IsVisible="{Binding ShowTool}" Margin="10,10,10,6" Padding="12,10" CornerRadius="7"
+            Background="{DynamicResource R.Bg0}">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding ToolTitle}" FontWeight="SemiBold" FontSize="13" />
+
+        <StackPanel IsVisible="{Binding IsMemberTool}" Spacing="6">
+          <TextBlock Text="{l:Tr tool.option.section}" Classes="mute" FontSize="11" />
+          <ComboBox ItemsSource="{Binding Tools.Options.Sections}" SelectedItem="{Binding Tools.Options.Section}"
+                    HorizontalAlignment="Stretch" FontSize="12">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Text="{l:Tr tool.option.material}" Classes="mute" FontSize="11" />
+          <ComboBox ItemsSource="{Binding Tools.Options.Materials}" SelectedItem="{Binding Tools.Options.Material}"
+                    HorizontalAlignment="Stretch" FontSize="12">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:Material"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <CheckBox Content="{l:Tr tool.option.chain}" IsChecked="{Binding Tools.Options.Chain}" FontSize="12" />
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding IsSupportTool}" Spacing="6">
+          <TextBlock Text="{l:Tr tool.option.supportType}" Classes="mute" FontSize="11" />
+          <ComboBox ItemsSource="{Binding Tools.Options.SupportTypes}" SelectedItem="{Binding Tools.Options.SupportType}"
+                    HorizontalAlignment="Stretch" FontSize="12" />
+        </StackPanel>
+
+        <Grid IsVisible="{Binding IsNodalLoadTool}" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+          <TextBlock Text="Fx (kN)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.Fx}" Increment="1" FormatString="0.###" FontSize="12" />
+          <TextBlock Grid.Row="1" Text="Fy (kN)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Tools.Options.Fy}" Increment="1" FormatString="0.###" FontSize="12" />
+          <TextBlock Grid.Row="2" Text="Fz (kN)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Tools.Options.Fz}" Increment="1" FormatString="0.###" FontSize="12" />
+        </Grid>
+
+        <StackPanel IsVisible="{Binding IsMemberLoadTool}" Spacing="6">
+          <TextBlock Text="{l:Tr tool.option.direction}" Classes="mute" FontSize="11" />
+          <ComboBox ItemsSource="{Binding Tools.Options.Directions}" SelectedItem="{Binding Tools.Options.Direction}"
+                    HorizontalAlignment="Stretch" FontSize="12" />
+          <TextBlock Text="{l:Tr tool.option.lineLoad}" Classes="mute" FontSize="11" />
+          <NumericUpDown Value="{Binding Tools.Options.LineLoad}" Increment="0.5" FormatString="0.###" FontSize="12" />
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding IsArrayTool}" Spacing="6">
+          <TextBlock Text="{l:Tr tool.option.count}" Classes="mute" FontSize="11" />
+          <NumericUpDown Value="{Binding Tools.Options.ArrayCount}" Minimum="1" Maximum="200" Increment="1" FormatString="0" FontSize="12" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
     <!-- Filtro de seleção (React Structures: filtro na barra de seleção) -->
-    <Border DockPanel.Dock="Top" Margin="10,10,10,6" Padding="10,8" CornerRadius="7" Background="{DynamicResource R.Bg0}">
+    <Border DockPanel.Dock="Top" IsVisible="{Binding ShowSelectionPanel}" Margin="10,10,10,6" Padding="10,8" CornerRadius="7" Background="{DynamicResource R.Bg0}">
       <StackPanel Spacing="6">
         <TextBlock Text="{Binding FilterTitle}" Classes="mute" FontSize="11" FontWeight="SemiBold" />
         <StackPanel Orientation="Horizontal" Spacing="14">
@@ -16,7 +73,7 @@
       </StackPanel>
     </Border>
 
-    <Panel>
+    <Panel IsVisible="{Binding ShowSelectionPanel}">
       <!-- Nada selecionado -->
       <StackPanel IsVisible="{Binding !HasSelection}" VerticalAlignment="Top" Margin="16,22,16,0" Spacing="10">
         <Border Width="44" Height="44" CornerRadius="10" Background="{DynamicResource R.Bg3}" HorizontalAlignment="Center">

@@ -57,10 +57,10 @@ public class RibbonViewModelTests
     public void In_development_commands_explain_why_they_are_disabled()
     {
         using var s = new Shell();
-        var node = s.Vm.Ribbon.Tabs[1].Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.member");
+        var node = s.Vm.Ribbon.Tabs[1].Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.releases");
         Assert.False(node.IsEnabled);
         Assert.Null(node.VersionTag);
-        Assert.Equal("Barra\nEm desenvolvimento para a v0.2.", node.Tooltip);
+        Assert.Equal("Liberações\nEm desenvolvimento para a v0.2.", node.Tooltip);
     }
 
     [Fact]

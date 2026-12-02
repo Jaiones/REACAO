@@ -35,6 +35,13 @@ public sealed partial class ViewDisplaySettings : ObservableObject
 
     [ObservableProperty]
     private bool _showNodeNumbers;
+
+    [ObservableProperty]
+    private bool _showLoads;
+
+    /// <summary>Caso de carga cujas cargas aparecem nas vistas (chave do documento).</summary>
+    [ObservableProperty]
+    private int? _activeCaseKey;
 }
 
 /// <summary>Plano escolhido numa planta, elevação ou corte (nulo = tudo).</summary>
@@ -152,7 +159,7 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         var wasEmpty = _scene.IsEmpty;
         _document = document;
-        _scene = SceneModel.Build(document);
+        _scene = SceneModel.Build(document, loadCaseKey: Display.ActiveCaseKey);
         IsEmpty = _scene.IsEmpty;
         RebuildPlanes();
         if (refit || wasEmpty)
@@ -181,6 +188,7 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowProfiles = Display.ShowProfiles,
             ShowSupports = Display.ShowSupports,
             ShowNodeNumbers = Display.ShowNodeNumbers,
+            ShowLoads = Display.ShowLoads,
             Range = plane is { } v ? ViewRange.At(normal, v) : null,
             GridPlane = grid,
         };
@@ -262,7 +270,7 @@ public sealed partial class ViewDocumentViewModel : Document
     /// <summary>Cursor sobre a vista: coordenadas no plano de trabalho, ponto de atração da ferramenta e pré-seleção.</summary>
     public void PointerMoved(Vec2 at, Frame? frame)
     {
-        if (Interaction.Tool != ToolMode.Select && frame is not null)
+        if (Interaction.IsPointTool && frame is not null)
         {
             var snap = Snapper.Resolve(at, frame, _scene, Camera, WorkPlane, Interaction.SnapOptions, Interaction.LastPoint);
             SnapPreview = snap;
@@ -277,7 +285,7 @@ public sealed partial class ViewDocumentViewModel : Document
         var p = Camera.Unproject(at, Viewport.Width, Viewport.Height, plane.Origin, plane.Normal);
         CursorText = p is { } w ? FormatPoint(w) : "";
         var hit = frame?.Pick(at);
-        if (hit is { } h && !Interaction.Filter.HasFlag(h.Kind == PickKind.Node ? ElementKinds.Nodes : ElementKinds.Members))
+        if (hit is { } h && !Interaction.ActiveKinds.HasFlag(h.Kind == PickKind.Node ? ElementKinds.Nodes : ElementKinds.Members))
             hit = null;
         if (hit != Hover)
             Hover = hit;
@@ -295,21 +303,29 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (frame is null)
             return;
-        if (Interaction.Tool != ToolMode.Select)
+        if (Interaction.IsPointTool)
         {
             if (Snapper.Resolve(at, frame, _scene, Camera, WorkPlane, Interaction.SnapOptions, Interaction.LastPoint) is { } snap)
-                Interaction.PlacePoint?.Invoke(snap.Point);
+                Interaction.PlacePoint?.Invoke(snap.Point, WorkPlane);
             PointerMoved(at, frame);
             return;
         }
 
         var hit = frame.Pick(at);
+        if (hit is { } hk && !Interaction.ActiveKinds.HasFlag(hk.Kind == PickKind.Node ? ElementKinds.Nodes : ElementKinds.Members))
+            hit = null;
         var picked = hit switch
         {
             { Kind: PickKind.Node } h => SelectionSet.Of(nodes: [h.Id]),
             { Kind: PickKind.Member } h => SelectionSet.Of(members: [h.Id]),
             _ => SelectionSet.Empty,
         };
+        if (Interaction.Tool != ToolMode.Select)
+        {
+            Interaction.PickElements?.Invoke(picked);
+            return;
+        }
+
         if (picked.IsEmpty && modifier != SelectionModifier.Replace)
             return;
         Interaction.Apply(picked, modifier);
@@ -318,26 +334,28 @@ public sealed partial class ViewDocumentViewModel : Document
     /// <summary>Retângulo de seleção: da esquerda para a direita é janela; da direita para a esquerda, cruzada.</summary>
     public void BoxSelect(Vec2 from, Vec2 to, Frame? frame, SelectionModifier modifier)
     {
-        if (frame is null || Interaction.Tool != ToolMode.Select)
+        if (frame is null || Interaction.IsPointTool)
             return;
         var crossing = to.X < from.X;
-        Interaction.Apply(frame.SelectInRect(from, to, crossing, Interaction.Filter), modifier);
+        var picked = frame.SelectInRect(from, to, crossing, Interaction.ActiveKinds);
+        if (Interaction.Tool != ToolMode.Select)
+            Interaction.PickElements?.Invoke(picked);
+        else
+            Interaction.Apply(picked, modifier);
     }
 
     private void OnInteractionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(InteractionState.Tool))
-        {
             SnapPreview = null;
-            RefreshPrompt();
-        }
+        if (e.PropertyName == nameof(InteractionState.Prompt))
+            ToolPrompt = Interaction.Prompt;
 
         if (e.PropertyName is nameof(InteractionState.Selection) or nameof(InteractionState.Tool) or nameof(InteractionState.Filter))
             Invalidate();
     }
 
-    private void RefreshPrompt() =>
-        ToolPrompt = Interaction.Tool == ToolMode.Node ? _l["tool.node.prompt"] : "";
+    private void RefreshPrompt() => ToolPrompt = Interaction.Prompt;
 
     partial void OnSnapPreviewChanged(SnapResult? value) => Invalidate();
 
@@ -392,7 +410,13 @@ public sealed partial class ViewDocumentViewModel : Document
         return _l.Format(key, Clean(v).ToString("0.00", _l.Culture));
     }
 
-    private void OnDisplayChanged(object? sender, PropertyChangedEventArgs e) => Invalidate();
+    private void OnDisplayChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewDisplaySettings.ActiveCaseKey))
+            SetDocument(_document, refit: false);
+        else
+            Invalidate();
+    }
 
     private void Refresh()
     {
