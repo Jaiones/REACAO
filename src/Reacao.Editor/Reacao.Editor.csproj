@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Documento editável, comandos com desfazer/refazer e ponte para o modelo do núcleo (ADR 0020, decisão 5).
+       Também a cena das vistas (câmera, perfis do catálogo, quadro em pixels).
+       Sem dependência de interface: serve ao Reacao.App e, na v0.3, ao servidor MCP. -->
+  <PropertyGroup>
+    <RootNamespace>Reacao.Editor</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+    <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacao.Editor.Tests" />
+  </ItemGroup>
+
+</Project>

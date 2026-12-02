@@ -4,9 +4,12 @@ using Dock.Model.Controls;
 using Reacao.App.Commands;
 using Reacao.App.Docking;
 using Reacao.App.Localization;
+using Reacao.App.Services;
 using Reacao.App.Settings;
 using Reacao.App.Themes;
 using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Session;
 
 namespace Reacao.App.ViewModels;
 
@@ -35,13 +38,46 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Search = new CommandSearchViewModel(Registry, _l);
         StatusBar = new StatusBarViewModel(_l);
 
-        Dock = new ReacaoDockFactory(new ProjectPaneViewModel(_l), new PropertiesPaneViewModel(_l), new ViewDocumentViewModel(_l, ViewKind.ThreeD));
+        Display = new ViewDisplaySettings();
+        foreach (var t in StatusBar.Toggles)
+            t.PropertyChanged += (_, _) => SyncDisplay();
+        SyncDisplay();
+
+        var view3d = new ViewDocumentViewModel(_l, ViewKind.ThreeD, Display);
+        Dock = new ReacaoDockFactory(new ProjectPaneViewModel(_l), new PropertiesPaneViewModel(_l), view3d);
         Layout = Dock.CreateLayout();
         Dock.InitLayout(Layout);
+        Register(view3d);
+        ActiveView = view3d;
+        Dock.ActiveDockableChanged += (_, e) => OnDockableActivated(e.Dockable);
+        Dock.FocusedDockableChanged += (_, e) => OnDockableActivated(e.Dockable);
+        Dock.DockableClosed += (_, e) => OnDockableClosed(e.Dockable);
+
+        Session = new DocumentSession();
+        Session.Changed += (_, _) => OnSessionChanged();
 
         RefreshTexts();
         _l.LanguageChanged += (_, _) => RefreshTexts();
+        OnSessionChanged();
     }
+
+    /// <summary>Projeto aberto: documento, histórico e arquivo (Reacao.Editor).</summary>
+    public DocumentSession Session { get; }
+
+    /// <summary>Diálogos (a janela troca pelos de verdade; nos testes, por dublês).</summary>
+    public IDialogs Dialogs { get; set; } = NullDialogs.Instance;
+
+    /// <summary>Seleção de arquivos (a janela troca pela de verdade; nos testes, por dublês).</summary>
+    public IFileDialogs Files { get; set; } = NullDialogs.Instance;
+
+    /// <summary>Última operação assíncrona disparada por um comando (para os testes aguardarem).</summary>
+    public Task LastOperation { get; private set; } = Task.CompletedTask;
+
+    /// <summary>O projeto tem alterações não salvas.</summary>
+    public bool IsDirty => Session.IsDirty;
+
+    /// <summary>Título da janela do sistema.</summary>
+    public string WindowTitle => $"{ProjectName}{(IsDirty ? " •" : "")} — Reação";
 
     public CommandRegistry Registry { get; }
 
@@ -54,6 +90,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     public ReacaoDockFactory Dock { get; }
 
     public IRootDock Layout { get; }
+
+    /// <summary>O que as vistas mostram (ligado aos botões da barra de status).</summary>
+    public ViewDisplaySettings Display { get; }
+
+    /// <summary>Vistas abertas.</summary>
+    public IReadOnlyList<ViewDocumentViewModel> Views => _views;
+
+    private readonly List<ViewDocumentViewModel> _views = [];
+
+    /// <summary>Vista ativa (a última que recebeu o foco).</summary>
+    [ObservableProperty]
+    private ViewDocumentViewModel? _activeView;
+
+    /// <summary>Próxima troca de documento é um projeto novo ou aberto: as vistas reenquadram.</summary>
+    private bool _refitViews = true;
 
     /// <summary>Versão mostrada ao lado do nome.</summary>
     public string Version => "v" + CommandRegistry.CurrentVersion;
@@ -105,6 +156,188 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         OnPropertyChanged(nameof(ShowFutureFeatures));
     }
 
+    // Arquivo
+
+    public void NewProject() => Track(NewProjectAsync());
+
+    public void OpenProject() => Track(OpenProjectAsync());
+
+    public void OpenExample() => Track(OpenExampleAsync());
+
+    public void SaveProject() => Track(SaveProjectAsync(saveAs: false));
+
+    public void SaveProjectAs() => Track(SaveProjectAsync(saveAs: true));
+
+    public async Task NewProjectAsync()
+    {
+        if (!await ConfirmDiscardAsync())
+            return;
+        ExampleName = null;
+        _refitViews = true;
+        Session.New();
+    }
+
+    /// <summary>Abre um arquivo; sem caminho, pergunta qual.</summary>
+    public async Task OpenProjectAsync(string? path = null)
+    {
+        if (!await ConfirmDiscardAsync())
+            return;
+        path ??= await Files.PickOpenAsync();
+        if (path is null)
+            return;
+        try
+        {
+            _refitViews = true;
+            Session.Open(path);
+            ExampleName = null;
+            RefreshTexts();
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], e.Message);
+        }
+    }
+
+    /// <summary>Abre o galpão de exemplo embutido, como projeto ainda não salvo.</summary>
+    public async Task OpenExampleAsync()
+    {
+        if (!await ConfirmDiscardAsync())
+            return;
+        ExampleName = _l["example.galpao"];
+        _refitViews = true;
+        Session.OpenJson(Examples.Read("galpao-20x18.reacao"));
+    }
+
+    /// <summary>Salva; devolve falso se o usuário cancelou ou se a gravação falhou.</summary>
+    public async Task<bool> SaveProjectAsync(bool saveAs)
+    {
+        string? path = null;
+        if (saveAs || Session.FilePath is null)
+        {
+            path = await Files.PickSaveAsync(Session.FileName ?? ExampleName ?? _l["title.untitled"]);
+            if (path is null)
+                return false;
+        }
+
+        try
+        {
+            Session.Save(path);
+            ExampleName = null;
+            RefreshTexts();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await Dialogs.ShowErrorAsync(_l["dialog.saveError.title"], e.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Antes de trocar ou fechar o projeto: se há alterações, pergunta se salva. Devolve falso se o usuário cancelou.
+    /// </summary>
+    public async Task<bool> ConfirmDiscardAsync()
+    {
+        if (!Session.IsDirty)
+            return true;
+        return await Dialogs.AskSaveChangesAsync(ProjectName) switch
+        {
+            SaveChoice.Save => await SaveProjectAsync(saveAs: false),
+            SaveChoice.Discard => true,
+            _ => false,
+        };
+    }
+
+    // Desfazer e refazer
+
+    public void Undo() => Session.History.Undo();
+
+    public void Redo() => Session.History.Redo();
+
+    public bool CanUndo => Session.History.CanUndo;
+
+    public bool CanRedo => Session.History.CanRedo;
+
+    public string? UndoDetail => Session.History.UndoCommand is { } c ? _l.Format("undo.detail", Describe(c)) : null;
+
+    public string? RedoDetail => Session.History.RedoCommand is { } c ? _l.Format("redo.detail", Describe(c)) : null;
+
+    /// <summary>Nome traduzido de uma edição, com os argumentos.</summary>
+    public string Describe(EditCommand command) => _l.Format(command.NameKey, command.Args);
+
+    /// <summary>Nome do exemplo aberto (enquanto não for salvo com outro nome).</summary>
+    public string? ExampleName { get; private set; }
+
+    // Vistas
+
+    public void OpenView(ViewKind kind)
+    {
+        var view = NewView(kind);
+        Dock.AddView(view, ActiveView);
+        ActiveView = view;
+    }
+
+    public void SplitViews()
+    {
+        var beside = ActiveView ?? Dock.View3D;
+        var view = NewView(beside.Kind == ViewKind.ThreeD ? ViewKind.Plan : ViewKind.ThreeD);
+        Dock.SplitRight(view, beside);
+        ActiveView = view;
+    }
+
+    public void ZoomFit() => ActiveView?.FitAll();
+
+    private ViewDocumentViewModel NewView(ViewKind kind)
+    {
+        var number = _views.Where(v => v.Kind == kind).Select(v => v.Number).DefaultIfEmpty(0).Max() + 1;
+        var view = new ViewDocumentViewModel(_l, kind, Display, number);
+        Register(view);
+        return view;
+    }
+
+    private void Register(ViewDocumentViewModel view)
+    {
+        _views.Add(view);
+        view.SetDocument(Session?.Document ?? Reacao.Editor.Document.ModelDocument.Empty(), refit: true);
+        view.PropertyChanged += (s, e) =>
+        {
+            if (s == ActiveView && e.PropertyName is nameof(ViewDocumentViewModel.CursorText) or nameof(ViewDocumentViewModel.HoverText))
+                UpdateCursor();
+        };
+    }
+
+    private void OnDockableActivated(Dock.Model.Core.IDockable? dockable)
+    {
+        if (dockable is ViewDocumentViewModel v && _views.Contains(v))
+            ActiveView = v;
+    }
+
+    private void OnDockableClosed(Dock.Model.Core.IDockable? dockable)
+    {
+        if (dockable is not ViewDocumentViewModel v)
+            return;
+        _views.Remove(v);
+        if (ActiveView == v)
+            ActiveView = _views.LastOrDefault();
+    }
+
+    partial void OnActiveViewChanged(ViewDocumentViewModel? value) => UpdateCursor();
+
+    private void UpdateCursor()
+    {
+        var v = ActiveView;
+        StatusBar.Cursor = v is null ? "" : string.IsNullOrEmpty(v.HoverText) ? v.CursorText : v.HoverText;
+    }
+
+    private void SyncDisplay()
+    {
+        bool On(string key) => StatusBar.Toggles.First(t => t.Key == key).IsOn;
+        Display.ShowGrid = On("status.grid");
+        Display.ShowProfiles = On("status.profiles");
+        Display.ShowSupports = On("status.supports");
+        Display.ShowNodeNumbers = On("status.nodeNumbers");
+    }
+
     [RelayCommand]
     private void RunCommand(string id) => Registry.Run(id);
 
@@ -124,9 +357,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         }
     }
 
+    private void Track(Task task) => LastOperation = task;
+
+    private void OnSessionChanged()
+    {
+        var d = Session.Document;
+        Dock.Project.SetSummary(new ModelSummary(d.Nodes.Count, d.Members.Count, d.Supports.Count, d.Shells.Count, d.Solids.Count,
+            d.SectionsInUse.Count, d.MaterialsInUse.Count, d.LoadCases.Count, d.Combinations.Count, 0, 0));
+        Dock.Project.ActiveCase = d.LoadCases.IsEmpty ? "—" : d.LoadCases[0].Name;
+        var refit = _refitViews;
+        _refitViews = false;
+        foreach (var v in _views)
+            v.SetDocument(d, refit);
+        Ribbon.RefreshState();
+        RefreshTexts();
+    }
+
     private void RefreshTexts()
     {
-        ProjectName = _l["title.untitled"];
+        ProjectName = Session?.FileName ?? ExampleName ?? _l["title.untitled"];
+        OnPropertyChanged(nameof(IsDirty));
+        OnPropertyChanged(nameof(WindowTitle));
         ResultsText = _l["results." + Results.ToString().ToLowerInvariant()];
         ThemeLabel = _l[IsDark ? "status.theme.dark" : "status.theme.light"];
         SearchWatermark = _l["title.search"];

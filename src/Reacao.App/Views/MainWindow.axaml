@@ -6,7 +6,7 @@
         xmlns:dock="using:Dock.Avalonia.Controls"
         x:Class="Reacao.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="Reação"
+        Title="{Binding WindowTitle}"
         Width="1600" Height="940" MinWidth="1100" MinHeight="680"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
@@ -49,7 +49,10 @@
 
       <!-- Nome do projeto e situação dos resultados -->
       <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12" IsHitTestVisible="False">
-        <TextBlock Text="{Binding ProjectName}" FontWeight="Medium" VerticalAlignment="Center" />
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock Text="{Binding ProjectName}" FontWeight="Medium" VerticalAlignment="Center" />
+          <Ellipse Width="7" Height="7" Fill="{DynamicResource R.Accent}" IsVisible="{Binding IsDirty}" VerticalAlignment="Center" />
+        </StackPanel>
         <Border CornerRadius="12" Height="24" Padding="10,0" Background="{DynamicResource R.Bg3}" VerticalAlignment="Center">
           <TextBlock Text="{Binding ResultsText}" FontSize="12" FontWeight="Medium" Classes="mute" VerticalAlignment="Center" />
         </Border>

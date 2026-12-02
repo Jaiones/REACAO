@@ -1,6 +1,11 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
+using Reacao.Editor.Document;
+using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -14,35 +19,308 @@ public enum ViewKind
 }
 
 /// <summary>
-/// Vista do modelo, como documento do Dock. O desenho entra no item 3 do roteiro (cena, Skia e OpenGL, ADR 0020);
-/// por ora mostra a área vazia com o aviso.
+/// O que as vistas mostram, comum a todas e ligado aos botões da barra de status (estado só de tela).
+/// </summary>
+public sealed partial class ViewDisplaySettings : ObservableObject
+{
+    [ObservableProperty]
+    private bool _showGrid = true;
+
+    [ObservableProperty]
+    private bool _showProfiles = true;
+
+    [ObservableProperty]
+    private bool _showSupports = true;
+
+    [ObservableProperty]
+    private bool _showNodeNumbers;
+}
+
+/// <summary>Plano escolhido numa planta, elevação ou corte (nulo = tudo).</summary>
+public sealed record PlaneChoice(string Label, double? Value);
+
+/// <summary>
+/// Vista do modelo, como documento do Dock: câmera, plano de trabalho e o quadro a desenhar (roteiro v0.2, item 3).
+/// Tudo aqui é estado de tela e fica fora do modelo. O desenho em si é do <c>ModelViewport</c>.
 /// </summary>
 public sealed partial class ViewDocumentViewModel : Document
 {
     private readonly Localizer _l;
+    private SceneModel _scene = SceneModel.Empty;
+    private ModelDocument _document = ModelDocument.Empty();
+    private bool _needsFit = true;
 
-    public ViewDocumentViewModel(Localizer l, ViewKind kind)
+    public ViewDocumentViewModel(Localizer l, ViewKind kind, ViewDisplaySettings? display = null, int number = 1)
     {
         _l = l;
         Kind = kind;
-        Id = "View." + kind;
-        CanClose = false;
+        Number = number;
+        Display = display ?? new ViewDisplaySettings();
+        Display.PropertyChanged += OnDisplayChanged;
+        Id = $"View.{kind}.{number}";
+        CanClose = number > 1 || kind != ViewKind.ThreeD;
+        CanFloat = true;
+        Camera.SetOrientation(DefaultOrientation(kind));
         Refresh();
         _l.LanguageChanged += (_, _) => Refresh();
     }
 
     public ViewKind Kind { get; }
 
-    [ObservableProperty]
-    private string _placeholder = "";
+    /// <summary>Número da vista entre as do mesmo tipo (Planta, Planta 2...).</summary>
+    public int Number { get; }
+
+    public Camera Camera { get; } = new();
+
+    public ViewDisplaySettings Display { get; }
+
+    public SceneModel Scene => _scene;
+
+    /// <summary>Só a vista 3D gira; planta, elevação e corte ficam presos na direção.</summary>
+    public bool CanOrbit => Kind == ViewKind.ThreeD;
+
+    /// <summary>A vista mudou e precisa ser redesenhada.</summary>
+    public event EventHandler? Invalidated;
+
+    /// <summary>Tamanho da área de desenho no último quadro (pixels).</summary>
+    public (double Width, double Height) Viewport { get; private set; }
+
+    public ObservableCollection<PlaneChoice> Planes { get; } = [];
+
+    public bool HasPlanes => Kind != ViewKind.ThreeD;
 
     [ObservableProperty]
-    private string _placeholderHint = "";
+    private PlaneChoice? _selectedPlane;
+
+    [ObservableProperty]
+    private string _emptyText = "";
+
+    [ObservableProperty]
+    private string _emptyHint = "";
+
+    [ObservableProperty]
+    private bool _isEmpty = true;
+
+    /// <summary>Elemento sob o cursor (pré-seleção).</summary>
+    [ObservableProperty]
+    private PickHit? _hover;
+
+    /// <summary>Descrição do elemento sob o cursor, para a barra de status.</summary>
+    [ObservableProperty]
+    private string _hoverText = "";
+
+    /// <summary>Coordenadas do cursor no plano de trabalho, para a barra de status.</summary>
+    [ObservableProperty]
+    private string _cursorText = "";
+
+    partial void OnSelectedPlaneChanged(PlaneChoice? value) => Invalidate();
+
+    public static ViewOrientation DefaultOrientation(ViewKind kind) => kind switch
+    {
+        ViewKind.Plan => ViewOrientation.Top,
+        ViewKind.Elevation => ViewOrientation.Front,
+        ViewKind.Section => ViewOrientation.Right,
+        _ => ViewOrientation.Isometric,
+    };
+
+    /// <summary>Eixo global perpendicular aos planos da vista (Z na planta, Y na elevação, X no corte).</summary>
+    public int PlaneAxis => Kind switch
+    {
+        ViewKind.Plan => 2,
+        ViewKind.Elevation => 1,
+        ViewKind.Section => 0,
+        _ => 2,
+    };
+
+    /// <summary>Troca o modelo mostrado; com <paramref name="refit"/>, reenquadra (projeto novo ou aberto).</summary>
+    public void SetDocument(ModelDocument document, bool refit)
+    {
+        var wasEmpty = _scene.IsEmpty;
+        _document = document;
+        _scene = SceneModel.Build(document);
+        IsEmpty = _scene.IsEmpty;
+        RebuildPlanes();
+        if (refit || wasEmpty)
+            RequestFit();
+        if (Hover is { } h && !Exists(h))
+            Hover = null;
+        Invalidate();
+    }
+
+    /// <summary>Opções de desenho desta vista agora (barra de status mais o plano escolhido).</summary>
+    public DisplayOptions Options()
+    {
+        var bounds = _scene.Bounds;
+        var plane = SelectedPlane?.Value;
+        var normal = PlaneAxis switch { 0 => Vec3.UnitX, 1 => Vec3.UnitY, _ => Vec3.UnitZ };
+        WorkPlane grid = Kind switch
+        {
+            ViewKind.Elevation => WorkPlane.FrontAt(plane ?? (bounds.IsEmpty ? 0 : bounds.Min.Y)),
+            ViewKind.Section => WorkPlane.SideAt(plane ?? (bounds.IsEmpty ? 0 : bounds.Max.X)),
+            ViewKind.Plan => WorkPlane.Horizontal(plane ?? (bounds.IsEmpty ? 0 : bounds.Min.Z)),
+            _ => WorkPlane.Horizontal(bounds.IsEmpty ? 0 : bounds.Min.Z),
+        };
+        return new DisplayOptions
+        {
+            ShowGrid = Display.ShowGrid,
+            ShowProfiles = Display.ShowProfiles,
+            ShowSupports = Display.ShowSupports,
+            ShowNodeNumbers = Display.ShowNodeNumbers,
+            Range = plane is { } v ? ViewRange.At(normal, v) : null,
+            GridPlane = grid,
+        };
+    }
+
+    /// <summary>Monta o quadro para a área de desenho; enquadra na primeira vez que o tamanho é conhecido.</summary>
+    public Frame BuildFrame(double width, double height)
+    {
+        Viewport = (width, height);
+        if (_needsFit && width > 0 && height > 0)
+        {
+            _needsFit = false;
+            Camera.Fit(_scene.Bounds, width, height);
+        }
+
+        return FrameBuilder.Build(_scene, Camera, width, height, Options());
+    }
+
+    /// <summary>Enquadra o modelo (agora, se o tamanho já é conhecido; senão no próximo quadro).</summary>
+    public void FitAll()
+    {
+        if (Viewport.Width > 0 && Viewport.Height > 0)
+        {
+            Camera.Fit(_scene.Bounds, Viewport.Width, Viewport.Height);
+            _needsFit = false;
+        }
+        else
+        {
+            _needsFit = true;
+        }
+
+        Invalidate();
+    }
+
+    public void RequestFit() => _needsFit = true;
+
+    /// <summary>Cubo de vistas: muda a orientação (só na 3D) e reenquadra.</summary>
+    public void SetOrientation(ViewOrientation orientation)
+    {
+        if (!CanOrbit)
+            return;
+        Camera.SetOrientation(orientation);
+        FitAll();
+    }
+
+    public void Orbit(double dx, double dy)
+    {
+        if (!CanOrbit)
+            return;
+        Camera.Orbit(dx, dy);
+        Invalidate();
+    }
+
+    public void Pan(double dx, double dy)
+    {
+        Camera.Pan(dx, dy, Viewport.Height);
+        Invalidate();
+    }
+
+    /// <summary>Roda do mouse: cada passo aproxima ou afasta 15 % em torno do cursor.</summary>
+    public void Wheel(double steps, Vec2 at)
+    {
+        Camera.Zoom(Math.Pow(0.85, steps), at, Viewport.Width, Viewport.Height);
+        Invalidate();
+    }
+
+    /// <summary>Alterna entre ortográfica e perspectiva (só na 3D).</summary>
+    public void ToggleProjection()
+    {
+        if (!CanOrbit)
+            return;
+        Camera.Projection = Camera.Projection == Projection.Orthographic ? Projection.Perspective : Projection.Orthographic;
+        Invalidate();
+    }
+
+    /// <summary>Cursor sobre a vista: coordenadas no plano de trabalho e pré-seleção do elemento.</summary>
+    public void PointerMoved(Vec2 at, Frame? frame)
+    {
+        var plane = Options().GridPlane!;
+        var p = Camera.Unproject(at, Viewport.Width, Viewport.Height, plane.Origin, plane.Normal);
+        CursorText = p is { } w ? FormatPoint(w) : "";
+        var hit = frame?.Pick(at);
+        if (hit != Hover)
+            Hover = hit;
+    }
+
+    public void PointerLeft()
+    {
+        CursorText = "";
+        Hover = null;
+    }
+
+    partial void OnHoverChanged(PickHit? value)
+    {
+        HoverText = Describe(value);
+        Invalidate();
+    }
+
+    public void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Texto de um ponto, com vírgula decimal no português.</summary>
+    public string FormatPoint(Vec3 p) =>
+        string.Format(_l.Culture, "X {0:0.00}   Y {1:0.00}   Z {2:0.00} m", Clean(p.X), Clean(p.Y), Clean(p.Z));
+
+    private static double Clean(double v) => Math.Abs(v) < 5e-4 ? 0 : v;
+
+    private string Describe(PickHit? hit)
+    {
+        if (hit is not { } h)
+            return "";
+        if (h.Kind == PickKind.Node && _document.Nodes.TryGetValue(h.Id, out var n))
+            return _l.Format("hover.node", h.Id, FormatPoint(new Vec3(n.X, n.Y, n.Z)));
+        if (h.Kind == PickKind.Member && _scene.Members.FirstOrDefault(m => m.Id == h.Id) is { } m)
+            return _l.Format("hover.member", h.Id, m.SectionName, ((m.End - m.Start).Length).ToString("0.00", _l.Culture));
+        return "";
+    }
+
+    private bool Exists(PickHit h) => h.Kind == PickKind.Node ? _document.Nodes.ContainsKey(h.Id) : _document.Members.ContainsKey(h.Id);
+
+    private void RebuildPlanes()
+    {
+        if (!HasPlanes)
+            return;
+        var previous = SelectedPlane?.Value;
+        var values = WorkPlanes.Distinct(_document, PlaneAxis);
+        Planes.Clear();
+        if (Kind == ViewKind.Plan)
+            Planes.Add(new PlaneChoice(_l["plane.all"], null));
+        foreach (var v in values)
+            Planes.Add(new PlaneChoice(PlaneLabel(v), v));
+        if (Kind != ViewKind.Plan && values.Count == 0)
+            Planes.Add(new PlaneChoice(_l["plane.all"], null));
+
+        SelectedPlane = Planes.FirstOrDefault(p => previous is { } x && p.Value is { } y && Math.Abs(x - y) < 1e-3)
+                        ?? Planes.First();
+    }
+
+    private string PlaneLabel(double v)
+    {
+        var key = Kind switch { ViewKind.Plan => "plane.level", ViewKind.Elevation => "plane.frameY", _ => "plane.frameX" };
+        return _l.Format(key, Clean(v).ToString("0.00", _l.Culture));
+    }
+
+    private void OnDisplayChanged(object? sender, PropertyChangedEventArgs e) => Invalidate();
 
     private void Refresh()
     {
-        Title = _l["view." + Kind.ToString().ToLowerInvariant()];
-        Placeholder = _l["view.placeholder"];
-        PlaceholderHint = _l["view.placeholder.hint"];
+        var name = _l["view." + Kind.ToString().ToLowerInvariant()];
+        Title = Number > 1 ? $"{name} {Number.ToString(CultureInfo.InvariantCulture)}" : name;
+        EmptyText = _l["view.empty"];
+        EmptyHint = _l["view.empty.hint"];
+        var selected = SelectedPlane?.Value;
+        RebuildPlanes();
+        if (selected is null && Kind == ViewKind.Plan && Planes.Count > 0)
+            SelectedPlane = Planes[0];
+        HoverText = Describe(Hover);
     }
 }

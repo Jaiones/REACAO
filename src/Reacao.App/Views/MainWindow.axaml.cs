@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using CommunityToolkit.Mvvm.Input;
+using Reacao.App.Localization;
+using Reacao.App.Services;
 using Reacao.App.ViewModels;
 
 namespace Reacao.App.Views;
@@ -14,6 +16,38 @@ public partial class MainWindow : Window
         KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+K"), Command = FocusSearchCommand });
         TitleBar.PointerPressed += OnTitleBarPressed;
         SearchBox.KeyDown += OnSearchKeyDown;
+        DataContextChanged += (_, _) => Attach();
+        Closing += OnClosing;
+    }
+
+    private bool _closeConfirmed;
+
+    /// <summary>Liga os diálogos de verdade e os atalhos do registro de comandos.</summary>
+    private void Attach()
+    {
+        if (Vm is not { } vm)
+            return;
+        var dialogs = new WindowDialogs(this, Localizer.Instance);
+        vm.Dialogs = dialogs;
+        vm.Files = dialogs;
+        foreach (var c in vm.Registry.All.Where(c => c.Gesture is not null && c.IsAvailable))
+        {
+            var id = c.Id;
+            KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(c.Gesture!), Command = new RelayCommand(() => vm.Registry.Run(id)) });
+        }
+    }
+
+    /// <summary>Com alterações não salvas, pergunta antes de fechar.</summary>
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closeConfirmed || Vm is not { IsDirty: true } vm)
+            return;
+        e.Cancel = true;
+        if (await vm.ConfirmDiscardAsync())
+        {
+            _closeConfirmed = true;
+            Close();
+        }
     }
 
     /// <summary>Ctrl+K: vai para a busca de comandos.</summary>

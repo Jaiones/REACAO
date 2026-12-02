@@ -18,6 +18,9 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
 
     public ViewDocumentViewModel View3D { get; } = view3d;
 
+    /// <summary>Área central das vistas (as divisões lado a lado criam outras ao lado desta).</summary>
+    public DocumentDock? Views { get; private set; }
+
     public override IRootDock CreateLayout()
     {
         var left = new ToolDock
@@ -36,7 +39,7 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
             ActiveDockable = Properties,
             VisibleDockables = CreateList<IDockable>(Properties),
         };
-        var views = new DocumentDock
+        Views = new DocumentDock
         {
             Id = "Views",
             IsCollapsable = false,
@@ -47,7 +50,7 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         {
             Id = "Main",
             Orientation = Orientation.Horizontal,
-            VisibleDockables = CreateList<IDockable>(left, new ProportionalDockSplitter(), views, new ProportionalDockSplitter(), right),
+            VisibleDockables = CreateList<IDockable>(left, new ProportionalDockSplitter(), Views, new ProportionalDockSplitter(), right),
         };
 
         var root = CreateRootDock();
@@ -56,5 +59,44 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         root.ActiveDockable = main;
         root.DefaultDockable = main;
         return root;
+    }
+
+    /// <summary>Acrescenta a vista ao grupo de abas de <paramref name="beside"/> (ou ao central) e a ativa.</summary>
+    public void AddView(ViewDocumentViewModel view, ViewDocumentViewModel? beside = null)
+    {
+        var dock = beside?.Owner as IDock ?? Views!;
+        AddDockable(dock, view);
+        SetActiveDockable(view);
+        SetFocusedDockable(dock, view);
+    }
+
+    /// <summary>Põe <paramref name="view"/> num grupo novo à direita do grupo de <paramref name="beside"/>.</summary>
+    public void SplitRight(ViewDocumentViewModel view, ViewDocumentViewModel beside)
+    {
+        var dock = beside.Owner as IDock ?? Views!;
+        if (dock.Owner is not IDock parent || parent.VisibleDockables is null)
+        {
+            AddView(view, beside);
+            return;
+        }
+
+        // Grupo de abas novo, com a mesma aparência do central, logo à direita do atual.
+        var group = new DocumentDock
+        {
+            Id = "Views." + Guid.NewGuid().ToString("N")[..8],
+            IsCollapsable = true,
+            VisibleDockables = CreateList<IDockable>(view),
+            ActiveDockable = view,
+        };
+        // Divide a largura do grupo atual ao meio.
+        var share = double.IsNaN(dock.Proportion) || dock.Proportion <= 0 ? 0.33 : dock.Proportion / 2;
+        dock.Proportion = share;
+        group.Proportion = share;
+        var index = parent.VisibleDockables.IndexOf(dock);
+        InsertDockable(parent, new ProportionalDockSplitter(), index + 1);
+        InsertDockable(parent, group, index + 2);
+        InitDockable(group, parent);
+        SetActiveDockable(view);
+        SetFocusedDockable(group, view);
     }
 }

@@ -11,12 +11,14 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
 {
     private readonly CommandRegistry _registry;
 
+    private readonly Localizer _l;
+
     public RibbonButtonViewModel(AppCommand command, CommandRegistry registry, Localizer l)
     {
         _registry = registry;
+        _l = l;
         Command = command;
         Label = l[command.LabelKey];
-        Tooltip = BuildTooltip(command, l);
         RunCommand = new RelayCommand(() => _registry.Run(Command.Id), () => Command.IsEnabled);
     }
 
@@ -28,11 +30,19 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
 
     public string Icon => Command.Icon;
 
-    public string Tooltip { get; }
+    public string Tooltip => BuildTooltip(Command, _l);
 
     public bool IsLarge => Command.Size == CommandSize.Large;
 
     public bool IsEnabled => Command.IsEnabled;
+
+    /// <summary>Reavalia a condição de uso e a dica (depois de uma edição, abrir ou salvar).</summary>
+    public void Refresh()
+    {
+        RunCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsEnabled));
+        OnPropertyChanged(nameof(Tooltip));
+    }
 
     public bool IsPlanned => Command.Status == CommandStatus.Planned;
 
@@ -52,6 +62,8 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
             _ => l.Format("status.planned", c.AvailableIn),
         };
         var gesture = c.Gesture is null ? "" : $" ({c.Gesture})";
+        if (c.Status == CommandStatus.Ready && c.Detail?.Invoke() is { Length: > 0 } detail)
+            body = detail;
         return body.Length == 0 ? head + gesture : $"{head}{gesture}\n{body}";
     }
 }
@@ -134,6 +146,13 @@ public sealed partial class RibbonViewModel : ObservableObject
             oldValue.IsSelected = false;
         if (newValue is not null)
             newValue.IsSelected = true;
+    }
+
+    /// <summary>Reavalia todos os botões (condição de uso e dicas).</summary>
+    public void RefreshState()
+    {
+        foreach (var b in Tabs.SelectMany(t => t.Groups).SelectMany(g => g.Items).Concat(QuickAccess))
+            b.Refresh();
     }
 
     private void Rebuild(RibbonTab selected)

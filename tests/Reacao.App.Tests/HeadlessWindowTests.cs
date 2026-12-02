@@ -116,4 +116,80 @@ public class HeadlessWindowTests
         Assert.DoesNotContain("v0.4", Texts(w));
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void Example_opens_in_the_window_with_counts_and_file_tab_commands()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.Ribbon.Select(Commands.RibbonTab.File);
+        Dispatch();
+        var texts = Texts(w).ToList();
+        foreach (var t in new[] { "Exemplo — galpão 20 × 18 m", "Novo", "Abrir", "Salvar", "Salvar como", "Exemplo", "Desfazer", "28", "47", "G — permanente" })
+            Assert.Contains(t, texts);
+        Assert.Equal("Exemplo — galpão 20 × 18 m — Reação", w.Title);
+        Capture(w, "janela-exemplo-arquivo");
+
+        vm.Session.History.Execute(Reacao.Editor.Editing.ModelEdits.MoveNodes([1], 1, 0, 0));
+        Dispatch();
+        Assert.EndsWith(" • — Reação", w.Title);
+        vm.Ribbon.Select(Commands.RibbonTab.Model);
+        Capture(w, "janela-exemplo-modelo");
+        vm.Session.History.Undo();
+        w.Close();
+    }
+
+    private static int InkPixels(WriteableBitmap bmp, int x0, int y0, int x1, int y1)
+    {
+        var bg = Pixel(bmp, x0, y0);
+        var count = 0;
+        for (var y = y0; y < y1; y += 3)
+        for (var x = x0; x < x1; x += 3)
+        {
+            var p = Pixel(bmp, x, y);
+            var d = Math.Abs((int)(p & 0xFF) - (int)(bg & 0xFF)) + Math.Abs((int)((p >> 8) & 0xFF) - (int)((bg >> 8) & 0xFF))
+                    + Math.Abs((int)((p >> 16) & 0xFF) - (int)((bg >> 16) & 0xFF));
+            if (d > 60)
+                count++;
+        }
+
+        return count;
+    }
+
+    [AvaloniaFact]
+    public void Example_is_drawn_in_3D_with_profiles_and_the_view_cube()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        var empty = InkPixels(Capture(w, null), 400, 200, 1200, 800);
+        vm.Registry.Run("file.openExample");
+        vm.Ribbon.Select(Commands.RibbonTab.View);
+        var drawn = InkPixels(Capture(w, "vista-3d-exemplo"), 400, 200, 1200, 800);
+        Assert.True(drawn > empty + 2000, $"Pouco desenho: {drawn} contra {empty} com o modelo vazio.");
+
+        vm.Registry.Run("app.theme");
+        Capture(w, "vista-3d-exemplo-claro");
+        vm.Registry.Run("app.theme");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Split_puts_a_plan_beside_the_3D_view()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.Registry.Run("view.split");
+        vm.Ribbon.Select(Commands.RibbonTab.View);
+        Dispatch();
+        Assert.Equal(2, vm.Views.Count);
+        var viewports = w.GetVisualDescendants().OfType<Reacao.App.Views.Controls.ModelViewport>().Where(v => v.IsEffectivelyVisible).ToList();
+        Capture(w, "vistas-lado-a-lado");
+        Assert.Equal(2, viewports.Count);
+        Assert.True(viewports.All(v => v.Bounds.Width > 200), string.Join(", ", viewports.Select(v => v.Bounds.ToString())));
+
+        vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Elevation);
+        var elevation = vm.ActiveView!;
+        elevation.SelectedPlane = elevation.Planes[1];
+        Capture(w, "vista-elevacao");
+        w.Close();
+    }
 }

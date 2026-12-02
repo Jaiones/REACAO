@@ -191,6 +191,25 @@ Motivo da separação: o compilador passa a impedir que lógica dependa de tela,
 - **Estados dos comandos.** Além de "pronto" e "previsto" (decisão 7), há "em desenvolvimento": comandos da versão atual ainda sem ação, desabilitados e com a dica "Em desenvolvimento para a v0.2". O teste da decisão 7 vale para os dois.
 - **Tema do Dock.** As cores do Dock (`Dock*Brush`) são redefinidas nos dicionários de tema do Reação; os cantos arredondados dos painéis do mockup ficam para quando o Dock permitir sem reescrever os modelos.
 
+## Notas de implementação (item 2 do roteiro, 02/12/2026)
+
+- **Projeto `Reacao.Editor`** (sem Avalonia), como previsto em "Organização dos projetos".
+- **Documento.** O `ModelDocument` guarda as próprias entidades imutáveis do núcleo (nós, barras, apoios, cascas, sólidos, restrições e os registros de carga) em coleções persistentes, pelo número, em vez de repetir cada tipo no App. Regra do documento: referências entre entidades valem só pelo número; a `ModelBridge` religa tudo ao montar o `StructuralModel`. Para as classes do núcleo sem `with` (barra, apoio, casca, sólido) há cópias explícitas em `CoreCopy`.
+- **Casos de carga** têm uma chave interna estável; as combinações apontam para ela, porque os nomes podem repetir.
+- **Proteções da decisão 5:** (a) ida e volta com um modelo que usa todas as entidades e os 16 tipos de carga, comparando o JSON do `ModelFile`; (b) testes que listam as propriedades públicas das entidades copiadas e falham se o núcleo mudar (por exemplo, com a natureza dos casos de carga do formato 2).
+- **Histórico.** Guarda estados, não diferenças; transações juntam passos (arrastar); cada estado tem versão, e voltar ao estado salvo limpa o "modificado". Limite de 500 passos.
+- **Salvar** grava num arquivo temporário e troca no fim.
+- **Exemplo embutido:** galpão de 20 × 18 m (28 nós, 47 barras, 3 casos e 3 combinações) com perfis do catálogo, gerado pelo núcleo; um teste garante que ele continua no formato atual.
+
+## Notas de implementação (item 3 do roteiro, 02/12/2026)
+
+- **Cena fora da tela.** Câmera, cena, contornos dos perfis, quadro e cubo de vistas ficam em `Reacao.Editor/Scene`, sem Avalonia. O `Reacao.Editor` passou a referenciar o `Reacao.Catalogs` para achar o perfil pela designação. O quadro (`Frame`) é uma lista de primitivas em pixels (faces sombreadas, linhas, nós, apoios, rótulos), que serve à tela e servirá às figuras do memorial.
+- **Skia primeiro, OpenGL depois.** O controle `ModelViewport` pinta o quadro com as primitivas do Avalonia (Skia). O desenho é por pintor, com descarte das faces de costas, sem buffer de profundidade. Isso dispensou o Silk.NET por ora e mantém os testes em headless. O OpenGL da decisão 2 entra quando modelos grandes pedirem; a cena e a câmera não mudam.
+- **Câmera.** Z sempre para cima; giro em torno do alvo por azimute e elevação. A escala é a altura visível no plano do alvo, nas duas projeções, para trocar de ortográfica para perspectiva sem perder o enquadramento.
+- **Perfis reais.** O contorno sai das cotas do catálogo (sem raios), centrado no centroide e posto nos eixos locais da barra calculados pelo próprio núcleo (`Member.LocalAxes`). Um teste confere que todos os perfis dos catálogos têm contorno com área a menos de 15 % da calculada (25 % no trilho).
+- **Vistas.** Planta, elevação e corte são a mesma vista com direção fixa e uma faixa (`ViewRange`) ao longo de Z, Y ou X: o que está no plano escolhido é desenhado; o resto fica apagado e não responde ao mouse. Os planos vêm das coordenadas dos nós. A vista 3D gira; as outras só arrastam e aproximam.
+- **Várias vistas.** Cada vista é um documento do Dock; "Lado a lado" cria outro grupo de abas à direita (o `SplitToDock` do Dock 12 não criou a faixa de abas e deixou o grupo novo sem largura, então a divisão é montada à mão na fábrica).
+
 ## Fora desta ADR
 
 Unidades de exibição e conversão, formato do arquivo de estado de tela, ícones e empacotamento/atualização automática terão ADRs próprias (0021 em diante) quando chegarem.

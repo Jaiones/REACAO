@@ -57,10 +57,10 @@ public class RibbonViewModelTests
     public void In_development_commands_explain_why_they_are_disabled()
     {
         using var s = new Shell();
-        var open = s.Vm.Ribbon.Tabs[0].Groups.SelectMany(g => g.Items).Single(b => b.Id == "file.open");
-        Assert.False(open.IsEnabled);
-        Assert.Null(open.VersionTag);
-        Assert.Equal("Abrir (Ctrl+O)\nEm desenvolvimento para a v0.2.", open.Tooltip);
+        var node = s.Vm.Ribbon.Tabs[1].Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.node");
+        Assert.False(node.IsEnabled);
+        Assert.Null(node.VersionTag);
+        Assert.Equal("Nó\nEm desenvolvimento para a v0.2.", node.Tooltip);
     }
 
     [Fact]

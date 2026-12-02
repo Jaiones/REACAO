@@ -37,6 +37,7 @@ O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md). As
 src/Reacao.Core      Modelo estrutural e verificação do modelo
 src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de barras, modelo único 3D)
 src/Reacao.Catalogs  Seções paramétricas, perfis de catálogo e materiais
+src/Reacao.Editor    Documento editável, desfazer/refazer, ponte para o núcleo e cena das vistas (sem interface)
 src/Reacao.App       Interface desktop (Avalonia), em construção na v0.2
 tests/               Testes automáticos e benchmarks de livros
 docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limitações

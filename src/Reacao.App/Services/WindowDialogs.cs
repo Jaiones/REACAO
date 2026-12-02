@@ -1,0 +1,103 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Reacao.App.Localization;
+using Reacao.Core.IO;
+
+namespace Reacao.App.Services;
+
+/// <summary>Diálogos e seleção de arquivos da janela principal, com o visual do Reação.</summary>
+public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDialogs
+{
+    private static readonly FilePickerFileType ReacaoFiles = new("Reação") { Patterns = ["*" + ModelFile.Extension] };
+
+    public async Task<string?> PickOpenAsync()
+    {
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = l["cmd.file.open"],
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType(l["file.filter"]) { Patterns = ReacaoFiles.Patterns }],
+        });
+        return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
+    public async Task<string?> PickSaveAsync(string suggestedName)
+    {
+        var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = l["cmd.file.saveAs"],
+            SuggestedFileName = suggestedName + ModelFile.Extension,
+            DefaultExtension = ModelFile.Extension.TrimStart('.'),
+            FileTypeChoices = [new FilePickerFileType(l["file.filter"]) { Patterns = ReacaoFiles.Patterns }],
+            ShowOverwritePrompt = true,
+        });
+        var path = file?.TryGetLocalPath();
+        if (path is not null && !path.EndsWith(ModelFile.Extension, StringComparison.OrdinalIgnoreCase))
+            path += ModelFile.Extension;
+        return path;
+    }
+
+    public async Task<SaveChoice> AskSaveChangesAsync(string projectName)
+    {
+        var choice = SaveChoice.Cancel;
+        var dialog = Build(l["dialog.save.title"], l.Format("dialog.save.message", projectName),
+            (l["dialog.save.yes"], true, () => choice = SaveChoice.Save),
+            (l["dialog.save.no"], false, () => choice = SaveChoice.Discard),
+            (l["dialog.cancel"], false, () => choice = SaveChoice.Cancel));
+        await dialog.ShowDialog(owner);
+        return choice;
+    }
+
+    public async Task ShowErrorAsync(string title, string message)
+    {
+        var dialog = Build(title, message, (l["dialog.ok"], true, () => { }));
+        await dialog.ShowDialog(owner);
+    }
+
+    private static Window Build(string title, string message, params (string Text, bool Primary, Action OnClick)[] buttons)
+    {
+        var window = new Window
+        {
+            Title = title,
+            Width = 440,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        foreach (var (text, primary, onClick) in buttons)
+        {
+            var b = new Button { Content = text, MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Center };
+            if (primary)
+            {
+                b.Classes.Add("accent");
+                b.IsDefault = true;
+            }
+            if (text == buttons[^1].Text && buttons.Length > 1)
+                b.IsCancel = true;
+            b.Click += (_, _) =>
+            {
+                onClick();
+                window.Close();
+            };
+            row.Children.Add(b);
+        }
+
+        window.Content = new StackPanel
+        {
+            Margin = new Thickness(22, 20, 22, 18),
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) },
+                row,
+            },
+        };
+        return window;
+    }
+}
