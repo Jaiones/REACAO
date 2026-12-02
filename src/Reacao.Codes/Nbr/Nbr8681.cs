@@ -48,6 +48,12 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         /// <summary>Imperfeições globais nas combinações últimas: <c>elu</c> ou <c>nao</c>.</summary>
         public const string Imperfections = "imperfeicoes";
 
+        /// <summary>
+        /// Reduzir ψ2 (multiplicar por 0,7) nas combinações excepcionais em que a ação excepcional é o incêndio:
+        /// <c>nao</c> ou <c>sim</c> (Tabela 6, nota c). Só vale com <see cref="EffectivePsiExceptional"/> igual a <c>psi2</c>.
+        /// </summary>
+        public const string FirePsi2Reduction = "reducao-psi2-incendio";
+
         /// <summary>Número máximo de combinações geradas (inteiro).</summary>
         public const string Limit = "limite";
     }
@@ -69,6 +75,10 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         VariableClasses = data.GammaVariaveis
             .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela), !r.Agrupada)).ToList();
         PsiClasses = data.Psi.Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela))).ToList();
+        ExceptionalClasses = data.ClassesExcepcionais
+            .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela))).ToList();
+        FatigueFactors = data.Fadiga
+            .Select(r => new FatigueFactor(r.Chave, r.Descricao, r.Psi1Fad, r.Ciclos, r.Vaos.Count > 0, Ref(r.Item, r.Tabela))).ToList();
         Options = new List<CriteriaOption>
         {
             new(OptionKeys.Structure, "Material da estrutura, para o peso próprio", new[] { "metalica", "pre-moldada-ou-madeira", "moldada-no-local", "nao-informada" }, "nao-informada", CriteriaLevel.Basic),
@@ -81,6 +91,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             new(OptionKeys.EffectivePsiSpecial, "ψ0 efetivo nas combinações especiais ou de construção", new[] { "psi0", "psi2" }, "psi0", CriteriaLevel.Advanced),
             new(OptionKeys.EffectivePsiExceptional, "ψ0 efetivo nas combinações excepcionais", new[] { "psi2", "psi0" }, "psi2", CriteriaLevel.Advanced),
             new(OptionKeys.Imperfections, "Imperfeições globais nas combinações últimas", new[] { "elu", "nao" }, "elu", CriteriaLevel.Advanced),
+            new(OptionKeys.FirePsi2Reduction, "Reduzir ψ2 por 0,7 nas combinações excepcionais de incêndio", new[] { "nao", "sim" }, "nao", CriteriaLevel.Advanced),
             new(OptionKeys.Limit, "Número máximo de combinações geradas", Array.Empty<string>(), "2000", CriteriaLevel.Advanced),
         };
         OverridableCoefficients = BuildOverridable();
@@ -108,6 +119,50 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     public IReadOnlyList<ActionClass> VariableClasses { get; }
 
     public IReadOnlyList<ActionClass> PsiClasses { get; }
+
+    public IReadOnlyList<ActionClass> ExceptionalClasses { get; }
+
+    /// <summary>
+    /// Fatores de redução para a combinação frequente de fadiga ψ1,fad e número de ciclos N (5.1.4.5, Tabela 7). A
+    /// verificação de fadiga em si é das normas de cada material (5.1.8).
+    /// </summary>
+    public IReadOnlyList<FatigueFactor> FatigueFactors { get; }
+
+    /// <summary>
+    /// ψ1,fad de uma linha da Tabela 7. Para as vigas longitudinais de pontes rodoviárias, informe o vão: o valor é
+    /// interpolado linearmente entre 100 m e 300 m (nota da tabela) e fica constante fora dessa faixa.
+    /// </summary>
+    public double FatigueFactorFor(string key, double? span = null)
+    {
+        var row = _data.Fadiga.FirstOrDefault(r => r.Chave == key)
+            ?? throw new ArgumentException($"A linha \"{key}\" não existe na Tabela 7 da {Id}.", nameof(key));
+        if (row.Vaos.Count == 0)
+        {
+            return row.Psi1Fad;
+        }
+
+        if (span is not { } l || !(l > 0))
+        {
+            throw new ArgumentException("Informe o vão (m) para as vigas longitudinais de pontes rodoviárias.", nameof(span));
+        }
+
+        var points = row.Vaos.Select(v => (Span: v[0], Value: v[1])).OrderBy(v => v.Span).ToList();
+        if (l <= points[0].Span)
+        {
+            return points[0].Value;
+        }
+
+        for (var i = 1; i < points.Count; i++)
+        {
+            if (l <= points[i].Span)
+            {
+                var (a, b) = (points[i - 1], points[i]);
+                return a.Value + (b.Value - a.Value) * (l - a.Span) / (b.Span - a.Span);
+            }
+        }
+
+        return points[^1].Value;
+    }
 
     public IReadOnlyList<CriteriaOption> Options { get; }
 
@@ -157,6 +212,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                         coefficients.AddRange(Enumerable.Range(0, 3).Select(i => resolver.Psi(source, i)));
                         break;
                     case LoadNature.Exceptional or LoadNature.Seismic:
+                        gammaClass = source.GammaClass ?? "geral";
                         coefficients.Add(resolver.GammaExceptional());
                         break;
                 }
@@ -226,6 +282,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         }
 
         list.Add(new("gamma:excepcional", _data.Regras.GammaExcepcional.Valor, Ref(_data.Regras.GammaExcepcional.Item)));
+        list.Add(new("fator:incendio-psi2", _data.Regras.IncendioPsi2.Valor, Ref(_data.Regras.IncendioPsi2.Item, _data.Regras.IncendioPsi2.Tabela)));
         return list;
     }
 
@@ -377,6 +434,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                             VariableRow(c);
                             PsiRow(c, note: true);
                             break;
+                        case LoadNature.Exceptional or LoadNature.Seismic when c.GammaClass is { } key
+                            && !_code._data.ClassesExcepcionais.Any(r => r.Chave == key):
+                            throw Unknown(c, key, "ação excepcional");
                     }
                 }
                 catch (CriteriaException e)
@@ -485,6 +545,8 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
         public Coefficient GammaExceptional() => Make("γf", "gamma:excepcional");
 
+        public Coefficient FireFactor() => Make("fator de incêndio sobre ψ2", "fator:incendio-psi2");
+
         private Coefficient Make(string symbol, string key)
         {
             var norm = _norm[key];
@@ -561,6 +623,8 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             var rules = _code._data.Regras;
             var psiSpecial = _resolver.Option(OptionKeys.EffectivePsiSpecial) == "psi2" ? 2 : 0;
             var psiExceptional = _resolver.Option(OptionKeys.EffectivePsiExceptional) == "psi2" ? 2 : 0;
+            var fireReduction = _resolver.Option(OptionKeys.FirePsi2Reduction) == "sim";
+            static bool IsFire(ActionUnit u) => u.Alternatives.All(a => a.All(x => x.GammaClass == "incendio"));
 
             TermSpec Permanent(LoadCase c, string column, bool fav)
             {
@@ -644,8 +708,15 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                         "Combinações excepcionais: a ação excepcional foi tomada como de duração muito curta, e as variáveis que a acompanham entram com ψ2.", rule));
                 }
 
+                if (fireReduction && psiExceptional != 2 && exceptional.Any(IsFire))
+                {
+                    _resolver.Issues.Add(new(CriteriaIssueKind.Note, "REDUCAO_INCENDIO_SEM_EFEITO",
+                        "A redução de ψ2 em incêndio não foi aplicada: as variáveis das combinações excepcionais estão com ψ0.", rule));
+                }
+
                 foreach (var main in exceptional)
                 {
+                    var fire = fireReduction && psiExceptional == 2 && IsFire(main);
                     foreach (var fav in favorable)
                     {
                         foreach (var mask in masks)
@@ -659,7 +730,14 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
                                 if (!ReferenceEquals(u, main))
                                 {
-                                    return Accompanying(c, "excepcional", psiExceptional);
+                                    var spec = Accompanying(c, "excepcional", psiExceptional);
+                                    if (!fire)
+                                    {
+                                        return spec;
+                                    }
+
+                                    var f = _resolver.FireFactor();
+                                    return new(spec.Factor * f.Value, spec.Coefficients.Append(f).ToList(), spec.Role);
                                 }
 
                                 var g = _resolver.GammaExceptional();
@@ -859,6 +937,27 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         public List<GammaPermanentRow> GammaPermanentes { get; set; } = new();
         public List<GammaVariableRow> GammaVariaveis { get; set; } = new();
         public List<PsiRow> Psi { get; set; } = new();
+        public List<ExceptionalRow> ClassesExcepcionais { get; set; } = new();
+        public List<FatigueRow> Fadiga { get; set; } = new();
+    }
+
+    internal sealed class ExceptionalRow
+    {
+        public string Chave { get; set; } = string.Empty;
+        public string Descricao { get; set; } = string.Empty;
+        public string Item { get; set; } = string.Empty;
+        public string? Tabela { get; set; }
+    }
+
+    internal sealed class FatigueRow
+    {
+        public string Chave { get; set; } = string.Empty;
+        public string Descricao { get; set; } = string.Empty;
+        public double Psi1Fad { get; set; }
+        public long? Ciclos { get; set; }
+        public List<double[]> Vaos { get; set; } = new();
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
     }
 
     internal sealed class RulesData
@@ -870,11 +969,13 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         public RuleData ElsFrequente { get; set; } = new();
         public RuleData ElsRara { get; set; } = new();
         public RuleData GammaExcepcional { get; set; } = new();
+        public RuleData IncendioPsi2 { get; set; } = new();
     }
 
     internal sealed class RuleData
     {
         public string Item { get; set; } = string.Empty;
+        public string? Tabela { get; set; }
         public double Valor { get; set; }
     }
 

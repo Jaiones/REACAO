@@ -20,5 +20,11 @@
 ## Limites
 
 - Casos de análise não linear continuam valendo a regra da ADR 0010: resolver a combinação como caso único (`LoadCase.FromCombination`).
-- Redução de ψ2 em incêndio, fatores de fadiga (Tabela 7) e fatores 1,0 de silos e reservatórios não estão tratados.
-- A condição de perda de equilíbrio como corpo rígido (5.1.7) não gera combinações próprias.
+- A verificação de fadiga é das normas de cada material (5.1.8). Os fatores ψ1,fad e o número de ciclos da Tabela 7 ficam disponíveis como dados (`Nbr8681.FatigueFactors`, `FatigueFactorFor`), sem família de combinações própria.
+- A perda de equilíbrio como corpo rígido (5.1.7) não gera combinações próprias. As combinações com permanentes favoráveis e os subconjuntos sem a variável estabilizante cobrem o caso em que todas as permanentes estabilizam. Separar permanentes estabilizantes de não estabilizantes e usar γqs = 1,0 para a variável estabilizante obrigatória fica com o usuário.
+
+## Acréscimos (dezembro de 2026)
+
+12. **Incêndio** (Tabela 6, nota c): o caso excepcional recebe a classe `incendio` em `LoadCase.GammaClass` (`IActionRules.ExceptionalClasses`). Com a opção `reducao-psi2-incendio = sim` e ψ2 nas excepcionais, as variáveis que acompanham o fogo entram com 0,7·ψ2. O fator vai como coeficiente próprio da parcela, com a origem. O padrão é `nao`, porque a norma permite a redução mas não a impõe.
+13. **Silos e reservatórios** (Tabela 6, nota d): classe de ψ `silo-reservatorio`, com ψ0 = ψ1 = ψ2 = 1,0.
+

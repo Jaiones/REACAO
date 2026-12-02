@@ -130,6 +130,15 @@ public sealed record CombinationSet(IReadOnlyList<GeneratedCombination> Combinat
 /// <param name="Selectable">Falso para as classes que a norma aplica sozinha pelas opções (ações agrupadas).</param>
 public sealed record ActionClass(string Key, string Description, NormReference Source, bool Selectable = true);
 
+/// <summary>Fator de redução para a combinação frequente de fadiga (NBR 8681:2025, 5.1.4.5, Tabela 7).</summary>
+/// <param name="Key">Chave da linha.</param>
+/// <param name="Description">Descrição curta (redação própria).</param>
+/// <param name="Psi1Fat">ψ1,fad; nas linhas que dependem do vão, o valor para vão até 100 m.</param>
+/// <param name="Cycles">Número de repetições N; nulo quando a tabela não indica.</param>
+/// <param name="DependsOnSpan">Verdadeiro quando o valor é interpolado pelo vão.</param>
+/// <param name="Source">Origem na norma.</param>
+public sealed record FatigueFactor(string Key, string Description, double Psi1Fat, long? Cycles, bool DependsOnSpan, NormReference Source);
+
 /// <summary>Opção de critérios que a norma aceita, para a interface montar o painel de cada nível.</summary>
 /// <param name="Key">Chave em <see cref="ProjectCriteria.Options"/>.</param>
 /// <param name="Description">O que a opção decide.</param>
@@ -160,6 +169,12 @@ public interface IActionRules
 
     /// <summary>Classes de fatores de combinação e de redução (ψ) para ações variáveis.</summary>
     IReadOnlyList<ActionClass> PsiClasses { get; }
+
+    /// <summary>
+    /// Classes de ações excepcionais (por exemplo, incêndio), gravadas em <see cref="LoadCase.GammaClass"/> dos casos
+    /// de natureza excepcional ou sismo. Nulo no caso = classe geral.
+    /// </summary>
+    IReadOnlyList<ActionClass> ExceptionalClasses { get; }
 
     /// <summary>Opções de critérios aceitas, com o nível do perfil que libera cada uma.</summary>
     IReadOnlyList<CriteriaOption> Options { get; }

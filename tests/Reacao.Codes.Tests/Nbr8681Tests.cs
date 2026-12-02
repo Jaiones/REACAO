@@ -325,6 +325,85 @@ public class Nbr8681Tests
     }
 
     /// <summary>
+    /// Incêndio (NBR 8681:2025, 5.1.3.3 e Tabela 6, nota c): com a redução ligada, ψ2 das variáveis que acompanham o
+    /// fogo é multiplicado por 0,7. À mão, estrutura moldada no local (γg 1,15 na coluna excepcional) e uso sem
+    /// predominância (ψ2 0,3): 1,15·G + 1,0·Fogo + 1,0 × 0,3 × 0,7 = 0,21·Q. Sem a redução, ou com outra ação
+    /// excepcional, fica 0,3·Q.
+    /// </summary>
+    [Fact]
+    public void FireReducesPsi2()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-excepcional";
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "nao";
+        var g = Case(model, "G", LoadNature.Permanent, "pp-moldada-no-local");
+        var q = Case(model, "Q", LoadNature.Variable, psi: "uso-sem-predominancia");
+        var fire = Case(model, "Incêndio", LoadNature.Exceptional, "incendio");
+        var crash = Case(model, "Choque", LoadNature.Exceptional);
+        var all = new[] { g, q, fire, crash };
+
+        var plain = Code.Generate(model, criteria);
+        Assert.False(plain.HasErrors);
+        Assert.True(Has(plain.Combinations, CombinationKind.UltimateExceptional, all, 1.15, 0.3, 1.0, 0));
+
+        criteria.Options[Nbr8681.OptionKeys.FirePsi2Reduction] = "sim";
+        var reduced = Code.Generate(model, criteria);
+        Assert.True(Has(reduced.Combinations, CombinationKind.UltimateExceptional, all, 1.15, 0.21, 1.0, 0));
+        Assert.True(Has(reduced.Combinations, CombinationKind.UltimateExceptional, all, 1.15, 0.3, 0, 1.0));
+        var term = reduced.Combinations.Single(c => Math.Abs(Factors(c, q)[0] - 0.21) < 1e-12)
+            .Terms.Single(t => ReferenceEquals(t.Case, q));
+        Assert.Equal(new[] { "γq", "ψ2", "fator de incêndio sobre ψ2" }, term.Coefficients.Select(k => k.Symbol));
+        Assert.Equal("Tabela 6", term.Coefficients[2].Source!.Table);
+
+        // Com ψ0 nas excepcionais, a redução não se aplica e a geração avisa.
+        criteria.Options[Nbr8681.OptionKeys.EffectivePsiExceptional] = "psi0";
+        var withPsi0 = Code.Generate(model, criteria);
+        Assert.True(Has(withPsi0.Combinations, CombinationKind.UltimateExceptional, all, 1.15, 0.5, 1.0, 0));
+        Assert.Contains(withPsi0.Issues, i => i.Id == "REDUCAO_INCENDIO_SEM_EFEITO");
+
+        fire.GammaClass = "meteoro";
+        Assert.Contains(Code.Generate(model, criteria).Issues, i => i.Id == "CLASSE_DESCONHECIDA");
+        Assert.Equal(new[] { "geral", "incendio" }, Code.ExceptionalClasses.Select(c => c.Key));
+    }
+
+    /// <summary>
+    /// Silos e reservatórios (Tabela 6, nota d): ψ0 = ψ1 = ψ2 = 1,0. À mão, com vento principal:
+    /// 1,35·G + 1,4·W + 1,5 × 1,0·Água; quase permanente G + 1,0·Água.
+    /// </summary>
+    [Fact]
+    public void SilosAndReservoirsUseUnitFactors()
+    {
+        var (model, criteria) = Start();
+        var g = Case(model, "G", LoadNature.Permanent, "pp-moldada-no-local");
+        var water = Case(model, "Água", LoadNature.Variable, psi: "silo-reservatorio");
+        var w = Case(model, "W", LoadNature.Wind);
+        var set = Code.Generate(model, criteria).Combinations;
+        Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, water, w }, 1.35, 1.5, 1.4));
+        Assert.True(Has(set, CombinationKind.ServiceQuasiPermanent, new[] { g, water, w }, 1, 1, 0));
+    }
+
+    /// <summary>
+    /// Fadiga (5.1.4.5, Tabela 7). Vigas longitudinais de ponte rodoviária, interpoladas pelo vão (nota a): 150 m →
+    /// 0,5 + (0,4 − 0,5) × 50/100 = 0,45; 250 m → 0,35; até 100 m, 0,5; a partir de 300 m, 0,3.
+    /// </summary>
+    [Fact]
+    public void FatigueFactors()
+    {
+        Assert.Equal(10, Code.FatigueFactors.Count);
+        Assert.All(Code.FatigueFactors, f => Assert.Equal("Tabela 7", f.Source.Table));
+        Assert.Equal(0.8, Code.FatigueFactorFor("rodoviaria-laje"));
+        Assert.Equal(2_000_000, Code.FatigueFactors.Single(f => f.Key == "rodoviaria-laje").Cycles);
+        Assert.Equal(0.45, Code.FatigueFactorFor("rodoviaria-longarinas", 150), 12);
+        Assert.Equal(0.35, Code.FatigueFactorFor("rodoviaria-longarinas", 250), 12);
+        Assert.Equal(0.5, Code.FatigueFactorFor("rodoviaria-longarinas", 60), 12);
+        Assert.Equal(0.3, Code.FatigueFactorFor("rodoviaria-longarinas", 400), 12);
+        Assert.Throws<ArgumentException>(() => Code.FatigueFactorFor("rodoviaria-longarinas"));
+        var light = Code.FatigueFactors.Single(f => f.Key == "ponte-rolante-leve");
+        Assert.Equal((0.0, 20_000L), (light.Psi1Fat, light.Cycles!.Value));
+        Assert.Null(Code.FatigueFactors.Single(f => f.Key == "passarela").Cycles);
+    }
+
+    /// <summary>
     /// Os dados da NBR 8681:2025 foram conferidos contra o texto da norma (ver o campo "fonte" do arquivo de dados):
     /// a situação é "conferida" e a geração não leva o aviso de dados a conferir.
     /// </summary>
