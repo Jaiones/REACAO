@@ -27,7 +27,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 ## v0.2 — andamento
 
-Duas frentes em paralelo, uma conversa cada (ADR 0015). Sem dimensionamento nesta fase.
+Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees depois do esqueleto da interface (ADR 0017). Sem dimensionamento nesta fase.
 
 ### Interface (`Reacao.App`, Avalonia)
 
@@ -53,6 +53,19 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015). Sem dimensionamento nest
 - [ ] Importar cargas de tabela (CSV)
 - [ ] Formato `.reacao` versão 2 (natureza, combinações geradas e critérios), com migração da versão 1
 - [ ] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente
+
+### Ponte OpenSees (`Reacao.OpenSees`) — abre depois do esqueleto da interface
+
+Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O OpenSees é externo: o usuário instala, o Reação gera o script, roda e compara.
+
+- [ ] Projeto `Reacao.OpenSees`: localizar Python e OpenSeesPy, versão instalada, instalar e atualizar com os termos de uso à vista
+- [ ] Exportador do modelo para script do OpenSees, com tabela de correspondência pública e recusa do que não tem equivalente
+- [ ] Executor em processo separado e leitor dos resultados nas convenções do Reação
+- [ ] Comparador: deslocamentos, reações, esforços, períodos, modos e flambagem, com tolerância e destaque dos desvios
+- [ ] Catálogo das diferenças de formulação conhecidas, com explicação e referência
+- [ ] Versão dos dois motores registrada em todo resultado; seção "Verificação cruzada" nos dados do memorial
+- [ ] Job semanal do CI com o OpenSeesPy mais recente (pórticos SMF e Gu e Huang)
+- [ ] Seletor de motor e tela de comparação na interface
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
