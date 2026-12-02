@@ -10,11 +10,17 @@ namespace Reacao.Core.IO;
 /// seções, barras, apoios, cascas, diafragmas e casos de carga. Não guarda resultados (são recalculados) nem
 /// unidades (o núcleo trabalha com unidades consistentes; a interface grava as suas preferências à parte).
 /// O campo <c>format</c> é a versão do formato: um arquivo de versão mais nova que a do programa é recusado.
+/// <para>
+/// Versão 2 (ADR 0040): natureza, ocorrência e classes de cada caso de carga, casos de imperfeição, grupos de
+/// cargas, tipo e descrição das combinações e critérios de projeto. Arquivos da versão 1 são lidos e migrados na
+/// memória; a gravação é sempre na versão atual. Use <see cref="FromJson(string, out FileMigration?)"/> para saber
+/// o que a migração fez.
+/// </para>
 /// </summary>
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -30,6 +36,9 @@ public static class ModelFile
     public static void Save(StructuralModel model, string path) => File.WriteAllText(path, ToJson(model));
 
     public static StructuralModel Load(string path) => FromJson(File.ReadAllText(path));
+
+    /// <summary>Lê o arquivo e informa a migração feita, se o arquivo era de versão anterior.</summary>
+    public static StructuralModel Load(string path, out FileMigration? migration) => FromJson(File.ReadAllText(path), out migration);
 
     /// <summary>Modelo em texto JSON.</summary>
     public static string ToJson(StructuralModel model)
@@ -107,12 +116,32 @@ public static class ModelFile
                 .Select(d => new EqualDto(d.Name, d.Nodes.Select(n => n.Id).ToArray(), d.Dofs.ToArray())).ToList(),
             Combinations = model.Combinations.Select(c => new CombinationDto(
                 c.Name,
-                c.Terms.Select(t => new TermDto(IndexOfCase(model, t.Case, c.Name), t.Factor)).ToArray())).ToList(),
+                c.Terms.Select(t => new TermDto(IndexOfCase(model, t.Case, c.Name), t.Factor)).ToArray(),
+                c.Kind,
+                c.Description)).ToList(),
+            LoadGroups = model.LoadGroups.Select(g => new GroupDto(
+                g.Name, g.Relation, g.Cases.Select(c => IndexOfCase(model, c, g.Name)).ToArray())).ToList(),
+            Criteria = model.Criteria is { } criteria
+                ? new CriteriaDto
+                {
+                    Code = criteria.Code,
+                    Level = criteria.Level,
+                    Options = new SortedDictionary<string, string>(criteria.Options, StringComparer.Ordinal),
+                    Overrides = criteria.Overrides.ToList(),
+                }
+                : null,
             LoadCases = model.LoadCases.Select(lc => new LoadCaseDto
             {
                 Name = lc.Name,
                 IncludeSelfWeight = lc.IncludeSelfWeight,
                 SelfWeightFactor = lc.SelfWeightFactor,
+                Nature = lc.Nature,
+                Occurrence = lc.Occurrence,
+                GammaClass = lc.GammaClass,
+                PsiClass = lc.PsiClass,
+                Imperfection = lc.Imperfection is { } imp
+                    ? new ImperfectionDto(IndexOfCase(model, imp.Source, lc.Name), imp.Direction, imp.Angle)
+                    : null,
                 NodalLoads = lc.NodalLoads.Select(l => new NodalDto(l.Node.Id, new[] { l.Fx, l.Fy, l.Fz, l.Mx, l.My, l.Mz })).ToList(),
                 UniformLoads = lc.UniformLoads.Select(l => new UniformDto(l.Member.Id, l.Direction, l.Value, l.Projected)).ToList(),
                 DistributedLoads = lc.DistributedLoads
@@ -142,8 +171,15 @@ public static class ModelFile
     }
 
     /// <summary>Modelo a partir do texto JSON de um arquivo <c>.reacao</c>.</summary>
-    public static StructuralModel FromJson(string json)
+    public static StructuralModel FromJson(string json) => FromJson(json, out _);
+
+    /// <summary>
+    /// Modelo a partir do texto JSON de um arquivo <c>.reacao</c>. Quando o arquivo é de versão anterior,
+    /// <paramref name="migration"/> descreve o que foi convertido; quando já é da versão atual, fica nulo.
+    /// </summary>
+    public static StructuralModel FromJson(string json, out FileMigration? migration)
     {
+        migration = null;
         FileDto? file;
         try
         {
@@ -244,7 +280,14 @@ public static class ModelFile
 
             foreach (var c in file.LoadCases)
             {
-                var lc = new LoadCase(c.Name, c.IncludeSelfWeight) { SelfWeightFactor = c.SelfWeightFactor };
+                var lc = new LoadCase(c.Name, c.IncludeSelfWeight)
+                {
+                    SelfWeightFactor = c.SelfWeightFactor,
+                    Nature = c.Nature,
+                    Occurrence = c.Occurrence,
+                    GammaClass = c.GammaClass,
+                    PsiClass = c.PsiClass,
+                };
                 foreach (var l in c.NodalLoads)
                 {
                     lc.Add(new NodalLoad(model.GetNode(l.Node), l.Values[0], l.Values[1], l.Values[2], l.Values[3], l.Values[4], l.Values[5]));
@@ -344,9 +387,52 @@ public static class ModelFile
                 model.AddEqualConstraint(d.Name, d.Dofs, d.Nodes.Select(model.GetNode).ToArray());
             }
 
+            for (var i = 0; i < file.LoadCases.Count; i++)
+            {
+                if (file.LoadCases[i].Imperfection is { } imp)
+                {
+                    if (imp.Source == i)
+                    {
+                        throw new ArgumentException($"O caso de imperfeição \"{file.LoadCases[i].Name}\" aponta para ele mesmo.");
+                    }
+
+                    model.LoadCases[i].Imperfection = new ImperfectionLink(model.LoadCases[imp.Source], imp.Direction, imp.Angle);
+                }
+            }
+
             foreach (var c in file.Combinations)
             {
-                model.AddCombination(c.Name, c.Terms.Select(t => (model.LoadCases[t.Case], t.Factor)).ToArray());
+                model.AddCombination(new LoadCombination(c.Name, c.Terms.Select(t => (model.LoadCases[t.Case], t.Factor)).ToList())
+                {
+                    Kind = c.Kind,
+                    Description = c.Description,
+                });
+            }
+
+            foreach (var g in file.LoadGroups)
+            {
+                model.AddLoadGroup(g.Name, g.Relation, g.Cases.Select(i => model.LoadCases[i]).ToArray());
+            }
+
+            if (file.Criteria is { } criteria)
+            {
+                var target = new ProjectCriteria { Code = criteria.Code, Level = criteria.Level };
+                foreach (var (key, value) in criteria.Options)
+                {
+                    target.Options[key] = value;
+                }
+
+                foreach (var o in criteria.Overrides)
+                {
+                    target.Overrides.Add(o);
+                }
+
+                model.Criteria = target;
+            }
+
+            if (file.Format < FormatVersion)
+            {
+                migration = Migrate(model, file.Format);
             }
 
             return model;
@@ -355,6 +441,41 @@ public static class ModelFile
         {
             throw new InvalidDataException($"O arquivo de modelo está inconsistente: {e.Message}", e);
         }
+    }
+
+    /// <summary>
+    /// Migração de um arquivo antigo para o formato atual, feita no modelo já lido. Da versão 1 para a 2: os casos
+    /// não tinham natureza; os que geram peso próprio passam a permanentes (não há outra leitura possível) e os
+    /// demais ficam sem natureza, para o usuário classificar. Combinações da versão 1 são todas do usuário. A
+    /// análise não muda: natureza e critérios só servem à geração de combinações.
+    /// </summary>
+    private static FileMigration Migrate(StructuralModel model, int from)
+    {
+        var notes = new List<string>();
+        if (from < 2)
+        {
+            foreach (var lc in model.LoadCases)
+            {
+                if (lc.IncludeSelfWeight)
+                {
+                    lc.Nature = LoadNature.Permanent;
+                    notes.Add($"Caso \"{lc.Name}\": inclui peso próprio; classificado como ação permanente.");
+                }
+                else
+                {
+                    notes.Add($"Caso \"{lc.Name}\": sem natureza; classifique-o para que entre nas combinações geradas.");
+                }
+            }
+
+            if (model.Combinations.Count > 0)
+            {
+                notes.Add($"{model.Combinations.Count} combinação(ões) mantida(s) como combinações do usuário, com os coeficientes originais.");
+            }
+
+            notes.Add("Sem critérios de projeto: escolha a norma de ações para gerar as combinações.");
+        }
+
+        return new FileMigration(from, FormatVersion, notes);
     }
 
     private sealed class FileDto
@@ -374,6 +495,20 @@ public static class ModelFile
         public List<EqualDto> EqualConstraints { get; set; } = new();
         public List<CombinationDto> Combinations { get; set; } = new();
         public List<LoadCaseDto> LoadCases { get; set; } = new();
+        public List<GroupDto> LoadGroups { get; set; } = new();
+        public CriteriaDto? Criteria { get; set; }
+    }
+
+    private sealed record GroupDto(string Name, LoadGroupRelation Relation, int[] Cases);
+
+    private sealed record ImperfectionDto(int Source, LoadDirection Direction, double Angle);
+
+    private sealed class CriteriaDto
+    {
+        public string Code { get; set; } = string.Empty;
+        public CriteriaLevel Level { get; set; }
+        public SortedDictionary<string, string> Options { get; set; } = new(StringComparer.Ordinal);
+        public List<CoefficientOverride> Overrides { get; set; } = new();
     }
 
     private sealed record NodeDto(int Id, double X, double Y, double Z);
@@ -434,7 +569,7 @@ public static class ModelFile
 
     private sealed record TermDto(int Case, double Factor);
 
-    private sealed record CombinationDto(string Name, TermDto[] Terms);
+    private sealed record CombinationDto(string Name, TermDto[] Terms, CombinationKind Kind = CombinationKind.User, string? Description = null);
 
     private static int IndexOfCase(StructuralModel model, LoadCase loadCase, string combination)
     {
@@ -455,6 +590,11 @@ public static class ModelFile
         public string Name { get; set; } = string.Empty;
         public bool IncludeSelfWeight { get; set; }
         public double SelfWeightFactor { get; set; } = 1.0;
+        public LoadNature Nature { get; set; }
+        public LoadOccurrence Occurrence { get; set; }
+        public string? GammaClass { get; set; }
+        public string? PsiClass { get; set; }
+        public ImperfectionDto? Imperfection { get; set; }
         public List<NodalDto> NodalLoads { get; set; } = new();
         public List<UniformDto> UniformLoads { get; set; } = new();
         public List<DistributedDto> DistributedLoads { get; set; } = new();
@@ -494,3 +634,9 @@ public static class ModelFile
 
     private sealed record ShellEdgeDto(int Shell, int Edge, double[] Force, double[]? ForceAtEnd);
 }
+
+/// <summary>Resultado da migração de um arquivo <c>.reacao</c> de versão anterior.</summary>
+/// <param name="FromVersion">Versão do arquivo lido.</param>
+/// <param name="ToVersion">Versão para a qual o modelo foi convertido.</param>
+/// <param name="Notes">O que foi convertido e o que o usuário precisa completar, em frases prontas para a tela.</param>
+public sealed record FileMigration(int FromVersion, int ToVersion, IReadOnlyList<string> Notes);

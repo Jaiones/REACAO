@@ -1,0 +1,45 @@
+{
+  "id": "NBR8681:2025",
+  "norma": "ABNT NBR 8681",
+  "edicao": "2025",
+  "titulo": "Ações e segurança nas estruturas",
+  "conferencia": "conferida",
+  "fonte": "Tabelas 1 a 6 e expressões de 5.1.3 e 5.1.5 lançadas e conferidas contra o texto da ABNT NBR 8681:2025 em 2026-12-02. Não cadastrados: Tabela 7 (fadiga), a redução de ψ2 em incêndio e os fatores iguais a 1,0 de silos e reservatórios (notas da Tabela 6). Descrições são redação própria.",
+  "regras": {
+    "eluNormal": { "item": "5.1.3.1" },
+    "eluEspecial": { "item": "5.1.3.2" },
+    "eluExcepcional": { "item": "5.1.3.3" },
+    "elsQuasePermanente": { "item": "5.1.5.2" },
+    "elsFrequente": { "item": "5.1.5.3" },
+    "elsRara": { "item": "5.1.5.4" },
+    "gammaExcepcional": { "item": "5.1.4.3", "valor": 1.0 }
+  },
+  "gammaPermanentes": [
+    { "chave": "pp-metalica", "descricao": "Peso próprio de estrutura de aço e equipamentos", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.25, 1.0], "especial": [1.15, 1.0], "excepcional": [1.10, 1.0] },
+    { "chave": "pp-pre-moldada-ou-madeira", "descricao": "Peso próprio de estrutura pré-moldada ou de madeira e elementos construtivos industrializados", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.30, 1.0], "especial": [1.20, 1.0], "excepcional": [1.15, 1.0] },
+    { "chave": "pp-moldada-no-local", "descricao": "Peso próprio de estrutura moldada no local", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.35, 1.0], "especial": [1.25, 1.0], "excepcional": [1.15, 1.0] },
+    { "chave": "industrializados-com-adicoes", "descricao": "Elementos construtivos industrializados com adições no local", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.40, 1.0], "especial": [1.30, 1.0], "excepcional": [1.20, 1.0] },
+    { "chave": "construtivos-gerais", "descricao": "Elementos construtivos em geral (alvenarias, revestimentos, contrapisos)", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.50, 1.0], "especial": [1.40, 1.0], "excepcional": [1.30, 1.0] },
+    { "chave": "agrupada", "descricao": "Ações permanentes diretas agrupadas", "agrupada": true, "item": "5.1.4.1", "tabela": "Tabela 2", "normal": [1.35, 1.0], "especial": [1.25, 1.0], "excepcional": [1.15, 1.0] },
+    { "chave": "protensao", "descricao": "Protensão", "indireta": true, "item": "5.1.4.1", "tabela": "Tabela 3", "normal": [1.20, 0.90], "especial": [1.20, 0.90], "excepcional": [1.20, 0.90] },
+    { "chave": "recalque-retracao", "descricao": "Efeitos de recalques de apoio e de retração dos materiais", "indireta": true, "item": "5.1.4.1", "tabela": "Tabela 3", "normal": [1.20, 0.0], "especial": [1.20, 0.0], "excepcional": [0.0, 0.0] }
+  ],
+  "gammaVariaveis": [
+    { "chave": "truncada", "descricao": "Ações truncadas (valor limitado por dispositivo físico)", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.2, "especial": 1.1, "excepcional": 1.0 },
+    { "chave": "temperatura", "descricao": "Efeitos de temperatura por variação térmica da atmosfera", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.2, "especial": 1.0, "excepcional": 1.0 },
+    { "chave": "vento", "descricao": "Ação do vento", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.4, "especial": 1.2, "excepcional": 1.0 },
+    { "chave": "geral", "descricao": "Demais ações variáveis e efeitos de temperatura gerados por equipamentos", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.5, "especial": 1.3, "excepcional": 1.0 },
+    { "chave": "conjunta", "descricao": "Ações variáveis consideradas conjuntamente", "agrupada": true, "item": "5.1.4.2", "tabela": "Tabela 5", "normal": 1.5, "especial": 1.3, "excepcional": 1.0 }
+  ],
+  "psi": [
+    { "chave": "uso-sem-predominancia", "descricao": "Edifícios: locais sem predominância de pesos e equipamentos fixos por longos períodos nem de elevadas concentrações de pessoas (residenciais, de acesso restrito)", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.5, "psi1": 0.4, "psi2": 0.3 },
+    { "chave": "uso-com-predominancia", "descricao": "Edifícios: locais com predominância de pesos de equipamentos fixos por longos períodos ou de elevadas concentrações de pessoas (comerciais, de escritórios, de acesso público)", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.7, "psi1": 0.6, "psi2": 0.4 },
+    { "chave": "uso-deposito", "descricao": "Edifícios: bibliotecas, arquivos, depósitos, oficinas, garagens e coberturas", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.8, "psi1": 0.7, "psi2": 0.6 },
+    { "chave": "vento", "descricao": "Pressão dinâmica do vento nas estruturas em geral", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.3, "psi2": 0.0 },
+    { "chave": "temperatura", "descricao": "Variações uniformes de temperatura em relação à média anual local", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.5, "psi2": 0.3 },
+    { "chave": "passarela", "descricao": "Cargas móveis: passarelas de pedestres", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.4, "psi2": 0.3 },
+    { "chave": "ponte-rodoviaria", "descricao": "Cargas móveis: pontes rodoviárias", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.7, "psi1": 0.5, "psi2": 0.3 },
+    { "chave": "ponte-ferroviaria", "descricao": "Cargas móveis: pontes ferroviárias", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 1.0, "psi2": 0.6 },
+    { "chave": "viga-de-rolamento", "descricao": "Cargas móveis: vigas de rolamento de pontes rolantes", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 0.8, "psi2": 0.5 }
+  ]
+}

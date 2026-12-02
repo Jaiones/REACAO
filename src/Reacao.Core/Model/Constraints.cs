@@ -21,4 +21,14 @@ public sealed record EqualConstraint(string Name, IReadOnlyList<Node> Nodes, IRe
 public sealed record RigidBodyConstraint(string Name, IReadOnlyList<Node> Nodes);
 
 /// <summary>Combinação linear de casos de carga: soma dos casos, cada um com o seu coeficiente.</summary>
-public sealed record LoadCombination(string Name, IReadOnlyList<(LoadCase Case, double Factor)> Terms);
+public sealed record LoadCombination(string Name, IReadOnlyList<(LoadCase Case, double Factor)> Terms)
+{
+    /// <summary>Tipo da combinação. <see cref="CombinationKind.User"/> = escrita pelo usuário; os demais são gerados por norma.</summary>
+    public CombinationKind Kind { get; init; } = CombinationKind.User;
+
+    /// <summary>Expressão da combinação em texto (por exemplo <c>1,25·PP + 1,5·SC</c>), para listas e memorial.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>Verdadeiro quando a combinação foi gerada por uma norma (pode ser refeita ao mudar os critérios).</summary>
+    public bool IsGenerated => Kind != CombinationKind.User;
+}

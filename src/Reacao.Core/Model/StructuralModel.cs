@@ -30,6 +30,7 @@ public sealed class StructuralModel
     private readonly List<EqualConstraint> _equalConstraints = new();
     private readonly List<RigidBodyConstraint> _rigidBodies = new();
     private readonly List<LoadCombination> _combinations = new();
+    private readonly List<LoadGroup> _loadGroups = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
 
     public StructuralModel(ModelSpace space = ModelSpace.Space)
@@ -50,6 +51,12 @@ public sealed class StructuralModel
     public IReadOnlyList<EqualConstraint> EqualConstraints => _equalConstraints;
     public IReadOnlyList<RigidBodyConstraint> RigidBodies => _rigidBodies;
     public IReadOnlyList<LoadCombination> Combinations => _combinations;
+
+    /// <summary>Grupos de cargas: casos que formam uma única ação nas combinações.</summary>
+    public IReadOnlyList<LoadGroup> LoadGroups => _loadGroups;
+
+    /// <summary>Critérios de projeto (norma de ações, nível do perfil, opções e desvios); nulo = sem norma escolhida.</summary>
+    public ProjectCriteria? Criteria { get; set; }
 
     /// <summary>Verdadeiro quando há diafragma, igualdade de graus de liberdade ou corpo rígido.</summary>
     public bool HasConstraints => _diaphragms.Count + _equalConstraints.Count + _rigidBodies.Count > 0;
@@ -185,6 +192,72 @@ public sealed class StructuralModel
         var combination = new LoadCombination(name, terms.ToList());
         _combinations.Add(combination);
         return combination;
+    }
+
+    /// <summary>Acrescenta uma combinação pronta (com tipo e descrição). Os casos precisam estar no modelo.</summary>
+    public LoadCombination AddCombination(LoadCombination combination)
+    {
+        ArgumentNullException.ThrowIfNull(combination);
+        foreach (var (c, _) in combination.Terms)
+        {
+            EnsureCaseBelongs(c);
+        }
+
+        _combinations.Add(combination);
+        return combination;
+    }
+
+    /// <summary>Retira as combinações que atendem à condição e devolve quantas saíram.</summary>
+    public int RemoveCombinations(Predicate<LoadCombination> match) => _combinations.RemoveAll(match);
+
+    /// <summary>
+    /// Cria um grupo de cargas. Os casos precisam estar no modelo, ter a mesma natureza e a mesma ocorrência e não
+    /// pertencer a outro grupo. Casos de imperfeição não entram em grupo.
+    /// </summary>
+    public LoadGroup AddLoadGroup(string name, LoadGroupRelation relation, params LoadCase[] cases)
+    {
+        if (cases.Length == 0)
+        {
+            throw new ArgumentException($"O grupo de cargas \"{name}\" não tem casos.", nameof(cases));
+        }
+
+        foreach (var c in cases)
+        {
+            EnsureCaseBelongs(c);
+            if (c.Imperfection is not null)
+            {
+                throw new ArgumentException($"O caso de imperfeição \"{c.Name}\" não pode entrar em grupo de cargas.", nameof(cases));
+            }
+
+            if (_loadGroups.Any(g => g.Cases.Any(x => ReferenceEquals(x, c))) || cases.Count(x => ReferenceEquals(x, c)) > 1)
+            {
+                throw new ArgumentException($"O caso \"{c.Name}\" já pertence a um grupo de cargas.", nameof(cases));
+            }
+
+            if (c.Nature != cases[0].Nature || c.Occurrence != cases[0].Occurrence)
+            {
+                throw new ArgumentException(
+                    $"O grupo de cargas \"{name}\" mistura naturezas ou ocorrências diferentes (\"{cases[0].Name}\" e \"{c.Name}\").", nameof(cases));
+            }
+        }
+
+        var group = new LoadGroup(name, relation, cases.ToList());
+        _loadGroups.Add(group);
+        return group;
+    }
+
+    /// <summary>Grupo de cargas a que o caso pertence, ou nulo.</summary>
+    public LoadGroup? GroupOf(LoadCase loadCase) => _loadGroups.FirstOrDefault(g => g.Cases.Any(c => ReferenceEquals(c, loadCase)));
+
+    /// <summary>Desfaz um grupo de cargas (os casos continuam no modelo).</summary>
+    public bool RemoveLoadGroup(LoadGroup group) => _loadGroups.Remove(group);
+
+    private void EnsureCaseBelongs(LoadCase loadCase)
+    {
+        if (!_loadCases.Any(c => ReferenceEquals(c, loadCase)))
+        {
+            throw new ArgumentException($"O caso \"{loadCase.Name}\" não pertence a este modelo.", nameof(loadCase));
+        }
     }
 
     public LoadCase AddLoadCase(LoadCase loadCase)
