@@ -114,10 +114,18 @@ public static class PDeltaAnalysis
                     }
                 }
             }
-            catch (MechanismException)
+            catch (MechanismException mechanism)
             {
+                // A 1ª ordem já resolveu (fora deste laço); aqui a rigidez sem rigidez geométrica era regular. A perda
+                // de rigidez vem da compressão (flambagem) ou de uma mudança do estado: barras que só trabalham num
+                // sentido saindo, base que descola. Mantém o nó e o grau de liberdade do mecanismo e a exceção original.
+                var changedState = limited.Count > 0 || oneSided;
                 throw new InvalidOperationException(
-                    "A estrutura é instável sob este carregamento na análise de 2ª ordem: a compressão passa da carga crítica de flambagem.");
+                    $"A estrutura perdeu a rigidez na iteração {iteration} da análise de 2ª ordem ({mechanism.Message}) "
+                    + (changedState
+                        ? "Pode ser flambagem (a compressão passa da carga crítica) ou um mecanismo criado por barras de um só sentido que saíram ou por base que descolou; confira a análise de flambagem e o estado dessas partes."
+                        : "Na 1ª ordem a estrutura era estável: a compressão passa da carga crítica de flambagem."),
+                    mechanism);
             }
 
             var next = AxialForces(model, result);

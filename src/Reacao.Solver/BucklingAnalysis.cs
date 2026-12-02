@@ -73,6 +73,11 @@ public static class BucklingAnalysis
         }
         else
         {
+            if (n >= GeneralizedEigen.SubspaceFrom)
+            {
+                GeneralizedEigen.EnsureDenseFallback(n, "flambagem");
+            }
+
             var kg = snapshot.ReducedExtra!;
             var negative = new double[n, n];
             for (var i = 0; i < n; i++)

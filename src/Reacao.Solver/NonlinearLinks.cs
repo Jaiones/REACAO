@@ -23,34 +23,111 @@ public abstract record LinkLaw
     /// <param name="decay">Deformação plástica acumulada δ em que a parcela que degrada cai a 1/e.</param>
     /// <param name="stiffnessResidualRatio">Razão ρk entre a rigidez residual e a inicial (1 = a rigidez não degrada).</param>
     public static LinkLaw Degrading(
-        double stiffness, double yieldForce, double residualRatio, double decay, double stiffnessResidualRatio = 1.0) =>
-        new DegradingLaw(stiffness, yieldForce, residualRatio, decay, stiffnessResidualRatio);
+        double stiffness, double yieldForce, double residualRatio, double decay, double stiffnessResidualRatio = 1.0)
+    {
+        Positive(stiffness, "rigidez");
+        Positive(yieldForce, "força de escoamento");
+        Positive(decay, "deformação de degradação");
+        InRange(residualRatio, "razão residual de resistência", allowOne: true);
+        InRange(stiffnessResidualRatio, "razão residual de rigidez", allowOne: true, allowZero: false);
+        return new DegradingLaw(stiffness, yieldForce, residualRatio, decay, stiffnessResidualRatio);
+    }
+
+    /// <summary>Número finito e positivo, ou exceção com o nome do parâmetro.</summary>
+    private static void Positive(double value, string name)
+    {
+        if (!(double.IsFinite(value) && value > 0))
+        {
+            throw new ArgumentException($"A lei da ligação precisa de {name} com valor finito e positivo (recebeu {value}).");
+        }
+    }
+
+    /// <summary>Número finito não negativo.</summary>
+    private static void NonNegative(double value, string name)
+    {
+        if (!(double.IsFinite(value) && value >= 0))
+        {
+            throw new ArgumentException($"A lei da ligação precisa de {name} com valor finito e não negativo (recebeu {value}).");
+        }
+    }
+
+    /// <summary>Razão em [0, 1) ou [0, 1], conforme o caso.</summary>
+    private static void InRange(double value, string name, bool allowOne = false, bool allowZero = true)
+    {
+        var ok = double.IsFinite(value) && (allowZero ? value >= 0 : value > 0) && (allowOne ? value <= 1 : value < 1);
+        if (!ok)
+        {
+            throw new ArgumentException($"A {name} da ligação precisa estar em {(allowZero ? "[0" : "(0")}, 1{(allowOne ? "]" : ")")} (recebeu {value}).");
+        }
+    }
 
     /// <summary>
     /// Folga (só compressão): reage quando o encurtamento passa da abertura, f = k·(d + abertura) para d &lt; −abertura.
     /// Apoio de contato, batente, choque entre edifícios.
     /// </summary>
-    public static LinkLaw Gap(double stiffness, double opening = 0) => new GapLaw(stiffness, opening, -1);
+    public static LinkLaw Gap(double stiffness, double opening = 0)
+    {
+        Positive(stiffness, "rigidez");
+        NonNegative(opening, "abertura");
+        return new GapLaw(stiffness, opening, -1);
+    }
 
     /// <summary>Gancho (só tração): reage quando o alongamento passa da abertura. Tirante com folga, cabo frouxo.</summary>
-    public static LinkLaw Hook(double stiffness, double opening = 0) => new GapLaw(stiffness, opening, 1);
+    public static LinkLaw Hook(double stiffness, double opening = 0)
+    {
+        Positive(stiffness, "rigidez");
+        NonNegative(opening, "abertura");
+        return new GapLaw(stiffness, opening, 1);
+    }
 
     /// <summary>
     /// Mola elástica não linear por pontos (deformação, força), ímpar quando só o lado positivo é dado; depois do
     /// último ponto a força fica constante. Curvas p-y, t-z e q-z de estacas, apoios com rigidez variável.
     /// </summary>
-    public static LinkLaw MultiLinear(IReadOnlyList<(double Deformation, double Force)> points) => new MultiLinearLaw(points);
+    public static LinkLaw MultiLinear(IReadOnlyList<(double Deformation, double Force)> points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        if (points.Count == 0 || points.Any(p => !double.IsFinite(p.Deformation) || !double.IsFinite(p.Force)))
+        {
+            throw new ArgumentException("A curva multilinear da ligação precisa de pontos (deformação, força) finitos.");
+        }
+
+        for (var i = 1; i < points.Count; i++)
+        {
+            if (!(points[i].Deformation > points[i - 1].Deformation))
+            {
+                throw new ArgumentException($"As deformações da curva multilinear precisam ser estritamente crescentes (ponto {i + 1}).");
+            }
+        }
+
+        if (points[0].Deformation >= 0 ? points[0].Deformation == 0 && points[0].Force != 0 : false)
+        {
+            throw new ArgumentException("Na curva multilinear ímpar, deformação nula precisa ter força nula.");
+        }
+
+        return new MultiLinearLaw(points.ToArray());
+    }
 
     /// <summary>Amortecedor viscoso: f = c·|v|^α·sinal(v). Com α = 1 é o amortecedor linear.</summary>
-    public static LinkLaw Damper(double coefficient, double exponent = 1.0) => new DamperLaw(coefficient, exponent);
+    public static LinkLaw Damper(double coefficient, double exponent = 1.0)
+    {
+        Positive(coefficient, "constante de amortecimento");
+        Positive(exponent, "expoente da velocidade");
+        return new DamperLaw(coefficient, exponent);
+    }
 
     /// <summary>
     /// Mola elastoplástica bilinear com encruamento cinemático: rigidez inicial k, força de escoamento Fy e razão
     /// entre a rigidez depois do escoamento e a inicial. Dissipador metálico, mola de solo com plastificação,
     /// isolador de borracha com núcleo de chumbo.
     /// </summary>
-    public static LinkLaw Plastic(double stiffness, double yieldForce, double postYieldRatio = 0) =>
-        new PlasticLaw(stiffness, yieldForce, postYieldRatio);
+    public static LinkLaw Plastic(double stiffness, double yieldForce, double postYieldRatio = 0)
+    {
+        Positive(stiffness, "rigidez");
+        Positive(yieldForce, "força de escoamento");
+        InRange(postYieldRatio, "razão de rigidez depois do escoamento");
+        return new PlasticLaw(stiffness, yieldForce, postYieldRatio);
+    }
 
     /// <summary>
     /// Isolador de pêndulo com atrito numa direção horizontal, com carga vertical constante W: força restauradora
@@ -60,6 +137,10 @@ public abstract record LinkLaw
     /// </summary>
     public static LinkLaw FrictionPendulum(double weight, double radius, double friction, double stiffness)
     {
+        Positive(weight, "carga vertical");
+        Positive(radius, "raio");
+        NonNegative(friction, "coeficiente de atrito");
+        Positive(stiffness, "rigidez inicial");
         // Soma em paralelo: mola W/R e elemento elastoplástico (k, μW) = bilinear com k1 = k + W/R.
         var restoring = weight / radius;
         return new PlasticLaw(stiffness + restoring, friction * weight * (stiffness + restoring) / stiffness, restoring / (stiffness + restoring));
@@ -380,6 +461,15 @@ public static class NonlinearLinkAnalysis
         private readonly IReadOnlyList<NonlinearLink> _links;
         private readonly IReadOnlyList<FrictionPendulumIsolator> _isolators;
         private readonly List<(int Q, double Coefficient)>[] _rows;
+
+        /// <summary>
+        /// Parte da deformação de cada ligação que vem de deslocamentos impostos (recalques) em graus restringidos dos
+        /// nós dela, por fator unitário: esses graus não são incógnitas e ficariam fora da linha da ligação.
+        /// </summary>
+        private readonly double[] _offset;
+
+        /// <summary>Fator dos deslocamentos impostos no instante atual (o mesmo das cargas do caso).</summary>
+        public double ImposedFactor { get; set; }
         private readonly List<(int Q, double Coefficient)>[][] _isolatorRows;
         private readonly LinkState[] _state;
         private readonly double[][] _slip;
@@ -393,7 +483,7 @@ public static class NonlinearLinkAnalysis
 
         public LinkSet(
             LinearStaticAnalysis.Snapshot snapshot, IReadOnlyList<NonlinearLink> links, IReadOnlyList<FrictionPendulumIsolator>? isolators,
-            IReadOnlyList<INonlinearPart>? extras = null)
+            IReadOnlyList<INonlinearPart>? extras = null, LoadCase? imposed = null)
         {
             _extras = extras ?? Array.Empty<INonlinearPart>();
             _links = links;
@@ -436,6 +526,40 @@ public static class NonlinearLinkAnalysis
                 var direction = link.Direction.Normalized();
                 return Relative(link.First, link.Second, new[] { direction.X, direction.Y, direction.Z }, link.Rotational ? 3 : 0);
             }).ToArray();
+
+            // Recalques nos graus restringidos dos nós das ligações (deformação = segundo − primeiro, ou o nó só).
+            double Imposed(Node node, int component)
+            {
+                if (imposed is null || Row(snapshot, position, node, component).Count > 0)
+                {
+                    return 0;
+                }
+
+                return imposed.SupportDisplacements.Where(d => d.Node.Id == node.Id).Sum(d => d.Values[component]);
+            }
+
+            _offset = links.Select(link =>
+            {
+                var direction = link.Direction.Normalized();
+                double[] u = { direction.X, direction.Y, direction.Z };
+                var offset = link.Rotational ? 3 : 0;
+                var value = 0.0;
+                for (var c = 0; c < 3; c++)
+                {
+                    if (u[c] == 0)
+                    {
+                        continue;
+                    }
+
+                    value += u[c] * (link.Second is null ? Imposed(link.First, c + offset) : Imposed(link.Second, c + offset) - Imposed(link.First, c + offset));
+                }
+
+                return value;
+            }).ToArray();
+            if (imposed is not null && _isolators.Any(i => imposed.SupportDisplacements.Any(d => (d.Node.Id == i.First.Id || d.Node.Id == i.Second?.Id) && d.Values.Any(v => v != 0))))
+            {
+                throw new NotSupportedException("Recalque imposto no nó de um isolador de pêndulo não é aceito.");
+            }
             _isolatorRows = _isolators.Select(i =>
             {
                 if (i.Radius <= 0 || i.Friction < 0 || i.Stiffness <= 0 || i.VerticalStiffness <= 0)
@@ -483,7 +607,7 @@ public static class NonlinearLinkAnalysis
             var max = 0.0;
             for (var l = 0; l < _links.Count; l++)
             {
-                var d = Deformation(_rows[l], q);
+                var d = Deformation(_rows[l], q) + ImposedFactor * _offset[l];
                 var v = rate is null ? 0.0 : Deformation(_rows[l], rate);
                 var (force, stiffness, viscous) = _links[l].Law.Evaluate(d, v, _state[l]);
                 states[l] = (d, force);
@@ -692,7 +816,19 @@ public static class NonlinearLinkAnalysis
         if (!nonsymmetric)
         {
             var chol = Cholesky.TryFactor(tangent, out _, tolerance);
-            return chol is null ? null : chol.Solve;
+            if (chol is not null)
+            {
+                return chol.Solve;
+            }
+
+            // Simétrica indefinida mas regular (ramo de amolecimento, mola de rigidez negativa): LU com pivotamento até o
+            // limite denso; só se ele também falhar a matriz é singular de fato.
+            if (n > denseLimit)
+            {
+                return null;
+            }
+
+            return Linear.DenseLu.Factor(tangent.ToDense())?.Solve;
         }
 
         if (n <= denseLimit)
@@ -848,7 +984,7 @@ public static class NonlinearLinkAnalysis
             extras.Add(layeredPart);
         }
 
-        var set = new LinkSet(snapshot, links, isolators, extras);
+        var set = new LinkSet(snapshot, links, isolators, extras, loadCase);
         var q = new double[n];
         var homogeneous = new LoadCase(loadCase.Name);
         var zeros = new double[n];
@@ -865,6 +1001,7 @@ public static class NonlinearLinkAnalysis
           for (var step = 1; step <= steps; step++)
           {
             var lambda = origin + (destination - origin) * step / steps;
+            set.ImposedFactor = lambda;
             var iterations = Equilibrate(
                 k, load.Select(x => lambda * x).ToArray(), q, set, Math.Max(Math.Abs(lambda), 1e-3) * scale, stiffnessScale, tolerance, maxIterations);
             if (iterations == -1)
@@ -933,6 +1070,7 @@ public static class NonlinearLinkAnalysis
         IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
         IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
+        TimeHistoryAnalysis.CheckDamping(options);
         massOptions ??= new ModalOptions();
         var loadCase = options.Load ?? new LoadCase("dinâmica");
         var hasSolids = solidMaterials is { Count: > 0 };
@@ -971,9 +1109,15 @@ public static class NonlinearLinkAnalysis
         var m = snapshot.Extra!;
         var n = snapshot.Independent.Length;
         var dt = options.TimeStep;
-        var steps = (int)Math.Round(options.Duration / dt);
+        var steps = TimeHistoryAnalysis.StepCount(options);
         var times = Enumerable.Range(0, steps + 1).Select(i => i * dt).ToArray();
         var totalIterations = 0;
+        if (new[] { options.Load, initialLoad }.Any(lc => lc is not null && lc.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)
+            && links.Any(l => l.First.Id == d.Node.Id || l.Second?.Id == d.Node.Id))))
+        {
+            throw new NotSupportedException("Recalque imposto em nó de ligação não linear no histórico no tempo ainda não é aceito; use a análise estática com ligações.");
+        }
+
         var set = new LinkSet(snapshot, links, isolators, extras);
         var groundForce = m.Multiply(snapshot.Influence((int)options.GroundDirection));
         var load = options.Load is null ? null : snapshot.ReducedLoad;
@@ -1015,7 +1159,7 @@ public static class NonlinearLinkAnalysis
         {
             var f = new double[n];
             var ag = options.GroundAcceleration?.At(t) ?? 0.0;
-            var g = options.LoadFunction?.At(t) ?? (load is null ? 0.0 : 1.0);
+            var g = TimeHistoryAnalysis.LoadFactor(options, t);
             for (var i = 0; i < n; i++)
             {
                 f[i] = -groundForce[i] * ag + (load is null ? 0.0 : load[i] * g);
@@ -1092,10 +1236,14 @@ public static class NonlinearLinkAnalysis
         Func<double[], double[]>? effective = null;
         double[]? factored = null;
         var forceScale = 0.0;
+        var peakForce = 0.0;
         for (var step = 1; step <= steps; step++)
         {
             var p = Force(times[step]);
-            forceScale = Math.Max(forceScale, p.Max(Math.Abs));
+            // Escala do passo atual, com piso de 10⁻³ do maior valor já visto: a do pico não pode deixar frouxa a
+            // tolerância quando a solicitação diminui (vibração livre depois de um pulso).
+            peakForce = Math.Max(peakForce, p.Max(Math.Abs));
+            forceScale = Math.Max(p.Max(Math.Abs), 1e-3 * peakForce);
             var next = (double[])q.Clone();
             var converged = false;
             for (var iteration = 1; iteration <= maxIterations; iteration++)

@@ -3,9 +3,42 @@ using Reacao.Solver.Linear;
 
 namespace Reacao.Solver;
 
-/// <summary>Função do tempo dada por pontos, com interpolação linear; vale zero fora do intervalo.</summary>
-public sealed record TimeFunction(IReadOnlyList<double> Times, IReadOnlyList<double> Values)
+/// <summary>
+/// Função do tempo dada por pontos, com interpolação linear; vale zero fora do intervalo. Os pontos são conferidos
+/// na criação: listas não vazias e do mesmo tamanho, tempos finitos e estritamente crescentes, valores finitos.
+/// </summary>
+public sealed record TimeFunction
 {
+    public TimeFunction(IReadOnlyList<double> Times, IReadOnlyList<double> Values)
+    {
+        ArgumentNullException.ThrowIfNull(Times);
+        ArgumentNullException.ThrowIfNull(Values);
+        if (Times.Count == 0 || Times.Count != Values.Count)
+        {
+            throw new ArgumentException("A função do tempo precisa de tempos e valores em listas não vazias e do mesmo tamanho.");
+        }
+
+        if (Times.Any(t => !double.IsFinite(t)) || Values.Any(v => !double.IsFinite(v)))
+        {
+            throw new ArgumentException("A função do tempo tem tempo ou valor que não é um número finito.");
+        }
+
+        for (var i = 1; i < Times.Count; i++)
+        {
+            if (!(Times[i] > Times[i - 1]))
+            {
+                throw new ArgumentException($"Os tempos da função precisam ser estritamente crescentes (ponto {i + 1}: {Times[i]} depois de {Times[i - 1]}).");
+            }
+        }
+
+        this.Times = Times.ToArray();
+        this.Values = Values.ToArray();
+    }
+
+    public IReadOnlyList<double> Times { get; }
+
+    public IReadOnlyList<double> Values { get; }
+
     /// <summary>Registro com passo constante a partir de t = 0.</summary>
     public static TimeFunction Uniform(double step, IReadOnlyList<double> values) =>
         new(Enumerable.Range(0, values.Count).Select(i => i * step).ToArray(), values);
@@ -60,6 +93,10 @@ public sealed record TimeHistoryOptions
     /// <summary>Caso de carga multiplicado por <see cref="LoadFunction"/> ao longo do tempo.</summary>
     public LoadCase? Load { get; init; }
 
+    /// <summary>
+    /// Fator do caso de carga no tempo. Nulo com <see cref="Load"/> informado = carga constante aplicada em t = 0
+    /// (fator 1), igual no histórico linear e no com ligações não lineares.
+    /// </summary>
     public TimeFunction? LoadFunction { get; init; }
 
     /// <summary>Fração do amortecimento crítico igual em todos os modos (só na análise modal).</summary>
@@ -140,6 +177,7 @@ public static class TimeHistoryAnalysis
     public static TimeHistoryResult RunModal(ModalResult modal, TimeHistoryOptions options)
     {
         var model = modal.Model ?? throw new ArgumentException("O resultado modal não veio de ModalAnalysis.Run.", nameof(modal));
+        CheckDamping(options);
         var steps = StepCount(options);
         var times = Enumerable.Range(0, steps + 1).Select(i => i * options.TimeStep).ToArray();
         var load = LoadVector(model, modal.Stiffness, options, out var fixedState);
@@ -150,6 +188,11 @@ public static class TimeHistoryAnalysis
         {
             var w = mode.AngularFrequency;
             var zeta = options.ModalDamping + options.MassProportional / (2 * w) + options.StiffnessProportional * w / 2;
+            if (!(zeta >= 0))
+            {
+                throw new ArgumentException($"O modo {mode.Number} ficou com amortecimento negativo ({zeta:F3}).", nameof(options));
+            }
+
             if (zeta >= 1)
             {
                 throw new NotSupportedException($"O modo {mode.Number} ficou com amortecimento crítico ou maior ({zeta:F2}).");
@@ -161,7 +204,7 @@ public static class TimeHistoryAnalysis
             for (var i = 0; i <= steps; i++)
             {
                 p[i] = -gamma * (options.GroundAcceleration?.At(times[i]) ?? 0.0)
-                    + modalLoad * (options.LoadFunction?.At(times[i]) ?? 0.0);
+                    + modalLoad * (LoadFactor(options, times[i]));
             }
 
             coordinates.Add(IntegrateOscillator(w, zeta, options.TimeStep, p));
@@ -180,6 +223,7 @@ public static class TimeHistoryAnalysis
     public static TimeHistoryResult RunDirect(StructuralModel model, TimeHistoryOptions options, ModalOptions? massOptions = null)
     {
         massOptions ??= new ModalOptions();
+        CheckDamping(options);
         var axial = massOptions.StiffnessCase is null ? null : StiffnessState.From(model, massOptions.StiffnessCase);
         LinearStaticAnalysis.RunOnce(model, new LoadCase("dinâmica"), StiffnessState.Options(axial, massOptions), out var snapshot);
         // Matrizes esparsas do começo ao fim: a integração direta serve a modelos grandes (cascas).
@@ -197,7 +241,7 @@ public static class TimeHistoryAnalysis
         {
             var f = new double[n];
             var ag = options.GroundAcceleration?.At(t) ?? 0.0;
-            var g = options.LoadFunction?.At(t) ?? 0.0;
+            var g = LoadFactor(options, t);
             for (var i = 0; i < n; i++)
             {
                 f[i] = -groundForce[i] * ag + (load is null ? 0.0 : load[i] * g);
@@ -233,8 +277,27 @@ public static class TimeHistoryAnalysis
             history[i] = new double[steps + 1];
         }
 
-        // Aceleração inicial: M·ü₀ = F(0) (parte do repouso). A massa pode ser singular; ü₀ só entra onde há massa.
-        var acc = InitialAcceleration(m, Force(0));
+        // Condição inicial consistente (parte do repouso nos graus com massa). Graus sem massa (giros sem inércia) são
+        // restrições algébricas: se F(0) age neles, ficam em equilíbrio estático K_ss·u_s = F_s com u_m = 0; depois
+        // M·ü₀ = F(0) − K·u₀ nos graus com massa. Sem isso o primeiro passo teria um transiente espúrio.
+        var force0 = Force(0);
+        var start = MasslessStart(k, m, force0);
+        if (start is not null)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                u[i] = start[i];
+                history[i][0] = start[i];
+            }
+
+            var ku = k.Multiply(start);
+            for (var i = 0; i < n; i++)
+            {
+                force0[i] -= ku[i];
+            }
+        }
+
+        var acc = InitialAcceleration(m, force0);
         for (var step = 1; step <= steps; step++)
         {
             var f = Force(times[step]);
@@ -329,14 +392,46 @@ public static class TimeHistoryAnalysis
         return q;
     }
 
-    private static int StepCount(TimeHistoryOptions options)
+    internal static int StepCount(TimeHistoryOptions options)
     {
         if (options.TimeStep <= 0 || options.Duration <= 0)
         {
             throw new ArgumentException("O passo e a duração precisam ser positivos.", nameof(options));
         }
 
-        return (int)Math.Round(options.Duration / options.TimeStep);
+        if (!double.IsFinite(options.TimeStep) || !double.IsFinite(options.Duration))
+        {
+            throw new ArgumentException("O passo e a duração precisam ser números finitos.", nameof(options));
+        }
+
+        // A duração precisa ser múltipla do passo: com Round, 10 s em passos de 0,3 s parariam em 9,9 s sem aviso.
+        var steps = (int)Math.Round(options.Duration / options.TimeStep);
+        if (steps < 1 || Math.Abs(steps * options.TimeStep - options.Duration) > 1e-9 * options.Duration)
+        {
+            throw new ArgumentException(
+                $"A duração ({options.Duration}) precisa ser um múltiplo inteiro do passo ({options.TimeStep}); o múltiplo mais próximo é {Math.Max(steps, 1) * options.TimeStep}.",
+                nameof(options));
+        }
+
+        return steps;
+    }
+
+    /// <summary>
+    /// Fator do caso de carga no instante t: a função do tempo, ou 1 (carga constante, aplicada de repente em t = 0)
+    /// quando há caso de carga sem função — o mesmo que o histórico com ligações não lineares. Antes esta análise
+    /// lia zero nesse caso e ignorava a carga sem avisar.
+    /// </summary>
+    internal static double LoadFactor(TimeHistoryOptions options, double t) =>
+        options.LoadFunction?.At(t) ?? (options.Load is null ? 0.0 : 1.0);
+
+    /// <summary>Amortecimento não negativo: valores negativos injetam energia e fazem a resposta crescer sem causa física.</summary>
+    internal static void CheckDamping(TimeHistoryOptions options)
+    {
+        if (!(options.ModalDamping >= 0) || !(options.MassProportional >= 0) || !(options.StiffnessProportional >= 0))
+        {
+            throw new ArgumentException(
+                "O amortecimento modal e os coeficientes de Rayleigh (proporcionais à massa e à rigidez) não podem ser negativos.", nameof(options));
+        }
     }
 
     /// <summary>Vetor de cargas do caso dinâmico e o estado de engastamento (todas as incógnitas nulas) das cargas de barra.</summary>
@@ -367,7 +462,53 @@ public static class TimeHistoryAnalysis
         }
 
         basis.Add(fixedState);
-        coordinates.Add(times.Select(t => options.LoadFunction?.At(t) ?? 0.0).ToArray());
+        coordinates.Add(times.Select(t => LoadFactor(options, t)).ToArray());
+    }
+
+    /// <summary>
+    /// Deslocamentos iniciais dos graus sem massa em equilíbrio estático com a força inicial (graus com massa parados);
+    /// nulo quando a força inicial não age em nenhum grau sem massa.
+    /// </summary>
+    internal static double[]? MasslessStart(SparseMatrix k, SparseMatrix m, double[] f)
+    {
+        var n = f.Length;
+        var scale = Enumerable.Range(0, n).Select(i => Math.Abs(m[i, i])).DefaultIfEmpty(0).Max();
+        var massless = Enumerable.Range(0, n).Where(i => Math.Abs(m[i, i]) <= 1e-12 * scale).ToArray();
+        var forceScale = f.Select(Math.Abs).DefaultIfEmpty(0).Max();
+        if (massless.Length == 0 || forceScale == 0 || massless.All(i => Math.Abs(f[i]) <= 1e-14 * forceScale))
+        {
+            return null;
+        }
+
+        var position = new int[n];
+        Array.Fill(position, -1);
+        for (var a = 0; a < massless.Length; a++)
+        {
+            position[massless[a]] = a;
+        }
+
+        var kss = new SparseMatrix(massless.Length);
+        for (var a = 0; a < massless.Length; a++)
+        {
+            foreach (var (j, value) in k.Row(massless[a]))
+            {
+                if (position[j] >= 0)
+                {
+                    kss[a, position[j]] = value;
+                }
+            }
+        }
+
+        var solution = (Cholesky.TryFactor(kss, out _)
+            ?? throw new InvalidOperationException("Os graus de liberdade sem massa não têm rigidez própria: a carga inicial neles não tem equilíbrio estático."))
+            .Solve(massless.Select(i => f[i]).ToArray());
+        var u = new double[n];
+        for (var a = 0; a < massless.Length; a++)
+        {
+            u[massless[a]] = solution[a];
+        }
+
+        return u;
     }
 
     internal static double[] InitialAcceleration(SparseMatrix sparse, double[] f)

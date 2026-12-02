@@ -115,6 +115,13 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
 
     internal void Check()
     {
+        // Finitude primeiro: comparações com NaN são sempre falsas e deixariam o valor passar pelos limites abaixo.
+        var values = new[] { YieldStress, HardeningModulus, FractureEnergy, ShearRetention, CompressiveFractureEnergy, TensileStrength ?? 0 };
+        if (values.Any(v => !double.IsFinite(v)))
+        {
+            throw new ArgumentException("O material plástico do sólido tem parâmetro que não é um número finito (NaN ou infinito).");
+        }
+
         if (YieldStress <= 0 || (TensileStrength is null && HardeningModulus < 0))
         {
             throw new ArgumentException("Tensão de escoamento positiva e módulo de encruamento não negativo.");
@@ -234,6 +241,7 @@ public static class SolidPlasticityAnalysis
         var fixedState = LinearStaticAnalysis.RunOnce(model, loadCase, Options(zeros), out _);
         var nodeIndex = snapshot.Nodes.Select((node, i) => (node.Id, i)).ToDictionary(x => x.Id, x => x.i);
         var forceScale = Math.Max(load.Max(Math.Abs), double.Epsilon);
+        var peakScale = 0.0;
         var results = new List<SolidPlasticStep>();
         var origin = 0.0;
         // Controle de deslocamento (Batoz e Dhatt, 1979): o fator de carga é incógnita e o deslocamento do nó de
@@ -297,7 +305,10 @@ public static class SolidPlasticityAnalysis
                                 }
                             }
 
-                            forceScale = Math.Max(forceScale, Math.Abs(lambda) * load.Max(Math.Abs));
+                            // Escala da carga atual com piso de 10⁻³ da maior já aplicada (antes só crescia e afrouxava a
+                            // tolerância depois do pico e na descarga).
+                            peakScale = Math.Max(peakScale, Math.Abs(lambda) * load.Max(Math.Abs));
+                            forceScale = Math.Max(Math.Abs(lambda) * load.Max(Math.Abs), 1e-3 * peakScale);
                             var controlError = controlRow is null ? 0.0 : Math.Abs(ctlTarget - Controlled(q));
                             if (residual.Max(Math.Abs) <= tolerance * Math.Max(forceScale, 1e-3 * largest)
                                 && controlError <= 1e-9 * Math.Max(Math.Abs(ctlTarget), 1e-12) && (controlRow is null || iteration > 1))

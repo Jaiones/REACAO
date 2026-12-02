@@ -612,9 +612,22 @@ internal sealed class LargeDisplacementShell
         static double[] Sub(double[] a, double[] b) => new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
         static double[] Cross(double[] a, double[] b) =>
             new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-        static void Normalize(double[] a)
+        var size = 0.0;
+        for (var i = 1; i < p.Length; i++)
+        {
+            size = Math.Max(size, Math.Sqrt(Math.Pow(p[i][0] - p[0][0], 2) + Math.Pow(p[i][1] - p[0][1], 2) + Math.Pow(p[i][2] - p[0][2], 2)));
+        }
+
+        // Casca deformada degenerada (nós alinhados ou sobrepostos): erro controlado, para o passo ser dividido, em vez
+        // de NaN propagado.
+        void Normalize(double[] a)
         {
             var n = Math.Sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+            if (!(n > 1e-10 * size) || !double.IsFinite(n))
+            {
+                throw new InvalidOperationException($"A casca {Shell.Id} ficou degenerada na geometria deformada (nós alinhados ou sobrepostos).");
+            }
+
             a[0] /= n;
             a[1] /= n;
             a[2] /= n;
