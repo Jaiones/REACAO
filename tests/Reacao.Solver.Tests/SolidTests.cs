@@ -512,6 +512,63 @@ public class SolidTests
     }
 
     /// <summary>
+    /// Cubo unitário de um hexaedro (E = 200 000, ν = 0,3) comprimido por deslocamento imposto numa face, com as
+    /// faces laterais livres: compressão uniaxial homogênea. Na lei de Saint-Venant–Kirchhoff S11 = E·E11, com
+    /// E11 = (λ² − 1)/2 e o estiramento lateral λt² = 1 − 2ν·E11, e a tensão de Cauchy é σ11 = λ·E·E11/λt² (Bathe,
+    /// Finite Element Procedures, 1996, cap. 6). A lei depende só de FᵀF: um estado invertido (λ &lt; 0) tem a mesma
+    /// energia do estado espelhado (|λ|) e, sem verificação, o Newton convergia nele com a tensão de sinal trocado
+    /// (achado 41 da auditoria: λ = −0,3 dava σ11 = +36 750). Agora o passo com det F abaixo de 10⁻³ num ponto de
+    /// integração é recusado e, se nem reduzindo o passo der, a análise para dizendo o sólido e o ponto.
+    /// </summary>
+    [Fact]
+    public void Solidos_em_grandes_deslocamentos_inversao_do_elemento_e_recusada()
+    {
+        const double e = 200000, nu = 0.3;
+        (StructuralModel Model, LoadCase Load) Cube(double ux)
+        {
+            var model = new StructuralModel();
+            SolidMesher.Box(model, V(0, 0, 0), V(1, 1, 1), 1, 1, 1, Iso(e, nu), SolidMeshType.Hexahedra);
+            var lc = new LoadCase("comprime");
+            foreach (var n in model.Nodes)
+            {
+                if (n.X == 0)
+                {
+                    // Face fixa só em X, mais o mínimo para impedir o movimento de corpo rígido.
+                    model.AddSupport(Fix(n, ux: true, uy: n.Y == 0 && n.Z == 0 || n.Y == 0 && n.Z == 1, uz: n.Z == 0));
+                }
+                else
+                {
+                    model.AddSupport(Fix(n, ux: true));
+                    lc.Add(new SupportDisplacement(n, Ux: ux));
+                }
+            }
+
+            return (model, lc);
+        }
+
+        // Compressão moderada (λ = 0,9 e 0,6, perto do ponto limite λ = 1/√3): resultado de referência mantido.
+        foreach (var lambda in new[] { 0.9, 0.6 })
+        {
+            var (model, lc) = Cube(lambda - 1);
+            var last = LargeDisplacementAnalysis.Run(model, lc, steps: 8)[^1];
+            var green = (lambda * lambda - 1) / 2;
+            var lateral = 1 - 2 * nu * green;
+            Near(lambda * e * green / lateral, last.Solids[model.Solids.First().Id].Sx, relative: 1e-8);
+            Near(lambda * e * green, model.Nodes.Where(n => n.X == 1).Sum(n => last.Reactions[n.Id].Fx), relative: 1e-8);
+        }
+
+        // Atravessar det F = 0, em passos pequenos ou de uma vez: o passo é recusado com erro identificado.
+        foreach (var steps in new[] { 13, 1 })
+        {
+            var (model, lc) = Cube(-1.3);
+            var error = Assert.Throws<InvalidOperationException>(() => LargeDisplacementAnalysis.Run(model, lc, steps: steps));
+            _out.WriteLine(error.Message);
+            Assert.Contains($"sólido {model.Solids.First().Id}", error.Message);
+            Assert.Contains("det F", error.Message);
+        }
+    }
+
+    /// <summary>
     /// Balanço de sólidos com força na ponta em grandes deslocamentos, P·L²/(E·I) = 2: flecha w/L = 0,49346 e
     /// encurtamento da projeção u/L = 0,16064 (elástica; Mattiasson, "Numerical results from large deflection beam and
     /// frame problems analyzed by means of elliptic integrals", IJNME, vol. 17, p. 145–153, 1981). Os dois valores
@@ -1178,6 +1235,12 @@ public class SolidTests
         }
 
         Assert.True(checkedPoints >= 10, "O ramo descendente precisa ter pontos.");
+
+        // Depois que a faixa abre por inteiro (u > 2·Gf/ft' + L·0) a tangente é singular (o trecho além da fissura fica
+        // solto); o controle por deslocamento segue com o sistema com borda e a força é nula.
+        var separated = steps.Where(st => st.Displacements[corner.Id].Ux > 1.05 * 2 * gf / weak).ToList();
+        Assert.True(separated.Count >= 5, "Faltam passos depois da separação.");
+        Assert.All(separated, st => Assert.True(Math.Abs(st.LoadFactor) <= 1e-6 * weak, $"σ = {st.LoadFactor} depois da separação."));
     }
 
     /// <summary>

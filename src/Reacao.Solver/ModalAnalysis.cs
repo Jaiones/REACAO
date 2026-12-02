@@ -106,6 +106,11 @@ public static class ModalAnalysis
         (double[] Values, double[][] Vectors)? subspace = snapshot.Independent.Length >= GeneralizedEigen.SubspaceFrom
             ? GeneralizedEigen.SolveLargest(chol, sparseMass, 1.0, modes)
             : null;
+        if (subspace is null && snapshot.Independent.Length >= GeneralizedEigen.SubspaceFrom)
+        {
+            GeneralizedEigen.EnsureDenseFallback(snapshot.Independent.Length, "análise modal");
+        }
+
         var (values, vectors) = subspace ?? GeneralizedEigen.Solve(chol, snapshot.ReducedExtra!);
         double[] MassTimes(double[] v)
         {

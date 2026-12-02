@@ -415,6 +415,27 @@ internal sealed class SolidMatrices
         return outward >= 0 ? n : new[] { -n[0], -n[1], -n[2] };
     }
 
+    /// <summary>
+    /// Forças nodais da pressão numa face (positiva comprime, contra a normal de fora), integrando a normal ponto a
+    /// ponto: na face curva do tetraedro de 10 nós (ou na face empenada do hexaedro) a normal muda ao longo da face.
+    /// </summary>
+    public double[] FacePressure(int face, double pressure)
+    {
+        var nodes = _solid.Faces[face];
+        var x = nodes.Select(i => _x[i]).ToArray();
+        var local = FollowerPressure.Forces(x, Enumerable.Repeat(-pressure, nodes.Length).ToArray());
+        var f = new double[Size];
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                f[3 * nodes[i] + c] = local[3 * i + c];
+            }
+        }
+
+        return f;
+    }
+
     public double[] FaceLoad(int face, double[] traction)
     {
         var nodes = _solid.Faces[face];
@@ -464,8 +485,27 @@ internal sealed class SolidMatrices
             }
             else
             {
-                // Triângulo quadrático com carga uniforme: nada nos cantos e um terço em cada nó de meio de lado.
-                share[3] = share[4] = share[5] = area / 3;
+                // Triângulo quadrático, curvo se os nós de meio de lado saem do plano dos vértices: ∫ N·|∂x/∂r × ∂x/∂s|
+                // pela regra de 6 pontos de grau 4 (no triângulo plano: nada nos cantos, um terço em cada meio de lado).
+                foreach (var (shape, dr, ds, weight) in FollowerPressure.Quadratic6())
+                {
+                    var g1 = new double[3];
+                    var g2 = new double[3];
+                    for (var i = 0; i < 6; i++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            g1[c] += dr[i] * _x[nodes[i]][c];
+                            g2[c] += ds[i] * _x[nodes[i]][c];
+                        }
+                    }
+
+                    var jacobian = Norm(Cross(g1, g2));
+                    for (var i = 0; i < 6; i++)
+                    {
+                        share[i] += weight * shape[i] * jacobian;
+                    }
+                }
             }
         }
 
@@ -528,6 +568,14 @@ internal sealed class SolidMatrices
     }
 
     /// <summary>
+    /// Menor det F (razão entre o volume deformado e o inicial) entre os pontos de integração na última chamada de
+    /// <see cref="LargeDisplacement"/>, e o índice do ponto. Valor nulo ou negativo é elemento esmagado ou invertido:
+    /// a lei de Saint-Venant–Kirchhoff não distingue F de −F (a energia depende só de FᵀF), de modo que o equilíbrio
+    /// pode convergir num estado invertido com a tensão de sinal trocado; quem chama deve rejeitar o passo.
+    /// </summary>
+    internal (double Det, int Point) LargestCompression { get; private set; } = (1, -1);
+
+    /// <summary>
     /// Grandes deslocamentos e grandes rotações com deformações moderadas (formulação lagrangiana total, material de
     /// Saint-Venant–Kirchhoff): em cada ponto de integração F = I + ∂u/∂X, E = ½·(Fᵀ·F − I) e S = D·E; a força
     /// interna é ∫ F·S·∇N dV e a tangente soma a parcela do material (Bᵀ·D·B com B dependente de F) e a geométrica
@@ -537,7 +585,8 @@ internal sealed class SolidMatrices
     /// são achados por Newton dentro do elemento, a cada avaliação, e condensados da tangente.
     /// Devolve também a tensão de Cauchy no centro do elemento. Com <paramref name="free"/>, a deformação livre de cada
     /// ponto (fluência e retração, nas componentes de Green) é descontada antes da lei do material; com
-    /// <paramref name="strains"/>, a deformação de Green total de cada ponto é gravada.
+    /// <paramref name="strains"/>, a deformação de Green total de cada ponto é gravada. O menor det F dos pontos fica em
+    /// <see cref="LargestCompression"/>.
     /// </summary>
     public (double[] Force, double[,] Tangent, SolidStress Center) LargeDisplacement(
         double[] u, SolidPlasticMaterial? law = null, double[][]? committed = null, double[][]? trial = null,
@@ -551,6 +600,7 @@ internal sealed class SolidMatrices
         _enhanced ??= new double[9];
         var (_, d0) = Natural(new double[3]);
         var (inv0, det0) = Jacobian(d0);
+        (double Det, int Point) minDet = (double.PositiveInfinity, -1);
 
         (double[,] B, double[] S, double[,] Dx, double[,] F, double Det, double[,] D) At(double[] p, double[] all, int index = -1)
         {
@@ -586,6 +636,17 @@ internal sealed class SolidMatrices
                     {
                         f[a, c] += all[3 * i + a] * dx[i, c];
                     }
+                }
+            }
+
+            if (index >= 0)
+            {
+                var detF = f[0, 0] * (f[1, 1] * f[2, 2] - f[1, 2] * f[2, 1])
+                    - f[0, 1] * (f[1, 0] * f[2, 2] - f[1, 2] * f[2, 0])
+                    + f[0, 2] * (f[1, 0] * f[2, 1] - f[1, 1] * f[2, 0]);
+                if (!(detF >= minDet.Det))
+                {
+                    minDet = (detF, index);
                 }
             }
 
@@ -649,6 +710,7 @@ internal sealed class SolidMatrices
             var force = new double[total];
             var tangent = new double[total, total];
             var point = 0;
+            minDet = (double.PositiveInfinity, -1);
             foreach (var (p, w) in Points())
             {
                 var (b, stress, dx, _, det, moduli) = At(p, all, point++);
@@ -737,8 +799,16 @@ internal sealed class SolidMatrices
                     worst = Math.Max(worst, Math.Abs(forceAll[Size + i]));
                 }
 
-                if (worst <= 1e-11 * scale + 1e-14 * Math.Abs(tangentAll[0, 0]) || ++iteration > 25)
+                if (worst <= 1e-11 * scale + 1e-14 * Math.Abs(tangentAll[0, 0]))
                 {
+                    break;
+                }
+
+                // Sem convergência local a força do elemento não corresponde a modos incompatíveis em equilíbrio: o estado
+                // não pode ser aceito como convergido (o laço global confere o sinal).
+                if (++iteration > 25)
+                {
+                    LocalConvergence.Fail($"modos incompatíveis do sólido {_solid.Id} (resíduo {worst:G3} contra {scale:G3})");
                     break;
                 }
 
@@ -812,7 +882,9 @@ internal sealed class SolidMatrices
             }
         }
 
-        // Tensão de Cauchy, σ = F·S·Fᵀ/det F: no centro do elemento; com plasticidade, a média dos pontos de integração
+        LargestCompression = minDet;
+
+        // Tensão de Cauchy, σ = F·S·Fᵀ/det F (o passo com det F ≤ 0 é rejeitado por quem chama): no centro do elemento; com plasticidade, a média dos pontos de integração
         // (o centro não tem estado guardado), e também com deformação livre (que é dada por ponto).
         var cauchy = new double[3, 3];
         void Push(double[] sc, double[,] fc, double share)

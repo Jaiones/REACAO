@@ -37,6 +37,36 @@ public sealed record ConstructionStage(string Name)
 /// </summary>
 public sealed record TimeProperties(Func<double, double, double> Creep)
 {
+    /// <summary>
+    /// Coeficiente de fluência conferido a cada uso: o valor fornecido precisa ser finito e não negativo (a mesma
+    /// regra para barras, cascas e sólidos; com ele 1/(1 + χ·φ) fica sempre definido).
+    /// </summary>
+    public Func<double, double, double> Creep { get; init; } = Checked(Creep);
+
+    private static Func<double, double, double> Checked(Func<double, double, double> creep)
+    {
+        ArgumentNullException.ThrowIfNull(creep);
+        return (t, t0) =>
+        {
+            var phi = creep(t, t0);
+            if (!double.IsFinite(phi) || phi < 0)
+            {
+                throw new ArgumentException($"O coeficiente de fluência φ({t}, {t0}) = {phi} precisa ser finito e não negativo.");
+            }
+
+            return phi;
+        };
+    }
+
+    /// <summary>Coeficiente de envelhecimento χ de Trost–Bažant: entre 0 e 1.</summary>
+    internal static void CheckAging(double aging)
+    {
+        if (!(double.IsFinite(aging) && aging >= 0 && aging <= 1))
+        {
+            throw new ArgumentException($"O coeficiente de envelhecimento χ precisa estar entre 0 e 1 (recebeu {aging}).");
+        }
+    }
+
     /// <summary>Deformação de retração acumulada até o instante t (negativa = encurta); nulo = sem retração.</summary>
     public Func<double, double>? Shrinkage { get; init; }
 }
@@ -261,6 +291,7 @@ public static class StagedConstructionAnalysis
         IReadOnlyDictionary<ShellElement, TimeProperties>? shellProperties = null,
         IReadOnlyDictionary<SolidElement, TimeProperties>? solidProperties = null)
     {
+        TimeProperties.CheckAging(aging);
         if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both }))
         {
             throw new NotSupportedException("A construção em etapas com fluência não aceita barras de um só sentido nem base que descola.");

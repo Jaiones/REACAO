@@ -70,6 +70,8 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015). Sem dimensionamento nest
 - [x] Base elástica de Winkler por barra, constante ou linear (AFNOR SSLL15 e SSLL16; estacas por Hetényi e Reese–Matlock)
 - [x] Validação com fontes publicadas: AFNOR SSLL04, 10 e 13, Code_Aster, Kleinlogel e estacas
 - [x] SAP2000 Analysis Verification Examples: os 30 exemplos do grupo de barras
+- [x] OpenSees: os 10 pórticos SMF de Elkady e Lignos (2 a 20 andares), 78 modos conferindo em até 0,03%
+- [x] OpenSees: exemplos de Gu e Huang (caps. 2, 4.1, 4.2 e 11), estático, modal e histórico no tempo linear e bilinear
 - [x] Barra de seção variável (inércia linear, parabólica ou cúbica; SAP2000 1-006)
 - [x] Barras só de tração ou só de compressão (SAP2000 1-012)
 - [x] Temperatura variando ao longo do eixo (SAP2000 1-002, caso 2)
@@ -102,6 +104,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015). Sem dimensionamento nest
 - [x] Quarta rodada (ADR 0012, decisões 82 a 84): flambagem não simétrica esparsa para modelos grandes, fluência das cascas em camadas e fissura distribuída de direção fixa nos sólidos com controle de deslocamento.
 - [x] Quinta rodada (ADR 0012, decisões 85 a 87): elemento de fibras formulado em forças com rótula de comprimento físico; fissura girante com esmagamento nos sólidos; divisão do passo, amortecimento e tangente não simétrica na análise plástica dos sólidos.
 - [x] Escopo do motor congelado (ADR 0016): novas formulações só por erro, por módulo do roteiro ou por projeto real; médios e pesados passam à lista de pesquisa. Próximo: revisão do PR #3, publicação da v0.1, depois v0.2 e frente de concreto C1.
+- [x] Correções da auditoria técnica de 02/12/2026 (16 achados: autovalores, validação de entradas, jacobianos, dinâmica, face curva do tetraedro de 10 nós e recuperação nodal por grupo), com testes de regressão em `AuditTests`; banco de validação completo passando. Segunda auditoria (40 itens): 15 já corrigidos na primeira, 20 corrigidos agora e 5 documentados como escolhas de formulação; 838 testes passando.
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
 - [x] Base elástica de casca sem tração (sapata e radier que descolam)

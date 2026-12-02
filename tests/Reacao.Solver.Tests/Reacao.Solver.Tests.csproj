@@ -27,4 +27,8 @@
     <ProjectReference Include="..\..\src\Reacao.Solver\Reacao.Solver.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Data\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

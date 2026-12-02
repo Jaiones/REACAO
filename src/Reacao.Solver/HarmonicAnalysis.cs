@@ -79,8 +79,47 @@ public static class HarmonicAnalysis
         }
         catch (InvalidOperationException)
         {
-            throw new InvalidOperationException(
-                "A frequência da excitação coincide com uma frequência natural e não há amortecimento: a resposta é ilimitada (ressonância).");
+            // A fatoração em perfil não pivota: um pivô nulo pode ser só de ordem (matriz indefinida e regular). Até
+            // 3000 incógnitas confirma com LU de pivotamento parcial no sistema real equivalente [A −B; B A]; só se ele
+            // também for singular a matriz dinâmica é singular de fato.
+            if (n > 3000)
+            {
+                throw new InvalidOperationException(
+                    "A fatoração da rigidez dinâmica achou pivô nulo e o modelo é grande demais para a confirmação com pivotamento: pode ser ressonância (frequência da excitação igual a uma natural, sem amortecimento) ou falha numérica. Afaste um pouco a frequência ou acrescente amortecimento.");
+            }
+
+            var block = new double[2 * n, 2 * n];
+            for (var i = 0; i < n; i++)
+            {
+                foreach (var (j, value) in real.Row(i))
+                {
+                    block[i, j] = value;
+                    block[n + i, n + j] = value;
+                }
+
+                if (imaginary is not null)
+                {
+                    foreach (var (j, value) in imaginary.Row(i))
+                    {
+                        block[i, n + j] = -value;
+                        block[n + i, j] = value;
+                    }
+                }
+            }
+
+            var lu = Linear.DenseLu.Factor(block);
+            if (lu is null)
+            {
+                throw new InvalidOperationException(damped
+                    ? "A rigidez dinâmica é singular mesmo com amortecimento (amortecimento que não alcança o modo excitado): a resposta é ilimitada nessa frequência."
+                    : "A frequência da excitação coincide com uma frequência natural e não há amortecimento: a resposta é ilimitada (ressonância).");
+            }
+
+            var rhs = new double[2 * n];
+            Array.Copy(f, rhs, n);
+            var x = lu.Value.Solve(rhs);
+            inPhase = x.Take(n).ToArray();
+            quadrature = x.Skip(n).ToArray();
         }
 
         return new HarmonicResult(

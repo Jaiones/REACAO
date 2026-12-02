@@ -125,7 +125,9 @@ public static class LargeDisplacementAnalysis
                 {
                     throw new InvalidOperationException(outcome == Outcome.Singular
                         ? $"A rigidez tangente ficou singular no passo {step}: a estrutura chegou a um ponto limite ou é um mecanismo. Use a análise por comprimento de arco para passar de pontos limite."
-                        : $"A análise de grandes deslocamentos não convergiu no passo {step} de {steps}. Aumente o número de passos.");
+                        : outcome == Outcome.Inverted
+                            ? $"A análise de grandes deslocamentos parou no passo {step} de {steps}.{InversionMessage(problem)}"
+                            : $"A análise de grandes deslocamentos não convergiu no passo {step} de {steps}. Aumente o número de passos.");
                 }
 
                 problem.Restore(saved);
@@ -144,7 +146,22 @@ public static class LargeDisplacementAnalysis
         Converged,
         NotConverged,
         Singular,
+
+        /// <summary>Algum sólido ficou com det F abaixo de <see cref="MinimumVolumeRatio"/> num ponto de integração.</summary>
+        Inverted,
     }
+
+    /// <summary>
+    /// Menor razão de volume det F aceita num ponto de integração de sólido. Abaixo disso o elemento está esmagado
+    /// ou invertido e a iteração é recusada (o passo é refeito menor). A lei elástica dos grandes deslocamentos
+    /// (Saint-Venant–Kirchhoff) vale para deformações pequenas e não distingue F de −F: sem esta verificação o
+    /// equilíbrio pode convergir num elemento virado do avesso, com a tensão de sinal trocado.
+    /// </summary>
+    internal const double MinimumVolumeRatio = 1e-3;
+
+    private static string InversionMessage(Problem problem) => problem.LastInversion is { } v
+        ? $" O sólido {v.Solid} ficou esmagado ou invertido no ponto de integração {v.Point + 1} (det F = {v.Det:G4}, menor aceito {MinimumVolumeRatio:G2}): a deformação passou do que a formulação (deformações pequenas) representa."
+        : string.Empty;
 
     /// <summary>Newton-Raphson até o equilíbrio com o fator de carga dado; não confirma o passo.</summary>
     private static Outcome Equilibrate(Problem problem, double lambda, double tolerance, int maxIterations, out double[] inner, out int iterations)
@@ -155,11 +172,28 @@ public static class LargeDisplacementAnalysis
         {
             iterations = iteration;
             problem.ExactTangent = iteration > 12;
-            problem.Assemble(out var k, out inner);
+            SparseMatrix k;
+            LocalConvergence.Reset();
+            try
+            {
+                problem.Assemble(out k, out inner);
+            }
+            catch (InvalidOperationException)
+            {
+                // Falha local de um elemento (Newton interno sem convergir, casca degenerada): o passo é dividido.
+                return Outcome.NotConverged;
+            }
+
+            if (problem.Inversion is not null)
+            {
+                return Outcome.Inverted;
+            }
+
             var residual = problem.Residual(lambda, inner, out var norm, out var scale);
 
             // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
-            if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
+            // Só aceita se os Newtons locais dos elementos também convergiram neste estado.
+            if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff) && !LocalConvergence.Failed)
             {
                 return Outcome.Converged;
             }
@@ -224,6 +258,7 @@ public static class LargeDisplacementAnalysis
         IReadOnlyDictionary<SolidElement, TimeProperties>? solidCreep = null,
         IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
+        TimeProperties.CheckAging(aging);
         var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections)
         {
             LoadFactor = 1,
@@ -283,7 +318,9 @@ public static class LargeDisplacementAnalysis
                 {
                     throw new InvalidOperationException(outcome == Outcome.Singular
                         ? $"A rigidez tangente ficou singular {where}: a estrutura é um mecanismo ou chegou a um ponto limite."
-                        : $"A construção em etapas com grandes deslocamentos não convergiu {where}. Aumente o número de passos por etapa.");
+                        : outcome == Outcome.Inverted
+                            ? $"A construção em etapas com grandes deslocamentos parou {where}.{InversionMessage(problem)}"
+                            : $"A construção em etapas com grandes deslocamentos não convergiu {where}. Aumente o número de passos por etapa.");
                 }
 
                 problem.Restore(saved);
@@ -459,6 +496,11 @@ public static class LargeDisplacementAnalysis
                 iterations = iteration;
                 problem.ExactTangent = iteration > 12;
                 problem.Assemble(out k, out inner);
+                if (problem.Inversion is not null)
+                {
+                    break;
+                }
+
                 var residual = problem.Residual(lambda, inner, out var norm, out var scale);
                 if (norm <= Math.Max(options.Tolerance * scale, 1e-12 * problem.Roundoff))
                 {
@@ -515,7 +557,7 @@ public static class LargeDisplacementAnalysis
                 step--;
                 if (++cuts > 30)
                 {
-                    throw new InvalidOperationException("A análise por comprimento de arco não convergiu mesmo reduzindo o passo.");
+                    throw new InvalidOperationException("A análise por comprimento de arco não convergiu mesmo reduzindo o passo." + InversionMessage(problem));
                 }
 
                 continue;
@@ -2245,8 +2287,15 @@ public static class LargeDisplacementAnalysis
             }
         }
 
+        /// <summary>Sólido, ponto de integração e det F do pior elemento esmagado ou invertido na última montagem.</summary>
+        public (int Solid, int Point, double Det)? Inversion { get; private set; }
+
+        /// <summary>O último esmagamento ou inversão encontrado (para a mensagem de erro, sobrevive à volta do passo).</summary>
+        public (int Solid, int Point, double Det)? LastInversion { get; private set; }
+
         public void Assemble(out SparseMatrix k, out double[] inner)
         {
+            Inversion = null;
             k = new SparseMatrix(_n);
             inner = new double[_n];
             foreach (var e in _elements)
@@ -2299,6 +2348,13 @@ public static class LargeDisplacementAnalysis
                     {
                         _solidStress[_solids[s].Id] = new SolidStress(_solids[s].Id, 0, 0, 0, 0, 0, 0);
                         continue;
+                    }
+
+                    var (det, point) = _solids[s].Matrices.LargestCompression;
+                    if (!(det >= MinimumVolumeRatio) && (Inversion is null || det < Inversion.Value.Det))
+                    {
+                        Inversion = (_solids[s].Id, point, det);
+                        LastInversion = Inversion;
                     }
 
                     _solidStress[_solids[s].Id] = solidParts[s].Center;
@@ -3313,12 +3369,19 @@ public static class LargeDisplacementAnalysis
             }
 
             double hh0 = hGuess, vv0 = vGuess;
-            for (var iteration = 0; iteration < 100; iteration++)
+            for (var iteration = 0; ; iteration++)
             {
                 var (sh, sv) = Span(hh0, vv0);
                 double rh = h - sh, rv = v - sv;
                 if (Math.Abs(rh) + Math.Abs(rv) < 1e-13 * l0)
                 {
+                    break;
+                }
+
+                // Sem convergência as forças não seriam as da catenária na posição atual: o estado não pode ser aceito.
+                if (iteration >= 100)
+                {
+                    LocalConvergence.Fail($"catenária do cabo da barra {Member.Id} (erro de fechamento {Math.Abs(rh) + Math.Abs(rv):G3})");
                     break;
                 }
 
@@ -3968,6 +4031,12 @@ internal sealed class FiberLaw
             if (Math.Abs(h[0]) + Math.Abs(h[1]) <= 1e-11 * scale && iteration > 0)
             {
                 break;
+            }
+
+            // Sem convergência a distorção de cortante não equilibra M1 + M2 = L·V(γ): o estado não pode ser aceito.
+            if (iteration == 49)
+            {
+                LocalConvergence.Fail($"cortante da barra de fibras (resíduo {Math.Abs(h[0]) + Math.Abs(h[1]):G3} contra {scale:G3})");
             }
 
             // Newton 2 × 2 (só nos planos com lei).

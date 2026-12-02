@@ -166,4 +166,45 @@ public class LinearAlgebraTests
         Assert.True(Math.Abs(dense - sparse) < 1e-7 * dense, $"denso {dense}, esparso {sparse}");
         Assert.True(Math.Abs(dense - start) > 1e-8 * start, "A parte antissimétrica deveria mudar o fator.");
     }
+
+    /// <summary>
+    /// Iteração de subespaços (auditoria, achados 01 e 02): corda discretizada, K = tridiag(−1, 2, −1) com 700 graus e
+    /// B = I, cujos autovalores são λ_k = 2 − 2·cos(k·π/(n + 1)) (solução fechada da matriz de diferenças finitas,
+    /// Strang, Introduction to Applied Mathematics, seção 1.5). Os maiores μ = 1/λ conferem, cada par tem resíduo
+    /// ‖K⁻¹·φ − μ·φ‖/‖μ·φ‖ abaixo da tolerância e, com iterações de menos, o método devolve nulo (não convergido) em
+    /// vez de pares inconsistentes.
+    /// </summary>
+    [Fact]
+    public void Subespacos_conferem_residuo_e_recusam_nao_convergido()
+    {
+        const int n = 700, count = 6;
+        var k = new SparseMatrix(n);
+        var b = new SparseMatrix(n);
+        for (var i = 0; i < n; i++)
+        {
+            k[i, i] = 2;
+            b[i, i] = 1;
+            if (i > 0)
+            {
+                k[i, i - 1] = k[i - 1, i] = -1;
+            }
+        }
+
+        var chol = Cholesky.TryFactor(k, out _)!;
+        var found = GeneralizedEigen.SolveLargest(chol, b, 1.0, count);
+        Assert.NotNull(found);
+        var (values, vectors) = found.Value;
+        for (var m = 0; m < count; m++)
+        {
+            var exact = 1 / (2 - 2 * Math.Cos((m + 1) * Math.PI / (n + 1)));
+            Assert.True(Math.Abs(values[m] - exact) <= 1e-8 * exact, $"modo {m + 1}: {values[m]} contra {exact}");
+            var w = chol.Solve(vectors[m]);
+            var residual = Math.Sqrt(Enumerable.Range(0, n).Sum(i => Math.Pow(w[i] - values[m] * vectors[m][i], 2)))
+                / Math.Sqrt(Enumerable.Range(0, n).Sum(i => Math.Pow(values[m] * vectors[m][i], 2)));
+            Assert.True(residual <= GeneralizedEigen.ResidualTolerance, $"modo {m + 1}: resíduo {residual}");
+        }
+
+        Assert.Null(GeneralizedEigen.SolveLargest(chol, b, 1.0, count, maxIterations: 2));
+        Assert.Throws<InvalidOperationException>(() => GeneralizedEigen.EnsureDenseFallback(GeneralizedEigen.DenseFallbackLimit + 1, "análise modal"));
+    }
 }

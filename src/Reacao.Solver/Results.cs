@@ -66,8 +66,10 @@ public sealed record EquilibriumCheck(
         static double MaxF(Resultant r) => Math.Max(Math.Abs(r.Fx), Math.Max(Math.Abs(r.Fy), Math.Abs(r.Fz)));
         static double MaxM(Resultant r) => Math.Max(Math.Abs(r.Mx), Math.Max(Math.Abs(r.My), Math.Abs(r.Mz)));
 
+        // Escalas separadas por dimensão: a de momentos só com momentos (das cargas e reações em torno da origem), para
+        // que a tolerância dos momentos não dependa da unidade de comprimento nem fique frouxa quando as forças são grandes.
         var scaleF = Math.Max(Math.Max(1.0, ForceScale), Math.Max(MaxF(AppliedLoads), MaxF(Reactions)));
-        var scaleM = Math.Max(Math.Max(scaleF, MomentScale), Math.Max(MaxM(AppliedLoads), MaxM(Reactions)));
+        var scaleM = Math.Max(Math.Max(1.0, MomentScale), Math.Max(MaxM(AppliedLoads), MaxM(Reactions)));
         var r = Residual;
         return MaxF(r) <= relativeTolerance * scaleF && MaxM(r) <= relativeTolerance * scaleM;
     }

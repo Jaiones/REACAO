@@ -864,6 +864,57 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | Concreto C20 a C90 | ABNT NBR 6118:2023, itens 8.2.2, 8.2.5, 8.2.8 e 8.2.9; valores da Tabela 8.1 da edição de 2014 | Eci, Ecs, αi, αE por agregado, fct,m, Gc e peso específico |
 | Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com I calculado pelas cotas do perfil |
 
+## Pórticos especiais de aço do OpenSees (Elkady e Lignos)
+
+Os dez pórticos SMF de https://github.com/amaelkady/OpenSEES_Models_SMF (A. Elkady e D. G. Lignos; GPL-3.0): prédios
+arquétipo de Los Angeles com 2 a 20 andares, sem laje composta (B) e com ela (CG), com molas IMK nas vigas e pilares,
+elementos de rigidez modificada (n = 10), painel de Krawinkler e coluna inclinada de gravidade. Os `.tcl` foram rodados
+no OpenSeesPy 3.8 e registrados; o modelo foi convertido para barras do Reação com a mesma rigidez elemento a elemento
+(`tools/opensees-smf`). Teste: `OpenSeesSmfTests`, todos os modos que o `.tcl` calcula (um por andar, 78 no total).
+
+| Pórtico | Barras | T1 OpenSees (s) | T1 Reação (s) | Maior diferença nos modos |
+|---|---|---|---|---|
+| SMF2B | 98 | 0,90045 | 0,90044 | 0,0002% |
+| SMF4B | 202 | 1,43205 | 1,43205 | 0,002% |
+| SMF8B | 410 | 1,91346 | 1,91346 | 0,005% |
+| SMF12B | 618 | 2,57130 | 2,57130 | 0,007% |
+| SMF20B | 1034 | 3,29204 | 3,29200 | 0,032% (modo 13) |
+| SMF2CG | 98 | 0,83382 | 0,83382 | 0,0004% |
+| SMF4CG | 202 | 1,30960 | 1,30960 | 0,001% |
+| SMF8CG | 410 | 1,80267 | 1,80267 | 0,005% |
+| SMF12CG | 618 | 2,44015 | 2,44014 | 0,006% |
+| SMF20CG | 1034 | 3,18687 | 3,18684 | 0,031% (modo 13) |
+
+A diferença que sobra é da conversão: o original liga nós por molas elásticas de 1e9 (penalidade) e o modelo
+convertido usa ligação rígida. Com essas molas a 1e11 o próprio OpenSees dá os períodos do Reação (SMF20B, modo 13:
+0,08083 → 0,08081 s), e o modelo convertido remontado no OpenSees confere com o Reação até a quinta casa. A
+comparação é elástica (modos); pushover e análise no tempo ficam fora (ver limitacoes.md).
+
+O que a comparação achou na conversão (não no motor): cantos do painel ligados só nas translações são giros
+independentes (rótulas), e uma mola IMK de pilar grande (1,1·10⁸) não pode ser confundida com a mola rígida de ligação.
+
+## Exemplos do livro de Gu e Huang (A Practical Guide to OpenSees)
+
+Modelos de https://github.com/OpenSeesXMU/A-practical-guide-to-OpenSees---examples transcritos para o OpenSeesPy 3.8,
+que deu as respostas de referência. Teste: `GuHuangOpenSeesTests`. A integração é Newmark com aceleração média nos
+dois programas; as diferenças ficam no arredondamento das referências gravadas (7 algarismos).
+
+| Exemplo | O que confere | Maior diferença |
+|---|---|---|
+| Cap. 2: treliça de três barras, carga estática e El Centro × 3 sem amortecimento (2000 passos) | Deslocamentos e reações estáticos; histórico Ux e Uz do nó livre | 4·10⁻⁷ do pico |
+| Seção 4.1: pilar de concreto em balanço, carga axial e Tabas com 2% proporcional à rigidez | Encurtamento, ω1, histórico do topo e do momento na base | 4·10⁻⁷ do pico |
+| Seção 4.2: pórtico de concreto de um vão, carga na viga e Tabas | Deslocamentos e reações estáticos, ω1, histórico do topo | 1·10⁻⁷ do pico |
+| Cap. 11: duas barras de aço bilineares (Steel01, encruamento de 5%) sob El Centro × 300 | Histórico dos dois nós e da força na barra, com escoamento e descarga | 1·10⁻⁷ do pico |
+
+Observações:
+
+- Seção 4.2: no livro a flexão dos pilares é bilinear (My = 1,47·10⁴ kN·m) e o pico passa o escoamento em 0,2%; a
+  referência dinâmica é a do mesmo modelo com a flexão elástica (com o escoamento a resposta muda até 2,6% do pico).
+- Cap. 11: o OpenSees começa o histórico no tempo 1,0 em que terminou a parte estática, lê o registro a partir daí e
+  parte com aceleração nula; o teste reproduz isso (registro deslocado de 1 s e primeiro ponto zerado).
+- Ficaram de fora: seções 4.3 e 4.4 (fibras com Concrete01 sob sismo: o motor não tem análise no tempo com fibras),
+  paredes (cap. 5), solo, fluido, ferrovia, peridinâmica, otimização e os capítulos de programação.
+
 ## Próximos benchmarks
 
 - Logan, Exemplos 5.5 e 5.6 (grelhas) e Exemplo 3.9 (treliça espacial em SI).
@@ -872,6 +923,10 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 - Hibbeler: restam os Exemplos 15.1 a 15.3 e 16.3 (o PDF é digitalizado; os exemplos foram lidos das páginas).
 - Casos da AFNOR ainda sem enunciado no acervo (lista na seção dos casos de placas, cascas, sólidos e dinâmica).
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
+- FM-2D (Elkady): os pórticos CBF, EBF e o de concreto saem do gerador em MATLAB (ou do aplicativo web); falta
+  exportar os .tcl.
+- Pórticos de Ziemian e Ziemian (2021, Data in Brief): só o Frame 13 está completo no artigo; os demais dependem dos
+  dados do Mendeley.
 
 ## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
 
@@ -902,3 +957,28 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | `Rotula_de_comprimento_fisico_no_elemento_em_forcas` (lp = 0,1 e 0,2 m) | Scott e Fenves (2006): δ = M·L²/(3EI) + lp·L·(κ − M/EI), M(κ) da seção da rótula com história | 0,1% do pico em toda a curva |
 | `Fissura_girante_no_teste_de_Willam` | Willam, Pramono e Sture (1987); Rots e Blaauwendraad (1989): tensões principais = lei uniaxial das deformações principais, coaxiais; fixa com β = 0,2 trava acima de ft | 1e-6·ft; 2996 contra 3232 kPa |
 | `Esmagamento_regularizado_na_fissura_girante` (h = 0,1 e 0,05 m) | faixa de esmagamento: u = (L − h)·ε_s(σ) + h·ε_c0·σ/fc + 2Gc/fc·(1 − σ/fc) | 0,2% |
+
+## Auditoria técnica de 02/12/2026 (`AuditTests`)
+
+| Teste | Referência | Tolerância |
+|---|---|---|
+| `Subespacos_conferem_residuo_e_recusam_nao_convergido` | autovalores fechados de tridiag(−1, 2, −1), n = 700 (Strang, seção 1.5); resíduo de cada par | 1e-8; 1e-6 |
+| `Achado03_Poisson_negativo_admissivel` | tração uniaxial com ν = −0,3: alongamento σ/E e engorda lateral −ν·σ/E (Timoshenko e Goodier) | 1e-9 |
+| `Achado04_segunda_ordem_preserva_o_mecanismo` | balanço com 1,5·Pcr, Pcr = π²EI/(4L²) | exceção interna preservada |
+| `Achado05_jacobiano_dos_solidos_em_todos_os_pontos` | cubo (razão 1), hexaedro invertido num canto com volume positivo, tetraedro de 10 nós com nó de meio de aresta além de 1/4 | sinal |
+| `Achado06_jacobiano_das_cascas_nos_cantos` | quadrado (razão 1) e quadrilátero côncavo de área positiva | sinal |
+| `Achados07a10_entradas_da_dinamica` | interpolação linear das funções e do espectro; durações múltiplas e não múltiplas | 1e-9 |
+| `Achado11_cargas_nao_finitas_recusadas` | NaN e ±∞ em cada família de carga | recusa |
+| `Achado12_face_curva_do_tetraedro_quadratico` | resultante da pressão = ½·∮ x × dx no contorno quadrático; área da face curva por 400² subtriângulos | 1e-12; 2e-4 |
+| `Achados13e14_recuperacao_nodal_por_grupo` | Nx = E·t·ε e σ = E·ε de cada lado da interface (cascas e sólidos) | 1e-6 |
+| `Achado15_condicao_inicial_nos_graus_sem_massa` | momento súbito com giro sem massa: u = u_st·(1 − cos ωt), u_st = M·L²/(2EI) (Chopra, caps. 4 e 9); giro inicial M·L/(4EI) | 0,1% (0,023%; antes 0,81%) |
+| `Achado16_pivo_nulo_nao_e_ressonancia` | duas massas em série em Ω² = k/m: K − Ω²M = [0 −k; −k 0], u_meio = −F/k, u_ponta = 0 | 1e-9 |
+| `Itens16e39_validacao_pelos_parametros_usados` | casca só ortotrópica aceita; seção variável sem Iz na ponta recusada | recusa |
+| `Itens19a35_dominios_das_leis` | domínios das leis (fibras, ligações, sólidos, fluência, camadas) | recusa |
+| `Item23_ligacao_ve_recalque_do_apoio` | mola e treliça em série sob recalque δ: u = k·δ/(k + k_b), força k·(u − δ) | 1e-9 |
+| `Item25_superficie_de_influencia_com_troca_de_sinal` | triângulo (1, −1, −1): A/12 e −5A/12; quadrado com v = x − 0,5: ±1/8 | 1e-12 |
+| `Item26_pushover_parcial_avisa` | exemplo 1-026 do SAP2000 com um evento só | aviso |
+| `Item31_carga_sem_funcao_do_tempo_e_constante` | degrau: u = (F/k)·(1 − cos ωt) (Chopra, cap. 4); histórico com ligações igual ao direto | 1e-9; 1e-6 |
+| `Item37_grau_de_controle_sem_resposta` | Ux da ponta de balanço sob carga transversal | recusa |
+| `Item38_escala_de_momentos_separada` | resíduo de momento 10⁻³ com forças 10⁶ e escala de momentos 10 | recusa |
+

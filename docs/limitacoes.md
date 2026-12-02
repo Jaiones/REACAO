@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3: escopo do motor congelado, ADR 0016; decisões 66 a 87 da ADR 0012).
+**Última revisão:** 2 dez. 2026 (validação com o OpenSees: pórticos SMF e exemplos de Gu e Huang; correções das duas auditorias técnicas de 02/12/2026; escopo do motor congelado, ADR 0016; decisões 66 a 87 da ADR 0012).
 
 ## Como ler
 
@@ -26,6 +26,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Item | Limite |
 |---|---|
 | Elemento de fibras em forças restrito | Só cargas nos nós e cortante elástico; vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. |
+| Tempo da análise modal em modelos grandes | O pórtico SMF de 20 andares (860 nós, 1034 barras, 20 modos) leva cerca de 2,5 min; o de 12 andares, 25 s. O resultado confere com o OpenSees; falta medir onde o tempo vai (montagem com igualdades de Ux, fatoração ou iteração em subespaço). |
 | Pico do esmagamento com descarga ambígua | Num prisma longo com entalhe raso, o resto da peça está na parábola quando a faixa passa do pico; se a rigidez de carga e a de descarga dão sinais opostos ao conjunto, o Newton não escolhe a descarga e a análise para (o teste usa entalhe de 20%). Faltaria controle por comprimento de arco ou escolha da descarga. |
 
 ## Lista de pesquisa — pesados
@@ -41,6 +42,17 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Amolecimento na flexão com seções planas: o pico e o ramo descendente dependem do comprimento que regulariza as
   fibras (o da faixa de fissura). Por isso a regularização deve usar um comprimento físico (rótula `HingeLength` no
   elemento em forças); com o peso de um ponto de integração, refinar a malha muda a resposta.
+- Medida de rotação local dos elementos corrotacionais 3D (barras e cascas): parte antissimétrica de Eᵀ·R com
+  arco-seno (Crisfield, Non-linear Finite Element Analysis of Solids and Structures, vol. 2, eq. 17.19). A rotação
+  rígida é retirada antes (o exemplo de 120° do relatório de auditoria não se aplica); o erro na rotação de
+  deformação de cada elemento cresce com o quadrado dela, e a malha deve manter essa rotação abaixo de ~15°.
+- Massa de rotação das cascas: ρ·t³/12 nos três giros, inclusive o do plano (regularização pequena do grau sem
+  inércia própria; as frequências de placas e cascas do banco conferem).
+- Faixa de fissura dos sólidos com h = ∛volume: adequada a elementos de proporções próximas de 1; em elementos
+  alongados a energia dissipada depende da orientação da fissura.
+- Fissura girante: a história de cada eixo segue a ordem das tensões principais (prática corrente; teste de Willam
+  confere).
+- Atrito da protensão avaliado no ponto médio de cada trecho do cabo: precisão que melhora com a discretização.
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
 - Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
@@ -66,11 +78,32 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - **McKenzie:** os problemas propostos de cada capítulo (com solução no livro).
 - **Martha:** exemplo 10.7 (envoltória de trem-tipo) e apêndice B.
 - **Guia da GRAITEC:** 5 casos sem dados no texto.
+- **Pórticos SMF do OpenSees:** só a parte elástica (78 modos de 10 pórticos, ver benchmarks.md). Pushover e análise no
+  tempo exigem a mola IMK com degradação (Ibarra–Medina–Krawinkler) e a do painel, que o motor não tem (escopo
+  congelado).
+- **Gu e Huang (A Practical Guide to OpenSees):** seções 4.3 e 4.4 (fibras com Concrete01 sob sismo) não entram: o
+  motor não faz análise no tempo com fibras e não tem a lei Concrete01 (Kent–Park sem tração). Ver benchmarks.md.
+- **FM-2D (Elkady):** os modelos saem de um gerador em MATLAB (ou do aplicativo web); falta exportar os .tcl dos
+  exemplos CBF, EBF e de concreto para comparar como nos SMF.
+- **Ziemian e Ziemian (2021):** pórticos de aço para 2ª ordem; só o Frame 13 está completo no artigo, os demais
+  dependem dos dados do Mendeley.
 
 ## Resolvidas recentemente
 
 | Item | Resolução |
 |---|---|
+| Inversão de sólido em grandes deslocamentos (achado 41 da auditoria) | A lei de Saint-Venant–Kirchhoff depende só de FᵀF e não distingue um elemento invertido do espelhado: um cubo comprimido a λ = −0,3 convergia com σ = +36 750 (tração). Agora cada ponto de integração confere det F; abaixo de 10⁻³ a iteração é recusada, o passo é refeito menor e, se não der, a análise para dizendo o sólido, o ponto e o det F. |
+| Relatório de auditoria de 02/12/2026 (40 itens) — resultados | Ligação não linear passa a ver o recalque do apoio ligado a ela (item 23); Iz e Iy das duas pontas da seção variável conferidos (39); superfície de influência integra exatamente as partes positiva e negativa que trocam de sinal dentro do elemento (25); caso de carga sem função do tempo é carga constante nas duas análises no tempo (31); equilíbrio com escala de momentos só de momentos (38). |
+| Relatório de auditoria — convergência | Newtons locais (modos incompatíveis do sólido, catenária, cortante das fibras) sinalizam quando não convergem e o passo global não é aceito nesse estado (17, 32, 33); escalas de convergência da plasticidade dos sólidos e do histórico com ligações acompanham a solicitação atual, com piso de 10⁻³ do pico (20, 29); fatoração das ligações com LU pivotado quando a tangente simétrica é indefinida (30); falha geométrica de casca deformada e de elemento dividem o passo em vez de propagar NaN (40). |
+| Relatório de auditoria — entradas e avisos | Domínios conferidos na criação: material elastoplástico das fibras (r em [0, 1), 24), leis de ligação (22), material plástico dos sólidos com finitude (19), fluência φ ≥ 0 finito e χ em [0, 1] (27), camada de von Mises e busca do retorno com limite (35), casca ortotrópica sem exigir E e G isótropos (16); controle por deslocamento recusa grau que a carga não desloca (37); pushover parado pelo limite de eventos avisa que a curva é parcial (26); duração múltipla do passo também no histórico com ligações. |
+| Auditoria técnica de 02/12/2026 — autovalores (achados 01 e 02) | A iteração de subespaços passa a exigir, além da variação dos autovalores, resíduo ‖K⁻¹·B·φ − μ·φ‖/‖μ·φ‖ ≤ 10⁻⁶ em cada par pedido; sem convergência devolve nulo (nunca valores de uma iteração com vetores de outra) e a análise modal ou de flambagem usa a solução completa até 6000 incógnitas, acima disso para com erro. |
+| Auditoria — entradas (achados 03, 08, 10 e 11) | ν admissível −1 < ν < 0,5 (auxéticos), com NaN recusado; funções do tempo e espectros conferidos na criação (listas não vazias e iguais, abscissas finitas e estritamente crescentes, valores finitos); NaN e ±∞ em qualquer número das cargas e nas coordenadas dos nós recusados na validação. |
+| Auditoria — geometria dos elementos (achados 05 e 06) | Jacobiano conferido nos nós e nos pontos de integração (hexaedro e tetraedro de 10 nós) e nos cantos do quadrilátero de casca (o mínimo do jacobiano bilinear está num canto): elemento degenerado, côncavo ou invertido em parte é recusado mesmo com volume ou área positivos. |
+| Auditoria — 2ª ordem (achado 04) | A perda de rigidez nas iterações guarda a exceção do mecanismo (nó e grau) e, com barras de um só sentido ou base que descola, diz que pode ser mecanismo e não só flambagem. |
+| Auditoria — dinâmica (achados 07, 09, 15 e 16) | Duração precisa ser múltipla do passo; amortecimento modal e de Rayleigh negativos recusados; graus sem massa partem do equilíbrio estático com a carga inicial (o transiente espúrio de 0,8% sumiu); na harmônica, pivô nulo da fatoração sem pivotamento é confirmado com LU pivotado antes de acusar ressonância, e a escala do pivô usa todos os coeficientes. |
+| Auditoria — face curva do tetraedro de 10 nós (achado 12) | Pressão e carga de face integradas na superfície quadrática (6 pontos de grau 4), com a normal ponto a ponto; vale também para a pressão seguidora. |
+| Auditoria — recuperação nodal (achados 13 e 14) | Cascas e sólidos não suavizam através de interfaces de espessura, material, ortotropia ou fatores de rigidez: sem escolha do lado a chamada recusa, e o ajuste por trechos só usa elementos do mesmo grupo (o cortante na punção também). |
+| Controle por deslocamento dependente da plataforma nos sólidos | Depois que uma faixa de fissura abre por inteiro a tangente é singular e o LU só passava por ruído de arredondamento (pivô 4,5·10⁻¹³ da escala; no runner do CI caía abaixo do limite e a análise parava). O controle passa a resolver o sistema com borda [K −f; c 0], que não é singular; o tirante também confere força nula depois da separação. |
 | Amolecimento das fibras dependente da malha | A lei já era a da faixa de fissura (as camadas conferem exato com u = Lσ/E + 2Gf/ft·(1 − σ/ft)); a dependência vinha do elemento em deslocamentos e do comprimento numérico. Novo elemento de fibras formulado em forças com rótula de comprimento físico (Radau, Scott e Fenves 2006): a curva toda confere com a solução da rótula em 0,1% do pico (decisão 85). |
 | Fissura girante e esmagamento nos sólidos | Fissura distribuída girante (coaxial) com esmagamento regularizado pela energia Gc: teste de Willam sem travamento (2996 kPa contra 3232 kPa da fixa, ft = 3000) e prisma comprimido conferindo com a faixa de esmagamento em 0,2% em duas malhas (decisão 86). |
 | Concreto em sólidos sem fissura com direção | Fissura distribuída de direção fixa em deformação total (Rots e Blaauwendraad, 1989), amolecimento pela faixa de fissura com h = ∛volume, retenção de cortante β; controle de deslocamento na análise plástica dos sólidos. O tirante com duas malhas dá a mesma curva e confere com u = Lσ/E + 2Gf/ft·(1 − σ/ft) (decisão 84). |

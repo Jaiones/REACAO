@@ -54,8 +54,18 @@ public abstract record UniaxialMaterial
     /// descarga volta com o módulo E; o encruamento é cinemático (a faixa elástica tem sempre 2·fy), conforme o
     /// algoritmo de retorno de Simo e Hughes, Computational Inelasticity, 1998, cap. 1.
     /// </summary>
-    public static UniaxialMaterial ElasticPlastic(double modulus, double yieldStress, double hardeningRatio = 0) =>
-        new BilinearLaw(modulus, yieldStress, hardeningRatio);
+    public static UniaxialMaterial ElasticPlastic(double modulus, double yieldStress, double hardeningRatio = 0)
+    {
+        // r = 1 seria rigidez sem patamar (H = r·E/(1 − r) infinito): para material elástico use Elastic.
+        if (!(double.IsFinite(modulus) && modulus > 0) || !(double.IsFinite(yieldStress) && yieldStress > 0)
+            || !(double.IsFinite(hardeningRatio) && hardeningRatio >= 0 && hardeningRatio < 1))
+        {
+            throw new ArgumentException(
+                $"Material elastoplástico: módulo e tensão de escoamento finitos e positivos e razão de encruamento em [0, 1) (recebeu E = {modulus}, fy = {yieldStress}, r = {hardeningRatio}).");
+        }
+
+        return new BilinearLaw(modulus, yieldStress, hardeningRatio);
+    }
 
     /// <summary>
     /// Concreto com diagrama parábola-retângulo na compressão (ABNT NBR 6118:2014, item 8.2.10.1, com n = 2): tensão
@@ -1251,6 +1261,13 @@ public static class FiberFrameAnalysis
                     {
                         // Controle de deslocamento: δu = δu_r + δλ·δu_t, com δλ tal que o nó de controle chegue ao alvo.
                         var byLoad = Solve(k, loadVector);
+                        // Grau de controle que o carregamento não desloca (desligado, fora do plano da carga): a divisão
+                        // daria um fator de carga sem sentido. Erro de entrada, não de convergência.
+                        if (!(Math.Abs(byLoad[control]) > 1e-12 * byLoad.Max(Math.Abs)))
+                        {
+                            throw new ArgumentException("O carregamento não desloca o grau de liberdade de controle: escolha outro nó ou componente para o controle por deslocamento.");
+                        }
+
                         var change = (controlError - byResidual[control]) / byLoad[control];
                         lambda += change;
                         delta = byResidual.Select((x, i) => x + change * byLoad[i]).ToArray();

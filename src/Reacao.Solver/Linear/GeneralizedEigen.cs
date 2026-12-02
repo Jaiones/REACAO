@@ -78,13 +78,32 @@ internal static class GeneralizedEigen
     public const int SubspaceFrom = 600;
 
     /// <summary>
+    /// Maior modelo em que a solução completa (densa) substitui a iteração de subespaços que degenerou ou não
+    /// convergiu; acima dele a análise para com erro em vez de devolver pares próprios não convergidos.
+    /// </summary>
+    public const int DenseFallbackLimit = 6000;
+
+    /// <summary>Recusa a troca pela solução completa num modelo grande demais para ela.</summary>
+    public static void EnsureDenseFallback(int size, string analysis)
+    {
+        if (size > DenseFallbackLimit)
+        {
+            throw new InvalidOperationException(
+                $"A iteração de subespaços da {analysis} não convergiu (autovalores e resíduos dos pares próprios) e o modelo tem {size} incógnitas, acima do limite da solução completa ({DenseFallbackLimit}). Peça menos modos ou reveja o modelo.");
+        }
+    }
+
+    /// <summary>
     /// Maiores autovalores μ de B·φ = μ·K·φ por iteração de subespaços (Bathe, Finite Element Procedures, seção
     /// 11.6): a cada passo o subespaço é multiplicado por K⁻¹·B e o problema é resolvido projetado nele. Só usa
     /// produtos pela matriz esparsa B e soluções com a fatoração de K, então serve para modelos grandes.
     /// <paramref name="sign"/> = −1 troca o sinal de B (flambagem: B = −Kg). Devolve nulo se o subespaço degenerar
-    /// (B com posto menor que o subespaço); nesse caso use a solução completa.
+    /// (B com posto menor que o subespaço) ou se não convergir em <paramref name="maxIterations"/> iterações; nesse caso
+    /// use a solução completa. Convergência: variação relativa dos autovalores pedidos abaixo de 10⁻¹⁰ e resíduo
+    /// ‖K⁻¹·B·φ − μ·φ‖/‖μ·φ‖ de cada par pedido abaixo de <see cref="ResidualTolerance"/> (Bathe, seção 11.6.4); os
+    /// valores e os vetores devolvidos são sempre da mesma iteração.
     /// </summary>
-    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count)
+    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count, int maxIterations = 200)
     {
         var n = b.Size;
         var q = Math.Min(n, Math.Max(2 * count, count + 8));
@@ -128,7 +147,7 @@ internal static class GeneralizedEigen
         }
 
         double[]? previous = null;
-        for (var iteration = 0; iteration < 200; iteration++)
+        for (var iteration = 0; iteration < maxIterations; iteration++)
         {
             var bx = x.Select(Times).ToArray();
             var y = bx.Select(stiffness.Solve).ToArray();
@@ -181,7 +200,7 @@ internal static class GeneralizedEigen
                     change = Math.Max(change, Math.Abs(top[i] - previous[i]) / Math.Max(Math.Abs(top[i]), 1e-300));
                 }
 
-                if (change < 1e-10)
+                if (change < 1e-10 && Residuals(values, x, count).All(r => r <= ResidualTolerance))
                 {
                     return (values, x);
                 }
@@ -190,6 +209,30 @@ internal static class GeneralizedEigen
             previous = top;
         }
 
-        return (previous is null ? Array.Empty<double>() : previous, x);
+        return null;
+
+        // Resíduo de cada par pedido na forma K⁻¹·B·φ − μ·φ (só usa a fatoração de K).
+        double[] Residuals(double[] values, double[][] vectors, int pairs)
+        {
+            var result = new double[Math.Min(pairs, values.Length)];
+            for (var j = 0; j < result.Length; j++)
+            {
+                var w = stiffness.Solve(Times(vectors[j]));
+                double r = 0, size = 0;
+                for (var i = 0; i < n; i++)
+                {
+                    var target = values[j] * vectors[j][i];
+                    r += Math.Pow(w[i] - target, 2);
+                    size += target * target;
+                }
+
+                result[j] = size > 0 ? Math.Sqrt(r / size) : double.PositiveInfinity;
+            }
+
+            return result;
+        }
     }
+
+    /// <summary>Resíduo relativo máximo aceito em cada par próprio da iteração de subespaços.</summary>
+    public const double ResidualTolerance = 1e-6;
 }
