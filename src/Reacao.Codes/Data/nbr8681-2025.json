@@ -4,7 +4,7 @@
   "edicao": "2025",
   "titulo": "Ações e segurança nas estruturas",
   "conferencia": "conferida",
-  "fonte": "Tabelas 1 a 6 e expressões de 5.1.3 e 5.1.5 lançadas e conferidas contra o texto da ABNT NBR 8681:2025 em 2026-12-02. Não cadastrados: Tabela 7 (fadiga), a redução de ψ2 em incêndio e os fatores iguais a 1,0 de silos e reservatórios (notas da Tabela 6). Descrições são redação própria.",
+  "fonte": "Tabelas 1 a 7, notas da Tabela 6 (incêndio, silos e reservatórios) e expressões de 5.1.3 e 5.1.5 lançadas e conferidas contra o texto da ABNT NBR 8681:2025 em 2026-12-02. Descrições são redação própria.",
   "regras": {
     "eluNormal": { "item": "5.1.3.1" },
     "eluEspecial": { "item": "5.1.3.2" },
@@ -12,8 +12,13 @@
     "elsQuasePermanente": { "item": "5.1.5.2" },
     "elsFrequente": { "item": "5.1.5.3" },
     "elsRara": { "item": "5.1.5.4" },
-    "gammaExcepcional": { "item": "5.1.4.3", "valor": 1.0 }
+    "gammaExcepcional": { "item": "5.1.4.3", "valor": 1.0 },
+    "incendioPsi2": { "item": "5.1.4.4", "tabela": "Tabela 6", "valor": 0.7 }
   },
+  "classesExcepcionais": [
+    { "chave": "geral", "descricao": "Ação excepcional em geral (explosão, choque de veículo, enchente)", "item": "5.1.3.3" },
+    { "chave": "incendio", "descricao": "Incêndio: o fogo como ação transitória excepcional", "item": "5.1.4.4", "tabela": "Tabela 6" }
+  ],
   "gammaPermanentes": [
     { "chave": "pp-metalica", "descricao": "Peso próprio de estrutura de aço e equipamentos", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.25, 1.0], "especial": [1.15, 1.0], "excepcional": [1.10, 1.0] },
     { "chave": "pp-pre-moldada-ou-madeira", "descricao": "Peso próprio de estrutura pré-moldada ou de madeira e elementos construtivos industrializados", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.30, 1.0], "especial": [1.20, 1.0], "excepcional": [1.15, 1.0] },
@@ -40,6 +45,19 @@
     { "chave": "passarela", "descricao": "Cargas móveis: passarelas de pedestres", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.4, "psi2": 0.3 },
     { "chave": "ponte-rodoviaria", "descricao": "Cargas móveis: pontes rodoviárias", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.7, "psi1": 0.5, "psi2": 0.3 },
     { "chave": "ponte-ferroviaria", "descricao": "Cargas móveis: pontes ferroviárias", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 1.0, "psi2": 0.6 },
-    { "chave": "viga-de-rolamento", "descricao": "Cargas móveis: vigas de rolamento de pontes rolantes", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 0.8, "psi2": 0.5 }
+    { "chave": "viga-de-rolamento", "descricao": "Cargas móveis: vigas de rolamento de pontes rolantes", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 0.8, "psi2": 0.5 },
+    { "chave": "silo-reservatorio", "descricao": "Silos e reservatórios (nota da Tabela 6): fatores iguais a 1,0", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 1.0, "psi2": 1.0 }
+  ],
+  "fadiga": [
+    { "chave": "passarela", "descricao": "Passarelas de pedestres", "psi1Fad": 0.0, "ciclos": null, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "rodoviaria-laje", "descricao": "Pontes rodoviárias: laje do tabuleiro", "psi1Fad": 0.8, "ciclos": 2000000, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "rodoviaria-transversinas", "descricao": "Pontes rodoviárias: vigas transversais", "psi1Fad": 0.7, "ciclos": 2000000, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "rodoviaria-longarinas", "descricao": "Pontes rodoviárias: vigas longitudinais (interpolado pelo vão entre 100 m e 300 m)", "psi1Fad": 0.5, "ciclos": 2000000, "vaos": [[100, 0.5], [200, 0.4], [300, 0.3]], "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "rodoviaria-meso-infra", "descricao": "Pontes rodoviárias: meso e infraestrutura ligadas à superestrutura só por aparelhos de apoio", "psi1Fad": 0.0, "ciclos": 2000000, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "ferroviaria", "descricao": "Pontes em ferrovias", "psi1Fad": 1.0, "ciclos": 2000000, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "ponte-rolante-leve", "descricao": "Pontes rolantes leves ou de uso eventual", "psi1Fad": 0.0, "ciclos": 20000, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "ponte-rolante-moderada", "descricao": "Pontes rolantes moderadas (50 % dos ciclos sob carga nominal)", "psi1Fad": 1.0, "ciclos": 100000, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "ponte-rolante-pesada", "descricao": "Pontes rolantes pesadas (65 % dos ciclos sob carga nominal)", "psi1Fad": 1.0, "ciclos": 500000, "item": "5.1.4.5", "tabela": "Tabela 7" },
+    { "chave": "ponte-rolante-severa", "descricao": "Pontes rolantes severas (80 % dos ciclos sob carga nominal)", "psi1Fad": 1.0, "ciclos": 2000000, "item": "5.1.4.5", "tabela": "Tabela 7" }
   ]
 }
