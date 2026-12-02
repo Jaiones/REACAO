@@ -9,7 +9,7 @@ Software aberto de análise estrutural, inspirado no Autodesk React Structures. 
 ## Decisões fixas (não mudar sem nova ADR)
 
 - Licença AGPL-3.0-or-later com CLA (`docs/adr/0002-licenca-agpl.md`).
-- Aplicativo desktop em .NET 8 com Avalonia; núcleo de cálculo em C# sem dependência de interface (`docs/adr/0001-plataforma-desktop-dotnet.md`).
+- Aplicativo desktop em .NET 10 com Avalonia (ADR 0018); núcleo de cálculo em C# sem dependência de interface (`docs/adr/0001-plataforma-desktop-dotnet.md`).
 - Idiomas PT-BR e EN-US. Código, nomes de tipos e commits podem ser em inglês ou português; documentação e mensagens ao usuário em PT-BR primeiro.
 - Unidades consistentes no núcleo (padrão kN e m), eixos e sinais conforme `docs/convencoes.md` (Martha).
 - Sem geração de pranchas (DWG de formas/detalhamento). Memoriais e relatórios sim.
