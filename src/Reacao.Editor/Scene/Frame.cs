@@ -52,6 +52,9 @@ public sealed record DisplayOptions
 
     public ViewRange? Range { get; init; }
 
+    /// <summary>Resultados por cima do modelo (deformada, diagramas e reações), ou nulo.</summary>
+    public Results.ResultOverlay? Results { get; init; }
+
     /// <summary>Plano da grade; nulo usa o horizontal na cota mais baixa do modelo.</summary>
     public WorkPlane? GridPlane { get; init; }
 }
@@ -87,6 +90,12 @@ public sealed record LabelPrim(Vec2 P, string Text);
 
 /// <summary>Seta de carga na tela, com a ponta em <see cref="Head"/>; o rótulo vai perto da cauda.</summary>
 public sealed record ArrowPrim(Vec2 Tail, Vec2 Head, int ElementId, bool IsNodal);
+
+/// <summary>Polígono de diagrama (entre o eixo e a curva), com o sinal do trecho para a cor.</summary>
+public sealed record DiagramPrim(Vec2[] Points, bool Positive, int MemberId);
+
+/// <summary>Valor de resultado escrito na tela (esforço do diagrama ou reação), com a unidade.</summary>
+public sealed record ResultLabelPrim(Vec2 P, double Value, string Unit);
 
 /// <summary>Valor de carga escrito na tela (kN ou kN/m, já com sinal pelo sentido da seta).</summary>
 public sealed record LoadLabelPrim(Vec2 P, double Value, bool IsNodal);
@@ -128,6 +137,19 @@ public sealed class Frame
     public IReadOnlyList<(Vec2 A, Vec2 B)> LoadLines { get; init; } = [];
 
     public IReadOnlyList<LoadLabelPrim> LoadLabels { get; init; } = [];
+
+    /// <summary>Deformada: uma linha por barra.</summary>
+    public IReadOnlyList<Vec2[]> DeformedLines { get; init; } = [];
+
+    public IReadOnlyList<DiagramPrim> DiagramFills { get; init; } = [];
+
+    /// <summary>Contorno dos diagramas (a curva dos valores).</summary>
+    public IReadOnlyList<Vec2[]> DiagramLines { get; init; } = [];
+
+    /// <summary>Setas das reações (força), com a ponta no apoio.</summary>
+    public IReadOnlyList<ArrowPrim> ReactionArrows { get; init; } = [];
+
+    public IReadOnlyList<ResultLabelPrim> ResultLabels { get; init; } = [];
 
     /// <summary>Eixos das barras na tela (para o clique), só os dentro da faixa.</summary>
     public IReadOnlyList<(Vec2 A, Vec2 B, int Id)> MemberAxes { get; init; } = [];

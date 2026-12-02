@@ -45,8 +45,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             t.PropertyChanged += (_, _) => SyncDisplay();
         SyncDisplay();
 
-        var view3d = new ViewDocumentViewModel(_l, ViewKind.ThreeD, Display, interaction: Interaction);
-        Dock = new ReacaoDockFactory(new ProjectPaneViewModel(_l), new PropertiesPaneViewModel(_l, Interaction), view3d);
+        ResultsView = new ResultsDisplay(_l);
+        var view3d = new ViewDocumentViewModel(_l, ViewKind.ThreeD, Display, interaction: Interaction, results: ResultsView);
+        Dock = new ReacaoDockFactory(new ProjectPaneViewModel(_l), new PropertiesPaneViewModel(_l, Interaction), view3d,
+            new MessagesPaneViewModel(_l));
+        Dock.Messages!.EntitiesActivated += (_, entities) => SelectEntities(entities);
         Layout = Dock.CreateLayout();
         Dock.InitLayout(Layout);
         Register(view3d);
@@ -357,6 +360,147 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         };
     }
 
+    // Análise e resultados (roteiro v0.2, item 7)
+
+    /// <summary>Resultados na tela (estado, deformada, reações, diagramas), comuns às vistas.</summary>
+    public ResultsDisplay ResultsView { get; }
+
+    /// <summary>Resultados do último cálculo.</summary>
+    public Reacao.Editor.Results.ResultSet LastResults { get; private set; } = Reacao.Editor.Results.ResultSet.Empty;
+
+    /// <summary>Cálculo em andamento.</summary>
+    [ObservableProperty]
+    private bool _isRunning;
+
+    private CancellationTokenSource? _analysisCancel;
+
+    public bool CanRunAnalysis => !IsRunning;
+
+    public void RunAnalysis() => Track(RunAnalysisAsync());
+
+    /// <summary>
+    /// Calcula em segundo plano (casos, combinações e envoltória) e mostra os resultados. O documento é o do momento do
+    /// clique; se ele mudar depois, os resultados ficam marcados como desatualizados.
+    /// </summary>
+    public async Task RunAnalysisAsync()
+    {
+        if (IsRunning)
+            return;
+        IsRunning = true;
+        Ribbon.RefreshState();
+        _analysisCancel = new CancellationTokenSource();
+        var doc = Session.Document;
+        var version = Session.History.Version;
+        var progress = new Progress<Reacao.Editor.Results.AnalysisProgress>(p =>
+            StatusBar.Analysis = p.Current.Length == 0 ? _l["status.analysis.done"] : _l.Format("status.analysis.running", p.Done + 1, p.Total, p.Current));
+        try
+        {
+            var token = _analysisCancel.Token;
+            var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress), token);
+            ApplyResults(set, doc);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBar.Analysis = _l["status.analysis.cancelled"];
+        }
+        finally
+        {
+            IsRunning = false;
+            _analysisCancel.Dispose();
+            _analysisCancel = null;
+            Ribbon.RefreshState();
+        }
+    }
+
+    /// <summary>Cálculo no mesmo fio (para os testes e para modelos pequenos).</summary>
+    public void RunAnalysisNow()
+    {
+        var doc = Session.Document;
+        ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
+    }
+
+    public void CancelAnalysis() => _analysisCancel?.Cancel();
+
+    private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
+    {
+        LastResults = set;
+        Dock.Messages!.Show(set.Messages);
+        ResultsView.SetResults(set, doc);
+        if (set.HasResults && ResultsView.Quantity?.Value == Reacao.Editor.Results.DiagramQuantity.None && !ResultsView.ShowDeformed)
+            ResultsView.ShowDeformed = true;
+        UpdateResultsState();
+        var errors = set.Messages.Count(m => m.Severity == Reacao.Editor.Results.MessageSeverity.Error);
+        StatusBar.Analysis = set.HasResults
+            ? _l.Format("status.analysis.states", set.States.Count)
+            : _l.Format("status.analysis.failed", errors);
+        Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
+        if (set.HasResults)
+            Ribbon.Select(RibbonTab.Results);
+        Ribbon.RefreshState();
+    }
+
+    /// <summary>Só a verificação do modelo; as mensagens vão para o painel.</summary>
+    public void VerifyModel()
+    {
+        var messages = Reacao.Editor.Results.AnalysisRunner.Verify(Session.Document);
+        Dock.Messages!.Show(messages);
+        Message = messages.Count == 0 ? _l["verify.ok"] : _l.Format("verify.issues", messages.Count);
+    }
+
+    /// <summary>Resultados valem se foram calculados para a versão atual do documento.</summary>
+    private void UpdateResultsState()
+    {
+        if (!LastResults.HasResults)
+        {
+            Results = ResultsState.None;
+            ResultsView.Hide();
+            return;
+        }
+
+        var current = LastResults.Version == Session.History.Version;
+        Results = current ? ResultsState.Available : ResultsState.Outdated;
+        if (current && !ResultsView.IsActive)
+            ResultsView.IsActive = true;
+        else if (!current)
+            ResultsView.Hide();
+    }
+
+    public void ToggleDeformed() => ResultsView.ShowDeformed = !ResultsView.ShowDeformed;
+
+    public void ToggleReactions() => ResultsView.ShowReactions = !ResultsView.ShowReactions;
+
+    public void ToggleDiagrams() => ResultsView.SetQuantity(ResultsView.Quantity?.Value is null or Reacao.Editor.Results.DiagramQuantity.None
+        ? Reacao.Editor.Results.DiagramQuantity.My
+        : Reacao.Editor.Results.DiagramQuantity.None);
+
+    public void ToggleProbe()
+    {
+        ResultsView.Probe = !ResultsView.Probe;
+        Message = _l[ResultsView.Probe ? "results.probe.on" : "results.probe.off"];
+    }
+
+    public void ShowExtremes()
+    {
+        if (ResultsView.Extremes() is not { } e)
+            return;
+        Message = e.Text;
+        Interaction.Tool = ToolMode.Select;
+        Interaction.Selection = SelectionSet.Of(members: new[] { e.MaxMember, e.MinMember }.Distinct());
+    }
+
+    public bool HasResults => ResultsView.IsActive;
+
+    /// <summary>Seleciona os elementos citados por uma mensagem.</summary>
+    public void SelectEntities(IReadOnlyList<Reacao.Core.Diagnostics.EntityRef> entities)
+    {
+        var d = Session.Document;
+        var nodes = entities.Where(e => e.Kind is Reacao.Core.Diagnostics.EntityKind.Node or Reacao.Core.Diagnostics.EntityKind.Support)
+            .Select(e => e.Number).Where(d.Nodes.ContainsKey);
+        var members = entities.Where(e => e.Kind == Reacao.Core.Diagnostics.EntityKind.Member).Select(e => e.Number).Where(d.Members.ContainsKey);
+        Interaction.Tool = ToolMode.Select;
+        Interaction.Selection = SelectionSet.Of(nodes, members);
+    }
+
     /// <summary>Tabelas do modelo (criadas na primeira vez que são pedidas).</summary>
     public TablesViewModel? Tables { get; private set; }
 
@@ -384,7 +528,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     private ViewDocumentViewModel NewView(ViewKind kind)
     {
         var number = _views.Where(v => v.Kind == kind).Select(v => v.Number).DefaultIfEmpty(0).Max() + 1;
-        var view = new ViewDocumentViewModel(_l, kind, Display, number, Interaction);
+        var view = new ViewDocumentViewModel(_l, kind, Display, number, Interaction, ResultsView);
         Register(view);
         return view;
     }
@@ -572,6 +716,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         foreach (var v in _views)
             v.SetDocument(d, refit);
         Tables?.Refresh(d, ActiveCaseKey);
+        if (ResultsView is not null)
+        {
+            UpdateResultsState();
+            Ribbon.RefreshState();
+        }
         if (Interaction is not null)
         {
             var pruned = refit ? SelectionSet.Empty : Interaction.Selection.Prune(d);

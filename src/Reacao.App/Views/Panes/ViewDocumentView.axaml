@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:p="using:Reacao.App.ViewModels.Panes"
              xmlns:c="using:Reacao.App.Views.Controls"
+             xmlns:vm="using:Reacao.App.ViewModels"
+             xmlns:l="using:Reacao.App.Localization"
              x:Class="Reacao.App.Views.Panes.ViewDocumentView"
              x:DataType="p:ViewDocumentViewModel"
              Background="{DynamicResource R.Canvas}">
@@ -23,9 +25,25 @@
       </ComboBox>
     </Border>
 
+    <!-- Barra de resultados: estado, esforço do diagrama, deformada, reações e ampliação -->
+    <Border IsVisible="{Binding ShowResultsBar}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
+            Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="8" Padding="8,4">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <ComboBox ItemsSource="{Binding Results.States}" SelectedItem="{Binding Results.SelectedState}" MinWidth="220" MaxWidth="320"
+                  Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.state}" />
+        <ComboBox ItemsSource="{Binding Results.Quantities}" SelectedItem="{Binding Results.Quantity}" MinWidth="150"
+                  Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.quantity}" />
+        <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ShowDeformed}" Content="{l:Tr cmd.results.deformed}" FontSize="12" />
+        <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ShowReactions}" Content="{l:Tr cmd.results.reactions}" FontSize="12" />
+        <TextBlock Text="{l:Tr results.bar.amplify}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
+        <Slider Value="{Binding Results.Amplify}" Minimum="0.2" Maximum="5" Width="90" VerticalAlignment="Center"
+                ToolTip.Tip="{l:Tr results.bar.amplify.tip}" />
+      </StackPanel>
+    </Border>
+
     <!-- Aviso da ferramenta ativa -->
     <Border IsVisible="{Binding ToolPrompt, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" IsHitTestVisible="False"
-            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,16" Padding="12,6" CornerRadius="14"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,62" Padding="12,6" CornerRadius="14"
             Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line2}" BorderThickness="1">
       <TextBlock Text="{Binding ToolPrompt}" FontSize="12" Classes="text2" />
     </Border>

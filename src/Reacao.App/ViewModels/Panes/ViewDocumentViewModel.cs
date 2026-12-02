@@ -59,8 +59,17 @@ public sealed partial class ViewDocumentViewModel : Document
     private bool _needsFit = true;
 
     public ViewDocumentViewModel(Localizer l, ViewKind kind, ViewDisplaySettings? display = null, int number = 1,
-        InteractionState? interaction = null)
+        InteractionState? interaction = null, ResultsDisplay? results = null)
     {
+        Results = results;
+        if (results is not null)
+            results.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(ResultsDisplay.Overlay))
+                    Invalidate();
+                if (e.PropertyName is nameof(ResultsDisplay.IsActive))
+                    OnPropertyChanged(nameof(ShowResultsBar));
+            };
         _l = l;
         Kind = kind;
         Number = number;
@@ -87,6 +96,12 @@ public sealed partial class ViewDocumentViewModel : Document
 
     /// <summary>Seleção, ferramenta e atração, comuns a todas as vistas.</summary>
     public InteractionState Interaction { get; }
+
+    /// <summary>Resultados mostrados (comuns a todas as vistas), ou nulo.</summary>
+    public ResultsDisplay? Results { get; }
+
+    /// <summary>A barra de resultados (estado, esforço, escala) aparece sobre a vista quando há resultados.</summary>
+    public bool ShowResultsBar => Results?.IsActive ?? false;
 
     /// <summary>Ponto que a ferramenta usaria agora (marcador de atração), ou nulo.</summary>
     [ObservableProperty]
@@ -190,6 +205,7 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowNodeNumbers = Display.ShowNodeNumbers,
             ShowLoads = Display.ShowLoads,
             Range = plane is { } v ? ViewRange.At(normal, v) : null,
+            Results = Results is { IsActive: true } r ? r.Overlay : null,
             GridPlane = grid,
         };
     }
@@ -281,6 +297,8 @@ public sealed partial class ViewDocumentViewModel : Document
         }
 
         SnapPreview = null;
+        _probeAt = at;
+        _lastFrame = frame;
         var plane = WorkPlane;
         var p = Camera.Unproject(at, Viewport.Width, Viewport.Height, plane.Origin, plane.Normal);
         CursorText = p is { } w ? FormatPoint(w) : "";
@@ -289,6 +307,29 @@ public sealed partial class ViewDocumentViewModel : Document
             hit = null;
         if (hit != Hover)
             Hover = hit;
+        else if (hit is not null && Results is { IsActive: true })
+            HoverText = Describe(hit); // a sonda acompanha o cursor ao longo da mesma barra
+    }
+
+    private Vec2 _probeAt;
+    private Frame? _lastFrame;
+
+    /// <summary>Posição (m, a partir do início) do ponto da barra mais perto do cursor, pela projeção na tela.</summary>
+    private double? ProbeX(int memberId)
+    {
+        if (_lastFrame is null || _scene.Member(memberId) is not { } m)
+            return null;
+        foreach (var (a, b, id) in _lastFrame.MemberAxes)
+        {
+            if (id != memberId)
+                continue;
+            var ab = b - a;
+            var len2 = ab.X * ab.X + ab.Y * ab.Y;
+            var t = len2 > 0 ? Math.Clamp(((_probeAt.X - a.X) * ab.X + (_probeAt.Y - a.Y) * ab.Y) / len2, 0, 1) : 0;
+            return t * (m.End - m.Start).Length;
+        }
+
+        return null;
     }
 
     public void PointerLeft()
@@ -377,6 +418,13 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (hit is not { } h)
             return "";
+        if (Results is { IsActive: true } r)
+        {
+            var probe = h.Kind == PickKind.Node ? r.ProbeNode(h.Id) : ProbeX(h.Id) is { } x ? r.ProbeMember(h.Id, x) : null;
+            if (probe is not null)
+                return probe;
+        }
+
         if (h.Kind == PickKind.Node && _document.Nodes.TryGetValue(h.Id, out var n))
             return _l.Format("hover.node", h.Id, FormatPoint(new Vec3(n.X, n.Y, n.Z)));
         if (h.Kind == PickKind.Member && _scene.Members.FirstOrDefault(m => m.Id == h.Id) is { } m)

@@ -235,6 +235,14 @@ Motivo da separação: o compilador passa a impedir que lógica dependa de tela,
 - **Tabelas com o DataGrid do Avalonia** (`Avalonia.Controls.DataGrid` 12.1.2, licença MIT; o TreeDataGrid foi evitado pela licença, como diz a decisão 6). Cada linha aplica a edição pelo setter da propriedade e as linhas são remontadas a cada documento novo. As tabelas formam um documento do Dock ao lado das vistas; a seleção nas tabelas de nós e barras vira a seleção das vistas.
 - **Normas pela interface.** O App passou a referenciar o `Reacao.Codes`, sem alterá-lo: as classes de γ e ψ das listas vêm de `IActionRules` (NBR 8681:2025) e "Gerar NBR 8681" chama o gerador da frente de Normas. As combinações geradas trocam as anteriores e as escritas à mão ficam. O exemplo do galpão passou a ter Q como variável e V0 como vento, para a geração funcionar nele.
 
+## Notas de implementação (item 7 do roteiro, 02/12/2026)
+
+- **Resultados no Editor.** O `Reacao.Editor` passou a referenciar o `Reacao.Solver`. O `AnalysisRunner` verifica o modelo (`ModelValidator`), resolve os casos (`LinearStaticAnalysis`) e as combinações (`CombinationAnalysis`) e monta a envoltória (`ResultEnvelope`). As exceções do motor viram mensagens com os elementos citados (`Diagnostic.Entities`), em vez de chegar à tela. O conjunto guarda a versão do documento calculado.
+- **Desenho dos resultados** (`ResultSampler`): a deformada vem da linha elástica do próprio motor (`DeflectionAt`), e os diagramas, dos esforços em 21 pontos por barra (`InternalForcesAt`). Momentos ficam do lado tracionado, pela convenção de `InternalForces`: My positivo traciona −z local e vai para −z. Escalas automáticas: deformada a ~6 % e diagramas a ~8 % do tamanho do modelo. O desenho é montado uma vez no mundo e cada vista só projeta.
+- **Desatualizados.** Os resultados são válidos enquanto a versão do histórico for a calculada. Ao editar, somem da tela e o título mostra "desatualizados"; desfazer até a versão calculada os traz de volta sem recalcular.
+- **Cálculo em segundo plano** (`Task.Run`), com andamento por caso na barra de status; o documento usado é o do momento do clique.
+- **Painel Mensagens**, embaixo das vistas, para a verificação e o cálculo; clicar seleciona os elementos. O layout ganhou uma coluna central vertical (vistas e mensagens).
+
 ## Fora desta ADR
 
 Unidades de exibição e conversão, formato do arquivo de estado de tela, ícones e empacotamento/atualização automática terão ADRs próprias (0021 em diante) quando chegarem.

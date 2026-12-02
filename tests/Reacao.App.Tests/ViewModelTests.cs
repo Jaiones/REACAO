@@ -123,10 +123,14 @@ public class MainWindowViewModelTests
         using var s = new Shell();
         var main = (Dock.Model.Core.IDock)s.Vm.Layout.ActiveDockable!;
         var docks = main.VisibleDockables!.OfType<Dock.Model.Core.IDock>().Where(d => d is not Dock.Model.Controls.IProportionalDockSplitter).ToList();
-        Assert.Equal(["LeftDock", "Views", "RightDock"], docks.Select(d => d.Id));
+        Assert.Equal(["LeftDock", "Center", "RightDock"], docks.Select(d => d.Id));
         Assert.Same(s.Vm.Dock.Project, docks[0].ActiveDockable);
-        Assert.Same(s.Vm.Dock.View3D, docks[1].ActiveDockable);
         Assert.Same(s.Vm.Dock.Properties, docks[2].ActiveDockable);
+        // No centro: vistas em cima e mensagens embaixo.
+        var center = docks[1].VisibleDockables!.OfType<Dock.Model.Core.IDock>().Where(d => d is not Dock.Model.Controls.IProportionalDockSplitter).ToList();
+        Assert.Equal(["Views", "BottomDock"], center.Select(d => d.Id));
+        Assert.Same(s.Vm.Dock.View3D, center[0].ActiveDockable);
+        Assert.Same(s.Vm.Dock.Messages, center[1].ActiveDockable);
     }
 }
 
@@ -143,7 +147,7 @@ public class CommandSearchTests
         s.Vm.Search.Query = "ANALISE";
         Assert.Empty(s.Vm.Search.Results);   // "Análise" é aba, não comando
         s.Vm.Search.Query = "calcul";
-        Assert.Contains(s.Vm.Search.Results, r => r.Button.Id == "analysis.run" && r.Where.Contains("v0.2"));
+        Assert.Contains(s.Vm.Search.Results, r => r.Button.Id == "analysis.run");
     }
 
     [Fact]
