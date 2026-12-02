@@ -1,0 +1,200 @@
+# ADR 0020 — Interface: escolhas técnicas do Reacao.App
+
+- **Situação:** proposta (aguarda revisão do João)
+- **Data:** 2026-12-01
+- **Decisor:** João Ribeiro
+- **Frente:** Interface (v0.2)
+
+## Contexto
+
+A v0.1 fechou o núcleo (`Reacao.Core`, `Reacao.Solver`, `Reacao.Catalogs`) sem interface. A ADR 0001 já fixou aplicativo desktop em .NET 8 com Avalonia. Falta escolher, antes de escrever código, como o `Reacao.App` resolve cinco pontos: a vista 3D dentro do Avalonia, o padrão MVVM, os painéis acopláveis, os testes de interface sem tela e a forma de editar o modelo com desfazer/refazer.
+
+Fatos do núcleo que pesam nas escolhas (lidos no `main`, commit `b5aca29`):
+
+- O modelo do núcleo foi feito para ser montado e calculado, não editado. `Node`, `Member` e `Support` não têm propriedades alteráveis; `StructuralModel` tem `Add…` para tudo, mas só `RemoveMember` para tirar. Não há como mover um nó, apagar um nó ou um apoio, nem tirar uma carga de um caso.
+- As cargas apontam para o objeto (`Member`, `Node`), não para o número. Trocar a seção de uma barra exige criar outra `Member` e reapontar todas as cargas dela.
+- `ModelIssue` traz só severidade, código e texto em português. O número do elemento está dentro do texto.
+- As análises não aceitam cancelamento nem informam progresso.
+- Os testes atuais usam xUnit 2.4.
+
+Fatos externos conferidos em 01/12/2026:
+
+- Avalonia estável: 12.2.1. A linha 11.3 só recebe correções (11.3.23). O Avalonia 12 aceita .NET 8 e recomenda .NET 10.
+- O suporte da Microsoft ao .NET 8 terminou em novembro de 2026.
+- No Avalonia 12 o pacote `Avalonia.Diagnostics` saiu; o substituto depende de licença do Avalonia Accelerate. O `TreeDataGrid` oficial também passou a exigir essa licença. O `DataGrid` continua livre.
+- Os testes headless do Avalonia 12 exigem xUnit v3.
+
+## Protótipo de verificação
+
+Antes de decidir, um protótipo descartável (fora do repositório) rodou em .NET 8.0.428, Linux, sem placa de vídeo:
+
+| Verificação | Resultado |
+| --- | --- |
+| `dotnet build` e `dotnet test` do `main` | 819 testes passam (136 do catálogo, 683 do solver) |
+| Avalonia 12.2.1 + Dock 12.2.0 + CommunityToolkit.Mvvm 8.4.2 compilam juntos em `net8.0` | sim |
+| Teste headless (xUnit v3 3.2.2) captura um desenho feito direto no Skia (linha e triângulos coloridos) e confere os pixels | passa |
+| Janela com layout do Dock (ferramenta à esquerda, documento ao centro) abre e renderiza em headless | passa |
+| `OpenGlControlBase` em headless | não inicializa: sem contexto OpenGL, nada é desenhado |
+| `OpenGlControlBase` + Silk.NET.OpenGL num servidor X virtual (Xvfb) com Mesa llvmpipe, por GLX e por EGL | inicializa (OpenGL 4.5 core), compila os shaders, desenha com teste de profundidade e o pixel lido de volta confere |
+| O mesmo, com as opções padrão do Avalonia | não inicializa: o Avalonia recusa o OpenGL por software (llvmpipe está na lista de bloqueio) e cai para renderização por CPU, onde o controle OpenGL fica vazio |
+| Gravar o layout do Dock com `Dock.Serializer.SystemTextJson` | falhou: pede o gerador de metadados do próprio Dock; a resolver na implementação |
+
+Não verificado, por falta de máquina: Windows (ANGLE) e macOS.
+
+## Decisão 1 — Base: Avalonia 12 em .NET 8
+
+Avalonia 12.2.x, tema Fluent com variantes claro e escuro, `net8.0` como o resto do repositório.
+
+| Opção | A favor | Contra |
+| --- | --- | --- |
+| **Avalonia 12.2** | Linha ativa; aceita .NET 8 por todo o ciclo da versão; Dock e headless já têm pacotes | Ferramentas de diagnóstico saíram do pacote livre; testes exigem xUnit v3 |
+| Avalonia 11.3 | Mais material publicado; `Avalonia.Diagnostics` livre | Só manutenção; migrar depois custa mais do que começar no 12 |
+
+Não entram no repositório dependências com licença do Avalonia Accelerate (ferramentas de diagnóstico, `TreeDataGrid` oficial): o projeto é AGPL e qualquer pessoa precisa conseguir compilar.
+
+## Decisão 2 — Vista 3D: cena própria, OpenGL na tela e Skia como reserva e nos testes
+
+A vista é montada em três camadas:
+
+1. **Cena** (sem Avalonia): a partir do documento, do estado da vista e dos resultados, gera listas de linhas, triângulos e marcadores com cor e identificador do elemento. Câmera (perspectiva e ortogonal), planos de corte, projeção, seleção por raio, por janela e cruzada, e snap ficam aqui, em precisão dupla, com índice espacial. Tudo testável sem tela.
+2. **Desenho**: dois desenhadores para a mesma cena.
+   - **OpenGL** (`OpenGlControlBase` do Avalonia, chamadas pelo Silk.NET.OpenGL): o desenhador normal. Dá buffer de profundidade, suavização e folga para modelos grandes com perfis reais e cascas. Shaders escritos no subconjunto comum a OpenGL 3.3 e OpenGL ES 3.0, porque no Windows o Avalonia entrega ES pelo ANGLE (sobre Direct3D 11).
+   - **Skia** (`ICustomDrawOperation`): projeta na CPU e ordena por profundidade. Serve de reserva quando não há OpenGL (máquina virtual, área de trabalho remota, driver bloqueado), é o desenhador dos testes headless e gera as figuras do memorial, inclusive em vetor.
+3. **Sobreposição 2D** (Avalonia comum, igual nos dois desenhadores): textos, valores dos diagramas, cotas, retângulo de seleção, marcas de snap, eixos e cubo de vista.
+
+Planta, elevação e cortes são a mesma vista com câmera ortogonal e planos de corte. Várias vistas são vários controles, cada um com a sua câmera, sobre a mesma cena.
+
+| Opção | A favor | Contra |
+| --- | --- | --- |
+| **OpenGL do Avalonia + Skia de reserva** | Só pacotes MIT; roda em Windows, Linux e Mac; verificado no protótipo; a reserva resolve headless, máquinas sem GPU e figuras do memorial | Dois desenhadores para manter; OpenGL está depreciado no macOS |
+| Só Skia (projeção na CPU) | Um desenhador só; idêntico em todo lugar | Sem buffer de profundidade: perfis sólidos que se cruzam nos nós saem com erros de ordem; pesa em modelos grandes |
+| Só OpenGL | Menos código | Nada de teste de imagem em headless; tela vazia onde o OpenGL não sobe (caso visto no protótipo) |
+| HelixToolkit.Nex.Avalonia 1.3 | Motor pronto, MIT | Vulkan; só Windows e Linux documentados; exige .NET 9; 735 downloads |
+| HelixToolkit.Avalonia.SharpDX | Motor maduro no WPF | DirectX 11: só Windows, contra a ADR 0001 |
+| Ava3DControl (prévia) | Vários backends num pacote | Freeware de código fechado (incompatível com o espírito da AGPL), exige .NET 10, prévia |
+| Vulkan/WebGPU próprio pela interoperação de GPU do compositor | Caminho moderno, sem OpenGL | Muito código de plataforma para um ganho que a v0.2 não precisa |
+
+Cuidados já previstos:
+
+- Coordenadas grandes: a GPU trabalha em precisão simples, então os vértices vão relativos ao centro da vista.
+- Linhas grossas não existem no OpenGL ES: são desenhadas como faixas no shader.
+- Suavização: buffer multiamostrado próprio, copiado para o do Avalonia.
+- macOS: se o controle OpenGL não funcionar com o compositor em Metal, o aplicativo pede o modo OpenGL ao Avalonia; se ainda assim falhar, entra a reserva em Skia. A camada de cena isola uma futura troca por Metal ou Vulkan.
+- Ordem de entrega: cena e desenhador Skia primeiro (já permitem vistas, seleção e snap com testes), OpenGL em seguida, ainda dentro do item 3 do roteiro.
+
+## Decisão 3 — MVVM: CommunityToolkit.Mvvm
+
+View-models com `CommunityToolkit.Mvvm` 8.4 (geradores de código para propriedades e comandos) e composição por `Microsoft.Extensions.DependencyInjection`. Bindings compilados (padrão do Avalonia 12).
+
+| Opção | A favor | Contra |
+| --- | --- | --- |
+| **CommunityToolkit.Mvvm** | MIT, mantido pela Microsoft, sem reflexão, curva curta para quem contribui, view-models são classes comuns fáceis de testar; o Dock tem modelo compatível (`Dock.Model.Mvvm`) | Sem operadores reativos prontos |
+| ReactiveUI | Composição reativa forte | Curva de aprendizado e depuração mais difíceis para um projeto aberto a estudantes |
+| Prism | Módulos e regiões | Licença dupla (comercial) nas versões atuais; mais estrutura do que o App precisa |
+| MVVM feito à mão | Zero dependência | Reescrever o que o toolkit já entrega |
+
+Os comandos da interface ficam num **registro único** (identificador, rótulo traduzível, ícone, atalho, condição de uso). A faixa de abas, os menus de contexto e os atalhos leem desse registro. O Avalonia não tem faixa de abas pronta: ela será um controle próprio simples (abas Modelo, Cargas, Análise, Resultados; grupos de botões).
+
+Textos: um dicionário de recursos por idioma (`pt-BR` e `en-US`), ligado por `DynamicResource`, com troca sem reiniciar. Um teste garante que os dois idiomas têm as mesmas chaves.
+
+Tabelas editáveis: `Avalonia.Controls.DataGrid` (livre). Inspetor e propriedades: view-models próprios, com o estado "varia" para edição em lote.
+
+## Decisão 4 — Painéis acopláveis: Dock
+
+`Dock.Avalonia` 12.2 com `Dock.Model.Mvvm` e o tema Fluent do próprio Dock.
+
+| Opção | A favor | Contra |
+| --- | --- | --- |
+| **Dock (Wiesław Šoltés)** | MIT; acoplar, flutuar, abas, documentos; pacotes para Avalonia 12; funcionou em headless no protótipo | Um mantenedor principal; a gravação do layout pede ajuste (ver protótipo) |
+| Painéis fixos com divisores | Sem dependência | Não atende "painéis acopláveis" |
+| Docking próprio | Controle total | Meses de trabalho fora do objetivo |
+
+O App fala com o Dock por uma camada fina própria (lista de painéis e de vistas), para que trocar de biblioteca não toque nos view-models.
+
+Estado de tela fica fora do `.reacao`: tema, idioma, layout dos painéis e arquivos recentes numa pasta de dados do usuário; câmeras e vistas de cada modelo no mesmo lugar, indexadas pelo caminho do arquivo.
+
+## Decisão 5 — Edição, desfazer/refazer: documento próprio do App
+
+O App mantém um **documento editável** próprio e converte para o modelo do núcleo quando precisa calcular, validar ou gravar.
+
+- `ModelDocument`: registro imutável com coleções persistentes (`System.Collections.Immutable`), entidades ligadas por número, não por objeto.
+- Comando: função com nome que recebe um documento e devolve outro. O histórico guarda os documentos; como as coleções compartilham estrutura, desfazer e refazer são imediatos e baratos em memória. Arrastar um nó vira uma transação só.
+- `ModelBridge`: converte documento ⇄ `StructuralModel`. Abrir e salvar passam sempre pelo `ModelFile` do núcleo; o App não escreve JSON do modelo.
+- Resultados ficam presos à versão do documento que os gerou; mudou o documento, ficam marcados como desatualizados.
+- A análise roda fora da linha de execução da interface.
+
+| Opção | A favor | Contra |
+| --- | --- | --- |
+| **Documento imutável no App + ponte** | Não toca no núcleo; desfazer trivial e seguro; seleção sobrevive às edições (números estáveis); serve ao assistente da v0.3 (propor = comando ainda não aplicado) | Repete no App a lista de entidades do núcleo |
+| Editar o `StructuralModel` direto, com comandos de fazer/desfazer | Sem repetição | O núcleo não tem como apagar ou alterar; cargas por objeto; exigiria mudança grande no núcleo, fora da fronteira desta frente |
+| Guardar o JSON do `.reacao` a cada passo | Simples | Custo proporcional ao modelo a cada edição; lento em modelos grandes |
+
+Proteções contra a repetição: (a) teste de ida e volta, em que todo arquivo de exemplo aberto, convertido e regravado sai idêntico; (b) teste que falha quando um tipo do núcleo ganha propriedade que a ponte não conhece, para pegar de imediato as mudanças da frente de Normas (natureza dos casos, formato 2). O documento carrega todas as entidades do formato, inclusive cascas, sólidos e restrições, mesmo sem tela de edição na v0.2, para não perder dados ao abrir e salvar.
+
+## Decisão 6 — Testes
+
+| Camada | O que cobre | Ferramenta |
+| --- | --- | --- |
+| Lógica | Documento, comandos, histórico, ponte, cena, câmera, seleção, snap, diagramas | xUnit v3, sem Avalonia |
+| View-models | Faixa, inspetor, edição em lote, tabelas, fluxo de análise | xUnit v3 |
+| Interface headless | Janela, abas, painéis, teclado e mouse na vista (desenhador Skia), captura de quadro com conferência de pixels e poucas imagens de referência com tolerância | `Avalonia.Headless.XUnit` 12.2 |
+| OpenGL | Inicialização, shaders e leitura de pixel | Execução sob Xvfb com Mesa no CI (Linux); Windows a acrescentar |
+
+Projetos: `tests/Reacao.App.Tests` em xUnit v3. Os testes atuais continuam em xUnit 2.4; os dois convivem em projetos separados.
+
+## Decisão 7 — Módulos futuros visíveis desde já
+
+A interface mostra desde a v0.2 os módulos do roteiro que ainda não existem (dimensionamento, vento, ligações, memorial, assistente), para que o plano fique visível dentro do programa e os módulos sejam ligados aos poucos.
+
+- Cada comando futuro entra no registro único de comandos (Decisão 3) com o campo "disponível na versão". A faixa mostra o item apagado, com uma etiqueta da versão, e a dica de ferramenta diz quando ele chega.
+- Ligar um módulo é trocar esse campo e escrever a ação; não há outro lugar a mexer.
+- Só a interface antecipa. O `.reacao` não ganha campos vazios para módulos que não existem: o formato muda quando o módulo chegar.
+- A opção "Mostrar recursos futuros" fica ligada durante a 0.x; quem quiser a faixa limpa desliga.
+- Um teste falha se algum comando marcado como futuro tiver ação ligada, para que nenhum botão finja funcionar.
+
+## Identidade visual
+
+Referência aprovada pelo João em 02/12/2026: `docs/interface/mockup-v0.2.png` (gerada por `docs/interface/mockup-v0.2.html`).
+
+- Tema escuro por padrão, com destaque vermelho (`#E5383B`) para a aba contextual, o botão ativo e a seleção no navegador; azul só para o elemento selecionado no desenho.
+- Três painéis com cantos arredondados: Projeto à esquerda (estreito, com seletor Modelo · Vistas · Cargas · Grupos e caso ativo no rodapé), vistas em abas no centro com barra de ferramentas flutuante, Propriedades à direita com os resultados do elemento.
+- Faixa com alturas fixas, ícones de traço único e botões de mesma largura; barra de status com pílulas de liga/desliga.
+- Cores de resultado: positivo vermelho, negativo verde, apoios amarelos.
+
+O levantamento do React Structures que orientou o desenho está em `docs/interface/referencia-react-structures.md`.
+
+## Organização dos projetos
+
+- `src/Reacao.Editor`: documento, comandos, histórico, ponte, cena, seleção e snap. Sem Avalonia. Depende de `Reacao.Core`, `Reacao.Solver` e `Reacao.Catalogs`.
+- `src/Reacao.App`: Avalonia, views, view-models, desenhadores, Dock.
+
+Motivo da separação: o compilador passa a impedir que lógica dependa de tela, e o servidor MCP da v0.3 vai precisar do documento e dos comandos sem carregar a interface. Se o João preferir um projeto só, as mesmas pastas ficam dentro de `Reacao.App`.
+
+## Consequências
+
+- Dependências novas, todas MIT ou Apache-2.0 (compatíveis com a AGPL): Avalonia, Dock, CommunityToolkit.Mvvm, Silk.NET.OpenGL, Microsoft.Extensions.DependencyInjection, xUnit v3.
+- Dois desenhadores para manter; em troca, testes de imagem, máquinas sem GPU e figuras do memorial ficam resolvidos.
+- A ponte precisa acompanhar o núcleo; os dois testes de proteção acusam quando ficar para trás.
+- O CI ganha restauração de pacotes maior e, mais adiante, uma etapa com Xvfb.
+
+## Pedidos a outras frentes (issues com rótulo "interface", a abrir depois de aceita esta ADR)
+
+1. **Core:** `ModelIssue` com referência estruturada (tipo e número do elemento) e argumentos da mensagem. Sem isso, o item 7 do roteiro (mensagem apontando o elemento) e o inglês dependem de ler o texto em português.
+2. **Solver:** observações e exceções com código e argumentos, pelo mesmo motivo do inglês.
+3. **Solver:** cancelamento e progresso nas análises longas (`CancellationToken`, `IProgress`).
+4. **Geral:** o .NET 8 saiu de suporte em novembro de 2026; avaliar a ida para o .NET 10 (mexe na ADR 0001 e no `global.json`).
+
+## Fora desta ADR
+
+Unidades de exibição e conversão, formato do arquivo de estado de tela, ícones e empacotamento/atualização automática terão ADRs próprias (0021 em diante) quando chegarem.
+
+## Fontes
+
+- Avalonia 12, mudanças incompatíveis: https://docs.avaloniaui.net/docs/avalonia12-breaking-changes
+- Avalonia, desenho personalizado e interoperação de GPU: https://docs.avaloniaui.net/docs/graphics-animation/custom-rendering
+- Avalonia, plataforma headless: https://docs.avaloniaui.net/docs/concepts/headless/
+- Avalonia, opções no macOS: https://docs.avaloniaui.net/docs/platform-specific-guides/macos
+- Dock: https://github.com/wieslawsoltes/Dock
+- HelixToolkit.Nex.Avalonia: https://www.nuget.org/packages/HelixToolkit.Nex.Avalonia/
+- Ava3DControl: https://www.nuget.org/packages/Ava3DControl
+- TreeDataGrid (licença): https://www.nuget.org/packages/Avalonia.Controls.TreeDataGrid/

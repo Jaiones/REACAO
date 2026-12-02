@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<style>
+:root{
+  --bg0:#121418; --bg1:#17191e; --bg2:#1c1f25; --bg3:#23272e; --bg4:#2b3038;
+  --line:#2c3139; --line2:#363c45;
+  --text:#e6e8eb; --text2:#b4bac3; --mute:#7f8792;
+  --red:#e5383b; --red2:#b8282b; --redbg:#e5383b22;
+  --pos:#ff5a5f; --neg:#2fd07a; --sel:#3d8bfd; --sup:#f4b63f;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1080px;background:var(--bg0);color:var(--text);font:13px/1.25 "DM Sans","DejaVu Sans",sans-serif;display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+svg.s{width:16px;height:16px}
+
+/* ---------- barra de título ---------- */
+.title{height:44px;display:flex;align-items:center;padding:0 6px 0 16px;gap:14px;background:var(--bg0)}
+.logo{display:flex;align-items:center;gap:9px;font-size:19px;font-weight:700;letter-spacing:-.2px}
+.logo small{font-size:11px;color:var(--mute);font-weight:500;margin-left:-3px;align-self:flex-end;margin-bottom:3px}
+.qat{display:flex;gap:2px;margin-left:8px;padding-left:12px;border-left:1px solid var(--line)}
+.qat span{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--text2)}
+.ttl{flex:1;display:flex;justify-content:center;align-items:center;gap:12px;color:var(--text2);font-size:13px}
+.ttl b{color:var(--text);font-weight:500}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;font-size:12px;font-weight:500}
+.chip.ok{background:#173226;color:var(--neg)}
+.search{width:300px;height:30px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--mute);display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12.5px}
+.search .k{margin-left:auto;font-size:11px;border:1px solid var(--line2);border-radius:4px;padding:1px 5px;color:var(--text2)}
+.tico{display:flex;gap:2px;color:var(--text2)}
+.tico span{width:34px;height:32px;display:grid;place-items:center;border-radius:6px;position:relative}
+.tico .dot:after{content:"";position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--red)}
+.win{display:flex;margin-left:6px;color:var(--text2)}
+.win span{width:44px;height:32px;display:grid;place-items:center}
+
+/* ---------- abas ---------- */
+.tabs{height:36px;display:flex;align-items:stretch;padding:0 14px;gap:2px;background:var(--bg0);border-bottom:1px solid var(--line)}
+.tab{display:flex;align-items:center;padding:0 16px;color:var(--text2);font-weight:500;font-size:13.5px;position:relative}
+.tab.on{color:#fff}
+.tab.on:after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:#fff;border-radius:2px}
+.tab.ctx{color:#fff;background:var(--red);border-radius:7px 7px 0 0;margin-top:5px}
+.tab.ctx:before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;margin-right:8px;opacity:.85}
+
+/* ---------- faixa ---------- */
+.ribbon{height:80px;display:flex;align-items:center;padding:0 10px;background:var(--bg1);border-bottom:1px solid var(--line)}
+.g{display:flex;align-items:center;gap:2px;padding:0 10px;height:60px;position:relative}
+.g+.g:before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:1px;background:var(--line)}
+.b{width:68px;height:60px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--text2);font-size:11.5px;text-align:center;line-height:1.1}
+.b svg.i{width:24px;height:24px;color:var(--text)}
+.b.on{background:var(--red);color:#fff}.b.on svg.i{color:#fff}
+.b.fut{opacity:.55}
+.b .v{font-size:9px;font-weight:600;padding:1px 5px;border-radius:6px;background:var(--bg4);color:var(--text2);margin-top:-2px}
+.ef{display:grid;grid-template-columns:repeat(3,36px);grid-template-rows:26px 26px;gap:4px}
+.ef span{border-radius:6px;display:grid;place-items:center;color:var(--text2);font-size:13px;font-weight:500;font-style:italic;font-family:"DejaVu Serif",serif}
+.ef span sub{font-size:9px;font-style:normal}
+.ef span.on{background:var(--red);color:#fff}
+.opts{display:grid;grid-template-columns:auto auto;grid-auto-rows:24px;column-gap:6px;row-gap:2px}
+.o{display:flex;align-items:center;gap:7px;padding:0 8px;border-radius:6px;font-size:12px;color:var(--text2)}
+.o svg.i{width:15px;height:15px}
+.o.on{color:#fff}
+.o .ck{width:13px;height:13px;border-radius:3px;border:1.5px solid var(--mute);display:grid;place-items:center}
+.o.on .ck{background:var(--red);border-color:var(--red)}
+.o.on .ck:after{content:"";width:6px;height:3px;border:2px solid #fff;border-top:none;border-right:none;transform:rotate(-45deg) translate(1px,-1px)}
+.dds{display:flex;flex-direction:column;gap:6px}
+.dd{height:24px;min-width:150px;border-radius:6px;background:var(--bg3);border:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;padding:0 8px;font-size:12px;color:var(--text)}
+.dd svg{width:12px;height:12px;color:var(--mute)}
+
+/* ---------- corpo ---------- */
+.body{flex:1;display:flex;gap:8px;padding:8px;min-height:0;background:var(--bg0)}
+.pane{background:var(--bg1);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.ph{height:40px;display:flex;align-items:center;padding:0 8px 0 14px;gap:6px;font-weight:600;font-size:13.5px}
+.ph .sp{flex:1}
+.ph .ib{width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:var(--mute)}
+
+/* navegador */
+.nav{width:272px}
+.seg{margin:0 10px 8px;height:30px;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg0);border-radius:7px;padding:3px;gap:2px}
+.seg span{display:grid;place-items:center;border-radius:5px;font-size:12px;color:var(--text2);font-weight:500}
+.seg span.on{background:var(--bg4);color:#fff}
+.fl{margin:0 10px 6px;height:30px;border-radius:7px;background:var(--bg0);border:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 9px;color:var(--mute);font-size:12.5px}
+.fl .f{margin-left:auto;color:var(--text2)}
+.tree{padding:2px 6px 8px;overflow:hidden;flex:1}
+.r{height:26px;display:flex;align-items:center;gap:7px;padding-left:calc(var(--l,0)*14px + 6px);padding-right:8px;border-radius:6px;font-size:12.5px;color:var(--text)}
+.r .c{width:10px;color:var(--mute);display:grid;place-items:center}
+.r .c svg{width:10px;height:10px}
+.r .ic{width:15px;height:15px;color:var(--text2)}
+.r .n{margin-left:auto;color:var(--mute);font-size:11.5px;font-variant-numeric:tabular-nums}
+.r.sel{background:var(--redbg);box-shadow:inset 2px 0 0 var(--red)}
+.r.sel .ic{color:var(--red)}
+.r.dim{color:var(--mute)}
+.hd{font-size:10.5px;letter-spacing:.8px;text-transform:uppercase;color:var(--mute);font-weight:600;padding:10px 12px 4px}
+.navf{border-top:1px solid var(--line);padding:9px 12px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2)}
+.case{height:28px;flex:1;border-radius:6px;background:var(--bg3);border:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;padding:0 8px;color:#fff;font-size:12px}
+
+/* vista */
+.vwrap{flex:1;display:flex;flex-direction:column;min-width:0}
+.vt{height:40px;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid var(--line)}
+.vtab{height:28px;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;border-radius:7px;color:var(--text2);font-size:12.5px;font-weight:500}
+.vtab.on{background:var(--red);color:#fff}
+.vtab svg{width:11px;height:11px;opacity:.8}
+.vt .add{width:28px;height:28px;display:grid;place-items:center;color:var(--text2)}
+.vt .lay{margin-left:auto;display:flex;gap:2px;color:var(--mute)}
+.vt .lay span{width:28px;height:28px;display:grid;place-items:center;border-radius:6px}
+.vt .lay span.on{color:#fff;background:var(--bg3)}
+.canvas{flex:1;position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#1d2128 0%,#15171b 75%)}
+.canvas svg.sc{position:absolute;inset:0}
+.card{position:absolute;background:#121418e8;border:1px solid var(--line2);border-radius:8px;padding:9px 12px;font-size:12px;line-height:1.6;color:var(--text2);backdrop-filter:blur(4px)}
+.card b{color:#fff;font-weight:600}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+.probe{border-color:#ffffff40;box-shadow:0 8px 24px #0009}
+.probe .row{display:grid;grid-template-columns:auto auto;column-gap:16px}
+.probe .row span{font-variant-numeric:tabular-nums}
+.tb{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);height:44px;display:flex;align-items:center;gap:2px;padding:0 6px;background:#121418ee;border:1px solid var(--line2);border-radius:12px;box-shadow:0 10px 30px #000a}
+.tb span{width:34px;height:34px;display:grid;place-items:center;border-radius:8px;color:var(--text2)}
+.tb span.on{background:var(--red);color:#fff}
+.tb i{width:1px;height:20px;background:var(--line2);margin:0 4px}
+
+/* propriedades */
+.props{width:304px}
+.selh{display:flex;align-items:center;gap:10px;margin:0 10px 10px;padding:10px;border-radius:8px;background:var(--bg2);border:1px solid var(--line)}
+.selh .bi{width:32px;height:32px;border-radius:7px;background:var(--redbg);color:var(--red);display:grid;place-items:center}
+.selh b{display:block;font-size:13px}
+.selh small{color:var(--mute);font-size:11.5px}
+.sec{border-top:1px solid var(--line)}
+.sh{height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;font-weight:600;font-size:12.5px;color:var(--text)}
+.sh svg{width:11px;height:11px;color:var(--mute)}
+.p{display:grid;grid-template-columns:102px 1fr;align-items:center;height:30px;padding:0 12px 0 14px;gap:8px}
+.p>span:first-child{color:var(--text2);font-size:12px}
+.fld{height:26px;border-radius:6px;background:var(--bg0);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 8px;font-size:12px;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.fld svg{width:12px;height:12px;color:var(--mute)}
+.fld .u{color:var(--mute)}
+.fld .lk{color:#fff;display:flex;align-items:center;gap:6px}
+.lay-dot{width:10px;height:10px;border-radius:3px;background:#3d8bfd}
+.res{margin:6px 12px 12px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);padding:8px 10px;font-size:12px;color:var(--text2)}
+.res .t{display:flex;justify-content:space-between;color:var(--text);font-weight:600;margin-bottom:6px}
+.bar{height:6px;border-radius:3px;background:var(--bg4);overflow:hidden;margin:3px 0 7px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#2fd07a,#f4b63f)}
+.res .ln{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+
+/* status */
+.status{height:34px;display:flex;align-items:center;padding:0 12px;gap:6px;background:var(--bg0);border-top:1px solid var(--line);font-size:12px;color:var(--text2)}
+.st{height:24px;padding:0 10px;display:flex;align-items:center;gap:6px;border-radius:6px}
+.st.tg{background:var(--bg2);border:1px solid var(--line)}
+.st.on{background:var(--red);border-color:var(--red);color:#fff}
+.st.num{font-variant-numeric:tabular-nums;color:var(--text)}
+.st.num em{font-style:normal;color:var(--mute);margin-right:4px}
+.vs{width:1px;height:16px;background:var(--line2);margin:0 6px}
+.ok2{color:var(--neg)}
+</style></head>
+<body>
+
+<!-- ícones -->
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="undo" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0,-6)"/></symbol>
+  <symbol id="redo" viewBox="0 0 24 24"><g transform="matrix(-1 0 0 1 24 0)"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0,-6)"/></g></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="srch" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
+  <symbol id="min" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+  <symbol id="cls" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></symbol>
+  <symbol id="deform" viewBox="0 0 24 24"><path d="M4 20V8h16v12" opacity=".45"/><path d="M4 20c0-6 1-11 4-12 4-1 8 2 10 0 1.5-1 2 5 2 12"/></symbol>
+  <symbol id="react" viewBox="0 0 24 24"><path d="M3 9h18" opacity=".45"/><path d="M7 21v-8M17 21v-8"/><path d="m4.5 15.5 2.5-3 2.5 3M14.5 15.5l2.5-3 2.5 3"/></symbol>
+  <symbol id="diag" viewBox="0 0 24 24"><path d="M3 7h18"/><path d="M3 7c3 12 15 12 18 0" fill="currentColor" fill-opacity=".18"/><path d="M8 7v5M12 7v6M16 7v5" opacity=".6"/></symbol>
+  <symbol id="map" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 10c4-2 6 2 9 0s5-1 8 0M3.5 15c4-2 6 2 9 0s5-1 8 0" opacity=".7"/></symbol>
+  <symbol id="fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="zin" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M10.5 8v5M8 10.5h5"/></symbol>
+  <symbol id="zout" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.5h5"/></symbol>
+  <symbol id="probe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></symbol>
+  <symbol id="table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
+  <symbol id="export" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M12 11v6M9.5 14.5 12 17l2.5-2.5"/></symbol>
+  <symbol id="ext" viewBox="0 0 24 24"><path d="M3 19c4-1 5-12 9-12s5 11 9 12"/><path d="M12 3v2" /><circle cx="12" cy="7" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.5 3.2 7.6 7.5 9 4.3-1.4 7.5-4.5 7.5-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="design" viewBox="0 0 24 24"><path d="M5 20h14M7 20V9l5-5 5 5v11"/><path d="M10 13h4M10 16h4"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18" cy="12" r="1" fill="currentColor"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="chevr" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 8v12M18 8v12M3 14h18" opacity=".8"/></symbol>
+  <symbol id="level" viewBox="0 0 24 24"><path d="M3 9h18M3 15h18" stroke-dasharray="2 2.5"/><path d="m17 6 3 3-3 3"/></symbol>
+  <symbol id="node" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="currentColor" fill-opacity=".25"/></symbol>
+  <symbol id="beam" viewBox="0 0 24 24"><path d="M3 9h18v6H3z"/><path d="M3 12h18" opacity=".5"/></symbol>
+  <symbol id="col" viewBox="0 0 24 24"><path d="M9 3h6v18H9z"/></symbol>
+  <symbol id="roof" viewBox="0 0 24 24"><path d="M3 15 12 8l9 7"/></symbol>
+  <symbol id="purl" viewBox="0 0 24 24"><path d="M4 8h16M4 12h16M4 16h16"/></symbol>
+  <symbol id="brace" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><path d="m4 4 16 16M20 4 4 20"/></symbol>
+  <symbol id="sup" viewBox="0 0 24 24"><path d="M12 6 6 16h12z"/><path d="M5 20h14"/></symbol>
+  <symbol id="sect" viewBox="0 0 24 24"><path d="M6 5h12M6 19h12M12 5v14"/></symbol>
+  <symbol id="load" viewBox="0 0 24 24"><path d="M6 4v9M12 4v9M18 4v9M3.5 10.5 6 13l2.5-2.5M9.5 10.5 12 13l2.5-2.5M15.5 10.5 18 13l2.5-2.5M3 19h18"/></symbol>
+  <symbol id="combo" viewBox="0 0 24 24"><path d="M6 6h5v5H6zM13 13h5v5h-5zM13 6h5v5h-5z"/><path d="M8.5 13v5h0"/></symbol>
+  <symbol id="cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="plan" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h9v8M13 4v4"/></symbol>
+  <symbol id="elev" viewBox="0 0 24 24"><path d="M4 20V10l8-6 8 6v10z"/><path d="M4 20h16"/></symbol>
+  <symbol id="cut" viewBox="0 0 24 24"><path d="M4 12h16" stroke-dasharray="3 2"/><path d="M6 8v8M18 8v8"/><path d="m4 8 2-2 2 2M16 8l2-2 2 2"/></symbol>
+  <symbol id="cursor" viewBox="0 0 24 24"><path d="M6 3.5 18 13l-5.2.7L15.5 20l-2.6 1-2.7-6.3L6 18z"/></symbol>
+  <symbol id="hand" viewBox="0 0 24 24"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V12M11 11V5a1.5 1.5 0 0 1 3 0v6M14 11V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 6.5-6 6.5-2.5 0-4-1.5-5.5-4L4 13.5a1.4 1.4 0 0 1 2.3-1.5L8 14"/></symbol>
+  <symbol id="orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><path d="m18 6 2.5 2-3 1"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="zwin" viewBox="0 0 24 24"><path d="M4 8V4h4M4 14v-2M14 4h-2" /><circle cx="14" cy="14" r="5"/><path d="m18 18 3 3"/></symbol>
+  <symbol id="iso" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9" /><path d="M12 12 4 7.5 12 3l8 4.5z" fill="currentColor" fill-opacity=".2"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /><path d="M9 9h6v6H9z" opacity=".6"/></symbol>
+  <symbol id="split" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M12 5v14"/></symbol>
+  <symbol id="single" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></symbol>
+  <symbol id="snap" viewBox="0 0 24 24"><path d="M7 4v7a5 5 0 0 0 10 0V4"/><path d="M7 8h3M14 8h3"/></symbol>
+  <symbol id="ortho" viewBox="0 0 24 24"><path d="M5 4v15h15"/></symbol>
+  <symbol id="dyn" viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="10" rx="2"/><path d="M7 12h2M11 12h6"/></symbol>
+ </defs>
+</svg>
+
+<div class="title">
+  <div class="logo">
+    <svg width="30" height="26" viewBox="0 0 30 26"><path d="M3 24V3h12a6.5 6.5 0 0 1 0 13H9l11 8" fill="none" stroke="#e5383b" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M9 9.5h6" stroke="#e5383b" stroke-width="3" stroke-linecap="round"/><path d="M22 3l5 0" stroke="#e5383b" stroke-width="3" stroke-linecap="round" opacity=".5"/></svg>
+    Reação <small>v0.2</small>
+  </div>
+  <div class="qat">
+    <span><svg class="i s"><use href="#save"/></svg></span>
+    <span><svg class="i s"><use href="#undo"/></svg></span>
+    <span><svg class="i s"><use href="#redo"/></svg></span>
+    <span style="color:var(--red)"><svg class="i s"><use href="#play"/></svg></span>
+  </div>
+  <div class="ttl"><b>Galpão 20 × 18 m.reacao</b><span class="chip ok"><svg class="i s" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="m5 12 4.5 4.5L19 7" stroke="currentColor"/></svg>Resultados: disponíveis</span></div>
+  <div class="search"><svg class="i s"><use href="#srch"/></svg>Buscar comando…<span class="k">Ctrl K</span></div>
+  <div class="tico">
+    <span class="dot"><svg class="i"><use href="#bell"/></svg></span>
+    <span><svg class="i"><use href="#help"/></svg></span>
+    <span><svg class="i"><use href="#gear"/></svg></span>
+  </div>
+  <div class="win">
+    <span><svg class="i s"><use href="#min"/></svg></span>
+    <span><svg class="i s"><use href="#max"/></svg></span>
+    <span><svg class="i s"><use href="#cls"/></svg></span>
+  </div>
+</div>
+
+<div class="tabs">
+  <div class="tab">Arquivo</div>
+  <div class="tab">Modelo</div>
+  <div class="tab">Cargas</div>
+  <div class="tab">Análise</div>
+  <div class="tab on">Resultados</div>
+  <div class="tab">Vista</div>
+  <div class="tab ctx">Diagramas</div>
+</div>
+
+<div class="ribbon">
+  <div class="g">
+    <div class="b"><svg class="i"><use href="#deform"/></svg>Deformada</div>
+    <div class="b"><svg class="i"><use href="#react"/></svg>Reações</div>
+    <div class="b on"><svg class="i"><use href="#diag"/></svg>Diagramas</div>
+    <div class="b"><svg class="i"><use href="#map"/></svg>Mapas</div>
+  </div>
+  <div class="g">
+    <div class="ef">
+      <span>N</span><span>V<sub>y</sub></span><span>V<sub>z</sub></span>
+      <span>T</span><span class="on">M<sub>y</sub></span><span>M<sub>z</sub></span>
+    </div>
+  </div>
+  <div class="g">
+    <div class="opts">
+      <div class="o"><svg class="i"><use href="#fit"/></svg>Ajustar escala</div>
+      <div class="o on"><span class="ck"></span>Preencher</div>
+      <div class="o"><svg class="i"><use href="#zin"/></svg>Aumentar</div>
+      <div class="o on"><span class="ck"></span>Cores por sinal</div>
+      <div class="o"><svg class="i"><use href="#zout"/></svg>Reduzir</div>
+      <div class="o on"><span class="ck"></span>Rótulos</div>
+    </div>
+  </div>
+  <div class="g">
+    <div class="dds">
+      <div class="dd">Extremos globais<svg class="i"><use href="#chev"/></svg></div>
+      <div class="dd">Só a seleção<svg class="i"><use href="#chev"/></svg></div>
+    </div>
+  </div>
+  <div class="g">
+    <div class="b on"><svg class="i"><use href="#probe"/></svg>Sonda</div>
+    <div class="b"><svg class="i"><use href="#table"/></svg>Tabelas</div>
+    <div class="b"><svg class="i"><use href="#export"/></svg>Exportar</div>
+    <div class="b"><svg class="i"><use href="#ext"/></svg>Extremos</div>
+  </div>
+  <div class="g">
+    <div class="b fut"><svg class="i"><use href="#check"/></svg>NBR 8800<span class="v">v0.4</span></div>
+    <div class="b fut" style="width:96px"><svg class="i"><use href="#design"/></svg>Dimensionamento<span class="v">v0.4</span></div>
+  </div>
+</div>
+
+<div class="body">
+  <!-- navegador -->
+  <div class="pane nav">
+    <div class="ph">Projeto<span class="sp"></span><span class="ib"><svg class="i s"><use href="#pin"/></svg></span><span class="ib"><svg class="i s"><use href="#more"/></svg></span></div>
+    <div class="seg"><span class="on">Modelo</span><span>Vistas</span><span>Cargas</span><span>Grupos</span></div>
+    <div class="fl"><svg class="i s"><use href="#srch"/></svg>Filtrar…<span class="f"><svg class="i s"><use href="#filter"/></svg></span></div>
+    <div class="tree">
+      <div class="hd">Referências</div>
+      <div class="r"><span class="c"></span><svg class="i ic"><use href="#grid"/></svg>Eixos<span class="n">A–D · 1–4</span></div>
+      <div class="r"><span class="c"></span><svg class="i ic"><use href="#level"/></svg>Níveis<span class="n">3</span></div>
+      <div class="hd">Elementos</div>
+      <div class="r"><span class="c"></span><svg class="i ic"><use href="#node"/></svg>Nós<span class="n">58</span></div>
+      <div class="r"><span class="c"><svg class="i"><use href="#chev"/></svg></span><svg class="i ic"><use href="#beam"/></svg>Barras<span class="n">96</span></div>
+      <div class="r" style="--l:1"><span class="c"></span><svg class="i ic"><use href="#col"/></svg>Pilares<span class="n">8</span></div>
+      <div class="r sel" style="--l:1"><span class="c"></span><svg class="i ic"><use href="#roof"/></svg>Vigas de cobertura<span class="n">1 / 8</span></div>
+      <div class="r" style="--l:1"><span class="c"></span><svg class="i ic"><use href="#purl"/></svg>Terças<span class="n">36</span></div>
+      <div class="r dim" style="--l:1"><span class="c"></span><svg class="i ic"><use href="#brace"/></svg>Contraventamentos<span class="n">16</span></div>
+      <div class="r"><span class="c"></span><svg class="i ic"><use href="#sup"/></svg>Apoios<span class="n">8</span></div>
+      <div class="hd">Atributos</div>
+      <div class="r"><span class="c"><svg class="i"><use href="#chevr"/></svg></span><svg class="i ic"><use href="#sect"/></svg>Seções em uso<span class="n">4</span></div>
+      <div class="r"><span class="c"><svg class="i"><use href="#chevr"/></svg></span><svg class="i ic"><use href="#map"/></svg>Materiais<span class="n">2</span></div>
+      <div class="r"><span class="c"><svg class="i"><use href="#chevr"/></svg></span><svg class="i ic"><use href="#load"/></svg>Casos de carga<span class="n">6</span></div>
+      <div class="r"><span class="c"><svg class="i"><use href="#chevr"/></svg></span><svg class="i ic"><use href="#combo"/></svg>Combinações NBR 8681<span class="n">14</span></div>
+      <div class="hd">Organização</div>
+      <div class="r"><span class="c"><svg class="i"><use href="#chevr"/></svg></span><svg class="i ic"><use href="#level"/></svg>Camadas<span class="n">4</span></div>
+      <div class="r"><span class="c"><svg class="i"><use href="#chevr"/></svg></span><svg class="i ic"><use href="#combo"/></svg>Grupos de seleção<span class="n">2</span></div>
+    </div>
+    <div class="navf">Ativo<div class="case"><span><b>ELU 03</b> · 1,25G + 1,5Q + 0,84V</span><svg class="i" style="width:12px;height:12px;color:var(--mute)"><use href="#chev"/></svg></div></div>
+  </div>
+
+  <!-- vista -->
+  <div class="pane vwrap">
+    <div class="vt">
+      <div class="vtab on"><svg class="i s" style="width:14px;height:14px;opacity:1"><use href="#cube"/></svg>3D<svg class="i"><use href="#cls"/></svg></div>
+      <div class="vtab"><svg class="i s" style="width:14px;height:14px;opacity:1"><use href="#plan"/></svg>Planta +6,00<svg class="i"><use href="#cls"/></svg></div>
+      <div class="vtab"><svg class="i s" style="width:14px;height:14px;opacity:1"><use href="#elev"/></svg>Elevação · eixo 2<svg class="i"><use href="#cls"/></svg></div>
+      <span class="add"><svg class="i s" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+      <div class="lay"><span class="on"><svg class="i s"><use href="#single"/></svg></span><span><svg class="i s"><use href="#split"/></svg></span></div>
+    </div>
+    <div class="canvas" id="cv">
+      <svg class="sc" id="s3d" width="100%" height="100%"></svg>
+      <div class="card" style="left:16px;top:16px">
+        <b>M<sub>y</sub></b> · kN·m · ELU 03<br>
+        <span class="sw" style="background:var(--pos)"></span>máx <b>+148,6</b> · barra 18, x = 10,11 m<br>
+        <span class="sw" style="background:var(--neg)"></span>mín <b>−97,3</b> · barra 17, x = 0,00 m
+      </div>
+      <div class="card probe" id="sonda" style="left:0;top:0">
+        <b>Sonda · barra 18 · x = 3,40 m</b>
+        <div class="row"><span>N = −21,7 kN</span><span>V<sub>z</sub> = 18,9 kN</span><span>M<sub>y</sub> = +54,1 kN·m</span><span>δ<sub>z</sub> = −14,2 mm</span></div>
+      </div>
+      <div class="tb">
+        <span class="on"><svg class="i"><use href="#cursor"/></svg></span>
+        <span><svg class="i"><use href="#hand"/></svg></span>
+        <span><svg class="i"><use href="#orbit"/></svg></span>
+        <i></i>
+        <span><svg class="i"><use href="#zin"/></svg></span>
+        <span><svg class="i"><use href="#zwin"/></svg></span>
+        <span><svg class="i"><use href="#fit"/></svg></span>
+        <i></i>
+        <span><svg class="i"><use href="#iso"/></svg></span>
+        <span style="width:22px"><svg class="i s" style="width:13px"><use href="#chev"/></svg></span>
+        <span><svg class="i"><use href="#cut"/></svg></span>
+        <span><svg class="i"><use href="#eye"/></svg></span>
+        <span><svg class="i"><use href="#box"/></svg></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- propriedades -->
+  <div class="pane props">
+    <div class="ph">Propriedades<span class="sp"></span><span class="ib"><svg class="i s"><use href="#pin"/></svg></span><span class="ib"><svg class="i s"><use href="#more"/></svg></span></div>
+    <div class="selh"><div class="bi"><svg class="i"><use href="#roof"/></svg></div><div><b>Barra 18</b><small>Viga de cobertura · 1 selecionada</small></div></div>
+    <div class="p"><span>Camada</span><div class="fld"><span class="lk"><span class="lay-dot"></span>Cobertura</span><svg class="i"><use href="#chev"/></svg></div></div>
+    <div class="sec" style="margin-top:6px">
+      <div class="sh"><svg class="i"><use href="#chev"/></svg>Seção e material</div>
+      <div class="p"><span>Seção</span><div class="fld"><span>W 410 × 46,1</span><svg class="i"><use href="#chev"/></svg></div></div>
+      <div class="p"><span>Catálogo</span><div class="fld"><span style="color:var(--text2)">Laminado · I · Gerdau</span></div></div>
+      <div class="p"><span>Material</span><div class="fld"><span>ASTM A572 Gr. 50</span><svg class="i"><use href="#chev"/></svg></div></div>
+    </div>
+    <div class="sec">
+      <div class="sh"><svg class="i"><use href="#chev"/></svg>Geometria</div>
+      <div class="p"><span>Nós (I → J)</span><div class="fld"><span>11 → 13</span></div></div>
+      <div class="p"><span>Comprimento</span><div class="fld"><span>10,11</span><span class="u">m</span></div></div>
+      <div class="p"><span>Giro da seção</span><div class="fld"><span>0,0</span><span class="u">°</span></div></div>
+    </div>
+    <div class="sec">
+      <div class="sh"><svg class="i"><use href="#chev"/></svg>Ligações</div>
+      <div class="p"><span>Extremidade I</span><div class="fld"><span>Rígida</span><svg class="i"><use href="#chev"/></svg></div></div>
+      <div class="p"><span>Extremidade J</span><div class="fld"><span>Rígida</span><svg class="i"><use href="#chev"/></svg></div></div>
+    </div>
+    <div class="sec">
+      <div class="sh"><svg class="i"><use href="#chev"/></svg>Resultados · ELU 03</div>
+      <div class="res">
+        <div class="ln"><span>N mín</span><span>−24,8 kN</span></div>
+        <div class="ln"><span>V<sub>z</sub> máx</span><span>31,5 kN</span></div>
+        <div class="ln"><span>M<sub>y</sub> máx</span><span style="color:var(--pos)">+148,6 kN·m</span></div>
+        <div class="ln"><span>Flecha / L</span><span>L / 712</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="status">
+  <div class="st"><svg class="i s"><use href="#moon"/></svg>Escuro</div>
+  <div class="vs"></div>
+  <div class="st">kN · m · °C</div>
+  <div class="vs"></div>
+  <div class="st num"><em>X</em>12,400</div><div class="st num"><em>Y</em>6,000</div><div class="st num"><em>Z</em>7,050</div>
+  <div class="vs"></div>
+  <div class="st tg on"><svg class="i s"><use href="#grid"/></svg>Grade</div>
+  <div class="st tg on"><svg class="i s"><use href="#snap"/></svg>Snap<svg class="i s" style="width:11px"><use href="#chev"/></svg></div>
+  <div class="st tg"><svg class="i s"><use href="#dyn"/></svg>Entrada dinâmica</div>
+  <div class="st tg"><svg class="i s"><use href="#ortho"/></svg>Orto</div>
+  <div class="vs"></div>
+  <div class="st tg on">Perfis</div><div class="st tg on">Apoios</div><div class="st tg">Nº nós</div><div class="st tg">Cargas</div>
+  <div style="flex:1"></div>
+  <div class="st ok2"><svg class="i s" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg>Equilíbrio global</div>
+  <div class="vs"></div>
+  <div class="st">Análise linear · 0,18 s</div>
+  <div class="vs"></div>
+  <div class="st">PT-BR</div>
+</div>
+
+<script>
+const svg=document.getElementById('s3d');const W=svg.clientWidth,H=svg.clientHeight;
+const ns='http://www.w3.org/2000/svg';
+function el(t,a,p=svg){const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e}
+const az=-36*Math.PI/180, elv=26*Math.PI/180, S=30, cx=W*0.50, cy=H*0.66;
+function P(x,y,z){x-=10;y-=9;const X=x*Math.cos(az)-y*Math.sin(az);const Y=x*Math.sin(az)+y*Math.cos(az);
+  return [cx+X*S, cy-(z*Math.cos(elv)-Y*Math.sin(elv))*S];}
+function ln(a,b,c,w,o={}){const p=P(...a),q=P(...b);return el('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],stroke:c,'stroke-width':w,'stroke-linecap':'round',...o})}
+// piso
+const gp=el('g',{opacity:.9});
+for(let x=-2;x<=22;x+=1)ln([x,-2,0],[x,20,0],x%5==0?'#2a3038':'#20252c',1).remove(),gp.appendChild(ln([x,-2,0],[x,20,0],x%5==0?'#2b3139':'#1f242b',1));
+for(let y=-2;y<=20;y+=1)gp.appendChild(ln([-2,y,0],[22,y,0],y%6==0?'#2b3139':'#1f242b',1));
+// eixos (bolhas)
+[0,6,12,18].forEach((y,i)=>{ln([-0.4,y,0],[-1.6,y,0],'#4a525d',1,{'stroke-dasharray':'3 3'});const p=P(-2.2,y,0);el('circle',{cx:p[0],cy:p[1],r:10,fill:'#15171b',stroke:'#59616c','stroke-width':1.2});const t=el('text',{x:p[0],y:p[1]+4,'text-anchor':'middle',fill:'#b4bac3','font-size':11,'font-weight':600});t.textContent=i+1});
+[['A',0],['D',20]].forEach(([n,x])=>{const p=P(x,-2.2,0);el('circle',{cx:p[0],cy:p[1],r:10,fill:'#15171b',stroke:'#59616c','stroke-width':1.2});const t=el('text',{x:p[0],y:p[1]+4,'text-anchor':'middle',fill:'#b4bac3','font-size':11,'font-weight':600});t.textContent=n});
+const he=6,hr=7.8;const zr=x=>x<=10?he+(hr-he)*x/10:he+(hr-he)*(20-x)/10;
+// contraventamentos (ocultos = tracejado discreto)
+[[0],[20]].forEach(([x])=>{ln([x,0,0],[x,6,he],'#3a414b',1,{'stroke-dasharray':'4 4'});ln([x,6,0],[x,0,he],'#3a414b',1,{'stroke-dasharray':'4 4'})});
+// terças
+[0,2.5,5,7.5,10,12.5,15,17.5,20].forEach(x=>ln([x,0,zr(x)],[x,18,zr(x)],'#5b6470',1.6));
+// pórticos (perfil: duas linhas para dar espessura)
+function member(a,b,c,w){ln(a,b,'#0d0f12',w+2.4);ln(a,b,c,w)}
+[18,12,6,0].forEach(y=>{
+  const col=y===6?null:'#c9ced6';
+  member([0,y,0],[0,y,he],'#c9ced6',4.5);member([20,y,0],[20,y,he],'#c9ced6',4.5);
+  if(y!==6){member([0,y,he],[10,y,hr],'#c9ced6',4.5);member([10,y,hr],[20,y,he],'#c9ced6',4.5);}
+});
+// diagrama My no pórtico do eixo 2 (y=6)
+const y=6,sc=0.0165;
+function diag(a,b,f,n){const dx=b[0]-a[0],dz=b[2]-a[2],L=Math.hypot(dx,dz);const nx=-dz/L,nz=dx/L;const pts=[];
+  for(let i=0;i<=n;i++){const t=i/n,m=f(t),x=a[0]+dx*t,z=a[2]+dz*t;pts.push([x,z,x+nx*m*sc,z+nz*m*sc,m])}
+  for(let i=0;i<n;i++){const p=pts[i],q=pts[i+1];const m=(p[4]+q[4])/2;
+    const poly=[P(p[0],y,p[1]),P(p[2],y,p[3]),P(q[2],y,q[3]),P(q[0],y,q[1])];
+    el('polygon',{points:poly.map(v=>v.join(',')).join(' '),fill:m>=0?'#ff5a5f':'#2fd07a','fill-opacity':.32,stroke:m>=0?'#ff5a5f':'#2fd07a','stroke-opacity':.32,'stroke-width':.6})}
+  el('path',{d:pts.map((p,i)=>(i?'L':'M')+P(p[2],y,p[3]).join(',')).join(' '),fill:'none',stroke:'#fff','stroke-opacity':.55,'stroke-width':1.2});
+  return pts}
+diag([0,y,0],[0,y,he],t=>-97.3*t,10);
+const r1=t=>-97.3+(42.0+97.3)*(1-(1-t)*(1-t));
+diag([0,y,he],[10,y,hr],r1,24);
+const r2=t=>42.0+(148.6-42.0)*t*t;
+diag([10,y,hr],[20,y,he],r2,24);
+diag([20,y,0],[20,y,he],t=>148.6*t,10);
+// barras do pórtico 2
+member([0,y,0],[0,y,he],'#c9ced6',4.5);member([20,y,0],[20,y,he],'#c9ced6',4.5);
+member([0,y,he],[10,y,hr],'#c9ced6',4.5);
+ln([10,y,hr],[20,y,he],'#3d8bfd',9,{'stroke-opacity':.25});member([10,y,hr],[20,y,he],'#3d8bfd',5);
+// apoios
+[[0,0],[20,0],[0,6],[20,6],[0,12],[20,12],[0,18],[20,18]].forEach(([x,yy])=>{const p=P(x,yy,0);el('path',{d:`M${p[0]},${p[1]+2} l-8,12 h16 z`,fill:'#f4b63f',"fill-opacity":.18,stroke:'#f4b63f','stroke-width':1.5,'stroke-linejoin':'round'})});
+// nós do pórtico 2
+[[0,he,'9'],[10,hr,'11'],[20,he,'13']].forEach(([x,z,n])=>{const p=P(x,y,z);el('circle',{cx:p[0],cy:p[1],r:3.6,fill:'#fff',stroke:'#0d0f12','stroke-width':1.5})});
+// rótulos
+function lab(x,z,txt,c,dx=0,dy=0){const p=P(x,y,z);const w=txt.length*7.6+16;const g=el('g',{});
+  el('line',{x1:p[0],y1:p[1],x2:p[0]+dx,y2:p[1]+dy,stroke:c,'stroke-width':1,'stroke-opacity':.7},g);
+  el('rect',{x:p[0]+dx-w/2,y:p[1]+dy-12,width:w,height:24,rx:6,fill:'#121418',stroke:c,'stroke-width':1.3},g);
+  const t=el('text',{x:p[0]+dx,y:p[1]+dy+4.5,'text-anchor':'middle',fill:c,'font-size':13,'font-weight':700,'font-family':'DM Sans'},g);t.textContent=txt}
+lab(0+(-97.3*sc)*-1*0, he, '−97,3','#2fd07a',-62,-6);
+lab(10,hr+42*sc,'+42,0','#ff8a8e',-8,-34);
+lab(20,he+148.6*sc*0.98,'+148,6','#ff5a5f',26,-30);
+// sonda em barra 18, x=3,40 m (comprimento 10,11)
+(function(){const t=3.4/10.11;const x=10+10*t,z=hr-(hr-he)*t;const p=P(x,y,z);
+  el('circle',{cx:p[0],cy:p[1],r:9,fill:'none',stroke:'#fff','stroke-width':1.5,'stroke-opacity':.85});
+  el('circle',{cx:p[0],cy:p[1],r:3,fill:'#fff'});
+  const pr=document.getElementById("sonda");const px=p[0]-262,py=p[1]-158;pr.style.left=px+'px';pr.style.top=py+'px';
+  el('path',{d:`M${p[0]-7},${p[1]-7} L${px+pr.offsetWidth-14},${py+pr.offsetHeight}`,stroke:'#fff','stroke-opacity':.5,'stroke-width':1,fill:'none'});})();
+// triedro
+(function(){const o=[46,H-48],L=30;[[1,0,0,'X','#ff5a5f'],[0,1,0,'Y','#2fd07a'],[0,0,1,'Z','#3d8bfd']].forEach(([a,b,c,n,col])=>{const p0=P(10,9,0),p1=P(10+a,9+b,c);let vx=p1[0]-p0[0],vy=p1[1]-p0[1];const k=L/Math.hypot(vx,vy);vx*=k;vy*=k;el('line',{x1:o[0],y1:o[1],x2:o[0]+vx,y2:o[1]+vy,stroke:col,'stroke-width':2.2,'stroke-linecap':'round'});const t=el('text',{x:o[0]+vx*1.3,y:o[1]+vy*1.3+4,'text-anchor':'middle',fill:col,'font-size':11.5,'font-weight':700});t.textContent=n});el('circle',{cx:o[0],cy:o[1],r:2.5,fill:'#e6e8eb'})})();
+// cubo de vista
+(function(){const g=el('g',{});const ox=W-86,oy=78,s=27;
+  const cb=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+  const Q=v=>{const X=v[0]*Math.cos(az)-v[1]*Math.sin(az),Y=v[0]*Math.sin(az)+v[1]*Math.cos(az);return [ox+X*s,oy-(v[2]*Math.cos(elv)-Y*Math.sin(elv))*s]};
+  el('ellipse',{cx:ox,cy:oy+50,rx:50,ry:13,fill:'#121418aa',stroke:'#3a414b','stroke-width':1.2},g);
+  [['N',0,-13],['L',50,0],['S',0,13],['O',-50,0]].forEach(([n,dx,dy])=>{const t=el('text',{x:ox+dx,y:oy+50+dy+4,'text-anchor':'middle',fill:n=='N'?'#e5383b':'#7f8792','font-size':10.5,'font-weight':700},g);t.textContent=n});
+  [[[4,5,6,7],'TOPO','#353b44'],[[0,1,5,4],'FRENTE','#2b3038'],[[1,2,6,5],'DIR.','#23272e']].forEach(([f,n,c])=>{const pts=f.map(k=>Q(cb[k]));el('polygon',{points:pts.map(p=>p.join(',')).join(' '),fill:c,stroke:'#59616c','stroke-width':1,'stroke-linejoin':'round'},g);
+    const m=pts.reduce((a,p)=>[a[0]+p[0]/4,a[1]+p[1]/4],[0,0]);const t=el('text',{x:m[0],y:m[1]+3.5,'text-anchor':'middle',fill:'#c9ced6','font-size':9,'font-weight':700,'letter-spacing':.5},g);t.textContent=n});
+  const h=el('g',{transform:`translate(${ox-66},${oy-40})`,stroke:'#7f8792',fill:'none','stroke-width':1.5},g);el('path',{d:'M2 9 9 3l7 6v7H2z'},h);})();
+</script>
+</body></html>
