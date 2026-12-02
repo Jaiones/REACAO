@@ -83,6 +83,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Base elástica de Winkler por barra, constante ou linear (AFNOR SSLL15 e SSLL16; estacas por Hetényi e Reese–Matlock)
 - [x] Validação com fontes publicadas: AFNOR SSLL04, 10 e 13, Code_Aster, Kleinlogel e estacas
 - [x] SAP2000 Analysis Verification Examples: os 30 exemplos do grupo de barras
+- [x] Estudo comparativo com o OpenSeesPy (cálculo e desempenho): docs/estudo-opensees.md
 - [x] OpenSees: os 10 pórticos SMF de Elkady e Lignos (2 a 20 andares), 78 modos conferindo em até 0,03%
 - [x] OpenSees: exemplos de Gu e Huang (caps. 2, 4.1, 4.2 e 11), estático, modal e histórico no tempo linear e bilinear
 - [x] Barra de seção variável (inércia linear, parabólica ou cúbica; SAP2000 1-006)

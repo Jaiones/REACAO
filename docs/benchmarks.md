@@ -915,6 +915,11 @@ Observações:
 - Ficaram de fora: seções 4.3 e 4.4 (fibras com Concrete01 sob sismo: o motor não tem análise no tempo com fibras),
   paredes (cap. 5), solo, fluido, ferrovia, peridinâmica, otimização e os capítulos de programação.
 
+## Estudo comparativo com o OpenSeesPy
+
+Placa, P-Delta, flambagem, grandes deslocamentos, histórico no tempo, pushover com fibras e grelhas 3D de até
+86 700 gl, nos dois programas: [estudo-opensees.md](estudo-opensees.md).
+
 ## Próximos benchmarks
 
 - Logan, Exemplos 5.5 e 5.6 (grelhas) e Exemplo 3.9 (treliça espacial em SI).

@@ -26,6 +26,9 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Item | Limite |
 |---|---|
 | Elemento de fibras em forças restrito | Só cargas nos nós e cortante elástico; vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. |
+| Pushover sem carga constante (estudo com o OpenSees, gap 2) | A análise com fibras e a de rótulas aplicam um só padrão de carga multiplicado pelo fator; falta a gravidade constante antes do empurrão com controle de deslocamento. Proposta: carga inicial constante, como a `initialLoad` da análise no tempo com ligações. |
+| Solver linear em modelos 3D grandes (estudo com o OpenSees, gap 3) | Cholesky em perfil com Cuthill–McKee: 1,4 a 2,1 vezes mais lento que o UMFPACK nas grelhas 3D; 89 s em 86 700 gl. Proposta: Cholesky esparso supernodal com AMD ou dissecção aninhada (ADR com número combinado com o consolidador). |
+| Tolerância abaixo do arredondamento (estudo com o OpenSees, gap 4) | Em grandes deslocamentos com malha fina e tolerância 10⁻¹² o resíduo estaciona e a mensagem manda aumentar os passos; deveria apontar a tolerância. |
 | Pico do esmagamento com descarga ambígua | Num prisma longo com entalhe raso, o resto da peça está na parábola quando a faixa passa do pico; se a rigidez de carga e a de descarga dão sinais opostos ao conjunto, o Newton não escolhe a descarga e a análise para (o teste usa entalhe de 20%). Faltaria controle por comprimento de arco ou escolha da descarga. |
 
 ## Lista de pesquisa — pesados
