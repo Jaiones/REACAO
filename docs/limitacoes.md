@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3: escopo do motor congelado, ADR 0013; decisões 66 a 87 da ADR 0012).
+**Última revisão:** 2 dez. 2026 (validação com os pórticos SMF do OpenSees).
 
 ## Como ler
 
@@ -26,6 +26,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Item | Limite |
 |---|---|
 | Elemento de fibras em forças restrito | Só cargas nos nós e cortante elástico; vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. |
+| Tempo da análise modal em modelos grandes | O pórtico SMF de 20 andares (860 nós, 1034 barras, 20 modos) leva cerca de 2,5 min; o de 12 andares, 25 s. O resultado confere com o OpenSees; falta medir onde o tempo vai (montagem com igualdades de Ux, fatoração ou iteração em subespaço). |
 | Pico do esmagamento com descarga ambígua | Num prisma longo com entalhe raso, o resto da peça está na parábola quando a faixa passa do pico; se a rigidez de carga e a de descarga dão sinais opostos ao conjunto, o Newton não escolhe a descarga e a análise para (o teste usa entalhe de 20%). Faltaria controle por comprimento de arco ou escolha da descarga. |
 
 ## Lista de pesquisa — pesados
@@ -66,6 +67,15 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - **McKenzie:** os problemas propostos de cada capítulo (com solução no livro).
 - **Martha:** exemplo 10.7 (envoltória de trem-tipo) e apêndice B.
 - **Guia da GRAITEC:** 5 casos sem dados no texto.
+- **Pórticos SMF do OpenSees:** só a parte elástica (78 modos de 10 pórticos, ver benchmarks.md). Pushover e análise no
+  tempo exigem a mola IMK com degradação (Ibarra–Medina–Krawinkler) e a do painel, que o motor não tem (escopo
+  congelado).
+- **Gu e Huang (A Practical Guide to OpenSees):** seções 4.3 e 4.4 (fibras com Concrete01 sob sismo) não entram: o
+  motor não faz análise no tempo com fibras e não tem a lei Concrete01 (Kent–Park sem tração). Ver benchmarks.md.
+- **FM-2D (Elkady):** os modelos saem de um gerador em MATLAB (ou do aplicativo web); falta exportar os .tcl dos
+  exemplos CBF, EBF e de concreto para comparar como nos SMF.
+- **Ziemian e Ziemian (2021):** pórticos de aço para 2ª ordem; só o Frame 13 está completo no artigo, os demais
+  dependem dos dados do Mendeley.
 
 ## Resolvidas recentemente
 

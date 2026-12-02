@@ -864,6 +864,57 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | Concreto C20 a C90 | ABNT NBR 6118:2023, itens 8.2.2, 8.2.5, 8.2.8 e 8.2.9; valores da Tabela 8.1 da edição de 2014 | Eci, Ecs, αi, αE por agregado, fct,m, Gc e peso específico |
 | Viga de perfil W no solver | Gere, cap. 9 | 5wL⁴/384EI com I calculado pelas cotas do perfil |
 
+## Pórticos especiais de aço do OpenSees (Elkady e Lignos)
+
+Os dez pórticos SMF de https://github.com/amaelkady/OpenSEES_Models_SMF (A. Elkady e D. G. Lignos; GPL-3.0): prédios
+arquétipo de Los Angeles com 2 a 20 andares, sem laje composta (B) e com ela (CG), com molas IMK nas vigas e pilares,
+elementos de rigidez modificada (n = 10), painel de Krawinkler e coluna inclinada de gravidade. Os `.tcl` foram rodados
+no OpenSeesPy 3.8 e registrados; o modelo foi convertido para barras do Reação com a mesma rigidez elemento a elemento
+(`tools/opensees-smf`). Teste: `OpenSeesSmfTests`, todos os modos que o `.tcl` calcula (um por andar, 78 no total).
+
+| Pórtico | Barras | T1 OpenSees (s) | T1 Reação (s) | Maior diferença nos modos |
+|---|---|---|---|---|
+| SMF2B | 98 | 0,90045 | 0,90044 | 0,0002% |
+| SMF4B | 202 | 1,43205 | 1,43205 | 0,002% |
+| SMF8B | 410 | 1,91346 | 1,91346 | 0,005% |
+| SMF12B | 618 | 2,57130 | 2,57130 | 0,007% |
+| SMF20B | 1034 | 3,29204 | 3,29200 | 0,032% (modo 13) |
+| SMF2CG | 98 | 0,83382 | 0,83382 | 0,0004% |
+| SMF4CG | 202 | 1,30960 | 1,30960 | 0,001% |
+| SMF8CG | 410 | 1,80267 | 1,80267 | 0,005% |
+| SMF12CG | 618 | 2,44015 | 2,44014 | 0,006% |
+| SMF20CG | 1034 | 3,18687 | 3,18684 | 0,031% (modo 13) |
+
+A diferença que sobra é da conversão: o original liga nós por molas elásticas de 1e9 (penalidade) e o modelo
+convertido usa ligação rígida. Com essas molas a 1e11 o próprio OpenSees dá os períodos do Reação (SMF20B, modo 13:
+0,08083 → 0,08081 s), e o modelo convertido remontado no OpenSees confere com o Reação até a quinta casa. A
+comparação é elástica (modos); pushover e análise no tempo ficam fora (ver limitacoes.md).
+
+O que a comparação achou na conversão (não no motor): cantos do painel ligados só nas translações são giros
+independentes (rótulas), e uma mola IMK de pilar grande (1,1·10⁸) não pode ser confundida com a mola rígida de ligação.
+
+## Exemplos do livro de Gu e Huang (A Practical Guide to OpenSees)
+
+Modelos de https://github.com/OpenSeesXMU/A-practical-guide-to-OpenSees---examples transcritos para o OpenSeesPy 3.8,
+que deu as respostas de referência. Teste: `GuHuangOpenSeesTests`. A integração é Newmark com aceleração média nos
+dois programas; as diferenças ficam no arredondamento das referências gravadas (7 algarismos).
+
+| Exemplo | O que confere | Maior diferença |
+|---|---|---|
+| Cap. 2: treliça de três barras, carga estática e El Centro × 3 sem amortecimento (2000 passos) | Deslocamentos e reações estáticos; histórico Ux e Uz do nó livre | 4·10⁻⁷ do pico |
+| Seção 4.1: pilar de concreto em balanço, carga axial e Tabas com 2% proporcional à rigidez | Encurtamento, ω1, histórico do topo e do momento na base | 4·10⁻⁷ do pico |
+| Seção 4.2: pórtico de concreto de um vão, carga na viga e Tabas | Deslocamentos e reações estáticos, ω1, histórico do topo | 1·10⁻⁷ do pico |
+| Cap. 11: duas barras de aço bilineares (Steel01, encruamento de 5%) sob El Centro × 300 | Histórico dos dois nós e da força na barra, com escoamento e descarga | 1·10⁻⁷ do pico |
+
+Observações:
+
+- Seção 4.2: no livro a flexão dos pilares é bilinear (My = 1,47·10⁴ kN·m) e o pico passa o escoamento em 0,2%; a
+  referência dinâmica é a do mesmo modelo com a flexão elástica (com o escoamento a resposta muda até 2,6% do pico).
+- Cap. 11: o OpenSees começa o histórico no tempo 1,0 em que terminou a parte estática, lê o registro a partir daí e
+  parte com aceleração nula; o teste reproduz isso (registro deslocado de 1 s e primeiro ponto zerado).
+- Ficaram de fora: seções 4.3 e 4.4 (fibras com Concrete01 sob sismo: o motor não tem análise no tempo com fibras),
+  paredes (cap. 5), solo, fluido, ferrovia, peridinâmica, otimização e os capítulos de programação.
+
 ## Próximos benchmarks
 
 - Logan, Exemplos 5.5 e 5.6 (grelhas) e Exemplo 3.9 (treliça espacial em SI).
@@ -872,6 +923,10 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 - Hibbeler: restam os Exemplos 15.1 a 15.3 e 16.3 (o PDF é digitalizado; os exemplos foram lidos das páginas).
 - Casos da AFNOR ainda sem enunciado no acervo (lista na seção dos casos de placas, cascas, sólidos e dinâmica).
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
+- FM-2D (Elkady): os pórticos CBF, EBF e o de concreto saem do gerador em MATLAB (ou do aplicativo web); falta
+  exportar os .tcl.
+- Pórticos de Ziemian e Ziemian (2021, Data in Brief): só o Frame 13 está completo no artigo; os demais dependem dos
+  dados do Mendeley.
 
 ## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
 
