@@ -25,6 +25,22 @@ public sealed record UseLoad(
 /// <param name="Source">Tabela de origem.</param>
 public sealed record MaterialWeight(string Id, string Group, string Material, double Weight, double? Minimum, double? Maximum, NormReference Source);
 
+/// <summary>Peso específico aparente médio de material de armazenagem (NBR 6120:2019, Anexo A, Tabela A.1).</summary>
+/// <param name="Id">Identificador estável do registro.</param>
+/// <param name="Class">Classe da tabela (materiais de construção, combustíveis sólidos, produtos agrícolas…).</param>
+/// <param name="Subgroup">Subgrupo dentro da classe; nulo quando não há.</param>
+/// <param name="Material">Material.</param>
+/// <param name="Weight">Peso específico aparente adotado, em kN/m³ (o valor médio quando a tabela dá faixa).</param>
+/// <param name="Minimum">Limite inferior da faixa, quando há.</param>
+/// <param name="Maximum">Limite superior da faixa, quando há.</param>
+/// <param name="FrictionAngle">Ângulo de atrito interno, em graus; nulo quando a tabela não indica.</param>
+/// <param name="FrictionAngleMinimum">Limite inferior da faixa do ângulo de atrito, quando há.</param>
+/// <param name="FrictionAngleMaximum">Limite superior da faixa do ângulo de atrito, quando há.</param>
+/// <param name="Source">Tabela de origem.</param>
+public sealed record StoredMaterial(
+    string Id, string Class, string? Subgroup, string Material, double Weight, double? Minimum, double? Maximum,
+    double? FrictionAngle, double? FrictionAngleMinimum, double? FrictionAngleMaximum, NormReference Source);
+
 /// <summary>
 /// Peso de um componente construtivo (alvenaria, divisória, revestimento, telha, telhado, enchimento, forro, tubo),
 /// da ABNT NBR 6120. A unidade varia com a tabela: por área, por volume ou por comprimento.
@@ -70,6 +86,10 @@ public sealed class Nbr6120
             .Select(r => new ComponentWeight(
                 r.Id, r.Grupo, r.Componente, r.Variante, r.Peso, r.Unidade, r.Espessura, r.Revestimento, r.Min, r.Max, r.Observacao, Ref(r.Item, r.Tabela)))
             .ToList();
+        StoredMaterials = data.MateriaisDeArmazenagem
+            .Select(r => new StoredMaterial(
+                r.Id, r.Classe, r.Subgrupo, r.Material, r.Peso, r.Min, r.Max, r.Atrito, r.AtritoMin, r.AtritoMax, Ref(r.Item, r.Tabela)))
+            .ToList();
         Rules = new Nbr6120Rules(data.Secao6, Ref);
     }
 
@@ -102,6 +122,16 @@ public sealed class Nbr6120
     /// guarda-corpos, coberturas, garagens, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução.
     /// </summary>
     public Nbr6120Rules Rules { get; }
+
+    /// <summary>
+    /// Pesos específicos de materiais de armazenagem (Anexo A, Tabela A.1), para usar na falta de determinação
+    /// experimental. Para silos e funis, a norma recomenda consultar normas específicas.
+    /// </summary>
+    public IReadOnlyList<StoredMaterial> StoredMaterials { get; }
+
+    /// <summary>Materiais de armazenagem cuja classe, subgrupo ou nome contém todas as palavras do texto.</summary>
+    public IReadOnlyList<StoredMaterial> SearchStoredMaterials(string text) =>
+        StoredMaterials.Where(m => Matches(text, m.Class, m.Subgroup ?? string.Empty, m.Material)).ToList();
 
     /// <summary>Pesos de componentes construtivos cadastrados (Tabelas 2 a 9).</summary>
     public IReadOnlyList<ComponentWeight> Components { get; }
@@ -157,7 +187,24 @@ public sealed class Nbr6120
         public List<UseRow> CargasDeUso { get; set; } = new();
         public List<WeightRow> PesosEspecificos { get; set; } = new();
         public List<ComponentRow> Componentes { get; set; } = new();
+        public List<StoredRow> MateriaisDeArmazenagem { get; set; } = new();
         public Section6Data Secao6 { get; set; } = new();
+    }
+
+    internal sealed class StoredRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Classe { get; set; } = string.Empty;
+        public string? Subgrupo { get; set; }
+        public string Material { get; set; } = string.Empty;
+        public double Peso { get; set; }
+        public double? Min { get; set; }
+        public double? Max { get; set; }
+        public double? Atrito { get; set; }
+        public double? AtritoMin { get; set; }
+        public double? AtritoMax { get; set; }
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
     }
 
     internal class RuleRef
@@ -178,6 +225,68 @@ public sealed class Nbr6120
         public IndustrialData PisosIndustriais { get; set; } = new();
         public PalletData PortaPaletes { get; set; } = new();
         public ReductionData Reducao { get; set; } = new();
+        public CraneData PontesRolantes { get; set; } = new();
+        public PondingData Empocamento { get; set; } = new();
+    }
+
+    internal sealed class CraneData : RuleRef
+    {
+        public CraneSelfWeightData PesoProprio { get; set; } = new();
+        public List<CraneImpactRow> ImpactoVertical { get; set; } = new();
+        public CraneFractionData Longitudinal { get; set; } = new();
+        public CraneTransverseData Transversal { get; set; } = new();
+        public CraneJointData AtuacaoConjunta { get; set; } = new();
+        public CraneFatigueData Fadiga { get; set; } = new();
+    }
+
+    internal sealed class CraneSelfWeightData : RuleRef
+    {
+        public double Constante { get; set; }
+        public double FatorVao { get; set; }
+    }
+
+    internal sealed class CraneImpactRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Operacao { get; set; } = string.Empty;
+        public double Fator { get; set; }
+    }
+
+    internal sealed class CraneFractionData : RuleRef
+    {
+        public double Fracao { get; set; }
+    }
+
+    internal sealed class CraneTransverseData : RuleRef
+    {
+        public double FracaoCargaMaisTrole { get; set; }
+        public double FracaoCargaMaisPonte { get; set; }
+        public List<CraneShareRow> Parcelas { get; set; } = new();
+    }
+
+    internal sealed class CraneShareRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Finalidade { get; set; } = string.Empty;
+        public double Fracao { get; set; }
+    }
+
+    internal sealed class CraneJointData : RuleRef
+    {
+        public double FracaoHorizontalDupla { get; set; }
+    }
+
+    internal sealed class CraneFatigueData : RuleRef
+    {
+        public double FracaoHorizontal { get; set; }
+    }
+
+    internal sealed class PondingData : RuleRef
+    {
+        public double InclinacaoMinima { get; set; }
+        public double FatorContraflecha { get; set; }
+        public double FatorChuva { get; set; }
+        public double FatorTrelica { get; set; }
     }
 
     internal sealed class PartitionData : RuleRef

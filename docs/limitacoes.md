@@ -161,7 +161,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
 
 | Item | Tipo | Limite |
 |---|---|---|
-| NBR 6120:2019, anexos | Pendência | Anexo A (peso específico de materiais de armazenagem) e Anexo C (pontes rolantes) não cadastrados, nem as cargas concentradas dadas por nota da Tabela 10. |
+| NBR 6120:2019, Anexo D | Pendência | A rotação g·L³/(24·E·I) das equações 1 e 2 está em radianos, mas a norma a soma a inclinações em %. O Reação converte (× 100), que é a leitura a favor da segurança. Precisa da confirmação do João. |
+| Pontes rolantes | Prática | O Anexo C dá as forças e os fatores de atuação conjunta; montar as posições das pontes e as envoltórias das situações da Tabela C.2 continua com o usuário. A força de impacto no para-choque vem do fabricante. |
 | NBR 6120: dados só para consulta | Prática | Nenhuma carga da norma entra no modelo sozinha: a interface mostra o valor e o usuário cria a carga. Cargas de veículos, empilhadeiras e helicópteros não viram trem-tipo móvel; a posição mais desfavorável é do usuário. |
 | Redução de cargas variáveis | Prática | Os multiplicadores αn saem por pavimento (6.12, Figuras 12 a 14), mas ainda não são aplicados aos esforços dos pilares e fundações; isso fica para o dimensionamento, que separa os esforços por elemento. |
 | NBR 8681:2003 | Prática | Só a edição de 2025 está cadastrada; a de 2003 não tem texto disponível para conferência. |

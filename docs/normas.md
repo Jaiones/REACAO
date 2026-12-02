@@ -2,7 +2,7 @@
 
 Guia de uso para quem consome a camada de normas (a interface, principalmente). Decisões nas ADRs 0040 a 0045.
 
-> **Situação dos dados.** NBR 8681:2025 (Tabelas 1 a 6) e NBR 6120:2019 (Tabelas 1 a 19) estão conferidas contra o texto das normas. O que ficou de fora de cada uma está no campo `fonte` do arquivo de dados e na ADR 0041.
+> **Situação dos dados.** NBR 8681:2025 (Tabelas 1 a 6) e NBR 6120:2019 (Tabelas 1 a 19 e Anexos A, C e D) estão conferidas contra o texto das normas. O que ficou de fora de cada uma está no campo `fonte` do arquivo de dados e na ADR 0041.
 
 ## Fluxo
 
@@ -43,6 +43,8 @@ var memorial = MemorialBuilder.Build(model);
 | Conferir os critérios sem gerar | `IActionRules.Check` |
 | Cargas de uso, pesos específicos e componentes construtivos (alvenarias, telhados, forros…) | `Nbr6120.Edition2019.SearchUseLoads`, `SearchMaterialWeights`, `SearchComponents` |
 | Regras da seção 6: divisórias, guarda-corpos, cobertura, garagem, impacto, empilhadeira, heliponto, pisos, porta-paletes | `Nbr6120.Edition2019.Rules` (`PartitionAllowance`, `BarrierForces`, `RoofLiveLoad`, `GarageCategoryForHeight`, `ColumnImpact`, `ForkliftClasses`, `HelipadWheels`, `IndustrialFloors`, `PalletRackLoad`) |
+| Materiais de armazenagem (Anexo A) | `Nbr6120.Edition2019.SearchStoredMaterials` |
+| Pontes rolantes e empoçamento (Anexos C e D) | `Nbr6120.Edition2019.Rules.Annexes` (`EstimatedCraneSelfWeight`, `CraneVerticalImpact`, `CraneLongitudinalForce`, `CraneTransverseForce`, `CraneJointAction`, `CraneFatigue`, `PondingCheck`) |
 | Redução de cargas variáveis por pavimento (6.12) | `Nbr6120.Edition2019.Rules.ReductionMultipliers` com `FloorUse.From(useLoad)` |
 | Abrir arquivo antigo e mostrar o que mudou | `ModelFile.Load(path, out migration)` |
 | Importar cargas de planilha | `LoadTableCsv.Import` |
