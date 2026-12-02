@@ -16,6 +16,9 @@ public interface IDialogs
 
     /// <summary>Mensagem de erro com um botão OK.</summary>
     Task ShowErrorAsync(string title, string message);
+
+    /// <summary>Escolha de seção no catálogo; nulo se o usuário cancelar.</summary>
+    Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current);
 }
 
 /// <summary>Seleção de arquivos .reacao. Devolve nulo se o usuário cancelar.</summary>
@@ -34,6 +37,8 @@ public sealed class NullDialogs : IDialogs, IFileDialogs
     public Task<SaveChoice> AskSaveChangesAsync(string projectName) => Task.FromResult(SaveChoice.Cancel);
 
     public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
+
+    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current) => Task.FromResult<Reacao.Core.Model.Section?>(null);
 
     public Task<string?> PickOpenAsync() => Task.FromResult<string?>(null);
 

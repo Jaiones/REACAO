@@ -131,12 +131,12 @@ public sealed class SelectionWorkflowTests : IDisposable
         var p = _s.Vm.Dock.Properties;
         Assert.True(p.HasSelection);
         Assert.Equal($"Barra {m.Id}", p.SelectionTitle);
-        Assert.Contains(p.Rows, r => r.Name == "Seção" && r.Value == m.Section.Name);
-        Assert.Contains(p.Rows, r => r.Name == "Comprimento" && r.Value.EndsWith(" m", StringComparison.Ordinal));
+        Assert.Contains(p.Fields.OfType<PickerField>(), f => f.Label == "Seção" && f.Value == m.Section.Name);
+        Assert.Contains(p.Fields.OfType<ReadOnlyField>(), f => f.Label == "Comprimento" && f.Value.EndsWith(" m", StringComparison.Ordinal));
 
         I.Selection = SelectionSet.Of(nodes: [1]);
         Assert.Equal("Nó 1", p.SelectionTitle);
-        Assert.Contains(p.Rows, r => r.Name == "Apoio" && r.Value == "sim");
+        Assert.Contains(p.Fields.OfType<ChoiceField>(), f => f.Label == "Apoio" && f.Selected?.Label == "Rótula");
     }
 
     [Fact]

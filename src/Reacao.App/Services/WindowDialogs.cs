@@ -57,6 +57,32 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         await dialog.ShowDialog(owner);
     }
 
+    public async Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current)
+    {
+        var vm = new ViewModels.SectionPickerViewModel(l.Culture, current);
+        var ok = false;
+        var view = new Views.SectionPickerView { DataContext = vm };
+        var window = new Window
+        {
+            Title = l["picker.section.title"],
+            Width = 760,
+            Height = 540,
+            MinWidth = 560,
+            MinHeight = 380,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = view,
+        };
+        view.Accepted += (_, _) =>
+        {
+            ok = vm.Selected is not null;
+            window.Close();
+        };
+        view.Cancelled += (_, _) => window.Close();
+        await window.ShowDialog(owner);
+        return ok ? vm.Result : null;
+    }
+
     private static Window Build(string title, string message, params (string Text, bool Primary, Action OnClick)[] buttons)
     {
         var window = new Window

@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.TablesView"
+             x:DataType="p:TablesViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <DockPanel>
+    <!-- Ações da aba e mensagem -->
+    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource R.Line}" Padding="10,6">
+      <DockPanel>
+        <StackPanel Orientation="Horizontal" Spacing="6" DockPanel.Dock="Left">
+          <Button x:Name="AddCaseButton" Content="{l:Tr tables.case.add}" Command="{Binding AddCaseCommand}" FontSize="12" />
+          <Button x:Name="AddCombinationButton" Content="{l:Tr tables.combination.add}" Command="{Binding AddCombinationCommand}" FontSize="12" />
+          <Button x:Name="GenerateButton" Classes="accent" Content="{l:Tr tables.generate}" Command="{Binding GenerateCommand}" FontSize="12"
+                  ToolTip.Tip="{l:Tr tables.generate.tip}" />
+          <Button x:Name="DeleteButton" Content="{l:Tr tables.delete}" Command="{Binding DeleteSelectedCommand}" FontSize="12" />
+        </StackPanel>
+        <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                   TextWrapping="Wrap" MaxHeight="34" />
+      </DockPanel>
+    </Border>
+
+    <TabControl x:Name="Tabs" SelectedIndex="{Binding SelectedTab}" Padding="0" Margin="6,4,6,0">
+      <TabItem Header="{l:Tr tables.tab.nodes}" FontSize="13">
+        <DataGrid x:Name="NodeGrid" ItemsSource="{Binding Nodes}" x:CompileBindings="False" AutoGenerateColumns="False"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="26">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr tables.col.id}" Binding="{Binding Id}" IsReadOnly="True" Width="70" />
+            <DataGridTextColumn Header="X (m)" Binding="{Binding X}" Width="*" />
+            <DataGridTextColumn Header="Y (m)" Binding="{Binding Y}" Width="*" />
+            <DataGridTextColumn Header="Z (m)" Binding="{Binding Z}" Width="*" />
+            <DataGridTextColumn Header="{l:Tr properties.support}" Binding="{Binding Support}" IsReadOnly="True" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem Header="{l:Tr tables.tab.members}" FontSize="13">
+        <DataGrid x:Name="MemberGrid" ItemsSource="{Binding Members}" x:CompileBindings="False" AutoGenerateColumns="False"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="26">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr tables.col.id}" Binding="{Binding Id}" IsReadOnly="True" Width="60" />
+            <DataGridTextColumn Header="{l:Tr tables.col.start}" Binding="{Binding Start}" IsReadOnly="True" Width="60" />
+            <DataGridTextColumn Header="{l:Tr tables.col.end}" Binding="{Binding End}" IsReadOnly="True" Width="60" />
+            <DataGridTextColumn Header="{l:Tr properties.section}" Binding="{Binding Section}" IsReadOnly="True" Width="1.6*" />
+            <DataGridTextColumn Header="{l:Tr properties.material}" Binding="{Binding Material}" IsReadOnly="True" Width="1.4*" />
+            <DataGridTextColumn Header="{l:Tr tables.col.length}" Binding="{Binding Length}" IsReadOnly="True" Width="*" />
+            <DataGridTextColumn Header="{l:Tr tables.col.roll}" Binding="{Binding Roll}" Width="*" />
+            <DataGridTextColumn Header="{l:Tr properties.behavior}" Binding="{Binding Behavior}" IsReadOnly="True" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem Header="{l:Tr tables.tab.loads}" FontSize="13">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="{Binding LoadsCaption}" Classes="mute" FontSize="12" Margin="8,6" />
+          <DataGrid x:Name="LoadGrid" ItemsSource="{Binding Loads}" x:CompileBindings="False" AutoGenerateColumns="False"
+                    CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="26">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="{l:Tr tables.col.kind}" Binding="{Binding Kind}" IsReadOnly="True" Width="1.4*" />
+              <DataGridTextColumn Header="{l:Tr tables.col.element}" Binding="{Binding Element}" IsReadOnly="True" Width="*" />
+              <DataGridTextColumn Header="{l:Tr tables.col.direction}" Binding="{Binding Direction}" IsReadOnly="True" Width="*" />
+              <DataGridTextColumn Header="{l:Tr tables.col.value1}" Binding="{Binding Value1}" Width="*" />
+              <DataGridTextColumn Header="Fy (kN)" Binding="{Binding Fy}" Width="*" />
+              <DataGridTextColumn Header="Fz (kN)" Binding="{Binding Fz}" Width="*" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
+      <TabItem Header="{l:Tr tables.tab.cases}" FontSize="13">
+        <DataGrid x:Name="CaseGrid" ItemsSource="{Binding Cases}" x:CompileBindings="False" AutoGenerateColumns="False"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="30">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr tables.col.name}" Binding="{Binding Name}" Width="1.6*" />
+            <DataGridTemplateColumn Header="{l:Tr tables.col.nature}" Width="1.2*">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ComboBox ItemsSource="{Binding Natures}" SelectedItem="{Binding Nature}" HorizontalAlignment="Stretch"
+                            FontSize="12" Height="26" MinHeight="26" Margin="2,0" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="{l:Tr tables.col.gamma}" Width="1.6*">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ComboBox ItemsSource="{Binding GammaClasses}" SelectedItem="{Binding Gamma}" HorizontalAlignment="Stretch"
+                            FontSize="12" Height="26" MinHeight="26" Margin="2,0" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="{l:Tr tables.col.psi}" Width="1.6*">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ComboBox ItemsSource="{Binding PsiClasses}" SelectedItem="{Binding Psi}" HorizontalAlignment="Stretch"
+                            FontSize="12" Height="26" MinHeight="26" Margin="2,0" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridCheckBoxColumn Header="{l:Tr tables.col.selfWeight}" Binding="{Binding SelfWeight}" Width="0.8*" />
+            <DataGridTextColumn Header="{l:Tr tables.col.loads}" Binding="{Binding LoadCount}" IsReadOnly="True" Width="0.6*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem Header="{l:Tr tables.tab.combinations}" FontSize="13">
+        <DataGrid x:Name="CombinationGrid" ItemsSource="{Binding Combinations}" x:CompileBindings="False" AutoGenerateColumns="False"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="26">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr tables.col.name}" Binding="{Binding Name}" Width="1.2*" />
+            <DataGridTextColumn Header="{l:Tr tables.col.kind}" Binding="{Binding Kind}" IsReadOnly="True" Width="*" />
+            <DataGridTextColumn Header="{l:Tr tables.col.terms}" Binding="{Binding Terms}" Width="2.6*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

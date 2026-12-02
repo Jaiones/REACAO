@@ -15,8 +15,13 @@ public sealed record ModelSummary(int Nodes, int Members, int Supports, int Shel
 }
 
 /// <summary>Linha da lista do painel Projeto.</summary>
-public sealed class ProjectItemViewModel(string label, string icon, string count, int level = 0)
+public sealed class ProjectItemViewModel(string label, string icon, string count, int level = 0, string key = "")
 {
+    /// <summary>O que o clique faz (selecionar nós, barras de uma seção, ativar um caso...); vazio = nada.</summary>
+    public string Key { get; } = key;
+
+    public bool IsActionable => Key.Length > 0;
+
     public string Label { get; } = label;
 
     public string Icon { get; } = icon;
@@ -133,6 +138,30 @@ public sealed partial class ProjectPaneViewModel : Tool
         Refresh();
     }
 
+    /// <summary>Seções e materiais em uso (com quantas barras) e casos (com quantas cargas), para as linhas filhas.</summary>
+    public void SetDetails(IReadOnlyList<(string Name, int Count)> sections, IReadOnlyList<(string Name, int Count)> materials,
+        IReadOnlyList<(int Key, string Name, int Loads)> cases)
+    {
+        _sectionDetails = sections;
+        _materialDetails = materials;
+        _caseDetails = cases;
+        Refresh();
+    }
+
+    private IReadOnlyList<(string Name, int Count)> _sectionDetails = [];
+    private IReadOnlyList<(string Name, int Count)> _materialDetails = [];
+    private IReadOnlyList<(int Key, string Name, int Loads)> _caseDetails = [];
+
+    /// <summary>Clique numa linha do inspetor, com a chave da linha.</summary>
+    public event EventHandler<string>? ItemActivated;
+
+    [RelayCommand]
+    private void Activate(ProjectItemViewModel item)
+    {
+        if (item.IsActionable)
+            ItemActivated?.Invoke(this, item.Key);
+    }
+
     private void Refresh()
     {
         Title = _l["pane.project"];
@@ -151,21 +180,27 @@ public sealed partial class ProjectPaneViewModel : Tool
                 ("project.section.references", [Item("project.item.grid", "grid", N(s0.GridLines)), Item("project.item.levels", "level", N(s0.Levels))]),
                 ("project.section.elements",
                 [
-                    Item("project.item.nodes", "node", N(s0.Nodes)),
-                    Item("project.item.members", "beam", N(s0.Members)),
-                    Item("project.item.supports", "support", N(s0.Supports)),
+                    Item("project.item.nodes", "node", N(s0.Nodes), "select:nodes"),
+                    Item("project.item.members", "beam", N(s0.Members), "select:members"),
+                    Item("project.item.supports", "support", N(s0.Supports), "select:supports"),
                     Item("project.item.shells", "slab", N(s0.Shells)),
                     Item("project.item.solids", "cube", N(s0.Solids)),
                 ]),
                 ("project.section.attributes",
                 [
                     Item("project.item.sections", "section", N(s0.Sections)),
+                    .. _sectionDetails.Select(x => new ProjectItemViewModel(x.Name, "beam", N(x.Count), 1, "select:section:" + x.Name)),
                     Item("project.item.materials", "material", N(s0.Materials)),
+                    .. _materialDetails.Select(x => new ProjectItemViewModel(x.Name, "material", N(x.Count), 1, "select:material:" + x.Name)),
                 ]),
             },
             "project.segment.views" => [("project.section.views", [Item("project.item.view3d", "cube", "")])],
             "project.segment.loads" => [("project.section.loads",
-                [Item("project.item.loadCases", "loadCase", N(s0.LoadCases)), Item("project.item.combinations", "combination", N(s0.Combinations))])],
+                [
+                    Item("project.item.loadCases", "loadCase", N(s0.LoadCases), "tables:cases"),
+                    .. _caseDetails.Select(x => new ProjectItemViewModel(x.Name, "loadMember", N(x.Loads), 1, "case:" + N(x.Key))),
+                    Item("project.item.combinations", "combination", N(s0.Combinations), "tables:combinations"),
+                ])],
             _ => [],
         };
 
@@ -180,5 +215,5 @@ public sealed partial class ProjectPaneViewModel : Tool
         OnPropertyChanged(nameof(HasNoRows));
     }
 
-    private ProjectItemViewModel Item(string key, string icon, string count) => new(_l[key], icon, count);
+    private ProjectItemViewModel Item(string key, string icon, string count, string action = "") => new(_l[key], icon, count, 0, action);
 }

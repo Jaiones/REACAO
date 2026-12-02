@@ -19,6 +19,7 @@
   <Application.Styles>
     <FluentTheme />
     <dock:DockFluentTheme />
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
     <StyleInclude Source="avares://Reacao/Themes/Styles.axaml" />
   </Application.Styles>
 
@@ -32,6 +33,9 @@
     </DataTemplate>
     <DataTemplate DataType="panes:ViewDocumentViewModel">
       <views:ViewDocumentView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:TablesViewModel">
+      <views:TablesView />
     </DataTemplate>
   </Application.DataTemplates>
 </Application>

@@ -256,4 +256,36 @@ public class HeadlessWindowTests
         Capture(w, "ferramenta-barra");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void Inspector_and_tables_render_and_edit()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.ActivateProjectItem("select:section:W 360 x 32,9");
+        vm.Ribbon.Select(Commands.RibbonTab.Model);
+        Dispatch();
+        var texts = Texts(w).ToList();
+        Assert.Contains("8 elementos selecionados", texts);
+        Assert.Contains("W 360 x 32,9", texts);
+        Assert.Contains("Comportamento", texts);
+        Capture(w, "inspetor-em-lote");
+
+        vm.Registry.Run("loads.cases");
+        Dispatch();
+        var grids = w.GetVisualDescendants().OfType<DataGrid>().Where(g => g.IsEffectivelyVisible).ToList();
+        Assert.Single(grids);
+        Assert.Contains("G — permanente", Texts(w));
+        Capture(w, "tabela-casos");
+
+        vm.Tables!.GenerateCommand.Execute(null);
+        Dispatch();
+        Assert.Contains(Texts(w), t => t.StartsWith("ELU-N 1", StringComparison.Ordinal));
+        Capture(w, "tabela-combinacoes");
+
+        vm.Tables.Show(Reacao.App.ViewModels.Panes.TableTab.Members);
+        Dispatch();
+        Capture(w, "tabela-barras");
+        w.Close();
+    }
 }

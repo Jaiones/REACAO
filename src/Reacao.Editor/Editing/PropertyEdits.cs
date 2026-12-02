@@ -1,0 +1,206 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+
+namespace Reacao.Editor.Editing;
+
+/// <summary>Mudanças numa ou em várias barras; nulo deixa como está (edição em lote).</summary>
+public sealed record MemberChanges
+{
+    public Section? Section { get; init; }
+
+    public Material? Material { get; init; }
+
+    /// <summary>Giro do perfil em torno do eixo, em radianos.</summary>
+    public double? RollAngle { get; init; }
+
+    public EndConnection? ConnectionAtStart { get; init; }
+
+    public EndConnection? ConnectionAtEnd { get; init; }
+
+    public MemberBehavior? Behavior { get; init; }
+}
+
+/// <summary>
+/// Edições do inspetor e das tabelas (roteiro v0.2, item 6): propriedades de nós e barras em lote, cargas uma a uma,
+/// casos de carga e combinações. Cada uma é um passo do desfazer.
+/// </summary>
+public static partial class PropertyEdits
+{
+    /// <summary>Muda coordenadas dos nós; nulo mantém a coordenada (em lote, alinha todos no valor dado).</summary>
+    public static EditCommand SetNodes(IReadOnlyCollection<int> ids, double? x, double? y, double? z) =>
+        new("edit.setNodes", d =>
+        {
+            var nodes = d.Nodes;
+            foreach (var id in ids.Where(d.Nodes.ContainsKey))
+            {
+                var n = d.Nodes[id];
+                var m = new Node(id, x ?? n.X, y ?? n.Y, z ?? n.Z);
+                if (m.X != n.X || m.Y != n.Y || m.Z != n.Z)
+                    nodes = nodes.SetItem(id, m);
+            }
+
+            return nodes == d.Nodes ? d : d with { Nodes = nodes };
+        }, ids.Count);
+
+    /// <summary>Muda propriedades das barras (só as informadas).</summary>
+    public static EditCommand SetMembers(IReadOnlyCollection<int> ids, MemberChanges c) =>
+        new("edit.setMembers", d =>
+        {
+            var members = d.Members;
+            foreach (var id in ids.Where(d.Members.ContainsKey))
+            {
+                var m = d.Members[id];
+                if ((c.Section is null || c.Section == m.Section) && (c.Material is null || c.Material == m.Material)
+                    && (c.RollAngle is null || c.RollAngle == m.RollAngle) && (c.ConnectionAtStart is null || c.ConnectionAtStart == m.ConnectionAtStart)
+                    && (c.ConnectionAtEnd is null || c.ConnectionAtEnd == m.ConnectionAtEnd) && (c.Behavior is null || c.Behavior == m.Behavior))
+                    continue;
+                members = members.SetItem(id, m.With(section: c.Section, material: c.Material, behavior: c.Behavior, rollAngle: c.RollAngle,
+                    connectionAtStart: c.ConnectionAtStart, connectionAtEnd: c.ConnectionAtEnd));
+            }
+
+            return members == d.Members ? d : d with { Members = members };
+        }, ids.Count);
+
+    /// <summary>Troca a carga de posição <paramref name="index"/> no caso (mesma referência de elemento).</summary>
+    public static EditCommand SetLoad(int caseKey, int index, object load) =>
+        new("edit.setLoad", d => UpdateCase(d, caseKey, c => index >= 0 && index < c.Loads.Count && !Equals(c.Loads[index], load)
+            ? c with { Loads = c.Loads.SetItem(index, load) }
+            : c));
+
+    /// <summary>Apaga cargas do caso pelas posições.</summary>
+    public static EditCommand DeleteLoads(int caseKey, IReadOnlyCollection<int> indices) =>
+        new("edit.deleteLoads", d => UpdateCase(d, caseKey, c =>
+        {
+            var keep = c.Loads.Where((_, i) => !indices.Contains(i)).ToImmutableList();
+            return keep.Count == c.Loads.Count ? c : c with { Loads = keep };
+        }), indices.Count);
+
+    // Casos de carga
+
+    /// <summary>Caso novo, vazio, com a natureza dada.</summary>
+    public static EditCommand AddLoadCase(string name, LoadNature nature = LoadNature.Unspecified) =>
+        new("edit.addLoadCase", d => d with
+        {
+            LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, name, false, 1.0, ImmutableList<object>.Empty) { Nature = nature }),
+            NextLoadCaseKey = d.NextLoadCaseKey + 1,
+        }, name);
+
+    /// <summary>Muda um caso (nome, natureza, classes, peso próprio); as cargas ficam.</summary>
+    public static EditCommand UpdateLoadCase(int key, Func<LoadCaseEntry, LoadCaseEntry> change) =>
+        new("edit.setLoadCase", d => UpdateCase(d, key, c => change(c) with { Key = c.Key, Loads = c.Loads }));
+
+    /// <summary>
+    /// Apaga o caso e as referências a ele: termos das combinações (as que ficarem sem termo somem), grupos e
+    /// imperfeições que tinham o caso como origem.
+    /// </summary>
+    public static EditCommand DeleteLoadCase(int key) =>
+        new("edit.deleteLoadCase", d =>
+        {
+            if (d.LoadCases.All(c => c.Key != key))
+                return d;
+            return d with
+            {
+                LoadCases = d.LoadCases.Where(c => c.Key != key)
+                    .Select(c => c.Imperfection?.SourceKey == key ? c with { Imperfection = null } : c).ToImmutableList(),
+                Combinations = d.Combinations.Select(c => c with { Terms = c.Terms.Where(t => t.CaseKey != key).ToImmutableArray() })
+                    .Where(c => c.Terms.Length > 0).ToImmutableList(),
+                LoadGroups = d.LoadGroups.Select(g => g with { CaseKeys = g.CaseKeys.Where(k => k != key).ToImmutableArray() })
+                    .Where(g => g.CaseKeys.Length > 0).ToImmutableList(),
+            };
+        });
+
+    // Combinações
+
+    public static EditCommand AddCombination(string name, ImmutableArray<CombinationTerm> terms) =>
+        new("edit.addCombination", d => d with { Combinations = d.Combinations.Add(new CombinationEntry(name, terms)) }, name);
+
+    /// <summary>Troca a combinação de posição <paramref name="index"/>. Editada, passa a ser do usuário.</summary>
+    public static EditCommand SetCombination(int index, string name, ImmutableArray<CombinationTerm> terms) =>
+        new("edit.setCombination", d =>
+        {
+            if (index < 0 || index >= d.Combinations.Count)
+                return d;
+            var c = d.Combinations[index];
+            if (c.Name == name && c.Terms.SequenceEqual(terms))
+                return d;
+            return d with { Combinations = d.Combinations.SetItem(index, new CombinationEntry(name, terms)) };
+        }, name);
+
+    public static EditCommand DeleteCombinations(IReadOnlyCollection<int> indices) =>
+        new("edit.deleteCombinations", d =>
+        {
+            var keep = d.Combinations.Where((_, i) => !indices.Contains(i)).ToImmutableList();
+            return keep.Count == d.Combinations.Count ? d : d with { Combinations = keep };
+        }, indices.Count);
+
+    /// <summary>Troca as combinações geradas pela norma pelas novas; as do usuário ficam.</summary>
+    public static EditCommand ReplaceGenerated(IReadOnlyList<CombinationEntry> generated) =>
+        new("edit.generateCombinations", d => d with
+        {
+            Combinations = d.Combinations.Where(c => c.Kind == CombinationKind.User).Concat(generated).ToImmutableList(),
+        }, generated.Count);
+
+    private static ModelDocument UpdateCase(ModelDocument d, int key, Func<LoadCaseEntry, LoadCaseEntry> change)
+    {
+        var i = d.LoadCases.FindIndex(c => c.Key == key);
+        if (i < 0)
+            return d;
+        var c = d.LoadCases[i];
+        var n = change(c);
+        return Equals(n, c) ? d : d with { LoadCases = d.LoadCases.SetItem(i, n) };
+    }
+
+    // Texto das combinações
+
+    /// <summary>Nome curto do caso, para escrever combinações: o texto antes do primeiro espaço ou travessão.</summary>
+    public static string ShortName(string name)
+    {
+        var t = name.Trim();
+        var cut = t.IndexOfAny([' ', '—', '–']);
+        return cut > 0 ? t[..cut] : t;
+    }
+
+    /// <summary>Combinação em texto, como "1,25 G + 1,5 Q" (vírgula decimal no português).</summary>
+    public static string FormatTerms(IEnumerable<CombinationTerm> terms, IReadOnlyList<LoadCaseEntry> cases, CultureInfo culture)
+    {
+        var parts = terms.Select(t =>
+        {
+            var name = cases.FirstOrDefault(c => c.Key == t.CaseKey) is { } c ? ShortName(c.Name) : "?";
+            return $"{t.Factor.ToString("0.###", culture)} {name}";
+        });
+        return string.Join(" + ", parts);
+    }
+
+    [GeneratedRegex(@"^\s*([+-]?\s*\d+(?:[.,]\d+)?)?\s*[·*×x]?\s*(.+?)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TermPattern();
+
+    /// <summary>
+    /// Lê "1,25 G + 1,5 Q" (fator opcional, padrão 1; aceita ·, * e ×; termos separados por +). O caso é achado pelo
+    /// nome inteiro ou pelo nome curto, sem diferenciar maiúsculas. Devolve o erro (o termo não entendido) se houver.
+    /// </summary>
+    public static (ImmutableArray<CombinationTerm> Terms, string? Error) ParseTerms(string text, IReadOnlyList<LoadCaseEntry> cases)
+    {
+        var list = ImmutableArray.CreateBuilder<CombinationTerm>();
+        foreach (var raw in (text ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var m = TermPattern().Match(raw);
+            if (!m.Success)
+                return ([], raw);
+            var factor = 1.0;
+            if (m.Groups[1].Success
+                && !double.TryParse(m.Groups[1].Value.Replace(" ", "").Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out factor))
+                return ([], raw);
+            var reference = m.Groups[2].Value;
+            var c = cases.FirstOrDefault(x => string.Equals(x.Name, reference, StringComparison.OrdinalIgnoreCase))
+                    ?? cases.FirstOrDefault(x => string.Equals(ShortName(x.Name), reference, StringComparison.OrdinalIgnoreCase));
+            if (c is null)
+                return ([], raw);
+            list.Add(new CombinationTerm(c.Key, factor));
+        }
+
+        return list.Count == 0 ? ([], text) : (list.ToImmutable(), null);
+    }
+}

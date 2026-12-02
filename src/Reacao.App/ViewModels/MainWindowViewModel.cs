@@ -65,9 +65,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Project.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ProjectPaneViewModel.SelectedCase))
+            {
                 Display.ActiveCaseKey = ActiveCaseKey;
+                Tables?.Refresh(Session.Document, ActiveCaseKey);
+            }
         };
+        Dock.Project.ItemActivated += (_, key) => ActivateProjectItem(key);
         Dock.Properties.Tools = Tools;
+        Dock.Properties.Execute = edit => Session.History.Execute(edit);
+        Dock.Properties.PickSection = current => Dialogs.PickSectionAsync(current);
         Session.Changed += (_, _) => OnSessionChanged();
 
         RefreshTexts();
@@ -315,6 +321,66 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     public void ZoomFit() => ActiveView?.FitAll();
 
+    /// <summary>
+    /// Clique numa linha do painel Projeto (inspetor do modelo): seleciona os elementos, ativa o caso ou abre a tabela.
+    /// </summary>
+    public void ActivateProjectItem(string key)
+    {
+        var d = Session.Document;
+        if (key.StartsWith("case:", StringComparison.Ordinal) && int.TryParse(key[5..], out var caseKey))
+        {
+            Dock.Project.SelectedCase = Dock.Project.Cases.FirstOrDefault(c => c.Value == caseKey) ?? Dock.Project.SelectedCase;
+            return;
+        }
+
+        switch (key)
+        {
+            case "tables:cases":
+                OpenTables(TableTab.Cases);
+                return;
+            case "tables:combinations":
+                OpenTables(TableTab.Combinations);
+                return;
+        }
+
+        Interaction.Tool = ToolMode.Select;
+        Interaction.Selection = key switch
+        {
+            "select:nodes" => SelectionSet.Of(nodes: d.Nodes.Keys),
+            "select:members" => SelectionSet.Of(members: d.Members.Keys),
+            "select:supports" => SelectionSet.Of(nodes: d.Supports.Keys),
+            _ when key.StartsWith("select:section:", StringComparison.Ordinal) =>
+                SelectionSet.Of(members: d.Members.Values.Where(m => m.Section.Name == key[15..]).Select(m => m.Id)),
+            _ when key.StartsWith("select:material:", StringComparison.Ordinal) =>
+                SelectionSet.Of(members: d.Members.Values.Where(m => m.Material.Name == key[16..]).Select(m => m.Id)),
+            _ => Interaction.Selection,
+        };
+    }
+
+    /// <summary>Tabelas do modelo (criadas na primeira vez que são pedidas).</summary>
+    public TablesViewModel? Tables { get; private set; }
+
+    /// <summary>Abre as tabelas na aba pedida.</summary>
+    public void OpenTables(TableTab tab)
+    {
+        if (Tables is null)
+        {
+            Tables = new TablesViewModel(_l, edit => Session.History.Execute(edit))
+            {
+                SelectRows = (nodes, members) => Interaction.Selection = SelectionSet.Of(nodes, members),
+            };
+            Tables.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(TablesViewModel.Message) && Tables.Message.Length > 0)
+                    Message = Tables.Message;
+            };
+        }
+
+        Tables.Refresh(Session.Document, ActiveCaseKey);
+        Tables.Show(tab);
+        Dock.AddDocument(Tables);
+    }
+
     private ViewDocumentViewModel NewView(ViewKind kind)
     {
         var number = _views.Where(v => v.Kind == kind).Select(v => v.Number).DefaultIfEmpty(0).Max() + 1;
@@ -342,6 +408,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     private void OnDockableClosed(Dock.Model.Core.IDockable? dockable)
     {
+        if (dockable is TablesViewModel)
+            Tables = null;
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);
@@ -494,11 +562,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Project.SetSummary(new ModelSummary(d.Nodes.Count, d.Members.Count, d.Supports.Count, d.Shells.Count, d.Solids.Count,
             d.SectionsInUse.Count, d.MaterialsInUse.Count, d.LoadCases.Count, d.Combinations.Count, 0, 0));
         Dock.Project.SetCases(d.LoadCases.Select(c => (c.Key, c.Name)));
+        Dock.Project.SetDetails(
+            d.Members.Values.GroupBy(m => m.Section.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList(),
+            d.Members.Values.GroupBy(m => m.Material.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList(),
+            d.LoadCases.Select(c => (c.Key, c.Name, c.Loads.Count)).ToList());
         Display.ActiveCaseKey = ActiveCaseKey;
         var refit = _refitViews;
         _refitViews = false;
         foreach (var v in _views)
             v.SetDocument(d, refit);
+        Tables?.Refresh(d, ActiveCaseKey);
         if (Interaction is not null)
         {
             var pruned = refit ? SelectionSet.Empty : Interaction.Selection.Prune(d);

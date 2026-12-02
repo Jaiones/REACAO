@@ -45,6 +45,9 @@ public interface IShellActions
     void DeleteSelection();
     void NodeTool();
 
+    /// <summary>Abre as tabelas do modelo na aba pedida.</summary>
+    void OpenTables(ViewModels.Panes.TableTab tab);
+
     /// <summary>Liga uma ferramenta de desenho ou edição.</summary>
     void StartTool(ViewModels.ToolMode tool);
     bool HasSelection { get; }
@@ -112,8 +115,8 @@ public static class BuiltInCommands
         Plan(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", "0.3");
 
         // Cargas
-        Dev(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase");
-        Dev(r, "loads.combinations", RibbonTab.Loads, "cases", "combination");
+        Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
+        Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
         Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
         Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
         Dev(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface");
@@ -149,6 +152,7 @@ public static class BuiltInCommands
         Ready(r, "view.elevation", RibbonTab.View, "views", "elevation", () => shell.OpenView(ViewModels.Panes.ViewKind.Elevation));
         Ready(r, "view.section", RibbonTab.View, "views", "cut", () => shell.OpenView(ViewModels.Panes.ViewKind.Section));
         Ready(r, "view.split", RibbonTab.View, "layout", "split", shell.SplitViews);
+        Ready(r, "view.tables", RibbonTab.View, "layout", "table", () => shell.OpenTables(ViewModels.Panes.TableTab.Nodes));
         Ready(r, "view.zoomFit", RibbonTab.View, "navigate", "fit", shell.ZoomFit, gesture: "Ctrl+Shift+F");
         Plan(r, "revit.link", RibbonTab.View, "integration", "revit", "1.0");
 
