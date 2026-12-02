@@ -2,7 +2,7 @@
 
 Guia de uso para quem consome a camada de normas (a interface, principalmente). Decisões nas ADRs 0040 a 0045.
 
-> **Situação dos dados.** NBR 8681:2025 (Tabelas 1 a 6) e NBR 6120:2019 (Tabelas 1 a 19 e Anexos A, C e D) estão conferidas contra o texto das normas. O que ficou de fora de cada uma está no campo `fonte` do arquivo de dados e na ADR 0041.
+> **Situação dos dados.** NBR 8681:2025 (Tabelas 1 a 7) e NBR 6120:2019 (Tabelas 1 a 19 e Anexos A, C e D) estão conferidas contra o texto das normas. O que ficou de fora de cada uma está no campo `fonte` do arquivo de dados e na ADR 0041.
 
 ## Fluxo
 
@@ -40,6 +40,8 @@ var memorial = MemorialBuilder.Build(model);
 | Opções de cada nível do perfil | `IActionRules.Options` (chave, descrição, valores, padrão, nível mínimo) |
 | Coeficientes que o especialista pode trocar | `IActionRules.OverridableCoefficients` (chave, valor e origem) |
 | Coeficientes de cada caso | `IActionRules.Describe` |
+| Classes de ações excepcionais (incêndio) | `IActionRules.ExceptionalClasses` |
+| Fatores de fadiga ψ1,fad e ciclos (Tabela 7) | `Nbr8681.Edition2025.FatigueFactors`, `FatigueFactorFor` |
 | Conferir os critérios sem gerar | `IActionRules.Check` |
 | Cargas de uso, pesos específicos e componentes construtivos (alvenarias, telhados, forros…) | `Nbr6120.Edition2019.SearchUseLoads`, `SearchMaterialWeights`, `SearchComponents` |
 | Regras da seção 6: divisórias, guarda-corpos, cobertura, garagem, impacto, empilhadeira, heliponto, pisos, porta-paletes | `Nbr6120.Edition2019.Rules` (`PartitionAllowance`, `BarrierForces`, `RoofLiveLoad`, `GarageCategoryForHeight`, `ColumnImpact`, `ForkliftClasses`, `HelipadWheels`, `IndustrialFloors`, `PalletRackLoad`) |
@@ -63,11 +65,12 @@ var memorial = MemorialBuilder.Build(model);
 | `psi0-efetivo-especial` | `psi0`, `psi2` | avançado |
 | `psi0-efetivo-excepcional` | `psi2`, `psi0` | avançado |
 | `imperfeicoes` | `elu`, `nao` | avançado |
+| `reducao-psi2-incendio` | `nao`, `sim` (vale para o caso excepcional com classe `incendio`) | avançado |
 | `limite` | `2000` | avançado |
 
 ## Códigos das observações
 
-`DADOS_A_CONFERIR`, `SEM_NATUREZA`, `PADRAO_GAMMA`, `PADRAO_PSI`, `PSI_EFETIVO_EXCEPCIONAL` (observações); `DESVIO_COEFICIENTE`, `DESVIO_SEM_FAVORAVEIS`, `DESVIO_SEM_SUBCONJUNTOS`, `DESVIO_FAMILIAS` (desvios); `NORMA`, `NIVEL`, `OPCAO_DESCONHECIDA`, `OPCAO_INVALIDA`, `CLASSE_DESCONHECIDA`, `COEFICIENTE_DESCONHECIDO`, `COEFICIENTE_INVALIDO`, `IMPERFEICAO`, `LIMITE` (erros); no memorial, também `SEM_CRITERIOS` e `COMBINACOES_DESATUALIZADAS`.
+`DADOS_A_CONFERIR`, `SEM_NATUREZA`, `PADRAO_GAMMA`, `PADRAO_PSI`, `PSI_EFETIVO_EXCEPCIONAL`, `REDUCAO_INCENDIO_SEM_EFEITO` (observações); `DESVIO_COEFICIENTE`, `DESVIO_SEM_FAVORAVEIS`, `DESVIO_SEM_SUBCONJUNTOS`, `DESVIO_FAMILIAS` (desvios); `NORMA`, `NIVEL`, `OPCAO_DESCONHECIDA`, `OPCAO_INVALIDA`, `CLASSE_DESCONHECIDA`, `COEFICIENTE_DESCONHECIDO`, `COEFICIENTE_INVALIDO`, `IMPERFEICAO`, `LIMITE` (erros); no memorial, também `SEM_CRITERIOS` e `COMBINACOES_DESATUALIZADAS`.
 
 ## Tabela de cargas (CSV)
 

@@ -169,4 +169,4 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
 | Permanentes favoráveis em bloco | Prática | As combinações usam todas as permanentes desfavoráveis ou todas favoráveis; não há uma variante por ação permanente. |
 | Imperfeição em todas as combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento (v0.4 e frente de concreto); o valor da inclinação é dado de entrada. |
 | CSV só de cargas nodais e em barras | Prática | Cargas em casca e sólido, temperatura e recalque não entram pela tabela. |
-| Incêndio, fadiga, silos | Média | Redução de ψ2 em incêndio, Tabela 7 (fadiga) e fatores 1,0 de silos e reservatórios da NBR 8681:2025 não tratados. |
+| Fadiga e equilíbrio (NBR 8681) | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. A perda de equilíbrio como corpo rígido (5.1.7) não separa permanentes estabilizantes de não estabilizantes. |
