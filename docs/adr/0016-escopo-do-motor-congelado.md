@@ -1,4 +1,4 @@
-# ADR 0013 — Escopo do motor congelado na v0.1
+# ADR 0016 — Escopo do motor congelado na v0.1
 
 - Situação: aceita
 - Data: 2026-12-01

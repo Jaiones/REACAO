@@ -4,18 +4,18 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3: escopo do motor congelado, ADR 0013; decisões 66 a 87 da ADR 0012).
+**Última revisão:** 1º dez. 2026 (PR #3: escopo do motor congelado, ADR 0016; decisões 66 a 87 da ADR 0012).
 
 ## Como ler
 
-O escopo do motor está congelado na v0.1 (ADR 0013). Os itens abertos ficam em duas listas:
+O escopo do motor está congelado na v0.1 (ADR 0016). Os itens abertos ficam em duas listas:
 
 - **Pendências:** o que impede o uso em projeto — pode mudar um resultado usado no projeto corrente (análise linear e
   de 2ª ordem de pórticos, lajes e paredes, flechas, flambagem), foi achado pela validação ou é exigido por um módulo
   do roteiro. Resolver antes dos módulos de dimensionamento.
 - **Lista de pesquisa:** recursos de análise avançada com limite conhecido (médios) ou que pedem desenvolvimento grande
   (pesados). Não afetam o dimensionamento pela NBR 6118 e pela NBR 8800 e não têm prazo; um item só passa a pendência
-  por erro, por necessidade de um módulo do roteiro ou de um projeto real (ADR 0013, decisão 1).
+  por erro, por necessidade de um módulo do roteiro ou de um projeto real (ADR 0016, decisão 1).
 
 ## Pendências
 
