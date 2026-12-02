@@ -210,6 +210,15 @@ Motivo da separação: o compilador passa a impedir que lógica dependa de tela,
 - **Vistas.** Planta, elevação e corte são a mesma vista com direção fixa e uma faixa (`ViewRange`) ao longo de Z, Y ou X: o que está no plano escolhido é desenhado; o resto fica apagado e não responde ao mouse. Os planos vêm das coordenadas dos nós. A vista 3D gira; as outras só arrastam e aproximam.
 - **Várias vistas.** Cada vista é um documento do Dock; "Lado a lado" cria outro grupo de abas à direita (o `SplitToDock` do Dock 12 não criou a faixa de abas e deixou o grupo novo sem largura, então a divisão é montada à mão na fábrica).
 
+## Notas de implementação (item 4 do roteiro, 02/12/2026)
+
+- **Seleção é estado de tela.** O `SelectionSet` (nós e barras, pelo número) fica no `Reacao.Editor`, mas não entra no `.reacao` nem no histórico. Depois de cada edição, tira o que deixou de existir. É comum a todas as vistas (`InteractionState`).
+- **Convenções do AutoCAD**, conhecidas pelos engenheiros: janela da esquerda para a direita (contínua, azul) e cruzada da direita para a esquerda (tracejada, verde); Shift acrescenta, Ctrl alterna; F3 snap, F7 grade, F8 ortogonal; Esc sai da ferramenta e, sem ferramenta, limpa a seleção. O botão do meio e o direito continuam com a navegação (item 3).
+- **Atração** (`Snapper`): nó, meio de barra, grade, nessa ordem; o ortogonal prende às direções do plano da vista a partir do ponto anterior, e a atração a nós e meios vence o ortogonal. Os pontos caem no plano de trabalho da vista: planta no nível, elevação no pórtico, corte no plano X; na 3D, o horizontal na cota mais baixa.
+- **Coordenadas digitadas** (`CoordinateInput`): três valores são globais; dois valores ficam no plano da vista; `@` é relativo ao ponto anterior e `@d<ângulo` é polar no plano. O separador é ponto e vírgula (a vírgula é o decimal em português); ponto e espaço também valem.
+- **Primeiros usos.** Para a seleção e a atração não ficarem sem efeito, entraram Apagar (nós em cascata: barras, apoios, cascas, sólidos, cargas e vínculos ligados) e a ferramenta Nó, com desfazer. As demais ferramentas de desenho e edição são o item 5.
+- **O controle de desenho recebe o mouse na área toda** (`ICustomHitTest`); sem isso, só os pontos pintados recebiam o clique.
+
 ## Fora desta ADR
 
 Unidades de exibição e conversão, formato do arquivo de estado de tela, ícones e empacotamento/atualização automática terão ADRs próprias (0021 em diante) quando chegarem.

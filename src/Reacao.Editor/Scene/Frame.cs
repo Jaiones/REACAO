@@ -120,6 +120,53 @@ public sealed class Frame
     public double GridStep { get; init; }
 
     /// <summary>
+    /// Seleção por retângulo, só o que está dentro da faixa da vista. Janela (<paramref name="crossing"/> falso, arrasto
+    /// da esquerda para a direita): entra o que está inteiro dentro. Cruzada (da direita para a esquerda): entra também
+    /// o que só toca o retângulo.
+    /// </summary>
+    public Editing.SelectionSet SelectInRect(Vec2 a, Vec2 b, bool crossing, Editing.ElementKinds kinds = Editing.ElementKinds.All)
+    {
+        double x0 = Math.Min(a.X, b.X), x1 = Math.Max(a.X, b.X), y0 = Math.Min(a.Y, b.Y), y1 = Math.Max(a.Y, b.Y);
+        bool Inside(Vec2 p) => p.X >= x0 && p.X <= x1 && p.Y >= y0 && p.Y <= y1;
+
+        var nodes = kinds.HasFlag(Editing.ElementKinds.Nodes)
+            ? Nodes.Where(n => n.InRange && Inside(n.P)).Select(n => n.Id)
+            : [];
+        var members = kinds.HasFlag(Editing.ElementKinds.Members)
+            ? MemberAxes.Where(m => crossing
+                    ? Inside(m.A) || Inside(m.B) || SegmentHitsRect(m.A, m.B, x0, y0, x1, y1)
+                    : Inside(m.A) && Inside(m.B))
+                .Select(m => m.Id)
+            : [];
+        return Editing.SelectionSet.Of(nodes, members);
+    }
+
+    /// <summary>O segmento corta o retângulo (recorte de Liang–Barsky).</summary>
+    public static bool SegmentHitsRect(Vec2 a, Vec2 b, double x0, double y0, double x1, double y1)
+    {
+        double t0 = 0, t1 = 1, dx = b.X - a.X, dy = b.Y - a.Y;
+        foreach (var (p, q) in new[] { (-dx, a.X - x0), (dx, x1 - a.X), (-dy, a.Y - y0), (dy, y1 - a.Y) })
+        {
+            if (Math.Abs(p) < 1e-12)
+            {
+                if (q < 0)
+                    return false;
+                continue;
+            }
+
+            var r = q / p;
+            if (p < 0)
+                t0 = Math.Max(t0, r);
+            else
+                t1 = Math.Min(t1, r);
+            if (t0 > t1)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Elemento sob o ponto: o nó mais próximo dentro da tolerância e, se não houver, a barra mais próxima.
     /// Só o que está dentro da faixa da vista responde.
     /// </summary>

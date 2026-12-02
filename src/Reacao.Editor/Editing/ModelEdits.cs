@@ -51,6 +51,50 @@ public static class ModelEdits
             };
         }, ids.Count);
 
+    /// <summary>
+    /// Apaga nós e tudo o que depende deles: barras, apoios, cascas e sólidos ligados, as cargas desses elementos e
+    /// dos nós; os nós saem também dos diafragmas e vínculos (que somem se ficarem com menos de dois nós).
+    /// </summary>
+    public static EditCommand DeleteNodes(IReadOnlyCollection<int> ids) =>
+        new("edit.deleteNodes", d => DeleteCore(d, ids, []), ids.Count);
+
+    /// <summary>Apaga a seleção (nós em cascata e barras); o nome do passo traz quantos elementos foram.</summary>
+    public static EditCommand DeleteSelection(SelectionSet selection) =>
+        new("edit.deleteSelection", d => DeleteCore(d, selection.Nodes, selection.Members), selection.Count);
+
+    private static ModelDocument DeleteCore(ModelDocument d, IEnumerable<int> nodeIds, IEnumerable<int> memberIds)
+    {
+        var nodes = nodeIds.Where(d.Nodes.ContainsKey).ToHashSet();
+        var members = memberIds.Where(d.Members.ContainsKey).ToHashSet();
+        if (nodes.Count == 0 && members.Count == 0)
+            return d;
+
+        members.UnionWith(d.Members.Values.Where(m => nodes.Contains(m.Start.Id) || nodes.Contains(m.End.Id)).Select(m => m.Id));
+        var shells = d.Shells.Values.Where(s => s.Nodes.Any(n => nodes.Contains(n.Id))).Select(s => s.Id).ToHashSet();
+        var solids = d.Solids.Values.Where(s => s.Nodes.Any(n => nodes.Contains(n.Id))).Select(s => s.Id).ToHashSet();
+
+        bool Dead(object load) =>
+            (MemberOf(load) is { } m && members.Contains(m))
+            || (NodeOf(load) is { } n && nodes.Contains(n))
+            || (ShellOf(load) is { } sh && shells.Contains(sh))
+            || (SolidOf(load) is { } so && solids.Contains(so));
+
+        IReadOnlyList<Node> Keep(IReadOnlyList<Node> list) => list.Where(n => !nodes.Contains(n.Id)).ToList();
+
+        return d with
+        {
+            Nodes = d.Nodes.RemoveRange(nodes),
+            Members = d.Members.RemoveRange(members),
+            Supports = d.Supports.RemoveRange(nodes),
+            Shells = d.Shells.RemoveRange(shells),
+            Solids = d.Solids.RemoveRange(solids),
+            Diaphragms = d.Diaphragms.Select(x => x with { Nodes = Keep(x.Nodes) }).Where(x => x.Nodes.Count >= 2).ToImmutableList(),
+            RigidBodies = d.RigidBodies.Select(x => x with { Nodes = Keep(x.Nodes) }).Where(x => x.Nodes.Count >= 2).ToImmutableList(),
+            EqualConstraints = d.EqualConstraints.Select(x => x with { Nodes = Keep(x.Nodes) }).Where(x => x.Nodes.Count >= 2).ToImmutableList(),
+            LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(Dead) }).ToImmutableList(),
+        };
+    }
+
     /// <summary>Troca a seção das barras informadas.</summary>
     public static EditCommand SetSection(IReadOnlyCollection<int> ids, Section section) =>
         new("edit.setSection", d =>
@@ -88,6 +132,30 @@ public static class ModelEdits
         MemberDistributedMoment l => l.Member.Id,
         MemberTemperatureLoad l => l.Member.Id,
         MemberElongation l => l.Member.Id,
+        _ => null,
+    };
+
+    private static int? NodeOf(object load) => load switch
+    {
+        NodalLoad l => l.Node.Id,
+        SupportDisplacement l => l.Node.Id,
+        _ => null,
+    };
+
+    private static int? ShellOf(object load) => load switch
+    {
+        ShellPressure l => l.Shell.Id,
+        ShellTemperature l => l.Shell.Id,
+        ShellPointLoad l => l.Shell.Id,
+        ShellEdgeLoad l => l.Shell.Id,
+        _ => null,
+    };
+
+    private static int? SolidOf(object load) => load switch
+    {
+        SolidFaceLoad l => l.Solid.Id,
+        SolidTemperature l => l.Solid.Id,
+        SolidPressure l => l.Solid.Id,
         _ => null,
     };
 }

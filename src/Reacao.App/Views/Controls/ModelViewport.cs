@@ -15,7 +15,7 @@ namespace Reacao.App.Views.Controls;
 /// Mouse: roda aproxima no cursor; botão do meio arrasta; botão direito, ou Shift com o do meio, gira (só na 3D);
 /// duplo clique no meio enquadra; clique no cubo muda a orientação.
 /// </summary>
-public sealed class ModelViewport : Control
+public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 {
     private const double CubeSize = 54;
     private const double CubeMargin = 16;
@@ -25,6 +25,9 @@ public sealed class ModelViewport : Control
     private Point? _last;
     private DragMode _drag;
     private ViewOrientation? _cubeHover;
+    private Point? _pressAt;
+    private Point? _bandEnd;
+    private KeyModifiers _pressModifiers;
 
     private enum DragMode
     {
@@ -40,6 +43,9 @@ public sealed class ModelViewport : Control
         Cursor = new Cursor(StandardCursorType.Cross);
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
     }
+
+    /// <summary>A área inteira recebe o mouse, não só onde há desenho.</summary>
+    public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 
     private Vec2 CubeCenter => new(Bounds.Width - CubeMargin - CubeSize / 2 - 6, CubeMargin + CubeSize / 2 + 6);
 
@@ -69,6 +75,7 @@ public sealed class ModelViewport : Control
         _frame = _vm.BuildFrame(w, h);
         var f = _frame;
         var hover = _vm.Hover;
+        var selection = _vm.Interaction.Selection;
 
         var gridPen = new Pen(Brush("R.Grid", Color.FromArgb(40, 128, 128, 128)), 1);
         var gridMajorPen = new Pen(Brush("R.GridMajor", Color.FromArgb(70, 128, 128, 128)), 1);
@@ -81,6 +88,7 @@ public sealed class ModelViewport : Control
         var ghostPen = new Pen(Brush("R.Ghost", Color.FromArgb(70, 128, 128, 128)), 1);
         var linePen = new Pen(Brush("R.MemberLine", Colors.Gray), 1.6) { LineCap = PenLineCap.Round };
         var hoverLinePen = new Pen(new SolidColorBrush(hoverColor), 2.6) { LineCap = PenLineCap.Round };
+        var selectedLinePen = new Pen(new SolidColorBrush(hoverColor), 2.2) { LineCap = PenLineCap.Round };
         var shell = Res("R.Shell", Color.FromArgb(90, 61, 139, 253));
 
         foreach (var b in f.Body)
@@ -91,19 +99,23 @@ public sealed class ModelViewport : Control
                     ctx.DrawLine(ghostPen, P(l.A), P(l.B));
                     break;
                 case LinePrim l:
-                    ctx.DrawLine(IsHover(hover, PickKind.Member, l.Id) ? hoverLinePen : linePen, P(l.A), P(l.B));
+                    ctx.DrawLine(IsHover(hover, PickKind.Member, l.Id) ? hoverLinePen
+                        : selection.Members.Contains(l.Id) ? selectedLinePen : linePen, P(l.A), P(l.B));
                     break;
                 case FacePrim face:
                     var baseColor = face.Kind == FaceKind.Shell ? shell
+                        : selection.Members.Contains(face.Id) ? Mix(steel, hoverColor, IsHover(hover, PickKind.Member, face.Id) ? 0.95 : 0.8)
                         : IsHover(hover, PickKind.Member, face.Id) ? Mix(steel, hoverColor, 0.55) : steel;
                     ctx.DrawGeometry(new SolidColorBrush(Shade(baseColor, 0.45 + 0.55 * face.Shade)), edge, Polygon(face));
                     break;
             }
         }
 
-        DrawNodes(ctx, f, hover);
+        DrawNodes(ctx, f, hover, selection);
         DrawSupports(ctx, f);
         DrawLabels(ctx, f);
+        DrawSnap(ctx);
+        DrawBand(ctx);
         DrawTriad(ctx, h);
         if (_vm.CanOrbit)
             DrawCube(ctx);
@@ -111,9 +123,9 @@ public sealed class ModelViewport : Control
 
     private static bool IsHover(PickHit? hover, PickKind kind, int id) => hover is { } h && h.Kind == kind && h.Id == id;
 
-    private void DrawNodes(DrawingContext ctx, Frame f, PickHit? hover)
+    private void DrawNodes(DrawingContext ctx, Frame f, PickHit? hover, Reacao.Editor.Editing.SelectionSet selection)
     {
-        var showAll = !f.Options.ShowProfiles || f.Options.ShowNodeNumbers;
+        var showAll = !f.Options.ShowProfiles || f.Options.ShowNodeNumbers || _vm!.Interaction.Tool != ViewModels.ToolMode.Select;
         var brush = Brush("R.Text2", Colors.Gray);
         var hoverBrush = Brush("R.Selection", Colors.DodgerBlue);
         foreach (var n in f.Nodes)
@@ -121,10 +133,11 @@ public sealed class ModelViewport : Control
             if (!n.InRange)
                 continue;
             var isHover = IsHover(hover, PickKind.Node, n.Id);
-            if (!showAll && !isHover)
+            var isSelected = selection.Nodes.Contains(n.Id);
+            if (!showAll && !isHover && !isSelected)
                 continue;
-            var r = isHover ? 4.5 : 2.2;
-            ctx.DrawRectangle(isHover ? hoverBrush : brush, null, new Rect(n.P.X - r, n.P.Y - r, 2 * r, 2 * r));
+            var r = isHover ? 4.5 : isSelected ? 3.8 : 2.2;
+            ctx.DrawRectangle(isHover || isSelected ? hoverBrush : brush, null, new Rect(n.P.X - r, n.P.Y - r, 2 * r, 2 * r));
         }
     }
 
@@ -203,6 +216,53 @@ public sealed class ModelViewport : Control
             var text = new FormattedText(l.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, 10.5, brush);
             ctx.DrawText(text, new Point(l.P.X + 5, l.P.Y - 15));
         }
+    }
+
+    /// <summary>Marcador do ponto de atração da ferramenta: quadrado (nó), triângulo (meio), xis (grade), cruz (livre).</summary>
+    private void DrawSnap(DrawingContext ctx)
+    {
+        if (_vm!.SnapPreview is not { } s)
+            return;
+        var color = Res("R.Warn", Colors.Orange);
+        var pen = new Pen(new SolidColorBrush(color), 1.8) { LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round };
+        var p = P(s.Screen);
+        const double r = 6;
+        switch (s.Kind)
+        {
+            case SnapKind.Node:
+                ctx.DrawRectangle(null, pen, new Rect(p.X - r, p.Y - r, 2 * r, 2 * r));
+                break;
+            case SnapKind.Midpoint:
+                ctx.DrawGeometry(null, pen, Poly([new(p.X, p.Y - r), new(p.X + r, p.Y + r * 0.8), new(p.X - r, p.Y + r * 0.8)]));
+                break;
+            case SnapKind.Grid:
+                ctx.DrawLine(pen, p + new Vector(-r, -r), p + new Vector(r, r));
+                ctx.DrawLine(pen, p + new Vector(-r, r), p + new Vector(r, -r));
+                break;
+            default:
+                ctx.DrawLine(pen, p + new Vector(-r, 0), p + new Vector(r, 0));
+                ctx.DrawLine(pen, p + new Vector(0, -r), p + new Vector(0, r));
+                break;
+        }
+
+        if (_vm.Interaction.LastPoint is { } last)
+        {
+            var (a, _, visible) = _vm.Camera.Project(last, Bounds.Width, Bounds.Height);
+            if (visible)
+                ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(150, color.R, color.G, color.B)), 1) { DashStyle = DashStyle.Dash }, P(a), p);
+        }
+    }
+
+    /// <summary>Retângulo de seleção: janela (contínuo, azul) ou cruzada (tracejado, verde), como no AutoCAD.</summary>
+    private void DrawBand(DrawingContext ctx)
+    {
+        if (_pressAt is not { } a || _bandEnd is not { } b)
+            return;
+        var crossing = b.X < a.X;
+        var color = crossing ? Res("R.Ok", Colors.SeaGreen) : Res("R.Selection", Colors.DodgerBlue);
+        var fill = new SolidColorBrush(Color.FromArgb(36, color.R, color.G, color.B));
+        var pen = new Pen(new SolidColorBrush(color), 1) { DashStyle = crossing ? DashStyle.Dash : null };
+        ctx.DrawRectangle(fill, pen, new Rect(a, b).Normalize());
     }
 
     /// <summary>Triedro dos eixos globais no canto inferior esquerdo, girando com a câmera.</summary>
@@ -289,6 +349,16 @@ public sealed class ModelViewport : Control
             return;
         }
 
+        if (props.IsLeftButtonPressed)
+        {
+            _pressAt = pos;
+            _bandEnd = null;
+            _pressModifiers = e.KeyModifiers;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
         if (props.IsMiddleButtonPressed && e.ClickCount == 2)
         {
             _vm.FitAll();
@@ -323,6 +393,14 @@ public sealed class ModelViewport : Control
                 _vm.Orbit(d.X, d.Y);
         }
 
+        if (_pressAt is { } start && _vm.Interaction.Tool == ViewModels.ToolMode.Select
+            && (_bandEnd is not null || Math.Abs(pos.X - start.X) + Math.Abs(pos.Y - start.Y) > 5))
+        {
+            _bandEnd = pos;
+            InvalidateVisual();
+            return;
+        }
+
         var cube = _vm.CanOrbit ? ViewCube.HitTest(_vm.Camera, CubeCenter, CubeSize, V(pos)) : null;
         if (cube?.NameKey != _cubeHover?.NameKey)
         {
@@ -336,6 +414,23 @@ public sealed class ModelViewport : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_pressAt is { } start && _vm is not null && e.InitialPressMouseButton == MouseButton.Left)
+        {
+            var modifier = _pressModifiers.HasFlag(KeyModifiers.Control) ? ViewModels.SelectionModifier.Toggle
+                : _pressModifiers.HasFlag(KeyModifiers.Shift) ? ViewModels.SelectionModifier.Add
+                : ViewModels.SelectionModifier.Replace;
+            if (_bandEnd is { } end)
+                _vm.BoxSelect(V(start), V(end), _frame, modifier);
+            else
+                _vm.Click(V(e.GetPosition(this)), _frame, modifier);
+            _pressAt = null;
+            _bandEnd = null;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
+        }
+
         if (_drag == DragMode.None)
             return;
         _drag = DragMode.None;

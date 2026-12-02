@@ -17,6 +17,15 @@ public class CommandRegistryTests
         public void OpenView(Reacao.App.ViewModels.Panes.ViewKind kind) => Calls.Add("view." + kind);
         public void SplitViews() => Calls.Add("split");
         public void ZoomFit() => Calls.Add("fit");
+        public void SelectTool() => Calls.Add("selectTool");
+        public void SelectAll() => Calls.Add("all");
+        public void InvertSelection() => Calls.Add("invert");
+        public void SelectSameSection() => Calls.Add("similar");
+        public void Escape() => Calls.Add("esc");
+        public void DeleteSelection() => Calls.Add("delete");
+        public void NodeTool() => Calls.Add("node");
+        public bool HasSelection => false;
+        public bool HasMemberSelection => false;
         public void ToggleTheme() => Theme++;
         public void ToggleLanguage() => Language++;
         public void ToggleFutureFeatures() => Future++;
@@ -97,7 +106,7 @@ public class CommandRegistryTests
         Assert.Equal(1, shell.Theme);
         Assert.True(r.Run("file.open"));
         Assert.Equal(1, shell.Opened);
-        Assert.False(r.Run("model.node"));     // em desenvolvimento
+        Assert.False(r.Run("model.member"));   // em desenvolvimento
         Assert.False(r.Run("design.steel"));   // v0.4
         Assert.False(r.Run("nao.existe"));
     }

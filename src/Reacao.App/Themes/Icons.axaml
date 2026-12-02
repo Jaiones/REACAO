@@ -82,4 +82,9 @@
   <StreamGeometry x:Key="Icon.check">M5 12l4.5 4.5L19 7</StreamGeometry>
   <StreamGeometry x:Key="Icon.filter">M4 5h16l-6 7v6l-4 2v-8z</StreamGeometry>
   <StreamGeometry x:Key="Icon.chevronDown">M7 10l5 5 5-5</StreamGeometry>
+  <StreamGeometry x:Key="Icon.cursor">M6 3.5 18 13l-5.2.7L15.5 20l-2.6 1-2.7-6.3L6 18z</StreamGeometry>
+  <StreamGeometry x:Key="Icon.selectAll">M4 8V4h4 M11 4h2 M16 4h4v4 M20 11v2 M20 16v4h-4 M13 20h-2 M8 20H4v-4 M4 13v-2 M8 8h8v8H8z</StreamGeometry>
+  <StreamGeometry x:Key="Icon.selectInvert">M4 4h16v16H4z M4 20 20 4 M12 4v4 M4 12h4</StreamGeometry>
+  <StreamGeometry x:Key="Icon.selectSimilar">M4 6h7 M4 12h7 M4 18h7 M15 5h5v3h-5z M15 11h5v3h-5z M15 17h5v3h-5z</StreamGeometry>
+  <StreamGeometry x:Key="Icon.selectClear">M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M9 9l6 6 M15 9l-6 6</StreamGeometry>
 </ResourceDictionary>

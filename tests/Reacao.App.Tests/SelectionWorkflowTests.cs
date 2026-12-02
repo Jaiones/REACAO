@@ -1,0 +1,221 @@
+using Reacao.App.ViewModels;
+using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+public sealed class SelectionWorkflowTests : IDisposable
+{
+    private const double W = 1000, H = 700;
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    /// <summary>Galpão de exemplo numa elevação do pórtico Y = 0 (colunas, tesoura e nós à vista).</summary>
+    private async Task<(ViewDocumentViewModel View, Frame Frame)> Elevation()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.OpenView(ViewKind.Elevation);
+        var v = _s.Vm.ActiveView!;
+        return (v, v.BuildFrame(W, H));
+    }
+
+    private static Vec2 P(ViewDocumentViewModel v, double x, double y, double z) => v.Camera.Project(new Vec3(x, y, z), W, H).Screen;
+
+    private InteractionState I => _s.Vm.Interaction;
+
+    [Fact]
+    public async Task Click_selects_and_shift_and_ctrl_add_or_toggle()
+    {
+        var (v, f) = await Elevation();
+        var (a1, b1, m1) = f.MemberAxes[0];
+        var (a2, b2, m2) = f.MemberAxes[1];
+
+        v.Click((a1 + b1) * 0.5, f, SelectionModifier.Replace);
+        Assert.Equal([m1], I.Selection.Members);
+        v.Click((a2 + b2) * 0.5, f, SelectionModifier.Add);
+        Assert.Equal(2, I.Selection.Members.Count);
+        v.Click((a1 + b1) * 0.5, f, SelectionModifier.Toggle);
+        Assert.Equal([m2], I.Selection.Members);
+
+        v.Click(new Vec2(3, 3), f, SelectionModifier.Add); // vazio com Shift: mantém
+        Assert.Single(I.Selection.Members);
+        v.Click(new Vec2(3, 3), f, SelectionModifier.Replace); // vazio: limpa
+        Assert.True(I.Selection.IsEmpty);
+    }
+
+    [Fact]
+    public async Task Window_and_crossing_from_the_drag_direction()
+    {
+        var (v, f) = await Elevation();
+        // Retângulo em volta da coluna da esquerda (x = 0), do pé até o meio da altura.
+        var low = P(v, -0.5, 0, -0.5);
+        var high = P(v, 0.5, 0, 3);
+        v.BoxSelect(low, high, f, SelectionModifier.Replace); // esquerda → direita: janela
+        Assert.Single(I.Selection.Nodes); // só o nó da base fica inteiro dentro
+        Assert.Empty(I.Selection.Members);
+
+        v.BoxSelect(high, low, f, SelectionModifier.Replace); // direita → esquerda: cruzada
+        Assert.NotEmpty(I.Selection.Members); // a coluna toca o retângulo
+    }
+
+    [Fact]
+    public async Task Filter_limits_clicks_boxes_hover_and_select_all()
+    {
+        var (v, f) = await Elevation();
+        I.FilterMembers = false;
+        Assert.Equal(ElementKinds.Nodes, I.Filter);
+        var (a, b, _) = f.MemberAxes[0];
+        v.PointerMoved((a + b) * 0.5, f);
+        Assert.Null(v.Hover);
+        v.BoxSelect(new Vec2(0, 0), new Vec2(W, H), f, SelectionModifier.Replace);
+        Assert.Empty(I.Selection.Members);
+        Assert.NotEmpty(I.Selection.Nodes);
+
+        _s.Vm.Registry.Run("select.all");
+        Assert.Equal(28, I.Selection.Count);
+        I.FilterMembers = true;
+        _s.Vm.Registry.Run("select.all");
+        Assert.Equal(28 + 47, I.Selection.Count);
+    }
+
+    [Fact]
+    public async Task Invert_same_section_escape_and_delete_with_undo()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var doc = _s.Vm.Session.Document;
+        var column = doc.Members.Values.First(m => m.Section.Name.StartsWith("W 360", StringComparison.Ordinal));
+        I.Selection = SelectionSet.Of(members: [column.Id]);
+        Assert.True(_s.Vm.Registry.Get("select.similar").IsEnabled);
+        _s.Vm.Registry.Run("select.similar");
+        Assert.Equal(8, I.Selection.Members.Count); // oito colunas no galpão
+        Assert.Equal("8 elementos selecionados", _s.Vm.Dock.Properties.SelectionTitle);
+
+        _s.Vm.Registry.Run("select.invert");
+        Assert.Equal(28 + 47 - 8, I.Selection.Count);
+
+        _s.Vm.Registry.Run("select.clear");
+        Assert.True(I.Selection.IsEmpty);
+        Assert.False(_s.Vm.Registry.Get("edit.delete").IsEnabled);
+
+        I.Selection = SelectionSet.Of(nodes: [1]);
+        Assert.True(_s.Vm.Registry.Get("edit.delete").IsEnabled);
+        var members = doc.Members.Count;
+        _s.Vm.Registry.Run("edit.delete");
+        Assert.False(_s.Vm.Session.Document.Nodes.ContainsKey(1));
+        Assert.True(_s.Vm.Session.Document.Members.Count < members);
+        Assert.True(I.Selection.IsEmpty);
+        Assert.Equal("Desfazer: apagar 1 elemento(s)", _s.Vm.UndoDetail);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(members, _s.Vm.Session.Document.Members.Count);
+    }
+
+    [Fact]
+    public async Task Selection_drops_elements_that_disappear()
+    {
+        await _s.Vm.OpenExampleAsync();
+        I.Selection = SelectionSet.Of([1, 2], [1]);
+        _s.Vm.Session.History.Execute(ModelEdits.DeleteNodes([1]));
+        Assert.DoesNotContain(1, I.Selection.Nodes);
+        Assert.Contains(2, I.Selection.Nodes);
+    }
+
+    [Fact]
+    public async Task Properties_show_a_single_member_or_node()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var m = _s.Vm.Session.Document.Members.Values.First();
+        I.Selection = SelectionSet.Of(members: [m.Id]);
+        var p = _s.Vm.Dock.Properties;
+        Assert.True(p.HasSelection);
+        Assert.Equal($"Barra {m.Id}", p.SelectionTitle);
+        Assert.Contains(p.Rows, r => r.Name == "Seção" && r.Value == m.Section.Name);
+        Assert.Contains(p.Rows, r => r.Name == "Comprimento" && r.Value.EndsWith(" m", StringComparison.Ordinal));
+
+        I.Selection = SelectionSet.Of(nodes: [1]);
+        Assert.Equal("Nó 1", p.SelectionTitle);
+        Assert.Contains(p.Rows, r => r.Name == "Apoio" && r.Value == "sim");
+    }
+
+    [Fact]
+    public async Task Node_tool_places_nodes_on_the_grid_with_undo()
+    {
+        var (v, f) = await Elevation();
+        _s.Vm.Registry.Run("model.node");
+        Assert.Equal(ToolMode.Node, I.Tool);
+        Assert.True(_s.Vm.ShowCoordinateBox);
+        Assert.False(string.IsNullOrEmpty(v.ToolPrompt));
+
+        var before = _s.Vm.Session.Document.Nodes.Count;
+        // Perto do ponto (3; 0; 2) da grade do pórtico Y = 0.
+        var at = P(v, 3.02, 0, 1.98);
+        v.PointerMoved(at, f);
+        Assert.Equal(SnapKind.Grid, v.SnapPreview!.Value.Kind);
+        v.Click(at, f, SelectionModifier.Replace);
+
+        var doc = _s.Vm.Session.Document;
+        Assert.Equal(before + 1, doc.Nodes.Count);
+        var node = doc.Nodes.Values.Last();
+        Assert.Equal((3.0, 0.0, 2.0), (node.X, node.Y, node.Z));
+        Assert.StartsWith($"Nó {node.Id} criado em X 3,00", _s.Vm.Message);
+
+        v.Click(at, f, SelectionModifier.Replace); // no mesmo ponto: não duplica
+        Assert.Equal(before + 1, _s.Vm.Session.Document.Nodes.Count);
+        Assert.Equal($"Já existe o nó {node.Id} nesse ponto.", _s.Vm.Message);
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(before, _s.Vm.Session.Document.Nodes.Count);
+
+        _s.Vm.Registry.Run("select.clear"); // Esc sai da ferramenta
+        Assert.Equal(ToolMode.Select, I.Tool);
+        Assert.Equal("", v.ToolPrompt);
+    }
+
+    [Fact]
+    public async Task Typed_coordinates_create_nodes_absolute_relative_and_polar()
+    {
+        await Elevation(); // pórtico Y = 0: dois valores são X e Z
+        _s.Vm.NodeTool();
+        var doc0 = _s.Vm.Session.Document.Nodes.Count;
+
+        _s.Vm.CoordinateText = "30; 0; 0";
+        _s.Vm.SubmitCoordinates();
+        _s.Vm.CoordinateText = "@2; 0";
+        _s.Vm.SubmitCoordinates();
+        _s.Vm.CoordinateText = "@1,5<90";
+        _s.Vm.SubmitCoordinates();
+
+        var nodes = _s.Vm.Session.Document.Nodes.Values.Skip(doc0).ToList();
+        Assert.Equal(3, nodes.Count);
+        Assert.Equal((30.0, 0.0, 0.0), (nodes[0].X, nodes[0].Y, nodes[0].Z));
+        Assert.Equal((32.0, 0.0, 0.0), (nodes[1].X, nodes[1].Y, nodes[1].Z));
+        Assert.Equal((32.0, 0.0, 1.5), (nodes[2].X, nodes[2].Y, nodes[2].Z));
+        Assert.Equal("", _s.Vm.CoordinateText);
+
+        _s.Vm.CoordinateText = "abc";
+        _s.Vm.SubmitCoordinates();
+        Assert.Equal("Coordenada inválida: use números, separados por ponto e vírgula.", _s.Vm.Message);
+        Assert.Equal("abc", _s.Vm.CoordinateText);
+    }
+
+    [Fact]
+    public async Task Status_toggles_drive_snap_and_ortho()
+    {
+        var (v, f) = await Elevation();
+        _s.Vm.ToggleStatusCommand.Execute("status.snap");
+        Assert.False(I.Snap);
+        _s.Vm.ToggleStatusCommand.Execute("status.ortho");
+        Assert.True(I.Ortho);
+        _s.Vm.ToggleStatusCommand.Execute("status.dynamicInput");
+        Assert.True(_s.Vm.ShowCoordinateBox);
+
+        _s.Vm.NodeTool();
+        I.LastPoint = new Vec3(0, 0, 0);
+        v.PointerMoved(P(v, 2.37, 0, 0.4), f);
+        var snap = v.SnapPreview!.Value;
+        Assert.Equal(SnapKind.Ortho, snap.Kind);
+        Assert.Equal(0, snap.Point.Z, 9);
+    }
+}

@@ -202,6 +202,12 @@
           <Border Classes="vsep" Height="16" />
           <TextBlock Text="{Binding StatusBar.Cursor}" Classes="mute" FontSize="12" Margin="6,0" MinWidth="170"
                      VerticalAlignment="Center" />
+          <!-- Entrada de coordenadas: x; y; z · a; b no plano da vista · @dx; dy · @d<ângulo -->
+          <TextBox x:Name="CoordinateBox" IsVisible="{Binding ShowCoordinateBox}" Text="{Binding CoordinateText}" Classes="field"
+                   Width="190" Height="24" MinHeight="24" FontSize="12" Padding="8,2" VerticalContentAlignment="Center"
+                   PlaceholderText="{l:Tr coord.watermark}" ToolTip.Tip="{l:Tr coord.tip}" Margin="4,0" />
+          <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
+                     MaxWidth="260" TextTrimming="CharacterEllipsis" />
           <Border Classes="vsep" Height="16" />
           <ItemsControl ItemsSource="{Binding StatusBar.Toggles}">
             <ItemsControl.ItemsPanel>
