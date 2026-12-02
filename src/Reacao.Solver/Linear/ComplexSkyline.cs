@@ -74,7 +74,12 @@ internal static class ComplexSkyline
             }
 
             rows[i] = row;
-            scale = Math.Max(scale, row[^1].Magnitude);
+            // Escala por todos os coeficientes, não só pela diagonal: com diagonais quase nulas (rigidez dinâmica perto
+            // de uma antirressonância) a escala da diagonal tornaria aceitável um pivô que é só arredondamento.
+            foreach (var value in row)
+            {
+                scale = Math.Max(scale, value.Magnitude);
+            }
         }
 
         var tolerance = relativeTolerance * Math.Max(scale, double.Epsilon);

@@ -415,6 +415,27 @@ internal sealed class SolidMatrices
         return outward >= 0 ? n : new[] { -n[0], -n[1], -n[2] };
     }
 
+    /// <summary>
+    /// Forças nodais da pressão numa face (positiva comprime, contra a normal de fora), integrando a normal ponto a
+    /// ponto: na face curva do tetraedro de 10 nós (ou na face empenada do hexaedro) a normal muda ao longo da face.
+    /// </summary>
+    public double[] FacePressure(int face, double pressure)
+    {
+        var nodes = _solid.Faces[face];
+        var x = nodes.Select(i => _x[i]).ToArray();
+        var local = FollowerPressure.Forces(x, Enumerable.Repeat(-pressure, nodes.Length).ToArray());
+        var f = new double[Size];
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                f[3 * nodes[i] + c] = local[3 * i + c];
+            }
+        }
+
+        return f;
+    }
+
     public double[] FaceLoad(int face, double[] traction)
     {
         var nodes = _solid.Faces[face];
@@ -464,8 +485,27 @@ internal sealed class SolidMatrices
             }
             else
             {
-                // Triângulo quadrático com carga uniforme: nada nos cantos e um terço em cada nó de meio de lado.
-                share[3] = share[4] = share[5] = area / 3;
+                // Triângulo quadrático, curvo se os nós de meio de lado saem do plano dos vértices: ∫ N·|∂x/∂r × ∂x/∂s|
+                // pela regra de 6 pontos de grau 4 (no triângulo plano: nada nos cantos, um terço em cada meio de lado).
+                foreach (var (shape, dr, ds, weight) in FollowerPressure.Quadratic6())
+                {
+                    var g1 = new double[3];
+                    var g2 = new double[3];
+                    for (var i = 0; i < 6; i++)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            g1[c] += dr[i] * _x[nodes[i]][c];
+                            g2[c] += ds[i] * _x[nodes[i]][c];
+                        }
+                    }
+
+                    var jacobian = Norm(Cross(g1, g2));
+                    for (var i = 0; i < 6; i++)
+                    {
+                        share[i] += weight * shape[i] * jacobian;
+                    }
+                }
             }
         }
 
@@ -737,8 +777,16 @@ internal sealed class SolidMatrices
                     worst = Math.Max(worst, Math.Abs(forceAll[Size + i]));
                 }
 
-                if (worst <= 1e-11 * scale + 1e-14 * Math.Abs(tangentAll[0, 0]) || ++iteration > 25)
+                if (worst <= 1e-11 * scale + 1e-14 * Math.Abs(tangentAll[0, 0]))
                 {
+                    break;
+                }
+
+                // Sem convergência local a força do elemento não corresponde a modos incompatíveis em equilíbrio: o estado
+                // não pode ser aceito como convergido (o laço global confere o sinal).
+                if (++iteration > 25)
+                {
+                    LocalConvergence.Fail($"modos incompatíveis do sólido {_solid.Id} (resíduo {worst:G3} contra {scale:G3})");
                     break;
                 }
 

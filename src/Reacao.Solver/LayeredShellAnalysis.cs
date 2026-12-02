@@ -38,8 +38,15 @@ public abstract record LayerMaterial
     /// escoamento e tangente consistente (Simo e Taylor, "A return mapping algorithm for plane stress
     /// elastoplasticity", IJNME, 1986). Guarda a deformação plástica: descarrega com o módulo elástico.
     /// </summary>
-    public static LayerMaterial VonMises(double modulus, double poisson, double yieldStress) =>
-        new VonMisesLayer(modulus, poisson, yieldStress);
+    public static LayerMaterial VonMises(double modulus, double poisson, double yieldStress)
+    {
+        if (!(double.IsFinite(modulus) && modulus > 0) || !(poisson > -1 && poisson < 0.5) || !(double.IsFinite(yieldStress) && yieldStress > 0))
+        {
+            throw new ArgumentException($"Camada de von Mises: E e tensão de escoamento finitos e positivos, −1 < ν < 0,5 (recebeu E = {modulus}, ν = {poisson}, fy = {yieldStress}).");
+        }
+
+        return new VonMisesLayer(modulus, poisson, yieldStress);
+    }
 
     /// <summary>
     /// Concreto com fissuração distribuída de direção variável: a lei uniaxial é aplicada a cada deformação principal
@@ -114,8 +121,15 @@ public abstract record LayerMaterial
             }
 
             double lo = 0, hi = 1e-12;
-            while (Yield(hi) > 0)
+            // Busca do intervalo com limite: f(Δγ) decresce de f(0) > 0 até negativo para Δγ grande; se não cruzar
+            // em 2²⁰⁰ vezes o ponto de partida, os parâmetros são inválidos (resistência não positiva, NaN).
+            for (var doubling = 0; Yield(hi) > 0; doubling++)
             {
+                if (doubling > 1000 || !double.IsFinite(hi))
+                {
+                    throw new InvalidOperationException("O retorno à superfície de von Mises da camada não achou raiz: confira a resistência e o encruamento do material.");
+                }
+
                 hi *= 2;
             }
 
@@ -374,7 +388,7 @@ public sealed record LayeredShellStep(
         }
 
         return AnalysisResult.PerimeterShear(polygon, step, quads,
-            n => sums.TryGetValue(n.Id, out var v) ? (v.Qx / v.Count, v.Qy / v.Count) : default);
+            (_, n) => sums.TryGetValue(n.Id, out var v) ? (v.Qx / v.Count, v.Qy / v.Count) : default);
     }
 }
 
@@ -476,6 +490,13 @@ public static class LayeredShellAnalysis
                     else
                     {
                         var byLoad = Solve(tangent, load);
+                        // Grau de controle que o carregamento não desloca (desligado, fora do plano da carga): a divisão
+                        // daria um fator de carga sem sentido. Erro de entrada, não de convergência.
+                        if (!(Math.Abs(byLoad[control]) > 1e-12 * byLoad.Max(Math.Abs)))
+                        {
+                            throw new ArgumentException("O carregamento não desloca o grau de liberdade de controle: escolha outro nó ou componente para o controle por deslocamento.");
+                        }
+
                         var change = (controlError - byResidual[control]) / byLoad[control];
                         lambda += change;
                         delta = byResidual.Select((x, i) => x + change * byLoad[i]).ToArray();

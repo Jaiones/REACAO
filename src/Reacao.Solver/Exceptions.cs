@@ -30,3 +30,35 @@ public sealed class MechanismException : Exception
     public int NodeId { get; }
     public string DegreeOfFreedom { get; }
 }
+
+/// <summary>
+/// Sinal de convergência dos Newtons locais dos elementos (modos incompatíveis do sólido, catenária, cortante das
+/// fibras). Numa iteração intermediária do Newton global o estado local pode estar só em parte convergido; o que
+/// importa é o estado em que o equilíbrio global é aceito. O laço global zera o sinal antes de montar e só aceita a
+/// convergência se nenhum elemento o acendeu.
+/// </summary>
+internal static class LocalConvergence
+{
+    [ThreadStatic]
+    private static bool _failed;
+
+    [ThreadStatic]
+    private static string? _detail;
+
+    public static bool Failed => _failed;
+
+    public static string? Detail => _detail;
+
+    public static void Reset()
+    {
+        _failed = false;
+        _detail = null;
+    }
+
+    public static void Fail(string detail)
+    {
+        _failed = true;
+        _detail ??= detail;
+    }
+}
+

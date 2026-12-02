@@ -85,6 +85,12 @@ public static class CreepAnalysis
     public static CreepResult Run(
         StructuralModel model, LoadCase sustained, IReadOnlyDictionary<Member, CreepProperties> properties, double aging = 0.8)
     {
+        TimeProperties.CheckAging(aging);
+        if (properties.Values.Any(p => !double.IsFinite(p.Creep) || p.Creep < 0 || !double.IsFinite(p.Shrinkage)))
+        {
+            throw new ArgumentException("O coeficiente de fluência precisa ser finito e não negativo e a retração, finita.");
+        }
+
         if (sustained.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)))
         {
             throw new NotSupportedException("A análise de fluência não aceita recalques impostos no caso de carga mantido.");
