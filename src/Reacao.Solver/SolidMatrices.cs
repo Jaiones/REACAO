@@ -854,6 +854,294 @@ internal sealed class SolidMatrices
         return (force, tangent, new SolidStress(_solid.Id, cauchy[0, 0], cauchy[1, 1], cauchy[2, 2], cauchy[0, 1], cauchy[1, 2], cauchy[2, 0]));
     }
 
+    /// <summary>
+    /// Fissura distribuída de direção fixa (ver <see cref="SolidPlasticMaterial.FixedCrack"/>). Estado: eixos da fissura
+    /// (n1, n2; n3 = n1 × n2), indicador de fissuração e a maior deformação equivalente de cada eixo. A tangente é a das
+    /// diferenças centrais da própria atualização.
+    /// </summary>
+    internal static (double[] Stress, double[,] Tangent) FixedCrackUpdate(
+        double[] strain, double[] old, double[] state, SolidPlasticMaterial law, double e, double nu)
+    {
+        var stress = CrackStress(strain, old, state, law, e, nu);
+        var tangent = new double[6, 6];
+        var scratch = new double[state.Length];
+        var step = 1e-7 * Math.Max(strain.Max(Math.Abs), law.TensileStrength!.Value / e);
+        for (var c = 0; c < 6; c++)
+        {
+            var plus = (double[])strain.Clone();
+            var minus = (double[])strain.Clone();
+            plus[c] += step;
+            minus[c] -= step;
+            var sp = CrackStress(plus, old, scratch, law, e, nu);
+            var sm = CrackStress(minus, old, scratch, law, e, nu);
+            for (var r = 0; r < 6; r++)
+            {
+                tangent[r, c] = (sp[r] - sm[r]) / (2 * step);
+            }
+        }
+
+        return (stress, tangent);
+    }
+
+    private static double[] CrackStress(double[] strain, double[] old, double[] state, SolidPlasticMaterial law, double e, double nu)
+    {
+        var lame = e * nu / ((1 + nu) * (1 - 2 * nu));
+        var g = e / (2 * (1 + nu));
+        double[,] Tensor(double[] v, double shearFactor) =>
+            new[,] { { v[0], shearFactor * v[3], shearFactor * v[5] }, { shearFactor * v[3], v[1], shearFactor * v[4] }, { shearFactor * v[5], shearFactor * v[4], v[2] } };
+
+        // Tensão elástica (tensor) da deformação (tensor, com metade dos cisalhamentos de engenharia).
+        double[,] Elastic(double[,] eps)
+        {
+            var trace = eps[0, 0] + eps[1, 1] + eps[2, 2];
+            var s = new double[3, 3];
+            for (var i = 0; i < 3; i++)
+            {
+                for (var j = 0; j < 3; j++)
+                {
+                    s[i, j] = 2 * g * eps[i, j] + (i == j ? lame * trace : 0);
+                }
+            }
+
+            return s;
+        }
+
+        var epsilon = Tensor(strain, 0.5);
+        var elastic = Elastic(epsilon);
+        old.CopyTo(state, 0);
+        var ft = law.TensileStrength!.Value;
+        if (law.RotatingCrack)
+        {
+            return RotatingCrackStress(elastic, old, state, law, e);
+        }
+
+        double[] n1, n2;
+        if (old[6] == 0)
+        {
+            var (values, vectors) = Symmetric3(elastic);
+            if (values[0] <= ft)
+            {
+                return new[] { elastic[0, 0], elastic[1, 1], elastic[2, 2], elastic[0, 1], elastic[1, 2], elastic[2, 0] };
+            }
+
+            n1 = vectors[0];
+            n2 = vectors[1];
+            state[0] = n1[0]; state[1] = n1[1]; state[2] = n1[2];
+            state[3] = n2[0]; state[4] = n2[1]; state[5] = n2[2];
+            state[6] = 1;
+        }
+        else
+        {
+            n1 = new[] { old[0], old[1], old[2] };
+            n2 = new[] { old[3], old[4], old[5] };
+        }
+
+        var n3 = new[] { n1[1] * n2[2] - n1[2] * n2[1], n1[2] * n2[0] - n1[0] * n2[2], n1[0] * n2[1] - n1[1] * n2[0] };
+        var axes = new[] { n1, n2, n3 };
+        // Tensões nos eixos da fissura: s_ij = ni·σ·nj.
+        var local = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    for (var b = 0; b < 3; b++)
+                    {
+                        local[i, j] += axes[i][a] * elastic[a, b] * axes[j][b];
+                    }
+                }
+            }
+        }
+
+        // Faixa de fissuração: ε = σ/E + ε_cr, com σ = ft·(1 − ε_cr/Δ) e Δ = 2·Gf/(ft·h); logo, na deformação total,
+        // σ = ft·(1 − ε/Δ)/(1 − ft/(E·Δ)) até zerar em ε = Δ. Com h grande demais (Δ ≤ ft/E) o ramo voltaria para trás:
+        // aí a queda fica vertical.
+        var et = ft / e;
+        var delta = 2 * law.FractureEnergy / (ft * law.CharacteristicLength);
+        double Soft(double x) => x <= et ? e * x : delta <= et ? 0 : Math.Max(ft * (1 - x / delta) / (1 - et / delta), 0);
+        var cracked = new bool[3];
+        for (var i = 0; i < 3; i++)
+        {
+            var equivalent = local[i, i] / e;
+            var max = old[7 + i];
+            if (equivalent >= max && equivalent > et)
+            {
+                local[i, i] = Soft(equivalent);
+                state[7 + i] = equivalent;
+            }
+            else if (max > et && equivalent > 0)
+            {
+                local[i, i] = Soft(max) / max * equivalent;
+            }
+
+            cracked[i] = Math.Max(max, state[7 + i]) > et;
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                if (i != j && (cracked[i] || cracked[j]))
+                {
+                    local[i, j] *= law.ShearRetention;
+                }
+            }
+        }
+
+        // De volta aos eixos globais: σ = Σ s_ij·ni ⊗ nj.
+        var global = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                for (var a = 0; a < 3; a++)
+                {
+                    for (var b = 0; b < 3; b++)
+                    {
+                        global[a, b] += axes[i][a] * local[i, j] * axes[j][b];
+                    }
+                }
+            }
+        }
+
+        return new[] { global[0, 0], global[1, 1], global[2, 2], global[0, 1], global[1, 2], global[2, 0] };
+    }
+
+    /// <summary>
+    /// Fissura girante: eixos principais da tensão elástica (os da deformação, no material isótropo) a cada chamada;
+    /// em cada eixo, a lei uniaxial da deformação equivalente ε̃ = σ_elástica/E, com o maior valor de tração
+    /// (posições 7 a 9) e de compressão (10 a 12) já atingido por eixo.
+    /// </summary>
+    private static double[] RotatingCrackStress(double[,] elastic, double[] old, double[] state, SolidPlasticMaterial law, double e)
+    {
+        var ft = law.TensileStrength!.Value;
+        var fc = law.YieldStress;
+        var h = law.CharacteristicLength;
+        var et = ft / e;
+        var delta = 2 * law.FractureEnergy / (ft * h);
+        double Soft(double x) => x <= et ? e * x : delta <= et ? 0 : Math.Max(ft * (1 - x / delta) / (1 - et / delta), 0);
+        var peak = 2 * fc / e;
+        var crushing = law.CompressiveFractureEnergy > 0 ? 2 * law.CompressiveFractureEnergy / (fc * h) : 0;
+        double Crush(double x)
+        {
+            if (x <= peak)
+            {
+                var r = x / peak;
+                return fc * (2 * r - r * r);
+            }
+
+            return crushing <= peak ? 0 : Math.Max(fc * (crushing - x) / (crushing - peak), 0);
+        }
+
+        var (values, vectors) = Symmetric3(elastic);
+        var principal = new double[3];
+        for (var i = 0; i < 3; i++)
+        {
+            var equivalent = values[i] / e;
+            if (equivalent >= 0)
+            {
+                var max = old[7 + i];
+                if (equivalent >= max && equivalent > et)
+                {
+                    principal[i] = Soft(equivalent);
+                    state[7 + i] = equivalent;
+                }
+                else
+                {
+                    principal[i] = max > et ? Soft(max) / max * equivalent : e * equivalent;
+                }
+            }
+            else if (law.CompressiveFractureEnergy <= 0)
+            {
+                principal[i] = e * equivalent;
+            }
+            else
+            {
+                var x = -equivalent;
+                var max = old[10 + i];
+                if (x >= max)
+                {
+                    principal[i] = -Crush(x);
+                    state[10 + i] = x;
+                }
+                else
+                {
+                    principal[i] = -Crush(max) / max * x;
+                }
+            }
+        }
+
+        state[6] = 1;
+        var global = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var a = 0; a < 3; a++)
+            {
+                for (var b = 0; b < 3; b++)
+                {
+                    global[a, b] += principal[i] * vectors[i][a] * vectors[i][b];
+                }
+            }
+        }
+
+        return new[] { global[0, 0], global[1, 1], global[2, 2], global[0, 1], global[1, 2], global[2, 0] };
+    }
+
+    /// <summary>Autovalores (decrescentes) e autovetores de uma matriz simétrica 3 × 3, pelo método de Jacobi.</summary>
+    internal static (double[] Values, double[][] Vectors) Symmetric3(double[,] m)
+    {
+        var a = (double[,])m.Clone();
+        var v = new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        for (var sweep = 0; sweep < 50; sweep++)
+        {
+            var off = Math.Abs(a[0, 1]) + Math.Abs(a[0, 2]) + Math.Abs(a[1, 2]);
+            if (off < 1e-15 * (Math.Abs(a[0, 0]) + Math.Abs(a[1, 1]) + Math.Abs(a[2, 2]) + 1e-300))
+            {
+                break;
+            }
+
+            foreach (var (p, q) in new[] { (0, 1), (0, 2), (1, 2) })
+            {
+                if (a[p, q] == 0)
+                {
+                    continue;
+                }
+
+                var theta = (a[q, q] - a[p, p]) / (2 * a[p, q]);
+                var t = Math.Sign(theta == 0 ? 1 : theta) / (Math.Abs(theta) + Math.Sqrt(theta * theta + 1));
+                var c = 1 / Math.Sqrt(t * t + 1);
+                var s = t * c;
+                for (var k = 0; k < 3; k++)
+                {
+                    var akp = a[k, p];
+                    var akq = a[k, q];
+                    a[k, p] = c * akp - s * akq;
+                    a[k, q] = s * akp + c * akq;
+                }
+
+                for (var k = 0; k < 3; k++)
+                {
+                    var apk = a[p, k];
+                    var aqk = a[q, k];
+                    a[p, k] = c * apk - s * aqk;
+                    a[q, k] = s * apk + c * aqk;
+                }
+
+                for (var k = 0; k < 3; k++)
+                {
+                    var vkp = v[k, p];
+                    var vkq = v[k, q];
+                    v[k, p] = c * vkp - s * vkq;
+                    v[k, q] = s * vkp + c * vkq;
+                }
+            }
+        }
+
+        var order = new[] { 0, 1, 2 }.OrderByDescending(i => a[i, i]).ToArray();
+        return (order.Select(i => a[i, i]).ToArray(), order.Select(i => new[] { v[0, i], v[1, i], v[2, i] }).ToArray());
+    }
+
     /// <summary>Número de pontos de integração do elemento.</summary>
     public int PointCount => Points().Count();
 
@@ -866,6 +1154,11 @@ internal sealed class SolidMatrices
     internal static (double[] Stress, double[,] Tangent) ConstitutiveUpdate(
         double[] strain, double[] old, double[] state, SolidPlasticMaterial law, double e, double nu)
     {
+        if (law.SmearedCrackModel)
+        {
+            return FixedCrackUpdate(strain, old, state, law, e, nu);
+        }
+
         var g = e / (2 * (1 + nu));
         var bulk = e / (3 * (1 - 2 * nu));
         var d = new double[6, 6];

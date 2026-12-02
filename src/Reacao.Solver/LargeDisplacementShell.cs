@@ -93,7 +93,20 @@ internal sealed class LargeDisplacementShell
     private readonly List<(double Time, double[] Change)> _history = new();
 
     /// <summary>Fração (0 a 1) do acréscimo de deformação livre do intervalo já aplicada.</summary>
-    public double CreepFraction { get; set; }
+    public double CreepFraction
+    {
+        get => _creepFraction;
+        set
+        {
+            _creepFraction = value;
+            if (_layers is not null)
+            {
+                _layers.CreepFraction = value;
+            }
+        }
+    }
+
+    private double _creepFraction;
 
     private double[] Elastic(double[] d)
     {
@@ -129,7 +142,9 @@ internal sealed class LargeDisplacementShell
     {
         if (_layers is not null)
         {
-            throw new NotSupportedException($"Casca {Shell.Id}: a fluência não vale para cascas em camadas.");
+            // Cascas em camadas: cada camada que flui tem a sua deformação livre.
+            _layers.RecordStress(time);
+            return;
         }
 
         var now = CommittedElastic();
@@ -152,6 +167,12 @@ internal sealed class LargeDisplacementShell
     /// <summary>Começa um intervalo: acréscimo de deformação livre da fluência das variações anteriores e da retração.</summary>
     public void BeginCreep(TimeProperties properties, double from, double to)
     {
+        if (_layers is not null)
+        {
+            _layers.BeginCreep(properties, from, to);
+            return;
+        }
+
         _free ??= new double[_size];
         _freeBase = (double[])_free.Clone();
         _freeIncrement = new double[_size];
@@ -181,6 +202,11 @@ internal sealed class LargeDisplacementShell
     /// <summary>Corretor do ponto médio (ver <see cref="FiberLaw.BeginCorrection"/>); falso sem variação no intervalo.</summary>
     public bool BeginCorrection(TimeProperties properties, double from, double to)
     {
+        if (_layers is not null)
+        {
+            return _layers.BeginCorrection(properties, from, to);
+        }
+
         var middle = (from + to) / 2;
         if (_history.Count == 0 || _history[^1].Time != middle)
         {
@@ -197,6 +223,12 @@ internal sealed class LargeDisplacementShell
     /// <summary>Fim do intervalo: o acréscimo entra na deformação livre e a variação elástica entra na história.</summary>
     public void EndCreep(double from, double to)
     {
+        if (_layers is not null)
+        {
+            _layers.EndCreep(from, to);
+            return;
+        }
+
         for (var i = 0; i < _size; i++)
         {
             _free![i] = _freeBase![i] + _freeIncrement![i];

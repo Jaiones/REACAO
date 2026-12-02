@@ -683,7 +683,7 @@ Não rodados: os casos (3) a (5) do 12.7 (laje de fundo flexível e cobertura), 
 
 ## Hibbeler, Resistência dos Materiais (7ª ed.)
 
-Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson, 2010, conferido com a resolução comentada de S. R. D. dos Santos (2016), que não é oficial (os dois ficam fora do repositório). Testes em `HibbelerMechanicsTests.cs`. Amostra de 30 problemas; os de resposta literal usam valores escolhidos e comparam com a fórmula da resposta.
+Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson, 2010, conferido com a resolução comentada de S. R. D. dos Santos (2016), que não é oficial (os dois ficam fora do repositório). Testes em `HibbelerMechanicsTests.cs`, `HibbelerDeflectionTests.cs` e `HibbelerAxialTorsionTests.cs`: 134 problemas. Os de resposta literal usam valores escolhidos (L = 4 m, a = 2 m, P = 10 kN, w = 10 kN/m, M0 = 10 kN·m) e comparam com a fórmula da resposta; as figuras foram lidas das páginas da resolução.
 
 | Problemas | Assunto | Resultado |
 |---|---|---|
@@ -693,7 +693,19 @@ Fonte: HIBBELER, R. C. *Resistência dos Materiais*. 7. ed. São Paulo: Pearson,
 | 12.103 a 12.127 (14 problemas) | Vigas hiperestáticas: reações e momentos de engaste, viga com tirante | Exatos |
 | 13.3, 13.10, 13.11, 13.14, 13.15, 13.18, 13.19 | Carga de Euler com vários vínculos | Exatos; com K = 0,7 (engastada e articulada) a resolução fica 0,24% abaixo do valor exato (K = 0,6992) |
 
-Faltam os demais problemas com resposta dos caps. 1, 5, 6, 12, 13 e 14 (ver [limitacoes.md](limitacoes.md)).
+| 4.33, 4.34, 4.53 | Peças em paralelo (tubo com núcleo, pilar armado, parafuso em luva) | Até 0,04% |
+| 4.36, 4.39 | Tubo entre paredes; dois cabos com falta de ajuste de 2,5 mm | Exato; 0,08% (a geometria usa 1250 mm nos dois cabos) |
+| 4.50, 4.57, 4.68 | Barras rígidas sobre tirantes e cabos inclinados | Até 0,04% |
+| 4.79, 4.82, 4.85 | Temperatura entre paredes, inclusive variando ao longo da barra | Até 0,03% |
+| 5.73, 5.76, 5.77, 5.83, 5.85, 5.87 | Torção hiperestática com trechos de diâmetros diferentes e torque distribuído (uniforme, linear e parabólico) | Exatos |
+| 6.1 a 6.38 (13 problemas) | Reações, momentos de engaste e momento máximo, com rótula, balanços, cargas triangulares e trapezoidais e binários | Até 0,11% (arredondamento) |
+| 12.3 a 12.28 (22 problemas) | Linha elástica por integração: flechas e rotações com forças, binários, cargas parciais e triangulares, inércia variável e apoio deslizante | Exatos |
+| 12.35 a 12.88 (35 problemas) | Funções de descontinuidade e superposição: vigas com balanços, eixos em mancais, binários e cargas numéricas | Exatos nos literais; até 0,16% nos numéricos |
+| 12.93 a 12.143 (16 problemas) | Superposição e hiperestáticas: binário que anula a flecha, mola de torção, viga contínua com mola, haste resfriada, reações de engaste | Exatos |
+| 13.2, 13.4, 13.16, 13.17, 13.20, 13.21, 13.42 a 13.44 | Cargas críticas (inclusive barra rígida com mola e apoio que impede o giro) | Até 0,17% (a resolução usa K = 0,7) |
+| 13.45, 13.46, 13.53, 13.54, 13.66 | Vigas-coluna em 2ª ordem (P-Delta): momento com força no meio e com peso próprio, colunas excêntricas pela fórmula da secante | Até 0,02% |
+
+Faltam os problemas de tensões e deformações em pontos (caps. 1 a 3, 7 a 10), dimensionamento (caps. 11 e 13 com AISC e NFPA) e os que dependem de figura com dados ilegíveis (ver [limitacoes.md](limitacoes.md)).
 
 ## Exemplos do Martha (Métodos Básicos da Análise de Estruturas)
 
@@ -877,3 +889,16 @@ Os perfis de catálogo têm só as cotas; os valores dos fabricantes abaixo fica
 | `Fluencia_e_retracao_de_solidos_com_grandes_deslocamentos` | (1 + φ)·elástico + ε_sh·L; σ = F/A | 0,1%; 0,06% |
 | `Puncao_pelo_perimetro_de_controle_na_laje_fissurada` | equilíbrio (reação do pilar menos carga interna) | até 1,2%; 3% entre malhas (o pontual muda 48%) |
 | `Cortante_transversal_com_resistencia_limitada` (triângulos) | v_R·b | exato no patamar |
+| `Ruptura_por_cortante_regularizada_nao_depende_da_malha` (triângulos) | quadriláteros, 4 e 8 elementos | 87,66 contra 87,67 kN/m |
+| `Torcao_nao_linear_em_eixo_biengastado` e `Cortante_nao_linear_em_viga_biengastada` (grandes deslocamentos) | mesmas soluções fechadas | 1e-6 e 0,04% |
+| `Casca_em_camadas_em_etapas_com_descarga` | carga numa etapa; descarga elástica θ − ML/EI | 1e-5; 0,035% |
+| `Coluna_de_Ziegler_com_forca_parcialmente_seguidora` | Ziegler (1952); Bažant e Cedolin, seção 3.1: P·l/k = [3 − √(9 − 4/(1 − η))]/2 para η ≤ 5/9, sem raiz real para η = 1 | 1e-10; flutter detectado |
+| `Flambagem_nao_simetrica_esparsa_igual_a_densa` | iteração inversa densa (mesmo problema, 300 graus) | 1e-7 |
+| `Fluencia_e_retracao_de_cascas_com_grandes_deslocamentos` (em camadas) | giro (1 + φ)·θ0 | 2e-5 |
+| `Fluencia_de_casca_em_camadas_com_aco_redistribui` | duas barras em paralelo, análise linear em etapas (960 intervalos) | 0,002% |
+| `Fissura_fixa_no_cisalhamento_puro` | Rots e Blaauwendraad (1989): tensões no eixo da fissura a 45°, retenção β | 1e-9 |
+| `Fissura_fixa_no_tirante_regularizada` (h = 0,1 e 0,05 m) | faixa de fissura: u = Lσ/E + 2Gf/ft·(1 − σ/ft) | 0,2%; malhas iguais |
+| `Elemento_em_forcas_elastico_igual_a_viga_de_Timoshenko` (3, 5 e 7 pontos) | balanço espacial: P·L³/(3EI) + P·L/(G·As), P·L²/(2EI), N·L/(EA) | 1e-9 |
+| `Rotula_de_comprimento_fisico_no_elemento_em_forcas` (lp = 0,1 e 0,2 m) | Scott e Fenves (2006): δ = M·L²/(3EI) + lp·L·(κ − M/EI), M(κ) da seção da rótula com história | 0,1% do pico em toda a curva |
+| `Fissura_girante_no_teste_de_Willam` | Willam, Pramono e Sture (1987); Rots e Blaauwendraad (1989): tensões principais = lei uniaxial das deformações principais, coaxiais; fixa com β = 0,2 trava acima de ft | 1e-6·ft; 2996 contra 3232 kPa |
+| `Esmagamento_regularizado_na_fissura_girante` (h = 0,1 e 0,05 m) | faixa de esmagamento: u = (L − h)·ε_s(σ) + h·ε_c0·σ/fc + 2Gc/fc·(1 − σ/fc) | 0,2% |

@@ -21,6 +21,12 @@ public abstract record LayerMaterial
     /// <summary>O material com as direções giradas de <paramref name="angle"/> em torno do z local (armaduras).</summary>
     internal virtual LayerMaterial Rotated(double angle) => this;
 
+    /// <summary>
+    /// A camada flui (concreto) na análise em etapas com grandes deslocamentos e fluência das cascas: a fluência é
+    /// φ vezes a deformação elástica inicial da variação de tensão, C0⁻¹·Δσ. Armaduras e aço não fluem.
+    /// </summary>
+    public bool Creeps { get; init; }
+
     /// <summary>Tensões do material virgem.</summary>
     internal double[] Stress(double[] strain) => Update(strain, new double[StateSize], new double[StateSize]).Stress;
 

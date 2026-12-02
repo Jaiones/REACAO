@@ -312,6 +312,9 @@ public sealed class FiberSection
         return adjusted.Zip(Fibers).All(p => ReferenceEquals(p.First.Material, p.Second.Material)) ? this : Same(adjusted);
     }
 
+    /// <summary>Seções regularizadas com o comprimento que cada ponto representa (um por ponto).</summary>
+    internal FiberSection[] ForLengths(IEnumerable<double> lengths) => lengths.Select(ForLength).ToArray();
+
     /// <summary>Seções regularizadas dos três pontos de Gauss-Lobatto de um elemento de comprimento L (pesos L/6, 2L/3, L/6).</summary>
     internal FiberSection[] ForPoints(double elementLength) =>
         new[] { 1.0 / 6, 2.0 / 3, 1.0 / 6 }.Select(w => ForLength(w * elementLength)).ToArray();
@@ -461,6 +464,30 @@ public sealed record FiberFrameOptions
     /// </summary>
     public bool SecondOrder { get; init; }
 
+    /// <summary>
+    /// Elemento formulado em forças (Spacone, Filippou e Taucer, 1996; determinação do estado de Neuenhofer e
+    /// Filippou, J. Struct. Eng., 1997): os esforços variam linearmente no elemento, em equilíbrio exato, e a
+    /// compatibilidade é imposta pela flexibilidade integrada nos <see cref="IntegrationPoints"/> pontos de
+    /// Gauss–Lobatto. Com amolecimento, a deformação localiza num ponto só (o elemento em deslocamentos espalha a
+    /// localização pelo elemento todo). Na flexão de seções planas, porém, o pico depende do comprimento que regulariza
+    /// as fibras: para amolecimento use <see cref="HingeLength"/>, com comprimento físico. Um elemento por barra já é
+    /// exato no regime elástico com cargas nos nós. Só cargas nos nós e cortante elástico.
+    /// </summary>
+    public bool ForceBased { get; init; }
+
+    /// <summary>Pontos de Gauss–Lobatto do elemento formulado em forças (3 a 7).</summary>
+    public int IntegrationPoints { get; init; } = 5;
+
+    /// <summary>
+    /// Rótula de comprimento físico lp nas duas pontas do elemento formulado em forças (integração de rótula de
+    /// Gauss–Radau modificada, Scott e Fenves, "Plastic hinge integration methods for force-based beam-column
+    /// elements", J. Struct. Eng., 2006): seções de fibras só nas pontas, com peso lp, e o interior elástico com a
+    /// rigidez da barra, integrado exatamente. O amolecimento das fibras é regularizado por lp, de modo que a resposta
+    /// depende do comprimento físico da rótula e não da malha. Exige um elemento por barra e L &gt; 8·lp. Nulo =
+    /// integração de Gauss–Lobatto em todo o elemento.
+    /// </summary>
+    public double? HingeLength { get; init; }
+
     public double Tolerance { get; init; } = 1e-8;
     public int MaxIterations { get; init; } = 60;
 }
@@ -493,6 +520,80 @@ public static class FiberFrameAnalysis
     private static readonly double[] Points = { -1, 0, 1 };
     private static readonly double[] Weights = { 1.0 / 3, 4.0 / 3, 1.0 / 3 };
 
+    /// <summary>Pontos e pesos de Gauss–Lobatto em [−1, 1] (Abramowitz e Stegun, tabela 25.6).</summary>
+    internal static (double[] Points, double[] Weights) Lobatto(int n)
+    {
+        double r7 = Math.Sqrt(7), r15 = Math.Sqrt(15);
+        return n switch
+        {
+            3 => (new[] { -1.0, 0, 1 }, new[] { 1.0 / 3, 4.0 / 3, 1.0 / 3 }),
+            4 => (new[] { -1, -1 / Math.Sqrt(5), 1 / Math.Sqrt(5), 1 }, new[] { 1.0 / 6, 5.0 / 6, 5.0 / 6, 1.0 / 6 }),
+            5 => (new[] { -1, -Math.Sqrt(3.0 / 7), 0, Math.Sqrt(3.0 / 7), 1 }, new[] { 0.1, 49.0 / 90, 32.0 / 45, 49.0 / 90, 0.1 }),
+            6 => (new[] { -1, -Math.Sqrt(1.0 / 3 + 2 * r7 / 21), -Math.Sqrt(1.0 / 3 - 2 * r7 / 21), Math.Sqrt(1.0 / 3 - 2 * r7 / 21), Math.Sqrt(1.0 / 3 + 2 * r7 / 21), 1 },
+                  new[] { 1.0 / 15, (14 - r7) / 30, (14 + r7) / 30, (14 + r7) / 30, (14 - r7) / 30, 1.0 / 15 }),
+            7 => (new[] { -1, -Math.Sqrt(5.0 / 11 + 2.0 / 11 * Math.Sqrt(5.0 / 3)), -Math.Sqrt(5.0 / 11 - 2.0 / 11 * Math.Sqrt(5.0 / 3)), 0,
+                      Math.Sqrt(5.0 / 11 - 2.0 / 11 * Math.Sqrt(5.0 / 3)), Math.Sqrt(5.0 / 11 + 2.0 / 11 * Math.Sqrt(5.0 / 3)), 1 },
+                  new[] { 1.0 / 21, (124 - 7 * r15) / 350, (124 + 7 * r15) / 350, 256.0 / 525, (124 + 7 * r15) / 350, (124 - 7 * r15) / 350, 1.0 / 21 }),
+            _ => throw new ArgumentException("O elemento formulado em forças usa de 3 a 7 pontos de Gauss–Lobatto."),
+        };
+    }
+
+    private static double[,] Inverse(double[,] m)
+    {
+        var n = m.GetLength(0);
+        var a = (double[,])m.Clone();
+        var inv = new double[n, n];
+        for (var i = 0; i < n; i++)
+        {
+            inv[i, i] = 1;
+        }
+
+        for (var c = 0; c < n; c++)
+        {
+            var pivot = c;
+            for (var r = c + 1; r < n; r++)
+            {
+                if (Math.Abs(a[r, c]) > Math.Abs(a[pivot, c]))
+                {
+                    pivot = r;
+                }
+            }
+
+            if (a[pivot, c] == 0)
+            {
+                throw new InvalidOperationException("Flexibilidade singular no elemento formulado em forças.");
+            }
+
+            for (var j = 0; j < n; j++)
+            {
+                (a[c, j], a[pivot, j]) = (a[pivot, j], a[c, j]);
+                (inv[c, j], inv[pivot, j]) = (inv[pivot, j], inv[c, j]);
+            }
+
+            var d = a[c, c];
+            for (var j = 0; j < n; j++)
+            {
+                a[c, j] /= d;
+                inv[c, j] /= d;
+            }
+
+            for (var r = 0; r < n; r++)
+            {
+                if (r != c && a[r, c] != 0)
+                {
+                    var f = a[r, c];
+                    for (var j = 0; j < n; j++)
+                    {
+                        a[r, j] -= f * a[c, j];
+                        inv[r, j] -= f * inv[c, j];
+                    }
+                }
+            }
+        }
+
+        return inv;
+    }
+
     private sealed class Element
     {
         public required Member Member { get; init; }
@@ -505,6 +606,19 @@ public static class FiberFrameAnalysis
         public FiberSection[] Points { get; set; } = Array.Empty<FiberSection>();
         public FiberState[][] Committed { get; set; } = Array.Empty<FiberState[]>();
         public FiberState[][] Trial { get; set; } = Array.Empty<FiberState[]>();
+
+        /// <summary>Elemento formulado em forças: coordenadas (em [−1, 1]) e pesos dos pontos.</summary>
+        public double[]? Xi { get; set; }
+        public double[] W { get; set; } = Array.Empty<double>();
+
+        /// <summary>Pontos do interior elástico (integração de rótula).</summary>
+        public bool[] ElasticPoint { get; set; } = Array.Empty<bool>();
+
+        /// <summary>Forças básicas (N, M1 e M2 nos dois planos) e deformações das seções, tentativa e convergidas.</summary>
+        public double[] Q { get; set; } = new double[5];
+        public double[] QCommitted { get; set; } = new double[5];
+        public double[][] E { get; set; } = Array.Empty<double[]>();
+        public double[][] ECommitted { get; set; } = Array.Empty<double[]>();
 
         /// <summary>Estado das leis de torção e de cortante (z e y) da seção, constantes no elemento.</summary>
         public FiberState[] SpringCommitted { get; } = new FiberState[3];
@@ -522,6 +636,13 @@ public static class FiberFrameAnalysis
         }
 
         var plane = model.Space == ModelSpace.PlaneXZ;
+        var (fbPoints, fbWeights) = options.ForceBased ? Lobatto(options.IntegrationPoints) : (Points, Weights);
+        if (options.ForceBased && (loadCase.UniformLoads.Count > 0
+            || sections.Values.Any(sec => sec.ShearLawY is not null || sec.ShearLawZ is not null)))
+        {
+            throw new NotSupportedException("O elemento formulado em forças aceita só cargas nos nós e cortante elástico.");
+        }
+
         if (model.Shells.Count + model.Solids.Count > 0 || model.HasConstraints)
         {
             throw new NotSupportedException("A análise com fibras vale para pórticos (planos ou espaciais), sem cascas, sólidos nem restrições entre nós.");
@@ -575,7 +696,41 @@ public static class FiberFrameAnalysis
                 {
                     Member = m, A = previous, B = next, Start = m.Length * (i - 1) / options.Divisions, Section = inZone ? section : null,
                 };
-                if (element.Section is { } fibers)
+                if (element.Section is { } fbs && options.ForceBased)
+                {
+                    // Ponto de ponta num nó interno da barra soma os pesos dos dois elementos que ali se encontram
+                    // (a faixa de fissura é uma só).
+                    var lel = m.Length / options.Divisions;
+                    var (xi, weights) = (fbPoints, fbWeights);
+                    if (options.HingeLength is { } lp)
+                    {
+                        if (options.Divisions != 1 || lp <= 0 || m.Length <= 8 * lp)
+                        {
+                            throw new ArgumentException("A integração de rótula exige um elemento por barra e 0 < lp < L/8.");
+                        }
+
+                        // Radau de dois pontos em cada 4·lp das pontas (0 e 8·lp/3, pesos lp e 3·lp) e Gauss de dois
+                        // pontos no interior; em [−1, 1] os pesos são 2·w/L.
+                        var lengthNow = m.Length;
+                        var middle0 = (lengthNow - 8 * lp) / (2 * Math.Sqrt(3));
+                        double[] x = { 0, 8 * lp / 3, lengthNow / 2 - middle0, lengthNow / 2 + middle0, lengthNow - 8 * lp / 3, lengthNow };
+                        double[] w = { lp, 3 * lp, (lengthNow - 8 * lp) / 2, (lengthNow - 8 * lp) / 2, 3 * lp, lp };
+                        xi = x.Select(v => 2 * v / lengthNow - 1).ToArray();
+                        weights = w.Select(v => 2 * v / lengthNow).ToArray();
+                    }
+
+                    var np = xi.Length;
+                    var lengths = weights.Select((w, g) => w / 2 * lel * ((g == 0 && i > 1) || (g == np - 1 && i < options.Divisions) ? 2 : 1));
+                    element.Points = fbs.ForLengths(lengths);
+                    element.Xi = xi;
+                    element.W = weights;
+                    element.ElasticPoint = Enumerable.Range(0, np).Select(g => options.HingeLength is not null && g > 0 && g < np - 1).ToArray();
+                    element.Committed = Enumerable.Range(0, np).Select(_ => new FiberState[fbs.Fibers.Count]).ToArray();
+                    element.Trial = Enumerable.Range(0, np).Select(_ => new FiberState[fbs.Fibers.Count]).ToArray();
+                    element.E = Enumerable.Range(0, np).Select(_ => new double[3]).ToArray();
+                    element.ECommitted = Enumerable.Range(0, np).Select(_ => new double[3]).ToArray();
+                }
+                else if (element.Section is { } fibers)
                 {
                     element.Points = fibers.ForPoints(m.Length / options.Divisions);
                     element.Committed = Enumerable.Range(0, 3).Select(_ => new FiberState[fibers.Fibers.Count]).ToArray();
@@ -769,7 +924,7 @@ public static class FiberFrameAnalysis
                     (phiY, rigidityY, lawY, 2, 1, 5, 1.0),
                 })
                 {
-                    if (phi == 0)
+                    if (phi == 0 || e.Xi is not null)
                     {
                         continue;
                     }
@@ -805,6 +960,11 @@ public static class FiberFrameAnalysis
                 }
 
                 var axialSum = 0.0;
+                if (e.Xi is not null)
+                {
+                    axialSum = ForceBasedState(e, local, length, rigidityZ, rigidityY, ea, ei, eiz, start0!, fl, kl, states, lateralState[m.Id]);
+                }
+                else
                 for (var g = 0; g < 3; g++)
                 {
                     var xi = Points[g];
@@ -1020,9 +1180,28 @@ public static class FiberFrameAnalysis
                 lambda = target;
             }
 
+            foreach (var e in elements.Where(e => e.Xi is not null))
+            {
+                e.QCommitted.CopyTo(e.Q, 0);
+                for (var g = 0; g < e.E.Length; g++)
+                {
+                    e.ECommitted[g].CopyTo(e.E[g], 0);
+                }
+            }
+
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
-                var (k, internalForces) = Assemble();
+                SparseMatrix k;
+                double[] internalForces;
+                try
+                {
+                    (k, internalForces) = Assemble();
+                }
+                catch (InvalidOperationException)
+                {
+                    break;
+                }
+
                 inner = internalForces;
                 var residual = free.Select(d => lambda * reference[d] - internalForces[d]).ToArray();
                 var controlError = control < 0 ? 0.0 : target - u[free[control]];
@@ -1034,9 +1213,18 @@ public static class FiberFrameAnalysis
                     // Passo aceito: o estado de cada fibra passa a ser o ponto de partida do passo seguinte.
                     foreach (var e in elements.Where(e => e.Section is not null))
                     {
-                        for (var g = 0; g < 3; g++)
+                        for (var g = 0; g < e.Committed.Length; g++)
                         {
                             e.Trial[g].CopyTo(e.Committed[g], 0);
+                        }
+
+                        if (e.Xi is not null)
+                        {
+                            e.Q.CopyTo(e.QCommitted, 0);
+                            for (var g = 0; g < e.E.Length; g++)
+                            {
+                                e.E[g].CopyTo(e.ECommitted[g], 0);
+                            }
                         }
 
                         e.SpringTrial.CopyTo(e.SpringCommitted, 0);
@@ -1140,6 +1328,237 @@ public static class FiberFrameAnalysis
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Determinação do estado do elemento formulado em forças: acha as forças básicas q (N; M1 e M2 nos planos xz e
+    /// xy, barra biapoiada) que, com esforços b(x)·q em equilíbrio exato, tornam as deformações das seções
+    /// compatíveis com as deformações básicas v da barra (v = ∫ bᵀ·e dx). Iteração de Newton em q com as
+    /// flexibilidades das seções. Soma ao vetor e à rigidez locais (12 graus) as forças Aᵀq e a rigidez Aᵀ·F⁻¹·A.
+    /// </summary>
+    private static double ForceBasedState(
+        Element e, double[] local, double length, double rigidityZ, double rigidityY, double ea, double ei, double eiz, double[,] d0,
+        double[] fl, double[,] kl, List<(double X, double N, double M)> states, List<double> lateral)
+    {
+        // Deformações básicas: v0 = alongamento; v1 = θy1 + (w2 − w1)/L e v2 = −θy2 − (w2 − w1)/L (conjugadas de M em
+        // κ = w″, M = (1 − s)·q1 + s·q2); v3 = −θz1 + (v2 − v1)/L e v4 = θz2 − (v2 − v1)/L (χ = v″).
+        var a = new double[5, 12];
+        a[0, 0] = -1;
+        a[0, 6] = 1;
+        a[1, 4] = 1;
+        a[1, 2] = -1 / length;
+        a[1, 8] = 1 / length;
+        a[2, 10] = -1;
+        a[2, 2] = 1 / length;
+        a[2, 8] = -1 / length;
+        a[3, 5] = -1;
+        a[3, 1] = -1 / length;
+        a[3, 7] = 1 / length;
+        a[4, 11] = 1;
+        a[4, 1] = 1 / length;
+        a[4, 7] = -1 / length;
+        var v = new double[5];
+        for (var r = 0; r < 5; r++)
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                v[r] += a[r, i] * local[i];
+            }
+        }
+
+        // Cortante elástico: energia complementar V²·L/(2·G·As), com V = (q2 − q1)/L em cada plano.
+        var shear = new double[5, 5];
+        foreach (var (i, rigidity) in new[] { (1, rigidityZ), (3, rigidityY) })
+        {
+            if (rigidity > 0)
+            {
+                var c = 1 / (rigidity * length);
+                shear[i, i] += c;
+                shear[i + 1, i + 1] += c;
+                shear[i, i + 1] -= c;
+                shear[i + 1, i] -= c;
+            }
+        }
+
+        var section = e.Section!;
+        var np = e.Xi!.Length;
+        // Seção com fibras num plano só: flexão lateral elástica (com rigidez fictícia quando a barra não a tem; no
+        // modelo plano esses graus estão impedidos).
+        if (eiz <= 0)
+        {
+            eiz = d0[1, 1];
+        }
+
+        var q = e.Q;
+        var strains = e.E;
+        double[,] flexibility = new double[5, 5];
+        var forces = new double[np][];
+        var converged = false;
+        for (var iteration = 0; iteration < 100; iteration++)
+        {
+            flexibility = (double[,])shear.Clone();
+            var computed = new double[5];
+            for (var r = 0; r < 5; r++)
+            {
+                for (var c = 0; c < 5; c++)
+                {
+                    computed[r] += shear[r, c] * q[c];
+                }
+            }
+
+            var unbalance = 0.0;
+            var work = 0.0;
+            var sectionFlexibility = new double[np][,];
+            var linear = new double[np][];
+            for (var g = 0; g < np; g++)
+            {
+                var s = (e.Xi[g] + 1) / 2;
+                var target = new[] { q[0], (1 - s) * q[1] + s * q[2], (1 - s) * q[3] + s * q[4] };
+                var (sr, d) = e.ElasticPoint[g]
+                    ? (new[] { ea * strains[g][0], ei * strains[g][1], eiz * strains[g][2] }, new[,] { { ea, 0, 0 }, { 0, ei, 0 }, { 0, 0, eiz } })
+                    : e.Points[g].Evaluate(strains[g][0], strains[g][1], strains[g][2], e.Committed[g], e.Trial[g]);
+                if (!section.IsBiaxial && !e.ElasticPoint[g])
+                {
+                    sr[2] = eiz * strains[g][2];
+                    d[2, 0] = d[2, 1] = d[0, 2] = d[1, 2] = 0;
+                    d[2, 2] = eiz;
+                }
+
+                for (var i = 0; i < 3; i++)
+                {
+                    var floor = 1e-9 * (i == 2 && !section.IsBiaxial ? eiz : d0[i, i]);
+                    if (Math.Abs(d[i, i]) < floor)
+                    {
+                        d[i, i] = d[i, i] < 0 ? -floor : floor;
+                    }
+                }
+
+                forces[g] = sr;
+                var fs = Inverse(d);
+                sectionFlexibility[g] = fs;
+                var residual = new double[3];
+                var correction = new double[3];
+                for (var i = 0; i < 3; i++)
+                {
+                    residual[i] = target[i] - sr[i];
+                }
+
+                linear[g] = new double[3];
+                for (var i = 0; i < 3; i++)
+                {
+                    for (var j = 0; j < 3; j++)
+                    {
+                        correction[i] += fs[i, j] * residual[j];
+                    }
+
+                    linear[g][i] = strains[g][i] + correction[i];
+                    unbalance += Math.Abs(residual[i] * correction[i]);
+                    work += Math.Abs(sr[i] * strains[g][i]) + Math.Abs(target[i] * strains[g][i]);
+                }
+
+                // bᵀ das linhas da seção: N → q0; M → (1 − s)·q1 + s·q2; M lateral → (1 − s)·q3 + s·q4.
+                var weight = e.W[g] * length / 2;
+                var b = new double[3, 5];
+                b[0, 0] = 1;
+                b[1, 1] = 1 - s;
+                b[1, 2] = s;
+                b[2, 3] = 1 - s;
+                b[2, 4] = s;
+                for (var r = 0; r < 5; r++)
+                {
+                    for (var i = 0; i < 3; i++)
+                    {
+                        if (b[i, r] == 0)
+                        {
+                            continue;
+                        }
+
+                        computed[r] += weight * b[i, r] * linear[g][i];
+                        for (var c = 0; c < 5; c++)
+                        {
+                            for (var j = 0; j < 3; j++)
+                            {
+                                flexibility[r, c] += weight * b[i, r] * fs[i, j] * b[j, c];
+                            }
+                        }
+                    }
+                }
+            }
+
+            var gap = Enumerable.Range(0, 5).Max(r => Math.Abs(v[r] - computed[r]));
+            var scale = v.Max(Math.Abs) + 1e-300;
+            if (iteration > 0 && unbalance <= 1e-14 * work + 1e-30 && gap <= 1e-10 * scale + 1e-18)
+            {
+                converged = true;
+                break;
+            }
+
+            var stiffness = Inverse(flexibility);
+            var dq = new double[5];
+            for (var r = 0; r < 5; r++)
+            {
+                for (var c = 0; c < 5; c++)
+                {
+                    dq[r] += stiffness[r, c] * (v[c] - computed[c]);
+                }
+            }
+
+            for (var r = 0; r < 5; r++)
+            {
+                q[r] += dq[r];
+            }
+
+            for (var g = 0; g < np; g++)
+            {
+                var s = (e.Xi[g] + 1) / 2;
+                var change = new[] { dq[0], (1 - s) * dq[1] + s * dq[2], (1 - s) * dq[3] + s * dq[4] };
+                for (var i = 0; i < 3; i++)
+                {
+                    var sum = linear[g][i];
+                    for (var j = 0; j < 3; j++)
+                    {
+                        sum += sectionFlexibility[g][i, j] * change[j];
+                    }
+
+                    strains[g][i] = sum;
+                }
+            }
+        }
+
+        if (!converged)
+        {
+            throw new InvalidOperationException("O elemento formulado em forças não convergiu.");
+        }
+
+        var k = Inverse(flexibility);
+        for (var i = 0; i < 12; i++)
+        {
+            for (var r = 0; r < 5; r++)
+            {
+                if (a[r, i] == 0)
+                {
+                    continue;
+                }
+
+                fl[i] += a[r, i] * q[r];
+                for (var j = 0; j < 12; j++)
+                {
+                    for (var c = 0; c < 5; c++)
+                    {
+                        kl[i, j] += a[r, i] * k[r, c] * a[c, j];
+                    }
+                }
+            }
+        }
+
+        for (var g = 0; g < np; g++)
+        {
+            var s = (e.Xi[g] + 1) / 2;
+            states.Add((e.Start + s * length, forces[g][0], forces[g][1]));
+            lateral.Add(forces[g][2]);
+        }
+
+        return q[0];
     }
 
     /// <summary>Soma ao vetor global as forças locais de um elemento (12 componentes), girando cada bloco de três.</summary>

@@ -137,8 +137,8 @@ internal sealed class SolidPlasticPart : ElementPart
             var count = matrices.PointCount;
             return (
                 kv.Key, law, matrices, rows,
-                Enumerable.Range(0, count).Select(_ => new double[7]).ToArray(),
-                Enumerable.Range(0, count).Select(_ => new double[7]).ToArray());
+                Enumerable.Range(0, count).Select(_ => new double[law.StateSize]).ToArray(),
+                Enumerable.Range(0, count).Select(_ => new double[law.StateSize]).ToArray());
         }).ToArray();
         _parts = new (double[], double[,], SolidStress, double)[_elements.Length];
     }
@@ -445,10 +445,185 @@ internal sealed class LayeredPart : ElementPart
                 for (var l = 0; l < _committed[p].Length; l++)
                 {
                     _trial[p][l].CopyTo(_committed[p][l], 0);
+                    _stressTrial?[p][l].CopyTo(_stress![p][l], 0);
                 }
 
                 _shearTrial[p].CopyTo(_shearCommitted[p], 0);
             }
+        }
+
+        // Fluência das camadas que fluem (método passo a passo com corretor do ponto médio, como nas fibras): deformação
+        // livre de cada camada em cada ponto, [εx, εy, γxy], e a história das variações de tensão.
+        private double[][][]? _free;
+        private double[][][]? _freeBase;
+        private double[][][]? _freeIncrement;
+        private double[][][]? _stressTrial;
+        private double[][][]? _stress;
+        private double[][][]? _recorded;
+        private readonly List<(double Time, double[][][] Change)> _history = new();
+
+        /// <summary>Fração (0 a 1) do acréscimo de deformação livre do intervalo já aplicada.</summary>
+        public double CreepFraction { get; set; }
+
+        private double[][][] Arrays() => _points.Select(_ => _section.Layers.Select(_ => new double[3]).ToArray()).ToArray();
+
+        private double[]? FreeStrain(int p, int l)
+        {
+            if (_free is null || !_section.Layers[l].Material.Creeps)
+            {
+                return null;
+            }
+
+            if (_freeIncrement is null)
+            {
+                return _free[p][l];
+            }
+
+            return new[]
+            {
+                _freeBase![p][l][0] + CreepFraction * _freeIncrement[p][l][0],
+                _freeBase[p][l][1] + CreepFraction * _freeIncrement[p][l][1],
+                _freeBase[p][l][2] + CreepFraction * _freeIncrement[p][l][2],
+            };
+        }
+
+        /// <summary>Registra a variação de tensão das camadas que fluem desde o último registro, com a idade dada.</summary>
+        public void RecordStress(double time)
+        {
+            if (_stress is null)
+            {
+                return;
+            }
+
+            _recorded ??= Arrays();
+            var change = Arrays();
+            var any = false;
+            for (var p = 0; p < _points.Length; p++)
+            {
+                for (var l = 0; l < _section.Layers.Count; l++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        change[p][l][c] = _stress[p][l][c] - _recorded[p][l][c];
+                        _recorded[p][l][c] = _stress[p][l][c];
+                        any |= change[p][l][c] != 0;
+                    }
+                }
+            }
+
+            if (any)
+            {
+                _history.Add((time, change));
+            }
+        }
+
+        /// <summary>Flexibilidade inicial C0⁻¹ (estado plano) de cada camada.</summary>
+        private double[][,] Compliances() => _section.Layers.Select(layer =>
+        {
+            var c = layer.Material.Update(new double[3], new double[layer.Material.StateSize], new double[layer.Material.StateSize]).Tangent;
+            var det = c[0, 0] * (c[1, 1] * c[2, 2] - c[1, 2] * c[2, 1]) - c[0, 1] * (c[1, 0] * c[2, 2] - c[1, 2] * c[2, 0])
+                + c[0, 2] * (c[1, 0] * c[2, 1] - c[1, 1] * c[2, 0]);
+            var inv = new double[3, 3];
+            for (var i = 0; i < 3; i++)
+            {
+                for (var j = 0; j < 3; j++)
+                {
+                    int i1 = (j + 1) % 3, i2 = (j + 2) % 3, j1 = (i + 1) % 3, j2 = (i + 2) % 3;
+                    inv[i, j] = (c[i1, j1] * c[i2, j2] - c[i1, j2] * c[i2, j1]) / det;
+                }
+            }
+
+            return inv;
+        }).ToArray();
+
+        /// <summary>Começa um intervalo: deformação livre das variações de tensão anteriores e da retração.</summary>
+        public void BeginCreep(TimeProperties properties, double from, double to)
+        {
+            _free ??= Arrays();
+            _freeBase = _free.Select(a => a.Select(b => (double[])b.Clone()).ToArray()).ToArray();
+            _freeIncrement = Arrays();
+            var compliance = Compliances();
+            foreach (var (time, change) in _history)
+            {
+                var coefficient = properties.Creep(to, time) - properties.Creep(Math.Max(from, time), time);
+                Add(change, coefficient, compliance);
+            }
+
+            if (properties.Shrinkage is { } shrinkage)
+            {
+                var strain = shrinkage(to) - shrinkage(from);
+                for (var p = 0; p < _points.Length; p++)
+                {
+                    for (var l = 0; l < _section.Layers.Count; l++)
+                    {
+                        if (_section.Layers[l].Material.Creeps)
+                        {
+                            _freeIncrement[p][l][0] += strain;
+                            _freeIncrement[p][l][1] += strain;
+                        }
+                    }
+                }
+            }
+
+            CreepFraction = 0;
+        }
+
+        private void Add(double[][][] change, double coefficient, double[][,] compliance)
+        {
+            for (var p = 0; p < _points.Length; p++)
+            {
+                for (var l = 0; l < _section.Layers.Count; l++)
+                {
+                    if (!_section.Layers[l].Material.Creeps)
+                    {
+                        continue;
+                    }
+
+                    for (var i = 0; i < 3; i++)
+                    {
+                        for (var j = 0; j < 3; j++)
+                        {
+                            _freeIncrement![p][l][i] += coefficient * compliance[l][i, j] * change[p][l][j];
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>Corretor do ponto médio; falso sem variação de tensão no intervalo.</summary>
+        public bool BeginCorrection(TimeProperties properties, double from, double to)
+        {
+            var middle = (from + to) / 2;
+            if (_history.Count == 0 || _history[^1].Time != middle)
+            {
+                return false;
+            }
+
+            _freeBase = _free!.Select(a => a.Select(b => (double[])b.Clone()).ToArray()).ToArray();
+            _freeIncrement = Arrays();
+            Add(_history[^1].Change, properties.Creep(to, middle), Compliances());
+            CreepFraction = 0;
+            return true;
+        }
+
+        /// <summary>Fim do intervalo: o acréscimo entra na deformação livre e a variação de tensão entra na história.</summary>
+        public void EndCreep(double from, double to)
+        {
+            for (var p = 0; p < _points.Length; p++)
+            {
+                for (var l = 0; l < _section.Layers.Count; l++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        _free![p][l][c] = _freeBase![p][l][c] + _freeIncrement![p][l][c];
+                    }
+                }
+            }
+
+            _freeBase = null;
+            _freeIncrement = null;
+            CreepFraction = 0;
+            RecordStress((from + to) / 2);
         }
 
         /// <summary>
@@ -544,8 +719,22 @@ internal sealed class LayeredPart : ElementPart
                 for (var l = 0; l < _section.Layers.Count; l++)
                 {
                     var layer = _section.Layers[l];
-                    var (stress, tangent) = layer.Material.Update(
-                        new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5] }, _committed[p][l], _trial[p][l]);
+                    var layerStrain = new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5] };
+                    if (FreeStrain(p, l) is { } free)
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            layerStrain[c] -= free[c];
+                        }
+                    }
+
+                    var (stress, tangent) = layer.Material.Update(layerStrain, _committed[p][l], _trial[p][l]);
+                    if (_section.Layers[l].Material.Creeps)
+                    {
+                        _stressTrial ??= Arrays();
+                        _stress ??= Arrays();
+                        stress.CopyTo(_stressTrial[p][l], 0);
+                    }
                     for (var i = 0; i < 3; i++)
                     {
                         forces[i] += stress[i] * layer.Thickness;

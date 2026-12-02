@@ -221,9 +221,10 @@ public static class LargeDisplacementAnalysis
         IReadOnlyDictionary<Member, TimeProperties>? creep = null, double aging = 0.8, double? finalTime = null,
         int memberDivisions = 1, bool newNodesFollow = true, int creepIntervals = 1,
         IReadOnlyDictionary<ShellElement, TimeProperties>? shellCreep = null,
-        IReadOnlyDictionary<SolidElement, TimeProperties>? solidCreep = null)
+        IReadOnlyDictionary<SolidElement, TimeProperties>? solidCreep = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
-        var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials, fiberDivisions, memberDivisions)
+        var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections)
         {
             LoadFactor = 1,
             NewNodesFollow = newNodesFollow,
@@ -967,8 +968,8 @@ public static class LargeDisplacementAnalysis
                 law = law?.ForElement(solid);
                 var points = law is null ? 0 : _solids[^1].Matrices.PointCount;
                 _solidLaw.Add(law);
-                _solidCommitted.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
-                _solidTrial.Add(Enumerable.Range(0, points).Select(_ => new double[7]).ToArray());
+                _solidCommitted.Add(Enumerable.Range(0, points).Select(_ => new double[law!.StateSize]).ToArray());
+                _solidTrial.Add(Enumerable.Range(0, points).Select(_ => new double[law!.StateSize]).ToArray());
             }
 
             _external = EquivalentNodalLoads(model, loadCase, null, _spanReference);
@@ -2948,6 +2949,7 @@ public static class LargeDisplacementAnalysis
         private bool _verticalSlack;
 
         private (double[] Natural, double[] Forces, double[,] Tangent)? _fiberBase;
+        private (double Twist, double Torque, double Stiffness)? _torsionBase;
 
         /// <summary>Seção de fibras: substitui a rigidez elástica de flexão e axial pela resposta do material.</summary>
         public FiberLaw? Fibers { get; init; }
@@ -3575,6 +3577,23 @@ public static class LargeDisplacementAnalysis
             var natural7 = Effective(new[] { q[0] - LoadFactor * NaturalElongation, q[1], q[2] - ny, q[3] - nz, q[4], q[5] + ny, q[6] + nz }, record);
             var axial = _ea * natural7[0] / _l0;
             var torque = _gj / _l0 * (natural7[4] - natural7[1]);
+            if (Fibers is { HasTorsionLaw: true })
+            {
+                // Torção pela lei da seção; nas avaliações perturbadas, linearizada em torno do ponto da montagem.
+                var twist = natural7[4] - natural7[1];
+                if (record || _torsionBase is null)
+                {
+                    var (t0, k0) = Fibers.Torsion(twist, record);
+                    _torsionBase = (twist, t0, k0);
+                    torque = t0;
+                }
+                else
+                {
+                    var (x0, t0, k0) = _torsionBase.Value;
+                    torque = t0 + k0 * (twist - x0);
+                }
+            }
+
             double y1 = natural7[2], y2 = natural7[5], z1 = natural7[3], z2 = natural7[6];
             local = Total(
                 new[]
@@ -3846,7 +3865,11 @@ public static class LargeDisplacementAnalysis
 /// <summary>
 /// Seção de fibras como lei das deformações naturais da barra corrotacional (alongamento e rotações das pontas em
 /// relação à corda): elemento formulado em deslocamentos, com três seções de Gauss–Lobatto, deformação axial
-/// constante e curvatura linear. Cada fibra guarda a sua história. A torção e o cortante continuam elásticos.
+/// constante e curvatura linear. Cada fibra guarda a sua história. Com as leis de torção e de cortante da seção
+/// (<see cref="FiberSection.TorsionLaw"/>, <see cref="FiberSection.ShearLawZ"/>, <see cref="FiberSection.ShearLawY"/>),
+/// a torção segue a lei com o giro por unidade de comprimento e o cortante entra como uma distorção γ uniforme no
+/// elemento, em série com a flexão (θ = θ_flexão + γ): γ é achado por Newton a cada avaliação, com a condição de
+/// equilíbrio M1 + M2 = L·V(γ), e condensado da tangente.
 /// </summary>
 internal sealed class FiberLaw
 {
@@ -3870,6 +3893,172 @@ internal sealed class FiberLaw
     }
 
     public bool IsBiaxial => _section.IsBiaxial;
+
+    // Estados das leis de torção e de cortante (z e y) e as distorções da última avaliação.
+    private readonly FiberState[] _springCommitted = new FiberState[3];
+    private readonly FiberState[] _springTrial = new FiberState[3];
+    private readonly double[] _gamma = new double[2];
+
+    public bool HasTorsionLaw => _section.TorsionLaw is not null;
+
+    /// <summary>Momento de torção e rigidez (por unidade de giro relativo) para o giro relativo das pontas.</summary>
+    public (double Torque, double Stiffness) Torsion(double twist, bool record)
+    {
+        var law = _section.TorsionLaw!;
+        var (torque, tangent, state) = law.Evaluate(twist / _length, _springCommitted[0]);
+        if (record)
+        {
+            _springTrial[0] = state;
+        }
+
+        return (torque, Math.Max(tangent, 1e-6 * law.InitialModulus) / _length);
+    }
+
+    /// <summary>
+    /// Esforços conjugados de (alongamento, giro y no início, giro y no fim, giro z no início, giro z no fim) e a
+    /// rigidez tangente 5 × 5, com o cortante não linear condensado (ver a descrição da classe).
+    /// </summary>
+    public (double[] Forces, double[,] Tangent) Evaluate(double stretch, double ya, double yb, double za, double zb, bool record, bool tangent = true)
+    {
+        var laws = new[] { _section.ShearLawZ, IsBiaxial ? _section.ShearLawY : null };
+        if (laws.All(l => l is null))
+        {
+            return EvaluateFibers(stretch, ya, yb, za, zb, record, tangent);
+        }
+
+        // Pares de giros de cada plano: (1, 2) com a lei em z e (3, 4) com a lei em y.
+        var pairs = new[] { (1, 2), (3, 4) };
+        var gamma = (double[])_gamma.Clone();
+        double[] f = Array.Empty<double>();
+        double[,] k = new double[5, 5];
+        var v = new double[2];
+        var kv = new double[2];
+        var states = new FiberState[2];
+        for (var iteration = 0; iteration < 50; iteration++)
+        {
+            (f, k) = EvaluateFibers(stretch, ya - gamma[0], yb - gamma[0], za - gamma[1], zb - gamma[1], false, true);
+            var h = new double[2];
+            var dh = new double[2, 2];
+            for (var p = 0; p < 2; p++)
+            {
+                if (laws[p] is not { } law)
+                {
+                    continue;
+                }
+
+                var (shear, slope, state) = law.Evaluate(gamma[p], _springCommitted[1 + p]);
+                v[p] = shear;
+                kv[p] = Math.Max(slope, 1e-6 * law.InitialModulus);
+                states[p] = state;
+                var (a, b) = pairs[p];
+                h[p] = f[a] + f[b] - _length * shear;
+                for (var q = 0; q < 2; q++)
+                {
+                    if (laws[q] is null)
+                    {
+                        continue;
+                    }
+
+                    var (c, d) = pairs[q];
+                    dh[p, q] = -(k[a, c] + k[a, d] + k[b, c] + k[b, d]) - (p == q ? _length * kv[p] : 0);
+                }
+            }
+
+            var scale = Math.Max(Math.Abs(f[1]) + Math.Abs(f[2]) + Math.Abs(f[3]) + Math.Abs(f[4]), 1e-9);
+            if (Math.Abs(h[0]) + Math.Abs(h[1]) <= 1e-11 * scale && iteration > 0)
+            {
+                break;
+            }
+
+            // Newton 2 × 2 (só nos planos com lei).
+            if (laws[0] is not null && laws[1] is not null)
+            {
+                var det = dh[0, 0] * dh[1, 1] - dh[0, 1] * dh[1, 0];
+                gamma[0] -= (dh[1, 1] * h[0] - dh[0, 1] * h[1]) / det;
+                gamma[1] -= (-dh[1, 0] * h[0] + dh[0, 0] * h[1]) / det;
+            }
+            else
+            {
+                var p = laws[0] is not null ? 0 : 1;
+                gamma[p] -= h[p] / dh[p, p];
+            }
+        }
+
+        // Estado das fibras e das leis no ponto final.
+        (f, k) = EvaluateFibers(stretch, ya - gamma[0], yb - gamma[0], za - gamma[1], zb - gamma[1], record, tangent);
+        if (record)
+        {
+            gamma.CopyTo(_gamma, 0);
+            for (var p = 0; p < 2; p++)
+            {
+                if (laws[p] is not null)
+                {
+                    _springTrial[1 + p] = states[p];
+                }
+            }
+        }
+
+        if (!tangent)
+        {
+            return (f, k);
+        }
+
+        // Condensação: K = Kf·(I − E·∂γ/∂x), com ∂γ/∂x = −(∂h/∂γ)⁻¹·∂h/∂x e ∂h/∂x = Eᵀ·Kf.
+        var e = new double[5, 2];
+        for (var p = 0; p < 2; p++)
+        {
+            if (laws[p] is not null)
+            {
+                e[pairs[p].Item1, p] = 1;
+                e[pairs[p].Item2, p] = 1;
+            }
+        }
+
+        var kgg = new double[2, 2];
+        var kgx = new double[2, 5];
+        for (var p = 0; p < 2; p++)
+        {
+            for (var q = 0; q < 2; q++)
+            {
+                for (var i = 0; i < 5; i++)
+                {
+                    for (var j = 0; j < 5; j++)
+                    {
+                        kgg[p, q] += e[i, p] * k[i, j] * e[j, q];
+                    }
+                }
+            }
+
+            kgg[p, p] += laws[p] is null ? 1 : _length * kv[p];
+            for (var j = 0; j < 5; j++)
+            {
+                for (var i = 0; i < 5; i++)
+                {
+                    kgx[p, j] += e[i, p] * k[i, j];
+                }
+            }
+        }
+
+        var detg = kgg[0, 0] * kgg[1, 1] - kgg[0, 1] * kgg[1, 0];
+        double[,] inv = { { kgg[1, 1] / detg, -kgg[0, 1] / detg }, { -kgg[1, 0] / detg, kgg[0, 0] / detg } };
+        var condensed = (double[,])k.Clone();
+        for (var i = 0; i < 5; i++)
+        {
+            for (var j = 0; j < 5; j++)
+            {
+                for (var p = 0; p < 2; p++)
+                {
+                    for (var q = 0; q < 2; q++)
+                    {
+                        // k·E·(EᵀkE + L·kv)⁻¹·Eᵀ·k
+                        condensed[i, j] -= kgx[p, i] * inv[p, q] * kgx[q, j];
+                    }
+                }
+            }
+        }
+
+        return (f, condensed);
+    }
 
     // Fluência por fibra (método passo a passo explícito): deformação livre acumulada, acréscimo do intervalo e a
     // história das variações de tensão de cada fibra que flui.
@@ -4036,6 +4225,8 @@ internal sealed class FiberLaw
             _trial[g].CopyTo(_committed[g], 0);
         }
 
+        _springTrial.CopyTo(_springCommitted, 0);
+
         if (_stressTrial.Length > 0)
         {
             _stress = _stressTrial.Select(a => (double[])a.Clone()).ToArray();
@@ -4047,7 +4238,7 @@ internal sealed class FiberLaw
     /// rigidez tangente 5 × 5. Com <paramref name="record"/> o estado das fibras fica guardado para a confirmação
     /// do passo.
     /// </summary>
-    public (double[] Forces, double[,] Tangent) Evaluate(
+    private (double[] Forces, double[,] Tangent) EvaluateFibers(
         double stretch, double ya, double yb, double za, double zb, bool record, bool tangent = true)
     {
         var f = new double[5];

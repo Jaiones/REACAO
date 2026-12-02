@@ -864,10 +864,13 @@ public class StagedLargeDisplacementTests
     /// 0,8 rad, fluência sem envelhecimento φ(t, τ) = φ∞·(1 − e^(−(t − τ)/T)) com φ∞ = 2. O momento é o mesmo em
     /// todas as seções em qualquer deformada (isostática), então a curvatura cresce para (1 + φ)·M/(E·I) e a faixa
     /// continua um arco de círculo: giro θ = (1 + φ)·M·L/(E·I), Ux = L·sen θ/θ − L, Uz = L·(1 − cos θ)/θ. Numa segunda
-    /// faixa livre, a retração ε_sh encurta a faixa em ε_sh·L sem esforços.
+    /// faixa livre, a retração ε_sh encurta a faixa em ε_sh·L sem esforços. O mesmo com a casca em camadas que fluem
+    /// (fluência por camada, sobre a deformação elástica de cada uma).
     /// </summary>
-    [Fact]
-    public void Fluencia_e_retracao_de_cascas_com_grandes_deslocamentos()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fluencia_e_retracao_de_cascas_com_grandes_deslocamentos(bool layered)
     {
         const double e = 30e6, t = 0.1, width = 0.4, length = 4, infinity = 2, tau = 10, tEnd = 200;
         double Creep(double time, double t0) => time <= t0 ? 0 : infinity * (1 - Math.Exp(-(time - t0) / tau));
@@ -890,10 +893,15 @@ public class StagedLargeDisplacementTests
             lc.Add(new NodalLoad(n, My: moment / tip.Length));
         }
 
+        // Com camadas: 200 camadas elásticas que fluem (a inércia integrada pelo ponto médio fica 1/(4·200²) abaixo).
+        var layers = layered
+            ? mesh.Shells.ToDictionary(sh => sh, _ => LayeredSection.Uniform(t, LayerMaterial.Elastic(e, 0) with { Creeps = true }, 200))
+            : null;
         var states = LargeDisplacementAnalysis.RunStaged(
             model, new[] { new ConstructionStage("M") { Loads = lc } }, stepsPerStage: 4,
-            shellCreep: mesh.Shells.ToDictionary(sh => sh, _ => new TimeProperties(Creep)), finalTime: tEnd, creepIntervals: 12);
-        var theta0 = moment * length / (e * inertia);
+            shellCreep: mesh.Shells.ToDictionary(sh => sh, _ => new TimeProperties(Creep)), finalTime: tEnd, creepIntervals: 12,
+            layeredSections: layers);
+        var theta0 = moment * length / (e * inertia) / (layered ? 1 - 1.0 / (4 * 200 * 200) : 1);
         var theta = (1 + Creep(tEnd, 0)) * theta0;
         var end = states[^1].Displacements[tip[0].Id];
         var ux = length * Math.Sin(theta) / theta - length;
@@ -903,6 +911,11 @@ public class StagedLargeDisplacementTests
         Near(theta, Math.Abs(end.Ry), relative: 2e-3);
         Near(ux, end.Ux, relative: 5e-3);
         Near(uz, Math.Abs(end.Uz), relative: 5e-3);
+
+        if (layered)
+        {
+            return;
+        }
 
         // Retração de uma faixa livre (só apoios isostáticos): encurta sem esforços.
         const double shrinkage = -4e-4;
@@ -962,5 +975,57 @@ public class StagedLargeDisplacementTests
         Near(elastic, states[0].Displacements[face[0].Id].Ux, relative: 1e-3);
         Near(expected, end, relative: 2e-3);
         Near(-force / (side * side), stress, relative: 2e-3);
+    }
+
+    /// <summary>
+    /// Casca em camadas com fluência e redistribuição: placa de concreto (camadas que fluem, E = 30 GPa) com uma camada
+    /// de aço (não flui, 200 GPa) comprimida no plano por força constante. O aço passa a levar mais carga com o tempo;
+    /// o encurtamento confere com a análise linear em etapas de duas barras em paralelo com as mesmas áreas (960
+    /// intervalos, χ = 0,5), a mesma referência do pilar misto por fibras.
+    /// </summary>
+    [Fact]
+    public void Fluencia_de_casca_em_camadas_com_aco_redistribui()
+    {
+        const double length = 2, width = 0.4, t = 0.2, steelThickness = 0.004, ec = 30e6, es = 200e6, p = 1500, tEnd = 30;
+        var bars = StructuralModel.Plane();
+        var d1 = bars.AddPlaneNode(1, 0, 0);
+        var d2 = bars.AddPlaneNode(2, length, 0);
+        var concreteBar = bars.AddMember(new Member(1, d1, d2, Section.Plane("concreto", width * t, 1e-3), new Material("concreto", ec), MemberBehavior.Truss));
+        var steelBar = bars.AddMember(new Member(2, d1, d2, Section.Plane("aço", width * steelThickness, 1e-5), new Material("aço", es), MemberBehavior.Truss));
+        bars.AddSupport(Support.Pinned(d1));
+        bars.AddSupport(new Support(d2, new[] { false, false, true, false, false, false }));
+        var reference = StagedConstructionAnalysis.RunWithCreep(
+            bars, new[] { new ConstructionStage("P") { Add = new[] { concreteBar, steelBar }, Loads = new LoadCase("P").Add(new NodalLoad(d2, Fx: -p)) } },
+            new Dictionary<Member, TimeProperties> { [concreteBar] = new(Phi) }, tEnd, intervals: 960)[^1].State.Displacement(2).Ux;
+
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, new Vector3(0, 0, 0), new Vector3(length, 0, 0), new Vector3(length, width, 0), new Vector3(0, width, 0),
+            4, 1, new PanelProperties(t, new Material("concreto", ec, 0, ec / 2)));
+        foreach (var n in mesh.Nodes)
+        {
+            var root = n.X < 1e-9;
+            var anchor = root && n.Y < 1e-9;
+            model.AddSupport(new Support(n, new[] { root, anchor, true, true, true, anchor }));
+        }
+
+        var tip = mesh.Nodes.Where(n => Math.Abs(n.X - length) < 1e-9).ToArray();
+        var lc = new LoadCase("P");
+        foreach (var n in tip)
+        {
+            lc.Add(new NodalLoad(n, Fx: -p / tip.Length));
+        }
+
+        var section = LayeredSection.Uniform(t, LayerMaterial.Elastic(ec, 0) with { Creeps = true }, 10)
+            .With(new ShellLayer(0, steelThickness, LayerMaterial.Elastic(es, 0)));
+        var states = LargeDisplacementAnalysis.RunStaged(
+            model, new[] { new ConstructionStage("P") { Loads = lc } }, stepsPerStage: 1,
+            shellCreep: mesh.Shells.ToDictionary(sh => sh, _ => new TimeProperties(Phi)), finalTime: tEnd, creepIntervals: 48,
+            layeredSections: mesh.Shells.ToDictionary(sh => sh, _ => section));
+        var start = states[0].Displacements[tip[0].Id].Ux;
+        var end = states[^1].Displacements[tip[0].Id].Ux;
+        var elastic = -p * length / (ec * width * t + es * width * steelThickness);
+        _out.WriteLine($"camadas com aço: encurtamento {start:E5} (elástico {elastic:E5}) → {end:E5} (duas barras {reference:E5})");
+        Near(elastic, start, relative: 1e-6);
+        Near(reference, end, relative: 1e-3);
     }
 }

@@ -4,41 +4,43 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 1º dez. 2026 (PR #3, segunda rodada nas pendências médias; decisões 66 a 77 da ADR 0012).
+**Última revisão:** 1º dez. 2026 (PR #3: escopo do motor congelado, ADR 0013; decisões 66 a 87 da ADR 0012).
 
 ## Como ler
 
-Os itens abertos estão em três classes, pelo esforço para resolver e pelo efeito no uso:
+O escopo do motor está congelado na v0.1 (ADR 0013). Os itens abertos ficam em duas listas:
 
-- **Práticas:** podem mudar um resultado usado em projeto corrente (análise linear e de 2ª ordem de pórticos,
-  lajes e paredes, flechas, flambagem) ou exigem cuidado do usuário. Resolver antes dos módulos de dimensionamento.
-- **Médias:** recursos de análise avançada com limite conhecido; não afetam o dimensionamento corrente pela
-  NBR 6118 e pela NBR 8800, mas restringem estudos não lineares.
-- **Pesadas:** desenvolvimento grande (novo gerador, novo modelo constitutivo); ficam para fases futuras.
+- **Pendências:** o que impede o uso em projeto — pode mudar um resultado usado no projeto corrente (análise linear e
+  de 2ª ordem de pórticos, lajes e paredes, flechas, flambagem), foi achado pela validação ou é exigido por um módulo
+  do roteiro. Resolver antes dos módulos de dimensionamento.
+- **Lista de pesquisa:** recursos de análise avançada com limite conhecido (médios) ou que pedem desenvolvimento grande
+  (pesados). Não afetam o dimensionamento pela NBR 6118 e pela NBR 8800 e não têm prazo; um item só passa a pendência
+  por erro, por necessidade de um módulo do roteiro ou de um projeto real (ADR 0013, decisão 1).
 
-## Abertas — práticas
+## Pendências
 
-Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
+Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
 
-## Abertas — médias
+## Lista de pesquisa — médios
 
 | Item | Limite |
 |---|---|
-| Pressão seguidora em superfície aberta | A rigidez de carga é simetrizada para o problema de autovalor simétrico; com borda livre é aproximada, e a análise avisa e informa a parcela desprezada (decisão 68). Conferir com grandes deslocamentos. Resolver exige autovalor não simétrico (e pode haver flutter, sem carga crítica estática). |
-| Cascas em camadas: ruptura frágil por cortante em triângulos | O patamar do cortante funciona em triângulos, mas o amolecimento localiza num dos três pontos MITC3 e o ramo descendente volta para trás; para ruptura frágil, usar quadriláteros. |
-| Fibras com grandes deslocamentos | A torção e o cortante não lineares (decisão 72) valem na análise de fibras de pequenos deslocamentos; na de grandes deslocamentos as fibras continuam com torção e cortante elásticos. |
-| Cascas em camadas: fluência e construção em etapas | As camadas valem na análise de grandes deslocamentos com carga crescente e no arco; a fluência das cascas (decisão 75) é para cascas sem camadas. |
+| Elemento de fibras em forças restrito | Só cargas nos nós e cortante elástico; vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. |
+| Pico do esmagamento com descarga ambígua | Num prisma longo com entalhe raso, o resto da peça está na parábola quando a faixa passa do pico; se a rigidez de carga e a de descarga dão sinais opostos ao conjunto, o Newton não escolhe a descarga e a análise para (o teste usa entalhe de 20%). Faltaria controle por comprimento de arco ou escolha da descarga. |
 
-## Abertas — pesadas
+## Lista de pesquisa — pesados
 
 | Item | Limite |
 |---|---|
 | Sólidos de forma qualquer | A malha automática só faz blocos de seis faces (falta gerador de tetraedros; TetGen com licença a confirmar). |
-| Concreto em sólidos | Sem fissura com direção (o Drucker–Prager perde coesão de forma distribuída). |
+| Interação tração–compressão e confinamento no concreto dos sólidos | A compressão de cada eixo não perde resistência com a fissura transversal (amolecimento de Vecchio e Collins) nem ganha com a compressão lateral (confinamento); o esmagamento só existe na fissura girante. |
 
 ## Inerentes à formulação (não são defeitos)
 
 - Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
+- Amolecimento na flexão com seções planas: o pico e o ramo descendente dependem do comprimento que regulariza as
+  fibras (o da faixa de fissura). Por isso a regularização deve usar um comprimento físico (rótula `HingeLength` no
+  elemento em forças); com o peso de um ponto de integração, refinar a malha muda a resposta.
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
 - Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
@@ -55,9 +57,12 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 ## Pendências de validação
 
-- **Hibbeler, Resistência dos Materiais (7ª ed.):** rodada uma amostra de 30 problemas (caps. 4, 12 e 13). Faltam os
-  demais problemas de esforços (cap. 1), torção (cap. 5), flexão (cap. 6), deflexão (cap. 12), flambagem (cap. 13) e
-  energia (cap. 14), cerca de 900 questões com resposta; a resolução comentada usada não é oficial e pode ter erros.
+- **Hibbeler, Resistência dos Materiais (7ª ed.):** 134 problemas rodados (caps. 4, 5, 6, 12 e 13), praticamente
+  todos os que testam o motor de cálculo (reações, esforços, flechas, rotações, hiperestáticas, temperatura, torção,
+  flambagem e 2ª ordem). O restante da resolução (cerca de 800 questões) é de tensões e deformações num ponto, círculo
+  de Mohr, propriedades de seções e dimensionamento por AISC e NFPA, que não passam pelo solver; alguns problemas
+  estruturais ficaram de fora por figura ilegível ou dado faltando. A resolução comentada não é oficial e pode ter
+  erros.
 - **McKenzie:** os problemas propostos de cada capítulo (com solução no livro).
 - **Martha:** exemplo 10.7 (envoltória de trem-tipo) e apêndice B.
 - **Guia da GRAITEC:** 5 casos sem dados no texto.
@@ -66,6 +71,15 @@ Nenhuma aberta. As três da revisão anterior foram resolvidas ou explicadas (ve
 
 | Item | Resolução |
 |---|---|
+| Amolecimento das fibras dependente da malha | A lei já era a da faixa de fissura (as camadas conferem exato com u = Lσ/E + 2Gf/ft·(1 − σ/ft)); a dependência vinha do elemento em deslocamentos e do comprimento numérico. Novo elemento de fibras formulado em forças com rótula de comprimento físico (Radau, Scott e Fenves 2006): a curva toda confere com a solução da rótula em 0,1% do pico (decisão 85). |
+| Fissura girante e esmagamento nos sólidos | Fissura distribuída girante (coaxial) com esmagamento regularizado pela energia Gc: teste de Willam sem travamento (2996 kPa contra 3232 kPa da fixa, ft = 3000) e prisma comprimido conferindo com a faixa de esmagamento em 0,2% em duas malhas (decisão 86). |
+| Concreto em sólidos sem fissura com direção | Fissura distribuída de direção fixa em deformação total (Rots e Blaauwendraad, 1989), amolecimento pela faixa de fissura com h = ∛volume, retenção de cortante β; controle de deslocamento na análise plástica dos sólidos. O tirante com duas malhas dá a mesma curva e confere com u = Lσ/E + 2Gf/ft·(1 − σ/ft) (decisão 84). |
+| Cascas em camadas com fluência | Cada camada marcada `Creeps` flui por ponto, com preditor e corretor do ponto médio; o aço não flui. Confere com (1 + φ) na flexão e com duas barras em paralelo na placa com aço (0,002%) (decisão 83). |
+| Pressão seguidora em modelos grandes | Acima de 2500 incógnitas a correção não simétrica usa iteração inversa esparsa com GMRES pré-condicionado por Cholesky de K + σ·Gsim; igual à densa na coluna de Ziegler e num modelo de 300 graus (decisão 82). |
+| Pressão seguidora em superfície aberta (simetrizada) | A flambagem refaz cada modo com a rigidez de carga completa, não simétrica, por iteração inversa; se não há autovalor real, avisa que a instabilidade é por flutter (decisão 81). Validado com a coluna de Ziegler com força parcialmente seguidora. |
+| Ruptura frágil por cortante em triângulos | Com a energia de ruptura (`ShearFractureEnergy`) os triângulos dão o mesmo ramo descendente que os quadriláteros (87,66 contra 87,67 kN/m) (decisão 78). Sem a energia, o amolecimento continua localizando num ponto. |
+| Fibras com grandes deslocamentos: torção e cortante elásticos | As leis de torção e de cortante da seção valem também na barra corrotacional (cortante condensado em cada barra) (decisão 79). |
+| Cascas em camadas fora das etapas | Entram na análise em etapas com grandes deslocamentos, inclusive com descarga (decisão 80). |
 | LU denso dos isoladores acima de 2000 incógnitas | GMRES pré-condicionado pela parte simétrica fatorada resolve a tangente não simétrica completa sem matriz densa (decisão 70). |
 | Barras de seção variável em grandes deslocamentos | A barra é dividida em trechos variáveis com a mesma lei de inércia; confere com a análise linear e com o modelo de barras explícitas (decisão 71). |
 | Fibras: torção e cortante elásticos | Leis não lineares de torção e de cortante agregadas à seção (decisão 72); soluções fechadas de eixo e viga biengastados. |
