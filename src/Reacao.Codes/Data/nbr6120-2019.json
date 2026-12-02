@@ -1,4 +1,16 @@
-{ "id": "NBR6120:2019", "norma": "ABNT NBR 6120", "edicao": "2019", "titulo": "Ações para o cálculo de estruturas de edificações", "conferencia": "conferida", "fonte": "Tabela 1 (pesos específicos), Tabelas 2 a 9 (componentes construtivos) e Tabela 10 (cargas de uso) lançadas e conferidas contra o texto da ABNT NBR 6120:2019 (versão corrigida, com a Errata 1) em 2026-12-02. Linhas que só remetem a outro item ou pedem validação caso a caso não foram lançadas. As cargas concentradas indicadas por nota de rodapé e as Tabelas 11 a 19 não estão cadastradas. A Tabela 9 dá os pesos em N/m; aqui estão em kN/m. Descrições e observações são redação própria; consulte a norma para as notas completas.", "unidades": { "cargasDeUso": "kN/m²", "cargasConcentradas": "kN", "pesosEspecificos": "kN/m³", "componentes": "indicada em cada linha (kN/m², kN/m³ ou kN/m)" },
+{
+  "id": "NBR6120:2019",
+  "norma": "ABNT NBR 6120",
+  "edicao": "2019",
+  "titulo": "Ações para o cálculo de estruturas de edificações",
+  "conferencia": "conferida",
+  "fonte": "Tabelas 1 a 19 da ABNT NBR 6120:2019 (versão corrigida, com a Errata 1) lançadas e conferidas contra o texto em 2026-12-02, com os parâmetros das regras de 6.2 (divisórias), 6.3 (guarda-corpos), 6.4 (coberturas), 6.6 (veículos), 6.7 (helipontos), 6.10 (pisos) e 6.12 (redução). Linhas que só remetem a outro item ou pedem validação caso a caso não foram lançadas, nem as cargas concentradas indicadas por nota de rodapé da Tabela 10 e o Anexo A. A Tabela 9 dá os pesos em N/m; aqui estão em kN/m. Descrições e observações são redação própria; consulte a norma para as notas completas.",
+  "unidades": {
+    "cargasDeUso": "kN/m²",
+    "cargasConcentradas": "kN",
+    "pesosEspecificos": "kN/m³",
+    "componentes": "indicada em cada linha (kN/m², kN/m³ ou kN/m)"
+  },
   "cargasDeUso": [
     { "id": "aeroportos--areas-de-acesso-publico-circulacoes-e-sanitarios", "grupo": "Aeroportos", "local": "Áreas de acesso público, circulações e sanitários", "q": 5, "reducaoPermitida": false, "item": "6.2", "tabela": "Tabela 10" },
     { "id": "aeroportos--lojas-e-duty-free", "grupo": "Aeroportos", "local": "Lojas e duty free", "q": 5, "reducaoPermitida": false, "item": "6.2", "tabela": "Tabela 10" },
@@ -450,5 +462,258 @@
     { "id": "tabela-9-tubo-de-aco-cheio-d-agua-dn-350-schedule-10", "grupo": "Tubos de aço cheios d'água", "componente": "Tubo de aço cheio d'água DN 350", "variante": "Schedule 10", "peso": 1.509, "unidade": "kN/m", "observacao": "Diâmetros e pesos conforme a ABNT NBR 5590; a tabela dá o valor em N/m.", "item": "5.4", "tabela": "Tabela 9" },
     { "id": "tabela-9-tubo-de-aco-cheio-d-agua-dn-350-schedule-20", "grupo": "Tubos de aço cheios d'água", "componente": "Tubo de aço cheio d'água DN 350", "variante": "Schedule 20", "peso": 1.6411, "unidade": "kN/m", "observacao": "Diâmetros e pesos conforme a ABNT NBR 5590; a tabela dá o valor em N/m.", "item": "5.4", "tabela": "Tabela 9" },
     { "id": "tabela-9-tubo-de-aco-cheio-d-agua-dn-350-schedule-40", "grupo": "Tubos de aço cheios d'água", "componente": "Tubo de aço cheio d'água DN 350", "variante": "Schedule 40", "peso": 1.9076, "unidade": "kN/m", "observacao": "Diâmetros e pesos conforme a ABNT NBR 5590; a tabela dá o valor em N/m.", "item": "5.4", "tabela": "Tabela 9" }
-  ]
+  ],
+  "secao6": {
+    "divisorias": {
+      "item": "6.2",
+      "tabela": "Tabela 11",
+      "dispensaComCargaDeUsoAPartirDe": 4.0,
+      "faixas": [
+        {
+          "pesoParedeAte": 1.0,
+          "carga": 0.5
+        },
+        {
+          "pesoParedeAte": 2.0,
+          "carga": 0.75
+        },
+        {
+          "pesoParedeAte": 3.0,
+          "carga": 1.0
+        }
+      ]
+    },
+    "guardaCorpos": {
+      "item": "6.3",
+      "tabela": "Tabela 12",
+      "alturaDeAplicacao": 1.1,
+      "forcaEventosExtremos": 5.0,
+      "forcaDeCalculoAncoragem": 15.0,
+      "itens": [
+        { "id": "inspecao-manutencao", "local": "Passarelas acessíveis apenas para inspeção e manutenção", "forca": 0.4, "eventosExtremos": false },
+        { "id": "areas-privativas", "local": "Áreas privativas de residências, escritórios, quartos de hotel e de hospital; coberturas, terraços e passarelas sem acesso público", "forca": 1.0, "eventosExtremos": false },
+        { "id": "escadas-privativas", "local": "Escadas privativas ou sem acesso público e escadas de emergência", "forca": 1.0, "eventosExtremos": false },
+        { "id": "escadas-panoramicas", "local": "Escadas panorâmicas", "forca": 2.0, "eventosExtremos": false },
+        { "id": "acesso-publico", "local": "Áreas com acesso público em geral", "forca": 1.0, "eventosExtremos": true },
+        { "id": "fluxo-paralelo", "local": "Zonas de fluxo de pessoas com acesso público, barreira paralela ao fluxo", "forca": 2.0, "eventosExtremos": true },
+        { "id": "fluxo-perpendicular", "local": "Zonas de fluxo de pessoas com acesso público, barreira perpendicular ao fluxo", "forca": 3.0, "eventosExtremos": true },
+        { "id": "multidoes", "local": "Áreas de possível acolhimento de multidões, galerias e shopping centers (fora das lojas) e plataformas de passageiros", "forca": 3.0, "eventosExtremos": true },
+        { "id": "eventos-esportivos", "local": "Arquibancadas, escadas, rampas e passarelas de locais de eventos esportivos (projeto especial; consultar normas específicas)", "forca": 2.0, "eventosExtremos": false },
+        { "id": "estoque-industria", "local": "Áreas de estoque (inclusive livros e documentos) e atividades industriais", "forca": 2.0, "eventosExtremos": false }
+      ]
+    },
+    "coberturas": {
+      "item": "6.4",
+      "inclinacaoMinima": 1.0,
+      "cargaMaxima": 0.5,
+      "cargaMinima": 0.25,
+      "cargaMembranaFlexivel": 0.25,
+      "cargaConcentrada": 1.0,
+      "inclinacaoSemEmpocamento": 5.0
+    },
+    "garagens": {
+      "item": "6.6.1",
+      "tabela": "Tabela 13",
+      "forcaGuardaCorpoVeiculo": 25.0,
+      "alturaForcaGuardaCorpoVeiculo": 0.5,
+      "fatorPilarProximoARampa": 2.0,
+      "categorias": [
+        {
+          "id": "I",
+          "pbtMaximo": 30,
+          "carga": 3,
+          "alturaMaxima": 2.3,
+          "concentradas": [
+            {
+              "figura": null,
+              "rodas": 1,
+              "cargaPorRoda": 12,
+              "lado": 0.1,
+              "bitola": 0,
+              "distanciaEntreEixos": 0
+            }
+          ],
+          "fx": 100,
+          "fy": 50,
+          "alturaForcas": 0.5,
+          "observacao": "Vale também para veículos de passeio blindados com acréscimo de até 15 % do PBT."
+        },
+        {
+          "id": "II",
+          "pbtMaximo": 90,
+          "carga": 5,
+          "alturaMaxima": 2.6,
+          "concentradas": [
+            {
+              "figura": "Figura 3",
+              "rodas": 2,
+              "cargaPorRoda": 30,
+              "lado": 0.2,
+              "bitola": 1.8,
+              "distanciaEntreEixos": 0
+            }
+          ],
+          "fx": 180,
+          "fy": 90,
+          "alturaForcas": 0.5,
+          "observacao": "Vale também para carros-fortes e UTI móveis."
+        },
+        {
+          "id": "III",
+          "pbtMaximo": 160,
+          "carga": 7,
+          "alturaMaxima": 3.0,
+          "concentradas": [
+            {
+              "figura": "Figura 4",
+              "rodas": 2,
+              "cargaPorRoda": 50,
+              "lado": 0.3,
+              "bitola": 1.8,
+              "distanciaEntreEixos": 0
+            }
+          ],
+          "fx": 240,
+          "fy": 120,
+          "alturaForcas": 1.0
+        },
+        {
+          "id": "IV",
+          "pbtMinimo": 160,
+          "carga": 10,
+          "alturaMinima": 3.0,
+          "concentradas": [
+            {
+              "figura": "Figura 5",
+              "rodas": 4,
+              "cargaPorRoda": 42.5,
+              "lado": 0.3,
+              "bitola": 1.8,
+              "distanciaEntreEixos": 1.2
+            },
+            {
+              "figura": "Figura 6",
+              "rodas": 6,
+              "cargaPorRoda": 42.5,
+              "lado": 0.3,
+              "bitola": 1.8,
+              "distanciaEntreEixos": 1.2
+            }
+          ],
+          "fx": 320,
+          "fy": 160,
+          "alturaForcas": 1.0
+        },
+        {
+          "id": "V",
+          "pbtMaximo": 230,
+          "carga": 10,
+          "alturaMinima": 4.5,
+          "concentradas": [
+            {
+              "figura": "Figura 5",
+              "rodas": 4,
+              "cargaPorRoda": 42.5,
+              "lado": 0.3,
+              "bitola": 1.8,
+              "distanciaEntreEixos": 1.2
+            }
+          ],
+          "fx": 320,
+          "fy": 160,
+          "alturaForcas": 1.0,
+          "observacao": "Viaturas de bombeiros: cargas especiais se atuarem só no combate a incêndio; as forças horizontais só precisam ser verificadas quando a viatura for ação variável normal."
+        }
+      ]
+    },
+    "impactoEmPilares": {
+      "item": "6.6.1",
+      "tabela": "Tabela 14",
+      "distanciaAnulacao": 10.0,
+      "itens": [
+        { "id": "sem-protecao", "caso": "Pilar sem proteção", "fx": 200, "fy": 100, "altura": 1.0 },
+        { "id": "guia-ate-15", "caso": "Pilar com proteção de guia de até 15 cm", "fx": 150, "fy": 75, "altura": 1.0 },
+        { "id": "guia-15-a-50", "caso": "Pilar com proteção de guia de 15 cm a 50 cm", "fx": 100, "fy": 50, "altura": 1.0 }
+      ]
+    },
+    "empilhadeiras": {
+      "item": "6.6.2",
+      "tabela": "Tabela 15",
+      "impactoRodasPneumaticas": 1.4,
+      "impactoRodasRigidas": 2.0,
+      "fracaoHorizontal": 0.3,
+      "faixaLivre": 0.5,
+      "taraMaxima": 110,
+      "classes": [
+        { "id": "E1", "tara": 21, "cargaDeElevacao": 10, "cargaPorEixo": 26, "distanciaEntreRodas": 0.85, "largura": 1.0, "comprimento": 2.6 },
+        { "id": "E2", "tara": 31, "cargaDeElevacao": 15, "cargaPorEixo": 40, "distanciaEntreRodas": 0.95, "largura": 1.1, "comprimento": 3.0 },
+        { "id": "E3", "tara": 44, "cargaDeElevacao": 25, "cargaPorEixo": 63, "distanciaEntreRodas": 1.0, "largura": 1.2, "comprimento": 3.3 },
+        { "id": "E4", "tara": 60, "cargaDeElevacao": 40, "cargaPorEixo": 90, "distanciaEntreRodas": 1.2, "largura": 1.4, "comprimento": 4.0 },
+        { "id": "E5", "tara": 90, "cargaDeElevacao": 60, "cargaPorEixo": 140, "distanciaEntreRodas": 1.5, "largura": 1.9, "comprimento": 4.6 },
+        { "id": "E6", "tara": 110, "cargaDeElevacao": 80, "cargaPorEixo": 170, "distanciaEntreRodas": 1.8, "largura": 2.3, "comprimento": 5.1 }
+      ]
+    },
+    "helipontos": {
+      "item": "6.7",
+      "tabela": "Tabela 16",
+      "cargaDistribuida": 3.0,
+      "cargaDistribuidaComConcentradas": 1.0,
+      "fracaoPorRoda": 0.75,
+      "fracaoTaxiamento": 0.5,
+      "fracaoHorizontal": 0.5,
+      "lado": 0.2,
+      "redePrivada": 1.25,
+      "redePublica": 2.5,
+      "categorias": [
+        { "id": "1", "pesoMinimo": 0, "pesoMaximo": 20, "distancia": 2.0 },
+        { "id": "2", "pesoMinimo": 21, "pesoMaximo": 50, "distancia": 2.5 },
+        { "id": "3", "pesoMinimo": 51, "pesoMaximo": 135, "distancia": 3.0 },
+        { "id": "4", "pesoMinimo": 136, "pesoMaximo": 190, "distancia": 3.5 },
+        { "id": "5", "pesoMinimo": 191, "pesoMaximo": 270, "distancia": 4.5 }
+      ]
+    },
+    "pisosIndustriais": {
+      "item": "6.10",
+      "tabela": "Tabela 17",
+      "itens": [
+        { "id": "comercial", "uso": "Comercial", "carga": 10, "concentrada": 5, "ladoX": 0.1, "ladoY": 0.1 },
+        { "id": "industrial", "uso": "Industrial", "carga": 20, "concentrada": 15, "ladoX": 0.1, "ladoY": 0.1 },
+        { "id": "logistica", "uso": "Logística", "carga": 40, "concentrada": 30, "ladoX": 0.1, "ladoY": 0.15 }
+      ]
+    },
+    "portaPaletes": {
+      "item": "6.10",
+      "tabela": "Tabela 18",
+      "cargaBase": 20,
+      "alturaBase": 3,
+      "alturaMaxima": 10,
+      "itens": [
+        { "id": "salao-de-vendas", "area": "Salão de vendas", "acrescimoPorMetro": 1 },
+        { "id": "depositos", "area": "Depósitos", "acrescimoPorMetro": 2 },
+        { "id": "centros-de-distribuicao", "area": "Centros de distribuição", "acrescimoPorMetro": 3 }
+      ]
+    },
+    "reducao": {
+      "item": "6.12",
+      "tabela": "Tabela 19",
+      "multiplicadores": [
+        {
+          "pisoAte": 3,
+          "alfa": 1.0
+        },
+        {
+          "pisoAte": 4,
+          "alfa": 0.8
+        },
+        {
+          "pisoAte": 5,
+          "alfa": 0.6
+        },
+        {
+          "pisoAte": null,
+          "alfa": 0.4
+        }
+      ]
+    }
+  }
 }
