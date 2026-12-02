@@ -127,7 +127,7 @@ public abstract record LayerMaterial
             {
                 if (doubling > 1000 || !double.IsFinite(hi))
                 {
-                    throw new InvalidOperationException("O retorno à superfície de von Mises da camada não achou raiz: confira a resistência e o encruamento do material.");
+                    throw new InvalidOperationException("O retorno à superfície de von Mises da camada não achou raiz: confira a resistência e o encruamento do material.").With("CAMADAS_VON_MISES_SEM_RAIZ");
                 }
 
                 hi *= 2;
@@ -505,7 +505,7 @@ public static class LayeredShellAnalysis
                 catch (InvalidOperationException)
                 {
                     throw new InvalidOperationException(
-                        $"A rigidez tangente ficou singular no fator de carga {lambda:G4}: a estrutura chegou à carga de colapso. Use o controle de deslocamento.");
+                        $"A rigidez tangente ficou singular no fator de carga {lambda:G4}: a estrutura chegou à carga de colapso. Use o controle de deslocamento.").With("CAMADAS_COLAPSO", ("fator", lambda));
                 }
 
                 for (var i = 0; i < n; i++)
@@ -536,7 +536,7 @@ public static class LayeredShellAnalysis
             if (depth >= 6)
             {
                 throw new InvalidOperationException(
-                    $"A análise de cascas em camadas não convergiu no passo {step} de {options.Steps} (fator de carga {lambda:G4}).");
+                    $"A análise de cascas em camadas não convergiu no passo {step} de {options.Steps} (fator de carga {lambda:G4}).").With("CAMADAS_NAO_CONVERGIU", ("passo", step), ("passos", options.Steps), ("fator", lambda));
             }
 
             savedQ.CopyTo(q, 0);

@@ -257,6 +257,7 @@ public static class SolidPlasticityAnalysis
                 var parts = new (double[] Force, double[,] Tangent, SolidStress Mean, double Plastic)[elements.Count];
                 var iterations = 0;
                 string failure = "";
+                Diagnostic? failureDiagnostic = null;
 
                 // Um passo (ou um pedaço dele): Newton até o equilíbrio; se não convergir, volta ao início do pedaço.
                 bool Attempt(double lambdaTarget, double ctlTarget)
@@ -431,7 +432,7 @@ public static class SolidPlasticityAnalysis
                                     solve = b =>
                                     {
                                         var (x, ok, _) = Linear.Gmres.Solve(full.Multiply, pre.Solve, b, 1e-12);
-                                        return ok ? x : throw new InvalidOperationException("GMRES não convergiu na tangente da fissura distribuída.");
+                                        return ok ? x : throw new InvalidOperationException("GMRES não convergiu na tangente da fissura distribuída.").With("FISSURA_GMRES_NAO_CONVERGIU");
                                     };
                                 }
                             }
@@ -439,7 +440,7 @@ public static class SolidPlasticityAnalysis
                             if (solve is null && bordered is null)
                             {
                                 throw new InvalidOperationException(
-                                    $"A estrutura ficou sem rigidez no fator de carga {lambda:G4}: a plastificação chegou à carga de colapso.");
+                                    $"A estrutura ficou sem rigidez no fator de carga {lambda:G4}: a plastificação chegou à carga de colapso.").With("PLASTICIDADE_COLAPSO", ("fator", lambda));
                             }
 
                             norms.Add(residual.Max(Math.Abs));
@@ -486,11 +487,16 @@ public static class SolidPlasticityAnalysis
                     catch (InvalidOperationException ex)
                     {
                         failure = ex.Message;
+                        failureDiagnostic = ex.GetDiagnostic();
                     }
 
                     if (!converged)
                     {
-                        failure = failure.Length > 0 ? failure : $"A análise elastoplástica de sólidos não convergiu no fator de carga {lambda:G4}. Aumente o número de passos.";
+                        if (failure.Length == 0)
+                        {
+                            failure = $"A análise elastoplástica de sólidos não convergiu no fator de carga {lambda:G4}. Aumente o número de passos.";
+                            failureDiagnostic = Diagnostic.Create("PLASTICIDADE_NAO_CONVERGIU", failure, ("fator", lambda));
+                        }
                         qSaved.CopyTo(q, 0);
                         lambda = lambdaSaved;
                         return false;
@@ -518,7 +524,7 @@ public static class SolidPlasticityAnalysis
 
                     if (depth >= 6)
                     {
-                        throw new InvalidOperationException(failure);
+                        throw new InvalidOperationException(failure).With(failureDiagnostic ?? new Diagnostic("PLASTICIDADE_NAO_CONVERGIU", failure));
                     }
 
                     Reach(l0, (l0 + l1) / 2, c0, (c0 + c1) / 2, depth + 1);

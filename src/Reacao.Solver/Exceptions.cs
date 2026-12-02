@@ -1,3 +1,4 @@
+using Reacao.Core.Diagnostics;
 using Reacao.Core.Validation;
 
 namespace Reacao.Solver;
@@ -9,7 +10,19 @@ public sealed class InvalidModelException : Exception
         : base("O modelo tem erros: " + string.Join(" | ", issues.Select(i => i.Message)))
     {
         Issues = issues;
+        Diagnostic = new Diagnostic("MODELO_INVALIDO", Message)
+        {
+            Arguments = new[] { new DiagnosticArgument("erros", issues.Count) },
+            Entities = issues.SelectMany(i => i.Diagnostic.Entities).Distinct().ToArray(),
+        };
+        this.With(Diagnostic);
     }
+
+    /// <summary>
+    /// Diagnóstico do conjunto (código <c>MODELO_INVALIDO</c>, com os elementos de todos os erros); cada erro tem o seu
+    /// em <see cref="ModelIssue.Diagnostic"/>.
+    /// </summary>
+    public Diagnostic Diagnostic { get; }
 
     public IReadOnlyList<ModelIssue> Issues { get; }
 }
@@ -25,7 +38,12 @@ public sealed class MechanismException : Exception
     {
         NodeId = nodeId;
         DegreeOfFreedom = degreeOfFreedom;
+        Diagnostic = Diagnostic.Create("MECANISMO", Message, EntityRef.Node(nodeId), ("grau", degreeOfFreedom));
+        this.With(Diagnostic);
     }
+
+    /// <summary>Diagnóstico (código <c>MECANISMO</c>, com o nó e o grau de liberdade).</summary>
+    public Diagnostic Diagnostic { get; }
 
     public int NodeId { get; }
     public string DegreeOfFreedom { get; }

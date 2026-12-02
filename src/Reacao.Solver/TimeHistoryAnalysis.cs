@@ -268,7 +268,7 @@ public static class TimeHistoryAnalysis
         }
 
         var chol = Cholesky.TryFactor(effective, out _, 1e-24)
-            ?? throw new InvalidOperationException("A matriz efetiva da integração não é positiva definida.");
+            ?? throw new InvalidOperationException("A matriz efetiva da integração não é positiva definida.").With("HISTORICO_MATRIZ_NAO_POSITIVA");
         var u = new double[n];
         var v = new double[n];
         var history = new double[n][];
@@ -500,7 +500,7 @@ public static class TimeHistoryAnalysis
         }
 
         var solution = (Cholesky.TryFactor(kss, out _)
-            ?? throw new InvalidOperationException("Os graus de liberdade sem massa não têm rigidez própria: a carga inicial neles não tem equilíbrio estático."))
+            ?? throw new InvalidOperationException("Os graus de liberdade sem massa não têm rigidez própria: a carga inicial neles não tem equilíbrio estático.").With("HISTORICO_SEM_MASSA_SEM_RIGIDEZ"))
             .Solve(massless.Select(i => f[i]).ToArray());
         var u = new double[n];
         for (var a = 0; a < massless.Length; a++)

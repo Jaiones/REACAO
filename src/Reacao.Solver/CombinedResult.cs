@@ -16,17 +16,22 @@ public sealed class CombinedResult : IResultState
         string name,
         IReadOnlyList<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> parts,
         IReadOnlySet<int> inactive,
-        IReadOnlyList<string> notes)
+        IReadOnlyList<Diagnostic> diagnostics)
     {
         Name = name;
         _parts = parts;
         _inactive = inactive;
-        Notes = notes;
+        Diagnostics = diagnostics;
+        Notes = diagnostics.Select(d => d.Message).ToArray();
     }
 
     public string Name { get; }
 
+    /// <summary>Observações do cálculo (o texto de cada item de <see cref="Diagnostics"/>).</summary>
     public IReadOnlyList<string> Notes { get; }
+
+    /// <summary>Observações do cálculo, com código, argumentos e elementos.</summary>
+    public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
     /// <summary>Barras fora da estrutura neste estado.</summary>
     public IReadOnlySet<int> InactiveMembers => _inactive;

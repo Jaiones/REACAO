@@ -400,7 +400,7 @@ public sealed class FiberSection
             lo *= 2;
             if (lo < -1e3)
             {
-                throw new InvalidOperationException("A seção não resiste a este esforço normal de compressão nesta curvatura.");
+                throw new InvalidOperationException("A seção não resiste a este esforço normal de compressão nesta curvatura.").With("FIBRAS_COMPRESSAO_EXCEDIDA");
             }
         }
 
@@ -409,7 +409,7 @@ public sealed class FiberSection
             hi *= 2;
             if (hi > 1e3)
             {
-                throw new InvalidOperationException("A seção não resiste a este esforço normal de tração nesta curvatura.");
+                throw new InvalidOperationException("A seção não resiste a este esforço normal de tração nesta curvatura.").With("FIBRAS_TRACAO_EXCEDIDA");
             }
         }
 
@@ -571,7 +571,7 @@ public static class FiberFrameAnalysis
 
             if (a[pivot, c] == 0)
             {
-                throw new InvalidOperationException("Flexibilidade singular no elemento formulado em forças.");
+                throw new InvalidOperationException("Flexibilidade singular no elemento formulado em forças.").With("FIBRAS_FLEXIBILIDADE_SINGULAR");
             }
 
             for (var j = 0; j < n; j++)
@@ -1303,7 +1303,7 @@ public static class FiberFrameAnalysis
                 throw new InvalidOperationException(
                     control < 0
                         ? $"A análise com fibras não convergiu no passo {results.Count + 1}: a estrutura chegou à carga de colapso. Use o controle de deslocamento para seguir a curva."
-                        : $"A análise com fibras não convergiu no passo {results.Count + 1}, mesmo dividindo o passo.");
+                        : $"A análise com fibras não convergiu no passo {results.Count + 1}, mesmo dividindo o passo.").With(control < 0 ? "FIBRAS_COLAPSO" : "FIBRAS_NAO_CONVERGIU", ("passo", results.Count + 1));
             }
 
             var middle = (from + to) / 2;
@@ -1544,7 +1544,7 @@ public static class FiberFrameAnalysis
 
         if (!converged)
         {
-            throw new InvalidOperationException("O elemento formulado em forças não convergiu.");
+            throw new InvalidOperationException("O elemento formulado em forças não convergiu.").With("FIBRAS_ELEMENTO_NAO_CONVERGIU");
         }
 
         var k = Inverse(flexibility);

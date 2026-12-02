@@ -98,7 +98,7 @@ public static class PushoverAnalysis
             what,
             lambda,
             control,
-            new CombinedResult(pattern.Name, parts.ToList(), none, Array.Empty<string>()),
+            new CombinedResult(pattern.Name, parts.ToList(), none, Array.Empty<Diagnostic>()),
             states.Select(s => new HingeState(s.Hinge, s.Force, s.Plastic, s.Segment >= 0) { Axial = s.Axial }).ToList()));
 
         var finished = false;
@@ -277,7 +277,7 @@ public static class PushoverAnalysis
             var rate = EndForce(elastic, trigger.Hinge);
             if (Math.Abs(rate) < 1e-14)
             {
-                throw new InvalidOperationException("A rótula que perdeu resistência não responde ao carregamento: não há como descarregar a estrutura.");
+                throw new InvalidOperationException("A rótula que perdeu resistência não responde ao carregamento: não há como descarregar a estrutura.").With("PUSHOVER_RECUO_IMPOSSIVEL");
             }
 
             var unload = (dropTo - trigger.Force) / rate;

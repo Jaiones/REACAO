@@ -672,7 +672,13 @@ internal static class MemberMatrices
             throw new InvalidModelException(new[]
             {
                 new ModelIssue(IssueSeverity.Error, "LIBERACOES_INSTAVEIS",
-                    $"As liberações da barra {m.Id} deixam a própria barra solta (mecanismo interno). Reveja as ligações das extremidades."),
+                    $"As liberações da barra {m.Id} deixam a própria barra solta (mecanismo interno). Reveja as ligações das extremidades.")
+                {
+                    Diagnostic = Core.Diagnostics.Diagnostic.Create(
+                        "BARRA_MECANISMO_INTERNO",
+                        $"As liberações da barra {m.Id} deixam a própria barra solta (mecanismo interno). Reveja as ligações das extremidades.",
+                        Core.Diagnostics.EntityRef.Member(m.Id)),
+                },
             });
         }
 

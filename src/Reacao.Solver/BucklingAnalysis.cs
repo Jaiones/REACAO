@@ -7,7 +7,20 @@ namespace Reacao.Solver;
 public sealed record BucklingMode(int Number, double Factor, IReadOnlyDictionary<int, NodeDisplacement> Shape);
 
 /// <summary>Resultado da análise de flambagem linear.</summary>
-public sealed record BucklingResult(string LoadCaseName, IReadOnlyList<BucklingMode> Modes, IReadOnlyList<string> Notes);
+public sealed record BucklingResult(string LoadCaseName, IReadOnlyList<BucklingMode> Modes, IReadOnlyList<string> Notes)
+{
+    private readonly IReadOnlyList<Diagnostic>? _diagnostics;
+
+    /// <summary>
+    /// Observações com código, argumentos e elementos; sem lista própria, cada texto de <see cref="Notes"/> vira um
+    /// diagnóstico de código <c>NOTA</c>.
+    /// </summary>
+    public IReadOnlyList<Diagnostic> Diagnostics
+    {
+        get => _diagnostics ?? Notes.Select(n => new Diagnostic("NOTA", n)).ToArray();
+        init => _diagnostics = value;
+    }
+}
 
 /// <summary>
 /// Flambagem linear (carga crítica de Euler da estrutura): acha os fatores λ para os quais (K + λ·Kg)·φ = 0, com Kg
@@ -51,17 +64,17 @@ public static class BucklingAnalysis
             },
             out var snapshot);
 
-        var notes = linear.Notes.ToList();
+        var notes = linear.Diagnostics.ToList();
         var result = new List<BucklingMode>();
         var n = snapshot.Independent.Length;
         if (snapshot.Extra is null || n == 0)
         {
-            notes.Add("Nenhuma barra ou casca tem esforço de membrana neste caso de carga: não há flambagem a calcular.");
-            return new BucklingResult(loadCase.Name, result, notes);
+            notes.Add(new Diagnostic("FLAMBAGEM_SEM_MEMBRANA", "Nenhuma barra ou casca tem esforço de membrana neste caso de carga: não há flambagem a calcular."));
+            return Result(loadCase.Name, result, notes);
         }
 
         var chol = Cholesky.TryFactor(snapshot.Stiffness, out _)
-            ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.");
+            ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.").With("RIGIDEZ_NAO_POSITIVA");
         (double[] Values, double[][] Vectors)? subspace = n >= GeneralizedEigen.SubspaceFrom
             ? GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, modes)
             : null;
@@ -104,15 +117,18 @@ public static class BucklingAnalysis
 
         if (result.Count == 0)
         {
-            notes.Add("Nenhum fator de flambagem positivo: o carregamento não comprime a estrutura de modo a flambá-la.");
+            notes.Add(new Diagnostic("FLAMBAGEM_SEM_FATOR_POSITIVO", "Nenhum fator de flambagem positivo: o carregamento não comprime a estrutura de modo a flambá-la."));
         }
         else if (snapshot.FollowerAsymmetry > 0.02)
         {
             result = Nonsymmetric(snapshot, result, vectors, values, notes);
         }
 
-        return new BucklingResult(loadCase.Name, result, notes);
+        return Result(loadCase.Name, result, notes);
     }
+
+    private static BucklingResult Result(string name, IReadOnlyList<BucklingMode> modes, IReadOnlyList<Diagnostic> notes) =>
+        new(name, modes, notes.Select(d => d.Message).ToArray()) { Diagnostics = notes };
 
     /// <summary>Maior número de incógnitas para a correção não simétrica (matriz cheia).</summary>
     internal const int NonsymmetricLimit = 2500;
@@ -126,7 +142,7 @@ public static class BucklingAnalysis
     /// estática; o fator simetrizado fica, com o aviso.
     /// </summary>
     private static List<BucklingMode> Nonsymmetric(
-        LinearStaticAnalysis.Snapshot snapshot, List<BucklingMode> modes, double[][] vectors, double[] values, List<string> notes)
+        LinearStaticAnalysis.Snapshot snapshot, List<BucklingMode> modes, double[][] vectors, double[] values, List<Diagnostic> notes)
     {
         var n = snapshot.Independent.Length;
         if (snapshot.FollowerSkew is null)
@@ -158,14 +174,24 @@ public static class BucklingAnalysis
         {
             if (converged && lambda > 0)
             {
-                notes.Add($"Modo {mode.Number}: a rigidez de carga da pressão seguidora não é simétrica (parte antissimétrica de " +
-                    $"{snapshot.FollowerAsymmetry:P0}); o fator foi recalculado com a matriz completa: {mode.Factor:G5} (simetrizado) → {lambda:G5}.");
+                notes.Add(Diagnostic.Create(
+                    "FLAMBAGEM_FATOR_NAO_SIMETRICO",
+                    $"Modo {mode.Number}: a rigidez de carga da pressão seguidora não é simétrica (parte antissimétrica de " +
+                    $"{snapshot.FollowerAsymmetry:P0}); o fator foi recalculado com a matriz completa: {mode.Factor:G5} (simetrizado) → {lambda:G5}.",
+                    ("modo", mode.Number),
+                    ("assimetria", snapshot.FollowerAsymmetry),
+                    ("simetrizado", mode.Factor),
+                    ("fator", lambda)));
                 return new BucklingMode(mode.Number, lambda, Normalized(snapshot, x));
             }
 
-            notes.Add($"Modo {mode.Number}: com a rigidez de carga completa (não simétrica) a iteração não acha autovalor real perto " +
+            notes.Add(Diagnostic.Create(
+                "FLAMBAGEM_FLUTTER",
+                $"Modo {mode.Number}: com a rigidez de carga completa (não simétrica) a iteração não acha autovalor real perto " +
                 $"de {mode.Factor:G5}: os autovalores próximos são complexos, a instabilidade é dinâmica (flutter) e não há carga " +
-                "crítica estática; o fator simetrizado é só indicativo. Confira com a análise de grandes deslocamentos ou dinâmica.");
+                "crítica estática; o fator simetrizado é só indicativo. Confira com a análise de grandes deslocamentos ou dinâmica.",
+                ("modo", mode.Number),
+                ("simetrizado", mode.Factor)));
             return mode;
         }
 

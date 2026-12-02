@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 
 namespace Reacao.Core.IO;
@@ -446,7 +447,7 @@ public static class ModelFile
         }
 
         throw new InvalidOperationException(
-            $"A combinação \"{combination}\" usa o caso \"{loadCase.Name}\", que não está na lista de casos do modelo.");
+            $"A combinação \"{combination}\" usa o caso \"{loadCase.Name}\", que não está na lista de casos do modelo.").With("COMBINACAO_CASO_AUSENTE", ("combinacao", combination), ("caso", loadCase.Name));
     }
 
     private sealed class LoadCaseDto

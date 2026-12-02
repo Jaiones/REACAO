@@ -89,7 +89,7 @@ internal static class GeneralizedEigen
         if (size > DenseFallbackLimit)
         {
             throw new InvalidOperationException(
-                $"A iteração de subespaços da {analysis} não convergiu (autovalores e resíduos dos pares próprios) e o modelo tem {size} incógnitas, acima do limite da solução completa ({DenseFallbackLimit}). Peça menos modos ou reveja o modelo.");
+                $"A iteração de subespaços da {analysis} não convergiu (autovalores e resíduos dos pares próprios) e o modelo tem {size} incógnitas, acima do limite da solução completa ({DenseFallbackLimit}). Peça menos modos ou reveja o modelo.").With("SUBESPACOS_NAO_CONVERGIU", ("analise", analysis), ("incognitas", size), ("limite", DenseFallbackLimit));
         }
     }
 

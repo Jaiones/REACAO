@@ -21,7 +21,7 @@ public sealed class AnalysisResult : IResultState
         IReadOnlyDictionary<int, Resultant> foundationReactions,
         StructuralModel model,
         EquilibriumCheck equilibrium,
-        IReadOnlyList<string> notes)
+        IReadOnlyList<Diagnostic> diagnostics)
     {
         LoadCaseName = loadCaseName;
         _displacements = displacements;
@@ -31,11 +31,12 @@ public sealed class AnalysisResult : IResultState
         _foundationReactions = foundationReactions;
         _model = model;
         Equilibrium = equilibrium;
-        Notes = notes;
+        Diagnostics = diagnostics;
+        Notes = diagnostics.Select(d => d.Message).ToArray();
     }
 
     /// <summary>Cópia do resultado com outra lista de observações.</summary>
-    internal AnalysisResult WithNotes(IReadOnlyList<string> notes, ActiveState? active = null) => new(
+    internal AnalysisResult WithNotes(IReadOnlyList<Diagnostic> notes, ActiveState? active = null) => new(
         LoadCaseName, _displacements, _reactions, _endForces, _loads, _foundationReactions, _model, Equilibrium, notes)
     {
         Active = active ?? Active,
@@ -576,8 +577,11 @@ public sealed class AnalysisResult : IResultState
     /// <summary>Conferência Σ cargas + Σ reações = 0 (forças e momentos em torno da origem).</summary>
     public EquilibriumCheck Equilibrium { get; }
 
-    /// <summary>Avisos do modelo e observações do cálculo.</summary>
+    /// <summary>Avisos do modelo e observações do cálculo (o texto de cada item de <see cref="Diagnostics"/>).</summary>
     public IReadOnlyList<string> Notes { get; }
+
+    /// <summary>Avisos do modelo e observações do cálculo, com código, argumentos e elementos.</summary>
+    public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
     public IEnumerable<NodeDisplacement> Displacements => _displacements.Values;
     public IEnumerable<SupportReaction> Reactions => _reactions.Values;

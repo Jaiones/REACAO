@@ -85,7 +85,7 @@ public static class HarmonicAnalysis
             if (n > 3000)
             {
                 throw new InvalidOperationException(
-                    "A fatoração da rigidez dinâmica achou pivô nulo e o modelo é grande demais para a confirmação com pivotamento: pode ser ressonância (frequência da excitação igual a uma natural, sem amortecimento) ou falha numérica. Afaste um pouco a frequência ou acrescente amortecimento.");
+                    "A fatoração da rigidez dinâmica achou pivô nulo e o modelo é grande demais para a confirmação com pivotamento: pode ser ressonância (frequência da excitação igual a uma natural, sem amortecimento) ou falha numérica. Afaste um pouco a frequência ou acrescente amortecimento.").With("HARMONICA_PIVO_NULO");
             }
 
             var block = new double[2 * n, 2 * n];
@@ -112,7 +112,7 @@ public static class HarmonicAnalysis
             {
                 throw new InvalidOperationException(damped
                     ? "A rigidez dinâmica é singular mesmo com amortecimento (amortecimento que não alcança o modo excitado): a resposta é ilimitada nessa frequência."
-                    : "A frequência da excitação coincide com uma frequência natural e não há amortecimento: a resposta é ilimitada (ressonância).");
+                    : "A frequência da excitação coincide com uma frequência natural e não há amortecimento: a resposta é ilimitada (ressonância).").With(damped ? "HARMONICA_SINGULAR_AMORTECIDA" : "HARMONICA_RESSONANCIA");
             }
 
             var rhs = new double[2 * n];

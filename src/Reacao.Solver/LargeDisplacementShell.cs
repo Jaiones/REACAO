@@ -625,7 +625,7 @@ internal sealed class LargeDisplacementShell
             var n = Math.Sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
             if (!(n > 1e-10 * size) || !double.IsFinite(n))
             {
-                throw new InvalidOperationException($"A casca {Shell.Id} ficou degenerada na geometria deformada (nós alinhados ou sobrepostos).");
+                throw new InvalidOperationException($"A casca {Shell.Id} ficou degenerada na geometria deformada (nós alinhados ou sobrepostos).").With("CASCA_DEGENERADA_DEFORMADA", EntityRef.Shell(Shell.Id));
             }
 
             a[0] /= n;
