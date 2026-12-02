@@ -10,8 +10,12 @@ namespace Reacao.App.Docking;
 /// Layout padrão dos painéis: Projeto à esquerda, vistas no centro, Propriedades à direita (identidade visual, ADR 0020).
 /// É a camada fina entre o App e a biblioteca Dock (ADR 0020, decisão 4).
 /// </summary>
-public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPaneViewModel properties, ViewDocumentViewModel view3d) : Factory
+public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPaneViewModel properties, ViewDocumentViewModel view3d,
+    MessagesPaneViewModel? messages = null) : Factory
 {
+    /// <summary>Painel de mensagens, embaixo das vistas.</summary>
+    public MessagesPaneViewModel? Messages { get; } = messages;
+
     public ProjectPaneViewModel Project { get; } = project;
 
     public PropertiesPaneViewModel Properties { get; } = properties;
@@ -46,11 +50,31 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
             ActiveDockable = View3D,
             VisibleDockables = CreateList<IDockable>(View3D),
         };
+        IDockable center = Views;
+        if (Messages is not null)
+        {
+            var bottom = new ToolDock
+            {
+                Id = "BottomDock",
+                Proportion = 0.18,
+                Alignment = Alignment.Bottom,
+                ActiveDockable = Messages,
+                VisibleDockables = CreateList<IDockable>(Messages),
+            };
+            Views.Proportion = 0.82;
+            center = new ProportionalDock
+            {
+                Id = "Center",
+                Orientation = Orientation.Vertical,
+                VisibleDockables = CreateList<IDockable>(Views, new ProportionalDockSplitter(), bottom),
+            };
+        }
+
         var main = new ProportionalDock
         {
             Id = "Main",
             Orientation = Orientation.Horizontal,
-            VisibleDockables = CreateList<IDockable>(left, new ProportionalDockSplitter(), Views, new ProportionalDockSplitter(), right),
+            VisibleDockables = CreateList<IDockable>(left, new ProportionalDockSplitter(), center, new ProportionalDockSplitter(), right),
         };
 
         var root = CreateRootDock();

@@ -34,6 +34,9 @@
     <DataTemplate DataType="panes:ViewDocumentViewModel">
       <views:ViewDocumentView />
     </DataTemplate>
+    <DataTemplate DataType="panes:MessagesPaneViewModel">
+      <views:MessagesPaneView />
+    </DataTemplate>
     <DataTemplate DataType="panes:TablesViewModel">
       <views:TablesView />
     </DataTemplate>

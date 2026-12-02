@@ -24,6 +24,15 @@ public class CommandRegistryTests
         public void Escape() => Calls.Add("esc");
         public void DeleteSelection() => Calls.Add("delete");
         public void NodeTool() => Calls.Add("node");
+        public void RunAnalysis() => Calls.Add("run");
+        public void VerifyModel() => Calls.Add("verify");
+        public bool CanRunAnalysis => true;
+        public bool HasResults => false;
+        public void ToggleDeformed() { }
+        public void ToggleReactions() { }
+        public void ToggleDiagrams() { }
+        public void ToggleProbe() { }
+        public void ShowExtremes() { }
         public void OpenTables(Reacao.App.ViewModels.Panes.TableTab tab) => Calls.Add("tables." + tab);
         public void StartTool(Reacao.App.ViewModels.ToolMode tool) => Calls.Add("tool." + tool);
         public bool HasSelection => false;

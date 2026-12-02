@@ -31,6 +31,11 @@
       <SolidColorBrush x:Key="R.GridMajor" Color="#26FFFFFF" />
       <SolidColorBrush x:Key="R.Support" Color="#2FD07A" />
       <SolidColorBrush x:Key="R.Load" Color="#FF8A4C" />
+      <SolidColorBrush x:Key="R.DiagramPos" Color="#553D8BFD" />
+      <SolidColorBrush x:Key="R.DiagramNeg" Color="#55E5383B" />
+      <SolidColorBrush x:Key="R.DiagramLine" Color="#8AB4FF" />
+      <SolidColorBrush x:Key="R.Deformed" Color="#F4B63F" />
+      <SolidColorBrush x:Key="R.Reaction" Color="#2FD07A" />
       <SolidColorBrush x:Key="R.Shell" Color="#553D8BFD" />
       <RadialGradientBrush x:Key="R.Canvas" GradientOrigin="50%,40%" Center="50%,40%" RadiusX="80%" RadiusY="80%">
         <GradientStop Offset="0" Color="#1D2128" />
@@ -108,6 +113,11 @@
       <SolidColorBrush x:Key="R.GridMajor" Color="#24000000" />
       <SolidColorBrush x:Key="R.Support" Color="#13834A" />
       <SolidColorBrush x:Key="R.Load" Color="#D9480F" />
+      <SolidColorBrush x:Key="R.DiagramPos" Color="#551E6FE8" />
+      <SolidColorBrush x:Key="R.DiagramNeg" Color="#55D62F32" />
+      <SolidColorBrush x:Key="R.DiagramLine" Color="#1E5FC4" />
+      <SolidColorBrush x:Key="R.Deformed" Color="#C77A00" />
+      <SolidColorBrush x:Key="R.Reaction" Color="#13834A" />
       <SolidColorBrush x:Key="R.Shell" Color="#441E6FE8" />
       <RadialGradientBrush x:Key="R.Canvas" GradientOrigin="50%,40%" Center="50%,40%" RadiusX="80%" RadiusY="80%">
         <GradientStop Offset="0" Color="#FFFFFF" />

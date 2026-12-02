@@ -96,6 +96,8 @@ public static class FrameBuilder
         if (options.ShowLoads)
             BuildLoads(scene, camera, width, height, InRange, arrows, loadLines, loadLabels);
 
+        var result = options.Results is { } overlay ? BuildResults(overlay, camera, width, height, InRange) : default;
+
         var (grid, step) = options.ShowGrid ? BuildGrid(scene, camera, width, height, options) : ([], 0);
 
         return new Frame
@@ -113,7 +115,93 @@ public static class FrameBuilder
             Arrows = arrows,
             LoadLines = loadLines,
             LoadLabels = loadLabels,
+            DeformedLines = result.Deformed ?? [],
+            DiagramFills = result.Fills ?? [],
+            DiagramLines = result.Lines ?? [],
+            ReactionArrows = result.Arrows ?? [],
+            ResultLabels = result.Labels ?? [],
         };
+    }
+
+    private record struct ResultPrims(List<Vec2[]>? Deformed, List<DiagramPrim>? Fills, List<Vec2[]>? Lines, List<ArrowPrim>? Arrows,
+        List<ResultLabelPrim>? Labels);
+
+    /// <summary>Projeta a deformada, os diagramas (quadriláteros entre o eixo e a curva) e as reações.</summary>
+    private static ResultPrims BuildResults(Results.ResultOverlay o, Camera camera, double width, double height, Func<Vec3, bool> inRange)
+    {
+        Vec2[]? Line(IReadOnlyList<Vec3> pts)
+        {
+            var list = new Vec2[pts.Count];
+            for (var i = 0; i < pts.Count; i++)
+            {
+                var p = camera.Project(pts[i], width, height);
+                if (!p.Visible)
+                    return null;
+                list[i] = p.Screen;
+            }
+
+            return list;
+        }
+
+        var deformed = o.Deformed.Where(d => inRange(d.Start) && inRange(d.End)).Select(d => Line(d.Points))
+            .Where(l => l is not null).Cast<Vec2[]>().ToList();
+        var fills = new List<DiagramPrim>();
+        var lines = new List<Vec2[]>();
+        var labels = new List<ResultLabelPrim>();
+        foreach (var d in o.Diagrams)
+        {
+            if (!inRange(d.Base[0]) || !inRange(d.Base[^1]))
+                continue;
+            var curves = d.Lower is null ? new[] { (d.Curve, d.Values) } : new[] { (d.Curve, d.Values), (d.Lower, d.LowerValues ?? d.Values) };
+            foreach (var (curve, values) in curves)
+            {
+                var b = Line(d.Base);
+                var c = Line(curve);
+                if (b is null || c is null)
+                    continue;
+                for (var i = 0; i + 1 < b.Length; i++)
+                {
+                    var positive = values.Count <= i + 1 || values[i] + values[i + 1] >= 0;
+                    fills.Add(new DiagramPrim([b[i], b[i + 1], c[i + 1], c[i]], positive, d.MemberId));
+                }
+
+                lines.Add(c);
+            }
+
+            foreach (var (at, value) in d.Labels)
+            {
+                var p = camera.Project(at, width, height);
+                if (p.Visible)
+                    labels.Add(new ResultLabelPrim(p.Screen, value, o.Unit));
+            }
+        }
+
+        var arrows = new List<ArrowPrim>();
+        var max = o.Reactions.Select(r => r.Force.Length).DefaultIfEmpty(0).Max();
+        foreach (var r in o.Reactions)
+        {
+            if (!inRange(r.At))
+                continue;
+            var head = camera.Project(r.At, width, height);
+            if (!head.Visible)
+                continue;
+            foreach (var (axis, value) in new[] { (Vec3.UnitX, r.Force.X), (Vec3.UnitY, r.Force.Y), (Vec3.UnitZ, r.Force.Z) })
+            {
+                if (Math.Abs(value) < Math.Max(max * 1e-3, 1e-9))
+                    continue;
+                // A reação age sobre a estrutura: a seta chega ao apoio no sentido da força.
+                var b = camera.Project(r.At - axis * Math.Sign(value), width, height);
+                var d = head.Screen - b.Screen;
+                if (d.Length < 0.2 * camera.Scale(height))
+                    continue;
+                var u = d * (1 / d.Length);
+                var tail = head.Screen - u * NodalArrowLength;
+                arrows.Add(new ArrowPrim(tail, head.Screen, r.NodeId, true));
+                labels.Add(new ResultLabelPrim(tail - u * 8, value, "kN"));
+            }
+        }
+
+        return new ResultPrims(deformed, fills, lines, arrows, labels);
     }
 
     /// <summary>Comprimento das setas na tela (pixels): nodais e distribuídas (para o maior valor).</summary>

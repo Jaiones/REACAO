@@ -288,4 +288,28 @@ public class HeadlessWindowTests
         Capture(w, "tabela-barras");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void Results_are_drawn_with_the_results_bar_and_messages()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.RunAnalysisNow();
+        vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.My);
+        vm.ResultsView.SelectedState = vm.ResultsView.States[3]; // ELU 01
+        Dispatch();
+        var texts = Texts(w).ToList();
+        Assert.Contains("Resultados: disponíveis", texts);
+        Assert.Contains("Fletor My", texts);
+        Capture(w, "resultados-fletor");
+
+        vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
+        vm.ResultsView.ShowReactions = true;
+        vm.ResultsView.SelectedState = vm.ResultsView.States[0];
+        vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Elevation);
+        vm.ActiveView!.SelectedPlane = vm.ActiveView.Planes[1];
+        Dispatch();
+        Capture(w, "resultados-deformada-elevacao");
+        w.Close();
+    }
 }

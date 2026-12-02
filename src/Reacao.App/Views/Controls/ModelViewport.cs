@@ -111,6 +111,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             }
         }
 
+        DrawResults(ctx, f);
         DrawNodes(ctx, f, hover, selection);
         DrawSupports(ctx, f);
         DrawLoads(ctx, f);
@@ -203,6 +204,58 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                         ctx.DrawLine(stroke, pts[i], pts[i + 1]);
                     break;
             }
+        }
+    }
+
+    /// <summary>Diagramas (azul positivo, vermelho negativo), deformada e reações, com os valores.</summary>
+    private void DrawResults(DrawingContext ctx, Frame f)
+    {
+        if (f.DiagramFills.Count == 0 && f.DeformedLines.Count == 0 && f.ReactionArrows.Count == 0)
+            return;
+        var pos = Res("R.DiagramPos", Color.FromArgb(90, 61, 139, 253));
+        var neg = Res("R.DiagramNeg", Color.FromArgb(90, 229, 56, 59));
+        var posBrush = new SolidColorBrush(pos);
+        var negBrush = new SolidColorBrush(neg);
+        foreach (var d in f.DiagramFills)
+            ctx.DrawGeometry(d.Positive ? posBrush : negBrush, null, Poly(d.Points.Select(P).ToArray()));
+        var outline = new Pen(Brush("R.DiagramLine", Colors.SteelBlue), 1.2) { LineJoin = PenLineJoin.Round };
+        foreach (var line in f.DiagramLines)
+            for (var i = 0; i + 1 < line.Length; i++)
+                ctx.DrawLine(outline, P(line[i]), P(line[i + 1]));
+
+        var deformed = new Pen(Brush("R.Deformed", Colors.Orange), 2) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        foreach (var line in f.DeformedLines)
+            for (var i = 0; i + 1 < line.Length; i++)
+                ctx.DrawLine(deformed, P(line[i]), P(line[i + 1]));
+
+        var reaction = Res("R.Reaction", Colors.SeaGreen);
+        var rBrush = new SolidColorBrush(reaction);
+        var rPen = new Pen(rBrush, 2) { LineCap = PenLineCap.Round };
+        foreach (var a in f.ReactionArrows)
+        {
+            var head = P(a.Head);
+            var tail = P(a.Tail);
+            ctx.DrawLine(rPen, tail, head);
+            var d = head - tail;
+            var len = Math.Sqrt(d.X * d.X + d.Y * d.Y);
+            if (len < 1)
+                continue;
+            var u = d / len;
+            var n = new Vector(-u.Y, u.X);
+            ctx.DrawGeometry(rBrush, null, Poly([head, head - u * 9 + n * 4, head - u * 9 - n * 4]));
+        }
+
+        var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+        var l = Localizer.Instance;
+        var text = Brush("R.Text", Colors.White);
+        var halo = Brush("R.Bg1", Colors.Black);
+        foreach (var label in f.ResultLabels)
+        {
+            var ft = new FormattedText(label.Value.ToString("0.##", l.Culture) + " " + label.Unit, l.Culture, FlowDirection.LeftToRight,
+                face, 10.5, text);
+            var at = P(label.P) - new Vector(ft.Width / 2, ft.Height / 2);
+            ctx.DrawRectangle(halo, null, new Rect(at.X - 3, at.Y - 1, ft.Width + 6, ft.Height + 2), 3, 3);
+            ctx.DrawText(ft, at);
         }
     }
 

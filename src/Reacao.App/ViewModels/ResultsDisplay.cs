@@ -1,0 +1,206 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Reacao.App.Localization;
+using Reacao.Editor.Document;
+using Reacao.Editor.Results;
+using Reacao.Editor.Scene;
+using Reacao.Solver;
+
+namespace Reacao.App.ViewModels;
+
+/// <summary>
+/// Resultados na tela (roteiro v0.2, item 7), comuns a todas as vistas: o estado escolhido (caso, combinação ou
+/// envoltória), o que mostrar (deformada, reações, diagrama) e o desenho já montado no mundo (<see cref="Overlay"/>),
+/// que as vistas só projetam. Também responde à sonda e aos extremos. Estado só de tela, fora do modelo.
+/// </summary>
+public sealed partial class ResultsDisplay : ObservableObject
+{
+    private readonly Localizer _l;
+    private bool _building;
+
+    public ResultsDisplay(Localizer l)
+    {
+        _l = l;
+        RefreshChoices();
+        _l.LanguageChanged += (_, _) =>
+        {
+            RefreshChoices();
+            RefreshStates();
+        };
+    }
+
+    public ResultSet Set { get; private set; } = ResultSet.Empty;
+
+    /// <summary>Cena do documento calculado (sem cargas), para amostrar os resultados.</summary>
+    public SceneModel Scene { get; private set; } = SceneModel.Empty;
+
+    public ObservableCollection<Choice<int>> States { get; } = [];
+
+    public ObservableCollection<Choice<DiagramQuantity>> Quantities { get; } = [];
+
+    [ObservableProperty]
+    private Choice<int>? _selectedState;
+
+    [ObservableProperty]
+    private Choice<DiagramQuantity>? _quantity;
+
+    [ObservableProperty]
+    private bool _showDeformed = true;
+
+    [ObservableProperty]
+    private bool _showReactions;
+
+    /// <summary>Ampliação da deformada em relação à escala automática.</summary>
+    [ObservableProperty]
+    private double _amplify = 1;
+
+    /// <summary>Mostra os resultados nas vistas (há resultados e eles valem para o modelo atual).</summary>
+    [ObservableProperty]
+    private bool _isActive;
+
+    /// <summary>Esforços no ponto da barra sob o cursor, na barra de status.</summary>
+    [ObservableProperty]
+    private bool _probe = true;
+
+    [ObservableProperty]
+    private ResultOverlay? _overlay;
+
+    /// <summary>Fator de ampliação da deformada em uso (automático × <see cref="Amplify"/>).</summary>
+    [ObservableProperty]
+    private double _deformedScale;
+
+    public ResultState? Current => SelectedState is { } c && c.Value >= 0 && c.Value < Set.States.Count ? Set.States[c.Value] : null;
+
+    partial void OnSelectedStateChanged(Choice<int>? value) => Rebuild();
+
+    partial void OnQuantityChanged(Choice<DiagramQuantity>? value) => Rebuild();
+
+    partial void OnShowDeformedChanged(bool value) => Rebuild();
+
+    partial void OnShowReactionsChanged(bool value) => Rebuild();
+
+    partial void OnAmplifyChanged(double value) => Rebuild();
+
+    partial void OnIsActiveChanged(bool value) => Rebuild();
+
+    /// <summary>Troca os resultados (cálculo novo) e liga a exibição se houver estados.</summary>
+    public void SetResults(ResultSet set, ModelDocument document)
+    {
+        Set = set;
+        Scene = SceneModel.Build(document);
+        _building = true;
+        RefreshStates();
+        _building = false;
+        IsActive = set.HasResults;
+        Rebuild();
+    }
+
+    /// <summary>Esconde os resultados (o modelo mudou depois do cálculo); continuam guardados.</summary>
+    public void Hide() => IsActive = false;
+
+    public void SetQuantity(DiagramQuantity q) => Quantity = Quantities.First(x => x.Value == q);
+
+    private void RefreshStates()
+    {
+        var keep = SelectedState?.Value;
+        States.Clear();
+        for (var i = 0; i < Set.States.Count; i++)
+        {
+            var s = Set.States[i];
+            var label = s.Kind switch
+            {
+                ResultKind.Case => _l.Format("results.state.case", s.Name),
+                ResultKind.Combination => _l.Format("results.state.combination", s.Name),
+                _ => _l["results.state.envelope"],
+            };
+            States.Add(new Choice<int>(label, i));
+        }
+
+        SelectedState = States.FirstOrDefault(c => c.Value == keep) ?? States.FirstOrDefault();
+    }
+
+    private void RefreshChoices()
+    {
+        var keep = Quantity?.Value ?? DiagramQuantity.None;
+        Quantities.Clear();
+        foreach (var q in Enum.GetValues<DiagramQuantity>())
+            Quantities.Add(new Choice<DiagramQuantity>(_l["results.quantity." + q], q));
+        _building = true;
+        Quantity = Quantities.First(c => c.Value == keep);
+        _building = false;
+    }
+
+    /// <summary>Remonta o desenho no mundo para o estado e as opções atuais.</summary>
+    public void Rebuild()
+    {
+        if (_building)
+            return;
+        if (!IsActive || Current is not { } state)
+        {
+            Overlay = null;
+            return;
+        }
+
+        var deformed = ShowDeformed && !state.IsEnvelope;
+        DeformedScale = deformed ? ResultSampler.AutoDeformedScale(Scene, state) * Amplify : 0;
+        Overlay = ResultSampler.Build(Scene, state, DeformedScale, Quantity?.Value ?? DiagramQuantity.None, ShowReactions);
+    }
+
+    /// <summary>Texto da sonda numa barra, na posição x (m) a partir do início.</summary>
+    public string? ProbeMember(int memberId, double x)
+    {
+        if (!IsActive || !Probe || Current is not { } state || ResultSampler.ForcesAt(state, memberId, x) is not { } f)
+            return null;
+        var c = _l.Culture;
+        string F(double v) => v.ToString("0.##", c);
+        var head = _l.Format("results.probe.member", memberId, x.ToString("0.00", c));
+        if (state.IsEnvelope)
+        {
+            var q = Quantity?.Value is { } v && v != DiagramQuantity.None ? v : DiagramQuantity.My;
+            return $"{head} · {q} {F(ResultSampler.Value(f.Min, q))} … {F(ResultSampler.Value(f.Max, q))} {ResultSampler.UnitOf(q)}";
+        }
+
+        var m = f.Max;
+        return $"{head} · N {F(m.N)} · Vy {F(m.Vy)} · Vz {F(m.Vz)} kN · T {F(m.T)} · My {F(m.My)} · Mz {F(m.Mz)} kN·m";
+    }
+
+    /// <summary>Texto da sonda num nó: deslocamentos (mm) e, se for apoio, a reação.</summary>
+    public string? ProbeNode(int nodeId)
+    {
+        if (!IsActive || !Probe || Current is not { State: { } s } state)
+            return null;
+        var c = _l.Culture;
+        try
+        {
+            var d = s.Displacement(nodeId);
+            var text = _l.Format("results.probe.node", nodeId, (d.Ux * 1000).ToString("0.###", c), (d.Uy * 1000).ToString("0.###", c),
+                (d.Uz * 1000).ToString("0.###", c));
+            if (Scene.Supports.Any(x => x.NodeId == nodeId))
+            {
+                var r = s.Reaction(nodeId);
+                text += " · " + _l.Format("results.probe.reaction", r.Fx.ToString("0.##", c), r.Fy.ToString("0.##", c), r.Fz.ToString("0.##", c));
+            }
+
+            return text;
+        }
+        catch (KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Máximo e mínimo do esforço escolhido (ou do fletor My) no estado atual, já em texto, com as barras.</summary>
+    public (string Text, int MaxMember, int MinMember)? Extremes()
+    {
+        if (Current is not { } state)
+            return null;
+        var q = Quantity?.Value is { } v && v != DiagramQuantity.None ? v : DiagramQuantity.My;
+        if (ResultSampler.Extremes(Scene, state, q) is not { } e)
+            return null;
+        var c = _l.Culture;
+        var unit = ResultSampler.UnitOf(q);
+        var text = _l.Format("results.extremes", q, e.Max.Value.ToString("0.##", c), unit, e.Max.MemberId, e.Max.X.ToString("0.00", c),
+            e.Min.Value.ToString("0.##", c), e.Min.MemberId, e.Min.X.ToString("0.00", c));
+        return (text, e.Max.MemberId, e.Min.MemberId);
+    }
+}

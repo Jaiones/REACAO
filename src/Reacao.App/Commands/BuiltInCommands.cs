@@ -45,6 +45,16 @@ public interface IShellActions
     void DeleteSelection();
     void NodeTool();
 
+    void RunAnalysis();
+    void VerifyModel();
+    bool CanRunAnalysis { get; }
+    bool HasResults { get; }
+    void ToggleDeformed();
+    void ToggleReactions();
+    void ToggleDiagrams();
+    void ToggleProbe();
+    void ShowExtremes();
+
     /// <summary>Abre as tabelas do modelo na aba pedida.</summary>
     void OpenTables(ViewModels.Panes.TableTab tab);
 
@@ -126,22 +136,23 @@ public static class BuiltInCommands
         Plan(r, "loads.windTunnel", RibbonTab.Loads, "generate", "tunnel", "0.9");
 
         // Análise
-        Dev(r, "analysis.verify", RibbonTab.Analysis, "check", "verify");
-        Dev(r, "analysis.run", RibbonTab.Analysis, "run", "run", gesture: "F5", quick: true);
+        Ready(r, "analysis.verify", RibbonTab.Analysis, "check", "verify", shell.VerifyModel);
+        Ready(r, "analysis.run", RibbonTab.Analysis, "run", "run", shell.RunAnalysis, gesture: "F5", quick: true,
+            canExecute: () => shell.CanRunAnalysis);
         Dev(r, "analysis.modal", RibbonTab.Analysis, "run", "modal");
         Dev(r, "analysis.buckling", RibbonTab.Analysis, "run", "buckling");
         Dev(r, "analysis.pdelta", RibbonTab.Analysis, "run", "pdelta");
         Plan(r, "analysis.gammaZ", RibbonTab.Analysis, "stability", "gammaZ", "0.4");
 
         // Resultados
-        Dev(r, "results.deformed", RibbonTab.Results, "resultType", "deformed");
-        Dev(r, "results.reactions", RibbonTab.Results, "resultType", "reactions");
-        Dev(r, "results.diagrams", RibbonTab.Results, "resultType", "diagrams");
+        Ready(r, "results.deformed", RibbonTab.Results, "resultType", "deformed", shell.ToggleDeformed, canExecute: () => shell.HasResults);
+        Ready(r, "results.reactions", RibbonTab.Results, "resultType", "reactions", shell.ToggleReactions, canExecute: () => shell.HasResults);
+        Ready(r, "results.diagrams", RibbonTab.Results, "resultType", "diagrams", shell.ToggleDiagrams, canExecute: () => shell.HasResults);
         Dev(r, "results.maps", RibbonTab.Results, "resultType", "maps");
-        Dev(r, "results.probe", RibbonTab.Results, "tools", "probe");
+        Ready(r, "results.probe", RibbonTab.Results, "tools", "probe", shell.ToggleProbe, canExecute: () => shell.HasResults);
         Dev(r, "results.tables", RibbonTab.Results, "tools", "table");
         Dev(r, "results.export", RibbonTab.Results, "tools", "export");
-        Dev(r, "results.extremes", RibbonTab.Results, "tools", "extremes");
+        Ready(r, "results.extremes", RibbonTab.Results, "tools", "extremes", shell.ShowExtremes, canExecute: () => shell.HasResults);
         Plan(r, "design.steel", RibbonTab.Results, "design", "verify", "0.4");
         Plan(r, "design.coldFormed", RibbonTab.Results, "design", "coldFormed", "0.6");
         Plan(r, "design.connections", RibbonTab.Results, "design", "connection", "0.8");
