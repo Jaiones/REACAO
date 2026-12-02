@@ -2,7 +2,7 @@
 
 Guia de uso para quem consome a camada de normas (a interface, principalmente). Decisões nas ADRs 0040 a 0045.
 
-> **Situação dos dados.** NBR 8681:2025 (Tabelas 1 a 6) e NBR 6120:2019 (Tabelas 1 e 10) estão conferidas contra o texto das normas. O que ficou de fora de cada uma está no campo `fonte` do arquivo de dados e na ADR 0041.
+> **Situação dos dados.** NBR 8681:2025 (Tabelas 1 a 6) e NBR 6120:2019 (Tabelas 1 a 10) estão conferidas contra o texto das normas. O que ficou de fora de cada uma está no campo `fonte` do arquivo de dados e na ADR 0041.
 
 ## Fluxo
 
@@ -41,7 +41,7 @@ var memorial = MemorialBuilder.Build(model);
 | Coeficientes que o especialista pode trocar | `IActionRules.OverridableCoefficients` (chave, valor e origem) |
 | Coeficientes de cada caso | `IActionRules.Describe` |
 | Conferir os critérios sem gerar | `IActionRules.Check` |
-| Cargas de uso e pesos específicos | `Nbr6120.Edition2019.SearchUseLoads`, `SearchMaterialWeights` |
+| Cargas de uso, pesos específicos e componentes construtivos (alvenarias, telhados, forros…) | `Nbr6120.Edition2019.SearchUseLoads`, `SearchMaterialWeights`, `SearchComponents` |
 | Abrir arquivo antigo e mostrar o que mudou | `ModelFile.Load(path, out migration)` |
 | Importar cargas de planilha | `LoadTableCsv.Import` |
 

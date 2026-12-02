@@ -26,8 +26,28 @@ public sealed record UseLoad(
 public sealed record MaterialWeight(string Id, string Group, string Material, double Weight, double? Minimum, double? Maximum, NormReference Source);
 
 /// <summary>
-/// ABNT NBR 6120 — Ações para o cálculo de estruturas de edificações: cargas de uso e pesos específicos como dados
-/// consultáveis (ADR 0041). Valores em kN e m, cada um com a tabela de origem. A consulta não lança cargas no
+/// Peso de um componente construtivo (alvenaria, divisória, revestimento, telha, telhado, enchimento, forro, tubo),
+/// da ABNT NBR 6120. A unidade varia com a tabela: por área, por volume ou por comprimento.
+/// </summary>
+/// <param name="Id">Identificador estável do registro.</param>
+/// <param name="Group">Família do componente (alvenaria estrutural, telhas, forros…).</param>
+/// <param name="Component">Componente.</param>
+/// <param name="Variant">Variação dentro do componente (espessura, revestimento, schedule); nulo quando há uma só.</param>
+/// <param name="Weight">Peso, na unidade de <paramref name="Unit"/>.</param>
+/// <param name="Unit">Unidade do peso: <c>kN/m²</c>, <c>kN/m³</c> ou <c>kN/m</c>.</param>
+/// <param name="Thickness">Espessura nominal do elemento, em cm, quando a tabela a indica como número.</param>
+/// <param name="CoatingPerFace">Espessura de revestimento por face, em cm (alvenarias); nulo nas demais tabelas.</param>
+/// <param name="Minimum">Limite inferior da faixa da tabela, quando há.</param>
+/// <param name="Maximum">Limite superior da faixa da tabela, quando há.</param>
+/// <param name="Note">Condição de aplicação resumida (redação própria); nulo quando não há.</param>
+/// <param name="Source">Tabela de origem.</param>
+public sealed record ComponentWeight(
+    string Id, string Group, string Component, string? Variant, double Weight, string Unit, double? Thickness, double? CoatingPerFace,
+    double? Minimum, double? Maximum, string? Note, NormReference Source);
+
+/// <summary>
+/// ABNT NBR 6120 — Ações para o cálculo de estruturas de edificações: cargas de uso, pesos específicos e pesos de
+/// componentes construtivos como dados consultáveis (ADR 0041). Valores em kN e m, cada um com a tabela de origem. A consulta não lança cargas no
 /// modelo: a interface mostra a lista, o usuário escolhe e o valor vai para a carga que ele cria.
 /// </summary>
 public sealed class Nbr6120
@@ -46,6 +66,10 @@ public sealed class Nbr6120
         UseLoads = data.CargasDeUso.Select(r => new UseLoad(r.Id, r.Grupo, r.Local, r.Q, r.QConcentrada, r.Observacao, r.ReducaoPermitida, Ref(r.Item, r.Tabela))).ToList();
         MaterialWeights = data.PesosEspecificos
             .Select(r => new MaterialWeight(r.Id, r.Grupo, r.Material, r.Peso, r.Min, r.Max, Ref(r.Item, r.Tabela))).ToList();
+        Components = data.Componentes
+            .Select(r => new ComponentWeight(
+                r.Id, r.Grupo, r.Componente, r.Variante, r.Peso, r.Unidade, r.Espessura, r.Revestimento, r.Min, r.Max, r.Observacao, Ref(r.Item, r.Tabela)))
+            .ToList();
     }
 
     /// <summary>Edição de 2019 da norma.</summary>
@@ -71,6 +95,16 @@ public sealed class Nbr6120
 
     /// <summary>Pesos específicos cadastrados.</summary>
     public IReadOnlyList<MaterialWeight> MaterialWeights { get; }
+
+    /// <summary>Pesos de componentes construtivos cadastrados (Tabelas 2 a 9).</summary>
+    public IReadOnlyList<ComponentWeight> Components { get; }
+
+    /// <summary>Componente construtivo pelo identificador, ou nulo.</summary>
+    public ComponentWeight? FindComponent(string id) => Components.FirstOrDefault(c => c.Id == id);
+
+    /// <summary>Componentes cujo grupo, nome ou variação contém todas as palavras do texto.</summary>
+    public IReadOnlyList<ComponentWeight> SearchComponents(string text) =>
+        Components.Where(c => Matches(text, c.Group, c.Component, c.Variant ?? string.Empty)).ToList();
 
     /// <summary>Carga de uso pelo identificador, ou nulo.</summary>
     public UseLoad? FindUseLoad(string id) => UseLoads.FirstOrDefault(u => u.Id == id);
@@ -115,6 +149,24 @@ public sealed class Nbr6120
         public string Fonte { get; set; } = string.Empty;
         public List<UseRow> CargasDeUso { get; set; } = new();
         public List<WeightRow> PesosEspecificos { get; set; } = new();
+        public List<ComponentRow> Componentes { get; set; } = new();
+    }
+
+    internal sealed class ComponentRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Grupo { get; set; } = string.Empty;
+        public string Componente { get; set; } = string.Empty;
+        public string? Variante { get; set; }
+        public double Peso { get; set; }
+        public string Unidade { get; set; } = string.Empty;
+        public double? Espessura { get; set; }
+        public double? Revestimento { get; set; }
+        public double? Min { get; set; }
+        public double? Max { get; set; }
+        public string? Observacao { get; set; }
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
     }
 
     internal sealed class UseRow
