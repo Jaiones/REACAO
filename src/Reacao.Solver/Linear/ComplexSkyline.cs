@@ -105,7 +105,7 @@ internal static class ComplexSkyline
                 {
                     if (s.Magnitude <= tolerance)
                     {
-                        throw new InvalidOperationException("Matriz singular.");
+                        throw new InvalidOperationException("Matriz singular.").With("MATRIZ_SINGULAR");
                     }
 
                     row[j - fi] = Complex.Sqrt(s);

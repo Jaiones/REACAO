@@ -1,0 +1,141 @@
+using System.Text.RegularExpressions;
+using Reacao.Core.Diagnostics;
+using Reacao.Core.Model;
+using Reacao.Core.Validation;
+using Xunit;
+using static Reacao.Solver.Tests.TestModels;
+
+namespace Reacao.Solver.Tests;
+
+/// <summary>
+/// Diagnósticos com código, argumentos e elementos (pedidos #14 e #15 da interface): o texto de sempre continua
+/// igual e cada mensagem traz, além dele, o código da tabela de docs/diagnosticos.md, os valores da frase e os
+/// elementos a apontar. Não há cálculo novo; os casos são os mínimos para provocar cada tipo de mensagem.
+/// </summary>
+public class DiagnosticTests
+{
+    [Fact]
+    public void Verificacao_do_modelo_traz_codigo_e_elemento()
+    {
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, 0, 0);
+        model.AddMember(Frame(7, a, b));
+        model.AddSupport(Support.Fixed(a));
+
+        var issue = Assert.Single(model.Validate(), i => i.Diagnostic.Code == "BARRA_COMPRIMENTO_NULO");
+        Assert.Equal("BARRA_COMPRIMENTO_NULO", issue.Code);
+        Assert.Equal("A barra 7 tem comprimento nulo.", issue.Message);
+        Assert.Equal(issue.Message, issue.Diagnostic.Message);
+        Assert.Equal(new[] { EntityRef.Member(7) }, issue.Diagnostic.Entities);
+
+        var coincident = Assert.Single(model.Validate(), i => i.Code == "NOS_COINCIDENTES");
+        Assert.Equal(new[] { EntityRef.Node(1), EntityRef.Node(2) }, coincident.Diagnostic.Entities);
+
+        var error = Assert.Throws<InvalidModelException>(() => LinearStaticAnalysis.Run(model, new LoadCase("vazio")));
+        Assert.Equal("MODELO_INVALIDO", error.GetDiagnostic().Code);
+        Assert.Contains(EntityRef.Member(7), error.Diagnostic.Entities);
+    }
+
+    [Fact]
+    public void Categoria_antiga_continua_e_o_codigo_detalha()
+    {
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, 3, 0);
+        model.AddMember(new Member(4, a, b, Section.Plane("sem área", 0, 1e-4), Steel));
+        model.AddSupport(Support.Fixed(a));
+
+        var issue = Assert.Single(model.Validate(), i => i.Code == "PROPRIEDADE_INVALIDA");
+        Assert.Equal("BARRA_AREA_OU_E", issue.Diagnostic.Code);
+        Assert.Equal(EntityRef.Member(4), Assert.Single(issue.Diagnostic.Entities));
+    }
+
+    [Fact]
+    public void Observacoes_da_analise_tem_o_mesmo_texto_e_o_codigo()
+    {
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, 4, 0);
+        var member = model.AddMember(Frame(3, a, b));
+        model.AddSupport(Support.Fixed(a));
+
+        // O aço de referência não tem coeficiente de dilatação: a temperatura não tem efeito e vira observação.
+        var result = LinearStaticAnalysis.Run(model, new LoadCase("T").Add(new MemberTemperatureLoad(member, 30)));
+        Assert.Equal(result.Notes, result.Diagnostics.Select(d => d.Message));
+        var note = Assert.Single(result.Diagnostics, d => d.Code == "TEMPERATURA_SEM_EFEITO_BARRA");
+        Assert.Equal(EntityRef.Member(3), Assert.Single(note.Entities));
+    }
+
+    [Fact]
+    public void Mecanismo_aponta_o_no_e_o_grau_de_liberdade()
+    {
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, 4, 0);
+        model.AddMember(Frame(1, a, b));
+        model.AddSupport(new Support(a, new[] { true, true, true, true, false, true }));
+
+        var error = Assert.Throws<MechanismException>(() => LinearStaticAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(b, Fz: -1))));
+        var diagnostic = error.GetDiagnostic();
+        Assert.Equal("MECANISMO", diagnostic.Code);
+        Assert.Equal(error.Message, diagnostic.Message);
+        Assert.Equal(EntityRef.Node(error.NodeId), Assert.Single(diagnostic.Entities));
+        Assert.Equal(error.DegreeOfFreedom, diagnostic["grau"]);
+    }
+
+    [Fact]
+    public void Erro_de_convergencia_traz_codigo_argumentos_e_no()
+    {
+        // Pilar em balanço com duas vezes a carga crítica de Euler: a 2ª ordem perde a rigidez.
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, 0, 4);
+        model.AddMember(Frame(1, a, b));
+        model.AddSupport(Support.Fixed(a));
+        var critical = Math.PI * Math.PI * Steel.ElasticModulus * PlaneSection.InertiaY / (4 * 16);
+
+        var error = Assert.Throws<InvalidOperationException>(() => { PDeltaAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(b, Fx: 1, Fz: -2 * critical))); });
+        var diagnostic = error.GetDiagnostic();
+        Assert.Equal("PDELTA_PERDA_DE_RIGIDEZ", diagnostic.Code);
+        Assert.Equal(error.Message, diagnostic.Message);
+        Assert.IsType<int>(diagnostic["iteracao"]);
+        Assert.Equal(EntityKind.Node, Assert.Single(diagnostic.Entities).Kind);
+    }
+
+    [Fact]
+    public void Excecao_sem_codigo_proprio_tem_codigo_generico()
+    {
+        Assert.Equal("ERRO_ARGUMENTO", new ArgumentException("x").GetDiagnostic().Code);
+        Assert.Equal("ERRO_NAO_SUPORTADO", new NotSupportedException("x").GetDiagnostic().Code);
+        Assert.Equal("ERRO_CALCULO", new InvalidOperationException("x").GetDiagnostic().Code);
+        Assert.Equal("x", new InvalidOperationException("x").GetDiagnostic().Message);
+    }
+
+    /// <summary>
+    /// Todo código usado no núcleo e no solver está na tabela de docs/diagnosticos.md, e todo código da tabela é
+    /// usado: a tabela é a fonte do dicionário da interface.
+    /// </summary>
+    [Fact]
+    public void Codigos_documentados()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Reacao.sln")))
+        {
+            root = root.Parent;
+        }
+
+        Assert.NotNull(root);
+        var literal = new Regex("\"([A-Z][A-Z0-9_]{3,})\"");
+        var used = new[] { "src/Reacao.Core", "src/Reacao.Solver" }
+            .SelectMany(d => Directory.EnumerateFiles(Path.Combine(root!.FullName, d), "*.cs", SearchOption.AllDirectories))
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => literal.Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value))
+            .ToHashSet();
+        var doc = File.ReadAllText(Path.Combine(root!.FullName, "docs", "diagnosticos.md"));
+        var documented = new Regex("`([A-Z][A-Z0-9_]{3,})`").Matches(doc).Select(m => m.Groups[1].Value).ToHashSet();
+
+        Assert.Empty(used.Except(documented).OrderBy(c => c));
+        Assert.Empty(documented.Except(used).OrderBy(c => c));
+    }
+}

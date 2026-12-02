@@ -125,7 +125,7 @@ public static class PDeltaAnalysis
                     + (changedState
                         ? "Pode ser flambagem (a compressão passa da carga crítica) ou um mecanismo criado por barras de um só sentido que saíram ou por base que descolou; confira a análise de flambagem e o estado dessas partes."
                         : "Na 1ª ordem a estrutura era estável: a compressão passa da carga crítica de flambagem."),
-                    mechanism);
+                    mechanism).With(changedState ? "PDELTA_PERDA_DE_RIGIDEZ_ESTADO" : "PDELTA_PERDA_DE_RIGIDEZ", EntityRef.Node(mechanism.NodeId), ("iteracao", iteration), ("grau", mechanism.DegreeOfFreedom));
             }
 
             var next = AxialForces(model, result);
@@ -152,11 +152,17 @@ public static class PDeltaAnalysis
             membrane = nextMembrane;
             if (sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon))
             {
-                var notes = result.Notes.ToList();
-                notes.Add($"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.");
+                var notes = result.Diagnostics.ToList();
+                notes.Add(Diagnostic.Create(
+                    "PDELTA_NAO_SOMAVEL",
+                    $"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.",
+                    ("iteracoes", iteration)));
                 if (inactive.Count > 0)
                 {
-                    notes.Add($"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.");
+                    notes.Add(Diagnostic.Create(
+                        "BARRAS_DESLIGADAS",
+                        $"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.",
+                        Diagnostic.List(EntityKind.Member, "barras", inactive.OrderBy(i => i))));
                 }
 
                 axialForces = axial;
@@ -165,7 +171,7 @@ public static class PDeltaAnalysis
             }
         }
 
-        throw new InvalidOperationException("A análise P-Delta não convergiu.");
+        throw new InvalidOperationException("A análise P-Delta não convergiu.").With("PDELTA_NAO_CONVERGIU");
     }
 
     /// <summary>Tensões no centro de cada sólido, para a rigidez geométrica; nulo quando o modelo não tem sólidos.</summary>

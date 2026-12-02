@@ -28,7 +28,7 @@ internal static class DenseLu
 
             if (Math.Abs(a[pivot, k]) <= 1e-14 * scale)
             {
-                throw new InvalidOperationException("Sistema singular.");
+                throw new InvalidOperationException("Sistema singular.").With("MATRIZ_SINGULAR");
             }
 
             if (pivot != k)

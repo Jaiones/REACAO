@@ -200,7 +200,7 @@ public static class LateralBucklingAnalysis
 
         if (maxMoment == 0 && maxAxial == 0)
         {
-            throw new InvalidOperationException("A viga não tem momento fletor My nem esforço normal neste caso de carga.");
+            throw new InvalidOperationException("A viga não tem momento fletor My nem esforço normal neste caso de carga.").With("FLT_SEM_ESFORCO");
         }
 
         // Carga fora do centro de cisalhamento: força transversal de cada estação (salto do cortante) vezes a altura.
@@ -245,11 +245,11 @@ public static class LateralBucklingAnalysis
 
         var chol = Cholesky.TryFactor(k, out _)
             ?? throw new InvalidOperationException(
-                "A viga não está contida: faltam contenções ao deslocamento lateral ou à torção (corpo rígido no plano lateral).");
+                "A viga não está contida: faltam contenções ao deslocamento lateral ou à torção (corpo rígido no plano lateral).").With("FLT_VIGA_NAO_CONTIDA");
         var (values, vectors) = GeneralizedEigen.Solve(chol, b);
         if (values[0] <= 0)
         {
-            throw new InvalidOperationException("Este carregamento não provoca flambagem lateral.");
+            throw new InvalidOperationException("Este carregamento não provoca flambagem lateral.").With("FLT_SEM_FLAMBAGEM");
         }
 
         var factor = 1 / values[0];

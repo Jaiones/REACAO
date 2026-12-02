@@ -57,6 +57,18 @@ public sealed record VibrationMode(
 /// <summary>Resultado da análise modal.</summary>
 public sealed record ModalResult(IReadOnlyList<VibrationMode> Modes, double TotalMass, IReadOnlyList<string> Notes)
 {
+    private readonly IReadOnlyList<Diagnostic>? _diagnostics;
+
+    /// <summary>
+    /// Observações com código, argumentos e elementos; sem lista própria, cada texto de <see cref="Notes"/> vira um
+    /// diagnóstico de código <c>NOTA</c>.
+    /// </summary>
+    public IReadOnlyList<Diagnostic> Diagnostics
+    {
+        get => _diagnostics ?? Notes.Select(n => new Diagnostic("NOTA", n)).ToArray();
+        init => _diagnostics = value;
+    }
+
     /// <summary>Massa de translação em cada direção global (X, Y, Z) nos graus de liberdade livres.</summary>
     public IReadOnlyList<double> DirectionalMass { get; init; } = new double[3];
 
@@ -84,12 +96,15 @@ public static class ModalAnalysis
         }
 
         options ??= new ModalOptions();
-        var notes = new List<string>();
+        var notes = new List<Diagnostic>();
         StiffnessState? state = null;
         if (options.StiffnessCase is not null)
         {
             state = StiffnessState.From(model, options.StiffnessCase);
-            notes.Add($"Rigidez com o esforço normal do caso \"{options.StiffnessCase.Name}\", os esforços de membrana das cascas e as tensões dos sólidos (P-Delta); barras frouxas e trechos descolados da base ficam como nesse caso.");
+            notes.Add(Diagnostic.Create(
+                "MODAL_RIGIDEZ_DO_CASO",
+                $"Rigidez com o esforço normal do caso \"{options.StiffnessCase.Name}\", os esforços de membrana das cascas e as tensões dos sólidos (P-Delta); barras frouxas e trechos descolados da base ficam como nesse caso.",
+                ("caso", options.StiffnessCase.Name)));
         }
 
         LinearStaticAnalysis.RunOnce(model, new LoadCase("modal"), StiffnessState.Options(state, options), out var snapshot);
@@ -97,11 +112,11 @@ public static class ModalAnalysis
         if (snapshot.TotalMass <= 0)
         {
             throw new InvalidOperationException(
-                "O modelo não tem massa: informe a massa específica dos materiais ou massas nos nós.");
+                "O modelo não tem massa: informe a massa específica dos materiais ou massas nos nós.").With("MODAL_SEM_MASSA");
         }
 
         var chol = Cholesky.TryFactor(snapshot.Stiffness, out _)
-            ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.");
+            ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.").With("RIGIDEZ_NAO_POSITIVA");
         var sparseMass = snapshot.Extra!;
         (double[] Values, double[][] Vectors)? subspace = snapshot.Independent.Length >= GeneralizedEigen.SubspaceFrom
             ? GeneralizedEigen.SolveLargest(chol, sparseMass, 1.0, modes)
@@ -156,11 +171,12 @@ public static class ModalAnalysis
 
         if (result.Count < modes)
         {
-            notes.Add($"O modelo só tem {result.Count} modo(s) com massa.");
+            notes.Add(Diagnostic.Create("MODAL_POUCOS_MODOS", $"O modelo só tem {result.Count} modo(s) com massa.", ("modos", result.Count)));
         }
 
-        return new ModalResult(result, snapshot.TotalMass, notes)
+        return new ModalResult(result, snapshot.TotalMass, notes.Select(d => d.Message).ToArray())
         {
+            Diagnostics = notes,
             DirectionalMass = directional,
             Model = model,
             Options = options,

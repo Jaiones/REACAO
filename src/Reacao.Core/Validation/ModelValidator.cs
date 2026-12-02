@@ -1,3 +1,4 @@
+using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 
 namespace Reacao.Core.Validation;
@@ -11,8 +12,21 @@ public enum IssueSeverity
     Warning,
 }
 
-/// <summary>Problema encontrado na verificação do modelo.</summary>
-public sealed record ModelIssue(IssueSeverity Severity, string Code, string Message);
+/// <summary>
+/// Problema encontrado na verificação do modelo. <see cref="Code"/> é a categoria (vários textos podem ter a mesma);
+/// <see cref="Diagnostic"/> traz o código de cada texto, os argumentos e os elementos envolvidos.
+/// </summary>
+public sealed record ModelIssue(IssueSeverity Severity, string Code, string Message)
+{
+    private readonly Diagnostic? _diagnostic;
+
+    /// <summary>Diagnóstico estruturado; sem um próprio, o código é <see cref="Code"/> e o texto, <see cref="Message"/>.</summary>
+    public Diagnostic Diagnostic
+    {
+        get => _diagnostic ?? new Diagnostic(Code, Message);
+        init => _diagnostic = value;
+    }
+}
 
 /// <summary>
 /// Verificação do modelo antes do cálculo (galho "Modelo → Verificação do modelo" do mapa mental).
@@ -25,6 +39,13 @@ public static class ModelValidator
 
     private static readonly string[] ForceNames = { "normal", "cortante em y", "cortante em z", "torção" };
 
+    /// <summary>Esforço no argumento "esforco" dos diagnósticos (ver docs/diagnosticos.md).</summary>
+    private static readonly string[] ForceCodes = { "N", "Vy", "Vz", "T" };
+
+    /// <summary>Problema com a categoria de sempre e o diagnóstico com código próprio, argumentos e elementos.</summary>
+    private static ModelIssue Issue(IssueSeverity severity, string category, string code, string message, params DiagnosticPart[] parts) =>
+        new(severity, category, message) { Diagnostic = Diagnostic.Create(code, message, parts) };
+
     public static IReadOnlyList<ModelIssue> Validate(StructuralModel model)
     {
         const double tol = GeometricTolerance;
@@ -33,41 +54,41 @@ public static class ModelValidator
 
         if (model.Members.Count == 0 && model.Shells.Count == 0 && model.Solids.Count == 0)
         {
-            issues.Add(new(IssueSeverity.Error, "MODELO_VAZIO", "O modelo não tem barras, cascas nem sólidos."));
+            issues.Add(Issue(IssueSeverity.Error, "MODELO_VAZIO", "MODELO_VAZIO", "O modelo não tem barras, cascas nem sólidos."));
         }
 
         foreach (var shell in model.Shells)
         {
             if (model.Space == ModelSpace.PlaneXZ)
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} está num modelo plano: cascas só entram no modelo espacial."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_EM_MODELO_PLANO", $"A casca {shell.Id} está num modelo plano: cascas só entram no modelo espacial.", EntityRef.Shell(shell.Id)));
             }
 
             // Com ortotropia completa a rigidez vem só de E1, E2, ν12, G12, G13 e G23: E e G isótropos não são exigidos.
             var isotropic = shell.Orthotropy is null;
             if (!(shell.Thickness > 0) || (isotropic && (!(shell.Material.ElasticModulus > 0) || !(shell.Material.ShearModulus > 0))))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de espessura{(isotropic ? ", E e G" : "")} positivos."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", isotropic ? "CASCA_ESPESSURA_E_G" : "CASCA_ESPESSURA", $"A casca {shell.Id} precisa de espessura{(isotropic ? ", E e G" : "")} positivos.", EntityRef.Shell(shell.Id)));
             }
             else if (isotropic && !IsotropicPoisson(shell.PoissonRatio))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (−1 < ν < 0,5; ν = E/2G − 1 = {shell.PoissonRatio:F3})."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_POISSON_INVALIDO", $"A casca {shell.Id} tem E e G incompatíveis com material isotrópico (−1 < ν < 0,5; ν = E/2G − 1 = {shell.PoissonRatio:F3}).", EntityRef.Shell(shell.Id), ("nu", shell.PoissonRatio)));
             }
 
             if (shell.Orthotropy is { } o && !(o.E1 > 0 && o.E2 > 0 && o.G12 > 0 && o.G13 > 0 && o.G23 > 0
                 && double.IsFinite(o.E1 + o.E2 + o.G12 + o.G13 + o.G23 + o.Nu12) && o.Nu12 * o.Nu12 * o.E2 / o.E1 < 1))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1)."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_ORTOTROPIA_INVALIDA", $"A casca {shell.Id} tem material ortotrópico inválido (módulos positivos, ν12²·E2/E1 < 1).", EntityRef.Shell(shell.Id)));
             }
 
             if (shell.Modifiers is { } sm && (sm.Membrane <= 0 || sm.Bending <= 0 || sm.Shear <= 0))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem fator de rigidez nulo ou negativo."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_FATOR_DE_RIGIDEZ", $"A casca {shell.Id} tem fator de rigidez nulo ou negativo.", EntityRef.Shell(shell.Id)));
             }
 
             if (shell.BendingThickness is <= 0)
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} tem espessura de flexão nula ou negativa."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_ESPESSURA_DE_FLEXAO", $"A casca {shell.Id} tem espessura de flexão nula ou negativa.", EntityRef.Shell(shell.Id)));
             }
 
             if (shell.MaterialDirection is { } direction && shell.Orthotropy is not null)
@@ -76,20 +97,20 @@ public static class ModelValidator
                 var inPlane = direction - ez * Vector3.Dot(direction, ez);
                 if (inPlane.Length <= 1e-9 * Math.Max(1.0, direction.Length))
                 {
-                    issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A direção do material da casca {shell.Id} é nula ou normal ao elemento."));
+                    issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_DIRECAO_DO_MATERIAL", $"A direção do material da casca {shell.Id} é nula ou normal ao elemento.", EntityRef.Shell(shell.Id)));
                 }
             }
 
             if (shell.Nodes.Select(n => n.Id).Distinct().Count() < shell.Nodes.Count || !(shell.Area > 0))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA", $"A casca {shell.Id} precisa de nós diferentes e área positiva."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_DEGENERADA", $"A casca {shell.Id} precisa de nós diferentes e área positiva.", EntityRef.Shell(shell.Id)));
                 continue;
             }
 
             if (shell.MinimumJacobianRatio() is var shellJacobian && !(shellJacobian > JacobianTolerance))
             {
-                issues.Add(new(IssueSeverity.Error, "CASCA_INVALIDA",
-                    $"A casca {shell.Id} tem canto reentrante, degenerado ou invertido (jacobiano mínimo {shellJacobian:G3} do médio): o mapeamento bilinear perde a positividade. Corrija a ordem dos nós ou divida o elemento."));
+                issues.Add(Issue(IssueSeverity.Error, "CASCA_INVALIDA", "CASCA_JACOBIANO",
+                    $"A casca {shell.Id} tem canto reentrante, degenerado ou invertido (jacobiano mínimo {shellJacobian:G3} do médio): o mapeamento bilinear perde a positividade. Corrija a ordem dos nós ou divida o elemento.", EntityRef.Shell(shell.Id), ("jacobiano", shellJacobian)));
             }
 
             // Empenamento: distância dos nós ao plano médio, em relação ao tamanho do elemento.
@@ -97,41 +118,41 @@ public static class ModelValidator
             var warp = shell.Nodes.Max(n => Math.Abs(Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - center, normal)));
             if (warp > 0.02 * Math.Sqrt(shell.Area))
             {
-                issues.Add(new(IssueSeverity.Warning, "CASCA_EMPENADA", $"A casca {shell.Id} não é plana (os nós saem {warp:G3} do plano médio): o elemento é plano e o resultado perde precisão. Divida em elementos menores."));
+                issues.Add(Issue(IssueSeverity.Warning, "CASCA_EMPENADA", "CASCA_EMPENADA", $"A casca {shell.Id} não é plana (os nós saem {warp:G3} do plano médio): o elemento é plano e o resultado perde precisão. Divida em elementos menores.", EntityRef.Shell(shell.Id), ("empenamento", warp)));
             }
         }
 
         if (model.Supports.Count == 0)
         {
-            issues.Add(new(IssueSeverity.Error, "SEM_APOIOS", "O modelo não tem apoios."));
+            issues.Add(Issue(IssueSeverity.Error, "SEM_APOIOS", "SEM_APOIOS", "O modelo não tem apoios."));
         }
 
         var nodes = model.Nodes.ToList();
         foreach (var node in nodes.Where(n => !double.IsFinite(n.X) || !double.IsFinite(n.Y) || !double.IsFinite(n.Z)))
         {
-            issues.Add(new(IssueSeverity.Error, "NO_INVALIDO", $"O nó {node.Id} tem coordenada que não é um número finito."));
+            issues.Add(Issue(IssueSeverity.Error, "NO_INVALIDO", "NO_COORDENADA_INVALIDA", $"O nó {node.Id} tem coordenada que não é um número finito.", EntityRef.Node(node.Id)));
         }
 
         foreach (var solid in model.Solids)
         {
             if (plane)
             {
-                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} está num modelo plano: sólidos só entram no modelo espacial."));
+                issues.Add(Issue(IssueSeverity.Error, "SOLIDO_INVALIDO", "SOLIDO_EM_MODELO_PLANO", $"O sólido {solid.Id} está num modelo plano: sólidos só entram no modelo espacial.", EntityRef.Solid(solid.Id)));
             }
 
             if (!(solid.Material.ElasticModulus > 0) || !(solid.Material.ShearModulus > 0) || !IsotropicPoisson(solid.PoissonRatio))
             {
-                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} precisa de E e G positivos e compatíveis com material isotrópico (−1 < ν < 0,5)."));
+                issues.Add(Issue(IssueSeverity.Error, "SOLIDO_INVALIDO", "SOLIDO_MATERIAL_INVALIDO", $"O sólido {solid.Id} precisa de E e G positivos e compatíveis com material isotrópico (−1 < ν < 0,5).", EntityRef.Solid(solid.Id)));
             }
 
             if (solid.Nodes.Select(n => n.Id).Distinct().Count() < solid.Nodes.Count || !(solid.Volume > 0))
             {
-                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO", $"O sólido {solid.Id} tem nós repetidos ou volume negativo (confira a ordem dos nós)."));
+                issues.Add(Issue(IssueSeverity.Error, "SOLIDO_INVALIDO", "SOLIDO_DEGENERADO", $"O sólido {solid.Id} tem nós repetidos ou volume negativo (confira a ordem dos nós).", EntityRef.Solid(solid.Id)));
             }
             else if (solid.MinimumJacobianRatio() is var solidJacobian && !(solidJacobian > JacobianTolerance))
             {
-                issues.Add(new(IssueSeverity.Error, "SOLIDO_INVALIDO",
-                    $"O sólido {solid.Id} tem jacobiano nulo ou negativo num nó ou ponto de integração (mínimo {solidJacobian:G3} do ideal), embora o volume seja positivo: elemento distorcido demais ou invertido em parte."));
+                issues.Add(Issue(IssueSeverity.Error, "SOLIDO_INVALIDO", "SOLIDO_JACOBIANO",
+                    $"O sólido {solid.Id} tem jacobiano nulo ou negativo num nó ou ponto de integração (mínimo {solidJacobian:G3} do ideal), embora o volume seja positivo: elemento distorcido demais ou invertido em parte.", EntityRef.Solid(solid.Id), ("jacobiano", solidJacobian)));
             }
         }
 
@@ -155,8 +176,8 @@ public static class ModelValidator
 
             if (plane && Math.Abs(nodes[i].Y) > tol)
             {
-                issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
-                    $"O nó {nodes[i].Id} está fora do plano XZ (Y ≠ 0) num modelo plano."));
+                issues.Add(Issue(IssueSeverity.Error, "FORA_DO_PLANO", "NO_FORA_DO_PLANO",
+                    $"O nó {nodes[i].Id} está fora do plano XZ (Y ≠ 0) num modelo plano.", EntityRef.Node(nodes[i].Id)));
             }
 
             for (var j = i + 1; j < nodes.Count; j++)
@@ -166,8 +187,8 @@ public static class ModelValidator
                     Math.Abs(nodes[i].Z - nodes[j].Z) < tol &&
                     !tied.Contains((Math.Min(nodes[i].Id, nodes[j].Id), Math.Max(nodes[i].Id, nodes[j].Id))))
                 {
-                    issues.Add(new(IssueSeverity.Error, "NOS_COINCIDENTES",
-                        $"Os nós {nodes[i].Id} e {nodes[j].Id} estão na mesma posição."));
+                    issues.Add(Issue(IssueSeverity.Error, "NOS_COINCIDENTES", "NOS_COINCIDENTES",
+                        $"Os nós {nodes[i].Id} e {nodes[j].Id} estão na mesma posição.", EntityRef.Node(nodes[i].Id), EntityRef.Node(nodes[j].Id)));
                 }
             }
         }
@@ -183,8 +204,8 @@ public static class ModelValidator
             var key = m.Start.Id < m.End.Id ? (m.Start.Id, m.End.Id) : (m.End.Id, m.Start.Id);
             if (!memberKeys.Add(key))
             {
-                issues.Add(new(IssueSeverity.Warning, "BARRAS_SOBREPOSTAS",
-                    $"Há mais de uma barra entre os nós {key.Item1} e {key.Item2}."));
+                issues.Add(Issue(IssueSeverity.Warning, "BARRAS_SOBREPOSTAS", "BARRAS_SOBREPOSTAS",
+                    $"Há mais de uma barra entre os nós {key.Item1} e {key.Item2}.", EntityRef.Node(key.Item1), EntityRef.Node(key.Item2)));
             }
         }
 
@@ -203,7 +224,7 @@ public static class ModelValidator
 
         foreach (var n in nodes.Where(n => !connected.Contains(n.Id)))
         {
-            issues.Add(new(IssueSeverity.Warning, "NO_SOLTO", $"O nó {n.Id} não está ligado a nenhuma barra nem casca."));
+            issues.Add(Issue(IssueSeverity.Warning, "NO_SOLTO", "NO_SOLTO", $"O nó {n.Id} não está ligado a nenhuma barra nem casca.", EntityRef.Node(n.Id)));
         }
 
         foreach (var s in model.Supports)
@@ -220,7 +241,7 @@ public static class ModelValidator
         {
             if (group.Count < 2 || group.Select(n => n.Id).Distinct().Count() < group.Count)
             {
-                issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"{kind} \"{name}\" precisa de pelo menos dois nós diferentes."));
+                issues.Add(Issue(IssueSeverity.Error, "RESTRICAO_INVALIDA", "RESTRICAO_POUCOS_NOS", $"{kind} \"{name}\" precisa de pelo menos dois nós diferentes.", ("tipo", kind.Contains("igualdade") ? "igualdade" : "corpo_rigido"), ("nome", name)));
                 return;
             }
 
@@ -241,13 +262,13 @@ public static class ModelValidator
 
                     if (taken[c])
                     {
-                        issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó {n.Id} depende de mais de um nó no mesmo grau de liberdade ({kind.ToLowerInvariant()} \"{name}\")."));
+                        issues.Add(Issue(IssueSeverity.Error, "RESTRICAO_INVALIDA", "RESTRICAO_DEPENDENCIA_DUPLA", $"O nó {n.Id} depende de mais de um nó no mesmo grau de liberdade ({kind.ToLowerInvariant()} \"{name}\").", EntityRef.Node(n.Id), ("tipo", kind.Contains("igualdade") ? "igualdade" : "corpo_rigido"), ("nome", name)));
                     }
 
                     taken[c] = true;
                     if (model.GetSupport(n.Id) is { } support && (support.Fixes[c] || support.Springs[c] != 0 || support.Axes is not null))
                     {
-                        issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó dependente {n.Id} ({kind.ToLowerInvariant()} \"{name}\") tem apoio ou mola no grau de liberdade que a restrição governa: apoie o primeiro nó da restrição."));
+                        issues.Add(Issue(IssueSeverity.Error, "RESTRICAO_INVALIDA", "RESTRICAO_DEPENDENTE_APOIADO", $"O nó dependente {n.Id} ({kind.ToLowerInvariant()} \"{name}\") tem apoio ou mola no grau de liberdade que a restrição governa: apoie o primeiro nó da restrição.", EntityRef.Node(n.Id), ("tipo", kind.Contains("igualdade") ? "igualdade" : "corpo_rigido"), ("nome", name)));
                     }
                 }
             }
@@ -271,14 +292,14 @@ public static class ModelValidator
             {
                 if (dependents.TryGetValue(n.Id, out var taken) && (taken[0] || taken[1] || taken[5]))
                 {
-                    issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó {n.Id} está num diafragma e em outra restrição nos mesmos graus de liberdade."));
+                    issues.Add(Issue(IssueSeverity.Error, "RESTRICAO_INVALIDA", "RESTRICAO_DIAFRAGMA_E_OUTRA", $"O nó {n.Id} está num diafragma e em outra restrição nos mesmos graus de liberdade.", EntityRef.Node(n.Id)));
                 }
             }
         }
 
         foreach (var id in masters.Where(dependents.ContainsKey))
         {
-            issues.Add(new(IssueSeverity.Error, "RESTRICAO_INVALIDA", $"O nó {id} é o primeiro nó de uma restrição e depende de outra: restrições encadeadas não são aceitas. Use o mesmo nó de referência."));
+            issues.Add(Issue(IssueSeverity.Error, "RESTRICAO_INVALIDA", "RESTRICAO_ENCADEADA", $"O nó {id} é o primeiro nó de uma restrição e depende de outra: restrições encadeadas não são aceitas. Use o mesmo nó de referência.", EntityRef.Node(id)));
         }
 
         // Diafragmas rígidos
@@ -287,7 +308,7 @@ public static class ModelValidator
         {
             if (d.Nodes.Count < 2)
             {
-                issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O diafragma \"{d.Name}\" precisa de pelo menos dois nós."));
+                issues.Add(Issue(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", "DIAFRAGMA_POUCOS_NOS", $"O diafragma \"{d.Name}\" precisa de pelo menos dois nós.", ("nome", d.Name)));
                 continue;
             }
 
@@ -297,12 +318,12 @@ public static class ModelValidator
             {
                 if (!inDiaphragm.Add(n.Id))
                 {
-                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} está em mais de um diafragma (ou repetido no diafragma \"{d.Name}\")."));
+                    issues.Add(Issue(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", "DIAFRAGMA_NO_REPETIDO", $"O nó {n.Id} está em mais de um diafragma (ou repetido no diafragma \"{d.Name}\").", EntityRef.Node(n.Id), ("nome", d.Name)));
                 }
 
                 if (Math.Abs(n.Z - z0) > 1e-6 * Math.Max(1.0, span))
                 {
-                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} não está na cota do diafragma \"{d.Name}\"."));
+                    issues.Add(Issue(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", "DIAFRAGMA_FORA_DA_COTA", $"O nó {n.Id} não está na cota do diafragma \"{d.Name}\".", EntityRef.Node(n.Id), ("nome", d.Name)));
                 }
 
                 var support = model.GetSupport(n.Id);
@@ -313,13 +334,13 @@ public static class ModelValidator
 
                 if (support.Axes is not null)
                 {
-                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} do diafragma \"{d.Name}\" tem apoio inclinado."));
+                    issues.Add(Issue(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", "DIAFRAGMA_APOIO_INCLINADO", $"O nó {n.Id} do diafragma \"{d.Name}\" tem apoio inclinado.", EntityRef.Node(n.Id), ("nome", d.Name)));
                 }
 
                 var planar = new[] { 0, 1, 5 };
                 if (!ReferenceEquals(n, d.Nodes[0]) && planar.Any(c => support.Fixes[c] || support.Springs[c] > 0))
                 {
-                    issues.Add(new(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", $"O nó {n.Id} do diafragma \"{d.Name}\" tem apoio em Ux, Uy ou Rz; só o nó de referência (o primeiro) pode ter."));
+                    issues.Add(Issue(IssueSeverity.Error, "DIAFRAGMA_INVALIDO", "DIAFRAGMA_APOIO_NO_PLANO", $"O nó {n.Id} do diafragma \"{d.Name}\" tem apoio em Ux, Uy ou Rz; só o nó de referência (o primeiro) pode ter.", EntityRef.Node(n.Id), ("nome", d.Name)));
                 }
             }
         }
@@ -343,59 +364,59 @@ public static class ModelValidator
 
         if (m.Length < tol)
         {
-            issues.Add(new(IssueSeverity.Error, "BARRA_COMPRIMENTO_NULO", $"A barra {m.Id} tem comprimento nulo."));
+            issues.Add(Issue(IssueSeverity.Error, "BARRA_COMPRIMENTO_NULO", "BARRA_COMPRIMENTO_NULO", $"A barra {m.Id} tem comprimento nulo.", EntityRef.Member(m.Id)));
         }
 
         if (!(s.Area > 0) || !(m.Material.ElasticModulus > 0))
         {
-            issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                $"A barra {m.Id} precisa de área e módulo de elasticidade positivos."));
+            issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_AREA_OU_E",
+                $"A barra {m.Id} precisa de área e módulo de elasticidade positivos.", EntityRef.Member(m.Id)));
         }
 
         if (a.Concat(b).Any(k => k < 0 || double.IsNaN(k)))
         {
-            issues.Add(new(IssueSeverity.Error, "LIGACAO_INVALIDA",
-                $"A barra {m.Id} tem rigidez de ligação negativa ou indefinida."));
+            issues.Add(Issue(IssueSeverity.Error, "LIGACAO_INVALIDA", "BARRA_LIGACAO_INVALIDA",
+                $"A barra {m.Id} tem rigidez de ligação negativa ou indefinida.", EntityRef.Member(m.Id)));
         }
 
         if (m.Modifiers is { } modifiers && modifiers.Values.Any(v => v <= 0 || double.IsNaN(v)))
         {
-            issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", $"A barra {m.Id} tem fator de rigidez nulo ou negativo."));
+            issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_FATOR_DE_RIGIDEZ", $"A barra {m.Id} tem fator de rigidez nulo ou negativo.", EntityRef.Member(m.Id)));
         }
 
         if (m.SectionAtEnd is { } endSection)
         {
             if (!(endSection.Area > 0))
             {
-                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                    $"A barra de seção variável {m.Id} precisa de área positiva nas duas extremidades (as inércias são conferidas com os planos de flexão)."));
+                issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_VARIAVEL_AREA",
+                    $"A barra de seção variável {m.Id} precisa de área positiva nas duas extremidades (as inércias são conferidas com os planos de flexão).", EntityRef.Member(m.Id)));
             }
 
             if (m.Foundation is { IsActive: true })
             {
-                issues.Add(new(IssueSeverity.Error, "COMBINACAO_NAO_SUPORTADA",
-                    $"A barra {m.Id} combina seção variável com base elástica, o que ainda não é suportado. Divida a barra em trechos prismáticos."));
+                issues.Add(Issue(IssueSeverity.Error, "COMBINACAO_NAO_SUPORTADA", "BARRA_VARIAVEL_COM_BASE",
+                    $"A barra {m.Id} combina seção variável com base elástica, o que ainda não é suportado. Divida a barra em trechos prismáticos.", EntityRef.Member(m.Id)));
             }
         }
 
         if (m.Foundation is { HasNegative: true })
         {
-            issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                $"A barra {m.Id} tem rigidez de base elástica negativa."));
+            issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_BASE_NEGATIVA",
+                $"A barra {m.Id} tem rigidez de base elástica negativa.", EntityRef.Member(m.Id)));
         }
 
         if (plane)
         {
             if (m.RollAngle != 0.0)
             {
-                issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
-                    $"A barra {m.Id} tem giro de seção, que não cabe num modelo plano."));
+                issues.Add(Issue(IssueSeverity.Error, "FORA_DO_PLANO", "BARRA_GIRO_EM_MODELO_PLANO",
+                    $"A barra {m.Id} tem giro de seção, que não cabe num modelo plano.", EntityRef.Member(m.Id)));
             }
 
             if (Math.Abs(m.OffsetAtStart.Y) > tol || Math.Abs(m.OffsetAtEnd.Y) > tol)
             {
-                issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
-                    $"A barra {m.Id} tem trecho rígido fora do plano XZ num modelo plano."));
+                issues.Add(Issue(IssueSeverity.Error, "FORA_DO_PLANO", "BARRA_TRECHO_RIGIDO_FORA_DO_PLANO",
+                    $"A barra {m.Id} tem trecho rígido fora do plano XZ num modelo plano.", EntityRef.Member(m.Id)));
             }
         }
 
@@ -405,8 +426,8 @@ public static class ModelValidator
         {
             if (a[c] == 0 && b[c] == 0)
             {
-                issues.Add(new(IssueSeverity.Error, "LIBERACAO_NAS_DUAS_PONTAS",
-                    $"A barra {m.Id} tem {ForceNames[c]} liberado(a) nas duas extremidades e ficaria solta nessa direção. Libere em uma só."));
+                issues.Add(Issue(IssueSeverity.Error, "LIBERACAO_NAS_DUAS_PONTAS", "BARRA_LIBERACAO_NAS_DUAS_PONTAS",
+                    $"A barra {m.Id} tem {ForceNames[c]} liberado(a) nas duas extremidades e ficaria solta nessa direção. Libere em uma só.", EntityRef.Member(m.Id), ("esforco", ForceCodes[c])));
             }
         }
 
@@ -418,8 +439,8 @@ public static class ModelValidator
         if ((hingedXZ && (a[2] == 0 || b[2] == 0) && !(a[2] == 0 && b[2] == 0)) ||
             (hingedXY && (a[1] == 0 || b[1] == 0) && !(a[1] == 0 && b[1] == 0)))
         {
-            issues.Add(new(IssueSeverity.Error, "LIBERACOES_INSTAVEIS",
-                $"A barra {m.Id} tem a flexão liberada nas duas extremidades e o cortante liberado numa delas, no mesmo plano: giraria solta. Reveja as ligações."));
+            issues.Add(Issue(IssueSeverity.Error, "LIBERACOES_INSTAVEIS", "BARRA_LIBERACOES_INSTAVEIS",
+                $"A barra {m.Id} tem a flexão liberada nas duas extremidades e o cortante liberado numa delas, no mesmo plano: giraria solta. Reveja as ligações.", EntityRef.Member(m.Id)));
         }
 
         if (frame)
@@ -431,8 +452,8 @@ public static class ModelValidator
 
             if (!bendingYFree && !(s.InertiaY > 0 && (m.SectionAtEnd is not { } endY || endY.InertiaY > 0)))
             {
-                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                    $"A barra de pórtico {m.Id} precisa de momento de inércia Iy positivo."));
+                issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_SEM_IY",
+                    $"A barra de pórtico {m.Id} precisa de momento de inércia Iy positivo.", EntityRef.Member(m.Id)));
             }
 
             // No modelo plano não há flexão fora do plano nem torção: Iz, J e G não são exigidos.
@@ -440,34 +461,34 @@ public static class ModelValidator
             {
                 if (!bendingZFree && !(s.InertiaZ > 0 && (m.SectionAtEnd is not { } end || end.InertiaZ > 0)))
                 {
-                    issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                        $"A barra de pórtico {m.Id} precisa de momento de inércia Iz positivo{(m.SectionAtEnd is null ? "" : " nas duas extremidades")}."));
+                    issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", m.SectionAtEnd is null ? "BARRA_SEM_IZ" : "BARRA_VARIAVEL_SEM_IZ",
+                        $"A barra de pórtico {m.Id} precisa de momento de inércia Iz positivo{(m.SectionAtEnd is null ? "" : " nas duas extremidades")}.", EntityRef.Member(m.Id)));
                 }
 
                 if (!torsionFree && (s.TorsionConstant <= 0 || m.Material.ShearModulus <= 0))
                 {
-                    issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                        $"A barra de pórtico {m.Id} precisa de constante de torção J e módulo transversal G positivos."));
+                    issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_SEM_J_OU_G",
+                        $"A barra de pórtico {m.Id} precisa de constante de torção J e módulo transversal G positivos.", EntityRef.Member(m.Id)));
                 }
 
                 if (m.WarpingRestraint != WarpingRestraint.None && !torsionFree && s.WarpingConstant <= 0)
                 {
-                    issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                        $"A barra {m.Id} declara empenamento impedido, mas a seção não tem constante de empenamento Cw."));
+                    issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_SEM_CW",
+                        $"A barra {m.Id} declara empenamento impedido, mas a seção não tem constante de empenamento Cw.", EntityRef.Member(m.Id)));
                 }
             }
 
             if (s.ShearAreaY < 0 || s.ShearAreaZ < 0)
             {
-                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                    $"A barra {m.Id} tem área de cisalhamento negativa."));
+                issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_AREA_DE_CISALHAMENTO_NEGATIVA",
+                    $"A barra {m.Id} tem área de cisalhamento negativa.", EntityRef.Member(m.Id)));
             }
 
             needsG |= s.ShearAreaZ > 0 || (!plane && s.ShearAreaY > 0);
             if (needsG && m.Material.ShearModulus <= 0)
             {
-                issues.Add(new(IssueSeverity.Error, "PROPRIEDADE_INVALIDA",
-                    $"A barra {m.Id} usa área de cisalhamento (viga de Timoshenko) e precisa do módulo transversal G."));
+                issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_TIMOSHENKO_SEM_G",
+                    $"A barra {m.Id} usa área de cisalhamento (viga de Timoshenko) e precisa do módulo transversal G.", EntityRef.Member(m.Id)));
             }
         }
     }
@@ -492,13 +513,13 @@ public static class ModelValidator
 
         if (!ok)
         {
-            issues.Add(new(IssueSeverity.Error, "EIXOS_DE_APOIO_INVALIDOS",
-                $"Os eixos do apoio do nó {s.Node.Id} precisam formar uma matriz 3×3 ortonormal."));
+            issues.Add(Issue(IssueSeverity.Error, "EIXOS_DE_APOIO_INVALIDOS", "APOIO_EIXOS_INVALIDOS",
+                $"Os eixos do apoio do nó {s.Node.Id} precisam formar uma matriz 3×3 ortonormal.", EntityRef.Node(s.Node.Id), EntityRef.Support(s.Node.Id)));
         }
         else if (plane && (Math.Abs(r[1, 1]) < 1 - 1e-9))
         {
-            issues.Add(new(IssueSeverity.Error, "FORA_DO_PLANO",
-                $"No modelo plano, o apoio inclinado do nó {s.Node.Id} precisa manter o eixo y' igual ao Y global."));
+            issues.Add(Issue(IssueSeverity.Error, "FORA_DO_PLANO", "APOIO_INCLINADO_FORA_DO_PLANO",
+                $"No modelo plano, o apoio inclinado do nó {s.Node.Id} precisa manter o eixo y' igual ao Y global.", EntityRef.Node(s.Node.Id), EntityRef.Support(s.Node.Id)));
         }
     }
 
@@ -512,8 +533,9 @@ public static class ModelValidator
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(loadCase);
         var issues = new List<ModelIssue>();
-        void Foreign(string what, int id, string load) => issues.Add(new(IssueSeverity.Error, "CARGA_FORA_DO_MODELO",
-            $"Caso \"{loadCase.Name}\": {load} cita {what} {id}, que não pertence a este modelo."));
+        void Foreign(string what, int id, string load) => issues.Add(Issue(IssueSeverity.Error, "CARGA_FORA_DO_MODELO", "CARGA_FORA_DO_MODELO",
+            $"Caso \"{loadCase.Name}\": {load} cita {what} {id}, que não pertence a este modelo.", ("caso", loadCase.Name), ("carga", load), ("numero", id),
+            new EntityRef(what switch { "o nó" => EntityKind.Node, "a barra" => EntityKind.Member, "a casca" => EntityKind.Shell, _ => EntityKind.Solid }, id)));
 
         foreach (var l in loadCase.NodalLoads) { if (!model.Contains(l.Node)) Foreign("o nó", l.Node.Id, "carga nodal"); }
         foreach (var l in loadCase.SupportDisplacements) { if (!model.Contains(l.Node)) Foreign("o nó", l.Node.Id, "recalque"); }
@@ -542,7 +564,7 @@ public static class ModelValidator
         // apareceria longe da entrada, no meio das matrizes.
         if (!double.IsFinite(loadCase.SelfWeightFactor))
         {
-            issues.Add(new(IssueSeverity.Error, "CARGA_NAO_FINITA", $"Caso \"{loadCase.Name}\": o fator do peso próprio não é um número finito."));
+            issues.Add(Issue(IssueSeverity.Error, "CARGA_NAO_FINITA", "CARGA_PESO_PROPRIO_NAO_FINITO", $"Caso \"{loadCase.Name}\": o fator do peso próprio não é um número finito.", ("caso", loadCase.Name)));
         }
 
         var families = new (string Name, System.Collections.IEnumerable Items)[]
@@ -564,8 +586,8 @@ public static class ModelValidator
                 index++;
                 foreach (var property in NonFinite(item!))
                 {
-                    issues.Add(new(IssueSeverity.Error, "CARGA_NAO_FINITA",
-                        $"Caso \"{loadCase.Name}\": {name} nº {index} tem {property} que não é um número finito (NaN ou infinito)."));
+                    issues.Add(Issue(IssueSeverity.Error, "CARGA_NAO_FINITA", "CARGA_NAO_FINITA",
+                        $"Caso \"{loadCase.Name}\": {name} nº {index} tem {property} que não é um número finito (NaN ou infinito).", ("caso", loadCase.Name), ("carga", name), ("indice", index), ("propriedade", property)));
                 }
             }
         }

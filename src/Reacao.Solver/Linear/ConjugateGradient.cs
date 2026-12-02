@@ -33,7 +33,7 @@ internal static class ConjugateGradient
             diagonal[i] = a[i, i];
             if (diagonal[i] <= 0)
             {
-                throw new InvalidOperationException("A matriz tem diagonal nula ou negativa: o sistema não é positivo definido.");
+                throw new InvalidOperationException("A matriz tem diagonal nula ou negativa: o sistema não é positivo definido.").With("MATRIZ_NAO_POSITIVA");
             }
         }
 
@@ -172,7 +172,7 @@ internal static class ConjugateGradient
         }
 
         throw new InvalidOperationException(
-            "O solver iterativo não convergiu: a estrutura pode ser um mecanismo ou estar mal condicionada. Use o solver direto para localizar o problema.");
+            "O solver iterativo não convergiu: a estrutura pode ser um mecanismo ou estar mal condicionada. Use o solver direto para localizar o problema.").With("ITERATIVO_NAO_CONVERGIU");
     }
 }
 

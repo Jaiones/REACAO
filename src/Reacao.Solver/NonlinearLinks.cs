@@ -839,7 +839,7 @@ public static class NonlinearLinkAnalysis
                 var solution = DenseLu.Solve(dense, rhs);
                 if (solution.Any(x => !double.IsFinite(x)))
                 {
-                    throw new InvalidOperationException("Matriz singular.");
+                    throw new InvalidOperationException("Matriz singular.").With("MATRIZ_SINGULAR");
                 }
 
                 // Dois passos de refinamento iterativo: com partes muito rígidas o LU perde dígitos.
@@ -1007,18 +1007,18 @@ public static class NonlinearLinkAnalysis
             if (iterations == -1)
             {
                 throw new InvalidOperationException(
-                    $"A estrutura ficou sem rigidez no passo {step} de {steps} (fator de carga {lambda:G4}): as ligações chegaram ao patamar e formou-se um mecanismo.");
+                    $"A estrutura ficou sem rigidez no passo {step} de {steps} (fator de carga {lambda:G4}): as ligações chegaram ao patamar e formou-se um mecanismo.").With("LIGACOES_MECANISMO", ("passo", step), ("passos", steps), ("fator", lambda));
             }
 
             if (iterations < 0)
             {
-                throw new InvalidOperationException($"A análise não linear com ligações não convergiu no passo {step} de {steps}.");
+                throw new InvalidOperationException($"A análise não linear com ligações não convergiu no passo {step} de {steps}.").With("LIGACOES_NAO_CONVERGIU", ("passo", step), ("passos", steps));
             }
 
             set.Commit();
             var deformed = Recover((double[])q.Clone(), homogeneous);
             var state = new CombinedResult(
-                loadCase.Name, new[] { (deformed, 1.0, (IReadOnlySet<int>)none), (fixedState, lambda, none) }, none, Array.Empty<string>());
+                loadCase.Name, new[] { (deformed, 1.0, (IReadOnlySet<int>)none), (fixedState, lambda, none) }, none, Array.Empty<Diagnostic>());
             Dictionary<int, SupportReaction>? reactions = null;
             if (mixed)
             {
@@ -1139,12 +1139,12 @@ public static class NonlinearLinkAnalysis
                 var outcome = Equilibrate(k, permanent.Select(x => lambda * x).ToArray(), q, set, lambda * scale, stiffnessScale, tolerance, 60);
                 if (outcome == -1)
                 {
-                    throw new InvalidOperationException("A estrutura não tem rigidez para a carga estática inicial do histórico (mecanismo).");
+                    throw new InvalidOperationException("A estrutura não tem rigidez para a carga estática inicial do histórico (mecanismo).").With("HISTORICO_CARGA_INICIAL_MECANISMO");
                 }
 
                 if (outcome < 0)
                 {
-                    throw new InvalidOperationException("O equilíbrio estático inicial do histórico não linear não convergiu.");
+                    throw new InvalidOperationException("O equilíbrio estático inicial do histórico não linear não convergiu.").With("HISTORICO_CARGA_INICIAL_NAO_CONVERGIU");
                 }
 
                 set.Commit();
@@ -1290,7 +1290,7 @@ public static class NonlinearLinkAnalysis
                     var tangent = Copy(linear, n);
                     set.AddTangent(tangent);
                     effective = Factor(tangent, n, set.Nonsymmetric, 1e-24)
-                        ?? throw new InvalidOperationException($"A matriz efetiva não é positiva definida no instante {times[step]:G5}.");
+                        ?? throw new InvalidOperationException($"A matriz efetiva não é positiva definida no instante {times[step]:G5}.").With("HISTORICO_MATRIZ_NAO_POSITIVA", ("instante", times[step]));
                     factored = set.Signature;
                 }
 
@@ -1303,7 +1303,7 @@ public static class NonlinearLinkAnalysis
 
             if (!converged)
             {
-                throw new InvalidOperationException($"O histórico não linear não convergiu no instante {times[step]:G5}. Reduza o passo de tempo.");
+                throw new InvalidOperationException($"O histórico não linear não convergiu no instante {times[step]:G5}. Reduza o passo de tempo.").With("HISTORICO_NAO_CONVERGIU", ("instante", times[step]));
             }
 
             for (var i = 0; i < n; i++)

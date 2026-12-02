@@ -227,7 +227,7 @@ public static class StagedConstructionAnalysis
         var results = new List<CombinedResult>();
         foreach (var stage in stages)
         {
-            var before = new CombinedResult(stage.Name, parts.ToList(), new HashSet<int>(inactive), Array.Empty<string>());
+            var before = new CombinedResult(stage.Name, parts.ToList(), new HashSet<int>(inactive), Array.Empty<Diagnostic>());
             var loadCase = new LoadCase(stage.Name, stage.Loads?.IncludeSelfWeight ?? false);
             if (stage.Loads is not null)
             {
@@ -257,7 +257,7 @@ public static class StagedConstructionAnalysis
             var increment = LinearStaticAnalysis.RunOnce(
                 model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = active }, out _);
             parts.Add((increment, 1.0, active));
-            results.Add(new CombinedResult(stage.Name, parts.ToList(), active, increment.Notes));
+            results.Add(new CombinedResult(stage.Name, parts.ToList(), active, increment.Diagnostics));
         }
 
         return results;

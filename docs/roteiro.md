@@ -39,7 +39,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 - [ ] Inspetor do modelo, propriedades com edição em lote e tabelas editáveis de nós, barras e cargas
 - [ ] Escolha de seção e material pelo catálogo (`Reacao.Catalogs`)
 - [ ] Rodar a análise e mostrar deformada, reações e diagramas por caso, combinação ou envoltória; extremos e sondas
-- [ ] Mensagens da verificação do modelo apontando o elemento na tela
+- [ ] Mensagens da verificação do modelo apontando o elemento na tela (o núcleo já dá código, argumentos e elementos: `docs/diagnosticos.md`)
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 

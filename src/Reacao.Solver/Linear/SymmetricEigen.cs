@@ -275,7 +275,7 @@ internal static class SymmetricEigen
                 {
                     if (++iterations > 200)
                     {
-                        throw new InvalidOperationException("O cálculo de autovalores não convergiu.");
+                        throw new InvalidOperationException("O cálculo de autovalores não convergiu.").With("AUTOVALORES_NAO_CONVERGIU");
                     }
 
                     var g = d[l];

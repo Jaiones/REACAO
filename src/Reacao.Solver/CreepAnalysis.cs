@@ -102,7 +102,7 @@ public static class CreepAnalysis
         }
 
         var initial = LinearStaticAnalysis.RunOnce(model, sustained, new LinearStaticAnalysis.SolveOptions(), out var snapshot);
-        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _) ?? throw new InvalidOperationException("Estrutura instável.");
+        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _) ?? throw new InvalidOperationException("Estrutura instável.").With("ESTRUTURA_INSTAVEL");
         var q0 = chol.Solve(snapshot.ReducedLoad);
         // Parte homogênea do estado inicial: os mesmos deslocamentos sem as cargas nas barras (K·u de cada barra).
         var homogeneous = ModalAnalysis.Recover(model, null, q0);

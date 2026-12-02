@@ -64,22 +64,32 @@ public static class LinearStaticAnalysis
                 : nextContact.All(kv => kv.Value.SequenceEqual(contact[kv.Key]));
             if (next.SetEquals(inactive) && sameContact && snapshot.LiftedShells.SetEquals(liftedShells))
             {
-                var notes = result.Notes.ToList();
-                notes.Add("Análise não linear (barras de um só sentido ou base elástica que descola): os resultados deste caso não podem ser somados aos de outros casos.");
+                var notes = result.Diagnostics.ToList();
+                notes.Add(new Diagnostic("ANALISE_NAO_LINEAR", "Análise não linear (barras de um só sentido ou base elástica que descola): os resultados deste caso não podem ser somados aos de outros casos."));
                 if (inactive.Count > 0)
                 {
-                    notes.Add($"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.");
+                    notes.Add(Diagnostic.Create(
+                        "BARRAS_DESLIGADAS",
+                        $"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.",
+                        Diagnostic.List(EntityKind.Member, "barras", inactive.OrderBy(i => i))));
                 }
 
                 var lifted = nextContact.Where(kv => kv.Value.Any(c => !c)).Select(kv => kv.Key).OrderBy(i => i).ToList();
                 if (lifted.Count > 0)
                 {
-                    notes.Add($"Barras com trechos descolados da base elástica: {string.Join(", ", lifted)}.");
+                    notes.Add(Diagnostic.Create(
+                        "BARRAS_DESCOLADAS",
+                        $"Barras com trechos descolados da base elástica: {string.Join(", ", lifted)}.",
+                        Diagnostic.List(EntityKind.Member, "barras", lifted)));
                 }
 
                 if (liftedShells.Count > 0)
                 {
-                    notes.Add($"Cascas descoladas da base elástica: {liftedShells.Count} de {model.Shells.Count(sh => sh.FoundationModulus > 0)} elementos com base.");
+                    notes.Add(Diagnostic.Create(
+                        "CASCAS_DESCOLADAS",
+                        $"Cascas descoladas da base elástica: {liftedShells.Count} de {model.Shells.Count(sh => sh.FoundationModulus > 0)} elementos com base.",
+                        Diagnostic.List(EntityKind.Shell, "cascas", liftedShells.OrderBy(i => i))
+                            .Append(("total", model.Shells.Count(sh => sh.FoundationModulus > 0))).ToArray()));
                 }
 
                 return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells));
@@ -91,7 +101,7 @@ public static class LinearStaticAnalysis
         }
 
         throw new InvalidOperationException(
-            "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.");
+            "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.").With("CONJUNTO_ATIVO_OSCILANDO");
     }
 
     /// <summary>Barras de um só sentido que, pelo alongamento entre as extremidades, ficariam com o esforço proibido.</summary>
@@ -308,7 +318,7 @@ public static class LinearStaticAnalysis
         }
 
         var plane = model.Space == ModelSpace.PlaneXZ;
-        var notes = new List<string>();
+        var notes = new List<Diagnostic>();
         var nodes = model.Nodes.OrderBy(n => n.Id).ToList();
         var index = new Dictionary<int, int>();
         for (var i = 0; i < nodes.Count; i++)
@@ -332,7 +342,10 @@ public static class LinearStaticAnalysis
         var memberLoads = BuildLocalLoads(model, loadCase);
         foreach (var tl in loadCase.TemperatureLoads.Where(t => t.Member.Material.ThermalExpansion <= 0))
         {
-            notes.Add($"A carga de temperatura na barra {tl.Member.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.");
+            notes.Add(Diagnostic.Create(
+                "TEMPERATURA_SEM_EFEITO_BARRA",
+                $"A carga de temperatura na barra {tl.Member.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.",
+                EntityRef.Member(tl.Member.Id)));
         }
 
         // Montagem
@@ -632,7 +645,10 @@ public static class LinearStaticAnalysis
             {
                 if (!matrices.HasThermalExpansion)
                 {
-                    notes.Add($"A carga de temperatura na casca {shell.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.");
+                    notes.Add(Diagnostic.Create(
+                        "TEMPERATURA_SEM_EFEITO_CASCA",
+                        $"A carga de temperatura na casca {shell.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.",
+                        EntityRef.Shell(shell.Id)));
                     continue;
                 }
 
@@ -1012,7 +1028,11 @@ public static class LinearStaticAnalysis
                 }
                 else
                 {
-                    notes.Add($"O deslocamento imposto em {DofNames[c]} no nó {sd.Node.Id} foi ignorado: esse grau de liberdade não tem apoio fixo nem mola.");
+                    notes.Add(Diagnostic.Create(
+                        "RECALQUE_IGNORADO",
+                        $"O deslocamento imposto em {DofNames[c]} no nó {sd.Node.Id} foi ignorado: esse grau de liberdade não tem apoio fixo nem mola.",
+                        EntityRef.Node(sd.Node.Id),
+                        ("grau", DofNames[c])));
                 }
             }
         }
@@ -1058,7 +1078,10 @@ public static class LinearStaticAnalysis
             if (Math.Abs(fv) > 0)
             {
                 var nodeId = nodes[dofs[0] / DofPerNode].Id;
-                notes.Add($"Um momento aplicado no nó {nodeId} foi ignorado: nenhuma barra transmite momento a esse nó nessa direção.");
+                notes.Add(Diagnostic.Create(
+                    "MOMENTO_IGNORADO",
+                    $"Um momento aplicado no nó {nodeId} foi ignorado: nenhuma barra transmite momento a esse nó nessa direção.",
+                    EntityRef.Node(nodeId)));
                 for (var i = 0; i < dofs.Length; i++)
                 {
                     fSolve[dofs[i]] -= fv * v[i];
@@ -1069,7 +1092,10 @@ public static class LinearStaticAnalysis
 
         if (locks.Count > 0)
         {
-            notes.Add($"{locks.Count} rotação(ões) de nó sem rigidez foram travadas automaticamente (nós só com barras rotuladas ou de treliça).");
+            notes.Add(Diagnostic.Create(
+                "ROTACOES_TRAVADAS",
+                $"{locks.Count} rotação(ões) de nó sem rigidez foram travadas automaticamente (nós só com barras rotuladas ou de treliça).",
+                ("quantidade", locks.Count)));
         }
 
         // Sistema reduzido: K_ll·u_l = F_l − K_lr·u_r
@@ -1148,7 +1174,11 @@ public static class LinearStaticAnalysis
                     }
 
                     uq = solution;
-                    notes.Add($"Sistema resolvido por gradientes conjugados precondicionados em {iterations} iterações ({kq.Size} incógnitas).");
+                    notes.Add(Diagnostic.Create(
+                        "GRADIENTES_CONJUGADOS",
+                        $"Sistema resolvido por gradientes conjugados precondicionados em {iterations} iterações ({kq.Size} incógnitas).",
+                        ("iteracoes", iterations),
+                        ("incognitas", kq.Size)));
                 }
                 else
                 {
@@ -1490,7 +1520,7 @@ public static class LinearStaticAnalysis
                 reactionAcc.ToResultant(),
                 appliedAcc.ForceScale + reactionAcc.ForceScale,
                 appliedAcc.MomentScale + reactionAcc.MomentScale),
-            issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).Concat(notes).ToList())
+            issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Diagnostic).Concat(notes).ToList())
         {
             SecondOrder = secondOrderData.Count > 0 ? secondOrderData : null,
             NodeForces = nodeForces,
@@ -1813,7 +1843,14 @@ public static class LinearStaticAnalysis
                     throw new InvalidModelException(new[]
                     {
                         new ModelIssue(IssueSeverity.Error, "CARGA_FORA_DO_PLANO",
-                            $"Há carga com componente fora do plano XZ ({DofNames[c]} no nó {nodes[n].Id}) num modelo plano. Use o modelo espacial."),
+                            $"Há carga com componente fora do plano XZ ({DofNames[c]} no nó {nodes[n].Id}) num modelo plano. Use o modelo espacial.")
+                        {
+                            Diagnostic = Diagnostic.Create(
+                                "CARGA_FORA_DO_PLANO",
+                                $"Há carga com componente fora do plano XZ ({DofNames[c]} no nó {nodes[n].Id}) num modelo plano. Use o modelo espacial.",
+                                EntityRef.Node(nodes[n].Id),
+                                ("grau", DofNames[c])),
+                        },
                     });
                 }
             }

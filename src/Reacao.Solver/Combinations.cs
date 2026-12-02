@@ -50,7 +50,7 @@ public static class CombinationAnalysis
             }
 
             var parts = new List<(AnalysisResult, double, IReadOnlySet<int>)>();
-            var notes = new List<string>();
+            var notes = new List<Diagnostic>();
             foreach (var (loadCase, factor) in combination.Terms)
             {
                 if (!solved.TryGetValue(loadCase, out var result))
@@ -58,9 +58,13 @@ public static class CombinationAnalysis
                     solved[loadCase] = result = LinearStaticAnalysis.Run(model, loadCase);
                 }
 
-                if (result.Notes.Any(n => n.Contains("não podem ser somados")))
+                if (result.Diagnostics.Any(n => n.Code is "ANALISE_NAO_LINEAR" or "PDELTA_NAO_SOMAVEL"))
                 {
-                    notes.Add($"O caso \"{loadCase.Name}\" teve comportamento não linear: a superposição na combinação \"{combination.Name}\" é só aproximada. Monte um caso de carga único com as ações já majoradas.");
+                    notes.Add(Diagnostic.Create(
+                        "COMBINACAO_APROXIMADA",
+                        $"O caso \"{loadCase.Name}\" teve comportamento não linear: a superposição na combinação \"{combination.Name}\" é só aproximada. Monte um caso de carga único com as ações já majoradas.",
+                        ("caso", loadCase.Name),
+                        ("combinacao", combination.Name)));
                 }
 
                 parts.Add((result, factor, none));

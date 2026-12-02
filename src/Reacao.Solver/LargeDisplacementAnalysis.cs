@@ -127,7 +127,7 @@ public static class LargeDisplacementAnalysis
                         ? $"A rigidez tangente ficou singular no passo {step}: a estrutura chegou a um ponto limite ou é um mecanismo. Use a análise por comprimento de arco para passar de pontos limite."
                         : outcome == Outcome.Inverted
                             ? $"A análise de grandes deslocamentos parou no passo {step} de {steps}.{InversionMessage(problem)}"
-                            : $"A análise de grandes deslocamentos não convergiu no passo {step} de {steps}. Aumente o número de passos.");
+                            : $"A análise de grandes deslocamentos não convergiu no passo {step} de {steps}. Aumente o número de passos.").With(outcome == Outcome.Singular ? "GRANDES_SINGULAR" : outcome == Outcome.Inverted ? "GRANDES_SOLIDO_INVERTIDO" : "GRANDES_NAO_CONVERGIU", InversionParts(outcome == Outcome.Inverted ? problem : null, ("passo", step), ("passos", steps)));
                 }
 
                 problem.Restore(saved);
@@ -158,6 +158,12 @@ public static class LargeDisplacementAnalysis
     /// equilíbrio pode convergir num elemento virado do avesso, com a tensão de sinal trocado.
     /// </summary>
     internal const double MinimumVolumeRatio = 1e-3;
+
+    /// <summary>Partes do diagnóstico, com o sólido, o ponto e o det F da inversão quando houver.</summary>
+    private static DiagnosticPart[] InversionParts(Problem? problem, params DiagnosticPart[] parts) =>
+        problem?.LastInversion is { } v
+            ? parts.Concat(new DiagnosticPart[] { EntityRef.Solid(v.Solid), ("ponto", v.Point + 1), ("detF", v.Det), ("minimo", MinimumVolumeRatio) }).ToArray()
+            : parts;
 
     private static string InversionMessage(Problem problem) => problem.LastInversion is { } v
         ? $" O sólido {v.Solid} ficou esmagado ou invertido no ponto de integração {v.Point + 1} (det F = {v.Det:G4}, menor aceito {MinimumVolumeRatio:G2}): a deformação passou do que a formulação (deformações pequenas) representa."
@@ -320,7 +326,7 @@ public static class LargeDisplacementAnalysis
                         ? $"A rigidez tangente ficou singular {where}: a estrutura é um mecanismo ou chegou a um ponto limite."
                         : outcome == Outcome.Inverted
                             ? $"A construção em etapas com grandes deslocamentos parou {where}.{InversionMessage(problem)}"
-                            : $"A construção em etapas com grandes deslocamentos não convergiu {where}. Aumente o número de passos por etapa.");
+                            : $"A construção em etapas com grandes deslocamentos não convergiu {where}. Aumente o número de passos por etapa.").With(outcome == Outcome.Singular ? "ETAPAS_GRANDES_SINGULAR" : outcome == Outcome.Inverted ? "ETAPAS_GRANDES_SOLIDO_INVERTIDO" : "ETAPAS_GRANDES_NAO_CONVERGIU", InversionParts(outcome == Outcome.Inverted ? problem : null, ("onde", where)));
                 }
 
                 problem.Restore(saved);
@@ -462,7 +468,7 @@ public static class LargeDisplacementAnalysis
             }
             catch (InvalidOperationException)
             {
-                throw new InvalidOperationException($"A rigidez tangente ficou singular no passo {step} da análise por comprimento de arco.");
+                throw new InvalidOperationException($"A rigidez tangente ficou singular no passo {step} da análise por comprimento de arco.").With("ARCO_SINGULAR", ("passo", step));
             }
 
             var tangentNorm = Math.Sqrt(Dot(tangent, tangent));
@@ -557,7 +563,7 @@ public static class LargeDisplacementAnalysis
                 step--;
                 if (++cuts > 30)
                 {
-                    throw new InvalidOperationException("A análise por comprimento de arco não convergiu mesmo reduzindo o passo." + InversionMessage(problem));
+                    throw new InvalidOperationException("A análise por comprimento de arco não convergiu mesmo reduzindo o passo." + InversionMessage(problem)).With(problem.LastInversion is null ? "ARCO_NAO_CONVERGIU" : "ARCO_SOLIDO_INVERTIDO", InversionParts(problem));
                 }
 
                 continue;
