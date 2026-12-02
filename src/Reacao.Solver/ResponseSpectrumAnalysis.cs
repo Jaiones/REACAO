@@ -28,10 +28,48 @@ public enum ModalCombination
 
 /// <summary>
 /// Espectro de resposta de pseudoaceleração: pares (período, aceleração), interpolação linear entre os pontos e
-/// valor constante fora da faixa. <paramref name="Scale"/> multiplica as acelerações (por exemplo, g).
+/// valor constante fora da faixa. <see cref="Scale"/> multiplica as acelerações (por exemplo, g).
 /// </summary>
-public sealed record ResponseSpectrum(IReadOnlyList<double> Periods, IReadOnlyList<double> Accelerations, double Scale = 1.0)
+public sealed record ResponseSpectrum
 {
+    /// <summary>
+    /// Espectro por pontos (período, aceleração), interpolado linearmente e constante fora do intervalo. Conferido na
+    /// criação: listas não vazias e do mesmo tamanho, períodos finitos, não negativos e estritamente crescentes,
+    /// acelerações e escala finitas.
+    /// </summary>
+    public ResponseSpectrum(IReadOnlyList<double> Periods, IReadOnlyList<double> Accelerations, double Scale = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(Periods);
+        ArgumentNullException.ThrowIfNull(Accelerations);
+        if (Periods.Count == 0 || Periods.Count != Accelerations.Count)
+        {
+            throw new ArgumentException("O espectro precisa de períodos e acelerações em listas não vazias e do mesmo tamanho.");
+        }
+
+        if (Periods.Any(t => !double.IsFinite(t) || t < 0) || Accelerations.Any(a => !double.IsFinite(a)) || !double.IsFinite(Scale))
+        {
+            throw new ArgumentException("O espectro tem período negativo ou valor (período, aceleração ou escala) que não é um número finito.");
+        }
+
+        for (var i = 1; i < Periods.Count; i++)
+        {
+            if (!(Periods[i] > Periods[i - 1]))
+            {
+                throw new ArgumentException($"Os períodos do espectro precisam ser estritamente crescentes (ponto {i + 1}: {Periods[i]} depois de {Periods[i - 1]}).");
+            }
+        }
+
+        this.Periods = Periods.ToArray();
+        this.Accelerations = Accelerations.ToArray();
+        this.Scale = Scale;
+    }
+
+    public IReadOnlyList<double> Periods { get; }
+
+    public IReadOnlyList<double> Accelerations { get; }
+
+    public double Scale { get; init; }
+
     /// <summary>Espectro constante.</summary>
     public static ResponseSpectrum Constant(double acceleration) =>
         new(new[] { 0.0, 1.0 }, new[] { acceleration, acceleration });

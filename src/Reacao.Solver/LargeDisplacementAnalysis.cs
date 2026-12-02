@@ -172,7 +172,18 @@ public static class LargeDisplacementAnalysis
         {
             iterations = iteration;
             problem.ExactTangent = iteration > 12;
-            problem.Assemble(out var k, out inner);
+            SparseMatrix k;
+            LocalConvergence.Reset();
+            try
+            {
+                problem.Assemble(out k, out inner);
+            }
+            catch (InvalidOperationException)
+            {
+                // Falha local de um elemento (Newton interno sem convergir, casca degenerada): o passo é dividido.
+                return Outcome.NotConverged;
+            }
+
             if (problem.Inversion is not null)
             {
                 return Outcome.Inverted;
@@ -181,7 +192,8 @@ public static class LargeDisplacementAnalysis
             var residual = problem.Residual(lambda, inner, out var norm, out var scale);
 
             // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
-            if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff))
+            // Só aceita se os Newtons locais dos elementos também convergiram neste estado.
+            if (iteration > 1 && norm <= Math.Max(tolerance * scale, 1e-12 * problem.Roundoff) && !LocalConvergence.Failed)
             {
                 return Outcome.Converged;
             }
@@ -246,6 +258,7 @@ public static class LargeDisplacementAnalysis
         IReadOnlyDictionary<SolidElement, TimeProperties>? solidCreep = null,
         IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
     {
+        TimeProperties.CheckAging(aging);
         var problem = new Problem(model, new LoadCase("etapas"), cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections)
         {
             LoadFactor = 1,
@@ -3356,12 +3369,19 @@ public static class LargeDisplacementAnalysis
             }
 
             double hh0 = hGuess, vv0 = vGuess;
-            for (var iteration = 0; iteration < 100; iteration++)
+            for (var iteration = 0; ; iteration++)
             {
                 var (sh, sv) = Span(hh0, vv0);
                 double rh = h - sh, rv = v - sv;
                 if (Math.Abs(rh) + Math.Abs(rv) < 1e-13 * l0)
                 {
+                    break;
+                }
+
+                // Sem convergência as forças não seriam as da catenária na posição atual: o estado não pode ser aceito.
+                if (iteration >= 100)
+                {
+                    LocalConvergence.Fail($"catenária do cabo da barra {Member.Id} (erro de fechamento {Math.Abs(rh) + Math.Abs(rv):G3})");
                     break;
                 }
 
@@ -4011,6 +4031,12 @@ internal sealed class FiberLaw
             if (Math.Abs(h[0]) + Math.Abs(h[1]) <= 1e-11 * scale && iteration > 0)
             {
                 break;
+            }
+
+            // Sem convergência a distorção de cortante não equilibra M1 + M2 = L·V(γ): o estado não pode ser aceito.
+            if (iteration == 49)
+            {
+                LocalConvergence.Fail($"cortante da barra de fibras (resíduo {Math.Abs(h[0]) + Math.Abs(h[1]):G3} contra {scale:G3})");
             }
 
             // Newton 2 × 2 (só nos planos com lei).

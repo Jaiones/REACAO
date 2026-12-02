@@ -101,6 +101,7 @@ public static class PushoverAnalysis
             new CombinedResult(pattern.Name, parts.ToList(), none, Array.Empty<string>()),
             states.Select(s => new HingeState(s.Hinge, s.Force, s.Plastic, s.Segment >= 0) { Axial = s.Axial }).ToList()));
 
+        var finished = false;
         for (var iteration = 0; iteration < options.MaxEvents; iteration++)
         {
             AnalysisResult increment;
@@ -114,6 +115,7 @@ public static class PushoverAnalysis
                 // estrutura muito rígida axialmente, essa rigidez cai abaixo da tolerância da fatoração. O fator de
                 // carga do último evento é a carga de colapso.
                 Record($"Mecanismo de colapso formado ({mechanism.Message}).");
+                finished = true;
                 break;
             }
 
@@ -193,6 +195,7 @@ public static class PushoverAnalysis
             if (controlRate == 0 || Math.Sign(controlRate) != direction)
             {
                 Record("O carregamento não desloca o nó de controle no sentido pedido.");
+                finished = true;
                 break;
             }
 
@@ -233,6 +236,7 @@ public static class PushoverAnalysis
             if (trigger is null)
             {
                 Record(what);
+                finished = true;
                 break;
             }
 
@@ -288,6 +292,12 @@ public static class PushoverAnalysis
 
             trigger.Segment = savedSegment;
             Record($"Queda de resistência da rótula ({Describe(trigger.Hinge)}): estrutura descarregada.");
+        }
+
+        // Parada pelo limite de eventos: a curva é parcial e o último passo diz isso (antes terminava sem aviso).
+        if (!finished)
+        {
+            Record($"Limite de {options.MaxEvents} eventos atingido antes do deslocamento de controle ou do fator máximo: curva parcial (aumente MaxEvents).");
         }
 
         return steps;

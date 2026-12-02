@@ -73,18 +73,27 @@ public sealed class AnalysisResult : IResultState
 
     /// <summary>
     /// Tensões num nó: média dos valores que cada sólido ligado ao nó calcula nele. Com <paramref name="solids"/>,
-    /// só esses elementos entram na média (para não misturar materiais diferentes numa interface).
+    /// só esses elementos entram na média. Sem eles, num nó de interface entre materiais diferentes a média não
+    /// representaria nenhum dos dois: a chamada recusa e pede os sólidos de um dos lados.
     /// </summary>
     public SolidStress SolidStressAtNode(int nodeId, IEnumerable<SolidElement>? solids = null)
     {
-        var values = (solids ?? _model.Solids)
+        var attached = (solids ?? _model.Solids)
             .SelectMany(s => s.Nodes.Select((n, i) => (n, i, s)).Where(x => x.n.Id == nodeId))
-            .Select(x => SolidNodalResults[x.s.Id][x.i])
             .ToList();
-        if (values.Count == 0)
+        if (attached.Count == 0)
         {
             throw new ArgumentException($"O nó {nodeId} não pertence a nenhum sólido.", nameof(nodeId));
         }
+
+        if (solids is null && attached.Select(x => x.s.Material).Distinct().Count() > 1)
+        {
+            throw new ArgumentException(
+                $"O nó {nodeId} está na interface de sólidos de materiais diferentes: informe os sólidos de um dos lados (a média misturaria os dois).",
+                nameof(solids));
+        }
+
+        var values = attached.Select(x => SolidNodalResults[x.s.Id][x.i]).ToList();
 
         return new SolidStress(
             0, values.Average(v => v.Sx), values.Average(v => v.Sy), values.Average(v => v.Sz),
@@ -157,7 +166,7 @@ public sealed class AnalysisResult : IResultState
     /// Cortante transversal das cascas atravessando um contorno fechado no plano da laje (perímetro de controle da
     /// punção, ABNT NBR 6118:2023, item 19.5). O contorno é amostrado em trechos de comprimento até
     /// <paramref name="step"/>; em cada ponto, o cortante é interpolado dentro do elemento que contém o ponto a partir
-    /// dos valores recuperados nos nós (<see cref="ShellAtNode(int)"/>) e projetado na normal do contorno. Devolve a
+    /// dos valores recuperados nos nós (<see cref="ShellAtNode(int, IEnumerable{ShellElement}?)"/>) e projetado na normal do contorno. Devolve a
     /// força total que atravessa o contorno, com sinal (numa laje sobre pilar, em módulo, é a reação do pilar menos as
     /// cargas dentro do contorno), o maior valor por unidade de comprimento e o comprimento do contorno. Longe do pilar
     /// o campo é suave e o resultado depende pouco da malha, ao contrário do cortante junto ao apoio. Os vértices são
@@ -171,18 +180,23 @@ public sealed class AnalysisResult : IResultState
             throw new ArgumentException("O contorno precisa de três vértices ou mais e passo positivo.");
         }
 
-        var recovered = new Dictionary<int, ShellForces>();
-        (double, double) Nodal(Node n)
+        // Valor nodal recuperado só com as cascas do mesmo grupo de propriedades do elemento onde está o ponto (num
+        // capitel ou numa laje com espessuras diferentes o ajuste não atravessa a interface).
+        var pool = (shells ?? _model.Shells).ToList();
+        var recovered = new Dictionary<(int, ShellElement), ShellForces>();
+        (double, double) Nodal(ShellElement element, Node n)
         {
-            if (!recovered.TryGetValue(n.Id, out var f))
+            var group = ShellGroup(element);
+            var key = (n.Id, pool.First(s => ShellGroup(s).Equals(group)));
+            if (!recovered.TryGetValue(key, out var f))
             {
-                recovered[n.Id] = f = ShellAtNode(n.Id);
+                recovered[key] = f = ShellAtNode(n.Id, pool.Where(s => ShellGroup(s).Equals(group)));
             }
 
             return (f.Qx, f.Qy);
         }
 
-        return PerimeterShear(polygon, step, shells ?? _model.Shells, Nodal);
+        return PerimeterShear(polygon, step, pool, Nodal);
     }
 
     /// <summary>
@@ -190,7 +204,7 @@ public sealed class AnalysisResult : IResultState
     /// dados nos eixos comuns (z normal ao elemento, x = projeção do X global, ou do Y, no plano).
     /// </summary>
     internal static (double Total, double MaxPerLength, double Length) PerimeterShear(
-        IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement> shells, Func<Node, (double Qx, double Qy)> nodal)
+        IReadOnlyList<Vector3> polygon, double step, IEnumerable<ShellElement> shells, Func<ShellElement, Node, (double Qx, double Qy)> nodal)
     {
         var candidates = shells.Where(e => !e.IsTriangle).Select(e => (Element: e, Axes: e.LocalAxes())).ToList();
         var centroid = new Vector3(polygon.Average(p => p.X), polygon.Average(p => p.Y), polygon.Average(p => p.Z));
@@ -217,7 +231,7 @@ public sealed class AnalysisResult : IResultState
                 for (var j = 0; j < 4; j++)
                 {
                     var weight = (1 + sx[j] * xi) * (1 + sy[j] * eta) / 4;
-                    var f = nodal(found.Element.Nodes[j]);
+                    var f = nodal(found.Element, found.Element.Nodes[j]);
                     qx += weight * f.Qx;
                     qy += weight * f.Qy;
                 }
@@ -294,28 +308,52 @@ public sealed class AnalysisResult : IResultState
     public ShellStresses ShellStress(int shellId) => ShellStresses.From(ShellResults[shellId], _model.GetShell(shellId).Thickness);
 
     /// <summary>
-    /// Tensões de casca num nó, a partir dos esforços recuperados por <see cref="ShellAtNode(int)"/> (mesmo sistema de
-    /// eixos). A espessura é a média dos elementos que chegam ao nó.
+    /// Tensões de casca num nó, a partir dos esforços recuperados por <see cref="ShellAtNode(int, IEnumerable{ShellElement}?)"/>
+    /// (mesmo sistema de eixos), com a espessura desses elementos. Num nó de transição de espessura, material ou
+    /// propriedades, informe as cascas de um dos lados.
     /// </summary>
-    public ShellStresses ShellStressAtNode(int nodeId)
+    public ShellStresses ShellStressAtNode(int nodeId, IEnumerable<ShellElement>? shells = null)
     {
-        var thickness = _model.Shells.Where(s => s.Nodes.Any(n => n.Id == nodeId)).Average(s => s.Thickness);
-        return ShellStresses.From(ShellAtNode(nodeId), thickness);
+        var ring = ShellRing(nodeId, shells);
+        return ShellStresses.From(ShellAtNode(nodeId, ring), ring[0].Thickness);
     }
 
     /// <summary>
+    /// Cascas que chegam ao nó, dentro de <paramref name="shells"/> quando informado. Sem seleção, recusa o nó em que
+    /// se encontram cascas de espessura, material, ortotropia ou fatores de rigidez diferentes: suavizar através da
+    /// interface daria um valor que não é de nenhum dos lados e esconderia o salto.
+    /// </summary>
+    private List<ShellElement> ShellRing(int nodeId, IEnumerable<ShellElement>? shells)
+    {
+        var ring = (shells ?? _model.Shells).Where(s => s.Nodes.Any(n => n.Id == nodeId)).ToList();
+        if (ring.Count == 0)
+        {
+            throw new ArgumentException($"O nó {nodeId} não pertence a nenhuma casca{(shells is null ? "" : " da seleção")}.", nameof(nodeId));
+        }
+
+        if (ring.Select(ShellGroup).Distinct().Count() > 1)
+        {
+            throw new ArgumentException(
+                $"O nó {nodeId} está na interface de cascas com propriedades diferentes (espessura, material, ortotropia ou fatores de rigidez): informe as cascas de um dos lados.",
+                nameof(shells));
+        }
+
+        return ring;
+    }
+
+    /// <summary>Propriedades que separam grupos de recuperação nodal das cascas.</summary>
+    private static (double, double?, Material, OrthotropicMaterial?, ShellModifiers?) ShellGroup(ShellElement s) =>
+        (s.Thickness, s.BendingThickness, s.Material, s.Orthotropy, s.Modifiers);
+
+    /// <summary>
     /// Esforços de casca num nó pela média dos valores que cada elemento ligado a ele calcula no próprio nó (a
-    /// "tensão média na junta" dos programas comerciais), no mesmo sistema de eixos de <see cref="ShellAtNode(int)"/>.
+    /// "tensão média na junta" dos programas comerciais), no mesmo sistema de eixos de <see cref="ShellAtNode(int, IEnumerable{ShellElement}?)"/>.
     /// Não suaviza: é a opção indicada em bordas livres, furos, cantos reentrantes e sob cargas concentradas, onde a
     /// recuperação por trechos alisa o pico. Com <paramref name="shells"/>, só esses elementos entram na média.
     /// </summary>
     public ShellForces ShellAverageAtNode(int nodeId, IEnumerable<ShellElement>? shells = null)
     {
-        var ring = (shells ?? _model.Shells).Where(s => s.Nodes.Any(n => n.Id == nodeId)).ToList();
-        if (ring.Count == 0)
-        {
-            throw new ArgumentException($"O nó {nodeId} não pertence a nenhuma casca.", nameof(nodeId));
-        }
+        var ring = ShellRing(nodeId, shells);
 
         var normal = Vector3.Zero;
         foreach (var shell in ring)
@@ -374,14 +412,11 @@ public sealed class AnalysisResult : IResultState
     /// comum: z é a média das normais dos elementos do nó e x é a projeção do eixo X global no plano tangente (ou
     /// do eixo Y global, quando a normal é paralela a X). Elementos em outro plano (dobras) ficam fora do ajuste.
     /// </summary>
-    public ShellForces ShellAtNode(int nodeId)
+    public ShellForces ShellAtNode(int nodeId, IEnumerable<ShellElement>? shells = null)
     {
         var node = _model.GetNode(nodeId);
-        var ring = _model.Shells.Where(s => s.Nodes.Any(n => n.Id == nodeId)).ToList();
-        if (ring.Count == 0)
-        {
-            throw new ArgumentException($"O nó {nodeId} não pertence a nenhuma casca.", nameof(nodeId));
-        }
+        var ring = ShellRing(nodeId, shells);
+        var group = ShellGroup(ring[0]);
 
         var normal = Vector3.Zero;
         foreach (var shell in ring)
@@ -402,8 +437,9 @@ public sealed class AnalysisResult : IResultState
             for (var level = 1; level < rings; level++)
             {
                 var ids = current.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+                // Só elementos do mesmo grupo de propriedades: o ajuste não atravessa interfaces.
                 current = _model.Shells
-                    .Where(s => s.Nodes.Any(n => ids.Contains(n.Id)) && Vector3.Dot(s.LocalAxes().Z, z) > 0.9)
+                    .Where(s => s.Nodes.Any(n => ids.Contains(n.Id)) && Vector3.Dot(s.LocalAxes().Z, z) > 0.9 && ShellGroup(s).Equals(group))
                     .ToList();
             }
 
