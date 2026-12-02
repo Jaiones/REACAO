@@ -31,7 +31,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 
 ### Interface (`Reacao.App`, Avalonia)
 
-- [ ] Projeto `Reacao.App`, janela principal, faixa de abas pelo fluxo de trabalho, painéis acopláveis, temas claro e escuro, PT-BR e EN-US
+- [x] Projeto `Reacao.App`, janela principal, faixa de abas pelo fluxo de trabalho, painéis acopláveis, temas claro e escuro, PT-BR e EN-US (ADR 0020; registro único de comandos com os módulos futuros apagados, busca de comandos com Ctrl+K, preferências do usuário fora do `.reacao`; 39 testes, 4 com a janela em headless)
 - [ ] Abrir e salvar `.reacao`; desfazer e refazer
 - [ ] Vista 3D com linhas ou perfis reais; planta, elevação e cortes; várias vistas e cubo de vista
 - [ ] Seleção por janela, cruzada e filtro; snap, ortogonal, grade e eixos; entrada de coordenadas

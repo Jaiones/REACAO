@@ -1,0 +1,160 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Reacao.App.Commands;
+using Reacao.App.Localization;
+
+namespace Reacao.App.ViewModels;
+
+/// <summary>Botão da faixa ou da barra de acesso rápido, montado a partir de um <see cref="AppCommand"/>.</summary>
+public sealed partial class RibbonButtonViewModel : ObservableObject
+{
+    private readonly CommandRegistry _registry;
+
+    public RibbonButtonViewModel(AppCommand command, CommandRegistry registry, Localizer l)
+    {
+        _registry = registry;
+        Command = command;
+        Label = l[command.LabelKey];
+        Tooltip = BuildTooltip(command, l);
+        RunCommand = new RelayCommand(() => _registry.Run(Command.Id), () => Command.IsEnabled);
+    }
+
+    public AppCommand Command { get; }
+
+    public string Id => Command.Id;
+
+    public string Label { get; }
+
+    public string Icon => Command.Icon;
+
+    public string Tooltip { get; }
+
+    public bool IsLarge => Command.Size == CommandSize.Large;
+
+    public bool IsEnabled => Command.IsEnabled;
+
+    public bool IsPlanned => Command.Status == CommandStatus.Planned;
+
+    /// <summary>Etiqueta da versão, só nos comandos futuros (por exemplo "v0.4").</summary>
+    public string? VersionTag => IsPlanned ? "v" + Command.AvailableIn : null;
+
+    public IRelayCommand RunCommand { get; }
+
+    internal static string BuildTooltip(AppCommand c, Localizer l)
+    {
+        var head = l[c.LabelKey];
+        var body = c.Status switch
+        {
+            CommandStatus.Ready when c.TooltipKey is not null && l.Has(c.TooltipKey) => l[c.TooltipKey],
+            CommandStatus.Ready => "",
+            CommandStatus.InDevelopment => l.Format("status.inDevelopment", c.AvailableIn),
+            _ => l.Format("status.planned", c.AvailableIn),
+        };
+        var gesture = c.Gesture is null ? "" : $" ({c.Gesture})";
+        return body.Length == 0 ? head + gesture : $"{head}{gesture}\n{body}";
+    }
+}
+
+/// <summary>Grupo de comandos dentro de uma aba.</summary>
+public sealed class RibbonGroupViewModel(string key, string header, IReadOnlyList<RibbonButtonViewModel> items)
+{
+    public string Key { get; } = key;
+
+    public string Header { get; } = header;
+
+    public IReadOnlyList<RibbonButtonViewModel> LargeItems { get; } = items.Where(i => i.IsLarge).ToList();
+
+    public IReadOnlyList<RibbonButtonViewModel> SmallItems { get; } = items.Where(i => !i.IsLarge).ToList();
+
+    public IReadOnlyList<RibbonButtonViewModel> Items { get; } = items;
+
+    /// <summary>O grupo inteiro é de uma versão futura.</summary>
+    public bool IsPlanned => Items.All(i => i.IsPlanned);
+}
+
+/// <summary>Aba da faixa.</summary>
+public sealed partial class RibbonTabViewModel(RibbonTab tab, string header, IReadOnlyList<RibbonGroupViewModel> groups) : ObservableObject
+{
+    public RibbonTab Tab { get; } = tab;
+
+    public string Header { get; } = header;
+
+    public IReadOnlyList<RibbonGroupViewModel> Groups { get; } = groups;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+/// <summary>
+/// Faixa de abas pelo fluxo de trabalho, montada do registro de comandos.
+/// Remonta ao trocar o idioma ou a opção "Mostrar recursos futuros".
+/// </summary>
+public sealed partial class RibbonViewModel : ObservableObject
+{
+    private readonly CommandRegistry _registry;
+    private readonly Localizer _l;
+    private bool _showFuture;
+
+    public RibbonViewModel(CommandRegistry registry, Localizer l, bool showFuture)
+    {
+        _registry = registry;
+        _l = l;
+        _showFuture = showFuture;
+        Rebuild(RibbonTab.Model);
+        _l.LanguageChanged += (_, _) => Rebuild(SelectedTab?.Tab ?? RibbonTab.Model);
+    }
+
+    public ObservableCollection<RibbonTabViewModel> Tabs { get; } = [];
+
+    public ObservableCollection<RibbonButtonViewModel> QuickAccess { get; } = [];
+
+    [ObservableProperty]
+    private RibbonTabViewModel? _selectedTab;
+
+    public bool ShowFuture
+    {
+        get => _showFuture;
+        set
+        {
+            if (SetProperty(ref _showFuture, value))
+                Rebuild(SelectedTab?.Tab ?? RibbonTab.Model);
+        }
+    }
+
+    [RelayCommand]
+    private void SelectTab(RibbonTabViewModel tab) => SelectedTab = tab;
+
+    /// <summary>Seleciona a aba pelo tipo.</summary>
+    public void Select(RibbonTab tab) => SelectedTab = Tabs.First(t => t.Tab == tab);
+
+    partial void OnSelectedTabChanged(RibbonTabViewModel? oldValue, RibbonTabViewModel? newValue)
+    {
+        if (oldValue is not null)
+            oldValue.IsSelected = false;
+        if (newValue is not null)
+            newValue.IsSelected = true;
+    }
+
+    private void Rebuild(RibbonTab selected)
+    {
+        Tabs.Clear();
+        foreach (var tab in Enum.GetValues<RibbonTab>())
+        {
+            var groups = _registry.All
+                .Where(c => c.Tab == tab && (_showFuture || c.Status != CommandStatus.Planned))
+                .GroupBy(c => c.Group)
+                .Select(g => new RibbonGroupViewModel(g.Key, _l[g.Key],
+                    g.Select(c => new RibbonButtonViewModel(c, _registry, _l)).ToList()))
+                .ToList();
+            Tabs.Add(new RibbonTabViewModel(tab, _l["tab." + tab.ToString().ToLowerInvariant()], groups));
+        }
+
+        QuickAccess.Clear();
+        foreach (var c in _registry.All.Where(c => c.InQuickAccess))
+            QuickAccess.Add(new RibbonButtonViewModel(c, _registry, _l));
+
+        SelectedTab = null;
+        Select(selected);
+    }
+}

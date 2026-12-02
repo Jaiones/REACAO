@@ -1,0 +1,233 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Reacao.App.ViewModels"
+        xmlns:th="using:Reacao.App.Themes"
+        xmlns:l="using:Reacao.App.Localization"
+        xmlns:dock="using:Dock.Avalonia.Controls"
+        x:Class="Reacao.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Reação"
+        Width="1600" Height="940" MinWidth="1100" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="44">
+
+  <DockPanel>
+
+    <!-- Barra de título -->
+    <Grid x:Name="TitleBar" DockPanel.Dock="Top" Height="44" Background="{DynamicResource R.Bg0}"
+          ColumnDefinitions="Auto,Auto,*,Auto">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="16,0,0,0" Spacing="9" VerticalAlignment="Center">
+        <Viewbox Width="24" Height="22">
+          <Path Data="{StaticResource Icon.logo}" Width="24" Height="26" Stroke="{DynamicResource R.Accent}"
+                StrokeThickness="3.4" StrokeLineCap="Round" StrokeJoin="Round" />
+        </Viewbox>
+        <TextBlock Text="Reação" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Version}" Classes="mute" FontSize="11" FontWeight="Medium"
+                   VerticalAlignment="Bottom" Margin="-4,0,0,12" />
+      </StackPanel>
+
+      <!-- Barra de acesso rápido -->
+      <Border Grid.Column="1" Margin="14,0,0,0" Padding="10,0,0,0" BorderThickness="1,0,0,0"
+              BorderBrush="{DynamicResource R.Line}" Height="22">
+        <ItemsControl ItemsSource="{Binding Ribbon.QuickAccess}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:RibbonButtonViewModel">
+              <Button Classes="flat" Width="28" Height="28" Margin="0,-3" Command="{Binding RunCommand}"
+                      ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True">
+                <Viewbox Width="16" Height="16">
+                  <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                </Viewbox>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+
+      <!-- Nome do projeto e situação dos resultados -->
+      <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12" IsHitTestVisible="False">
+        <TextBlock Text="{Binding ProjectName}" FontWeight="Medium" VerticalAlignment="Center" />
+        <Border CornerRadius="12" Height="24" Padding="10,0" Background="{DynamicResource R.Bg3}" VerticalAlignment="Center">
+          <TextBlock Text="{Binding ResultsText}" FontSize="12" FontWeight="Medium" Classes="mute" VerticalAlignment="Center" />
+        </Border>
+      </StackPanel>
+
+      <!-- Busca de comandos (Ctrl+K); margem à direita para os botões da janela -->
+      <Grid Grid.Column="3" Width="300" Height="30" Margin="0,0,150,0">
+        <TextBox x:Name="SearchBox" Classes="field" Text="{Binding Search.Query}" PlaceholderText="{Binding SearchWatermark}" />
+        <Viewbox Width="15" Height="15" HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False">
+          <Path Data="{StaticResource Icon.search}" Width="24" Height="24" Stroke="{DynamicResource R.Mute}"
+                StrokeThickness="1.8" StrokeLineCap="Round" />
+        </Viewbox>
+        <Border Classes="badge" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                IsHitTestVisible="False" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource R.Line2}">
+          <TextBlock Text="Ctrl K" FontSize="10.5" />
+        </Border>
+        <Popup IsOpen="{Binding Search.IsOpen}" PlacementTarget="SearchBox" Placement="BottomEdgeAlignedLeft"
+               VerticalOffset="4" IsLightDismissEnabled="True">
+          <Border Width="340" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line2}"
+                  BorderThickness="1" CornerRadius="8" Padding="4" BoxShadow="0 8 24 0 #66000000">
+            <ListBox ItemsSource="{Binding Search.Results}" SelectedItem="{Binding Search.Selected}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:CommandSearchItem">
+                  <Grid ColumnDefinitions="Auto,*" Opacity="{Binding IsEnabled, Converter={x:Static th:BoolToOpacity.Instance}}">
+                    <Viewbox Width="16" Height="16" Margin="0,0,10,0">
+                      <Path Data="{Binding Button.Icon, Converter={x:Static th:IconConverter.Instance}}" Width="24" Height="24"
+                            Stroke="{DynamicResource R.Text}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" />
+                    </Viewbox>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="{Binding Label}" FontSize="12.5" />
+                      <TextBlock Text="{Binding Where}" FontSize="11" Classes="mute" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Border>
+        </Popup>
+      </Grid>
+    </Grid>
+
+    <!-- Abas pelo fluxo de trabalho -->
+    <Border DockPanel.Dock="Top" Height="36" Background="{DynamicResource R.Bg0}" BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource R.Line}" Padding="14,0">
+      <ItemsControl ItemsSource="{Binding Ribbon.Tabs}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:RibbonTabViewModel">
+            <Grid>
+              <Button Classes="flat tab" Classes.selected="{Binding IsSelected}" Content="{Binding Header}"
+                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Ribbon.SelectTabCommand}"
+                      CommandParameter="{Binding}" />
+              <Border Classes="tabMark" IsVisible="{Binding IsSelected}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <!-- Faixa de comandos da aba ativa -->
+    <Border DockPanel.Dock="Top" Height="82" Background="{DynamicResource R.Bg1}" BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource R.Line}" Padding="10,0">
+      <ItemsControl ItemsSource="{Binding Ribbon.SelectedTab.Groups}" VerticalAlignment="Center">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:RibbonGroupViewModel">
+            <StackPanel Orientation="Horizontal" ToolTip.Tip="{Binding Header}">
+              <ItemsControl ItemsSource="{Binding LargeItems}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RibbonButtonViewModel">
+                    <Button Classes="flat big" Classes.planned="{Binding IsPlanned}" Command="{Binding RunCommand}"
+                            ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True">
+                      <Grid RowDefinitions="Auto,*,Auto" Margin="2,6,2,3">
+                        <Viewbox Width="23" Height="23" HorizontalAlignment="Center">
+                          <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                        </Viewbox>
+                        <TextBlock Grid.Row="1" Text="{Binding Label}" TextAlignment="Center"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border Grid.Row="2" Classes="badge" HorizontalAlignment="Center" IsVisible="{Binding IsPlanned}">
+                          <TextBlock Text="{Binding VersionTag}" />
+                        </Border>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl ItemsSource="{Binding SmallItems}" Height="76" Margin="4,0,0,0"
+                            IsVisible="{Binding SmallItems.Count}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel Orientation="Vertical" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RibbonButtonViewModel">
+                    <Button Classes="flat small" Command="{Binding RunCommand}" MinWidth="96"
+                            ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <Viewbox Width="15" Height="15">
+                          <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                        </Viewbox>
+                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border Classes="vsep" Height="44" Margin="10,0" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <!-- Barra de status -->
+    <Border DockPanel.Dock="Bottom" Height="34" Background="{DynamicResource R.Bg0}" BorderThickness="0,1,0,0"
+            BorderBrush="{DynamicResource R.Line}" Padding="10,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="{Binding StatusBar.Analysis}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+          <Border Classes="vsep" Height="16" Margin="12,0" />
+          <Button Classes="flat" Padding="8,0" Height="24" Command="{Binding RunCommandCommand}" CommandParameter="app.language"
+                  ToolTip.Tip="{l:Tr cmd.app.language}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Viewbox Width="14" Height="14"><Path Classes="icon" Data="{StaticResource Icon.globe}" Stroke="{DynamicResource R.Text2}" /></Viewbox>
+              <TextBlock Text="{Binding StatusBar.Language}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Classes="flat" Padding="8,0" Height="24" Command="{Binding RunCommandCommand}" CommandParameter="app.theme"
+                  ToolTip.Tip="{l:Tr cmd.app.theme}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Viewbox Width="14" Height="14"><Path Classes="icon" Data="{StaticResource Icon.theme}" Stroke="{DynamicResource R.Text2}" /></Viewbox>
+              <TextBlock Text="{Binding ThemeLabel}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Border Classes="vsep" Height="16" />
+          <TextBlock Text="{Binding StatusBar.Units}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
+                     ToolTip.Tip="{l:Tr status.units.tip}" />
+          <Border Classes="vsep" Height="16" />
+          <TextBlock Text="{Binding StatusBar.Cursor}" Classes="mute" FontSize="12" Margin="6,0" MinWidth="170"
+                     VerticalAlignment="Center" />
+          <Border Classes="vsep" Height="16" />
+          <ItemsControl ItemsSource="{Binding StatusBar.Toggles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:StatusToggleViewModel">
+                <StackPanel Orientation="Horizontal">
+                  <Border Classes="vsep" Height="16" Margin="8,0" IsVisible="{Binding StartsGroup}" />
+                  <ToggleButton Classes="flat pill" IsChecked="{Binding IsOn}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Viewbox Width="14" Height="14">
+                        <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                      </Viewbox>
+                      <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </ToggleButton>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Painéis acopláveis -->
+    <Border Padding="8" Background="{DynamicResource R.Bg0}">
+      <dock:DockControl x:Name="DockHost" Layout="{Binding Layout}" Factory="{Binding Dock}" InitializeLayout="False"
+                        InitializeFactory="True" />
+    </Border>
+  </DockPanel>
+</Window>
