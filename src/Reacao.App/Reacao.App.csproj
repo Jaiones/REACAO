@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Aplicativo desktop do Reação (ADR 0001, ADR 0020) -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Reacao</AssemblyName>
+    <RootNamespace>Reacao.App</RootNamespace>
+    <Version>0.2.0</Version>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <PackageReference Include="Dock.Avalonia" Version="12.2.0" />
+    <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Dock.Model.Mvvm" Version="12.2.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+    <ProjectReference Include="..\Reacao.Solver\Reacao.Solver.csproj" />
+    <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\Strings\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacao.App.Tests" />
+  </ItemGroup>
+
+</Project>

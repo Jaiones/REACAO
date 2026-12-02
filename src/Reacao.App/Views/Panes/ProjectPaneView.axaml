@@ -1,0 +1,84 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:th="using:Reacao.App.Themes"
+             x:Class="Reacao.App.Views.Panes.ProjectPaneView"
+             x:DataType="p:ProjectPaneViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <DockPanel>
+    <!-- Seletor Modelo · Vistas · Cargas · Grupos -->
+    <Border DockPanel.Dock="Top" Margin="10,10,10,8" Height="30" Padding="3" CornerRadius="7" Background="{DynamicResource R.Bg0}">
+      <ItemsControl ItemsSource="{Binding Segments}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:ProjectSegmentViewModel">
+            <Button Classes="flat seg" Classes.selected="{Binding IsSelected}" Content="{Binding Label}" Margin="1,0"
+                    Command="{Binding $parent[UserControl].((p:ProjectPaneViewModel)DataContext).SelectSegmentCommand}"
+                    CommandParameter="{Binding}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <!-- Filtro -->
+    <Grid DockPanel.Dock="Top" Margin="10,0,10,6" Height="30">
+      <TextBox Classes="field" Text="{Binding FilterText}" PlaceholderText="{Binding FilterWatermark}" />
+      <Viewbox Width="14" Height="14" HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False">
+        <Path Data="{StaticResource Icon.search}" Width="24" Height="24" Stroke="{DynamicResource R.Mute}"
+              StrokeThickness="1.8" StrokeLineCap="Round" />
+      </Viewbox>
+    </Grid>
+
+    <!-- Caso ativo, no rodapé -->
+    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource R.Line}" Padding="12,9">
+      <DockPanel>
+        <TextBlock Text="{Binding ActiveLabel}" Classes="text2" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <Border Height="28" CornerRadius="6" Background="{DynamicResource R.Bg3}" BorderThickness="1"
+                BorderBrush="{DynamicResource R.Line2}" Padding="8,0">
+          <TextBlock Text="{Binding ActiveCase}" FontSize="12" VerticalAlignment="Center" Classes="mute" />
+        </Border>
+      </DockPanel>
+    </Border>
+
+    <Panel>
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Sections}" Margin="6,0,6,8">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:ProjectSectionViewModel">
+              <StackPanel>
+                <TextBlock Text="{Binding Header}" Classes="paneHeader" Margin="8,10,0,4" />
+                <ItemsControl ItemsSource="{Binding Items}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="p:ProjectItemViewModel">
+                      <Border Height="26" CornerRadius="6" Classes="row">
+                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="{Binding Indent, Converter={x:Static th:LeftMargin.Instance}}">
+                          <Viewbox Width="15" Height="15" Margin="0,0,8,0">
+                            <Path Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" Width="24" Height="24"
+                                  Stroke="{DynamicResource R.Text2}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" />
+                          </Viewbox>
+                          <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="12.5" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="{Binding Count}" FontSize="11.5" Classes="mute" Margin="0,0,8,0"
+                                     VerticalAlignment="Center" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <TextBlock Text="{Binding EmptyText}" IsVisible="{Binding HasNoRows}" Classes="mute" FontSize="12"
+                 HorizontalAlignment="Center" Margin="0,24,0,0" />
+    </Panel>
+  </DockPanel>
+
+  <UserControl.Styles>
+    <Style Selector="Border.row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource R.Hover}" />
+    </Style>
+  </UserControl.Styles>
+</UserControl>

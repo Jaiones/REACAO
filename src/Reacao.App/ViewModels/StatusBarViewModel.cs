@@ -1,0 +1,87 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Reacao.App.Localization;
+
+namespace Reacao.App.ViewModels;
+
+/// <summary>Botão de liga/desliga da barra de status (estado só de tela).</summary>
+public sealed partial class StatusToggleViewModel(string key, string icon, bool isOn, bool startsGroup = false) : ObservableObject
+{
+    /// <summary>Chave do texto e identificador do botão.</summary>
+    public string Key { get; } = key;
+
+    public string Icon { get; } = icon;
+
+    /// <summary>Começa um novo grupo (separador antes).</summary>
+    public bool StartsGroup { get; } = startsGroup;
+
+    [ObservableProperty]
+    private string _label = "";
+
+    [ObservableProperty]
+    private bool _isOn = isOn;
+}
+
+/// <summary>Situação dos resultados, mostrada na barra de título (React Structures: nenhum, disponível, desatualizado).</summary>
+public enum ResultsState
+{
+    None,
+    Available,
+    Outdated,
+}
+
+/// <summary>
+/// Barra de status: unidades, coordenadas do cursor, ajudas de desenho e de exibição, idioma e tema.
+/// As ajudas de desenho só guardam o estado nesta etapa; o comportamento entra nos itens 3 e 4 do roteiro.
+/// </summary>
+public sealed partial class StatusBarViewModel : ObservableObject
+{
+    private readonly Localizer _l;
+
+    public StatusBarViewModel(Localizer l)
+    {
+        _l = l;
+        Toggles =
+        [
+            new("status.grid", "grid", true),
+            new("status.snap", "snap", true),
+            new("status.dynamicInput", "dynamicInput", false),
+            new("status.ortho", "ortho", false),
+            new("status.profiles", "beam", true, startsGroup: true),
+            new("status.supports", "support", true),
+            new("status.nodeNumbers", "node", false),
+            new("status.loads", "loadMember", false),
+        ];
+        Refresh();
+        _l.LanguageChanged += (_, _) => Refresh();
+    }
+
+    public IReadOnlyList<StatusToggleViewModel> Toggles { get; }
+
+    [ObservableProperty]
+    private string _units = "kN · m · °C";
+
+    [ObservableProperty]
+    private string _cursor = "";
+
+    [ObservableProperty]
+    private string _analysis = "";
+
+    [ObservableProperty]
+    private string _language = "";
+
+    /// <summary>Troca o estado de um botão pela chave.</summary>
+    public void Toggle(string key)
+    {
+        var t = Toggles.First(t => t.Key == key);
+        t.IsOn = !t.IsOn;
+    }
+
+    private void Refresh()
+    {
+        foreach (var t in Toggles)
+            t.Label = _l[t.Key];
+        Cursor = _l["status.cursorNone"];
+        Analysis = _l["status.noAnalysis"];
+        Language = _l.Language.ToUpperInvariant();
+    }
+}

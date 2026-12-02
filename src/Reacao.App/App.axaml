@@ -1,0 +1,37 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dock="using:Dock.Avalonia.Themes.Fluent"
+             xmlns:panes="using:Reacao.App.ViewModels.Panes"
+             xmlns:views="using:Reacao.App.Views.Panes"
+             x:Class="Reacao.App.App"
+             Name="Reação"
+             RequestedThemeVariant="Dark">
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Reacao/Themes/Colors.axaml" />
+        <ResourceInclude Source="avares://Reacao/Themes/Icons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <dock:DockFluentTheme />
+    <StyleInclude Source="avares://Reacao/Themes/Styles.axaml" />
+  </Application.Styles>
+
+  <!-- Conteúdo dos painéis do Dock -->
+  <Application.DataTemplates>
+    <DataTemplate DataType="panes:ProjectPaneViewModel">
+      <views:ProjectPaneView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:PropertiesPaneViewModel">
+      <views:PropertiesPaneView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:ViewDocumentViewModel">
+      <views:ViewDocumentView />
+    </DataTemplate>
+  </Application.DataTemplates>
+</Application>

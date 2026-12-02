@@ -132,3 +132,14 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Flambagem com pressão de fluido | Rigidez de carga da pressão seguidora (ADR 0012, decisão 64). |
 | Mecanismo de colapso na análise com rótulas plásticas | ADR 0012, decisão 63. |
 | Rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko | ADR 0012, decisões 60 e 61. |
+
+## Interface (v0.2, frente de interface)
+
+Estado da interface; os itens saem daqui conforme o roteiro avança (seção Interface da v0.2).
+
+| Item | Situação |
+| --- | --- |
+| Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). O desenho em OpenGL pelo ANGLE no Windows e o modo Metal do macOS entram em teste com a vista 3D (item 3). |
+| Layout dos painéis não é gravado | Tema, idioma e "Recursos futuros" ficam nas preferências do usuário; a posição dos painéis volta ao padrão a cada abertura. |
+| Atalhos de teclado | Só Ctrl+K (busca de comandos) funciona; os demais atalhos já estão no registro e passam a valer junto com os comandos (itens 2 a 8). |
+| Barra de título própria | A área de título é do Reação e os botões da janela são do sistema; no Linux o resultado depende do gerenciador de janelas. |

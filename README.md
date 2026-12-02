@@ -37,6 +37,7 @@ O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md). As
 src/Reacao.Core      Modelo estrutural e verificação do modelo
 src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de barras, modelo único 3D)
 src/Reacao.Catalogs  Seções paramétricas, perfis de catálogo e materiais
+src/Reacao.App       Interface desktop (Avalonia), em construção na v0.2
 tests/               Testes automáticos e benchmarks de livros
 docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limitações
 ```
@@ -48,6 +49,12 @@ Requer o [.NET 10 SDK](https://dotnet.microsoft.com/download) 10.0.100 ou mais n
 ```bash
 dotnet build
 dotnet test
+```
+
+Para abrir a interface (em construção na v0.2):
+
+```bash
+dotnet run --project src/Reacao.App
 ```
 
 ## Validação

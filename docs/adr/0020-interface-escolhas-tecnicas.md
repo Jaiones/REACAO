@@ -41,9 +41,9 @@ Antes de decidir, um protótipo descartável (fora do repositório) rodou em .NE
 
 Não verificado, por falta de máquina: Windows (ANGLE) e macOS.
 
-## Decisão 1 — Base: Avalonia 12 em .NET 8
+## Decisão 1 — Base: Avalonia 12 em .NET 10
 
-Avalonia 12.2.x, tema Fluent com variantes claro e escuro, `net8.0` como o resto do repositório.
+Avalonia 12.2.x, tema Fluent com variantes claro e escuro, no mesmo alvo do resto do repositório: `net10.0` desde a ADR 0018 (a proposta original era `net8.0`).
 
 | Opção | A favor | Contra |
 | --- | --- | --- |
@@ -182,7 +182,14 @@ Motivo da separação: o compilador passa a impedir que lógica dependa de tela,
 1. **Core:** `ModelIssue` com referência estruturada (tipo e número do elemento) e argumentos da mensagem. Sem isso, o item 7 do roteiro (mensagem apontando o elemento) e o inglês dependem de ler o texto em português.
 2. **Solver:** observações e exceções com código e argumentos, pelo mesmo motivo do inglês.
 3. **Solver:** cancelamento e progresso nas análises longas (`CancellationToken`, `IProgress`).
-4. **Geral:** o .NET 8 saiu de suporte em novembro de 2026; avaliar a ida para o .NET 10 (mexe na ADR 0001 e no `global.json`).
+4. **Geral:** o .NET 8 saiu de suporte em novembro de 2026; avaliar a ida para o .NET 10 (mexe na ADR 0001 e no `global.json`). Atendido pela ADR 0018 (issue #17).
+
+## Notas de implementação (item 1 do roteiro, 02/12/2026)
+
+- **Geradores do Avalonia 12 e SDK.** Os analisadores e o gerador de nomes do Avalonia 12 exigem o compilador do SDK 9.0.300 ou mais novo (Roslyn 4.14); o SDK 8 acusava CS9057. Com o SDK 10 da ADR 0018 eles funcionam normalmente; nenhum contorno ficou no código.
+- **Textos.** Os dicionários ficam em JSON embutido (`Localization/Strings`), lidos por um `Localizer` sem Avalonia; o XAML usa `{l:Tr chave}` e os view-models leem pelo indexador. Testes garantem as mesmas chaves e os mesmos marcadores `{0}` nos dois idiomas.
+- **Estados dos comandos.** Além de "pronto" e "previsto" (decisão 7), há "em desenvolvimento": comandos da versão atual ainda sem ação, desabilitados e com a dica "Em desenvolvimento para a v0.2". O teste da decisão 7 vale para os dois.
+- **Tema do Dock.** As cores do Dock (`Dock*Brush`) são redefinidas nos dicionários de tema do Reação; os cantos arredondados dos painéis do mockup ficam para quando o Dock permitir sem reescrever os modelos.
 
 ## Fora desta ADR
 

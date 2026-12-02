@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             x:Class="Reacao.App.Views.Panes.PropertiesPaneView"
+             x:DataType="p:PropertiesPaneViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <StackPanel VerticalAlignment="Top" Margin="16,28,16,0" Spacing="10">
+    <Border Width="44" Height="44" CornerRadius="10" Background="{DynamicResource R.Bg3}" HorizontalAlignment="Center">
+      <Viewbox Width="22" Height="22">
+        <Path Data="M6 3.5 18 13l-5.2.7L15.5 20l-2.6 1-2.7-6.3L6 18z" Width="24" Height="24"
+              Stroke="{DynamicResource R.Mute}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" />
+      </Viewbox>
+    </Border>
+    <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+    <TextBlock Text="{Binding EmptyHint}" Classes="mute" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" />
+  </StackPanel>
+</UserControl>
