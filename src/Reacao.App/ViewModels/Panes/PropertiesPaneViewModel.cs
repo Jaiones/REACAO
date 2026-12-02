@@ -3,16 +3,16 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.Editor.Document;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Core.Model;
 using Reacao.Editor.Editing;
 
 namespace Reacao.App.ViewModels.Panes;
 
-/// <summary>Linha "nome: valor" do painel Propriedades.</summary>
-public sealed record PropertyRow(string Name, string Value);
-
 /// <summary>
-/// Painel Propriedades: filtro de seleção e resumo do que está selecionado (roteiro v0.2, item 4).
-/// A edição das propriedades, uma a uma ou em lote, entra no item 6.
+/// Painel Propriedades: opções da ferramenta ativa, filtro de seleção e o inspetor da seleção, com edição em lote
+/// (roteiro v0.2, itens 4 a 6).
 /// </summary>
 public sealed partial class PropertiesPaneViewModel : Tool
 {
@@ -37,8 +37,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     /// <summary>Filtro de seleção (ligado às caixas do painel).</summary>
     public InteractionState Interaction { get; }
-
-    public ObservableCollection<PropertyRow> Rows { get; } = [];
 
     /// <summary>Executor das ferramentas (opções da ferramenta ativa).</summary>
     [ObservableProperty]
@@ -100,55 +98,177 @@ public sealed partial class PropertiesPaneViewModel : Tool
     [ObservableProperty]
     private string _filterMembersLabel = "";
 
-    [ObservableProperty]
-    private string _comingSoon = "";
 
-    /// <summary>Mostra o resumo da seleção.</summary>
+    /// <summary>Campos do inspetor para a seleção atual.</summary>
+    public ObservableCollection<InspectorField> Fields { get; } = [];
+
+    /// <summary>Executa uma edição no documento (com desfazer); a janela principal liga à sessão.</summary>
+    public Func<EditCommand, bool>? Execute { get; set; }
+
+    /// <summary>Abre a escolha de seção no catálogo (nulo se o usuário cancelar).</summary>
+    public Func<string?, Task<Section?>>? PickSection { get; set; }
+
+    /// <summary>Mostra a seleção com os campos editáveis (em lote quando há mais de um elemento).</summary>
     public void Show(SelectionSet selection, ModelDocument document)
     {
-        _selection = selection;
+        _selection = selection.Prune(document);
         _document = document;
-        Rows.Clear();
-        HasSelection = !selection.IsEmpty;
-        if (selection.IsEmpty)
+        Fields.Clear();
+        HasSelection = !_selection.IsEmpty;
+        if (_selection.IsEmpty)
             return;
 
+        SelectionTitle = _selection.Count == 1
+            ? _selection.Nodes.Count == 1 ? _l.Format("properties.node", _selection.Nodes.Min) : _l.Format("properties.member", _selection.Members.Min)
+            : _l.Format("properties.many", _selection.Count);
+        if (!_selection.Nodes.IsEmpty)
+            AddNodeFields();
+        if (!_selection.Members.IsEmpty)
+            AddMemberFields();
+    }
+
+    private string Many => _l["properties.many.placeholder"];
+
+    private static string? Common<T>(IEnumerable<T> values, Func<T, string> text)
+    {
+        var distinct = values.Select(text).Distinct().Take(2).ToList();
+        return distinct.Count == 1 ? distinct[0] : null;
+    }
+
+    private bool Run(EditCommand edit) => Execute?.Invoke(edit) ?? false;
+
+    private string? Number(string text, out double value)
+    {
+        var t = text.Trim().Replace('−', '-').Replace(',', '.');
+        if (double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value) && double.IsFinite(value))
+            return null;
+        return _l["properties.error.number"];
+    }
+
+    private void AddNodeFields()
+    {
+        var ids = _selection.Nodes;
+        var nodes = ids.Select(id => _document.Nodes[id]).ToList();
         var c = _l.Culture;
-        if (selection.Count == 1 && selection.Nodes.Count == 1 && document.Nodes.TryGetValue(selection.Nodes.Min, out var n))
-        {
-            SelectionTitle = _l.Format("properties.node", n.Id);
-            Rows.Add(new("X", n.X.ToString("0.000", c) + " m"));
-            Rows.Add(new("Y", n.Y.ToString("0.000", c) + " m"));
-            Rows.Add(new("Z", n.Z.ToString("0.000", c) + " m"));
-            Rows.Add(new(_l["properties.support"], document.Supports.ContainsKey(n.Id) ? _l["properties.yes"] : _l["properties.no"]));
-            return;
-        }
+        if (!_selection.Members.IsEmpty)
+            Fields.Add(new HeaderField(_l.Format("properties.header.nodes", ids.Count)));
 
-        if (selection.Count == 1 && selection.Members.Count == 1 && document.Members.TryGetValue(selection.Members.Min, out var m))
+        TextField Coord(string name, Func<Node, double> get, Func<double, EditCommand> edit) =>
+            new(name, Common(nodes, n => get(n).ToString("0.####", c)) ?? "", Many, text =>
+            {
+                if (Number(text, out var v) is { } error)
+                    return error;
+                Run(edit(Math.Round(v, 6)));
+                return null;
+            }, "m");
+
+        Fields.Add(Coord("X", n => n.X, v => PropertyEdits.SetNodes(ids, v, null, null)));
+        Fields.Add(Coord("Y", n => n.Y, v => PropertyEdits.SetNodes(ids, null, v, null)));
+        Fields.Add(Coord("Z", n => n.Z, v => PropertyEdits.SetNodes(ids, null, null, v)));
+
+        var kinds = nodes.Select(n => SupportOf(n.Id)).Distinct().ToList();
+        Fields.Add(new ChoiceField(_l["properties.support"],
+            Enum.GetValues<SupportType>().Select(t => new Choice<object>(_l["support." + t.ToString().ToLowerInvariant()], t)),
+            kinds.Count == 1 ? kinds[0] : null,
+            v => Run(DrawEdits.SetSupports(ids, (SupportType)v)), Many));
+    }
+
+    /// <summary>Tipo de apoio do nó na lista da ferramenta (nulo para apoios com molas ou restrições fora da lista).</summary>
+    private object? SupportOf(int nodeId)
+    {
+        if (!_document.Supports.TryGetValue(nodeId, out var s))
+            return SupportType.None;
+        var f = s.Fixes;
+        if (s.Springs.Any(k => k != 0))
+            return null;
+        if (f.All(x => x))
+            return SupportType.Fixed;
+        if (f.Take(3).All(x => x) && f.Skip(3).All(x => !x))
+            return SupportType.Pinned;
+        if (!f[0] && !f[1] && f[2] && f.Skip(3).All(x => !x))
+            return SupportType.RollerZ;
+        return null;
+    }
+
+    private void AddMemberFields()
+    {
+        var ids = _selection.Members;
+        var members = ids.Select(id => _document.Members[id]).ToList();
+        var c = _l.Culture;
+        if (!_selection.Nodes.IsEmpty)
+            Fields.Add(new HeaderField(_l.Format("properties.header.members", ids.Count)));
+
+        if (members.Count == 1)
         {
-            SelectionTitle = _l.Format("properties.member", m.Id);
-            var a = document.Nodes.GetValueOrDefault(m.Start.Id) ?? m.Start;
-            var b = document.Nodes.GetValueOrDefault(m.End.Id) ?? m.End;
+            var m = members[0];
+            var a = _document.Nodes.GetValueOrDefault(m.Start.Id) ?? m.Start;
+            var b = _document.Nodes.GetValueOrDefault(m.End.Id) ?? m.End;
             var length = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2));
-            Rows.Add(new(_l["properties.nodes"], $"{a.Id} → {b.Id}"));
-            Rows.Add(new(_l["properties.section"], m.Section.Name));
-            Rows.Add(new(_l["properties.material"], m.Material.Name));
-            Rows.Add(new(_l["properties.length"], length.ToString("0.000", c) + " m"));
-            return;
+            Fields.Add(new ReadOnlyField(_l["properties.nodes"], $"{a.Id} → {b.Id}"));
+            Fields.Add(new ReadOnlyField(_l["properties.length"], length.ToString("0.000", c) + " m"));
         }
 
-        SelectionTitle = _l.Format("properties.many", selection.Count);
-        if (!selection.Nodes.IsEmpty)
-            Rows.Add(new(_l["properties.nodesCount"], selection.Nodes.Count.ToString(c)));
-        if (!selection.Members.IsEmpty)
+        var section = Common(members, m => m.Section.Name);
+        Fields.Add(new PickerField(_l["properties.section"], section ?? "", Many, async () =>
         {
-            Rows.Add(new(_l["properties.membersCount"], selection.Members.Count.ToString(c)));
-            var sections = selection.Members.Where(document.Members.ContainsKey)
-                .GroupBy(id => document.Members[id].Section.Name)
-                .OrderByDescending(g => g.Count());
-            foreach (var g in sections)
-                Rows.Add(new("  " + g.Key, g.Count().ToString(c)));
+            if (PickSection is null)
+                return;
+            var chosen = await PickSection(section);
+            if (chosen is not null)
+                Run(PropertyEdits.SetMembers(ids, new MemberChanges { Section = chosen }));
+        }));
+
+        var materials = MaterialChoices(_document);
+        var material = Common(members, m => m.Material.Name);
+        Fields.Add(new ChoiceField(_l["properties.material"], materials.Select(m => new Choice<object>(m.Name, m.Name)), material,
+            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { Material = materials.First(m => m.Name == (string)v) })), Many));
+
+        Fields.Add(new TextField(_l["properties.roll"], Common(members, m => (m.RollAngle * 180 / Math.PI).ToString("0.##", c)) ?? "", Many, text =>
+        {
+            if (Number(text, out var deg) is { } error)
+                return error;
+            Run(PropertyEdits.SetMembers(ids, new MemberChanges { RollAngle = deg * Math.PI / 180 }));
+            return null;
+        }, "°"));
+
+        Choice<object>[] Connections() =>
+        [
+            new(_l["properties.connection.rigid"], EndConnection.Rigid),
+            new(_l["properties.connection.pinned"], EndConnection.Pinned),
+        ];
+        object? CommonConnection(Func<Member, EndConnection> get)
+        {
+            var list = members.Select(get).Distinct().ToList();
+            return list.Count == 1 ? list[0] : null;
         }
+
+        Fields.Add(new ChoiceField(_l["properties.connection.start"], Connections(), CommonConnection(m => m.ConnectionAtStart),
+            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { ConnectionAtStart = (EndConnection)v })), Many));
+        Fields.Add(new ChoiceField(_l["properties.connection.end"], Connections(), CommonConnection(m => m.ConnectionAtEnd),
+            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { ConnectionAtEnd = (EndConnection)v })), Many));
+
+        var behaviors = members.Select(m => m.Behavior).Distinct().ToList();
+        Fields.Add(new ChoiceField(_l["properties.behavior"],
+            Enum.GetValues<MemberBehavior>().Select(b => new Choice<object>(_l["behavior." + b], b)),
+            behaviors.Count == 1 ? behaviors[0] : null,
+            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { Behavior = (MemberBehavior)v })), Many));
+    }
+
+    /// <summary>Materiais oferecidos: os em uso e os aços e concretos usuais do catálogo.</summary>
+    public static IReadOnlyList<Material> MaterialChoices(ModelDocument document)
+    {
+        var list = document.MaterialsInUse.ToList();
+        void Add(Material m)
+        {
+            if (list.All(x => x.Name != m.Name))
+                list.Add(m);
+        }
+
+        foreach (var g in new[] { SteelGrades.A572Grade50, SteelGrades.A36, SteelGrades.MR250, SteelGrades.AR350 })
+            Add(g.ToCoreMaterial());
+        foreach (var fck in new[] { 25.0, 30, 35, 40 })
+            Add(Concrete.FromFck(fck).ToCoreMaterial());
+        return list;
     }
 
     private void Refresh()
@@ -159,7 +279,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
         FilterTitle = _l["properties.filter"];
         FilterNodesLabel = _l["properties.filter.nodes"];
         FilterMembersLabel = _l["properties.filter.members"];
-        ComingSoon = _l["properties.editSoon"];
         RefreshTool();
         Show(_selection, _document);
     }

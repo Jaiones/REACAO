@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Reacao.App.ViewModels"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.SectionPickerView"
+             x:DataType="vm:SectionPickerViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <DockPanel Margin="16">
+    <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Classes="field" Text="{Binding Search}" Height="30" Margin="0,0,0,10"
+             PlaceholderText="{l:Tr picker.section.search}" />
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
+      <Button x:Name="OkButton" Classes="accent" Content="{l:Tr dialog.ok}" MinWidth="96" IsDefault="True"
+              IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Button x:Name="CancelButton" Content="{l:Tr dialog.cancel}" MinWidth="96" IsCancel="True" />
+    </StackPanel>
+    <Grid ColumnDefinitions="300,12,*">
+      <ListBox ItemsSource="{Binding AllSeries}" SelectedItem="{Binding SelectedSeries}" FontSize="12"
+               IsEnabled="{Binding Search, Converter={x:Static StringConverters.IsNullOrEmpty}}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:SeriesItem"><TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <ListBox Grid.Column="2" x:Name="ProfileList" ItemsSource="{Binding Profiles}" SelectedItem="{Binding Selected}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ProfileItem">
+            <StackPanel Spacing="1">
+              <TextBlock Text="{Binding Designation}" FontSize="12.5" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Detail}" Classes="mute" FontSize="11" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+  </DockPanel>
+</UserControl>

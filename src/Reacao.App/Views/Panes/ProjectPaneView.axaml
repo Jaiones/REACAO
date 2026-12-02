@@ -50,7 +50,10 @@
                 <ItemsControl ItemsSource="{Binding Items}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="p:ProjectItemViewModel">
-                      <Border Height="26" CornerRadius="6" Classes="row">
+                      <Button Classes="flat projectRow" Height="26" Padding="0" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch" IsHitTestVisible="{Binding IsActionable}"
+                              Command="{Binding $parent[UserControl].((p:ProjectPaneViewModel)DataContext).ActivateCommand}"
+                              CommandParameter="{Binding}">
                         <Grid ColumnDefinitions="Auto,*,Auto" Margin="{Binding Indent, Converter={x:Static th:LeftMargin.Instance}}">
                           <Viewbox Width="15" Height="15" Margin="0,0,8,0">
                             <Path Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" Width="24" Height="24"
@@ -60,7 +63,7 @@
                           <TextBlock Grid.Column="2" Text="{Binding Count}" FontSize="11.5" Classes="mute" Margin="0,0,8,0"
                                      VerticalAlignment="Center" />
                         </Grid>
-                      </Border>
+                      </Button>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -75,6 +78,9 @@
   </DockPanel>
 
   <UserControl.Styles>
+    <Style Selector="Button.projectRow">
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
     <Style Selector="Border.row:pointerover">
       <Setter Property="Background" Value="{DynamicResource R.Hover}" />
     </Style>

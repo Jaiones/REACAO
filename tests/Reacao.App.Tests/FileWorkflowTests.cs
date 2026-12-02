@@ -26,6 +26,12 @@ internal sealed class FakeDialogs : IDialogs, IFileDialogs
         return Task.CompletedTask;
     }
 
+    /// <summary>Seções que o dublê devolve, em ordem, ao pedir a escolha no catálogo.</summary>
+    public Queue<Reacao.Core.Model.Section?> Sections { get; } = new();
+
+    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current) =>
+        Task.FromResult(Sections.Count > 0 ? Sections.Dequeue() : null);
+
     public Task<string?> PickOpenAsync() => Task.FromResult(OpenPaths.Count > 0 ? OpenPaths.Dequeue() : null);
 
     public Task<string?> PickSaveAsync(string suggestedName) => Task.FromResult(SavePaths.Count > 0 ? SavePaths.Dequeue() : null);
@@ -64,7 +70,9 @@ public sealed class FileWorkflowTests : IDisposable
         Assert.Equal("G — permanente", _shell.Vm.Dock.Project.ActiveCase);
         _shell.Vm.Dock.Project.SelectSegmentCommand.Execute(_shell.Vm.Dock.Project.Segments[2]);
         var loads = Assert.Single(_shell.Vm.Dock.Project.Sections).Items;
-        Assert.Equal(["3", "3"], loads.Select(i => i.Count));
+        Assert.Equal("3", loads.Single(i => i.Label == "Casos de carga").Count);
+        Assert.Equal("3", loads.Single(i => i.Label == "Combinações").Count);
+        Assert.Equal(3, loads.Count(i => i.Level == 1)); // um por caso
     }
 
     [Fact]

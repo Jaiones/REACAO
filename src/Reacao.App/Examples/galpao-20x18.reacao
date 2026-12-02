@@ -1302,7 +1302,7 @@
       "name": "Q \u2014 sobrecarga de cobertura",
       "includeSelfWeight": false,
       "selfWeightFactor": 1,
-      "nature": "Unspecified",
+      "nature": "Variable",
       "occurrence": "Normal",
       "nodalLoads": [],
       "uniformLoads": [
@@ -1422,7 +1422,7 @@
       "name": "V0 \u2014 vento a 0\u00B0",
       "includeSelfWeight": false,
       "selfWeightFactor": 1,
-      "nature": "Unspecified",
+      "nature": "Wind",
       "occurrence": "Normal",
       "nodalLoads": [],
       "uniformLoads": [

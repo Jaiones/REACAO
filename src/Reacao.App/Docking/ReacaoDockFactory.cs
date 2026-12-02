@@ -70,6 +70,17 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         SetFocusedDockable(dock, view);
     }
 
+    /// <summary>Acrescenta um documento qualquer (tabelas) ao grupo central e o ativa.</summary>
+    public void AddDocument(IDockable document)
+    {
+        var dock = Views!;
+        if (document.Owner is null)
+            AddDockable(dock, document);
+        SetActiveDockable(document);
+        if (document.Owner is IDock owner)
+            SetFocusedDockable(owner, document);
+    }
+
     /// <summary>Põe <paramref name="view"/> num grupo novo à direita do grupo de <paramref name="beside"/>.</summary>
     public void SplitRight(ViewDocumentViewModel view, ViewDocumentViewModel beside)
     {

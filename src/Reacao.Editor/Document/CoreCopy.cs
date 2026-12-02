@@ -11,12 +11,13 @@ public static class CoreCopy
 {
     /// <summary>Cópia de uma barra, com nós, seção ou material trocados se informados.</summary>
     public static Member With(this Member m, Node? start = null, Node? end = null, Section? section = null,
-        Material? material = null, MemberBehavior? behavior = null, int? id = null) =>
+        Material? material = null, MemberBehavior? behavior = null, int? id = null, double? rollAngle = null,
+        EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null) =>
         new(id ?? m.Id, start ?? m.Start, end ?? m.End, section ?? m.Section, material ?? m.Material, behavior ?? m.Behavior)
         {
-            RollAngle = m.RollAngle,
-            ConnectionAtStart = m.ConnectionAtStart,
-            ConnectionAtEnd = m.ConnectionAtEnd,
+            RollAngle = rollAngle ?? m.RollAngle,
+            ConnectionAtStart = connectionAtStart ?? m.ConnectionAtStart,
+            ConnectionAtEnd = connectionAtEnd ?? m.ConnectionAtEnd,
             OffsetAtStart = m.OffsetAtStart,
             OffsetAtEnd = m.OffsetAtEnd,
             WarpingRestraint = m.WarpingRestraint,

@@ -227,6 +227,14 @@ Motivo da separação: o compilador passa a impedir que lógica dependa de tela,
 - **Cópias completas.** A cópia de uma barra mantém todos os atributos (via `CoreCopy`, que ganhou o número novo como parâmetro). Os apoios e as cargas dos elementos copiados vêm junto.
 - **Caso ativo e cargas na tela.** O caso ativo é estado de tela, escolhido no rodapé do painel Projeto. A cena passou a incluir as cargas desse caso (`SceneModel` com a chave do caso). As setas têm comprimento fixo em pixels, não em escala, com o valor escrito.
 
+## Notas de implementação (item 6 do roteiro, 02/12/2026)
+
+- **Edições do inspetor e das tabelas** em `PropertyEdits` (Editor): coordenadas e propriedades de barras em lote (só o que foi informado muda), troca e remoção de cargas pela posição no caso, casos (criar, mudar, apagar levando junto as referências em combinações, grupos e imperfeições) e combinações. Combinações em texto: "1,25 G + 1,5 Q", com o caso achado pelo nome inteiro ou pelo nome curto (antes do primeiro espaço ou travessão).
+- **Inspetor por campos.** O painel Propriedades monta uma lista de campos (texto, escolha, escolha no catálogo, leitura) para a seleção. Valores diferentes aparecem vazios com a dica "vários"; o texto é aplicado no Enter ou ao sair do campo; texto inválido volta e mostra o erro.
+- **Catálogo completo** pela `ProfileLibrary` (ADR 0014): séries por fabricação e formato e busca pela designação em todas, numa janela modal. Nos testes, um dublê do diálogo responde.
+- **Tabelas com o DataGrid do Avalonia** (`Avalonia.Controls.DataGrid` 12.1.2, licença MIT; o TreeDataGrid foi evitado pela licença, como diz a decisão 6). Cada linha aplica a edição pelo setter da propriedade e as linhas são remontadas a cada documento novo. As tabelas formam um documento do Dock ao lado das vistas; a seleção nas tabelas de nós e barras vira a seleção das vistas.
+- **Normas pela interface.** O App passou a referenciar o `Reacao.Codes`, sem alterá-lo: as classes de γ e ψ das listas vêm de `IActionRules` (NBR 8681:2025) e "Gerar NBR 8681" chama o gerador da frente de Normas. As combinações geradas trocam as anteriores e as escritas à mão ficam. O exemplo do galpão passou a ter Q como variável e V0 como vento, para a geração funcionar nele.
+
 ## Fora desta ADR
 
 Unidades de exibição e conversão, formato do arquivo de estado de tela, ícones e empacotamento/atualização automática terão ADRs próprias (0021 em diante) quando chegarem.
