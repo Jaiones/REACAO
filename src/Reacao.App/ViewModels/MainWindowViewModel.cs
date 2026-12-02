@@ -39,7 +39,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         StatusBar = new StatusBarViewModel(_l);
 
         Display = new ViewDisplaySettings();
-        Interaction = new InteractionState { PlacePoint = PlaceNode };
+        Interaction = new InteractionState();
         Interaction.PropertyChanged += (_, e) => OnInteractionChanged(e.PropertyName);
         foreach (var t in StatusBar.Toggles)
             t.PropertyChanged += (_, _) => SyncDisplay();
@@ -56,6 +56,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.DockableClosed += (_, e) => OnDockableClosed(e.Dockable);
 
         Session = new DocumentSession();
+        Tools = new ToolRunner(Session, Interaction, new ToolOptions(), _l, () => ActiveCaseKey);
+        Tools.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ToolRunner.Message))
+                Message = Tools.Message;
+        };
+        Dock.Project.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ProjectPaneViewModel.SelectedCase))
+                Display.ActiveCaseKey = ActiveCaseKey;
+        };
+        Dock.Properties.Tools = Tools;
         Session.Changed += (_, _) => OnSessionChanged();
 
         RefreshTexts();
@@ -108,7 +120,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     private string _message = "";
 
     /// <summary>A caixa de coordenadas aparece com a entrada dinâmica ligada ou com uma ferramenta de desenho ativa.</summary>
-    public bool ShowCoordinateBox => Interaction.Tool != ToolMode.Select || StatusBar.Toggles.First(t => t.Key == "status.dynamicInput").IsOn;
+    public bool ShowCoordinateBox => Interaction.IsPointTool || StatusBar.Toggles.First(t => t.Key == "status.dynamicInput").IsOn;
 
     /// <summary>Vistas abertas.</summary>
     public IReadOnlyList<ViewDocumentViewModel> Views => _views;
@@ -362,7 +374,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     public void Escape()
     {
         if (Interaction.Tool != ToolMode.Select)
-            Interaction.Tool = ToolMode.Select;
+            Tools.Escape();
         else
             Interaction.Selection = SelectionSet.Empty;
     }
@@ -375,43 +387,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Interaction.Selection = SelectionSet.Empty;
     }
 
-    public void NodeTool()
-    {
-        Interaction.Selection = SelectionSet.Empty;
-        Interaction.Tool = ToolMode.Node;
-        Message = "";
-    }
+    /// <summary>Executor das ferramentas de desenho e edição (pontos e cliques das vistas).</summary>
+    public ToolRunner Tools { get; }
 
-    /// <summary>Ferramenta Nó: cria o nó no ponto (com desfazer). Se já há um nó ali, só passa a usá-lo como base.</summary>
-    public bool PlaceNode(Reacao.Editor.Scene.Vec3 p)
+    public void NodeTool() => StartTool(ToolMode.Node);
+
+    /// <summary>Liga uma ferramenta; as de carga também ligam a exibição das cargas.</summary>
+    public void StartTool(ToolMode tool)
     {
-        const double tol = 1e-6;
-        var existing = Session.Document.Nodes.Values.FirstOrDefault(n =>
-            Math.Abs(n.X - p.X) < tol && Math.Abs(n.Y - p.Y) < tol && Math.Abs(n.Z - p.Z) < tol);
-        Interaction.LastPoint = p;
-        if (existing is not null)
+        if (!Tools.Start(tool))
+            return;
+        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad)
         {
-            Message = _l.Format("tool.node.exists", existing.Id);
-            return false;
+            var t = StatusBar.Toggles.First(t => t.Key == "status.loads");
+            if (!t.IsOn)
+                t.IsOn = true;
         }
-
-        var x = Round(p.X);
-        var y = Round(p.Y);
-        var z = Round(p.Z);
-        Session.History.Execute(ModelEdits.AddNode(x, y, z));
-        Message = _l.Format("tool.node.created", Session.Document.Nodes.Keys.Max(),
-            ActiveView?.FormatPoint(new Reacao.Editor.Scene.Vec3(x, y, z)) ?? "");
-        return true;
     }
 
-    /// <summary>Arredonda ao décimo de milímetro, para não guardar ruído de ponto flutuante do clique.</summary>
-    private static double Round(double v)
-    {
-        var r = Math.Round(v, 4);
-        return r == 0 ? 0 : r;
-    }
+    /// <summary>Caso de carga ativo (chave no documento), ou nulo sem casos.</summary>
+    public int? ActiveCaseKey => Dock.Project.SelectedCase?.Value;
 
-    /// <summary>Enter na caixa de coordenadas: com a ferramenta Nó, cria o nó; sem ferramenta, só confere o ponto.</summary>
+    /// <summary>Enter na caixa de coordenadas: entrega o ponto à ferramenta; sem ferramenta, só confere o ponto.</summary>
     public void SubmitCoordinates()
     {
         var view = ActiveView ?? _views.FirstOrDefault();
@@ -425,9 +422,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         }
 
         CoordinateText = "";
-        if (Interaction.Tool == ToolMode.Node)
+        if (Interaction.IsPointTool)
         {
-            PlaceNode(parse.Point!.Value);
+            Tools.Point(parse.Point!.Value, view.WorkPlane);
         }
         else
         {
@@ -467,6 +464,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Display.ShowProfiles = On("status.profiles");
         Display.ShowSupports = On("status.supports");
         Display.ShowNodeNumbers = On("status.nodeNumbers");
+        Display.ShowLoads = On("status.loads");
     }
 
     [RelayCommand]
@@ -495,7 +493,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         var d = Session.Document;
         Dock.Project.SetSummary(new ModelSummary(d.Nodes.Count, d.Members.Count, d.Supports.Count, d.Shells.Count, d.Solids.Count,
             d.SectionsInUse.Count, d.MaterialsInUse.Count, d.LoadCases.Count, d.Combinations.Count, 0, 0));
-        Dock.Project.ActiveCase = d.LoadCases.IsEmpty ? "—" : d.LoadCases[0].Name;
+        Dock.Project.SetCases(d.LoadCases.Select(c => (c.Key, c.Name)));
+        Display.ActiveCaseKey = ActiveCaseKey;
         var refit = _refitViews;
         _refitViews = false;
         foreach (var v in _views)
@@ -508,7 +507,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             else
                 Dock.Properties.Show(Interaction.Selection, d);
             if (refit)
+            {
                 Interaction.Tool = ToolMode.Select;
+                Tools.Options.Reset();
+            }
+
+            Tools.Options.Refresh(d, _l);
         }
         Ribbon.RefreshState();
         RefreshTexts();

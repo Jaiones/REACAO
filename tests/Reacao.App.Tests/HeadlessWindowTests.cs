@@ -226,4 +226,34 @@ public class HeadlessWindowTests
         Capture(w, "ferramenta-no");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void Tool_options_bind_both_ways_and_loads_are_drawn()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.Ribbon.Select(Commands.RibbonTab.Loads);
+        vm.Registry.Run("loads.nodal");
+        Dispatch();
+        var boxes = w.GetVisualDescendants().OfType<NumericUpDown>().Where(n => n.IsEffectivelyVisible).ToList();
+        Assert.Equal(3, boxes.Count);
+        Assert.Equal(-10m, boxes[2].Value);
+        boxes[2].Value = -12.5m;
+        Assert.Equal(-12.5, vm.Tools.Options.Fz);
+
+        vm.Tools.Pick(Reacao.Editor.Editing.SelectionSet.Of(nodes: [2, 3, 6, 7]));
+        vm.Registry.Run("loads.member");
+        vm.Tools.Pick(Reacao.Editor.Editing.SelectionSet.Of(members: [2, 3]));
+        Dispatch();
+        Assert.NotEmpty(vm.ActiveView!.BuildFrame(1000, 700).Arrows);
+        Capture(w, "cargas-no-modelo");
+
+        vm.Escape();
+        vm.Ribbon.Select(Commands.RibbonTab.Model);
+        vm.Registry.Run("model.member");
+        Dispatch();
+        Assert.Contains(w.GetVisualDescendants().OfType<ComboBox>(), c => c.IsEffectivelyVisible && c.SelectedItem is Reacao.Core.Model.Section);
+        Capture(w, "ferramenta-barra");
+        w.Close();
+    }
 }

@@ -1,0 +1,232 @@
+using System.Collections.Immutable;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Scene;
+
+namespace Reacao.Editor.Editing;
+
+/// <summary>Tipo de apoio aplicado pela ferramenta Apoio.</summary>
+public enum SupportType
+{
+    /// <summary>Tira o apoio.</summary>
+    None,
+    Fixed,
+    Pinned,
+
+    /// <summary>Só a translação vertical impedida.</summary>
+    RollerZ,
+}
+
+/// <summary>
+/// Edições das ferramentas de desenho e de edição (roteiro v0.2, item 5): barras, apoios, cargas, mover, copiar,
+/// espelhar e matriz. Cada uma é um único passo do desfazer.
+/// </summary>
+public static class DrawEdits
+{
+    /// <summary>Distância abaixo da qual dois pontos são o mesmo nó (0,1 mm).</summary>
+    public const double MergeTolerance = 1e-4;
+
+    /// <summary>Nó existente no ponto, dentro da tolerância.</summary>
+    public static Node? NodeAt(ModelDocument d, Vec3 p, double tolerance = MergeTolerance) =>
+        d.Nodes.Values.FirstOrDefault(n => Math.Abs(n.X - p.X) <= tolerance && Math.Abs(n.Y - p.Y) <= tolerance && Math.Abs(n.Z - p.Z) <= tolerance);
+
+    /// <summary>Arredonda ao décimo de milímetro, para não guardar ruído de ponto flutuante do clique.</summary>
+    public static double Round(double v)
+    {
+        var r = Math.Round(v, 4);
+        return r == 0 ? 0 : r;
+    }
+
+    private static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
+    {
+        if (NodeAt(d, p) is { } n)
+            return (d, n);
+        var id = d.NextNodeId;
+        var node = new Node(id, Round(p.X), Round(p.Y), Round(p.Z));
+        return (d with { Nodes = d.Nodes.Add(id, node) }, node);
+    }
+
+    /// <summary>
+    /// Barra entre dois pontos: usa os nós que já existem nos pontos e cria os que faltam. Pontos coincidentes ou barra
+    /// repetida (mesmos nós) não mudam nada.
+    /// </summary>
+    public static EditCommand AddMember(Vec3 a, Vec3 b, Section section, Material material) =>
+        new("edit.addMember", d =>
+        {
+            if ((a - b).Length <= MergeTolerance)
+                return d;
+            var (d1, na) = EnsureNode(d, a);
+            var (d2, nb) = EnsureNode(d1, b);
+            if (d2.Members.Values.Any(m => (m.Start.Id == na.Id && m.End.Id == nb.Id) || (m.Start.Id == nb.Id && m.End.Id == na.Id)))
+                return d;
+            var id = d2.NextMemberId;
+            return d2 with { Members = d2.Members.Add(id, new Member(id, na, nb, section, material)) };
+        });
+
+    /// <summary>Põe (ou troca, ou tira) o apoio dos nós.</summary>
+    public static EditCommand SetSupports(IReadOnlyCollection<int> nodeIds, SupportType type) =>
+        new("edit.setSupports", d =>
+        {
+            var supports = d.Supports;
+            foreach (var id in nodeIds.Where(d.Nodes.ContainsKey))
+            {
+                var n = d.Nodes[id];
+                supports = type switch
+                {
+                    SupportType.None => supports.Remove(id),
+                    SupportType.Fixed => supports.SetItem(id, Support.Fixed(n)),
+                    SupportType.Pinned => supports.SetItem(id, Support.Pinned(n)),
+                    _ => supports.SetItem(id, Support.RollerZ(n)),
+                };
+            }
+
+            return supports == d.Supports ? d : d with { Supports = supports };
+        }, nodeIds.Count);
+
+    /// <summary>Acrescenta uma carga nodal (kN) em cada nó, no caso indicado.</summary>
+    public static EditCommand AddNodalLoads(int caseKey, IReadOnlyCollection<int> nodeIds, double fx, double fy, double fz) =>
+        new("edit.addNodalLoads", d =>
+        {
+            if (fx == 0 && fy == 0 && fz == 0)
+                return d;
+            var loads = nodeIds.Where(d.Nodes.ContainsKey).Select(id => (object)new NodalLoad(d.Nodes[id], fx, fy, fz)).ToList();
+            return AddLoads(d, caseKey, loads);
+        }, nodeIds.Count);
+
+    /// <summary>Acrescenta uma carga uniforme (kN/m) em cada barra, no caso indicado.</summary>
+    public static EditCommand AddMemberLoads(int caseKey, IReadOnlyCollection<int> memberIds, LoadDirection direction, double value) =>
+        new("edit.addMemberLoads", d =>
+        {
+            if (value == 0)
+                return d;
+            var loads = memberIds.Where(d.Members.ContainsKey).Select(id => (object)new MemberUniformLoad(d.Members[id], direction, value)).ToList();
+            return AddLoads(d, caseKey, loads);
+        }, memberIds.Count);
+
+    private static ModelDocument AddLoads(ModelDocument d, int caseKey, IReadOnlyList<object> loads)
+    {
+        var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
+        if (i < 0 || loads.Count == 0)
+            return d;
+        var c = d.LoadCases[i];
+        return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.AddRange(loads) }) };
+    }
+
+    /// <summary>Nós que a seleção move ou copia: os selecionados e as pontas das barras selecionadas.</summary>
+    public static ImmutableSortedSet<int> NodesOf(ModelDocument d, SelectionSet selection) =>
+        selection.Nodes.Where(d.Nodes.ContainsKey)
+            .Concat(selection.Members.Where(d.Members.ContainsKey).SelectMany(id => new[] { d.Members[id].Start.Id, d.Members[id].End.Id }))
+            .ToImmutableSortedSet();
+
+    /// <summary>Move a seleção (os nós dela e as pontas das barras) por um vetor.</summary>
+    public static EditCommand Move(SelectionSet selection, Vec3 delta) =>
+        new("edit.move", d =>
+        {
+            var ids = NodesOf(d, selection);
+            if (ids.IsEmpty || delta.Length == 0)
+                return d;
+            var nodes = d.Nodes;
+            foreach (var id in ids)
+            {
+                var n = d.Nodes[id];
+                nodes = nodes.SetItem(id, new Node(id, Round(n.X + delta.X), Round(n.Y + delta.Y), Round(n.Z + delta.Z)));
+            }
+
+            return d with { Nodes = nodes };
+        }, selection.Count);
+
+    /// <summary>Copia a seleção uma vez, deslocada pelo vetor.</summary>
+    public static EditCommand Copy(SelectionSet selection, Vec3 delta) =>
+        new("edit.copy", d => CopyCore(d, selection, 1, (p, k) => p + delta * k), selection.Count);
+
+    /// <summary>Matriz linear: <paramref name="count"/> cópias, cada uma deslocada mais um vetor.</summary>
+    public static EditCommand Array(SelectionSet selection, Vec3 delta, int count) =>
+        new("edit.array", d => CopyCore(d, selection, Math.Max(count, 0), (p, k) => p + delta * k), count, selection.Count);
+
+    /// <summary>
+    /// Espelha a seleção, mantendo o original, em relação ao plano que passa por <paramref name="point"/> com a normal
+    /// <paramref name="normal"/>.
+    /// </summary>
+    public static EditCommand Mirror(SelectionSet selection, Vec3 point, Vec3 normal) =>
+        new("edit.mirror", d =>
+        {
+            var n = normal.Normalized();
+            if (n.Length == 0)
+                return d;
+            return CopyCore(d, selection, 1, (p, _) => p - n * (2 * Vec3.Dot(p - point, n)));
+        }, selection.Count);
+
+    /// <summary>
+    /// Cópias da seleção pela transformação (índice da cópia de 1 a <paramref name="count"/>). Os nós de destino que
+    /// coincidem com nós existentes são reaproveitados. Vêm junto os apoios dos nós copiados (onde o destino ainda não
+    /// tem apoio) e, no mesmo caso de carga, as cargas nodais dos nós copiados e as cargas das barras copiadas.
+    /// </summary>
+    private static ModelDocument CopyCore(ModelDocument d, SelectionSet selection, int count, Func<Vec3, int, Vec3> transform)
+    {
+        var nodeIds = NodesOf(d, selection);
+        var memberIds = selection.Members.Where(d.Members.ContainsKey).ToList();
+        if (nodeIds.IsEmpty || count == 0)
+            return d;
+
+        var result = d;
+        for (var k = 1; k <= count; k++)
+        {
+            var map = new Dictionary<int, Node>();
+            foreach (var id in nodeIds)
+            {
+                var src = d.Nodes[id];
+                var (next, node) = EnsureNode(result, transform(new Vec3(src.X, src.Y, src.Z), k));
+                result = next;
+                map[id] = node;
+                if (d.Supports.TryGetValue(id, out var sup) && !result.Supports.ContainsKey(node.Id))
+                    result = result with { Supports = result.Supports.Add(node.Id, sup.With(node)) };
+            }
+
+            var memberMap = new Dictionary<int, Member>();
+            foreach (var id in memberIds)
+            {
+                var m = d.Members[id];
+                var a = map[m.Start.Id];
+                var b = map[m.End.Id];
+                if (a.Id == b.Id || result.Members.Values.Any(x => (x.Start.Id == a.Id && x.End.Id == b.Id) || (x.Start.Id == b.Id && x.End.Id == a.Id)))
+                    continue;
+                var nid = result.NextMemberId;
+                var copy = m.With(start: a, end: b, id: nid);
+                result = result with { Members = result.Members.Add(nid, copy) };
+                memberMap[id] = copy;
+            }
+
+            result = result with
+            {
+                LoadCases = result.LoadCases.Select(c =>
+                {
+                    var original = d.LoadCases.FirstOrDefault(o => o.Key == c.Key);
+                    if (original is null)
+                        return c;
+                    var extra = original.Loads.Select(l => Retarget(l, map, memberMap, selection)).Where(l => l is not null).Cast<object>().ToList();
+                    return extra.Count == 0 ? c : c with { Loads = c.Loads.AddRange(extra) };
+                }).ToImmutableList(),
+            };
+        }
+
+        return result;
+    }
+
+    /// <summary>A carga apontada para a cópia, se for de um nó selecionado ou de uma barra copiada.</summary>
+    private static object? Retarget(object load, IReadOnlyDictionary<int, Node> nodes, IReadOnlyDictionary<int, Member> members, SelectionSet selection)
+    {
+        Member? M(Member m) => members.GetValueOrDefault(m.Id);
+        return load switch
+        {
+            NodalLoad l when selection.Nodes.Contains(l.Node.Id) && nodes.TryGetValue(l.Node.Id, out var n) => l with { Node = n },
+            MemberUniformLoad l when M(l.Member) is { } m => l with { Member = m },
+            MemberDistributedLoad l when M(l.Member) is { } m => l with { Member = m },
+            MemberPointLoad l when M(l.Member) is { } m => l with { Member = m },
+            MemberPointMoment l when M(l.Member) is { } m => l with { Member = m },
+            MemberDistributedMoment l when M(l.Member) is { } m => l with { Member = m },
+            MemberTemperatureLoad l when M(l.Member) is { } m => l with { Member = m },
+            MemberElongation l when M(l.Member) is { } m => l with { Member = m },
+            _ => null,
+        };
+    }
+}

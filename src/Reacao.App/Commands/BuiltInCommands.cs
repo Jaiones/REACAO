@@ -44,6 +44,9 @@ public interface IShellActions
     void Escape();
     void DeleteSelection();
     void NodeTool();
+
+    /// <summary>Liga uma ferramenta de desenho ou edição.</summary>
+    void StartTool(ViewModels.ToolMode tool);
     bool HasSelection { get; }
     bool HasMemberSelection { get; }
 }
@@ -86,13 +89,17 @@ public static class BuiltInCommands
             canExecute: () => shell.HasMemberSelection);
         Ready(r, "select.clear", RibbonTab.Model, "selection", "selectClear", shell.Escape, gesture: "Escape", small: true);
         Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
-        Dev(r, "model.member", RibbonTab.Model, "draw", "beam");
-        Dev(r, "model.support", RibbonTab.Model, "draw", "support");
-        Dev(r, "edit.move", RibbonTab.Model, "edit", "move", small: true);
-        Dev(r, "edit.copy", RibbonTab.Model, "edit", "copy", small: true);
-        Dev(r, "edit.mirror", RibbonTab.Model, "edit", "mirror", small: true);
-        Dev(r, "edit.array", RibbonTab.Model, "edit", "array", small: true);
-        Dev(r, "edit.measure", RibbonTab.Model, "edit", "measure", small: true);
+        Ready(r, "model.member", RibbonTab.Model, "draw", "beam", () => shell.StartTool(ViewModels.ToolMode.Member));
+        Ready(r, "model.support", RibbonTab.Model, "draw", "support", () => shell.StartTool(ViewModels.ToolMode.Support));
+        Ready(r, "edit.move", RibbonTab.Model, "edit", "move", () => shell.StartTool(ViewModels.ToolMode.Move), small: true,
+            canExecute: () => shell.HasSelection);
+        Ready(r, "edit.copy", RibbonTab.Model, "edit", "copy", () => shell.StartTool(ViewModels.ToolMode.Copy), small: true,
+            canExecute: () => shell.HasSelection);
+        Ready(r, "edit.mirror", RibbonTab.Model, "edit", "mirror", () => shell.StartTool(ViewModels.ToolMode.Mirror), small: true,
+            canExecute: () => shell.HasSelection);
+        Ready(r, "edit.array", RibbonTab.Model, "edit", "array", () => shell.StartTool(ViewModels.ToolMode.Array), small: true,
+            canExecute: () => shell.HasSelection);
+        Ready(r, "edit.measure", RibbonTab.Model, "edit", "measure", () => shell.StartTool(ViewModels.ToolMode.Measure), small: true);
         Ready(r, "edit.delete", RibbonTab.Model, "edit", "delete", shell.DeleteSelection, gesture: "Delete", small: true,
             canExecute: () => shell.HasSelection);
         Dev(r, "model.section", RibbonTab.Model, "attributes", "section");
@@ -107,8 +114,8 @@ public static class BuiltInCommands
         // Cargas
         Dev(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase");
         Dev(r, "loads.combinations", RibbonTab.Loads, "cases", "combination");
-        Dev(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode");
-        Dev(r, "loads.member", RibbonTab.Loads, "apply", "loadMember");
+        Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
+        Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
         Dev(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface");
         Dev(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal");
         Plan(r, "loads.wind", RibbonTab.Loads, "generate", "wind", "0.5");

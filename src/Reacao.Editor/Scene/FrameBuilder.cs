@@ -90,6 +90,12 @@ public static class FrameBuilder
             }
         }
 
+        var arrows = new List<ArrowPrim>();
+        var loadLines = new List<(Vec2, Vec2)>();
+        var loadLabels = new List<LoadLabelPrim>();
+        if (options.ShowLoads)
+            BuildLoads(scene, camera, width, height, InRange, arrows, loadLines, loadLabels);
+
         var (grid, step) = options.ShowGrid ? BuildGrid(scene, camera, width, height, options) : ([], 0);
 
         return new Frame
@@ -104,7 +110,78 @@ public static class FrameBuilder
             Labels = labels,
             MemberAxes = axes,
             GridStep = step,
+            Arrows = arrows,
+            LoadLines = loadLines,
+            LoadLabels = loadLabels,
         };
+    }
+
+    /// <summary>Comprimento das setas na tela (pixels): nodais e distribuídas (para o maior valor).</summary>
+    public const double NodalArrowLength = 46, MemberArrowLength = 30;
+
+    /// <summary>
+    /// Setas das cargas em pixels fixos (não em escala com o valor do mundo), com o valor escrito; nas distribuídas o
+    /// comprimento acompanha a variação entre as pontas. Setas que apontam para o olho viram só o rótulo.
+    /// </summary>
+    private static void BuildLoads(SceneModel scene, Camera camera, double width, double height, Func<Vec3, bool> inRange,
+        List<ArrowPrim> arrows, List<(Vec2, Vec2)> lines, List<LoadLabelPrim> labels)
+    {
+        Vec2? ScreenDir(Vec3 at, Vec3 dir)
+        {
+            var a = camera.Project(at, width, height);
+            var b = camera.Project(at + dir, width, height);
+            if (!a.Visible || !b.Visible)
+                return null;
+            var d = b.Screen - a.Screen;
+            var s = camera.Scale(height);
+            return d.Length < 0.2 * s ? new Vec2(0, 0) : d * (1 / d.Length);
+        }
+
+        foreach (var l in scene.NodalLoads)
+        {
+            if (!inRange(l.At))
+                continue;
+            var head = camera.Project(l.At, width, height);
+            var dir = ScreenDir(l.At, l.Force.Normalized());
+            if (!head.Visible || dir is not { } d)
+                continue;
+            var tail = head.Screen - d * NodalArrowLength;
+            if (d.Length > 0)
+                arrows.Add(new ArrowPrim(tail, head.Screen, l.NodeId, true));
+            labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
+        }
+
+        foreach (var l in scene.MemberLoads)
+        {
+            if (!inRange(l.A) || !inRange(l.B))
+                continue;
+            var max = Math.Max(Math.Abs(l.StartValue), Math.Abs(l.EndValue));
+            if (max == 0)
+                continue;
+            var sign = Math.Abs(l.StartValue) >= Math.Abs(l.EndValue) ? Math.Sign(l.StartValue) : Math.Sign(l.EndValue);
+            var dir = ScreenDir((l.A + l.B) * 0.5, l.Direction * sign);
+            if (dir is not { } d || d.Length == 0)
+                continue;
+            const int n = 7;
+            Vec2? previous = null;
+            for (var i = 0; i < n; i++)
+            {
+                var t = i / (double)(n - 1);
+                var value = l.StartValue + (l.EndValue - l.StartValue) * t;
+                var head = camera.Project(l.A + (l.B - l.A) * t, width, height);
+                if (!head.Visible)
+                    continue;
+                var tail = head.Screen - d * (MemberArrowLength * Math.Abs(value) / max);
+                if (Math.Abs(value) > 1e-12)
+                    arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
+                if (previous is { } p)
+                    lines.Add((p, tail));
+                previous = tail;
+            }
+
+            var mid = camera.Project((l.A + l.B) * 0.5, width, height).Screen - d * (MemberArrowLength + 10);
+            labels.Add(new LoadLabelPrim(mid, l.StartValue == l.EndValue ? Math.Abs(l.StartValue) : Math.Abs((l.StartValue + l.EndValue) / 2), false));
+        }
     }
 
     private static double Shade(Vec3 normal, Vec3 light) => 0.35 + 0.65 * Math.Abs(Vec3.Dot(normal, light));

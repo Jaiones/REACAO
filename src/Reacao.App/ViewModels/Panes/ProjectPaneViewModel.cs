@@ -83,6 +83,24 @@ public sealed partial class ProjectPaneViewModel : Tool
     [ObservableProperty]
     private string _activeCase = "—";
 
+    /// <summary>Casos de carga para escolher o ativo (o das ferramentas de carga e o mostrado nas vistas).</summary>
+    public System.Collections.ObjectModel.ObservableCollection<Choice<int>> Cases { get; } = [];
+
+    [ObservableProperty]
+    private Choice<int>? _selectedCase;
+
+    partial void OnSelectedCaseChanged(Choice<int>? value) => ActiveCase = value?.Label ?? "—";
+
+    /// <summary>Atualiza a lista de casos, mantendo o escolhido se ele ainda existir.</summary>
+    public void SetCases(IEnumerable<(int Key, string Name)> cases)
+    {
+        var keep = SelectedCase?.Value;
+        Cases.Clear();
+        foreach (var (key, name) in cases)
+            Cases.Add(new Choice<int>(name, key));
+        SelectedCase = Cases.FirstOrDefault(c => c.Value == keep) ?? Cases.FirstOrDefault();
+    }
+
     [ObservableProperty]
     private string _activeLabel = "";
 

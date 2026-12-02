@@ -35,10 +35,8 @@
     <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource R.Line}" Padding="12,9">
       <DockPanel>
         <TextBlock Text="{Binding ActiveLabel}" Classes="text2" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <Border Height="28" CornerRadius="6" Background="{DynamicResource R.Bg3}" BorderThickness="1"
-                BorderBrush="{DynamicResource R.Line2}" Padding="8,0">
-          <TextBlock Text="{Binding ActiveCase}" FontSize="12" VerticalAlignment="Center" Classes="mute" />
-        </Border>
+        <ComboBox ItemsSource="{Binding Cases}" SelectedItem="{Binding SelectedCase}" Height="28" MinHeight="28" FontSize="12"
+                  HorizontalAlignment="Stretch" PlaceholderText="{Binding ActiveCase}" />
       </DockPanel>
     </Border>
 

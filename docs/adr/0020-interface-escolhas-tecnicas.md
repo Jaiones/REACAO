@@ -219,6 +219,14 @@ Motivo da separação: o compilador passa a impedir que lógica dependa de tela,
 - **Primeiros usos.** Para a seleção e a atração não ficarem sem efeito, entraram Apagar (nós em cascata: barras, apoios, cascas, sólidos, cargas e vínculos ligados) e a ferramenta Nó, com desfazer. As demais ferramentas de desenho e edição são o item 5.
 - **O controle de desenho recebe o mouse na área toda** (`ICustomHitTest`); sem isso, só os pontos pintados recebiam o clique.
 
+## Notas de implementação (item 5 do roteiro, 02/12/2026)
+
+- **Edições no Editor, ferramentas no App.** As edições (`DrawEdits`: barra entre pontos, apoios, cargas, mover, copiar, matriz, espelhar) são funções puras sobre o documento, testadas sem tela, e cada uma é um único passo do desfazer. O `ToolRunner` do App guarda a etapa da ferramenta (primeiro ponto, destino) e recebe das vistas só o ponto já atraído ou os elementos clicados; também é testado sem tela.
+- **Dois tipos de ferramenta.** As de ponto usam o snap, o ortogonal e as coordenadas digitadas: Nó, Barra, Mover, Copiar, Espelhar, Matriz e Medir. As de clique pegam elementos por clique ou retângulo: Apoio, Carga nodal e Carga em barra. Se já há seleção ao ligar uma ferramenta de clique, ela é aplicada na hora.
+- **Nós coincidentes.** Barra, cópia, matriz e espelho reaproveitam o nó que já existe no ponto (tolerância de 0,1 mm) e arredondam as coordenadas novas ao décimo de milímetro. Não ficam nós duplicados nem barras repetidas.
+- **Cópias completas.** A cópia de uma barra mantém todos os atributos (via `CoreCopy`, que ganhou o número novo como parâmetro). Os apoios e as cargas dos elementos copiados vêm junto.
+- **Caso ativo e cargas na tela.** O caso ativo é estado de tela, escolhido no rodapé do painel Projeto. A cena passou a incluir as cargas desse caso (`SceneModel` com a chave do caso). As setas têm comprimento fixo em pixels, não em escala, com o valor escrito.
+
 ## Fora desta ADR
 
 Unidades de exibição e conversão, formato do arquivo de estado de tela, ícones e empacotamento/atualização automática terão ADRs próprias (0021 em diante) quando chegarem.

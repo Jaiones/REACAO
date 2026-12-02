@@ -113,6 +113,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
         DrawNodes(ctx, f, hover, selection);
         DrawSupports(ctx, f);
+        DrawLoads(ctx, f);
         DrawLabels(ctx, f);
         DrawSnap(ctx);
         DrawBand(ctx);
@@ -202,6 +203,42 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                         ctx.DrawLine(stroke, pts[i], pts[i + 1]);
                     break;
             }
+        }
+    }
+
+    /// <summary>Setas das cargas do caso ativo, com o valor (kN ou kN/m).</summary>
+    private void DrawLoads(DrawingContext ctx, Frame f)
+    {
+        if (f.Arrows.Count == 0 && f.LoadLabels.Count == 0)
+            return;
+        var color = Res("R.Load", Colors.OrangeRed);
+        var brush = new SolidColorBrush(color);
+        var pen = new Pen(brush, 1.5) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        var thin = new Pen(brush, 1);
+        foreach (var (a, b) in f.LoadLines)
+            ctx.DrawLine(thin, P(a), P(b));
+        foreach (var arrow in f.Arrows)
+        {
+            var head = P(arrow.Head);
+            var tail = P(arrow.Tail);
+            ctx.DrawLine(pen, tail, head);
+            var d = head - tail;
+            var len = Math.Sqrt(d.X * d.X + d.Y * d.Y);
+            if (len < 1)
+                continue;
+            var u = d / len;
+            var n = new Vector(-u.Y, u.X);
+            var size = arrow.IsNodal ? 8 : 5.5;
+            ctx.DrawGeometry(brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
+        }
+
+        var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+        var l = Localizer.Instance;
+        foreach (var label in f.LoadLabels)
+        {
+            var text = new FormattedText(label.Value.ToString("0.##", l.Culture) + (label.IsNodal ? " kN" : " kN/m"), l.Culture,
+                FlowDirection.LeftToRight, face, 10.5, brush);
+            ctx.DrawText(text, P(label.P) - new Vector(text.Width / 2, text.Height + 2));
         }
     }
 
@@ -393,7 +430,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 _vm.Orbit(d.X, d.Y);
         }
 
-        if (_pressAt is { } start && _vm.Interaction.Tool == ViewModels.ToolMode.Select
+        if (_pressAt is { } start && !_vm.Interaction.IsPointTool
             && (_bandEnd is not null || Math.Abs(pos.X - start.X) + Math.Abs(pos.Y - start.Y) > 5))
         {
             _bandEnd = pos;
