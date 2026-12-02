@@ -43,6 +43,8 @@ public sealed class SceneModel
         Members = members;
         Supports = supports;
         Shells = shells;
+        _nodeById = nodes.ToDictionary(n => n.Id);
+        _memberById = members.ToDictionary(m => m.Id);
         var b = Bounds3.Empty;
         foreach (var n in nodes)
             b = b.Include(n.Position);
@@ -51,7 +53,14 @@ public sealed class SceneModel
         Bounds = b;
     }
 
+    private readonly Dictionary<int, SceneNode> _nodeById;
+    private readonly Dictionary<int, SceneMember> _memberById;
+
     public static SceneModel Empty { get; } = new([], [], [], []);
+
+    public SceneNode? Node(int id) => _nodeById.GetValueOrDefault(id);
+
+    public SceneMember? Member(int id) => _memberById.GetValueOrDefault(id);
 
     public IReadOnlyList<SceneNode> Nodes { get; }
 

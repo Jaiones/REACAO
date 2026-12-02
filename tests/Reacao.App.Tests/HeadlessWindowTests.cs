@@ -192,4 +192,38 @@ public class HeadlessWindowTests
         Capture(w, "vista-elevacao");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void Mouse_drag_in_the_view_selects_by_window_and_the_selection_is_drawn()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        Dispatch();
+        var viewport = w.GetVisualDescendants().OfType<Reacao.App.Views.Controls.ModelViewport>().Single();
+        var origin = viewport.TranslatePoint(new Point(0, 0), w)!.Value;
+        var size = viewport.Bounds.Size;
+
+        // Arrasto da esquerda para a direita cobrindo toda a área de desenho (abaixo do cubo de vistas): janela.
+        var from = origin + new Point(4, 110);
+        var to = origin + new Point(size.Width - 4, size.Height - 4);
+        w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        w.MouseMove(from + new Point(30, 30));
+        w.MouseMove(to);
+        Capture(w, "selecao-janela-arrastando");
+        w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+        Dispatch();
+        Assert.False(vm.Interaction.Selection.IsEmpty);
+        Assert.True(vm.Dock.Properties.HasSelection);
+        vm.Ribbon.Select(Commands.RibbonTab.Model);
+        Capture(w, "selecao-no-modelo");
+
+        // Ferramenta Nó com o cursor perto da grade.
+        vm.Registry.Run("select.clear");
+        vm.Registry.Run("model.node");
+        w.MouseMove(origin + new Point(size.Width / 2, size.Height * 0.8));
+        Dispatch();
+        Assert.NotNull(vm.ActiveView!.SnapPreview);
+        Capture(w, "ferramenta-no");
+        w.Close();
+    }
 }

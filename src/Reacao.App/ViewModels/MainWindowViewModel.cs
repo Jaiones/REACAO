@@ -39,12 +39,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         StatusBar = new StatusBarViewModel(_l);
 
         Display = new ViewDisplaySettings();
+        Interaction = new InteractionState { PlacePoint = PlaceNode };
+        Interaction.PropertyChanged += (_, e) => OnInteractionChanged(e.PropertyName);
         foreach (var t in StatusBar.Toggles)
             t.PropertyChanged += (_, _) => SyncDisplay();
         SyncDisplay();
 
-        var view3d = new ViewDocumentViewModel(_l, ViewKind.ThreeD, Display);
-        Dock = new ReacaoDockFactory(new ProjectPaneViewModel(_l), new PropertiesPaneViewModel(_l), view3d);
+        var view3d = new ViewDocumentViewModel(_l, ViewKind.ThreeD, Display, interaction: Interaction);
+        Dock = new ReacaoDockFactory(new ProjectPaneViewModel(_l), new PropertiesPaneViewModel(_l, Interaction), view3d);
         Layout = Dock.CreateLayout();
         Dock.InitLayout(Layout);
         Register(view3d);
@@ -93,6 +95,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     /// <summary>O que as vistas mostram (ligado aos botões da barra de status).</summary>
     public ViewDisplaySettings Display { get; }
+
+    /// <summary>Seleção, ferramenta e atração, comuns a todas as vistas.</summary>
+    public InteractionState Interaction { get; }
+
+    /// <summary>Texto da caixa de coordenadas da barra de status.</summary>
+    [ObservableProperty]
+    private string _coordinateText = "";
+
+    /// <summary>Mensagem curta da última ação (erro de coordenada, nó repetido...).</summary>
+    [ObservableProperty]
+    private string _message = "";
+
+    /// <summary>A caixa de coordenadas aparece com a entrada dinâmica ligada ou com uma ferramenta de desenho ativa.</summary>
+    public bool ShowCoordinateBox => Interaction.Tool != ToolMode.Select || StatusBar.Toggles.First(t => t.Key == "status.dynamicInput").IsOn;
 
     /// <summary>Vistas abertas.</summary>
     public IReadOnlyList<ViewDocumentViewModel> Views => _views;
@@ -290,7 +306,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     private ViewDocumentViewModel NewView(ViewKind kind)
     {
         var number = _views.Where(v => v.Kind == kind).Select(v => v.Number).DefaultIfEmpty(0).Max() + 1;
-        var view = new ViewDocumentViewModel(_l, kind, Display, number);
+        var view = new ViewDocumentViewModel(_l, kind, Display, number, Interaction);
         Register(view);
         return view;
     }
@@ -329,9 +345,124 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         StatusBar.Cursor = v is null ? "" : string.IsNullOrEmpty(v.HoverText) ? v.CursorText : v.HoverText;
     }
 
+    // Seleção e ferramentas
+
+    public bool HasSelection => !Interaction.Selection.IsEmpty;
+
+    public bool HasMemberSelection => !Interaction.Selection.Members.IsEmpty;
+
+    public void SelectTool() => Interaction.Tool = ToolMode.Select;
+
+    public void SelectAll() => Interaction.Selection = SelectionSet.All(Session.Document, Interaction.Filter);
+
+    public void InvertSelection() => Interaction.Selection = Interaction.Selection.Invert(Session.Document, Interaction.Filter);
+
+    public void SelectSameSection() => Interaction.Selection = Interaction.Selection.SameSection(Session.Document);
+
+    public void Escape()
+    {
+        if (Interaction.Tool != ToolMode.Select)
+            Interaction.Tool = ToolMode.Select;
+        else
+            Interaction.Selection = SelectionSet.Empty;
+    }
+
+    public void DeleteSelection()
+    {
+        if (Interaction.Selection.IsEmpty)
+            return;
+        Session.History.Execute(ModelEdits.DeleteSelection(Interaction.Selection));
+        Interaction.Selection = SelectionSet.Empty;
+    }
+
+    public void NodeTool()
+    {
+        Interaction.Selection = SelectionSet.Empty;
+        Interaction.Tool = ToolMode.Node;
+        Message = "";
+    }
+
+    /// <summary>Ferramenta Nó: cria o nó no ponto (com desfazer). Se já há um nó ali, só passa a usá-lo como base.</summary>
+    public bool PlaceNode(Reacao.Editor.Scene.Vec3 p)
+    {
+        const double tol = 1e-6;
+        var existing = Session.Document.Nodes.Values.FirstOrDefault(n =>
+            Math.Abs(n.X - p.X) < tol && Math.Abs(n.Y - p.Y) < tol && Math.Abs(n.Z - p.Z) < tol);
+        Interaction.LastPoint = p;
+        if (existing is not null)
+        {
+            Message = _l.Format("tool.node.exists", existing.Id);
+            return false;
+        }
+
+        var x = Round(p.X);
+        var y = Round(p.Y);
+        var z = Round(p.Z);
+        Session.History.Execute(ModelEdits.AddNode(x, y, z));
+        Message = _l.Format("tool.node.created", Session.Document.Nodes.Keys.Max(),
+            ActiveView?.FormatPoint(new Reacao.Editor.Scene.Vec3(x, y, z)) ?? "");
+        return true;
+    }
+
+    /// <summary>Arredonda ao décimo de milímetro, para não guardar ruído de ponto flutuante do clique.</summary>
+    private static double Round(double v)
+    {
+        var r = Math.Round(v, 4);
+        return r == 0 ? 0 : r;
+    }
+
+    /// <summary>Enter na caixa de coordenadas: com a ferramenta Nó, cria o nó; sem ferramenta, só confere o ponto.</summary>
+    public void SubmitCoordinates()
+    {
+        var view = ActiveView ?? _views.FirstOrDefault();
+        if (view is null)
+            return;
+        var parse = Reacao.Editor.Scene.CoordinateInput.Parse(CoordinateText, view.WorkPlane, Interaction.LastPoint);
+        if (!parse.Ok)
+        {
+            Message = _l[parse.ErrorKey!];
+            return;
+        }
+
+        CoordinateText = "";
+        if (Interaction.Tool == ToolMode.Node)
+        {
+            PlaceNode(parse.Point!.Value);
+        }
+        else
+        {
+            Interaction.LastPoint = parse.Point;
+            Message = view.FormatPoint(parse.Point!.Value);
+        }
+    }
+
+    private void OnInteractionChanged(string? property)
+    {
+        if (property is nameof(InteractionState.Selection))
+        {
+            Dock.Properties.Show(Interaction.Selection, Session.Document);
+            Ribbon.RefreshState();
+        }
+
+        if (property is nameof(InteractionState.Tool))
+        {
+            OnPropertyChanged(nameof(ShowCoordinateBox));
+            if (Interaction.Tool == ToolMode.Select)
+                Message = "";
+        }
+    }
+
     private void SyncDisplay()
     {
         bool On(string key) => StatusBar.Toggles.First(t => t.Key == key).IsOn;
+        if (Interaction is not null)
+        {
+            Interaction.Snap = On("status.snap");
+            Interaction.Ortho = On("status.ortho");
+            Interaction.Grid = On("status.grid");
+        }
+
+        OnPropertyChanged(nameof(ShowCoordinateBox));
         Display.ShowGrid = On("status.grid");
         Display.ShowProfiles = On("status.profiles");
         Display.ShowSupports = On("status.supports");
@@ -369,6 +500,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         _refitViews = false;
         foreach (var v in _views)
             v.SetDocument(d, refit);
+        if (Interaction is not null)
+        {
+            var pruned = refit ? SelectionSet.Empty : Interaction.Selection.Prune(d);
+            if (!ReferenceEquals(pruned, Interaction.Selection))
+                Interaction.Selection = pruned;
+            else
+                Dock.Properties.Show(Interaction.Selection, d);
+            if (refit)
+                Interaction.Tool = ToolMode.Select;
+        }
         Ribbon.RefreshState();
         RefreshTexts();
     }

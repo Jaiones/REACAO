@@ -23,6 +23,13 @@
       </ComboBox>
     </Border>
 
+    <!-- Aviso da ferramenta ativa -->
+    <Border IsVisible="{Binding ToolPrompt, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" IsHitTestVisible="False"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,16" Padding="12,6" CornerRadius="14"
+            Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line2}" BorderThickness="1">
+      <TextBlock Text="{Binding ToolPrompt}" FontSize="12" Classes="text2" />
+    </Border>
+
     <!-- Modelo vazio -->
     <StackPanel IsVisible="{Binding IsEmpty}" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
       <Viewbox Width="56" Height="56" HorizontalAlignment="Center" Opacity="0.5">

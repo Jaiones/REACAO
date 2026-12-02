@@ -16,6 +16,7 @@ public partial class MainWindow : Window
         KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+K"), Command = FocusSearchCommand });
         TitleBar.PointerPressed += OnTitleBarPressed;
         SearchBox.KeyDown += OnSearchKeyDown;
+        CoordinateBox.KeyDown += OnCoordinateKeyDown;
         DataContextChanged += (_, _) => Attach();
         Closing += OnClosing;
     }
@@ -30,10 +31,32 @@ public partial class MainWindow : Window
         var dialogs = new WindowDialogs(this, Localizer.Instance);
         vm.Dialogs = dialogs;
         vm.Files = dialogs;
+        // F3 liga e desliga o snap, F8 o ortogonal, F7 a grade (como no AutoCAD).
+        foreach (var (key, toggle) in new[] { ("F3", "status.snap"), ("F8", "status.ortho"), ("F7", "status.grid") })
+            KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(key), Command = new RelayCommand(() => vm.StatusBar.Toggle(toggle)) });
         foreach (var c in vm.Registry.All.Where(c => c.Gesture is not null && c.IsAvailable))
         {
             var id = c.Id;
             KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(c.Gesture!), Command = new RelayCommand(() => vm.Registry.Run(id)) });
+        }
+    }
+
+    /// <summary>Enter confirma a coordenada digitada; Esc sai da caixa e da ferramenta.</summary>
+    private void OnCoordinateKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm is not { } vm)
+            return;
+        if (e.Key == Key.Enter)
+        {
+            vm.SubmitCoordinates();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            vm.CoordinateText = "";
+            vm.Escape();
+            Focus();
+            e.Handled = true;
         }
     }
 

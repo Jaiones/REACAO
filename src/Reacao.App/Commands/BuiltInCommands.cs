@@ -34,6 +34,18 @@ public interface IShellActions
 
     /// <summary>Enquadra o modelo na vista ativa.</summary>
     void ZoomFit();
+
+    void SelectTool();
+    void SelectAll();
+    void InvertSelection();
+    void SelectSameSection();
+
+    /// <summary>Esc: sai da ferramenta ativa ou, sem ferramenta, limpa a seleção.</summary>
+    void Escape();
+    void DeleteSelection();
+    void NodeTool();
+    bool HasSelection { get; }
+    bool HasMemberSelection { get; }
 }
 
 /// <summary>
@@ -67,7 +79,13 @@ public static class BuiltInCommands
         // Modelo
         Dev(r, "model.grid", RibbonTab.Model, "references", "grid");
         Dev(r, "model.levels", RibbonTab.Model, "references", "level");
-        Dev(r, "model.node", RibbonTab.Model, "draw", "node");
+        Ready(r, "select.tool", RibbonTab.Model, "selection", "cursor", shell.SelectTool);
+        Ready(r, "select.all", RibbonTab.Model, "selection", "selectAll", shell.SelectAll, gesture: "Ctrl+A", small: true);
+        Ready(r, "select.invert", RibbonTab.Model, "selection", "selectInvert", shell.InvertSelection, small: true);
+        Ready(r, "select.similar", RibbonTab.Model, "selection", "selectSimilar", shell.SelectSameSection, small: true,
+            canExecute: () => shell.HasMemberSelection);
+        Ready(r, "select.clear", RibbonTab.Model, "selection", "selectClear", shell.Escape, gesture: "Escape", small: true);
+        Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
         Dev(r, "model.member", RibbonTab.Model, "draw", "beam");
         Dev(r, "model.support", RibbonTab.Model, "draw", "support");
         Dev(r, "edit.move", RibbonTab.Model, "edit", "move", small: true);
@@ -75,7 +93,8 @@ public static class BuiltInCommands
         Dev(r, "edit.mirror", RibbonTab.Model, "edit", "mirror", small: true);
         Dev(r, "edit.array", RibbonTab.Model, "edit", "array", small: true);
         Dev(r, "edit.measure", RibbonTab.Model, "edit", "measure", small: true);
-        Dev(r, "edit.delete", RibbonTab.Model, "edit", "delete", small: true, gesture: "Delete");
+        Ready(r, "edit.delete", RibbonTab.Model, "edit", "delete", shell.DeleteSelection, gesture: "Delete", small: true,
+            canExecute: () => shell.HasSelection);
         Dev(r, "model.section", RibbonTab.Model, "attributes", "section");
         Dev(r, "model.material", RibbonTab.Model, "attributes", "material");
         Dev(r, "model.releases", RibbonTab.Model, "attributes", "release");
@@ -130,9 +149,10 @@ public static class BuiltInCommands
     }
 
     private static void Ready(CommandRegistry r, string id, RibbonTab tab, string group, string icon, Action action,
-        string? gesture = null, bool quick = false, Func<bool>? canExecute = null, Func<string?>? detail = null) =>
+        string? gesture = null, bool quick = false, Func<bool>? canExecute = null, Func<string?>? detail = null, bool small = false) =>
         r.Register(new AppCommand(id, tab, "grp." + group, "cmd." + id, icon, CommandStatus.Ready, CommandRegistry.CurrentVersion)
         {
+            Size = small ? CommandSize.Small : CommandSize.Large,
             Execute = action,
             TooltipKey = "tip." + id,
             Gesture = gesture,

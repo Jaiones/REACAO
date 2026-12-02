@@ -4,14 +4,46 @@
              x:Class="Reacao.App.Views.Panes.PropertiesPaneView"
              x:DataType="p:PropertiesPaneViewModel"
              Background="{DynamicResource R.Bg1}">
-  <StackPanel VerticalAlignment="Top" Margin="16,28,16,0" Spacing="10">
-    <Border Width="44" Height="44" CornerRadius="10" Background="{DynamicResource R.Bg3}" HorizontalAlignment="Center">
-      <Viewbox Width="22" Height="22">
-        <Path Data="M6 3.5 18 13l-5.2.7L15.5 20l-2.6 1-2.7-6.3L6 18z" Width="24" Height="24"
-              Stroke="{DynamicResource R.Mute}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" />
-      </Viewbox>
+  <DockPanel>
+    <!-- Filtro de seleção (React Structures: filtro na barra de seleção) -->
+    <Border DockPanel.Dock="Top" Margin="10,10,10,6" Padding="10,8" CornerRadius="7" Background="{DynamicResource R.Bg0}">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding FilterTitle}" Classes="mute" FontSize="11" FontWeight="SemiBold" />
+        <StackPanel Orientation="Horizontal" Spacing="14">
+          <CheckBox Content="{Binding FilterNodesLabel}" IsChecked="{Binding Interaction.FilterNodes}" FontSize="12" />
+          <CheckBox Content="{Binding FilterMembersLabel}" IsChecked="{Binding Interaction.FilterMembers}" FontSize="12" />
+        </StackPanel>
+      </StackPanel>
     </Border>
-    <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
-    <TextBlock Text="{Binding EmptyHint}" Classes="mute" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" />
-  </StackPanel>
+
+    <Panel>
+      <!-- Nada selecionado -->
+      <StackPanel IsVisible="{Binding !HasSelection}" VerticalAlignment="Top" Margin="16,22,16,0" Spacing="10">
+        <Border Width="44" Height="44" CornerRadius="10" Background="{DynamicResource R.Bg3}" HorizontalAlignment="Center">
+          <Viewbox Width="22" Height="22">
+            <Path Data="M6 3.5 18 13l-5.2.7L15.5 20l-2.6 1-2.7-6.3L6 18z" Width="24" Height="24"
+                  Stroke="{DynamicResource R.Mute}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" />
+          </Viewbox>
+        </Border>
+        <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding EmptyHint}" Classes="mute" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" />
+      </StackPanel>
+
+      <!-- Resumo da seleção -->
+      <StackPanel IsVisible="{Binding HasSelection}" Margin="14,8,14,0" Spacing="4">
+        <TextBlock Text="{Binding SelectionTitle}" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,6" />
+        <ItemsControl ItemsSource="{Binding Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:PropertyRow">
+              <Grid ColumnDefinitions="*,Auto" Height="26">
+                <TextBlock Text="{Binding Name}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding ComingSoon}" Classes="mute" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" />
+      </StackPanel>
+    </Panel>
+  </DockPanel>
 </UserControl>
