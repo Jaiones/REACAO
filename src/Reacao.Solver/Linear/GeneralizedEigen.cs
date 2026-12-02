@@ -97,8 +97,9 @@ internal static class GeneralizedEigen
     /// Maiores autovalores μ de B·φ = μ·K·φ por iteração de subespaços (Bathe, Finite Element Procedures, seção
     /// 11.6): a cada passo o subespaço é multiplicado por K⁻¹·B e o problema é resolvido projetado nele. Só usa
     /// produtos pela matriz esparsa B e soluções com a fatoração de K, então serve para modelos grandes.
-    /// <paramref name="sign"/> = −1 troca o sinal de B (flambagem: B = −Kg). Devolve nulo se o subespaço degenerar
-    /// (B com posto menor que o subespaço) ou se não convergir em <paramref name="maxIterations"/> iterações; nesse caso
+    /// <paramref name="sign"/> = −1 troca o sinal de B (flambagem: B = −Kg). Se B tiver posto menor que o subespaço
+    /// (massa concentrada em poucos graus), as direções dependentes saem por deflação e o subespaço segue menor.
+    /// Devolve nulo se sobrarem menos direções que os pares pedidos ou se não convergir em <paramref name="maxIterations"/> iterações; nesse caso
     /// use a solução completa. Convergência: variação relativa dos autovalores pedidos abaixo de 10⁻¹⁰ e resíduo
     /// ‖K⁻¹·B·φ − μ·φ‖/‖μ·φ‖ de cada par pedido abaixo de <see cref="ResidualTolerance"/> (Bathe, seção 11.6.4); os
     /// valores e os vetores devolvidos são sempre da mesma iteração.
@@ -164,17 +165,35 @@ internal static class GeneralizedEigen
             }
 
             var reduced = Cholesky.TryFactor(kr, out _, 1e-13);
-            if (reduced is null)
+            double[] values;
+            double[][] z;
+            if (reduced is not null)
             {
-                return null;
+                (values, z) = Solve(reduced, br);
+            }
+            else
+            {
+                // B com posto menor que o subespaço (massa concentrada em poucos graus, por exemplo): os vetores
+                // ficam dependentes e a rigidez projetada, singular. Tira as direções dependentes (deflação) e segue
+                // com o subespaço menor; se sobrarem menos direções que os pares pedidos, o problema não tem tantos
+                // autovalores finitos e quem chama decide.
+                var deflated = Deflate(kr, br);
+                if (deflated is null || deflated.Value.Values.Length < count)
+                {
+                    return null;
+                }
+
+                (values, z) = deflated.Value;
             }
 
-            var (values, z) = Solve(reduced, br);
+            // z traz os coeficientes nos q vetores de Y; depois da deflação o subespaço segue com menos vetores.
+            var basis = q;
+            q = values.Length;
             var next = new double[q][];
             for (var j = 0; j < q; j++)
             {
                 next[j] = new double[n];
-                for (var m = 0; m < q; m++)
+                for (var m = 0; m < basis; m++)
                 {
                     var c = z[j][m];
                     if (c == 0)
@@ -231,6 +250,87 @@ internal static class GeneralizedEigen
 
             return result;
         }
+    }
+
+    /// <summary>
+    /// Problema projetado br·z = μ·kr·z com kr semidefinida: decompõe kr = V·Λ·Vᵀ, descarta as direções com
+    /// Λ ≤ 10⁻¹⁰·max Λ (dependentes no subespaço) e resolve na base W = V·Λ^(−1/2) das que sobram, em que
+    /// Wᵀ·kr·W = I. Devolve os pares em ordem decrescente de μ, com z = W·z' (coeficientes nos q vetores originais).
+    /// </summary>
+    private static (double[] Values, double[][] Vectors)? Deflate(double[,] kr, double[,] br)
+    {
+        var q = kr.GetLength(0);
+        var (lambda, v) = SymmetricEigen.DecomposeTridiagonal((double[,])kr.Clone());
+        var largest = lambda.Max();
+        if (!(largest > 0))
+        {
+            return null;
+        }
+
+        var kept = Enumerable.Range(0, q).Where(k => lambda[k] > 1e-10 * largest).ToArray();
+        var r = kept.Length;
+        var w = new double[q, r];
+        for (var a = 0; a < r; a++)
+        {
+            var scale = 1 / Math.Sqrt(lambda[kept[a]]);
+            for (var i = 0; i < q; i++)
+            {
+                w[i, a] = v[i, kept[a]] * scale;
+            }
+        }
+
+        // br' = Wᵀ·br·W (simétrica).
+        var bw = new double[q, r];
+        for (var i = 0; i < q; i++)
+        {
+            for (var a = 0; a < r; a++)
+            {
+                var sum = 0.0;
+                for (var m = 0; m < q; m++)
+                {
+                    sum += br[i, m] * w[m, a];
+                }
+
+                bw[i, a] = sum;
+            }
+        }
+
+        var projected = new double[r, r];
+        for (var a = 0; a < r; a++)
+        {
+            for (var c = a; c < r; c++)
+            {
+                var sum = 0.0;
+                for (var i = 0; i < q; i++)
+                {
+                    sum += w[i, a] * bw[i, c];
+                }
+
+                projected[a, c] = projected[c, a] = sum;
+            }
+        }
+
+        var (mu, zr) = SymmetricEigen.DecomposeTridiagonal(projected);
+        var order = Enumerable.Range(0, r).OrderByDescending(k => mu[k]).ToArray();
+        var values = new double[r];
+        var vectors = new double[r][];
+        for (var e = 0; e < r; e++)
+        {
+            values[e] = mu[order[e]];
+            vectors[e] = new double[q];
+            for (var i = 0; i < q; i++)
+            {
+                var sum = 0.0;
+                for (var a = 0; a < r; a++)
+                {
+                    sum += w[i, a] * zr[a, order[e]];
+                }
+
+                vectors[e][i] = sum;
+            }
+        }
+
+        return (values, vectors);
     }
 
     /// <summary>Resíduo relativo máximo aceito em cada par próprio da iteração de subespaços.</summary>

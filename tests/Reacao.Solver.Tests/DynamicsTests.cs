@@ -23,6 +23,46 @@ public class DynamicsTests
     /// momentos de 12 624 e 6792 (pilar do 1º andar), 6024 e 5220 (2º), 9792 (viga do 1º) e 5220 kip·in (viga do 2º).
     /// SAP2000: 7,576 e 18,84 in; 12 636, 6793, 6023, 5222, 9810 e 5222 kip·in.
     /// </summary>
+    /// <summary>
+    /// Massa concentrada em poucos graus: balanço espacial de 10 m em 10 barras, com 1 t só na ponta (em X e em Y), ao
+    /// lado de mil pilaretes sem massa que só aumentam o modelo para 6060 incógnitas; dois modos pedidos. A matriz de
+    /// massa tem posto 2 e o subespaço de 10 vetores degenerava: o motor caía na solução completa e, acima de 6000
+    /// incógnitas, parava com erro (estudo comparativo com o OpenSees, gap 1). Com a deflação o subespaço fica com as
+    /// 2 direções que têm massa. Solução fechada: massa na ponta de balanço sem massa, k = 3·EI/L³ e T = 2π·√(m/k)
+    /// (Clough e Penzien, Dynamics of Structures, 2ª ed., cap. 2), em cada direção com a sua inércia.
+    /// </summary>
+    [Fact]
+    public void Modal_com_massa_concentrada_em_poucos_graus()
+    {
+        const double length = 10, e = 2.0e8, iy = 2.0e-4, iz = 5.0e-5, mass = 1.0;
+        var model = new StructuralModel();
+        // Área de cisalhamento nula: barra de Euler–Bernoulli, como a solução fechada.
+        var section = new Section("balanço", 0.01, iy, iz, 1e-4);
+        var material = new Material("aço", e, 0, e / 2.6);
+        var nodes = Enumerable.Range(0, 11).Select(k => model.AddNode(k + 1, 0, 0, length * k / 10)).ToArray();
+        for (var k = 0; k < 10; k++)
+        {
+            model.AddMember(new Member(k + 1, nodes[k], nodes[k + 1], section, material));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        for (var k = 0; k < 1000; k++)
+        {
+            var bottom = model.AddNode(100 + 2 * k, 1 + k % 40, 1 + k / 40, 0);
+            var top = model.AddNode(101 + 2 * k, 1 + k % 40, 1 + k / 40, 3);
+            model.AddMember(new Member(100 + k, bottom, top, section, material));
+            model.AddSupport(Support.Fixed(bottom));
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var modes = ModalAnalysis.Run(
+            model, 2, new ModalOptions { NodalMasses = new[] { new NodalMass(nodes[^1], mass) { X = mass, Y = mass, Z = 0 } }, MaterialMass = false }).Modes;
+        _out.WriteLine($"{sw.Elapsed.TotalSeconds:F2} s: T1 = {modes[0].Period:R} s, T2 = {modes[1].Period:R} s");
+        double Period(double inertia) => 2 * Math.PI * Math.Sqrt(mass / (3 * e * inertia / Math.Pow(length, 3)));
+        Near(Period(iz), modes[0].Period, relative: 1e-9);
+        Near(Period(iy), modes[1].Period, relative: 1e-9);
+    }
+
     [Fact]
     public void SAP2000_1_020_espectro_de_resposta_em_portico_plano()
     {

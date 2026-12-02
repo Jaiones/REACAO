@@ -112,18 +112,13 @@ public class OpenSeesSmfTests
     [InlineData("SMF4B")]
     [InlineData("SMF8B")]
     [InlineData("SMF12B")]
+    [InlineData("SMF20B")]
     [InlineData("SMF2CG")]
     [InlineData("SMF4CG")]
     [InlineData("SMF8CG")]
     [InlineData("SMF12CG")]
-    public void Periodos_iguais_aos_do_OpenSees(string name) => ComparePeriods(name);
-
-    /// <summary>Os dois pórticos de 20 andares (1034 barras), à parte por levarem uns 2,5 min cada.</summary>
-    [Theory]
-    [Trait("Duracao", "Longa")]
-    [InlineData("SMF20B")]
     [InlineData("SMF20CG")]
-    public void Periodos_iguais_aos_do_OpenSees_20_andares(string name) => ComparePeriods(name);
+    public void Periodos_iguais_aos_do_OpenSees(string name) => ComparePeriods(name);
 
     private void ComparePeriods(string name)
     {

@@ -26,7 +26,6 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Item | Limite |
 |---|---|
 | Elemento de fibras em forças restrito | Só cargas nos nós e cortante elástico; vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. |
-| Tempo da análise modal em modelos grandes | O pórtico SMF de 20 andares (860 nós, 1034 barras, 20 modos) leva cerca de 2,5 min; o de 12 andares, 25 s. O resultado confere com o OpenSees; falta medir onde o tempo vai (montagem com igualdades de Ux, fatoração ou iteração em subespaço). |
 | Pico do esmagamento com descarga ambígua | Num prisma longo com entalhe raso, o resto da peça está na parábola quando a faixa passa do pico; se a rigidez de carga e a de descarga dão sinais opostos ao conjunto, o Newton não escolhe a descarga e a análise para (o teste usa entalhe de 20%). Faltaria controle por comprimento de arco ou escolha da descarga. |
 
 ## Lista de pesquisa — pesados
@@ -92,6 +91,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Resolução |
 |---|---|
+| Modal com massa concentrada em poucos graus (estudo comparativo com o OpenSees, gap 1) | Quando o subespaço tinha mais vetores que os graus com massa, a rigidez projetada ficava singular e o motor caía na solução densa (750 s contra 3 s do OpenSees em 4320 gl) ou parava com erro acima de 6000 incógnitas. Agora as direções dependentes saem por deflação: os 10 pórticos SMF (até 20 andares, um modo por andar) caem de cerca de 5 min para 2 s; 0,7 s em 4320 gl e 5 s em 14 580 gl (OpenSees 64 s), períodos iguais aos do OpenSees em 10⁻¹¹. |
 | Inversão de sólido em grandes deslocamentos (achado 41 da auditoria) | A lei de Saint-Venant–Kirchhoff depende só de FᵀF e não distingue um elemento invertido do espelhado: um cubo comprimido a λ = −0,3 convergia com σ = +36 750 (tração). Agora cada ponto de integração confere det F; abaixo de 10⁻³ a iteração é recusada, o passo é refeito menor e, se não der, a análise para dizendo o sólido, o ponto e o det F. |
 | Relatório de auditoria de 02/12/2026 (40 itens) — resultados | Ligação não linear passa a ver o recalque do apoio ligado a ela (item 23); Iz e Iy das duas pontas da seção variável conferidos (39); superfície de influência integra exatamente as partes positiva e negativa que trocam de sinal dentro do elemento (25); caso de carga sem função do tempo é carga constante nas duas análises no tempo (31); equilíbrio com escala de momentos só de momentos (38). |
 | Relatório de auditoria — convergência | Newtons locais (modos incompatíveis do sólido, catenária, cortante das fibras) sinalizam quando não convergem e o passo global não é aceito nesse estado (17, 32, 33); escalas de convergência da plasticidade dos sólidos e do histórico com ligações acompanham a solicitação atual, com piso de 10⁻³ do pico (20, 29); fatoração das ligações com LU pivotado quando a tangente simétrica é indefinida (30); falha geométrica de casca deformada e de elemento dividem o passo em vez de propagar NaN (40). |
