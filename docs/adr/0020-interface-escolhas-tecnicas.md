@@ -183,7 +183,6 @@ Motivo da separação: o compilador passa a impedir que lógica dependa de tela,
 2. **Solver:** observações e exceções com código e argumentos, pelo mesmo motivo do inglês.
 3. **Solver:** cancelamento e progresso nas análises longas (`CancellationToken`, `IProgress`).
 4. **Geral:** o .NET 8 saiu de suporte em novembro de 2026; avaliar a ida para o .NET 10 (mexe na ADR 0001 e no `global.json`).
-5. **Documentação:** há duas ADRs com o número 0013.
 
 ## Fora desta ADR
 
