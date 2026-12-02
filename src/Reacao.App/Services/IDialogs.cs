@@ -1,0 +1,41 @@
+namespace Reacao.App.Services;
+
+/// <summary>Resposta à pergunta de salvar antes de continuar.</summary>
+public enum SaveChoice
+{
+    Save,
+    Discard,
+    Cancel,
+}
+
+/// <summary>Janelas de diálogo. Separadas para os view-models serem testados sem tela.</summary>
+public interface IDialogs
+{
+    /// <summary>"O projeto tem alterações não salvas": salvar, não salvar ou cancelar.</summary>
+    Task<SaveChoice> AskSaveChangesAsync(string projectName);
+
+    /// <summary>Mensagem de erro com um botão OK.</summary>
+    Task ShowErrorAsync(string title, string message);
+}
+
+/// <summary>Seleção de arquivos .reacao. Devolve nulo se o usuário cancelar.</summary>
+public interface IFileDialogs
+{
+    Task<string?> PickOpenAsync();
+
+    Task<string?> PickSaveAsync(string suggestedName);
+}
+
+/// <summary>Sem tela: não salva, não escolhe arquivo, ignora erros. Usada quando nada for informado.</summary>
+public sealed class NullDialogs : IDialogs, IFileDialogs
+{
+    public static NullDialogs Instance { get; } = new();
+
+    public Task<SaveChoice> AskSaveChangesAsync(string projectName) => Task.FromResult(SaveChoice.Cancel);
+
+    public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
+
+    public Task<string?> PickOpenAsync() => Task.FromResult<string?>(null);
+
+    public Task<string?> PickSaveAsync(string suggestedName) => Task.FromResult<string?>(null);
+}

@@ -26,10 +26,12 @@
     <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
     <ProjectReference Include="..\Reacao.Solver\Reacao.Solver.csproj" />
     <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
+    <ProjectReference Include="..\Reacao.Editor\Reacao.Editor.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Localization\Strings\*.json" />
+    <EmbeddedResource Include="Examples\*.reacao" />
   </ItemGroup>
 
   <ItemGroup>

@@ -57,8 +57,17 @@ public sealed record AppCommand(
     /// <summary>O comando também aparece na barra de acesso rápido.</summary>
     public bool InQuickAccess { get; init; }
 
+    /// <summary>Condição de uso no momento (por exemplo, há o que desfazer). Nulo: sempre.</summary>
+    public Func<bool>? CanExecute { get; init; }
+
+    /// <summary>Texto extra da dica no momento (por exemplo, "Desfazer: mover 2 nós"). Nulo: nenhum.</summary>
+    public Func<string?>? Detail { get; init; }
+
+    /// <summary>Está pronto e tem ação (não depende do momento).</summary>
+    public bool IsAvailable => Status == CommandStatus.Ready && Execute is not null;
+
     /// <summary>Pode ser executado agora.</summary>
-    public bool IsEnabled => Status == CommandStatus.Ready && Execute is not null;
+    public bool IsEnabled => IsAvailable && (CanExecute?.Invoke() ?? true);
 }
 
 /// <summary>Abas da faixa, na ordem do fluxo de trabalho.</summary>

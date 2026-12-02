@@ -140,9 +140,16 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 
 | Item | Situação |
 | --- | --- |
-| Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). O desenho em OpenGL pelo ANGLE no Windows e o modo Metal do macOS entram em teste com a vista 3D (item 3). |
+| Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). As vistas desenham em Skia, que o Avalonia acelera na placa de vídeo quando pode; o João testa no Windows. |
+| Desenho só em Skia | As vistas usam o pintor (faces ordenadas da mais distante para a mais próxima), sem buffer de profundidade. Basta para modelos de algumas centenas de barras; em modelos grandes ou com faces que se cruzam pode haver sobreposição errada e lentidão. O OpenGL (ADR 0020, decisão 2) entra quando isso pesar. |
+| Perfis simplificados na tela | O contorno vem das cotas do catálogo, sem raios de laminação ou de dobra; mesas inclinadas aparecem paralelas e o trilho vira um I. Seções fora do catálogo (paramétricas ou digitadas) aparecem só como linha. O perfil sempre aparece em pé: o `Section` do núcleo não guarda se o perfil foi posto deitado (issue #25). |
+| Clique nas barras pelo eixo | A pré-seleção acha a barra pela distância ao eixo na tela (6 pixels), não pela face do perfil. A seleção de verdade (janela, cruzada, filtro) é o item 4. |
+| Cascas e sólidos na vista | Cascas aparecem como faces planas translúcidas; sólidos ainda não são desenhados. |
+| Câmera não é gravada | A posição da câmera e as vistas abertas voltam ao padrão a cada abertura (estado só de tela, fora do `.reacao`). |
 | Layout dos painéis não é gravado | Tema, idioma e "Recursos futuros" ficam nas preferências do usuário; a posição dos painéis volta ao padrão a cada abertura. |
-| Atalhos de teclado | Só Ctrl+K (busca de comandos) funciona; os demais atalhos já estão no registro e passam a valer junto com os comandos (itens 2 a 8). |
+| Atalhos de teclado | Valem Ctrl+K, Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y, Ctrl+Shift+F (enquadrar) e P na vista 3D (perspectiva); os demais passam a valer junto com os comandos (itens 4 a 8). |
+| Desfazer sem edições na tela | O histórico funciona (testado), mas as ferramentas que editam o modelo pela tela chegam nos itens 4 a 6; até lá desfazer e refazer ficam desabilitados. |
+| Diálogos de arquivo | Abrir e Salvar como usam os seletores do sistema; foram testados só com dublês; falta conferir no Windows, no Linux e no macOS. Sem lista de arquivos recentes nem salvamento automático. |
 | Barra de título própria | A área de título é do Reação e os botões da janela são do sistema; no Linux o resultado depende do gerenciador de janelas. |
 
 ## Normas, critérios e cargas (v0.2)

@@ -8,10 +8,25 @@ public class CommandRegistryTests
 {
     private sealed class Dummy : IShellActions
     {
-        public int Theme, Language, Future;
+        public int Theme, Language, Future, Opened, Undone;
+        public List<string> Calls { get; } = [];
+        public bool CanUndo { get; set; }
+        public bool CanRedo => false;
+        public string? UndoDetail => CanUndo ? "Desfazer: mover 1 nó(s)" : null;
+        public string? RedoDetail => null;
+        public void OpenView(Reacao.App.ViewModels.Panes.ViewKind kind) => Calls.Add("view." + kind);
+        public void SplitViews() => Calls.Add("split");
+        public void ZoomFit() => Calls.Add("fit");
         public void ToggleTheme() => Theme++;
         public void ToggleLanguage() => Language++;
         public void ToggleFutureFeatures() => Future++;
+        public void NewProject() { }
+        public void OpenProject() => Opened++;
+        public void OpenExample() { }
+        public void SaveProject() { }
+        public void SaveProjectAs() { }
+        public void Undo() => Undone++;
+        public void Redo() { }
     }
 
     private static CommandRegistry Create() => BuiltInCommands.Create(new Dummy());
@@ -80,7 +95,9 @@ public class CommandRegistryTests
         var r = BuiltInCommands.Create(shell);
         Assert.True(r.Run("app.theme"));
         Assert.Equal(1, shell.Theme);
-        Assert.False(r.Run("file.open"));      // em desenvolvimento
+        Assert.True(r.Run("file.open"));
+        Assert.Equal(1, shell.Opened);
+        Assert.False(r.Run("model.node"));     // em desenvolvimento
         Assert.False(r.Run("design.steel"));   // v0.4
         Assert.False(r.Run("nao.existe"));
     }
@@ -92,6 +109,21 @@ public class CommandRegistryTests
         foreach (var tab in Enum.GetValues<RibbonTab>())
             Assert.Contains(r.All, c => c.Tab == tab);
         Assert.All(new[] { "app.theme", "app.language", "app.futureFeatures" }, id => Assert.True(r.Get(id).IsEnabled));
+    }
+
+    [Fact]
+    public void Undo_depends_on_the_history_and_explains_itself()
+    {
+        var shell = new Dummy();
+        var r = BuiltInCommands.Create(shell);
+        var l = new Localizer();
+        Assert.False(r.Get("edit.undo").IsEnabled);
+        Assert.False(r.Run("edit.undo"));
+        Assert.Equal("Desfazer (Ctrl+Z)\nNada para desfazer.", Reacao.App.ViewModels.RibbonButtonViewModel.BuildTooltip(r.Get("edit.undo"), l));
+        shell.CanUndo = true;
+        Assert.True(r.Run("edit.undo"));
+        Assert.Equal(1, shell.Undone);
+        Assert.Equal("Desfazer (Ctrl+Z)\nDesfazer: mover 1 nó(s)", Reacao.App.ViewModels.RibbonButtonViewModel.BuildTooltip(r.Get("edit.undo"), l));
     }
 
     [Theory]

@@ -8,6 +8,32 @@ public interface IShellActions
     void ToggleTheme();
     void ToggleLanguage();
     void ToggleFutureFeatures();
+
+    void NewProject();
+    void OpenProject();
+    void OpenExample();
+    void SaveProject();
+    void SaveProjectAs();
+
+    void Undo();
+    void Redo();
+    bool CanUndo { get; }
+    bool CanRedo { get; }
+
+    /// <summary>Descrição da edição que será desfeita, já traduzida (nulo se não houver).</summary>
+    string? UndoDetail { get; }
+
+    /// <summary>Descrição da edição que será refeita, já traduzida (nulo se não houver).</summary>
+    string? RedoDetail { get; }
+
+    /// <summary>Abre uma vista nova do tipo dado.</summary>
+    void OpenView(ViewModels.Panes.ViewKind kind);
+
+    /// <summary>Põe uma segunda vista ao lado da ativa.</summary>
+    void SplitViews();
+
+    /// <summary>Enquadra o modelo na vista ativa.</summary>
+    void ZoomFit();
 }
 
 /// <summary>
@@ -21,12 +47,15 @@ public static class BuiltInCommands
         var r = new CommandRegistry();
 
         // Arquivo
-        Dev(r, "file.new", RibbonTab.File, "project", "new", gesture: "Ctrl+N");
-        Dev(r, "file.open", RibbonTab.File, "project", "open", gesture: "Ctrl+O");
-        Dev(r, "file.save", RibbonTab.File, "project", "save", gesture: "Ctrl+S", quick: true);
-        Dev(r, "file.saveAs", RibbonTab.File, "project", "saveAs", gesture: "Ctrl+Shift+S");
-        Dev(r, "edit.undo", RibbonTab.File, "history", "undo", gesture: "Ctrl+Z", quick: true);
-        Dev(r, "edit.redo", RibbonTab.File, "history", "redo", gesture: "Ctrl+Y", quick: true);
+        Ready(r, "file.new", RibbonTab.File, "project", "new", shell.NewProject, gesture: "Ctrl+N");
+        Ready(r, "file.open", RibbonTab.File, "project", "open", shell.OpenProject, gesture: "Ctrl+O");
+        Ready(r, "file.save", RibbonTab.File, "project", "save", shell.SaveProject, gesture: "Ctrl+S", quick: true);
+        Ready(r, "file.saveAs", RibbonTab.File, "project", "saveAs", shell.SaveProjectAs, gesture: "Ctrl+Shift+S");
+        Ready(r, "file.openExample", RibbonTab.File, "project", "example", shell.OpenExample);
+        Ready(r, "edit.undo", RibbonTab.File, "history", "undo", shell.Undo, gesture: "Ctrl+Z", quick: true,
+            canExecute: () => shell.CanUndo, detail: () => shell.UndoDetail);
+        Ready(r, "edit.redo", RibbonTab.File, "history", "redo", shell.Redo, gesture: "Ctrl+Y", quick: true,
+            canExecute: () => shell.CanRedo, detail: () => shell.RedoDetail);
         Dev(r, "file.importCsv", RibbonTab.File, "exchange", "import");
         Plan(r, "file.importIfc", RibbonTab.File, "exchange", "ifc", "0.6");
         Plan(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", "0.6");
@@ -89,22 +118,27 @@ public static class BuiltInCommands
         Plan(r, "design.connections", RibbonTab.Results, "design", "connection", "0.8");
 
         // Vista
-        Dev(r, "view.3d", RibbonTab.View, "views", "cube");
-        Dev(r, "view.plan", RibbonTab.View, "views", "plan");
-        Dev(r, "view.elevation", RibbonTab.View, "views", "elevation");
-        Dev(r, "view.section", RibbonTab.View, "views", "cut");
-        Dev(r, "view.split", RibbonTab.View, "layout", "split");
-        Dev(r, "view.zoomFit", RibbonTab.View, "navigate", "fit", gesture: "Ctrl+Shift+F");
+        Ready(r, "view.3d", RibbonTab.View, "views", "cube", () => shell.OpenView(ViewModels.Panes.ViewKind.ThreeD));
+        Ready(r, "view.plan", RibbonTab.View, "views", "plan", () => shell.OpenView(ViewModels.Panes.ViewKind.Plan));
+        Ready(r, "view.elevation", RibbonTab.View, "views", "elevation", () => shell.OpenView(ViewModels.Panes.ViewKind.Elevation));
+        Ready(r, "view.section", RibbonTab.View, "views", "cut", () => shell.OpenView(ViewModels.Panes.ViewKind.Section));
+        Ready(r, "view.split", RibbonTab.View, "layout", "split", shell.SplitViews);
+        Ready(r, "view.zoomFit", RibbonTab.View, "navigate", "fit", shell.ZoomFit, gesture: "Ctrl+Shift+F");
         Plan(r, "revit.link", RibbonTab.View, "integration", "revit", "1.0");
 
         return r;
     }
 
-    private static void Ready(CommandRegistry r, string id, RibbonTab tab, string group, string icon, Action action) =>
+    private static void Ready(CommandRegistry r, string id, RibbonTab tab, string group, string icon, Action action,
+        string? gesture = null, bool quick = false, Func<bool>? canExecute = null, Func<string?>? detail = null) =>
         r.Register(new AppCommand(id, tab, "grp." + group, "cmd." + id, icon, CommandStatus.Ready, CommandRegistry.CurrentVersion)
         {
             Execute = action,
             TooltipKey = "tip." + id,
+            Gesture = gesture,
+            InQuickAccess = quick,
+            CanExecute = canExecute,
+            Detail = detail,
         });
 
     private static void Dev(CommandRegistry r, string id, RibbonTab tab, string group, string icon,

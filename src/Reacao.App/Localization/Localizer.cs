@@ -39,6 +39,9 @@ public sealed class Localizer : INotifyPropertyChanged
     /// <summary>Idioma atual.</summary>
     public string Language { get; private set; }
 
+    /// <summary>Cultura do idioma atual (vírgula decimal no português).</summary>
+    public System.Globalization.CultureInfo Culture => System.Globalization.CultureInfo.GetCultureInfo(Language);
+
     /// <summary>Texto da chave no idioma atual. Chave ausente aparece entre colchetes, para ser notada.</summary>
     public string this[string key] => _current.TryGetValue(key, out var text) ? text : $"[{key}]";
 

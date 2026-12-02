@@ -1,0 +1,1591 @@
+{
+  "program": "Rea\u00E7\u00E3o",
+  "format": 2,
+  "space": "Space",
+  "materials": [
+    {
+      "name": "ASTM A572 Grau 50",
+      "elasticModulus": 200000000,
+      "unitWeight": 76.9822025,
+      "shearModulus": 77000000,
+      "thermalExpansion": 1.2E-05,
+      "massDensity": 7.8500000000000005
+    },
+    {
+      "name": "ASTM A36",
+      "elasticModulus": 200000000,
+      "unitWeight": 76.9822025,
+      "shearModulus": 77000000,
+      "thermalExpansion": 1.2E-05,
+      "massDensity": 7.8500000000000005
+    }
+  ],
+  "sections": [
+    {
+      "name": "W 360 x 32,9",
+      "area": 0.004208210657883068,
+      "inertiaY": 8.357675235242163E-05,
+      "inertiaZ": 2.911749469215415E-06,
+      "torsionConstant": 9.157135802512282E-08,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 8.439724034955065E-08
+    },
+    {
+      "name": "W 410 x 46,1",
+      "area": 0.005923810657883067,
+      "inertiaY": 0.00015689483880223286,
+      "inertiaZ": 5.138359873098889E-06,
+      "torsionConstant": 2.006922044204554E-07,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 1.971938605615402E-07
+    },
+    {
+      "name": "U 152 x 12,2",
+      "area": 0.0015491237961908029,
+      "inertiaY": 5.45431351351456E-06,
+      "inertiaZ": 2.856044860074199E-07,
+      "torsionConstant": 2.9270132999950474E-08,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 1.2556819582620853E-09
+    },
+    {
+      "name": "L 50,80 x 4,76",
+      "area": 0.00046621614499676246,
+      "inertiaY": 1.1038443587548781E-07,
+      "inertiaZ": 1.1038443587548813E-07,
+      "torsionConstant": 3.4814036812799986E-09,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 6.801781998089754E-13
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": 2,
+      "x": 0,
+      "y": 0,
+      "z": 6
+    },
+    {
+      "id": 3,
+      "x": 5,
+      "y": 0,
+      "z": 6.9
+    },
+    {
+      "id": 4,
+      "x": 10,
+      "y": 0,
+      "z": 7.8
+    },
+    {
+      "id": 5,
+      "x": 15,
+      "y": 0,
+      "z": 6.9
+    },
+    {
+      "id": 6,
+      "x": 20,
+      "y": 0,
+      "z": 6
+    },
+    {
+      "id": 7,
+      "x": 20,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": 8,
+      "x": 0,
+      "y": 6,
+      "z": 0
+    },
+    {
+      "id": 9,
+      "x": 0,
+      "y": 6,
+      "z": 6
+    },
+    {
+      "id": 10,
+      "x": 5,
+      "y": 6,
+      "z": 6.9
+    },
+    {
+      "id": 11,
+      "x": 10,
+      "y": 6,
+      "z": 7.8
+    },
+    {
+      "id": 12,
+      "x": 15,
+      "y": 6,
+      "z": 6.9
+    },
+    {
+      "id": 13,
+      "x": 20,
+      "y": 6,
+      "z": 6
+    },
+    {
+      "id": 14,
+      "x": 20,
+      "y": 6,
+      "z": 0
+    },
+    {
+      "id": 15,
+      "x": 0,
+      "y": 12,
+      "z": 0
+    },
+    {
+      "id": 16,
+      "x": 0,
+      "y": 12,
+      "z": 6
+    },
+    {
+      "id": 17,
+      "x": 5,
+      "y": 12,
+      "z": 6.9
+    },
+    {
+      "id": 18,
+      "x": 10,
+      "y": 12,
+      "z": 7.8
+    },
+    {
+      "id": 19,
+      "x": 15,
+      "y": 12,
+      "z": 6.9
+    },
+    {
+      "id": 20,
+      "x": 20,
+      "y": 12,
+      "z": 6
+    },
+    {
+      "id": 21,
+      "x": 20,
+      "y": 12,
+      "z": 0
+    },
+    {
+      "id": 22,
+      "x": 0,
+      "y": 18,
+      "z": 0
+    },
+    {
+      "id": 23,
+      "x": 0,
+      "y": 18,
+      "z": 6
+    },
+    {
+      "id": 24,
+      "x": 5,
+      "y": 18,
+      "z": 6.9
+    },
+    {
+      "id": 25,
+      "x": 10,
+      "y": 18,
+      "z": 7.8
+    },
+    {
+      "id": 26,
+      "x": 15,
+      "y": 18,
+      "z": 6.9
+    },
+    {
+      "id": 27,
+      "x": 20,
+      "y": 18,
+      "z": 6
+    },
+    {
+      "id": 28,
+      "x": 20,
+      "y": 18,
+      "z": 0
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 2,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 2,
+      "start": 7,
+      "end": 6,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 3,
+      "start": 2,
+      "end": 3,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 4,
+      "start": 3,
+      "end": 4,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 5,
+      "start": 4,
+      "end": 5,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 6,
+      "start": 5,
+      "end": 6,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 7,
+      "start": 8,
+      "end": 9,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 8,
+      "start": 14,
+      "end": 13,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 9,
+      "start": 9,
+      "end": 10,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 10,
+      "start": 10,
+      "end": 11,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 11,
+      "start": 11,
+      "end": 12,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 12,
+      "start": 12,
+      "end": 13,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 13,
+      "start": 15,
+      "end": 16,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 14,
+      "start": 21,
+      "end": 20,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 15,
+      "start": 16,
+      "end": 17,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 16,
+      "start": 17,
+      "end": 18,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 17,
+      "start": 18,
+      "end": 19,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 18,
+      "start": 19,
+      "end": 20,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 19,
+      "start": 22,
+      "end": 23,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 20,
+      "start": 28,
+      "end": 27,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 21,
+      "start": 23,
+      "end": 24,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 22,
+      "start": 24,
+      "end": 25,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 23,
+      "start": 25,
+      "end": 26,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 24,
+      "start": 26,
+      "end": 27,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 25,
+      "start": 2,
+      "end": 9,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 26,
+      "start": 9,
+      "end": 16,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 27,
+      "start": 16,
+      "end": 23,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 28,
+      "start": 3,
+      "end": 10,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 29,
+      "start": 10,
+      "end": 17,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 30,
+      "start": 17,
+      "end": 24,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 31,
+      "start": 4,
+      "end": 11,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 32,
+      "start": 11,
+      "end": 18,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 33,
+      "start": 18,
+      "end": 25,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 34,
+      "start": 5,
+      "end": 12,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 35,
+      "start": 12,
+      "end": 19,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 36,
+      "start": 19,
+      "end": 26,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 37,
+      "start": 6,
+      "end": 13,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 38,
+      "start": 13,
+      "end": 20,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 39,
+      "start": 20,
+      "end": 27,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 40,
+      "start": 1,
+      "end": 9,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 41,
+      "start": 8,
+      "end": 2,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 42,
+      "start": 15,
+      "end": 23,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 43,
+      "start": 22,
+      "end": 16,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 44,
+      "start": 7,
+      "end": 13,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 45,
+      "start": 14,
+      "end": 6,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 46,
+      "start": 21,
+      "end": 27,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    },
+    {
+      "id": 47,
+      "start": 28,
+      "end": 20,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None"
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 7,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 8,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 14,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 15,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 21,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 22,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 28,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    }
+  ],
+  "shells": [],
+  "solids": [],
+  "diaphragms": [],
+  "rigidBodies": [],
+  "equalConstraints": [],
+  "combinations": [
+    {
+      "name": "ELU 01 \u2014 1,25 G \u002B 1,5 Q",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.25
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        }
+      ],
+      "kind": "User"
+    },
+    {
+      "name": "ELU 02 \u2014 1,0 G \u002B 1,4 V0",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.4
+        }
+      ],
+      "kind": "User"
+    },
+    {
+      "name": "ELS 01 \u2014 G \u002B Q",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        }
+      ],
+      "kind": "User"
+    }
+  ],
+  "loadCases": [
+    {
+      "name": "G \u2014 permanente",
+      "includeSelfWeight": true,
+      "selfWeightFactor": 1,
+      "nature": "Permanent",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 3,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 4,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 5,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 6,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 9,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 10,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 11,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 12,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 15,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 16,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 17,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 18,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 21,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 22,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 23,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 24,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": []
+    },
+    {
+      "name": "Q \u2014 sobrecarga de cobertura",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Unspecified",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 3,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 4,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 5,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 6,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 9,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 10,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 11,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 12,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 15,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 16,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 17,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 18,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 21,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 22,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 23,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 24,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": []
+    },
+    {
+      "name": "V0 \u2014 vento a 0\u00B0",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Unspecified",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 3,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 4,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 5,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 6,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 1,
+          "direction": "GlobalX",
+          "value": 1.2000000000000002,
+          "projected": false
+        },
+        {
+          "member": 2,
+          "direction": "GlobalX",
+          "value": 0.75,
+          "projected": false
+        },
+        {
+          "member": 9,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 10,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 11,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 12,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 7,
+          "direction": "GlobalX",
+          "value": 2.4000000000000004,
+          "projected": false
+        },
+        {
+          "member": 8,
+          "direction": "GlobalX",
+          "value": 1.5,
+          "projected": false
+        },
+        {
+          "member": 15,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 16,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 17,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 18,
+          "direction": "LocalZ",
+          "value": 2.7,
+          "projected": false
+        },
+        {
+          "member": 13,
+          "direction": "GlobalX",
+          "value": 2.4000000000000004,
+          "projected": false
+        },
+        {
+          "member": 14,
+          "direction": "GlobalX",
+          "value": 1.5,
+          "projected": false
+        },
+        {
+          "member": 21,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 22,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 23,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 24,
+          "direction": "LocalZ",
+          "value": 1.35,
+          "projected": false
+        },
+        {
+          "member": 19,
+          "direction": "GlobalX",
+          "value": 1.2000000000000002,
+          "projected": false
+        },
+        {
+          "member": 20,
+          "direction": "GlobalX",
+          "value": 0.75,
+          "projected": false
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": []
+    }
+  ],
+  "loadGroups": []
+}

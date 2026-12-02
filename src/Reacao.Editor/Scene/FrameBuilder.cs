@@ -1,0 +1,257 @@
+using System.Globalization;
+
+namespace Reacao.Editor.Scene;
+
+/// <summary>
+/// Projeta a cena com a câmera e monta o quadro (<see cref="Frame"/>). Desenho por pintor: faces ordenadas de trás
+/// para a frente, com descarte das faces de costas. Serve ao controle Skia da tela e às figuras do memorial.
+/// </summary>
+public static class FrameBuilder
+{
+    /// <summary>Máximo de linhas da grade em cada direção.</summary>
+    public const int MaxGridLines = 60;
+
+    public static Frame Build(SceneModel scene, Camera camera, double width, double height, DisplayOptions? options = null)
+    {
+        options ??= new DisplayOptions();
+        var body = new List<BodyPrim>();
+        var axes = new List<(Vec2, Vec2, int)>();
+        var light = (camera.EyeDirection + camera.Up * 0.6 - camera.Right * 0.4).Normalized();
+        var range = options.Range;
+
+        (Vec2 P, double D, bool V) Proj(Vec3 p) => camera.Project(p, width, height);
+
+        bool InRange(Vec3 p) => range is null || range.Contains(p);
+
+        foreach (var m in scene.Members)
+        {
+            var inRange = InRange(m.Start) && InRange(m.End);
+            var a = Proj(m.Start);
+            var b = Proj(m.End);
+            if (!a.V || !b.V)
+                continue;
+            if (!inRange)
+            {
+                if (options.ShowGhosts)
+                    body.Add(new LinePrim(a.P, b.P, LineKind.Ghost, m.Id, double.MaxValue));
+                continue;
+            }
+
+            axes.Add((a.P, b.P, m.Id));
+            if (options.ShowProfiles && m.Outline is { } outline)
+                AddPrism(body, m, outline, camera, light, Proj);
+            else
+                body.Add(new LinePrim(a.P, b.P, LineKind.Member, m.Id, (a.D + b.D) / 2));
+        }
+
+        foreach (var sh in scene.Shells)
+        {
+            if (!sh.Corners.All(InRange))
+                continue;
+            var pts = sh.Corners.Select(Proj).ToArray();
+            if (pts.Any(p => !p.V))
+                continue;
+            var n = Vec3.Cross(sh.Corners[1] - sh.Corners[0], sh.Corners[2] - sh.Corners[0]).Normalized();
+            body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Shell, sh.Id, pts.Average(p => p.D)));
+        }
+
+        // Pintor: o mais distante primeiro; os fantasmas (profundidade máxima) vão para o fundo.
+        body.Sort((x, y) => y.Depth.CompareTo(x.Depth));
+
+        var nodes = new List<NodePrim>(scene.Nodes.Count);
+        var labels = new List<LabelPrim>();
+        foreach (var n in scene.Nodes)
+        {
+            var p = Proj(n.Position);
+            if (!p.V)
+                continue;
+            var inRange = InRange(n.Position);
+            nodes.Add(new NodePrim(p.P, n.Id, inRange));
+            if (options.ShowNodeNumbers && inRange)
+                labels.Add(new LabelPrim(p.P, n.Id.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        var supports = new List<SupportPrim>();
+        if (options.ShowSupports)
+        {
+            var scale = camera.Scale(height);
+            foreach (var s in scene.Supports)
+            {
+                if (!InRange(s.Position))
+                    continue;
+                var p = Proj(s.Position);
+                var q = Proj(s.Position - Vec3.UnitZ);
+                if (!p.V || !q.V)
+                    continue;
+                var d = q.P - p.P;
+                // Z quase de frente para o olho (planta): símbolo sem direção.
+                var down = d.Length < 0.3 * scale ? new Vec2(0, 0) : d * (1 / d.Length);
+                supports.Add(new SupportPrim(p.P, s.Kind, down, s.NodeId));
+            }
+        }
+
+        var (grid, step) = options.ShowGrid ? BuildGrid(scene, camera, width, height, options) : ([], 0);
+
+        return new Frame
+        {
+            Width = width,
+            Height = height,
+            Options = options,
+            Grid = grid,
+            Body = body,
+            Nodes = nodes,
+            Supports = supports,
+            Labels = labels,
+            MemberAxes = axes,
+            GridStep = step,
+        };
+    }
+
+    private static double Shade(Vec3 normal, Vec3 light) => 0.35 + 0.65 * Math.Abs(Vec3.Dot(normal, light));
+
+    private static bool FacesEye(Vec3 normal, Vec3 pointOnFace, Camera camera) =>
+        camera.Projection == Projection.Orthographic
+            ? Vec3.Dot(normal, camera.EyeDirection) > 1e-9
+            : Vec3.Dot(normal, camera.Eye - pointOnFace) > 1e-9;
+
+    /// <summary>Extrusão do contorno ao longo da barra: faces laterais de cada laço e as duas tampas.</summary>
+    private static void AddPrism(List<BodyPrim> body, SceneMember m, ProfileOutline outline, Camera camera, Vec3 light,
+        Func<Vec3, (Vec2 P, double D, bool V)> proj)
+    {
+        Vec3 Offset((double U, double V) q) => m.LocalY * q.U + m.LocalZ * q.V;
+        var axis = (m.End - m.Start).Normalized();
+
+        foreach (var loop in outline.Loops)
+        {
+            var pts = loop.Points;
+            for (var i = 0; i < pts.Count; i++)
+            {
+                var q0 = pts[i];
+                var q1 = pts[(i + 1) % pts.Count];
+                double du = q1.U - q0.U, dv = q1.V - q0.V, l = Math.Sqrt(du * du + dv * dv);
+                if (l < 1e-12)
+                    continue;
+                // Externo anti-horário e furo horário: (dv, −du) aponta para fora do material nos dois casos.
+                var normal = (m.LocalY * (dv / l) - m.LocalZ * (du / l)).Normalized();
+                var w0 = m.Start + Offset(q0);
+                var w1 = m.Start + Offset(q1);
+                var w2 = m.End + Offset(q1);
+                var w3 = m.End + Offset(q0);
+                if (!FacesEye(normal, (w0 + w2) * 0.5, camera))
+                    continue;
+                var s = new[] { proj(w0), proj(w1), proj(w2), proj(w3) };
+                if (s.Any(x => !x.V))
+                    continue;
+                body.Add(new FacePrim(s.Select(x => x.P).ToArray(), Shade(normal, light), FaceKind.Member, m.Id, s.Average(x => x.D)));
+            }
+        }
+
+        AddCap(body, m, outline, m.Start, -axis, camera, light, proj, Offset);
+        AddCap(body, m, outline, m.End, axis, camera, light, proj, Offset);
+    }
+
+    private static void AddCap(List<BodyPrim> body, SceneMember m, ProfileOutline outline, Vec3 at, Vec3 normal, Camera camera,
+        Vec3 light, Func<Vec3, (Vec2 P, double D, bool V)> proj, Func<(double U, double V), Vec3> offset)
+    {
+        if (!FacesEye(normal, at, camera))
+            return;
+        var outer = new List<Vec2>();
+        var holes = new List<Vec2[]>();
+        double depth = 0;
+        var count = 0;
+        foreach (var loop in outline.Loops)
+        {
+            var s = loop.Points.Select(q => proj(at + offset(q))).ToArray();
+            if (s.Any(x => !x.V))
+                return;
+            depth += s.Sum(x => x.D);
+            count += s.Length;
+            if (loop.IsHole)
+                holes.Add(s.Select(x => x.P).ToArray());
+            else if (outer.Count == 0)
+                outer.AddRange(s.Select(x => x.P));
+            else
+                holes.Add(s.Select(x => x.P).ToArray());
+        }
+
+        if (outer.Count < 3)
+            return;
+        body.Add(new FacePrim(outer.ToArray(), Shade(normal, light), FaceKind.Member, m.Id, depth / count, holes.Count > 0 ? holes : null));
+    }
+
+    /// <summary>Passo "redondo" (1, 2 ou 5 × 10ⁿ metros) que dá no máximo <paramref name="maxLines"/> linhas.</summary>
+    public static double NiceStep(double extent, int maxLines = 24)
+    {
+        if (!(extent > 0))
+            return 1;
+        var raw = extent / maxLines;
+        var p = Math.Pow(10, Math.Floor(Math.Log10(raw)));
+        foreach (var k in new[] { 1.0, 2.0, 5.0, 10.0 })
+        {
+            if (k * p >= raw)
+                return k * p;
+        }
+
+        return 10 * p;
+    }
+
+    private static (IReadOnlyList<LinePrim>, double) BuildGrid(SceneModel scene, Camera camera, double width, double height, DisplayOptions options)
+    {
+        var bounds = scene.Bounds;
+        if (bounds.IsEmpty)
+            bounds = new Bounds3(new Vec3(-5, -5, 0), new Vec3(5, 5, 0));
+        var plane = options.GridPlane ?? WorkPlane.Horizontal(bounds.Min.Z);
+
+        // Plano visto de lado (de quina): a grade vira uma linha e só atrapalha.
+        if (Math.Abs(Vec3.Dot(plane.Normal, camera.EyeDirection)) < 0.05)
+            return ([], 0);
+
+        double minA = double.MaxValue, maxA = double.MinValue, minB = double.MaxValue, maxB = double.MinValue;
+        foreach (var c in bounds.Corners())
+        {
+            var d = c - plane.Origin;
+            var a = Vec3.Dot(d, plane.AxisA);
+            var b = Vec3.Dot(d, plane.AxisB);
+            (minA, maxA) = (Math.Min(minA, a), Math.Max(maxA, a));
+            (minB, maxB) = (Math.Min(minB, b), Math.Max(maxB, b));
+        }
+
+        var extent = Math.Max(Math.Max(maxA - minA, maxB - minB), 1);
+        var step = NiceStep(extent);
+        var pad = Math.Max(step * 2, extent * 0.15);
+        minA = Math.Floor((minA - pad) / step) * step;
+        maxA = Math.Ceiling((maxA + pad) / step) * step;
+        minB = Math.Floor((minB - pad) / step) * step;
+        maxB = Math.Ceiling((maxB + pad) / step) * step;
+
+        var lines = new List<LinePrim>();
+        void Add(Vec3 p, Vec3 q, bool major)
+        {
+            var a = camera.Project(p, width, height);
+            var b = camera.Project(q, width, height);
+            if (a.Visible && b.Visible)
+                lines.Add(new LinePrim(a.Screen, b.Screen, major ? LineKind.GridMajor : LineKind.Grid, 0, (a.Depth + b.Depth) / 2));
+        }
+
+        var major = step * 5;
+        for (var i = 0; i <= MaxGridLines && minA + i * step <= maxA + 1e-9; i++)
+        {
+            var a = minA + i * step;
+            Add(plane.Origin + plane.AxisA * a + plane.AxisB * minB, plane.Origin + plane.AxisA * a + plane.AxisB * maxB, IsMultiple(a, major));
+        }
+
+        for (var i = 0; i <= MaxGridLines && minB + i * step <= maxB + 1e-9; i++)
+        {
+            var b = minB + i * step;
+            Add(plane.Origin + plane.AxisB * b + plane.AxisA * minA, plane.Origin + plane.AxisB * b + plane.AxisA * maxA, IsMultiple(b, major));
+        }
+
+        return (lines, step);
+    }
+
+    private static bool IsMultiple(double value, double step)
+    {
+        var r = Math.Abs(value / step - Math.Round(value / step));
+        return r < 1e-6;
+    }
+}

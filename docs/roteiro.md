@@ -32,8 +32,8 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 ### Interface (`Reacao.App`, Avalonia)
 
 - [x] Projeto `Reacao.App`, janela principal, faixa de abas pelo fluxo de trabalho, painéis acopláveis, temas claro e escuro, PT-BR e EN-US (ADR 0020; registro único de comandos com os módulos futuros apagados, busca de comandos com Ctrl+K, preferências do usuário fora do `.reacao`; 39 testes, 4 com a janela em headless)
-- [ ] Abrir e salvar `.reacao`; desfazer e refazer
-- [ ] Vista 3D com linhas ou perfis reais; planta, elevação e cortes; várias vistas e cubo de vista
+- [x] Abrir e salvar `.reacao`; desfazer e refazer (projeto `Reacao.Editor`: documento imutável, histórico com transações e ponte sem perda para o modelo do núcleo; Novo, Abrir, Salvar, Salvar como, exemplo de galpão embutido, pergunta antes de descartar alterações; 79 testes entre Editor e App)
+- [x] Vista 3D com linhas ou perfis reais; planta, elevação e cortes; várias vistas e cubo de vista (cena e câmera em `Reacao.Editor/Scene`, sem dependência de tela; desenho em Skia pelo Avalonia; perfis extrudados a partir das cotas do catálogo; planta por nível, elevação por pórtico, corte por plano X, o resto apagado; cubo de vistas, triedro, grade, símbolos de apoio, números de nós, pré-seleção com descrição na barra de status, coordenadas do cursor; vistas em abas e lado a lado; ortográfica e perspectiva na tecla P; 35 testes novos entre Editor e App). O OpenGL fica para quando o tamanho do modelo pedir (ADR 0020, notas do item 3)
 - [ ] Seleção por janela, cruzada e filtro; snap, ortogonal, grade e eixos; entrada de coordenadas
 - [ ] Criar e editar nós, barras, apoios e cargas; mover, copiar, espelhar, matriz e medir
 - [ ] Inspetor do modelo, propriedades com edição em lote e tabelas editáveis de nós, barras e cargas

@@ -1,28 +1,36 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:c="using:Reacao.App.Views.Controls"
              x:Class="Reacao.App.Views.Panes.ViewDocumentView"
              x:DataType="p:ViewDocumentViewModel"
              Background="{DynamicResource R.Canvas}">
   <Panel>
-    <!-- Grade de fundo discreta; o desenho do modelo entra no item 3 do roteiro (ADR 0020, decisão 2) -->
-    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+    <!-- Desenho do modelo (ADR 0020, decisão 2: Skia primeiro) -->
+    <c:ModelViewport x:Name="Viewport" />
+
+    <!-- Plano da planta, da elevação ou do corte -->
+    <Border IsVisible="{Binding HasPlanes}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
+            Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="7"
+            Padding="2">
+      <ComboBox x:Name="PlanePicker" ItemsSource="{Binding Planes}" SelectedItem="{Binding SelectedPlane}" MinWidth="170"
+                Height="28" FontSize="12" BorderThickness="0" Background="Transparent">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="p:PlaneChoice">
+            <TextBlock Text="{Binding Label}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </Border>
+
+    <!-- Modelo vazio -->
+    <StackPanel IsVisible="{Binding IsEmpty}" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
       <Viewbox Width="56" Height="56" HorizontalAlignment="Center" Opacity="0.5">
         <Path Data="{StaticResource Icon.cube}" Width="24" Height="24" Stroke="{DynamicResource R.Mute}"
               StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" />
       </Viewbox>
-      <TextBlock Text="{Binding Placeholder}" FontWeight="SemiBold" HorizontalAlignment="Center" Classes="text2" />
-      <TextBlock Text="{Binding PlaceholderHint}" Classes="mute" FontSize="12" HorizontalAlignment="Center" />
+      <TextBlock Text="{Binding EmptyText}" FontWeight="SemiBold" HorizontalAlignment="Center" Classes="text2" />
+      <TextBlock Text="{Binding EmptyHint}" Classes="mute" FontSize="12" HorizontalAlignment="Center" />
     </StackPanel>
-
-    <!-- Triedro dos eixos globais (Z para cima, docs/convencoes.md) -->
-    <Canvas Width="60" Height="60" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="18,0,0,18">
-      <Line StartPoint="20,40" EndPoint="20,8" Stroke="#3D8BFD" StrokeThickness="2.2" StrokeLineCap="Round" />
-      <Line StartPoint="20,40" EndPoint="46,32" Stroke="#FF5A5F" StrokeThickness="2.2" StrokeLineCap="Round" />
-      <Line StartPoint="20,40" EndPoint="36,54" Stroke="#2FD07A" StrokeThickness="2.2" StrokeLineCap="Round" />
-      <TextBlock Canvas.Left="16" Canvas.Top="-10" Text="Z" FontSize="11" FontWeight="Bold" Foreground="#3D8BFD" />
-      <TextBlock Canvas.Left="49" Canvas.Top="24" Text="X" FontSize="11" FontWeight="Bold" Foreground="#FF5A5F" />
-      <TextBlock Canvas.Left="38" Canvas.Top="50" Text="Y" FontSize="11" FontWeight="Bold" Foreground="#2FD07A" />
-    </Canvas>
   </Panel>
 </UserControl>
