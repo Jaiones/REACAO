@@ -25,7 +25,36 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
-## v0.1 — andamento
+## v0.2 — andamento
+
+Duas frentes em paralelo, uma conversa cada (ADR 0015). Sem dimensionamento nesta fase.
+
+### Interface (`Reacao.App`, Avalonia)
+
+- [ ] Projeto `Reacao.App`, janela principal, faixa de abas pelo fluxo de trabalho, painéis acopláveis, temas claro e escuro, PT-BR e EN-US
+- [ ] Abrir e salvar `.reacao`; desfazer e refazer
+- [ ] Vista 3D com linhas ou perfis reais; planta, elevação e cortes; várias vistas e cubo de vista
+- [ ] Seleção por janela, cruzada e filtro; snap, ortogonal, grade e eixos; entrada de coordenadas
+- [ ] Criar e editar nós, barras, apoios e cargas; mover, copiar, espelhar, matriz e medir
+- [ ] Inspetor do modelo, propriedades com edição em lote e tabelas editáveis de nós, barras e cargas
+- [ ] Escolha de seção e material pelo catálogo (`Reacao.Catalogs`)
+- [ ] Rodar a análise e mostrar deformada, reações e diagramas por caso, combinação ou envoltória; extremos e sondas
+- [ ] Mensagens da verificação do modelo apontando o elemento na tela
+
+### Normas, critérios e cargas (`Reacao.Codes`)
+
+- [ ] Projeto `Reacao.Codes` e interface de norma plugável
+- [ ] Natureza dos casos de carga (permanente, variável, vento, temperatura, excepcional, sismo) e grupos de cargas
+- [ ] Combinações da NBR 8681: ELU normal, especial ou de construção e excepcional; ELS quase permanente, frequente e rara
+- [ ] Coeficientes γ e ψ como dados, cada valor com item e tabela de origem
+- [ ] Cargas de uso e pesos de materiais da NBR 6120 como dados consultáveis
+- [ ] Imperfeições globais como casos de carga
+- [ ] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma
+- [ ] Importar cargas de tabela (CSV)
+- [ ] Formato `.reacao` versão 2 (natureza, combinações geradas e critérios), com migração da versão 1
+- [ ] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente
+
+## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
 - [x] Estrutura do repositório, convenções e testes automáticos
 - [x] Modelo de nós e barras, apoios, molas e rótulas
@@ -74,7 +103,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Terceira rodada nas médias (ADR 0012, decisões 78 a 81): ruptura frágil em triângulos pela energia, torção e cortante não lineares nas fibras com grandes deslocamentos, cascas em camadas nas etapas, flambagem com rigidez de carga não simétrica (e aviso de flutter)
 - [x] Quarta rodada (ADR 0012, decisões 82 a 84): flambagem não simétrica esparsa para modelos grandes, fluência das cascas em camadas e fissura distribuída de direção fixa nos sólidos com controle de deslocamento.
 - [x] Quinta rodada (ADR 0012, decisões 85 a 87): elemento de fibras formulado em forças com rótula de comprimento físico; fissura girante com esmagamento nos sólidos; divisão do passo, amortecimento e tangente não simétrica na análise plástica dos sólidos.
-- [x] Escopo do motor congelado (ADR 0013): novas formulações só por erro, por módulo do roteiro ou por projeto real; médios e pesados passam à lista de pesquisa. Próximo: revisão do PR #3, publicação da v0.1, depois v0.2 e frente de concreto C1.
+- [x] Escopo do motor congelado (ADR 0016): novas formulações só por erro, por módulo do roteiro ou por projeto real; médios e pesados passam à lista de pesquisa. Próximo: revisão do PR #3, publicação da v0.1, depois v0.2 e frente de concreto C1.
 - [x] Correções da auditoria técnica de 02/12/2026 (16 achados: autovalores, validação de entradas, jacobianos, dinâmica, face curva do tetraedro de 10 nós e recuperação nodal por grupo), com testes de regressão em `AuditTests`; banco de validação completo passando. Segunda auditoria (40 itens): 15 já corrigidos na primeira, 20 corrigidos agora e 5 documentados como escolhas de formulação; 838 testes passando.
 - [x] Motor pronto para a interface de lajes e paredes (ADR 0008): malha automática de painéis (quatro lados e contorno ortogonal com aberturas), divisão das barras nos nós da malha, viga excêntrica sob a laje, tensões nas faces
 - [x] Cargas em casca: variável entre os nós, empuxo hidrostático, força concentrada dentro do elemento e carga em linha nos lados
