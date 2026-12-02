@@ -62,7 +62,7 @@ public sealed class Nbr6120
         Title = data.Titulo;
         DataSource = data.Fonte;
         Status = data.Conferencia == "conferida" ? DataStatus.Reviewed : DataStatus.PendingReview;
-        NormReference Ref(string item, string table) => new(data.Norma, data.Edicao, item, table);
+        NormReference Ref(string item, string? table) => new(data.Norma, data.Edicao, item, table);
         UseLoads = data.CargasDeUso.Select(r => new UseLoad(r.Id, r.Grupo, r.Local, r.Q, r.QConcentrada, r.Observacao, r.ReducaoPermitida, Ref(r.Item, r.Tabela))).ToList();
         MaterialWeights = data.PesosEspecificos
             .Select(r => new MaterialWeight(r.Id, r.Grupo, r.Material, r.Peso, r.Min, r.Max, Ref(r.Item, r.Tabela))).ToList();
@@ -70,6 +70,7 @@ public sealed class Nbr6120
             .Select(r => new ComponentWeight(
                 r.Id, r.Grupo, r.Componente, r.Variante, r.Peso, r.Unidade, r.Espessura, r.Revestimento, r.Min, r.Max, r.Observacao, Ref(r.Item, r.Tabela)))
             .ToList();
+        Rules = new Nbr6120Rules(data.Secao6, Ref);
     }
 
     /// <summary>Edição de 2019 da norma.</summary>
@@ -95,6 +96,12 @@ public sealed class Nbr6120
 
     /// <summary>Pesos específicos cadastrados.</summary>
     public IReadOnlyList<MaterialWeight> MaterialWeights { get; }
+
+    /// <summary>
+    /// Regras e tabelas de cargas variáveis da seção 6 além das cargas de uso (Tabelas 11 a 19): divisórias,
+    /// guarda-corpos, coberturas, garagens, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução.
+    /// </summary>
+    public Nbr6120Rules Rules { get; }
 
     /// <summary>Pesos de componentes construtivos cadastrados (Tabelas 2 a 9).</summary>
     public IReadOnlyList<ComponentWeight> Components { get; }
@@ -150,6 +157,196 @@ public sealed class Nbr6120
         public List<UseRow> CargasDeUso { get; set; } = new();
         public List<WeightRow> PesosEspecificos { get; set; } = new();
         public List<ComponentRow> Componentes { get; set; } = new();
+        public Section6Data Secao6 { get; set; } = new();
+    }
+
+    internal class RuleRef
+    {
+        public string Item { get; set; } = string.Empty;
+        public string? Tabela { get; set; }
+    }
+
+    internal sealed class Section6Data
+    {
+        public PartitionData Divisorias { get; set; } = new();
+        public BarrierData GuardaCorpos { get; set; } = new();
+        public RoofData Coberturas { get; set; } = new();
+        public GarageData Garagens { get; set; } = new();
+        public ImpactData ImpactoEmPilares { get; set; } = new();
+        public ForkliftData Empilhadeiras { get; set; } = new();
+        public HelipadData Helipontos { get; set; } = new();
+        public IndustrialData PisosIndustriais { get; set; } = new();
+        public PalletData PortaPaletes { get; set; } = new();
+        public ReductionData Reducao { get; set; } = new();
+    }
+
+    internal sealed class PartitionData : RuleRef
+    {
+        public double DispensaComCargaDeUsoAPartirDe { get; set; }
+        public List<PartitionRange> Faixas { get; set; } = new();
+    }
+
+    internal sealed class PartitionRange
+    {
+        public double PesoParedeAte { get; set; }
+        public double Carga { get; set; }
+    }
+
+    internal sealed class BarrierData : RuleRef
+    {
+        public double AlturaDeAplicacao { get; set; }
+        public double ForcaEventosExtremos { get; set; }
+        public double ForcaDeCalculoAncoragem { get; set; }
+        public List<BarrierRow> Itens { get; set; } = new();
+    }
+
+    internal sealed class BarrierRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Local { get; set; } = string.Empty;
+        public double Forca { get; set; }
+        public bool EventosExtremos { get; set; }
+    }
+
+    internal sealed class RoofData : RuleRef
+    {
+        public double InclinacaoMinima { get; set; }
+        public double CargaMaxima { get; set; }
+        public double CargaMinima { get; set; }
+        public double CargaMembranaFlexivel { get; set; }
+        public double CargaConcentrada { get; set; }
+        public double InclinacaoSemEmpocamento { get; set; }
+    }
+
+    internal sealed class GarageData : RuleRef
+    {
+        public double ForcaGuardaCorpoVeiculo { get; set; }
+        public double AlturaForcaGuardaCorpoVeiculo { get; set; }
+        public double FatorPilarProximoARampa { get; set; }
+        public List<GarageRow> Categorias { get; set; } = new();
+    }
+
+    internal sealed class GarageRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public double? PbtMinimo { get; set; }
+        public double? PbtMaximo { get; set; }
+        public double Carga { get; set; }
+        public double? AlturaMinima { get; set; }
+        public double? AlturaMaxima { get; set; }
+        public List<WheelRow> Concentradas { get; set; } = new();
+        public double Fx { get; set; }
+        public double Fy { get; set; }
+        public double AlturaForcas { get; set; }
+        public string? Observacao { get; set; }
+    }
+
+    internal sealed class WheelRow
+    {
+        public string? Figura { get; set; }
+        public int Rodas { get; set; }
+        public double CargaPorRoda { get; set; }
+        public double Lado { get; set; }
+        public double Bitola { get; set; }
+        public double DistanciaEntreEixos { get; set; }
+    }
+
+    internal sealed class ImpactData : RuleRef
+    {
+        public double DistanciaAnulacao { get; set; }
+        public List<ImpactRow> Itens { get; set; } = new();
+    }
+
+    internal sealed class ImpactRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Caso { get; set; } = string.Empty;
+        public double Fx { get; set; }
+        public double Fy { get; set; }
+        public double Altura { get; set; }
+    }
+
+    internal sealed class ForkliftData : RuleRef
+    {
+        public double ImpactoRodasPneumaticas { get; set; }
+        public double ImpactoRodasRigidas { get; set; }
+        public double FracaoHorizontal { get; set; }
+        public double FaixaLivre { get; set; }
+        public double TaraMaxima { get; set; }
+        public List<ForkliftRow> Classes { get; set; } = new();
+    }
+
+    internal sealed class ForkliftRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public double Tara { get; set; }
+        public double CargaDeElevacao { get; set; }
+        public double CargaPorEixo { get; set; }
+        public double DistanciaEntreRodas { get; set; }
+        public double Largura { get; set; }
+        public double Comprimento { get; set; }
+    }
+
+    internal sealed class HelipadData : RuleRef
+    {
+        public double CargaDistribuida { get; set; }
+        public double CargaDistribuidaComConcentradas { get; set; }
+        public double FracaoPorRoda { get; set; }
+        public double FracaoTaxiamento { get; set; }
+        public double FracaoHorizontal { get; set; }
+        public double Lado { get; set; }
+        public double RedePrivada { get; set; }
+        public double RedePublica { get; set; }
+        public List<HelicopterRow> Categorias { get; set; } = new();
+    }
+
+    internal sealed class HelicopterRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public double PesoMinimo { get; set; }
+        public double PesoMaximo { get; set; }
+        public double Distancia { get; set; }
+    }
+
+    internal sealed class IndustrialData : RuleRef
+    {
+        public List<IndustrialRow> Itens { get; set; } = new();
+    }
+
+    internal sealed class IndustrialRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Uso { get; set; } = string.Empty;
+        public double Carga { get; set; }
+        public double Concentrada { get; set; }
+        public double LadoX { get; set; }
+        public double LadoY { get; set; }
+    }
+
+    internal sealed class PalletData : RuleRef
+    {
+        public double CargaBase { get; set; }
+        public double AlturaBase { get; set; }
+        public double AlturaMaxima { get; set; }
+        public List<PalletRow> Itens { get; set; } = new();
+    }
+
+    internal sealed class PalletRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Area { get; set; } = string.Empty;
+        public double AcrescimoPorMetro { get; set; }
+    }
+
+    internal sealed class ReductionData : RuleRef
+    {
+        public List<ReductionRow> Multiplicadores { get; set; } = new();
+    }
+
+    internal sealed class ReductionRow
+    {
+        public int? PisoAte { get; set; }
+        public double Alfa { get; set; }
     }
 
     internal sealed class ComponentRow

@@ -161,7 +161,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
 
 | Item | Tipo | Limite |
 |---|---|---|
-| NBR 6120:2019 parcial | Pendência | Cadastradas as Tabelas 1 a 10. Faltam as Tabelas 11 a 19 (divisórias sem posição definida, guarda-corpos, garagens, empilhadeiras, helipontos, porta-paletes), as cargas concentradas dadas por nota e a redução de cargas (6.12). Os dados são só consulta: nenhum componente vira carga no modelo sozinho. |
+| NBR 6120:2019, anexos | Pendência | Anexo A (peso específico de materiais de armazenagem) e Anexo C (pontes rolantes) não cadastrados, nem as cargas concentradas dadas por nota da Tabela 10. |
+| NBR 6120: dados só para consulta | Prática | Nenhuma carga da norma entra no modelo sozinha: a interface mostra o valor e o usuário cria a carga. Cargas de veículos, empilhadeiras e helicópteros não viram trem-tipo móvel; a posição mais desfavorável é do usuário. |
+| Redução de cargas variáveis | Prática | Os multiplicadores αn saem por pavimento (6.12, Figuras 12 a 14), mas ainda não são aplicados aos esforços dos pilares e fundações; isso fica para o dimensionamento, que separa os esforços por elemento. |
 | NBR 8681:2003 | Prática | Só a edição de 2025 está cadastrada; a de 2003 não tem texto disponível para conferência. |
 | Permanentes favoráveis em bloco | Prática | As combinações usam todas as permanentes desfavoráveis ou todas favoráveis; não há uma variante por ação permanente. |
 | Imperfeição em todas as combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento (v0.4 e frente de concreto); o valor da inclinação é dado de entrada. |
