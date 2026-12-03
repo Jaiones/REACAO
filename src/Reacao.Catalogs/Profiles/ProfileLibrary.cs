@@ -45,7 +45,11 @@ public sealed record LibrarySeries(ProfileCatalog Catalog, ProfileFamily Family)
 }
 
 /// <summary>Um formato de perfil dentro de um processo de fabricação, com as séries que o trazem.</summary>
-public sealed record LibraryShape(ProfileShape Shape, string Label, IReadOnlyList<LibrarySeries> Series)
+/// <param name="Parametric">
+/// Formato montado pelas cotas (seções de concreto, ADR 0060): presente mesmo sem série, com a lista de cotas para a
+/// tela pedir. Nulo nos formatos que só existem em séries de catálogo.
+/// </param>
+public sealed record LibraryShape(ProfileShape Shape, string Label, IReadOnlyList<LibrarySeries> Series, ParametricShape? Parametric = null)
 {
     /// <summary>Total de perfis desse formato.</summary>
     public int ProfileCount => Series.Sum(s => s.Family.Profiles.Count);
@@ -74,8 +78,9 @@ public sealed class ProfileLibrary
         Groups = Enum.GetValues<Fabrication>()
             .Select(fab => new LibraryGroup(fab, Label(fab), Enum.GetValues<ProfileShape>()
                 .Select(shape => new LibraryShape(shape, Label(shape),
-                    series.Where(s => s.Family.Fabrication == fab && s.Family.Shape == shape).ToList()))
-                .Where(s => s.Series.Count > 0)
+                    series.Where(s => s.Family.Fabrication == fab && s.Family.Shape == shape).ToList(),
+                    ConcreteSections.Find(shape) is { } p && p.Fabrication == fab ? p : null))
+                .Where(s => s.Series.Count > 0 || s.Parametric is not null)
                 .ToList()))
             .ToList();
     }
@@ -95,7 +100,10 @@ public sealed class ProfileLibrary
     public IReadOnlyList<LibrarySeries> Series(Fabrication fabrication, ProfileShape shape) =>
         Group(fabrication).Shapes.FirstOrDefault(s => s.Shape == shape)?.Series ?? Array.Empty<LibrarySeries>();
 
-    /// <summary>Formatos que ainda não têm nenhuma série num processo de fabricação.</summary>
+    /// <summary>
+    /// Formatos que ainda não têm nenhuma série num processo de fabricação. Os paramétricos (concreto) nunca faltam:
+    /// são montados pelas cotas.
+    /// </summary>
     public IReadOnlyList<ProfileShape> MissingShapes(Fabrication fabrication)
     {
         var present = Group(fabrication).Shapes.Select(s => s.Shape).ToHashSet();
@@ -136,6 +144,11 @@ public sealed class ProfileLibrary
         ProfileShape.ColdFormedZ => "Z simples",
         ProfileShape.ColdFormedLippedAngle => "Cantoneira enrijecida",
         ProfileShape.ColdFormedTrapezoidalHat => "Cartola de almas inclinadas",
+        ProfileShape.ConcreteRectangle => "Retangular",
+        ProfileShape.ConcreteCircle => "Circular",
+        ProfileShape.ConcreteTee => "T",
+        ProfileShape.ConcreteL => "L",
+        ProfileShape.ConcreteI => "I",
         _ => shape.ToString(),
     };
 
@@ -145,6 +158,8 @@ public sealed class ProfileLibrary
         ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel
             or ProfileShape.Angle or ProfileShape.RoundBar or ProfileShape.FlatBar or ProfileShape.Tee or ProfileShape.Rail => Fabrication.Rolled,
         ProfileShape.MonosymmetricI => Fabrication.Welded,
+        ProfileShape.ConcreteRectangle or ProfileShape.ConcreteCircle or ProfileShape.ConcreteTee
+            or ProfileShape.ConcreteL or ProfileShape.ConcreteI => Fabrication.Concrete,
         _ => Fabrication.ColdFormed,
     };
 

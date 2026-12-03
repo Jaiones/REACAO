@@ -15,6 +15,24 @@ public enum SupportType
 
     /// <summary>Só a translação vertical impedida.</summary>
     RollerZ,
+
+    /// <summary>Rótula móvel em X: Dy e Dz impedidos.</summary>
+    RollerX,
+
+    /// <summary>Rótula móvel em Y: Dx e Dz impedidos.</summary>
+    RollerY,
+
+    /// <summary>Engaste que desliza em X (rotações e as outras translações impedidas).</summary>
+    FixedSlidingX,
+
+    /// <summary>Engaste que desliza em Y.</summary>
+    FixedSlidingY,
+
+    /// <summary>Engaste que desliza em Z.</summary>
+    FixedSlidingZ,
+
+    /// <summary>Rótula com a rotação em torno de Z impedida (translações e Rz).</summary>
+    PinnedRz,
 }
 
 /// <summary>
@@ -71,17 +89,39 @@ public static class DrawEdits
             foreach (var id in nodeIds.Where(d.Nodes.ContainsKey))
             {
                 var n = d.Nodes[id];
-                supports = type switch
-                {
-                    SupportType.None => supports.Remove(id),
-                    SupportType.Fixed => supports.SetItem(id, Support.Fixed(n)),
-                    SupportType.Pinned => supports.SetItem(id, Support.Pinned(n)),
-                    _ => supports.SetItem(id, Support.RollerZ(n)),
-                };
+                supports = type == SupportType.None
+                    ? supports.Remove(id)
+                    : supports.SetItem(id, new Support(n, SupportPresets.Of(type).Fixes));
             }
 
             return supports == d.Supports ? d : d with { Supports = supports };
         }, nodeIds.Count);
+
+    /// <summary>
+    /// Apoio com cada grau de liberdade escolhido (Dx, Dy, Dz, Rx, Ry, Rz): livre, fixo ou elástico. Mola positiva
+    /// numa direção livre é apoio elástico (kN/m ou kN·m/rad); fixo ignora a mola. Tudo livre e sem mola tira o apoio.
+    /// </summary>
+    public static EditCommand SetSupportsCustom(IReadOnlyCollection<int> nodeIds, IReadOnlyList<bool> fixes, IReadOnlyList<double> springs) =>
+        new("edit.setSupports", d =>
+        {
+            if (fixes.Count != 6 || springs.Count != 6)
+                throw new ArgumentException("Apoio pede seis restrições e seis molas.");
+            var k = springs.Select((v, i) => fixes[i] ? 0.0 : Math.Max(0, v)).ToArray();
+            var none = fixes.All(f => !f) && k.All(v => v == 0);
+            var supports = d.Supports;
+            foreach (var id in nodeIds.Where(d.Nodes.ContainsKey))
+                supports = none ? supports.Remove(id) : supports.SetItem(id, new Support(d.Nodes[id], fixes.ToArray(), k));
+            return supports == d.Supports ? d : d with { Supports = supports };
+        }, nodeIds.Count);
+
+    /// <summary>Acrescenta a carga descrita pela janela visual em cada barra, no caso indicado.</summary>
+    public static EditCommand AddMemberLoads(int caseKey, IReadOnlyCollection<int> memberIds, MemberLoadSpec spec) =>
+        new("edit.addMemberLoads", d =>
+        {
+            var loads = memberIds.Where(d.Members.ContainsKey).Select(id => d.Members[id])
+                .Where(m => spec.Check(m.Length) is null).Select(spec.Build).ToList();
+            return AddLoads(d, caseKey, loads);
+        }, memberIds.Count);
 
     /// <summary>Acrescenta uma carga nodal (kN) em cada nó, no caso indicado.</summary>
     public static EditCommand AddNodalLoads(int caseKey, IReadOnlyCollection<int> nodeIds, double fx, double fy, double fz) =>

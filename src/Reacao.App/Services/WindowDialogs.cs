@@ -59,16 +59,16 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
 
     public async Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current)
     {
-        var vm = new ViewModels.SectionPickerViewModel(l.Culture, current);
+        var vm = new ViewModels.SectionPickerViewModel(l.Culture, current) { Planned = l["picker.section.planned"] };
         var ok = false;
         var view = new Views.SectionPickerView { DataContext = vm };
         var window = new Window
         {
             Title = l["picker.section.title"],
-            Width = 760,
-            Height = 540,
-            MinWidth = 560,
-            MinHeight = 380,
+            Width = 1080,
+            Height = 720,
+            MinWidth = 760,
+            MinHeight = 520,
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = view,

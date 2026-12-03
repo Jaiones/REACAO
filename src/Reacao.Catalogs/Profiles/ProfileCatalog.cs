@@ -173,6 +173,11 @@ public sealed partial class ProfileCatalog
         "Z-dobrado" => ProfileShape.ColdFormedZ,
         "LE-dobrado" => ProfileShape.ColdFormedLippedAngle,
         "cartola-inclinada" => ProfileShape.ColdFormedTrapezoidalHat,
+        "concreto-retangular" => ProfileShape.ConcreteRectangle,
+        "concreto-circular" => ProfileShape.ConcreteCircle,
+        "concreto-T" => ProfileShape.ConcreteTee,
+        "concreto-L" => ProfileShape.ConcreteL,
+        "concreto-I" => ProfileShape.ConcreteI,
         _ => throw new InvalidDataException($"Formato de perfil desconhecido: \"{formato}\"."),
     };
 }
@@ -265,6 +270,10 @@ public static class ProfileCatalogs
         {
             if (catalog.TryFind(designation, out var p)) found.Add(p);
         }
+
+        // Seção de concreto paramétrica: não está em catálogo, a designação traz as cotas (ADR 0060).
+        if (found.Count == 0 && ConcreteSections.TryParse(designation, out var concrete))
+            found.Add(concrete!);
         return found;
     }
 }

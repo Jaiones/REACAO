@@ -89,6 +89,35 @@ public sealed class InspectorTablesTests : IDisposable
     }
 
     [Fact]
+    public void Section_picker_goes_by_fabrication_then_shape_then_series()
+    {
+        var vm = new SectionPickerViewModel(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "W 360 x 32,9");
+        // Abre na aba, no formato e na série do perfil atual, com a ficha preenchida.
+        Assert.Equal(Reacao.Catalogs.Profiles.Fabrication.Rolled, vm.SelectedFabrication!.Fabrication);
+        Assert.Equal("I ou H de mesas paralelas", vm.SelectedShape!.Label);
+        Assert.NotNull(vm.SelectedShape.Outline);
+        Assert.Equal("W 360 x 32,9", vm.SelectedTitle);
+        Assert.NotNull(vm.Outline);
+        Assert.Contains(vm.Properties, p => p.Symbol == "I_{x}");
+
+        // Concreto aparece, mas desabilitado até o catálogo ter seções de concreto.
+        var concrete = vm.Fabrications.Single(f => f.Fabrication == Reacao.Catalogs.Profiles.Fabrication.Concrete);
+        Assert.False(concrete.IsEnabled);
+        vm.SelectFabrication(concrete);
+        Assert.Equal(Reacao.Catalogs.Profiles.Fabrication.Rolled, vm.SelectedFabrication.Fabrication);
+
+        // Formado a frio → U enrijecido → série → perfil.
+        vm.SelectFabrication(vm.Fabrications.Single(f => f.Fabrication == Reacao.Catalogs.Profiles.Fabrication.ColdFormed));
+        Assert.All(vm.Shapes, s => Assert.True(s.Count > 0));
+        vm.SelectShape(vm.Shapes.Single(s => s.Label == "U enrijecido"));
+        Assert.True(vm.SelectedShape!.IsSelected);
+        Assert.NotEmpty(vm.Series);
+        Assert.All(vm.Series, s => Assert.Equal(Reacao.Catalogs.Profiles.ProfileShape.ColdFormedLippedChannel, s.Series.Family.Shape));
+        vm.Selected = vm.Profiles[0];
+        Assert.Equal(vm.Profiles[0].Designation, vm.Result!.Name);
+    }
+
+    [Fact]
     public void Section_picker_searches_the_whole_catalog()
     {
         var vm = new SectionPickerViewModel(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "W 360 x 32,9");

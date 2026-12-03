@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
@@ -16,6 +17,59 @@ namespace Reacao.App.ViewModels;
 public sealed record Choice<T>(string Label, T Value)
 {
     public override string ToString() => Label;
+}
+
+/// <summary>Botão da janela de carga: tipo de carga ou direção, com o desenho e a marca de escolhido.</summary>
+public sealed partial class LoadTile(string label, object value) : ObservableObject
+{
+    public string Label { get; } = label;
+
+    public object Value { get; } = value;
+
+    /// <summary>Eixo e sentido (botões de direção).</summary>
+    public int Axis { get; init; }
+
+    public int Sign { get; init; }
+
+    public bool IsLocal { get; init; }
+
+    public MemberLoadType? LoadType => Value as MemberLoadType?;
+
+    /// <summary>Apoio do botão (nulo no personalizado).</summary>
+    public SupportType? Support => Value as SupportType?;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+/// <summary>Estado de um grau de liberdade no apoio personalizado.</summary>
+public enum DofState
+{
+    Free,
+    Fixed,
+    Elastic,
+}
+
+/// <summary>Grau de liberdade do apoio personalizado (Dx, Dy, Dz, Gx, Gy, Gz): livre, fixo ou elástico com a rigidez.</summary>
+public sealed partial class DofRow(string name, string unit) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    /// <summary>kN/m para translação, kN·m/rad para rotação.</summary>
+    public string Unit { get; } = unit;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFree), nameof(IsFixed), nameof(IsElastic))]
+    private DofState _state = DofState.Fixed;
+
+    [ObservableProperty]
+    private double _stiffness = 10000;
+
+    public bool IsFree { get => State == DofState.Free; set { if (value) State = DofState.Free; } }
+
+    public bool IsFixed { get => State == DofState.Fixed; set { if (value) State = DofState.Fixed; } }
+
+    public bool IsElastic { get => State == DofState.Elastic; set { if (value) State = DofState.Elastic; } }
 }
 
 /// <summary>
@@ -37,7 +91,6 @@ public sealed partial class ToolOptions : ObservableObject
 
     public ObservableCollection<Choice<SupportType>> SupportTypes { get; } = [];
 
-    public ObservableCollection<Choice<LoadDirection>> Directions { get; } = [];
 
     [ObservableProperty]
     private Section? _section;
@@ -61,11 +114,211 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private double _fz = -10;
 
-    [ObservableProperty]
-    private Choice<LoadDirection>? _direction;
+    // Carga em barra (janela visual, itens 15 e 17 da avaliação): tipo, eixos, direção e sentido, valores e trecho.
 
     [ObservableProperty]
-    private double _lineLoad = -5;
+    [NotifyPropertyChangedFor(nameof(LoadSpec), nameof(IsDistributed), nameof(IsTrapezoidal), nameof(HasPosition), nameof(HasDirection),
+        nameof(ValueUnit), nameof(CanProject), nameof(HasPositionOrRange))]
+    private MemberLoadType _loadType = MemberLoadType.Uniform;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec), nameof(CanProject), nameof(AxisNames))]
+    private LoadAxes _loadAxes = LoadAxes.Global;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private int _loadAxis = 2;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private int _loadSign = -1;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private double _loadValue = 5;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private double _loadEndValue = 5;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private double _loadStart;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private double _loadEnd = 1;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private bool _relativePositions = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadSpec))]
+    private bool _projected;
+
+    /// <summary>Carga descrita pela janela.</summary>
+    public MemberLoadSpec LoadSpec => new()
+    {
+        Type = LoadType,
+        Axes = LoadAxes,
+        Axis = LoadAxis,
+        Sign = LoadSign,
+        Value = Math.Abs(LoadValue),
+        EndValue = Math.Abs(LoadEndValue),
+        Start = LoadStart,
+        End = LoadType == MemberLoadType.Trapezoidal ? LoadEnd : null,
+        RelativePositions = RelativePositions,
+        Projected = Projected,
+    };
+
+    public bool IsDistributed => LoadType is MemberLoadType.Uniform or MemberLoadType.Trapezoidal;
+
+    public bool IsTrapezoidal => LoadType == MemberLoadType.Trapezoidal;
+
+    public bool HasPosition => LoadType is MemberLoadType.Point or MemberLoadType.Moment;
+
+    public bool HasDirection => LoadType != MemberLoadType.Temperature;
+
+    public bool HasPositionOrRange => HasPosition || IsTrapezoidal;
+
+    public string PositionUnit => RelativePositions ? "× L" : "m";
+
+    partial void OnRelativePositionsChanged(bool value) => OnPropertyChanged(nameof(PositionUnit));
+
+    public bool CanProject => IsDistributed && LoadAxes == LoadAxes.Global;
+
+    public string ValueUnit => LoadType switch
+    {
+        MemberLoadType.Point => "kN",
+        MemberLoadType.Moment => "kN·m",
+        MemberLoadType.Temperature => "°C",
+        _ => "kN/m",
+    };
+
+    /// <summary>Nomes dos eixos nos botões de direção (maiúsculos globais, minúsculos locais).</summary>
+    public IReadOnlyList<string> AxisNames => LoadAxes == LoadAxes.Global ? ["X", "Y", "Z"] : ["x", "y", "z"];
+
+    /// <summary>Carga uniforme com sinal no eixo Z global (atalho das versões anteriores).</summary>
+    public double LineLoad
+    {
+        get => LoadSign * LoadValue;
+        set
+        {
+            LoadType = MemberLoadType.Uniform;
+            LoadAxes = LoadAxes.Global;
+            LoadAxis = 2;
+            LoadSign = value < 0 ? -1 : 1;
+            LoadValue = Math.Abs(value);
+        }
+    }
+
+    /// <summary>Botões de apoio pronto (com desenho), como a lista do CYPE 3D, e o personalizado por último.</summary>
+    public ObservableCollection<LoadTile> SupportTiles { get; } = [];
+
+    /// <summary>Graus de liberdade do apoio personalizado.</summary>
+    public ObservableCollection<DofRow> Dofs { get; } =
+    [
+        new("Dx", "kN/m"), new("Dy", "kN/m"), new("Dz", "kN/m"), new("Gx", "kN·m/rad"), new("Gy", "kN·m/rad"), new("Gz", "kN·m/rad"),
+    ];
+
+    /// <summary>O apoio é o personalizado (graus de liberdade um a um).</summary>
+    [ObservableProperty]
+    private bool _customSupport;
+
+    [RelayCommand]
+    private void PickSupportTile(LoadTile tile)
+    {
+        if (tile.Value is SupportType t)
+        {
+            CustomSupport = false;
+            SupportType = SupportTypes.FirstOrDefault(c => c.Value == t);
+            if (t != Editor.Editing.SupportType.None)
+            {
+                // O personalizado parte do último pronto escolhido.
+                var f = SupportPresets.Of(t).Fixes;
+                for (var i = 0; i < 6; i++)
+                    Dofs[i].State = f[i] ? DofState.Fixed : DofState.Free;
+            }
+        }
+        else
+        {
+            CustomSupport = true;
+        }
+
+        foreach (var x in SupportTiles)
+            x.IsSelected = x == tile;
+    }
+
+    /// <summary>Restrições e molas do personalizado (molas só nas direções elásticas).</summary>
+    public (bool[] Fixes, double[] Springs) CustomRestraints =>
+        (Dofs.Select(d => d.State == DofState.Fixed).ToArray(), Dofs.Select(d => d.State == DofState.Elastic ? Math.Max(0, d.Stiffness) : 0).ToArray());
+
+    /// <summary>Botões de tipo de carga (com desenho), na ordem do enum.</summary>
+    public ObservableCollection<LoadTile> LoadTypeTiles { get; } = [];
+
+    /// <summary>Botões de direção e sentido: +X, −X, +Y, −Y, +Z, −Z (ou x, y, z locais).</summary>
+    public ObservableCollection<LoadTile> DirectionTiles { get; } = [];
+
+    [RelayCommand]
+    private void PickLoadTile(LoadTile tile)
+    {
+        switch (tile.Value)
+        {
+            case MemberLoadType t:
+                LoadType = t;
+                break;
+            case (int axis, int sign):
+                SetDirection(axis, sign);
+                break;
+        }
+
+        SyncTiles();
+    }
+
+    [RelayCommand]
+    private void PickAxes(string axes)
+    {
+        LoadAxes = axes == "local" ? LoadAxes.Local : LoadAxes.Global;
+        SyncTiles();
+    }
+
+    /// <summary>Monta os botões (textos no idioma da tela) e marca os escolhidos.</summary>
+    public void BuildTiles(Localizer l)
+    {
+        LoadTypeTiles.Clear();
+        foreach (var t in Enum.GetValues<MemberLoadType>())
+            LoadTypeTiles.Add(new LoadTile(l["load.type." + t.ToString().ToLowerInvariant()], t));
+        SyncTiles();
+    }
+
+    private void SyncTiles()
+    {
+        foreach (var t in LoadTypeTiles)
+            t.IsSelected = Equals(t.Value, LoadType);
+        DirectionTiles.Clear();
+        var names = AxisNames;
+        foreach (var axis in new[] { 0, 1, 2 })
+        foreach (var sign in new[] { 1, -1 })
+        {
+            DirectionTiles.Add(new LoadTile((sign > 0 ? "+" : "−") + names[axis], (axis, sign))
+            {
+                Axis = axis, Sign = sign, IsLocal = LoadAxes == LoadAxes.Local, IsSelected = axis == LoadAxis && sign == LoadSign,
+            });
+        }
+
+        OnPropertyChanged(nameof(IsGlobal));
+    }
+
+    public bool IsGlobal => LoadAxes == LoadAxes.Global;
+
+    /// <summary>Escolhe direção e sentido pelo botão (eixo e sinal).</summary>
+    public void SetDirection(int axis, int sign)
+    {
+        LoadAxis = Math.Clamp(axis, 0, 2);
+        LoadSign = sign >= 0 ? 1 : -1;
+        SyncTiles();
+    }
 
     [ObservableProperty]
     private int _arrayCount = 3;
@@ -128,12 +381,12 @@ public sealed partial class ToolOptions : ObservableObject
         foreach (var t in Enum.GetValues<SupportType>())
             SupportTypes.Add(new(l["support." + t.ToString().ToLowerInvariant()], t));
         SupportType = SupportTypes.First(c => c.Value == support);
+        SupportTiles.Clear();
+        foreach (var t in Enum.GetValues<SupportType>())
+            SupportTiles.Add(new LoadTile(l["support." + t.ToString().ToLowerInvariant()], t) { IsSelected = !CustomSupport && t == support });
+        SupportTiles.Add(new LoadTile(l["support.custom"], "custom") { IsSelected = CustomSupport });
+        BuildTiles(l);
 
-        var dir = Direction?.Value ?? LoadDirection.GlobalZ;
-        Directions.Clear();
-        foreach (var d in new[] { LoadDirection.GlobalZ, LoadDirection.GlobalX, LoadDirection.GlobalY, LoadDirection.LocalZ, LoadDirection.LocalY })
-            Directions.Add(new(l["direction." + d], d));
-        Direction = Directions.First(c => c.Value == dir);
     }
 
     private static string? MostUsed(ModelDocument d) =>
@@ -332,6 +585,11 @@ public sealed partial class ToolRunner : ObservableObject
             return;
         switch (tool)
         {
+            case ToolMode.Support when Options.CustomSupport:
+                var (fixes, springs) = Options.CustomRestraints;
+                _session.History.Execute(DrawEdits.SetSupportsCustom(picked.Nodes, fixes, springs));
+                Message = _l.Format("tool.support.done", _l["support.custom"], picked.Nodes.Count);
+                break;
             case ToolMode.Support when Options.SupportType is { } t:
                 _session.History.Execute(DrawEdits.SetSupports(picked.Nodes, t.Value));
                 Message = _l.Format("tool.support.done", t.Label, picked.Nodes.Count);
@@ -340,8 +598,8 @@ public sealed partial class ToolRunner : ObservableObject
                 _session.History.Execute(DrawEdits.AddNodalLoads(key, picked.Nodes, Options.Fx, Options.Fy, Options.Fz));
                 Message = _l.Format("tool.load.done", picked.Nodes.Count);
                 break;
-            case ToolMode.MemberLoad when _activeCase() is { } key && Options.Direction is { } dir:
-                _session.History.Execute(DrawEdits.AddMemberLoads(key, picked.Members, dir.Value, Options.LineLoad));
+            case ToolMode.MemberLoad when _activeCase() is { } key:
+                _session.History.Execute(DrawEdits.AddMemberLoads(key, picked.Members, Options.LoadSpec));
                 Message = _l.Format("tool.load.done", picked.Members.Count);
                 break;
         }

@@ -410,6 +410,8 @@ public class SceneAndFrameTests
 
 public class ViewCubeTests
 {
+    private const double W = 800, H = 600;
+
     private static readonly Vec2 C = new(100, 100);
     private const double Size = 60;
 
@@ -446,5 +448,37 @@ public class ViewCubeTests
         Assert.Equal("orient.iso.+--", ViewCube.HitTest(cam, C, Size, corner.Point + new Vec2(1, 1))?.NameKey);
 
         Assert.Null(ViewCube.HitTest(cam, C, Size, new Vec2(0, 0)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ortho_in_3d_locks_to_the_vertical_from_the_last_point(bool perspective)
+    {
+        var cam = new Camera { Projection = perspective ? Projection.Perspective : Projection.Orthographic };
+        cam.SetOrientation(ViewOrientation.Isometric);
+        cam.Fit(new Bounds3(new Vec3(-5, -5, 0), new Vec3(5, 5, 6)), W, H);
+        var origin = new Vec3(0, 0, 0);
+        var top = cam.Project(new Vec3(0, 0, 4), W, H).Screen;
+
+        // Mouse um pouco ao lado da imagem do ponto a 4 m de altura: o orto prende ao eixo Z.
+        var r = Snapper.ConstrainToAxes(origin, top + new Vec2(3, 0), cam, W, H)!.Value;
+        Assert.Equal(SnapKind.Ortho, r.Kind);
+        Assert.Equal(0, r.Point.X, 6);
+        Assert.Equal(0, r.Point.Y, 6);
+        Assert.InRange(r.Point.Z, 3.0, 5.0);
+
+        // Na direção de X, prende ao eixo X.
+        var x = cam.Project(new Vec3(3, 0, 0), W, H).Screen;
+        var rx = Snapper.ConstrainToAxes(origin, x, cam, W, H)!.Value;
+        Assert.Equal(0, rx.Point.Y, 6);
+        Assert.Equal(0, rx.Point.Z, 6);
+        Assert.InRange(rx.Point.X, 2.0, 4.0);
+
+        // Em planta o eixo Z fica de ponta e não é oferecido.
+        cam.SetOrientation(ViewOrientation.Top);
+        var plan = Snapper.ConstrainToAxes(origin, cam.Project(new Vec3(0.2, 3, 0), W, H).Screen, cam, W, H)!.Value;
+        Assert.Equal(0, plan.Point.Z, 6);
+        Assert.Equal(0, plan.Point.X, 6);
     }
 }

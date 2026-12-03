@@ -18,37 +18,74 @@ public enum CriteriaSection
     General,
     Actions,
     Equations,
+    Units,
+    Analysis,
+    Steel,
+    Concrete,
+    Materials,
+    UserProfiles,
+    Library,
 }
+
+/// <summary>Material do catálogo na página Materiais (nome, norma e propriedades principais em texto).</summary>
+public sealed record MaterialRow(string Name, string Standard, string Strength, string Modulus, string Weight, bool InUse);
 
 /// <summary>Norma adotada ou prevista, para a lista da seção geral.</summary>
 public sealed record CodeRow(string Designation, string Title, string Status, bool Available);
 
 /// <summary>Opção da norma: descrição, padrão e o campo para mudar (lista ou texto).</summary>
-public sealed record OptionRow(string Key, string Description, string Default, InspectorField Field, bool IsChanged);
+public sealed record OptionRow(string Key, string Description, string Default, InspectorField Field, bool IsChanged)
+{
+    /// <summary>Texto do balão "?": o que a opção define e o que muda no cálculo.</summary>
+    public string Help { get; init; } = "";
+
+    public bool HasHelp => Help.Length > 0;
+}
 
 /// <summary>Coeficiente que o nível especialista pode trocar: valor da norma, fonte e o valor adotado.</summary>
 public sealed class CoefficientRow(CriteriaViewModel owner, Coefficient norm, CoefficientOverride? current)
 {
     public string Symbol { get; } = norm.Symbol;
 
+    /// <summary>Nome legível do coeficiente ("γ · peso próprio · metálica · normal · desfavorável").</summary>
+    public string Label { get; } = CriteriaViewModel.Readable(norm.Symbol);
+
     public double CodeValue { get; } = norm.Value;
 
     public string Source { get; } = norm.Source?.ToString() ?? "";
 
-    /// <summary>Valor adotado; vazio usa o da norma.</summary>
-    public double? Adopted
+    /// <summary>
+    /// Valor adotado como texto (aceita vírgula ou ponto); vazio volta ao da norma. Texto que não é número é ignorado.
+    /// </summary>
+    public string Adopted
     {
-        get => current?.Value;
-        set => owner.Run(CriteriaEdits.SetOverride(Symbol, value is { } v && Math.Abs(v - CodeValue) > 1e-12 ? v : null, Justification));
-    }
-
-    public string Justification
-    {
-        get => current?.Justification ?? "";
+        get => current?.Value.ToString("0.###", owner.L.Culture) ?? "";
         set
         {
-            if (current is not null && value != current.Justification)
-                owner.Run(CriteriaEdits.SetOverride(Symbol, current.Value, value));
+            var text = (value ?? "").Trim();
+            if (text.Length == 0)
+            {
+                owner.Run(CriteriaEdits.SetOverride(Symbol, null));
+                return;
+            }
+
+            if (!double.TryParse(text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+                || !double.IsFinite(v) || v < 0)
+                return;
+            owner.Run(CriteriaEdits.SetOverride(Symbol, Math.Abs(v - CodeValue) > 1e-12 ? v : null, Justification));
+        }
+    }
+
+    /// <summary>Justificativa; pode ser escrita antes do valor (fica guardada até o valor ser trocado).</summary>
+    public string Justification
+    {
+        get => current?.Justification ?? owner.PendingJustification(Symbol);
+        set
+        {
+            if (current is null)
+                owner.SetPendingJustification(Symbol, value ?? "");
+            else if (value != current.Justification)
+                owner.Run(CriteriaEdits.SetOverride(Symbol, current.Value, value ?? ""));
         }
     }
 
@@ -118,6 +155,33 @@ public sealed partial class CriteriaViewModel : Document
 
     public Localizer L { get; }
 
+    /// <summary>Unidades de exibição em uso; a janela grava nas preferências e aplica nas vistas.</summary>
+    public Func<Reacao.Editor.Scene.DisplayUnits>? GetUnits { get; set; }
+
+    public Action<Reacao.Editor.Scene.DisplayUnits>? SetUnits { get; set; }
+
+    /// <summary>Abre o painel do OpenSees (documento Motores de cálculo).</summary>
+    public Action? OpenEngines { get; set; }
+
+    /// <summary>Cadastro de perfis do usuário, mostrado na página Perfis do usuário.</summary>
+    [ObservableProperty]
+    private UserProfilesViewModel? _userProfiles;
+
+    /// <summary>Biblioteca de perfis (a escolha de seção, só para consultar).</summary>
+    [ObservableProperty]
+    private SectionPickerViewModel? _library;
+
+    public ObservableCollection<InspectorField> UnitFields { get; } = [];
+
+    public ObservableCollection<InspectorField> AnalysisFields { get; } = [];
+
+    public ObservableCollection<MaterialRow> SteelMaterials { get; } = [];
+
+    public ObservableCollection<MaterialRow> ConcreteMaterials { get; } = [];
+
+    [RelayCommand]
+    private void ShowEngines() => OpenEngines?.Invoke();
+
     public ObservableCollection<InspectorField> General { get; } = [];
 
     public ObservableCollection<CodeRow> Codes { get; } = [];
@@ -163,7 +227,33 @@ public sealed partial class CriteriaViewModel : Document
 
     private bool _loading;
 
+    private readonly Dictionary<string, string> _pendingJustifications = new(StringComparer.Ordinal);
+
     public bool Run(EditCommand edit) => _execute(edit);
+
+    internal string PendingJustification(string symbol) => _pendingJustifications.GetValueOrDefault(symbol, "");
+
+    internal void SetPendingJustification(string symbol, string text) => _pendingJustifications[symbol] = text;
+
+    /// <summary>
+    /// Nome legível de um coeficiente da norma a partir da chave ("gamma:pp-metalica:normal:desfavoravel" vira
+    /// "γ · pp metalica · normal · desfavoravel").
+    /// </summary>
+    public static string Readable(string symbol)
+    {
+        var parts = symbol.Split(':');
+        if (parts.Length == 0)
+            return symbol;
+        var head = parts[0] switch
+        {
+            "gamma" => "γ",
+            "psi0" => "ψ0",
+            "psi1" => "ψ1",
+            "psi2" => "ψ2",
+            var x => x,
+        };
+        return string.Join(" · ", new[] { head }.Concat(parts.Skip(1).Select(p => p.Replace('-', ' '))));
+    }
 
     public void Show(CriteriaSection section) => SelectedSection = (int)section;
 
@@ -193,6 +283,9 @@ public sealed partial class CriteriaViewModel : Document
             BuildGeneral();
             BuildActions();
             BuildEquations();
+            BuildUnits();
+            BuildAnalysis();
+            BuildMaterials();
         }
         finally
         {
@@ -219,7 +312,7 @@ public sealed partial class CriteriaViewModel : Document
         General.Add(F("revision", p.Revision, (x, v) => x with { Revision = v }));
         General.Add(F("date", p.Date, (x, v) => x with { Date = v }));
         General.Add(F("description", p.Description, (x, v) => x with { Description = v }));
-        General.Add(new ReadOnlyField(L["criteria.project.units"], "kN · m · °C"));
+        General.Add(new ReadOnlyField(L["criteria.project.units"], (GetUnits?.Invoke() ?? Reacao.Editor.Scene.DisplayUnits.Default).Summary));
 
         Codes.Clear();
         foreach (var c in CodeRegistry.All)
@@ -234,6 +327,62 @@ public sealed partial class CriteriaViewModel : Document
             Codes.Add(new CodeRow(designation, L["criteria.code." + key], L.Format("criteria.code.planned", version), false));
     }
 
+    /// <summary>
+    /// Ajuda da opção: o texto da interface (até a frente de Normas mandar o dela, com o item da norma) e o padrão.
+    /// </summary>
+    private string HelpOf(string key, string defaultLabel)
+    {
+        var k = "help.option." + key;
+        var body = L.Has(k) ? L[k] : "";
+        return body.Length == 0 ? defaultLabel : body + "\n\n" + defaultLabel;
+    }
+
+    private void BuildUnits()
+    {
+        UnitFields.Clear();
+        var u = GetUnits?.Invoke() ?? Reacao.Editor.Scene.DisplayUnits.Default;
+        UnitFields.Add(new ChoiceField(L["units.force"],
+            Enum.GetValues<Reacao.Editor.Scene.ForceUnit>().Select(f => new Choice<object>(L["units.force." + f], f)), u.Force,
+            v => SetUnits?.Invoke((GetUnits?.Invoke() ?? u) with { Force = (Reacao.Editor.Scene.ForceUnit)v })));
+        UnitFields.Add(new ChoiceField(L["units.length"],
+            Enum.GetValues<Reacao.Editor.Scene.LengthUnit>().Select(f => new Choice<object>(Reacao.Editor.Scene.DisplayUnits.Symbol(f), f)), u.Length,
+            v => SetUnits?.Invoke((GetUnits?.Invoke() ?? u) with { Length = (Reacao.Editor.Scene.LengthUnit)v })));
+        UnitFields.Add(new ChoiceField(L["units.displacement"],
+            Enum.GetValues<Reacao.Editor.Scene.LengthUnit>().Select(f => new Choice<object>(Reacao.Editor.Scene.DisplayUnits.Symbol(f), f)), u.Displacement,
+            v => SetUnits?.Invoke((GetUnits?.Invoke() ?? u) with { Displacement = (Reacao.Editor.Scene.LengthUnit)v })));
+        UnitFields.Add(new ReadOnlyField(L["units.example"], $"{u.Format(12.5, Reacao.Editor.Scene.Quantity.Force, L.Culture)} · "
+            + $"{u.Format(40, Reacao.Editor.Scene.Quantity.Moment, L.Culture)} · {u.Format(5, Reacao.Editor.Scene.Quantity.ForcePerLength, L.Culture)}"));
+    }
+
+    private void BuildAnalysis()
+    {
+        AnalysisFields.Clear();
+        AnalysisFields.Add(new ChoiceField(L["engines.mode.title"],
+            Enum.GetValues<AnalysisEngine>().Select(e => new Choice<object>(L["engines.mode." + e.ToString().ToLowerInvariant()], e)),
+            _document.Analysis.Engine, v => Run(CriteriaEdits.SetEngine((AnalysisEngine)v))));
+    }
+
+    private void BuildMaterials()
+    {
+        var c = L.Culture;
+        var used = _document.MaterialsInUse.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+        SteelMaterials.Clear();
+        foreach (var g in Reacao.Catalogs.Materials.SteelGrades.All)
+        {
+            SteelMaterials.Add(new MaterialRow(g.Name, g.Standard,
+                $"fy {(g.Fy / 1000).ToString("0", c)} · fu {(g.Fu / 1000).ToString("0", c)} MPa",
+                $"E {(g.ElasticModulus / 1e6).ToString("0", c)} GPa", $"{g.UnitWeight.ToString("0.0", c)} kN/m³", used.Contains(g.Name)));
+        }
+
+        ConcreteMaterials.Clear();
+        foreach (var fck in new[] { 20.0, 25, 30, 35, 40, 45, 50 })
+        {
+            var k = Reacao.Catalogs.Materials.Concrete.FromFck(fck);
+            ConcreteMaterials.Add(new MaterialRow(k.Name, "ABNT NBR 6118", $"fck {fck.ToString("0", c)} MPa",
+                $"Ecs {(k.SecantModulus / 1e6).ToString("0.0", c)} GPa", "25,0 kN/m³", used.Contains(k.Name)));
+        }
+    }
+
     private string Status(DataStatus s) => L[s == DataStatus.Reviewed ? "criteria.status.reviewed" : "criteria.status.pending"];
 
     private ProjectCriteria Criteria => _document.Criteria ?? (Code?.Actions is Nbr8681 n ? n.NewCriteria() : new ProjectCriteria { Code = CriteriaEdits.DefaultCode });
@@ -242,15 +391,27 @@ public sealed partial class CriteriaViewModel : Document
     {
         var criteria = Criteria;
         var code = Code;
-        CodeChoices.Clear();
-        foreach (var c in CodeRegistry.All.Where(c => c.Actions is not null))
-            CodeChoices.Add(new Choice<string>($"{c.Designation}:{c.Edition}", c.Id));
+        // As listas das caixas só são refeitas quando mudam (idioma): limpar a lista com a caixa aberta apaga a
+        // seleção e a caixa fica em branco.
+        var codeItems = CodeRegistry.All.Where(c => c.Actions is not null).Select(c => ($"{c.Designation}:{c.Edition}", c.Id)).ToList();
+        if (!CodeChoices.Select(c => (c.Label, c.Value)).SequenceEqual(codeItems))
+        {
+            CodeChoices.Clear();
+            foreach (var (label, id) in codeItems)
+                CodeChoices.Add(new Choice<string>(label, id));
+        }
+
         SelectedCode = CodeChoices.FirstOrDefault(c => c.Value == (code?.Id ?? "")) ?? CodeChoices.FirstOrDefault();
         CodeInfo = code is null ? L.Format("criteria.code.missing", criteria.Code) : $"{code.Title} · {Status(code.Status)}";
 
-        Levels.Clear();
-        foreach (var level in Enum.GetValues<CriteriaLevel>())
-            Levels.Add(new Choice<CriteriaLevel>(L["criteria.level." + level], level));
+        var levelItems = Enum.GetValues<CriteriaLevel>().Select(level => (L["criteria.level." + level], level)).ToList();
+        if (!Levels.Select(c => (c.Label, c.Value)).SequenceEqual(levelItems))
+        {
+            Levels.Clear();
+            foreach (var (label, level) in levelItems)
+                Levels.Add(new Choice<CriteriaLevel>(label, level));
+        }
+
         SelectedLevel = Levels.First(x => x.Value == criteria.Level);
         IsExpert = criteria.Level == CriteriaLevel.Expert;
         LevelHint = L["criteria.level.hint." + criteria.Level];
@@ -282,7 +443,7 @@ public sealed partial class CriteriaViewModel : Document
                 });
             }
 
-            Options.Add(new OptionRow(o.Key, o.Description, o.Default, field, current is not null));
+            Options.Add(new OptionRow(o.Key, o.Description, o.Default, field, current is not null) { Help = HelpOf(o.Key, defaultLabel) });
         }
 
         if (criteria.Level == CriteriaLevel.Expert)

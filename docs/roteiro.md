@@ -5,7 +5,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | Versão | Fase | Conteúdo |
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
-| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681 (o memorial virou a apostila da ADR 0019) |
+| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681, ponte OpenSees (o memorial virou a apostila da ADR 0019) — **concluída** |
 | v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento |
 | v0.4 | Aço e estabilidade | Trilha de cálculo (ADR 0019), NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
@@ -19,13 +19,20 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 | Etapa | Conteúdo |
 | --- | --- |
-| C1 | Seções e critérios NBR 6118 |
+| C1 | Seções e critérios NBR 6118 (seções brutas paramétricas já no catálogo, ADR 0060) |
 | C2 | Vigas |
 | C3 | Pilares |
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
-## v0.2 — andamento
+## Pendências levadas para as próximas fases
+
+- **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
+- **v0.3** (interface): desenhar o contorno real das seções (`Properties.Contour`, PR #52) e o perfil deitado pela orientação gravada no formato 3, e tirar "Perfis simplificados na tela" do `docs/limitacoes.md`.
+- **Formato 7** (frente de normas, ADR 0049, decisão 7): disposição da seção por barra (ponto de inserção e deslocamentos) e configurações de análise (P-Delta, modal, flambagem, discretização), quando o motor der a lista de parâmetros e a seção do núcleo tiver as dimensões externas.
+- **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
+
+## v0.2 — concluída (tag `V0.2.0`, 03/12/2026)
 
 Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees depois do esqueleto da interface (ADR 0017). Sem dimensionamento nesta fase.
 
@@ -43,10 +50,19 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 - [x] Aba Critérios: dados gerais do projeto (no núcleo desde o formato 4, ADR 0047; antes num bloco provisório, ADR 0021), norma de ações e combinações com nível do perfil, opções, coeficientes de cada caso e coeficientes trocados no nível especialista, conferência dos critérios no painel Mensagens, e equações das combinações da NBR 8681 com as combinações do projeto e a origem de cada coeficiente (12 testes novos entre Editor e App)
 - [x] Cadastro de perfis do usuário (comando Perfis do usuário na aba Modelo): formato, designação e cotas em milímetros, com contorno e propriedades calculados na hora pelas mesmas seções dos catálogos; gravados em `perfis-usuario.json` ao lado das preferências, no formato de `docs/catalogos.md`, e oferecidos na escolha de seção, na ferramenta Barra e no desenho em perfil real (ADR 0022; atende a pendência "Tela de cadastro de perfil do usuário" do catálogo; 14 testes novos entre Editor e App)
 - [x] Seletor de motor e tela de comparação (issue #46): documento Motores de cálculo com Reação, OpenSees e Comparação e o painel do OpenSees (situação da instalação, caminho do Python, versão nova e instalar ou atualizar só depois de mostrar os termos e o usuário aceitar); Calcular (F5) pelo motor escolhido, cancelável; resultados do OpenSees nas vistas com deformada, reações, diagramas, sondas e extremos (`AnalysisResult.FromEngine`) e o motor com a versão na barra de status; modo bloqueado com a lista do que não tem equivalente, apontando os elementos; documento Comparação com quadro por grandeza, maiores desvios que selecionam o elemento, tolerância editável sem rodar de novo, "Por que difere?" e as mensagens no painel (ADR 0023; o motor oficial vai no documento desde o formato 5, com desfazer, e só o caminho do Python fica nas preferências; 16 testes novos entre Editor e App, um com o OpenSeesPy de verdade)
+- [x] Melhorias da avaliação do João (03/12, ADR 0024):
+  - bugs: o nível Especialista não deixa mais a caixa em branco; coeficiente adotado com vírgula e justificativa antes do valor; o orto trava também em Z na vista 3D;
+  - painel Projeto com setinhas: nós por ligação (engastados, rotulados, semirrígidos, com apoio, soltos), barras por comportamento, apoios por tipo, cada eixo e cada nível, com seleção;
+  - símbolos de ligação nas pontas das barras (quadrado engastada, bolinha rotulada, triângulo semirrígida) e ligação semirrígida com rigidez no inspetor;
+  - escolha de seção como no CYPE: fabricação → formato com desenho → série → perfil, com a ficha do perfil;
+  - carga em barra visual (tipo, eixos globais ou locais, direção e sentido por botões, trapezoidal, pontual, momento, temperatura, prévia), cor por caso e gerenciador de casos com a natureza explicada;
+  - apoios por botões com desenho e apoio personalizado (livre, fixo ou elástico por grau de liberdade);
+  - aba Configuração (ex-Critérios): unidades de exibição (kN/tf/kgf, m/cm/mm), análise, aço, concreto, materiais, perfis do usuário e biblioteca; balão "?" nas opções da norma;
+  - gerador de eixos e níveis (nomenclatura e espaçamentos "3x6 5"), eixos desenhados nas vistas, cruzamentos atraem o cursor e as plantas, elevações e cortes levam o nome do nível ou do eixo.
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 
-Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0049. Entregue no branch `v0.2/normas-base`, aguardando revisão.
+Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0049.
 
 - [x] Projeto `Reacao.Codes` e interface de norma plugável (`IDesignCode`, `IActionRules`, `CodeRegistry`; ADR 0041)
 - [x] Natureza dos casos de carga (permanente, variável, vento, temperatura, excepcional, sismo), ocorrência e grupos de cargas (ADR 0040)
@@ -58,7 +74,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0049. Entregue no bra
 - [x] NBR 6120:2019, seção 6: divisórias sem posição definida, guarda-corpos, coberturas, garagens, impacto em pilares, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução de cargas variáveis (Tabelas 11 a 19, com as regras de aplicação)
 - [x] NBR 6120:2019, anexos normativos: materiais de armazenagem (Tabela A.1), pontes rolantes (Anexo C) e empoçamento progressivo (Anexo D)
 - [x] Permanentes favoráveis por ação (equilíbrio de 5.1.7 e sucção de vento) e CSV com temperatura, alongamento, recalque e cargas em cascas
-- [ ] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (depende do dimensionamento: os multiplicadores já saem por pavimento)
+- [→ v0.4] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (depende do dimensionamento: os multiplicadores já saem por pavimento)
 - [x] Imperfeições globais como casos de carga, com a inclinação como dado de entrada (ADR 0044)
 - [x] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma (ADR 0045)
 - [x] Importar cargas de tabela (CSV): nodais, em barras (com temperatura e alongamento), recalques e cargas em cascas (ADR 0043)
@@ -67,7 +83,6 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0049. Entregue no bra
 - [x] Formato `.reacao` versão 4: dados gerais do projeto (`ProjectInfo`) no núcleo, com migração da versão 3 e do bloco provisório "projeto" da interface (ADR 0047, issue #42)
 - [x] Formato `.reacao` versão 5: motor oficial da análise (Reação, OpenSees ou Comparação) no projeto e nos dados do memorial, com migração da versão 4 (ADR 0048, issue #55)
 - [x] Formato `.reacao` versão 6: tipo do material (γg do peso próprio pelo material, com a opção do projeto como sobrescrita), descrição do caso e camadas, com migração da versão 5 e ponte do editor; ajuda PT/EN de cada opção e coeficiente da NBR 8681 para o botão "?" (ADR 0049)
-- [ ] Formato `.reacao` versão 7: disposição da seção por barra (ponto de inserção e deslocamentos) e configurações de análise (P-Delta, modal, flambagem, discretização), quando o motor der a lista de parâmetros e a seção tiver as dimensões externas (ADR 0049, decisão 7)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`)
@@ -200,5 +215,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
+- [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
+- [ ] Seções de concreto: mísulas, seções vazadas e celulares (etapa C1 da frente de concreto)
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
 - [ ] Tela de cadastro de perfil do usuário (v0.2)

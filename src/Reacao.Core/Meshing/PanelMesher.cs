@@ -325,7 +325,10 @@ public static class PanelMesher
     /// curva), com aberturas e pontos de passagem obrigatória. Os lados do contorno e das aberturas são divididos em
     /// trechos de até <paramref name="maxSize"/>, o interior recebe pontos em arranjo triangular e o conjunto é
     /// triangulado por Delaunay (algoritmo de Bowyer e Watson, 1981). O contorno é conferido no fim: todo trecho de
-    /// lado precisa ser lado de um triângulo. Onde o painel tem quatro lados ou contorno ortogonal, prefira
+    /// lado precisa ser lado de um triângulo. Os nós do modelo que já estão sobre o contorno ou sobre as aberturas
+    /// (nós intermediários das barras de borda, nós de um painel vizinho já malhado) e os pontos de
+    /// <paramref name="through"/> sobre o contorno entram na divisão dos lados e são reaproveitados; para painéis
+    /// vizinhos ficarem ligados nó a nó, malhe-os com o mesmo tamanho ou o mais fino primeiro. Onde o painel tem quatro lados ou contorno ortogonal, prefira
     /// <see cref="Quadrilateral"/> ou <see cref="Rectilinear"/>: o quadrilátero é mais preciso que o triângulo.
     /// </summary>
     public static PolygonMesh Polygon(
@@ -389,6 +392,20 @@ public static class PanelMesher
 
         bool InDomain(double pu, double pv) => Inside(loops[0], pu, pv) && !loops.Skip(1).Any(h => Inside(h, pu, pv));
 
+        // Pontos que os lados precisam conter: nós do modelo já sobre o contorno (pontas e nós intermediários das
+        // barras de borda, nós de painéis vizinhos) e pontos de passagem sobre o contorno.
+        var anchors = new List<(double U, double V)>();
+        foreach (var node in model.Nodes)
+        {
+            var d = new Vector3(node.X, node.Y, node.Z) - origin;
+            if (Math.Abs(Vector3.Dot(d, normal)) <= tolerance)
+            {
+                anchors.Add((Vector3.Dot(d, u), Vector3.Dot(d, v)));
+            }
+        }
+
+        anchors.AddRange((through ?? Array.Empty<Vector3>()).Select(Flat));
+
         // Pontos do contorno (lados divididos) e os trechos que a malha precisa respeitar.
         var points = new List<(double U, double V)>();
         var segments = new List<(int A, int B)>();
@@ -399,11 +416,28 @@ public static class PanelMesher
             {
                 var (u0, v0) = loop[i];
                 var (u1, v1) = loop[(i + 1) % loop.Count];
-                var length = Math.Sqrt((u1 - u0) * (u1 - u0) + (v1 - v0) * (v1 - v0));
-                var parts = Math.Max(1, (int)Math.Ceiling(length / maxSize - 1e-9));
-                for (var k = 0; k < parts; k++)
+                double du = u1 - u0, dv = v1 - v0;
+                var length = Math.Sqrt(du * du + dv * dv);
+                var stops = new SortedSet<double> { 0, 1 };
+                foreach (var (au, av) in anchors)
                 {
-                    points.Add((u0 + (u1 - u0) * k / parts, v0 + (v1 - v0) * k / parts));
+                    var t = ((au - u0) * du + (av - v0) * dv) / (length * length);
+                    var off = Math.Abs((au - u0) * dv - (av - v0) * du) / length;
+                    if (off <= tolerance && t * length > tolerance && (1 - t) * length > tolerance)
+                    {
+                        stops.Add(t);
+                    }
+                }
+
+                var ts = stops.ToArray();
+                for (var j = 0; j + 1 < ts.Length; j++)
+                {
+                    var parts = Math.Max(1, (int)Math.Ceiling((ts[j + 1] - ts[j]) * length / maxSize - 1e-9));
+                    for (var k = 0; k < parts; k++)
+                    {
+                        var t = ts[j] + (ts[j + 1] - ts[j]) * k / parts;
+                        points.Add((u0 + du * t, v0 + dv * t));
+                    }
                 }
             }
 

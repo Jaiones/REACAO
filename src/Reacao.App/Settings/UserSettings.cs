@@ -23,6 +23,9 @@ public sealed record UserSettings
     /// <summary>Mostrar na faixa os comandos de versões futuras (ADR 0020, decisão 7).</summary>
     public bool ShowFutureFeatures { get; init; } = true;
 
+    /// <summary>Unidades de exibição (só a tela; o núcleo continua em kN e m).</summary>
+    public Reacao.Editor.Scene.DisplayUnits Units { get; init; } = Reacao.Editor.Scene.DisplayUnits.Default;
+
     /// <summary>Python com o OpenSeesPy; vazio procura sozinho (variável REACAO_OPENSEES_PYTHON, python3, python, py).</summary>
     public string? OpenSeesPython { get; init; }
 }

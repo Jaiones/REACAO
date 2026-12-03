@@ -75,6 +75,23 @@ public enum ProfileShape
     /// na base), bf (aba), t, ri; opcional D (enrijecedor na ponta das abas).
     /// </summary>
     ColdFormedTrapezoidalHat,
+
+    /// <summary>Seção retangular de concreto. Cotas: b (largura), h (altura).</summary>
+    ConcreteRectangle,
+
+    /// <summary>Seção circular de concreto. Cota: d.</summary>
+    ConcreteCircle,
+
+    /// <summary>Viga T de concreto. Cotas: bw (alma), h (altura total), bf (largura da mesa), hf (espessura da mesa).</summary>
+    ConcreteTee,
+
+    /// <summary>
+    /// Viga L de concreto (mesa de um lado só, para a direita da alma). Cotas: bw, h, bf (largura da mesa com a alma), hf.
+    /// </summary>
+    ConcreteL,
+
+    /// <summary>Seção I de concreto. Cotas: bw, h, bfs, hfs (mesa superior), bfi, hfi (mesa inferior).</summary>
+    ConcreteI,
 }
 
 /// <summary>
@@ -85,6 +102,9 @@ public sealed class CatalogProfile : ISectionShape
 {
     /// <summary>Massa específica do aço usada na massa linear: 7850 kg/m³.</summary>
     public const double SteelDensity = 7850.0;
+
+    /// <summary>Massa específica do concreto armado, em kg/m³ (ABNT NBR 6118:2023, item 8.2.2).</summary>
+    public const double ReinforcedConcreteDensity = 2500.0;
 
     private readonly double _slope;
     private readonly double _lipAngle;
@@ -126,8 +146,11 @@ public sealed class CatalogProfile : ISectionShape
     /// <summary>Propriedades calculadas a partir das cotas, em metros.</summary>
     public SectionProperties Properties => Section.Properties;
 
-    /// <summary>Massa linear calculada, em kg/m: área vezes 7850 kg/m³.</summary>
-    public double MassPerMeter => Properties.Area * SteelDensity;
+    /// <summary>Massa linear calculada, em kg/m: área vezes a massa específica (<see cref="Density"/>).</summary>
+    public double MassPerMeter => Properties.Area * Density;
+
+    /// <summary>Massa específica usada na massa linear: concreto armado nas seções de concreto, aço nas demais (kg/m³).</summary>
+    public double Density => ConcreteSections.IsConcrete(Shape) ? ReinforcedConcreteDensity : SteelDensity;
 
     /// <summary>Cota em milímetros pelo nome.</summary>
     public double this[string dimension] =>
@@ -177,6 +200,11 @@ public sealed class CatalogProfile : ISectionShape
             : new ColdFormedZSection(M("bw"), M("bfs"), M("bfi"), M("t"), M("ri"), Designation),
         ProfileShape.ColdFormedLippedAngle => new ColdFormedLippedAngleSection(M("a"), M("b"), M("D"), M("t"), M("ri"), Designation),
         ProfileShape.ColdFormedTrapezoidalHat => new ColdFormedTrapezoidalHatSection(M("h"), M("bt"), M("bb"), M("bf"), M("t"), M("ri"), M("D", 0), Designation),
+        ProfileShape.ConcreteRectangle => new RectangleSection(M("b"), M("h"), Designation),
+        ProfileShape.ConcreteCircle => new CircleSection(M("d"), Designation),
+        ProfileShape.ConcreteTee => FlangedConcreteSection.Tee(M("h"), M("bw"), M("bf"), M("hf"), Designation),
+        ProfileShape.ConcreteL => FlangedConcreteSection.L(M("h"), M("bw"), M("bf"), M("hf"), Designation),
+        ProfileShape.ConcreteI => FlangedConcreteSection.I(M("h"), M("bw"), M("bfs"), M("hfs"), M("bfi"), M("hfi"), Designation),
         _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
     };
 

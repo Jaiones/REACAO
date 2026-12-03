@@ -2,6 +2,58 @@
 
 Registro das versões publicadas. O roteiro está em [docs/roteiro.md](docs/roteiro.md).
 
+## V0.2.0 — Interface e cargas (03/12/2026)
+
+Segunda versão: o Reação ganha **interface gráfica**, **normas de ações e combinações** e um **segundo motor de cálculo** para conferência (OpenSees). Ainda sem dimensionamento.
+
+> **Aviso técnico.** Ferramenta em desenvolvimento, de caráter educacional. Os resultados devem ser verificados por profissional legalmente habilitado antes de qualquer uso em projeto.
+
+### Interface (`Reacao.App` e `Reacao.Editor`)
+
+- Programa desktop em Avalonia, .NET 10, em PT-BR e EN-US: faixa de abas pelo fluxo de trabalho, painéis acopláveis, temas claro e escuro, busca de comandos (Ctrl+K).
+- Abrir e salvar `.reacao`, desfazer e refazer, exemplo de galpão 20 × 18 m embutido (aba Arquivo → Exemplo).
+- Vista 3D com os perfis do catálogo extrudados pelas cotas, planta, elevação, cortes, várias vistas e cubo de vista; eixos e níveis com nome.
+- Seleção por janela, cruzada e filtro; snap, ortogonal, grade e entrada de coordenadas; criar e editar nós, barras, apoios e cargas; mover, copiar, espelhar, matriz e medir.
+- Inspetor do modelo, propriedades com edição em lote, tabelas editáveis, escolha de seção pelo catálogo e cadastro de perfis do usuário.
+- Aba Configuração (antes Critérios): dados gerais do projeto, unidades de exibição, norma e nível dos critérios, coeficientes de cada caso e combinações geradas.
+- Melhorias da avaliação de 03/12 (ADR 0024): escolha de seção por fabricação, formato e série; carga em barra visual com cor por caso; apoios por botões e apoio personalizado; símbolos de ligação nas pontas das barras; gerador de eixos e níveis.
+- Calcular (F5), em segundo plano: deformada, reações e diagramas por caso, combinação ou envoltória, com extremos e sondas; mensagens da verificação e do cálculo apontando os elementos na tela.
+
+### Normas, critérios e cargas (`Reacao.Codes`)
+
+- Norma plugável; natureza, ocorrência e grupos dos casos de carga.
+- Geração das combinações da NBR 8681:2025: ELU normal, especial ou de construção e excepcional; ELS quase permanente, frequente e rara.
+- γ e ψ da NBR 8681 e cargas de uso, pesos de materiais e componentes da NBR 6120:2019 como dados, cada valor com o item e a tabela de origem (sem texto da norma).
+- Imperfeições globais como casos de carga; perfis de critérios em três níveis com aviso de desvio da norma; importação de cargas por CSV; dados do memorial com a origem de cada coeficiente.
+- Formato `.reacao` evoluiu da versão 1 à 6 (natureza e grupos, eixos e níveis, orientação do perfil, dados do projeto, motor oficial, tipo do material, descrição do caso e camadas), com migração automática.
+- γg do peso próprio pelo tipo de cada material (aço, moldado no local, pré-moldado, madeira etc.), com a opção do projeto como sobrescrita; sem tipo informado, vale o maior coeficiente, como antes, e nenhum projeto existente muda de número.
+- Ajuda em PT-BR e EN-US de cada opção e coeficiente da NBR 8681, em redação própria, para o botão "?".
+
+### Dois motores (`Reacao.OpenSees`)
+
+- Modos Reação, OpenSees e Comparação; o motor oficial fica gravado no projeto.
+- O OpenSees é externo (licença da Universidade da Califórnia): o usuário instala o OpenSeesPy, e o Reação gera o script, roda em processo separado, lê os resultados e compara deslocamentos, reações, esforços, modos e flambagem, com tolerância por grandeza.
+- Catálogo das diferenças de formulação entre os dois motores, com explicação e 14 referências conferidas.
+
+### Núcleo e catálogo
+
+- Diagnósticos com código, argumentos e elementos citados; cancelamento e progresso nas análises longas; resultado montado a partir de outro motor.
+- Correções do motor: análise modal com massa concentrada (de minutos para segundos), mola muito rígida em ligação semirrígida, carga que cita elemento de outro modelo.
+- Seções de concreto paramétricas no catálogo (retangular, circular, T, L e I; ADR 0060) e malha de contorno qualquer reaproveitando os nós da borda.
+- Contorno real das seções (raios de laminação e de dobra, mesas inclinadas, furos) em todos os 5.258 perfis do catálogo e orientação do perfil gravada na seção; a tela passa a usá-los na próxima versão.
+
+### Decisões
+
+ADRs 0015 a 0024 (frentes, escopo do motor congelado, dois motores, .NET 10, trilha de cálculo e apostila, interface), 0040 a 0049 (normas e formatos 2 a 6), 0060 (seções de concreto) e 0080 e 0081 (ponte OpenSees).
+
+### Validação
+
+1.295 testes automáticos (motor 743, catálogo 160, editor 155, interface 124, normas 69, ponte OpenSees 44), mais 62 que rodam quando o OpenSees está instalado. Projeto em .NET 10.
+
+### Ainda não tem
+
+Dimensionamento (aço na v0.4, concreto na frente paralela), apostila do cálculo (ADR 0019), vento (v0.5) e assistente de IA (v0.3). A redução de cargas variáveis em pilares e fundações fica para a v0.4. O programa ainda não foi testado em uso real no Windows e no macOS.
+
 ## V0.1.0 — Núcleo de cálculo (01/12/2026)
 
 Primeira versão: o núcleo de cálculo, sem interface. Para usar, é preciso programar em C# (.NET 8).

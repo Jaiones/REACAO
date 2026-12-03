@@ -45,6 +45,20 @@ public sealed partial class PropertiesPaneViewModel : Tool
     [ObservableProperty]
     private string _toolTitle = "";
 
+    /// <summary>Cor do caso ativo para a janela de carga (nula usa a do tema).</summary>
+    [ObservableProperty]
+    private Avalonia.Media.IBrush? _loadBrush;
+
+    /// <summary>"Caso ativo: Q — sobrecarga" (ou o aviso para escolher um caso).</summary>
+    [ObservableProperty]
+    private string _activeCaseText = "";
+
+    public void SetActiveCase(string? name, uint? color)
+    {
+        LoadBrush = color is { } c ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.FromUInt32(c)) : null;
+        ActiveCaseText = name is null ? _l["load.noCase"] : _l.Format("load.activeCase", name);
+    }
+
     public bool ShowTool => Interaction.Tool != ToolMode.Select;
 
     public bool ShowSelectionPanel => !ShowTool;
@@ -178,16 +192,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         if (!_document.Supports.TryGetValue(nodeId, out var s))
             return SupportType.None;
-        var f = s.Fixes;
-        if (s.Springs.Any(k => k != 0))
-            return null;
-        if (f.All(x => x))
-            return SupportType.Fixed;
-        if (f.Take(3).All(x => x) && f.Skip(3).All(x => !x))
-            return SupportType.Pinned;
-        if (!f[0] && !f[1] && f[2] && f.Skip(3).All(x => !x))
-            return SupportType.RollerZ;
-        return null;
+        return Classification.SupportKind(s);
     }
 
     private void AddMemberFields()
@@ -231,10 +236,15 @@ public sealed partial class PropertiesPaneViewModel : Tool
             return null;
         }, "°"));
 
-        Choice<object>[] Connections() =>
+        // Semirrígida: mola à rotação nas duas flexões (padrão 10 000 kN·m/rad, editável no campo de rigidez).
+        var semiDefault = new EndConnection(My: 1e4, Mz: 1e4);
+        Choice<object>[] Connections(object? current) =>
         [
             new(_l["properties.connection.rigid"], EndConnection.Rigid),
             new(_l["properties.connection.pinned"], EndConnection.Pinned),
+            current is EndConnection { } cur && Classification.Of(cur) == JointKind.SemiRigid
+                ? new(_l["properties.connection.semi"], cur)
+                : new(_l["properties.connection.semi"], semiDefault),
         ];
         object? CommonConnection(Func<Member, EndConnection> get)
         {
@@ -242,10 +252,26 @@ public sealed partial class PropertiesPaneViewModel : Tool
             return list.Count == 1 ? list[0] : null;
         }
 
-        Fields.Add(new ChoiceField(_l["properties.connection.start"], Connections(), CommonConnection(m => m.ConnectionAtStart),
-            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { ConnectionAtStart = (EndConnection)v })), Many));
-        Fields.Add(new ChoiceField(_l["properties.connection.end"], Connections(), CommonConnection(m => m.ConnectionAtEnd),
-            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { ConnectionAtEnd = (EndConnection)v })), Many));
+        void Connection(string key, Func<Member, EndConnection> get, Func<EndConnection, MemberChanges> change)
+        {
+            var current = CommonConnection(get);
+            Fields.Add(new ChoiceField(_l[key], Connections(current), current, v => Run(PropertyEdits.SetMembers(ids, change((EndConnection)v))), Many));
+            if (current is EndConnection { } c && Classification.Of(c) == JointKind.SemiRigid)
+            {
+                Fields.Add(new TextField(_l["properties.connection.stiffness"], c.My.ToString("0.###", _l.Culture), "", text =>
+                {
+                    if (Number(text, out var k) is { } error)
+                        return error;
+                    if (k <= 0)
+                        return _l["properties.connection.stiffness.positive"];
+                    Run(PropertyEdits.SetMembers(ids, change(c with { My = k, Mz = k })));
+                    return null;
+                }, "kN·m/rad"));
+            }
+        }
+
+        Connection("properties.connection.start", m => m.ConnectionAtStart, v => new MemberChanges { ConnectionAtStart = v });
+        Connection("properties.connection.end", m => m.ConnectionAtEnd, v => new MemberChanges { ConnectionAtEnd = v });
 
         var behaviors = members.Select(m => m.Behavior).Distinct().ToList();
         Fields.Add(new ChoiceField(_l["properties.behavior"],
