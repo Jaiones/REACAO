@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:c="using:Reacao.App.Views.Controls"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.UserProfilesView"
+             x:DataType="p:UserProfilesViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <Grid ColumnDefinitions="300,*" Margin="10">
+    <!-- Perfis cadastrados -->
+    <DockPanel Margin="0,0,12,0">
+      <TextBlock DockPanel.Dock="Top" Text="{l:Tr userProfiles.list}" FontSize="14" FontWeight="SemiBold" Margin="4,4,0,8" />
+      <Button DockPanel.Dock="Bottom" Content="{l:Tr userProfiles.new.button}" Command="{Binding NewProfileCommand}"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,8,0,0" />
+      <TextBlock DockPanel.Dock="Bottom" Text="{Binding FilePath}" Classes="mute" FontSize="10.5" TextWrapping="Wrap" Margin="4,8,0,0" />
+      <Panel>
+        <ListBox x:Name="ProfileList" ItemsSource="{Binding Profiles}" SelectedItem="{Binding Selected}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="p:UserProfileRow">
+              <StackPanel Spacing="1">
+                <TextBlock Text="{Binding Designation}" FontSize="12.5" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Shape}" Classes="text2" FontSize="11" />
+                <TextBlock Text="{Binding Detail}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Text="{l:Tr userProfiles.empty}" Classes="mute" FontSize="12" TextWrapping="Wrap" Margin="12"
+                   IsVisible="{Binding !HasProfiles}" />
+      </Panel>
+    </DockPanel>
+
+    <!-- Formulário e prévia -->
+    <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="8,4,8,12" Spacing="6">
+        <TextBlock Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <Grid ColumnDefinitions="440,24,*">
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="150,*" MinHeight="34">
+              <TextBlock Text="{l:Tr userProfiles.shape}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" x:Name="ShapeBox" ItemsSource="{Binding Shapes}" SelectedItem="{Binding Shape}"
+                        HorizontalAlignment="Stretch" Height="28" MinHeight="28" FontSize="12.5" />
+            </Grid>
+            <Grid ColumnDefinitions="150,*" MinHeight="34">
+              <TextBlock Text="{l:Tr userProfiles.designation}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+              <TextBox Grid.Column="1" x:Name="DesignationBox" Classes="field inspector" Text="{Binding Designation}"
+                       PlaceholderText="{l:Tr userProfiles.designation.hint}" Height="28" MinHeight="28" FontSize="12.5"
+                       Padding="8,2" VerticalContentAlignment="Center" />
+            </Grid>
+            <TextBlock Text="{l:Tr userProfiles.dimensions}" FontSize="13" FontWeight="SemiBold" Margin="0,10,0,2" />
+            <ItemsControl ItemsSource="{Binding Dimensions}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="p:DimensionInput">
+                  <Grid ColumnDefinitions="40,110,*,36" MinHeight="32">
+                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Label}" Classes="text2" FontSize="11.5" VerticalAlignment="Center"
+                               TextWrapping="Wrap" Margin="0,0,8,0" />
+                    <TextBox Grid.Column="2" Classes="field inspector" Text="{Binding Text}" PlaceholderText="{Binding Placeholder}"
+                             Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" VerticalContentAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="mm" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                       IsVisible="{Binding !CanSave}" />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+              <Button x:Name="SaveButton" Classes="accent" Content="{l:Tr userProfiles.save}" Command="{Binding SaveProfileCommand}"
+                      IsEnabled="{Binding CanSave}" MinWidth="96" />
+              <Button Content="{l:Tr userProfiles.duplicate}" Command="{Binding DuplicateCommand}" IsVisible="{Binding IsEditing}" />
+              <Button Content="{l:Tr userProfiles.delete}" Command="{Binding DeleteProfileCommand}" IsVisible="{Binding IsEditing}" />
+            </StackPanel>
+            <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <TextBlock Text="{l:Tr userProfiles.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" Margin="0,14,0,0" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Spacing="8" MinWidth="260">
+            <Border Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="6"
+                    Height="300">
+              <Panel>
+                <c:ProfileOutlineView Outline="{Binding Outline}" />
+                <TextBlock Text="{l:Tr userProfiles.noPreview}" Classes="mute" FontSize="12" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" IsVisible="{Binding Outline, Converter={x:Static ObjectConverters.IsNull}}" />
+              </Panel>
+            </Border>
+            <ItemsControl ItemsSource="{Binding Properties}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="p:PropertyRow">
+                  <Grid ColumnDefinitions="50,*,50" MinHeight="24">
+                    <c:FormulaBlock Formula="{Binding Symbol}" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

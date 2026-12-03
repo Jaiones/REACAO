@@ -18,7 +18,7 @@ public partial class App : Application, IThemeHost
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(), this);
+            var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(), this, Reacao.Editor.Catalog.UserProfileRegistry.Shared);
             desktop.MainWindow = new MainWindow { DataContext = vm };
         }
         base.OnFrameworkInitializationCompleted();

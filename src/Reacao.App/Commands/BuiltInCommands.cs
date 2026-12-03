@@ -61,6 +61,9 @@ public interface IShellActions
     /// <summary>Confere os critérios contra a norma; as observações vão para o painel Mensagens.</summary>
     void CheckCriteria();
 
+    /// <summary>Abre o cadastro de perfis do usuário.</summary>
+    void OpenUserProfiles();
+
     /// <summary>Abre as tabelas do modelo na aba pedida.</summary>
     void OpenTables(ViewModels.Panes.TableTab tab);
 
@@ -133,6 +136,7 @@ public static class BuiltInCommands
             canExecute: () => shell.HasSelection);
         Dev(r, "model.section", RibbonTab.Model, "attributes", "section");
         Dev(r, "model.material", RibbonTab.Model, "attributes", "material");
+        Ready(r, "model.userProfiles", RibbonTab.Model, "attributes", "section", shell.OpenUserProfiles);
         Dev(r, "model.releases", RibbonTab.Model, "attributes", "release");
         Plan(r, "model.slab", RibbonTab.Model, "surfaces", "slab", "0.7");
         Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");

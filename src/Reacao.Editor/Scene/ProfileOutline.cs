@@ -282,24 +282,34 @@ public interface IProfileOutlineSource
     ProfileOutline? Find(Section section);
 }
 
-/// <summary>Procura a seção nos catálogos embutidos pela designação (o nome da seção do núcleo).</summary>
-public sealed class CatalogOutlineSource : IProfileOutlineSource
+/// <summary>
+/// Procura a seção pela designação (o nome da seção do núcleo) nos catálogos embutidos e nos perfis do usuário
+/// (<see cref="Catalog.UserProfileRegistry"/>).
+/// </summary>
+public sealed class CatalogOutlineSource(Catalog.UserProfileRegistry? registry = null) : IProfileOutlineSource
 {
-    public static CatalogOutlineSource Instance { get; } = new();
+    public static CatalogOutlineSource Instance { get; } = new(Catalog.UserProfileRegistry.Shared);
 
     private readonly Dictionary<string, ProfileOutline?> _cache = new(StringComparer.Ordinal);
     private readonly object _gate = new();
+    private int _version = -1;
 
     public ProfileOutline? Find(Section section)
     {
         lock (_gate)
         {
+            if (registry is not null && registry.Version != _version)
+            {
+                _cache.Clear();
+                _version = registry.Version;
+            }
+
             if (_cache.TryGetValue(section.Name, out var cached))
                 return cached;
             ProfileOutline? outline = null;
             try
             {
-                var profile = ProfileCatalogs.FindAll(section.Name).FirstOrDefault();
+                var profile = registry is null ? ProfileCatalogs.FindAll(section.Name).FirstOrDefault() : registry.Find(section.Name);
                 if (profile is not null)
                     outline = ProfileOutline.FromCatalog(profile);
             }
