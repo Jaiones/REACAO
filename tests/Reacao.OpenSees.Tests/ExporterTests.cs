@@ -111,15 +111,15 @@ public class ExporterTests
         Assert.Equal(features.Length, (int)export.Blocking[0]["quantidade"]!);
         foreach (var expected in new[]
                  {
-                     "cascas",
+                     "flambagem com cascas ou sólidos (caso \"misto\")",
                      "barra de seção variável",
                      "base elástica ao longo da barra",
-                     "barra só de tração ou só de compressão",
+                     "barra de pórtico só de tração ou só de compressão",
+                     "barra de um só sentido em análise modal ou de flambagem",
                      "liberação ou ligação semirrígida de força normal, cortante ou torção",
                      "temperatura na barra (caso \"misto\")",
                      "momento concentrado na barra (caso \"misto\")",
                      "carga trapezoidal ou triangular na barra (caso \"misto\")",
-                     "flambagem linear (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",
                  })
         {
@@ -134,9 +134,9 @@ public class ExporterTests
     }
 
     /// <summary>
-    /// Limites do OpenSeesPy 3.8 achados na validação e por isso bloqueados: carga concentrada ou parcial em barra com
-    /// rótula (os momentos de engastamento não são liberados), carga concentrada em barra de Timoshenko (ignorada) e
-    /// carga concentrada em barra com ligação semirrígida (integração por pontos de Gauss).
+    /// Limites do OpenSeesPy 3.8 achados na validação e por isso bloqueados: carga concentrada em barra de Timoshenko
+    /// (ignorada) e carga concentrada em barra com ligação semirrígida (integração por pontos de Gauss). A carga
+    /// concentrada ou parcial em barra com rótula, que o OpenSees não libera, passou a ir com nó duplicado.
     /// </summary>
     [Fact]
     public void Limites_do_OpenSees_achados_na_validacao_bloqueiam()
@@ -159,8 +159,9 @@ public class ExporterTests
         LoadCase Partial(Member m) => new LoadCase("c").Add(new MemberDistributedLoad(m, LoadDirection.GlobalZ, -10, -10, 1, 3));
         LoadCase Uniform(Member m) => new LoadCase("c").Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -10));
 
-        Assert.Equal(new[] { "carga concentrada em barra com rótula (caso \"c\")" }, Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Point));
-        Assert.Equal(new[] { "carga parcial em barra com rótula (caso \"c\")" }, Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Partial));
+        // Rótula com carga concentrada ou parcial: exportada com nó duplicado (ver PendingFeaturesBridgeTests).
+        Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Point));
+        Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Partial));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Uniform));
         Assert.Equal(new[] { "carga concentrada em barra com deformação por cortante (caso \"c\")" }, Features((a, b) => new Member(1, a, b, shear, Steel), Point));
         Assert.Empty(Features((a, b) => new Member(1, a, b, shear, Steel), Uniform));

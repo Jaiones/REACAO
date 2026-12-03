@@ -1,0 +1,328 @@
+using System.Globalization;
+using System.Text;
+using Reacao.Solver;
+
+namespace Reacao.OpenSees;
+
+public static partial class OpenSeesExporter
+{
+    private sealed partial class Exportation
+    {
+        /// <summary>Monta o script na linguagem pedida.</summary>
+        public string Write(ScriptLanguage language)
+        {
+            var model = ModelBody();
+            var loads = new Dictionary<int, (List<Stmt> Body, List<(int Tag, int Dof)> Released)>();
+            var masses = new Dictionary<int, List<Stmt>>();
+            for (var i = 0; i < _analyses.Count; i++)
+            {
+                switch (_analyses[i])
+                {
+                    case StaticAnalysis s:
+                        loads[i] = LoadBody(s.LoadCase);
+                        break;
+                    case BucklingRequest b:
+                        loads[i] = LoadBody(b.LoadCase);
+                        break;
+                    case ModalRequest m:
+                        masses[i] = MassBody(m.Options ?? new ModalOptions());
+                        break;
+                }
+            }
+
+            return language == ScriptLanguage.Tcl ? WriteTcl(model, loads, masses) : WritePython(model, loads, masses);
+        }
+
+        private string Header(string comment) =>
+            $"{comment} Modelo {(_plane ? "plano XZ (exportado como espacial com Uy, Rx e Rz impedidos)" : "espacial")}: {_nodes.Count} nós, {_members.Count} barras, {_model.Shells.Count} cascas, {_model.Solids.Count} sólidos.";
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Python (OpenSeesPy)
+
+        private string WritePython(List<Stmt> model, Dictionary<int, (List<Stmt> Body, List<(int Tag, int Dof)> Released)> loads, Dictionary<int, List<Stmt>> masses)
+        {
+            var w = new StringBuilder();
+            void Line(string text = "") => w.Append(text).Append('\n');
+            void Body(IEnumerable<Stmt> statements)
+            {
+                var any = false;
+                foreach (var s in statements)
+                {
+                    any |= s is not Remark;
+                    Line("    " + RenderPython(s));
+                }
+
+                if (!any)
+                {
+                    Line("    pass");
+                }
+            }
+
+            Line("# -*- coding: utf-8 -*-");
+            Line($"# Script do OpenSeesPy gerado pelo Reação (ponte OpenSees, formato {FormatVersion}).");
+            Line("# Não edite: é gerado de novo a cada análise. Tabela de correspondência: docs/opensees/correspondencia.md.");
+            Line(Header("#"));
+            Line("# Unidades: as do modelo (o Reação não converte). Eixos globais e locais iguais aos do Reação.");
+            Line("# O OpenSees é um programa externo, com licença própria da Universidade da Califórnia:");
+            Line("# https://opensees.berkeley.edu/OpenSees/copyright.php");
+            Line("import json");
+            Line("import math");
+            Line("import platform");
+            Line("import sys");
+            Line();
+            Line("import openseespy.opensees as ops");
+            Line();
+            Line("SAIDA = sys.argv[1] if len(sys.argv) > 1 else 'resultado.json'");
+            Line();
+            Line("# Número do Reação -> (identificador no OpenSees, graus de liberdade).");
+            Line($"NOS = {{{string.Join(", ", _nodes.Select(n => $"{n.Id}: ({_nodeTag[n.Id]}, {Ndf(n.Id)})"))}}}");
+            Line("# Apoios: nó do Reação -> (nó no OpenSees, graus fixos do apoio, nó do terreno das molas ou None,");
+            Line("# nós presos ao do apoio por equalDOF, elemento do apoio inclinado ou None). A reação é a força do nó nos graus");
+            Line("# fixos mais a dos nós presos e a das molas (a do nó do terreno); no apoio inclinado, o equilíbrio do nó.");
+            Line("APOIOS = {");
+            foreach (var (id, tag, fixes, ground, attached, penalty) in SupportTable())
+            {
+                Line($"    {id}: ({tag}, [{string.Join(", ", fixes.Select(x => x ? 1 : 0))}], {(ground is { } g ? g.ToString(CultureInfo.InvariantCulture) : "None")}, [{string.Join(", ", attached)}], {(penalty is { } p ? p.ToString(CultureInfo.InvariantCulture) : "None")}),");
+            }
+
+            Line("}");
+            Line("# Barras: número do Reação -> (identificador, tipo, eixos locais x, y, z do Reação, trecho rígido inicial, final).");
+            Line("BARRAS = {");
+            foreach (var (id, tag, truss, axes, start, end) in MemberTable())
+            {
+                Line(truss
+                    ? $"    {id}: ({tag}, 'trelica', None, None, None),"
+                    : $"    {id}: ({tag}, 'portico', [{string.Join(", ", axes!.Select(r => $"[{string.Join(", ", r.Select(F))}]"))}], [{string.Join(", ", start!.Select(F))}], [{string.Join(", ", end!.Select(F))}]),");
+            }
+
+            Line("}");
+            Line("# Massa das barras em cada análise modal: índice -> (massa do material entra, massa consistente).");
+            Line($"MASSA = {{{string.Join(", ", MassTable().Select(x => $"{x.Index}: ({Py(x.Material)}, {Py(x.Consistent)})"))}}}");
+            Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
+            Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
+            Line();
+            w.Append(PythonRuntime);
+            Line();
+            Line("def modelo(transformacao, massa, soltos):");
+            Line("    \"\"\"Monta o modelo. transformacao: 'Linear' ou 'PDelta'; massa: índice da análise modal ou None;");
+            Line("    soltos: pares (nó, grau) com deslocamento imposto no caso de carga, que não recebem fix.\"\"\"");
+            Body(model);
+            foreach (var (i, (body, released)) in loads.OrderBy(l => l.Key))
+            {
+                Line();
+                Line();
+                Line($"def carga_{i}():");
+                Line($"    \"\"\"Caso de carga {Comment(CaseName(_analyses[i]))}.\"\"\"");
+                Body(body);
+                Line();
+                Line();
+                Line($"RECALQUES_{i} = {{{string.Join(", ", released.Select(r => $"({r.Tag}, {r.Dof})"))}}}");
+            }
+
+            foreach (var (i, body) in masses.OrderBy(m => m.Key))
+            {
+                Line();
+                Line();
+                Line($"def massas_{i}():");
+                Line("    \"\"\"Massas concentradas nos nós desta análise modal.\"\"\"");
+                Body(body);
+            }
+
+            Line();
+            Line();
+            Line("ANALISES = [");
+            for (var i = 0; i < _analyses.Count; i++)
+            {
+                switch (_analyses[i])
+                {
+                    case StaticAnalysis s:
+                        Line($"    lambda: _estatica({i}, {Text(s.Name)}, {Py(s.SecondOrder)}, carga_{i}, RECALQUES_{i}),");
+                        break;
+                    case ModalRequest m:
+                        Line($"    lambda: _modal({i}, {Text(m.Name)}, {m.Modes}, massas_{i}),");
+                        break;
+                    case BucklingRequest b:
+                        Line($"    lambda: _flambagem({i}, {Text(b.Name)}, {b.Modes}, carga_{i}, RECALQUES_{i}),");
+                        break;
+                }
+            }
+
+            Line("]");
+            Line();
+            Line("_executa()");
+            return w.ToString();
+        }
+
+        private static string RenderPython(Stmt s) => s switch
+        {
+            Cmd c => $"ops.{c.Name}({string.Join(", ", c.Args.Select(a => a.Py))})" + (c.Note is null ? string.Empty : "  # " + c.Note),
+            FixStmt f => $"_fixa({f.Tag}, [{string.Join(", ", f.Mask.Select(x => x ? 1 : 0))}], soltos)",
+            Remark r => "# " + r.Text,
+            _ => throw new InvalidOperationException(),
+        };
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Tcl (executável do OpenSees)
+
+        private string WriteTcl(List<Stmt> model, Dictionary<int, (List<Stmt> Body, List<(int Tag, int Dof)> Released)> loads, Dictionary<int, List<Stmt>> masses)
+        {
+            var w = new StringBuilder();
+            void Line(string text = "") => w.Append(text).Append('\n');
+            void Body(IEnumerable<Stmt> statements)
+            {
+                foreach (var s in statements)
+                {
+                    Line("    " + RenderTcl(s));
+                }
+            }
+
+            Line($"# Script Tcl do OpenSees gerado pelo Reação (ponte OpenSees, formato {FormatVersion}).");
+            Line("# Não edite: é gerado de novo a cada análise. Tabela de correspondência: docs/opensees/correspondencia.md.");
+            Line(Header("#"));
+            Line("# Unidades: as do modelo (o Reação não converte). Eixos globais e locais iguais aos do Reação.");
+            Line("# O OpenSees é um programa externo, com licença própria da Universidade da Califórnia:");
+            Line("# https://opensees.berkeley.edu/OpenSees/copyright.php");
+            Line();
+            Line("set SAIDA [expr {[info exists argv] && [llength $argv] > 0 ? [lindex $argv 0] : \"resultado.json\"}]");
+            Line();
+            Line("# Número do Reação -> {identificador no OpenSees, graus de liberdade}.");
+            Line($"set NOS [dict create {string.Join(" ", _nodes.Select(n => $"{n.Id} {{{_nodeTag[n.Id]} {Ndf(n.Id)}}}"))}]");
+            Line("# Apoios: nó do Reação -> {nó no OpenSees, graus fixos, terreno das molas ou -1, nós presos, elemento do apoio inclinado ou -1}.");
+            Line("set APOIOS [dict create]");
+            foreach (var (id, tag, fixes, ground, attached, penalty) in SupportTable())
+            {
+                Line($"dict set APOIOS {id} {{{tag} {{{string.Join(" ", fixes.Select(x => x ? 1 : 0))}}} {ground ?? -1} {{{string.Join(" ", attached)}}} {penalty ?? -1}}}");
+            }
+
+            Line("# Barras: número do Reação -> {identificador, tipo, eixos locais x, y, z do Reação, trecho rígido inicial, final}.");
+            Line("set BARRAS [dict create]");
+            foreach (var (id, tag, truss, axes, start, end) in MemberTable())
+            {
+                Line(truss
+                    ? $"dict set BARRAS {id} {{{tag} trelica {{}} {{}} {{}}}}"
+                    : $"dict set BARRAS {id} {{{tag} portico {{{string.Join(" ", axes!.Select(r => $"{{{string.Join(" ", r.Select(F))}}}"))}}} {{{string.Join(" ", start!.Select(F))}}} {{{string.Join(" ", end!.Select(F))}}}}}");
+            }
+
+            Line("# Massa das barras em cada análise modal: índice -> {massa do material entra, massa consistente}.");
+            Line($"set MASSA [dict create {string.Join(" ", MassTable().Select(x => $"{x.Index} {{{(x.Material ? 1 : 0)} {(x.Consistent ? 1 : 0)}}}"))}]");
+            Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
+            Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
+            Line();
+            w.Append(TclRuntime);
+            Line();
+            Line("# Monta o modelo. transformacao: Linear ou PDelta; massa: índice da análise modal ou -1;");
+            Line("# soltos: pares {nó grau} com deslocamento imposto no caso de carga, que não recebem fix.");
+            Line("proc modelo {transformacao massa soltos} {");
+            Body(model);
+            Line("}");
+            foreach (var (i, (body, released)) in loads.OrderBy(l => l.Key))
+            {
+                Line();
+                Line($"# Caso de carga {TclComment(CaseName(_analyses[i]))}.");
+                Line($"proc carga_{i} {{}} {{");
+                Body(body);
+                Line("}");
+                Line($"set RECALQUES_{i} [list {string.Join(" ", released.Select(r => $"{{{r.Tag} {r.Dof}}}"))}]");
+            }
+
+            foreach (var (i, body) in masses.OrderBy(m => m.Key))
+            {
+                Line();
+                Line("# Massas concentradas nos nós desta análise modal.");
+                Line($"proc massas_{i} {{}} {{");
+                Body(body);
+                Line("}");
+            }
+
+            Line();
+            Line("set ANALISES [list]");
+            for (var i = 0; i < _analyses.Count; i++)
+            {
+                switch (_analyses[i])
+                {
+                    case StaticAnalysis s:
+                        Line($"lappend ANALISES [list estatica {i} {TclText(s.Name)} {(s.SecondOrder ? 1 : 0)} carga_{i} $RECALQUES_{i}]");
+                        break;
+                    case ModalRequest m:
+                        Line($"lappend ANALISES [list modal {i} {TclText(m.Name)} {m.Modes} massas_{i}]");
+                        break;
+                    case BucklingRequest b:
+                        Line($"lappend ANALISES [list flambagem {i} {TclText(b.Name)} {b.Modes} carga_{i} $RECALQUES_{i}]");
+                        break;
+                }
+            }
+
+            Line();
+            Line("executa");
+            return w.ToString();
+        }
+
+        private static string RenderTcl(Stmt s) => s switch
+        {
+            Cmd c => $"{c.Name} {string.Join(" ", c.Args.Select(a => a.Tcl))}".TrimEnd() + (c.Note is null ? string.Empty : " ;# " + TclComment(c.Note)),
+            FixStmt f => $"fixa {f.Tag} {{{string.Join(" ", f.Mask.Select(x => x ? 1 : 0))}}} $soltos",
+            Remark r => "# " + TclComment(r.Text),
+            _ => throw new InvalidOperationException(),
+        };
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Tabelas comuns às duas linguagens.
+
+        private static string CaseName(EngineAnalysis analysis) => analysis switch
+        {
+            StaticAnalysis s => s.LoadCase.Name,
+            BucklingRequest b => b.LoadCase.Name,
+            _ => analysis.Name,
+        };
+
+        /// <summary>
+        /// Apoios: nó, graus fixos, terreno das molas e nós presos ao nó do apoio por <c>equalDOF</c> (nó duplicado de
+        /// rótula, nó de três graus do sólido), cuja força também chega ao apoio; no apoio inclinado, o elemento de
+        /// penalidade, tirado antes de a reação ser calculada pelo equilíbrio do nó (a força da mola de penalidade, k·δ
+        /// com δ minúsculo, perde algarismos).
+        /// </summary>
+        private IEnumerable<(int Id, int Tag, bool[] Fixes, int? Ground, int[] Attached, int? Penalty)> SupportTable()
+        {
+            foreach (var s in _model.Supports.OrderBy(s => s.Node.Id))
+            {
+                var id = s.Node.Id;
+                var attached = _detachedNodes.Where(d => d.Node == id).Select(d => d.Tag)
+                    .Concat(_solidTwin.TryGetValue(id, out var twin) ? new[] { twin } : Array.Empty<int>()).ToArray();
+                if (_inclined.ContainsKey(id))
+                {
+                    yield return (id, _nodeTag[id], Enumerable.Repeat(true, 6).ToArray(), null, attached, _groundElement[id]);
+                    continue;
+                }
+
+                yield return (id, _nodeTag[id], s.Fixes.ToArray(), _ground.TryGetValue(id, out var g) ? g : null, attached, null);
+            }
+        }
+
+        private IEnumerable<(int Id, int Tag, bool Truss, double[][]? Axes, double[]? Start, double[]? End)> MemberTable()
+        {
+            foreach (var p in _plans)
+            {
+                if (p.Kind == ElementKind.Truss)
+                {
+                    yield return (p.Member.Id, p.Tag, true, null, null, null);
+                    continue;
+                }
+
+                var r = p.Member.LocalAxes();
+                var axes = Enumerable.Range(0, 3).Select(i => new[] { Clean(r[i, 0]), Clean(r[i, 1]), Clean(r[i, 2]) }).ToArray();
+                var a = p.Member.OffsetAtStart;
+                var b = p.Member.OffsetAtEnd;
+                yield return (p.Member.Id, p.Tag, false, axes, new[] { a.X, a.Y, a.Z }, new[] { b.X, b.Y, b.Z });
+            }
+        }
+
+        private IEnumerable<(int Index, bool Material, bool Consistent)> MassTable() =>
+            _analyses.Select((a, i) => (Analysis: a, Index: i))
+                .Where(x => x.Analysis is ModalRequest)
+                .Select(x =>
+                {
+                    var o = ((ModalRequest)x.Analysis).Options ?? new ModalOptions();
+                    return (x.Index, o.MaterialMass, o.Mass == MassFormulation.Consistent);
+                });
+    }
+}

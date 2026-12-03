@@ -37,6 +37,8 @@ jobs:
       - name: Testes da ponte com o OpenSees
         env:
           REACAO_OPENSEES_PYTHON: ${{ steps.opensees.outputs.python }}
+          # Caminho Tcl: executável simulado (Tcl do tkinter + comandos do OpenSeesPy), tests/.../Tcl/opensees_tcl.py.
+          REACAO_OPENSEES_TCL_PYTHON: ${{ steps.opensees.outputs.python }}
           REACAO_OPENSEES_OBRIGATORIO: '1'
         run: >
           dotnet test tests/Reacao.OpenSees.Tests --no-build -c Release

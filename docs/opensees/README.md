@@ -28,9 +28,9 @@ O OpenSees tem direitos da Universidade da Califórnia e licença própria, inco
 
 | Peça | Tipo | O que faz |
 | --- | --- | --- |
-| Localizador | `OpenSeesLocator` | Acha o Python (`REACAO_OPENSEES_PYTHON`, `python3`, `python`, `py -3`) e o OpenSeesPy, informa as versões e consulta no PyPI se há versão nova. Confere a versão de um executável do OpenSees (Tcl) indicado. |
+| Localizador | `OpenSeesLocator` | Acha o Python (`REACAO_OPENSEES_PYTHON`, `python3`, `python`, `py -3`) e o OpenSeesPy, informa as versões e consulta no PyPI se há versão nova. Localiza um executável do OpenSees (Tcl) indicado e confere a versão; com ele, os modelos rodam pelo Tcl. |
 | Termos e instalação | `OpenSeesLicense`, `OpenSeesInstaller` | Mostra os termos; instala ou atualiza só com o aceite (`TermsAcceptance`). |
-| Exportador | `OpenSeesExporter` | Modelo → script Python determinístico. O que não tem equivalente bloqueia o modo OpenSees, com a lista do que faltou. |
+| Exportador | `OpenSeesExporter` | Modelo → script determinístico, em Python (OpenSeesPy) ou em Tcl (executável), com os mesmos comandos. O que não tem equivalente bloqueia o modo OpenSees, com a lista do que faltou. |
 | Executor | `OpenSeesRunner` | Processo separado, tempo limite (padrão 10 min), cancelamento, captura da saída e dos erros. |
 | Leitor | `OpenSeesResultReader` | JSON → resultados nas grandezas, eixos e sinais do Reação. |
 | Comparador | `EngineComparer` | Diferença absoluta e relativa por grandeza, tolerância configurável, maiores desvios. |
@@ -52,20 +52,30 @@ var secao = CrossCheck.From(comparacao);                           // dados para
 - **Modelos de barras**, planos e espaciais: pórtico, treliça, rótulas de flexão, ligações semirrígidas de flexão,
   trechos rígidos, giro de seção, fatores de rigidez, deformação por cortante, apoios, molas, recalques, diafragma
   rígido, igualdade de graus de liberdade e corpo rígido.
-- **Cargas:** nodais, peso próprio, uniforme (com carga projetada), uniforme em trecho e concentrada.
-- **Análises:** estática linear, 2ª ordem (P-Delta) e modal (massa das barras concentrada ou consistente e massas
-  nos nós).
-- **Ficam bloqueados** (com a lista no diagnóstico): cascas, sólidos, flambagem linear e o que mais está em
-  [correspondencia.md](correspondencia.md).
+- Também: rótula com carga concentrada ou em trecho (nó duplicado), apoio inclinado (molas de penalidade nos eixos
+  do apoio) e treliça só de tração ou só de compressão (material bilinear).
+- **Cascas** quadriláteras isotrópicas (ASDShellQ4; diferença de formulação pequena, explicada no catálogo) e
+  **sólidos** tetraédricos de 4 nós (iguais em todos os algarismos).
+- **Cargas:** nodais, peso próprio, uniforme (com carga projetada), uniforme em trecho e concentrada; pressão e carga
+  por área nas cascas; carga de face nos sólidos.
+- **Análises:** estática linear, 2ª ordem (P-Delta), modal (massa das barras concentrada ou consistente e massas
+  nos nós) e flambagem linear (matrizes K e K + Kg extraídas do OpenSees, autovalores no Reação).
+- **Dois caminhos:** OpenSeesPy (Python) e executável do OpenSees (Tcl).
+- **Ficam bloqueados** (com a lista no diagnóstico): triângulo e placa fina, tetraedro de 10 nós, hexaedro, cargas
+  trapezoidais e o que mais está em [correspondencia.md](correspondencia.md).
 
 ## Testes e versão conferida
 
 - Testes que precisam do OpenSeesPy: categoria `OpenSees`. Sem o OpenSeesPy na máquina, são **pulados**; os demais
   rodam sempre. Com `REACAO_OPENSEES_OBRIGATORIO=1`, a falta do OpenSeesPy vira falha.
+- Testes do caminho Tcl (`TclBridgeTests`): pulados sem executável. `REACAO_OPENSEES_TCL` indica o executável do
+  OpenSees; na falta dele, `REACAO_OPENSEES_TCL_PYTHON` (um Python com tkinter e OpenSeesPy) liga o executável
+  simulado de `tests/Reacao.OpenSees.Tests/Tcl/opensees_tcl.py`: interpretador Tcl de verdade com os comandos do
+  OpenSees ligados ao OpenSeesPy. O executável oficial (OpenSees.exe) ainda não foi rodado na validação.
 - `dotnet test --filter "Category=OpenSees"` roda só eles; `--filter "Category!=OpenSees"` roda os outros.
 - O job semanal `.github/workflows/opensees-semanal.yml` instala o OpenSeesPy mais recente do PyPI e roda a categoria
   `OpenSees`, que inclui os dez pórticos SMF de Elkady e Lignos e os exemplos de Gu e Huang. Se falhar, abre um issue.
-- **Última versão conferida:** OpenSeesPy 3.8.0.0 (OpenSees 3.8.0), Python 3.13, em 02/12/2026.
+- **Última versão conferida:** OpenSeesPy 3.8.0.0 (OpenSees 3.8.0), Python 3.13, em 03/12/2026.
 
 ## O que a validação da ponte achou
 
@@ -73,7 +83,15 @@ No OpenSeesPy 3.8 (por isso bloqueados na exportação):
 
 - carga trapezoidal ou triangular na barra elástica espacial: os valores finais são aceitos e ignorados;
 - carga concentrada ou parcial em barra elástica com liberação (`-releasey`, `-releasez`): os momentos de
-  engastamento não são liberados e os esforços de extremidade saem errados (a carga uniforme sai certa);
+  engastamento não são liberados e os esforços de extremidade saem errados (a carga uniforme sai certa). Contornado:
+  a ponta rotulada vai para um nó duplicado ligado por `equalDOF`;
+- `printA` antes de `analyze` derruba o processo, e depois do passo devolve a rigidez tangente do estado atual: a
+  flambagem monta dois modelos (Linear e PDelta);
+- com o tratamento `Transformation`, a reação de um nó dependente (`equalDOF`) não vai para o nó de referência: a
+  ponte soma as duas;
+- `TenNodeTetrahedron`: 1,5% de diferença com cargas nodais e falha ao receber massa (`Node::setMass`); bloqueado;
+- o comando `mass` lê tantos valores quanto o `ndf` do construtor de modelo atual: a massa dos nós de 3 graus vai com
+  o construtor trocado para `-ndf 3`;
 - carga concentrada na barra de Timoshenko (`ElasticTimoshenkoBeam`): ignorada, com aviso só na saída de erro;
 - restrições encadeadas (nó dependente de um nó que também depende de outro) com o tratamento `Transformation`:
   inexatas; e o tratamento por multiplicadores de Lagrange não serve à análise modal;

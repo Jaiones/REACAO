@@ -29,6 +29,7 @@ public sealed record OpenSeesRunOutput(string? ResultJson, ProcessOutput? Proces
 public static class OpenSeesRunner
 {
     public const string ScriptFileName = "modelo_opensees.py";
+    public const string TclScriptFileName = "modelo_opensees.tcl";
     public const string ResultFileName = "resultado_opensees.json";
 
     public static async Task<OpenSeesRunOutput> RunAsync(
@@ -40,11 +41,6 @@ public static class OpenSeesRunner
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(script);
         options ??= new RunOptions();
-        if (installation.IsExecutable)
-        {
-            return new OpenSeesRunOutput(null, null, new[] { BridgeDiagnostics.Create(BridgeDiagnostics.ExecutableCannotRun) });
-        }
-
         if (!installation.IsUsable)
         {
             return new OpenSeesRunOutput(null, null, new[] { installation.MissingDiagnostic() });
@@ -55,7 +51,7 @@ public static class OpenSeesRunner
         Directory.CreateDirectory(directory);
         try
         {
-            var scriptPath = Path.Combine(directory, ScriptFileName);
+            var scriptPath = Path.Combine(directory, installation.IsExecutable ? TclScriptFileName : ScriptFileName);
             var resultPath = Path.Combine(directory, ResultFileName);
             File.Delete(resultPath);
             await File.WriteAllTextAsync(scriptPath, script, new System.Text.UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
@@ -65,6 +61,11 @@ public static class OpenSeesRunner
                 directory,
                 options.Timeout,
                 cancellationToken).ConfigureAwait(false);
+            if (!output.Started && installation.IsExecutable)
+            {
+                return new OpenSeesRunOutput(null, output, new[] { BridgeDiagnostics.Create(BridgeDiagnostics.ExecutableNotFound, ("caminho", installation.PythonCommand)) });
+            }
+
             return await InterpretAsync(output, resultPath, options.Timeout).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -120,10 +121,23 @@ public static class OpenSeesRunner
         // e segue em frente. O aviso vai para os diagnósticos, para nada passar em silêncio.
         var messages = string.Join(
             "\n",
-            output.StandardError.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("Process 0 Terminating", StringComparison.Ordinal)).Distinct());
+            output.StandardError.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !IsBanner(l)).Distinct());
         var diagnostics = messages.Length == 0
             ? Array.Empty<Diagnostic>()
             : new[] { BridgeDiagnostics.Create(BridgeDiagnostics.ProcessMessages, ("saida", messages.Length <= 1500 ? messages : messages[..1500] + "…")) };
         return new OpenSeesRunOutput(json, output, diagnostics);
     }
+
+    /// <summary>
+    /// Linhas fixas que o OpenSees escreve na saída de erro em toda execução (a abertura do executável e o fim do
+    /// processo): não são avisos sobre o modelo.
+    /// </summary>
+    internal static bool IsBanner(string line) =>
+        line.StartsWith("Process 0 Terminating", StringComparison.Ordinal)
+        || line.Contains("Open System For Earthquake Engineering Simulation", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Pacific Earthquake Engineering Research Center", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Regents of the University of California", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("All Rights Reserved", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Copyright and Disclaimer", StringComparison.OrdinalIgnoreCase)
+        || line.StartsWith("Version ", StringComparison.Ordinal);
 }

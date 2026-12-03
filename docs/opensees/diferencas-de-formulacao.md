@@ -51,24 +51,25 @@ Referências:
 - McGUIRE, W.; GALLAGHER, R. H.; ZIEMIAN, R. D. Matrix Structural Analysis, 2ª ed. Wiley, 2000, cap. 9, Geometric Nonlinear and Elastic Critical Load Analysis, p. 242–268.
 - CRISFIELD, M. A. A consistent co-rotational formulation for non-linear, three-dimensional, beam-elements. Computer Methods in Applied Mechanics and Engineering, v. 81, n. 2, 1990, p. 131–150.
 
-## Flambagem linear: o OpenSees não tem a análise de autovalores
+## Flambagem linear: rigidez geométrica consistente × só P-Δ da corda
 
-Identificador: `flambagem` (passo da trilha: `opensees.diferenca.flambagem`). *Linear buckling: OpenSees has no eigenvalue buckling analysis.*
+Identificador: `flambagem` (passo da trilha: `opensees.diferenca.flambagem`). *Linear buckling: consistent geometric stiffness × chord P-Δ only.*
 
 | | |
 | --- | --- |
-| **Reação** | Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica dos esforços do caso de carga em análise linear. |
-| **OpenSees** | Não tem a análise. A carga crítica só sai de uma análise não linear incremental, que inclui as deformações anteriores à flambagem. |
-| **Desvio esperado** | Sem comparação direta. |
+| **Reação** | Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ) feita com os esforços do caso de carga em análise linear. |
+| **OpenSees** | Não tem a análise de autovalores de flambagem. A ponte monta duas vezes o modelo, com a transformação Linear e com a PDelta, faz um passo linear com o caso de carga, extrai as matrizes (printA) e o Reação resolve o problema de autovalores com elas: Kg = K(PDelta) − K(Linear). Essa Kg só tem o P-Δ da corda de cada barra. |
+| **Desvio esperado** | Treliça: 10⁻¹³. Pilar em balanço (teste da ponte): 1 elemento, +21,6% × +0,75% da carga de Euler; 8 elementos, +0,32% × 10⁻⁵. |
 | **Aparece em** | fatores de flambagem |
 
-A flambagem linear é uma análise própria do Reação; por isso o modo OpenSees fica bloqueado quando ela é pedida. A conferência independente possível é a 2ª ordem: perto da carga crítica os deslocamentos crescem sem limite nos dois motores.
+Treliça (sem flexão): as duas Kg são a mesma e os fatores coincidem. Com barras fletidas, a Kg só da corda despreza o P-δ dentro da barra e superestima a carga crítica quando cada pilar tem um só elemento (balanço com 1 elemento: +21,6% no OpenSees, +0,75% no Reação). A diferença some com o refino: com 8 elementos, +0,32% e 10⁻⁵. É a diferença esperada, não erro; para comparar, divida os pilares em 4 ou mais. A extração das matrizes é densa e vale até 3000 equações.
 
-*Linear buckling is specific to Reação; OpenSees mode is blocked when it is requested. Second-order analysis is the available cross-check.*
+*Trusses: identical geometric stiffness and factors. With bending members the chord-only Kg ignores P-δ and overestimates the critical load with one element per column (cantilever, 1 element: +21.6% OpenSees, +0.75% Reação); refining removes it (8 elements: +0.32% and 1e-5).*
 
 Referências:
 
 - COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, seção 14.5 (flambagem, eqs. 14.5-2 a 14.5-5).
+- McGUIRE, W.; GALLAGHER, R. H.; ZIEMIAN, R. D. Matrix Structural Analysis, 2ª ed. Wiley, 2000, cap. 9, Geometric Nonlinear and Elastic Critical Load Analysis, p. 242–268.
 - TIMOSHENKO, S. P.; GERE, J. M. Theory of Elastic Stability, 2ª ed. McGraw-Hill, 1961, cap. 1, Beam-columns (vigas-coluna), a partir da p. 1.
 
 ## Massa das barras: consistente × concentrada
@@ -90,26 +91,25 @@ Referências:
 
 - COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, seção 13.3 (massa consistente e concentrada, eqs. 13.3-1 a 13.3-3).
 
-## Cascas: quadrilátero MITC4 × triângulo e placa fina DKT
+## Cascas: membrana com modos incompatíveis e flexão MITC4 × ASDShellQ4
 
-Identificador: `casca` (passo da trilha: `opensees.diferenca.casca`). *Shells: MITC4 quadrilateral × DKT triangle and thin plate.*
+Identificador: `casca` (passo da trilha: `opensees.diferenca.casca`). *Shells: incompatible-mode membrane and MITC4 bending × ASDShellQ4.*
 
 | | |
 | --- | --- |
-| **Reação** | Quadrilátero de Mindlin com interpolação mista do cortante (o mesmo princípio do MITC4), triângulo e opção de placa fina (Kirchhoff discreto). |
-| **OpenSees** | ShellMITC4 (quadrilátero espesso), ShellDKGQ e ShellDKGT (placa fina de Kirchhoff discreto, quadrilátero e triângulo). |
-| **Desvio esperado** | Quadrilátero × ShellMITC4: 10⁻¹³ na placa apoiada do estudo. MITC4 × DKT: depende da relação vão/espessura e da malha. |
-| **Aparece em** | deslocamentos, rotações |
+| **Reação** | Quadrilátero plano: membrana com modos incompatíveis (QM6), flexão de Mindlin com interpolação mista do cortante (MITC4) e rigidez de rotação em torno da normal (drilling, Hughes–Brezzi). Massa concentrada ρ·t·A/4 nas translações. |
+| **OpenSees** | A ponte exporta o ASDShellQ4 (padrão, linear) com a seção ElasticMembranePlateSection: membrana com deformação assumida (EAS) e drilling próprio, flexão de Mindlin com cortante assumido. Das cascas do OpenSees 3.8 é a mais próxima do Reação; o ShellMITC4 tem membrana bilinear sem enriquecimento e fica mais longe nas chapas dobradas; o ShellDKGQ é de placa fina. |
+| **Desvio esperado** | Testes da ponte (malha distorcida): deslocamentos e períodos até 3·10⁻⁴; reações nodais no engaste da chapa dobrada até 2% (resultante igual). |
+| **Aparece em** | deslocamentos, rotações, reações, períodos, formas dos modos |
 
-O MITC4 inclui a deformação por cortante transversal e evita o travamento por interpolação mista; os elementos DKT impõem a hipótese de Kirchhoff em pontos discretos e desprezam o cortante. Em placa fina os dois convergem para o mesmo resultado; em placa espessa o DKT fica mais rígido. No estudo comparativo o quadrilátero do Reação coincidiu com o ShellMITC4 em 10⁻¹³. Esta versão da ponte ainda não exporta cascas.
+Os dois elementos convergem para a mesma solução com o refino, mas não são iguais elemento a elemento. Em malha distorcida, deslocamentos, rotações e períodos diferem na quarta casa (placa plana e chapa dobrada dos testes da ponte: até 3·10⁻⁴). Em chapa dobrada engastada, a divisão da reação entre os nós do engaste difere até 2%, com a mesma resultante: o elemento junto ao apoio distribui a força de modo diferente. A diferença é de formulação, não erro. Triângulo e placa fina (DKT) do Reação não são exportados.
 
-*MITC4 includes transverse shear and avoids locking by mixed interpolation; DKT elements impose Kirchhoff's hypothesis at discrete points. They converge for thin plates. Shells are not exported in this version of the bridge.*
+*Both elements converge with refinement but differ element by element. On distorted meshes displacements, rotations and periods differ in the fourth digit (up to 3e-4 in the bridge tests). On a clamped folded plate the split of the reaction among the clamped nodes differs up to 2%, with the same resultant.*
 
 Referências:
 
 - BATHE, K.-J.; DVORKIN, E. N. A four-node plate bending element based on Mindlin/Reissner plate theory and a mixed interpolation. International Journal for Numerical Methods in Engineering, v. 21, n. 2, 1985, p. 367–383.
 - DVORKIN, E. N.; BATHE, K.-J. A continuum mechanics based four-node shell element for general non-linear analysis. Engineering Computations, v. 1, n. 1, 1984, p. 77–88.
-- BATOZ, J.-L.; BATHE, K.-J.; HO, L.-W. A study of three-node triangular plate bending elements. International Journal for Numerical Methods in Engineering, v. 15, n. 12, 1980, p. 1771–1812.
 
 ## Seções de fibras: integração ao longo da barra, discretização da seção e lei do material
 

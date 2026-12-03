@@ -79,7 +79,6 @@ public static class FormulationCatalog
     private static readonly BookReference Crisfield = new("crisfield-1990", "CRISFIELD, M. A.", "A consistent co-rotational formulation for non-linear, three-dimensional, beam-elements", null, "Computer Methods in Applied Mechanics and Engineering, v. 81, n. 2", 1990, null, "131–150", true);
     private static readonly BookReference BatheDvorkin = new("bathe-dvorkin-1985", "BATHE, K.-J.; DVORKIN, E. N.", "A four-node plate bending element based on Mindlin/Reissner plate theory and a mixed interpolation", null, "International Journal for Numerical Methods in Engineering, v. 21, n. 2", 1985, null, "367–383", true);
     private static readonly BookReference DvorkinBathe = new("dvorkin-bathe-1984", "DVORKIN, E. N.; BATHE, K.-J.", "A continuum mechanics based four-node shell element for general non-linear analysis", null, "Engineering Computations, v. 1, n. 1", 1984, null, "77–88", true);
-    private static readonly BookReference Batoz = new("batoz-bathe-ho-1980", "BATOZ, J.-L.; BATHE, K.-J.; HO, L.-W.", "A study of three-node triangular plate bending elements", null, "International Journal for Numerical Methods in Engineering, v. 15, n. 12", 1980, null, "1771–1812", true);
     private static readonly BookReference Spacone = new("spacone-1996", "SPACONE, E.; FILIPPOU, F. C.; TAUCER, F. F.", "Fibre beam–column model for non-linear analysis of R/C frames: Part I. Formulation", null, "Earthquake Engineering and Structural Dynamics, v. 25, n. 7", 1996, null, "711–725", true);
     private static readonly BookReference Neuenhofer = new("neuenhofer-filippou-1997", "NEUENHOFER, A.; FILIPPOU, F. C.", "Evaluation of nonlinear frame finite-element models", null, "Journal of Structural Engineering (ASCE), v. 123, n. 7", 1997, null, "958–966", true);
     private static readonly BookReference ScottFenves = new("scott-fenves-2006", "SCOTT, M. H.; FENVES, G. L.", "Plastic hinge integration methods for force-based beam–column elements", null, "Journal of Structural Engineering (ASCE), v. 132, n. 2", 2006, null, "244–252", true);
@@ -110,18 +109,18 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.ReactionMoment, ComparedQuantity.EndMoment, ComparedQuantity.EndForce },
         new[] { Cook142, TimoshenkoGere, McGuire, Crisfield });
 
-    /// <summary>Flambagem linear: só o Reação tem.</summary>
+    /// <summary>Flambagem linear: rigidez geométrica consistente × rigidez geométrica da corda.</summary>
     public static FormulationDifference Buckling { get; } = new(
         "flambagem",
-        "Flambagem linear: o OpenSees não tem a análise de autovalores",
-        "Linear buckling: OpenSees has no eigenvalue buckling analysis",
-        "Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica dos esforços do caso de carga em análise linear.",
-        "Não tem a análise. A carga crítica só sai de uma análise não linear incremental, que inclui as deformações anteriores à flambagem.",
-        "A flambagem linear é uma análise própria do Reação; por isso o modo OpenSees fica bloqueado quando ela é pedida. A conferência independente possível é a 2ª ordem: perto da carga crítica os deslocamentos crescem sem limite nos dois motores.",
-        "Linear buckling is specific to Reação; OpenSees mode is blocked when it is requested. Second-order analysis is the available cross-check.",
-        "Sem comparação direta.",
+        "Flambagem linear: rigidez geométrica consistente × só P-Δ da corda",
+        "Linear buckling: consistent geometric stiffness × chord P-Δ only",
+        "Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ) feita com os esforços do caso de carga em análise linear.",
+        "Não tem a análise de autovalores de flambagem. A ponte monta duas vezes o modelo, com a transformação Linear e com a PDelta, faz um passo linear com o caso de carga, extrai as matrizes (printA) e o Reação resolve o problema de autovalores com elas: Kg = K(PDelta) − K(Linear). Essa Kg só tem o P-Δ da corda de cada barra.",
+        "Treliça (sem flexão): as duas Kg são a mesma e os fatores coincidem. Com barras fletidas, a Kg só da corda despreza o P-δ dentro da barra e superestima a carga crítica quando cada pilar tem um só elemento (balanço com 1 elemento: +21,6% no OpenSees, +0,75% no Reação). A diferença some com o refino: com 8 elementos, +0,32% e 10⁻⁵. É a diferença esperada, não erro; para comparar, divida os pilares em 4 ou mais. A extração das matrizes é densa e vale até 3000 equações.",
+        "Trusses: identical geometric stiffness and factors. With bending members the chord-only Kg ignores P-δ and overestimates the critical load with one element per column (cantilever, 1 element: +21.6% OpenSees, +0.75% Reação); refining removes it (8 elements: +0.32% and 1e-5).",
+        "Treliça: 10⁻¹³. Pilar em balanço (teste da ponte): 1 elemento, +21,6% × +0,75% da carga de Euler; 8 elementos, +0,32% × 10⁻⁵.",
         new[] { ComparedQuantity.BucklingFactor },
-        new[] { Cook145, TimoshenkoGere });
+        new[] { Cook145, McGuire, TimoshenkoGere });
 
     /// <summary>Massa das barras: consistente × concentrada.</summary>
     public static FormulationDifference Mass { get; } = new(
@@ -136,18 +135,18 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Period, ComparedQuantity.ModeShape },
         new[] { Cook133 });
 
-    /// <summary>Cascas: MITC4 × DKT.</summary>
+    /// <summary>Cascas: quadrilátero do Reação × ASDShellQ4.</summary>
     public static FormulationDifference Shell { get; } = new(
         "casca",
-        "Cascas: quadrilátero MITC4 × triângulo e placa fina DKT",
-        "Shells: MITC4 quadrilateral × DKT triangle and thin plate",
-        "Quadrilátero de Mindlin com interpolação mista do cortante (o mesmo princípio do MITC4), triângulo e opção de placa fina (Kirchhoff discreto).",
-        "ShellMITC4 (quadrilátero espesso), ShellDKGQ e ShellDKGT (placa fina de Kirchhoff discreto, quadrilátero e triângulo).",
-        "O MITC4 inclui a deformação por cortante transversal e evita o travamento por interpolação mista; os elementos DKT impõem a hipótese de Kirchhoff em pontos discretos e desprezam o cortante. Em placa fina os dois convergem para o mesmo resultado; em placa espessa o DKT fica mais rígido. No estudo comparativo o quadrilátero do Reação coincidiu com o ShellMITC4 em 10⁻¹³. Esta versão da ponte ainda não exporta cascas.",
-        "MITC4 includes transverse shear and avoids locking by mixed interpolation; DKT elements impose Kirchhoff's hypothesis at discrete points. They converge for thin plates. Shells are not exported in this version of the bridge.",
-        "Quadrilátero × ShellMITC4: 10⁻¹³ na placa apoiada do estudo. MITC4 × DKT: depende da relação vão/espessura e da malha.",
-        new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation },
-        new[] { BatheDvorkin, DvorkinBathe, Batoz });
+        "Cascas: membrana com modos incompatíveis e flexão MITC4 × ASDShellQ4",
+        "Shells: incompatible-mode membrane and MITC4 bending × ASDShellQ4",
+        "Quadrilátero plano: membrana com modos incompatíveis (QM6), flexão de Mindlin com interpolação mista do cortante (MITC4) e rigidez de rotação em torno da normal (drilling, Hughes–Brezzi). Massa concentrada ρ·t·A/4 nas translações.",
+        "A ponte exporta o ASDShellQ4 (padrão, linear) com a seção ElasticMembranePlateSection: membrana com deformação assumida (EAS) e drilling próprio, flexão de Mindlin com cortante assumido. Das cascas do OpenSees 3.8 é a mais próxima do Reação; o ShellMITC4 tem membrana bilinear sem enriquecimento e fica mais longe nas chapas dobradas; o ShellDKGQ é de placa fina.",
+        "Os dois elementos convergem para a mesma solução com o refino, mas não são iguais elemento a elemento. Em malha distorcida, deslocamentos, rotações e períodos diferem na quarta casa (placa plana e chapa dobrada dos testes da ponte: até 3·10⁻⁴). Em chapa dobrada engastada, a divisão da reação entre os nós do engaste difere até 2%, com a mesma resultante: o elemento junto ao apoio distribui a força de modo diferente. A diferença é de formulação, não erro. Triângulo e placa fina (DKT) do Reação não são exportados.",
+        "Both elements converge with refinement but differ element by element. On distorted meshes displacements, rotations and periods differ in the fourth digit (up to 3e-4 in the bridge tests). On a clamped folded plate the split of the reaction among the clamped nodes differs up to 2%, with the same resultant.",
+        "Testes da ponte (malha distorcida): deslocamentos e períodos até 3·10⁻⁴; reações nodais no engaste da chapa dobrada até 2% (resultante igual).",
+        new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.ReactionForce, ComparedQuantity.ReactionMoment, ComparedQuantity.Period, ComparedQuantity.ModeShape },
+        new[] { BatheDvorkin, DvorkinBathe });
 
     /// <summary>Seções de fibras: integração e lei do material.</summary>
     public static FormulationDifference Fibers { get; } = new(

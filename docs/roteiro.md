@@ -78,12 +78,12 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Catálogo das diferenças de formulação conhecidas, com explicação e referência (`docs/opensees/diferencas-de-formulacao.md`)
 - [x] Versão dos dois motores registrada em todo resultado e comparação; dados da seção "Verificação cruzada" para a trilha de cálculo (ADR 0019)
 - [x] Job semanal do CI com o OpenSeesPy mais recente (pórticos SMF e Gu e Huang pela ponte), com issue automático se falhar
-- [ ] Conferir no exemplar as referências do catálogo marcadas "citada de memória" e pôr as páginas
-- [ ] Cascas (ShellMITC4) e sólidos na exportação
-- [ ] Flambagem: comparar os fatores do Reação com o OpenSees (ele não tem a análise de autovalores; avaliar K e Kg extraídos do OpenSees)
-- [ ] Rótula com carga concentrada ou parcial, apoio inclinado e barra só de tração ou só de compressão
-- [ ] Rodar modelos pelo executável do OpenSees (Tcl), além do OpenSeesPy
-- [ ] Seletor de motor e tela de comparação na interface (issue para a frente de interface)
+- [x] Conferir no exemplar as referências do catálogo marcadas "citada de memória" e pôr as páginas (Cook, Malkus e Plesha, cap. 9, p. 272–292; McGuire, Gallagher e Ziemian, cap. 9, p. 242–268; issue #49, PR #58)
+- [x] Cascas e sólidos na exportação: quadrilátero como ASDShellQ4 (mais próximo do Reação que o ShellMITC4; diferença de formulação de 10⁻⁴ explicada no catálogo) e tetraedro de 4 nós (igual em todos os algarismos); triângulo, placa fina, tetraedro de 10 nós e hexaedro continuam bloqueados (ADR 0081)
+- [x] Flambagem: K e K + Kg extraídos do OpenSees (`printA`, transformações Linear e PDelta) e autovalores resolvidos no Reação; treliça igual em 10⁻¹³, pilar mostra o P-δ que falta ao OpenSees (+21,6% com 1 elemento, +0,32% com 8) (ADR 0081)
+- [x] Rótula com carga concentrada ou parcial (nó duplicado), apoio inclinado (molas de penalidade nos eixos do apoio, reação recalculada pelo equilíbrio) e treliça só de tração ou só de compressão (material bilinear) (ADR 0081)
+- [x] Rodar modelos pelo executável do OpenSees (Tcl), além do OpenSeesPy: script Tcl do mesmo modelo de comandos; testado com executável simulado (Tcl de verdade + OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰; o OpenSees.exe oficial ainda não foi rodado
+- [x] Seletor de motor e tela de comparação na interface (issue #46, feito pela frente de interface no PR #56)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 

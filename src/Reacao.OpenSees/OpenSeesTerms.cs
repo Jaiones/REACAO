@@ -118,7 +118,7 @@ public static class OpenSeesInstaller
 
         if (python.IsExecutable)
         {
-            return new InstallResult(false, null, null, new[] { BridgeDiagnostics.Create(BridgeDiagnostics.ExecutableCannotRun) });
+            return new InstallResult(false, null, null, new[] { BridgeDiagnostics.Create(BridgeDiagnostics.InstallOnlyPython) });
         }
 
         var output = await ProcessRunner.RunAsync(

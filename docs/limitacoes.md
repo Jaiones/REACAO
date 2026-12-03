@@ -4,7 +4,7 @@ Registro vivo do que o motor ainda não faz, do que tem limite conhecido e do qu
 módulo que resolver, achar ou adiar um item atualiza este arquivo (regra 7 do `CLAUDE.md`). As decisões ficam nas
 ADRs; os resultados de validação, em [benchmarks.md](benchmarks.md).
 
-**Última revisão:** 2 dez. 2026 (validação com o OpenSees: pórticos SMF e exemplos de Gu e Huang; correções das duas auditorias técnicas de 02/12/2026; escopo do motor congelado, ADR 0016; decisões 66 a 87 da ADR 0012).
+**Última revisão:** 3 dez. 2026 (ponte OpenSees: cascas, sólidos, flambagem, apoio inclinado e executável Tcl, ADR 0081; validação com o OpenSees: pórticos SMF e exemplos de Gu e Huang; correções das duas auditorias técnicas de 02/12/2026; escopo do motor congelado, ADR 0016; decisões 66 a 87 da ADR 0012).
 
 ## Como ler
 
@@ -185,23 +185,27 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
 
 ## Ponte OpenSees (v0.2)
 
-Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017 e 0080). O que está na coluna "bloqueia" faz o modo OpenSees recusar o modelo com a lista do que faltou; nada é aproximado em silêncio. Tabela completa em [opensees/correspondencia.md](opensees/correspondencia.md).
+Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que está na coluna "bloqueia" faz o modo OpenSees recusar o modelo com a lista do que faltou; nada é aproximado em silêncio. Tabela completa em [opensees/correspondencia.md](opensees/correspondencia.md).
 
 | Item | Situação |
 | --- | --- |
-| Cascas e sólidos | Bloqueia. Não exportados nesta versão; o estudo comparativo mostrou que o quadrilátero do Reação coincide com o ShellMITC4. |
-| Flambagem linear | Bloqueia. O OpenSees não tem a análise de autovalores K + λ·Kg; a conferência possível hoje é a 2ª ordem. |
-| Demais análises | Só estática linear, P-Delta e modal passam pela ponte. Espectro, histórico no tempo, grandes deslocamentos, fibras, etapas e cargas móveis ficam só no Reação. |
+| Cascas | Quadrilátero isotrópico exportado como `ASDShellQ4`. Não é o mesmo elemento: em malha distorcida, 10⁻⁴ nos deslocamentos e períodos e até 2% na divisão da reação entre os nós de um engaste (catálogo, "casca"). Bloqueiam: triângulo, placa fina, ortotrópico, espessuras ou fatores separados, massa consistente, base elástica, temperatura e cargas concentrada e de borda. |
+| Sólidos | Tetraedro de 4 nós igual em todos os algarismos. Bloqueiam: tetraedro de 10 nós (o do OpenSees 3.8 difere 1,5% e não aceita massa), hexaedro, temperatura, restrição, apoio inclinado ou momento em nó só de sólidos. |
+| Flambagem linear | K e K + Kg extraídos do OpenSees e autovalores no Reação. A Kg do OpenSees só tem o P-Δ da corda: com um elemento por pilar a carga crítica dele sai 21,6% acima (catálogo, "flambagem"); divida os pilares. Matriz densa, até 3000 equações. Com cascas ou sólidos bloqueia. |
+| Demais análises | Só estática linear, P-Delta, modal e flambagem passam pela ponte. Espectro, histórico no tempo, grandes deslocamentos, fibras, etapas e cargas móveis ficam só no Reação. |
 | Cargas de barra | Passam: uniforme (com projetada), uniforme em trecho, concentrada e peso próprio. Bloqueiam: trapezoidal e triangular, momentos na barra, temperatura e variação de comprimento imposta. |
-| Rótula, cortante ou ligação semirrígida com carga concentrada ou parcial | Bloqueia. No OpenSeesPy 3.8 a barra com liberação não libera os momentos de engastamento dessas cargas, a barra de Timoshenko ignora a concentrada e o elemento formulado em forças não as integra com exatidão. A carga uniforme na barra inteira passa. |
+| Rótula com carga concentrada ou parcial | Exportada com nó duplicado e `equalDOF` (o OpenSees 3.8 não libera os momentos de engastamento dessas cargas). Barra fora dos eixos globais com rótula num eixo só bloqueia. |
+| Cortante ou ligação semirrígida com carga concentrada ou parcial | Bloqueia. A barra de Timoshenko do OpenSeesPy 3.8 ignora a concentrada e o elemento formulado em forças não as integra com exatidão. A carga uniforme na barra inteira passa. |
 | Liberação ou mola de força normal, cortante ou torção; rótula e mola na mesma barra | Bloqueia. |
-| Seção variável, base elástica, empenamento impedido, barra de um só sentido, apoio inclinado | Bloqueia. |
+| Seção variável, base elástica, empenamento impedido | Bloqueia. |
+| Barra de um só sentido | Treliça só de tração ou só de compressão exportada como material bilinear, só na estática de 1ª ordem; em 2ª ordem, modal ou flambagem, e barra de pórtico de um só sentido, bloqueia. |
+| Apoio inclinado | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |
 | Restrições | Um nó dependente só pode ter uma restrição, e não há restrição encadeada (limite do tratamento por transformação do OpenSees). |
 | Rotações sem rigidez | O script trava as do nó só com treliças e, no plano, as do nó em que todas as barras chegam rotuladas. Direção inclinada sem rigidez, que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
 | Massa consistente | Só em barra contínua sem trecho rígido. A inércia de torção da barra é diferente no OpenSees (constante J no lugar do momento polar): em perfil aberto os modos de torção das barras não coincidem (catálogo, "massa"). |
 | Esforços ao longo da barra | A comparação cobre os esforços nas pontas. Diagramas do OpenSees pedem um tipo público de resultados no motor (issue). |
-| Executável do OpenSees (Tcl) | O localizador lê a versão do executável indicado, mas os modelos só rodam pelo OpenSeesPy. Não testado com executável real. |
-| Referências do catálogo | As marcadas "citada de memória; conferir" estão sem página: falta conferir no exemplar. |
+| Executável do OpenSees (Tcl) | Os modelos rodam pelo Tcl, com o mesmo script em outra linguagem. Testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy): Tcl e Python iguais em 10⁻¹⁰. O OpenSees.exe oficial não foi rodado; falta o teste do João no Windows. |
+| Referências do catálogo | Todas conferidas (os dois cap. 9, de Cook e de McGuire, nos exemplares em 03/12/2026; PR #58). |
 | Windows e macOS | A ponte foi testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`; falta o teste do João. |
 | Mola de ponta muito rígida (motor) | Achado da comparação: mola dez ordens de grandeza acima de E·I/L perde precisão na condensação do Reação (4·10⁻⁶ no 1º período do SMF2CG). Issue para a frente do motor; não afeta ligações de rigidez usual. |
 

@@ -1,0 +1,788 @@
+using System.Globalization;
+using System.Text;
+using Reacao.Core.Model;
+using Reacao.Solver;
+
+namespace Reacao.OpenSees;
+
+public static partial class OpenSeesExporter
+{
+    /// <summary>Argumento de um comando do OpenSees, escrito em Python e em Tcl.</summary>
+    private readonly record struct Arg(string Py, string Tcl);
+
+    /// <summary>Linha do corpo de uma função do script.</summary>
+    private abstract record Stmt;
+
+    /// <summary>Comando do OpenSees (<c>ops.nome(args)</c> em Python, <c>nome args</c> em Tcl), com comentário opcional.</summary>
+    private sealed record Cmd(string Name, Arg[] Args, string? Note = null) : Stmt;
+
+    /// <summary>Graus impedidos de um nó, pelo auxiliar que respeita os deslocamentos impostos do caso.</summary>
+    private sealed record FixStmt(int Tag, bool[] Mask) : Stmt;
+
+    /// <summary>Linha de comentário.</summary>
+    private sealed record Remark(string Text) : Stmt;
+
+    private static Arg I(int value)
+    {
+        var text = value.ToString(CultureInfo.InvariantCulture);
+        return new Arg(text, text);
+    }
+
+    private static Arg D(double value)
+    {
+        var text = F(value);
+        return new Arg(text, text);
+    }
+
+    private static Arg S(string value) => new($"'{value}'", value);
+
+    /// <summary>Número com todos os algarismos (ida e volta exata), válido em Python e em Tcl.</summary>
+    private static string F(double value)
+    {
+        if (!double.IsFinite(value))
+        {
+            throw new InvalidOperationException("Valor não finito no modelo exportado.");
+        }
+
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        return text.Contains('.') || text.Contains('E') ? text : text + ".0";
+    }
+
+    private static string Py(bool value) => value ? "True" : "False";
+
+    /// <summary>Texto entre aspas para o Tcl (sem substituição de variável nem de comando).</summary>
+    private static string TclText(string value)
+    {
+        var b = new StringBuilder("\"");
+        foreach (var c in value)
+        {
+            b.Append(c switch
+            {
+                '\\' or '"' or '$' or '[' or ']' or '{' or '}' => "\\" + c,
+                '\n' => "\\n",
+                '\r' => "\\r",
+                '\t' => "\\t",
+                _ => c.ToString(),
+            });
+        }
+
+        return b.Append('"').ToString();
+    }
+
+    /// <summary>Comentário do Tcl: sem chaves nem colchetes, que desequilibrariam o corpo do proc.</summary>
+    private static string TclComment(string value) =>
+        value.Replace('{', '(').Replace('}', ')').Replace('[', '(').Replace(']', ')').Replace("\\", "/");
+
+    private sealed partial class Exportation
+    {
+        // ------------------------------------------------------------------------------------------------------------
+        // Corpo do modelo, dos casos de carga e das massas: os mesmos comandos para as duas linguagens.
+
+        private List<Stmt> ModelBody()
+        {
+            var body = new List<Stmt>
+            {
+                new Cmd("wipe", Array.Empty<Arg>()),
+                new Cmd("model", new[] { S("basic"), S("-ndm"), I(3), S("-ndf"), I(6) }),
+                new Remark("Nós"),
+            };
+            foreach (var n in _nodes.Where(n => !_solidOnly.Contains(n.Id)))
+            {
+                body.Add(new Cmd("node", new[] { I(_nodeTag[n.Id]), D(n.X), D(n.Y), D(n.Z) }));
+            }
+
+            foreach (var d in _detachedNodes)
+            {
+                body.Add(new Cmd("node", new[] { I(d.Tag), D(d.X), D(d.Y), D(d.Z) }, $"rótula por nó duplicado no nó {d.Node}"));
+            }
+
+            foreach (var (id, ground) in _ground.Where(g => !_solidOnly.Contains(g.Key)).OrderBy(g => g.Value))
+            {
+                var n = _model.GetNode(id);
+                body.Add(new Cmd("node", new[] { I(ground), D(n.X), D(n.Y), D(n.Z) }, _inclined.ContainsKey(id) ? $"terreno do apoio inclinado do nó {id}" : $"terreno das molas do nó {id}"));
+            }
+
+            if (_solidOnly.Count > 0 || _solidTwin.Count > 0)
+            {
+                body.Add(new Remark("Nós de sólidos: três graus de liberdade (translações)"));
+                body.Add(new Cmd("model", new[] { S("basic"), S("-ndm"), I(3), S("-ndf"), I(3) }));
+                foreach (var n in _nodes.Where(n => _solidOnly.Contains(n.Id)))
+                {
+                    body.Add(new Cmd("node", new[] { I(_nodeTag[n.Id]), D(n.X), D(n.Y), D(n.Z) }));
+                }
+
+                foreach (var (id, twin) in _solidTwin.OrderBy(t => t.Value))
+                {
+                    var n = _model.GetNode(id);
+                    body.Add(new Cmd("node", new[] { I(twin), D(n.X), D(n.Y), D(n.Z) }, $"nó do sólido ligado ao nó {id}"));
+                }
+
+                foreach (var (id, ground) in _ground.Where(g => _solidOnly.Contains(g.Key)).OrderBy(g => g.Value))
+                {
+                    var n = _model.GetNode(id);
+                    body.Add(new Cmd("node", new[] { I(ground), D(n.X), D(n.Y), D(n.Z) }, $"terreno das molas do nó {id}"));
+                }
+
+                body.Add(new Cmd("model", new[] { S("basic"), S("-ndm"), I(3), S("-ndf"), I(6) }));
+            }
+
+            body.Add(new Remark("Apoios e graus de liberdade impedidos"));
+            foreach (var n in _nodes)
+            {
+                var ndf = Ndf(n.Id);
+                var fix = _fixity[n.Id].Take(ndf).ToArray();
+                if (_slaveDofs.TryGetValue(n.Id, out var slave))
+                {
+                    for (var d = 0; d < ndf; d++)
+                    {
+                        fix[d] &= !slave[d];
+                    }
+                }
+
+                if (fix.Any(x => x))
+                {
+                    body.Add(new FixStmt(_nodeTag[n.Id], fix));
+                }
+            }
+
+            foreach (var (id, ground) in _ground.OrderBy(g => g.Value))
+            {
+                body.Add(new FixStmt(ground, Enumerable.Repeat(true, Ndf(id)).ToArray()));
+            }
+
+            if (_constraints.Count > 0 || _detachedNodes.Count > 0 || _solidTwin.Count > 0)
+            {
+                body.Add(new Remark("Restrições entre nós"));
+                body.AddRange(_constraints);
+                foreach (var p in _plans)
+                {
+                    foreach (var (end, node) in new[] { (p.DetachedStart, p.Member.Start), (p.DetachedEnd, p.Member.End) })
+                    {
+                        if (end is { } e)
+                        {
+                            body.Add(new Cmd("equalDOF", new[] { I(_nodeTag[node.Id]), I(e.Tag) }.Concat(e.Dofs.Select(I)).ToArray(), $"rótula da barra {p.Member.Id}"));
+                        }
+                    }
+                }
+
+                foreach (var (id, twin) in _solidTwin.OrderBy(t => t.Value))
+                {
+                    body.Add(new Cmd("equalDOF", new[] { I(_nodeTag[id]), I(twin), I(1), I(2), I(3) }, $"sólido no nó {id}"));
+                }
+            }
+
+            var material = 0;
+            var section = 0;
+            if (_ground.Count > 0)
+            {
+                body.Add(new Remark("Molas de apoio e apoios inclinados (zeroLength entre o nó e o terreno)"));
+                foreach (var (id, ground) in _ground.OrderBy(g => g.Value))
+                {
+                    var s = _model.GetSupport(id)!;
+                    var mats = new List<Arg>();
+                    var dirs = new List<Arg>();
+                    if (_inclined.TryGetValue(id, out var axes))
+                    {
+                        foreach (var d in Enumerable.Range(0, 6).Where(d => !(_plane && d is 1 or 3 or 5) && (s.Fixes[d] || s.Springs[d] > 0)))
+                        {
+                            var k = s.Fixes[d] ? _penalty : s.Springs[d];
+                            body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(k) }, s.Fixes[d] ? $"apoio {DofNames[d]}' do nó {id} (penalidade)" : $"mola {DofNames[d]}' do nó {id}"));
+                            mats.Add(I(material));
+                            dirs.Add(I(d + 1));
+                        }
+
+                        var orient = new[] { axes[0, 0], axes[0, 1], axes[0, 2], axes[1, 0], axes[1, 1], axes[1, 2] }.Select(v => D(Clean(v)));
+                        body.Add(new Cmd("element", new[] { S("zeroLength"), I(_groundElement[id]), I(ground), I(_nodeTag[id]), S("-mat") }.Concat(mats).Append(S("-dir")).Concat(dirs).Append(S("-orient")).Concat(orient).ToArray()));
+                        continue;
+                    }
+
+                    foreach (var d in Enumerable.Range(0, Ndf(id)).Where(d => !_fixity[id][d] && s.Springs[d] > 0))
+                    {
+                        body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(s.Springs[d]) }, $"mola {DofNames[d]} do nó {id}"));
+                        mats.Add(I(material));
+                        dirs.Add(I(d + 1));
+                    }
+
+                    body.Add(new Cmd("element", new[] { S("zeroLength"), I(_groundElement[id]), I(ground), I(_nodeTag[id]), S("-mat") }.Concat(mats).Append(S("-dir")).Concat(dirs).ToArray()));
+                }
+            }
+
+            if (_plans.Count > 0)
+            {
+                body.Add(new Remark("Barras: transformação com o z local do Reação como vetor do plano x-z"));
+            }
+
+            foreach (var p in _plans)
+            {
+                var m = p.Member;
+                var i = p.DetachedStart?.Tag ?? _nodeTag[m.Start.Id];
+                var j = p.DetachedEnd?.Tag ?? _nodeTag[m.End.Id];
+                var e = m.Material.ElasticModulus;
+                var massArg = new Arg($"*_massa_barra(massa, {F(p.MassPerLength)})", $"{{*}}[massa_barra $massa {F(p.MassPerLength)}]");
+                if (p.Kind == ElementKind.Truss)
+                {
+                    var materialArgs = p.AxialLimit switch
+                    {
+                        AxialLimit.TensionOnly => new[] { S("Elastic"), I(++material), D(e), D(0.0), D(0.0) },
+                        AxialLimit.CompressionOnly => new[] { S("Elastic"), I(++material), D(0.0), D(0.0), D(e) },
+                        _ => new[] { S("Elastic"), I(++material), D(e) },
+                    };
+                    body.Add(new Cmd("uniaxialMaterial", materialArgs, p.AxialLimit switch
+                    {
+                        AxialLimit.TensionOnly => $"barra {m.Id} só de tração",
+                        AxialLimit.CompressionOnly => $"barra {m.Id} só de compressão",
+                        _ => null,
+                    }));
+                    body.Add(new Cmd("element", new[]
+                    {
+                        S("Truss"), I(p.Tag), I(i), I(j), D(p.A), I(material),
+                        new Arg($"*_massa_trelica(massa, {F(p.MassPerLength)})", $"{{*}}[massa_trelica $massa {F(p.MassPerLength)}]"),
+                    }));
+                    continue;
+                }
+
+                var axes = m.LocalAxes();
+                var transf = new List<Arg> { new("transformacao", "$transformacao"), I(p.Tag), D(Clean(axes[2, 0])), D(Clean(axes[2, 1])), D(Clean(axes[2, 2])) };
+                if (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
+                {
+                    transf.AddRange(new[] { S("-jntOffset"), D(m.OffsetAtStart.X), D(m.OffsetAtStart.Y), D(m.OffsetAtStart.Z), D(m.OffsetAtEnd.X), D(m.OffsetAtEnd.Y), D(m.OffsetAtEnd.Z) });
+                }
+
+                body.Add(new Cmd("geomTransf", transf.ToArray()));
+                switch (p.Kind)
+                {
+                    case ElementKind.Elastic:
+                        var args = new List<Arg> { S("elasticBeamColumn"), I(p.Tag), I(i), I(j), D(p.A), D(e), D(p.G), D(p.J), D(p.Iy), D(p.Iz), I(p.Tag), massArg };
+                        var detached = p.DetachedStart is not null || p.DetachedEnd is not null;
+                        if (!detached && p.ReleaseZ != 0)
+                        {
+                            args.AddRange(new[] { S("-releasez"), I(p.ReleaseZ) });
+                        }
+
+                        if (!detached && p.ReleaseY != 0)
+                        {
+                            args.AddRange(new[] { S("-releasey"), I(p.ReleaseY) });
+                        }
+
+                        body.Add(new Cmd("element", args.ToArray()));
+                        break;
+                    case ElementKind.Timoshenko:
+                        body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg }));
+                        break;
+                    case ElementKind.ForceBased:
+                        // Mola de ponta exata: um ponto de integração na ponta só com a flexibilidade da mola (peso 1,
+                        // rigidez de seção k·L), mais três pontos de Gauss-Legendre com a seção elástica.
+                        var length = m.Length;
+                        body.Add(new Cmd("section", new[] { S("Elastic"), I(++section), D(e), D(p.A), D(p.Iz), D(p.Iy), D(p.G), D(p.J) }));
+                        var elastic = section;
+                        int EndSection(double? ky, double? kz, string end)
+                        {
+                            if (ky is null && kz is null)
+                            {
+                                return 0;
+                            }
+
+                            var parts = new List<Arg>();
+                            if (ky is not null)
+                            {
+                                body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(ky.Value * length) }, $"mola My {end} da barra {m.Id}: k·L"));
+                                parts.AddRange(new[] { I(material), S("My") });
+                            }
+
+                            if (kz is not null)
+                            {
+                                body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(kz.Value * length) }, $"mola Mz {end} da barra {m.Id}: k·L"));
+                                parts.AddRange(new[] { I(material), S("Mz") });
+                            }
+
+                            body.Add(new Cmd("section", new[] { S("Aggregator"), I(++section) }.Concat(parts).ToArray()));
+                            return section;
+                        }
+
+                        var start = EndSection(p.Springs[0], p.Springs[1], "inicial");
+                        var finish = EndSection(p.Springs[2], p.Springs[3], "final");
+                        var sections = new List<Arg>();
+                        var points = new List<Arg>();
+                        var weights = new List<Arg>();
+                        if (start != 0)
+                        {
+                            sections.Add(I(start));
+                            points.Add(D(0.0));
+                            weights.Add(D(1.0));
+                        }
+
+                        for (var k = 0; k < 3; k++)
+                        {
+                            sections.Add(I(elastic));
+                            points.Add(new Arg($"GAUSS[{k}]", $"$::GAUSS({k})"));
+                            weights.Add(new Arg($"PESOS[{k}]", $"$::PESOS({k})"));
+                        }
+
+                        if (finish != 0)
+                        {
+                            sections.Add(I(finish));
+                            points.Add(D(1.0));
+                            weights.Add(D(1.0));
+                        }
+
+                        body.Add(new Cmd("beamIntegration", new[] { S("UserDefined"), I(p.Tag), I(sections.Count) }.Concat(sections).Concat(points).Concat(weights).ToArray()));
+                        body.Add(new Cmd("element", new[]
+                        {
+                            S("forceBeamColumn"), I(p.Tag), I(i), I(j), I(p.Tag), I(p.Tag),
+                            new Arg($"*_massa_barra(massa, {F(p.MassPerLength)}, False)", $"{{*}}[massa_barra $massa {F(p.MassPerLength)} 0]"),
+                        }));
+                        break;
+                }
+            }
+
+            if (_shellPlans.Count > 0)
+            {
+                body.Add(new Remark("Cascas: ASDShellQ4 (membrana com deformação assumida e flexão MITC4) com seção elástica (massa levada aos nós)"));
+                foreach (var ((e, nu, t), tag) in _shellSections.OrderBy(s => s.Value))
+                {
+                    body.Add(new Cmd("section", new[] { S("ElasticMembranePlateSection"), I(1000 + tag), D(e), D(nu), D(t), D(0.0) }));
+                }
+
+                foreach (var s in _shellPlans)
+                {
+                    body.Add(new Cmd("element", new[] { S("ASDShellQ4"), I(s.Tag) }.Concat(s.Shell.Nodes.Select(n => I(_nodeTag[n.Id]))).Append(I(1000 + s.Section)).ToArray(), $"casca {s.Shell.Id}"));
+                }
+            }
+
+            if (_solidPlans.Count > 0)
+            {
+                body.Add(new Remark("Sólidos: tetraedros de 4 nós com material elástico isotrópico (massa levada aos nós)"));
+                foreach (var ((e, nu), tag) in _solidMaterials.OrderBy(s => s.Value))
+                {
+                    body.Add(new Cmd("nDMaterial", new[] { S("ElasticIsotropic"), I(tag), D(e), D(nu), D(0.0) }));
+                }
+
+                foreach (var s in _solidPlans)
+                {
+                    var nodes = s.Solid.Nodes.Select(n => I(_solidTwin.TryGetValue(n.Id, out var twin) ? twin : _nodeTag[n.Id]));
+                    body.Add(new Cmd("element", new[] { S("FourNodeTetrahedron"), I(s.Tag) }.Concat(nodes).Append(I(s.Material)).ToArray(), $"sólido {s.Solid.Id}"));
+                }
+            }
+
+            return body;
+        }
+
+        /// <summary>Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix).</summary>
+        private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c)
+        {
+            var body = new List<Stmt>();
+            var nodal = new SortedDictionary<int, double[]>();
+            void AddNodal(int nodeId, IReadOnlyList<double> values)
+            {
+                var v = nodal.TryGetValue(nodeId, out var existing) ? existing : nodal[nodeId] = new double[6];
+                for (var d = 0; d < values.Count; d++)
+                {
+                    v[d] += _plane && d is 1 or 3 or 5 ? 0 : values[d];
+                }
+            }
+
+            foreach (var l in c.NodalLoads)
+            {
+                AddNodal(l.Node.Id, new[] { l.Fx, l.Fy, l.Fz, l.Mx, l.My, l.Mz });
+            }
+
+            foreach (var (node, force) in ShellNodalLoads(c).Concat(SolidNodalLoads(c)))
+            {
+                AddNodal(node, force);
+            }
+
+            foreach (var (id, v) in nodal.Where(n => n.Value.Any(x => x != 0)))
+            {
+                body.Add(new Cmd("load", new[] { I(_nodeTag[id]) }.Concat(v.Take(Ndf(id)).Select(D)).ToArray()));
+            }
+
+            foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss))
+            {
+                var m = p.Member;
+                var axes = m.LocalAxes();
+                var length = m.Length;
+
+                // Componentes locais (x, y, z) de uma carga de valor unitário na direção dada.
+                double[] Local(LoadDirection direction, bool projected)
+                {
+                    var k = (int)direction;
+                    if (k < 3)
+                    {
+                        var unit = new double[3];
+                        unit[k] = 1;
+                        return unit;
+                    }
+
+                    k -= 3;
+                    var factor = projected ? Math.Sqrt(Math.Max(0, 1 - axes[0, k] * axes[0, k])) : 1.0;
+                    return new[] { Clean(axes[0, k]) * factor, Clean(axes[1, k]) * factor, Clean(axes[2, k]) * factor };
+                }
+
+                var uniform = new double[3];
+                void AddUniform(double[] unit, double value)
+                {
+                    for (var d = 0; d < 3; d++)
+                    {
+                        uniform[d] += unit[d] * value;
+                    }
+                }
+
+                if (c.IncludeSelfWeight)
+                {
+                    AddUniform(Local(LoadDirection.GlobalZ, false), -m.Material.UnitWeight * m.Section.Area * c.SelfWeightFactor);
+                }
+
+                foreach (var l in c.UniformLoads.Where(l => ReferenceEquals(l.Member, m)))
+                {
+                    AddUniform(Local(l.Direction, l.Projected), l.Value);
+                }
+
+                foreach (var l in c.DistributedLoads.Where(l => ReferenceEquals(l.Member, m) && IsFullUniform(l)))
+                {
+                    AddUniform(Local(l.Direction, l.Projected), l.StartValue);
+                }
+
+                if (uniform.Any(x => x != 0))
+                {
+                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(uniform[1]), D(uniform[2]), D(uniform[0]) }));
+                }
+
+                foreach (var l in c.DistributedLoads.Where(l => ReferenceEquals(l.Member, m) && !IsFullUniform(l)))
+                {
+                    var u = Local(l.Direction, l.Projected);
+                    var a = l.StartPosition / length;
+                    var b = (l.EndPosition ?? length) / length;
+                    if (l.StartValue == 0 || b <= a)
+                    {
+                        continue;
+                    }
+
+                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(u[1] * l.StartValue), D(u[2] * l.StartValue), D(u[0] * l.StartValue), D(a), D(b) }));
+                }
+
+                foreach (var l in c.PointLoads.Where(l => ReferenceEquals(l.Member, m) && l.Value != 0))
+                {
+                    var u = Local(l.Direction, false);
+                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamPoint"), D(u[1] * l.Value), D(u[2] * l.Value), D(l.Position / length), D(u[0] * l.Value) }));
+                }
+            }
+
+            // Recalques: deslocamento imposto no grau fixo do nó ou, com mola ou apoio inclinado, no terreno.
+            var released = new List<(int Tag, int Dof)>();
+            foreach (var d in c.SupportDisplacements.OrderBy(d => d.Node.Id))
+            {
+                var support = _model.GetSupport(d.Node.Id);
+                if (support is null)
+                {
+                    continue;
+                }
+
+                if (_inclined.TryGetValue(d.Node.Id, out var axes))
+                {
+                    // Valores nos eixos do apoio (só nos graus com apoio ou mola) levados aos eixos globais do terreno.
+                    var local = Enumerable.Range(0, 6).Select(k => (support.Fixes[k] || support.Springs[k] > 0) && !(_plane && k is 1 or 3 or 5) ? d.Values[k] : 0.0).ToArray();
+                    for (var k = 0; k < 6; k++)
+                    {
+                        var block = k < 3 ? 0 : 3;
+                        var row = k - block;
+                        var value = 0.0;
+                        for (var r = 0; r < 3; r++)
+                        {
+                            value += axes[r, row] * local[block + r];
+                        }
+
+                        if (Math.Abs(value) <= 1e-300)
+                        {
+                            continue;
+                        }
+
+                        var ground = _ground[d.Node.Id];
+                        body.Add(new Cmd("sp", new[] { I(ground), I(k + 1), D(value) }, $"recalque do apoio inclinado do nó {d.Node.Id}"));
+                        released.Add((ground, k + 1));
+                    }
+
+                    continue;
+                }
+
+                for (var k = 0; k < Ndf(d.Node.Id); k++)
+                {
+                    if (d.Values[k] == 0 || (_plane && k is 1 or 3 or 5))
+                    {
+                        continue;
+                    }
+
+                    int tag;
+                    if (support.Fixes[k])
+                    {
+                        tag = _nodeTag[d.Node.Id];
+                    }
+                    else if (support.Springs[k] > 0)
+                    {
+                        tag = _ground[d.Node.Id];
+                    }
+                    else
+                    {
+                        continue; // grau sem apoio nem mola: o Reação também ignora (RECALQUE_IGNORADO)
+                    }
+
+                    body.Add(new Cmd("sp", new[] { I(tag), I(k + 1), D(d.Values[k]) }, $"recalque {DofNames[k]} do nó {d.Node.Id}"));
+                    released.Add((tag, k + 1));
+                }
+            }
+
+            return (body, released);
+        }
+
+        private List<Stmt> MassBody(ModalOptions options)
+        {
+            var masses = new SortedDictionary<int, double[]>();
+            void Add(int nodeId, IReadOnlyList<double> values)
+            {
+                var v = masses.TryGetValue(nodeId, out var existing) ? existing : masses[nodeId] = new double[6];
+                for (var d = 0; d < values.Count; d++)
+                {
+                    v[d] += _plane && d is 1 or 3 or 5 ? 0 : values[d];
+                }
+            }
+
+            foreach (var m in options.NodalMasses)
+            {
+                Add(m.Node.Id, m.Values);
+            }
+
+            if (options.MaterialMass)
+            {
+                // Cascas: massa concentrada do Reação, ρ·t·A dividida igualmente entre os nós, só nas translações.
+                foreach (var s in _shellPlans.Select(p => p.Shell).Where(s => s.Material.MassDensity > 0))
+                {
+                    var nodal = s.Material.MassDensity * s.Thickness * s.Area / s.Nodes.Count;
+                    foreach (var n in s.Nodes)
+                    {
+                        Add(n.Id, new[] { nodal, nodal, nodal });
+                    }
+                }
+
+                // Sólidos: massa concentrada do Reação (diagonal da consistente escalada, HRZ).
+                foreach (var s in _solidPlans.Select(p => p.Solid).Where(s => s.Material.MassDensity > 0))
+                {
+                    var shares = SolidShares(s);
+                    for (var k = 0; k < s.Nodes.Count; k++)
+                    {
+                        var m = s.Material.MassDensity * shares[k];
+                        Add(s.Nodes[k].Id, new[] { m, m, m });
+                    }
+                }
+            }
+
+            // O comando mass do OpenSees lê tantos valores quanto o ndf do construtor de modelo atual: os nós só de
+            // sólidos (ndf 3) recebem a massa com o construtor trocado para ndf 3 e depois devolvido a 6.
+            var body = new List<Stmt>();
+            var nonzero = masses.Where(m => m.Value.Any(x => x != 0)).ToList();
+            foreach (var (id, v) in nonzero.Where(m => Ndf(m.Key) == 6))
+            {
+                body.Add(new Cmd("mass", new[] { I(_nodeTag[id]) }.Concat(v.Select(D)).ToArray()));
+            }
+
+            var three = nonzero.Where(m => Ndf(m.Key) == 3).ToList();
+            if (three.Count > 0)
+            {
+                body.Add(new Cmd("model", new[] { S("basic"), S("-ndm"), I(3), S("-ndf"), I(3) }));
+                foreach (var (id, v) in three)
+                {
+                    body.Add(new Cmd("mass", new[] { I(_nodeTag[id]) }.Concat(v.Take(3).Select(D)).ToArray()));
+                }
+
+                body.Add(new Cmd("model", new[] { S("basic"), S("-ndm"), I(3), S("-ndf"), I(6) }));
+            }
+
+            return body;
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Cargas equivalentes de cascas e sólidos, calculadas aqui como o Reação calcula (integração exata).
+
+        private IEnumerable<(int Node, double[] Force)> ShellNodalLoads(LoadCase c)
+        {
+            foreach (var s in _shellPlans.Select(p => p.Shell))
+            {
+                var integrals = ShellShapeIntegrals(s);
+                var total = new double[s.Nodes.Count, 3];
+                void Add(Vector3 direction, IReadOnlyList<double> nodeValues)
+                {
+                    for (var i = 0; i < s.Nodes.Count; i++)
+                    {
+                        var f = 0.0;
+                        for (var j = 0; j < s.Nodes.Count; j++)
+                        {
+                            f += integrals[i, j] * nodeValues[j];
+                        }
+
+                        total[i, 0] += direction.X * f;
+                        total[i, 1] += direction.Y * f;
+                        total[i, 2] += direction.Z * f;
+                    }
+                }
+
+                if (c.IncludeSelfWeight && s.Material.UnitWeight != 0)
+                {
+                    Add(new Vector3(0, 0, -1), Enumerable.Repeat(s.Material.UnitWeight * s.Thickness * c.SelfWeightFactor, s.Nodes.Count).ToArray());
+                }
+
+                foreach (var l in c.ShellPressures.Where(l => ReferenceEquals(l.Shell, s)))
+                {
+                    var direction = l.Direction switch
+                    {
+                        ShellLoadDirection.GlobalX => new Vector3(1, 0, 0),
+                        ShellLoadDirection.GlobalY => new Vector3(0, 1, 0),
+                        ShellLoadDirection.GlobalZ => new Vector3(0, 0, 1),
+                        _ => s.LocalAxes().Z,
+                    };
+                    Add(direction, l.NodeValues ?? Enumerable.Repeat(l.Value, s.Nodes.Count).ToArray());
+                }
+
+                for (var i = 0; i < s.Nodes.Count; i++)
+                {
+                    if (total[i, 0] != 0 || total[i, 1] != 0 || total[i, 2] != 0)
+                    {
+                        yield return (s.Nodes[i].Id, new[] { total[i, 0], total[i, 1], total[i, 2] });
+                    }
+                }
+            }
+
+        }
+
+        /// <summary>∫ Nᵢ·Nⱼ dA no plano do quadrilátero bilinear (Gauss 2 × 2, exato).</summary>
+        private static double[,] ShellShapeIntegrals(ShellElement s)
+        {
+            var (x, y, _, center) = s.LocalAxes();
+            var px = new double[4];
+            var py = new double[4];
+            for (var k = 0; k < 4; k++)
+            {
+                var d = new Vector3(s.Nodes[k].X - center.X, s.Nodes[k].Y - center.Y, s.Nodes[k].Z - center.Z);
+                px[k] = d.X * x.X + d.Y * x.Y + d.Z * x.Z;
+                py[k] = d.X * y.X + d.Y * y.Y + d.Z * y.Z;
+            }
+
+            var result = new double[4, 4];
+            var g = 1 / Math.Sqrt(3);
+            var xi = new[] { -1.0, 1.0, 1.0, -1.0 };
+            var eta = new[] { -1.0, -1.0, 1.0, 1.0 };
+            foreach (var a in new[] { -g, g })
+            {
+                foreach (var b in new[] { -g, g })
+                {
+                    var n = new double[4];
+                    double dxdxi = 0, dxdeta = 0, dydxi = 0, dydeta = 0;
+                    for (var k = 0; k < 4; k++)
+                    {
+                        n[k] = 0.25 * (1 + xi[k] * a) * (1 + eta[k] * b);
+                        var nxi = 0.25 * xi[k] * (1 + eta[k] * b);
+                        var neta = 0.25 * eta[k] * (1 + xi[k] * a);
+                        dxdxi += nxi * px[k];
+                        dxdeta += neta * px[k];
+                        dydxi += nxi * py[k];
+                        dydeta += neta * py[k];
+                    }
+
+                    var det = Math.Abs(dxdxi * dydeta - dxdeta * dydxi);
+                    for (var i = 0; i < 4; i++)
+                    {
+                        for (var j = 0; j < 4; j++)
+                        {
+                            result[i, j] += n[i] * n[j] * det;
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private IEnumerable<(int Node, double[] Force)> SolidNodalLoads(LoadCase c)
+        {
+            foreach (var s in _solidPlans.Select(p => p.Solid))
+            {
+                var force = new double[s.Nodes.Count, 3];
+                if (c.IncludeSelfWeight && s.Material.UnitWeight != 0)
+                {
+                    var shares = SolidShares(s);
+                    for (var k = 0; k < s.Nodes.Count; k++)
+                    {
+                        force[k, 2] -= s.Material.UnitWeight * c.SelfWeightFactor * shares[k];
+                    }
+                }
+
+                void Face(int face, Vector3 traction)
+                {
+                    var nodes = s.Faces[face];
+                    var (area, _) = FaceAreaAndNormal(s, face);
+
+                    // Face triangular plana do tetraedro linear: área/3 em cada canto.
+                    foreach (var k in nodes)
+                    {
+                        force[k, 0] += traction.X * area / 3;
+                        force[k, 1] += traction.Y * area / 3;
+                        force[k, 2] += traction.Z * area / 3;
+                    }
+                }
+
+                foreach (var l in c.SolidFaceLoads.Where(l => ReferenceEquals(l.Solid, s)))
+                {
+                    Face(l.Face, l.Traction);
+                }
+
+                foreach (var l in c.SolidPressures.Where(l => ReferenceEquals(l.Solid, s)))
+                {
+                    var (_, normal) = FaceAreaAndNormal(s, l.Face);
+                    Face(l.Face, normal * -l.Value);
+                }
+
+                for (var k = 0; k < s.Nodes.Count; k++)
+                {
+                    if (force[k, 0] != 0 || force[k, 1] != 0 || force[k, 2] != 0)
+                    {
+                        yield return (s.Nodes[k].Id, new[] { force[k, 0], force[k, 1], force[k, 2] });
+                    }
+                }
+            }
+        }
+
+        private static (double Area, Vector3 Normal) FaceAreaAndNormal(SolidElement s, int face)
+        {
+            var f = s.Faces[face];
+            var a = s.Nodes[f[0]];
+            var b = s.Nodes[f[1]];
+            var c = s.Nodes[f[2]];
+            var u = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+            var v = new Vector3(c.X - a.X, c.Y - a.Y, c.Z - a.Z);
+            var n = new Vector3(u.Y * v.Z - u.Z * v.Y, u.Z * v.X - u.X * v.Z, u.X * v.Y - u.Y * v.X);
+            var length = Math.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z);
+            return (length / 2, n * (1 / length));
+        }
+
+        /// <summary>
+        /// Volume de cada nó do tetraedro linear: V/4, tanto na força de volume (∫Nᵢ dV) quanto na massa concentrada (a
+        /// diagonal da massa consistente escalada para somar V, HRZ, que no tetraedro linear também dá V/4).
+        /// </summary>
+        private static double[] SolidShares(SolidElement s)
+        {
+            return Enumerable.Repeat(Math.Abs(SolidVolume(s)) / 4, 4).ToArray();
+        }
+    }
+
+    /// <summary>Volume do tetraedro pelos quatro cantos (os sólidos exportados são tetraedros de arestas retas).</summary>
+    private static double SolidVolume(SolidElement s)
+    {
+        if (s.IsHexahedron)
+        {
+            return 0;
+        }
+
+        var p = s.Nodes;
+        double X(int i) => p[i].X - p[0].X;
+        double Y(int i) => p[i].Y - p[0].Y;
+        double Z(int i) => p[i].Z - p[0].Z;
+        return (X(1) * (Y(2) * Z(3) - Z(2) * Y(3)) - Y(1) * (X(2) * Z(3) - Z(2) * X(3)) + Z(1) * (X(2) * Y(3) - Y(2) * X(3))) / 6;
+    }
+}

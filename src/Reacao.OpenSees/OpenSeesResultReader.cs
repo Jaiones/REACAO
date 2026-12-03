@@ -29,7 +29,12 @@ public static class OpenSeesResultReader
 
             var engine = root.GetProperty("motor");
             string? Value(string name) => engine.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-            var info = new EngineInfo(EngineInfo.OpenSeesName, Value("opensees") ?? "desconhecida", $"OpenSeesPy {Value("openseespy") ?? "?"}, Python {Value("python") ?? "?"}");
+            var info = new EngineInfo(
+                EngineInfo.OpenSeesName,
+                Value("opensees") ?? "desconhecida",
+                Value("tcl") is { } tcl && Value("python") is null
+                    ? $"executável Tcl, Tcl {tcl}"
+                    : $"OpenSeesPy {Value("openseespy") ?? "?"}, Python {Value("python") ?? "?"}");
             var diagnostics = new List<Diagnostic>();
             if (located?.OpenSeesVersion is { } expected && expected != info.Version)
             {
@@ -38,6 +43,7 @@ public static class OpenSeesResultReader
 
             var statics = new List<EngineStaticResult>();
             var modals = new List<EngineModalResult>();
+            var bucklings = new List<EngineBucklingResult>();
             foreach (var entry in root.GetProperty("analises").EnumerateArray())
             {
                 var index = entry.GetProperty("indice").GetInt32();
@@ -84,17 +90,61 @@ public static class OpenSeesResultReader
                         }
 
                         break;
+                    case BucklingRequest b:
+                        var n = entry.GetProperty("n").GetInt32();
+                        var k = Dense(entry.GetProperty("rigidez"), n);
+                        var kg = Dense(entry.GetProperty("geometrica"), n);
+                        try
+                        {
+                            bucklings.Add(new EngineBucklingResult(analysis.Name, BucklingEigen.Factors(k, kg, b.Modes)));
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            diagnostics.Add(BridgeDiagnostics.Create(BridgeDiagnostics.AnalysisFailed, ("analise", analysis.Name), ("detalhe", ex.Message)));
+                        }
+
+                        if (entry.TryGetProperty("avisos", out var notes) && notes.EnumerateArray().Any(w => w.GetString() == "matriz_precisao_reduzida"))
+                        {
+                            diagnostics.Add(BridgeDiagnostics.Create(BridgeDiagnostics.ReducedPrecision, ("analise", analysis.Name)));
+                        }
+
+                        break;
                     default:
                         throw new FormatException($"análise {index} sem leitor");
                 }
             }
 
-            return new EngineResults(info, statics, modals, Array.Empty<EngineBucklingResult>(), diagnostics);
+            return new EngineResults(info, statics, modals, bucklings, diagnostics);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException)
         {
             return EngineResults.Failed(fallback, BridgeDiagnostics.Create(BridgeDiagnostics.ResultInvalid, ("detalhe", ex.Message)));
         }
+    }
+
+    /// <summary>Matriz densa n × n a partir dos termos não nulos [i, j, valor].</summary>
+    private static double[,] Dense(JsonElement triplets, int n)
+    {
+        if (n <= 0 || n > OpenSeesExporter.MaxBucklingEquations)
+        {
+            throw new FormatException($"número de equações inválido: {n}");
+        }
+
+        var m = new double[n, n];
+        foreach (var t in triplets.EnumerateArray())
+        {
+            var i = t[0].GetInt32();
+            var j = t[1].GetInt32();
+            var v = t[2].GetDouble();
+            if (i < 0 || i >= n || j < 0 || j >= n || !double.IsFinite(v))
+            {
+                throw new FormatException("termo de matriz inválido");
+            }
+
+            m[i, j] = v;
+        }
+
+        return m;
     }
 
     private static Dictionary<int, T> Table<T>(JsonElement element, int size, Func<int, double[], T> create)
