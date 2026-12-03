@@ -31,6 +31,8 @@ public sealed class StructuralModel
     private readonly List<RigidBodyConstraint> _rigidBodies = new();
     private readonly List<LoadCombination> _combinations = new();
     private readonly List<LoadGroup> _loadGroups = new();
+    private readonly List<GridAxis> _gridAxes = new();
+    private readonly List<Level> _levels = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
 
     public StructuralModel(ModelSpace space = ModelSpace.Space)
@@ -57,6 +59,67 @@ public sealed class StructuralModel
 
     /// <summary>Critérios de projeto (norma de ações, nível do perfil, opções e desvios); nulo = sem norma escolhida.</summary>
     public ProjectCriteria? Criteria { get; set; }
+
+    /// <summary>Eixos estruturais, na ordem de entrada. Só referência de desenho: o solver os ignora.</summary>
+    public IReadOnlyList<GridAxis> GridAxes => _gridAxes;
+
+    /// <summary>Níveis com nome, na ordem de entrada. Só referência de desenho: o solver os ignora.</summary>
+    public IReadOnlyList<Level> Levels => _levels;
+
+    /// <summary>
+    /// Acrescenta um eixo estrutural. O nome precisa ser único (sem diferenciar maiúsculas), os pontos distintos e
+    /// finitos, e a faixa em Z, quando houver, com a cota inferior abaixo da superior.
+    /// </summary>
+    public GridAxis AddGridAxis(GridAxis axis)
+    {
+        ArgumentNullException.ThrowIfNull(axis);
+        CheckName(axis.Name, _gridAxes.Select(a => a.Name), "eixo");
+        if (!new[] { axis.StartX, axis.StartY, axis.EndX, axis.EndY }.All(double.IsFinite) || !(axis.Length > 0))
+        {
+            throw new ArgumentException($"O eixo \"{axis.Name}\" precisa de dois pontos distintos no plano XY.", nameof(axis));
+        }
+
+        if (axis.MinZ is { } low && axis.MaxZ is { } high && !(low < high))
+        {
+            throw new ArgumentException($"No eixo \"{axis.Name}\", a cota inferior precisa ficar abaixo da superior.", nameof(axis));
+        }
+
+        _gridAxes.Add(axis);
+        return axis;
+    }
+
+    /// <summary>Retira o eixo estrutural com o nome dado; devolve falso se não existir.</summary>
+    public bool RemoveGridAxis(string name) => _gridAxes.RemoveAll(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    /// <summary>Acrescenta um nível com nome. O nome precisa ser único (sem diferenciar maiúsculas) e a cota, finita.</summary>
+    public Level AddLevel(Level level)
+    {
+        ArgumentNullException.ThrowIfNull(level);
+        CheckName(level.Name, _levels.Select(l => l.Name), "nível");
+        if (!double.IsFinite(level.Elevation))
+        {
+            throw new ArgumentException($"O nível \"{level.Name}\" precisa de uma cota finita.", nameof(level));
+        }
+
+        _levels.Add(level);
+        return level;
+    }
+
+    /// <summary>Retira o nível com o nome dado; devolve falso se não existir.</summary>
+    public bool RemoveLevel(string name) => _levels.RemoveAll(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    private static void CheckName(string name, IEnumerable<string> existing, string what)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException($"O {what} precisa de um nome.", nameof(name));
+        }
+
+        if (existing.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException($"Já existe um {what} chamado \"{name}\".", nameof(name));
+        }
+    }
 
     /// <summary>Verdadeiro quando há diafragma, igualdade de graus de liberdade ou corpo rígido.</summary>
     public bool HasConstraints => _diaphragms.Count + _equalConstraints.Count + _rigidBodies.Count > 0;

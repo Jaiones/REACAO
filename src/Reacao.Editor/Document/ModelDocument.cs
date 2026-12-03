@@ -119,6 +119,12 @@ public sealed record ModelDocument
     /// </summary>
     public ProjectCriteria? Criteria { get; init; }
 
+    /// <summary>Eixos estruturais (só referência de desenho; o solver os ignora).</summary>
+    public ImmutableList<GridAxis> GridAxes { get; init; } = ImmutableList<GridAxis>.Empty;
+
+    /// <summary>Níveis com nome (só referência de desenho; o solver os ignora).</summary>
+    public ImmutableList<Level> Levels { get; init; } = ImmutableList<Level>.Empty;
+
     /// <summary>Próxima chave livre para um caso de carga.</summary>
     public int NextLoadCaseKey { get; init; } = 1;
 

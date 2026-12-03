@@ -16,11 +16,15 @@ namespace Reacao.Core.IO;
 /// memória; a gravação é sempre na versão atual. Use <see cref="FromJson(string, out FileMigration?)"/> para saber
 /// o que a migração fez.
 /// </para>
+/// <para>
+/// Versão 3 (ADR 0046): eixos estruturais e níveis com nome (só referência de desenho) e, em cada seção, o eixo
+/// que ficou no y local e o perfil de catálogo de origem. Arquivos das versões 1 e 2 são migrados na memória.
+/// </para>
 /// </summary>
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 2;
+    public const int FormatVersion = 3;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -119,6 +123,10 @@ public static class ModelFile
                 c.Terms.Select(t => new TermDto(IndexOfCase(model, t.Case, c.Name), t.Factor)).ToArray(),
                 c.Kind,
                 c.Description)).ToList(),
+            GridAxes = model.GridAxes.Count == 0
+                ? null
+                : model.GridAxes.Select(a => new GridAxisDto(a.Name, a.StartX, a.StartY, a.EndX, a.EndY, a.MinZ, a.MaxZ)).ToList(),
+            Levels = model.Levels.Count == 0 ? null : model.Levels.ToList(),
             LoadGroups = model.LoadGroups.Select(g => new GroupDto(
                 g.Name, g.Relation, g.Cases.Select(c => IndexOfCase(model, c, g.Name)).ToArray())).ToList(),
             Criteria = model.Criteria is { } criteria
@@ -409,6 +417,16 @@ public static class ModelFile
                 });
             }
 
+            foreach (var a in file.GridAxes ?? new())
+            {
+                model.AddGridAxis(new GridAxis(a.Name, a.StartX, a.StartY, a.EndX, a.EndY) { MinZ = a.MinZ, MaxZ = a.MaxZ });
+            }
+
+            foreach (var l in file.Levels ?? new())
+            {
+                model.AddLevel(l);
+            }
+
             foreach (var g in file.LoadGroups)
             {
                 model.AddLoadGroup(g.Name, g.Relation, g.Cases.Select(i => model.LoadCases[i]).ToArray());
@@ -475,6 +493,16 @@ public static class ModelFile
             notes.Add("Sem critérios de projeto: escolha a norma de ações para gerar as combinações.");
         }
 
+        if (from < 3)
+        {
+            if (model.Members.Count > 0)
+            {
+                notes.Add("A orientação dos perfis não era gravada: as seções ficam sem eixo definido no y local (a vista supõe perfil em pé). As inércias e o cálculo não mudam.");
+            }
+
+            notes.Add("Sem eixos estruturais nem níveis com nome: crie-os, se quiser, para desenhar e localizar o modelo.");
+        }
+
         return new FileMigration(from, FormatVersion, notes);
     }
 
@@ -496,8 +524,12 @@ public static class ModelFile
         public List<CombinationDto> Combinations { get; set; } = new();
         public List<LoadCaseDto> LoadCases { get; set; } = new();
         public List<GroupDto> LoadGroups { get; set; } = new();
+        public List<GridAxisDto>? GridAxes { get; set; }
+        public List<Level>? Levels { get; set; }
         public CriteriaDto? Criteria { get; set; }
     }
+
+    private sealed record GridAxisDto(string Name, double StartX, double StartY, double EndX, double EndY, double? MinZ, double? MaxZ);
 
     private sealed record GroupDto(string Name, LoadGroupRelation Relation, int[] Cases);
 

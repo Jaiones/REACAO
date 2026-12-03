@@ -6,6 +6,11 @@ namespace Reacao.Editor.Document;
 /// Cópias das entidades do núcleo que são classes (sem <c>with</c>), trocando só o que se pede.
 /// Toda propriedade nova dessas classes precisa entrar aqui; o teste <c>CoreShapeGuardTests</c> acusa quando
 /// o núcleo muda e esta cópia fica para trás.
+/// <para>
+/// Registros do núcleo (<see cref="Section"/>, <see cref="GridAxis"/>, <see cref="Level"/>, as cargas) passam
+/// inteiros, com as propriedades de <c>init</c>: a orientação e a referência de catálogo da seção seguem com a
+/// barra sem cópia. Para trocar só a seção mantendo o resto, use <see cref="WithSection"/>.
+/// </para>
 /// </summary>
 public static class CoreCopy
 {
@@ -26,6 +31,23 @@ public static class CoreCopy
             AxialLimit = m.AxialLimit,
             Modifiers = m.Modifiers,
             Foundation = m.Foundation,
+        };
+
+    /// <summary>
+    /// Seção com outras propriedades geométricas, mantendo o nome, a orientação no y local e a referência de
+    /// catálogo da original. Usar em vez de <c>new Section(...)</c>, que perderia esses dados.
+    /// </summary>
+    public static Section WithSection(this Section s, double? area = null, double? inertiaY = null, double? inertiaZ = null,
+        double? torsionConstant = null, double? shearAreaY = null, double? shearAreaZ = null, double? warpingConstant = null) =>
+        s with
+        {
+            Area = area ?? s.Area,
+            InertiaY = inertiaY ?? s.InertiaY,
+            InertiaZ = inertiaZ ?? s.InertiaZ,
+            TorsionConstant = torsionConstant ?? s.TorsionConstant,
+            ShearAreaY = shearAreaY ?? s.ShearAreaY,
+            ShearAreaZ = shearAreaZ ?? s.ShearAreaZ,
+            WarpingConstant = warpingConstant ?? s.WarpingConstant,
         };
 
     /// <summary>Cópia de um apoio, no nó informado.</summary>
