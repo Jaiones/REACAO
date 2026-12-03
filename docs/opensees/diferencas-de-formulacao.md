@@ -4,10 +4,12 @@ Catálogo usado pela comparação (`FormulationCatalog`, ADR 0017, item 4): quan
 destas diferenças, a comparação a traz como explicação, com o desvio esperado e onde ler. É a parte didática da
 comparação. Os números vêm de [../estudo-opensees.md](../estudo-opensees.md) e de [../benchmarks.md](../benchmarks.md).
 
-Sobre as referências: as que já constam de [../referencias.md](../referencias.md) têm a seção conferida no acervo. As
-marcadas "citada de memória; conferir" (campo `Verified = false`) têm autor, título, edição ou periódico e capítulo ou
-páginas do artigo dados de memória e **precisam ser conferidas no exemplar**, quando então ganham a página do livro.
-Passam ao cadastro único de bibliografia quando ele existir (ADR 0019, item 5).
+Sobre as referências: as que já constam de [../referencias.md](../referencias.md) têm a seção conferida no acervo. Os
+sete artigos (periódico, volume, número e páginas) e o capítulo 1 de Timoshenko e Gere foram conferidos em 02/12/2026
+nas bases das editoras e nos sumários publicados (issue #49). Continuam marcadas "citada de memória; conferir" (campo
+`Verified = false`) só as que dependem do exemplar: Cook, Malkus e Plesha, 3ª ed., cap. 9 (capítulo e página), e a página
+do cap. 9 de McGuire, Gallagher e Ziemian (o título do capítulo já foi conferido). Passam ao cadastro único de
+bibliografia quando ele existir (ADR 0019, item 5).
 
 ## Deformação por cortante: Timoshenko × Euler-Bernoulli
 
@@ -46,9 +48,9 @@ Com uma barra por pilar, o OpenSees despreza a perda de rigidez à flexão da ba
 Referências:
 
 - COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, seções 14.1 e 14.2 (rigidez de tensões, eq. 14.2-9).
-- TIMOSHENKO, S. P.; GERE, J. M. Theory of Elastic Stability, 2ª ed. McGraw-Hill, 1961, cap. 1 (vigas-coluna) (citada de memória; conferir).
-- McGUIRE, W.; GALLAGHER, R. H.; ZIEMIAN, R. D. Matrix Structural Analysis, 2ª ed. Wiley, 2000, cap. 9 (análise não linear geométrica e carga crítica elástica) (citada de memória; conferir).
-- CRISFIELD, M. A. A consistent co-rotational formulation for non-linear, three-dimensional, beam-elements. Computer Methods in Applied Mechanics and Engineering, v. 81, 1990, p. 131–150 (citada de memória; conferir).
+- TIMOSHENKO, S. P.; GERE, J. M. Theory of Elastic Stability, 2ª ed. McGraw-Hill, 1961, cap. 1, Beam-columns (vigas-coluna), a partir da p. 1.
+- McGUIRE, W.; GALLAGHER, R. H.; ZIEMIAN, R. D. Matrix Structural Analysis, 2ª ed. Wiley, 2000, cap. 9, Geometric Nonlinear and Elastic Critical Load Analysis (citada de memória; conferir).
+- CRISFIELD, M. A. A consistent co-rotational formulation for non-linear, three-dimensional, beam-elements. Computer Methods in Applied Mechanics and Engineering, v. 81, n. 2, 1990, p. 131–150.
 
 ## Flambagem linear: o OpenSees não tem a análise de autovalores
 
@@ -68,7 +70,7 @@ A flambagem linear é uma análise própria do Reação; por isso o modo OpenSee
 Referências:
 
 - COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, seção 14.5 (flambagem, eqs. 14.5-2 a 14.5-5).
-- TIMOSHENKO, S. P.; GERE, J. M. Theory of Elastic Stability, 2ª ed. McGraw-Hill, 1961, cap. 1 (vigas-coluna) (citada de memória; conferir).
+- TIMOSHENKO, S. P.; GERE, J. M. Theory of Elastic Stability, 2ª ed. McGraw-Hill, 1961, cap. 1, Beam-columns (vigas-coluna), a partir da p. 1.
 
 ## Massa das barras: consistente × concentrada
 
@@ -106,9 +108,9 @@ O MITC4 inclui a deformação por cortante transversal e evita o travamento por 
 
 Referências:
 
-- BATHE, K.-J.; DVORKIN, E. N. A four-node plate bending element based on Mindlin/Reissner plate theory and a mixed interpolation. International Journal for Numerical Methods in Engineering, v. 21, 1985, p. 367–383 (citada de memória; conferir).
-- DVORKIN, E. N.; BATHE, K.-J. A continuum mechanics based four-node shell element for general non-linear analysis. Engineering Computations, v. 1, 1984, p. 77–88 (citada de memória; conferir).
-- BATOZ, J.-L.; BATHE, K.-J.; HO, L.-W. A study of three-node triangular plate bending elements. International Journal for Numerical Methods in Engineering, v. 15, 1980, p. 1771–1812 (citada de memória; conferir).
+- BATHE, K.-J.; DVORKIN, E. N. A four-node plate bending element based on Mindlin/Reissner plate theory and a mixed interpolation. International Journal for Numerical Methods in Engineering, v. 21, n. 2, 1985, p. 367–383.
+- DVORKIN, E. N.; BATHE, K.-J. A continuum mechanics based four-node shell element for general non-linear analysis. Engineering Computations, v. 1, n. 1, 1984, p. 77–88.
+- BATOZ, J.-L.; BATHE, K.-J.; HO, L.-W. A study of three-node triangular plate bending elements. International Journal for Numerical Methods in Engineering, v. 15, n. 12, 1980, p. 1771–1812.
 
 ## Seções de fibras: integração ao longo da barra, discretização da seção e lei do material
 
@@ -127,9 +129,9 @@ A resposta de um elemento de fibras depende do número de pontos de integração
 
 Referências:
 
-- SPACONE, E.; FILIPPOU, F. C.; TAUCER, F. F. Fibre beam–column model for non-linear analysis of R/C frames: Part I. Formulation. Earthquake Engineering and Structural Dynamics, v. 25, 1996, p. 711–725 (citada de memória; conferir).
-- NEUENHOFER, A.; FILIPPOU, F. C. Evaluation of nonlinear frame finite-element models. Journal of Structural Engineering (ASCE), v. 123, n. 7, 1997, p. 958–966 (citada de memória; conferir).
-- SCOTT, M. H.; FENVES, G. L. Plastic hinge integration methods for force-based beam–column elements. Journal of Structural Engineering (ASCE), v. 132, n. 2, 2006, p. 244–252 (citada de memória; conferir).
+- SPACONE, E.; FILIPPOU, F. C.; TAUCER, F. F. Fibre beam–column model for non-linear analysis of R/C frames: Part I. Formulation. Earthquake Engineering and Structural Dynamics, v. 25, n. 7, 1996, p. 711–725.
+- NEUENHOFER, A.; FILIPPOU, F. C. Evaluation of nonlinear frame finite-element models. Journal of Structural Engineering (ASCE), v. 123, n. 7, 1997, p. 958–966.
+- SCOTT, M. H.; FENVES, G. L. Plastic hinge integration methods for force-based beam–column elements. Journal of Structural Engineering (ASCE), v. 132, n. 2, 2006, p. 244–252.
 
 ## Ligação semirrígida: condensação estática × elemento formulado em forças
 
@@ -148,8 +150,8 @@ As duas formas são exatas para a barra elástica com molas nas pontas: somar fl
 
 Referências:
 
-- NEUENHOFER, A.; FILIPPOU, F. C. Evaluation of nonlinear frame finite-element models. Journal of Structural Engineering (ASCE), v. 123, n. 7, 1997, p. 958–966 (citada de memória; conferir).
-- SCOTT, M. H.; FENVES, G. L. Plastic hinge integration methods for force-based beam–column elements. Journal of Structural Engineering (ASCE), v. 132, n. 2, 2006, p. 244–252 (citada de memória; conferir).
+- NEUENHOFER, A.; FILIPPOU, F. C. Evaluation of nonlinear frame finite-element models. Journal of Structural Engineering (ASCE), v. 123, n. 7, 1997, p. 958–966.
+- SCOTT, M. H.; FENVES, G. L. Plastic hinge integration methods for force-based beam–column elements. Journal of Structural Engineering (ASCE), v. 132, n. 2, 2006, p. 244–252.
 
 ## Restrições entre nós: eliminação exata × molas de penalidade
 
