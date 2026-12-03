@@ -152,6 +152,7 @@ internal sealed class Outline
             Cw = cw,
             ShearCenterX = shearCenter?.X - minX,
             ShearCenterY = shearCenter?.Y - minY,
+            Contour = SectionContour.FromLoops(_loops, cx, cy),
         };
     }
 

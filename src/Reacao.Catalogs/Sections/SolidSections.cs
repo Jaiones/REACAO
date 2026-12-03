@@ -30,6 +30,7 @@ public sealed class RectangleSection : SectionShapeBase
         J = TorsionConstant(B, H),
         ShearCenterX = B / 2,
         ShearCenterY = H / 2,
+        Contour = SectionContour.Rectangle(B, H),
     };
 
     /// <summary>
@@ -78,6 +79,7 @@ public sealed class CircleSection : SectionShapeBase
             Cw = 0,
             ShearCenterX = D / 2,
             ShearCenterY = D / 2,
+            Contour = SectionContour.Ring(D),
         };
     }
 }
