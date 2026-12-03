@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Testes da ponte OpenSees. Os que precisam do OpenSeesPy instalado ficam na categoria "OpenSees" e são pulados
+       quando ele não está na máquina (com REACAO_OPENSEES_OBRIGATORIO=1, como no job semanal do CI, a falta vira falha).
+       Os demais rodam sempre. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reacao.OpenSees\Reacao.OpenSees.csproj" />
+  </ItemGroup>
+
+  <!-- Mesmos dados dos testes do motor (pórticos SMF convertidos e referências de Gu e Huang), sem duplicar arquivos. -->
+  <ItemGroup>
+    <None Include="..\Reacao.Solver.Tests\Data\OpenSeesSMF\*.json" Link="Data\OpenSeesSMF\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Reacao.Solver.Tests\Data\GuHuang\referencias.json" Link="Data\GuHuang\referencias.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

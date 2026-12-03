@@ -176,3 +176,26 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
 | Imperfeição em todas as combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento (v0.4 e frente de concreto); o valor da inclinação é dado de entrada. |
 | CSV de cargas | Prática | Cargas em sólidos e cargas em pontos ou lados de casca não entram pela tabela. |
 | Fadiga e equilíbrio (NBR 8681) | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. No equilíbrio (5.1.7), a variável estabilizante obrigatória com γqs = 1,0 fica com o usuário. |
+
+## Ponte OpenSees (v0.2)
+
+Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017 e 0080). O que está na coluna "bloqueia" faz o modo OpenSees recusar o modelo com a lista do que faltou; nada é aproximado em silêncio. Tabela completa em [opensees/correspondencia.md](opensees/correspondencia.md).
+
+| Item | Situação |
+| --- | --- |
+| Cascas e sólidos | Bloqueia. Não exportados nesta versão; o estudo comparativo mostrou que o quadrilátero do Reação coincide com o ShellMITC4. |
+| Flambagem linear | Bloqueia. O OpenSees não tem a análise de autovalores K + λ·Kg; a conferência possível hoje é a 2ª ordem. |
+| Demais análises | Só estática linear, P-Delta e modal passam pela ponte. Espectro, histórico no tempo, grandes deslocamentos, fibras, etapas e cargas móveis ficam só no Reação. |
+| Cargas de barra | Passam: uniforme (com projetada), uniforme em trecho, concentrada e peso próprio. Bloqueiam: trapezoidal e triangular, momentos na barra, temperatura e variação de comprimento imposta. |
+| Rótula, cortante ou ligação semirrígida com carga concentrada ou parcial | Bloqueia. No OpenSeesPy 3.8 a barra com liberação não libera os momentos de engastamento dessas cargas, a barra de Timoshenko ignora a concentrada e o elemento formulado em forças não as integra com exatidão. A carga uniforme na barra inteira passa. |
+| Liberação ou mola de força normal, cortante ou torção; rótula e mola na mesma barra | Bloqueia. |
+| Seção variável, base elástica, empenamento impedido, barra de um só sentido, apoio inclinado | Bloqueia. |
+| Restrições | Um nó dependente só pode ter uma restrição, e não há restrição encadeada (limite do tratamento por transformação do OpenSees). |
+| Rotações sem rigidez | O script trava as do nó só com treliças e, no plano, as do nó em que todas as barras chegam rotuladas. Direção inclinada sem rigidez, que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
+| Massa consistente | Só em barra contínua sem trecho rígido. A inércia de torção da barra é diferente no OpenSees (constante J no lugar do momento polar): em perfil aberto os modos de torção das barras não coincidem (catálogo, "massa"). |
+| Esforços ao longo da barra | A comparação cobre os esforços nas pontas. Diagramas do OpenSees pedem um tipo público de resultados no motor (issue). |
+| Executável do OpenSees (Tcl) | O localizador lê a versão do executável indicado, mas os modelos só rodam pelo OpenSeesPy. Não testado com executável real. |
+| Referências do catálogo | As marcadas "citada de memória; conferir" estão sem página: falta conferir no exemplar. |
+| Windows e macOS | A ponte foi testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`; falta o teste do João. |
+| Mola de ponta muito rígida (motor) | Achado da comparação: mola dez ordens de grandeza acima de E·I/L perde precisão na condensação do Reação (4·10⁻⁶ no 1º período do SMF2CG). Issue para a frente do motor; não afeta ligações de rigidez usual. |
+

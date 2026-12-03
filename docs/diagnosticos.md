@@ -21,6 +21,8 @@ Onde aparece:
 A exceção continua do mesmo tipo e com o mesmo texto; o diagnóstico vai em `Exception.Data`. Exceção sem código
 próprio devolve um código genérico pelo tipo (tabela "Genéricos").
 
+Os diagnósticos da ponte com o OpenSees têm tabela própria, em [opensees/diagnosticos.md](opensees/diagnosticos.md).
+
 Esta tabela é a fonte do dicionário PT-BR/EN-US da interface. O teste `DiagnosticTests.Codigos_documentados`
 confere que todo código usado no núcleo e no solver está aqui e que todo código daqui é usado.
 

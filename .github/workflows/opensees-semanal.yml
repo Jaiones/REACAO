@@ -1,0 +1,62 @@
+name: OpenSees semanal
+
+# Instala o OpenSeesPy mais recente do PyPI e roda os testes da ponte (categoria OpenSees), que incluem os dez
+# pórticos SMF de Elkady e Lignos e os exemplos de Gu e Huang. Se uma versão nova mudar resultados ou a forma de
+# chamar, o job falha e abre um issue (ADR 0017, item 6). Rodar o OpenSees aqui é uso, não distribuição: nada dele
+# entra no repositório nem nos artefatos.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1' # segundas, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  ponte-opensees:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar o OpenSeesPy mais recente
+        id: opensees
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade openseespy
+          echo "python=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_OUTPUT"
+          echo "versao=$(python -c 'from importlib.metadata import version; print(version("openseespy"))')" >> "$GITHUB_OUTPUT"
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      - name: Testes da ponte com o OpenSees
+        env:
+          REACAO_OPENSEES_PYTHON: ${{ steps.opensees.outputs.python }}
+          REACAO_OPENSEES_OBRIGATORIO: '1'
+        run: >
+          dotnet test tests/Reacao.OpenSees.Tests --no-build -c Release
+          --filter "Category=OpenSees" --logger "console;verbosity=normal"
+      - name: Abrir issue se falhou
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ steps.opensees.outputs.versao }}
+          EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create opensees-semanal --color B60205 --description "Falha do job semanal da ponte OpenSees" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          corpo="O job semanal da ponte OpenSees falhou com o OpenSeesPy ${VERSAO:-(não instalado)}.
+
+          Execução: ${EXECUCAO}
+
+          Última versão conferida: ver docs/opensees/README.md. Se a versão nova mudou resultados ou a forma de chamar, ajuste o exportador, a tabela de correspondência (docs/opensees/correspondencia.md) e a versão conferida."
+          aberto=$(gh issue list --repo "$GITHUB_REPOSITORY" --label opensees-semanal --state open --json number --jq '.[0].number')
+          if [ -n "$aberto" ]; then
+            gh issue comment "$aberto" --repo "$GITHUB_REPOSITORY" --body "$corpo"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label opensees-semanal --title "Ponte OpenSees: job semanal falhou (OpenSeesPy ${VERSAO:-?})" --body "$corpo"
+          fi
