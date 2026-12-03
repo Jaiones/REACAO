@@ -173,6 +173,56 @@ public class BridgeTests
         }
     }
 
+    // Formato 6 (ADR 0049): tipo do material, descrição do caso e camadas precisam passar pela ponte; sem isso,
+    // desfazer e salvar os apagariam (falha do PR #26). As camadas ficam fora das entidades: mover o nó, que recria
+    // o nó e as barras ligadas a ele, não tira ninguém da camada.
+    [Fact]
+    public void Round_trip_and_edit_undo_save_keep_material_kind_case_description_and_layers()
+    {
+        var model = SampleModels.Everything();
+        model.LoadCases[0].Description = "Peso próprio e revestimentos";
+        model.AddLayer(new Layer("Estrutura", "#3366CC"));
+        model.AddLayer(new Layer("Oculta", Visible: false));
+        model.SetLayer(LayerTarget.Node, 2, "Estrutura");
+        model.SetLayer(LayerTarget.Member, 1, "Estrutura");
+        model.SetLayer(LayerTarget.Member, 2, "Oculta");
+        model.SetLayer(LayerTarget.Support, model.Supports.First().Node.Id, "Oculta");
+        var typed = new Material("aço tipado", 200e6, 77.8) { Kind = MaterialKind.Steel };
+        var member = model.GetMember(1);
+        model.RemoveMember(1);
+        model.AddMember(new Member(1, member.Start, member.End, member.Section, typed));
+
+        var json = ModelFile.ToJson(model);
+        Assert.Contains("\"kind\": \"Steel\"", json);
+        Assert.Contains("\"layers\"", json);
+        var doc = ModelBridge.FromModel(model);
+        Assert.Equal("Peso próprio e revestimentos", doc.LoadCases[0].Description);
+        Assert.Equal(2, doc.Layers.Count);
+        Assert.Equal("Oculta", doc.LayerAssignments[(LayerTarget.Member, 2)]);
+        Assert.Equal(json, ModelFile.ToJson(ModelBridge.ToModel(doc)));
+
+        var path = Path.Combine(Path.GetTempPath(), $"reacao-formato6-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            var session = new Reacao.Editor.Session.DocumentSession();
+            session.OpenJson(json);
+            Assert.True(session.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 1)));
+            session.Save(path);
+            var saved = ModelFile.Load(path);
+            Assert.Equal("Estrutura", saved.LayerOf(LayerTarget.Node, 2));
+            Assert.Equal("Estrutura", saved.LayerOf(LayerTarget.Member, 1));
+            Assert.Equal(MaterialKind.Steel, saved.GetMember(1).Material.Kind);
+            Assert.Equal("Peso próprio e revestimentos", saved.LoadCases[0].Description);
+            Assert.True(session.History.Undo());
+            session.Save(path);
+            Assert.Equal(json, File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Plane_model_keeps_its_space()
     {

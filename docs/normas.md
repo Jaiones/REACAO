@@ -38,7 +38,8 @@ var memorial = MemorialBuilder.Build(model);
 | Normas disponíveis | `CodeRegistry.All` |
 | Classes para a lista de escolha de cada caso | `IActionRules.PermanentClasses`, `VariableClasses`, `PsiClasses` (`Selectable` indica as que o usuário escolhe) |
 | Opções de cada nível do perfil | `IActionRules.Options` (chave, descrição, valores, padrão, nível mínimo) |
-| Coeficientes que o especialista pode trocar | `IActionRules.OverridableCoefficients` (chave, valor e origem) |
+| Coeficientes que o especialista pode trocar | `IActionRules.OverridableCoefficients` (chave, valor, origem e `Help`) |
+| Ajuda do botão "?" (PT e EN, com o item da norma) | `CriteriaOption.Help` e `Coefficient.Help` (`HelpText.Pt`, `En`, `Source`, `For(cultura)`); descrição em inglês das classes em `ActionClass.DescriptionEn` |
 | Coeficientes de cada caso | `IActionRules.Describe` |
 | Classes de ações excepcionais (incêndio) | `IActionRules.ExceptionalClasses` |
 | Fatores de fadiga ψ1,fad e ciclos (Tabela 7) | `Nbr8681.Edition2025.FatigueFactors`, `FatigueFactorFor` |
@@ -55,7 +56,7 @@ var memorial = MemorialBuilder.Build(model);
 
 | Chave | Valores (padrão primeiro) | Nível |
 | --- | --- | --- |
-| `estrutura` | `nao-informada`, `metalica`, `pre-moldada-ou-madeira`, `moldada-no-local` | básico |
+| `estrutura` | `pelo-material` (classe do peso próprio pelo tipo do material dos elementos), ou sobrescrita do modelo inteiro: `metalica`, `pre-moldada-ou-madeira`, `moldada-no-local`. O antigo `nao-informada` é lido como `pelo-material` | básico |
 | `uso` | vazio (adota a mais desfavorável), `uso-sem-predominancia`, `uso-com-predominancia`, `uso-deposito` | básico |
 | `permanentes` | `separadas`, `agrupadas` | avançado |
 | `variaveis` | `separadas`, `conjuntas` (exige `permanentes = agrupadas`) | avançado |
@@ -68,9 +69,13 @@ var memorial = MemorialBuilder.Build(model);
 | `reducao-psi2-incendio` | `nao`, `sim` (vale para o caso excepcional com classe `incendio`) | avançado |
 | `limite` | `2000` | avançado |
 
+## Peso próprio pelo material (formato 6)
+
+Cada `Material` tem `Kind` (`Steel`, `CastInPlaceConcrete`, `PrecastConcrete`, `Timber`, `Aluminum`, `Masonry`, `Other` ou não informado). Com `estrutura = pelo-material`, o γg do caso de peso próprio sai da Tabela 1 pelo tipo dos materiais com peso: aço e alumínio → estrutura metálica; pré-moldado e madeira → pré-moldada ou de madeira; moldado no local → moldada no local; alvenaria → elementos construtivos em geral. O caso de peso próprio é um só, então um modelo com tipos diferentes usa o maior coeficiente entre eles e recebe `PP_MATERIAIS_MISTOS`; para separar, ponha o peso de cada material num caso permanente próprio com a classe dele. Elemento com peso e sem tipo leva à linha de maior coeficiente, com `PP_SEM_TIPO`.
+
 ## Códigos das observações
 
-`DADOS_A_CONFERIR`, `SEM_NATUREZA`, `PADRAO_GAMMA`, `PADRAO_PSI`, `PSI_EFETIVO_EXCEPCIONAL`, `REDUCAO_INCENDIO_SEM_EFEITO` (observações); `DESVIO_COEFICIENTE`, `DESVIO_SEM_FAVORAVEIS`, `DESVIO_SEM_SUBCONJUNTOS`, `DESVIO_FAMILIAS` (desvios); `NORMA`, `NIVEL`, `OPCAO_DESCONHECIDA`, `OPCAO_INVALIDA`, `CLASSE_DESCONHECIDA`, `COEFICIENTE_DESCONHECIDO`, `COEFICIENTE_INVALIDO`, `IMPERFEICAO`, `LIMITE` (erros); no memorial, também `SEM_CRITERIOS` e `COMBINACOES_DESATUALIZADAS`.
+`DADOS_A_CONFERIR`, `SEM_NATUREZA`, `PADRAO_GAMMA`, `PP_MATERIAIS_MISTOS`, `PP_SEM_TIPO`, `PADRAO_PSI`, `PSI_EFETIVO_EXCEPCIONAL`, `REDUCAO_INCENDIO_SEM_EFEITO` (observações); `DESVIO_COEFICIENTE`, `DESVIO_SEM_FAVORAVEIS`, `DESVIO_SEM_SUBCONJUNTOS`, `DESVIO_FAMILIAS` (desvios); `NORMA`, `NIVEL`, `OPCAO_DESCONHECIDA`, `OPCAO_INVALIDA`, `CLASSE_DESCONHECIDA`, `COEFICIENTE_DESCONHECIDO`, `COEFICIENTE_INVALIDO`, `IMPERFEICAO`, `LIMITE` (erros); no memorial, também `SEM_CRITERIOS` e `COMBINACOES_DESATUALIZADAS`.
 
 ## Tabela de cargas (CSV)
 

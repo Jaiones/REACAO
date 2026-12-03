@@ -16,37 +16,37 @@
     "incendioPsi2": { "item": "5.1.4.4", "tabela": "Tabela 6", "valor": 0.7 }
   },
   "classesExcepcionais": [
-    { "chave": "geral", "descricao": "Ação excepcional em geral (explosão, choque de veículo, enchente)", "item": "5.1.3.3" },
-    { "chave": "incendio", "descricao": "Incêndio: o fogo como ação transitória excepcional", "item": "5.1.4.4", "tabela": "Tabela 6" }
+    { "chave": "geral", "descricao": "Ação excepcional em geral (explosão, choque de veículo, enchente)", "descricaoEn": "Exceptional action in general (explosion, vehicle impact, flood)", "item": "5.1.3.3" },
+    { "chave": "incendio", "descricao": "Incêndio: o fogo como ação transitória excepcional", "descricaoEn": "Fire: fire as a transient exceptional action", "item": "5.1.4.4", "tabela": "Tabela 6" }
   ],
   "gammaPermanentes": [
-    { "chave": "pp-metalica", "descricao": "Peso próprio de estrutura de aço e equipamentos", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.25, 1.0], "especial": [1.15, 1.0], "excepcional": [1.10, 1.0] },
-    { "chave": "pp-pre-moldada-ou-madeira", "descricao": "Peso próprio de estrutura pré-moldada ou de madeira e elementos construtivos industrializados", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.30, 1.0], "especial": [1.20, 1.0], "excepcional": [1.15, 1.0] },
-    { "chave": "pp-moldada-no-local", "descricao": "Peso próprio de estrutura moldada no local", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.35, 1.0], "especial": [1.25, 1.0], "excepcional": [1.15, 1.0] },
-    { "chave": "industrializados-com-adicoes", "descricao": "Elementos construtivos industrializados com adições no local", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.40, 1.0], "especial": [1.30, 1.0], "excepcional": [1.20, 1.0] },
-    { "chave": "construtivos-gerais", "descricao": "Elementos construtivos em geral (alvenarias, revestimentos, contrapisos)", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.50, 1.0], "especial": [1.40, 1.0], "excepcional": [1.30, 1.0] },
-    { "chave": "agrupada", "descricao": "Ações permanentes diretas agrupadas", "agrupada": true, "item": "5.1.4.1", "tabela": "Tabela 2", "normal": [1.35, 1.0], "especial": [1.25, 1.0], "excepcional": [1.15, 1.0] },
-    { "chave": "protensao", "descricao": "Protensão", "indireta": true, "item": "5.1.4.1", "tabela": "Tabela 3", "normal": [1.20, 0.90], "especial": [1.20, 0.90], "excepcional": [1.20, 0.90] },
-    { "chave": "recalque-retracao", "descricao": "Efeitos de recalques de apoio e de retração dos materiais", "indireta": true, "item": "5.1.4.1", "tabela": "Tabela 3", "normal": [1.20, 0.0], "especial": [1.20, 0.0], "excepcional": [0.0, 0.0] }
+    { "chave": "pp-metalica", "descricao": "Peso próprio de estrutura de aço e equipamentos", "descricaoEn": "Self-weight of steel structures and equipment", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.25, 1.0], "especial": [1.15, 1.0], "excepcional": [1.10, 1.0] },
+    { "chave": "pp-pre-moldada-ou-madeira", "descricao": "Peso próprio de estrutura pré-moldada ou de madeira e elementos construtivos industrializados", "descricaoEn": "Self-weight of precast or timber structures and industrialized building elements", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.30, 1.0], "especial": [1.20, 1.0], "excepcional": [1.15, 1.0] },
+    { "chave": "pp-moldada-no-local", "descricao": "Peso próprio de estrutura moldada no local", "descricaoEn": "Self-weight of cast-in-place structures", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.35, 1.0], "especial": [1.25, 1.0], "excepcional": [1.15, 1.0] },
+    { "chave": "industrializados-com-adicoes", "descricao": "Elementos construtivos industrializados com adições no local", "descricaoEn": "Industrialized building elements with in-situ additions", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.40, 1.0], "especial": [1.30, 1.0], "excepcional": [1.20, 1.0] },
+    { "chave": "construtivos-gerais", "descricao": "Elementos construtivos em geral (alvenarias, revestimentos, contrapisos)", "descricaoEn": "Building elements in general (masonry, finishes, screeds)", "item": "5.1.4.1", "tabela": "Tabela 1", "normal": [1.50, 1.0], "especial": [1.40, 1.0], "excepcional": [1.30, 1.0] },
+    { "chave": "agrupada", "descricao": "Ações permanentes diretas agrupadas", "descricaoEn": "Direct permanent actions grouped together", "agrupada": true, "item": "5.1.4.1", "tabela": "Tabela 2", "normal": [1.35, 1.0], "especial": [1.25, 1.0], "excepcional": [1.15, 1.0] },
+    { "chave": "protensao", "descricao": "Protensão", "descricaoEn": "Prestressing", "indireta": true, "item": "5.1.4.1", "tabela": "Tabela 3", "normal": [1.20, 0.90], "especial": [1.20, 0.90], "excepcional": [1.20, 0.90] },
+    { "chave": "recalque-retracao", "descricao": "Efeitos de recalques de apoio e de retração dos materiais", "descricaoEn": "Effects of support settlement and material shrinkage", "indireta": true, "item": "5.1.4.1", "tabela": "Tabela 3", "normal": [1.20, 0.0], "especial": [1.20, 0.0], "excepcional": [0.0, 0.0] }
   ],
   "gammaVariaveis": [
-    { "chave": "truncada", "descricao": "Ações truncadas (valor limitado por dispositivo físico)", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.2, "especial": 1.1, "excepcional": 1.0 },
-    { "chave": "temperatura", "descricao": "Efeitos de temperatura por variação térmica da atmosfera", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.2, "especial": 1.0, "excepcional": 1.0 },
-    { "chave": "vento", "descricao": "Ação do vento", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.4, "especial": 1.2, "excepcional": 1.0 },
-    { "chave": "geral", "descricao": "Demais ações variáveis e efeitos de temperatura gerados por equipamentos", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.5, "especial": 1.3, "excepcional": 1.0 },
-    { "chave": "conjunta", "descricao": "Ações variáveis consideradas conjuntamente", "agrupada": true, "item": "5.1.4.2", "tabela": "Tabela 5", "normal": 1.5, "especial": 1.3, "excepcional": 1.0 }
+    { "chave": "truncada", "descricao": "Ações truncadas (valor limitado por dispositivo físico)", "descricaoEn": "Truncated actions (value limited by a physical device)", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.2, "especial": 1.1, "excepcional": 1.0 },
+    { "chave": "temperatura", "descricao": "Efeitos de temperatura por variação térmica da atmosfera", "descricaoEn": "Effects of temperature from atmospheric thermal variation", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.2, "especial": 1.0, "excepcional": 1.0 },
+    { "chave": "vento", "descricao": "Ação do vento", "descricaoEn": "Wind action", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.4, "especial": 1.2, "excepcional": 1.0 },
+    { "chave": "geral", "descricao": "Demais ações variáveis e efeitos de temperatura gerados por equipamentos", "descricaoEn": "Other variable actions and temperature effects caused by equipment", "item": "5.1.4.2", "tabela": "Tabela 4", "normal": 1.5, "especial": 1.3, "excepcional": 1.0 },
+    { "chave": "conjunta", "descricao": "Ações variáveis consideradas conjuntamente", "descricaoEn": "Variable actions taken together", "agrupada": true, "item": "5.1.4.2", "tabela": "Tabela 5", "normal": 1.5, "especial": 1.3, "excepcional": 1.0 }
   ],
   "psi": [
-    { "chave": "uso-sem-predominancia", "descricao": "Edifícios: locais sem predominância de pesos e equipamentos fixos por longos períodos nem de elevadas concentrações de pessoas (residenciais, de acesso restrito)", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.5, "psi1": 0.4, "psi2": 0.3 },
-    { "chave": "uso-com-predominancia", "descricao": "Edifícios: locais com predominância de pesos de equipamentos fixos por longos períodos ou de elevadas concentrações de pessoas (comerciais, de escritórios, de acesso público)", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.7, "psi1": 0.6, "psi2": 0.4 },
-    { "chave": "uso-deposito", "descricao": "Edifícios: bibliotecas, arquivos, depósitos, oficinas, garagens e coberturas", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.8, "psi1": 0.7, "psi2": 0.6 },
-    { "chave": "vento", "descricao": "Pressão dinâmica do vento nas estruturas em geral", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.3, "psi2": 0.0 },
-    { "chave": "temperatura", "descricao": "Variações uniformes de temperatura em relação à média anual local", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.5, "psi2": 0.3 },
-    { "chave": "passarela", "descricao": "Cargas móveis: passarelas de pedestres", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.4, "psi2": 0.3 },
-    { "chave": "ponte-rodoviaria", "descricao": "Cargas móveis: pontes rodoviárias", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.7, "psi1": 0.5, "psi2": 0.3 },
-    { "chave": "ponte-ferroviaria", "descricao": "Cargas móveis: pontes ferroviárias", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 1.0, "psi2": 0.6 },
-    { "chave": "viga-de-rolamento", "descricao": "Cargas móveis: vigas de rolamento de pontes rolantes", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 0.8, "psi2": 0.5 },
-    { "chave": "silo-reservatorio", "descricao": "Silos e reservatórios (nota da Tabela 6): fatores iguais a 1,0", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 1.0, "psi2": 1.0 }
+    { "chave": "uso-sem-predominancia", "descricao": "Edifícios: locais sem predominância de pesos e equipamentos fixos por longos períodos nem de elevadas concentrações de pessoas (residenciais, de acesso restrito)", "descricaoEn": "Buildings: areas without predominance of long-term fixed equipment weights or high concentrations of people (residential, restricted access)", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.5, "psi1": 0.4, "psi2": 0.3 },
+    { "chave": "uso-com-predominancia", "descricao": "Edifícios: locais com predominância de pesos de equipamentos fixos por longos períodos ou de elevadas concentrações de pessoas (comerciais, de escritórios, de acesso público)", "descricaoEn": "Buildings: areas with predominance of long-term fixed equipment weights or high concentrations of people (commercial, offices, public access)", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.7, "psi1": 0.6, "psi2": 0.4 },
+    { "chave": "uso-deposito", "descricao": "Edifícios: bibliotecas, arquivos, depósitos, oficinas, garagens e coberturas", "descricaoEn": "Buildings: libraries, archives, storage, workshops, garages and roofs", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.8, "psi1": 0.7, "psi2": 0.6 },
+    { "chave": "vento", "descricao": "Pressão dinâmica do vento nas estruturas em geral", "descricaoEn": "Wind dynamic pressure on structures in general", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.3, "psi2": 0.0 },
+    { "chave": "temperatura", "descricao": "Variações uniformes de temperatura em relação à média anual local", "descricaoEn": "Uniform temperature variations relative to the local annual mean", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.5, "psi2": 0.3 },
+    { "chave": "passarela", "descricao": "Cargas móveis: passarelas de pedestres", "descricaoEn": "Moving loads: pedestrian footbridges", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.6, "psi1": 0.4, "psi2": 0.3 },
+    { "chave": "ponte-rodoviaria", "descricao": "Cargas móveis: pontes rodoviárias", "descricaoEn": "Moving loads: road bridges", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 0.7, "psi1": 0.5, "psi2": 0.3 },
+    { "chave": "ponte-ferroviaria", "descricao": "Cargas móveis: pontes ferroviárias", "descricaoEn": "Moving loads: railway bridges", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 1.0, "psi2": 0.6 },
+    { "chave": "viga-de-rolamento", "descricao": "Cargas móveis: vigas de rolamento de pontes rolantes", "descricaoEn": "Moving loads: overhead crane runway beams", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 0.8, "psi2": 0.5 },
+    { "chave": "silo-reservatorio", "descricao": "Silos e reservatórios (nota da Tabela 6): fatores iguais a 1,0", "descricaoEn": "Silos and tanks (note to Table 6): factors equal to 1.0", "item": "5.1.4.4", "tabela": "Tabela 6", "psi0": 1.0, "psi1": 1.0, "psi2": 1.0 }
   ],
   "fadiga": [
     { "chave": "passarela", "descricao": "Passarelas de pedestres", "psi1Fad": 0.0, "ciclos": null, "item": "5.1.4.5", "tabela": "Tabela 7" },
@@ -59,5 +59,127 @@
     { "chave": "ponte-rolante-moderada", "descricao": "Pontes rolantes moderadas (50 % dos ciclos sob carga nominal)", "psi1Fad": 1.0, "ciclos": 100000, "item": "5.1.4.5", "tabela": "Tabela 7" },
     { "chave": "ponte-rolante-pesada", "descricao": "Pontes rolantes pesadas (65 % dos ciclos sob carga nominal)", "psi1Fad": 1.0, "ciclos": 500000, "item": "5.1.4.5", "tabela": "Tabela 7" },
     { "chave": "ponte-rolante-severa", "descricao": "Pontes rolantes severas (80 % dos ciclos sob carga nominal)", "psi1Fad": 1.0, "ciclos": 2000000, "item": "5.1.4.5", "tabela": "Tabela 7" }
-  ]
+  ],
+  "ajuda": {
+    "opcoes": {
+      "estrutura": {
+        "item": "5.1.4.1",
+        "tabela": "Tabela 1",
+        "pt": "Define o coeficiente γg do peso próprio. No padrão, \"pelo material\", a linha da Tabela 1 sai do tipo do material das barras, cascas e sólidos (aço, pré-moldado ou madeira, moldado no local); se o modelo mistura tipos, vale o maior coeficiente entre eles, porque o peso próprio é um caso só. Os outros valores impõem a mesma linha ao modelo inteiro. Muda o γg dos casos com peso próprio em todas as combinações últimas.",
+        "en": "Sets the self-weight factor γg. By default (\"by material\"), the Table 1 row follows the material type of the members, shells and solids (steel, precast or timber, cast in place); when the model mixes types, the largest factor among them applies, because self-weight is a single case. The other values force a single row on the whole model. Changes γg of the self-weight cases in every ultimate combination."
+      },
+      "uso": {
+        "item": "5.1.4.4",
+        "tabela": "Tabela 6",
+        "pt": "Classe de uso adotada para os fatores ψ0, ψ1 e ψ2 das cargas variáveis que não têm classe própria. Muda o valor reduzido das variáveis secundárias nas combinações últimas e os valores frequente e quase permanente nas de serviço. Em branco, o Reação adota a classe de maiores fatores (depósitos) e avisa.",
+        "en": "Use class adopted for the ψ0, ψ1 and ψ2 factors of variable loads without a class of their own. Changes the reduced value of the secondary variable actions in ultimate combinations and the frequent and quasi-permanent values in serviceability ones. When blank, Reação adopts the class with the largest factors (storage) and warns."
+      },
+      "permanentes": {
+        "item": "5.1.4.1",
+        "tabela": "Tabelas 1 e 2",
+        "pt": "Separadas: cada ação permanente usa o γg da sua classe (Tabela 1). Agrupadas: todas usam um único γg (Tabela 2), mais simples e em geral mais conservador para estruturas leves. Muda os coeficientes das permanentes nas combinações últimas.",
+        "en": "Separate: each permanent action uses the γg of its own class (Table 1). Grouped: all use a single γg (Table 2), simpler and usually more conservative for light structures. Changes the permanent factors in ultimate combinations."
+      },
+      "variaveis": {
+        "item": "5.1.4.2",
+        "tabela": "Tabelas 4 e 5",
+        "pt": "Separadas: cada ação variável usa o γq da sua classe (Tabela 4). Conjuntas: todas usam um único γq (Tabela 5); só é permitido com as permanentes agrupadas. Muda os coeficientes das variáveis nas combinações últimas.",
+        "en": "Separate: each variable action uses the γq of its own class (Table 4). Combined: all use a single γq (Table 5); allowed only with grouped permanent actions. Changes the variable factors in ultimate combinations."
+      },
+      "familias": {
+        "item": "5.1.3 e 5.1.5",
+        "pt": "Quais famílias de combinações o Reação gera: últimas normais, especiais ou de construção, excepcionais, e de serviço quase permanentes, frequentes e raras. Deixar uma família de fora reduz a lista, mas aquelas verificações ficam sem combinação e o memorial registra o desvio.",
+        "en": "Which combination families Reação generates: normal, special or construction, and exceptional ultimate combinations, and quasi-permanent, frequent and characteristic (rare) serviceability ones. Leaving a family out shortens the list, but those checks get no combination and the report records the deviation."
+      },
+      "permanentes-favoraveis": {
+        "item": "5.1.3.1 e 5.1.7",
+        "pt": "Controla as combinações em que o peso ajuda (sucção de vento, tombamento, levantamento de apoio). Sim: gera também a versão com todas as permanentes no coeficiente favorável. Por ação: cada permanente entra favorável ou desfavorável de forma independente, para a verificação de equilíbrio. Não: só desfavoráveis, o que é um desvio.",
+        "en": "Controls the combinations in which weight helps (wind suction, overturning, support uplift). Yes: also generates the version with every permanent action at its favourable factor. Per action: each permanent action is favourable or unfavourable independently, for the equilibrium check. No: unfavourable only, which is a deviation."
+      },
+      "subconjuntos": {
+        "item": "5.1.3.1",
+        "pt": "Sim: gera as combinações com todos os subconjuntos das ações variáveis, para que uma variável de efeito favorável possa ficar de fora, como a norma pede. Não: todas as variáveis entram sempre juntas, o que gera menos combinações mas pode deixar de cobrir o caso crítico.",
+        "en": "Yes: generates combinations with every subset of the variable actions, so a variable action with a favourable effect can be left out, as the code requires. No: all variable actions always enter together, which produces fewer combinations but may miss the critical case."
+      },
+      "psi0-efetivo-especial": {
+        "item": "5.1.3.2",
+        "pt": "Fator aplicado às variáveis secundárias nas combinações últimas especiais ou de construção. ψ0 é a regra geral; ψ2 vale quando a ação principal da combinação tem duração muito curta, como admite a norma. Muda o valor das secundárias nessas combinações.",
+        "en": "Factor applied to the secondary variable actions in special or construction ultimate combinations. ψ0 is the general rule; ψ2 applies when the main action of the combination is very short-lived, as the code allows. Changes the value of the secondary actions in those combinations."
+      },
+      "psi0-efetivo-excepcional": {
+        "item": "5.1.3.3",
+        "pt": "Fator aplicado às variáveis nas combinações últimas excepcionais. ψ2 é o usual quando a ação excepcional é de curtíssima duração (explosão, choque); ψ0 é a alternativa mais conservadora. Muda o valor das variáveis nessas combinações.",
+        "en": "Factor applied to the variable actions in exceptional ultimate combinations. ψ2 is usual when the exceptional action is extremely short (explosion, impact); ψ0 is the more conservative alternative. Changes the value of the variable actions in those combinations."
+      },
+      "imperfeicoes": {
+        "item": "5.1.3.1",
+        "pt": "Elu: os casos de imperfeição global (forças nocionais definidas pela norma do material, como a NBR 8800 ou a NBR 6118) entram nas combinações últimas junto com o caso que os gera, nos dois sentidos. Não: ficam fora, o que é um desvio. As combinações de serviço nunca levam imperfeições.",
+        "en": "ULS: global imperfection cases (notional loads defined by the material code, such as NBR 8800 or NBR 6118) enter the ultimate combinations together with the case that generates them, in both directions. No: they are left out, which is a deviation. Serviceability combinations never include imperfections."
+      },
+      "reducao-psi2-incendio": {
+        "item": "5.1.4.4",
+        "tabela": "Tabela 6",
+        "pt": "Sim: nas combinações excepcionais em que a ação excepcional é o incêndio, os fatores ψ2 das variáveis são multiplicados por 0,7, como permite a nota da Tabela 6. Só vale com ψ2 como fator efetivo das excepcionais. Muda o valor das variáveis nessas combinações.",
+        "en": "Yes: in exceptional combinations where the exceptional action is fire, the ψ2 factors of the variable actions are multiplied by 0.7, as the note to Table 6 allows. Applies only with ψ2 as the effective factor for exceptional combinations. Changes the value of the variable actions in those combinations."
+      },
+      "limite": {
+        "pt": "Número máximo de combinações que o Reação gera, para proteger o tempo de análise. Não vem da norma. Se o limite for atingido, a geração para e avisa; reduza os subconjuntos ou agrupe ações em vez de cortar combinações sem critério.",
+        "en": "Maximum number of combinations Reação generates, to keep analysis time under control. It does not come from the code. When the limit is reached, generation stops and warns; reduce the subsets or group actions rather than cutting combinations arbitrarily."
+      }
+    },
+    "coeficientes": {
+      "gamma-permanente": {
+        "pt": "γg da classe \"{classe}\", {coluna}, efeito {efeito}. Multiplica os casos permanentes dessa classe nas combinações últimas {coluna}; o valor favorável é usado quando o peso alivia o esforço.",
+        "en": "γg for the class \"{classe}\", {coluna}, {efeito} effect. Multiplies the permanent cases of that class in {coluna} ultimate combinations; the favourable value is used when weight relieves the effect."
+      },
+      "gamma-variavel": {
+        "pt": "γq da classe \"{classe}\", {coluna}. Multiplica as ações variáveis dessa classe nas combinações últimas {coluna}, tanto a principal quanto as secundárias (estas também reduzidas por ψ0).",
+        "en": "γq for the class \"{classe}\", {coluna}. Multiplies the variable actions of that class in {coluna} ultimate combinations, both the main one and the secondary ones (the latter also reduced by ψ0)."
+      },
+      "psi0": {
+        "pt": "ψ0 da classe \"{classe}\": fator de combinação. Reduz a ação variável quando ela entra como secundária nas combinações últimas e nas de serviço raras.",
+        "en": "ψ0 for the class \"{classe}\": combination factor. Reduces the variable action when it enters as a secondary action in ultimate and characteristic (rare) serviceability combinations."
+      },
+      "psi1": {
+        "pt": "ψ1 da classe \"{classe}\": valor frequente. Multiplica a ação variável principal das combinações de serviço frequentes e a secundária das raras.",
+        "en": "ψ1 for the class \"{classe}\": frequent value. Multiplies the main variable action of frequent serviceability combinations and the secondary ones of characteristic (rare) combinations."
+      },
+      "psi2": {
+        "pt": "ψ2 da classe \"{classe}\": valor quase permanente. Multiplica as variáveis nas combinações de serviço quase permanentes e frequentes (secundárias) e, em geral, nas últimas excepcionais.",
+        "en": "ψ2 for the class \"{classe}\": quasi-permanent value. Multiplies the variable actions in quasi-permanent and frequent (secondary) serviceability combinations and, usually, in exceptional ultimate combinations."
+      },
+      "gamma:excepcional": {
+        "pt": "Coeficiente da ação excepcional nas combinações últimas excepcionais. A norma adota o valor característico sem majoração.",
+        "en": "Factor for the exceptional action in exceptional ultimate combinations. The code takes the characteristic value without amplification."
+      },
+      "fator:incendio-psi2": {
+        "pt": "Fator que multiplica ψ2 nas combinações excepcionais de incêndio, quando a opção de redução está ligada.",
+        "en": "Factor that multiplies ψ2 in exceptional fire combinations, when the reduction option is on."
+      }
+    },
+    "colunas": {
+      "normal": {
+        "pt": "normais",
+        "en": "normal"
+      },
+      "especial": {
+        "pt": "especiais ou de construção",
+        "en": "special or construction"
+      },
+      "excepcional": {
+        "pt": "excepcionais",
+        "en": "exceptional"
+      }
+    },
+    "efeitos": {
+      "desfavoravel": {
+        "pt": "desfavorável",
+        "en": "unfavourable"
+      },
+      "favoravel": {
+        "pt": "favorável",
+        "en": "favourable"
+      }
+    }
+  }
 }

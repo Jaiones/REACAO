@@ -29,12 +29,12 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Load_case_has_known_properties_and_load_lists() =>
-        Assert.Equal("DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads",
+        Assert.Equal("Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads",
             Shape(typeof(LoadCase)));
 
     [Fact]
     public void Model_has_known_collections() =>
-        Assert.Equal("Analysis,Combinations,Criteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,Levels,LoadCases,LoadGroups,Members,Nodes,Project,RigidBodies,Shells,Solids,Space,Supports",
+        Assert.Equal("Analysis,Combinations,Criteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,Members,Nodes,Project,RigidBodies,Shells,Solids,Space,Supports",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -45,6 +45,15 @@ public class CoreShapeGuardTests
         Assert.Equal("Catalog,Designation", Shape(typeof(CatalogReference)));
         Assert.Equal("EndX,EndY,Length,MaxZ,MinZ,Name,StartX,StartY", Shape(typeof(GridAxis)));
         Assert.Equal("Elevation,Name", Shape(typeof(Level)));
+    }
+
+    [Fact]
+    public void Format_6_entities_have_known_properties()
+    {
+        // Formato 6 (ADR 0049): material e camada são registros e passam inteiros; a descrição do caso e as camadas
+        // passam pela ponte campo a campo.
+        Assert.Equal("ElasticModulus,Kind,MassDensity,Name,ShearModulus,ThermalExpansion,UnitWeight", Shape(typeof(Material)));
+        Assert.Equal("Color,Name,Visible", Shape(typeof(Layer)));
     }
 
     [Fact]

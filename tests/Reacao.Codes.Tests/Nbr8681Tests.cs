@@ -477,4 +477,146 @@ public class Nbr8681Tests
         Case(model, "G", LoadNature.Permanent);
         Assert.DoesNotContain(Code.Generate(model, criteria).Issues, i => i.Id == "DADOS_A_CONFERIR");
     }
+
+    /// <summary>Barra de 5 m com o material dado, para os testes do peso próprio pelo material.</summary>
+    private static void Bar(StructuralModel model, int id, Material material)
+    {
+        var a = model.Nodes.FirstOrDefault(n => n.Id == 2 * id - 1) ?? model.AddNode(2 * id - 1, 10 * id, 0, 0);
+        var b = model.AddNode(2 * id, 10 * id + 5, 0, 0);
+        model.AddMember(new Member(id, a, b, Section.Plane("s", 0.01, 1e-4), material));
+    }
+
+    /// <summary>
+    /// Peso próprio pelo material (ADR 0049): o γg sai da linha da Tabela 1 da NBR 8681:2025 (5.1.4.1) que
+    /// corresponde ao tipo do material: estrutura metálica 1,25 e moldada no local 1,35 nas combinações normais,
+    /// 1,0 quando favorável. Modelo misto usa a de maior coeficiente e avisa; material sem tipo cai na linha de
+    /// elementos construtivos em geral (1,50), também com aviso; a opção do projeto sobrescreve tudo.
+    /// </summary>
+    [Fact]
+    public void SelfWeightFactorComesFromTheMaterialType()
+    {
+        var steel = new Material("aço", 200e6, 77.8) { Kind = MaterialKind.Steel };
+        var concrete = new Material("C30", 26e6, 25.0) { Kind = MaterialKind.CastInPlaceConcrete };
+        var (model, criteria) = Start(CriteriaLevel.Basic);
+        Bar(model, 1, steel);
+        var g = model.AddLoadCase(new LoadCase("PP", includeSelfWeight: true) { Nature = LoadNature.Permanent });
+        var q = Case(model, "SC", LoadNature.Variable);
+        Assert.Equal("pelo-material", Code.Options.Single(o => o.Key == Nbr8681.OptionKeys.Structure).Default);
+
+        var set = Code.Generate(model, criteria);
+        Assert.False(set.HasErrors);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.25, 1.5));
+        Assert.DoesNotContain(set.Issues, i => i.Id is "PP_MATERIAIS_MISTOS" or "PP_SEM_TIPO" or "PADRAO_GAMMA");
+        Assert.Equal("pp-metalica", Code.Describe(model, criteria).Single(c => c.Case == g).GammaClass);
+
+        // Aço e concreto moldado no local: um caso só de peso próprio, com o maior γg (1,35) e observação.
+        Bar(model, 2, concrete);
+        set = Code.Generate(model, criteria);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.35, 1.5));
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.0, 1.5));
+        var mixed = Assert.Single(set.Issues, i => i.Id == "PP_MATERIAIS_MISTOS");
+        Assert.Contains("moldada no local", mixed.Message);
+        Assert.Equal("5.1.4.1", mixed.Reference!.Item);
+
+        // A opção do projeto sobrescreve o material.
+        criteria.Options[Nbr8681.OptionKeys.Structure] = "metalica";
+        set = Code.Generate(model, criteria);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.25, 1.5));
+        Assert.DoesNotContain(set.Issues, i => i.Id == "PP_MATERIAIS_MISTOS");
+
+        // O valor antigo "nao-informada" (arquivos até o formato 5) vale como "pelo-material", sem erro.
+        criteria.Options[Nbr8681.OptionKeys.Structure] = "nao-informada";
+        set = Code.Generate(model, criteria);
+        Assert.False(set.HasErrors);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.35, 1.5));
+
+        // Material sem tipo, com peso: maior coeficiente da Tabela 1 e aviso para informar o tipo.
+        criteria.Options.Remove(Nbr8681.OptionKeys.Structure);
+        Bar(model, 3, new Material("sem tipo", 200e6, 10.0));
+        set = Code.Generate(model, criteria);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, q }, 1.5, 1.5));
+        Assert.Contains(set.Issues, i => i.Id == "PP_SEM_TIPO");
+
+        // Material sem peso não conta: só aço com peso → estrutura metálica.
+        var (light, lightCriteria) = Start(CriteriaLevel.Basic);
+        Bar(light, 1, steel);
+        Bar(light, 2, new Material("cabo sem peso", 200e6));
+        var pp = light.AddLoadCase(new LoadCase("PP", includeSelfWeight: true) { Nature = LoadNature.Permanent });
+        Assert.Equal("pp-metalica", Code.Describe(light, lightCriteria).Single(c => c.Case == pp).GammaClass);
+    }
+
+    /// <summary>Tipo do material → linha da Tabela 1 da NBR 8681:2025 (5.1.4.1).</summary>
+    [Theory]
+    [InlineData(MaterialKind.Steel, "pp-metalica")]
+    [InlineData(MaterialKind.Aluminum, "pp-metalica")]
+    [InlineData(MaterialKind.PrecastConcrete, "pp-pre-moldada-ou-madeira")]
+    [InlineData(MaterialKind.Timber, "pp-pre-moldada-ou-madeira")]
+    [InlineData(MaterialKind.CastInPlaceConcrete, "pp-moldada-no-local")]
+    [InlineData(MaterialKind.Masonry, "construtivos-gerais")]
+    [InlineData(MaterialKind.Unspecified, null)]
+    [InlineData(MaterialKind.Other, null)]
+    public void MaterialKindMapsToTable1Row(MaterialKind kind, string? row)
+    {
+        var (model, criteria) = Start(CriteriaLevel.Basic);
+        Bar(model, 1, new Material("m", 200e6, 10.0) { Kind = kind });
+        var g = model.AddLoadCase(new LoadCase("PP", includeSelfWeight: true) { Nature = LoadNature.Permanent });
+        Assert.Equal(row ?? "construtivos-gerais", Code.Describe(model, criteria).Single(c => c.Case == g).GammaClass);
+    }
+
+    /// <summary>
+    /// Ajuda do botão "?" (ADR 0049): toda opção e todo coeficiente sobrescrevível tem texto em português e em inglês
+    /// e cita o item da norma (só o limite de combinações, que é do programa, fica sem item). As classes das
+    /// tabelas têm descrição em inglês. O texto é redação própria; o teste confere presença e referência.
+    /// </summary>
+    [Fact]
+    public void EveryOptionAndCoefficientHasHelpInBothLanguages()
+    {
+        foreach (var option in Code.Options)
+        {
+            var help = option.Help;
+            Assert.NotNull(help);
+            Assert.False(string.IsNullOrWhiteSpace(help!.Pt), option.Key);
+            Assert.False(string.IsNullOrWhiteSpace(help.En), option.Key);
+            Assert.NotEqual(help.Pt, help.En);
+            if (option.Key == Nbr8681.OptionKeys.Limit)
+            {
+                Assert.Null(help.Source);
+            }
+            else
+            {
+                Assert.False(string.IsNullOrEmpty(help.Source?.Item), option.Key);
+                Assert.StartsWith("ABNT NBR 8681:2025, ", help.Source!.ToString());
+            }
+        }
+
+        foreach (var c in Code.OverridableCoefficients)
+        {
+            var help = c.Help;
+            Assert.NotNull(help);
+            Assert.False(string.IsNullOrWhiteSpace(help!.Pt), c.Symbol);
+            Assert.False(string.IsNullOrWhiteSpace(help.En), c.Symbol);
+            Assert.DoesNotContain("{", help.Pt + help.En);
+            Assert.Equal(c.Source, help.Source);
+            Assert.False(string.IsNullOrEmpty(help.Source?.Item), c.Symbol);
+        }
+
+        var steel = Code.OverridableCoefficients.Single(c => c.Symbol == "gamma:pp-metalica:normal:favoravel").Help!;
+        Assert.Contains("aço", steel.Pt);
+        Assert.Contains("favorável", steel.Pt);
+        Assert.Contains("steel", steel.En);
+        Assert.Contains("favourable", steel.En);
+        Assert.Equal("Tabela 1", steel.Source!.Table);
+        Assert.Equal(steel.En, steel.For("en-US"));
+        Assert.Equal(steel.Pt, steel.For("pt-BR"));
+
+        var actions = Code.Actions;
+        Assert.All(actions.PermanentClasses.Concat(actions.VariableClasses).Concat(actions.PsiClasses).Concat(actions.ExceptionalClasses),
+            a => Assert.False(string.IsNullOrWhiteSpace(a.DescriptionEn), a.Key));
+
+        // Os coeficientes das combinações não levam a ajuda (só os descritores levam).
+        var (model, criteria) = Start();
+        Case(model, "G", LoadNature.Permanent);
+        Assert.All(Code.Generate(model, criteria).Combinations.SelectMany(x => x.Terms).SelectMany(t => t.Coefficients),
+            c => Assert.Null(c.Help));
+    }
 }

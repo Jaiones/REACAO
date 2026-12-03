@@ -497,6 +497,7 @@
   "criteria.value.pre-moldada-ou-madeira": "Precast or timber",
   "criteria.value.moldada-no-local": "Cast-in-place concrete",
   "criteria.value.nao-informada": "Not informed",
+  "criteria.value.pelo-material": "By each element's material",
   "criteria.value.separadas": "Separate",
   "criteria.value.agrupadas": "Grouped",
   "criteria.value.conjuntas": "Together",

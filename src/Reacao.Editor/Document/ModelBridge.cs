@@ -32,6 +32,7 @@ public static class ModelBridge
                 Occurrence = lc.Occurrence,
                 GammaClass = lc.GammaClass,
                 PsiClass = lc.PsiClass,
+                Description = lc.Description,
                 Imperfection = lc.Imperfection is { } imp
                     ? new ImperfectionEntry(keys[imp.Source], imp.Direction, imp.Angle)
                     : null,
@@ -65,6 +66,8 @@ public static class ModelBridge
             Analysis = model.Analysis,
             GridAxes = model.GridAxes.ToImmutableList(),
             Levels = model.Levels.ToImmutableList(),
+            Layers = model.Layers.ToImmutableList(),
+            LayerAssignments = model.LayerAssignments.ToImmutableDictionary(a => (a.Key.Target, a.Key.Id), a => a.Value),
             NextLoadCaseKey = next,
         };
     }
@@ -119,6 +122,7 @@ public static class ModelBridge
                 Occurrence = entry.Occurrence,
                 GammaClass = entry.GammaClass,
                 PsiClass = entry.PsiClass,
+                Description = entry.Description,
             };
             foreach (var load in entry.Loads)
             {
@@ -180,6 +184,12 @@ public static class ModelBridge
 
         foreach (var l in doc.Levels)
             model.AddLevel(l);
+
+        foreach (var l in doc.Layers)
+            model.AddLayer(l);
+
+        foreach (var ((target, id), layer) in doc.LayerAssignments)
+            model.SetLayer(target, id, layer);
 
         return model;
     }
