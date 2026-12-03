@@ -407,6 +407,33 @@ public static class LayeredShellAnalysis
     private const int Dof = 6;
 
     public static IReadOnlyList<LayeredShellStep> Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<ShellElement, LayeredSection> sections,
+        LayeredShellOptions? options = null)
+    {
+        using var scope = AnalysisScope.Enter("cascas em camadas");
+        return RunCore(model, loadCase, sections, options);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<LayeredShellStep> Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<ShellElement, LayeredSection> sections,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        LayeredShellOptions? options = null)
+    {
+        using var scope = AnalysisScope.Enter("cascas em camadas", cancellationToken, progress);
+        return RunCore(model, loadCase, sections, options);
+    }
+
+    private static IReadOnlyList<LayeredShellStep> RunCore(
         StructuralModel model, LoadCase loadCase, IReadOnlyDictionary<ShellElement, LayeredSection> sections, LayeredShellOptions? options = null)
     {
         options ??= new LayeredShellOptions();
@@ -454,6 +481,7 @@ public static class LayeredShellAnalysis
         {
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
+                AnalysisScope.Check();
                 var residual = k.Multiply(q);
                 for (var i = 0; i < n; i++)
                 {
@@ -550,6 +578,7 @@ public static class LayeredShellAnalysis
         {
             for (var step = 1; step <= options.Steps; step++)
             {
+                AnalysisScope.Step(step - 1, options.Steps);
                 var target = origin + (destination - origin) * step / options.Steps;
                 Advance(origin + (destination - origin) * (step - 1) / options.Steps, target, 0, step);
                 var deformed = LinearStaticAnalysis.RunOnce(model, homogeneous, Options((double[])q.Clone()), out _);

@@ -214,7 +214,31 @@ public sealed class StagedCreepResult : IResultState
 public static class StagedConstructionAnalysis
 {
     /// <summary>Devolve o estado acumulado ao fim de cada etapa.</summary>
-    public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<ConstructionStage> stages)
+    public static IReadOnlyList<CombinedResult> Run(
+        StructuralModel model,
+        IReadOnlyList<ConstructionStage> stages)
+    {
+        using var scope = AnalysisScope.Enter("construção em etapas");
+        return RunCore(model, stages);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<CombinedResult> Run(
+        StructuralModel model,
+        IReadOnlyList<ConstructionStage> stages,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null)
+    {
+        using var scope = AnalysisScope.Enter("construção em etapas", cancellationToken, progress);
+        return RunCore(model, stages);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<CombinedResult> RunCore(StructuralModel model, IReadOnlyList<ConstructionStage> stages)
     {
         if (stages.Any(st => st.StagesSurfaces))
         {
@@ -227,6 +251,7 @@ public static class StagedConstructionAnalysis
         var results = new List<CombinedResult>();
         foreach (var stage in stages)
         {
+            AnalysisScope.Step(results.Count, stages.Count);
             var before = new CombinedResult(stage.Name, parts.ToList(), new HashSet<int>(inactive), Array.Empty<Diagnostic>());
             var loadCase = new LoadCase(stage.Name, stage.Loads?.IncludeSelfWeight ?? false);
             if (stage.Loads is not null)
@@ -282,6 +307,42 @@ public static class StagedConstructionAnalysis
     /// deformação livre igual em todas as direções do plano (cascas) ou do volume (sólidos).
     /// </remarks>
     public static IReadOnlyList<StagedCreepState> RunWithCreep(
+        StructuralModel model,
+        IReadOnlyList<ConstructionStage> stages,
+        IReadOnlyDictionary<Member, TimeProperties> properties,
+        double finalTime,
+        double aging = 0.8,
+        int intervals = 1,
+        IReadOnlyDictionary<ShellElement, TimeProperties>? shellProperties = null,
+        IReadOnlyDictionary<SolidElement, TimeProperties>? solidProperties = null)
+    {
+        using var scope = AnalysisScope.Enter("construção em etapas com fluência");
+        return RunWithCreepCore(model, stages, properties, finalTime, aging, intervals, shellProperties, solidProperties);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<StagedCreepState> RunWithCreep(
+        StructuralModel model,
+        IReadOnlyList<ConstructionStage> stages,
+        IReadOnlyDictionary<Member, TimeProperties> properties,
+        double finalTime,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        double aging = 0.8,
+        int intervals = 1,
+        IReadOnlyDictionary<ShellElement, TimeProperties>? shellProperties = null,
+        IReadOnlyDictionary<SolidElement, TimeProperties>? solidProperties = null)
+    {
+        using var scope = AnalysisScope.Enter("construção em etapas com fluência", cancellationToken, progress);
+        return RunWithCreepCore(model, stages, properties, finalTime, aging, intervals, shellProperties, solidProperties);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<StagedCreepState> RunWithCreepCore(
         StructuralModel model,
         IReadOnlyList<ConstructionStage> stages,
         IReadOnlyDictionary<Member, TimeProperties> properties,

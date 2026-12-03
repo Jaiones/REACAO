@@ -28,7 +28,33 @@ public static class PDeltaAnalysis
     /// <param name="model">Modelo estrutural.</param>
     /// <param name="loadCase">Caso de carga (já com os coeficientes de ponderação, pois o efeito não é linear).</param>
     /// <param name="tolerance">Variação relativa do esforço normal aceita entre duas iterações.</param>
-    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, double tolerance = 1e-9) =>
+    public static AnalysisResult Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        double tolerance = 1e-9)
+    {
+        using var scope = AnalysisScope.Enter("P-Delta");
+        return RunCore(model, loadCase, tolerance);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static AnalysisResult Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        double tolerance = 1e-9)
+    {
+        using var scope = AnalysisScope.Enter("P-Delta", cancellationToken, progress);
+        return RunCore(model, loadCase, tolerance);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static AnalysisResult RunCore(StructuralModel model, LoadCase loadCase, double tolerance = 1e-9) =>
         Solve(model, loadCase, tolerance, out _);
 
     internal static AnalysisResult Solve(
@@ -81,6 +107,7 @@ public static class PDeltaAnalysis
         var membraneNodes = ShellMembraneNodes(model, result);
         for (var iteration = 1; iteration <= MaxIterations; iteration++)
         {
+            AnalysisScope.Step(iteration - 1, 0);
             var sameSet = true;
             try
             {

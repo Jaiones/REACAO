@@ -174,7 +174,31 @@ public static class TimeHistoryAnalysis
     /// linear entre os pontos (não há erro de integração nem limite de estabilidade; o passo só precisa descrever a
     /// excitação). O amortecimento do modo é <see cref="TimeHistoryOptions.ModalDamping"/> somado ao de Rayleigh.
     /// </summary>
-    public static TimeHistoryResult RunModal(ModalResult modal, TimeHistoryOptions options)
+    public static TimeHistoryResult RunModal(
+        ModalResult modal,
+        TimeHistoryOptions options)
+    {
+        using var scope = AnalysisScope.Enter("histórico no tempo (superposição modal)");
+        return RunModalCore(modal, options);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static TimeHistoryResult RunModal(
+        ModalResult modal,
+        TimeHistoryOptions options,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null)
+    {
+        using var scope = AnalysisScope.Enter("histórico no tempo (superposição modal)", cancellationToken, progress);
+        return RunModalCore(modal, options);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static TimeHistoryResult RunModalCore(ModalResult modal, TimeHistoryOptions options)
     {
         var model = modal.Model ?? throw new ArgumentException("O resultado modal não veio de ModalAnalysis.Run.", nameof(modal));
         CheckDamping(options);
@@ -186,6 +210,7 @@ public static class TimeHistoryAnalysis
         var coordinates = new List<double[]>();
         foreach (var mode in modal.Modes)
         {
+            AnalysisScope.Step(coordinates.Count, modal.Modes.Count);
             var w = mode.AngularFrequency;
             var zeta = options.ModalDamping + options.MassProportional / (2 * w) + options.StiffnessProportional * w / 2;
             if (!(zeta >= 0))
@@ -220,7 +245,33 @@ public static class TimeHistoryAnalysis
     /// Integração direta pelo método de Newmark com aceleração média constante (γ = 1/2, β = 1/4; é o método de
     /// Hilber-Hughes-Taylor com α = 0), incondicionalmente estável, com amortecimento de Rayleigh.
     /// </summary>
-    public static TimeHistoryResult RunDirect(StructuralModel model, TimeHistoryOptions options, ModalOptions? massOptions = null)
+    public static TimeHistoryResult RunDirect(
+        StructuralModel model,
+        TimeHistoryOptions options,
+        ModalOptions? massOptions = null)
+    {
+        using var scope = AnalysisScope.Enter("histórico no tempo (integração direta)");
+        return RunDirectCore(model, options, massOptions);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static TimeHistoryResult RunDirect(
+        StructuralModel model,
+        TimeHistoryOptions options,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        ModalOptions? massOptions = null)
+    {
+        using var scope = AnalysisScope.Enter("histórico no tempo (integração direta)", cancellationToken, progress);
+        return RunDirectCore(model, options, massOptions);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static TimeHistoryResult RunDirectCore(StructuralModel model, TimeHistoryOptions options, ModalOptions? massOptions = null)
     {
         massOptions ??= new ModalOptions();
         CheckDamping(options);
@@ -300,6 +351,7 @@ public static class TimeHistoryAnalysis
         var acc = InitialAcceleration(m, force0);
         for (var step = 1; step <= steps; step++)
         {
+            AnalysisScope.Step(step - 1, steps);
             var f = Force(times[step]);
             var mTerm = new double[n];
             var cTerm = new double[n];

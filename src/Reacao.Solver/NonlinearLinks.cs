@@ -904,6 +904,7 @@ public static class NonlinearLinkAnalysis
         var n = q.Length;
         for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
+            AnalysisScope.Check();
             var residual = k.Multiply(q);
             for (var i = 0; i < n; i++)
             {
@@ -951,6 +952,46 @@ public static class NonlinearLinkAnalysis
     /// trecho em <paramref name="steps"/> passos; sem ele, vai de 0 a 1.
     /// </summary>
     public static IReadOnlyList<NonlinearLinkStep> RunStatic(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyList<NonlinearLink> links,
+        int steps = 10,
+        double tolerance = 1e-9,
+        int maxIterations = 60,
+        IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
+        IReadOnlyList<double>? path = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("ligações não lineares");
+        return RunStaticCore(model, loadCase, links, steps, tolerance, maxIterations, isolators, path, solidMaterials, layeredSections);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<NonlinearLinkStep> RunStatic(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyList<NonlinearLink> links,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        int steps = 10,
+        double tolerance = 1e-9,
+        int maxIterations = 60,
+        IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
+        IReadOnlyList<double>? path = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("ligações não lineares", cancellationToken, progress);
+        return RunStaticCore(model, loadCase, links, steps, tolerance, maxIterations, isolators, path, solidMaterials, layeredSections);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<NonlinearLinkStep> RunStaticCore(
         StructuralModel model, LoadCase loadCase, IReadOnlyList<NonlinearLink> links, int steps = 10,
         double tolerance = 1e-9, int maxIterations = 60, IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
         IReadOnlyList<double>? path = null,
@@ -1000,6 +1041,7 @@ public static class NonlinearLinkAnalysis
         {
           for (var step = 1; step <= steps; step++)
           {
+            AnalysisScope.Step(results.Count, steps * (path?.Count ?? 1));
             var lambda = origin + (destination - origin) * step / steps;
             set.ImposedFactor = lambda;
             var iterations = Equilibrate(
@@ -1064,6 +1106,46 @@ public static class NonlinearLinkAnalysis
     /// parte do equilíbrio estático não linear sob essa carga, com as ligações no estado correspondente.
     /// </param>
     public static NonlinearHistory RunTimeHistory(
+        StructuralModel model,
+        TimeHistoryOptions options,
+        IReadOnlyList<NonlinearLink> links,
+        ModalOptions? massOptions = null,
+        double tolerance = 1e-9,
+        int maxIterations = 40,
+        LoadCase? initialLoad = null,
+        IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("histórico com ligações não lineares");
+        return RunTimeHistoryCore(model, options, links, massOptions, tolerance, maxIterations, initialLoad, isolators, solidMaterials, layeredSections);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static NonlinearHistory RunTimeHistory(
+        StructuralModel model,
+        TimeHistoryOptions options,
+        IReadOnlyList<NonlinearLink> links,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        ModalOptions? massOptions = null,
+        double tolerance = 1e-9,
+        int maxIterations = 40,
+        LoadCase? initialLoad = null,
+        IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("histórico com ligações não lineares", cancellationToken, progress);
+        return RunTimeHistoryCore(model, options, links, massOptions, tolerance, maxIterations, initialLoad, isolators, solidMaterials, layeredSections);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static NonlinearHistory RunTimeHistoryCore(
         StructuralModel model, TimeHistoryOptions options, IReadOnlyList<NonlinearLink> links, ModalOptions? massOptions = null,
         double tolerance = 1e-9, int maxIterations = 40, LoadCase? initialLoad = null,
         IReadOnlyList<FrictionPendulumIsolator>? isolators = null,
@@ -1135,6 +1217,7 @@ public static class NonlinearLinkAnalysis
             const int preloadSteps = 10;
             for (var step = 1; step <= preloadSteps; step++)
             {
+                AnalysisScope.Check();
                 var lambda = (double)step / preloadSteps;
                 var outcome = Equilibrate(k, permanent.Select(x => lambda * x).ToArray(), q, set, lambda * scale, stiffnessScale, tolerance, 60);
                 if (outcome == -1)
@@ -1239,6 +1322,7 @@ public static class NonlinearLinkAnalysis
         var peakForce = 0.0;
         for (var step = 1; step <= steps; step++)
         {
+            AnalysisScope.Step(step - 1, steps, times[step - 1]);
             var p = Force(times[step]);
             // Escala do passo atual, com piso de 10⁻³ do maior valor já visto: a do pico não pode deixar frouxa a
             // tolerância quando a solicitação diminui (vibração livre depois de um pulso).
@@ -1248,6 +1332,7 @@ public static class NonlinearLinkAnalysis
             var converged = false;
             for (var iteration = 1; iteration <= maxIterations; iteration++)
             {
+                AnalysisScope.Check();
                 var accNext = new double[n];
                 var vNext = new double[n];
                 var damping = new double[n];

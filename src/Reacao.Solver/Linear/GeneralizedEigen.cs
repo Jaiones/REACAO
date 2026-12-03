@@ -150,6 +150,8 @@ internal static class GeneralizedEigen
         double[]? previous = null;
         for (var iteration = 0; iteration < maxIterations; iteration++)
         {
+            // Iterações até convergir: o total não é conhecido.
+            AnalysisScope.Step(iteration, 0);
             var bx = x.Select(Times).ToArray();
             var y = bx.Select(stiffness.Solve).ToArray();
             var by = y.Select(Times).ToArray();

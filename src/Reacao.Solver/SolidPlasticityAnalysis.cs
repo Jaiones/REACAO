@@ -198,6 +198,42 @@ public static class SolidPlasticityAnalysis
         IReadOnlyList<double>? path = null,
         (Node Node, int Component, double Target)? control = null)
     {
+        using var scope = AnalysisScope.Enter("plasticidade de sólidos");
+        return RunCore(model, loadCase, materials, steps, tolerance, maxIterations, path, control);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<SolidPlasticStep> Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial> materials,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        int steps = 10,
+        double tolerance = 1e-8,
+        int maxIterations = 40,
+        IReadOnlyList<double>? path = null,
+        (Node Node, int Component, double Target)? control = null)
+    {
+        using var scope = AnalysisScope.Enter("plasticidade de sólidos", cancellationToken, progress);
+        return RunCore(model, loadCase, materials, steps, tolerance, maxIterations, path, control);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<SolidPlasticStep> RunCore(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial> materials,
+        int steps = 10,
+        double tolerance = 1e-8,
+        int maxIterations = 40,
+        IReadOnlyList<double>? path = null,
+        (Node Node, int Component, double Target)? control = null)
+    {
         var nonsymmetric = materials.Values.Any(m => m.SmearedCrackModel);
         if (loadCase.SupportDisplacements.Any(d => d.Values.Any(v => v != 0)) || loadCase.SolidTemperatures.Count > 0)
         {
@@ -253,6 +289,7 @@ public static class SolidPlasticityAnalysis
         {
             for (var step = 1; step <= steps; step++)
             {
+                AnalysisScope.Step(step - 1, steps);
                 var lambda = lambdaState;
                 var parts = new (double[] Force, double[,] Tangent, SolidStress Mean, double Plastic)[elements.Count];
                 var iterations = 0;
@@ -278,6 +315,7 @@ public static class SolidPlasticityAnalysis
                     {
                         for (var iteration = 1; iteration <= maxIterations; iteration++)
                         {
+                            AnalysisScope.Check();
                             iterations = iteration;
                             var residual = k.Multiply(q);
                             for (var i = 0; i < n; i++)
