@@ -1161,6 +1161,57 @@ public class ShellFeatureTests
     }
 
     /// <summary>
+    /// Malha de contorno qualquer que reaproveita os nós da borda: laje quadrada de 4 m simplesmente apoiada, com
+    /// uma barra de borda já dividida em pontos fora do passo da malha (1,3 m e 2,9 m) e um ponto de passagem sobre
+    /// outro lado. Os nós existentes entram na divisão dos lados (antes a barra ficava solta da laje e o ponto de
+    /// passagem no contorno derrubava a malha) e a flecha no centro é w = 0,00406·q·a⁴/D para ν = 0,3 (Timoshenko e
+    /// Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 30, tabela 8).
+    /// </summary>
+    [Fact]
+    public void Malha_de_contorno_qualquer_reaproveita_nos_da_borda()
+    {
+        const double a = 4, t = 0.1, e = 30e6, nu = 0.3, q = 10;
+        var model = new StructuralModel();
+        var concrete = Iso(e, nu);
+        var tiny = new Section("borda", 1e-6, 1e-12, 1e-12, 1e-12);
+        var edge = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, 1.3, 0, 0), model.AddNode(3, 2.9, 0, 0), model.AddNode(4, a, 0, 0) };
+        for (var i = 0; i < 3; i++)
+        {
+            model.AddMember(new Member(i + 1, edge[i], edge[i + 1], tiny, concrete));
+        }
+
+        var outline = new[] { V(0, 0, 0), V(a, 0, 0), V(a, a, 0), V(0, a, 0) };
+        var mesh = PanelMesher.Polygon(model, outline, 0.25, new PanelProperties(t, concrete), through: new[] { V(a / 2, a / 2, 0), V(a, 1.7, 0) });
+        Near(a * a, mesh.Shells.Sum(s => s.Area), relative: 1e-9);
+        foreach (var n in edge)
+        {
+            Assert.Contains(n, mesh.BoundaryNodes);
+        }
+
+        Assert.Contains(mesh.BoundaryNodes, n => Math.Abs(n.X - a) < 1e-9 && Math.Abs(n.Y - 1.7) < 1e-9);
+        Assert.Equal(6 + 7 + 5, PanelMesher.SplitMembersAtNodes(model).Values.Sum(p => p.Count)); // trechos de 1,3, 1,6 e 1,1 m em até 0,25 m
+        Assert.True(model.Members.All(m => mesh.Shells.Any(s => s.Nodes.Contains(m.Start) && s.Nodes.Contains(m.End))));
+
+        foreach (var n in mesh.BoundaryNodes)
+        {
+            model.AddSupport(Fix(n, ux: n.Id == 1, uy: n.Id == 1 || n.Id == 4, uz: true, rz: n.Id == 1));
+        }
+
+        var lc = new LoadCase("q");
+        foreach (var s in mesh.Shells)
+        {
+            lc.Add(new ShellPressure(s, -q, ShellLoadDirection.GlobalZ));
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        Assert.True(r.Equilibrium.IsSatisfied());
+        var centre = model.Nodes.Single(n => Math.Abs(n.X - a / 2) < 1e-9 && Math.Abs(n.Y - a / 2) < 1e-9);
+        var expected = 0.00406 * q * Math.Pow(a, 4) / (e * t * t * t / (12 * (1 - nu * nu)));
+        _out.WriteLine($"{mesh.Shells.Count} triângulos; flecha no centro {-r.Displacement(centre.Id).Uz:E4} (teoria {expected:E4})");
+        Near(expected, -r.Displacement(centre.Id).Uz, relative: 0.01);
+    }
+
+    /// <summary>
     /// Protensão em laje de cascas: faixa biapoiada (ν = 0) com cabo parabólico de flecha f, sem excentricidade nas
     /// ancoragens. Carga equivalente w = 8·P·f/L² para cima (Lin e Burns, Design of Prestressed Concrete Structures,
     /// 3ª ed., cap. 11, método do balanceamento de cargas): contraflecha 5·w·L⁴/(384·E·I), compressão P/A e
