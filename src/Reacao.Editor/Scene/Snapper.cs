@@ -54,6 +54,12 @@ public static class Snapper
             if (node is not null && scene.Node(node.Id) is { } sn)
                 return new SnapResult(sn.Position, node.P, SnapKind.Node, node.Id);
 
+            // Cruzamento de eixos estruturais.
+            var cross = frame.AxisCrossings.Select(c => (c, d: (c.Screen - cursor).Length)).Where(x => x.d <= options.Tolerance)
+                .OrderBy(x => x.d).Select(x => ((Vec2 Screen, Vec3 World)?)x.c).FirstOrDefault();
+            if (cross is { } hit)
+                return new SnapResult(hit.World, hit.Screen, SnapKind.Grid);
+
             SnapResult? best = null;
             var bestD = options.Tolerance;
             foreach (var (_, _, id) in frame.MemberAxes)
@@ -74,11 +80,13 @@ public static class Snapper
                 return best;
         }
 
+        // Orto: prende à direção global X, Y ou Z mais alinhada com o mouse na tela, a partir do último ponto. Funciona
+        // fora do plano de trabalho (pilar a partir da base numa vista 3D).
+        if (options.Ortho && previous is { } p0 && ConstrainToAxes(p0, cursor, camera, w, h) is { } ortho)
+            return ortho;
+
         if (camera.Unproject(cursor, w, h, plane.Origin, plane.Normal) is not { } free)
             return null;
-
-        if (options.Ortho && previous is { } p0)
-            return Constrain(p0, free, plane, camera, w, h);
 
         if (options.Snap && options.Grid && frame.GridStep > 0)
         {
@@ -93,6 +101,40 @@ public static class Snapper
         }
 
         return new SnapResult(free, camera.Project(free, w, h).Screen, SnapKind.Free);
+    }
+
+    /// <summary>
+    /// Prende o cursor à reta por <paramref name="origin"/> na direção global (X, Y ou Z) cuja imagem na tela passa
+    /// mais perto do cursor. Direções que a vista mostra de ponta (comprimento na tela quase nulo) ficam de fora. Nulo
+    /// quando a origem não aparece na vista.
+    /// </summary>
+    public static SnapResult? ConstrainToAxes(Vec3 origin, Vec2 cursor, Camera camera, double width, double height)
+    {
+        var (s0, _, visible) = camera.Project(origin, width, height);
+        if (!visible)
+            return null;
+        // Comprimento de referência: um passo que apareça na tela, para medir a direção projetada de cada eixo.
+        var probe = Math.Max(camera.ViewHeight, 1e-6) * 0.1;
+        SnapResult? best = null;
+        var bestDistance = double.PositiveInfinity;
+        foreach (var axis in new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ })
+        {
+            var (s1, _, v1) = camera.Project(origin + axis * probe, width, height);
+            var dir = s1 - s0;
+            var len2 = dir.X * dir.X + dir.Y * dir.Y;
+            if (!v1 || len2 < 4.0) // menos de 2 px: eixo visto de ponta
+                continue;
+            var rel = cursor - s0;
+            var t = (rel.X * dir.X + rel.Y * dir.Y) / len2;
+            var off = rel - dir * t;
+            if (off.Length >= bestDistance)
+                continue;
+            bestDistance = off.Length;
+            var p = origin + axis * (t * probe);
+            best = new SnapResult(p, camera.Project(p, width, height).Screen, SnapKind.Ortho);
+        }
+
+        return best;
     }
 
     /// <summary>Prende <paramref name="point"/> à direção do plano (A ou B) mais próxima, a partir de <paramref name="origin"/>.</summary>

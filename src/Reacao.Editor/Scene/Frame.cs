@@ -42,6 +42,9 @@ public sealed record DisplayOptions
 
     public bool ShowNodeNumbers { get; init; }
 
+    /// <summary>Símbolos das ligações nas pontas das barras: quadrado engastada, bolinha rotulada, triângulo semirrígida.</summary>
+    public bool ShowJoints { get; init; } = true;
+
     public bool ShowGrid { get; init; } = true;
 
     /// <summary>Setas das cargas do caso da cena.</summary>
@@ -82,6 +85,12 @@ public sealed record FacePrim(Vec2[] Points, double Shade, FaceKind Kind, int Id
 public sealed record LinePrim(Vec2 A, Vec2 B, LineKind Kind, int Id, double Depth) : BodyPrim(Depth);
 
 public sealed record NodePrim(Vec2 P, int Id, bool InRange);
+
+/// <summary>Eixo estrutural na tela: linha tracejada e o nome nas duas pontas (bolinha).</summary>
+public sealed record GridAxisPrim(Vec2 A, Vec2 B, string Name);
+
+/// <summary>Símbolo da ligação de uma ponta de barra, um pouco para dentro da barra a partir do nó.</summary>
+public sealed record JointPrim(Vec2 P, Editing.JointKind Kind, int MemberId, int NodeId);
 
 /// <summary>Símbolo de apoio; <see cref="Down"/> é a direção de −Z na tela (zero quando Z aponta para o olho).</summary>
 public sealed record SupportPrim(Vec2 P, SupportKind Kind, Vec2 Down, int NodeId);
@@ -126,6 +135,13 @@ public sealed class Frame
     public IReadOnlyList<BodyPrim> Body { get; init; } = [];
 
     public IReadOnlyList<NodePrim> Nodes { get; init; } = [];
+
+    public IReadOnlyList<JointPrim> Joints { get; init; } = [];
+
+    public IReadOnlyList<GridAxisPrim> GridAxes { get; init; } = [];
+
+    /// <summary>Cruzamentos dos eixos na tela, com o ponto no mundo (atração do cursor).</summary>
+    public IReadOnlyList<(Vec2 Screen, Vec3 World)> AxisCrossings { get; init; } = [];
 
     public IReadOnlyList<SupportPrim> Supports { get; init; } = [];
 

@@ -26,7 +26,7 @@ public sealed class CriteriaWorkflowTests : IDisposable
         Assert.Equal((int)CriteriaSection.Equations, C.SelectedSection);
         _s.Vm.Registry.Run("criteria.project");
         Assert.Equal((int)CriteriaSection.General, C.SelectedSection);
-        Assert.Equal("Critérios do projeto", C.Title);
+        Assert.Equal("Configuração do projeto", C.Title);
     }
 
     [Fact]
@@ -77,13 +77,24 @@ public sealed class CriteriaWorkflowTests : IDisposable
         Assert.True(C.Options.Count > basic);
         Assert.Empty(C.Coefficients);
 
+        var levels = C.Levels.ToList();
         C.SelectedLevel = C.Levels.Single(l => l.Value == CriteriaLevel.Expert);
         Assert.True(C.IsExpert);
+        // A caixa de nível continua com a escolha (a lista não é refeita e a seleção não se perde).
+        Assert.Equal(levels, C.Levels);
+        Assert.Equal(CriteriaLevel.Expert, C.SelectedLevel!.Value);
         Assert.NotEmpty(C.Coefficients);
         var row = C.Coefficients[0];
-        row.Adopted = row.CodeValue + 0.1;
+        Assert.StartsWith("γ · ", row.Label, StringComparison.Ordinal);
+        // Justificativa antes do valor e valor com vírgula.
+        row.Justification = "Peças com controle de fabricação";
+        row.Adopted = (row.CodeValue + 0.1).ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
         var o = Assert.Single(_s.Vm.Session.Document.Criteria!.Overrides);
         Assert.Equal(row.Symbol, o.Key);
+        Assert.Equal(row.CodeValue + 0.1, o.Value, 9);
+        Assert.Equal("Peças com controle de fabricação", o.Justification);
+        C.Coefficients[0].Adopted = "abc"; // texto que não é número não muda nada
+        Assert.Single(_s.Vm.Session.Document.Criteria!.Overrides);
         Assert.True(C.Coefficients[0].IsOverridden);
         Assert.Contains(C.Issues, i => i.IsDeviation); // trocar coeficiente é desvio da norma
 

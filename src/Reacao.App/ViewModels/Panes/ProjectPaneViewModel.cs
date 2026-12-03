@@ -14,9 +14,34 @@ public sealed record ModelSummary(int Nodes, int Members, int Supports, int Shel
     public static ModelSummary Empty { get; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
-/// <summary>Linha da lista do painel Projeto.</summary>
-public sealed class ProjectItemViewModel(string label, string icon, string count, int level = 0, string key = "")
+/// <summary>
+/// Grupos do modelo para as setinhas do painel: cada lista é (rótulo, quantidade, chave do clique). Montado pela
+/// janela a cada mudança do documento.
+/// </summary>
+public sealed record ProjectTree(
+    IReadOnlyList<(string Label, int Count, string Key)> GridAxes,
+    IReadOnlyList<(string Label, int Count, string Key)> Levels,
+    IReadOnlyList<(string Label, int Count, string Key)> NodeGroups,
+    IReadOnlyList<(string Label, int Count, string Key)> MemberGroups,
+    IReadOnlyList<(string Label, int Count, string Key)> SupportGroups)
 {
+    public static ProjectTree Empty { get; } = new([], [], [], [], []);
+}
+
+/// <summary>Linha da lista do painel Projeto.</summary>
+public sealed class ProjectItemViewModel(string label, string icon, string count, int level = 0, string key = "",
+    string group = "", bool expanded = false)
+{
+    /// <summary>Grupo que a setinha abre e fecha; vazio = linha sem filhos.</summary>
+    public string Group { get; } = group;
+
+    public bool HasChildren => Group.Length > 0;
+
+    public bool IsExpanded { get; } = expanded;
+
+    /// <summary>Setinha: ▾ aberta, ▸ fechada.</summary>
+    public string Chevron => HasChildren ? (IsExpanded ? "▾" : "▸") : "";
+
     /// <summary>O que o clique faz (selecionar nós, barras de uma seção, ativar um caso...); vazio = nada.</summary>
     public string Key { get; } = key;
 
@@ -29,6 +54,11 @@ public sealed class ProjectItemViewModel(string label, string icon, string count
     public string Count { get; } = count;
 
     public int Level { get; } = level;
+
+    /// <summary>Cor do caso de carga (bolinha antes do nome); nula nas outras linhas.</summary>
+    public string? Swatch { get; init; }
+
+    public bool HasSwatch => Swatch is not null;
 
     /// <summary>Recuo em pixels, pelo nível.</summary>
     public double Indent => 8 + Level * 14;
@@ -148,6 +178,31 @@ public sealed partial class ProjectPaneViewModel : Tool
         Refresh();
     }
 
+    private ProjectTree _tree = ProjectTree.Empty;
+
+    // Grupos abertos (seções, materiais e casos começam abertos, como antes das setinhas).
+    private readonly HashSet<string> _expanded = new(StringComparer.Ordinal) { "sections", "materials", "cases" };
+
+    /// <summary>Grupos de eixos, níveis, nós, barras e apoios, para as setinhas.</summary>
+    public void SetTree(ProjectTree tree)
+    {
+        _tree = tree;
+        Refresh();
+    }
+
+    /// <summary>Abre ou fecha o grupo da linha.</summary>
+    [RelayCommand]
+    public void Toggle(ProjectItemViewModel item)
+    {
+        if (!item.HasChildren)
+            return;
+        if (!_expanded.Remove(item.Group))
+            _expanded.Add(item.Group);
+        Refresh();
+    }
+
+    public bool IsExpanded(string group) => _expanded.Contains(group);
+
     private IReadOnlyList<(string Name, int Count)> _sectionDetails = [];
     private IReadOnlyList<(string Name, int Count)> _materialDetails = [];
     private IReadOnlyList<(int Key, string Name, int Loads)> _caseDetails = [];
@@ -160,6 +215,8 @@ public sealed partial class ProjectPaneViewModel : Tool
     {
         if (item.IsActionable)
             ItemActivated?.Invoke(this, item.Key);
+        else if (item.HasChildren)
+            Toggle(item);
     }
 
     private void Refresh()
@@ -177,28 +234,32 @@ public sealed partial class ProjectPaneViewModel : Tool
         {
             "project.segment.model" => new List<(string, List<ProjectItemViewModel>)>
             {
-                ("project.section.references", [Item("project.item.grid", "grid", N(s0.GridLines)), Item("project.item.levels", "level", N(s0.Levels))]),
+                ("project.section.references",
+                [
+                    .. Group("project.item.grid", "grid", N(s0.GridLines), "", "grid", _tree.GridAxes, "grid"),
+                    .. Group("project.item.levels", "level", N(s0.Levels), "", "levels", _tree.Levels, "level"),
+                ]),
                 ("project.section.elements",
                 [
-                    Item("project.item.nodes", "node", N(s0.Nodes), "select:nodes"),
-                    Item("project.item.members", "beam", N(s0.Members), "select:members"),
-                    Item("project.item.supports", "support", N(s0.Supports), "select:supports"),
+                    .. Group("project.item.nodes", "node", N(s0.Nodes), "select:nodes", "nodes", _tree.NodeGroups, "node"),
+                    .. Group("project.item.members", "beam", N(s0.Members), "select:members", "members", _tree.MemberGroups, "beam"),
+                    .. Group("project.item.supports", "support", N(s0.Supports), "select:supports", "supports", _tree.SupportGroups, "support"),
                     Item("project.item.shells", "slab", N(s0.Shells)),
                     Item("project.item.solids", "cube", N(s0.Solids)),
                 ]),
                 ("project.section.attributes",
                 [
-                    Item("project.item.sections", "section", N(s0.Sections)),
-                    .. _sectionDetails.Select(x => new ProjectItemViewModel(x.Name, "beam", N(x.Count), 1, "select:section:" + x.Name)),
-                    Item("project.item.materials", "material", N(s0.Materials)),
-                    .. _materialDetails.Select(x => new ProjectItemViewModel(x.Name, "material", N(x.Count), 1, "select:material:" + x.Name)),
+                    .. Group("project.item.sections", "section", N(s0.Sections), "", "sections",
+                        _sectionDetails.Select(x => (x.Name, x.Count, "select:section:" + x.Name)).ToList(), "beam"),
+                    .. Group("project.item.materials", "material", N(s0.Materials), "", "materials",
+                        _materialDetails.Select(x => (x.Name, x.Count, "select:material:" + x.Name)).ToList(), "material"),
                 ]),
             },
             "project.segment.views" => [("project.section.views", [Item("project.item.view3d", "cube", "")])],
             "project.segment.loads" => [("project.section.loads",
                 [
-                    Item("project.item.loadCases", "loadCase", N(s0.LoadCases), "tables:cases"),
-                    .. _caseDetails.Select(x => new ProjectItemViewModel(x.Name, "loadMember", N(x.Loads), 1, "case:" + N(x.Key))),
+                    .. Group("project.item.loadCases", "loadCase", N(s0.LoadCases), "tables:cases", "cases",
+                        _caseDetails.Select(x => (x.Name, x.Loads, "case:" + N(x.Key))).ToList(), "loadMember"),
                     Item("project.item.combinations", "combination", N(s0.Combinations), "tables:combinations"),
                 ])],
             _ => [],
@@ -208,6 +269,7 @@ public sealed partial class ProjectPaneViewModel : Tool
         Sections.Clear();
         foreach (var (header, items) in sections)
         {
+            // Com filtro, os filhos aparecem mesmo com o grupo fechado (Group já os inclui quando há filtro).
             var visible = filter.Length == 0 ? items : items.Where(i => CommandSearchViewModel.Fold(i.Label).Contains(filter, StringComparison.Ordinal)).ToList();
             if (visible.Count > 0)
                 Sections.Add(new ProjectSectionViewModel(_l[header], visible));
@@ -216,4 +278,23 @@ public sealed partial class ProjectPaneViewModel : Tool
     }
 
     private ProjectItemViewModel Item(string key, string icon, string count, string action = "") => new(_l[key], icon, count, 0, action);
+
+    /// <summary>Linha com setinha e, se aberta (ou com filtro), as linhas filhas.</summary>
+    private IEnumerable<ProjectItemViewModel> Group(string key, string icon, string count, string action, string group,
+        IReadOnlyList<(string Label, int Count, string Key)> children, string childIcon)
+    {
+        var open = _expanded.Contains(group) || FilterText.Trim().Length > 0;
+        yield return new ProjectItemViewModel(_l[key], icon, count, 0, action, children.Count > 0 ? group : "", open);
+        if (!open)
+            yield break;
+        var i = 0;
+        foreach (var c in children)
+        {
+            yield return new ProjectItemViewModel(c.Label, childIcon, c.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, c.Key)
+            {
+                Swatch = group == "cases" ? Reacao.Editor.Editing.CasePalette.Hex(i) : null,
+            };
+            i++;
+        }
+    }
 }

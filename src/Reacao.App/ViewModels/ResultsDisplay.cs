@@ -146,6 +146,12 @@ public sealed partial class ResultsDisplay : ObservableObject
         Overlay = ResultSampler.Build(Scene, state, DeformedScale, Quantity?.Value ?? DiagramQuantity.None, ShowReactions);
     }
 
+    /// <summary>Unidades de exibição (sonda e extremos).</summary>
+    public Reacao.Editor.Scene.DisplayUnits Units { get; set; } = Reacao.Editor.Scene.DisplayUnits.Default;
+
+    private string FQ(double v, DiagramQuantity q) => Units.Format(v,
+        q is DiagramQuantity.My or DiagramQuantity.Mz or DiagramQuantity.T ? Reacao.Editor.Scene.Quantity.Moment : Reacao.Editor.Scene.Quantity.Force, _l.Culture);
+
     /// <summary>Texto da sonda numa barra, na posição x (m) a partir do início.</summary>
     public string? ProbeMember(int memberId, double x)
     {
@@ -157,11 +163,14 @@ public sealed partial class ResultsDisplay : ObservableObject
         if (state.IsEnvelope)
         {
             var q = Quantity?.Value is { } v && v != DiagramQuantity.None ? v : DiagramQuantity.My;
-            return $"{head} · {q} {F(ResultSampler.Value(f.Min, q))} … {F(ResultSampler.Value(f.Max, q))} {ResultSampler.UnitOf(q)}";
+            return $"{head} · {q} {FQ(ResultSampler.Value(f.Min, q), q)} … {FQ(ResultSampler.Value(f.Max, q), q)}";
         }
 
         var m = f.Max;
-        return $"{head} · N {F(m.N)} · Vy {F(m.Vy)} · Vz {F(m.Vz)} kN · T {F(m.T)} · My {F(m.My)} · Mz {F(m.Mz)} kN·m";
+        if (Units == Reacao.Editor.Scene.DisplayUnits.Default)
+            return $"{head} · N {F(m.N)} · Vy {F(m.Vy)} · Vz {F(m.Vz)} kN · T {F(m.T)} · My {F(m.My)} · Mz {F(m.Mz)} kN·m";
+        return $"{head} · N {FQ(m.N, DiagramQuantity.N)} · Vy {FQ(m.Vy, DiagramQuantity.Vy)} · Vz {FQ(m.Vz, DiagramQuantity.Vz)} · "
+               + $"T {FQ(m.T, DiagramQuantity.T)} · My {FQ(m.My, DiagramQuantity.My)} · Mz {FQ(m.Mz, DiagramQuantity.Mz)}";
     }
 
     /// <summary>Texto da sonda num nó: deslocamentos (mm) e, se for apoio, a reação.</summary>
@@ -198,9 +207,11 @@ public sealed partial class ResultsDisplay : ObservableObject
         if (ResultSampler.Extremes(Scene, state, q) is not { } e)
             return null;
         var c = _l.Culture;
-        var unit = ResultSampler.UnitOf(q);
-        var text = _l.Format("results.extremes", q, e.Max.Value.ToString("0.##", c), unit, e.Max.MemberId, e.Max.X.ToString("0.00", c),
-            e.Min.Value.ToString("0.##", c), e.Min.MemberId, e.Min.X.ToString("0.00", c));
+        var moment = q is DiagramQuantity.My or DiagramQuantity.Mz or DiagramQuantity.T;
+        var kind = moment ? Reacao.Editor.Scene.Quantity.Moment : Reacao.Editor.Scene.Quantity.Force;
+        var unit = Units.Unit(kind);
+        var text = _l.Format("results.extremes", q, Units.Convert(e.Max.Value, kind).ToString("0.##", c), unit, e.Max.MemberId, e.Max.X.ToString("0.00", c),
+            Units.Convert(e.Min.Value, kind).ToString("0.##", c), e.Min.MemberId, e.Min.X.ToString("0.00", c));
         return (text, e.Max.MemberId, e.Min.MemberId);
     }
 }

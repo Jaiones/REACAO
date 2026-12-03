@@ -61,6 +61,12 @@ public interface IShellActions
     /// <summary>Confere os critérios contra a norma; as observações vão para o painel Mensagens.</summary>
     void CheckCriteria();
 
+    /// <summary>Abre o gerador de eixos e níveis.</summary>
+    void OpenReferences();
+
+    /// <summary>Abre o gerenciador de casos de carga.</summary>
+    void OpenLoadCases();
+
     /// <summary>Abre o seletor de motor e o painel do OpenSees.</summary>
     void OpenEngines();
 
@@ -117,14 +123,17 @@ public static class BuiltInCommands
         Ready(r, "criteria.actions", RibbonTab.Criteria, "codes", "combination", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Actions));
         Ready(r, "criteria.equations", RibbonTab.Criteria, "codes", "equation", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Equations));
         Ready(r, "criteria.check", RibbonTab.Criteria, "codes", "verify", shell.CheckCriteria);
+        Ready(r, "criteria.units", RibbonTab.Criteria, "config", "grid", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Units));
+        Ready(r, "criteria.analysis", RibbonTab.Criteria, "config", "run", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Analysis));
+        Ready(r, "criteria.library", RibbonTab.Criteria, "catalog", "beam", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Library));
         Plan(r, "criteria.steel", RibbonTab.Criteria, "design", "verify", "0.4");
         Plan(r, "criteria.wind", RibbonTab.Criteria, "design", "wind", "0.5");
         Plan(r, "criteria.coldFormed", RibbonTab.Criteria, "design", "coldFormed", "0.6");
         Plan(r, "criteria.seismic", RibbonTab.Criteria, "design", "seismic", "0.7");
 
         // Modelo
-        Dev(r, "model.grid", RibbonTab.Model, "references", "grid");
-        Dev(r, "model.levels", RibbonTab.Model, "references", "level");
+        Ready(r, "model.grid", RibbonTab.Model, "references", "grid", shell.OpenReferences);
+        Ready(r, "model.levels", RibbonTab.Model, "references", "level", shell.OpenReferences);
         Ready(r, "select.tool", RibbonTab.Model, "selection", "cursor", shell.SelectTool);
         Ready(r, "select.all", RibbonTab.Model, "selection", "selectAll", shell.SelectAll, gesture: "Ctrl+A", small: true);
         Ready(r, "select.invert", RibbonTab.Model, "selection", "selectInvert", shell.InvertSelection, small: true);
@@ -146,8 +155,9 @@ public static class BuiltInCommands
         Ready(r, "edit.delete", RibbonTab.Model, "edit", "delete", shell.DeleteSelection, gesture: "Delete", small: true,
             canExecute: () => shell.HasSelection);
         Dev(r, "model.section", RibbonTab.Model, "attributes", "section");
-        Dev(r, "model.material", RibbonTab.Model, "attributes", "material");
-        Ready(r, "model.userProfiles", RibbonTab.Model, "attributes", "section", shell.OpenUserProfiles);
+        // Material, perfis do usuário e biblioteca ficam na aba Configuração (item 13 da avaliação).
+        Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
+        Ready(r, "model.userProfiles", RibbonTab.Criteria, "catalog", "section", shell.OpenUserProfiles);
         Dev(r, "model.releases", RibbonTab.Model, "attributes", "release");
         Plan(r, "model.slab", RibbonTab.Model, "surfaces", "slab", "0.7");
         Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
@@ -156,6 +166,7 @@ public static class BuiltInCommands
         Plan(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", "0.3");
 
         // Cargas
+        Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
         Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
         Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
         Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
