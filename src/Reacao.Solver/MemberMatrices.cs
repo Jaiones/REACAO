@@ -572,9 +572,16 @@ internal static class MemberMatrices
     }
 
     /// <summary>
+    /// Razão entre a rigidez de uma ligação semirrígida e a rigidez da própria barra no mesmo grau de liberdade
+    /// (termo da diagonal, 4·E·I/L na flexão) acima da qual a ligação é tratada como rígida.
+    /// </summary>
+    internal const double RigidSpringRatio = 1e8;
+
+    /// <summary>
     /// Aplica as ligações das extremidades (liberações e ligações semirrígidas). Cada grau de liberdade com
     /// rigidez finita ganha um grau interno ligado ao nó por uma mola de comprimento nulo; os graus internos
-    /// são eliminados por condensação estática. Rigidez zero recai na rótula clássica.
+    /// são eliminados por condensação estática. Rigidez zero recai na rótula clássica; rigidez acima de
+    /// <see cref="RigidSpringRatio"/> vezes a da barra no mesmo grau recai na ligação rígida.
     /// </summary>
     /// <returns>
     /// A rigidez e o engastamento perfeito referidos aos nós, e a recuperação dos deslocamentos das extremidades
@@ -606,7 +613,12 @@ internal static class MemberMatrices
                     continue;
                 }
 
-                if (!double.IsPositiveInfinity(stiffness))
+                // Mola muito mais rígida que a própria barra nesse grau: fica como ligação rígida. Condensada, ela soma e
+                // depois subtrai números muitas ordens de grandeza maiores que a rigidez da barra e perde algarismos
+                // (erro da ordem de ε·k/k_barra); tratada como rígida, o erro é k_barra/k. Os dois se igualam em
+                // k/k_barra = 1/√ε ≈ 10⁸, onde ambos valem ~10⁻⁸.
+                var own = k[6 * end + c, 6 * end + c];
+                if (!double.IsPositiveInfinity(stiffness) && !(own > 0 && stiffness > RigidSpringRatio * own))
                 {
                     sprung.Add((6 * end + c, stiffness));
                 }
