@@ -45,23 +45,66 @@ public sealed class DocumentSession
     }
 
     /// <summary>Abre um arquivo <c>.reacao</c>. Erros de leitura chegam como <see cref="InvalidDataException"/> ou <see cref="IOException"/>.</summary>
-    public void Open(string path)
-    {
-        var model = ModelFile.Load(path);
-        Load(ModelBridge.FromModel(model), path);
-    }
+    public void Open(string path) => Load(Read(File.ReadAllText(path)), path);
 
     /// <summary>Abre um modelo a partir do texto JSON (exemplos embutidos). Fica como projeto não salvo.</summary>
-    public void OpenJson(string json)
+    public void OpenJson(string json) => Load(Read(json), null);
+
+    /// <summary>Nome do bloco provisório com os dados gerais do projeto no .reacao (ADR 0021).</summary>
+    public const string ProjectBlock = "projeto";
+
+    /// <summary>Lê o arquivo: o modelo pelo núcleo e o bloco "projeto" (se houver) pela sessão.</summary>
+    public static ModelDocument Read(string json)
     {
-        Load(ModelBridge.FromModel(ModelFile.FromJson(json)), null);
+        System.Text.Json.Nodes.JsonObject? root;
+        try
+        {
+            root = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject;
+        }
+        catch (System.Text.Json.JsonException e)
+        {
+            throw new InvalidDataException("O arquivo não é um modelo do Reação válido: " + e.Message, e);
+        }
+
+        if (root is null)
+            throw new InvalidDataException("O arquivo não é um modelo do Reação.");
+        var info = new ProjectInfo();
+        if (root[ProjectBlock] is System.Text.Json.Nodes.JsonObject p)
+        {
+            string Get(string k) => p[k]?.GetValue<string>() ?? "";
+            info = new ProjectInfo
+            {
+                Work = Get("obra"), Client = Get("cliente"), Location = Get("local"), Engineer = Get("responsavel"),
+                Registration = Get("registro"), Revision = Get("revisao"), Date = Get("data"), Description = Get("descricao"),
+            };
+            root.Remove(ProjectBlock);
+            json = root.ToJsonString();
+        }
+
+        return ModelBridge.FromModel(ModelFile.FromJson(json)) with { Project = info };
+    }
+
+    /// <summary>Texto do arquivo: o JSON do núcleo mais o bloco "projeto" quando há dados gerais.</summary>
+    public static string Write(ModelDocument document)
+    {
+        var json = ModelFile.ToJson(ModelBridge.ToModel(document));
+        var p = document.Project;
+        if (p.IsEmpty)
+            return json;
+        var root = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        root[ProjectBlock] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["obra"] = p.Work, ["cliente"] = p.Client, ["local"] = p.Location, ["responsavel"] = p.Engineer,
+            ["registro"] = p.Registration, ["revisao"] = p.Revision, ["data"] = p.Date, ["descricao"] = p.Description,
+        };
+        return root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 
     /// <summary>Salva no arquivo atual ou no caminho informado (Salvar como).</summary>
     public void Save(string? path = null)
     {
         var target = path ?? FilePath ?? throw new InvalidOperationException("Projeto sem arquivo: use Salvar como.");
-        var json = ModelFile.ToJson(ModelBridge.ToModel(Document));
+        var json = Write(Document);
 
         // Grava num arquivo temporário e troca no fim, para não deixar o projeto pela metade se algo falhar.
         var dir = Path.GetDirectoryName(Path.GetFullPath(target))!;

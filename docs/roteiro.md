@@ -40,6 +40,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 - [x] Escolha de seção e material pelo catálogo (`Reacao.Catalogs`): seção no catálogo completo, com busca, pelo inspetor (item 6); material entre os em uso e os aços e concretos usuais
 - [x] Rodar a análise e mostrar deformada, reações e diagramas por caso, combinação ou envoltória; extremos e sondas (Calcular, F5, em segundo plano com andamento na barra de status; resultados por caso, combinação e envoltória das combinações; deformada pela linha elástica do motor, com ampliação; diagramas de N, Vy, Vz, T, My e Mz, momentos do lado tracionado; reações; sonda no cursor; extremos selecionando as barras; resultados marcados como desatualizados quando o modelo muda e de volta ao desfazer; 13 testes novos entre Editor e App, com a viga biapoiada de Gere e Goodno)
 - [x] Mensagens da verificação do modelo apontando o elemento na tela (painel Mensagens embaixo das vistas, com erros, avisos e observações da verificação e do cálculo; clicar numa mensagem seleciona os elementos citados)
+- [x] Aba Critérios: dados gerais do projeto (gravados no bloco provisório "projeto" do `.reacao`, ADR 0021 e issue #42), norma de ações e combinações com nível do perfil, opções, coeficientes de cada caso e coeficientes trocados no nível especialista, conferência dos critérios no painel Mensagens, e equações das combinações da NBR 8681 com as combinações do projeto e a origem de cada coeficiente (12 testes novos entre Editor e App)
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 

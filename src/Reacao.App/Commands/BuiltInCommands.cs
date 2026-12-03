@@ -55,6 +55,12 @@ public interface IShellActions
     void ToggleProbe();
     void ShowExtremes();
 
+    /// <summary>Abre os critérios do projeto na seção pedida.</summary>
+    void OpenCriteria(ViewModels.Panes.CriteriaSection section);
+
+    /// <summary>Confere os critérios contra a norma; as observações vão para o painel Mensagens.</summary>
+    void CheckCriteria();
+
     /// <summary>Abre as tabelas do modelo na aba pedida.</summary>
     void OpenTables(ViewModels.Panes.TableTab tab);
 
@@ -91,6 +97,16 @@ public static class BuiltInCommands
         Ready(r, "app.theme", RibbonTab.File, "preferences", "theme", shell.ToggleTheme);
         Ready(r, "app.language", RibbonTab.File, "preferences", "globe", shell.ToggleLanguage);
         Ready(r, "app.futureFeatures", RibbonTab.File, "preferences", "eye", shell.ToggleFutureFeatures);
+
+        // Critérios
+        Ready(r, "criteria.project", RibbonTab.Criteria, "projectData", "report", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.General));
+        Ready(r, "criteria.actions", RibbonTab.Criteria, "codes", "combination", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Actions));
+        Ready(r, "criteria.equations", RibbonTab.Criteria, "codes", "equation", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Equations));
+        Ready(r, "criteria.check", RibbonTab.Criteria, "codes", "verify", shell.CheckCriteria);
+        Plan(r, "criteria.steel", RibbonTab.Criteria, "design", "verify", "0.4");
+        Plan(r, "criteria.wind", RibbonTab.Criteria, "design", "wind", "0.5");
+        Plan(r, "criteria.coldFormed", RibbonTab.Criteria, "design", "coldFormed", "0.6");
+        Plan(r, "criteria.seismic", RibbonTab.Criteria, "design", "seismic", "0.7");
 
         // Modelo
         Dev(r, "model.grid", RibbonTab.Model, "references", "grid");

@@ -312,4 +312,28 @@ public class HeadlessWindowTests
         Capture(w, "resultados-deformada-elevacao");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void Criteria_document_renders_its_sections()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.Ribbon.Select(Commands.RibbonTab.Criteria);
+        vm.Registry.Run("criteria.project");
+        Dispatch();
+        Assert.Contains("Dados gerais do projeto", Texts(w));
+        Capture(w, "criterios-gerais");
+
+        vm.Registry.Run("criteria.actions");
+        vm.Criteria!.SelectedLevel = vm.Criteria.Levels[1];
+        Dispatch();
+        Assert.Contains("Opções da norma", Texts(w));
+        Capture(w, "criterios-acoes");
+
+        vm.Registry.Run("criteria.equations");
+        Dispatch();
+        Assert.Contains("Equações das combinações", Texts(w));
+        Capture(w, "criterios-equacoes");
+        w.Close();
+    }
 }

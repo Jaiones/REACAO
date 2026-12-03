@@ -1,0 +1,88 @@
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+
+namespace Reacao.Editor.Editing;
+
+/// <summary>
+/// Edições dos critérios de projeto (aba Critérios): dados gerais, norma de ações, nível do perfil, opções e
+/// coeficientes trocados. Os critérios do núcleo são uma classe mutável: cada edição trabalha numa cópia.
+/// </summary>
+public static class CriteriaEdits
+{
+    /// <summary>Identificador da norma de ações padrão do Reação.</summary>
+    public const string DefaultCode = "NBR8681:2025";
+
+    private static ProjectCriteria Current(ModelDocument d) => d.Criteria?.Clone() ?? new ProjectCriteria { Code = DefaultCode };
+
+    private static EditCommand Change(string key, Func<ProjectCriteria, bool> change, params object[] args) =>
+        new(key, d =>
+        {
+            var c = Current(d);
+            return change(c) || d.Criteria is null ? d with { Criteria = c } : d;
+        }, args);
+
+    public static EditCommand SetProject(ProjectInfo info) =>
+        new("edit.setProject", d => d.Project == info ? d : d with { Project = info });
+
+    /// <summary>Troca a norma de ações; as opções e trocas de coeficiente da norma anterior não valem mais e saem.</summary>
+    public static EditCommand SetCode(string code) => Change("edit.setCode", c =>
+    {
+        if (c.Code == code)
+            return false;
+        c.Code = code;
+        c.Options.Clear();
+        c.Overrides.Clear();
+        return true;
+    }, code);
+
+    /// <summary>
+    /// Troca o nível do perfil. Ao descer de especialista, os coeficientes trocados saem (o nível não permite mais).
+    /// </summary>
+    public static EditCommand SetLevel(CriteriaLevel level) => Change("edit.setLevel", c =>
+    {
+        if (c.Level == level)
+            return false;
+        c.Level = level;
+        if (level != CriteriaLevel.Expert)
+            c.Overrides.Clear();
+        return true;
+    });
+
+    /// <summary>Define uma opção; valor vazio ou nulo volta ao padrão da norma (tira a chave).</summary>
+    public static EditCommand SetOption(string key, string? value) => Change("edit.setOption", c =>
+    {
+        if (string.IsNullOrEmpty(value))
+            return c.Options.Remove(key);
+        if (c.Options.TryGetValue(key, out var v) && v == value)
+            return false;
+        c.Options[key] = value;
+        return true;
+    }, key);
+
+    /// <summary>Troca um coeficiente (nível especialista); nulo volta ao valor da norma.</summary>
+    public static EditCommand SetOverride(string key, double? value, string justification = "") => Change("edit.setOverride", c =>
+    {
+        var i = c.Overrides.ToList().FindIndex(o => o.Key == key);
+        if (value is null)
+        {
+            if (i < 0)
+                return false;
+            c.Overrides.RemoveAt(i);
+            return true;
+        }
+
+        var o = new CoefficientOverride(key, value.Value, justification);
+        if (i >= 0)
+        {
+            if (c.Overrides[i] == o)
+                return false;
+            c.Overrides[i] = o;
+        }
+        else
+        {
+            c.Overrides.Add(o);
+        }
+
+        return true;
+    }, key);
+}

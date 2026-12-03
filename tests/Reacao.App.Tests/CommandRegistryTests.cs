@@ -24,6 +24,8 @@ public class CommandRegistryTests
         public void Escape() => Calls.Add("esc");
         public void DeleteSelection() => Calls.Add("delete");
         public void NodeTool() => Calls.Add("node");
+        public void OpenCriteria(Reacao.App.ViewModels.Panes.CriteriaSection section) => Calls.Add("criteria." + section);
+        public void CheckCriteria() => Calls.Add("checkCriteria");
         public void RunAnalysis() => Calls.Add("run");
         public void VerifyModel() => Calls.Add("verify");
         public bool CanRunAnalysis => true;
