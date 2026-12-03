@@ -1,0 +1,244 @@
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Sections;
+using static Reacao.Catalogs.Tests.Check;
+
+namespace Reacao.Catalogs.Tests;
+
+/// <summary>
+/// Seções de concreto paramétricas (ADR 0060) contra soluções fechadas.
+/// Fontes: Gere, Mecânica dos Materiais, cap. 12, seções 12.3 a 12.5 (centroide, teorema dos eixos paralelos e
+/// produto de inércia) e apêndice D (retângulo e círculo); Timoshenko e Goodier, Teoria da Elasticidade, 3ª ed.,
+/// torção da barra circular e da retangular; ABNT NBR 6118:2023, item 8.2.2 (massa específica do concreto armado).
+/// </summary>
+public class ConcreteSectionTests
+{
+    private static Dictionary<string, double> Mm(params (string Name, double Cm)[] dims) =>
+        dims.ToDictionary(d => d.Name, d => d.Cm * 10);
+
+    [Fact]
+    public void Retangular_pelas_formulas_do_retangulo()
+    {
+        var p = ConcreteSections.Create(ProfileShape.ConcreteRectangle, Mm(("b", 20), ("h", 50)));
+        var q = p.Properties;
+        const double b = 0.20, h = 0.50;
+
+        Assert.Equal("Ret 20x50", p.Designation);
+        Near(b * h, q.Area);
+        Near(b * h * h * h / 12, q.Ix);
+        Near(h * b * b * b / 12, q.Iy);
+        Near(b * h * h / 4, q.Zx);
+        Near(RectangleSection.TorsionConstant(b, h), q.J);
+        // NBR 6118:2023, item 8.2.2: concreto armado com 2.500 kg/m³.
+        Near(2500 * b * h, p.MassPerMeter);
+        Assert.Equal(2500, p.Density);
+        Near(b, q.Width);
+        Near(h, q.Height);
+    }
+
+    [Fact]
+    public void Circular_com_J_igual_ao_momento_polar()
+    {
+        var p = ConcreteSections.Create(ProfileShape.ConcreteCircle, Mm(("d", 40)));
+        var q = p.Properties;
+        const double d = 0.40;
+
+        Assert.Equal("Cir Ø40", p.Designation);
+        Near(Math.PI * d * d / 4, q.Area);
+        Near(Math.PI * Math.Pow(d, 4) / 64, q.Ix);
+        Near(Math.PI * Math.Pow(d, 4) / 32, q.J);
+        Near(2500 * Math.PI * d * d / 4, p.MassPerMeter);
+    }
+
+    [Fact]
+    public void Viga_T_por_eixos_paralelos_e_linha_neutra_plastica()
+    {
+        // bw = 20, h = 60, bf = 80, hf = 10 cm. Mesa (80 × 10) e alma (20 × 50).
+        var p = ConcreteSections.Create(ProfileShape.ConcreteTee, Mm(("bw", 20), ("h", 60), ("bf", 80), ("hf", 10)));
+        var q = p.Properties;
+        const double bw = 0.20, h = 0.60, bf = 0.80, hf = 0.10;
+        double af = bf * hf, aw = bw * (h - hf), a = af + aw;
+        double yf = h - hf / 2, yw = (h - hf) / 2;
+        var yc = (af * yf + aw * yw) / a;
+
+        Assert.Equal("T 20x60 mesa 80x10", p.Designation);
+        Near(a, q.Area);
+        Near(yc, q.CentroidY);
+        Near(bf * hf * hf * hf / 12 + af * (yf - yc) * (yf - yc) + bw * Math.Pow(h - hf, 3) / 12 + aw * (yw - yc) * (yw - yc), q.Ix);
+        Near((hf * bf * bf * bf + (h - hf) * bw * bw * bw) / 12, q.Iy);
+        Near(0, q.Ixy, absolute: 1e-12);
+        Near(bf / 2, q.CentroidX);
+        Near(bf, q.Width);
+        Near(h, q.Height);
+
+        // Linha neutra plástica: A/2 = 0,09 m² > mesa (0,08 m²), então corta a alma a 0,15 m do topo.
+        var yp = hf + (a / 2 - af) / bw;
+        Near(0.15, yp);
+        var zx = af * (yp - hf / 2) + bw * (yp - hf) * (yp - hf) / 2 + bw * (h - yp) * (h - yp) / 2;
+        Near(zx, q.Zx, relative: 1e-6);
+        Near(0.0285, zx);
+    }
+
+    [Fact]
+    public void Viga_L_com_produto_de_inercia()
+    {
+        // bw = 20, h = 50, bf = 60 (com a alma), hf = 12 cm; mesa para a direita da alma.
+        var p = ConcreteSections.Create(ProfileShape.ConcreteL, Mm(("bw", 20), ("h", 50), ("bf", 60), ("hf", 12)));
+        var q = p.Properties;
+        const double bw = 0.20, h = 0.50, bf = 0.60, hf = 0.12;
+        // Mesa: x de 0 a bf, y de h − hf a h. Alma: x de 0 a bw, y de 0 a h − hf.
+        double af = bf * hf, aw = bw * (h - hf), a = af + aw;
+        double xf = bf / 2, yf = h - hf / 2, xw = bw / 2, yw = (h - hf) / 2;
+        double xc = (af * xf + aw * xw) / a, yc = (af * yf + aw * yw) / a;
+
+        Near(a, q.Area);
+        Near(xc, q.CentroidX);
+        Near(yc, q.CentroidY);
+        Near(bf * Math.Pow(hf, 3) / 12 + af * (yf - yc) * (yf - yc) + bw * Math.Pow(h - hf, 3) / 12 + aw * (yw - yc) * (yw - yc), q.Ix);
+        Near(hf * Math.Pow(bf, 3) / 12 + af * (xf - xc) * (xf - xc) + (h - hf) * Math.Pow(bw, 3) / 12 + aw * (xw - xc) * (xw - xc), q.Iy);
+        // Produto de inércia de cada retângulo é nulo nos próprios eixos: só a parcela de transporte.
+        Near(af * (xf - xc) * (yf - yc) + aw * (xw - xc) * (yw - yc), q.Ixy);
+        Assert.True(q.Ixy > 0);
+        Assert.NotEqual(0, q.PrincipalAngle);
+    }
+
+    [Fact]
+    public void Secao_I_de_mesas_desiguais()
+    {
+        // Viga pré-moldada: bw = 15, h = 100, mesa superior 60 × 12, inferior 40 × 20 cm.
+        var p = ConcreteSections.Create(ProfileShape.ConcreteI,
+            Mm(("bw", 15), ("h", 100), ("bfs", 60), ("hfs", 12), ("bfi", 40), ("hfi", 20)));
+        var q = p.Properties;
+        const double bw = 0.15, h = 1.00, bfs = 0.60, hfs = 0.12, bfi = 0.40, hfi = 0.20;
+        double a1 = bfi * hfi, a2 = bw * (h - hfs - hfi), a3 = bfs * hfs, a = a1 + a2 + a3;
+        double y1 = hfi / 2, y2 = hfi + (h - hfs - hfi) / 2, y3 = h - hfs / 2;
+        var yc = (a1 * y1 + a2 * y2 + a3 * y3) / a;
+
+        Assert.Equal("I 15x100 mesas 60x12 40x20", p.Designation);
+        Near(a, q.Area);
+        Near(yc, q.CentroidY);
+        Near(bfi * Math.Pow(hfi, 3) / 12 + a1 * (y1 - yc) * (y1 - yc) + bw * Math.Pow(h - hfs - hfi, 3) / 12 + a2 * (y2 - yc) * (y2 - yc)
+             + bfs * Math.Pow(hfs, 3) / 12 + a3 * (y3 - yc) * (y3 - yc), q.Ix);
+        Near((hfi * Math.Pow(bfi, 3) + (h - hfs - hfi) * Math.Pow(bw, 3) + hfs * Math.Pow(bfs, 3)) / 12, q.Iy);
+        Near(0, q.Ixy, absolute: 1e-12);
+        Near(2500 * a, p.MassPerMeter);
+    }
+
+    [Fact]
+    public void Torcao_pela_decomposicao_em_retangulos()
+    {
+        static double J(double a, double b) => RectangleSection.TorsionConstant(a, b);
+        const double bw = 0.20, h = 0.60, bf = 0.80, hf = 0.10;
+        var tee = FlangedConcreteSection.Tee(h, bw, bf, hf);
+
+        // (a) alma em toda a altura + dois balanços; (b) mesa inteira + alma abaixo dela. Vale a maior.
+        var webFull = J(bw, h) + 2 * J((bf - bw) / 2, hf);
+        var flangeFull = J(bf, hf) + J(bw, h - hf);
+        Near(Math.Max(webFull, flangeFull), tee.Properties.J);
+        Near(webFull, tee.Properties.J); // nesta viga a alma alta domina
+
+        // Mesa da largura da alma: a seção é o retângulo bw × h e J volta à série de Saint-Venant.
+        var rect = FlangedConcreteSection.Tee(h, bw, bw, hf).Properties;
+        Near(J(bw, h), rect.J, relative: 1e-12);
+        Near(bw * h, rect.Area);
+        Near(bw * h * h * h / 12, rect.Ix);
+    }
+
+    [Theory]
+    [InlineData("Ret 20x50", ProfileShape.ConcreteRectangle)]
+    [InlineData("ret 20 x 50", ProfileShape.ConcreteRectangle)]
+    [InlineData("Ret 12,5x40", ProfileShape.ConcreteRectangle)]
+    [InlineData("Cir Ø40", ProfileShape.ConcreteCircle)]
+    [InlineData("Cir 40", ProfileShape.ConcreteCircle)]
+    [InlineData("T 20x60 mesa 80x10", ProfileShape.ConcreteTee)]
+    [InlineData("L 20x50 mesa 60x12", ProfileShape.ConcreteL)]
+    [InlineData("I 15x100 mesas 60x12 40x20", ProfileShape.ConcreteI)]
+    public void Designacao_volta_as_cotas(string designation, ProfileShape shape)
+    {
+        Assert.True(ConcreteSections.TryParse(designation, out var p));
+        Assert.Equal(shape, p!.Shape);
+        // A designação gerada pelas cotas lê de volta a mesma seção.
+        Assert.True(ConcreteSections.TryParse(p.Designation, out var again));
+        Assert.Equal(p.Dimensions, again!.Dimensions);
+        // E o catálogo encontra pelo nome, que é o que o documento guarda.
+        var found = Assert.Single(ProfileCatalogs.FindAll(designation));
+        Assert.Equal(p.Designation, found.Designation);
+    }
+
+    [Fact]
+    public void Cotas_impossiveis_sao_recusadas()
+    {
+        Assert.Equal(12.5 * 10, ConcreteSections.TryParse("Ret 12,5x40", out var r) ? r!["b"] : 0);
+        Assert.False(ConcreteSections.TryParse("T 20x60 mesa 15x10", out _));   // mesa mais estreita que a alma
+        Assert.False(ConcreteSections.TryParse("I 15x30 mesas 60x12 40x20", out _)); // mesas maiores que a altura
+        Assert.False(ConcreteSections.TryParse("W 200 x 15", out _));
+        Assert.False(ConcreteSections.TryParse("", out _));
+        Assert.Throws<ArgumentException>(() => ConcreteSections.Create(ProfileShape.ConcreteTee, Mm(("bw", 20), ("h", 60), ("bf", 80))));
+        Assert.Throws<ArgumentException>(() => ConcreteSections.Create(ProfileShape.ConcreteRectangle, Mm(("b", 0), ("h", 50))));
+        Assert.Throws<ArgumentException>(() => ConcreteSections.Create(ProfileShape.ParallelFlangeI, Mm(("b", 20), ("h", 50))));
+        // Perfil de aço continua vindo do catálogo, não do concreto.
+        var steel = ProfileCatalogs.FindAll("W 200 x 15");
+        Assert.NotEmpty(steel);
+        Assert.DoesNotContain(steel, x => ConcreteSections.IsConcrete(x.Shape));
+    }
+
+    [Fact]
+    public void Contorno_para_o_desenho_tem_a_area_da_secao()
+    {
+        foreach (var d in new[] { "Ret 20x50", "Cir Ø40", "T 20x60 mesa 80x10", "L 20x50 mesa 60x12", "I 15x100 mesas 60x12 40x20" })
+        {
+            var q = ProfileCatalogs.FindAll(d).Single().Properties;
+            Assert.NotNull(q.Contour);
+            Near(q.Area, q.Contour!.Area, relative: d.StartsWith("Cir") ? 2e-3 : 1e-9);
+        }
+    }
+
+    [Fact]
+    public void Biblioteca_mostra_o_concreto_com_os_cinco_formatos_parametricos()
+    {
+        var concrete = ProfileLibrary.Embedded.Group(Fabrication.Concrete);
+
+        Assert.Equal("Concreto", concrete.Label);
+        Assert.Equal(new[] { "Retangular", "Circular", "T", "L", "I" }, concrete.Shapes.Select(s => s.Label));
+        Assert.All(concrete.Shapes, s =>
+        {
+            Assert.Empty(s.Series);
+            Assert.NotNull(s.Parametric);
+            Assert.Equal(Fabrication.Concrete, s.Parametric!.Fabrication);
+        });
+        Assert.Empty(ProfileLibrary.Embedded.MissingShapes(Fabrication.Concrete));
+        // Os formatos de aço seguem sem formato paramétrico.
+        Assert.All(ProfileLibrary.Embedded.Groups.Where(g => g.Fabrication != Fabrication.Concrete).SelectMany(g => g.Shapes),
+            s => Assert.Null(s.Parametric));
+
+        var tee = concrete.Shapes.Single(s => s.Shape == ProfileShape.ConcreteTee).Parametric!;
+        Assert.Equal(new[] { "bw", "h", "bf", "hf" }, tee.Dimensions.Select(d => d.Name));
+        Assert.Equal("T 20x60 mesa 80x10", tee.Create(Mm(("bw", 20), ("h", 60), ("bf", 80), ("hf", 10))).Designation);
+    }
+
+    [Fact]
+    public void Ponte_para_o_nucleo_e_catalogo_do_usuario()
+    {
+        var p = ProfileCatalogs.FindAll("T 20x60 mesa 80x10").Single();
+        var s = p.ToCoreSection();
+        Assert.Equal("T 20x60 mesa 80x10", s.Name);
+        Near(p.Properties.Area, s.Area);
+        Near(p.Properties.Ix, s.InertiaY);
+        Near(p.Properties.Iy, s.InertiaZ);
+        Assert.Null(s.Profile); // seção paramétrica: o documento guarda a designação
+
+        // O mesmo formato pode vir num catálogo JSON (do usuário), com a fabricação Concreto por padrão.
+        const string json = """
+        {"catalogo": "Pré-moldados", "fabricante": "Usuário", "fonte": "teste", "unidade": "mm",
+         "familias": [{"familia": "Vigas I", "formato": "concreto-I", "cotas": ["bw", "h", "bfs", "hfs", "bfi", "hfi"],
+                       "perfis": [["VPI 100", 150, 1000, 600, 120, 400, 200]]}]}
+        """;
+        var catalog = ProfileCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)));
+        Assert.Equal(Fabrication.Concrete, catalog.Families[0].Fabrication);
+        var vpi = catalog.Find("VPI 100");
+        var same = ProfileCatalogs.FindAll("I 15x100 mesas 60x12 40x20").Single();
+        Near(same.Properties.Ix, vpi.Properties.Ix);
+        Near(same.MassPerMeter, vpi.MassPerMeter);
+        var library = new ProfileLibrary(new[] { catalog });
+        Assert.Single(library.Series(Fabrication.Concrete, ProfileShape.ConcreteI));
+    }
+}

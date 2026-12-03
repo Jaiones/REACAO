@@ -19,7 +19,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 | Etapa | Conteúdo |
 | --- | --- |
-| C1 | Seções e critérios NBR 6118 |
+| C1 | Seções e critérios NBR 6118 (seções brutas paramétricas já no catálogo, ADR 0060) |
 | C2 | Vigas |
 | C3 | Pilares |
 | C4 | Lajes e fundações |
@@ -198,5 +198,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
+- [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
+- [ ] Seções de concreto: mísulas, seções vazadas e celulares (etapa C1 da frente de concreto)
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
 - [ ] Tela de cadastro de perfil do usuário (v0.2)

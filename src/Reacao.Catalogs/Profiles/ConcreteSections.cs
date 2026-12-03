@@ -1,0 +1,151 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Reacao.Catalogs.Profiles;
+
+/// <summary>Cota de uma seção paramétrica: nome (o mesmo do catálogo JSON, em milímetros) e descrição para a tela.</summary>
+public sealed record ParametricDimension(string Name, string Description);
+
+/// <summary>
+/// Formato de seção montado pelas cotas, sem série de catálogo: a chave do campo <c>formato</c> do catálogo JSON, o
+/// formato do Reação, a fabricação em que aparece na biblioteca e as cotas na ordem da designação.
+/// </summary>
+public sealed record ParametricShape(string Key, ProfileShape Shape, Fabrication Fabrication, string Label,
+    IReadOnlyList<ParametricDimension> Dimensions)
+{
+    /// <summary>Monta a seção pelas cotas em milímetros (ver <see cref="ConcreteSections.Create"/>).</summary>
+    public CatalogProfile Create(IReadOnlyDictionary<string, double> dimensionsMm) => ConcreteSections.Create(Shape, dimensionsMm);
+}
+
+/// <summary>
+/// Seções de concreto paramétricas (ADR 0060): retangular, circular, T, L e I, montadas pelas cotas, com as
+/// propriedades da seção bruta calculadas como as dos perfis de catálogo. Massa linear com o concreto armado
+/// (2.500 kg/m³, ABNT NBR 6118:2023, item 8.2.2). Armadura, homogeneização e estádios ficam para a frente de
+/// concreto (etapa C1).
+/// <para>
+/// A designação é gerada pelas cotas, em centímetros, e volta às cotas por <see cref="TryParse"/>: é por ela que o
+/// documento guarda a seção e que <see cref="ProfileCatalogs.FindAll"/> encontra a seção para o desenho em perfil
+/// real. Formatos: <c>Ret 20x50</c> (b × h), <c>Cir Ø40</c> (d), <c>T 20x60 mesa 80x12</c> (bw × h, mesa bf × hf),
+/// <c>L 20x60 mesa 50x12</c> e <c>I 20x100 mesas 60x15 40x20</c> (bw × h, mesa superior bfs × hfs, inferior
+/// bfi × hfi).
+/// </para>
+/// </summary>
+public static partial class ConcreteSections
+{
+    /// <summary>Família dos perfis montados aqui (aparece em <see cref="CatalogProfile.Family"/>).</summary>
+    public const string FamilyName = "Concreto (paramétrica)";
+
+    /// <summary>Os cinco formatos, na ordem em que a escolha de seção os mostra.</summary>
+    public static IReadOnlyList<ParametricShape> Shapes { get; } =
+    [
+        new("concreto-retangular", ProfileShape.ConcreteRectangle, Fabrication.Concrete, "Retangular",
+            [new("b", "Largura"), new("h", "Altura")]),
+        new("concreto-circular", ProfileShape.ConcreteCircle, Fabrication.Concrete, "Circular",
+            [new("d", "Diâmetro")]),
+        new("concreto-T", ProfileShape.ConcreteTee, Fabrication.Concrete, "T",
+            [new("bw", "Largura da alma"), new("h", "Altura total"), new("bf", "Largura da mesa"), new("hf", "Espessura da mesa")]),
+        new("concreto-L", ProfileShape.ConcreteL, Fabrication.Concrete, "L",
+            [new("bw", "Largura da alma"), new("h", "Altura total"), new("bf", "Largura da mesa, com a alma"), new("hf", "Espessura da mesa")]),
+        new("concreto-I", ProfileShape.ConcreteI, Fabrication.Concrete, "I",
+            [new("bw", "Largura da alma"), new("h", "Altura total"), new("bfs", "Largura da mesa superior"),
+             new("hfs", "Espessura da mesa superior"), new("bfi", "Largura da mesa inferior"), new("hfi", "Espessura da mesa inferior")]),
+    ];
+
+    /// <summary>Formato paramétrico do <paramref name="shape"/>, ou nulo se ele só existe em séries de catálogo.</summary>
+    public static ParametricShape? Find(ProfileShape shape) => Shapes.FirstOrDefault(s => s.Shape == shape);
+
+    /// <summary>Indica um formato de concreto.</summary>
+    public static bool IsConcrete(ProfileShape shape) => Find(shape) is not null;
+
+    /// <summary>
+    /// Monta a seção pelas cotas em milímetros. Lança <see cref="ArgumentException"/> quando falta cota, alguma não é
+    /// positiva ou a geometria é impossível (mesa mais estreita que a alma, mesas maiores que a altura).
+    /// </summary>
+    public static CatalogProfile Create(ProfileShape shape, IReadOnlyDictionary<string, double> dimensionsMm)
+    {
+        ArgumentNullException.ThrowIfNull(dimensionsMm);
+        var parametric = Find(shape) ?? throw new ArgumentException($"O formato {shape} não é uma seção de concreto paramétrica.", nameof(shape));
+        var dims = new Dictionary<string, double>();
+        foreach (var d in parametric.Dimensions)
+        {
+            if (!dimensionsMm.TryGetValue(d.Name, out var v))
+                throw new ArgumentException($"Falta a cota {d.Name} ({d.Description.ToLowerInvariant()}).", nameof(dimensionsMm));
+            if (!(v > 0) || !double.IsFinite(v))
+                throw new ArgumentException($"A cota {d.Name} precisa ser positiva.", nameof(dimensionsMm));
+            dims[d.Name] = v;
+        }
+
+        var profile = new CatalogProfile(Designation(shape, dims), FamilyName, shape, dims, null, 0);
+        _ = profile.Properties; // valida a geometria agora, e não no primeiro uso
+        return profile;
+    }
+
+    /// <summary>Designação gerada pelas cotas em milímetros, escrita em centímetros (ex.: "T 20x60 mesa 80x12").</summary>
+    public static string Designation(ProfileShape shape, IReadOnlyDictionary<string, double> dimensionsMm)
+    {
+        string C(string k) => (dimensionsMm[k] / 10).ToString("0.##", PtBr);
+        return shape switch
+        {
+            ProfileShape.ConcreteRectangle => $"Ret {C("b")}x{C("h")}",
+            ProfileShape.ConcreteCircle => $"Cir Ø{C("d")}",
+            ProfileShape.ConcreteTee => $"T {C("bw")}x{C("h")} mesa {C("bf")}x{C("hf")}",
+            ProfileShape.ConcreteL => $"L {C("bw")}x{C("h")} mesa {C("bf")}x{C("hf")}",
+            ProfileShape.ConcreteI => $"I {C("bw")}x{C("h")} mesas {C("bfs")}x{C("hfs")} {C("bfi")}x{C("hfi")}",
+            _ => throw new ArgumentException($"O formato {shape} não é uma seção de concreto paramétrica.", nameof(shape)),
+        };
+    }
+
+    /// <summary>
+    /// Lê uma designação gerada por <see cref="Designation"/> (aceita vírgula ou ponto decimal, "x" ou "×" e espaços
+    /// em volta do "x") e monta a seção. Devolve falso se o texto não é de seção de concreto ou se as cotas não formam
+    /// uma seção válida.
+    /// </summary>
+    public static bool TryParse(string? designation, out CatalogProfile? profile)
+    {
+        profile = null;
+        if (string.IsNullOrWhiteSpace(designation))
+            return false;
+        var s = designation.Trim().Replace('×', 'x');
+        Dictionary<string, double>? dims = null;
+        ProfileShape shape = default;
+        Match m;
+        if ((m = RectanglePattern().Match(s)).Success)
+            (shape, dims) = (ProfileShape.ConcreteRectangle, Mm(m, "b", "h"));
+        else if ((m = CirclePattern().Match(s)).Success)
+            (shape, dims) = (ProfileShape.ConcreteCircle, Mm(m, "d"));
+        else if ((m = FlangedPattern().Match(s)).Success)
+            (shape, dims) = (m.Groups["k"].Value.ToUpperInvariant() == "T" ? ProfileShape.ConcreteTee : ProfileShape.ConcreteL, Mm(m, "bw", "h", "bf", "hf"));
+        else if ((m = IPattern().Match(s)).Success)
+            (shape, dims) = (ProfileShape.ConcreteI, Mm(m, "bw", "h", "bfs", "hfs", "bfi", "hfi"));
+        if (dims is null)
+            return false;
+        try
+        {
+            profile = Create(shape, dims);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static Dictionary<string, double> Mm(Match m, params string[] names) =>
+        names.ToDictionary(n => n, n => 10 * double.Parse(m.Groups[n].Value.Replace(',', '.'), CultureInfo.InvariantCulture));
+
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
+    private const string Num = @"\d+(?:[.,]\d+)?";
+
+    [GeneratedRegex($@"^ret\s+(?<b>{Num})\s*x\s*(?<h>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex RectanglePattern();
+
+    [GeneratedRegex($@"^cir\s+[ØøΦφ]?\s*(?<d>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex CirclePattern();
+
+    [GeneratedRegex($@"^(?<k>[TL])\s+(?<bw>{Num})\s*x\s*(?<h>{Num})\s+mesa\s+(?<bf>{Num})\s*x\s*(?<hf>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex FlangedPattern();
+
+    [GeneratedRegex($@"^I\s+(?<bw>{Num})\s*x\s*(?<h>{Num})\s+mesas\s+(?<bfs>{Num})\s*x\s*(?<hfs>{Num})\s+(?<bfi>{Num})\s*x\s*(?<hfi>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex IPattern();
+}

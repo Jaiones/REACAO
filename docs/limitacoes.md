@@ -209,3 +209,11 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Windows e macOS | A ponte foi testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`; falta o teste do João. |
 | Mola de ponta muito rígida (motor) | Achado da comparação: mola dez ordens de grandeza acima de E·I/L perde precisão na condensação do Reação (4·10⁻⁶ no 1º período do SMF2CG). Issue para a frente do motor; não afeta ligações de rigidez usual. |
 
+## Catálogo: seções de concreto (ADR 0060)
+
+| Item | Situação |
+| --- | --- |
+| Seção bruta | Retangular, circular, T, L e I de cantos vivos, sem armadura, homogeneização nem estádios; inércia fissurada e critérios da NBR 6118 ficam para a etapa C1. |
+| Formas que faltam | Mísulas, seções vazadas, celulares e caixão de concreto. |
+| Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
+| Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
