@@ -62,6 +62,7 @@ public static class ModelBridge
                 .ToImmutableList(),
             Criteria = model.Criteria?.Clone(),
             Project = model.Project,
+            Analysis = model.Analysis,
             GridAxes = model.GridAxes.ToImmutableList(),
             Levels = model.Levels.ToImmutableList(),
             NextLoadCaseKey = next,
@@ -172,6 +173,7 @@ public static class ModelBridge
 
         model.Criteria = doc.Criteria?.Clone();
         model.Project = doc.Project;
+        model.Analysis = doc.Analysis;
 
         foreach (var a in doc.GridAxes)
             model.AddGridAxis(a);

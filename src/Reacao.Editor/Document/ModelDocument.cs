@@ -64,6 +64,12 @@ public sealed record ModelDocument
     /// </summary>
     public ProjectInfo Project { get; init; } = ProjectInfo.Empty;
 
+    /// <summary>
+    /// Escolhas de análise do projeto: o motor oficial (Reação, OpenSees ou Comparação). É o
+    /// <see cref="AnalysisSettings"/> do núcleo, gravado pelo <c>ModelFile</c> desde o formato 5 (ADR 0048).
+    /// </summary>
+    public AnalysisSettings Analysis { get; init; } = AnalysisSettings.Default;
+
     public ModelSpace Space { get; init; } = ModelSpace.Space;
 
     public ImmutableSortedDictionary<int, Node> Nodes { get; init; } = ImmutableSortedDictionary<int, Node>.Empty;

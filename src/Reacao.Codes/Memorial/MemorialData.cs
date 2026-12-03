@@ -66,12 +66,36 @@ public sealed record MemorialTerm(string Case, double Factor, string Role, IRead
 public sealed record MemorialCombination(
     string Name, CombinationKind Kind, string Description, NormReference? Rule, bool Traceable, IReadOnlyList<MemorialTerm> Terms);
 
+/// <summary>Motor com que os números do memorial foram obtidos (ADR 0017 e ADR 0048).</summary>
+/// <param name="Engine">Motor oficial do projeto.</param>
+/// <param name="Code">Código gravado no arquivo: <c>reacao</c>, <c>opensees</c> ou <c>comparacao</c>.</param>
+/// <param name="Description">Frase pronta para o memorial, em PT-BR.</param>
+public sealed record MemorialAnalysis(AnalysisEngine Engine, string Code, string Description)
+{
+    /// <summary>Dados do motor oficial de um projeto.</summary>
+    public static MemorialAnalysis From(AnalysisSettings settings) => new(
+        settings.Engine,
+        AnalysisSettings.Code(settings.Engine),
+        settings.Engine switch
+        {
+            AnalysisEngine.OpenSees => "Análise feita no OpenSees, motor externo, a partir do modelo do Reação.",
+            AnalysisEngine.Comparison => "Análise feita no Reação e no OpenSees, com os resultados comparados lado a lado.",
+            _ => "Análise feita no motor próprio do Reação.",
+        });
+}
+
 /// <summary>
 /// Dados do memorial básico (ADR 0045): modelo, critérios, casos e combinações, com a origem de cada coeficiente.
 /// São só dados, sem formatação: a interface monta o documento e exporta.
 /// </summary>
+/// <param name="Model">Resumo do modelo.</param>
+/// <param name="Criteria">Norma, nível, opções, desvios e observações.</param>
+/// <param name="Cases">Casos de carga com os coeficientes e a origem.</param>
+/// <param name="Combinations">Combinações com a regra e a origem de cada coeficiente.</param>
+/// <param name="Analysis">Motor oficial com que os números foram obtidos.</param>
 public sealed record MemorialData(
-    MemorialModel Model, MemorialCriteria Criteria, IReadOnlyList<MemorialCase> Cases, IReadOnlyList<MemorialCombination> Combinations);
+    MemorialModel Model, MemorialCriteria Criteria, IReadOnlyList<MemorialCase> Cases, IReadOnlyList<MemorialCombination> Combinations,
+    MemorialAnalysis Analysis);
 
 /// <summary>Monta os dados do memorial básico a partir do modelo.</summary>
 public static class MemorialBuilder
@@ -162,7 +186,7 @@ public static class MemorialBuilder
                 "Há combinações geradas que não correspondem mais aos critérios atuais. Gere as combinações de novo."));
         }
 
-        return new MemorialData(summary, memorialCriteria, cases, combinations);
+        return new MemorialData(summary, memorialCriteria, cases, combinations, MemorialAnalysis.From(model.Analysis));
     }
 
     private static bool SameTerms(GeneratedCombination generated, LoadCombination stored) =>

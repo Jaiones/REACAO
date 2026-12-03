@@ -65,9 +65,9 @@ public class CriteriaEditsTests
     }
 
     // Arquivo gravado com o bloco provisório "projeto" (ADR 0021): a sessão abre, os dados chegam ao documento e,
-    // depois de editar, desfazer e salvar, o arquivo sai no formato 4 com os dados no campo do núcleo.
+    // depois de editar, desfazer e salvar, o arquivo sai no formato atual com os dados no campo do núcleo.
     [Fact]
-    public void File_with_the_provisional_block_is_migrated_on_open_and_saved_in_format_4()
+    public void File_with_the_provisional_block_is_migrated_on_open_and_saved_in_the_current_format()
     {
         var info = new ProjectInfo { Work = "Galpão", Client = "Sardo", Engineer = "Eng. Fulano", Registration = "CREA-PA 0000", Date = "02/12/2026" };
         var root = System.Text.Json.Nodes.JsonNode.Parse(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(Frame())))!.AsObject();
@@ -88,7 +88,7 @@ public class CriteriaEditsTests
             Assert.True(session.History.Undo());
             session.Save();
             var saved = File.ReadAllText(path);
-            Assert.Contains("\"format\": 4", saved);
+            Assert.Contains($"\"format\": {Reacao.Core.IO.ModelFile.FormatVersion}", saved);
             Assert.DoesNotContain("\"projeto\"", saved);
             Assert.Equal(info, Reacao.Core.IO.ModelFile.FromJson(saved).Project);
         }

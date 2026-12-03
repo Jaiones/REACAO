@@ -196,6 +196,53 @@ public class LoadsAndFileTests
     }
 
     /// <summary>
+    /// Formato 5 (ADR 0048): o motor oficial vai no arquivo como "reacao", "opensees" ou "comparacao", omitido quando
+    /// é o padrão; o solver do Reação não o lê (mesma reação). Arquivo da versão 4 fica com o motor do Reação, e um
+    /// código desconhecido é recusado com mensagem.
+    /// </summary>
+    [Fact]
+    public void FormatVersion5KeepsTheOfficialEngine()
+    {
+        var (model, _, dead, _, _) = Portal();
+        var reaction = LinearStaticAnalysis.Run(model, dead).Reactions.Sum(r => r.Fz);
+        Assert.Equal(AnalysisEngine.Reacao, model.Analysis.Engine);
+        var plain = ModelFile.ToJson(model);
+        Assert.DoesNotContain("\"analysis\"", plain);
+        Assert.Contains("\"format\": 5", plain);
+        Assert.Throws<ArgumentNullException>(() => model.Analysis = null!);
+
+        foreach (var (engine, code) in new[] { (AnalysisEngine.OpenSees, "opensees"), (AnalysisEngine.Comparison, "comparacao") })
+        {
+            model.Analysis = new AnalysisSettings { Engine = engine };
+            var json = ModelFile.ToJson(model);
+            Assert.Contains($"\"engine\": \"{code}\"", json);
+            var copy = ModelFile.FromJson(json, out var none);
+            Assert.Null(none);
+            Assert.Equal(engine, copy.Analysis.Engine);
+            Assert.Equal(json, ModelFile.ToJson(copy));
+            Assert.Equal(reaction, LinearStaticAnalysis.Run(copy, copy.LoadCases[0]).Reactions.Sum(r => r.Fz), 12);
+        }
+
+        // Escolher o Reação de volta tira o bloco do arquivo.
+        model.Analysis = new AnalysisSettings { Engine = AnalysisEngine.Reacao };
+        Assert.Equal(plain, ModelFile.ToJson(model));
+        Assert.True(AnalysisSettings.TryParse("reacao", out var reacao) && reacao == AnalysisEngine.Reacao);
+        Assert.False(AnalysisSettings.TryParse("OpenSees", out _));
+
+        // Versão 4: sem o bloco; lida com o motor padrão.
+        var root = JsonNode.Parse(plain)!.AsObject();
+        root["format"] = 4;
+        var v4 = ModelFile.FromJson(root.ToJsonString(), out var fromV4);
+        Assert.Equal((4, 5), (fromV4!.FromVersion, fromV4.ToVersion));
+        Assert.Equal(AnalysisSettings.Default, v4.Analysis);
+
+        root["format"] = 5;
+        root["analysis"] = new JsonObject { ["engine"] = "ansys" };
+        var error = Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(root.ToJsonString()));
+        Assert.Contains("ansys", error.Message);
+    }
+
+    /// <summary>
     /// Formato 4 (ADR 0047): dados gerais do projeto no modelo e no arquivo, sem efeito no cálculo. Arquivo da
     /// versão 3 sem dados é migrado em branco; arquivo com o bloco provisório "projeto" da interface (ADR 0021) tem
     /// os dados levados para o modelo, e o bloco não volta na gravação.
@@ -216,7 +263,7 @@ public class LoadsAndFileTests
         Assert.Throws<ArgumentNullException>(() => model.Project = null!);
 
         var json = ModelFile.ToJson(model);
-        Assert.Contains("\"format\": 4", json);
+        Assert.Contains($"\"format\": {ModelFile.FormatVersion}", json);
         Assert.Contains("\"project\"", json);
         var copy = ModelFile.FromJson(json, out var none);
         Assert.Null(none);
@@ -229,7 +276,7 @@ public class LoadsAndFileTests
         root["format"] = 3;
         root.Remove("project");
         var v3 = ModelFile.FromJson(root.ToJsonString(), out var fromV3);
-        Assert.Equal((3, 4), (fromV3!.FromVersion, fromV3.ToVersion));
+        Assert.Equal((3, ModelFile.FormatVersion), (fromV3!.FromVersion, fromV3.ToVersion));
         Assert.True(v3.Project.IsEmpty);
 
         // Versão 3 com o bloco provisório "projeto", como a interface gravava (ADR 0021).
@@ -522,6 +569,14 @@ public class LoadsAndFileTests
         var stale = MemorialBuilder.Build(model);
         Assert.Contains(stale.Criteria.Issues, i => i.Id == "COMBINACOES_DESATUALIZADAS");
         Assert.Contains(stale.Combinations, c => !c.Traceable);
+
+        // O memorial diz com que motor os números foram obtidos (ADR 0017).
+        Assert.Equal((AnalysisEngine.Reacao, "reacao"), (memorial.Analysis.Engine, memorial.Analysis.Code));
+        model.Analysis = new AnalysisSettings { Engine = AnalysisEngine.OpenSees };
+        var withOpenSees = MemorialBuilder.Build(model).Analysis;
+        Assert.Equal((AnalysisEngine.OpenSees, "opensees"), (withOpenSees.Engine, withOpenSees.Code));
+        Assert.Contains("OpenSees", withOpenSees.Description);
+        Assert.Contains("comparados", MemorialAnalysis.From(new AnalysisSettings { Engine = AnalysisEngine.Comparison }).Description);
 
         var bare = new StructuralModel();
         Assert.Contains(MemorialBuilder.Build(bare).Criteria.Issues, i => i.Id == "SEM_CRITERIOS");
