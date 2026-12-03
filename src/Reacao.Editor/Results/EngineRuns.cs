@@ -6,14 +6,6 @@ using Reacao.Solver;
 
 namespace Reacao.Editor.Results;
 
-/// <summary>Motor da análise (ADR 0017): o próprio, o OpenSees ou os dois lado a lado.</summary>
-public enum AnalysisEngine
-{
-    Reacao,
-    OpenSees,
-    Comparison,
-}
-
 /// <summary>
 /// Roda o modelo no OpenSees: a ponte de verdade (<see cref="OpenSeesBridge.RunAsync"/>) com a instalação localizada,
 /// ou um dublê nos testes.

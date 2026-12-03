@@ -386,7 +386,7 @@ public class HeadlessWindowTests
         Assert.Contains("Pronto: OpenSees 3.8.0.", Texts(w));
         Capture(w, "motores");
 
-        vm.Engines.Selected = vm.Engines.Choices.Single(c => c.Mode == Reacao.Editor.Results.AnalysisEngine.Comparison);
+        vm.Engines.Selected = vm.Engines.Choices.Single(c => c.Mode == Reacao.Core.Model.AnalysisEngine.Comparison);
         Pump(vm.RunAnalysisAsync());
         Assert.Contains("Maiores desvios", Texts(w));
         Capture(w, "comparacao");

@@ -404,7 +404,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     public bool CanRunAnalysis => !IsRunning;
 
-    public string EngineLabel => _l.Format("engines.current", _l["engines.mode." + Engines.Mode.ToString().ToLowerInvariant()]);
+    public string EngineLabel => _l.Format("engines.current", _l["engines.mode." + Session.Document.Analysis.Engine.ToString().ToLowerInvariant()]);
 
     public void RunAnalysis() => Track(RunAnalysisAsync());
 
@@ -428,8 +428,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         try
         {
             var token = _analysisCancel.Token;
-            var mode = Engines.Mode;
-            if (mode == AnalysisEngine.Reacao)
+            var mode = doc.Analysis.Engine;
+            if (mode == Reacao.Core.Model.AnalysisEngine.Reacao)
             {
                 var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress), token);
                 ApplyResults(set, doc);
@@ -448,7 +448,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
             OpenSeesRun run = (model, analyses, ct) => OpenSees.RunAsync(model, analyses, installation, ct);
             StatusBar.Analysis = _l.Format("status.analysis.engine", installation.Engine.ToString());
-            if (mode == AnalysisEngine.OpenSees)
+            if (mode == Reacao.Core.Model.AnalysisEngine.OpenSees)
             {
                 var set = await Task.Run(() => EngineRunner.RunOpenSeesAsync(doc, version, run, _l.Language, token), token);
                 ApplyResults(set, doc);
@@ -473,8 +473,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     }
 
     /// <summary>Motor da análise e painel do OpenSees (criado na primeira vez que é pedido).</summary>
-    public EnginesViewModel Engines => _engines ??= new EnginesViewModel(_l, () => OpenSees, _settings.Engine, _settings.OpenSeesPython,
-        (mode, python) => Update(_settings with { Engine = mode, OpenSeesPython = string.IsNullOrWhiteSpace(python) ? null : python }));
+    public EnginesViewModel Engines => _engines ??= new EnginesViewModel(_l, () => OpenSees, Session.Document.Analysis.Engine,
+        _settings.OpenSeesPython,
+        mode => Session.History.Execute(CriteriaEdits.SetEngine(mode)),
+        python => Update(_settings with { OpenSeesPython = string.IsNullOrWhiteSpace(python) ? null : python }));
 
     private EnginesViewModel? _engines;
 
@@ -859,6 +861,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             v.SetDocument(d, refit);
         Tables?.Refresh(d, ActiveCaseKey);
         Criteria?.Refresh(d);
+        _engines?.Sync(d.Analysis.Engine);
         if (ResultsView is not null)
         {
             UpdateResultsState();

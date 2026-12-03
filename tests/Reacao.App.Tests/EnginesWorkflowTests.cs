@@ -85,7 +85,7 @@ public sealed class EnginesWorkflowTests : IDisposable
     private void Use(AnalysisEngine mode) => E.Selected = E.Choices.Single(c => c.Mode == mode);
 
     [Fact]
-    public void Engine_command_opens_the_selector_and_the_choice_is_kept_in_the_preferences()
+    public void Engine_command_opens_the_selector_and_the_python_path_is_kept_in_the_preferences()
     {
         Assert.Equal(Reacao.App.Commands.CommandStatus.Ready, _s.Vm.Registry.Get("analysis.engine").Status);
         Assert.False(_s.Vm.Registry.Get("analysis.comparison").IsEnabled);
@@ -97,9 +97,10 @@ public sealed class EnginesWorkflowTests : IDisposable
 
         Use(AnalysisEngine.Comparison);
         E.Python = "/opt/py/bin/python3";
-        var saved = _s.Store.Load();
-        Assert.Equal(AnalysisEngine.Comparison, saved.Engine);
-        Assert.Equal("/opt/py/bin/python3", saved.OpenSeesPython);
+        // O caminho do Python é da máquina; o motor é do projeto e não vai para as preferências.
+        Assert.Equal("/opt/py/bin/python3", _s.Store.Load().OpenSeesPython);
+        Assert.DoesNotContain("Comparison", File.ReadAllText(_s.Store.Path));
+        Assert.Equal(AnalysisEngine.Comparison, _s.Vm.Session.Document.Analysis.Engine);
         Assert.Equal("Motor: Comparação", _s.Vm.EngineLabel);
     }
 
@@ -219,10 +220,42 @@ public sealed class EnginesWorkflowTests : IDisposable
     }
 
     [Fact]
-    public void Settings_file_keeps_the_engine_as_text()
+    public async Task Engine_is_part_of_the_document_open_change_undo_save_and_reopen()
     {
+        await _s.Vm.OpenExampleAsync();
+        Assert.Equal(AnalysisEngine.Reacao, E.Mode);
+        var before = _s.Vm.Session.History.Version;
+
+        // Trocar o motor é uma edição do documento.
         Use(AnalysisEngine.OpenSees);
-        Assert.Contains("\"OpenSees\"", File.ReadAllText(_s.Store.Path));
-        Assert.Equal(AnalysisEngine.OpenSees, new UserSettingsStore(_s.Store.Path).Load().Engine);
+        Assert.Equal(AnalysisEngine.OpenSees, _s.Vm.Session.Document.Analysis.Engine);
+        Assert.True(_s.Vm.Session.IsDirty);
+        Assert.Equal("Motor: OpenSees", _s.Vm.EngineLabel);
+
+        // Desfazer volta o motor e o seletor acompanha, sem criar outra edição.
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(AnalysisEngine.Reacao, _s.Vm.Session.Document.Analysis.Engine);
+        Assert.Equal(AnalysisEngine.Reacao, E.Mode);
+        Assert.Equal(before, _s.Vm.Session.History.Version);
+        _s.Vm.Registry.Run("edit.redo");
+        Assert.Equal(AnalysisEngine.OpenSees, E.Mode);
+
+        // Gravar e reabrir: o motor vem do arquivo (formato 5).
+        Use(AnalysisEngine.Comparison);
+        var path = Path.Combine(Path.GetDirectoryName(_s.Store.Path)!, "motor.reacao");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        _s.Vm.Session.Save(path);
+        Assert.Contains("\"comparacao\"", File.ReadAllText(path));
+        _s.Vm.Session.New();
+        Assert.Equal(AnalysisEngine.Reacao, E.Mode);
+        _s.Vm.Session.Open(path);
+        Assert.Equal(AnalysisEngine.Comparison, _s.Vm.Session.Document.Analysis.Engine);
+        Assert.Equal(AnalysisEngine.Comparison, E.Mode);
+        Assert.False(_s.Vm.Session.IsDirty);
+
+        // O Calcular segue o motor do documento: no modo Comparação abre o relatório.
+        await _s.Vm.RunAnalysisAsync();
+        Assert.NotNull(_s.Vm.Comparison);
+        Assert.Equal(1, _fake.Runs);
     }
 }
