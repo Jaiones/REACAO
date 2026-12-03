@@ -36,6 +36,26 @@ public sealed record Coefficient(string Symbol, double Value, NormReference? Sou
 {
     /// <summary>Verdadeiro quando o valor usado não é o da norma.</summary>
     public bool IsOverridden => CodeValue is not null;
+
+    /// <summary>
+    /// Ajuda do botão "?" (ADR 0049). Preenchida nos coeficientes de <see cref="IActionRules.OverridableCoefficients"/>;
+    /// nula nos coeficientes das combinações.
+    /// </summary>
+    public HelpText? Help { get; init; }
+}
+
+/// <summary>
+/// Texto curto de ajuda de uma opção ou coeficiente, em português e inglês: o que define, o que muda no cálculo e o
+/// item da norma. Redação própria, nunca cópia do texto da norma (ADR 0049).
+/// </summary>
+/// <param name="Pt">Texto em português do Brasil.</param>
+/// <param name="En">Texto em inglês (EUA).</param>
+/// <param name="Source">Item da norma; nulo quando a opção é do programa, não da norma.</param>
+public sealed record HelpText(string Pt, string En, NormReference? Source)
+{
+    /// <summary>Texto no idioma pedido (<c>pt</c> ou <c>en</c>, pelo prefixo); português quando o idioma não é inglês.</summary>
+    public string For(string culture) =>
+        culture.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? En : Pt;
 }
 
 /// <summary>Gravidade de uma observação sobre os critérios.</summary>
@@ -128,7 +148,11 @@ public sealed record CombinationSet(IReadOnlyList<GeneratedCombination> Combinat
 /// <param name="Description">Descrição curta para a lista de escolha.</param>
 /// <param name="Source">Tabela de origem.</param>
 /// <param name="Selectable">Falso para as classes que a norma aplica sozinha pelas opções (ações agrupadas).</param>
-public sealed record ActionClass(string Key, string Description, NormReference Source, bool Selectable = true);
+public sealed record ActionClass(string Key, string Description, NormReference Source, bool Selectable = true)
+{
+    /// <summary>Descrição em inglês, para a interface em EN-US; nula quando a norma não a cadastrou.</summary>
+    public string? DescriptionEn { get; init; }
+}
 
 /// <summary>Fator de redução para a combinação frequente de fadiga (NBR 8681:2025, 5.1.4.5, Tabela 7).</summary>
 /// <param name="Key">Chave da linha.</param>
@@ -145,7 +169,11 @@ public sealed record FatigueFactor(string Key, string Description, double Psi1Fa
 /// <param name="Values">Valores aceitos; vazio = texto livre validado pela norma.</param>
 /// <param name="Default">Valor adotado quando a opção não é informada.</param>
 /// <param name="Level">Nível mínimo do perfil em que a opção pode ser alterada.</param>
-public sealed record CriteriaOption(string Key, string Description, IReadOnlyList<string> Values, string Default, CriteriaLevel Level);
+public sealed record CriteriaOption(string Key, string Description, IReadOnlyList<string> Values, string Default, CriteriaLevel Level)
+{
+    /// <summary>Ajuda do botão "?" da tela de critérios (ADR 0049).</summary>
+    public HelpText? Help { get; init; }
+}
 
 /// <summary>Coeficientes que a norma atribui a um caso de carga, para a tela de casos e para o memorial.</summary>
 /// <param name="Case">Caso de carga.</param>

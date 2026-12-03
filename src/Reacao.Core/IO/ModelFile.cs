@@ -33,7 +33,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 5;
+    public const int FormatVersion = 6;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -148,6 +148,7 @@ public static class ModelFile
                 ? null
                 : model.GridAxes.Select(a => new GridAxisDto(a.Name, a.StartX, a.StartY, a.EndX, a.EndY, a.MinZ, a.MaxZ)).ToList(),
             Levels = model.Levels.Count == 0 ? null : model.Levels.ToList(),
+            Layers = model.Layers.Count == 0 ? null : model.Layers.Select(l => LayerDto.From(model, l)).ToList(),
             LoadGroups = model.LoadGroups.Select(g => new GroupDto(
                 g.Name, g.Relation, g.Cases.Select(c => IndexOfCase(model, c, g.Name)).ToArray())).ToList(),
             Criteria = model.Criteria is { } criteria
@@ -162,6 +163,7 @@ public static class ModelFile
             LoadCases = model.LoadCases.Select(lc => new LoadCaseDto
             {
                 Name = lc.Name,
+                Description = string.IsNullOrEmpty(lc.Description) ? null : lc.Description,
                 IncludeSelfWeight = lc.IncludeSelfWeight,
                 SelfWeightFactor = lc.SelfWeightFactor,
                 Nature = lc.Nature,
@@ -311,6 +313,7 @@ public static class ModelFile
             {
                 var lc = new LoadCase(c.Name, c.IncludeSelfWeight)
                 {
+                    Description = c.Description ?? string.Empty,
                     SelfWeightFactor = c.SelfWeightFactor,
                     Nature = c.Nature,
                     Occurrence = c.Occurrence,
@@ -471,6 +474,23 @@ public static class ModelFile
                 model.AddLevel(l);
             }
 
+            foreach (var l in file.Layers ?? new())
+            {
+                model.AddLayer(new Layer(l.Name, l.Color ?? Layer.DefaultColor, l.Visible ?? true));
+                Assign(LayerTarget.Node, l.Nodes);
+                Assign(LayerTarget.Member, l.Members);
+                Assign(LayerTarget.Shell, l.Shells);
+                Assign(LayerTarget.Support, l.Supports);
+
+                void Assign(LayerTarget target, int[]? ids)
+                {
+                    foreach (var id in ids ?? Array.Empty<int>())
+                    {
+                        model.SetLayer(target, id, l.Name);
+                    }
+                }
+            }
+
             foreach (var g in file.LoadGroups)
             {
                 model.AddLoadGroup(g.Name, g.Relation, g.Cases.Select(i => model.LoadCases[i]).ToArray());
@@ -547,6 +567,11 @@ public static class ModelFile
             notes.Add("Sem eixos estruturais nem níveis com nome: crie-os, se quiser, para desenhar e localizar o modelo.");
         }
 
+        if (from < 6 && model.LoadCases.Any(c => c.IncludeSelfWeight))
+        {
+            notes.Add("Os materiais não tinham tipo (aço, concreto moldado no local, pré-moldado): o coeficiente do peso próprio segue a opção \"estrutura\" dos critérios até você informar o tipo de cada material.");
+        }
+
         if (fromLegacyBlock)
         {
             notes.Add("Os dados gerais do projeto estavam no bloco provisório \"projeto\" e passaram para os dados do projeto do modelo; o bloco sai na próxima gravação.");
@@ -582,7 +607,47 @@ public static class ModelFile
 
         public List<GridAxisDto>? GridAxes { get; set; }
         public List<Level>? Levels { get; set; }
+        public List<LayerDto>? Layers { get; set; }
         public CriteriaDto? Criteria { get; set; }
+    }
+
+    /// <summary>
+    /// Camada no arquivo (formato 6): nome, cor, visibilidade e os ids que pertencem a ela. Apoios são indicados pelo
+    /// id do nó apoiado. Ids que não existem mais no modelo são descartados na gravação.
+    /// </summary>
+    private sealed class LayerDto
+    {
+        public string Name { get; set; } = string.Empty;
+        public string? Color { get; set; }
+        public bool? Visible { get; set; }
+        public int[]? Nodes { get; set; }
+        public int[]? Members { get; set; }
+        public int[]? Shells { get; set; }
+        public int[]? Supports { get; set; }
+
+        public static LayerDto From(StructuralModel model, Layer layer)
+        {
+            int[]? Ids(LayerTarget target, IEnumerable<int> existing)
+            {
+                var alive = existing.ToHashSet();
+                var ids = model.LayerAssignments
+                    .Where(a => a.Key.Target == target && alive.Contains(a.Key.Id)
+                        && string.Equals(a.Value, layer.Name, StringComparison.OrdinalIgnoreCase))
+                    .Select(a => a.Key.Id).OrderBy(i => i).ToArray();
+                return ids.Length == 0 ? null : ids;
+            }
+
+            return new LayerDto
+            {
+                Name = layer.Name,
+                Color = layer.Color == Layer.DefaultColor ? null : layer.Color,
+                Visible = layer.Visible ? null : false,
+                Nodes = Ids(LayerTarget.Node, model.Nodes.Select(n => n.Id)),
+                Members = Ids(LayerTarget.Member, model.Members.Select(m => m.Id)),
+                Shells = Ids(LayerTarget.Shell, model.Shells.Select(x => x.Id)),
+                Supports = Ids(LayerTarget.Support, model.Supports.Select(x => x.Node.Id)),
+            };
+        }
     }
 
     private sealed class AnalysisDto
@@ -717,6 +782,7 @@ public static class ModelFile
     private sealed class LoadCaseDto
     {
         public string Name { get; set; } = string.Empty;
+        public string? Description { get; set; }
         public bool IncludeSelfWeight { get; set; }
         public double SelfWeightFactor { get; set; } = 1.0;
         public LoadNature Nature { get; set; }

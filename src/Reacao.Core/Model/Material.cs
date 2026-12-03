@@ -1,4 +1,34 @@
+using System.Text.Json.Serialization;
+
 namespace Reacao.Core.Model;
+
+/// <summary>Tipo do material, para as normas (ADR 0049).</summary>
+public enum MaterialKind
+{
+    /// <summary>Não informado: a norma usa a opção do projeto ou o coeficiente mais desfavorável.</summary>
+    Unspecified,
+
+    /// <summary>Aço estrutural.</summary>
+    Steel,
+
+    /// <summary>Concreto moldado no local.</summary>
+    CastInPlaceConcrete,
+
+    /// <summary>Concreto pré-moldado.</summary>
+    PrecastConcrete,
+
+    /// <summary>Madeira.</summary>
+    Timber,
+
+    /// <summary>Alumínio.</summary>
+    Aluminum,
+
+    /// <summary>Alvenaria.</summary>
+    Masonry,
+
+    /// <summary>Outro material.</summary>
+    Other,
+}
 
 /// <summary>
 /// Material elástico linear.
@@ -19,4 +49,12 @@ public sealed record Material(
     double UnitWeight = 0.0,
     double ShearModulus = 0.0,
     double ThermalExpansion = 0.0,
-    double MassDensity = 0.0);
+    double MassDensity = 0.0)
+{
+    /// <summary>
+    /// Tipo do material, para as normas: o γ do peso próprio da NBR 8681 sai daqui (estrutura de aço, pré-moldada ou
+    /// de madeira, moldada no local). Não muda a rigidez nem o peso; o padrão é não informado.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public MaterialKind Kind { get; init; }
+}

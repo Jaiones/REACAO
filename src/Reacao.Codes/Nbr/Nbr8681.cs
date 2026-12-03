@@ -18,7 +18,11 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     /// <summary>Chaves das opções de critérios (<see cref="ProjectCriteria.Options"/>).</summary>
     public static class OptionKeys
     {
-        /// <summary>Material da estrutura, para o γ do peso próprio: <c>metalica</c>, <c>pre-moldada-ou-madeira</c>, <c>moldada-no-local</c> ou <c>nao-informada</c>.</summary>
+        /// <summary>
+        /// Classe do peso próprio (γg da Tabela 1): <c>pelo-material</c> (padrão: sai do tipo do material de cada barra,
+        /// casca e sólido) ou uma sobrescrita para o modelo inteiro, <c>metalica</c>, <c>pre-moldada-ou-madeira</c> ou
+        /// <c>moldada-no-local</c>. O valor antigo <c>nao-informada</c> é lido como <c>pelo-material</c> (ADR 0049).
+        /// </summary>
         public const string Structure = "estrutura";
 
         /// <summary>Classe de ψ adotada para as ações variáveis de uso sem classe própria (chave de <see cref="IActionRules.PsiClasses"/>).</summary>
@@ -75,17 +79,17 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         _data = data;
         Status = data.Conferencia == "conferida" ? DataStatus.Reviewed : DataStatus.PendingReview;
         PermanentClasses = data.GammaPermanentes
-            .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela), !r.Agrupada)).ToList();
+            .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela), !r.Agrupada) { DescriptionEn = r.DescricaoEn }).ToList();
         VariableClasses = data.GammaVariaveis
-            .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela), !r.Agrupada)).ToList();
-        PsiClasses = data.Psi.Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela))).ToList();
+            .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela), !r.Agrupada) { DescriptionEn = r.DescricaoEn }).ToList();
+        PsiClasses = data.Psi.Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela)) { DescriptionEn = r.DescricaoEn }).ToList();
         ExceptionalClasses = data.ClassesExcepcionais
-            .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela))).ToList();
+            .Select(r => new ActionClass(r.Chave, r.Descricao, Ref(r.Item, r.Tabela)) { DescriptionEn = r.DescricaoEn }).ToList();
         FatigueFactors = data.Fadiga
             .Select(r => new FatigueFactor(r.Chave, r.Descricao, r.Psi1Fad, r.Ciclos, r.Vaos.Count > 0, Ref(r.Item, r.Tabela))).ToList();
         Options = new List<CriteriaOption>
         {
-            new(OptionKeys.Structure, "Material da estrutura, para o peso próprio", new[] { "metalica", "pre-moldada-ou-madeira", "moldada-no-local", "nao-informada" }, "nao-informada", CriteriaLevel.Basic),
+            new(OptionKeys.Structure, "Classe do peso próprio: pelo material de cada elemento ou a mesma para o modelo inteiro", new[] { "pelo-material", "metalica", "pre-moldada-ou-madeira", "moldada-no-local" }, "pelo-material", CriteriaLevel.Basic),
             new(OptionKeys.Use, "Classe de ψ das cargas de uso sem classe própria", data.Psi.Where(p => p.Chave.StartsWith("uso-", StringComparison.Ordinal)).Select(p => p.Chave).ToList(), string.Empty, CriteriaLevel.Basic),
             new(OptionKeys.Permanent, "Ações permanentes separadas ou agrupadas", new[] { "separadas", "agrupadas" }, "separadas", CriteriaLevel.Advanced),
             new(OptionKeys.Variable, "Ações variáveis separadas ou conjuntas", new[] { "separadas", "conjuntas" }, "separadas", CriteriaLevel.Advanced),
@@ -98,7 +102,8 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             new(OptionKeys.FirePsi2Reduction, "Reduzir ψ2 por 0,7 nas combinações excepcionais de incêndio", new[] { "nao", "sim" }, "nao", CriteriaLevel.Advanced),
             new(OptionKeys.Limit, "Número máximo de combinações geradas", Array.Empty<string>(), "2000", CriteriaLevel.Advanced),
         };
-        OverridableCoefficients = BuildOverridable();
+        Options = Options.Select(o => o with { Help = OptionHelp(o.Key) }).ToList();
+        OverridableCoefficients = BuildOverridable().Select(c => c with { Help = CoefficientHelp(c) }).ToList();
     }
 
     /// <summary>Edição de 2025 da norma (a vigente).</summary>
@@ -179,7 +184,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(criteria);
-        var resolver = new Resolver(this, criteria);
+        var resolver = new Resolver(this, criteria, model);
         resolver.CheckCriteria(model);
         return resolver.Issues;
     }
@@ -188,7 +193,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(criteria);
-        var resolver = new Resolver(this, criteria);
+        var resolver = new Resolver(this, criteria, model);
         var list = new List<CaseCoefficients>();
         foreach (var c in model.LoadCases)
         {
@@ -236,7 +241,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(criteria);
-        var resolver = new Resolver(this, criteria);
+        var resolver = new Resolver(this, criteria, model);
         resolver.CheckCriteria(model);
         if (resolver.Issues.Any(i => i.Kind == CriteriaIssueKind.Error))
         {
@@ -260,6 +265,65 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     private NormReference Ref(string? item, string? table = null) => new(_data.Norma, _data.Edicao, item, table);
 
     private static string Number(double value) => value.ToString("0.####", PtBr);
+
+    private HelpText? OptionHelp(string key) =>
+        _data.Ajuda.Opcoes.TryGetValue(key, out var h)
+            ? new HelpText(h.Pt, h.En, h.Item is null ? null : Ref(h.Item, h.Tabela))
+            : null;
+
+    /// <summary>
+    /// Ajuda de um coeficiente sobrescrevível, montada com o modelo de texto do tipo (γg, γq, ψ0…) e a descrição da
+    /// linha da tabela. A chave segue <see cref="OverridableCoefficients"/>: <c>gamma:classe:coluna[:efeito]</c>,
+    /// <c>psiN:classe</c> ou uma chave única.
+    /// </summary>
+    private HelpText? CoefficientHelp(Coefficient c)
+    {
+        var help = _data.Ajuda;
+        var parts = c.Symbol.Split(':');
+        HelpEntry? template;
+        string? classPt = null, classEn = null;
+        string column = string.Empty, effect = string.Empty;
+        if (help.Coeficientes.TryGetValue(c.Symbol, out var single))
+        {
+            template = single;
+        }
+        else if (parts[0] == "gamma" && _data.GammaPermanentes.FirstOrDefault(r => r.Chave == parts[1]) is { } g && parts.Length == 4)
+        {
+            template = help.Coeficientes.GetValueOrDefault("gamma-permanente");
+            (classPt, classEn, column, effect) = (g.Descricao, g.DescricaoEn, parts[2], parts[3]);
+        }
+        else if (parts[0] == "gamma" && _data.GammaVariaveis.FirstOrDefault(r => r.Chave == parts[1]) is { } q)
+        {
+            template = help.Coeficientes.GetValueOrDefault("gamma-variavel");
+            (classPt, classEn, column) = (q.Descricao, q.DescricaoEn, parts[2]);
+        }
+        else if (parts[0] is "psi0" or "psi1" or "psi2" && _data.Psi.FirstOrDefault(r => r.Chave == parts[1]) is { } p)
+        {
+            template = help.Coeficientes.GetValueOrDefault(parts[0]);
+            (classPt, classEn) = (p.Descricao, p.DescricaoEn);
+        }
+        else
+        {
+            return null;
+        }
+
+        if (template is null)
+        {
+            return null;
+        }
+
+        string Fill(string text, bool en)
+        {
+            string Word(Dictionary<string, HelpEntry> words, string key) =>
+                words.TryGetValue(key, out var w) ? (en ? w.En : w.Pt) : key;
+            return text
+                .Replace("{classe}", (en ? classEn ?? classPt : classPt) ?? string.Empty, StringComparison.Ordinal)
+                .Replace("{coluna}", Word(help.Colunas, column), StringComparison.Ordinal)
+                .Replace("{efeito}", Word(help.Efeitos, effect), StringComparison.Ordinal);
+        }
+
+        return new HelpText(Fill(template.Pt, false), Fill(template.En, true), c.Source);
+    }
 
     private List<Coefficient> BuildOverridable()
     {
@@ -306,13 +370,16 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     {
         private readonly Nbr8681 _code;
         private readonly ProjectCriteria _criteria;
+        private readonly StructuralModel _model;
+        private (string? Key, string? Issue)? _selfWeight;
         private readonly Dictionary<string, CoefficientOverride> _overrides = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Coefficient> _norm;
 
-        public Resolver(Nbr8681 code, ProjectCriteria criteria)
+        public Resolver(Nbr8681 code, ProjectCriteria criteria, StructuralModel model)
         {
             _code = code;
             _criteria = criteria;
+            _model = model;
             _norm = code.OverridableCoefficients.ToDictionary(c => c.Symbol, StringComparer.Ordinal);
             foreach (var o in criteria.Overrides)
             {
@@ -322,7 +389,14 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
         public List<CriteriaIssue> Issues { get; } = new();
 
-        public string Option(string key) => _criteria.Option(key, _code.Options.First(o => o.Key == key).Default);
+        public string Option(string key)
+        {
+            var value = _criteria.Option(key, _code.Options.First(o => o.Key == key).Default);
+            return key == OptionKeys.Structure && value == LegacyStructureDefault ? "pelo-material" : value;
+        }
+
+        /// <summary>Valor padrão antigo da opção <see cref="OptionKeys.Structure"/>, aceito como <c>pelo-material</c>.</summary>
+        private const string LegacyStructureDefault = "nao-informada";
 
         public void CheckCriteria(StructuralModel model)
         {
@@ -353,13 +427,14 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                     OptionKeys.Families => value == "todas" || value.Split(',', StringSplitOptions.TrimEntries).All(f => FamilyKeys.Contains(f)),
                     OptionKeys.Limit => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0,
                     OptionKeys.Use => value.Length == 0 || option.Values.Contains(value),
+                    OptionKeys.Structure => value == LegacyStructureDefault || option.Values.Contains(value),
                     _ => option.Values.Contains(value),
                 };
                 if (!valid)
                 {
                     Error("OPCAO_INVALIDA", $"A opção \"{key}\" não aceita o valor \"{value}\".");
                 }
-                else if (option.Level > _criteria.Level && value != option.Default)
+                else if (option.Level > _criteria.Level && Option(key) != option.Default)
                 {
                     Error("NIVEL", $"A opção \"{key}\" só pode ser alterada a partir do nível {LevelName(option.Level)} do perfil de critérios.");
                 }
@@ -481,10 +556,33 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 return rows.FirstOrDefault(r => r.Chave == key) ?? throw Unknown(c, key, "γ de ação permanente");
             }
 
-            var structure = Option(OptionKeys.Structure);
-            if (c.IncludeSelfWeight && structure != "nao-informada")
+            if (c.IncludeSelfWeight)
             {
-                return rows.First(r => r.Chave == "pp-" + structure);
+                var structure = Option(OptionKeys.Structure);
+                if (structure != "pelo-material")
+                {
+                    return rows.First(r => r.Chave == "pp-" + structure);
+                }
+
+                var (selfWeight, issue) = _selfWeight ??= SelfWeightClass();
+                if (note && issue is not null)
+                {
+                    Issues.Add(new(CriteriaIssueKind.Note, "PP_MATERIAIS_MISTOS", $"Caso \"{c.Name}\": {issue}", _code.Ref("5.1.4.1", "Tabela 1")));
+                }
+
+                if (selfWeight is not null)
+                {
+                    return rows.First(r => r.Chave == selfWeight);
+                }
+
+                if (note)
+                {
+                    Issues.Add(new(CriteriaIssueKind.Note, "PP_SEM_TIPO",
+                        $"Caso \"{c.Name}\": há elementos com peso cujo material não tem tipo (aço, concreto moldado no local, pré-moldado ou madeira); adotada a classe de maior coeficiente. Informe o tipo dos materiais ou escolha a classe do peso próprio nos critérios.",
+                        _code.Ref("5.1.4.1", "Tabela 1")));
+                }
+
+                return rows.First(r => r.Chave == "construtivos-gerais");
             }
 
             if (note)
@@ -495,6 +593,45 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
             return rows.First(r => r.Chave == "construtivos-gerais");
         }
+
+        /// <summary>
+        /// Classe do peso próprio pelo tipo do material dos elementos com peso (ADR 0049). Um só tipo dá a classe dele;
+        /// tipos diferentes dão a de maior γg desfavorável, com uma observação, porque o caso de peso próprio é um só
+        /// e o solver não separa o peso por material. Algum elemento sem tipo devolve classe nula.
+        /// </summary>
+        private (string? Key, string? Issue) SelfWeightClass()
+        {
+            var materials = _model.Members.Select(m => m.Material)
+                .Concat(_model.Shells.Select(x => x.Material))
+                .Concat(_model.Solids.Select(x => x.Material))
+                .Where(m => m.UnitWeight > 0)
+                .ToList();
+            var keys = materials.Select(m => SelfWeightKey(m.Kind)).Distinct().ToList();
+            if (keys.Count == 0 || keys.Contains(null))
+            {
+                return (null, null);
+            }
+
+            if (keys.Count == 1)
+            {
+                return (keys[0], null);
+            }
+
+            var rows = _code._data.GammaPermanentes.Where(r => keys.Contains(r.Chave)).ToList();
+            var worst = rows.OrderByDescending(r => r.Normal[0]).First();
+            var names = string.Join(", ", rows.Select(r => r.Descricao.ToLowerInvariant()));
+            return (worst.Chave, $"o modelo mistura materiais ({names}); o peso próprio usa o maior coeficiente entre eles ({worst.Descricao.ToLowerInvariant()}). Para coeficientes separados, ponha o peso de cada material num caso próprio.");
+        }
+
+        /// <summary>Linha da Tabela 1 que corresponde ao tipo do material, ou nula quando o tipo não basta.</summary>
+        internal static string? SelfWeightKey(MaterialKind kind) => kind switch
+        {
+            MaterialKind.Steel or MaterialKind.Aluminum => "pp-metalica",
+            MaterialKind.PrecastConcrete or MaterialKind.Timber => "pp-pre-moldada-ou-madeira",
+            MaterialKind.CastInPlaceConcrete => "pp-moldada-no-local",
+            MaterialKind.Masonry => "construtivos-gerais",
+            _ => null,
+        };
 
         public GammaVariableRow VariableRow(LoadCase c)
         {
@@ -556,7 +693,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             var norm = _norm[key];
             return _overrides.TryGetValue(key, out var o) && Math.Abs(o.Value - norm.Value) > 1e-12
                 ? new Coefficient(symbol, o.Value, norm.Source, norm.Value, o.Justification)
-                : norm with { Symbol = symbol };
+                : norm with { Symbol = symbol, Help = null };
         }
 
         private CriteriaException Unknown(LoadCase c, string key, string what) => new(new CriteriaIssue(
@@ -970,12 +1107,30 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         public List<PsiRow> Psi { get; set; } = new();
         public List<ExceptionalRow> ClassesExcepcionais { get; set; } = new();
         public List<FatigueRow> Fadiga { get; set; } = new();
+        public HelpData Ajuda { get; set; } = new();
+    }
+
+    internal sealed class HelpData
+    {
+        public Dictionary<string, HelpEntry> Opcoes { get; set; } = new();
+        public Dictionary<string, HelpEntry> Coeficientes { get; set; } = new();
+        public Dictionary<string, HelpEntry> Colunas { get; set; } = new();
+        public Dictionary<string, HelpEntry> Efeitos { get; set; } = new();
+    }
+
+    internal sealed class HelpEntry
+    {
+        public string Pt { get; set; } = string.Empty;
+        public string En { get; set; } = string.Empty;
+        public string? Item { get; set; }
+        public string? Tabela { get; set; }
     }
 
     internal sealed class ExceptionalRow
     {
         public string Chave { get; set; } = string.Empty;
         public string Descricao { get; set; } = string.Empty;
+        public string? DescricaoEn { get; set; }
         public string Item { get; set; } = string.Empty;
         public string? Tabela { get; set; }
     }
@@ -1014,6 +1169,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     {
         public string Chave { get; set; } = string.Empty;
         public string Descricao { get; set; } = string.Empty;
+        public string? DescricaoEn { get; set; }
         public string Item { get; set; } = string.Empty;
         public string Tabela { get; set; } = string.Empty;
         public bool Agrupada { get; set; }
@@ -1029,6 +1185,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     {
         public string Chave { get; set; } = string.Empty;
         public string Descricao { get; set; } = string.Empty;
+        public string? DescricaoEn { get; set; }
         public string Item { get; set; } = string.Empty;
         public string Tabela { get; set; } = string.Empty;
         public bool Agrupada { get; set; }
@@ -1043,6 +1200,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     {
         public string Chave { get; set; } = string.Empty;
         public string Descricao { get; set; } = string.Empty;
+        public string? DescricaoEn { get; set; }
         public string Item { get; set; } = string.Empty;
         public string Tabela { get; set; } = string.Empty;
         public double Psi0 { get; set; }

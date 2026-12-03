@@ -196,6 +196,91 @@ public class LoadsAndFileTests
     }
 
     /// <summary>
+    /// Formato 6 (ADR 0049): tipo do material, descrição do caso e camadas. Nada disso muda o cálculo (mesma
+    /// reação); o tipo só é gravado quando informado, a descrição quando escrita, e a camada leva os ids, sem os que
+    /// não existem mais. Arquivo da versão 5 é lido sem tipos nem camadas, com observação sobre o peso próprio.
+    /// </summary>
+    [Fact]
+    public void FormatVersion6KeepsMaterialKindCaseDescriptionAndLayers()
+    {
+        var (model, beam, dead, live, _) = Portal();
+        var reaction = LinearStaticAnalysis.Run(model, dead).Reactions.Sum(r => r.Fz);
+        var plain = ModelFile.ToJson(model);
+        Assert.DoesNotContain("\"kind\"", plain);
+        Assert.DoesNotContain("\"description\"", plain);
+        Assert.DoesNotContain("\"layers\"", plain);
+
+        // Tipo do material: registro imutável; troca-se o material da barra.
+        var typed = new Material("aço", 200e6, 77.0) { Kind = MaterialKind.Steel };
+        var model6 = StructuralModel.Plane();
+        foreach (var n in model.Nodes)
+        {
+            model6.AddNode(n.Id, n.X, n.Y, n.Z);
+        }
+
+        foreach (var m in model.Members)
+        {
+            model6.AddMember(new Member(m.Id, model6.GetNode(m.Start.Id), model6.GetNode(m.End.Id), m.Section, typed));
+        }
+
+        foreach (var sup in model.Supports)
+        {
+            model6.AddSupport(Support.Fixed(model6.GetNode(sup.Node.Id)));
+        }
+
+        var pp = model6.AddLoadCase(new LoadCase("PP", includeSelfWeight: true) { Nature = LoadNature.Permanent, Description = "Peso da estrutura e da cobertura" });
+        pp.Add(new MemberUniformLoad(model6.GetMember(beam.Id), LoadDirection.GlobalZ, -10.0));
+        model6.AddLayer(new Layer("Pilares", "#FF0000"));
+        model6.AddLayer(new Layer("Vigas", Visible: false));
+        model6.SetLayer(LayerTarget.Member, 1, "Pilares");
+        model6.SetLayer(LayerTarget.Member, 3, "pilares");
+        model6.SetLayer(LayerTarget.Member, 2, "Vigas");
+        model6.SetLayer(LayerTarget.Node, 2, "Vigas");
+        model6.SetLayer(LayerTarget.Support, 1, "Pilares");
+        model6.SetLayer(LayerTarget.Member, 99, "Vigas"); // barra que não existe: some na gravação
+        Assert.Throws<ArgumentException>(() => model6.SetLayer(LayerTarget.Node, 1, "Lajes"));
+        Assert.Throws<ArgumentException>(() => model6.AddLayer(new Layer("VIGAS")));
+        Assert.Throws<ArgumentException>(() => model6.AddLayer(new Layer("Lajes", "vermelho")));
+
+        var json = ModelFile.ToJson(model6);
+        Assert.Contains($"\"format\": {ModelFile.FormatVersion}", json);
+        Assert.Contains("\"kind\": \"Steel\"", json);
+        Assert.Contains("\"description\": \"Peso da estrutura e da cobertura\"", json);
+        Assert.DoesNotContain("99", json);
+        var copy = ModelFile.FromJson(json, out var none);
+        Assert.Null(none);
+        Assert.Equal(json, ModelFile.ToJson(copy));
+        Assert.Equal(MaterialKind.Steel, copy.GetMember(1).Material.Kind);
+        Assert.Equal("Peso da estrutura e da cobertura", copy.LoadCases[0].Description);
+        Assert.Equal(new[] { "Pilares", "Vigas" }, copy.Layers.Select(l => l.Name));
+        Assert.Equal("#FF0000", copy.Layers[0].Color);
+        Assert.Equal(Layer.DefaultColor, copy.Layers[1].Color);
+        Assert.False(copy.Layers[1].Visible);
+        Assert.Equal("Pilares", copy.LayerOf(LayerTarget.Member, 3));
+        Assert.Equal("Vigas", copy.LayerOf(LayerTarget.Node, 2));
+        Assert.Equal("Pilares", copy.LayerOf(LayerTarget.Support, 1));
+        Assert.Null(copy.LayerOf(LayerTarget.Member, 99));
+        Assert.Equal(reaction, LinearStaticAnalysis.Run(copy, copy.LoadCases[0]).Reactions.Sum(r => r.Fz), 12);
+
+        // Apagar a camada tira os objetos dela.
+        Assert.True(copy.RemoveLayer("vigas"));
+        Assert.Null(copy.LayerOf(LayerTarget.Member, 2));
+
+        // A descrição do caso vai para os dados do memorial.
+        var memorial = MemorialBuilder.Build(model6, Nbr8681.Edition2025);
+        Assert.Equal("Peso da estrutura e da cobertura", memorial.Cases.Single(c => c.Name == "PP").Description);
+
+        // Versão 5: sem tipos nem camadas; nota sobre o γ do peso próprio, e o mesmo texto na volta.
+        var root = JsonNode.Parse(plain)!.AsObject();
+        root["format"] = 5;
+        var v5 = ModelFile.FromJson(root.ToJsonString(), out var fromV5);
+        Assert.Equal((5, ModelFile.FormatVersion), (fromV5!.FromVersion, fromV5.ToVersion));
+        Assert.Contains(fromV5.Notes, n => n.Contains("tipo", StringComparison.Ordinal));
+        Assert.Empty(v5.Layers);
+        Assert.Equal(plain, ModelFile.ToJson(v5));
+    }
+
+    /// <summary>
     /// Formato 5 (ADR 0048): o motor oficial vai no arquivo como "reacao", "opensees" ou "comparacao", omitido quando
     /// é o padrão; o solver do Reação não o lê (mesma reação). Arquivo da versão 4 fica com o motor do Reação, e um
     /// código desconhecido é recusado com mensagem.
@@ -208,7 +293,7 @@ public class LoadsAndFileTests
         Assert.Equal(AnalysisEngine.Reacao, model.Analysis.Engine);
         var plain = ModelFile.ToJson(model);
         Assert.DoesNotContain("\"analysis\"", plain);
-        Assert.Contains("\"format\": 5", plain);
+        Assert.Contains($"\"format\": {ModelFile.FormatVersion}", plain);
         Assert.Throws<ArgumentNullException>(() => model.Analysis = null!);
 
         foreach (var (engine, code) in new[] { (AnalysisEngine.OpenSees, "opensees"), (AnalysisEngine.Comparison, "comparacao") })
@@ -233,7 +318,7 @@ public class LoadsAndFileTests
         var root = JsonNode.Parse(plain)!.AsObject();
         root["format"] = 4;
         var v4 = ModelFile.FromJson(root.ToJsonString(), out var fromV4);
-        Assert.Equal((4, 5), (fromV4!.FromVersion, fromV4.ToVersion));
+        Assert.Equal((4, ModelFile.FormatVersion), (fromV4!.FromVersion, fromV4.ToVersion));
         Assert.Equal(AnalysisSettings.Default, v4.Analysis);
 
         root["format"] = 5;

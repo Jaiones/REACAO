@@ -44,7 +44,11 @@ public sealed record MemorialCriteria(
 public sealed record MemorialCase(
     string Name, LoadNature Nature, LoadOccurrence Occurrence, string? Group, double? SelfWeightFactor,
     string? ImperfectionOf, double? ImperfectionAngle, int LoadCount,
-    string? GammaClass, string? PsiClass, IReadOnlyList<Coefficient> Coefficients);
+    string? GammaClass, string? PsiClass, IReadOnlyList<Coefficient> Coefficients)
+{
+    /// <summary>Descrição livre do caso (formato 6); vazia quando o usuário não escreveu.</summary>
+    public string Description { get; init; } = string.Empty;
+}
 
 /// <summary>Parcela de uma combinação no memorial.</summary>
 /// <param name="Case">Nome do caso.</param>
@@ -168,7 +172,10 @@ public static class MemorialBuilder
                 group is null ? null : $"{group.Name} ({(group.Relation == LoadGroupRelation.Together ? "atuam juntos" : "um de cada vez")})",
                 c.IncludeSelfWeight ? c.SelfWeightFactor : null,
                 c.Imperfection?.Source.Name, c.Imperfection?.Angle, LoadCount(c),
-                info?.GammaClass, info?.PsiClass, info?.Coefficients ?? Array.Empty<Coefficient>());
+                info?.GammaClass, info?.PsiClass, info?.Coefficients ?? Array.Empty<Coefficient>())
+            {
+                Description = c.Description,
+            };
         }).ToList();
 
         var combinations = model.Combinations.Select(c =>

@@ -33,6 +33,8 @@ public sealed class StructuralModel
     private readonly List<LoadGroup> _loadGroups = new();
     private readonly List<GridAxis> _gridAxes = new();
     private readonly List<Level> _levels = new();
+    private readonly List<Layer> _layers = new();
+    private readonly Dictionary<(LayerTarget, int), string> _layerOf = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
 
     public StructuralModel(ModelSpace space = ModelSpace.Space)
@@ -125,6 +127,89 @@ public sealed class StructuralModel
         _levels.Add(level);
         return level;
     }
+
+    /// <summary>Camadas de desenho, na ordem de entrada. Só organizam a tela: o solver as ignora (ADR 0049).</summary>
+    public IReadOnlyList<Layer> Layers => _layers;
+
+    /// <summary>Camada de cada objeto que está numa camada; os demais não aparecem aqui.</summary>
+    public IReadOnlyDictionary<(LayerTarget Target, int Id), string> LayerAssignments => _layerOf;
+
+    /// <summary>
+    /// Acrescenta uma camada. O nome precisa ser único (sem diferenciar maiúsculas) e a cor, no formato <c>#RRGGBB</c>.
+    /// </summary>
+    public Layer AddLayer(Layer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        CheckName(layer.Name, _layers.Select(l => l.Name), "camada");
+        if (!IsColor(layer.Color))
+        {
+            throw new ArgumentException($"A cor da camada \"{layer.Name}\" precisa estar no formato #RRGGBB.", nameof(layer));
+        }
+
+        _layers.Add(layer);
+        return layer;
+    }
+
+    /// <summary>Troca a cor ou a visibilidade de uma camada existente, pelo nome.</summary>
+    public Layer UpdateLayer(Layer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        var index = _layers.FindIndex(l => string.Equals(l.Name, layer.Name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            throw new ArgumentException($"Não existe camada chamada \"{layer.Name}\".", nameof(layer));
+        }
+
+        if (!IsColor(layer.Color))
+        {
+            throw new ArgumentException($"A cor da camada \"{layer.Name}\" precisa estar no formato #RRGGBB.", nameof(layer));
+        }
+
+        _layers[index] = layer with { Name = _layers[index].Name };
+        return _layers[index];
+    }
+
+    /// <summary>Retira a camada e tira dela todos os objetos (que continuam no modelo); devolve falso se não existir.</summary>
+    public bool RemoveLayer(string name)
+    {
+        var layer = FindLayer(name);
+        if (layer is null)
+        {
+            return false;
+        }
+
+        _layers.Remove(layer);
+        foreach (var key in _layerOf.Where(p => p.Value == layer.Name).Select(p => p.Key).ToList())
+        {
+            _layerOf.Remove(key);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Põe o objeto numa camada, ou o tira de qualquer camada quando <paramref name="layer"/> é nulo. A camada precisa
+    /// existir; o objeto, não: o vínculo de um objeto que não está no modelo é descartado na gravação.
+    /// </summary>
+    public void SetLayer(LayerTarget target, int id, string? layer)
+    {
+        if (layer is null)
+        {
+            _layerOf.Remove((target, id));
+            return;
+        }
+
+        var found = FindLayer(layer) ?? throw new ArgumentException($"Não existe camada chamada \"{layer}\".", nameof(layer));
+        _layerOf[(target, id)] = found.Name;
+    }
+
+    /// <summary>Nome da camada do objeto, ou nulo quando ele não está em camada.</summary>
+    public string? LayerOf(LayerTarget target, int id) => _layerOf.TryGetValue((target, id), out var name) ? name : null;
+
+    private Layer? FindLayer(string name) => _layers.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsColor(string? color) =>
+        color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
 
     /// <summary>Retira o nível com o nome dado; devolve falso se não existir.</summary>
     public bool RemoveLevel(string name) => _levels.RemoveAll(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;

@@ -20,6 +20,9 @@ public sealed record LoadCaseEntry(int Key, string Name, bool IncludeSelfWeight,
     /// <summary>Classe da ação para o γ, pela chave da norma; nulo = a norma escolhe.</summary>
     public string? GammaClass { get; init; }
 
+    /// <summary>Descrição livre do caso, para a tela e o memorial (formato 6, ADR 0049).</summary>
+    public string Description { get; init; } = string.Empty;
+
     /// <summary>Classe da ação para os ψ, pela chave da norma; nulo = a norma escolhe.</summary>
     public string? PsiClass { get; init; }
 
@@ -107,6 +110,16 @@ public sealed record ModelDocument
 
     /// <summary>Níveis com nome (só referência de desenho; o solver os ignora).</summary>
     public ImmutableList<Level> Levels { get; init; } = ImmutableList<Level>.Empty;
+
+    /// <summary>Camadas de desenho (formato 6, ADR 0049); o solver as ignora.</summary>
+    public ImmutableList<Layer> Layers { get; init; } = ImmutableList<Layer>.Empty;
+
+    /// <summary>
+    /// Camada de cada nó, barra, casca e apoio (apoio pelo número do nó), pelo nome da camada. Fica fora das
+    /// entidades de propósito: refazer um nó ou uma barra no editor não tira o objeto da camada.
+    /// </summary>
+    public ImmutableDictionary<(LayerTarget Target, int Id), string> LayerAssignments { get; init; } =
+        ImmutableDictionary<(LayerTarget Target, int Id), string>.Empty;
 
     /// <summary>Próxima chave livre para um caso de carga.</summary>
     public int NextLoadCaseKey { get; init; } = 1;

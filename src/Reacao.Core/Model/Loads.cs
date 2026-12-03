@@ -142,6 +142,15 @@ public sealed class LoadCase
 
     public string Name { get; }
 
+    /// <summary>Descrição livre do caso (o que ele representa), para a tela e o memorial. Vazia por padrão.</summary>
+    public string Description
+    {
+        get => _description;
+        set => _description = value ?? string.Empty;
+    }
+
+    private string _description = string.Empty;
+
     /// <summary>Quando verdadeiro, gera o peso próprio de cada barra (γ·A) e de cada casca (γ·t) na direção −Z global.</summary>
     public bool IncludeSelfWeight { get; }
 

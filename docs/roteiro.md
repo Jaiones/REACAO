@@ -46,7 +46,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 
-Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no branch `v0.2/normas-base`, aguardando revisão.
+Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0049. Entregue no branch `v0.2/normas-base`, aguardando revisão.
 
 - [x] Projeto `Reacao.Codes` e interface de norma plugável (`IDesignCode`, `IActionRules`, `CodeRegistry`; ADR 0041)
 - [x] Natureza dos casos de carga (permanente, variável, vento, temperatura, excepcional, sismo), ocorrência e grupos de cargas (ADR 0040)
@@ -66,6 +66,8 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no bra
 - [x] Formato `.reacao` versão 3: eixos estruturais, níveis com nome e orientação do perfil na seção, com migração da versão 2 e ponte do editor (ADR 0046, issues #28 e #25)
 - [x] Formato `.reacao` versão 4: dados gerais do projeto (`ProjectInfo`) no núcleo, com migração da versão 3 e do bloco provisório "projeto" da interface (ADR 0047, issue #42)
 - [x] Formato `.reacao` versão 5: motor oficial da análise (Reação, OpenSees ou Comparação) no projeto e nos dados do memorial, com migração da versão 4 (ADR 0048, issue #55)
+- [x] Formato `.reacao` versão 6: tipo do material (γg do peso próprio pelo material, com a opção do projeto como sobrescrita), descrição do caso e camadas, com migração da versão 5 e ponte do editor; ajuda PT/EN de cada opção e coeficiente da NBR 8681 para o botão "?" (ADR 0049)
+- [ ] Formato `.reacao` versão 7: disposição da seção por barra (ponto de inserção e deslocamentos) e configurações de análise (P-Delta, modal, flambagem, discretização), quando o motor der a lista de parâmetros e a seção tiver as dimensões externas (ADR 0049, decisão 7)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`)

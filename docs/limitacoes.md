@@ -170,7 +170,7 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 
 ## Normas, critérios e cargas (v0.2)
 
-Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
+Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0049.
 
 | Item | Tipo | Limite |
 |---|---|---|
@@ -182,6 +182,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
 | Imperfeição em todas as combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento (v0.4 e frente de concreto); o valor da inclinação é dado de entrada. |
 | CSV de cargas | Prática | Cargas em sólidos e cargas em pontos ou lados de casca não entram pela tabela. |
 | Fadiga e equilíbrio (NBR 8681) | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. No equilíbrio (5.1.7), a variável estabilizante obrigatória com γqs = 1,0 fica com o usuário. |
+| Peso próprio de modelo misto | Média | O peso próprio é um caso só: com aço e concreto no mesmo modelo, vale o maior γg (1,35 em vez de 1,25 no aço), a favor da segurança. Para coeficientes separados, lance o peso de cada material num caso permanente próprio. Resolver de vez pede peso próprio por material no motor (ADR 0049). Materiais do catálogo ainda saem sem tipo até o `CoreAdapters` preenchê-lo. |
+| Ajuda das normas | Prática | Só a NBR 8681 tem textos de ajuda; a NBR 6120 é consulta e não tem opções. Os textos são redação própria e o teste confere presença e item, não o conteúdo. |
 
 ## Ponte OpenSees (v0.2)
 
