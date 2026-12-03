@@ -97,4 +97,16 @@ public class CriteriaEditsTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Engine_edit_changes_the_document_and_undoes()
+    {
+        var h = new DocumentHistory(Frame());
+        Assert.False(h.Execute(CriteriaEdits.SetEngine(Reacao.Core.Model.AnalysisEngine.Reacao))); // já é o padrão
+        Assert.True(h.Execute(CriteriaEdits.SetEngine(Reacao.Core.Model.AnalysisEngine.OpenSees)));
+        Assert.Equal(Reacao.Core.Model.AnalysisEngine.OpenSees, h.Current.Analysis.Engine);
+        Assert.Equal(Reacao.Core.Model.AnalysisEngine.OpenSees, ModelBridge.ToModel(h.Current).Analysis.Engine);
+        Assert.True(h.Undo());
+        Assert.Equal(Reacao.Core.Model.AnalysisEngine.Reacao, h.Current.Analysis.Engine);
+    }
 }

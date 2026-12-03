@@ -584,7 +584,7 @@
   "engines.title": "Analysis engines",
   "engines.current": "Engine: {0}",
   "engines.mode.title": "Engine used by Run",
-  "engines.mode.intro": "Reação is the default engine. OpenSees is an external program, installed by you, used to check the model in another engine.",
+  "engines.mode.intro": "The engine belongs to the project: it is saved in the file and the change can be undone. Reação is the default; OpenSees is an external program, installed by you, used to check the model in another engine.",
   "engines.mode.reacao": "Reação",
   "engines.mode.reacao.hint": "Own engine: load cases, combinations by superposition and envelope.",
   "engines.mode.opensees": "OpenSees",
@@ -669,5 +669,6 @@
   "comparison.quantity.endmoment": "Member end moments",
   "comparison.quantity.period": "Periods",
   "comparison.quantity.modeshape": "Mode shapes",
-  "comparison.quantity.bucklingfactor": "Buckling factors"
+  "comparison.quantity.bucklingfactor": "Buckling factors",
+  "edit.setEngine": "change analysis engine"
 }

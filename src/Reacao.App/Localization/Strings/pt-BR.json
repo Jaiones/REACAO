@@ -584,7 +584,7 @@
   "engines.title": "Motores de cálculo",
   "engines.current": "Motor: {0}",
   "engines.mode.title": "Motor do Calcular",
-  "engines.mode.intro": "O Reação é o motor padrão. O OpenSees é um programa externo, instalado por você, que serve para conferir o modelo em outro motor.",
+  "engines.mode.intro": "O motor é do projeto: vai no arquivo e a troca pode ser desfeita. O Reação é o padrão; o OpenSees é um programa externo, instalado por você, que serve para conferir o modelo em outro motor.",
   "engines.mode.reacao": "Reação",
   "engines.mode.reacao.hint": "Motor próprio: casos, combinações por superposição e envoltória.",
   "engines.mode.opensees": "OpenSees",
@@ -669,5 +669,6 @@
   "comparison.quantity.endmoment": "Momentos nas pontas das barras",
   "comparison.quantity.period": "Períodos",
   "comparison.quantity.modeshape": "Formas dos modos",
-  "comparison.quantity.bucklingfactor": "Fatores de flambagem"
+  "comparison.quantity.bucklingfactor": "Fatores de flambagem",
+  "edit.setEngine": "trocar o motor da análise"
 }

@@ -24,6 +24,10 @@ public static class CriteriaEdits
     public static EditCommand SetProject(ProjectInfo info) =>
         new("edit.setProject", d => d.Project == info ? d : d with { Project = info });
 
+    /// <summary>Troca o motor oficial da análise, que é do projeto (formato 5, ADR 0048).</summary>
+    public static EditCommand SetEngine(AnalysisEngine engine) =>
+        new("edit.setEngine", d => d.Analysis.Engine == engine ? d : d with { Analysis = d.Analysis with { Engine = engine } });
+
     /// <summary>Troca a norma de ações; as opções e trocas de coeficiente da norma anterior não valem mais e saem.</summary>
     public static EditCommand SetCode(string code) => Change("edit.setCode", c =>
     {

@@ -1,6 +1,6 @@
 # ADR 0023 — Motores de cálculo na interface: seletor, OpenSees e comparação
 
-- Situação: aceita (provisória quanto ao lugar onde o motor é guardado)
+- Situação: aceita; a decisão 7 foi revista com o formato 5 (ADR 0048): o motor está no documento
 - Data: 02/12/2026
 - Frente: Interface (Reacao.App)
 - Relacionadas: ADR 0017 (dois motores), ADR 0080 (ponte OpenSees), issue #46, issue #48 (`AnalysisResult.FromEngine`), issue #55
@@ -25,7 +25,7 @@ A ponte com o OpenSees (`Reacao.OpenSees`, PR #45) entrega a localização e a i
    Os diagnósticos da ponte e da comparação vão para o painel Mensagens, com o texto da tabela da ponte no idioma da tela (`BridgeDiagnostics.Text`).
 5. **Modo bloqueado.** Quando a exportação recusa o modelo, não há resultados do OpenSees. A tela lista cada recurso sem equivalente, como erro e com os elementos a selecionar. Na comparação, as vistas continuam com o Reação.
 6. **Instalação só depois do aceite.** O botão "Instalar ou atualizar" busca os termos e mostra três coisas: o resumo, o endereço oficial e, havendo rede, o texto oficial. Só o botão "Li e aceito" cria o `TermsAcceptance` com os termos mostrados e chama o pip. Recusar não instala nada.
-7. **O motor escolhido fica, por ora, nas preferências do usuário.** O mesmo vale para o caminho do Python. O #46 pede que o motor oficial fique no projeto, mas o formato não tem lugar para ele. A issue #55 pede o campo à frente de Normas; quando ele existir, o motor vai para o documento, com desfazer.
+7. **O motor é do projeto** (revisto com o formato 5, ADR 0048, issue #55). O seletor troca `ModelDocument.Analysis.Engine` por uma edição com desfazer (`CriteriaEdits.SetEngine`); abrir, desfazer e refazer atualizam o seletor sem criar outra edição, e o Calcular usa o motor do documento. O caminho do Python continua nas preferências, porque é da máquina. *Até o formato 5, o motor ficava nas preferências.*
 
 ## Consequências
 

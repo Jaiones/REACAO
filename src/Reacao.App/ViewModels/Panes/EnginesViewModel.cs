@@ -4,7 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.App.Services;
-using Reacao.Editor.Results;
+using Reacao.Core.Model;
 using Reacao.OpenSees;
 
 namespace Reacao.App.ViewModels.Panes;
@@ -13,22 +13,29 @@ namespace Reacao.App.ViewModels.Panes;
 public sealed record EngineChoice(AnalysisEngine Mode, string Label, string Description);
 
 /// <summary>
-/// Motores de cálculo (issue #46): o seletor Reação, OpenSees ou Comparação e o painel do OpenSees — situação da
+/// Motores de cálculo (issue #46): o seletor Reação, OpenSees ou Comparação, que troca o motor oficial do documento
+/// (formato 5, com desfazer), e o painel do OpenSees — situação da
 /// instalação, caminho do Python, versão nova e instalar ou atualizar, só depois de mostrar os termos de uso e o usuário
 /// aceitar (ADR 0080, decisão 13). Nada do OpenSees vem com o Reação.
 /// </summary>
 public sealed partial class EnginesViewModel : Document
 {
     private readonly Func<IOpenSeesService> _service;
-    private readonly Action<AnalysisEngine, string?> _persist;
+    private readonly Action<AnalysisEngine> _setEngine;
+    private readonly Action<string?> _persistPython;
+    private bool _syncing;
     private OpenSeesTerms? _shownTerms;
 
-    /// <param name="persist">Grava o motor e o caminho do Python nas preferências.</param>
-    public EnginesViewModel(Localizer l, Func<IOpenSeesService> service, AnalysisEngine mode, string? python, Action<AnalysisEngine, string?> persist)
+    /// <param name="mode">Motor oficial do documento aberto.</param>
+    /// <param name="setEngine">Troca o motor no documento (edição com desfazer).</param>
+    /// <param name="persistPython">Grava o caminho do Python nas preferências (é da máquina, não do projeto).</param>
+    public EnginesViewModel(Localizer l, Func<IOpenSeesService> service, AnalysisEngine mode, string? python,
+        Action<AnalysisEngine> setEngine, Action<string?> persistPython)
     {
         L = l;
         _service = service;
-        _persist = persist;
+        _setEngine = setEngine;
+        _persistPython = persistPython;
         _python = python ?? "";
         Id = "Engines";
         CanClose = true;
@@ -39,8 +46,10 @@ public sealed partial class EnginesViewModel : Document
         L.LanguageChanged += (_, _) =>
         {
             var keep = Selected.Mode;
+            _syncing = true;
             BuildChoices();
             Selected = Choices.First(c => c.Mode == keep);
+            _syncing = false;
             Title = L["engines.title"];
             Describe();
         };
@@ -106,9 +115,23 @@ public sealed partial class EnginesViewModel : Document
     /// <summary>O OpenSees pode rodar modelos.</summary>
     public bool IsUsable => Installation?.IsUsable == true;
 
-    partial void OnSelectedChanged(EngineChoice value) => _persist(value.Mode, Python);
+    partial void OnSelectedChanged(EngineChoice value)
+    {
+        if (!_syncing && value is not null)
+            _setEngine(value.Mode);
+    }
 
-    partial void OnPythonChanged(string value) => _persist(Selected.Mode, value);
+    partial void OnPythonChanged(string value) => _persistPython(value);
+
+    /// <summary>Acompanha o motor do documento (abrir, desfazer, refazer) sem criar outra edição.</summary>
+    public void Sync(AnalysisEngine mode)
+    {
+        if (Selected.Mode == mode)
+            return;
+        _syncing = true;
+        Selected = Choices.First(c => c.Mode == mode);
+        _syncing = false;
+    }
 
     partial void OnInstallationChanged(OpenSeesInstallation? value)
     {
