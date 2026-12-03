@@ -39,6 +39,7 @@ src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de bar
 src/Reacao.Catalogs  Seções paramétricas, perfis de catálogo e materiais
 src/Reacao.Editor    Documento editável, desfazer/refazer, ponte para o núcleo e cena das vistas (sem interface)
 src/Reacao.App       Interface desktop (Avalonia), em construção na v0.2
+src/Reacao.OpenSees  Ponte com o OpenSees: exporta, roda, lê e compara (o OpenSees é externo; docs/opensees)
 tests/               Testes automáticos e benchmarks de livros
 docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limitações
 ```

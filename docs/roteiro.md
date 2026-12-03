@@ -65,18 +65,23 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no bra
 - [x] Formato `.reacao` versão 3: eixos estruturais, níveis com nome e orientação do perfil na seção, com migração da versão 2 e ponte do editor (ADR 0046, issues #28 e #25)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
-### Ponte OpenSees (`Reacao.OpenSees`) — abre depois do esqueleto da interface
+### Ponte OpenSees (`Reacao.OpenSees`)
 
-Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O OpenSees é externo: o usuário instala, o Reação gera o script, roda e compara.
+Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O OpenSees é externo: o usuário instala, o Reação gera o script, roda e compara. Como foi feito: ADR 0080; documentação em `docs/opensees/`.
 
-- [ ] Projeto `Reacao.OpenSees`: localizar Python e OpenSeesPy, versão instalada, instalar e atualizar com os termos de uso à vista
-- [ ] Exportador do modelo para script do OpenSees, com tabela de correspondência pública e recusa do que não tem equivalente
-- [ ] Executor em processo separado e leitor dos resultados nas convenções do Reação
-- [ ] Comparador: deslocamentos, reações, esforços, períodos, modos e flambagem, com tolerância e destaque dos desvios
-- [ ] Catálogo das diferenças de formulação conhecidas, com explicação e referência
-- [ ] Versão dos dois motores registrada em todo resultado; seção "Verificação cruzada" nos dados do memorial
-- [ ] Job semanal do CI com o OpenSeesPy mais recente (pórticos SMF e Gu e Huang)
-- [ ] Seletor de motor e tela de comparação na interface
+- [x] Projeto `Reacao.OpenSees`: localizar Python e OpenSeesPy, versão instalada, versão nova no PyPI, instalar e atualizar só depois do aceite dos termos de uso
+- [x] Exportador do modelo para script do OpenSeesPy (barras, apoios, molas, rótulas, ligações semirrígidas, trechos rígidos, restrições, cargas, massas), com tabela de correspondência pública (`docs/opensees/correspondencia.md`) e recusa do que não tem equivalente
+- [x] Executor em processo separado (tempo limite, cancelamento, erros como diagnósticos) e leitor dos resultados nas convenções do Reação
+- [x] Comparador: deslocamentos, reações, esforços nas pontas, períodos e modos (MAC), com tolerância por grandeza e destaque dos maiores desvios
+- [x] Catálogo das diferenças de formulação conhecidas, com explicação e referência (`docs/opensees/diferencas-de-formulacao.md`)
+- [x] Versão dos dois motores registrada em todo resultado e comparação; dados da seção "Verificação cruzada" para a trilha de cálculo (ADR 0019)
+- [x] Job semanal do CI com o OpenSeesPy mais recente (pórticos SMF e Gu e Huang pela ponte), com issue automático se falhar
+- [ ] Conferir no exemplar as referências do catálogo marcadas "citada de memória" e pôr as páginas
+- [ ] Cascas (ShellMITC4) e sólidos na exportação
+- [ ] Flambagem: comparar os fatores do Reação com o OpenSees (ele não tem a análise de autovalores; avaliar K e Kg extraídos do OpenSees)
+- [ ] Rótula com carga concentrada ou parcial, apoio inclinado e barra só de tração ou só de compressão
+- [ ] Rodar modelos pelo executável do OpenSees (Tcl), além do OpenSeesPy
+- [ ] Seletor de motor e tela de comparação na interface (issue para a frente de interface)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 

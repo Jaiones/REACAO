@@ -987,3 +987,22 @@ Placa, P-Delta, flambagem, grandes deslocamentos, histórico no tempo, pushover 
 | `Item37_grau_de_controle_sem_resposta` | Ux da ponta de balanço sob carga transversal | recusa |
 | `Item38_escala_de_momentos_separada` | resíduo de momento 10⁻³ com forças 10⁶ e escala de momentos 10 | recusa |
 
+## Ponte OpenSees: os mesmos modelos nos dois motores (`Reacao.OpenSees.Tests`)
+
+Modelos do Reação exportados pela ponte (ADR 0080) e resolvidos no OpenSeesPy 3.8.0.0, comparados com o motor próprio. Tolerância: fração do maior valor da grandeza na análise. Testes da categoria `OpenSees`, pulados sem o OpenSeesPy.
+
+| Caso | Recursos | Resultado |
+| --- | --- | --- |
+| Pórtico plano com cargas de barra | Uniforme global e local, projetada, concentrada, uniforme em trecho, peso próprio | Deslocamentos, reações e esforços nas pontas iguais em 10⁻⁹ |
+| Rótulas e treliça no plano; treliça espacial | Liberação de momento, treliça com peso próprio, rotações travadas | 10⁻⁹ |
+| Ligações semirrígidas, plano e espaço | Molas My e Mz nas pontas, barra inclinada com giro | 10⁻⁹ |
+| Trechos rígidos; molas e recalques; cortante (Timoshenko); pórtico espacial com fatores de rigidez; diafragma, igualdade e corpo rígido | — | 10⁻⁹ |
+| 2ª ordem, pilar em balanço com P = 0,5·Pcr (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 1: δ = 0,071506 m) | P-Delta | 1 elemento: Reação 0,071259, OpenSees 0,061145 (diferença esperada, catálogo "segunda-ordem"); 8 elementos: 0,071506 e 0,071279 |
+| 2ª ordem em treliça | Rigidez geométrica da corda | 10⁻⁷ |
+| Modal: pórticos planos e espaciais, treliça, diafragma | Massa concentrada e consistente, massas nos nós | Períodos e formas (1 − MAC) em 10⁻⁸ |
+| Modal: balanço de perfil aberto com massa consistente | Inércia de torção | Flexão igual (78,435 e 135,853 rad/s); 1º modo de torção do Reação a 75,80 rad/s (exato 75,32), fora da faixa no OpenSees (catálogo "massa") |
+| Dez pórticos SMF de Elkady e Lignos, pela ponte | Rótulas, molas, trechos rígidos, treliças, igualdades de Ux, massas por andar | Formas em 10⁻⁹; períodos em 10⁻⁵ (10⁻⁷ do 2º modo em diante); contra os autovalores do modelo .tcl original, 0,02% e 0,05% |
+| Gu e Huang, cap. 2 e seções 4.1 e 4.2, pela ponte | Estática e 1º modo | 10⁻⁹ entre os motores; 10⁻⁶ contra o registro do livro |
+
+O que a comparação achou está em [opensees/README.md](opensees/README.md).
+

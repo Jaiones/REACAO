@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Ponte com o OpenSees (ADR 0017 e 0080): localiza o OpenSeesPy instalado pelo usuário, gera o script Python do
+       modelo, roda em processo separado, lê os resultados nas convenções do Reação e compara os dois motores.
+       Nada do OpenSees entra aqui: nem código, nem binário, nem pacote. Sem dependência de interface. -->
+  <PropertyGroup>
+    <RootNamespace>Reacao.OpenSees</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+    <ProjectReference Include="..\Reacao.Solver\Reacao.Solver.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacao.OpenSees.Tests" />
+  </ItemGroup>
+
+</Project>
