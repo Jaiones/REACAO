@@ -392,4 +392,75 @@ public class HeadlessWindowTests
         Capture(w, "comparacao");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void Improvements_render_in_the_window()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        Dispatch();
+
+        // Eixos e níveis gerados, ligações nas pontas das barras e o painel com as setinhas abertas.
+        vm.OpenReferences();
+        var r = vm.References!;
+        var d = vm.Session.Document;
+        var xs = d.Nodes.Values.Select(n => n.X).Distinct().Order().ToList();
+        var ys = d.Nodes.Values.Select(n => n.Y).Distinct().Order().ToList();
+        string Sp(List<double> v) => string.Join(' ', v.Zip(v.Skip(1), (a, b) => (b - a).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        r.AxesX.Spacings = Sp(xs);
+        r.AxesY.Spacings = Sp(ys);
+        r.AxesX.Origin = xs[0];
+        r.AxesY.Origin = ys[0];
+        r.LevelsGroup.Spacings = d.Nodes.Values.Max(n => n.Z).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        r.GroundName = "Térreo";
+        Dispatch();
+        Capture(w, "eixos-niveis");
+        r.Apply();
+        var nodes = vm.Dock.Project.Sections.Single(x => x.Header == "ELEMENTOS").Items.Single(i => i.Label == "Nós");
+        vm.Dock.Project.ToggleCommand.Execute(nodes);
+        vm.Dock.Project.ToggleCommand.Execute(vm.Dock.Project.Sections.Single(x => x.Header == "REFERÊNCIAS").Items.Single(i => i.Label == "Eixos"));
+        vm.Dock.SetActiveDockable(vm.Dock.View3D);
+        Dispatch();
+        Capture(w, "modelo-eixos-ligacoes");
+
+        // Carga em barra visual.
+        vm.StartTool(ViewModels.ToolMode.MemberLoad);
+        vm.Tools.Options.PickLoadTileCommand.Execute(vm.Tools.Options.LoadTypeTiles[1]);
+        Dispatch();
+        Capture(w, "carga-barra");
+        vm.Escape();
+
+        // Apoio visual.
+        vm.StartTool(ViewModels.ToolMode.Support);
+        Dispatch();
+        Capture(w, "apoios");
+        vm.Escape();
+
+        // Casos de carga.
+        vm.Registry.Run("loads.manager");
+        vm.LoadCases!.Add(vm.LoadCases.NewCase.Single(t => t.Nature == Reacao.Core.Model.LoadNature.Wind));
+        Dispatch();
+        Capture(w, "casos-de-carga");
+
+        // Configuração: ações com o "?" e unidades.
+        vm.Registry.Run("criteria.actions");
+        Dispatch();
+        Capture(w, "configuracao-acoes");
+        vm.Registry.Run("criteria.library");
+        Dispatch();
+        Capture(w, "configuracao-biblioteca");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Section_picker_window_renders()
+    {
+        var vm = new ViewModels.SectionPickerViewModel(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "U 152 x 12,2");
+        var w = new Window { Width = 1080, Height = 720, Content = new Views.SectionPickerView { DataContext = vm } };
+        w.Show();
+        Dispatch();
+        Assert.Contains("U 152 x 12,2", Texts(w));
+        Capture(w, "escolha-secao");
+        w.Close();
+    }
 }

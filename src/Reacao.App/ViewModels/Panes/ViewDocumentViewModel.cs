@@ -37,7 +37,18 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     private bool _showNodeNumbers;
 
     [ObservableProperty]
+    private bool _showJoints = true;
+
+    [ObservableProperty]
     private bool _showLoads;
+
+    /// <summary>Unidades de exibição (item 9): só a tela muda; o núcleo continua em kN e m.</summary>
+    [ObservableProperty]
+    private Reacao.Editor.Scene.DisplayUnits _units = Reacao.Editor.Scene.DisplayUnits.Default;
+
+    /// <summary>Cor do caso ativo (ARGB), para as setas das cargas; nula usa a cor de carga do tema.</summary>
+    [ObservableProperty]
+    private uint? _activeCaseColor;
 
     /// <summary>Caso de carga cujas cargas aparecem nas vistas (chave do documento).</summary>
     [ObservableProperty]
@@ -203,6 +214,7 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowProfiles = Display.ShowProfiles,
             ShowSupports = Display.ShowSupports,
             ShowNodeNumbers = Display.ShowNodeNumbers,
+            ShowJoints = Display.ShowJoints,
             ShowLoads = Display.ShowLoads,
             Range = plane is { } v ? ViewRange.At(normal, v) : null,
             Results = Results is { IsActive: true } r ? r.Overlay : null,
@@ -439,7 +451,28 @@ public sealed partial class ViewDocumentViewModel : Document
         if (!HasPlanes)
             return;
         var previous = SelectedPlane?.Value;
-        var values = WorkPlanes.Distinct(_document, PlaneAxis);
+        // Planos do modelo e, nas plantas, as cotas dos níveis; nas elevações e cortes, as linhas dos eixos.
+        var values = WorkPlanes.Distinct(_document, PlaneAxis).ToList();
+        if (Kind == ViewKind.Plan)
+            values.AddRange(_document.Levels.Select(l => l.Elevation));
+        else
+        {
+            foreach (var a in _document.GridAxes)
+            {
+                // Eixo paralelo a X dá elevação em Y; paralelo a Y dá corte em X.
+                if (Kind == ViewKind.Elevation && Math.Abs(a.StartY - a.EndY) < 1e-6)
+                    values.Add(a.StartY);
+                else if (Kind == ViewKind.Section && Math.Abs(a.StartX - a.EndX) < 1e-6)
+                    values.Add(a.StartX);
+            }
+        }
+
+        values = values.OrderBy(x => x).Aggregate(new List<double>(), (acc, x) =>
+        {
+            if (acc.Count == 0 || Math.Abs(acc[^1] - x) > 1e-3)
+                acc.Add(x);
+            return acc;
+        });
         Planes.Clear();
         if (Kind == ViewKind.Plan)
             Planes.Add(new PlaneChoice(_l["plane.all"], null));
@@ -455,7 +488,14 @@ public sealed partial class ViewDocumentViewModel : Document
     private string PlaneLabel(double v)
     {
         var key = Kind switch { ViewKind.Plan => "plane.level", ViewKind.Elevation => "plane.frameY", _ => "plane.frameX" };
-        return _l.Format(key, Clean(v).ToString("0.00", _l.Culture));
+        var text = _l.Format(key, Clean(v).ToString("0.00", _l.Culture));
+        // Com nome: "Cobertura (+8,00)" nas plantas, "Eixo B (Y = 6,00)" nas elevações e cortes.
+        if (Kind == ViewKind.Plan && ReferenceGenerator.LevelAt(_document, v) is { } level)
+            return $"{level} ({(v >= 0 ? "+" : "")}{Clean(v).ToString("0.00", _l.Culture)})";
+        var axis = _document.GridAxes.FirstOrDefault(a => Kind == ViewKind.Elevation
+            ? Math.Abs(a.StartY - a.EndY) < 1e-6 && Math.Abs(a.StartY - v) < 1e-3
+            : Math.Abs(a.StartX - a.EndX) < 1e-6 && Math.Abs(a.StartX - v) < 1e-3);
+        return axis is null ? text : _l.Format("plane.axis", axis.Name, text);
     }
 
     private void OnDisplayChanged(object? sender, PropertyChangedEventArgs e)

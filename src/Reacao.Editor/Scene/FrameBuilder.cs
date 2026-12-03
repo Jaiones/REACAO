@@ -71,6 +71,57 @@ public static class FrameBuilder
                 labels.Add(new LabelPrim(p.P, n.Id.ToString(CultureInfo.InvariantCulture)));
         }
 
+        // Ligações: um símbolo em cada ponta, a 11 px do nó ao longo da barra (barras curtas na tela ficam sem).
+        var joints = new List<JointPrim>();
+        if (options.ShowJoints)
+        {
+            foreach (var m in scene.Members)
+            {
+                if (!InRange(m.Start) || !InRange(m.End))
+                    continue;
+                var a = Proj(m.Start);
+                var b = Proj(m.End);
+                if (!a.V || !b.V)
+                    continue;
+                var ab = b.P - a.P;
+                var len = ab.Length;
+                if (len < 36)
+                    continue;
+                var u = ab * (1 / len);
+                joints.Add(new JointPrim(a.P + u * 11, m.JointAtStart, m.Id, m.StartNode));
+                joints.Add(new JointPrim(b.P - u * 11, m.JointAtEnd, m.Id, m.EndNode));
+            }
+        }
+
+        // Eixos estruturais na cota do plano da grade (planta) ou na mais baixa do modelo; esticados 1 m nas pontas.
+        var axesPrims = new List<GridAxisPrim>();
+        var crossings = new List<(Vec2, Vec3)>();
+        if (scene.GridAxes.Count > 0)
+        {
+            var z = options.GridPlane is { } gp && Math.Abs(gp.Normal.Z) > 0.99 ? gp.Origin.Z : scene.Bounds.IsEmpty ? 0 : scene.Bounds.Min.Z;
+            foreach (var a in scene.GridAxes)
+            {
+                var s = new Vec3(a.StartX, a.StartY, z);
+                var e = new Vec3(a.EndX, a.EndY, z);
+                var pa = Proj(s);
+                var pb = Proj(e);
+                if (pa.V && pb.V && (pb.P - pa.P).Length > 4)
+                    axesPrims.Add(new GridAxisPrim(pa.P, pb.P, a.Name));
+            }
+
+            for (var i = 0; i < scene.GridAxes.Count; i++)
+            for (var j = i + 1; j < scene.GridAxes.Count; j++)
+            {
+                if (Cross(scene.GridAxes[i], scene.GridAxes[j]) is { } c)
+                {
+                    var w = new Vec3(c.X, c.Y, z);
+                    var p = Proj(w);
+                    if (p.V)
+                        crossings.Add((p.P, w));
+                }
+            }
+        }
+
         var supports = new List<SupportPrim>();
         if (options.ShowSupports)
         {
@@ -108,6 +159,9 @@ public static class FrameBuilder
             Grid = grid,
             Body = body,
             Nodes = nodes,
+            Joints = joints,
+            GridAxes = axesPrims,
+            AxisCrossings = crossings,
             Supports = supports,
             Labels = labels,
             MemberAxes = axes,
@@ -418,5 +472,19 @@ public static class FrameBuilder
     {
         var r = Math.Abs(value / step - Math.Round(value / step));
         return r < 1e-6;
+    }
+
+    /// <summary>Cruzamento de dois eixos em planta (nos segmentos), ou nulo se paralelos ou sem cruzamento.</summary>
+    private static (double X, double Y)? Cross(Reacao.Core.Model.GridAxis a, Reacao.Core.Model.GridAxis b)
+    {
+        double x1 = a.StartX, y1 = a.StartY, x2 = a.EndX, y2 = a.EndY, x3 = b.StartX, y3 = b.StartY, x4 = b.EndX, y4 = b.EndY;
+        var den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+        if (Math.Abs(den) < 1e-12)
+            return null;
+        var t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+        var u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
+        if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9)
+            return null;
+        return (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
     }
 }

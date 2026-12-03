@@ -81,6 +81,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var gridMajorPen = new Pen(Brush("R.GridMajor", Color.FromArgb(70, 128, 128, 128)), 1);
         foreach (var l in f.Grid)
             ctx.DrawLine(l.Kind == LineKind.GridMajor ? gridMajorPen : gridPen, P(l.A), P(l.B));
+        DrawGridAxes(ctx, f);
 
         var steel = Res("R.Steel", Colors.LightSlateGray);
         var hoverColor = Res("R.Selection", Colors.DodgerBlue);
@@ -113,6 +114,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
         DrawResults(ctx, f);
         DrawNodes(ctx, f, hover, selection);
+        DrawJoints(ctx, f);
         DrawSupports(ctx, f);
         DrawLoads(ctx, f);
         DrawLabels(ctx, f);
@@ -140,6 +142,66 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 continue;
             var r = isHover ? 4.5 : isSelected ? 3.8 : 2.2;
             ctx.DrawRectangle(isHover || isSelected ? hoverBrush : brush, null, new Rect(n.P.X - r, n.P.Y - r, 2 * r, 2 * r));
+        }
+    }
+
+    /// <summary>Eixos estruturais: traço e ponto, com o nome numa bolinha nas duas pontas.</summary>
+    private void DrawGridAxes(DrawingContext ctx, Frame f)
+    {
+        if (f.GridAxes.Count == 0)
+            return;
+        var color = Res("R.Axis", Color.FromRgb(0x5C, 0x9D, 0xE8));
+        var brush = new SolidColorBrush(color);
+        var pen = new Pen(brush, 1, new DashStyle([10, 3, 2, 3], 0));
+        var bubble = new Pen(brush, 1.3);
+        var bg = new SolidColorBrush(Res("R.Bg0", Colors.Black));
+        var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+        var l = Localizer.Instance;
+        const double r = 10;
+        foreach (var a in f.GridAxes)
+        {
+            var pa = P(a.A);
+            var pb = P(a.B);
+            var d = pb - pa;
+            var len = Math.Sqrt(d.X * d.X + d.Y * d.Y);
+            var u = new Vector(d.X / len, d.Y / len);
+            ctx.DrawLine(pen, pa, pb);
+            foreach (var (end, dir) in new[] { (pa, -u), (pb, u) })
+            {
+                var c = end + dir * r;
+                ctx.DrawEllipse(bg, bubble, c, r, r);
+                var ft = new FormattedText(a.Name, l.Culture, FlowDirection.LeftToRight, face, a.Name.Length > 2 ? 8.5 : 10.5, brush);
+                ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2));
+            }
+        }
+    }
+
+    /// <summary>Ligações nas pontas das barras: quadrado engastada, bolinha rotulada, triângulo semirrígida.</summary>
+    private void DrawJoints(DrawingContext ctx, Frame f)
+    {
+        if (f.Joints.Count == 0)
+            return;
+        var rigid = new SolidColorBrush(Res("R.Joint.Rigid", Color.FromRgb(0x8A, 0x94, 0xA6)));
+        var pinned = Res("R.Joint.Pinned", Color.FromRgb(0xF2, 0xB8, 0x4B));
+        var semi = Res("R.Joint.Semi", Color.FromRgb(0xB0, 0x7C, 0xF0));
+        var bg = new SolidColorBrush(Res("R.Bg0", Colors.Black));
+        var pinnedPen = new Pen(new SolidColorBrush(pinned), 1.6);
+        var semiPen = new Pen(new SolidColorBrush(semi), 1.6) { LineJoin = PenLineJoin.Round };
+        foreach (var j in f.Joints)
+        {
+            var p = P(j.P);
+            switch (j.Kind)
+            {
+                case Reacao.Editor.Editing.JointKind.Rigid:
+                    ctx.DrawRectangle(rigid, null, new Rect(p.X - 2.6, p.Y - 2.6, 5.2, 5.2));
+                    break;
+                case Reacao.Editor.Editing.JointKind.Pinned:
+                    ctx.DrawEllipse(bg, pinnedPen, p, 3.6, 3.6);
+                    break;
+                default:
+                    ctx.DrawGeometry(bg, semiPen, Poly([new(p.X, p.Y - 4.4), new(p.X + 4.2, p.Y + 3), new(p.X - 4.2, p.Y + 3)]));
+                    break;
+            }
         }
     }
 
@@ -251,7 +313,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var halo = Brush("R.Bg1", Colors.Black);
         foreach (var label in f.ResultLabels)
         {
-            var ft = new FormattedText(label.Value.ToString("0.##", l.Culture) + " " + label.Unit, l.Culture, FlowDirection.LeftToRight,
+            var units = _vm!.Display.Units;
+            var q = label.Unit == "kN·m" ? Reacao.Editor.Scene.Quantity.Moment : Reacao.Editor.Scene.Quantity.Force;
+            var ft = new FormattedText(units.Format(label.Value, q, l.Culture), l.Culture, FlowDirection.LeftToRight,
                 face, 10.5, text);
             var at = P(label.P) - new Vector(ft.Width / 2, ft.Height / 2);
             ctx.DrawRectangle(halo, null, new Rect(at.X - 3, at.Y - 1, ft.Width + 6, ft.Height + 2), 3, 3);
@@ -264,7 +328,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     {
         if (f.Arrows.Count == 0 && f.LoadLabels.Count == 0)
             return;
-        var color = Res("R.Load", Colors.OrangeRed);
+        var color = _vm!.Display.ActiveCaseColor is { } argb ? Color.FromUInt32(argb) : Res("R.Load", Colors.OrangeRed);
         var brush = new SolidColorBrush(color);
         var pen = new Pen(brush, 1.5) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         var thin = new Pen(brush, 1);
@@ -289,7 +353,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var l = Localizer.Instance;
         foreach (var label in f.LoadLabels)
         {
-            var text = new FormattedText(label.Value.ToString("0.##", l.Culture) + (label.IsNodal ? " kN" : " kN/m"), l.Culture,
+            var text = new FormattedText(_vm!.Display.Units.Format(label.Value,
+                    label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
                 FlowDirection.LeftToRight, face, 10.5, brush);
             ctx.DrawText(text, P(label.P) - new Vector(text.Width / 2, text.Height + 2));
         }

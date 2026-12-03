@@ -1,0 +1,97 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.ReferencesView"
+             x:DataType="p:ReferencesViewModel"
+             x:Name="Root"
+             Background="{DynamicResource R.Bg1}">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="p:GeneratorGroup">
+      <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+        <TextBlock Text="{l:Tr refs.naming}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding #Root.((p:ReferencesViewModel)DataContext).Styles}" SelectedItem="{Binding Style}"
+                  Width="220" FontSize="12" />
+        <TextBlock Grid.Row="1" Text="{l:Tr refs.prefix}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" IsVisible="{Binding IsPrefixed}" />
+        <TextBox Grid.Row="1" Grid.Column="1" Classes="field inspector" Text="{Binding Prefix}" Width="220" HorizontalAlignment="Left"
+                 Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" IsVisible="{Binding IsPrefixed}" />
+        <TextBlock Grid.Row="2" Text="{l:Tr refs.first}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+        <TextBox Grid.Row="2" Grid.Column="1" Classes="field inspector" Text="{Binding First}" Width="220" HorizontalAlignment="Left"
+                 Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" />
+        <TextBlock Grid.Row="3" Text="{l:Tr refs.origin}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+        <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Origin}" Increment="0.5" FormatString="0.###" Width="220"
+                       HorizontalAlignment="Left" FontSize="12" />
+        <TextBlock Grid.Row="4" Text="{l:Tr refs.spacings}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+        <TextBox Grid.Row="4" Grid.Column="1" Classes="field inspector" Text="{Binding Spacings}" PlaceholderText="3x6 5 2x4,5"
+                 Width="320" HorizontalAlignment="Left" Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <Grid ColumnDefinitions="520,24,*" Margin="20,12,20,20">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{l:Tr refs.title}" FontSize="16" FontWeight="SemiBold" />
+        <TextBlock Text="{l:Tr refs.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+
+        <CheckBox Content="{l:Tr refs.axesX}" IsChecked="{Binding AxesX.Enabled}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
+        <ContentControl Content="{Binding AxesX}" IsEnabled="{Binding AxesX.Enabled}" Margin="22,0,0,0" />
+        <CheckBox Content="{l:Tr refs.axesY}" IsChecked="{Binding AxesY.Enabled}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
+        <ContentControl Content="{Binding AxesY}" IsEnabled="{Binding AxesY.Enabled}" Margin="22,0,0,0" />
+        <CheckBox Content="{l:Tr refs.levels}" IsChecked="{Binding LevelsGroup.Enabled}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
+        <StackPanel Margin="22,0,0,0" Spacing="6" IsEnabled="{Binding LevelsGroup.Enabled}">
+          <Grid ColumnDefinitions="150,*">
+            <TextBlock Text="{l:Tr refs.ground}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding GroundName}" PlaceholderText="{l:Tr refs.ground.hint}" Width="220"
+                     HorizontalAlignment="Left" Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" />
+          </Grid>
+          <ContentControl Content="{Binding LevelsGroup}" />
+        </StackPanel>
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !CanApply}" />
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+          <Button Classes="accent" Content="{l:Tr refs.apply}" Command="{Binding GenerateCommand}" IsEnabled="{Binding CanApply}" />
+          <Button Content="{l:Tr refs.clear}" Command="{Binding ClearCommand}" />
+        </StackPanel>
+        <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="2" Spacing="6">
+        <TextBlock Text="{l:Tr refs.preview}" FontSize="14" FontWeight="SemiBold" />
+        <Grid ColumnDefinitions="*,16,*">
+          <StackPanel>
+            <TextBlock Text="{l:Tr refs.preview.axes}" Classes="mute" FontSize="11" Margin="0,0,0,4" />
+            <ItemsControl ItemsSource="{Binding PreviewAxes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="p:ReferenceRow">
+                  <Grid ColumnDefinitions="60,*" MinHeight="22">
+                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="1" Text="{Binding Position}" Classes="text2" FontSize="12" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="{l:Tr refs.preview.levels}" Classes="mute" FontSize="11" Margin="0,0,0,4" />
+            <ItemsControl ItemsSource="{Binding PreviewLevels}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="p:ReferenceRow">
+                  <Grid ColumnDefinitions="110,*" MinHeight="22">
+                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="1" Text="{Binding Position}" Classes="text2" FontSize="12" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{l:Tr refs.current}" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,0" />
+        <TextBlock Classes="mute" FontSize="12" TextWrapping="Wrap">
+          <Run Text="{Binding CurrentAxes.Count}" /><Run Text=" " /><Run Text="{l:Tr refs.current.axes}" /><Run Text=" · " />
+          <Run Text="{Binding CurrentLevels.Count}" /><Run Text=" " /><Run Text="{l:Tr refs.current.levels}" />
+        </TextBlock>
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:p="using:Reacao.App.ViewModels.Panes"
              xmlns:vm="using:Reacao.App.ViewModels"
+             xmlns:c="using:Reacao.App.Views.Controls"
              xmlns:core="using:Reacao.Core.Model"
              x:Class="Reacao.App.Views.Panes.PropertiesPaneView"
              x:DataType="p:PropertiesPaneViewModel"
@@ -33,9 +34,45 @@
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsSupportTool}" Spacing="6">
-          <TextBlock Text="{l:Tr tool.option.supportType}" Classes="mute" FontSize="11" />
-          <ComboBox ItemsSource="{Binding Tools.Options.SupportTypes}" SelectedItem="{Binding Tools.Options.SupportType}"
-                    HorizontalAlignment="Stretch" FontSize="12" />
+          <TextBlock Text="{l:Tr support.title.presets}" Classes="mute" FontSize="11" />
+          <ItemsControl ItemsSource="{Binding Tools.Options.SupportTiles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LoadTile">
+                <Button Classes="flat loadTile" Classes.selected="{Binding IsSelected}" Height="52" Margin="1" Padding="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                        ToolTip.Tip="{Binding Label}"
+                        Command="{Binding $parent[UserControl].((p:PropertiesPaneViewModel)DataContext).Tools.Options.PickSupportTileCommand}"
+                        CommandParameter="{Binding}">
+                  <c:SupportGlyph Type="{Binding Support}" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding Tools.Options.SupportType.Label}" FontSize="12" FontWeight="SemiBold" IsVisible="{Binding !Tools.Options.CustomSupport}" />
+
+          <StackPanel IsVisible="{Binding Tools.Options.CustomSupport}" Spacing="4">
+            <TextBlock Text="{l:Tr support.title.custom}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Tools.Options.Dofs}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DofRow">
+                  <StackPanel Spacing="2" Margin="0,2">
+                    <Grid ColumnDefinitions="28,*,*,*">
+                      <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <RadioButton Grid.Column="1" Content="{l:Tr support.dof.free}" IsChecked="{Binding IsFree}" FontSize="11.5" GroupName="{Binding Name}" />
+                      <RadioButton Grid.Column="2" Content="{l:Tr support.dof.fixed}" IsChecked="{Binding IsFixed}" FontSize="11.5" GroupName="{Binding Name}" />
+                      <RadioButton Grid.Column="3" Content="{l:Tr support.dof.elastic}" IsChecked="{Binding IsElastic}" FontSize="11.5" GroupName="{Binding Name}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="28,*,Auto" IsVisible="{Binding IsElastic}">
+                      <NumericUpDown Grid.Column="1" Value="{Binding Stiffness}" Minimum="0" Increment="1000" FormatString="0.###" FontSize="12" />
+                      <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </Grid>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </StackPanel>
 
         <Grid IsVisible="{Binding IsNodalLoadTool}" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
@@ -48,11 +85,89 @@
         </Grid>
 
         <StackPanel IsVisible="{Binding IsMemberLoadTool}" Spacing="6">
-          <TextBlock Text="{l:Tr tool.option.direction}" Classes="mute" FontSize="11" />
-          <ComboBox ItemsSource="{Binding Tools.Options.Directions}" SelectedItem="{Binding Tools.Options.Direction}"
-                    HorizontalAlignment="Stretch" FontSize="12" />
-          <TextBlock Text="{l:Tr tool.option.lineLoad}" Classes="mute" FontSize="11" />
-          <NumericUpDown Value="{Binding Tools.Options.LineLoad}" Increment="0.5" FormatString="0.###" FontSize="12" />
+          <!-- Tipo de carga -->
+          <TextBlock Text="{l:Tr load.title.type}" Classes="mute" FontSize="11" />
+          <ItemsControl ItemsSource="{Binding Tools.Options.LoadTypeTiles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="5" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LoadTile">
+                <Button Classes="flat loadTile" Classes.selected="{Binding IsSelected}" Height="40" Margin="1" Padding="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                        ToolTip.Tip="{Binding Label}"
+                        Command="{Binding $parent[UserControl].((p:PropertiesPaneViewModel)DataContext).Tools.Options.PickLoadTileCommand}"
+                        CommandParameter="{Binding}">
+                  <c:LoadSketch Mode="Type" Type="{Binding LoadType}" Color="{Binding $parent[UserControl].((p:PropertiesPaneViewModel)DataContext).LoadBrush}" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- Eixos -->
+          <StackPanel IsVisible="{Binding Tools.Options.HasDirection}" Spacing="6">
+            <TextBlock Text="{l:Tr load.title.axes}" Classes="mute" FontSize="11" Margin="0,4,0,0" />
+            <UniformGrid Columns="2">
+              <RadioButton Content="{l:Tr load.axes.global}" IsChecked="{Binding Tools.Options.IsGlobal, Mode=OneWay}" FontSize="12"
+                           Command="{Binding Tools.Options.PickAxesCommand}" CommandParameter="global" GroupName="loadAxes" />
+              <RadioButton Content="{l:Tr load.axes.local}" IsChecked="{Binding !Tools.Options.IsGlobal, Mode=OneWay}" FontSize="12"
+                           Command="{Binding Tools.Options.PickAxesCommand}" CommandParameter="local" GroupName="loadAxes" />
+            </UniformGrid>
+
+            <!-- Direção e sentido -->
+            <TextBlock Text="{l:Tr load.title.direction}" Classes="mute" FontSize="11" Margin="0,4,0,0" />
+            <ItemsControl ItemsSource="{Binding Tools.Options.DirectionTiles}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:LoadTile">
+                  <Button Classes="flat loadTile" Classes.selected="{Binding IsSelected}" Height="46" Margin="1" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                          ToolTip.Tip="{Binding Label}"
+                          Command="{Binding $parent[UserControl].((p:PropertiesPaneViewModel)DataContext).Tools.Options.PickLoadTileCommand}"
+                          CommandParameter="{Binding}">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Bottom" Text="{Binding Label}" FontSize="9.5" HorizontalAlignment="Center" />
+                      <c:LoadSketch Mode="Direction" Axis="{Binding Axis}" Sign="{Binding Sign}" IsLocal="{Binding IsLocal}"
+                                    Color="{Binding $parent[UserControl].((p:PropertiesPaneViewModel)DataContext).LoadBrush}" />
+                    </DockPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <CheckBox Content="{l:Tr load.projected}" IsChecked="{Binding Tools.Options.Projected}" IsVisible="{Binding Tools.Options.CanProject}"
+                      FontSize="12" ToolTip.Tip="{l:Tr load.projected.tip}" />
+          </StackPanel>
+
+          <!-- Valores -->
+          <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="8" Margin="0,4,0,0">
+            <TextBlock Text="{l:Tr load.value}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.LoadValue}" Minimum="0" Increment="0.5" FormatString="0.###" FontSize="12" />
+            <TextBlock Grid.Column="2" Text="{Binding Tools.Options.ValueUnit}" Classes="mute" FontSize="11" VerticalAlignment="Center" />
+
+            <TextBlock Grid.Row="1" Text="{l:Tr load.endValue}" Classes="text2" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding Tools.Options.IsTrapezoidal}" />
+            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Tools.Options.LoadEndValue}" Minimum="0" Increment="0.5" FormatString="0.###"
+                           FontSize="12" IsVisible="{Binding Tools.Options.IsTrapezoidal}" />
+
+            <TextBlock Grid.Row="2" Text="{l:Tr load.start}" Classes="text2" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding Tools.Options.HasPositionOrRange}" />
+            <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Tools.Options.LoadStart}" Minimum="0" Increment="0.1" FormatString="0.###"
+                           FontSize="12" IsVisible="{Binding Tools.Options.HasPositionOrRange}" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding Tools.Options.PositionUnit}" Classes="mute" FontSize="11" VerticalAlignment="Center"
+                       IsVisible="{Binding Tools.Options.HasPositionOrRange}" />
+
+            <TextBlock Grid.Row="3" Text="{l:Tr load.end}" Classes="text2" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding Tools.Options.IsTrapezoidal}" />
+            <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Tools.Options.LoadEnd}" Minimum="0" Increment="0.1" FormatString="0.###"
+                           FontSize="12" IsVisible="{Binding Tools.Options.IsTrapezoidal}" />
+            <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding Tools.Options.PositionUnit}" Classes="mute" FontSize="11" VerticalAlignment="Center"
+                       IsVisible="{Binding Tools.Options.IsTrapezoidal}" />
+          </Grid>
+          <CheckBox Content="{l:Tr load.relative}" IsChecked="{Binding Tools.Options.RelativePositions}" FontSize="12"
+                    IsVisible="{Binding Tools.Options.HasPositionOrRange}" />
+
+          <!-- Prévia -->
+          <Border Background="{DynamicResource R.Bg1}" CornerRadius="6" Height="92" Margin="0,4,0,0">
+            <c:LoadSketch Mode="Preview" Spec="{Binding Tools.Options.LoadSpec}" Color="{Binding LoadBrush}" />
+          </Border>
+          <TextBlock Text="{Binding ActiveCaseText}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsArrayTool}" Spacing="6">
@@ -142,4 +257,16 @@
       </ScrollViewer>
     </Panel>
   </DockPanel>
+  <UserControl.Styles>
+    <Style Selector="Button.loadTile">
+      <Setter Property="Background" Value="{DynamicResource R.Bg1}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="5" />
+    </Style>
+    <Style Selector="Button.loadTile.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </UserControl.Styles>
 </UserControl>

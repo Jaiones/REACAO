@@ -3,9 +3,23 @@
              xmlns:p="using:Reacao.App.ViewModels.Panes"
              xmlns:c="using:Reacao.App.Views.Controls"
              xmlns:l="using:Reacao.App.Localization"
+             xmlns:v="using:Reacao.App.Views"
              x:Class="Reacao.App.Views.Panes.CriteriaView"
              x:DataType="p:CriteriaViewModel"
              Background="{DynamicResource R.Bg1}">
+  <UserControl.Resources>
+    <DataTemplate x:Key="MaterialRowTemplate" x:DataType="p:MaterialRow">
+      <Grid ColumnDefinitions="190,130,*,120,110,70" MinHeight="26">
+        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding Standard}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" Text="{Binding Strength}" FontSize="12" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="3" Text="{Binding Modulus}" FontSize="12" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="4" Text="{Binding Weight}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="5" Text="{l:Tr materials.inUse}" Classes="mute" FontSize="11" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+
   <UserControl.DataTemplates>
     <!-- Campos com rótulo largo (descrições das opções da norma) -->
     <DataTemplate DataType="p:TextField">
@@ -69,8 +83,13 @@
           <TextBlock Text="{Binding CodeInfo}" Classes="mute" FontSize="11.5" Margin="260,0,0,4" TextWrapping="Wrap" />
           <Grid ColumnDefinitions="260,*" MinHeight="34">
             <TextBlock Text="{l:Tr criteria.level}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding Levels}" SelectedItem="{Binding SelectedLevel}" Width="460"
-                      HorizontalAlignment="Left" Height="28" MinHeight="28" FontSize="12.5" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+              <ComboBox ItemsSource="{Binding Levels}" SelectedItem="{Binding SelectedLevel}" Width="460"
+                        HorizontalAlignment="Left" Height="28" MinHeight="28" FontSize="12.5" />
+              <Button Classes="help" Content="?" Margin="8,0,0,0" ToolTip.Tip="{l:Tr help.level}">
+                <Button.Flyout><Flyout Placement="Right"><TextBlock Text="{l:Tr help.level}" TextWrapping="Wrap" MaxWidth="380" FontSize="12" /></Flyout></Button.Flyout>
+              </Button>
+            </StackPanel>
           </Grid>
           <TextBlock Text="{Binding LevelHint}" Classes="mute" FontSize="11.5" Margin="260,0,0,8" TextWrapping="Wrap" />
 
@@ -78,18 +97,35 @@
           <ItemsControl ItemsSource="{Binding Options}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="p:OptionRow">
-                <ContentControl Content="{Binding Field}" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <ContentControl Content="{Binding Field}" />
+                  <Button Grid.Column="1" Classes="help" Content="?" IsVisible="{Binding HasHelp}" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <Button.Flyout>
+                      <Flyout Placement="Right">
+                        <TextBlock Text="{Binding Help}" TextWrapping="Wrap" MaxWidth="380" FontSize="12" />
+                      </Flyout>
+                    </Button.Flyout>
+                    <ToolTip.Tip>
+                      <TextBlock Text="{Binding Help}" TextWrapping="Wrap" MaxWidth="380" />
+                    </ToolTip.Tip>
+                  </Button>
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
           <StackPanel IsVisible="{Binding IsExpert}" Spacing="6">
-            <TextBlock Text="{l:Tr criteria.coefficients.title}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,0" />
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,0" Spacing="8">
+              <TextBlock Text="{l:Tr criteria.coefficients.title}" FontSize="14" FontWeight="SemiBold" />
+              <Button Classes="help" Content="?" ToolTip.Tip="{l:Tr help.coefficients}">
+                <Button.Flyout><Flyout Placement="Right"><TextBlock Text="{l:Tr help.coefficients}" TextWrapping="Wrap" MaxWidth="380" FontSize="12" /></Flyout></Button.Flyout>
+              </Button>
+            </StackPanel>
             <TextBlock Text="{l:Tr criteria.coefficients.hint}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
             <DataGrid x:Name="CoefficientGrid" ItemsSource="{Binding Coefficients}" x:CompileBindings="False" AutoGenerateColumns="False"
                       GridLinesVisibility="Horizontal" FontSize="12" RowHeight="26" MaxHeight="360" CanUserReorderColumns="False">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="{l:Tr criteria.col.symbol}" Binding="{Binding Symbol}" IsReadOnly="True" Width="2*" />
+                <DataGridTextColumn Header="{l:Tr criteria.col.symbol}" Binding="{Binding Label}" IsReadOnly="True" Width="3*" />
                 <DataGridTextColumn Header="{l:Tr criteria.col.codeValue}" Binding="{Binding CodeValue}" IsReadOnly="True" Width="*" />
                 <DataGridTextColumn Header="{l:Tr criteria.col.adopted}" Binding="{Binding Adopted}" Width="*" />
                 <DataGridTextColumn Header="{l:Tr criteria.col.justification}" Binding="{Binding Justification}" Width="2*" />
@@ -182,5 +218,87 @@
         </StackPanel>
       </ScrollViewer>
     </TabItem>
+
+    <!-- Unidades -->
+    <TabItem Header="{l:Tr criteria.section.units}" FontSize="13">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,8,20,20" Spacing="4" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="{l:Tr units.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <ItemsControl ItemsSource="{Binding UnitFields}" />
+          <TextBlock Text="{l:Tr units.note}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" Margin="0,10,0,0" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <!-- Análise -->
+    <TabItem Header="{l:Tr criteria.section.analysis}" FontSize="13">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,8,20,20" Spacing="6" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="{l:Tr analysis.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <ItemsControl ItemsSource="{Binding AnalysisFields}" />
+          <Button Content="{l:Tr analysis.engines}" Command="{Binding ShowEnginesCommand}" Margin="260,4,0,0" />
+          <TextBlock Text="{l:Tr analysis.pending}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" Margin="0,14,0,0" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <!-- Aço -->
+    <TabItem Header="{l:Tr criteria.section.steel}" FontSize="13">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,8,20,20" Spacing="6" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="{l:Tr steel.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <TextBlock Text="{l:Tr steel.note}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+          <TextBlock Text="{l:Tr materials.steel}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4" />
+          <ItemsControl ItemsSource="{Binding SteelMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <!-- Concreto -->
+    <TabItem Header="{l:Tr criteria.section.concrete}" FontSize="13">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,8,20,20" Spacing="6" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="{l:Tr concrete.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <TextBlock Text="{l:Tr concrete.note}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+          <TextBlock Text="{l:Tr materials.concrete}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4" />
+          <ItemsControl ItemsSource="{Binding ConcreteMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <!-- Materiais -->
+    <TabItem Header="{l:Tr criteria.section.materials}" FontSize="13">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,8,20,20" Spacing="6" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="{l:Tr materials.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <TextBlock Text="{l:Tr materials.steel}" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,4" />
+          <ItemsControl ItemsSource="{Binding SteelMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+          <TextBlock Text="{l:Tr materials.concrete}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4" />
+          <ItemsControl ItemsSource="{Binding ConcreteMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <!-- Perfis do usuário -->
+    <TabItem Header="{l:Tr criteria.section.userProfiles}" FontSize="13">
+      <ContentControl Content="{Binding UserProfiles}" />
+    </TabItem>
+
+    <!-- Biblioteca -->
+    <TabItem Header="{l:Tr criteria.section.library}" FontSize="13">
+      <v:SectionPickerView DataContext="{Binding Library}" />
+    </TabItem>
   </TabControl>
+  <UserControl.Styles>
+    <Style Selector="Button.help">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
 </UserControl>

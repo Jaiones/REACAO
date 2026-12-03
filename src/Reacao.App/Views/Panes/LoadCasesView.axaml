@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:vm="using:Reacao.App.ViewModels"
+             xmlns:th="using:Reacao.App.Themes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.LoadCasesView"
+             x:DataType="p:LoadCasesViewModel"
+             x:Name="Root"
+             Background="{DynamicResource R.Bg1}">
+  <Grid ColumnDefinitions="320,*" Margin="12">
+    <!-- Lista e botões de novo caso -->
+    <DockPanel Margin="0,0,14,0">
+      <TextBlock DockPanel.Dock="Top" Text="{l:Tr cases.new.title}" Classes="mute" FontSize="11" Margin="2,0,0,6" />
+      <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding NewCase}" Margin="0,0,0,10">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:NatureTile">
+            <Button Margin="2" Padding="8,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" ToolTip.Tip="{Binding Help}"
+                    Command="{Binding #Root.((p:LoadCasesViewModel)DataContext).AddCommand}" CommandParameter="{Binding}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Viewbox Width="15" Height="15">
+                  <Path Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" Width="24" Height="24"
+                        Stroke="{DynamicResource R.Text2}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" />
+                </Viewbox>
+                <TextBlock Text="{Binding Label}" FontSize="12" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button DockPanel.Dock="Bottom" Content="{l:Tr cases.delete}" Command="{Binding DeleteCommand}" IsEnabled="{Binding HasSelection}"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,8,0,0" />
+      <ListBox ItemsSource="{Binding Cases}" SelectedItem="{Binding Selected}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="p:LoadCaseItem">
+            <Grid ColumnDefinitions="18,*,Auto">
+              <Ellipse Width="11" Height="11" Fill="{Binding Swatch}" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Spacing="1">
+                <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Nature}" Classes="mute" FontSize="11" />
+              </StackPanel>
+              <TextBlock Grid.Column="2" Text="{Binding Loads}" Classes="mute" FontSize="11" VerticalAlignment="Center" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <!-- Caso escolhido -->
+    <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasSelection}">
+      <StackPanel Spacing="8" MaxWidth="760" HorizontalAlignment="Left">
+        <Grid ColumnDefinitions="180,*" MinHeight="34">
+          <TextBlock Text="{l:Tr cases.name}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+          <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding Editor.Name}" Height="28" MinHeight="28"
+                   FontSize="12.5" Padding="8,2" VerticalContentAlignment="Center" />
+        </Grid>
+
+        <TextBlock Text="{l:Tr cases.nature}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
+        <ItemsControl ItemsSource="{Binding Natures}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:NatureTile">
+              <Button Classes="flat natureTile" Classes.selected="{Binding IsSelected}" Margin="2" Height="64" ToolTip.Tip="{Binding Help}"
+                      HorizontalAlignment="Stretch"
+                      Command="{Binding #Root.((p:LoadCasesViewModel)DataContext).SetNatureCommand}" CommandParameter="{Binding}">
+                <StackPanel Spacing="4" HorizontalAlignment="Center">
+                  <Viewbox Width="22" Height="22" HorizontalAlignment="Center">
+                    <Path Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" Width="24" Height="24"
+                          Stroke="{DynamicResource R.Text2}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Viewbox>
+                  <TextBlock Text="{Binding Label}" FontSize="11.5" HorizontalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="10,8">
+          <TextBlock Text="{Binding NatureHelp}" FontSize="12" TextWrapping="Wrap" Classes="text2" />
+        </Border>
+
+        <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8" Margin="0,6,0,0">
+          <TextBlock Text="{l:Tr cases.gamma}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding Editor.GammaClasses}" SelectedItem="{Binding Editor.Gamma}" HorizontalAlignment="Stretch" FontSize="12" />
+          <TextBlock Grid.Row="1" Text="{l:Tr cases.psi}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+          <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Editor.PsiClasses}" SelectedItem="{Binding Editor.Psi}" HorizontalAlignment="Stretch" FontSize="12" />
+          <TextBlock Grid.Row="2" Text="{l:Tr cases.selfWeight}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+          <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding Editor.SelfWeight}" />
+          <TextBlock Grid.Row="3" Text="{l:Tr cases.description}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Classes="field inspector" IsEnabled="False" PlaceholderText="{l:Tr cases.description.pending}"
+                   Height="28" MinHeight="28" FontSize="12" Padding="8,2" />
+        </Grid>
+        <TextBlock Text="{l:Tr cases.hint}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+
+  <UserControl.Styles>
+    <Style Selector="Button.natureTile">
+      <Setter Property="Background" Value="{DynamicResource R.Bg2}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Button.natureTile.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </UserControl.Styles>
+</UserControl>

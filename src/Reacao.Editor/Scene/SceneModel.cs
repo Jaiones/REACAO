@@ -23,7 +23,8 @@ public sealed record SceneNode(int Id, Vec3 Position);
 
 /// <summary>Barra da cena: eixo (com excentricidades) e eixos locais y e z, iguais aos do núcleo.</summary>
 public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start, Vec3 End, Vec3 LocalY, Vec3 LocalZ,
-    string SectionName, ProfileOutline? Outline);
+    string SectionName, ProfileOutline? Outline,
+    Editing.JointKind JointAtStart = Editing.JointKind.Rigid, Editing.JointKind JointAtEnd = Editing.JointKind.Rigid);
 
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
@@ -69,6 +70,9 @@ public sealed class SceneModel
 
     public static SceneModel Empty { get; } = new([], [], [], []);
 
+    /// <summary>Eixos estruturais do documento (só desenho).</summary>
+    public IReadOnlyList<Reacao.Core.Model.GridAxis> GridAxes { get; private init; } = [];
+
     public SceneNode? Node(int id) => _nodeById.GetValueOrDefault(id);
 
     public SceneMember? Member(int id) => _memberById.GetValueOrDefault(id);
@@ -111,7 +115,8 @@ public sealed class SceneModel
             var ep = current.EndPoint;
             members.Add(new SceneMember(m.Id, a.Id, b.Id, new Vec3(sp.X, sp.Y, sp.Z), new Vec3(ep.X, ep.Y, ep.Z),
                 new Vec3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vec3(axes[2, 0], axes[2, 1], axes[2, 2]),
-                m.Section.Name, outlines.Find(m.Section)));
+                m.Section.Name, outlines.Find(m.Section),
+                Editing.Classification.Of(m.ConnectionAtStart), Editing.Classification.Of(m.ConnectionAtEnd)));
         }
 
         var supports = new List<SceneSupport>(document.Supports.Count);
@@ -157,7 +162,7 @@ public sealed class SceneModel
             }
         }
 
-        return new SceneModel(nodes, members, supports, shells, nodal, distributed);
+        return new SceneModel(nodes, members, supports, shells, nodal, distributed) { GridAxes = document.GridAxes };
     }
 
     /// <summary>Direção unitária de uma carga de barra (eixos globais ou locais da barra).</summary>

@@ -49,6 +49,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
             new("status.profiles", "beam", true, startsGroup: true),
             new("status.supports", "support", true),
             new("status.nodeNumbers", "node", false),
+            new("status.joints", "release", true),
             new("status.loads", "loadMember", false),
         ];
         Refresh();

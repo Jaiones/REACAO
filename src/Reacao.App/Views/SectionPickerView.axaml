@@ -1,25 +1,79 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Reacao.App.ViewModels"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:c="using:Reacao.App.Views.Controls"
              xmlns:l="using:Reacao.App.Localization"
              x:Class="Reacao.App.Views.SectionPickerView"
              x:DataType="vm:SectionPickerViewModel"
+             x:Name="Root"
              Background="{DynamicResource R.Bg1}">
-  <DockPanel Margin="16">
+  <DockPanel Margin="14">
+    <!-- Busca em todo o catálogo -->
     <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Classes="field" Text="{Binding Search}" Height="30" Margin="0,0,0,10"
              PlaceholderText="{l:Tr picker.section.search}" />
-    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
+
+    <!-- Fabricação -->
+    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Fabrications}" Margin="0,0,0,8"
+                  IsVisible="{Binding !IsSearching}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:FabricationTab">
+          <Button Classes="flat seg" Classes.selected="{Binding IsSelected}" Content="{Binding Label}" IsEnabled="{Binding IsEnabled}"
+                  Padding="12,5" FontSize="12.5"
+                  Command="{Binding #Root.((vm:SectionPickerViewModel)DataContext).SelectFabricationCommand}" CommandParameter="{Binding}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- Formatos, com o desenho -->
+    <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,10"
+                  IsVisible="{Binding !IsSearching}">
+      <ItemsControl ItemsSource="{Binding Shapes}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ShapeTile">
+            <Button Classes="flat shapeTile" Classes.selected="{Binding IsSelected}" Width="104" Height="104" Padding="4"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                    ToolTip.Tip="{Binding Label}"
+                    Command="{Binding #Root.((vm:SectionPickerViewModel)DataContext).SelectShapeCommand}" CommandParameter="{Binding}">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Label}" FontSize="10.5" TextWrapping="Wrap" TextAlignment="Center"
+                           MaxLines="2" HorizontalAlignment="Center" />
+                <c:ProfileOutlineView Outline="{Binding Outline}" Compact="True" />
+              </DockPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0"
+                IsVisible="{Binding !IsBrowser}">
       <Button x:Name="OkButton" Classes="accent" Content="{l:Tr dialog.ok}" MinWidth="96" IsDefault="True"
               IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <Button x:Name="CancelButton" Content="{l:Tr dialog.cancel}" MinWidth="96" IsCancel="True" />
     </StackPanel>
-    <Grid ColumnDefinitions="300,12,*">
-      <ListBox ItemsSource="{Binding AllSeries}" SelectedItem="{Binding SelectedSeries}" FontSize="12"
-               IsEnabled="{Binding Search, Converter={x:Static StringConverters.IsNullOrEmpty}}">
+
+    <Grid ColumnDefinitions="240,10,*,10,260">
+      <!-- Séries do formato -->
+      <ListBox ItemsSource="{Binding Series}" SelectedItem="{Binding SelectedSeries}" FontSize="12"
+               IsEnabled="{Binding !IsSearching}">
         <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:SeriesItem"><TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+          <DataTemplate x:DataType="vm:SeriesItem">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Classes="mute" FontSize="11" Margin="6,0,0,0" />
+              <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+            </DockPanel>
+          </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+
+      <!-- Perfis -->
       <ListBox Grid.Column="2" x:Name="ProfileList" ItemsSource="{Binding Profiles}" SelectedItem="{Binding Selected}">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ProfileItem">
@@ -30,6 +84,42 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+
+      <!-- Ficha do perfil -->
+      <Border Grid.Column="4" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1"
+              CornerRadius="6" Padding="10">
+        <ScrollViewer>
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding SelectedTitle}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding SelectedPath}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+            <c:ProfileOutlineView Outline="{Binding Outline}" Height="180" />
+            <ItemsControl ItemsSource="{Binding Properties}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="p:PropertyRow">
+                  <Grid ColumnDefinitions="44,*,46" MinHeight="22">
+                    <c:FormulaBlock Formula="{Binding Symbol}" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
     </Grid>
   </DockPanel>
+
+  <UserControl.Styles>
+    <Style Selector="Button.shapeTile">
+      <Setter Property="Background" Value="{DynamicResource R.Bg2}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Button.shapeTile.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </UserControl.Styles>
 </UserControl>

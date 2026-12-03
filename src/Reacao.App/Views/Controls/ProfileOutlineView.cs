@@ -14,7 +14,17 @@ public sealed class ProfileOutlineView : Control
     public static readonly StyledProperty<ProfileOutline?> OutlineProperty =
         AvaloniaProperty.Register<ProfileOutlineView, ProfileOutline?>(nameof(Outline));
 
-    static ProfileOutlineView() => AffectsRender<ProfileOutlineView>(OutlineProperty);
+    /// <summary>Versão pequena (botões de formato): sem eixos nem medidas.</summary>
+    public static readonly StyledProperty<bool> CompactProperty =
+        AvaloniaProperty.Register<ProfileOutlineView, bool>(nameof(Compact));
+
+    static ProfileOutlineView() => AffectsRender<ProfileOutlineView>(OutlineProperty, CompactProperty);
+
+    public bool Compact
+    {
+        get => GetValue(CompactProperty);
+        set => SetValue(CompactProperty, value);
+    }
 
     public ProfileOutline? Outline
     {
@@ -27,6 +37,7 @@ public sealed class ProfileOutlineView : Control
         var size = Bounds.Size;
         if (Outline is not { } o || size.Width < 20 || size.Height < 20)
             return;
+        var compact = Compact;
 
         IBrush Res(string key, IBrush fallback) =>
             this.TryFindResource(key, ActualThemeVariant, out var r) && r is IBrush b ? b : fallback;
@@ -38,7 +49,7 @@ public sealed class ProfileOutlineView : Control
         // Contorno: u (eixo de menor inércia, horizontal na tela) e v (vertical), em metros a partir do centroide.
         var pts = o.Loops.SelectMany(l => l.Points).ToList();
         double minU = pts.Min(p => p.U), maxU = pts.Max(p => p.U), minV = pts.Min(p => p.V), maxV = pts.Max(p => p.V);
-        var margin = 34.0;
+        var margin = compact ? 8.0 : 34.0;
         var scale = Math.Min((size.Width - 2 * margin) / Math.Max(maxU - minU, 1e-9), (size.Height - 2 * margin) / Math.Max(maxV - minV, 1e-9));
         var cx = size.Width / 2 - (minU + maxU) / 2 * scale;
         var cy = size.Height / 2 + (minV + maxV) / 2 * scale;
@@ -58,6 +69,8 @@ public sealed class ProfileOutlineView : Control
         }
 
         context.DrawGeometry(fill, edge, geometry);
+        if (compact)
+            return;
 
         // Eixos pelo centroide.
         context.DrawLine(axis, new Point(cx + minU * scale - 16, cy), new Point(cx + maxU * scale + 16, cy));

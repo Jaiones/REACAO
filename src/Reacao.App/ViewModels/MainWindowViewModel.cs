@@ -81,6 +81,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             {
                 Display.ActiveCaseKey = ActiveCaseKey;
                 Tables?.Refresh(Session.Document, ActiveCaseKey);
+                SyncCaseColor();
             }
         };
         Dock.Project.ItemActivated += (_, key) => ActivateProjectItem(key);
@@ -94,6 +95,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         OnSessionChanged();
         if (profileError is not null)
             Message = _l.Format("userProfiles.loadFailed", profileError);
+        ApplyUnits();
     }
 
     /// <summary>Arquivo dos perfis do usuário (ao lado das preferências).</summary>
@@ -380,12 +382,39 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             "select:nodes" => SelectionSet.Of(nodes: d.Nodes.Keys),
             "select:members" => SelectionSet.Of(members: d.Members.Keys),
             "select:supports" => SelectionSet.Of(nodes: d.Supports.Keys),
+            _ when key.StartsWith("select:nodes:", StringComparison.Ordinal) && Enum.TryParse<NodeGroup>(key[13..], out var g) =>
+                SelectionSet.Of(nodes: Classification.Nodes(d, g)),
+            _ when key.StartsWith("select:behavior:", StringComparison.Ordinal) =>
+                SelectionSet.Of(members: d.Members.Values.Where(m => m.Behavior.ToString() == key[16..]).Select(m => m.Id)),
+            _ when key.StartsWith("select:supportType:", StringComparison.Ordinal) =>
+                SelectionSet.Of(nodes: d.Supports.Values.Where(x => (Classification.SupportKind(x)?.ToString() ?? "Other") == key[19..]).Select(x => x.Node.Id)),
+            _ when key.StartsWith("select:grid:", StringComparison.Ordinal) && int.TryParse(key[12..], out var gi) && gi < d.GridAxes.Count =>
+                Classification.OnAxis(d, d.GridAxes[gi]),
+            _ when key.StartsWith("select:level:", StringComparison.Ordinal) && int.TryParse(key[13..], out var li) && li < d.Levels.Count =>
+                Classification.OnLevel(d, d.Levels[li]),
             _ when key.StartsWith("select:section:", StringComparison.Ordinal) =>
                 SelectionSet.Of(members: d.Members.Values.Where(m => m.Section.Name == key[15..]).Select(m => m.Id)),
             _ when key.StartsWith("select:material:", StringComparison.Ordinal) =>
                 SelectionSet.Of(members: d.Members.Values.Where(m => m.Material.Name == key[16..]).Select(m => m.Id)),
             _ => Interaction.Selection,
         };
+    }
+
+    /// <summary>Grupos das setinhas do painel Projeto: eixos, níveis, nós por ligação, barras por comportamento e apoios por tipo.</summary>
+    private ProjectTree BuildTree(Reacao.Editor.Document.ModelDocument d)
+    {
+        var c = System.Globalization.CultureInfo.CurrentCulture;
+        var grid = d.GridAxes.Select((a, i) => (a.Name, Classification.OnAxis(d, a).Nodes.Count, "select:grid:" + i)).ToList();
+        var levels = d.Levels.Select((v, i) => ($"{v.Name} ({(v.Elevation >= 0 ? "+" : "")}{v.Elevation.ToString("0.00", _l.Culture)})",
+            Classification.OnLevel(d, v).Nodes.Count, "select:level:" + i)).ToList();
+        var nodes = Enum.GetValues<NodeGroup>()
+            .Select(g => (_l["project.nodes." + g.ToString().ToLowerInvariant()], Classification.Nodes(d, g).Count, "select:nodes:" + g))
+            .Where(x => x.Item2 > 0).ToList();
+        var members = d.Members.Values.GroupBy(m => m.Behavior).OrderBy(g => g.Key)
+            .Select(g => (_l["behavior." + g.Key], g.Count(), "select:behavior:" + g.Key)).ToList();
+        var supports = d.Supports.Values.GroupBy(x => Classification.SupportKind(x)?.ToString() ?? "Other").OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => (_l["support." + g.Key.ToLowerInvariant()], g.Count(), "select:supportType:" + g.Key)).ToList();
+        return new ProjectTree(grid, levels, nodes, members, supports);
     }
 
     // Análise e resultados (roteiro v0.2, item 7)
@@ -484,6 +513,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     public IOpenSeesService OpenSees { get; set; } = OpenSeesService.Instance;
 
     public void OpenEngines() => Dock.AddDocument(Engines);
+
+    /// <summary>Gerador de eixos e níveis (criado na primeira vez que é pedido).</summary>
+    public ReferencesViewModel? References { get; private set; }
+
+    public void OpenReferences()
+    {
+        References ??= new ReferencesViewModel(_l, edit => Session.History.Execute(edit));
+        References.Refresh(Session.Document);
+        Dock.AddDocument(References);
+    }
+
+    /// <summary>Gerenciador de casos de carga (criado na primeira vez que é pedido).</summary>
+    public LoadCasesViewModel? LoadCases { get; private set; }
+
+    public void OpenLoadCases()
+    {
+        LoadCases ??= new LoadCasesViewModel(_l, edit => Session.History.Execute(edit))
+        {
+            Activate = key =>
+            {
+                Dock.Project.SelectedCase = Dock.Project.Cases.FirstOrDefault(c => c.Value == key) ?? Dock.Project.SelectedCase;
+                LoadCases?.Refresh(Session.Document, key);
+            },
+        };
+        LoadCases.Refresh(Session.Document, ActiveCaseKey);
+        Dock.AddDocument(LoadCases);
+    }
 
     /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>
     public ComparisonViewModel? Comparison { get; private set; }
@@ -615,16 +671,53 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     public void OpenCriteria(CriteriaSection section)
     {
-        Criteria ??= new CriteriaViewModel(_l, edit => Session.History.Execute(edit));
+        Criteria ??= NewCriteria();
+        Criteria.UserProfiles ??= UserProfiles ?? new UserProfilesViewModel(_l, UserProfileRegistry, ProfileStore.Save) { FilePath = ProfileStore.Path };
+        Criteria.Library ??= new SectionPickerViewModel(_l.Culture, library: UserProfileRegistry.Library) { IsBrowser = true, Planned = _l["picker.section.planned"] };
+        Criteria.UserProfiles.Refresh();
         Criteria.Refresh(Session.Document);
         Criteria.Show(section);
         Dock.AddDocument(Criteria);
     }
 
+    private CriteriaViewModel NewCriteria() => new(_l, edit => Session.History.Execute(edit))
+    {
+        GetUnits = () => Units,
+        SetUnits = u => Units = u,
+        OpenEngines = OpenEngines,
+    };
+
+    /// <summary>
+    /// Unidades de exibição (preferência do usuário, item 9): convertem resultados, sondas, extremos, rótulos de carga e
+    /// a barra de status. O núcleo e o arquivo continuam em kN e m.
+    /// </summary>
+    public Reacao.Editor.Scene.DisplayUnits Units
+    {
+        get => _settings.Units;
+        set
+        {
+            if (value == _settings.Units)
+                return;
+            Update(_settings with { Units = value });
+            ApplyUnits();
+            Criteria?.Refresh(Session.Document);
+            OnPropertyChanged();
+        }
+    }
+
+    private void ApplyUnits()
+    {
+        Display.Units = Units;
+        ResultsView.Units = Units;
+        StatusBar.Units = Units.Summary;
+        foreach (var v in _views)
+            v.Invalidate();
+    }
+
     /// <summary>Confere os critérios; erros, desvios e observações da norma vão para o painel Mensagens.</summary>
     public void CheckCriteria()
     {
-        var vm = Criteria ?? new CriteriaViewModel(_l, edit => Session.History.Execute(edit));
+        var vm = Criteria ?? NewCriteria();
         vm.Refresh(Session.Document);
         var issues = vm.Check();
         Dock.Messages!.Show(issues.Select(i => new Reacao.Editor.Results.ResultMessage(
@@ -698,6 +791,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             UserProfiles = null;
         if (dockable is ComparisonViewModel)
             Comparison = null;
+        if (dockable is LoadCasesViewModel)
+            LoadCases = null;
+        if (dockable is ReferencesViewModel)
+            References = null;
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);
@@ -764,6 +861,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     /// <summary>Caso de carga ativo (chave no documento), ou nulo sem casos.</summary>
     public int? ActiveCaseKey => Dock.Project.SelectedCase?.Value;
 
+    /// <summary>Cor do caso ativo (setas e janela de carga) e o texto do caso nas opções da ferramenta.</summary>
+    private void SyncCaseColor()
+    {
+        var d = Session.Document;
+        var i = ActiveCaseKey is { } k ? d.LoadCases.FindIndex(c => c.Key == k) : -1;
+        Display.ActiveCaseColor = i >= 0 ? CasePalette.Of(i) : null;
+        Dock.Properties.SetActiveCase(i >= 0 ? d.LoadCases[i].Name : null, i >= 0 ? CasePalette.Of(i) : null);
+    }
+
     /// <summary>Enter na caixa de coordenadas: entrega o ponto à ferramenta; sem ferramenta, só confere o ponto.</summary>
     public void SubmitCoordinates()
     {
@@ -820,6 +926,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Display.ShowProfiles = On("status.profiles");
         Display.ShowSupports = On("status.supports");
         Display.ShowNodeNumbers = On("status.nodeNumbers");
+        Display.ShowJoints = On("status.joints");
         Display.ShowLoads = On("status.loads");
     }
 
@@ -848,19 +955,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     {
         var d = Session.Document;
         Dock.Project.SetSummary(new ModelSummary(d.Nodes.Count, d.Members.Count, d.Supports.Count, d.Shells.Count, d.Solids.Count,
-            d.SectionsInUse.Count, d.MaterialsInUse.Count, d.LoadCases.Count, d.Combinations.Count, 0, 0));
+            d.SectionsInUse.Count, d.MaterialsInUse.Count, d.LoadCases.Count, d.Combinations.Count, d.GridAxes.Count, d.Levels.Count));
         Dock.Project.SetCases(d.LoadCases.Select(c => (c.Key, c.Name)));
         Dock.Project.SetDetails(
             d.Members.Values.GroupBy(m => m.Section.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList(),
             d.Members.Values.GroupBy(m => m.Material.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList(),
             d.LoadCases.Select(c => (c.Key, c.Name, c.Loads.Count)).ToList());
+        Dock.Project.SetTree(BuildTree(d));
         Display.ActiveCaseKey = ActiveCaseKey;
+        SyncCaseColor();
         var refit = _refitViews;
         _refitViews = false;
         foreach (var v in _views)
             v.SetDocument(d, refit);
         Tables?.Refresh(d, ActiveCaseKey);
         Criteria?.Refresh(d);
+        LoadCases?.Refresh(d);
+        References?.Refresh(d);
         _engines?.Sync(d.Analysis.Engine);
         if (ResultsView is not null)
         {

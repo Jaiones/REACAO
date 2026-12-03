@@ -38,6 +38,8 @@ public class CommandRegistryTests
         public void OpenTables(Reacao.App.ViewModels.Panes.TableTab tab) => Calls.Add("tables." + tab);
         public void OpenUserProfiles() => Calls.Add("userProfiles");
         public void OpenEngines() => Calls.Add("engines");
+        public void OpenLoadCases() => Calls.Add("loadCases");
+        public void OpenReferences() => Calls.Add("references");
         public void OpenComparison() => Calls.Add("comparison");
         public bool HasComparison => false;
         public string EngineLabel => "";
