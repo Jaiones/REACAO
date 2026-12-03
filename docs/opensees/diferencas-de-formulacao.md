@@ -4,12 +4,11 @@ Catálogo usado pela comparação (`FormulationCatalog`, ADR 0017, item 4): quan
 destas diferenças, a comparação a traz como explicação, com o desvio esperado e onde ler. É a parte didática da
 comparação. Os números vêm de [../estudo-opensees.md](../estudo-opensees.md) e de [../benchmarks.md](../benchmarks.md).
 
-Sobre as referências: as que já constam de [../referencias.md](../referencias.md) têm a seção conferida no acervo. Os
-sete artigos (periódico, volume, número e páginas) e o capítulo 1 de Timoshenko e Gere foram conferidos em 02/12/2026
-nas bases das editoras e nos sumários publicados (issue #49). Continuam marcadas "citada de memória; conferir" (campo
-`Verified = false`) só as que dependem do exemplar: Cook, Malkus e Plesha, 3ª ed., cap. 9 (capítulo e página), e a página
-do cap. 9 de McGuire, Gallagher e Ziemian (o título do capítulo já foi conferido). Passam ao cadastro único de
-bibliografia quando ele existir (ADR 0019, item 5).
+Sobre as referências: todas foram conferidas. As que já constavam de [../referencias.md](../referencias.md) têm a seção
+conferida no acervo. Os sete artigos (periódico, volume, número e páginas) e o capítulo 1 de Timoshenko e Gere foram
+conferidos em 02/12/2026 nas bases das editoras e nos sumários publicados. Em 03/12/2026, os capítulos 9 de Cook, Malkus
+e Plesha (3ª ed.) e de McGuire, Gallagher e Ziemian (2ª ed.) foram conferidos nos sumários dos exemplares do acervo
+(issue #49). Passam ao cadastro único de bibliografia quando ele existir (ADR 0019, item 5, previsto para a v0.4).
 
 ## Deformação por cortante: Timoshenko × Euler-Bernoulli
 
@@ -49,7 +48,7 @@ Referências:
 
 - COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, seções 14.1 e 14.2 (rigidez de tensões, eq. 14.2-9).
 - TIMOSHENKO, S. P.; GERE, J. M. Theory of Elastic Stability, 2ª ed. McGraw-Hill, 1961, cap. 1, Beam-columns (vigas-coluna), a partir da p. 1.
-- McGUIRE, W.; GALLAGHER, R. H.; ZIEMIAN, R. D. Matrix Structural Analysis, 2ª ed. Wiley, 2000, cap. 9, Geometric Nonlinear and Elastic Critical Load Analysis (citada de memória; conferir).
+- McGUIRE, W.; GALLAGHER, R. H.; ZIEMIAN, R. D. Matrix Structural Analysis, 2ª ed. Wiley, 2000, cap. 9, Geometric Nonlinear and Elastic Critical Load Analysis, p. 242–268.
 - CRISFIELD, M. A. A consistent co-rotational formulation for non-linear, three-dimensional, beam-elements. Computer Methods in Applied Mechanics and Engineering, v. 81, n. 2, 1990, p. 131–150.
 
 ## Flambagem linear: o OpenSees não tem a análise de autovalores
@@ -170,4 +169,4 @@ A eliminação e a transformação impõem a restrição exatamente. A penalidad
 
 Referências:
 
-- COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, cap. 9 (restrições: transformação, multiplicadores de Lagrange e penalidade) (citada de memória; conferir).
+- COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, cap. 9, Constraints (9.1 transformações, 9.2 multiplicadores de Lagrange, 9.3 penalidade), p. 272–292.

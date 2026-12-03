@@ -38,8 +38,8 @@ O manual de referência do SAP2000 e a memória do CYPE 3D não trazem exemplos 
 
 ### Situação dos PDFs do acervo
 
-- Com texto pesquisável: Logan, Martha, Castillo, manual de verificação do Robot.
-- Digitalizados, sem texto: Cook, Hibbeler e o manual do SAP2000 (*Análise das Estruturas*). Os exemplos do Hibbeler e os capítulos 13 e 14 do Cook foram lidos das imagens das páginas.
+- Com texto pesquisável: Logan, Martha, Castillo, McGuire, Gallagher e Ziemian, manual de verificação do Robot.
+- Digitalizados, sem texto: Cook, Hibbeler e o manual do SAP2000 (*Análise das Estruturas*). Os exemplos do Hibbeler e os capítulos 13 e 14 do Cook foram lidos das imagens das páginas; o sumário do Cook (cap. 9) também.
 
 ### Fontes citadas que ainda não estão no acervo
 
