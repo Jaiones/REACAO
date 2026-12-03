@@ -60,7 +60,7 @@ var memorial = MemorialBuilder.Build(model);
 | `permanentes` | `separadas`, `agrupadas` | avançado |
 | `variaveis` | `separadas`, `conjuntas` (exige `permanentes = agrupadas`) | avançado |
 | `familias` | `todas`, ou lista de `elu-normal`, `elu-especial`, `elu-excepcional`, `els-quase-permanente`, `els-frequente`, `els-rara` | avançado |
-| `permanentes-favoraveis` | `sim`, `nao` | avançado |
+| `permanentes-favoraveis` | `sim` (em bloco), `por-acao` (cada permanente favorável ou não, para equilíbrio e sucção de vento), `nao` | avançado |
 | `subconjuntos` | `sim`, `nao` | avançado |
 | `psi0-efetivo-especial` | `psi0`, `psi2` | avançado |
 | `psi0-efetivo-excepcional` | `psi2`, `psi0` | avançado |
@@ -82,7 +82,7 @@ SC;variavel;nodal;3;FZ;-8;;;;
 Vento 90;vento;distribuida;1;X;1,2;2,4;0;4;
 ```
 
-Tipos: `nodal` (direção FX, FY, FZ, MX, MY, MZ), `uniforme`, `distribuida`, `pontual`, `momento` (direção X, Y, Z globais ou LX, LY, LZ locais). Unidades e sinais do modelo (`docs/convencoes.md`).
+Tipos: `nodal` (direção FX, FY, FZ, MX, MY, MZ); `uniforme`, `distribuida`, `pontual`, `momento`, `momento-distribuido` (direção X, Y, Z globais ou LX, LY, LZ locais); `temperatura` (U, GY, GZ); `alongamento`; `recalque` (UX a RZ, só em nó apoiado); `pressao-casca` (LZ, X, Y, Z); `temperatura-casca` (U, G). Unidades e sinais do modelo (`docs/convencoes.md`).
 
 ## Como cadastrar ou conferir valores de norma
 

@@ -221,6 +221,52 @@ public class LoadsAndFileTests
         Assert.Contains(live.NodalLoads, l => l.Fx == 1.5);
     }
 
+    /// <summary>
+    /// Importação de temperatura, alongamento, recalque e cargas em casca. Conferência por soluções fechadas numa
+    /// barra biengastada de 4 m, com E = 200·10⁶ kN/m², A = 0,01 m² e α = 1,2·10⁻⁵ /°C:
+    /// ΔT = 30 °C dá N = E·A·α·ΔT = 720 kN; alongamento imposto de 1 mm dá N = E·A·δ/L = 500 kN.
+    /// </summary>
+    [Fact]
+    public void CsvImportOfImposedDeformationsAndShellLoads()
+    {
+        var model = StructuralModel.Plane();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 4, 0, 0);
+        model.AddMember(new Member(1, a, b, Section.Plane("barra", 0.01, 1e-4), new Material("aço", 200e6, ThermalExpansion: 1.2e-5)));
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(b));
+        var csv = string.Join("\n",
+            "caso;natureza;tipo;alvo;direcao;valor;valor2",
+            "Temperatura;temperatura;temperatura;1;U;30;",
+            "Montagem;permanente;alongamento;1;;0,001;",
+            "Recalque;permanente;recalque;2;UZ;-0,01;",
+            "Momento;variavel;momento-distribuido;1;Y;2;4");
+        var result = LoadTableCsv.Import(model, csv);
+        Assert.True(result.Succeeded, string.Join(" | ", result.Errors.Select(e => $"{e.Line}: {e.Message}")));
+        Assert.Equal(4, result.LoadsAdded);
+        var (temperature, assembly, settlement, moment) = (result.CreatedCases[0], result.CreatedCases[1], result.CreatedCases[2], result.CreatedCases[3]);
+        Assert.Equal(LoadNature.Temperature, temperature.Nature);
+        Assert.Equal(720.0, Math.Abs(LinearStaticAnalysis.Run(model, temperature).Reaction(1).Fx), 6);
+        Assert.Equal(500.0, Math.Abs(LinearStaticAnalysis.Run(model, assembly).Reaction(1).Fx), 6);
+        Assert.Equal(-0.01, Assert.Single(settlement.SupportDisplacements).Uz);
+        var m = Assert.Single(moment.DistributedMoments);
+        Assert.Equal((2.0, 4.0), (m.StartValue, m.EndValue));
+
+        var errors = LoadTableCsv.Import(model, "caso;tipo;alvo;direcao;valor\nX;recalque;3;UZ;-0,01\nX;temperatura;1;W;5\nX;pressao-casca;9;LZ;-1").Errors;
+        Assert.Equal(new[] { 2, 3, 4 }, errors.Select(e => e.Line));
+
+        var space = new StructuralModel();
+        var n = new[] { space.AddNode(1, 0, 0, 0), space.AddNode(2, 1, 0, 0), space.AddNode(3, 1, 1, 0), space.AddNode(4, 0, 1, 0) };
+        var shell = space.AddShell(new ShellElement(7, n[0], n[1], n[2], n[3], 0.1, new Material("C30", 27e6)));
+        var shells = LoadTableCsv.Import(space, "caso;tipo;alvo;direção;valor\nPiso;pressão-casca;7;Z;-2,5\nPiso;pressao-casca;7;LZ;-1\nT;temperatura-casca;7;G;10");
+        Assert.True(shells.Succeeded, string.Join(" | ", shells.Errors.Select(e => $"{e.Line}: {e.Message}")));
+        var pressures = shells.CreatedCases[0].ShellPressures;
+        Assert.Equal(new[] { (-2.5, ShellLoadDirection.GlobalZ), (-1.0, ShellLoadDirection.LocalZ) }, pressures.Select(p => (p.Value, p.Direction)));
+        Assert.All(pressures, p => Assert.Same(shell, p.Shell));
+        var gradient = Assert.Single(shells.CreatedCases[1].ShellTemperatures);
+        Assert.Equal((0.0, 10.0), (gradient.Uniform, gradient.Gradient));
+    }
+
     /// <summary>Tabela com erro não altera o modelo e aponta a linha de cada erro.</summary>
     [Fact]
     public void CsvImportIsAllOrNothing()

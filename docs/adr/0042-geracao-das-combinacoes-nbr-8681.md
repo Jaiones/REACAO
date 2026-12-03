@@ -27,4 +27,5 @@
 
 12. **Incêndio** (Tabela 6, nota c): o caso excepcional recebe a classe `incendio` em `LoadCase.GammaClass` (`IActionRules.ExceptionalClasses`). Com a opção `reducao-psi2-incendio = sim` e ψ2 nas excepcionais, as variáveis que acompanham o fogo entram com 0,7·ψ2. O fator vai como coeficiente próprio da parcela, com a origem. O padrão é `nao`, porque a norma permite a redução mas não a impõe.
 13. **Silos e reservatórios** (Tabela 6, nota d): classe de ψ `silo-reservatorio`, com ψ0 = ψ1 = ψ2 = 1,0.
+14. **Permanentes favoráveis por ação** (opção `permanentes-favoraveis = por-acao`): cada ação permanente (caso ou grupo de casos que atuam juntos) entra favorável ou desfavorável de forma independente, em todos os subconjuntos. Isso cobre a perda de equilíbrio de 5.1.7, com γgs nas estabilizantes e γgn nas demais, e a sucção de vento em coberturas leves. Até 10 ações permanentes independentes; acima disso, a geração pede grupos. O padrão continua `sim` (em bloco), para não multiplicar as combinações de quem não precisa.
 

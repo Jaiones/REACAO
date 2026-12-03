@@ -172,7 +172,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0045.
 | NBR 6120: dados só para consulta | Prática | Nenhuma carga da norma entra no modelo sozinha: a interface mostra o valor e o usuário cria a carga. Cargas de veículos, empilhadeiras e helicópteros não viram trem-tipo móvel; a posição mais desfavorável é do usuário. |
 | Redução de cargas variáveis | Prática | Os multiplicadores αn saem por pavimento (6.12, Figuras 12 a 14), mas ainda não são aplicados aos esforços dos pilares e fundações; isso fica para o dimensionamento, que separa os esforços por elemento. |
 | NBR 8681:2003 | Prática | Só a edição de 2025 está cadastrada; a de 2003 não tem texto disponível para conferência. |
-| Permanentes favoráveis em bloco | Prática | As combinações usam todas as permanentes desfavoráveis ou todas favoráveis; não há uma variante por ação permanente. |
+| Permanentes favoráveis | Prática | O padrão é em bloco (todas favoráveis ou todas desfavoráveis); a opção `por-acao` gera cada permanente favorável ou não, até 10 ações permanentes independentes. |
 | Imperfeição em todas as combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento (v0.4 e frente de concreto); o valor da inclinação é dado de entrada. |
-| CSV só de cargas nodais e em barras | Prática | Cargas em casca e sólido, temperatura e recalque não entram pela tabela. |
-| Fadiga e equilíbrio (NBR 8681) | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. A perda de equilíbrio como corpo rígido (5.1.7) não separa permanentes estabilizantes de não estabilizantes. |
+| CSV de cargas | Prática | Cargas em sólidos e cargas em pontos ou lados de casca não entram pela tabela. |
+| Fadiga e equilíbrio (NBR 8681) | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. No equilíbrio (5.1.7), a variável estabilizante obrigatória com γqs = 1,0 fica com o usuário. |

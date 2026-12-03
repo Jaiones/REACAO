@@ -54,10 +54,11 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no bra
 - [x] NBR 6120:2019: componentes construtivos como dados consultáveis (Tabelas 2 a 9, 192 linhas: alvenarias, divisórias, revestimentos, telhas, telhados, enchimentos, forros e tubos; conferidas contra o texto)
 - [x] NBR 6120:2019, seção 6: divisórias sem posição definida, guarda-corpos, coberturas, garagens, impacto em pilares, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução de cargas variáveis (Tabelas 11 a 19, com as regras de aplicação)
 - [x] NBR 6120:2019, anexos normativos: materiais de armazenagem (Tabela A.1), pontes rolantes (Anexo C) e empoçamento progressivo (Anexo D)
+- [x] Permanentes favoráveis por ação (equilíbrio de 5.1.7 e sucção de vento) e CSV com temperatura, alongamento, recalque e cargas em cascas
 - [ ] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (depende do dimensionamento: os multiplicadores já saem por pavimento)
 - [x] Imperfeições globais como casos de carga, com a inclinação como dado de entrada (ADR 0044)
 - [x] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma (ADR 0045)
-- [x] Importar cargas de tabela (CSV): cargas nodais e em barras (ADR 0043)
+- [x] Importar cargas de tabela (CSV): nodais, em barras (com temperatura e alongamento), recalques e cargas em cascas (ADR 0043)
 - [x] Formato `.reacao` versão 2 (natureza, grupos, combinações geradas e critérios), com migração da versão 1 (ADR 0040)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
