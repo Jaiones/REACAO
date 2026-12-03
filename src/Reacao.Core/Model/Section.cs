@@ -1,5 +1,20 @@
 namespace Reacao.Core.Model;
 
+/// <summary>Eixo principal da seção, como o catálogo o nomeia (x = maior inércia de um perfil I).</summary>
+public enum SectionAxis
+{
+    /// <summary>Eixo x da seção.</summary>
+    X,
+
+    /// <summary>Eixo y da seção.</summary>
+    Y,
+}
+
+/// <summary>Perfil de catálogo de onde a seção saiu.</summary>
+/// <param name="Catalog">Nome do catálogo (por exemplo "Gerdau").</param>
+/// <param name="Designation">Designação do perfil no catálogo (por exemplo "W 310 x 38,7").</param>
+public sealed record CatalogReference(string Catalog, string Designation);
+
 /// <summary>
 /// Propriedades geométricas da seção, referidas aos eixos locais principais da barra.
 /// </summary>
@@ -27,6 +42,17 @@ public sealed record Section(
     double ShearAreaZ = 0.0,
     double WarpingConstant = 0.0)
 {
+    /// <summary>
+    /// Eixo da seção (como o catálogo o nomeia) que ficou em torno do eixo local y da barra:
+    /// <see cref="SectionAxis.X"/> = perfil em pé, <see cref="SectionAxis.Y"/> = perfil deitado. Nulo quando não se
+    /// sabe (seção digitada ou de arquivo antigo). Só informa o desenho, o memorial e a verificação: o cálculo usa
+    /// as inércias já atribuídas aos eixos locais.
+    /// </summary>
+    public SectionAxis? AxisOnLocalY { get; init; }
+
+    /// <summary>Perfil do catálogo de onde a seção saiu; nulo para seção digitada ou paramétrica.</summary>
+    public CatalogReference? Profile { get; init; }
+
     /// <summary>
     /// Seção para modelo plano (plano XZ): basta a área e a inércia da flexão no plano (Iy).
     /// <paramref name="shearArea"/> é a área de cisalhamento para o cortante no plano (z local).

@@ -56,6 +56,37 @@ public class CoreAdapterTests
         Near(7.85, steel.MassDensity);
     }
 
+    /// <summary>
+    /// ADR 0046 (issue #25, parte 2): a seção do núcleo guarda o eixo do perfil que ficou no y local e a referência
+    /// ao catálogo, e isso sobrevive à gravação no arquivo .reacao.
+    /// </summary>
+    [Fact]
+    public void Secao_guarda_orientacao_e_referencia_do_catalogo()
+    {
+        var profile = ProfileCatalogs.Gerdau.Find("W 310 x 38,7");
+        var standing = profile.ToCoreSection();
+        var lying = profile.ToCoreSection(BendingAxis.Y);
+        Assert.Equal(SectionAxis.X, standing.AxisOnLocalY);
+        Assert.Equal(SectionAxis.Y, lying.AxisOnLocalY);
+        Assert.Equal(new CatalogReference(ProfileCatalogs.Gerdau.Name, "W 310 x 38,7"), standing.Profile);
+        Assert.Equal(standing.Profile, lying.Profile);
+        Assert.NotEqual(standing, lying);
+
+        // Seção paramétrica, fora dos catálogos: orientação sim, referência não.
+        var parametric = new ISection(0.3, 0.15, 0.006, 0.01, name: "I soldado").ToCoreSection(BendingAxis.Y);
+        Assert.Equal(SectionAxis.Y, parametric.AxisOnLocalY);
+        Assert.Null(parametric.Profile);
+
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 6, 0, 0);
+        model.AddMember(new Member(1, a, b, lying, SteelGrades.A572Grade50.ToCoreMaterial()));
+        var back = Reacao.Core.IO.ModelFile.FromJson(Reacao.Core.IO.ModelFile.ToJson(model)).GetMember(1).Section;
+        Assert.Equal(lying, back);
+        Assert.Equal(SectionAxis.Y, back.AxisOnLocalY);
+        Assert.Equal("W 310 x 38,7", back.Profile!.Designation);
+    }
+
     [Fact]
     public void Viga_biapoiada_de_perfil_W_no_solver_3D()
     {

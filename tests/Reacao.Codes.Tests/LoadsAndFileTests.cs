@@ -122,7 +122,6 @@ public class LoadsAndFileTests
         var json = ModelFile.ToJson(model);
         var copy = ModelFile.FromJson(json, out var migration);
         Assert.Null(migration);
-        Assert.Equal(2, ModelFile.FormatVersion);
         Assert.Equal(json, ModelFile.ToJson(copy));
         Assert.Equal(model.LoadCases.Select(c => (c.Name, c.Nature, c.Occurrence, c.GammaClass, c.PsiClass)),
             copy.LoadCases.Select(c => (c.Name, c.Nature, c.Occurrence, c.GammaClass, c.PsiClass)));
@@ -140,6 +139,60 @@ public class LoadsAndFileTests
         Nbr8681.Edition2025.Generate(copy, copy.Criteria).ApplyTo(copy);
         Assert.Equal(before, copy.Combinations.Count);
         Assert.Single(copy.Combinations, c => !c.IsGenerated);
+    }
+
+    /// <summary>
+    /// Formato 3 (ADR 0046): eixos estruturais, níveis com nome e orientação da seção vão e voltam do arquivo; o
+    /// solver os ignora (mesma reação com e sem eles). Arquivo da versão 2 é migrado: sem eixos, sem níveis e com a
+    /// orientação desconhecida.
+    /// </summary>
+    [Fact]
+    public void FormatVersion3KeepsAxesLevelsAndOrientation()
+    {
+        var (model, beam, dead, _, _) = Portal();
+        var reaction = LinearStaticAnalysis.Run(model, dead).Reactions.Sum(r => r.Fz);
+        model.AddGridAxis(new GridAxis("A", 0, -1, 0, 1));
+        model.AddGridAxis(new GridAxis("B", 6, -1, 6, 1) { MinZ = 0, MaxZ = 4 });
+        model.AddLevel(new Level("Térreo", 0));
+        model.AddLevel(new Level("Cobertura", 4));
+        Assert.Throws<ArgumentException>(() => model.AddGridAxis(new GridAxis("a", 1, 0, 2, 0)));
+        Assert.Throws<ArgumentException>(() => model.AddGridAxis(new GridAxis("C", 1, 1, 1, 1)));
+        Assert.Throws<ArgumentException>(() => model.AddGridAxis(new GridAxis("D", 0, 0, 1, 0) { MinZ = 3, MaxZ = 1 }));
+        Assert.Throws<ArgumentException>(() => model.AddLevel(new Level("TÉRREO", 2)));
+
+        var json = ModelFile.ToJson(model);
+        Assert.Contains("\"format\": 3", json);
+        var copy = ModelFile.FromJson(json, out var migration);
+        Assert.Null(migration);
+        Assert.Equal(json, ModelFile.ToJson(copy));
+        Assert.Equal(model.GridAxes, copy.GridAxes);
+        Assert.Equal(model.Levels, copy.Levels);
+        Assert.Equal((0.0, 4.0), (copy.GridAxes[1].MinZ!.Value, copy.GridAxes[1].MaxZ!.Value));
+        Assert.Equal(reaction, LinearStaticAnalysis.Run(copy, copy.LoadCases[0]).Reactions.Sum(r => r.Fz), 12);
+        Assert.True(copy.RemoveGridAxis("b"));
+        Assert.True(copy.RemoveLevel("Cobertura"));
+        Assert.Single(copy.GridAxes);
+
+        // Seção com orientação e perfil de catálogo, gravada e lida de volta.
+        var oriented = beam.Section with { AxisOnLocalY = SectionAxis.Y, Profile = new CatalogReference("Gerdau", "W 150 x 13") };
+        var model2 = StructuralModel.Plane();
+        var a = model2.AddNode(1, 0, 0, 0);
+        var b = model2.AddNode(2, 5, 0, 0);
+        model2.AddMember(new Member(1, a, b, oriented, beam.Material));
+        Assert.Equal(oriented, ModelFile.FromJson(ModelFile.ToJson(model2)).GetMember(1).Section);
+
+        // Versão 2: sem os campos novos; lido, migrado e gravado na versão 3.
+        var root = JsonNode.Parse(json)!.AsObject();
+        root["format"] = 2;
+        root.Remove("gridAxes");
+        root.Remove("levels");
+        var old = ModelFile.FromJson(root.ToJsonString(), out var fromV2);
+        Assert.Equal((2, 3), (fromV2!.FromVersion, fromV2.ToVersion));
+        Assert.Empty(old.GridAxes);
+        Assert.Empty(old.Levels);
+        Assert.Null(old.Members.First().Section.AxisOnLocalY);
+        Assert.Contains(fromV2.Notes, n => n.Contains("orientação"));
+        Assert.Contains("\"format\": 3", ModelFile.ToJson(old));
     }
 
     /// <summary>
@@ -172,18 +225,18 @@ public class LoadsAndFileTests
 
         var old = ModelFile.FromJson(root.ToJsonString(), out var migration);
         Assert.NotNull(migration);
-        Assert.Equal((1, 2), (migration!.FromVersion, migration.ToVersion));
+        Assert.Equal((1, ModelFile.FormatVersion), (migration!.FromVersion, migration.ToVersion));
         Assert.Equal(new[] { LoadNature.Permanent, LoadNature.Unspecified, LoadNature.Unspecified }, old.LoadCases.Select(c => c.Nature));
         Assert.Equal(CombinationKind.User, Assert.Single(old.Combinations).Kind);
         Assert.Null(old.Criteria);
         Assert.Contains(migration.Notes, n => n.Contains("SC"));
-        Assert.Contains("\"format\": 2", ModelFile.ToJson(old));
+        Assert.Contains($"\"format\": {ModelFile.FormatVersion}", ModelFile.ToJson(old));
 
         // A migração não muda o cálculo: mesma reação vertical do caso PP (70,78 kN, ver NotionalLoadsFollowGravityLoads).
         Assert.Equal(70.78, LinearStaticAnalysis.Run(old, old.LoadCases[0]).Reactions.Sum(r => r.Fz), 9);
 
         var future = root.DeepClone().AsObject();
-        future["format"] = 3;
+        future["format"] = ModelFile.FormatVersion + 1;
         Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(future.ToJsonString()));
     }
 

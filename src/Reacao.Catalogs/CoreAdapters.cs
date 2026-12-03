@@ -1,4 +1,5 @@
 using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
 using Reacao.Catalogs.Sections;
 using Reacao.Core.Model;
 
@@ -30,6 +31,11 @@ public static class CoreAdapters
     /// Converte para a seção do modelo 3D: área, inércias nos dois eixos locais, constante de torção J
     /// e constante de empenamento Cw (zero quando o formato ainda não a calcula). As áreas de cisalhamento
     /// ficam em zero (viga de Euler-Bernoulli) enquanto o catálogo não as calcula.
+    /// <para>
+    /// A seção guarda o eixo que ficou no y local (<see cref="Section.AxisOnLocalY"/>) e, quando a forma é um perfil
+    /// de catálogo, a referência ao catálogo e à designação (<see cref="Section.Profile"/>), para a vista 3D, o
+    /// memorial e a verificação saberem se o perfil foi posto em pé ou deitado (ADR 0046).
+    /// </para>
     /// </summary>
     /// <param name="shape">Seção do catálogo, com cotas em metros.</param>
     /// <param name="axis">Eixo da seção que fica em torno do y local da barra. Padrão: perfil em pé.</param>
@@ -38,8 +44,18 @@ public static class CoreAdapters
         ArgumentNullException.ThrowIfNull(shape);
         var p = shape.Properties;
         var (iy, iz) = axis == BendingAxis.X ? (p.Ix, p.Iy) : (p.Iy, p.Ix);
-        return new Section(shape.Name, p.Area, iy, iz, p.J, WarpingConstant: p.Cw ?? 0.0);
+        return new Section(shape.Name, p.Area, iy, iz, p.J, WarpingConstant: p.Cw ?? 0.0)
+        {
+            AxisOnLocalY = axis == BendingAxis.X ? SectionAxis.X : SectionAxis.Y,
+            Profile = shape is CatalogProfile profile && CatalogOf(profile) is { } catalog
+                ? new CatalogReference(catalog.Name, profile.Designation)
+                : null,
+        };
     }
+
+    /// <summary>Catálogo que contém o perfil (pela própria instância), ou nulo para um perfil montado fora dos catálogos.</summary>
+    private static ProfileCatalog? CatalogOf(CatalogProfile profile) =>
+        ProfileCatalogs.All.FirstOrDefault(c => c.Profiles.Any(p => ReferenceEquals(p, profile)));
 
     /// <summary>Converte o aço para o material elástico linear do núcleo (E, γ, G, α e ρ).</summary>
     public static Material ToCoreMaterial(this SteelGrade steel)

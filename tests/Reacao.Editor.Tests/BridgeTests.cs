@@ -72,6 +72,72 @@ public class BridgeTests
         Assert.Equal("metalica", doc.Criteria.Options["construcao"]);
     }
 
+    // Formato 3 (ADR 0046, issues #28 e #25): eixos, níveis e orientação da seção precisam passar pela ponte; sem
+    // isso, desfazer e salvar apagariam esses dados (como aconteceu no PR #26).
+    [Fact]
+    public void Round_trip_keeps_grid_axes_levels_and_section_orientation()
+    {
+        var model = ModelWithDrawingReferences();
+        var expected = ModelFile.ToJson(model);
+        var doc = ModelBridge.FromModel(model);
+        Assert.Equal(2, doc.GridAxes.Count);
+        Assert.Equal(2, doc.Levels.Count);
+        Assert.Equal(expected, ModelFile.ToJson(ModelBridge.ToModel(doc)));
+
+        // Editar a barra (troca de nó) mantém a seção com a orientação.
+        var moved = ModelEdits.MoveNodes([2], 0, 0, 1).Apply(doc);
+        var section = ModelBridge.ToModel(moved).GetMember(1).Section;
+        Assert.Equal(SectionAxis.Y, section.AxisOnLocalY);
+        Assert.Equal("W 310 x 32,7", section.Profile!.Designation);
+
+        // Trocar só as propriedades da seção preserva orientação e referência.
+        var stiffer = section.WithSection(inertiaY: 1e-4);
+        Assert.Equal((SectionAxis.Y, section.Profile, 1e-4), (stiffer.AxisOnLocalY!.Value, stiffer.Profile, stiffer.InertiaY));
+    }
+
+    [Fact]
+    public void Edit_undo_and_save_keep_grid_axes_levels_and_section_orientation()
+    {
+        var json = ModelFile.ToJson(ModelWithDrawingReferences());
+        var path = Path.Combine(Path.GetTempPath(), $"reacao-formato3-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            var session = new Reacao.Editor.Session.DocumentSession();
+            session.OpenJson(json);
+            Assert.True(session.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 1)));
+            session.Save(path);
+            var edited = ModelFile.Load(path);
+            Assert.Equal(2, edited.GridAxes.Count);
+            Assert.Equal(SectionAxis.Y, edited.GetMember(1).Section.AxisOnLocalY);
+
+            Assert.True(session.History.Undo());
+            session.Save(path);
+            Assert.Equal(json, File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static StructuralModel ModelWithDrawingReferences()
+    {
+        var model = SampleModels.Frame();
+        var oriented = model.GetMember(1).Section with
+        {
+            AxisOnLocalY = SectionAxis.Y,
+            Profile = new CatalogReference("Gerdau", "W 310 x 32,7"),
+        };
+        var rebuilt = ModelBridge.FromModel(model);
+        rebuilt = rebuilt with { Members = rebuilt.Members.SetItem(1, rebuilt.Members[1].With(section: oriented)) };
+        model = ModelBridge.ToModel(rebuilt);
+        model.AddGridAxis(new GridAxis("A", 0, -1, 0, 1));
+        model.AddGridAxis(new GridAxis("1", -1, 0, 7, 0) { MinZ = 0, MaxZ = 3 });
+        model.AddLevel(new Level("Térreo", 0));
+        model.AddLevel(new Level("Cobertura", 3));
+        return model;
+    }
+
     [Fact]
     public void Plane_model_keeps_its_space()
     {

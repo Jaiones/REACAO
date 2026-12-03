@@ -61,6 +61,8 @@ public static class ModelBridge
                 .Select(g => new LoadGroupEntry(g.Name, g.Relation, g.Cases.Select(c => keys[c]).ToImmutableArray()))
                 .ToImmutableList(),
             Criteria = model.Criteria?.Clone(),
+            GridAxes = model.GridAxes.ToImmutableList(),
+            Levels = model.Levels.ToImmutableList(),
             NextLoadCaseKey = next,
         };
     }
@@ -168,6 +170,12 @@ public static class ModelBridge
         }
 
         model.Criteria = doc.Criteria?.Clone();
+
+        foreach (var a in doc.GridAxes)
+            model.AddGridAxis(a);
+
+        foreach (var l in doc.Levels)
+            model.AddLevel(l);
 
         return model;
     }
