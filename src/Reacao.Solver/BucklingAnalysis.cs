@@ -38,7 +38,33 @@ public sealed record BucklingResult(string LoadCaseName, IReadOnlyList<BucklingM
 public static class BucklingAnalysis
 {
     /// <summary>Calcula os primeiros modos de flambagem (fatores positivos, em ordem crescente).</summary>
-    public static BucklingResult Run(StructuralModel model, LoadCase loadCase, int modes = 1)
+    public static BucklingResult Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        int modes = 1)
+    {
+        using var scope = AnalysisScope.Enter("flambagem");
+        return RunCore(model, loadCase, modes);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static BucklingResult Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        int modes = 1)
+    {
+        using var scope = AnalysisScope.Enter("flambagem", cancellationToken, progress);
+        return RunCore(model, loadCase, modes);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static BucklingResult RunCore(StructuralModel model, LoadCase loadCase, int modes = 1)
     {
         if (modes < 1)
         {

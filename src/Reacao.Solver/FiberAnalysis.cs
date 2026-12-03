@@ -636,6 +636,33 @@ public static class FiberFrameAnalysis
     }
 
     public static IReadOnlyList<FiberStep> Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<Member, FiberSection> sections,
+        FiberFrameOptions? options = null)
+    {
+        using var scope = AnalysisScope.Enter("fibras");
+        return RunCore(model, loadCase, sections, options);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<FiberStep> Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<Member, FiberSection> sections,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        FiberFrameOptions? options = null)
+    {
+        using var scope = AnalysisScope.Enter("fibras", cancellationToken, progress);
+        return RunCore(model, loadCase, sections, options);
+    }
+
+    private static IReadOnlyList<FiberStep> RunCore(
         StructuralModel model, LoadCase loadCase, IReadOnlyDictionary<Member, FiberSection> sections, FiberFrameOptions? options = null)
     {
         options ??= new FiberFrameOptions();
@@ -1201,6 +1228,7 @@ public static class FiberFrameAnalysis
 
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
+                AnalysisScope.Check();
                 SparseMatrix k;
                 double[] internalForces;
                 try
@@ -1315,6 +1343,7 @@ public static class FiberFrameAnalysis
         {
             for (var step = 1; step <= options.Steps; step++)
             {
+                AnalysisScope.Step(step - 1, options.Steps);
                 Reach(origin + (destination - origin) * (step - 1) / options.Steps, origin + (destination - origin) * step / options.Steps, 0);
                 var factor = lambda;
                 var forcesNow = inner;

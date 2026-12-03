@@ -91,6 +91,48 @@ public static class LargeDisplacementAnalysis
     /// <param name="steps">Número de passos de carga iguais.</param>
     /// <param name="tolerance">Tolerância relativa do desequilíbrio de forças.</param>
     public static IReadOnlyList<LargeDisplacementStep> Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        int steps = 10,
+        double tolerance = 1e-9,
+        int maxIterations = 50,
+        IReadOnlyList<CableElement>? cables = null,
+        IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        int fiberDivisions = 4,
+        int memberDivisions = 1,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("grandes deslocamentos");
+        return RunCore(model, loadCase, steps, tolerance, maxIterations, cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<LargeDisplacementStep> Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        int steps = 10,
+        double tolerance = 1e-9,
+        int maxIterations = 50,
+        IReadOnlyList<CableElement>? cables = null,
+        IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        int fiberDivisions = 4,
+        int memberDivisions = 1,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("grandes deslocamentos", cancellationToken, progress);
+        return RunCore(model, loadCase, steps, tolerance, maxIterations, cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<LargeDisplacementStep> RunCore(
         StructuralModel model, LoadCase loadCase, int steps = 10, double tolerance = 1e-9, int maxIterations = 50,
         IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
         IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1,
@@ -136,6 +178,7 @@ public static class LargeDisplacementAnalysis
 
             previousLambda = lambda;
             results.Add(problem.Collect(inner, lambda, iterations));
+            AnalysisScope.Step(step, steps, lambda);
         }
 
         return results;
@@ -176,6 +219,7 @@ public static class LargeDisplacementAnalysis
         iterations = 0;
         for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
+            AnalysisScope.Check();
             iterations = iteration;
             problem.ExactTangent = iteration > 12;
             SparseMatrix k;
@@ -255,6 +299,62 @@ public static class LargeDisplacementAnalysis
     /// montagem em balanço sucessivo (a barra nova sai na tangente da deformada). Falso = fica na posição inicial.
     /// </param>
     public static IReadOnlyList<LargeDisplacementStep> RunStaged(
+        StructuralModel model,
+        IReadOnlyList<ConstructionStage> stages,
+        int stepsPerStage = 4,
+        double tolerance = 1e-9,
+        int maxIterations = 50,
+        IReadOnlyList<CableElement>? cables = null,
+        IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        int fiberDivisions = 4,
+        IReadOnlyDictionary<Member, TimeProperties>? creep = null,
+        double aging = 0.8,
+        double? finalTime = null,
+        int memberDivisions = 1,
+        bool newNodesFollow = true,
+        int creepIntervals = 1,
+        IReadOnlyDictionary<ShellElement, TimeProperties>? shellCreep = null,
+        IReadOnlyDictionary<SolidElement, TimeProperties>? solidCreep = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("construção em etapas com grandes deslocamentos");
+        return RunStagedCore(model, stages, stepsPerStage, tolerance, maxIterations, cables, fibers, solidMaterials, fiberDivisions, creep, aging, finalTime, memberDivisions, newNodesFollow, creepIntervals, shellCreep, solidCreep, layeredSections);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<LargeDisplacementStep> RunStaged(
+        StructuralModel model,
+        IReadOnlyList<ConstructionStage> stages,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        int stepsPerStage = 4,
+        double tolerance = 1e-9,
+        int maxIterations = 50,
+        IReadOnlyList<CableElement>? cables = null,
+        IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        int fiberDivisions = 4,
+        IReadOnlyDictionary<Member, TimeProperties>? creep = null,
+        double aging = 0.8,
+        double? finalTime = null,
+        int memberDivisions = 1,
+        bool newNodesFollow = true,
+        int creepIntervals = 1,
+        IReadOnlyDictionary<ShellElement, TimeProperties>? shellCreep = null,
+        IReadOnlyDictionary<SolidElement, TimeProperties>? solidCreep = null,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("construção em etapas com grandes deslocamentos", cancellationToken, progress);
+        return RunStagedCore(model, stages, stepsPerStage, tolerance, maxIterations, cables, fibers, solidMaterials, fiberDivisions, creep, aging, finalTime, memberDivisions, newNodesFollow, creepIntervals, shellCreep, solidCreep, layeredSections);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<LargeDisplacementStep> RunStagedCore(
         StructuralModel model, IReadOnlyList<ConstructionStage> stages, int stepsPerStage = 4, double tolerance = 1e-9,
         int maxIterations = 50, IReadOnlyList<CableElement>? cables = null, IReadOnlyDictionary<Member, FiberSection>? fibers = null,
         IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4,
@@ -308,6 +408,7 @@ public static class LargeDisplacementAnalysis
             var cuts = 0;
             while (fraction < 1 - 1e-12)
             {
+                AnalysisScope.Check();
                 var target = Math.Min(1.0, fraction + increment);
                 var saved = problem.Save();
                 ramp(target, fraction);
@@ -338,8 +439,10 @@ public static class LargeDisplacementAnalysis
         }
 
         var results = new List<LargeDisplacementStep>();
+        var stageNumber = 0;
         foreach (var stage in stages)
         {
+            AnalysisScope.Step(stageNumber++, stages.Count);
             foreach (var m in stage.Remove)
             {
                 if (!inactive.Add(m.Id))
@@ -438,6 +541,44 @@ public static class LargeDisplacementAnalysis
     /// iterações. Só cargas nos nós (sem deslocamentos impostos).
     /// </summary>
     public static IReadOnlyList<LargeDisplacementStep> RunArcLength(
+        StructuralModel model,
+        LoadCase loadCase,
+        ArcLengthOptions? options = null,
+        IReadOnlyList<CableElement>? cables = null,
+        IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        int fiberDivisions = 4,
+        int memberDivisions = 1,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("comprimento de arco");
+        return RunArcLengthCore(model, loadCase, options, cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<LargeDisplacementStep> RunArcLength(
+        StructuralModel model,
+        LoadCase loadCase,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        ArcLengthOptions? options = null,
+        IReadOnlyList<CableElement>? cables = null,
+        IReadOnlyDictionary<Member, FiberSection>? fibers = null,
+        IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null,
+        int fiberDivisions = 4,
+        int memberDivisions = 1,
+        IReadOnlyDictionary<ShellElement, LayeredSection>? layeredSections = null)
+    {
+        using var scope = AnalysisScope.Enter("comprimento de arco", cancellationToken, progress);
+        return RunArcLengthCore(model, loadCase, options, cables, fibers, solidMaterials, fiberDivisions, memberDivisions, layeredSections);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<LargeDisplacementStep> RunArcLengthCore(
         StructuralModel model, LoadCase loadCase, ArcLengthOptions? options = null, IReadOnlyList<CableElement>? cables = null,
         IReadOnlyDictionary<Member, FiberSection>? fibers = null,
         IReadOnlyDictionary<SolidElement, SolidPlasticMaterial>? solidMaterials = null, int fiberDivisions = 4, int memberDivisions = 1,
@@ -455,6 +596,7 @@ public static class LargeDisplacementAnalysis
         var cuts = 0;
         for (var step = 1; step <= options.MaxSteps; step++)
         {
+            AnalysisScope.Step(step - 1, options.MaxSteps, lambda);
             var saved = problem.Save();
             var startLambda = lambda;
 
@@ -499,6 +641,7 @@ public static class LargeDisplacementAnalysis
             double[] inner = Array.Empty<double>();
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
+                AnalysisScope.Check();
                 iterations = iteration;
                 problem.ExactTangent = iteration > 12;
                 problem.Assemble(out k, out inner);

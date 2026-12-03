@@ -80,6 +80,34 @@ public sealed record PushoverStep(
 public static class PushoverAnalysis
 {
     public static IReadOnlyList<PushoverStep> Run(
+        StructuralModel model,
+        LoadCase pattern,
+        IReadOnlyList<PlasticHinge> hinges,
+        PushoverOptions options)
+    {
+        using var scope = AnalysisScope.Enter("pushover");
+        return RunCore(model, pattern, hinges, options);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static IReadOnlyList<PushoverStep> Run(
+        StructuralModel model,
+        LoadCase pattern,
+        IReadOnlyList<PlasticHinge> hinges,
+        PushoverOptions options,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null)
+    {
+        using var scope = AnalysisScope.Enter("pushover", cancellationToken, progress);
+        return RunCore(model, pattern, hinges, options);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static IReadOnlyList<PushoverStep> RunCore(
         StructuralModel model, LoadCase pattern, IReadOnlyList<PlasticHinge> hinges, PushoverOptions options)
     {
         foreach (var hinge in hinges)
@@ -104,6 +132,7 @@ public static class PushoverAnalysis
         var finished = false;
         for (var iteration = 0; iteration < options.MaxEvents; iteration++)
         {
+            AnalysisScope.Step(iteration, 0);
             AnalysisResult increment;
             try
             {

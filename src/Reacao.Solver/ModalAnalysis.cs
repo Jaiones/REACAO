@@ -88,7 +88,33 @@ public sealed record ModalResult(IReadOnlyList<VibrationMode> Modes, double Tota
 public static class ModalAnalysis
 {
     /// <summary>Calcula os primeiros modos de vibração.</summary>
-    public static ModalResult Run(StructuralModel model, int modes, ModalOptions? options = null)
+    public static ModalResult Run(
+        StructuralModel model,
+        int modes,
+        ModalOptions? options = null)
+    {
+        using var scope = AnalysisScope.Enter("modal");
+        return RunCore(model, modes, options);
+    }
+
+    /// <summary>
+    /// A mesma análise, com cancelamento e progresso: <paramref name="cancellationToken"/> é conferido entre passos e
+    /// iterações (interrompe com <see cref="OperationCanceledException"/>) e <paramref name="progress"/> recebe o
+    /// andamento (<see cref="AnalysisProgress"/>). O resultado é o mesmo da outra sobrecarga.
+    /// </summary>
+    public static ModalResult Run(
+        StructuralModel model,
+        int modes,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress = null,
+        ModalOptions? options = null)
+    {
+        using var scope = AnalysisScope.Enter("modal", cancellationToken, progress);
+        return RunCore(model, modes, options);
+    }
+
+    /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
+    private static ModalResult RunCore(StructuralModel model, int modes, ModalOptions? options = null)
     {
         if (modes < 1)
         {
