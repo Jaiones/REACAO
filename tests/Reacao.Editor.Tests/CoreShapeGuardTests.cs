@@ -34,7 +34,7 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Model_has_known_collections() =>
-        Assert.Equal("Combinations,Criteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,Levels,LoadCases,LoadGroups,Members,Nodes,Project,RigidBodies,Shells,Solids,Space,Supports",
+        Assert.Equal("Analysis,Combinations,Criteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,Levels,LoadCases,LoadGroups,Members,Nodes,Project,RigidBodies,Shells,Solids,Space,Supports",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -46,6 +46,11 @@ public class CoreShapeGuardTests
         Assert.Equal("EndX,EndY,Length,MaxZ,MinZ,Name,StartX,StartY", Shape(typeof(GridAxis)));
         Assert.Equal("Elevation,Name", Shape(typeof(Level)));
     }
+
+    [Fact]
+    public void Format_5_analysis_settings_have_known_properties() =>
+        // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte.
+        Assert.Equal("Engine,IsDefault", Shape(typeof(AnalysisSettings)));
 
     [Fact]
     public void Format_4_project_info_has_known_properties() =>

@@ -69,6 +69,18 @@ public sealed class StructuralModel
 
     private ProjectInfo _project = ProjectInfo.Empty;
 
+    /// <summary>
+    /// Escolhas de análise do projeto: o motor oficial (Reação, OpenSees ou Comparação). O solver do Reação não as
+    /// lê; servem à interface e ao memorial, que diz com que motor os números foram obtidos (ADR 0017).
+    /// </summary>
+    public AnalysisSettings Analysis
+    {
+        get => _analysis;
+        set => _analysis = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    private AnalysisSettings _analysis = AnalysisSettings.Default;
+
     /// <summary>Eixos estruturais, na ordem de entrada. Só referência de desenho: o solver os ignora.</summary>
     public IReadOnlyList<GridAxis> GridAxes => _gridAxes;
 

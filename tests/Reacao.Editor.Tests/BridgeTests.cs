@@ -141,6 +141,38 @@ public class BridgeTests
         return model;
     }
 
+    // Formato 5 (ADR 0048, issue #55): o motor oficial é do projeto e precisa passar pela ponte; sem isso, desfazer
+    // e salvar o trocariam de volta para o Reação.
+    [Theory]
+    [InlineData(AnalysisEngine.OpenSees)]
+    [InlineData(AnalysisEngine.Comparison)]
+    public void Round_trip_and_edit_undo_save_keep_the_official_engine(AnalysisEngine engine)
+    {
+        var model = SampleModels.Everything();
+        model.Analysis = new AnalysisSettings { Engine = engine };
+        var json = ModelFile.ToJson(model);
+        var doc = ModelBridge.FromModel(model);
+        Assert.Equal(engine, doc.Analysis.Engine);
+        Assert.Equal(json, ModelFile.ToJson(ModelBridge.ToModel(doc)));
+
+        var path = Path.Combine(Path.GetTempPath(), $"reacao-formato5-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            var session = new Reacao.Editor.Session.DocumentSession();
+            session.OpenJson(json);
+            Assert.True(session.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 1)));
+            session.Save(path);
+            Assert.Equal(engine, ModelFile.Load(path).Analysis.Engine);
+            Assert.True(session.History.Undo());
+            session.Save(path);
+            Assert.Equal(json, File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Plane_model_keeps_its_space()
     {

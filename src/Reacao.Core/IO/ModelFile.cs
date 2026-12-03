@@ -25,11 +25,15 @@ namespace Reacao.Core.IO;
 /// provisório <c>projeto</c> que a interface gravava até então (ADR 0021) é lido, passa para os dados do projeto e
 /// some na próxima gravação.
 /// </para>
+/// <para>
+/// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
+/// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
+/// </para>
 /// </summary>
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 4;
+    public const int FormatVersion = 5;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -139,6 +143,7 @@ public static class ModelFile
                 Date = model.Project.Date,
                 Description = model.Project.Description,
             },
+            Analysis = model.Analysis.IsDefault ? null : new AnalysisDto { Engine = AnalysisSettings.Code(model.Analysis.Engine) },
             GridAxes = model.GridAxes.Count == 0
                 ? null
                 : model.GridAxes.Select(a => new GridAxisDto(a.Name, a.StartX, a.StartY, a.EndX, a.EndY, a.MinZ, a.MaxZ)).ToList(),
@@ -444,6 +449,18 @@ public static class ModelFile
                 fromLegacyBlock = !model.Project.IsEmpty;
             }
 
+            if (file.Analysis is { } analysis)
+            {
+                var engine = AnalysisEngine.Reacao;
+                if (analysis.Engine is { } code && !AnalysisSettings.TryParse(code, out engine))
+                {
+                    throw new InvalidDataException(
+                        $"Motor de análise \"{code}\" desconhecido (o Reação conhece reacao, opensees e comparacao).");
+                }
+
+                model.Analysis = new AnalysisSettings { Engine = engine };
+            }
+
             foreach (var a in file.GridAxes ?? new())
             {
                 model.AddGridAxis(new GridAxis(a.Name, a.StartX, a.StartY, a.EndX, a.EndY) { MinZ = a.MinZ, MaxZ = a.MaxZ });
@@ -558,12 +575,19 @@ public static class ModelFile
         public List<GroupDto> LoadGroups { get; set; } = new();
         public ProjectDto? Project { get; set; }
 
+        public AnalysisDto? Analysis { get; set; }
+
         /// <summary>Bloco provisório da interface (ADR 0021), só lido; nunca gravado.</summary>
         public LegacyProjectDto? Projeto { get; set; }
 
         public List<GridAxisDto>? GridAxes { get; set; }
         public List<Level>? Levels { get; set; }
         public CriteriaDto? Criteria { get; set; }
+    }
+
+    private sealed class AnalysisDto
+    {
+        public string? Engine { get; set; }
     }
 
     private sealed class ProjectDto
