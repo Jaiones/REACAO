@@ -20,11 +20,16 @@ namespace Reacao.Core.IO;
 /// Versão 3 (ADR 0046): eixos estruturais e níveis com nome (só referência de desenho) e, em cada seção, o eixo
 /// que ficou no y local e o perfil de catálogo de origem. Arquivos das versões 1 e 2 são migrados na memória.
 /// </para>
+/// <para>
+/// Versão 4 (ADR 0047): dados gerais do projeto (<c>project</c>). Arquivos anteriores são migrados; o bloco
+/// provisório <c>projeto</c> que a interface gravava até então (ADR 0021) é lido, passa para os dados do projeto e
+/// some na próxima gravação.
+/// </para>
 /// </summary>
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -123,6 +128,17 @@ public static class ModelFile
                 c.Terms.Select(t => new TermDto(IndexOfCase(model, t.Case, c.Name), t.Factor)).ToArray(),
                 c.Kind,
                 c.Description)).ToList(),
+            Project = model.Project.IsEmpty ? null : new ProjectDto
+            {
+                Work = model.Project.Work,
+                Client = model.Project.Client,
+                Location = model.Project.Location,
+                Engineer = model.Project.Engineer,
+                Registration = model.Project.Registration,
+                Revision = model.Project.Revision,
+                Date = model.Project.Date,
+                Description = model.Project.Description,
+            },
             GridAxes = model.GridAxes.Count == 0
                 ? null
                 : model.GridAxes.Select(a => new GridAxisDto(a.Name, a.StartX, a.StartY, a.EndX, a.EndY, a.MinZ, a.MaxZ)).ToList(),
@@ -417,6 +433,17 @@ public static class ModelFile
                 });
             }
 
+            var fromLegacyBlock = false;
+            if (file.Project is { } project)
+            {
+                model.Project = project.ToInfo();
+            }
+            else if (file.Projeto is { } legacy)
+            {
+                model.Project = legacy.ToInfo();
+                fromLegacyBlock = !model.Project.IsEmpty;
+            }
+
             foreach (var a in file.GridAxes ?? new())
             {
                 model.AddGridAxis(new GridAxis(a.Name, a.StartX, a.StartY, a.EndX, a.EndY) { MinZ = a.MinZ, MaxZ = a.MaxZ });
@@ -448,9 +475,9 @@ public static class ModelFile
                 model.Criteria = target;
             }
 
-            if (file.Format < FormatVersion)
+            if (file.Format < FormatVersion || fromLegacyBlock)
             {
-                migration = Migrate(model, file.Format);
+                migration = Migrate(model, file.Format, fromLegacyBlock);
             }
 
             return model;
@@ -467,7 +494,7 @@ public static class ModelFile
     /// demais ficam sem natureza, para o usuário classificar. Combinações da versão 1 são todas do usuário. A
     /// análise não muda: natureza e critérios só servem à geração de combinações.
     /// </summary>
-    private static FileMigration Migrate(StructuralModel model, int from)
+    private static FileMigration Migrate(StructuralModel model, int from, bool fromLegacyBlock)
     {
         var notes = new List<string>();
         if (from < 2)
@@ -503,7 +530,12 @@ public static class ModelFile
             notes.Add("Sem eixos estruturais nem níveis com nome: crie-os, se quiser, para desenhar e localizar o modelo.");
         }
 
-        return new FileMigration(from, FormatVersion, notes);
+        if (fromLegacyBlock)
+        {
+            notes.Add("Os dados gerais do projeto estavam no bloco provisório \"projeto\" e passaram para os dados do projeto do modelo; o bloco sai na próxima gravação.");
+        }
+
+        return new FileMigration(Math.Min(from, FormatVersion), FormatVersion, notes);
     }
 
     private sealed class FileDto
@@ -524,9 +556,50 @@ public static class ModelFile
         public List<CombinationDto> Combinations { get; set; } = new();
         public List<LoadCaseDto> LoadCases { get; set; } = new();
         public List<GroupDto> LoadGroups { get; set; } = new();
+        public ProjectDto? Project { get; set; }
+
+        /// <summary>Bloco provisório da interface (ADR 0021), só lido; nunca gravado.</summary>
+        public LegacyProjectDto? Projeto { get; set; }
+
         public List<GridAxisDto>? GridAxes { get; set; }
         public List<Level>? Levels { get; set; }
         public CriteriaDto? Criteria { get; set; }
+    }
+
+    private sealed class ProjectDto
+    {
+        public string? Work { get; set; }
+        public string? Client { get; set; }
+        public string? Location { get; set; }
+        public string? Engineer { get; set; }
+        public string? Registration { get; set; }
+        public string? Revision { get; set; }
+        public string? Date { get; set; }
+        public string? Description { get; set; }
+
+        public ProjectInfo ToInfo() => new()
+        {
+            Work = Work ?? "", Client = Client ?? "", Location = Location ?? "", Engineer = Engineer ?? "",
+            Registration = Registration ?? "", Revision = Revision ?? "", Date = Date ?? "", Description = Description ?? "",
+        };
+    }
+
+    private sealed class LegacyProjectDto
+    {
+        public string? Obra { get; set; }
+        public string? Cliente { get; set; }
+        public string? Local { get; set; }
+        public string? Responsavel { get; set; }
+        public string? Registro { get; set; }
+        public string? Revisao { get; set; }
+        public string? Data { get; set; }
+        public string? Descricao { get; set; }
+
+        public ProjectInfo ToInfo() => new()
+        {
+            Work = Obra ?? "", Client = Cliente ?? "", Location = Local ?? "", Engineer = Responsavel ?? "",
+            Registration = Registro ?? "", Revision = Revisao ?? "", Date = Data ?? "", Description = Descricao ?? "",
+        };
     }
 
     private sealed record GridAxisDto(string Name, double StartX, double StartY, double EndX, double EndY, double? MinZ, double? MaxZ);

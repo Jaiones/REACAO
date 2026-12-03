@@ -42,8 +42,10 @@ public class CriteriaEditsTests
         Assert.Empty(switched.Criteria.Overrides);
     }
 
+    // Formato 4 (ADR 0047): os dados gerais são do núcleo e vão no campo "project" do arquivo, não mais no bloco
+    // provisório "projeto" da ADR 0021.
     [Fact]
-    public void Project_data_round_trips_through_the_file_block_and_is_undoable()
+    public void Project_data_round_trips_through_the_core_file_and_is_undoable()
     {
         var info = new ProjectInfo { Work = "Galpão industrial", Client = "Sardo", Engineer = "Eng. Fulano", Registration = "CREA-PA 0000", Revision = "R01" };
         var h = new DocumentHistory(Frame());
@@ -51,14 +53,50 @@ public class CriteriaEditsTests
         Assert.False(h.Execute(CriteriaEdits.SetProject(info)));
 
         var json = DocumentSession.Write(h.Current);
-        Assert.Contains("\"projeto\"", json);
+        Assert.Contains("\"project\"", json);
+        Assert.DoesNotContain("\"projeto\"", json);
+        Assert.Equal(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(h.Current)), json);
         var back = DocumentSession.Read(json);
         Assert.Equal(info, back.Project);
         Assert.Equal(h.Current.Nodes.Count, back.Nodes.Count);
 
         h.Undo();
         Assert.True(h.Current.Project.IsEmpty);
-        Assert.DoesNotContain("\"projeto\"", DocumentSession.Write(h.Current)); // sem dados, o arquivo fica igual ao do núcleo
+        Assert.DoesNotContain("\"project\"", DocumentSession.Write(h.Current)); // sem dados, o campo não aparece
         Assert.Equal(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(h.Current)), DocumentSession.Write(h.Current));
+    }
+
+    // Arquivo gravado com o bloco provisório "projeto" (ADR 0021): a sessão abre, os dados chegam ao documento e,
+    // depois de editar, desfazer e salvar, o arquivo sai no formato 4 com os dados no campo do núcleo.
+    [Fact]
+    public void File_with_the_provisional_block_is_migrated_on_open_and_saved_in_format_4()
+    {
+        var info = new ProjectInfo { Work = "Galpão", Client = "Sardo", Engineer = "Eng. Fulano", Registration = "CREA-PA 0000", Date = "02/12/2026" };
+        var root = System.Text.Json.Nodes.JsonNode.Parse(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(Frame())))!.AsObject();
+        root["format"] = 3;
+        root["projeto"] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["obra"] = info.Work, ["cliente"] = info.Client, ["responsavel"] = info.Engineer, ["registro"] = info.Registration, ["data"] = info.Date,
+        };
+        var path = Path.Combine(Path.GetTempPath(), $"reacao-formato4-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            File.WriteAllText(path, root.ToJsonString());
+            var session = new DocumentSession();
+            session.Open(path);
+            Assert.Equal(info, session.Document.Project);
+
+            Assert.True(session.History.Execute(CriteriaEdits.SetProject(info with { Revision = "R02" })));
+            Assert.True(session.History.Undo());
+            session.Save();
+            var saved = File.ReadAllText(path);
+            Assert.Contains("\"format\": 4", saved);
+            Assert.DoesNotContain("\"projeto\"", saved);
+            Assert.Equal(info, Reacao.Core.IO.ModelFile.FromJson(saved).Project);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

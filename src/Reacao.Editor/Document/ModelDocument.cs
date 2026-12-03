@@ -56,36 +56,13 @@ public sealed record CombinationEntry(string Name, ImmutableArray<CombinationTer
 /// o <see cref="StructuralModel"/>.
 /// </para>
 /// </summary>
-/// <summary>
-/// Dados gerais do projeto (obra, cliente, responsável técnico...). Não entram no cálculo. Enquanto o formato do
-/// núcleo não tem lugar para eles, vão num bloco "projeto" do .reacao gravado pela sessão (ADR 0021, provisório).
-/// </summary>
-public sealed record ProjectInfo
-{
-    public string Work { get; init; } = "";
-
-    public string Client { get; init; } = "";
-
-    public string Location { get; init; } = "";
-
-    public string Engineer { get; init; } = "";
-
-    /// <summary>Registro profissional (CREA, CAU...).</summary>
-    public string Registration { get; init; } = "";
-
-    public string Revision { get; init; } = "";
-
-    public string Date { get; init; } = "";
-
-    public string Description { get; init; } = "";
-
-    public bool IsEmpty => this == new ProjectInfo();
-}
-
 public sealed record ModelDocument
 {
-    /// <summary>Dados gerais do projeto (só para o memorial e o cabeçalho).</summary>
-    public ProjectInfo Project { get; init; } = new();
+    /// <summary>
+    /// Dados gerais do projeto (só para o memorial e o cabeçalho). É o <see cref="ProjectInfo"/> do núcleo, gravado
+    /// pelo <c>ModelFile</c> desde o formato 4 (ADR 0047).
+    /// </summary>
+    public ProjectInfo Project { get; init; } = ProjectInfo.Empty;
 
     public ModelSpace Space { get; init; } = ModelSpace.Space;
 

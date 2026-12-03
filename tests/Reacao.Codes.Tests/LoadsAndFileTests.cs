@@ -161,7 +161,7 @@ public class LoadsAndFileTests
         Assert.Throws<ArgumentException>(() => model.AddLevel(new Level("TÉRREO", 2)));
 
         var json = ModelFile.ToJson(model);
-        Assert.Contains("\"format\": 3", json);
+        Assert.Contains($"\"format\": {ModelFile.FormatVersion}", json);
         var copy = ModelFile.FromJson(json, out var migration);
         Assert.Null(migration);
         Assert.Equal(json, ModelFile.ToJson(copy));
@@ -187,12 +187,67 @@ public class LoadsAndFileTests
         root.Remove("gridAxes");
         root.Remove("levels");
         var old = ModelFile.FromJson(root.ToJsonString(), out var fromV2);
-        Assert.Equal((2, 3), (fromV2!.FromVersion, fromV2.ToVersion));
+        Assert.Equal((2, ModelFile.FormatVersion), (fromV2!.FromVersion, fromV2.ToVersion));
         Assert.Empty(old.GridAxes);
         Assert.Empty(old.Levels);
         Assert.Null(old.Members.First().Section.AxisOnLocalY);
         Assert.Contains(fromV2.Notes, n => n.Contains("orientação"));
-        Assert.Contains("\"format\": 3", ModelFile.ToJson(old));
+        Assert.Contains($"\"format\": {ModelFile.FormatVersion}", ModelFile.ToJson(old));
+    }
+
+    /// <summary>
+    /// Formato 4 (ADR 0047): dados gerais do projeto no modelo e no arquivo, sem efeito no cálculo. Arquivo da
+    /// versão 3 sem dados é migrado em branco; arquivo com o bloco provisório "projeto" da interface (ADR 0021) tem
+    /// os dados levados para o modelo, e o bloco não volta na gravação.
+    /// </summary>
+    [Fact]
+    public void FormatVersion4KeepsProjectInfoAndMigratesTheProvisionalBlock()
+    {
+        var (model, _, dead, _, _) = Portal();
+        var reaction = LinearStaticAnalysis.Run(model, dead).Reactions.Sum(r => r.Fz);
+        Assert.True(model.Project.IsEmpty);
+        Assert.DoesNotContain("\"project\"", ModelFile.ToJson(model));
+        var info = new ProjectInfo
+        {
+            Work = "Galpão 20 x 18", Client = "Sardo Engenharia", Location = "Belém-PA", Engineer = "Eng. Responsável",
+            Registration = "CREA-PA 000000", Revision = "R01", Date = "02/12/2026", Description = "Galpão em pórticos de aço",
+        };
+        model.Project = info;
+        Assert.Throws<ArgumentNullException>(() => model.Project = null!);
+
+        var json = ModelFile.ToJson(model);
+        Assert.Contains("\"format\": 4", json);
+        Assert.Contains("\"project\"", json);
+        var copy = ModelFile.FromJson(json, out var none);
+        Assert.Null(none);
+        Assert.Equal(info, copy.Project);
+        Assert.Equal(json, ModelFile.ToJson(copy));
+        Assert.Equal(reaction, LinearStaticAnalysis.Run(copy, copy.LoadCases[0]).Reactions.Sum(r => r.Fz), 12);
+
+        // Versão 3 sem dados gerais: migrada em branco.
+        var root = JsonNode.Parse(json)!.AsObject();
+        root["format"] = 3;
+        root.Remove("project");
+        var v3 = ModelFile.FromJson(root.ToJsonString(), out var fromV3);
+        Assert.Equal((3, 4), (fromV3!.FromVersion, fromV3.ToVersion));
+        Assert.True(v3.Project.IsEmpty);
+
+        // Versão 3 com o bloco provisório "projeto", como a interface gravava (ADR 0021).
+        root["projeto"] = new JsonObject
+        {
+            ["obra"] = info.Work, ["cliente"] = info.Client, ["local"] = info.Location, ["responsavel"] = info.Engineer,
+            ["registro"] = info.Registration, ["revisao"] = info.Revision, ["data"] = info.Date, ["descricao"] = info.Description,
+        };
+        var legacy = ModelFile.FromJson(root.ToJsonString(), out var fromBlock);
+        Assert.Equal(info, legacy.Project);
+        Assert.Contains(fromBlock!.Notes, n => n.Contains("bloco provisório"));
+        var rewritten = ModelFile.ToJson(legacy);
+        Assert.DoesNotContain("\"projeto\"", rewritten);
+        Assert.Equal(json, rewritten);
+
+        // Bloco incompleto: os campos que faltam ficam em branco.
+        root["projeto"] = new JsonObject { ["obra"] = "Só a obra" };
+        Assert.Equal(new ProjectInfo { Work = "Só a obra" }, ModelFile.FromJson(root.ToJsonString()).Project);
     }
 
     /// <summary>

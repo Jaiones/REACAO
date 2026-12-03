@@ -60,6 +60,15 @@ public sealed class StructuralModel
     /// <summary>Critérios de projeto (norma de ações, nível do perfil, opções e desvios); nulo = sem norma escolhida.</summary>
     public ProjectCriteria? Criteria { get; set; }
 
+    /// <summary>Dados gerais do projeto (obra, cliente, responsável…). Só para o memorial e o cabeçalho: o solver os ignora.</summary>
+    public ProjectInfo Project
+    {
+        get => _project;
+        set => _project = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    private ProjectInfo _project = ProjectInfo.Empty;
+
     /// <summary>Eixos estruturais, na ordem de entrada. Só referência de desenho: o solver os ignora.</summary>
     public IReadOnlyList<GridAxis> GridAxes => _gridAxes;
 

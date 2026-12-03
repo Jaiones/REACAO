@@ -63,6 +63,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no bra
 - [x] Importar cargas de tabela (CSV): nodais, em barras (com temperatura e alongamento), recalques e cargas em cascas (ADR 0043)
 - [x] Formato `.reacao` versão 2 (natureza, grupos, combinações geradas e critérios), com migração da versão 1 (ADR 0040)
 - [x] Formato `.reacao` versão 3: eixos estruturais, níveis com nome e orientação do perfil na seção, com migração da versão 2 e ponte do editor (ADR 0046, issues #28 e #25)
+- [x] Formato `.reacao` versão 4: dados gerais do projeto (`ProjectInfo`) no núcleo, com migração da versão 3 e do bloco provisório "projeto" da interface (ADR 0047, issue #42)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`)
