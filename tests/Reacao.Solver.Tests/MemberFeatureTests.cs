@@ -235,6 +235,40 @@ public class MemberFeatureTests
 
     // ---------- Liberações de força e ligações semirrígidas ----------
 
+    /// <summary>
+    /// Balanço de duas barras com ligação semirrígida no nó do meio (a segunda barra presa à primeira por uma mola à
+    /// flexão): flecha na ponta = P·L³/(3EI) + P·L₂²/k, porque a mola abre um giro M/k = P·L₂/k no nó, que a segunda
+    /// barra leva à ponta (Martha, Análise de Estruturas, 2ª ed., cap. 4, ligação elástica). Com k de 10 a 10¹⁸ vezes
+    /// E·I/L, a flecha acompanha a fórmula. Acima de 10⁸ vezes a rigidez da barra a ligação vale como rígida, porque
+    /// condensar uma mola tão rígida num nó livre somava e subtraía números muito maiores que a rigidez da barra e
+    /// perdia algarismos (pedido #47: pórticos SMF com k = 2·10¹⁸, erro de 4·10⁻⁶ no 1º período).
+    /// </summary>
+    [Theory]
+    [InlineData(10.0)]
+    [InlineData(1e4)]
+    [InlineData(1e7)]
+    [InlineData(1e10)]
+    [InlineData(1e12)]
+    [InlineData(1e14)]
+    [InlineData(1e18)]
+    public void Ligacao_semirrigida_no_meio_do_balanco(double ratio)
+    {
+        const double l1 = 2, l2 = 1.5, p = 10;
+        var spring = ratio * E * I / l2;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, l1, 0);
+        var c = model.AddPlaneNode(3, l1 + l2, 0);
+        model.AddMember(new Member(1, a, b, PlaneSection, Steel));
+        model.AddMember(new Member(2, b, c, PlaneSection, Steel) { ConnectionAtStart = new EndConnection(My: spring) });
+        model.AddSupport(Support.Fixed(a));
+        var r = LinearStaticAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(c, Fz: -p)));
+
+        var l = l1 + l2;
+        var expected = p * l * l * l / (3 * E * I) + p * l2 * l2 / spring;
+        Near(-expected, r.Displacement(3).Uz, relative: 1e-10);
+    }
+
     /// <summary>Estática: com a normal liberada numa ponta, toda a carga axial vai para a outra.</summary>
     [Fact]
     public void Liberacao_de_normal_numa_ponta()
