@@ -37,6 +37,12 @@
     <DataTemplate DataType="panes:MessagesPaneViewModel">
       <views:MessagesPaneView />
     </DataTemplate>
+    <DataTemplate DataType="panes:EnginesViewModel">
+      <views:EnginesView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:ComparisonViewModel">
+      <views:ComparisonView />
+    </DataTemplate>
     <DataTemplate DataType="panes:UserProfilesViewModel">
       <views:UserProfilesView />
     </DataTemplate>

@@ -31,6 +31,21 @@ public class HeadlessWindowTests
         return (window, vm, dir);
     }
 
+    /// <summary>Espera uma tarefa que continua no fio da tela, rodando a fila do Avalonia enquanto isso.</summary>
+    private static void Pump(Task task)
+    {
+        var limit = DateTime.UtcNow.AddSeconds(30);
+        while (!task.IsCompleted && DateTime.UtcNow < limit)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+
+        Assert.True(task.IsCompleted, "A tarefa não terminou em 30 s.");
+        task.GetAwaiter().GetResult();
+        Dispatch();
+    }
+
     private static void Dispatch()
     {
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -353,6 +368,28 @@ public class HeadlessWindowTests
         Assert.Contains("Editando Ue 150 x 60 x 20 x 2,25 especial", Texts(w));
         Assert.NotNull(w.GetVisualDescendants().OfType<Views.Controls.ProfileOutlineView>().Single().Outline);
         Capture(w, "perfis-usuario");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Engines_and_comparison_documents_render()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        var fake = new FakeOpenSees { Factor = 1.002 };
+        vm.OpenSees = fake;
+        vm.Registry.Run("file.openExample");
+        vm.Ribbon.Select(Commands.RibbonTab.Analysis);
+        vm.Registry.Run("analysis.engine");
+        Pump(vm.Engines.LocateAsync());
+        Pump(vm.Engines.CheckUpdateAsync());
+        Assert.Contains("Motor do Calcular", Texts(w));
+        Assert.Contains("Pronto: OpenSees 3.8.0.", Texts(w));
+        Capture(w, "motores");
+
+        vm.Engines.Selected = vm.Engines.Choices.Single(c => c.Mode == Reacao.Editor.Results.AnalysisEngine.Comparison);
+        Pump(vm.RunAnalysisAsync());
+        Assert.Contains("Maiores desvios", Texts(w));
+        Capture(w, "comparacao");
         w.Close();
     }
 }

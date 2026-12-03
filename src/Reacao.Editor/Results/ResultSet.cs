@@ -2,6 +2,7 @@ using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 using Reacao.Core.Validation;
 using Reacao.Editor.Document;
+using Reacao.OpenSees;
 using Reacao.Solver;
 
 namespace Reacao.Editor.Results;
@@ -39,13 +40,18 @@ public readonly record struct AnalysisProgress(int Done, int Total, string Curre
 /// </summary>
 public sealed class ResultSet
 {
-    public ResultSet(long version, StructuralModel? model, IReadOnlyList<ResultState> states, IReadOnlyList<ResultMessage> messages)
+    public ResultSet(long version, StructuralModel? model, IReadOnlyList<ResultState> states, IReadOnlyList<ResultMessage> messages,
+        EngineInfo? engine = null)
     {
         Version = version;
         Model = model;
         States = states;
         Messages = messages;
+        Engine = engine ?? EngineInfo.Reacao;
     }
+
+    /// <summary>Motor que gerou os números (nome e versão), para a tela dizer de onde vêm (ADR 0017, item 5).</summary>
+    public EngineInfo Engine { get; }
 
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
@@ -87,7 +93,11 @@ public static class AnalysisRunner
         return issues.Count == 0 ? [] : issues.Select(ToMessage).ToList();
     }
 
-    public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null)
+    /// <summary>
+    /// Passo comum aos motores: monta o modelo do núcleo e confere. Devolve o modelo (nulo se o documento não converte)
+    /// e as mensagens; com erro nas mensagens ou sem casos, não há o que calcular.
+    /// </summary>
+    public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         StructuralModel model;
         try
@@ -96,17 +106,27 @@ public static class AnalysisRunner
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException)
         {
-            return new ResultSet(version, null, [], [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])]);
+            return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
         var messages = ModelValidator.Validate(model).Select(ToMessage).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
-            return new ResultSet(version, model, [], messages);
+            return (model, messages, false);
         if (model.LoadCases.Count == 0)
         {
             messages.Add(new ResultMessage(MessageSeverity.Error, "SEM_CASOS", "", []));
-            return new ResultSet(version, model, [], messages);
+            return (model, messages, false);
         }
+
+        return (model, messages, true);
+    }
+
+    public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null)
+    {
+        var (prepared, messages, canRun) = Prepare(document);
+        if (!canRun)
+            return new ResultSet(version, prepared, [], messages);
+        var model = prepared!;
 
         var states = new List<ResultState>();
         var total = model.LoadCases.Count + model.Combinations.Count;
@@ -163,10 +183,10 @@ public static class AnalysisRunner
         i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,
         i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
-    private static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
+    internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(severity, d.Code, $"{state}: {d.Message}", d.Entities);
 
-    private static ResultMessage FromException(Exception e, string state)
+    internal static ResultMessage FromException(Exception e, string state)
     {
         var d = e.GetDiagnostic();
         return new ResultMessage(MessageSeverity.Error, d.Code, $"{state}: {d.Message}", d.Entities);

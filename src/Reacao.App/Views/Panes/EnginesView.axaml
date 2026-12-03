@@ -1,0 +1,79 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.EnginesView"
+             x:DataType="p:EnginesViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="24,14,24,24" Spacing="6" MaxWidth="920" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr engines.mode.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4" />
+      <TextBlock Text="{l:Tr engines.mode.intro}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,6" />
+      <ListBox x:Name="ModeList" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="p:EngineChoice">
+            <StackPanel Spacing="2" Margin="2,4">
+              <TextBlock Text="{Binding Label}" FontSize="13" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Description}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <TextBlock Text="{l:Tr engines.opensees.title}" FontSize="16" FontWeight="SemiBold" Margin="0,18,0,4" />
+      <TextBlock Text="{l:Tr engines.opensees.intro}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,8" />
+      <Border Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="6" Padding="14,10">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding Status}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto" Margin="0,4,0,0">
+            <TextBlock Text="Python" Classes="text2" FontSize="12.5" />
+            <TextBlock Grid.Column="1" Text="{Binding PythonVersion}" FontSize="12.5" />
+            <TextBlock Grid.Row="1" Text="OpenSeesPy" Classes="text2" FontSize="12.5" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PackageVersion}" FontSize="12.5" />
+            <TextBlock Grid.Row="2" Text="OpenSees" Classes="text2" FontSize="12.5" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding OpenSeesVersion}" FontSize="12.5" />
+          </Grid>
+          <TextBlock Text="{Binding Update}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+      <Grid ColumnDefinitions="200,*" MinHeight="34" Margin="0,8,0,0">
+        <TextBlock Text="{l:Tr engines.python}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding Python}" PlaceholderText="{l:Tr engines.python.hint}"
+                 Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" VerticalContentAlignment="Center" Width="460" HorizontalAlignment="Left" />
+      </Grid>
+      <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+        <Button Content="{l:Tr engines.locate}" Command="{Binding LocateCommand}" IsEnabled="{Binding IsIdle}" />
+        <Button Content="{l:Tr engines.checkUpdate}" Command="{Binding CheckUpdateCommand}" IsEnabled="{Binding IsIdle}" />
+        <Button Content="{l:Tr engines.install}" Command="{Binding ShowTermsCommand}" IsEnabled="{Binding IsIdle}" Classes="accent" />
+        <ProgressBar IsIndeterminate="True" Width="120" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
+      </StackPanel>
+      <ItemsControl ItemsSource="{Binding Notes}" Margin="0,6,0,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <TextBlock Text="{Binding}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,2" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- Termos de uso: mostrados antes de instalar; nada é instalado sem o aceite. -->
+      <Border IsVisible="{Binding TermsVisible}" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Warn}" BorderThickness="1"
+              CornerRadius="6" Padding="14,12" Margin="0,10,0,0">
+        <StackPanel Spacing="8">
+          <TextBlock Text="{l:Tr engines.terms.title}" FontSize="14" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding TermsSummary}" FontSize="12.5" TextWrapping="Wrap" />
+          <SelectableTextBlock Text="{Binding TermsUrl}" Classes="text2" FontSize="12" />
+          <TextBlock Text="{l:Tr engines.terms.official}" Classes="text2" FontSize="12" FontWeight="SemiBold" />
+          <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="4" MaxHeight="220">
+            <ScrollViewer>
+              <SelectableTextBlock Text="{Binding TermsText}" FontSize="11.5" TextWrapping="Wrap" Margin="8" />
+            </ScrollViewer>
+          </Border>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="accent" Content="{l:Tr engines.terms.accept}" Command="{Binding AcceptAndInstallCommand}" />
+            <Button Content="{l:Tr engines.terms.decline}" Command="{Binding DeclineTermsCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

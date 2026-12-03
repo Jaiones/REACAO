@@ -37,6 +37,10 @@ public class CommandRegistryTests
         public void ShowExtremes() { }
         public void OpenTables(Reacao.App.ViewModels.Panes.TableTab tab) => Calls.Add("tables." + tab);
         public void OpenUserProfiles() => Calls.Add("userProfiles");
+        public void OpenEngines() => Calls.Add("engines");
+        public void OpenComparison() => Calls.Add("comparison");
+        public bool HasComparison => false;
+        public string EngineLabel => "";
         public void StartTool(Reacao.App.ViewModels.ToolMode tool) => Calls.Add("tool." + tool);
         public bool HasSelection => false;
         public bool HasMemberSelection => false;

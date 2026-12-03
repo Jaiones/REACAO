@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
     <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
     <ProjectReference Include="..\Reacao.Solver\Reacao.Solver.csproj" />
+    <ProjectReference Include="..\Reacao.OpenSees\Reacao.OpenSees.csproj" />
   </ItemGroup>
 
   <ItemGroup>

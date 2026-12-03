@@ -1,0 +1,166 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.ComparisonView"
+             x:DataType="p:ComparisonViewModel"
+             x:Name="Root"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer HorizontalScrollBarVisibility="Auto">
+    <StackPanel Margin="20,12,20,24" Spacing="6" MinWidth="820">
+      <!-- Cabeçalho -->
+      <Grid ColumnDefinitions="120,*">
+        <TextBlock Text="{l:Tr comparison.reference}" Classes="text2" FontSize="12.5" />
+        <TextBlock Grid.Column="1" Text="{Binding Reference}" FontSize="12.5" FontWeight="SemiBold" />
+      </Grid>
+      <Grid ColumnDefinitions="120,*">
+        <TextBlock Text="{l:Tr comparison.other}" Classes="text2" FontSize="12.5" />
+        <TextBlock Grid.Column="1" Text="{Binding Other}" FontSize="12.5" FontWeight="SemiBold" />
+      </Grid>
+      <Border CornerRadius="6" Padding="12,8" Margin="0,6,0,4" Background="{DynamicResource R.Bg2}" BorderThickness="1"
+              BorderBrush="{DynamicResource R.Warn}" Classes.agrees="{Binding Agrees}">
+        <Border.Styles>
+          <Style Selector="Border.agrees">
+            <Setter Property="BorderBrush" Value="{DynamicResource R.Ok}" />
+          </Style>
+        </Border.Styles>
+        <TextBlock Text="{Binding Verdict}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+      </Border>
+
+      <!-- Bloqueio -->
+      <StackPanel IsVisible="{Binding IsBlocked}" Spacing="2">
+        <TextBlock Text="{l:Tr comparison.blocking}" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,4" />
+        <ItemsControl ItemsSource="{Binding Blocking}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:BlockingRow">
+              <Button Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="4,3"
+                      Command="{Binding #Root.((p:ComparisonViewModel)DataContext).SelectBlockingCommand}" CommandParameter="{Binding}">
+                <TextBlock Text="{Binding Text}" FontSize="12.5" TextWrapping="Wrap" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <!-- Quadro por grandeza -->
+      <StackPanel IsVisible="{Binding HasReport}" Spacing="6">
+        <TextBlock Text="{l:Tr comparison.summary}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,2" />
+        <Grid ColumnDefinitions="200,150,70,90,110,110,70" Margin="4,0">
+          <TextBlock Text="{l:Tr comparison.col.quantity}" Classes="mute" FontSize="11.5" />
+          <TextBlock Grid.Column="1" Text="{l:Tr comparison.col.analysis}" Classes="mute" FontSize="11.5" />
+          <TextBlock Grid.Column="2" Text="{l:Tr comparison.col.count}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="3" Text="{l:Tr comparison.col.tolerance}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="4" Text="{l:Tr comparison.col.maxAbs}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="5" Text="{l:Tr comparison.col.maxRel}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="6" Text="{l:Tr comparison.col.out}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Summaries}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:SummaryRow">
+              <Grid ColumnDefinitions="200,150,70,90,110,110,70" Margin="4,1" MinHeight="22">
+                <TextBlock Text="{Binding Quantity}" FontSize="12.5" />
+                <TextBlock Grid.Column="1" Text="{Binding Analysis}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Text="{Binding Count}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="3" Text="{Binding Tolerance}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="4" Text="{Binding MaxAbsolute}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="5" Text="{Binding MaxRelative}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="6" Text="{Binding OutOfTolerance}" FontSize="12.5" HorizontalAlignment="Right" FontWeight="SemiBold"
+                           Foreground="{DynamicResource R.Warn}" Classes.ok="{Binding Agrees}">
+                  <TextBlock.Styles>
+                    <Style Selector="TextBlock.ok">
+                      <Setter Property="Foreground" Value="{DynamicResource R.Ok}" />
+                    </Style>
+                  </TextBlock.Styles>
+                </TextBlock>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Maiores desvios -->
+        <TextBlock Text="{l:Tr comparison.largest}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,2" />
+        <TextBlock Text="{l:Tr comparison.largest.hint}" Classes="mute" FontSize="11.5" />
+        <Grid ColumnDefinitions="200,150,110,110,110,110" Margin="8,4,8,0">
+          <TextBlock Text="{l:Tr comparison.col.where}" Classes="mute" FontSize="11.5" />
+          <TextBlock Grid.Column="1" Text="{l:Tr comparison.col.analysis}" Classes="mute" FontSize="11.5" />
+          <TextBlock Grid.Column="2" Text="{Binding Reference}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Column="3" Text="{Binding Other}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Column="4" Text="{l:Tr comparison.col.abs}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="5" Text="{l:Tr comparison.col.rel}" Classes="mute" FontSize="11.5" HorizontalAlignment="Right" />
+        </Grid>
+        <ListBox ItemsSource="{Binding Deviations}" SelectedItem="{Binding SelectedDeviation}" Background="Transparent" MaxHeight="300">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="p:DeviationRow">
+              <Grid ColumnDefinitions="200,150,110,110,110,110">
+                <TextBlock Text="{Binding Location}" FontSize="12.5" />
+                <TextBlock Grid.Column="1" Text="{Binding Analysis}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Text="{Binding Reference}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="3" Text="{Binding Other}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="4" Text="{Binding Absolute}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="5" Text="{Binding Relative}" FontSize="12.5" HorizontalAlignment="Right" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- Tolerância -->
+        <TextBlock Text="{l:Tr comparison.tolerance}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,2" />
+        <TextBlock Text="{l:Tr comparison.tolerance.hint}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="240,160" MinHeight="32" Margin="0,4,0,0">
+          <TextBlock Text="{l:Tr comparison.tolerance.default}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+          <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding DefaultTolerance}" Height="28" MinHeight="28" FontSize="12.5"
+                   Padding="8,2" VerticalContentAlignment="Center" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Tolerances}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:ToleranceRow">
+              <Grid ColumnDefinitions="240,160" MinHeight="32">
+                <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding Text}" PlaceholderText="{l:Tr comparison.tolerance.inherit}"
+                         Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" VerticalContentAlignment="Center" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+          <Button Classes="accent" Content="{l:Tr comparison.tolerance.apply}" Command="{Binding RecompareCommand}" />
+          <TextBlock Text="{Binding ToleranceError}" Foreground="{DynamicResource R.Warn}" FontSize="12" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Por que difere? -->
+        <TextBlock Text="{l:Tr comparison.why}" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,2" />
+        <TextBlock Text="{l:Tr comparison.why.none}" Classes="mute" FontSize="12" IsVisible="{Binding !HasExplanations}" />
+        <ItemsControl ItemsSource="{Binding Explanations}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:ExplanationRow">
+              <Expander HorizontalAlignment="Stretch" Margin="0,2">
+                <Expander.Header>
+                  <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" />
+                </Expander.Header>
+                <StackPanel Spacing="6" Margin="4">
+                  <TextBlock Text="{Binding Text}" FontSize="12.5" TextWrapping="Wrap" />
+                  <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto">
+                    <TextBlock Text="Reação" Classes="text2" FontSize="12" />
+                    <TextBlock Grid.Column="1" Text="{Binding Reacao}" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="1" Text="OpenSees" Classes="text2" FontSize="12" Margin="0,4,0,0" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding OpenSees}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock Grid.Row="2" Text="{l:Tr comparison.why.expected}" Classes="text2" FontSize="12" Margin="0,4,0,0" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Expected}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding References}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Expander>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{l:Tr comparison.messagesHint}" Classes="mute" FontSize="11.5" Margin="0,10,0,0" TextWrapping="Wrap" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

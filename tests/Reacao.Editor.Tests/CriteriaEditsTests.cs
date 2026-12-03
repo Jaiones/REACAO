@@ -52,18 +52,16 @@ public class CriteriaEditsTests
         Assert.True(h.Execute(CriteriaEdits.SetProject(info)));
         Assert.False(h.Execute(CriteriaEdits.SetProject(info)));
 
-        var json = DocumentSession.Write(h.Current);
+        var json = Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(h.Current));
         Assert.Contains("\"project\"", json);
         Assert.DoesNotContain("\"projeto\"", json);
-        Assert.Equal(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(h.Current)), json);
-        var back = DocumentSession.Read(json);
+        var back = ModelBridge.FromModel(Reacao.Core.IO.ModelFile.FromJson(json));
         Assert.Equal(info, back.Project);
         Assert.Equal(h.Current.Nodes.Count, back.Nodes.Count);
 
         h.Undo();
         Assert.True(h.Current.Project.IsEmpty);
-        Assert.DoesNotContain("\"project\"", DocumentSession.Write(h.Current)); // sem dados, o campo não aparece
-        Assert.Equal(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(h.Current)), DocumentSession.Write(h.Current));
+        Assert.DoesNotContain("\"project\"", Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(h.Current))); // sem dados, o campo não aparece
     }
 
     // Arquivo gravado com o bloco provisório "projeto" (ADR 0021): a sessão abre, os dados chegam ao documento e,

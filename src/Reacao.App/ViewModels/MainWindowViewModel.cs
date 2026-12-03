@@ -1,3 +1,5 @@
+using Reacao.OpenSees;
+using Reacao.Editor.Results;
 using Reacao.Editor.Catalog;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -402,10 +404,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     public bool CanRunAnalysis => !IsRunning;
 
+    public string EngineLabel => _l.Format("engines.current", _l["engines.mode." + Engines.Mode.ToString().ToLowerInvariant()]);
+
     public void RunAnalysis() => Track(RunAnalysisAsync());
 
     /// <summary>
-    /// Calcula em segundo plano (casos, combinações e envoltória) e mostra os resultados. O documento é o do momento do
+    /// Calcula em segundo plano pelo motor escolhido e mostra os resultados. No modo Reação: casos, combinações e
+    /// envoltória pelo motor próprio. No modo OpenSees: o mesmo pedido pela ponte (ADR 0080). No modo Comparação: os
+    /// resultados do Reação nas vistas e a comparação dos dois motores num documento. O documento é o do momento do
     /// clique; se ele mudar depois, os resultados ficam marcados como desatualizados.
     /// </summary>
     public async Task RunAnalysisAsync()
@@ -422,8 +428,36 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         try
         {
             var token = _analysisCancel.Token;
-            var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress), token);
-            ApplyResults(set, doc);
+            var mode = Engines.Mode;
+            if (mode == AnalysisEngine.Reacao)
+            {
+                var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress), token);
+                ApplyResults(set, doc);
+                return;
+            }
+
+            StatusBar.Analysis = _l["status.analysis.locating"];
+            var installation = await Engines.EnsureAsync();
+            if (installation is null)
+            {
+                Message = _l["analysis.opensees.missing"];
+                StatusBar.Analysis = _l["status.analysis.noOpenSees"];
+                OpenEngines();
+                return;
+            }
+
+            OpenSeesRun run = (model, analyses, ct) => OpenSees.RunAsync(model, analyses, installation, ct);
+            StatusBar.Analysis = _l.Format("status.analysis.engine", installation.Engine.ToString());
+            if (mode == AnalysisEngine.OpenSees)
+            {
+                var set = await Task.Run(() => EngineRunner.RunOpenSeesAsync(doc, version, run, _l.Language, token), token);
+                ApplyResults(set, doc);
+            }
+            else
+            {
+                var comparison = await Task.Run(() => EngineRunner.CompareAsync(doc, version, run, _l.Language, cancellationToken: token), token);
+                ApplyComparison(comparison, doc);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -436,6 +470,53 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             _analysisCancel = null;
             Ribbon.RefreshState();
         }
+    }
+
+    /// <summary>Motor da análise e painel do OpenSees (criado na primeira vez que é pedido).</summary>
+    public EnginesViewModel Engines => _engines ??= new EnginesViewModel(_l, () => OpenSees, _settings.Engine, _settings.OpenSeesPython,
+        (mode, python) => Update(_settings with { Engine = mode, OpenSeesPython = string.IsNullOrWhiteSpace(python) ? null : python }));
+
+    private EnginesViewModel? _engines;
+
+    /// <summary>Ponte com o OpenSees (a de verdade; os testes trocam por um dublê antes de usar).</summary>
+    public IOpenSeesService OpenSees { get; set; } = OpenSeesService.Instance;
+
+    public void OpenEngines() => Dock.AddDocument(Engines);
+
+    /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>
+    public ComparisonViewModel? Comparison { get; private set; }
+
+    private EngineComparison? _lastComparison;
+
+    public bool HasComparison => _lastComparison is not null;
+
+    public void OpenComparison()
+    {
+        if (_lastComparison is null)
+            return;
+        Comparison ??= new ComparisonViewModel(_l)
+        {
+            SelectEntities = SelectEntities,
+            Recompared = c => Dock.Messages!.Show(c.Messages),
+        };
+        if (Comparison.Comparison != _lastComparison)
+            Comparison.Show(_lastComparison);
+        Dock.AddDocument(Comparison);
+    }
+
+    private void ApplyComparison(EngineComparison comparison, Reacao.Editor.Document.ModelDocument doc)
+    {
+        ApplyResults(comparison.Reacao, doc);
+        Dock.Messages!.Show(comparison.Messages);
+        if (comparison.Report is null)
+            return;
+        _lastComparison = comparison;
+        Comparison?.Show(comparison);
+        OpenComparison();
+        Message = comparison.Blocked ? _l["comparison.message.blocked"]
+            : comparison.Report.Agrees ? _l.Format("comparison.message.agrees", comparison.Report.Other.ToString())
+            : _l.Format("comparison.message.differs", comparison.Report.Summaries.Sum(s => s.OutOfTolerance));
+        Ribbon.RefreshState();
     }
 
     /// <summary>Cálculo no mesmo fio (para os testes e para modelos pequenos).</summary>
@@ -457,7 +538,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         UpdateResultsState();
         var errors = set.Messages.Count(m => m.Severity == Reacao.Editor.Results.MessageSeverity.Error);
         StatusBar.Analysis = set.HasResults
-            ? _l.Format("status.analysis.states", set.States.Count)
+            ? _l.Format("status.analysis.states", set.States.Count, set.Engine.Name + " " + set.Engine.Version.Split('+')[0])
             : _l.Format("status.analysis.failed", errors);
         Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
         if (set.HasResults)
@@ -613,6 +694,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             Criteria = null;
         if (dockable is UserProfilesViewModel)
             UserProfiles = null;
+        if (dockable is ComparisonViewModel)
+            Comparison = null;
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);
