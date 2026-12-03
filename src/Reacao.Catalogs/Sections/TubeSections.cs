@@ -38,6 +38,7 @@ public sealed class CircularTubeSection : SectionShapeBase
             Cw = 0,
             ShearCenterX = D / 2,
             ShearCenterY = D / 2,
+            Contour = SectionContour.Ring(D, di),
         };
     }
 }

@@ -76,6 +76,17 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 
 Nas famílias de mesas inclinadas, a chave `inclinacao` da família define a inclinação da face interna das mesas (padrão 1:6).
 
+## Contorno da seção
+
+Toda seção do catálogo expõe o contorno real em `Properties.Contour` (`SectionContour`): os laços do polígono de onde
+saem as propriedades, com os raios de laminação e de dobra, as mesas inclinadas e os furos. Contorno externo no sentido
+anti-horário e furos no horário; coordenadas em metros, nos eixos centroidais da seção (x horizontal, y vertical, X-X o
+eixo de maior inércia de um perfil I em pé). Com o perfil em pé (`BendingAxis.X` em `CoreAdapters.ToCoreSection`), x
+fica no y local da barra e y no z local. Os arcos vêm discretizados (32 segmentos por quarto de círculo); tubos e barras
+redondas, em 128 lados. A área e o centroide do contorno conferem com as propriedades em todos os perfis embutidos
+(`SectionContourTests`). Serve para a vista 3D em perfil real (issue #25) e, mais adiante, para verificações que
+precisem da forma.
+
 ## Cadastrar um perfil
 
 1. Ache a família no arquivo do fabricante (ou crie uma família nova com o `formato` e as `cotas`).

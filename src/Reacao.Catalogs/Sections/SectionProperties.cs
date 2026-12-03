@@ -61,6 +61,12 @@ public sealed record SectionProperties
     /// <summary>Posição y do centro de cisalhamento, na mesma referência de <see cref="ShearCenterX"/>.</summary>
     public double? ShearCenterY { get; init; }
 
+    /// <summary>
+    /// Contorno real da seção nos eixos centroidais (o mesmo de onde saem as propriedades), para o desenho em perfil
+    /// real. Nulo só em seções montadas à mão sem contorno.
+    /// </summary>
+    public SectionContour? Contour { get; init; }
+
     /// <summary>Raio de giração em torno de x.</summary>
     public double Rx => Math.Sqrt(Ix / Area);
 
