@@ -33,7 +33,11 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         /// <summary>Famílias a gerar: <c>todas</c> ou lista separada por vírgula de <c>elu-normal</c>, <c>elu-especial</c>, <c>elu-excepcional</c>, <c>els-quase-permanente</c>, <c>els-frequente</c>, <c>els-rara</c>.</summary>
         public const string Families = "familias";
 
-        /// <summary>Gerar também as combinações com as permanentes favoráveis: <c>sim</c> ou <c>nao</c>.</summary>
+        /// <summary>
+        /// Permanentes favoráveis: <c>sim</c> (todas desfavoráveis ou todas favoráveis, em bloco), <c>por-acao</c> (cada
+        /// ação permanente favorável ou desfavorável de forma independente, para os casos em que parte das permanentes
+        /// estabiliza e parte não, como na perda de equilíbrio de 5.1.7) ou <c>nao</c> (só desfavoráveis).
+        /// </summary>
         public const string FavorablePermanent = "permanentes-favoraveis";
 
         /// <summary>Gerar todos os subconjuntos das ações variáveis (variável favorável fica de fora): <c>sim</c> ou <c>nao</c>.</summary>
@@ -86,7 +90,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             new(OptionKeys.Permanent, "Ações permanentes separadas ou agrupadas", new[] { "separadas", "agrupadas" }, "separadas", CriteriaLevel.Advanced),
             new(OptionKeys.Variable, "Ações variáveis separadas ou conjuntas", new[] { "separadas", "conjuntas" }, "separadas", CriteriaLevel.Advanced),
             new(OptionKeys.Families, "Famílias de combinações a gerar", Array.Empty<string>(), "todas", CriteriaLevel.Advanced),
-            new(OptionKeys.FavorablePermanent, "Gerar as combinações com as permanentes favoráveis", new[] { "sim", "nao" }, "sim", CriteriaLevel.Advanced),
+            new(OptionKeys.FavorablePermanent, "Permanentes favoráveis: em bloco, por ação ou não gerar", new[] { "sim", "por-acao", "nao" }, "sim", CriteriaLevel.Advanced),
             new(OptionKeys.Subsets, "Gerar todos os subconjuntos das ações variáveis", new[] { "sim", "nao" }, "sim", CriteriaLevel.Advanced),
             new(OptionKeys.EffectivePsiSpecial, "ψ0 efetivo nas combinações especiais ou de construção", new[] { "psi0", "psi2" }, "psi0", CriteriaLevel.Advanced),
             new(OptionKeys.EffectivePsiExceptional, "ψ0 efetivo nas combinações excepcionais", new[] { "psi2", "psi0" }, "psi2", CriteriaLevel.Advanced),
@@ -614,7 +618,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
             var familiesOption = _resolver.Option(OptionKeys.Families);
             var families = familiesOption == "todas" ? FamilyKeys : familiesOption.Split(',', StringSplitOptions.TrimEntries);
-            var favorable = _resolver.Option(OptionKeys.FavorablePermanent) == "sim" ? new[] { false, true } : new[] { false };
+            var favorable = FavorableSets(permanent, _resolver.Option(OptionKeys.FavorablePermanent));
             var full = (1 << normal.Count) - 1;
             var masks = _resolver.Option(OptionKeys.Subsets) == "sim"
                 ? Enumerable.Range(0, full + 1).OrderByDescending(BitCount).ThenBy(m => m).ToList()
@@ -643,7 +647,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             if (families.Contains("elu-normal"))
             {
                 var rule = _code.Ref(rules.EluNormal.Item);
-                foreach (var fav in favorable)
+                foreach (var favSet in favorable)
                 {
                     foreach (var mask in masks)
                     {
@@ -654,7 +658,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                             {
                                 if (u.Nature == LoadNature.Permanent)
                                 {
-                                    return Permanent(c, "normal", fav);
+                                    return Permanent(c, "normal", favSet.Contains(u));
                                 }
 
                                 if (!ReferenceEquals(u, leading))
@@ -675,7 +679,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 var rule = _code.Ref(rules.EluEspecial.Item);
                 foreach (var main in special)
                 {
-                    foreach (var fav in favorable)
+                    foreach (var favSet in favorable)
                     {
                         foreach (var mask in masks)
                         {
@@ -683,7 +687,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                             {
                                 if (u.Nature == LoadNature.Permanent)
                                 {
-                                    return Permanent(c, "especial", fav);
+                                    return Permanent(c, "especial", favSet.Contains(u));
                                 }
 
                                 if (!ReferenceEquals(u, main))
@@ -717,7 +721,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 foreach (var main in exceptional)
                 {
                     var fire = fireReduction && psiExceptional == 2 && IsFire(main);
-                    foreach (var fav in favorable)
+                    foreach (var favSet in favorable)
                     {
                         foreach (var mask in masks)
                         {
@@ -725,7 +729,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                             {
                                 if (u.Nature == LoadNature.Permanent)
                                 {
-                                    return Permanent(c, "excepcional", fav);
+                                    return Permanent(c, "excepcional", favSet.Contains(u));
                                 }
 
                                 if (!ReferenceEquals(u, main))
@@ -805,6 +809,33 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         }
 
         private static int BitCount(int value) => System.Numerics.BitOperations.PopCount((uint)value);
+
+        /// <summary>
+        /// Conjuntos de ações permanentes tomadas como favoráveis. Em bloco: nenhuma ou todas. Por ação: todos os
+        /// subconjuntos, para cobrir permanentes estabilizantes e não estabilizantes ao mesmo tempo (5.1.7).
+        /// </summary>
+        private static List<HashSet<ActionUnit>> FavorableSets(IReadOnlyList<ActionUnit> permanent, string option)
+        {
+            HashSet<ActionUnit> Set(IEnumerable<ActionUnit> units) => new(units, ReferenceEqualityComparer.Instance);
+            switch (option)
+            {
+                case "nao":
+                    return new() { Set(Array.Empty<ActionUnit>()) };
+                case "por-acao":
+                    if (permanent.Count > 10)
+                    {
+                        throw new CriteriaException(new(CriteriaIssueKind.Error, "LIMITE",
+                            $"Há {permanent.Count} ações permanentes independentes; com as favoráveis por ação, reúna casos em grupos de cargas."));
+                    }
+
+                    return Enumerable.Range(0, 1 << permanent.Count)
+                        .OrderBy(BitCount).ThenBy(m => m)
+                        .Select(m => Set(permanent.Where((_, i) => (m & (1 << i)) != 0)))
+                        .ToList();
+                default:
+                    return new() { Set(Array.Empty<ActionUnit>()), Set(permanent) };
+            }
+        }
 
         private List<ActionUnit> Units()
         {

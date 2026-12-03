@@ -6,7 +6,7 @@ namespace Reacao.Codes.Tests;
 /// <summary>
 /// Combinações da ABNT NBR 8681:2025. Os valores esperados são montados à mão com as expressões dos itens 5.1.3
 /// (últimas) e 5.1.5 (serviço) e os coeficientes das Tabelas 1 a 6, e um exemplo é conferido com W. Pfeil e
-/// M. Pfeil, <i>Estruturas de Aço</i>, 8ª ed., LTC, 2009.
+/// M. Pfeil, <i>Estruturas de Aço: Dimensionamento Prático</i>, 8ª ed., LTC, 2009.
 /// </summary>
 public class Nbr8681Tests
 {
@@ -30,7 +30,7 @@ public class Nbr8681Tests
         set.Any(c => c.Kind == kind && Factors(c, cases).Zip(expected).All(p => Math.Abs(p.First - p.Second) < 1e-9));
 
     /// <summary>
-    /// Pfeil e Pfeil, Estruturas de Aço, 8ª ed., problema resolvido 1.10.1: viga de edifício comercial com momentos
+    /// Pfeil e Pfeil, Estruturas de Aço: Dimensionamento Prático, 8ª ed., problema resolvido 1.11.1, p. 45: viga de edifício comercial com momentos
     /// Mg1 = 10 kN·m (peso próprio da estrutura metálica), Mg2 = 50 kN·m (outros componentes permanentes),
     /// Mq = 30 kN·m (ocupação) e Mv = 20 kN·m (vento). O livro obtém Md = 149,3 kN·m com a ocupação como variável
     /// principal e 147,0 kN·m com o vento como principal. O livro usa os coeficientes da NBR 8800:2008, que para
@@ -56,6 +56,68 @@ public class Nbr8681Tests
         Assert.True(Has(ultimate, CombinationKind.UltimateNormal, all, 1.25, 1.5, 1.5, 1.4 * 0.6));
         Assert.True(Has(ultimate, CombinationKind.UltimateNormal, all, 1.25, 1.5, 1.5 * 0.7, 1.4));
         Assert.Equal(147.0, Moment(ultimate.First(c => Factors(c, v)[0] == 1.4 && Factors(c, q)[0] > 0 && Factors(c, g1)[0] == 1.25)), 9);
+    }
+
+    /// <summary>
+    /// Pfeil e Pfeil, Estruturas de Aço: Dimensionamento Prático, 8ª ed., problema resolvido 1.11.2, p. 45 e 46:
+    /// diagonal de treliça de cobertura com Ng = 1 kN (peso próprio), Nv1 = 1,5 kN (vento de sobrepressão),
+    /// Nv2 = −3 kN (vento de sucção) e Nq = 0,5 kN (sobrecarga, com ψ0 = 0,5 no livro). Os ventos não atuam juntos.
+    /// O livro chega às expressões 1,25·Ng + 1,4·Nv1 + 1,5 × 0,5·Nq e 1,0·Ng + 1,4·Nv2 = −3,20 kN, esta com a
+    /// permanente favorável. Observação: o livro imprime 3,87 kN para a primeira expressão, que dá 3,725 kN, e repete
+    /// −3,26 kN no resumo final em vez de −3,20; o teste confere as expressões.
+    /// </summary>
+    [Fact]
+    public void PfeilTrussDiagonalWithWindSuction()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal";
+        var g = Case(model, "g", LoadNature.Permanent, "pp-metalica");
+        var v1 = Case(model, "v1", LoadNature.Wind);
+        var v2 = Case(model, "v2", LoadNature.Wind);
+        var q = Case(model, "q", LoadNature.Variable, psi: "uso-sem-predominancia");
+        model.AddLoadGroup("Vento", LoadGroupRelation.Alternative, v1, v2);
+        var set = Code.Generate(model, criteria);
+        Assert.False(set.HasErrors);
+
+        var forces = new Dictionary<LoadCase, double> { [g] = 1, [v1] = 1.5, [v2] = -3, [q] = 0.5 };
+        double N(GeneratedCombination c) => c.Terms.Sum(t => t.Factor * forces[t.Case]);
+        Assert.All(set.Combinations, c => Assert.False(c.Terms.Any(t => ReferenceEquals(t.Case, v1)) && c.Terms.Any(t => ReferenceEquals(t.Case, v2))));
+        Assert.Equal(1.25 + 1.4 * 1.5 + 1.5 * 0.5 * 0.5, set.Combinations.Max(N), 12);
+        Assert.Equal(-3.20, set.Combinations.Min(N), 12);
+        Assert.True(Has(set.Combinations, CombinationKind.UltimateNormal, new[] { g, v2, q }, 1.0, 1.4, 0));
+    }
+
+    /// <summary>
+    /// Permanentes favoráveis por ação (5.1.7): G1 estabiliza e G2 não. À mão, com efeitos +10 (G1, estrutura
+    /// metálica, 1,25 ou 1,0), −4 (G2, elementos construtivos, 1,5 ou 1,0) e −20 (vento, 1,4): o pior valor negativo é
+    /// 1,0 × 10 + 1,5 × (−4) + 1,4 × (−20) = −24. Em bloco, o pior seria −22 (todas favoráveis) ou −21,5 (todas
+    /// desfavoráveis): o bloco não enxerga a combinação crítica.
+    /// </summary>
+    [Fact]
+    public void FavorablePermanentsPerAction()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal";
+        var g1 = Case(model, "G1", LoadNature.Permanent, "pp-metalica");
+        var g2 = Case(model, "G2", LoadNature.Permanent, "construtivos-gerais");
+        var w = Case(model, "W", LoadNature.Wind);
+        var effects = new Dictionary<LoadCase, double> { [g1] = 10, [g2] = -4, [w] = -20 };
+        double E(GeneratedCombination c) => c.Terms.Sum(t => t.Factor * effects[t.Case]);
+
+        var block = Code.Generate(model, criteria).Combinations;
+        Assert.Equal(-22.0, block.Min(E), 12);
+
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "por-acao";
+        var perAction = Code.Generate(model, criteria);
+        Assert.False(perAction.HasErrors);
+        Assert.DoesNotContain(perAction.Deviations, i => i.Id == "DESVIO_SEM_FAVORAVEIS");
+        Assert.Equal(-24.0, perAction.Combinations.Min(E), 12);
+        Assert.True(Has(perAction.Combinations, CombinationKind.UltimateNormal, new[] { g1, g2, w }, 1.0, 1.5, 1.4));
+        Assert.Equal(8, perAction.Combinations.Count);
+
+        // Grupo de casos que atuam juntos é uma ação só: favorável ou desfavorável inteiro.
+        model.AddLoadGroup("Permanentes", LoadGroupRelation.Together, g1, g2);
+        Assert.Equal(-22.0, Code.Generate(model, criteria).Combinations.Min(E), 12);
     }
 
     /// <summary>
