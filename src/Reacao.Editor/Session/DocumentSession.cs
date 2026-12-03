@@ -50,14 +50,10 @@ public sealed class DocumentSession
     /// <summary>Abre um modelo a partir do texto JSON (exemplos embutidos). Fica como projeto não salvo.</summary>
     public void OpenJson(string json) => Load(Read(json), null);
 
-    /// <summary>
-    /// Lê o arquivo pelo núcleo. Os dados gerais do projeto vêm do <c>ModelFile</c> (formato 4, ADR 0047), que também
-    /// migra o bloco provisório "projeto" dos arquivos gravados antes. Erros chegam como <see cref="InvalidDataException"/>.
-    /// </summary>
-    public static ModelDocument Read(string json) => ModelBridge.FromModel(ModelFile.FromJson(json));
+    // O arquivo é lido e gravado só pelo núcleo (ModelFile, formato 4 com os dados gerais do projeto, ADR 0047).
+    private static ModelDocument Read(string json) => ModelBridge.FromModel(ModelFile.FromJson(json));
 
-    /// <summary>Texto do arquivo, gravado pelo núcleo (com os dados gerais do projeto, quando houver).</summary>
-    public static string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(document));
+    private static string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(document));
 
     /// <summary>Salva no arquivo atual ou no caminho informado (Salvar como).</summary>
     public void Save(string? path = null)

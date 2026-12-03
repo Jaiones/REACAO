@@ -22,6 +22,16 @@ public sealed record UserSettings
 
     /// <summary>Mostrar na faixa os comandos de versões futuras (ADR 0020, decisão 7).</summary>
     public bool ShowFutureFeatures { get; init; } = true;
+
+    /// <summary>
+    /// Motor da análise (Reação, OpenSees ou Comparação). Provisório nas preferências até o projeto ter lugar para o
+    /// motor oficial (issue #55).
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<Reacao.Editor.Results.AnalysisEngine>))]
+    public Reacao.Editor.Results.AnalysisEngine Engine { get; init; } = Reacao.Editor.Results.AnalysisEngine.Reacao;
+
+    /// <summary>Python com o OpenSeesPy; vazio procura sozinho (variável REACAO_OPENSEES_PYTHON, python3, python, py).</summary>
+    public string? OpenSeesPython { get; init; }
 }
 
 /// <summary>

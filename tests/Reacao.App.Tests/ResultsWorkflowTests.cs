@@ -31,7 +31,7 @@ public sealed class ResultsWorkflowTests : IDisposable
         Assert.NotEmpty(R.Overlay!.Deformed);
         Assert.True(_s.Vm.Registry.Get("results.deformed").IsEnabled);
         Assert.Equal(Reacao.App.Commands.RibbonTab.Results, _s.Vm.Ribbon.SelectedTab!.Tab);
-        Assert.Equal("7 estados calculados", _s.Vm.StatusBar.Analysis);
+        Assert.StartsWith("7 estados calculados (Reação ", _s.Vm.StatusBar.Analysis, StringComparison.Ordinal);
 
         var frame = _s.Vm.Views[0].BuildFrame(1000, 700);
         Assert.NotEmpty(frame.DeformedLines);

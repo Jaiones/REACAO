@@ -61,6 +61,17 @@ public interface IShellActions
     /// <summary>Confere os critérios contra a norma; as observações vão para o painel Mensagens.</summary>
     void CheckCriteria();
 
+    /// <summary>Abre o seletor de motor e o painel do OpenSees.</summary>
+    void OpenEngines();
+
+    /// <summary>Abre a última comparação dos motores.</summary>
+    void OpenComparison();
+
+    bool HasComparison { get; }
+
+    /// <summary>Nome do motor escolhido, para a dica do Calcular.</summary>
+    string EngineLabel { get; }
+
     /// <summary>Abre o cadastro de perfis do usuário.</summary>
     void OpenUserProfiles();
 
@@ -158,11 +169,13 @@ public static class BuiltInCommands
         // Análise
         Ready(r, "analysis.verify", RibbonTab.Analysis, "check", "verify", shell.VerifyModel);
         Ready(r, "analysis.run", RibbonTab.Analysis, "run", "run", shell.RunAnalysis, gesture: "F5", quick: true,
-            canExecute: () => shell.CanRunAnalysis);
+            canExecute: () => shell.CanRunAnalysis, detail: () => shell.EngineLabel);
         Dev(r, "analysis.modal", RibbonTab.Analysis, "run", "modal");
         Dev(r, "analysis.buckling", RibbonTab.Analysis, "run", "buckling");
         Dev(r, "analysis.pdelta", RibbonTab.Analysis, "run", "pdelta");
         Plan(r, "analysis.gammaZ", RibbonTab.Analysis, "stability", "gammaZ", "0.4");
+        Ready(r, "analysis.engine", RibbonTab.Analysis, "engine", "engine", shell.OpenEngines);
+        Ready(r, "analysis.comparison", RibbonTab.Analysis, "engine", "compare", shell.OpenComparison, canExecute: () => shell.HasComparison);
 
         // Resultados
         Ready(r, "results.deformed", RibbonTab.Results, "resultType", "deformed", shell.ToggleDeformed, canExecute: () => shell.HasResults);
