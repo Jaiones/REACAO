@@ -1,0 +1,448 @@
+namespace Reacao.OpenSees;
+
+public static partial class OpenSeesExporter
+{
+    /// <summary>
+    /// Maior número de equações da flambagem pela ponte: as matrizes K e Kg vão inteiras (densas) do OpenSees ao
+    /// arquivo de resultados.
+    /// </summary>
+    public const int MaxBucklingEquations = 3000;
+
+    /// <summary>Parte fixa do script Python: funções que rodam as análises e gravam o JSON de resultados.</summary>
+    private const string PythonRuntime = """
+GAUSS = [0.5 - math.sqrt(0.6) / 2.0, 0.5, 0.5 + math.sqrt(0.6) / 2.0]
+PESOS = [5.0 / 18.0, 8.0 / 18.0, 5.0 / 18.0]
+
+
+def _fixa(no, graus, soltos):
+    graus = [0 if (no, k + 1) in soltos else g for k, g in enumerate(graus)]
+    if any(graus):
+        ops.fix(no, *graus)
+
+
+def _massa_barra(massa, por_comprimento, aceita_consistente=True):
+    if massa is None or not MASSA[massa][0] or por_comprimento == 0.0:
+        return []
+    return ['-mass', por_comprimento] + (['-cMass'] if MASSA[massa][1] and aceita_consistente else [])
+
+
+def _massa_trelica(massa, por_comprimento):
+    if massa is None or not MASSA[massa][0] or por_comprimento == 0.0:
+        return []
+    return ['-rho', por_comprimento, '-cMass', 1 if MASSA[massa][1] else 0]
+
+
+def _vetor6(valores):
+    valores = [float(v) for v in valores]
+    return valores + [0.0] * (6 - len(valores))
+
+
+def _ponta(forca, momento, eixos, trecho):
+    # Esforços de uma ponta na convenção do Reação: força e momento que o nó aplica na barra (eixos globais, do
+    # globalForce), levados do nó ao fim do trecho rígido e projetados nos eixos locais da barra indeformada.
+    momento = [momento[0] - (trecho[1] * forca[2] - trecho[2] * forca[1]),
+               momento[1] - (trecho[2] * forca[0] - trecho[0] * forca[2]),
+               momento[2] - (trecho[0] * forca[1] - trecho[1] * forca[0])]
+    return ([sum(eixos[i][k] * forca[k] for k in range(3)) for i in range(3)]
+            + [sum(eixos[i][k] * momento[k] for k in range(3)) for i in range(3)])
+
+
+def _finito(valores):
+    return all(math.isfinite(v) for v in valores)
+
+
+def _estatica(indice, nome, segunda_ordem, carga, soltos):
+    modelo('PDelta' if segunda_ordem else 'Linear', None, soltos)
+    ops.timeSeries('Linear', 1)
+    ops.pattern('Plain', 1, 1)
+    carga()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    ops.system('UmfPack')
+    # Newton mesmo na análise linear: o elemento formulado em forças (ligação semirrígida) só leva a carga de barra
+    # ao equilíbrio depois da primeira atualização de estado, e a barra de um só sentido é bilinear.
+    ops.test('NormDispIncr', TOLERANCIA, 50)
+    ops.algorithm('Newton')
+    ops.integrator('LoadControl', 1.0)
+    ops.analysis('Static')
+    retorno = ops.analyze(1)
+    if retorno != 0:
+        raise RuntimeError('analyze devolveu %d (sistema singular ou sem convergência)' % retorno)
+    ops.reactions()
+    nos = {str(n): _vetor6(ops.nodeDisp(t)) for n, (t, ndf) in NOS.items()}
+    if not all(_finito(v) for v in nos.values()):
+        raise RuntimeError('deslocamento não finito (estrutura instável ou mecanismo)')
+    reacoes = {}
+    for n, (t, fixos, terreno, presos, inclinado) in APOIOS.items():
+        if inclinado is not None:
+            continue
+        soma = _vetor6(ops.nodeReaction(t))
+        for p in presos:
+            soma = [a + b for a, b in zip(soma, _vetor6(ops.nodeReaction(p)))]
+        soma = [r if f else 0.0 for r, f in zip(soma, fixos)]
+        if terreno is not None:
+            soma = [a + b for a, b in zip(soma, _vetor6(ops.nodeReaction(terreno)))]
+        reacoes[str(n)] = soma
+    inclinados = [(n, t, presos, e) for n, (t, fixos, terreno, presos, e) in APOIOS.items() if e is not None]
+    if inclinados:
+        # Apoio inclinado: tira os elementos de penalidade e calcula a reação pelo equilíbrio do nó.
+        for n, t, presos, e in inclinados:
+            ops.remove('element', e)
+        ops.reactions()
+        for n, t, presos, e in inclinados:
+            soma = _vetor6(ops.nodeReaction(t))
+            for p in presos:
+                soma = [a + b for a, b in zip(soma, _vetor6(ops.nodeReaction(p)))]
+            reacoes[str(n)] = soma
+    barras = {}
+    for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
+        if tipo == 'trelica':
+            axial = float(ops.eleResponse(t, 'axialForce')[0])
+            barras[str(b)] = [-axial, 0.0, 0.0, 0.0, 0.0, 0.0, axial, 0.0, 0.0, 0.0, 0.0, 0.0]
+        else:
+            g = [float(v) for v in ops.eleResponse(t, 'globalForce')]
+            barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(g[6:9], g[9:12], eixos, fim)
+    return {'indice': indice, 'nome': nome, 'tipo': 'estatica', 'segunda_ordem': segunda_ordem, 'ok': True,
+            'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
+
+
+def _modal(indice, nome, modos, massas):
+    modelo('Linear', indice, ())
+    massas()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    avisos = []
+    try:
+        autovalores = ops.eigen(modos)
+    except Exception:
+        autovalores = []
+    if len(autovalores) != modos or not all(math.isfinite(v) and v > 0.0 for v in autovalores):
+        avisos.append('solver_completo')
+        autovalores = ops.eigen('-fullGenLapack', modos)
+    if len(autovalores) != modos or not all(math.isfinite(v) and v > 0.0 for v in autovalores):
+        raise RuntimeError('eigen não devolveu %d autovalores positivos: %r' % (modos, list(autovalores)))
+    formas = [{str(n): _vetor6(ops.nodeEigenvector(t, k + 1)) for n, (t, ndf) in NOS.items()} for k in range(modos)]
+    if not all(_finito(v) for forma in formas for v in forma.values()):
+        raise RuntimeError('forma de modo não finita (estrutura instável ou sem massa suficiente)')
+    return {'indice': indice, 'nome': nome, 'tipo': 'modal', 'ok': True,
+            'autovalores': [float(v) for v in autovalores], 'modos': formas, 'avisos': avisos}
+
+
+def _matriz(transformacao, carga, soltos):
+    # Matriz do sistema depois de um passo linear com o caso de carga: com a transformação Linear é K; com a P-Delta,
+    # K + Kg dos esforços normais da análise de 1ª ordem (a rigidez do OpenSees é formada no estado atual).
+    modelo(transformacao, None, soltos)
+    ops.timeSeries('Linear', 1)
+    ops.pattern('Plain', 1, 1)
+    carga()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    ops.system('FullGeneral')
+    ops.test('NormDispIncr', TOLERANCIA, 50)
+    ops.algorithm('Linear')
+    ops.integrator('LoadControl', 1.0)
+    ops.analysis('Static')
+    retorno = ops.analyze(1)
+    if retorno != 0:
+        raise RuntimeError('analyze devolveu %d (sistema singular ou mecanismo)' % retorno)
+    a = [float(v) for v in ops.printA('-ret')]
+    n = int(round(math.sqrt(len(a))))
+    if n * n != len(a) or n == 0:
+        raise RuntimeError('printA devolveu %d valores, que não formam matriz quadrada' % len(a))
+    if n > MAXIMO_EQUACOES:
+        raise RuntimeError('%d equações: acima do limite de %d da flambagem pela ponte' % (n, MAXIMO_EQUACOES))
+    return n, a
+
+
+def _flambagem(indice, nome, modos, carga, soltos):
+    n, k = _matriz('Linear', carga, soltos)
+    m, t = _matriz('PDelta', carga, soltos)
+    if m != n:
+        raise RuntimeError('as duas matrizes têm tamanhos diferentes (%d e %d)' % (n, m))
+    rigidez = [[i, j, k[i * n + j]] for i in range(n) for j in range(n) if k[i * n + j] != 0.0]
+    geometrica = [[i, j, t[i * n + j] - k[i * n + j]] for i in range(n) for j in range(n) if t[i * n + j] != k[i * n + j]]
+    if not _finito([v for _, _, v in rigidez]) or not _finito([v for _, _, v in geometrica]):
+        raise RuntimeError('matriz com valor não finito')
+    return {'indice': indice, 'nome': nome, 'tipo': 'flambagem', 'ok': True, 'modos': modos, 'n': n,
+            'rigidez': rigidez, 'geometrica': geometrica, 'avisos': []}
+
+
+def _versoes():
+    try:
+        from importlib.metadata import version
+        pacote = version('openseespy')
+    except Exception:
+        pacote = None
+    return {'opensees': str(ops.version()), 'openseespy': pacote, 'python': platform.python_version(), 'tcl': None}
+
+
+def _executa():
+    resultado = {'formato': 2, 'motor': _versoes(), 'analises': []}
+    for indice, analise in enumerate(ANALISES):
+        try:
+            resultado['analises'].append(analise())
+        except Exception as erro:  # o erro de uma análise não derruba as outras
+            resultado['analises'].append({'indice': indice, 'ok': False, 'erro': '%s: %s' % (type(erro).__name__, erro)})
+    ops.wipe()
+    with open(SAIDA, 'w', encoding='utf-8') as arquivo:
+        json.dump(resultado, arquivo, allow_nan=False)
+
+""" + "\nMAXIMO_EQUACOES = 3000\n";
+
+    /// <summary>Parte fixa do script Tcl: os mesmos procedimentos do Python, com o JSON escrito à mão.</summary>
+    private const string TclRuntime = """
+set GAUSS(0) [expr {0.5 - sqrt(0.6) / 2.0}]
+set GAUSS(1) 0.5
+set GAUSS(2) [expr {0.5 + sqrt(0.6) / 2.0}]
+set PESOS(0) [expr {5.0 / 18.0}]
+set PESOS(1) [expr {8.0 / 18.0}]
+set PESOS(2) [expr {5.0 / 18.0}]
+set MAXIMO_EQUACOES 3000
+
+proc fixa {no graus soltos} {
+    set lista {}
+    set algum 0
+    set k 0
+    foreach g $graus {
+        incr k
+        if {[lsearch -exact $soltos [list $no $k]] >= 0} { set g 0 }
+        if {$g} { set algum 1 }
+        lappend lista $g
+    }
+    if {$algum} { fix $no {*}$lista }
+}
+
+proc massa_barra {massa por_comprimento {aceita_consistente 1}} {
+    global MASSA
+    if {$massa < 0 || $por_comprimento == 0.0} { return {} }
+    lassign [dict get $MASSA $massa] material consistente
+    if {!$material} { return {} }
+    set r [list -mass $por_comprimento]
+    if {$consistente && $aceita_consistente} { lappend r -cMass }
+    return $r
+}
+
+proc massa_trelica {massa por_comprimento} {
+    global MASSA
+    if {$massa < 0 || $por_comprimento == 0.0} { return {} }
+    lassign [dict get $MASSA $massa] material consistente
+    if {!$material} { return {} }
+    return [list -rho $por_comprimento -cMass $consistente]
+}
+
+# Número em JSON com todos os algarismos; erro se não for finito.
+proc numero {x} {
+    if {[catch {expr {double($x)}} v] || $v != $v || abs($v) > 1.7976931348623157e308} {
+        error "valor não finito (estrutura instável ou mecanismo)"
+    }
+    return [format %.17g $v]
+}
+
+proc lista_json {valores} {
+    set r {}
+    foreach v $valores { lappend r [numero $v] }
+    return "\[[join $r ,]\]"
+}
+
+proc texto_json {s} {
+    set s [string map [list \\ \\\\ \" \\\" \n \\n \r \\r \t \\t] $s]
+    return "\"$s\""
+}
+
+proc soma6 {a b} {
+    set r {}
+    foreach x $a y $b { lappend r [expr {$x + $y}] }
+    return $r
+}
+
+proc vetor6 {valores} {
+    while {[llength $valores] < 6} { lappend valores 0.0 }
+    return $valores
+}
+
+# Esforços de uma ponta na convenção do Reação (ver o script Python).
+proc ponta {forca momento eixos trecho} {
+    lassign $forca fx fy fz
+    lassign $momento mx my mz
+    lassign $trecho dx dy dz
+    set m [list [expr {$mx - ($dy * $fz - $dz * $fy)}] [expr {$my - ($dz * $fx - $dx * $fz)}] [expr {$mz - ($dx * $fy - $dy * $fx)}]]
+    set r {}
+    foreach v [list $forca $m] {
+        foreach linha $eixos {
+            set s 0.0
+            foreach e $linha c $v { set s [expr {$s + $e * $c}] }
+            lappend r $s
+        }
+    }
+    return $r
+}
+
+proc positivos {valores quantos} {
+    if {[llength $valores] != $quantos} { return 0 }
+    foreach v $valores {
+        if {[catch {expr {double($v)}} d] || $d != $d || $d <= 0.0 || $d > 1.7976931348623157e308} { return 0 }
+    }
+    return 1
+}
+
+proc estatica {indice nome segunda_ordem carga soltos} {
+    global NOS APOIOS BARRAS TOLERANCIA
+    modelo [expr {$segunda_ordem ? "PDelta" : "Linear"}] -1 $soltos
+    timeSeries Linear 1
+    pattern Plain 1 1 [list $carga]
+    constraints Transformation
+    numberer RCM
+    system UmfPack
+    test NormDispIncr $TOLERANCIA 50
+    algorithm Newton
+    integrator LoadControl 1.0
+    analysis Static
+    set retorno [analyze 1]
+    if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
+    reactions
+    set nos {}
+    dict for {n info} $NOS {
+        lassign $info t ndf
+        lappend nos "\"$n\": [lista_json [vetor6 [nodeDisp $t]]]"
+    }
+    set reacoes {}
+    set inclinados {}
+    dict for {n info} $APOIOS {
+        lassign $info t fixos terreno presos inclinado
+        if {$inclinado >= 0} { lappend inclinados [list $n $t $presos $inclinado]; continue }
+        set soma [vetor6 [nodeReaction $t]]
+        foreach p $presos { set soma [soma6 $soma [vetor6 [nodeReaction $p]]] }
+        set fixado {}
+        foreach r $soma f $fixos { lappend fixado [expr {$f ? $r : 0.0}] }
+        set soma $fixado
+        if {$terreno >= 0} { set soma [soma6 $soma [vetor6 [nodeReaction $terreno]]] }
+        lappend reacoes "\"$n\": [lista_json $soma]"
+    }
+    if {[llength $inclinados] > 0} {
+        foreach i $inclinados { remove element [lindex $i 3] }
+        reactions
+        foreach i $inclinados {
+            lassign $i n t presos e
+            set soma [vetor6 [nodeReaction $t]]
+            foreach p $presos { set soma [soma6 $soma [vetor6 [nodeReaction $p]]] }
+            lappend reacoes "\"$n\": [lista_json $soma]"
+        }
+    }
+    set barras {}
+    dict for {b info} $BARRAS {
+        lassign $info t tipo eixos inicio fim
+        if {$tipo eq "trelica"} {
+            set axial [lindex [eleResponse $t axialForce] 0]
+            set v [list [expr {-$axial}] 0.0 0.0 0.0 0.0 0.0 $axial 0.0 0.0 0.0 0.0 0.0]
+        } else {
+            set g [eleResponse $t globalForce]
+            set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $g 6 8] [lrange $g 9 11] $eixos $fim]]
+        }
+        lappend barras "\"$b\": [lista_json $v]"
+    }
+    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"estatica\", \"segunda_ordem\": [expr {$segunda_ordem ? "true" : "false"}], \"ok\": true, \"nos\": {[join $nos ,]}, \"reacoes\": {[join $reacoes ,]}, \"barras\": {[join $barras ,]}, \"avisos\": \[\]}"
+}
+
+proc modal {indice nome modos massas} {
+    global NOS
+    modelo Linear $indice {}
+    $massas
+    constraints Transformation
+    numberer RCM
+    set avisos {}
+    if {[catch {eigen $modos} autovalores] || ![positivos $autovalores $modos]} {
+        lappend avisos "\"solver_completo\""
+        set autovalores [eigen -fullGenLapack $modos]
+    }
+    if {![positivos $autovalores $modos]} { error "eigen não devolveu $modos autovalores positivos: $autovalores" }
+    set formas {}
+    for {set k 1} {$k <= $modos} {incr k} {
+        set forma {}
+        dict for {n info} $NOS {
+            lassign $info t ndf
+            lappend forma "\"$n\": [lista_json [vetor6 [nodeEigenvector $t $k]]]"
+        }
+        lappend formas "{[join $forma ,]}"
+    }
+    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"modal\", \"ok\": true, \"autovalores\": [lista_json $autovalores], \"modos\": \[[join $formas ,]\], \"avisos\": \[[join $avisos ,]\]}"
+}
+
+# Matriz do sistema depois de um passo linear (ver o script Python). Pede a matriz com -ret (todos os algarismos);
+# se o OpenSees não tiver a opção, lê o arquivo do -file, que pode vir com menos algarismos.
+proc matriz {transformacao carga soltos} {
+    global TOLERANCIA MAXIMO_EQUACOES SAIDA PRECISAO_REDUZIDA
+    modelo $transformacao -1 $soltos
+    timeSeries Linear 1
+    pattern Plain 1 1 [list $carga]
+    constraints Transformation
+    numberer RCM
+    system FullGeneral
+    test NormDispIncr $TOLERANCIA 50
+    algorithm Linear
+    integrator LoadControl 1.0
+    analysis Static
+    set retorno [analyze 1]
+    if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou mecanismo)" }
+    if {[catch {printA -ret} a] || [llength $a] == 0} {
+        set arquivo "$SAIDA.matriz.txt"
+        printA -file $arquivo
+        set canal [open $arquivo r]
+        set a [regexp -all -inline {[-+0-9.eEinfINFnaN]+} [read $canal]]
+        close $canal
+        file delete $arquivo
+        set PRECISAO_REDUZIDA 1
+    }
+    set n [expr {int(round(sqrt([llength $a])))}]
+    if {$n * $n != [llength $a] || $n == 0} { error "printA devolveu [llength $a] valores, que não formam matriz quadrada" }
+    if {$n > $MAXIMO_EQUACOES} { error "$n equações: acima do limite de $MAXIMO_EQUACOES da flambagem pela ponte" }
+    return [list $n $a]
+}
+
+proc flambagem {indice nome modos carga soltos} {
+    global PRECISAO_REDUZIDA
+    set PRECISAO_REDUZIDA 0
+    lassign [matriz Linear $carga $soltos] n k
+    lassign [matriz PDelta $carga $soltos] m t
+    if {$m != $n} { error "as duas matrizes têm tamanhos diferentes ($n e $m)" }
+    set rigidez {}
+    set geometrica {}
+    set p 0
+    for {set i 0} {$i < $n} {incr i} {
+        for {set j 0} {$j < $n} {incr j} {
+            set a [lindex $k $p]
+            set b [lindex $t $p]
+            if {$a != 0.0} { lappend rigidez "\[$i,$j,[numero $a]\]" }
+            if {$b != $a} { lappend geometrica "\[$i,$j,[numero [expr {$b - $a}]]\]" }
+            incr p
+        }
+    }
+    set avisos [expr {$PRECISAO_REDUZIDA ? "\"matriz_precisao_reduzida\"" : ""}]
+    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"flambagem\", \"ok\": true, \"modos\": $modos, \"n\": $n, \"rigidez\": \[[join $rigidez ,]\], \"geometrica\": \[[join $geometrica ,]\], \"avisos\": \[$avisos\]}"
+}
+
+proc versoes {} {
+    if {[catch {version} v]} { set v "desconhecida" }
+    return "{\"opensees\": [texto_json [string trim $v]], \"openseespy\": null, \"python\": null, \"tcl\": [texto_json [info patchlevel]]}"
+}
+
+proc executa {} {
+    global ANALISES SAIDA
+    set resultados {}
+    set indice 0
+    foreach analise $ANALISES {
+        if {[catch {{*}$analise} r]} {
+            lappend resultados "{\"indice\": $indice, \"ok\": false, \"erro\": [texto_json $r]}"
+        } else {
+            lappend resultados $r
+        }
+        incr indice
+    }
+    catch {wipe}
+    set canal [open $SAIDA w]
+    fconfigure $canal -encoding utf-8
+    puts $canal "{\"formato\": 2, \"motor\": [versoes], \"analises\": \[[join $resultados ,]\]}"
+    close $canal
+}
+
+""";
+}

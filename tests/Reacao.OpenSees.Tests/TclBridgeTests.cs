@@ -1,0 +1,162 @@
+using Reacao.Core.Model;
+using Reacao.OpenSees;
+using Reacao.Solver;
+using Xunit;
+
+namespace Reacao.OpenSees.Tests;
+
+/// <summary>
+/// O caminho do executável do OpenSees (Tcl): o mesmo modelo exportado em Tcl e em Python tem de dar os mesmos
+/// resultados, e o Tcl tem de coincidir com o Reação onde o Python coincide. Rodam com o executável indicado em
+/// REACAO_OPENSEES_TCL ou, na falta dele, com o executável simulado de Tcl/opensees_tcl.py (interpretador Tcl de
+/// verdade com os comandos ligados ao OpenSeesPy, indicado por REACAO_OPENSEES_TCL_PYTHON). Ficam todos nesta classe
+/// porque um deles muda uma variável de ambiente do processo.
+/// </summary>
+[Trait("Category", OpenSeesAvailability.Category)]
+public class TclBridgeTests : BridgeTestBase
+{
+    public TclBridgeTests(ITestOutputHelper output)
+        : base(output)
+    {
+    }
+
+    /// <summary>Pilar em balanço de 4 barras, com carga no topo: flambagem e estática.</summary>
+    private static (StructuralModel Model, LoadCase Load) Column()
+    {
+        var model = StructuralModel.Plane();
+        var section = Section.Plane("pilar", 0.01, 1e-4);
+        var material = PendingFeaturesBridgeTests.Steel;
+        var nodes = Enumerable.Range(0, 5).Select(i => model.AddPlaneNode(i + 1, 0, i * 1.0)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], section, material));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var load = model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(nodes[^1], Fx: 0.5, Fz: -10)));
+        return (model, load);
+    }
+
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos" };
+
+    private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
+    {
+        var lumped = new ModalOptions { Mass = MassFormulation.Lumped };
+        switch (name)
+        {
+            case "rótula":
+            {
+                var (m, l) = PendingFeaturesBridgeTests.HingedPlane();
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l) });
+            }
+
+            case "apoio inclinado":
+            {
+                var (m, l, s) = PendingFeaturesBridgeTests.InclinedPlane();
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l), new StaticAnalysis(s) });
+            }
+
+            case "um sentido":
+            {
+                var (m, l) = PendingFeaturesBridgeTests.Braced();
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l) });
+            }
+
+            case "flambagem":
+            {
+                var (m, l) = Column();
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l), new BucklingRequest(l, 2), new ModalRequest(2, lumped) });
+            }
+
+            case "placa":
+            {
+                var (m, l) = PendingFeaturesBridgeTests.FlatPlate();
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l), new ModalRequest(3, lumped) });
+            }
+
+            case "chapa dobrada":
+            {
+                var (m, l) = PendingFeaturesBridgeTests.FoldedPlate();
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l), new ModalRequest(3, lumped) });
+            }
+
+            default:
+            {
+                var (m, l) = PendingFeaturesBridgeTests.SolidBlock(quadratic: false);
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l), new ModalRequest(3, lumped) });
+            }
+        }
+    }
+
+    /// <summary>O mesmo modelo pelo Tcl e pelo Python: resultados iguais até o arredondamento da escrita dos números.</summary>
+    [Theory]
+    [MemberData(nameof(Models))]
+    public async Task Tcl_e_Python_dao_o_mesmo_resultado(string name)
+    {
+        var tcl = OpenSeesAvailability.RequireTcl();
+        var python = OpenSeesAvailability.Require();
+        var (model, analyses) = Case(name);
+        var byTcl = await OpenSeesBridge.RunAsync(model, analyses, tcl, cancellationToken: Token);
+        var byPython = await OpenSeesBridge.RunAsync(model, analyses, python, cancellationToken: Token);
+        Assert.Equal(ScriptLanguage.Tcl, byTcl.Export.Language);
+        Assert.True(byTcl.Run!.Succeeded);
+        Assert.Contains("ops.", byPython.Export.Script);
+        Assert.DoesNotContain("ops.", byTcl.Export.Script);
+        Assert.DoesNotContain(byTcl.Results.Diagnostics, d => d.Code is BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.ResultInvalid or BridgeDiagnostics.ProcessFailed);
+        Assert.DoesNotContain(byTcl.Results.Diagnostics, d => d.Code == BridgeDiagnostics.ReducedPrecision);
+
+        var report = EngineComparer.Compare(byPython.Results, byTcl.Results, new ComparisonOptions { RelativeTolerance = 1e-10 });
+        Print(report);
+        Assert.False(report.IsEmpty);
+        Assert.DoesNotContain(report.Diagnostics, d => d.Code == BridgeDiagnostics.NotCompared);
+        Assert.True(report.Agrees, string.Join(" | ", report.LargestDeviations.Take(4).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G12} × {i.Other:G12}")));
+    }
+
+    /// <summary>Pelo Tcl, a rótula com carga concentrada, o apoio inclinado e a flambagem coincidem com o Reação.</summary>
+    [Theory]
+    [InlineData("rótula", 1e-9)]
+    [InlineData("apoio inclinado", 1e-8)]
+    [InlineData("sólidos", 1e-9)]
+    public async Task Tcl_coincide_com_o_Reacao(string name, double tolerance)
+    {
+        var tcl = OpenSeesAvailability.RequireTcl();
+        var (model, analyses) = Case(name);
+        var (report, _, opensees) = await OpenSeesBridge.CompareAsync(model, analyses, tcl, new ComparisonOptions { RelativeTolerance = tolerance }, cancellationToken: Token);
+        Print(report);
+        Assert.Equal(ScriptLanguage.Tcl, opensees.Export.Language);
+        Assert.Contains("executável Tcl", report.Other.ToString());
+        Assert.True(report.Agrees, string.Join(" | ", report.LargestDeviations.Take(4).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G9} × {i.Other:G9}")));
+    }
+
+    /// <summary>
+    /// Executável que não devolve as matrizes pelo printA -ret (versões antigas): a flambagem sai das matrizes gravadas
+    /// em arquivo, com aviso de precisão reduzida, e os fatores continuam perto dos do Python.
+    /// </summary>
+    [Fact]
+    public async Task Flambagem_sem_printA_ret_avisa_precisao_reduzida()
+    {
+        var tcl = OpenSeesAvailability.RequireTcl();
+        var python = OpenSeesAvailability.Require();
+        var (model, analyses) = Case("flambagem");
+        var byPython = await OpenSeesBridge.RunAsync(model, analyses, python, cancellationToken: Token);
+        BridgeRun byTcl;
+        Environment.SetEnvironmentVariable("REACAO_TCL_SEM_RET", "1");
+        try
+        {
+            byTcl = await OpenSeesBridge.RunAsync(model, analyses, tcl, cancellationToken: Token);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("REACAO_TCL_SEM_RET", null);
+        }
+
+        Assert.Contains(byTcl.Results.Diagnostics, d => d.Code == BridgeDiagnostics.ReducedPrecision);
+        var a = byPython.Results.Bucklings[0].Factors;
+        var b = byTcl.Results.Bucklings[0].Factors;
+        Assert.Equal(a.Count, b.Count);
+        for (var i = 0; i < a.Count; i++)
+        {
+            Assert.Equal(a[i], b[i], a[i] * 1e-4);
+        }
+    }
+}

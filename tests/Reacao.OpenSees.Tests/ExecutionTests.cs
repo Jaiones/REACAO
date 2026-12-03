@@ -96,7 +96,7 @@ public class ExecutionTests : BridgeTestBase
     {
         var model = Beam(out var load);
         var (report, reacao, opensees) = await OpenSeesBridge.CompareAsync(
-            model, new EngineAnalysis[] { new StaticAnalysis(load), new BucklingRequest(load) }, OpenSeesAvailability.Require(), cancellationToken: Token);
+            model, new EngineAnalysis[] { new StaticAnalysis(load), new ModalRequest(2, new ModalOptions { RotaryInertia = true }) }, OpenSeesAvailability.Require(), cancellationToken: Token);
         Assert.False(opensees.Export.Supported);
         Assert.Null(opensees.Run);
         Assert.True(opensees.Results.IsEmpty);
@@ -105,7 +105,7 @@ public class ExecutionTests : BridgeTestBase
         Assert.Single(reacao.Statics);
         Assert.True(report.IsEmpty);
         Assert.False(report.Agrees);
-        Assert.Contains(FormulationCatalog.Buckling, report.Explanations);
+        Assert.Contains(opensees.Export.Blocking, d => (string?)d["recurso"] == "inércia de rotação da seção na massa (viga de Rayleigh)");
     }
 
     [Fact]

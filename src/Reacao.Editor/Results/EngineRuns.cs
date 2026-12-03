@@ -119,13 +119,14 @@ public static class EngineRunner
     public static MessageSeverity SeverityOf(string code) => code switch
     {
         BridgeDiagnostics.ModeBlocked or BridgeDiagnostics.NoEquivalent or BridgeDiagnostics.PythonNotFound or BridgeDiagnostics.NotInstalled
-            or BridgeDiagnostics.ImportFailed or BridgeDiagnostics.ExecutableNotFound or BridgeDiagnostics.ExecutableCannotRun
+            or BridgeDiagnostics.ImportFailed or BridgeDiagnostics.ExecutableNotFound
             or BridgeDiagnostics.Timeout or BridgeDiagnostics.Canceled or BridgeDiagnostics.ProcessFailed or BridgeDiagnostics.ResultMissing
             or BridgeDiagnostics.ResultInvalid or BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.InstallFailed
             or BridgeDiagnostics.TermsNotAccepted => MessageSeverity.Error,
         BridgeDiagnostics.ProcessMessages or BridgeDiagnostics.VersionChanged or BridgeDiagnostics.OutOfTolerance
             or BridgeDiagnostics.NotCompared or BridgeDiagnostics.RepeatedModes or BridgeDiagnostics.RotationsLocked
-            or BridgeDiagnostics.PlaneAsSpace or BridgeDiagnostics.NewerVersion or BridgeDiagnostics.PyPiUnavailable => MessageSeverity.Warning,
+            or BridgeDiagnostics.PlaneAsSpace or BridgeDiagnostics.InclinedSupportPenalty or BridgeDiagnostics.ReducedPrecision
+            or BridgeDiagnostics.NewerVersion or BridgeDiagnostics.PyPiUnavailable => MessageSeverity.Warning,
         _ => MessageSeverity.Note,
     };
 

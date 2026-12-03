@@ -25,18 +25,21 @@ public sealed record OpenSeesInstallation(
     /// <summary>Verdadeiro quando é um executável do OpenSees (Tcl), não o Python.</summary>
     public bool IsExecutable { get; init; }
 
-    /// <summary>Verdadeiro quando o OpenSeesPy carrega e a ponte consegue rodar modelos.</summary>
-    public bool IsUsable => !IsExecutable && OpenSeesVersion is not null;
+    /// <summary>Verdadeiro quando o OpenSees responde (o OpenSeesPy carrega ou o executável informa a versão) e a ponte consegue rodar modelos.</summary>
+    public bool IsUsable => OpenSeesVersion is not null;
+
+    /// <summary>Linguagem do script que esta instalação roda: Python no OpenSeesPy, Tcl no executável.</summary>
+    public ScriptLanguage Language => IsExecutable ? ScriptLanguage.Tcl : ScriptLanguage.Python;
 
     /// <summary>Identificação do motor para os resultados e a comparação.</summary>
     public EngineInfo Engine => new(
         EngineInfo.OpenSeesName,
         OpenSeesVersion ?? "não instalado",
-        IsExecutable ? "executável " + PythonCommand : $"OpenSeesPy {PackageVersion ?? "?"}, Python {PythonVersion ?? "?"}");
+        IsExecutable ? "executável Tcl " + PythonCommand : $"OpenSeesPy {PackageVersion ?? "?"}, Python {PythonVersion ?? "?"}");
 
     /// <summary>Diagnóstico do que falta para a instalação servir.</summary>
     public Diagnostic MissingDiagnostic() =>
-        IsExecutable ? BridgeDiagnostics.Create(BridgeDiagnostics.ExecutableCannotRun)
+        IsExecutable ? BridgeDiagnostics.Create(BridgeDiagnostics.ExecutableNotFound, ("caminho", PythonCommand))
         : PackageVersion is null ? BridgeDiagnostics.Create(BridgeDiagnostics.NotInstalled, ("python", PythonVersion ?? PythonCommand))
         : BridgeDiagnostics.Create(BridgeDiagnostics.ImportFailed, ("erro", ImportError ?? "erro desconhecido"));
 }
@@ -196,8 +199,8 @@ print("REACAO_JSON:" + json.dumps(r))
     }
 
     /// <summary>
-    /// Confere um executável do OpenSees (Tcl) indicado pelo usuário e lê a versão. Esta versão da ponte informa a
-    /// versão do executável, mas só roda modelos pelo OpenSeesPy (<c>OPENSEES_EXECUTAVEL_SEM_EXECUCAO</c>).
+    /// Confere um executável do OpenSees (Tcl) indicado pelo usuário e lê a versão. A instalação devolvida roda os
+    /// modelos por script Tcl (<see cref="OpenSeesInstallation.Language"/>).
     /// </summary>
     public static async Task<LocateResult> LocateExecutableAsync(string executablePath, CancellationToken cancellationToken = default)
     {
@@ -218,7 +221,7 @@ print("REACAO_JSON:" + json.dumps(r))
             }
 
             var installation = new OpenSeesInstallation(executablePath, Array.Empty<string>(), null, null, line[marker.Length..].Trim()) { IsExecutable = true };
-            return new LocateResult(installation, new[] { BridgeDiagnostics.Create(BridgeDiagnostics.ExecutableCannotRun) });
+            return new LocateResult(installation, Array.Empty<Diagnostic>());
         }
         finally
         {

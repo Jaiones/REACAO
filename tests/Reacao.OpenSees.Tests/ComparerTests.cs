@@ -148,7 +148,7 @@ public class ComparerTests
         var load = new LoadCase("PP");
         var analyses = new EngineAnalysis[] { new StaticAnalysis(load), new ModalRequest(2), new StaticAnalysis(load, SecondOrder: true) };
         const string json = """
-            {"formato": 1, "motor": {"opensees": "3.8.0", "openseespy": "3.8.0.0", "python": "3.12.3"}, "analises": [
+            {"formato": 2, "motor": {"opensees": "3.8.0", "openseespy": "3.8.0.0", "python": "3.12.3"}, "analises": [
               {"indice": 0, "nome": "PP", "tipo": "estatica", "ok": true,
                "nos": {"2": [0.01, 0, -0.02, 0, 0.003, 0]},
                "reacoes": {"1": [-10, 0, 100, 0, 25, 0]},
@@ -178,8 +178,8 @@ public class ComparerTests
     [Theory]
     [InlineData("isto não é JSON")]
     [InlineData("{\"formato\": 99}")]
-    [InlineData("{\"formato\": 1, \"motor\": {}, \"analises\": [{\"indice\": 5, \"ok\": true}]}")]
-    [InlineData("{\"formato\": 1, \"motor\": {}, \"analises\": [{\"indice\": 0, \"ok\": true, \"nos\": {\"1\": [1, 2]}, \"reacoes\": {}, \"barras\": {}}]}")]
+    [InlineData("{\"formato\": 2, \"motor\": {}, \"analises\": [{\"indice\": 5, \"ok\": true}]}")]
+    [InlineData("{\"formato\": 2, \"motor\": {}, \"analises\": [{\"indice\": 0, \"ok\": true, \"nos\": {\"1\": [1, 2]}, \"reacoes\": {}, \"barras\": {}}]}")]
     public void Leitor_recusa_arquivo_invalido_com_diagnostico(string json)
     {
         var results = OpenSeesResultReader.Read(json, new EngineAnalysis[] { new StaticAnalysis(new LoadCase("PP")) });
@@ -191,7 +191,7 @@ public class ComparerTests
     public void Leitor_avisa_quando_a_versao_que_rodou_nao_e_a_localizada()
     {
         var located = new OpenSeesInstallation("python3", Array.Empty<string>(), "3.12.3", "3.7.1.2", "3.7.1");
-        var results = OpenSeesResultReader.Read("{\"formato\": 1, \"motor\": {\"opensees\": \"3.8.0\"}, \"analises\": []}", Array.Empty<EngineAnalysis>(), located);
+        var results = OpenSeesResultReader.Read("{\"formato\": 2, \"motor\": {\"opensees\": \"3.8.0\"}, \"analises\": []}", Array.Empty<EngineAnalysis>(), located);
         Assert.Equal("3.8.0", results.Engine.Version);
         Assert.Equal(BridgeDiagnostics.VersionChanged, Assert.Single(results.Diagnostics).Code);
     }

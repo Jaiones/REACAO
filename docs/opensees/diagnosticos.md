@@ -26,12 +26,13 @@ os códigos de sempre. Onde o diagnóstico vem:
 | `OPENSEES_PYPI_INDISPONIVEL` | `erro` | Não foi possível consultar a versão mais recente do OpenSeesPy no PyPI: {erro} | Could not check the latest OpenSeesPy version on PyPI: {erro} |
 | `OPENSEES_TERMOS_NAO_ACEITOS` | — | A instalação do OpenSees só começa depois do aceite dos termos de uso do OpenSees. | OpenSees is only installed after its terms of use are accepted. |
 | `OPENSEES_INSTALACAO_FALHOU` | `codigo`, `saida` | A instalação do OpenSeesPy falhou (código {codigo}): {saida} | OpenSeesPy installation failed (exit code {codigo}): {saida} |
+| `OPENSEES_INSTALACAO_SO_PYTHON` | — | A instalação automática vale só para o OpenSeesPy; o executável do OpenSees (Tcl) é instalado pelo usuário. | Automatic installation applies only to OpenSeesPy; the OpenSees (Tcl) executable is installed by the user. |
 | `OPENSEES_EXECUTAVEL_NAO_ENCONTRADO` | `caminho` | O executável do OpenSees indicado não foi encontrado ou não respondeu: {caminho} | The given OpenSees executable was not found or did not answer: {caminho} |
-| `OPENSEES_EXECUTAVEL_SEM_EXECUCAO` | — | O executável do OpenSees (Tcl) foi localizado, mas esta versão da ponte só roda modelos pelo OpenSeesPy. | The OpenSees (Tcl) executable was found, but this version of the bridge only runs models through OpenSeesPy. |
 | `OPENSEES_SEM_EQUIVALENTE` | `recurso`, `motivo` | Sem equivalente no OpenSees: {recurso}. {motivo} | No OpenSees equivalent: {recurso}. {motivo} |
 | `OPENSEES_MODO_BLOQUEADO` | `quantidade` | O modo OpenSees está bloqueado para este modelo: {quantidade} recurso(s) sem equivalente. | OpenSees mode is blocked for this model: {quantidade} feature(s) without an equivalent. |
 | `OPENSEES_ROTACOES_TRAVADAS` | `nos` | Rotações sem rigidez travadas no script do OpenSees, como o Reação faz, nos nós: {nos}. | Rotations without stiffness were locked in the OpenSees script, as Reação does, at nodes: {nos}. |
 | `OPENSEES_PLANO_EM_3D` | — | Modelo plano exportado como espacial, com Uy, Rx e Rz impedidos em todos os nós; as propriedades fora do plano que faltam recebem valores que não influem no resultado. | Plane model exported as a space model with Uy, Rx and Rz restrained at every node; missing out-of-plane properties get values that do not affect the results. |
+| `OPENSEES_APOIO_INCLINADO_PENALIDADE` | `nos`, `rigidez`, `fator` | Apoio inclinado nos nós {nos} representado por molas de rigidez {rigidez} nos eixos do apoio (penalidade, {fator} vezes a maior rigidez de referência do modelo): o resultado difere do apoio exato na ordem de 1/{fator}. | Inclined support at nodes {nos} represented by springs of stiffness {rigidez} in the support axes (penalty, {fator} times the largest reference stiffness of the model): results differ from the exact support by about 1/{fator}. |
 | `OPENSEES_TEMPO_ESGOTADO` | `segundos` | O OpenSees passou do tempo limite de {segundos} s e foi interrompido. | OpenSees exceeded the {segundos} s time limit and was stopped. |
 | `OPENSEES_CANCELADO` | — | A execução do OpenSees foi cancelada. | The OpenSees run was canceled. |
 | `OPENSEES_PROCESSO_FALHOU` | `codigo`, `saida` | O processo do OpenSees terminou com erro (código {codigo}): {saida} | The OpenSees process ended with an error (exit code {codigo}): {saida} |
@@ -39,6 +40,7 @@ os códigos de sempre. Onde o diagnóstico vem:
 | `OPENSEES_RESULTADO_INVALIDO` | `detalhe` | O arquivo de resultados do OpenSees não pôde ser lido: {detalhe} | The OpenSees results file could not be read: {detalhe} |
 | `OPENSEES_ANALISE_FALHOU` | `analise`, `detalhe` | O OpenSees não concluiu a análise "{analise}": {detalhe} | OpenSees did not complete analysis "{analise}": {detalhe} |
 | `OPENSEES_AUTOVALORES_SOLVER_COMPLETO` | `analise` | Análise modal "{analise}": o solver de autovalores padrão do OpenSees não atendeu ao número de modos pedido e foi usado o solver completo (mais lento). | Modal analysis "{analise}": the default OpenSees eigensolver could not deliver the requested modes; the full solver (slower) was used. |
+| `OPENSEES_MATRIZ_PRECISAO_REDUZIDA` | `analise` | Flambagem "{analise}": o executável do OpenSees não devolveu as matrizes com todos os algarismos (printA -ret); os fatores foram calculados das matrizes gravadas em arquivo, com a precisão que o programa gravou. | Buckling "{analise}": the OpenSees executable did not return the matrices with full precision (printA -ret); factors were computed from the matrices written to file, with the precision the program wrote. |
 | `OPENSEES_MENSAGENS` | `saida` | O OpenSees escreveu mensagens durante a execução; confira se alguma afeta o resultado: {saida} | OpenSees wrote messages during the run; check whether any affects the results: {saida} |
 | `OPENSEES_VERSAO_DIFERENTE` | `rodou`, `localizado` | O OpenSees que rodou ({rodou}) não é o que foi localizado ({localizado}). | The OpenSees that ran ({rodou}) is not the one that was located ({localizado}). |
 | `COMPARACAO_FORA_DA_TOLERANCIA` | `grandeza`, `analise`, `quantidade`, `maior` | {grandeza} em "{analise}": {quantidade} valor(es) fora da tolerância; maior diferença relativa {maior}. | {grandeza} in "{analise}": {quantidade} value(s) out of tolerance; largest relative difference {maior}. |
@@ -50,6 +52,7 @@ Argumentos e elementos:
 - `recurso` e `motivo` (texto em português) dizem o que não tem equivalente e por quê; os elementos do diagnóstico
   são as barras, cascas, sólidos, nós ou apoios envolvidos. A lista dos recursos está em
   [correspondencia.md](correspondencia.md).
-- `nos` e `modos` são listas de inteiros; os nós também vêm como elementos.
+- `nos` e `modos` são listas de inteiros; os nós também vêm como elementos. `rigidez` e `fator` (apoio inclinado)
+  são números: a rigidez das molas de penalidade e quantas vezes ela é maior que a maior rigidez de referência.
 - `saida` e `detalhe` trazem o texto do OpenSees ou do Python, como veio.
 - `grandeza` é o nome da grandeza comparada em português; `maior` é a maior diferença relativa.

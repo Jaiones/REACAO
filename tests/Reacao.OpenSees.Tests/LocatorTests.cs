@@ -96,21 +96,26 @@ public class LocatorTests
         Assert.Contains("libgfortran", d.Message);
 
         var executable = new OpenSeesInstallation("C:\\OpenSees\\OpenSees.exe", Array.Empty<string>(), null, null, "3.7.1") { IsExecutable = true };
-        Assert.False(executable.IsUsable);
-        Assert.Equal(BridgeDiagnostics.ExecutableCannotRun, executable.MissingDiagnostic().Code);
+        Assert.True(executable.IsUsable);
+        Assert.Equal(ScriptLanguage.Tcl, executable.Language);
+        Assert.Equal(ScriptLanguage.Python, Installed.Language);
+        Assert.Contains("executável Tcl", executable.Engine.Detail);
+        var silent = executable with { OpenSeesVersion = null };
+        Assert.False(silent.IsUsable);
+        Assert.Equal(BridgeDiagnostics.ExecutableNotFound, silent.MissingDiagnostic().Code);
         Assert.True(Installed.IsUsable);
     }
 
     [Fact]
-    public async Task Executavel_inexistente_e_executavel_sem_execucao()
+    public async Task Executavel_inexistente()
     {
         var missing = await OpenSeesLocator.LocateExecutableAsync(Path.Combine(Path.GetTempPath(), "nao-existe", "OpenSees"), Token);
         Assert.Null(missing.Installation);
         Assert.Equal(BridgeDiagnostics.ExecutableNotFound, Assert.Single(missing.Diagnostics).Code);
 
-        var executable = new OpenSeesInstallation("OpenSees", Array.Empty<string>(), null, null, "3.7.1") { IsExecutable = true };
-        var run = await OpenSeesRunner.RunAsync(executable, "pass\n", cancellationToken: Token);
-        Assert.Equal(BridgeDiagnostics.ExecutableCannotRun, Assert.Single(run.Diagnostics).Code);
+        var executable = new OpenSeesInstallation("opensees-que-nao-existe-no-reacao", Array.Empty<string>(), null, null, "3.7.1") { IsExecutable = true };
+        var run = await OpenSeesRunner.RunAsync(executable, "puts oi\n", cancellationToken: Token);
+        Assert.Equal(BridgeDiagnostics.ExecutableNotFound, Assert.Single(run.Diagnostics).Code);
     }
 
     [Fact]

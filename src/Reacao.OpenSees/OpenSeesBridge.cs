@@ -23,7 +23,7 @@ public static class OpenSeesBridge
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        var export = OpenSeesExporter.Export(model, analyses);
+        var export = OpenSeesExporter.Export(model, analyses, installation.Language);
         if (!export.Supported)
         {
             return new BridgeRun(export, null, EngineResults.Failed(installation.Engine, export.Blocking.ToArray()));
