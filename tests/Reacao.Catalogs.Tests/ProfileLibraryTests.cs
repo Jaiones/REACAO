@@ -15,7 +15,8 @@ public class ProfileLibraryTests
         Assert.Equal(ProfileCatalogs.All.Sum(c => c.Profiles.Count), library.ProfileCount);
         Assert.Equal(ProfileCatalogs.All.Sum(c => c.Families.Count), library.Groups.Sum(g => g.Shapes.Sum(s => s.Series.Count)));
         Assert.Equal("Aço laminado", library.Group(Fabrication.Rolled).Label);
-        Assert.All(library.Groups.SelectMany(g => g.Shapes), s => Assert.NotEmpty(s.Series));
+        // Todo formato listado tem série, exceto os paramétricos (concreto), montados pelas cotas.
+        Assert.All(library.Groups.SelectMany(g => g.Shapes), s => Assert.True(s.Series.Count > 0 || s.Parametric is not null, s.Label));
     }
 
     [Fact]
