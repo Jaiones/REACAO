@@ -23,9 +23,19 @@ public sealed record LoadTableImport(IReadOnlyList<LoadCase> CreatedCases, int L
 /// Importa cargas de uma tabela CSV (ADR 0043). A primeira linha é o cabeçalho; a ordem das colunas é livre.
 /// <para>Colunas: <c>caso</c>, <c>tipo</c>, <c>alvo</c>, <c>direcao</c>, <c>valor</c> (obrigatórias); <c>natureza</c>,
 /// <c>valor2</c>, <c>posicao</c>, <c>posicao2</c>, <c>projetada</c> (opcionais).</para>
-/// <para>Tipos: <c>nodal</c> (alvo = nó; direção FX, FY, FZ, MX, MY ou MZ), <c>uniforme</c>, <c>distribuida</c>
-/// (valor no início e valor2 no fim do trecho posicao–posicao2), <c>pontual</c> e <c>momento</c> (alvo = barra;
-/// direção X, Y, Z globais ou LX, LY, LZ locais; posição medida do início da barra).</para>
+/// <para>Tipos:</para>
+/// <list type="bullet">
+/// <item><c>nodal</c>: alvo = nó; direção FX, FY, FZ, MX, MY ou MZ.</item>
+/// <item><c>uniforme</c>, <c>distribuida</c> (valor no início e valor2 no fim do trecho posicao–posicao2),
+/// <c>pontual</c>, <c>momento</c> e <c>momento-distribuido</c>: alvo = barra; direção X, Y, Z globais ou LX, LY, LZ
+/// locais; posição medida do início da barra.</item>
+/// <item><c>temperatura</c>: alvo = barra; direção <c>U</c> (variação uniforme, valor2 opcional no fim da barra),
+/// <c>GY</c> ou <c>GZ</c> (gradiente entre as faces, por unidade de altura, nos eixos locais).</item>
+/// <item><c>alongamento</c>: alvo = barra; valor = alongamento imposto (direção ignorada).</item>
+/// <item><c>recalque</c>: alvo = nó com apoio; direção UX, UY, UZ, RX, RY ou RZ, nos eixos do apoio.</item>
+/// <item><c>pressao-casca</c>: alvo = elemento de casca; direção LZ (normal local) ou X, Y, Z globais; valor por área.</item>
+/// <item><c>temperatura-casca</c>: alvo = elemento de casca; direção <c>U</c> (uniforme) ou <c>G</c> (gradiente na espessura).</item>
+/// </list>
 /// <para>Separador de colunas: ponto e vírgula, tabulação ou vírgula, reconhecido pelo cabeçalho. Com ponto e
 /// vírgula ou tabulação, o decimal pode ser vírgula ou ponto; com vírgula, só ponto. Linhas vazias e as que começam
 /// com <c>#</c> são ignoradas. Valores nas unidades do modelo e sinais conforme <c>docs/convencoes.md</c>.</para>
@@ -190,8 +200,63 @@ public static class LoadTableCsv
                             Member(model, id), MemberDirection(direction, Cell("direcao")), value,
                             Optional("posicao") ?? throw new FormatException("Falta a posição do momento concentrado.")));
                         break;
+                    case "momento-distribuido" or "momentodistribuido":
+                        entry.Stage.Add(new MemberDistributedMoment(
+                            Member(model, id), MemberDirection(direction, Cell("direcao")), value, Optional("valor2") ?? value,
+                            Optional("posicao") ?? 0.0, Optional("posicao2")));
+                        break;
+                    case "temperatura":
+                        var hot = Member(model, id);
+                        entry.Stage.Add(direction switch
+                        {
+                            "u" or "uniforme" => new MemberTemperatureLoad(hot, value, UniformAtEnd: Optional("valor2")),
+                            "gy" => new MemberTemperatureLoad(hot, 0.0, GradientY: value),
+                            "gz" => new MemberTemperatureLoad(hot, 0.0, GradientZ: value),
+                            _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para temperatura em barra (use U, GY ou GZ)."),
+                        });
+                        break;
+                    case "alongamento":
+                        entry.Stage.Add(new MemberElongation(Member(model, id), value));
+                        break;
+                    case "recalque":
+                        var supported = model.Nodes.FirstOrDefault(x => x.Id == id) ?? throw new FormatException($"O nó {id} não existe no modelo.");
+                        if (!model.Supports.Any(x => ReferenceEquals(x.Node, supported)))
+                        {
+                            throw new FormatException($"O nó {id} não tem apoio; recalque só vale em nó apoiado.");
+                        }
+
+                        var u = new double[6];
+                        var dof = Array.IndexOf(new[] { "ux", "uy", "uz", "rx", "ry", "rz" }, direction);
+                        if (dof < 0)
+                        {
+                            throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para recalque (use UX, UY, UZ, RX, RY ou RZ).");
+                        }
+
+                        u[dof] = value;
+                        entry.Stage.Add(new SupportDisplacement(supported, u[0], u[1], u[2], u[3], u[4], u[5]));
+                        break;
+                    case "pressao-casca" or "pressaocasca":
+                        entry.Stage.Add(new ShellPressure(Shell(model, id), value, direction switch
+                        {
+                            "lz" or "localz" or "normal" => ShellLoadDirection.LocalZ,
+                            "x" or "gx" or "globalx" => ShellLoadDirection.GlobalX,
+                            "y" or "gy" or "globaly" => ShellLoadDirection.GlobalY,
+                            "z" or "gz" or "globalz" => ShellLoadDirection.GlobalZ,
+                            _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para pressão em casca (use LZ, X, Y ou Z)."),
+                        }));
+                        break;
+                    case "temperatura-casca" or "temperaturacasca":
+                        var plate = Shell(model, id);
+                        entry.Stage.Add(direction switch
+                        {
+                            "u" or "uniforme" => new ShellTemperature(plate, value),
+                            "g" or "gradiente" => new ShellTemperature(plate, 0.0, value),
+                            _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para temperatura em casca (use U ou G)."),
+                        });
+                        break;
                     default:
-                        throw new FormatException($"Tipo \"{Cell("tipo")}\" desconhecido (use nodal, uniforme, distribuida, pontual ou momento).");
+                        throw new FormatException(
+                            $"Tipo \"{Cell("tipo")}\" desconhecido (use nodal, uniforme, distribuida, pontual, momento, momento-distribuido, temperatura, alongamento, recalque, pressao-casca ou temperatura-casca).");
                 }
 
                 count++;
@@ -226,6 +291,12 @@ public static class LoadTableCsv
             foreach (var l in stage.DistributedLoads) { target.Add(l); }
             foreach (var l in stage.PointLoads) { target.Add(l); }
             foreach (var l in stage.PointMoments) { target.Add(l); }
+            foreach (var l in stage.DistributedMoments) { target.Add(l); }
+            foreach (var l in stage.TemperatureLoads) { target.Add(l); }
+            foreach (var l in stage.Elongations) { target.Add(l); }
+            foreach (var l in stage.SupportDisplacements) { target.Add(l); }
+            foreach (var l in stage.ShellPressures) { target.Add(l); }
+            foreach (var l in stage.ShellTemperatures) { target.Add(l); }
         }
 
         return new(created, count, errors);
@@ -233,6 +304,9 @@ public static class LoadTableCsv
 
     private static Member Member(StructuralModel model, int id) =>
         model.Members.FirstOrDefault(x => x.Id == id) ?? throw new FormatException($"A barra {id} não existe no modelo.");
+
+    private static ShellElement Shell(StructuralModel model, int id) =>
+        model.Shells.FirstOrDefault(x => x.Id == id) ?? throw new FormatException($"O elemento de casca {id} não existe no modelo.");
 
     private static LoadDirection MemberDirection(string normalized, string original) => normalized switch
     {

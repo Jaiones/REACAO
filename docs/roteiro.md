@@ -5,15 +5,15 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | Versão | Fase | Conteúdo |
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
-| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681, memorial básico |
+| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681 (o memorial virou a apostila da ADR 0019) |
 | v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento |
-| v0.4 | Aço e estabilidade | NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
+| v0.4 | Aço e estabilidade | Trilha de cálculo (ADR 0019), NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
 | v0.6 | Formatos e desempenho | IFC, DXF, CSV, formados a frio, solver iterativo |
 | v0.7 | Cascas e dinâmica | Lajes e paredes em casca, sismo pela NBR 15421 (os motores modal, de flambagem, espectral e de histórico no tempo já estão no núcleo, ADR 0005 e 0006) |
 | v0.8 | Ligações | Ligações de aço e rigidez de volta ao modelo |
 | v0.9 | Túnel virtual | Lattice Boltzmann em GPU ligado às cargas |
-| v1.0 | Revit e estável | Revit ida e volta, memorial completo, validação pública |
+| v1.0 | Revit e estável | Revit ida e volta, apostila do cálculo nos três níveis (ADR 0019), validação pública |
 
 ## Frente de concreto (paralela)
 
@@ -54,12 +54,13 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no bra
 - [x] NBR 6120:2019: componentes construtivos como dados consultáveis (Tabelas 2 a 9, 192 linhas: alvenarias, divisórias, revestimentos, telhas, telhados, enchimentos, forros e tubos; conferidas contra o texto)
 - [x] NBR 6120:2019, seção 6: divisórias sem posição definida, guarda-corpos, coberturas, garagens, impacto em pilares, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução de cargas variáveis (Tabelas 11 a 19, com as regras de aplicação)
 - [x] NBR 6120:2019, anexos normativos: materiais de armazenagem (Tabela A.1), pontes rolantes (Anexo C) e empoçamento progressivo (Anexo D)
+- [x] Permanentes favoráveis por ação (equilíbrio de 5.1.7 e sucção de vento) e CSV com temperatura, alongamento, recalque e cargas em cascas
 - [ ] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (depende do dimensionamento: os multiplicadores já saem por pavimento)
 - [x] Imperfeições globais como casos de carga, com a inclinação como dado de entrada (ADR 0044)
 - [x] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma (ADR 0045)
-- [x] Importar cargas de tabela (CSV): cargas nodais e em barras (ADR 0043)
+- [x] Importar cargas de tabela (CSV): nodais, em barras (com temperatura e alongamento), recalques e cargas em cascas (ADR 0043)
 - [x] Formato `.reacao` versão 2 (natureza, grupos, combinações geradas e critérios), com migração da versão 1 (ADR 0040)
-- [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045)
+- [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`) — abre depois do esqueleto da interface
 
