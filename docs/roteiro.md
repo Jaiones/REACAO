@@ -5,15 +5,15 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | Versão | Fase | Conteúdo |
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
-| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681, memorial básico |
+| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681 (o memorial virou a apostila da ADR 0019) |
 | v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento |
-| v0.4 | Aço e estabilidade | NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
+| v0.4 | Aço e estabilidade | Trilha de cálculo (ADR 0019), NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
 | v0.6 | Formatos e desempenho | IFC, DXF, CSV, formados a frio, solver iterativo |
 | v0.7 | Cascas e dinâmica | Lajes e paredes em casca, sismo pela NBR 15421 (os motores modal, de flambagem, espectral e de histórico no tempo já estão no núcleo, ADR 0005 e 0006) |
 | v0.8 | Ligações | Ligações de aço e rigidez de volta ao modelo |
 | v0.9 | Túnel virtual | Lattice Boltzmann em GPU ligado às cargas |
-| v1.0 | Revit e estável | Revit ida e volta, memorial completo, validação pública |
+| v1.0 | Revit e estável | Revit ida e volta, apostila do cálculo nos três níveis (ADR 0019), validação pública |
 
 ## Frente de concreto (paralela)
 
@@ -59,7 +59,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no bra
 - [x] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma (ADR 0045)
 - [x] Importar cargas de tabela (CSV): cargas nodais e em barras (ADR 0043)
 - [x] Formato `.reacao` versão 2 (natureza, grupos, combinações geradas e critérios), com migração da versão 1 (ADR 0040)
-- [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045)
+- [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`) — abre depois do esqueleto da interface
 
