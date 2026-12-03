@@ -1,3 +1,4 @@
+using Reacao.Editor.Catalog;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Controls;
@@ -23,12 +24,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     private readonly IThemeHost _themeHost;
     private UserSettings _settings;
 
-    public MainWindowViewModel(Localizer localizer, UserSettingsStore store, IThemeHost themeHost)
+    /// <param name="profiles">Perfis do usuário desta sessão; o programa passa o registro compartilhado
+    /// (<see cref="UserProfileRegistry.Shared"/>), os testes um próprio.</param>
+    public MainWindowViewModel(Localizer localizer, UserSettingsStore store, IThemeHost themeHost, UserProfileRegistry? profiles = null)
     {
         _l = localizer;
         _store = store;
         _themeHost = themeHost;
         _settings = store.Load();
+        ProfileStore = UserProfileStore.Beside(store);
+        UserProfileRegistry = profiles ?? new UserProfileRegistry();
+        var (userProfiles, profileError) = ProfileStore.Load();
+        UserProfileRegistry.Set(userProfiles);
 
         _l.SetLanguage(_settings.Language);
         _themeHost.Apply(_settings.Theme);
@@ -59,7 +66,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.DockableClosed += (_, e) => OnDockableClosed(e.Dockable);
 
         Session = new DocumentSession();
-        Tools = new ToolRunner(Session, Interaction, new ToolOptions(), _l, () => ActiveCaseKey);
+        Tools = new ToolRunner(Session, Interaction, new ToolOptions { UserProfiles = UserProfileRegistry }, _l, () => ActiveCaseKey);
+        UserProfileRegistry.Changed += (_, _) => Tools.Options.Refresh(Session.Document, _l);
         Tools.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ToolRunner.Message))
@@ -82,6 +90,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         RefreshTexts();
         _l.LanguageChanged += (_, _) => RefreshTexts();
         OnSessionChanged();
+        if (profileError is not null)
+            Message = _l.Format("userProfiles.loadFailed", profileError);
+    }
+
+    /// <summary>Arquivo dos perfis do usuário (ao lado das preferências).</summary>
+    public UserProfileStore ProfileStore { get; }
+
+    /// <summary>Perfis do usuário em uso (biblioteca da escolha de seção e desenho em perfil real).</summary>
+    public UserProfileRegistry UserProfileRegistry { get; }
+
+    /// <summary>Cadastro de perfis do usuário (criado na primeira vez que é pedido).</summary>
+    public UserProfilesViewModel? UserProfiles { get; private set; }
+
+    public void OpenUserProfiles()
+    {
+        UserProfiles ??= new UserProfilesViewModel(_l, UserProfileRegistry, ProfileStore.Save) { FilePath = ProfileStore.Path };
+        UserProfiles.Refresh();
+        Dock.AddDocument(UserProfiles);
     }
 
     /// <summary>Projeto aberto: documento, histórico e arquivo (Reacao.Editor).</summary>
@@ -585,6 +611,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             Tables = null;
         if (dockable is CriteriaViewModel)
             Criteria = null;
+        if (dockable is UserProfilesViewModel)
+            UserProfiles = null;
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);

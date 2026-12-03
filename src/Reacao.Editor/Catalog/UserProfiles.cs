@@ -1,0 +1,270 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Reacao.Catalogs.Profiles;
+
+namespace Reacao.Editor.Catalog;
+
+/// <summary>Cota de um formato: nome no catálogo (o mesmo de <c>docs/catalogos.md</c>) e se pode ficar em branco.</summary>
+public sealed record ShapeDimension(string Name, bool Optional = false);
+
+/// <summary>
+/// Formato que o usuário pode cadastrar: a chave do campo <c>formato</c> do catálogo JSON, o formato do Reação e as
+/// cotas na ordem do catálogo. <see cref="Defaults"/> preenche as cotas que os catálogos costumam omitir.
+/// </summary>
+public sealed record UserShape(string Key, ProfileShape Shape, IReadOnlyList<ShapeDimension> Dimensions)
+{
+    /// <summary>
+    /// Valores sugeridos a partir da espessura: raio interno de dobra igual à espessura nos formados a frio (ABNT NBR
+    /// 6355:2012, Anexo A, até 6,3 mm; 1,5t acima) e raio externo dos cantos dos tubos retangulares igual a 2t (adotado,
+    /// como nos catálogos embutidos; ver <c>docs/catalogos.md</c>).
+    /// </summary>
+    public IReadOnlyDictionary<string, double> Defaults(IReadOnlyDictionary<string, double> values)
+    {
+        var d = new Dictionary<string, double>();
+        if (!values.TryGetValue("t", out var t) || t <= 0)
+            return d;
+        if (Dimensions.Any(x => x.Name == "ri"))
+            d["ri"] = t > 6.3 ? 1.5 * t : t;
+        if (Shape == ProfileShape.RectangularTube)
+            d["r"] = 2 * t;
+        return d;
+    }
+}
+
+/// <summary>Perfil cadastrado pelo usuário: designação, formato (chave do catálogo) e cotas em milímetros.</summary>
+public sealed record UserProfile(string Designation, string ShapeKey, IReadOnlyDictionary<string, double> Dimensions);
+
+/// <summary>
+/// Perfis do usuário, guardados num catálogo JSON no mesmo formato dos embutidos (<c>docs/catalogos.md</c>): uma família
+/// por formato. O Reação calcula as propriedades pelas cotas, como faz com os catálogos dos fabricantes; o catálogo é
+/// lido por <see cref="ProfileCatalog.Load"/>, sem nada novo em <c>Reacao.Catalogs</c>.
+/// </summary>
+public static class UserProfiles
+{
+    /// <summary>Nome do catálogo do usuário (aparece na lista de séries como "Usuário — ...").</summary>
+    public const string CatalogName = "Perfis do usuário";
+
+    /// <summary>Fabricante do catálogo do usuário.</summary>
+    public const string Manufacturer = "Usuário";
+
+    /// <summary>Formatos que a tela oferece, na ordem da lista. O trilho fica de fora (13 cotas, só por arquivo).</summary>
+    public static IReadOnlyList<UserShape> Shapes { get; } =
+    [
+        new("I", ProfileShape.ParallelFlangeI, [new("d"), new("bf"), new("tw"), new("tf"), new("r", true)]),
+        new("I-monossimetrico", ProfileShape.MonosymmetricI, [new("d"), new("bfs"), new("bfi"), new("tw"), new("tfs"), new("tfi")]),
+        new("I-inclinado", ProfileShape.TaperedFlangeI, [new("d"), new("bf"), new("tw"), new("tf"), new("r1", true), new("r2", true)]),
+        new("U-inclinado", ProfileShape.TaperedFlangeChannel, [new("d"), new("bf"), new("tw"), new("tf"), new("r1", true), new("r2", true)]),
+        new("T", ProfileShape.Tee, [new("d"), new("bf"), new("tw"), new("tf")]),
+        new("L", ProfileShape.Angle, [new("a"), new("b"), new("t"), new("r1", true), new("r2", true)]),
+        new("redondo", ProfileShape.RoundBar, [new("d")]),
+        new("chata", ProfileShape.FlatBar, [new("b"), new("t")]),
+        new("tubo-circular", ProfileShape.CircularTube, [new("d"), new("t")]),
+        new("tubo-retangular", ProfileShape.RectangularTube, [new("b"), new("h"), new("t"), new("r", true)]),
+        new("U-dobrado", ProfileShape.ColdFormedChannel, [new("bw"), new("bf"), new("t"), new("ri")]),
+        new("UE-dobrado", ProfileShape.ColdFormedLippedChannel, [new("bw"), new("bf"), new("D"), new("t"), new("ri")]),
+        new("L-dobrado", ProfileShape.ColdFormedAngle, [new("a"), new("b"), new("t"), new("ri")]),
+        new("LE-dobrado", ProfileShape.ColdFormedLippedAngle, [new("a"), new("b"), new("D"), new("t"), new("ri")]),
+        new("Z-dobrado", ProfileShape.ColdFormedZ, [new("bw"), new("bf"), new("t"), new("ri")]),
+        new("ZE-dobrado", ProfileShape.ColdFormedLippedZ, [new("bw"), new("bf"), new("D"), new("t"), new("ri")]),
+        new("cartola", ProfileShape.ColdFormedHat, [new("bw"), new("bf"), new("D"), new("t"), new("ri")]),
+        new("cartola-inclinada", ProfileShape.ColdFormedTrapezoidalHat, [new("h"), new("bt"), new("bb"), new("bf"), new("t"), new("ri"), new("D", true)]),
+    ];
+
+    public static UserShape Shape(string key) =>
+        Shapes.FirstOrDefault(s => s.Key == key) ?? throw new ArgumentException($"Formato não disponível no cadastro: \"{key}\".", nameof(key));
+
+    /// <summary>
+    /// Monta o perfil como o catálogo o leria e calcula a seção. Devolve o perfil ou a mensagem do problema (cota que
+    /// falta, valor não positivo, designação em uso, geometria impossível).
+    /// </summary>
+    /// <param name="others">Designações já cadastradas pelo usuário (a do próprio perfil, ao editar, fica de fora).</param>
+    /// <param name="embedded">Procura nos catálogos embutidos; padrão <see cref="ProfileCatalogs.FindAll"/>.</param>
+    public static (CatalogProfile? Profile, string? Error) Build(UserProfile p, IEnumerable<string> others,
+        Func<string, IReadOnlyList<CatalogProfile>>? embedded = null)
+    {
+        var designation = p.Designation.Trim();
+        if (designation.Length == 0)
+            return (null, "Informe a designação do perfil.");
+        if (others.Any(o => string.Equals(o.Trim(), designation, StringComparison.OrdinalIgnoreCase)))
+            return (null, $"Já existe um perfil do usuário com a designação \"{designation}\".");
+        if ((embedded ?? ProfileCatalogs.FindAll)(designation).FirstOrDefault() is { } clash)
+            return (null, $"A designação \"{designation}\" já existe no catálogo ({clash.Family}). Use outro nome.");
+
+        var shape = Shapes.FirstOrDefault(s => s.Key == p.ShapeKey);
+        if (shape is null)
+            return (null, $"Formato não disponível no cadastro: \"{p.ShapeKey}\".");
+        foreach (var d in shape.Dimensions)
+        {
+            if (!p.Dimensions.TryGetValue(d.Name, out var v))
+            {
+                if (d.Optional)
+                    continue;
+                return (null, $"Falta a cota {d.Name}.");
+            }
+
+            if (!double.IsFinite(v) || v < 0 || (v == 0 && !d.Optional && d.Name is not "ri"))
+                return (null, $"A cota {d.Name} precisa ser positiva.");
+        }
+
+        try
+        {
+            var catalog = ToCatalog([p with { Designation = designation }]);
+            var profile = catalog.Profiles[0];
+            var props = profile.Properties;
+            if (!(props.Area > 0) || !(props.Ix > 0) || !(props.Iy > 0) || !double.IsFinite(props.J))
+                return (null, "As cotas não formam uma seção válida (área ou inércia nula).");
+            return (profile, null);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or InvalidDataException or KeyNotFoundException)
+        {
+            return (null, "As cotas não formam uma seção válida: " + e.Message);
+        }
+    }
+
+    /// <summary>Catálogo JSON (formato de <c>docs/catalogos.md</c>), uma família por formato, na ordem de <see cref="Shapes"/>.</summary>
+    public static string ToJson(IEnumerable<UserProfile> profiles)
+    {
+        var list = profiles.ToList();
+        var families = new JsonArray();
+        foreach (var shape in Shapes)
+        {
+            var rows = list.Where(p => p.ShapeKey == shape.Key).ToList();
+            if (rows.Count == 0)
+                continue;
+            // Cotas opcionais entram na família só se algum perfil as usa; quem não usa grava 0 (o mesmo que omitir).
+            var names = shape.Dimensions.Where(d => !d.Optional || rows.Any(r => r.Dimensions.ContainsKey(d.Name))).Select(d => d.Name).ToList();
+            var perfis = new JsonArray();
+            foreach (var r in rows)
+            {
+                var row = new JsonArray { r.Designation.Trim() };
+                foreach (var n in names)
+                    row.Add(r.Dimensions.TryGetValue(n, out var v) ? v : 0.0);
+                perfis.Add(row);
+            }
+
+            families.Add(new JsonObject
+            {
+                ["familia"] = FamilyName(shape),
+                ["descricao"] = "Perfis cadastrados pelo usuário",
+                ["formato"] = shape.Key,
+                ["cotas"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray()),
+                ["perfis"] = perfis,
+            });
+        }
+
+        var root = new JsonObject
+        {
+            ["catalogo"] = CatalogName,
+            ["fabricante"] = Manufacturer,
+            ["fonte"] = "Cadastrado no Reação pelo usuário",
+            ["unidade"] = "mm",
+            ["familias"] = families,
+        };
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    }
+
+    /// <summary>Lê o catálogo do usuário. Aceita também um catálogo escrito à mão no mesmo formato.</summary>
+    public static IReadOnlyList<UserProfile> FromJson(string json)
+    {
+        var catalog = Load(json);
+        var result = new List<UserProfile>();
+        foreach (var f in catalog.Families)
+        {
+            var key = Shapes.FirstOrDefault(s => s.Shape == f.Shape)?.Key
+                      ?? throw new InvalidDataException($"O cadastro do usuário não aceita o formato da família {f.Name}.");
+            foreach (var p in f.Profiles)
+            {
+                var dims = p.Dimensions.Where(kv => !(kv.Value == 0 && IsOptional(key, kv.Key)))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value);
+                result.Add(new UserProfile(p.Designation, key, dims));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Catálogo do Reação com os perfis do usuário (para a biblioteca e o desenho em perfil real).</summary>
+    public static ProfileCatalog ToCatalog(IEnumerable<UserProfile> profiles) => Load(ToJson(profiles));
+
+    /// <summary>Texto do perfil para a tela: as cotas na ordem do catálogo ("d = 200 · bf = 100 · ...").</summary>
+    public static string Describe(UserProfile p, CultureInfo culture)
+    {
+        var shape = Shapes.FirstOrDefault(s => s.Key == p.ShapeKey);
+        var names = shape?.Dimensions.Select(d => d.Name) ?? p.Dimensions.Keys;
+        var sb = new StringBuilder();
+        foreach (var n in names)
+        {
+            if (!p.Dimensions.TryGetValue(n, out var v))
+                continue;
+            if (sb.Length > 0)
+                sb.Append(" · ");
+            sb.Append(n).Append(" = ").Append(v.ToString("0.##", culture));
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool IsOptional(string key, string name) =>
+        Shapes.First(s => s.Key == key).Dimensions.Any(d => d.Name == name && d.Optional);
+
+    private static string FamilyName(UserShape shape) => shape.Key;
+
+    private static ProfileCatalog Load(string json)
+    {
+        try
+        {
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+            return ProfileCatalog.Load(stream);
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw new InvalidDataException("O arquivo não é um catálogo de perfis válido: " + e.Message, e);
+        }
+    }
+}
+
+/// <summary>
+/// Perfis do usuário em uso nesta sessão do programa: a biblioteca completa (embutidos e do usuário) e a busca pela
+/// designação. Estado do programa, fora do modelo: o modelo guarda as propriedades da seção, então um arquivo com perfil
+/// do usuário abre em outra máquina (só o desenho em perfil real fica como linha).
+/// </summary>
+public sealed class UserProfileRegistry
+{
+    private ProfileCatalog? _catalog;
+    private ProfileLibrary? _library;
+
+    /// <summary>Registro usado pelo programa.</summary>
+    public static UserProfileRegistry Shared { get; } = new();
+
+    public IReadOnlyList<UserProfile> Profiles { get; private set; } = [];
+
+    /// <summary>Muda a cada troca da lista (o desenho em perfil real usa para limpar o cache).</summary>
+    public int Version { get; private set; }
+
+    public event EventHandler? Changed;
+
+    /// <summary>Catálogo do usuário; nulo sem perfis.</summary>
+    public ProfileCatalog? Catalog => Profiles.Count == 0 ? null : _catalog ??= UserProfiles.ToCatalog(Profiles);
+
+    /// <summary>Biblioteca com os catálogos embutidos e, se houver, o do usuário.</summary>
+    public ProfileLibrary Library => _library ??= Catalog is { } c ? new ProfileLibrary(ProfileCatalogs.All.Append(c)) : ProfileLibrary.Embedded;
+
+    public void Set(IReadOnlyList<UserProfile> profiles)
+    {
+        Profiles = profiles;
+        _catalog = null;
+        _library = null;
+        Version++;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Procura a designação nos catálogos embutidos e depois nos do usuário.</summary>
+    public CatalogProfile? Find(string designation)
+    {
+        if (ProfileCatalogs.FindAll(designation).FirstOrDefault() is { } p)
+            return p;
+        return Catalog is { } c && c.TryFind(designation, out var u) ? u : null;
+    }
+}

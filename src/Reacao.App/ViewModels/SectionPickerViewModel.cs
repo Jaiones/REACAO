@@ -26,7 +26,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
 
     public SectionPickerViewModel(System.Globalization.CultureInfo culture, string? current = null, ProfileLibrary? library = null)
     {
-        _library = library ?? ProfileLibrary.Embedded;
+        _library = library ?? Reacao.Editor.Catalog.UserProfileRegistry.Shared.Library;
         _culture = culture;
         foreach (var g in _library.Groups)
         foreach (var s in g.Shapes)

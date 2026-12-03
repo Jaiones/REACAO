@@ -30,6 +30,9 @@ public sealed partial class ToolOptions : ObservableObject
 
     public ObservableCollection<Section> Sections { get; } = [];
 
+    /// <summary>Perfis do usuário, oferecidos depois dos comuns.</summary>
+    public Reacao.Editor.Catalog.UserProfileRegistry? UserProfiles { get; init; }
+
     public ObservableCollection<Material> Materials { get; } = [];
 
     public ObservableCollection<Choice<SupportType>> SupportTypes { get; } = [];
@@ -94,6 +97,12 @@ public sealed partial class ToolOptions : ObservableObject
             if (Sections.Any(s => s.Name == name))
                 continue;
             if (ProfileCatalogs.FindAll(name).FirstOrDefault() is { } p)
+                Sections.Add(p.ToCoreSection());
+        }
+
+        foreach (var p in UserProfiles?.Catalog?.Profiles ?? [])
+        {
+            if (Sections.All(s => s.Name != p.Designation))
                 Sections.Add(p.ToCoreSection());
         }
 

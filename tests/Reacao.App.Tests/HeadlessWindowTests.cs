@@ -336,4 +336,23 @@ public class HeadlessWindowTests
         Capture(w, "criterios-equacoes");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void User_profiles_document_shows_the_preview()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("model.userProfiles");
+        var u = vm.UserProfiles!;
+        u.Shape = u.Shapes.Single(s => s.Value.Key == "UE-dobrado");
+        u.Designation = "Ue 150 x 60 x 20 x 2,25 especial";
+        foreach (var (n, t) in new[] { ("bw", "150"), ("bf", "60"), ("D", "20"), ("t", "2,25") })
+            u.Dimensions.Single(d => d.Name == n).Text = t;
+        u.Save();
+        Dispatch();
+        Assert.Contains("Perfis cadastrados", Texts(w));
+        Assert.Contains("Editando Ue 150 x 60 x 20 x 2,25 especial", Texts(w));
+        Assert.NotNull(w.GetVisualDescendants().OfType<Views.Controls.ProfileOutlineView>().Single().Outline);
+        Capture(w, "perfis-usuario");
+        w.Close();
+    }
 }
