@@ -82,6 +82,7 @@ public class BridgeTests
         var doc = ModelBridge.FromModel(model);
         Assert.Equal(2, doc.GridAxes.Count);
         Assert.Equal(2, doc.Levels.Count);
+        Assert.Equal("Pórtico de teste", doc.Project.Work);
         Assert.Equal(expected, ModelFile.ToJson(ModelBridge.ToModel(doc)));
 
         // Editar a barra (troca de nó) mantém a seção com a orientação.
@@ -108,6 +109,7 @@ public class BridgeTests
             session.Save(path);
             var edited = ModelFile.Load(path);
             Assert.Equal(2, edited.GridAxes.Count);
+            Assert.Equal("CREA-PA 0000", edited.Project.Registration);
             Assert.Equal(SectionAxis.Y, edited.GetMember(1).Section.AxisOnLocalY);
 
             Assert.True(session.History.Undo());
@@ -135,6 +137,7 @@ public class BridgeTests
         model.AddGridAxis(new GridAxis("1", -1, 0, 7, 0) { MinZ = 0, MaxZ = 3 });
         model.AddLevel(new Level("Térreo", 0));
         model.AddLevel(new Level("Cobertura", 3));
+        model.Project = new ProjectInfo { Work = "Pórtico de teste", Engineer = "Eng. Fulano", Registration = "CREA-PA 0000", Revision = "R00" };
         return model;
     }
 

@@ -7,7 +7,7 @@ namespace Reacao.Editor.Document;
 /// Toda propriedade nova dessas classes precisa entrar aqui; o teste <c>CoreShapeGuardTests</c> acusa quando
 /// o núcleo muda e esta cópia fica para trás.
 /// <para>
-/// Registros do núcleo (<see cref="Section"/>, <see cref="GridAxis"/>, <see cref="Level"/>, as cargas) passam
+/// Registros do núcleo (<see cref="Section"/>, <see cref="GridAxis"/>, <see cref="Level"/>, <see cref="ProjectInfo"/>, as cargas) passam
 /// inteiros, com as propriedades de <c>init</c>: a orientação e a referência de catálogo da seção seguem com a
 /// barra sem cópia. Para trocar só a seção mantendo o resto, use <see cref="WithSection"/>.
 /// </para>
