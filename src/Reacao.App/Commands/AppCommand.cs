@@ -74,6 +74,7 @@ public sealed record AppCommand(
 public enum RibbonTab
 {
     File,
+    Criteria,
     Model,
     Loads,
     Analysis,

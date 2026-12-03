@@ -501,6 +501,35 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Interaction.Selection = SelectionSet.Of(nodes, members);
     }
 
+    /// <summary>Critérios do projeto (criados na primeira vez que são pedidos).</summary>
+    public CriteriaViewModel? Criteria { get; private set; }
+
+    public void OpenCriteria(CriteriaSection section)
+    {
+        Criteria ??= new CriteriaViewModel(_l, edit => Session.History.Execute(edit));
+        Criteria.Refresh(Session.Document);
+        Criteria.Show(section);
+        Dock.AddDocument(Criteria);
+    }
+
+    /// <summary>Confere os critérios; erros, desvios e observações da norma vão para o painel Mensagens.</summary>
+    public void CheckCriteria()
+    {
+        var vm = Criteria ?? new CriteriaViewModel(_l, edit => Session.History.Execute(edit));
+        vm.Refresh(Session.Document);
+        var issues = vm.Check();
+        Dock.Messages!.Show(issues.Select(i => new Reacao.Editor.Results.ResultMessage(
+            i.Kind switch
+            {
+                Reacao.Codes.CriteriaIssueKind.Error => Reacao.Editor.Results.MessageSeverity.Error,
+                Reacao.Codes.CriteriaIssueKind.Deviation => Reacao.Editor.Results.MessageSeverity.Warning,
+                _ => Reacao.Editor.Results.MessageSeverity.Note,
+            },
+            i.Id, i.Reference is { } r ? $"{i.Message} ({r})" : i.Message, [])).ToList());
+        var errors = issues.Count(i => i.Kind == Reacao.Codes.CriteriaIssueKind.Error);
+        Message = errors == 0 ? _l.Format("criteria.check.ok", issues.Count) : _l.Format("criteria.check.errors", errors);
+    }
+
     /// <summary>Tabelas do modelo (criadas na primeira vez que são pedidas).</summary>
     public TablesViewModel? Tables { get; private set; }
 
@@ -554,6 +583,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     {
         if (dockable is TablesViewModel)
             Tables = null;
+        if (dockable is CriteriaViewModel)
+            Criteria = null;
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);
@@ -716,6 +747,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         foreach (var v in _views)
             v.SetDocument(d, refit);
         Tables?.Refresh(d, ActiveCaseKey);
+        Criteria?.Refresh(d);
         if (ResultsView is not null)
         {
             UpdateResultsState();

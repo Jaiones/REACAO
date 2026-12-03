@@ -12,7 +12,7 @@ public class RibbonViewModelTests
     public void Tabs_follow_the_workflow_and_model_starts_selected()
     {
         using var s = new Shell();
-        Assert.Equal(["Arquivo", "Modelo", "Cargas", "Análise", "Resultados", "Vista"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
+        Assert.Equal(["Arquivo", "Critérios", "Modelo", "Cargas", "Análise", "Resultados", "Vista"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
         Assert.Equal(RibbonTab.Model, s.Vm.Ribbon.SelectedTab!.Tab);
         Assert.Single(s.Vm.Ribbon.Tabs, t => t.IsSelected);
     }
@@ -57,7 +57,7 @@ public class RibbonViewModelTests
     public void In_development_commands_explain_why_they_are_disabled()
     {
         using var s = new Shell();
-        var node = s.Vm.Ribbon.Tabs[1].Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.releases");
+        var node = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Model).Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.releases");
         Assert.False(node.IsEnabled);
         Assert.Null(node.VersionTag);
         Assert.Equal("Liberações\nEm desenvolvimento para a v0.2.", node.Tooltip);
@@ -76,7 +76,7 @@ public class RibbonViewModelTests
         using var s = new Shell();
         s.Vm.Ribbon.Select(RibbonTab.Loads);
         s.Vm.Registry.Run("app.language");
-        Assert.Equal(["File", "Model", "Loads", "Analysis", "Results", "View"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
+        Assert.Equal(["File", "Criteria", "Model", "Loads", "Analysis", "Results", "View"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
         Assert.Equal(RibbonTab.Loads, s.Vm.Ribbon.SelectedTab!.Tab);
         Assert.Equal("en-US", s.Store.Load().Language);
         Assert.Equal("Untitled", s.Vm.ProjectName);
