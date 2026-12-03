@@ -35,6 +35,37 @@ public sealed class AnalysisResult : IResultState
         Notes = diagnostics.Select(d => d.Message).ToArray();
     }
 
+    /// <summary>
+    /// Resultado de um caso de carga calculado por outro motor (a ponte com o OpenSees, ADR 0017): deslocamentos dos
+    /// nós, reações e esforços nas extremidades das barras, nos eixos, unidades e sinais do Reação
+    /// (<c>docs/convencoes.md</c>). Com eles e as cargas das barras do próprio caso, o resultado dá os mesmos
+    /// serviços do de uma análise do Reação: esforços e deslocamentos ao longo das barras (<see cref="InternalForcesAt"/>,
+    /// <see cref="DeflectionAt"/>, diagramas e extremos), reações e conferência de equilíbrio. Nada é recalculado.
+    /// <para>
+    /// Só modelos de barras, sem base elástica. Para um caso resolvido em 2ª ordem por outro motor, o diagrama dentro
+    /// da barra sai das cargas e dos esforços de extremidade, sem o efeito P-δ do próprio vão (é o que a
+    /// transformação P-Delta do OpenSees calcula). O corte de seção com barras (<see cref="SectionCut"/>) não fica
+    /// disponível.
+    /// </para>
+    /// </summary>
+    /// <exception cref="ArgumentException">Falta o deslocamento de um nó ou os esforços de uma barra.</exception>
+    /// <exception cref="NotSupportedException">O modelo tem cascas, sólidos ou barras com base elástica.</exception>
+    public static AnalysisResult FromEngine(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<int, NodeDisplacement> displacements,
+        IReadOnlyDictionary<int, SupportReaction> reactions,
+        IReadOnlyDictionary<int, MemberEndForces> endForces,
+        IReadOnlyList<Diagnostic>? diagnostics = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(loadCase);
+        ArgumentNullException.ThrowIfNull(displacements);
+        ArgumentNullException.ThrowIfNull(reactions);
+        ArgumentNullException.ThrowIfNull(endForces);
+        return LinearStaticAnalysis.FromEngine(model, loadCase, displacements, reactions, endForces, diagnostics ?? Array.Empty<Diagnostic>());
+    }
+
     /// <summary>Cópia do resultado com outra lista de observações.</summary>
     internal AnalysisResult WithNotes(IReadOnlyList<Diagnostic> notes, ActiveState? active = null) => new(
         LoadCaseName, _displacements, _reactions, _endForces, _loads, _foundationReactions, _model, Equilibrium, notes)
@@ -152,7 +183,11 @@ public sealed class AnalysisResult : IResultState
 
         foreach (var member in members ?? Array.Empty<Member>())
         {
-            var forces = NodeForces[member.Id];
+            if (!NodeForces.TryGetValue(member.Id, out var forces))
+            {
+                throw new NotSupportedException("O corte de seção com barras não está disponível num resultado de outro motor.");
+            }
+
             Add(member.Start, forces, 0);
             Add(member.End, forces, 6);
         }
