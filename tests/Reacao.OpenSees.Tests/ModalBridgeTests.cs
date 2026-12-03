@@ -246,7 +246,7 @@ public class ModalBridgeTests : BridgeTestBase
     /// ligações semirrígidas, trechos rígidos, treliças, igualdades de Ux e massas por andar, e o OpenSees o resolve.
     /// <para>
     /// Duas conferências: (1) Reação × OpenSees pela ponte, mesmo modelo: formas com 1 − MAC abaixo de 10⁻⁹ e períodos
-    /// iguais em 10⁻⁵ (do 2º modo em diante coincidem em 10⁻⁷; no 1º a diferença chega a 4·10⁻⁶ e vem do Reação — ver
+    /// iguais em 10⁻⁵ (coincidem em 10⁻⁷ desde a correção da condensação com molas muito rígidas, issue #47 — ver
     /// <see cref="SMF_molas_muito_rigidas_na_condensacao"/>); (2) OpenSees pela ponte × OpenSees com o modelo .tcl
     /// original (autovalores registrados): 0,02% nos quatro primeiros modos e 0,05% nos demais, a mesma tolerância do
     /// teste do motor — a diferença vem das molas de penalidade de 10⁹ do original (catálogo: "restricoes").
@@ -289,11 +289,12 @@ public class ModalBridgeTests : BridgeTestBase
     }
 
     /// <summary>
-    /// O que a comparação achou no Reação: os modelos SMF convertidos têm molas de ponta de até 2·10¹⁸ (kip·pol/rad),
-    /// dez ordens de grandeza acima de E·I/L das barras. Com elas, o 1º período do Reação sai 4·10⁻⁶ diferente do
-    /// OpenSees; tratando como rígidas as molas acima de 10¹⁵, os dois motores coincidem em 10⁻⁷. O OpenSees soma a
-    /// flexibilidade da mola (1/k, desprezível); a condensação da rigidez no Reação subtrai números quase iguais e
-    /// perde algarismos. Está dentro da tolerância do teste do motor (0,02%), mas é do motor: issue aberto para ele.
+    /// O que a comparação achou no Reação (issue #47, corrigido no PR #51): os modelos SMF convertidos têm molas de
+    /// ponta de até 2·10¹⁸ (kip·pol/rad), dez ordens de grandeza acima de E·I/L das barras. A condensação da rigidez
+    /// subtraía números quase iguais e o 1º período saía 4·10⁻⁶ diferente do OpenSees, que soma a flexibilidade da
+    /// mola (1/k, desprezível). Agora o motor trata como rígida a ligação acima de 10⁸ vezes a rigidez da barra: com
+    /// as molas como estão, os dois motores coincidem em 10⁻⁷ no 1º período, e trocar as molas por ligação rígida não
+    /// muda nenhum dos dois.
     /// </summary>
     [Fact]
     public async Task SMF_molas_muito_rigidas_na_condensacao()
@@ -302,13 +303,16 @@ public class ModalBridgeTests : BridgeTestBase
         var (asIs, masses, recorded) = LoadSmf("SMF2CG");
         var (withSprings, _, _) = await CompareAsync(asIs, new EngineAnalysis[] { new ModalRequest(recorded.Length, masses) }, options: options);
         var first = withSprings.Items.Single(i => i.Quantity == ComparedQuantity.Period && i.Component == "modo 1");
-        Assert.InRange(first.RelativeDifference, 1e-6, 1e-5);
+        Assert.True(withSprings.Agrees);
+        Assert.InRange(first.RelativeDifference, 0, 1e-7);
 
         var (rigid, rigidMasses, _) = LoadSmf("SMF2CG", rigidAbove: 1e15);
         var (withoutSprings, _, _) = await CompareAsync(rigid, new EngineAnalysis[] { new ModalRequest(recorded.Length, rigidMasses) }, options: options);
         Assert.True(withoutSprings.Agrees);
         var openSeesChange = withoutSprings.Items.Single(i => i.Quantity == ComparedQuantity.Period && i.Component == "modo 1").Other / first.Other - 1;
-        Output.WriteLine($"Reação: {first.Reference:R} → {withoutSprings.Items.First(i => i.Quantity == ComparedQuantity.Period).Reference:R}; OpenSees mudou {openSeesChange:E1}");
+        var reacaoChange = withoutSprings.Items.First(i => i.Quantity == ComparedQuantity.Period).Reference / first.Reference - 1;
+        Output.WriteLine($"Reação mudou {reacaoChange:E1}; OpenSees mudou {openSeesChange:E1}");
         Assert.InRange(Math.Abs(openSeesChange), 0, 1e-7);
+        Assert.InRange(Math.Abs(reacaoChange), 0, 1e-7);
     }
 }

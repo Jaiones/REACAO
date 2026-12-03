@@ -1918,6 +1918,71 @@ public static class LinearStaticAnalysis
         return g;
     }
 
+    /// <summary>
+    /// Monta o resultado de um caso de carga a partir de deslocamentos, reações e esforços de extremidade calculados
+    /// por outro motor (ver <see cref="AnalysisResult.FromEngine"/>). As cargas das barras e a resultante aplicada
+    /// saem do próprio caso, como na análise do Reação.
+    /// </summary>
+    internal static AnalysisResult FromEngine(
+        StructuralModel model,
+        LoadCase loadCase,
+        IReadOnlyDictionary<int, NodeDisplacement> displacements,
+        IReadOnlyDictionary<int, SupportReaction> reactions,
+        IReadOnlyDictionary<int, MemberEndForces> endForces,
+        IReadOnlyList<Diagnostic> diagnostics)
+    {
+        if (model.Shells.Count > 0 || model.Solids.Count > 0)
+        {
+            throw new NotSupportedException("O resultado de outro motor só é aceito em modelos de barras (sem cascas nem sólidos).");
+        }
+
+        if (model.Members.FirstOrDefault(m => m.Foundation is { IsActive: true }) is { } founded)
+        {
+            throw new NotSupportedException(
+                $"A barra {founded.Id} tem base elástica: o diagrama ao longo dela depende da reação da base, que o outro motor não informa.");
+        }
+
+        foreach (var node in model.Nodes)
+        {
+            if (!displacements.ContainsKey(node.Id))
+            {
+                throw new ArgumentException($"Falta o deslocamento do nó {node.Id}.", nameof(displacements));
+            }
+        }
+
+        foreach (var member in model.Members)
+        {
+            if (!endForces.ContainsKey(member.Id))
+            {
+                throw new ArgumentException($"Faltam os esforços de extremidade da barra {member.Id}.", nameof(endForces));
+            }
+        }
+
+        var applied = AppliedResultant(model, loadCase, new double[3]);
+        var reactionAcc = new ResultantAccumulator();
+        foreach (var r in reactions.Values)
+        {
+            var n = model.GetNode(r.NodeId);
+            reactionAcc.AddForce(new Vector3(n.X, n.Y, n.Z), new[] { r.Fx, r.Fy, r.Fz });
+            reactionAcc.AddMoment(new[] { r.Mx, r.My, r.Mz });
+        }
+
+        return new AnalysisResult(
+            loadCase.Name,
+            displacements,
+            reactions,
+            endForces,
+            BuildLocalLoads(model, loadCase),
+            new Dictionary<int, Resultant>(),
+            model,
+            new EquilibriumCheck(
+                applied.ToResultant(),
+                reactionAcc.ToResultant(),
+                applied.ForceScale + reactionAcc.ForceScale,
+                applied.MomentScale + reactionAcc.MomentScale),
+            diagnostics);
+    }
+
     internal static Dictionary<int, LocalLoadSet> BuildLocalLoads(StructuralModel model, LoadCase loadCase)
     {
         var result = new Dictionary<int, LocalLoadSet>();
