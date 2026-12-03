@@ -8,7 +8,25 @@ Software aberto de análise estrutural, inspirado no conceito do Autodesk React 
 
 ## Situação
 
-Versão **v0.1 (Núcleo)** em construção. Já funciona:
+Versão **v0.2 (Interface e cargas)** publicada (`V0.2.0`). Já funciona:
+
+**Interface (v0.2)**
+
+- Programa desktop em Avalonia (Windows, Linux e macOS), em PT-BR e EN-US, com faixa de abas pelo fluxo de trabalho, painéis acopláveis, temas claro e escuro e busca de comandos (Ctrl+K).
+- Abrir e salvar `.reacao`, desfazer e refazer, exemplo de galpão embutido.
+- Vista 3D com os perfis do catálogo, planta, elevação, cortes, várias vistas e cubo de vista.
+- Seleção, snap, grade, eixos e níveis; criar e editar nós, barras, apoios e cargas; mover, copiar, espelhar, matriz e medir.
+- Inspetor, propriedades com edição em lote, tabelas editáveis, catálogo de perfis e cadastro de perfis do usuário.
+- Calcular (F5) e ver deformada, reações e diagramas por caso, combinação ou envoltória; mensagens da verificação apontando o elemento na tela.
+- Dois motores: o Reação e o OpenSees (instalado pelo usuário), com comparação lado a lado e o motor oficial gravado no projeto.
+
+**Normas, critérios e cargas (v0.2)**
+
+- Natureza, ocorrência e grupos dos casos de carga; geração das combinações da NBR 8681:2025 (ELU e ELS).
+- Coeficientes γ e ψ e cargas da NBR 6120:2019 como dados, cada valor com o item e a tabela de origem.
+- Imperfeições globais como casos de carga, perfis de critérios em três níveis com aviso de desvio da norma, importação de cargas por CSV e dados do memorial.
+
+**Núcleo de cálculo (v0.1)**
 
 - Modelo único 3D de nós e barras (pórtico e treliça espaciais); o modelo plano é o caso particular no plano XZ.
 - Barra com torção, giro da seção, deformação por cortante (Timoshenko), trechos rígidos, liberações de força e momento, ligações semirrígidas, empenamento impedido e base elástica de Winkler.
@@ -27,21 +45,22 @@ Versão **v0.1 (Núcleo)** em construção. Já funciona:
 - Verificação do modelo (nós coincidentes, barras de comprimento nulo, nós soltos, liberações instáveis, modelo plano, cargas que citam nó, barra, casca ou sólido de outro modelo) e detecção de mecanismos.
 - Conferência de equilíbrio global em todo cálculo.
 - Validado contra cerca de 300 casos publicados: AFNOR, manuais de verificação do SAP2000 e do Advance Design (GRAITEC), livros de McKenzie, Martha, Hibbeler, Farshad, Pfeil, Logan e Cook e problemas conferidos no Ftool (lista em [docs/benchmarks.md](docs/benchmarks.md)).
-- Catálogo de seções e materiais: seções paramétricas (cheias, tubos, laminadas e formadas a frio), 5.258 perfis (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense e séries das NBR 6355, 15980, 5884 e 15279) cadastrados só por formato e cotas, com todas as propriedades calculadas; aços estruturais e concretos C20 a C90.
+- Catálogo de seções e materiais, com o contorno real de cada perfil: seções paramétricas (cheias, tubos, laminadas e formadas a frio), 5.258 perfis (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense e séries das NBR 6355, 15980, 5884 e 15279) cadastrados só por formato e cotas, com todas as propriedades calculadas; aços estruturais e concretos C20 a C90.
 
 O roteiro completo (v0.1 a v1.0) está em [docs/roteiro.md](docs/roteiro.md). As limitações conhecidas e as pendências, classificadas em práticas, médias e pesadas, estão em [docs/limitacoes.md](docs/limitacoes.md).
 
 ## Estrutura
 
 ```
-src/Reacao.Core      Modelo estrutural e verificação do modelo
-src/Reacao.Solver    Motores de cálculo (v0.1: análise estática linear de barras, modelo único 3D)
-src/Reacao.Catalogs  Seções paramétricas, perfis de catálogo e materiais
+src/Reacao.Core      Modelo estrutural, arquivo .reacao e verificação do modelo
+src/Reacao.Solver    Motor de cálculo: análises lineares, dinâmicas e não lineares no modelo único 3D
+src/Reacao.Catalogs  Seções paramétricas, perfis de catálogo (com contorno) e materiais
+src/Reacao.Codes     Normas plugáveis: natureza das ações, combinações NBR 8681, cargas NBR 6120, critérios
 src/Reacao.Editor    Documento editável, desfazer/refazer, ponte para o núcleo e cena das vistas (sem interface)
-src/Reacao.App       Interface desktop (Avalonia), em construção na v0.2
+src/Reacao.App       Interface desktop (Avalonia)
 src/Reacao.OpenSees  Ponte com o OpenSees: exporta, roda, lê e compara (o OpenSees é externo; docs/opensees)
 tests/               Testes automáticos e benchmarks de livros
-docs/                Convenções, decisões (ADRs), roteiro, benchmarks e limitações
+docs/                Convenções, decisões (ADRs), roteiro, benchmarks, limitações, normas e OpenSees
 ```
 
 ## Como compilar e testar
@@ -53,7 +72,7 @@ dotnet build
 dotnet test
 ```
 
-Para abrir a interface (em construção na v0.2):
+Para abrir a interface:
 
 ```bash
 dotnet run --project src/Reacao.App
@@ -80,7 +99,7 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
-**Status:** v0.1 (Core) under construction: single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes; 5,258 profiles (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense and the NBR 6355, 15980, 5884 and 15279 series) stored as shape and dimensions only, with every property computed; structural steels and C20–C90 concretes).
+**Status:** v0.2 (Interface and loads) released (`V0.2.0`). Desktop application (Avalonia, PT-BR and EN-US) with 3D view of catalog profiles, plan, elevation and sections, selection and editing tools, undo/redo, tables, analysis with deformed shape, reactions and diagrams by load case, combination or envelope, and model checks pointing at the elements; two analysis engines (Reação and a user-installed OpenSees) with side-by-side comparison; load nature and groups, NBR 8681:2025 load combinations (ULS and SLS), NBR 6120:2019 loads as data with their source, global imperfections, design-criteria profiles and CSV load import. Calculation core (v0.1): single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes; 5,258 profiles (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense and the NBR 6355, 15980, 5884 and 15279 series) stored as shape and dimensions only, with every property computed; structural steels and C20–C90 concretes).
 
 **Known limitations:** see [docs/limitacoes.md](docs/limitacoes.md) (in Portuguese).
 

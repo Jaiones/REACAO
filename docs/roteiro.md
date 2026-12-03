@@ -5,7 +5,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | Versão | Fase | Conteúdo |
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
-| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681 (o memorial virou a apostila da ADR 0019) |
+| v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681, ponte OpenSees (o memorial virou a apostila da ADR 0019) — **concluída** |
 | v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento |
 | v0.4 | Aço e estabilidade | Trilha de cálculo (ADR 0019), NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
@@ -25,7 +25,13 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
-## v0.2 — andamento
+## Pendências levadas para as próximas fases
+
+- **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
+- **v0.3** (interface): desenhar o contorno real das seções (`Properties.Contour`, PR #52) e o perfil deitado pela orientação gravada no formato 3, e tirar "Perfis simplificados na tela" do `docs/limitacoes.md`.
+- **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
+
+## v0.2 — concluída (tag `V0.2.0`, 03/12/2026)
 
 Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees depois do esqueleto da interface (ADR 0017). Sem dimensionamento nesta fase.
 
@@ -46,7 +52,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 
-Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no branch `v0.2/normas-base`, aguardando revisão.
+Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0048.
 
 - [x] Projeto `Reacao.Codes` e interface de norma plugável (`IDesignCode`, `IActionRules`, `CodeRegistry`; ADR 0041)
 - [x] Natureza dos casos de carga (permanente, variável, vento, temperatura, excepcional, sismo), ocorrência e grupos de cargas (ADR 0040)
@@ -58,7 +64,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0045. Entregue no bra
 - [x] NBR 6120:2019, seção 6: divisórias sem posição definida, guarda-corpos, coberturas, garagens, impacto em pilares, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução de cargas variáveis (Tabelas 11 a 19, com as regras de aplicação)
 - [x] NBR 6120:2019, anexos normativos: materiais de armazenagem (Tabela A.1), pontes rolantes (Anexo C) e empoçamento progressivo (Anexo D)
 - [x] Permanentes favoráveis por ação (equilíbrio de 5.1.7 e sucção de vento) e CSV com temperatura, alongamento, recalque e cargas em cascas
-- [ ] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (depende do dimensionamento: os multiplicadores já saem por pavimento)
+- [→ v0.4] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (depende do dimensionamento: os multiplicadores já saem por pavimento)
 - [x] Imperfeições globais como casos de carga, com a inclinação como dado de entrada (ADR 0044)
 - [x] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma (ADR 0045)
 - [x] Importar cargas de tabela (CSV): nodais, em barras (com temperatura e alongamento), recalques e cargas em cascas (ADR 0043)
