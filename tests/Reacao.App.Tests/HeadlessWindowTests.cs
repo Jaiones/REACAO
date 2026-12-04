@@ -1,3 +1,4 @@
+using Reacao.Editor.Editing;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -325,6 +326,39 @@ public class HeadlessWindowTests
         vm.ActiveView!.SelectedPlane = vm.ActiveView.Planes[1];
         Dispatch();
         Capture(w, "resultados-deformada-elevacao");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Layers_manager_and_coloured_layers_in_the_view()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        Dispatch();
+        var d = vm.Session.Document;
+        bool Vertical(Reacao.Core.Model.Member m) => Math.Abs(m.Start.X - m.End.X) < 1e-9 && Math.Abs(m.Start.Y - m.End.Y) < 1e-9;
+        var columns = d.Members.Values.Where(Vertical).Select(m => m.Id).ToList();
+        var others = d.Members.Values.Where(m => !Vertical(m)).Select(m => m.Id).ToList();
+        vm.Registry.Run("model.layers");
+        var layers = vm.Layers!;
+        vm.Interaction.Selection = SelectionSet.Of(members: columns);
+        layers.NewName = "Pilares";
+        layers.AddCommand.Execute(null);
+        vm.Interaction.Selection = SelectionSet.Of(members: others);
+        layers.NewName = "Cobertura";
+        layers.AddCommand.Execute(null);
+        layers.Rows[0].PickCommand.Execute(layers.Palette[2]); // pilares em verde; a cobertura ficou com a primeira cor livre (azul)
+        vm.Interaction.Selection = SelectionSet.Empty;
+        Dispatch();
+        Assert.Contains(w.GetVisualDescendants().OfType<TextBox>(), t => t.Text == "Pilares" && t.IsEffectivelyVisible);
+        Capture(w, "camadas-gerenciador");
+
+        vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.ThreeD);
+        Dispatch();
+        Capture(w, "camadas-vista");
+        layers.Rows[1].Visible = false;
+        Dispatch();
+        Capture(w, "camadas-escondida");
         w.Close();
     }
 

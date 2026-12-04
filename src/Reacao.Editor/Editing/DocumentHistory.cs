@@ -52,6 +52,10 @@ public sealed class DocumentHistory
         if (ReferenceEquals(next, Current))
             return false;
 
+        // Objeto apagado sai da camada: um nó ou uma barra nova com o mesmo número não herda a camada (ADR 0026).
+        if (!next.LayerAssignments.IsEmpty && LayerEdits.Prune(next) is var pruned && !ReferenceEquals(pruned, next.LayerAssignments))
+            next = next with { LayerAssignments = pruned };
+
         if (_transaction is not null)
         {
             Current = next;

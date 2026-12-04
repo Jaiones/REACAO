@@ -42,6 +42,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private bool _showLoads;
 
+    /// <summary>Barras com a cor da camada (ADR 0026).</summary>
+    [ObservableProperty]
+    private bool _showLayerColors = true;
+
     /// <summary>Unidades de exibição (item 9): só a tela muda; o núcleo continua em kN e m.</summary>
     [ObservableProperty]
     private Reacao.Editor.Scene.DisplayUnits _units = Reacao.Editor.Scene.DisplayUnits.Default;
@@ -216,6 +220,7 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowNodeNumbers = Display.ShowNodeNumbers,
             ShowJoints = Display.ShowJoints,
             ShowLoads = Display.ShowLoads,
+            ShowLayerColors = Display.ShowLayerColors,
             Range = plane is { } v ? ViewRange.At(normal, v) : null,
             Results = Results is { IsActive: true } r ? r.Overlay : null,
             GridPlane = grid,

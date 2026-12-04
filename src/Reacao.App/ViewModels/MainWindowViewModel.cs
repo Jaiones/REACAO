@@ -374,6 +374,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             case "tables:combinations":
                 OpenTables(TableTab.Combinations);
                 return;
+            case "layers":
+                OpenLayers();
+                return;
         }
 
         Interaction.Tool = ToolMode.Select;
@@ -394,6 +397,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
                 Classification.OnLevel(d, d.Levels[li]),
             _ when key.StartsWith("select:section:", StringComparison.Ordinal) =>
                 SelectionSet.Of(members: d.Members.Values.Where(m => m.Section.Name == key[15..]).Select(m => m.Id)),
+            _ when key.StartsWith("select:layer:", StringComparison.Ordinal) => LayerEdits.Objects(d, key[13..]),
             _ when key.StartsWith("select:material:", StringComparison.Ordinal) =>
                 SelectionSet.Of(members: d.Members.Values.Where(m => m.Material.Name == key[16..]).Select(m => m.Id)),
             _ => Interaction.Selection,
@@ -414,7 +418,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             .Select(g => (_l["behavior." + g.Key], g.Count(), "select:behavior:" + g.Key)).ToList();
         var supports = d.Supports.Values.GroupBy(x => Classification.SupportKind(x)?.ToString() ?? "Other").OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => (_l["support." + g.Key.ToLowerInvariant()], g.Count(), "select:supportType:" + g.Key)).ToList();
-        return new ProjectTree(grid, levels, nodes, members, supports);
+        // Camadas: cor, nome (marcado quando escondida) e quantos objetos; o clique seleciona os objetos.
+        var layers = d.Layers.Select(x =>
+        {
+            var (n, mm, _, _) = LayerEdits.Count(d, x.Name);
+            return (x.Visible ? x.Name : x.Name + " " + _l["project.layer.hidden"], n + mm, "select:layer:" + x.Name);
+        }).ToList();
+        return new ProjectTree(grid, levels, nodes, members, supports)
+        {
+            Layers = layers,
+            LayerColors = d.Layers.Select(x => x.Color).ToList(),
+        };
     }
 
     // Análise e resultados (roteiro v0.2, item 7)
@@ -522,6 +536,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         References ??= new ReferencesViewModel(_l, edit => Session.History.Execute(edit));
         References.Refresh(Session.Document);
         Dock.AddDocument(References);
+    }
+
+    /// <summary>Gerenciador de camadas (criado na primeira vez que é pedido).</summary>
+    public LayersViewModel? Layers { get; private set; }
+
+    public void OpenLayers()
+    {
+        Layers ??= new LayersViewModel(_l, edit => Session.History.Execute(edit), () => Interaction.Selection, s => Interaction.Selection = s);
+        Layers.Refresh(Session.Document);
+        Dock.AddDocument(Layers);
     }
 
     /// <summary>Gerenciador de casos de carga (criado na primeira vez que é pedido).</summary>
@@ -795,6 +819,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             LoadCases = null;
         if (dockable is ReferencesViewModel)
             References = null;
+        if (dockable is LayersViewModel)
+            Layers = null;
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);
@@ -900,6 +926,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         if (property is nameof(InteractionState.Selection))
         {
             Dock.Properties.Show(Interaction.Selection, Session.Document);
+            Layers?.SelectionChanged();
             Ribbon.RefreshState();
         }
 
@@ -928,6 +955,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Display.ShowNodeNumbers = On("status.nodeNumbers");
         Display.ShowJoints = On("status.joints");
         Display.ShowLoads = On("status.loads");
+        Display.ShowLayerColors = On("status.layerColors");
     }
 
     [RelayCommand]
@@ -972,6 +1000,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Criteria?.Refresh(d);
         LoadCases?.Refresh(d);
         References?.Refresh(d);
+        Layers?.Refresh(d);
         _engines?.Sync(d.Analysis.Engine);
         if (ResultsView is not null)
         {

@@ -58,6 +58,9 @@ public sealed record DisplayOptions
     /// <summary>Resultados por cima do modelo (deformada, diagramas e reações), ou nulo.</summary>
     public Results.ResultOverlay? Results { get; init; }
 
+    /// <summary>Barras com a cor da camada (as sem camada ficam com a cor do tema).</summary>
+    public bool ShowLayerColors { get; init; } = true;
+
     /// <summary>Plano da grade; nulo usa o horizontal na cota mais baixa do modelo.</summary>
     public WorkPlane? GridPlane { get; init; }
 }
@@ -178,6 +181,9 @@ public sealed class Frame
 
     /// <summary>Eixos das barras na tela (para o clique), só os dentro da faixa.</summary>
     public IReadOnlyList<(Vec2 A, Vec2 B, int Id)> MemberAxes { get; init; } = [];
+
+    /// <summary>Cor (ARGB) de cada barra pela camada, quando a opção está ligada; vazio senão.</summary>
+    public IReadOnlyDictionary<int, uint> MemberColors { get; init; } = new Dictionary<int, uint>();
 
     /// <summary>Passo da grade em metros (zero sem grade).</summary>
     public double GridStep { get; init; }

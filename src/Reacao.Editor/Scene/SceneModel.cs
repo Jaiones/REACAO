@@ -70,6 +70,9 @@ public sealed class SceneModel
 
     public static SceneModel Empty { get; } = new([], [], [], []);
 
+    /// <summary>Cor (ARGB) da camada de cada barra que está numa camada; as outras usam a cor do tema.</summary>
+    public IReadOnlyDictionary<int, uint> MemberColors { get; private init; } = new Dictionary<int, uint>();
+
     /// <summary>Eixos estruturais do documento (só desenho).</summary>
     public IReadOnlyList<Reacao.Core.Model.GridAxis> GridAxes { get; private init; } = [];
 
@@ -100,11 +103,19 @@ public sealed class SceneModel
     public static SceneModel Build(ModelDocument document, IProfileOutlineSource? outlines = null, int? loadCaseKey = null)
     {
         outlines ??= CatalogOutlineSource.Instance;
-        var nodes = document.Nodes.Values.Select(n => new SceneNode(n.Id, new Vec3(n.X, n.Y, n.Z))).ToList();
+        // Camadas escondidas: o objeto sai da cena (não aparece, não é apontado e não atrai o cursor).
+        bool Hidden(LayerTarget t, int id) => !document.LayerAssignments.IsEmpty && Editing.LayerEdits.IsHidden(document, t, id);
+        var nodes = document.Nodes.Values.Where(n => !Hidden(LayerTarget.Node, n.Id))
+            .Select(n => new SceneNode(n.Id, new Vec3(n.X, n.Y, n.Z))).ToList();
 
+        var colors = new Dictionary<int, uint>();
         var members = new List<SceneMember>(document.Members.Count);
         foreach (var m in document.Members.Values)
         {
+            if (Hidden(LayerTarget.Member, m.Id))
+                continue;
+            if (Editing.LayerEdits.Find(document, Editing.LayerEdits.LayerOf(document, LayerTarget.Member, m.Id)) is { } layer)
+                colors[m.Id] = Editing.LayerEdits.Argb(layer.Color);
             if (!document.Nodes.TryGetValue(m.Start.Id, out var a) || !document.Nodes.TryGetValue(m.End.Id, out var b))
                 continue;
             var current = m.With(start: a, end: b);
@@ -122,13 +133,15 @@ public sealed class SceneModel
         var supports = new List<SceneSupport>(document.Supports.Count);
         foreach (var (nodeId, s) in document.Supports)
         {
-            if (document.Nodes.TryGetValue(nodeId, out var n))
+            if (document.Nodes.TryGetValue(nodeId, out var n) && !Hidden(LayerTarget.Support, nodeId))
                 supports.Add(new SceneSupport(nodeId, new Vec3(n.X, n.Y, n.Z), KindOf(s)));
         }
 
         var shells = new List<SceneShell>(document.Shells.Count);
         foreach (var sh in document.Shells.Values)
         {
+            if (Hidden(LayerTarget.Shell, sh.Id))
+                continue;
             var corners = sh.Nodes.Select(n => document.Nodes.TryGetValue(n.Id, out var c) ? new Vec3(c.X, c.Y, c.Z) : (Vec3?)null).ToList();
             if (corners.All(c => c is not null))
                 shells.Add(new SceneShell(sh.Id, corners.Select(c => c!.Value).ToArray()));
@@ -143,7 +156,7 @@ public sealed class SceneModel
             {
                 switch (load)
                 {
-                    case NodalLoad l when document.Nodes.TryGetValue(l.Node.Id, out var n):
+                    case NodalLoad l when document.Nodes.TryGetValue(l.Node.Id, out var n) && !Hidden(LayerTarget.Node, n.Id):
                         var f = new Vec3(l.Fx, l.Fy, l.Fz);
                         if (f.Length > 0)
                             nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), f));
@@ -162,7 +175,7 @@ public sealed class SceneModel
             }
         }
 
-        return new SceneModel(nodes, members, supports, shells, nodal, distributed) { GridAxes = document.GridAxes };
+        return new SceneModel(nodes, members, supports, shells, nodal, distributed) { GridAxes = document.GridAxes, MemberColors = colors };
     }
 
     /// <summary>Direção unitária de uma carga de barra (eixos globais ou locais da barra).</summary>

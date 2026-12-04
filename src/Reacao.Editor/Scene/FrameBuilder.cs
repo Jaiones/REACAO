@@ -156,6 +156,7 @@ public static class FrameBuilder
             Width = width,
             Height = height,
             Options = options,
+            MemberColors = options.ShowLayerColors ? scene.MemberColors : new Dictionary<int, uint>(),
             Grid = grid,
             Body = body,
             Nodes = nodes,

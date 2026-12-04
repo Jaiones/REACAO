@@ -59,6 +59,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
   - apoios por botões com desenho e apoio personalizado (livre, fixo ou elástico por grau de liberdade);
   - aba Configuração (ex-Critérios): unidades de exibição (kN/tf/kgf, m/cm/mm), análise, aço, concreto, materiais, perfis do usuário e biblioteca; balão "?" nas opções da norma;
   - gerador de eixos e níveis (nomenclatura e espaçamentos "3x6 5"), eixos desenhados nas vistas, cruzamentos atraem o cursor e as plantas, elevações e cortes levam o nome do nível ou do eixo.
+- [x] Camadas (formato 6, ADR 0026): gerenciador na aba Modelo (criar com a seleção, ver, renomear, cor da paleta, pôr seleção, selecionar, apagar, mostrar todas), grupo Camadas no painel Projeto, campo Camada no inspetor; camada escondida sai do desenho, do clique e do snap; barras na cor da camada com o botão "Cores das camadas"; objeto apagado sai da camada; 5 testes novos entre Editor e App, um com a janela sem tela
 - [x] Deformada em cores e sonda no pórtico deformado (ADR 0025): escala contínua de |u| do azul ao vermelho com legenda na unidade escolhida e botão "Escala de cores"; mouse sobre a deformada marca o ponto e mostra |u|, ux, uy e uz; ao longo do eixo da barra a sonda de esforços também mostra |u|; 4 testes novos entre Editor e App, um com a janela sem tela
 
 ### Normas, critérios e cargas (`Reacao.Codes`)

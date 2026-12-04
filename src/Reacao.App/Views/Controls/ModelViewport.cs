@@ -101,12 +101,15 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     break;
                 case LinePrim l:
                     ctx.DrawLine(IsHover(hover, PickKind.Member, l.Id) ? hoverLinePen
-                        : selection.Members.Contains(l.Id) ? selectedLinePen : linePen, P(l.A), P(l.B));
+                        : selection.Members.Contains(l.Id) ? selectedLinePen
+                        : f.MemberColors.TryGetValue(l.Id, out var lc) ? LayerPen(lc) : linePen, P(l.A), P(l.B));
                     break;
                 case FacePrim face:
+                    // Cor da camada da barra (ADR 0026), senão a do tema.
+                    var body = face.Kind == FaceKind.Member && f.MemberColors.TryGetValue(face.Id, out var fc) ? Color.FromUInt32(fc) : steel;
                     var baseColor = face.Kind == FaceKind.Shell ? shell
-                        : selection.Members.Contains(face.Id) ? Mix(steel, hoverColor, IsHover(hover, PickKind.Member, face.Id) ? 0.95 : 0.8)
-                        : IsHover(hover, PickKind.Member, face.Id) ? Mix(steel, hoverColor, 0.55) : steel;
+                        : selection.Members.Contains(face.Id) ? Mix(body, hoverColor, IsHover(hover, PickKind.Member, face.Id) ? 0.95 : 0.8)
+                        : IsHover(hover, PickKind.Member, face.Id) ? Mix(body, hoverColor, 0.55) : body;
                     ctx.DrawGeometry(new SolidColorBrush(Shade(baseColor, 0.45 + 0.55 * face.Shade)), edge, Polygon(face));
                     break;
             }
@@ -123,6 +126,15 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawTriad(ctx, h);
         if (_vm.CanOrbit)
             DrawCube(ctx);
+    }
+
+    private readonly Dictionary<uint, Pen> _layerPens = [];
+
+    private Pen LayerPen(uint argb)
+    {
+        if (!_layerPens.TryGetValue(argb, out var pen))
+            _layerPens[argb] = pen = new Pen(new SolidColorBrush(Color.FromUInt32(argb)), 1.8) { LineCap = PenLineCap.Round };
+        return pen;
     }
 
     private static bool IsHover(PickHit? hover, PickKind kind, int id) => hover is { } h && h.Kind == kind && h.Id == id;
