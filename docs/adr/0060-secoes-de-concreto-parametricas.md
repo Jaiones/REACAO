@@ -30,3 +30,9 @@ Armadura, seção homogeneizada, estádios I e II, inércia fissurada, mísulas,
 - Para o desenho em perfil real, o `ProfileOutline.FromCatalog` do editor precisa de um caso para os formatos de concreto, ou usar `Properties.Contour`, que já vem pronto. Fica com a frente de interface.
 - O cadastro de perfis do usuário (ADR 0022) pode oferecer os formatos de concreto pela mesma lista de cotas.
 - A frente de concreto parte destas seções na C1 e numera as próximas ADRs a partir da 0061.
+
+## Acréscimo de 04/12/2026 (catálogo, preparando a C1)
+
+- Dois formatos vazados: `ConcreteHollowRectangle` (b, h, t; `Ret 60x120 vazada 15`) e `ConcreteHollowCircle` (d, t; `Cir Ø80 vazada 15`), pelas seções de tubo já existentes, com chaves `concreto-retangular-vazada` e `concreto-circular-vazada`.
+- Aço de armadura: `ReinforcingSteel` e `ReinforcingSteels` (CA-25, CA-50, CA-60), só dados do material; γs, fyd e diagramas ficam com a frente de concreto.
+- Mísulas não entram aqui: são seção variável ao longo da barra e dependem de decisão do motor.

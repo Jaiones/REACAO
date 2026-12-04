@@ -78,6 +78,8 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 | `concreto-T` | Viga T de concreto | `bw` (alma), `h` (altura total), `bf` (largura da mesa), `hf` (espessura da mesa) |
 | `concreto-L` | Viga L de concreto (mesa só à direita da alma) | `bw`, `h`, `bf` (largura da mesa, com a alma), `hf` |
 | `concreto-I` | Seção I de concreto | `bw`, `h`, `bfs`, `hfs` (mesa superior), `bfi`, `hfi` (mesa inferior) |
+| `concreto-retangular-vazada` | Caixão de concreto, parede única | `b`, `h`, `t` |
+| `concreto-circular-vazada` | Tubo de concreto | `d` (externo), `t` |
 
 Nas famílias de mesas inclinadas, a chave `inclinacao` da família define a inclinação da face interna das mesas (padrão 1:6).
 
@@ -165,11 +167,13 @@ A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o 
 
 ## Seções de concreto paramétricas
 
-Retangular, circular, T, L e I (ADR 0060), montadas pelas cotas sem série de catálogo: `ConcreteSections.Create(formato, cotas em mm)` ou `LibraryShape.Parametric.Create`, com a lista de cotas e a descrição de cada uma em `Parametric.Dimensions`.
+Retangular, circular, T, L, I, retangular vazada e circular vazada (ADR 0060), montadas pelas cotas sem série de catálogo: `ConcreteSections.Create(formato, cotas em mm)` ou `LibraryShape.Parametric.Create`, com a lista de cotas e a descrição de cada uma em `Parametric.Dimensions`.
 
 - **Seção bruta de cantos vivos:** área, centroide, inércias, produto de inércia (viga L), módulos elásticos e plásticos e contorno, pelas mesmas fórmulas dos perfis. A torção é a soma dos retângulos de Saint-Venant, na decomposição de maior rigidez. Não há armadura, homogeneização nem estádios (etapa C1 da frente de concreto).
 - **Massa linear:** concreto armado, 2.500 kg/m³ (ABNT NBR 6118:2023, item 8.2.2).
-- **Designação em centímetros, gerada pelas cotas:** `Ret 20x50` (b × h), `Cir Ø40` (d), `T 20x60 mesa 80x12` (bw × h, mesa bf × hf), `L 20x60 mesa 50x12` e `I 20x100 mesas 60x15 40x20` (bw × h, mesa superior, mesa inferior). `ProfileCatalogs.FindAll` reconhece essas designações, e é assim que o documento guarda a seção.
+- **Designação em centímetros, gerada pelas cotas:** `Ret 20x50` (b × h), `Cir Ø40` (d), `T 20x60 mesa 80x12` (bw × h, mesa bf × hf), `L 20x60 mesa 50x12`, `I 20x100 mesas 60x15 40x20` (bw × h, mesa superior, mesa inferior), `Ret 60x120 vazada 15` (b × h, parede t) e `Cir Ø80 vazada 15` (d, parede t). `ProfileCatalogs.FindAll` reconhece essas designações, e é assim que o documento guarda a seção.
+- **Vazadas:** parede de espessura única e cantos vivos. A torção do caixão é a de Bredt pela linha média da parede (aproximada para parede grossa); a do tubo é exata.
+- **Armadura:** `ReinforcingSteels` traz CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es = 210 GPa (NBR 6118:2023, item 8.3.5) e os diâmetros nominais de barras e fios; `ReinforcingSteel.MassPerMeter` dá a massa nominal pela área e 7850 kg/m³.
 - **Orientação:** a viga L tem a mesa à direita da alma; T e L com a mesa embaixo (T invertido) se obtêm pelo giro da barra.
 - **Em arquivo:** os formatos também valem num catálogo JSON (`concreto-retangular` etc.), com fabricação `concreto` por padrão. Serve para séries de vigas e pilares pré-moldados.
 

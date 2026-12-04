@@ -18,7 +18,7 @@ public sealed record ParametricShape(string Key, ProfileShape Shape, Fabrication
 }
 
 /// <summary>
-/// Seções de concreto paramétricas (ADR 0060): retangular, circular, T, L e I, montadas pelas cotas, com as
+/// Seções de concreto paramétricas (ADR 0060): retangular, circular, T, L, I e as vazadas, montadas pelas cotas, com as
 /// propriedades da seção bruta calculadas como as dos perfis de catálogo. Massa linear com o concreto armado
 /// (2.500 kg/m³, ABNT NBR 6118:2023, item 8.2.2). Armadura, homogeneização e estádios ficam para a frente de
 /// concreto (etapa C1).
@@ -27,7 +27,12 @@ public sealed record ParametricShape(string Key, ProfileShape Shape, Fabrication
 /// documento guarda a seção e que <see cref="ProfileCatalogs.FindAll"/> encontra a seção para o desenho em perfil
 /// real. Formatos: <c>Ret 20x50</c> (b × h), <c>Cir Ø40</c> (d), <c>T 20x60 mesa 80x12</c> (bw × h, mesa bf × hf),
 /// <c>L 20x60 mesa 50x12</c> e <c>I 20x100 mesas 60x15 40x20</c> (bw × h, mesa superior bfs × hfs, inferior
-/// bfi × hfi).
+/// bfi × hfi), <c>Ret 60x120 vazada 15</c> (b × h, parede t) e <c>Cir Ø80 vazada 15</c> (d, parede t).
+/// </para>
+/// <para>
+/// As vazadas usam as seções de tubo, com cantos vivos. A torção do caixão é a de Bredt pela linha média da parede,
+/// aproximada para parede grossa; o tubo circular é exato. shortcut: parede de espessura única, trocar por cotas
+/// separadas de mesa e alma quando a C1 pedir caixão de ponte.
 /// </para>
 /// </summary>
 public static partial class ConcreteSections
@@ -35,7 +40,7 @@ public static partial class ConcreteSections
     /// <summary>Família dos perfis montados aqui (aparece em <see cref="CatalogProfile.Family"/>).</summary>
     public const string FamilyName = "Concreto (paramétrica)";
 
-    /// <summary>Os cinco formatos, na ordem em que a escolha de seção os mostra.</summary>
+    /// <summary>Os formatos, na ordem em que a escolha de seção os mostra.</summary>
     public static IReadOnlyList<ParametricShape> Shapes { get; } =
     [
         new("concreto-retangular", ProfileShape.ConcreteRectangle, Fabrication.Concrete, "Retangular",
@@ -49,6 +54,10 @@ public static partial class ConcreteSections
         new("concreto-I", ProfileShape.ConcreteI, Fabrication.Concrete, "I",
             [new("bw", "Largura da alma"), new("h", "Altura total"), new("bfs", "Largura da mesa superior"),
              new("hfs", "Espessura da mesa superior"), new("bfi", "Largura da mesa inferior"), new("hfi", "Espessura da mesa inferior")]),
+        new("concreto-retangular-vazada", ProfileShape.ConcreteHollowRectangle, Fabrication.Concrete, "Retangular vazada",
+            [new("b", "Largura"), new("h", "Altura"), new("t", "Espessura da parede")]),
+        new("concreto-circular-vazada", ProfileShape.ConcreteHollowCircle, Fabrication.Concrete, "Circular vazada",
+            [new("d", "Diâmetro externo"), new("t", "Espessura da parede")]),
     ];
 
     /// <summary>Formato paramétrico do <paramref name="shape"/>, ou nulo se ele só existe em séries de catálogo.</summary>
@@ -91,6 +100,8 @@ public static partial class ConcreteSections
             ProfileShape.ConcreteTee => $"T {C("bw")}x{C("h")} mesa {C("bf")}x{C("hf")}",
             ProfileShape.ConcreteL => $"L {C("bw")}x{C("h")} mesa {C("bf")}x{C("hf")}",
             ProfileShape.ConcreteI => $"I {C("bw")}x{C("h")} mesas {C("bfs")}x{C("hfs")} {C("bfi")}x{C("hfi")}",
+            ProfileShape.ConcreteHollowRectangle => $"Ret {C("b")}x{C("h")} vazada {C("t")}",
+            ProfileShape.ConcreteHollowCircle => $"Cir Ø{C("d")} vazada {C("t")}",
             _ => throw new ArgumentException($"O formato {shape} não é uma seção de concreto paramétrica.", nameof(shape)),
         };
     }
@@ -109,7 +120,11 @@ public static partial class ConcreteSections
         Dictionary<string, double>? dims = null;
         ProfileShape shape = default;
         Match m;
-        if ((m = RectanglePattern().Match(s)).Success)
+        if ((m = HollowRectanglePattern().Match(s)).Success)
+            (shape, dims) = (ProfileShape.ConcreteHollowRectangle, Mm(m, "b", "h", "t"));
+        else if ((m = HollowCirclePattern().Match(s)).Success)
+            (shape, dims) = (ProfileShape.ConcreteHollowCircle, Mm(m, "d", "t"));
+        else if ((m = RectanglePattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.ConcreteRectangle, Mm(m, "b", "h"));
         else if ((m = CirclePattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.ConcreteCircle, Mm(m, "d"));
@@ -139,6 +154,12 @@ public static partial class ConcreteSections
 
     [GeneratedRegex($@"^ret\s+(?<b>{Num})\s*x\s*(?<h>{Num})$", RegexOptions.IgnoreCase)]
     private static partial Regex RectanglePattern();
+
+    [GeneratedRegex($@"^ret\s+(?<b>{Num})\s*x\s*(?<h>{Num})\s+vazada\s+(?<t>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex HollowRectanglePattern();
+
+    [GeneratedRegex($@"^cir\s+[ØøΦφ]?\s*(?<d>{Num})\s+vazada\s+(?<t>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex HollowCirclePattern();
 
     [GeneratedRegex($@"^cir\s+[ØøΦφ]?\s*(?<d>{Num})$", RegexOptions.IgnoreCase)]
     private static partial Regex CirclePattern();

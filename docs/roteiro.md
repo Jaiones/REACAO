@@ -228,8 +228,10 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
 - [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
-- [ ] Seções de concreto: mísulas, seções vazadas e celulares (etapa C1 da frente de concreto)
+- [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)
+- [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1
+- [ ] Seções de concreto: mísulas (seção variável, depende do motor) e caixão celular ou de paredes diferentes
 - [x] `CoreAdapters.ToCoreMaterial` preenche o tipo do material (ADR 0049, decisão 1): aço → `Steel`, concreto → `CastInPlaceConcrete` ou, com `precast: true`, `PrecastConcrete`
 - [x] `CoreAdapters.ToCoreSection` preenche `Section.Bounds` (ADR 0050, formato 7) a partir do centroide: em pé, x da seção no y local e y no z local; deitado, giro de 90° (x da seção no z local, y no −y local). Pedido da janela Tipo de barra (ADR 0030)
 - [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
-- [ ] Tela de cadastro de perfil do usuário (v0.2)
+- [x] Tela de cadastro de perfil do usuário (v0.2, ADR 0022)

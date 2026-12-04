@@ -92,6 +92,12 @@ public enum ProfileShape
 
     /// <summary>Seção I de concreto. Cotas: bw, h, bfs, hfs (mesa superior), bfi, hfi (mesa inferior).</summary>
     ConcreteI,
+
+    /// <summary>Seção retangular vazada (caixão) de concreto, parede de espessura única. Cotas: b, h, t.</summary>
+    ConcreteHollowRectangle,
+
+    /// <summary>Seção circular vazada (tubo) de concreto. Cotas: d (externo), t (parede).</summary>
+    ConcreteHollowCircle,
 }
 
 /// <summary>
@@ -205,6 +211,8 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.ConcreteTee => FlangedConcreteSection.Tee(M("h"), M("bw"), M("bf"), M("hf"), Designation),
         ProfileShape.ConcreteL => FlangedConcreteSection.L(M("h"), M("bw"), M("bf"), M("hf"), Designation),
         ProfileShape.ConcreteI => FlangedConcreteSection.I(M("h"), M("bw"), M("bfs"), M("hfs"), M("bfi"), M("hfi"), Designation),
+        ProfileShape.ConcreteHollowRectangle => new RectangularTubeSection(M("b"), M("h"), M("t"), name: Designation),
+        ProfileShape.ConcreteHollowCircle => new CircularTubeSection(M("d"), M("t"), Designation),
         _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
     };
 
