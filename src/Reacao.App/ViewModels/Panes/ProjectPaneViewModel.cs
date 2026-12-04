@@ -30,6 +30,9 @@ public sealed record ProjectTree(
     /// <summary>Camadas (nome, objetos, chave de seleção), na ordem do modelo (ADR 0026).</summary>
     public IReadOnlyList<(string Label, int Count, string Key)> Layers { get; init; } = [];
 
+    /// <summary>Panos de carga (rótulo, área arredondada, chave de seleção), ADR 0031.</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> Panels { get; init; } = [];
+
     /// <summary>Cor #RRGGBB de cada camada, na mesma ordem.</summary>
     public IReadOnlyList<string> LayerColors { get; init; } = [];
 }
@@ -251,6 +254,8 @@ public sealed partial class ProjectPaneViewModel : Tool
                     .. Group("project.item.members", "beam", N(s0.Members), "select:members", "members", _tree.MemberGroups, "beam"),
                     .. Group("project.item.supports", "support", N(s0.Supports), "select:supports", "supports", _tree.SupportGroups, "support"),
                     Item("project.item.shells", "slab", N(s0.Shells)),
+                    .. Group("project.item.panels", "loadSurface", N(_tree.Panels.Count), _tree.Panels.Count == 0 ? "" : "select:panels", "panels",
+                        _tree.Panels, "loadSurface"),
                     Item("project.item.solids", "cube", N(s0.Solids)),
                 ]),
                 ("project.section.attributes",

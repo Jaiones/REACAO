@@ -98,6 +98,11 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool IsShellLoadTool => Interaction.Tool == ToolMode.ShellLoad;
 
+    public bool IsPanelTool => Interaction.Tool == ToolMode.LoadPanel;
+
+    [RelayCommand]
+    private void FinishPanel() => Tools?.FinishPanel();
+
     /// <summary>Fecha o contorno da placa e gera a malha (botão da ferramenta, além do clique no primeiro canto).</summary>
     [RelayCommand]
     private void FinishPlate() => Tools?.FinishPlate();
@@ -106,7 +111,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
         foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
-                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool) })
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool) })
             OnPropertyChanged(n);
     }
 
@@ -119,6 +124,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.MemberLoad => "cmd.loads.member",
         ToolMode.Plate => "cmd.model.slab",
         ToolMode.ShellLoad => "cmd.loads.surface",
+        ToolMode.LoadPanel => "cmd.loads.panel",
         _ => "cmd.edit." + t.ToString().ToLowerInvariant(),
     };
 
@@ -237,15 +243,57 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
 
         SelectionTitle = _selection.Count == 1
-            ? _selection.Nodes.Count == 1 ? _l.Format("properties.node", _selection.Nodes.Min) : _l.Format("properties.member", _selection.Members.Min)
+            ? _selection.Nodes.Count == 1 ? _l.Format("properties.node", _selection.Nodes.Min)
+            : _selection.Members.Count == 1 ? _l.Format("properties.member", _selection.Members.Min)
+            : _l.Format("properties.panel", _selection.Panels.Min)
             : _l.Format("properties.many", _selection.Count);
         if (!_selection.Nodes.IsEmpty)
             AddNodeFields();
         if (!_selection.Members.IsEmpty)
             AddMemberFields();
-        AddLayerField();
+        if (!_selection.Panels.IsEmpty)
+            AddPanelFields();
+        if (!_selection.Nodes.IsEmpty || !_selection.Members.IsEmpty)
+            AddLayerField();
         BuildSelectionLoads();
         OnPropertyChanged(nameof(HasMembersSelected));
+    }
+
+    /// <summary>Panos de carga (ADR 0031): distribuição, direção do vão e carga no caso ativo.</summary>
+    private void AddPanelFields()
+    {
+        var ids = _selection.Panels;
+        var panels = ids.Select(id => _document.LoadPanels[id]).ToList();
+        if (_selection.Count > ids.Count)
+            Fields.Add(new HeaderField(_l.Format("properties.header.panels", ids.Count)));
+        if (ids.Count == 1)
+            Fields.Add(new ReadOnlyField(_l["properties.panel.area"], PanelEdits.Area(panels[0]).ToString("0.##", _l.Culture) + " m²"));
+
+        // Distribuição: duas direções, ou numa direção com o vão em X ou em Y (o núcleo projeta no plano do pano).
+        object Mode(Reacao.Core.Model.LoadPanel p) => p.Distribution == Reacao.Core.Model.PanelDistribution.TwoWay ? "two"
+            : p.SpanDirection is { } v && Math.Abs(v.X) >= Math.Abs(v.Y) ? "x" : "y";
+        var modes = panels.Select(Mode).Distinct().ToList();
+        Fields.Add(new ChoiceField(_l["properties.panel.distribution"],
+            [new(_l["panel.mode.two"], "two"), new(_l["panel.mode.x"], "x"), new(_l["panel.mode.y"], "y")],
+            modes.Count == 1 ? modes[0] : null,
+            v => Run((string)v switch
+            {
+                "two" => PanelEdits.SetDistribution(ids, Reacao.Core.Model.PanelDistribution.TwoWay, null),
+                "x" => PanelEdits.SetDistribution(ids, Reacao.Core.Model.PanelDistribution.OneWay, new Reacao.Editor.Scene.Vec3(1, 0, 0)),
+                _ => PanelEdits.SetDistribution(ids, Reacao.Core.Model.PanelDistribution.OneWay, new Reacao.Editor.Scene.Vec3(0, 1, 0)),
+            }), Many));
+
+        if (ActiveCaseKey?.Invoke() is { } key)
+        {
+            var loads = ids.Select(id => PanelEdits.LoadIn(_document, id, key)).Distinct().ToList();
+            Fields.Add(new TextField(_l["properties.panel.load"], loads.Count == 1 ? loads[0].ToString("0.###", _l.Culture) : "", Many, text =>
+            {
+                if (Number(text, out var q) is { } error)
+                    return error;
+                Run(PanelEdits.SetLoad(ids, key, q));
+                return null;
+            }, "kN/m²"));
+        }
     }
 
     /// <summary>Camada da seleção inteira (nós, barras e os apoios dos nós), quando o modelo tem camadas (ADR 0026).</summary>

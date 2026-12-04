@@ -45,6 +45,9 @@ public enum ToolMode
 
     /// <summary>Clique ou janela em nós: pressão nas cascas cujos nós estão todos escolhidos.</summary>
     ShellLoad,
+
+    /// <summary>Cantos do contorno do pano de carga; fecha no primeiro ponto (ou em Fechar) e cria o pano.</summary>
+    LoadPanel,
 }
 
 /// <summary>
@@ -86,7 +89,7 @@ public sealed partial class InteractionState : ObservableObject
 
     /// <summary>A ferramenta ativa pede pontos (com snap); as outras pedem elementos.</summary>
     public bool IsPointTool => Tool is ToolMode.Node or ToolMode.Member or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
 
     /// <summary>Cantos já clicados do contorno da placa (prévia na vista).</summary>
     [ObservableProperty]
@@ -123,8 +126,11 @@ public sealed partial class InteractionState : ObservableObject
     partial void OnToolChanged(ToolMode value)
     {
         if (value == ToolMode.Select)
+        {
             LastPoint = null;
-        if (value != ToolMode.Plate)
+            Prompt = ""; // o aviso da ferramenta anterior não fica na tela
+        }
+        if (value is not (ToolMode.Plate or ToolMode.LoadPanel))
             Outline = [];
         OnPropertyChanged(nameof(IsPointTool));
         OnPropertyChanged(nameof(ActiveKinds));

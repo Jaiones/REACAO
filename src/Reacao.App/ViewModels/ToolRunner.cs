@@ -77,6 +77,20 @@ public sealed partial class DofRow(string name, string unit) : ObservableObject
 /// A escolha de seção e material no catálogo completo entra com o inspetor (item 6); aqui a lista traz as seções e
 /// materiais em uso e alguns perfis e aços comuns do catálogo.
 /// </summary>
+/// <summary>Pano de carga na lista da ferramenta: texto e os botões de somar carga e apagar.</summary>
+public sealed partial class PanelRow(ToolOptions owner, int id, string text)
+{
+    public int Id { get; } = id;
+
+    public string Text { get; } = text;
+
+    [RelayCommand]
+    private void AddLoad() => owner.Runner?.LoadPanel(Id);
+
+    [RelayCommand]
+    private void Delete() => owner.Runner?.DeletePanel(Id);
+}
+
 public sealed partial class ToolOptions : ObservableObject
 {
     /// <summary>Perfis oferecidos quando o modelo ainda não tem barras (designações dos catálogos embutidos).</summary>
@@ -104,6 +118,41 @@ public sealed partial class ToolOptions : ObservableObject
 
     [ObservableProperty]
     private Choice<SupportType>? _supportType;
+
+    // Panos de carga (formato 7, ADR 0031).
+
+    /// <summary>Pano numa direção (senão, duas direções: áreas de influência).</summary>
+    [ObservableProperty]
+    private bool _panelOneWay;
+
+    /// <summary>Pano numa direção: vão ao longo de X global (senão, de Y).</summary>
+    [ObservableProperty]
+    private bool _panelSpanAlongX = true;
+
+    /// <summary>Carga do pano no caso ativo (kN/m², Z global, negativa para baixo).</summary>
+    [ObservableProperty]
+    private double _panelLoad = -1;
+
+    public ObservableCollection<PanelRow> Panels { get; } = [];
+
+    public bool HasPanels => Panels.Count > 0;
+
+    /// <summary>Executor das ferramentas, para os botões da lista de panos.</summary>
+    internal ToolRunner? Runner { get; set; }
+
+    public void RefreshPanels(ModelDocument d, int? caseKey, Localizer l)
+    {
+        Panels.Clear();
+        foreach (var p in d.LoadPanels.Values)
+        {
+            var load = caseKey is { } k ? PanelEdits.LoadIn(d, p.Id, k) : 0;
+            var text = l.Format(p.Distribution == Core.Model.PanelDistribution.OneWay ? "panel.row.oneWay" : "panel.row.twoWay",
+                p.Id, PanelEdits.Area(p).ToString("0.##", l.Culture), load.ToString("0.##", l.Culture));
+            Panels.Add(new PanelRow(this, p.Id, text));
+        }
+
+        OnPropertyChanged(nameof(HasPanels));
+    }
 
     // Placa (item 6 da segunda avaliação, ADR 0029).
 
@@ -523,7 +572,7 @@ public sealed partial class ToolRunner : ObservableObject
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
     public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
@@ -550,11 +599,13 @@ public sealed partial class ToolRunner : ObservableObject
         }
 
         Options.Refresh(_session.Document, _l);
+        Options.RefreshPanels(_session.Document, _activeCase(), _l);
+        Options.Runner = this;
         _first = null;
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -569,7 +620,7 @@ public sealed partial class ToolRunner : ObservableObject
     /// <summary>Esc: volta uma etapa; na primeira, sai da ferramenta.</summary>
     public void Escape()
     {
-        if (_i.Tool == ToolMode.Plate && _outline.Count > 0)
+        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel && _outline.Count > 0)
         {
             // Esc tira o último canto; sem cantos, sai.
             _outline.RemoveAt(_outline.Count - 1);
@@ -601,10 +652,10 @@ public sealed partial class ToolRunner : ObservableObject
             case ToolMode.Node:
                 return PlaceNode(p);
 
-            case ToolMode.Plate:
-                // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa.
+            case ToolMode.Plate or ToolMode.LoadPanel:
+                // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa ou o pano.
                 if (_outline.Count >= 3 && (p - _outline[0]).Length < 1e-3)
-                    return FinishPlate();
+                    return _i.Tool == ToolMode.Plate ? FinishPlate() : FinishPanel();
                 if (_outline.Count > 0 && (p - _outline[^1]).Length < 1e-3)
                     return false;
                 _outline.Add(p);
@@ -791,6 +842,53 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         RefreshPrompt();
         return true;
+    }
+
+    /// <summary>Fecha o contorno e cria o pano, com a carga no caso ativo (uma edição, com desfazer).</summary>
+    public bool FinishPanel()
+    {
+        var oneWay = Options.PanelOneWay;
+        Vec3? span = oneWay ? Options.PanelSpanAlongX ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0) : null;
+        var distribution = oneWay ? Core.Model.PanelDistribution.OneWay : Core.Model.PanelDistribution.TwoWay;
+        if (PanelEdits.Problems(_outline, distribution, span) is { Count: > 0 } problems)
+        {
+            Message = problems[0];
+            return false;
+        }
+
+        var key = _activeCase();
+        _session.History.Execute(PanelEdits.Add([.. _outline], distribution, span, key, Options.PanelLoad));
+        var id = _session.Document.LoadPanels.Keys.Max();
+        Message = key is null || Options.PanelLoad == 0
+            ? _l.Format("tool.panel.doneNoLoad", id)
+            : _l.Format("tool.panel.done", id, Options.PanelLoad.ToString("0.##", _l.Culture));
+        _outline.Clear();
+        _i.Outline = [];
+        _i.LastPoint = null;
+        Step = 0;
+        Options.RefreshPanels(_session.Document, key, _l);
+        RefreshPrompt();
+        return true;
+    }
+
+    /// <summary>Apaga o pano da lista da ferramenta.</summary>
+    public void DeletePanel(int id)
+    {
+        _session.History.Execute(PanelEdits.Delete(id));
+        Options.RefreshPanels(_session.Document, _activeCase(), _l);
+    }
+
+    /// <summary>Soma a carga da ferramenta ao pano, no caso ativo.</summary>
+    public void LoadPanel(int id)
+    {
+        if (_activeCase() is not { } key)
+        {
+            Message = _l["tool.needCase"];
+            return;
+        }
+
+        _session.History.Execute(PanelEdits.AddLoad(id, key, Options.PanelLoad));
+        Options.RefreshPanels(_session.Document, key, _l);
     }
 
     private bool Begin(Vec3 p)

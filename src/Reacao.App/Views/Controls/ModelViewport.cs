@@ -119,6 +119,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawNodes(ctx, f, hover, selection);
         DrawJoints(ctx, f);
         DrawSupports(ctx, f);
+        DrawPanels(ctx, f);
         DrawLoads(ctx, f);
         DrawLabels(ctx, f);
         DrawOutline(ctx);
@@ -412,6 +413,33 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     }
 
     /// <summary>Setas das cargas do caso ativo, com o valor (kN ou kN/m).</summary>
+    /// <summary>Panos de carga: contorno tracejado, preenchimento leve e o valor do caso ativo no centro.</summary>
+    private void DrawPanels(DrawingContext ctx, Frame f)
+    {
+        if (f.Panels.Count == 0)
+            return;
+        var color = _vm!.Display.ActiveCaseColor is { } argb ? Color.FromUInt32(argb) : Res("R.Load", Colors.OrangeRed);
+        var pen = new Pen(new SolidColorBrush(color), 1.2) { DashStyle = DashStyle.Dash };
+        var fill = new SolidColorBrush(Color.FromArgb(28, color.R, color.G, color.B));
+        var sel = Res("R.Selection", Colors.DodgerBlue);
+        var selPen = new Pen(new SolidColorBrush(sel), 2);
+        var selFill = new SolidColorBrush(Color.FromArgb(70, sel.R, sel.G, sel.B));
+        var hoverFill = new SolidColorBrush(Color.FromArgb(40, sel.R, sel.G, sel.B));
+        foreach (var (points, id, load) in f.Panels)
+        {
+            var pts = points.Select(P).ToList();
+            var selected = _vm.Interaction.Selection.Panels.Contains(id);
+            var hovered = IsHover(_vm.Hover, PickKind.Panel, id);
+            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : pen, Poly(pts));
+            var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
+            var text = load == 0
+                ? $"P{id}"
+                : $"P{id} · {Math.Abs(load).ToString("0.##", Localizer.Instance.Culture)} kN/m²"; // shortcut: kN/m² fixo, sem unidade de exibição para carga por área
+            var ft = new FormattedText(text, Localizer.Instance.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, new SolidColorBrush(color));
+            ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2));
+        }
+    }
+
     private void DrawLoads(DrawingContext ctx, Frame f)
     {
         if (f.Arrows.Count == 0 && f.LoadLabels.Count == 0)

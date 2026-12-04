@@ -170,6 +170,10 @@ public static class FrameBuilder
             Arrows = arrows,
             LoadLines = loadLines,
             LoadLabels = loadLabels,
+            Panels = scene.Panels
+                .Select(p => (Pts: p.Corners.Select(c => camera.Project(c, width, height)).ToList(), p))
+                .Where(x => x.Pts.All(s => s.Visible))
+                .Select(x => (x.Pts.Select(s => s.Screen).ToArray(), x.p.Id, x.p.Load)).ToList(),
             DeformedLines = result.Deformed ?? [],
             DeformedTraces = result.Traces ?? [],
             DeformedMax = result.MaxDisplacement,
@@ -302,6 +306,39 @@ public static class FrameBuilder
             if (d.Length > 0)
                 arrows.Add(new ArrowPrim(tail, head.Screen, l.NodeId, true));
             labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
+        }
+
+        // Cargas que os panos mandam às barras: setas a cada 3 pontos do perfil, contorno por todos e o maior valor.
+        var panelMax = scene.PanelBeamLoads.SelectMany(p => p.Values).Select(Math.Abs).DefaultIfEmpty(0).Max();
+        foreach (var l in panelMax > 0 ? scene.PanelBeamLoads : [])
+        {
+            if (!inRange(l.A) || !inRange(l.B))
+                continue;
+            var dir = ScreenDir((l.A + l.B) * 0.5, l.Direction);
+            if (dir is not { } d || d.Length == 0)
+                continue;
+            var n = l.Values.Count;
+            Vec2? previous = null;
+            for (var i = 0; i < n; i++)
+            {
+                var head = camera.Project(l.A + (l.B - l.A) * ((i + 0.5) / n), width, height);
+                if (!head.Visible)
+                    continue;
+                var tail = head.Screen - d * (MemberArrowLength * l.Values[i] / panelMax);
+                if (i % 3 == 1 && Math.Abs(l.Values[i]) > 1e-9)
+                    arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
+                if (previous is { } p)
+                    lines.Add((p, tail));
+                previous = tail;
+            }
+
+            var peak = l.Values.Select(Math.Abs).Max();
+            if (peak > 1e-9)
+            {
+                var at = l.Values.Select(Math.Abs).ToList().IndexOf(peak);
+                var where = camera.Project(l.A + (l.B - l.A) * ((at + 0.5) / n), width, height).Screen - d * (MemberArrowLength + 10);
+                labels.Add(new LoadLabelPrim(where, peak, false));
+            }
         }
 
         foreach (var l in scene.PointLoads)

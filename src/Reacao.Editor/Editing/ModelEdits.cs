@@ -60,7 +60,13 @@ public static class ModelEdits
 
     /// <summary>Apaga a seleção (nós em cascata e barras); o nome do passo traz quantos elementos foram.</summary>
     public static EditCommand DeleteSelection(SelectionSet selection) =>
-        new("edit.deleteSelection", d => DeleteCore(d, selection.Nodes, selection.Members), selection.Count);
+        new("edit.deleteSelection", d =>
+        {
+            var next = DeleteCore(d, selection.Nodes, selection.Members);
+            foreach (var id in selection.Panels)
+                next = PanelEdits.Delete(id).Apply(next);
+            return next;
+        }, selection.Count);
 
     private static ModelDocument DeleteCore(ModelDocument d, IEnumerable<int> nodeIds, IEnumerable<int> memberIds)
     {

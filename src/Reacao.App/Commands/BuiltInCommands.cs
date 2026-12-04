@@ -177,6 +177,7 @@ public static class BuiltInCommands
         Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
         Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
         Ready(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface", () => shell.StartTool(ViewModels.ToolMode.ShellLoad));
+        Ready(r, "loads.panel", RibbonTab.Loads, "apply", "slab", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
         Dev(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal");
         Plan(r, "loads.wind", RibbonTab.Loads, "generate", "wind", "0.5");
         Plan(r, "loads.seismic", RibbonTab.Loads, "generate", "seismic", "0.7");

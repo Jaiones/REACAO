@@ -121,6 +121,30 @@ public static class AnalysisRunner
             return (model, messages, false);
         }
 
+        // Formato 7: panos de carga, disposição considerada no cálculo e placas-objeto viram entrada do solver no
+        // modelo de análise do núcleo (ADR 0050); o modelo do usuário não muda (ADR 0031).
+        if (Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model))
+        {
+            Reacao.Core.Preprocessing.AnalysisModel analysis;
+            try
+            {
+                analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model);
+            }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+            {
+                messages.Add(new ResultMessage(MessageSeverity.Error, "MODELO_DE_ANALISE", e.Message, []));
+                return (model, messages, false);
+            }
+
+            messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
+            // shortcut: barra dividida pela malha de uma placa-objeto mostra só o primeiro trecho; mapear os trechos (MemberPieces) quando a tela criar placas-objeto.
+            if (analysis.MemberPieces.Count > 0)
+                messages.Add(new ResultMessage(MessageSeverity.Warning, "BARRAS_DIVIDIDAS_NA_ANALISE",
+                    $"{analysis.MemberPieces.Count} barra(s) foram divididas pela malha das placas só no cálculo: os resultados delas na tela são do primeiro trecho.",
+                    analysis.MemberPieces.Keys.Select(EntityRef.Member).ToList()));
+            return (analysis.Model, messages, true);
+        }
+
         return (model, messages, true);
     }
 
