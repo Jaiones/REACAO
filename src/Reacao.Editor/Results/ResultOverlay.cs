@@ -27,7 +27,11 @@ public sealed record DiagramShape(int MemberId, IReadOnlyList<Vec3> Base, IReadO
 }
 
 /// <summary>Deformada de uma barra: eixo original (para a faixa da vista) e os pontos deslocados (ampliados).</summary>
-public sealed record DeformedLine(int MemberId, Vec3 Start, Vec3 End, IReadOnlyList<Vec3> Points);
+public sealed record DeformedLine(int MemberId, Vec3 Start, Vec3 End, IReadOnlyList<Vec3> Points)
+{
+    /// <summary>Deslocamento real (m, sem o fator de exagero) em cada ponto, para a escala de cores e a sonda.</summary>
+    public IReadOnlyList<Vec3> Displacements { get; init; } = [];
+}
 
 /// <summary>Reação de um apoio: força e momento (eixos globais).</summary>
 public sealed record ReactionShape(int NodeId, Vec3 At, Vec3 Force, Vec3 Moment);
@@ -43,6 +47,9 @@ public sealed record ResultOverlay
 
     /// <summary>Unidade do esforço dos diagramas ("kN" ou "kN·m").</summary>
     public string Unit { get; init; } = "";
+
+    /// <summary>Maior deslocamento |u| da deformada (m): o topo da escala de cores.</summary>
+    public double MaxDisplacement { get; init; }
 }
 
 /// <summary>Valor extremo de um esforço no modelo.</summary>
@@ -147,6 +154,24 @@ public static class ResultSampler
         return u > 1e-12 ? 0.06 * Size(scene) / u : 1;
     }
 
+    /// <summary>Pontos da deformada por barra (divisões + 1).</summary>
+    public const int DeformedSamples = 20;
+
+    /// <summary>Deslocamento global (m) num ponto da barra, a x metros do início; nulo sem resultado.</summary>
+    public static Vec3? DisplacementAt(ResultState state, int memberId, double x)
+    {
+        if (state.State is not { } s)
+            return null;
+        try
+        {
+            return DeflectionAt(s, memberId, x);
+        }
+        catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private static Vec3? DeflectionAt(IResultState s, int memberId, double x) => s switch
     {
         AnalysisResult r => Of(r.DeflectionAt(memberId, x)),
@@ -166,30 +191,39 @@ public static class ResultSampler
             foreach (var m in scene.Members)
             {
                 var length = (m.End - m.Start).Length;
-                var pts = new List<Vec3>(11);
-                for (var i = 0; i <= 10; i++)
+                // 21 pontos por barra: a cor muda ao longo da barra sem degraus visíveis.
+                const int n = DeformedSamples;
+                var pts = new List<Vec3>(n + 1);
+                var us = new List<Vec3>(n + 1);
+                for (var i = 0; i <= n; i++)
                 {
-                    var x = length * i / 10;
+                    var x = length * i / n;
                     try
                     {
                         var u = DeflectionAt(s, m.Id, x) ?? Vec3.Zero;
-                        pts.Add(m.Start + (m.End - m.Start) * (i / 10.0) + u * deformedScale);
+                        pts.Add(m.Start + (m.End - m.Start) * ((double)i / n) + u * deformedScale);
+                        us.Add(u);
                     }
                     catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
                     {
                         pts.Clear();
+                        us.Clear();
                         break;
                     }
                 }
 
                 if (pts.Count > 1)
-                    deformed.Add(new DeformedLine(m.Id, m.Start, m.End, pts));
+                    deformed.Add(new DeformedLine(m.Id, m.Start, m.End, pts) { Displacements = us });
             }
         }
 
         var diagrams = quantity == DiagramQuantity.None ? [] : Diagrams(scene, state, quantity, diagramScale);
         var reactionShapes = reactions ? Reactions(scene, state) : [];
-        return new ResultOverlay { Deformed = deformed, Diagrams = diagrams, Reactions = reactionShapes, Unit = UnitOf(quantity) };
+        var maxU = deformed.SelectMany(d => d.Displacements).Select(u => u.Length).DefaultIfEmpty(0).Max();
+        return new ResultOverlay
+        {
+            Deformed = deformed, Diagrams = diagrams, Reactions = reactionShapes, Unit = UnitOf(quantity), MaxDisplacement = maxU,
+        };
     }
 
     /// <summary>Amostra o esforço de todas as barras: (barra, posições, máximos, mínimos).</summary>

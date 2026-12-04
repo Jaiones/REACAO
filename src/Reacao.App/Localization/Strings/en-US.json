@@ -884,5 +884,9 @@
   "layers.count.supports.one": "1 support",
   "layers.count.shells": "{0} shells",
   "layers.count.shells.one": "1 shell",
-  "layers.count.empty": "empty"
+  "layers.count.empty": "empty",
+  "results.bar.colorScale": "Colour scale",
+  "results.bar.colorScale.tip": "Colours the deformed shape by displacement |u| (blue zero, red maximum), with a legend.",
+  "results.legend.title": "|u|",
+  "results.probe.deformed": "Member {0} · x = {1} m · |u| = {2} {6} (ux {3} · uy {4} · uz {5} {6})"
 }

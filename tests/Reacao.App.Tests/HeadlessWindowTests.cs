@@ -363,6 +363,34 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Deformed_shape_is_coloured_by_displacement_and_the_mouse_probes_it()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.RunAnalysisNow();
+        vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
+        vm.ResultsView.SelectedState = vm.ResultsView.States[0];
+        vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Elevation);
+        vm.ActiveView!.SelectedPlane = vm.ActiveView.Planes[1];
+        Dispatch();
+        var viewport = w.GetVisualDescendants().OfType<Reacao.App.Views.Controls.ModelViewport>().Single();
+        var origin = viewport.TranslatePoint(new Point(0, 0), w)!.Value;
+        var f = vm.ActiveView.BuildFrame(viewport.Bounds.Width, viewport.Bounds.Height);
+        Assert.True(f.DeformedMax > 0);
+        Assert.True(vm.ActiveView.Results!.ColorScale);
+
+        // Cursor no ponto de maior deslocamento: a sonda mostra |u| daquele ponto.
+        var trace = f.DeformedTraces.MaxBy(t => t.Magnitudes.Max())!;
+        var p = trace.Points[Array.IndexOf(trace.Magnitudes, trace.Magnitudes.Max())];
+        w.MouseMove(origin + new Point(p.X, p.Y));
+        Dispatch();
+        Assert.NotNull(vm.ActiveView.DeformedProbe);
+        Assert.Contains("|u| = ", vm.ActiveView.HoverText);
+        Capture(w, "resultados-deformada-cores-sonda");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Criteria_document_renders_its_sections()
     {
         var (w, vm, _) = Open(new UserSettings());

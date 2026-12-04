@@ -171,6 +171,8 @@ public static class FrameBuilder
             LoadLines = loadLines,
             LoadLabels = loadLabels,
             DeformedLines = result.Deformed ?? [],
+            DeformedTraces = result.Traces ?? [],
+            DeformedMax = result.MaxDisplacement,
             DiagramFills = result.Fills ?? [],
             DiagramLines = result.Lines ?? [],
             ReactionArrows = result.Arrows ?? [],
@@ -179,7 +181,7 @@ public static class FrameBuilder
     }
 
     private record struct ResultPrims(List<Vec2[]>? Deformed, List<DiagramPrim>? Fills, List<Vec2[]>? Lines, List<ArrowPrim>? Arrows,
-        List<ResultLabelPrim>? Labels);
+        List<ResultLabelPrim>? Labels, List<DeformedPrim>? Traces = null, double MaxDisplacement = 0);
 
     /// <summary>Projeta a deformada, os diagramas (quadriláteros entre o eixo e a curva) e as reações.</summary>
     private static ResultPrims BuildResults(Results.ResultOverlay o, Camera camera, double width, double height, Func<Vec3, bool> inRange)
@@ -198,8 +200,16 @@ public static class FrameBuilder
             return list;
         }
 
-        var deformed = o.Deformed.Where(d => inRange(d.Start) && inRange(d.End)).Select(d => Line(d.Points))
-            .Where(l => l is not null).Cast<Vec2[]>().ToList();
+        var traces = new List<DeformedPrim>();
+        foreach (var d in o.Deformed.Where(d => inRange(d.Start) && inRange(d.End)))
+        {
+            if (Line(d.Points) is not { } pts)
+                continue;
+            var mags = d.Displacements.Count == pts.Length ? d.Displacements.Select(u => u.Length).ToArray() : new double[pts.Length];
+            traces.Add(new DeformedPrim(d.MemberId, pts, mags));
+        }
+
+        var deformed = traces.Select(t => t.Points).ToList();
         var fills = new List<DiagramPrim>();
         var lines = new List<Vec2[]>();
         var labels = new List<ResultLabelPrim>();
@@ -256,7 +266,7 @@ public static class FrameBuilder
             }
         }
 
-        return new ResultPrims(deformed, fills, lines, arrows, labels);
+        return new ResultPrims(deformed, fills, lines, arrows, labels, traces, o.MaxDisplacement);
     }
 
     /// <summary>Comprimento das setas na tela (pixels): nodais e distribuídas (para o maior valor).</summary>
@@ -487,5 +497,35 @@ public static class FrameBuilder
         if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9)
             return null;
         return (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
+    }
+
+    /// <summary>
+    /// Ponto da deformada mais perto do cursor (até <paramref name="tolerance"/> px): a barra, a fração do comprimento
+    /// (0 no início, 1 no fim) e o ponto na tela. Serve para a sonda ao passar o mouse sobre o pórtico deformado.
+    /// </summary>
+    public static (int MemberId, double T, Vec2 Screen)? PickDeformed(Frame frame, Vec2 cursor, double tolerance = 8)
+    {
+        (int, double, Vec2)? best = null;
+        var bestD = tolerance;
+        foreach (var d in frame.DeformedTraces)
+        {
+            var n = d.Points.Length - 1;
+            for (var i = 0; i < n; i++)
+            {
+                var a = d.Points[i];
+                var ab = d.Points[i + 1] - a;
+                var len2 = ab.X * ab.X + ab.Y * ab.Y;
+                var t = len2 > 0 ? Math.Clamp(((cursor.X - a.X) * ab.X + (cursor.Y - a.Y) * ab.Y) / len2, 0, 1) : 0;
+                var p = a + ab * t;
+                var dist = (p - cursor).Length;
+                if (dist <= bestD)
+                {
+                    bestD = dist;
+                    best = (d.MemberId, (i + t) / n, p);
+                }
+            }
+        }
+
+        return best;
     }
 }

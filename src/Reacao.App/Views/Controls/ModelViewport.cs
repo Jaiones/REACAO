@@ -157,6 +157,57 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
     }
 
+    /// <summary>Legenda da escala de cores: barra vertical com o deslocamento de zero ao máximo, na unidade da tela.</summary>
+    private void DrawColorLegend(DrawingContext ctx, double max)
+    {
+        var units = _vm!.Display.Units;
+        var q = Reacao.Editor.Scene.Quantity.Displacement;
+        var l = Localizer.Instance;
+        var text = Brush("R.Text", Colors.White);
+        var mute = Brush("R.Text2", Colors.Gray);
+        const double w = 14, h = 150;
+        var x = Bounds.Width - 96;
+        var y = 150.0; // abaixo do cubo de vistas, longe da barra de resultados (embaixo)
+        var bg = new SolidColorBrush(Res("R.Bg2", Color.FromRgb(0x20, 0x24, 0x2C)), 0.88);
+        ctx.DrawRectangle(bg, null, new RoundedRect(new Rect(x - 10, y - 30, 92, h + 44), 6));
+        var title = new FormattedText(l["results.legend.title"] + " (" + units.Unit(q) + ")", l.Culture, FlowDirection.LeftToRight,
+            Typeface.Default, 10.5, text);
+        ctx.DrawText(title, new Point(x - 4, y - 24));
+        const int steps = 40;
+        for (var i = 0; i < steps; i++)
+        {
+            var t = 1 - (i + 0.5) / steps;
+            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(t))),
+                new Rect(x, y + h * i / steps, w, h / steps + 0.6));
+        }
+
+        foreach (var v in Reacao.Editor.Scene.ColorScale.Ticks(max))
+        {
+            var ty = y + h * (1 - v / max);
+            ctx.DrawLine(new Pen(mute, 1), new Point(x + w, ty), new Point(x + w + 4, ty));
+            var ft = new FormattedText(units.Convert(v, q).ToString("0.##", l.Culture), l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, text);
+            ctx.DrawText(ft, new Point(x + w + 7, ty - ft.Height / 2));
+        }
+    }
+
+    /// <summary>Marcador da sonda na deformada: bolinha no ponto e o |u| ao lado.</summary>
+    private void DrawDeformedProbe(DrawingContext ctx, Frame f)
+    {
+        if (_vm!.DeformedProbe is not { } probe || _vm.Results is not { } r || r.DisplacementMagnitude(probe.MemberId, probe.X) is not { } u)
+            return;
+        var p = P(probe.Screen);
+        var units = _vm.Display.Units;
+        var q = Reacao.Editor.Scene.Quantity.Displacement;
+        var color = f.DeformedMax > 0 ? Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(u / f.DeformedMax)) : Colors.Orange;
+        ctx.DrawEllipse(new SolidColorBrush(color), new Pen(Brushes.White, 1.5), p, 5, 5);
+        var l = Localizer.Instance;
+        var ft = new FormattedText(units.Format(u, q, l.Culture, "0.###"), l.Culture, FlowDirection.LeftToRight,
+            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 11.5, Brushes.White);
+        var box = new Rect(p.X + 10, p.Y - ft.Height - 10, ft.Width + 12, ft.Height + 6);
+        ctx.DrawRectangle(new SolidColorBrush(Color.FromArgb(220, 20, 22, 28)), null, new RoundedRect(box, 4));
+        ctx.DrawText(ft, new Point(box.X + 6, box.Y + 3));
+    }
+
     /// <summary>Eixos estruturais: traço e ponto, com o nome numa bolinha nas duas pontas.</summary>
     private void DrawGridAxes(DrawingContext ctx, Frame f)
     {
@@ -297,10 +348,34 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             for (var i = 0; i + 1 < line.Length; i++)
                 ctx.DrawLine(outline, P(line[i]), P(line[i + 1]));
 
-        var deformed = new Pen(Brush("R.Deformed", Colors.Orange), 2) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-        foreach (var line in f.DeformedLines)
-            for (var i = 0; i + 1 < line.Length; i++)
-                ctx.DrawLine(deformed, P(line[i]), P(line[i + 1]));
+        var colored = _vm!.Results is { ColorScale: true } && f.DeformedMax > 0;
+        if (colored)
+        {
+            // Escala de cores: cada trecho com a cor do |u| médio das pontas (azul zero, vermelho o máximo).
+            foreach (var t in f.DeformedTraces)
+            {
+                for (var i = 0; i + 1 < t.Points.Length; i++)
+                {
+                    var frac = (t.Magnitudes[i] + t.Magnitudes[i + 1]) / 2 / f.DeformedMax;
+                    var pen = new Pen(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(frac))), 3)
+                    {
+                        LineCap = PenLineCap.Round,
+                    };
+                    ctx.DrawLine(pen, P(t.Points[i]), P(t.Points[i + 1]));
+                }
+            }
+
+            DrawColorLegend(ctx, f.DeformedMax);
+        }
+        else
+        {
+            var deformed = new Pen(Brush("R.Deformed", Colors.Orange), 2) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+            foreach (var line in f.DeformedLines)
+                for (var i = 0; i + 1 < line.Length; i++)
+                    ctx.DrawLine(deformed, P(line[i]), P(line[i + 1]));
+        }
+
+        DrawDeformedProbe(ctx, f);
 
         var reaction = Res("R.Reaction", Colors.SeaGreen);
         var rBrush = new SolidColorBrush(reaction);

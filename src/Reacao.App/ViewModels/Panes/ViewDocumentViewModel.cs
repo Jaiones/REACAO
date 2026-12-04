@@ -316,17 +316,62 @@ public sealed partial class ViewDocumentViewModel : Document
         SnapPreview = null;
         _probeAt = at;
         _lastFrame = frame;
+
+        var hit = frame?.Pick(at);
+        if (hit is { } h0 && !Interaction.ActiveKinds.HasFlag(h0.Kind == PickKind.Node ? ElementKinds.Nodes : ElementKinds.Members))
+            hit = null;
+
+        // Sobre o pórtico deformado: a sonda mostra o deslocamento do ponto da barra sob o cursor. Se o nó ou o eixo
+        // original estiverem mais perto do cursor que a deformada, vale a sonda de sempre (esforços, que já traz |u|).
+        if (frame is not null && Results is { IsActive: true, ShowDeformed: true, Probe: true } res
+            && FrameBuilder.PickDeformed(frame, at) is { } dh && _scene.Member(dh.MemberId) is { } dm
+            && (hit is null || ScreenDistance(frame, hit.Value, at) > (dh.Screen - at).Length))
+        {
+            var x = dh.T * (dm.End - dm.Start).Length;
+            DeformedProbe = (dh.Screen, dh.MemberId, x);
+            if (Hover is not null)
+                Hover = null; // limpa o texto da pré-seleção; o da sonda vem logo abaixo
+            HoverText = res.ProbeDeformed(dh.MemberId, x) ?? "";
+            Invalidate();
+            return;
+        }
+
+        if (DeformedProbe is not null)
+        {
+            DeformedProbe = null;
+            Invalidate();
+        }
+
         var plane = WorkPlane;
         var p = Camera.Unproject(at, Viewport.Width, Viewport.Height, plane.Origin, plane.Normal);
         CursorText = p is { } w ? FormatPoint(w) : "";
-        var hit = frame?.Pick(at);
-        if (hit is { } h && !Interaction.ActiveKinds.HasFlag(h.Kind == PickKind.Node ? ElementKinds.Nodes : ElementKinds.Members))
-            hit = null;
         if (hit != Hover)
             Hover = hit;
         else if (hit is not null && Results is { IsActive: true })
             HoverText = Describe(hit); // a sonda acompanha o cursor ao longo da mesma barra
     }
+
+    /// <summary>Distância na tela do cursor ao nó ou ao eixo (indeformado) da barra apontada.</summary>
+    private static double ScreenDistance(Frame frame, PickHit hit, Vec2 at)
+    {
+        if (hit.Kind == PickKind.Node)
+            return frame.Nodes.FirstOrDefault(n => n.Id == hit.Id) is { } n ? (n.P - at).Length : double.MaxValue;
+        var best = double.MaxValue;
+        foreach (var (a, b, id) in frame.MemberAxes)
+        {
+            if (id != hit.Id)
+                continue;
+            var ab = b - a;
+            var len2 = ab.X * ab.X + ab.Y * ab.Y;
+            var t = len2 > 0 ? Math.Clamp(((at.X - a.X) * ab.X + (at.Y - a.Y) * ab.Y) / len2, 0, 1) : 0;
+            best = Math.Min(best, (a + ab * t - at).Length);
+        }
+
+        return best;
+    }
+
+    /// <summary>Ponto da deformada sob o cursor (tela), a barra e a posição x (m): o marcador da sonda.</summary>
+    public (Vec2 Screen, int MemberId, double X)? DeformedProbe { get; private set; }
 
     private Vec2 _probeAt;
     private Frame? _lastFrame;
