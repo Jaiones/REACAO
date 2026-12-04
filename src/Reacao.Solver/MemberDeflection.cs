@@ -9,7 +9,7 @@ public sealed record MemberPointDisplacement(int MemberId, double X, double Ux, 
 /// Deslocamentos ao longo da barra pela integração das deformações da seção: alongamento N/EA, curvaturas
 /// w'' = My/EIy e v'' = Mz/EIz (convenção de <see cref="InternalForces"/>: momento positivo traciona a face do
 /// lado negativo do eixo) e distorções −V/GAs. A parcela linear é ajustada para coincidir com os deslocamentos dos
-/// nós, de modo que a rotação das pontas não é necessária (vale também com rótulas e ligações semirrígidas).
+/// nós (a curvatura livre do gradiente de temperatura soma-se à de flexão), de modo que a rotação das pontas não é necessária (vale também com rótulas e ligações semirrígidas).
 /// Com trecho rígido, a ponta da parte deformável se desloca com o nó como corpo rígido: u + θ × r, sendo r o
 /// trecho rígido (as rótulas ficam entre o trecho rígido e a parte deformável e não mudam as translações).
 /// Referência: equação da linha elástica (Martha, Métodos Básicos da Análise de Estruturas, cap. 4; Gere, Mecânica
@@ -21,7 +21,8 @@ internal static class MemberDeflection
     private static readonly double[] GaussWeights = { 0.347854845137454, 0.652145154862546, 0.652145154862546, 0.347854845137454 };
 
     public static MemberPointDisplacement At(
-        Member member, double x, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32)
+        Member member, double x, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32,
+        double freeCurvatureXY = 0, double freeCurvatureXZ = 0)
     {
         start = Shifted(start, member.OffsetAtStart);
         end = Shifted(end, member.OffsetAtEnd);
@@ -82,8 +83,11 @@ internal static class MemberDeflection
         var atEnd = Integrals(length);
         var ratio = x / length;
         var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]);
-        var w = a[2] + atX[1] + ratio * (b[2] - a[2] - atEnd[1]);
-        var v = a[1] + atX[2] + ratio * (b[1] - a[1] - atEnd[2]);
+        // Curvatura livre κ (gradiente de temperatura), constante na barra: soma-se a M/EI. A integral dupla dá
+        // κ·x²/2 e o ajuste linear aos nós tira κ·L·x/2; sobra −κ·x·(L − x)/2.
+        var free = -x * (length - x) / 2;
+        var w = a[2] + atX[1] + ratio * (b[2] - a[2] - atEnd[1]) + freeCurvatureXZ * free;
+        var v = a[1] + atX[2] + ratio * (b[1] - a[1] - atEnd[2]) + freeCurvatureXY * free;
         return new MemberPointDisplacement(
             member.Id, x,
             axes[0, 0] * u + axes[1, 0] * v + axes[2, 0] * w,

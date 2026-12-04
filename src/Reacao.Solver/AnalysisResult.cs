@@ -634,8 +634,14 @@ public sealed class AnalysisResult : IResultState
     public MemberPointDisplacement DeflectionAt(int memberId, double x)
     {
         var m = _model.GetMember(memberId);
-        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t));
+        var (xy, xz) = FreeCurvature(memberId);
+        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+            freeCurvatureXY: xy, freeCurvatureXZ: xz);
     }
+
+    /// <summary>Curvaturas livres da barra (gradiente de temperatura) nos planos x–y e x–z.</summary>
+    internal (double XY, double XZ) FreeCurvature(int memberId) =>
+        _loads.TryGetValue(memberId, out var loads) ? (loads.FreeCurvatureXY, loads.FreeCurvatureXZ) : (0, 0);
 
     public SupportReaction Reaction(int nodeId) => _reactions[nodeId];
 
@@ -670,6 +676,10 @@ public sealed class AnalysisResult : IResultState
     }
 
     public MemberEndForces MemberEnd(int memberId) => _endForces[memberId];
+
+    /// <inheritdoc/>
+    public IEnumerable<double> LoadBreakpoints(int memberId) =>
+        _loads.TryGetValue(memberId, out var loads) ? loads.Breakpoints : [];
 
     /// <summary>
     /// Resultante da reação da base elástica sobre a barra (eixos globais, momentos em torno da origem).

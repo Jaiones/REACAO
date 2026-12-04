@@ -40,7 +40,16 @@ public sealed class CombinedResult : IResultState
     public MemberPointDisplacement DeflectionAt(int memberId, double x)
     {
         var m = _parts[0].Result.Model.GetMember(memberId);
-        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t));
+        double xy = 0, xz = 0;
+        foreach (var (result, factor, _) in Since(memberId))
+        {
+            var k = result.FreeCurvature(memberId);
+            xy += factor * k.XY;
+            xz += factor * k.XZ;
+        }
+
+        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+            freeCurvatureXY: xy, freeCurvatureXZ: xz);
     }
 
     public NodeDisplacement Displacement(int nodeId)
@@ -79,6 +88,9 @@ public sealed class CombinedResult : IResultState
 
         return new InternalForces(x, v[0], v[1], v[2], v[3], v[4], v[5]);
     }
+
+    /// <inheritdoc/>
+    public IEnumerable<double> LoadBreakpoints(int memberId) => _parts.SelectMany(p => p.Result.LoadBreakpoints(memberId));
 
     /// <summary>Esforços no centro de um elemento de casca (eixos locais dele).</summary>
     public ShellForces Shell(int shellId)

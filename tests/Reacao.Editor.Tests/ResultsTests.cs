@@ -71,6 +71,39 @@ public class ResultsTests
     }
 
     [Fact]
+    public void Extremes_and_diagram_reach_the_peak_under_a_point_load_off_the_sampling_grid()
+    {
+        // Viga biapoiada com P a a = L/3 do apoio esquerdo (b = 2L/3). Pela estática: RA = P·b/L, RB = P·a/L,
+        // M máx = P·a·b/L na seção da carga, cortante 2P/3 antes e −P/3 depois. L/3 não é seção da malha de L/20:
+        // sem as seções de mudança do carregamento o máximo lido seria o de 0,35L (2,5 % abaixo).
+        const double p = 30;
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, L, 0, 0);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), Beam, SampleModels.Steel));
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, false, false]));
+        m.AddSupport(new Support(m.GetNode(2), [false, true, true, true, false, false]));
+        var lc = new LoadCase("P");
+        lc.Add(new MemberPointLoad(m.GetMember(1), LoadDirection.GlobalZ, -p, L / 3));
+        m.AddLoadCase(lc);
+        var doc = ModelBridge.FromModel(m);
+        var set = AnalysisRunner.Run(doc, 1, cancel: TestContext.Current.CancellationToken);
+        Assert.False(set.HasErrors, string.Join("\n", set.Messages.Select(x => x.Text)));
+        var scene = SceneModel.Build(doc);
+
+        var (max, _) = ResultSampler.Extremes(scene, set.States[0], DiagramQuantity.My)!.Value;
+        Assert.Equal(p * (L / 3) * (2 * L / 3) / L, max.Value, 6); // 40 kN·m
+        Assert.Equal(L / 3, max.X, 6);
+
+        var (vMax, vMin) = ResultSampler.Extremes(scene, set.States[0], DiagramQuantity.Vz)!.Value;
+        Assert.Equal(2 * p / 3, vMax.Value, 6);
+        Assert.Equal(-p / 3, vMin.Value, 6);
+
+        var d = Assert.Single(ResultSampler.Build(scene, set.States[0], 0, DiagramQuantity.My, false).Diagrams);
+        Assert.Contains(d.Labels, l => Math.Abs(l.Value - 40) < 1e-6);
+    }
+
+    [Fact]
     public void Deformed_shape_follows_the_elastic_line_and_is_scaled_for_the_screen()
     {
         var doc = SimpleBeam();

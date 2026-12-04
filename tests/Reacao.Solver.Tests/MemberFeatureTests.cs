@@ -655,6 +655,36 @@ public class MemberFeatureTests
     }
 
     /// <summary>
+    /// Linha elástica dentro da barra sob gradiente de temperatura (mesmas soluções do teste acima, Martha, seção
+    /// 4.3.1.2; Gere, cap. 9), agora com uma barra só e lida por <c>DeflectionAt</c>: a curvatura livre −α·g entra na
+    /// integração junto com M/EI. Biapoiada: +α·g·L²/8 no meio, sem esforço. Biengastada: M/EI anula a curvatura
+    /// livre e a barra fica reta. Em balanço: −α·g·x²/2.
+    /// </summary>
+    [Fact]
+    public void Gradiente_de_temperatura_na_linha_elastica_da_barra()
+    {
+        const double l = 6, alpha = 1.0e-5, g = 80;
+        var mat = new Material("Aço", E, ThermalExpansion: alpha);
+
+        var (simple, a, b, m) = PlaneBeam(l, material: mat);
+        simple.AddSupport(Support.Pinned(a));
+        simple.AddSupport(Support.RollerZ(b));
+        var r = LinearStaticAnalysis.Run(simple, simple.AddLoadCase(new LoadCase("g").Add(new MemberTemperatureLoad(m, 0, GradientZ: g))));
+        Near(alpha * g * l * l / 8, r.DeflectionAt(1, l / 2).Uz);
+
+        var (fixedBeam, a2, b2, mf) = PlaneBeam(l, material: mat);
+        fixedBeam.AddSupport(Support.Fixed(a2));
+        fixedBeam.AddSupport(Support.Fixed(b2));
+        r = LinearStaticAnalysis.Run(fixedBeam, fixedBeam.AddLoadCase(new LoadCase("g").Add(new MemberTemperatureLoad(mf, 0, GradientZ: g))));
+        Near(0, r.DeflectionAt(1, l / 2).Uz, absolute: 1e-12);
+
+        var (cantilever, a3, _, mc) = PlaneBeam(l, material: mat);
+        cantilever.AddSupport(Support.Fixed(a3));
+        r = LinearStaticAnalysis.Run(cantilever, cantilever.AddLoadCase(new LoadCase("g").Add(new MemberTemperatureLoad(mc, 0, GradientZ: g))));
+        Near(-alpha * g * (l / 2) * (l / 2) / 2, r.DeflectionAt(1, l / 2).Uz);
+    }
+
+    /// <summary>
     /// Encurtamento imposto (falta de ajuste, tirante encurtado): barra entre dois apoios fixos encurtada de δ fica
     /// tracionada com N = E·A·δ/L. Material sem α: a carga de temperatura não tem efeito e o resultado avisa.
     /// </summary>
