@@ -70,4 +70,28 @@ public sealed class PlatesWorkflowTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Shells);
     }
+
+    [Fact]
+    public async Task Mezzanine_across_wind_loaded_columns_is_tied_and_analysed()
+    {
+        // O caso que motivou o #74: laje a 3 m cruzando os pilares com vento. Antes ficava solta (mecanismo).
+        await _s.Vm.OpenExampleAsync();
+        var windBefore = _s.Vm.Session.Document.LoadCases.Sum(c => c.Loads.Count);
+        _s.Vm.Registry.Run("model.slab");
+        _s.Vm.Tools.Options.MeshSize = 2;
+        var plane = WorkPlane.Horizontal(3);
+        foreach (var p in new Vec3[] { new(0, 0, 3), new(20, 0, 3), new(20, 18, 3), new(0, 18, 3) })
+            _s.Vm.Tools.Point(p, plane);
+        _s.Vm.Tools.FinishPlate();
+        Assert.DoesNotContain("ATENÇÃO", _s.Vm.Tools.Message);
+        Assert.DoesNotContain("não foram divididas", _s.Vm.Tools.Message);
+
+        var d = _s.Vm.Session.Document;
+        var columnsAt3 = d.Members.Values.Count(m => m.Start.X == m.End.X && m.Start.Y == m.End.Y && (m.Start.Z == 3 || m.End.Z == 3));
+        Assert.Equal(16, columnsAt3); // 8 pilares, cada um em dois trechos que se encontram na laje
+        Assert.True(d.LoadCases.Sum(c => c.Loads.Count) > windBefore); // as cargas dos pilares foram para os trechos
+
+        _s.Vm.RunAnalysisNow();
+        Assert.Equal(ResultsState.Available, _s.Vm.Results);
+    }
 }

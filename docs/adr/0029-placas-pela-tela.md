@@ -33,7 +33,7 @@ Faltavam a ferramenta e a carga.
    - Tudo é uma edição só, com desfazer.
 3. **Barras com carga não são divididas.** Essa regra é do núcleo, porque a carga se refere à barra inteira. A mensagem lista essas barras, avisando que a placa só se liga a elas nas pontas. A orientação é lançar a placa antes das cargas. *(Revisto em 04/12: o núcleo passou a dividir as barras com carga, repartindo as cargas pelos trechos; a mensagem fica só para seção variável e empenamento restringido.)*
    - Se a placa não tiver nenhum nó em comum com barras ou apoios, a mensagem passa a ser um alerta de "placa solta", porque o cálculo daria mecanismo. Foi o caso de um mezanino lançado na altura de pilares com carga de vento.
-   - Pedido à frente do Motor: dividir também barras com carga, levando cada carga ao trecho certo.
+   - Pedido à frente do Motor (dividir também barras com carga, levando cada carga ao trecho certo): atendido no #74. O mezanino do galpão agora se liga aos pilares e calcula (`PlatesWorkflowTests`).
 4. **Contorno conferido antes:** pelo menos três cantos, cantos não alinhados, todos no mesmo plano, espessura e malha positivas.
 5. **Carga em placa** (aba Cargas, botão Superfície).
    - O usuário escolhe os nós por clique ou janela. A pressão em kN/m² vai para as cascas que têm todos os nós escolhidos, no caso ativo.
