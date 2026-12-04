@@ -64,6 +64,7 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
   - 1, 2, 3 embaixo (z mínimo); 4, 5, 6 no meio; 7, 8, 9 em cima (z máximo);
   - 1, 4, 7 à esquerda, que é o lado do y local positivo; 3, 6, 9 à direita.
   - O 5 é o centro do retângulo, que difere do centroide numa seção assimétrica.
+  - Perfil de catálogo em pé: o x da seção fica no y local e o y da seção no z local. Deitado, o perfil gira 90° do y para o z local: o x da seção vai para o z local e o y da seção para o −y local.
 - Os deslocamentos locais usam os eixos da linha entre os nós, já com o ângulo de giro. Somam-se aos globais e podem ser diferentes em cada ponta.
 - Com "considerar no cálculo", a disposição vira trecho rígido no modelo de análise, somado aos trechos rígidos da barra. Sem isso, é só desenho (ADR 0050).
 

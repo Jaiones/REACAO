@@ -34,6 +34,44 @@ public class CoreAdapterTests
     }
 
     [Fact]
+    public void Retangulo_envolvente_nos_eixos_locais_para_os_pontos_de_insercao()
+    {
+        // ADR 0050: Section.Bounds a partir do centroide. W 310 x 32,7 (Gerdau): d = 313 mm, bf = 102 mm, simétrico.
+        var w = ProfileCatalogs.Gerdau.Find("W 310 x 32,7");
+        var standing = w.ToCoreSection().Bounds!;
+        Near(-0.051, standing.YMin);
+        Near(0.051, standing.YMax);
+        Near(-0.1565, standing.ZMin);
+        Near(0.1565, standing.ZMax);
+        var (topY, topZ) = standing.PointOf(InsertionPoint.TopCenter);
+        Near(0.0, topY);
+        Near(0.1565, topZ);
+
+        // Deitado: a altura passa para o y local e a largura para o z local.
+        var lying = w.ToCoreSection(BendingAxis.Y).Bounds!;
+        Near(-0.1565, lying.YMin);
+        Near(0.1565, lying.YMax);
+        Near(-0.051, lying.ZMin);
+        Near(0.051, lying.ZMax);
+
+        // Seção assimétrica: viga L de concreto, bw = 20, h = 50, mesa 60 × 12 cm para a direita da alma.
+        // Centroide (Gere, cap. 12, seção 12.3): xc = Σ A·x / A, yc = Σ A·y / A pelos dois retângulos.
+        double af = 0.60 * 0.12, aw = 0.20 * 0.38, a = af + aw;
+        double xc = (af * 0.30 + aw * 0.10) / a, yc = (af * 0.44 + aw * 0.19) / a;
+        var l = ProfileCatalogs.FindAll("L 20x50 mesa 60x12").Single();
+        var b = l.ToCoreSection().Bounds!;
+        Near(-xc, b.YMin);
+        Near(0.60 - xc, b.YMax);
+        Near(-yc, b.ZMin);
+        Near(0.50 - yc, b.ZMax);
+        var turned = l.ToCoreSection(BendingAxis.Y).Bounds!;
+        Near(-(0.50 - yc), turned.YMin);
+        Near(yc, turned.YMax);
+        Near(-xc, turned.ZMin);
+        Near(0.60 - xc, turned.ZMax);
+    }
+
+    [Fact]
     public void Material_do_catalogo_leva_o_tipo_para_a_norma()
     {
         // ADR 0049, decisão 1: o tipo do material escolhe a linha do γg do peso próprio
