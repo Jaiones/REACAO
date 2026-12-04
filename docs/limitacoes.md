@@ -181,7 +181,7 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 
 ## Normas, critérios e cargas (v0.2)
 
-Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0049.
+Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 
 | Item | Tipo | Limite |
 |---|---|---|
@@ -195,6 +195,10 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0049.
 | Fadiga e equilíbrio (NBR 8681) | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. No equilíbrio (5.1.7), a variável estabilizante obrigatória com γqs = 1,0 fica com o usuário. |
 | Peso próprio de modelo misto | Média | O peso próprio é um caso só: com aço e concreto no mesmo modelo, vale o maior γg (1,35 em vez de 1,25 no aço), a favor da segurança. Para coeficientes separados, lance o peso de cada material num caso permanente próprio. Resolver de vez pede peso próprio por material no motor (ADR 0049). Materiais do catálogo ainda saem sem tipo até o `CoreAdapters` preenchê-lo. |
 | Ajuda das normas | Prática | Só a NBR 8681 tem textos de ajuda; a NBR 6120 é consulta e não tem opções. Os textos são redação própria e o teste confere presença e item, não o conteúdo. |
+| Pano de carga | Prática | A distribuição é por grade (200 divisões no maior lado). A força total é exata, mas o diagrama nas barras sai em degraus do tamanho da célula, com pico até cerca de 2% diferente das linhas a 45°. Em duas direções, cada ponto vai para a barra mais próxima (bissetrizes), sem a regra de 60° da NBR 6118 entre lado engastado e apoiado. Em uma direção, cada faixa vai para a barra mais próxima ao longo do vão. Só barras no plano do pano recebem carga. |
+| Placas no modelo de análise | Média | A malha é refeita a cada cálculo, então os números dos elementos podem mudar; leia os resultados pela placa (`AnalysisModel.PlateShells`). Barras de treliça, de seção variável ou com empenamento impedido sob a placa não são divididas e ficam soltas da malha no meio do vão, com observação. Placas vizinhas só ficam ligadas nó a nó com o mesmo tamanho de malha. |
+| Configurações de análise | Prática | Só o que o motor aceita hoje: as iterações do P-Delta (fixas em 50) e a discretização de barras não são configuráveis. A flambagem por combinação usa o caso único equivalente da combinação. |
+| Disposição da seção | Prática | Os pontos 1 a 9 precisam de `Section.Bounds`, que o catálogo ainda não preenche. Sem ele, o modelo de análise recusa a disposição considerada no cálculo. |
 
 ## Ponte OpenSees (v0.2)
 

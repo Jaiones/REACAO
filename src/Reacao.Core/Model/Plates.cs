@@ -1,0 +1,175 @@
+namespace Reacao.Core.Model;
+
+/// <summary>
+/// Placa (laje, parede, radier) como entidade do modelo (formato 7, ADR 0050): contorno plano, aberturas, espessura,
+/// material, tamanho da malha e eixo x local. Os elementos de casca não são gravados: o modelo de análise
+/// (<c>Reacao.Core.Preprocessing.AnalysisModel</c>) gera a malha a cada cálculo e guarda a ligação da placa
+/// com os elementos gerados.
+/// </summary>
+/// <param name="Id">Número da placa, único entre as placas.</param>
+/// <param name="Outline">Vértices do contorno, em sequência, todos no mesmo plano (m).</param>
+/// <param name="Thickness">Espessura (m).</param>
+/// <param name="Material">Material.</param>
+/// <param name="MeshSize">Tamanho máximo dos lados dos elementos da malha (m).</param>
+public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickness, Material Material, double MeshSize)
+{
+    /// <summary>Nome livre, para a tela e o memorial.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Aberturas: contornos fechados dentro da placa, no mesmo plano.</summary>
+    public IReadOnlyList<IReadOnlyList<Vector3>>? Openings { get; init; }
+
+    /// <summary>
+    /// Direção do eixo x local dos elementos (projetada no plano da placa); nula = a dos próprios elementos. O z local é
+    /// a normal pelo sentido do contorno (regra da mão direita).
+    /// </summary>
+    public Vector3? LocalAxisX { get; init; }
+
+    /// <summary>Confere a geometria e os valores; devolve os problemas (vazio quando a placa está certa).</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (Thickness <= 0)
+        {
+            errors.Add($"Placa {Id}: a espessura precisa ser maior que zero.");
+        }
+
+        if (MeshSize <= 0)
+        {
+            errors.Add($"Placa {Id}: o tamanho da malha precisa ser maior que zero.");
+        }
+
+        errors.AddRange(PlaneGeometry.Check(Outline, Openings, $"Placa {Id}"));
+        return errors;
+    }
+}
+
+/// <summary>
+/// Carga por unidade de área numa placa (kN/m²), aplicada a todos os elementos gerados para ela. Direção como na
+/// <see cref="ShellPressure"/>. A placa é referida pelo número, porque é um registro trocado a cada edição.
+/// </summary>
+public sealed record PlatePressure(int Plate, double Value, ShellLoadDirection Direction = ShellLoadDirection.LocalZ);
+
+/// <summary>Como o pano de carga leva a carga às barras.</summary>
+public enum PanelDistribution
+{
+    /// <summary>Em duas direções: cada ponto vai para a barra mais próxima (áreas de influência pelas bissetrizes).</summary>
+    TwoWay,
+
+    /// <summary>Numa direção: cada ponto vai, ao longo de <see cref="LoadPanel.SpanDirection"/>, para a barra mais próxima.</summary>
+    OneWay,
+}
+
+/// <summary>
+/// Pano de distribuição de carga (formato 7, ADR 0050): região plana sem rigidez que leva cargas por área às barras do
+/// seu plano, em uma ou duas direções. As cargas do pano ficam em cada caso (<see cref="PanelLoad"/>) e viram cargas
+/// distribuídas nas barras no modelo de análise.
+/// </summary>
+/// <param name="Id">Número do pano, único entre os panos.</param>
+/// <param name="Outline">Vértices do contorno, em sequência, no mesmo plano (m).</param>
+/// <param name="Distribution">Uma ou duas direções.</param>
+public sealed record LoadPanel(int Id, IReadOnlyList<Vector3> Outline, PanelDistribution Distribution = PanelDistribution.TwoWay)
+{
+    /// <summary>Nome livre.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Direção em que a carga caminha até as barras (pano numa direção), projetada no plano do pano.</summary>
+    public Vector3? SpanDirection { get; init; }
+
+    /// <summary>Barras que recebem a carga, pelo número; nulo = todas as barras do plano do pano que o tocam.</summary>
+    public IReadOnlyList<int>? Members { get; init; }
+
+    /// <summary>Confere a geometria e a direção; devolve os problemas (vazio quando o pano está certo).</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>(PlaneGeometry.Check(Outline, null, $"Pano {Id}"));
+        if (Distribution == PanelDistribution.OneWay)
+        {
+            if (SpanDirection is not { } d || d.Length == 0)
+            {
+                errors.Add($"Pano {Id}: o pano numa direção precisa da direção do vão.");
+            }
+            else if (errors.Count == 0 && Math.Abs(Vector3.Dot(d.Normalized(), PlaneGeometry.Normal(Outline))) > 1 - 1e-6)
+            {
+                errors.Add($"Pano {Id}: a direção do vão não pode ser perpendicular ao pano.");
+            }
+        }
+
+        return errors;
+    }
+}
+
+/// <summary>
+/// Carga por unidade de área do pano (kN/m², sobre a área do pano), numa direção global. Sinal como nas cargas de
+/// barra: gravidade é negativa em Z.
+/// </summary>
+public sealed record PanelLoad(int Panel, double Value, LoadDirection Direction = LoadDirection.GlobalZ);
+
+/// <summary>Contas de geometria plana usadas por placas e panos.</summary>
+public static class PlaneGeometry
+{
+    /// <summary>Normal unitária do polígono pelo método de Newell (sentido pela regra da mão direita).</summary>
+    public static Vector3 Normal(IReadOnlyList<Vector3> polygon)
+    {
+        double x = 0, y = 0, z = 0;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            x += (a.Y - b.Y) * (a.Z + b.Z);
+            y += (a.Z - b.Z) * (a.X + b.X);
+            z += (a.X - b.X) * (a.Y + b.Y);
+        }
+
+        var n = new Vector3(x, y, z);
+        return n.Length == 0 ? n : n.Normalized();
+    }
+
+    /// <summary>Área do polígono plano (m²).</summary>
+    public static double Area(IReadOnlyList<Vector3> polygon)
+    {
+        var sum = Vector3.Zero;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            sum += Vector3.Cross(polygon[i], polygon[(i + 1) % polygon.Count]);
+        }
+
+        return 0.5 * Math.Abs(Vector3.Dot(sum, Normal(polygon)));
+    }
+
+    /// <summary>Confere contorno (três vértices ou mais, área, planicidade) e aberturas no mesmo plano.</summary>
+    public static IReadOnlyList<string> Check(
+        IReadOnlyList<Vector3>? outline, IReadOnlyList<IReadOnlyList<Vector3>>? openings, string label, double tolerance = 1e-6)
+    {
+        var errors = new List<string>();
+        if (outline is null || outline.Count < 3)
+        {
+            errors.Add($"{label}: o contorno precisa de pelo menos três vértices.");
+            return errors;
+        }
+
+        var normal = Normal(outline);
+        if (normal.Length == 0 || Area(outline) <= tolerance * tolerance)
+        {
+            errors.Add($"{label}: o contorno não tem área.");
+            return errors;
+        }
+
+        var size = outline.Max(p => (p - outline[0]).Length);
+        bool OnPlane(Vector3 p) => Math.Abs(Vector3.Dot(p - outline[0], normal)) <= Math.Max(tolerance, 1e-9 * size);
+        if (!outline.All(OnPlane))
+        {
+            errors.Add($"{label}: os vértices do contorno não estão no mesmo plano.");
+        }
+
+        foreach (var opening in openings ?? Array.Empty<IReadOnlyList<Vector3>>())
+        {
+            if (opening.Count < 3 || !opening.All(OnPlane))
+            {
+                errors.Add($"{label}: cada abertura precisa de três vértices ou mais, no plano do contorno.");
+            }
+        }
+
+        return errors;
+    }
+}

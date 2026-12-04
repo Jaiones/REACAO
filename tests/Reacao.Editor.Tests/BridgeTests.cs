@@ -223,6 +223,71 @@ public class BridgeTests
         }
     }
 
+    // Formato 7 (ADR 0050): propriedades de projeto e disposição da barra, grupos de flecha, placas, panos e cargas
+    // deles, e configurações de análise com casos citados (pela chave no documento). Mover um nó recria as barras
+    // ligadas a ele: o CoreCopy precisa levar o projeto e a disposição, senão desfazer e salvar os apagam.
+    [Fact]
+    public void Round_trip_and_edit_undo_save_keep_format_7_data()
+    {
+        var model = SampleModels.Everything();
+        var member = model.GetMember(1);
+        model.RemoveMember(1);
+        model.AddMember(new Member(1, member.Start, member.End, member.Section with { Bounds = new SectionBounds(-0.1, 0.1, -0.2, 0.2) }, member.Material)
+        {
+            Design = new MemberDesign
+            {
+                Role = MemberRole.Column,
+                BucklingY = BucklingAxis.WithFactor(2.0),
+                LateralBuckling = new LateralBuckling { Top = new FlangeBracing { UnbracedLength = 1.5 } },
+                ExcludeFromDesign = true,
+            },
+            Placement = new SectionPlacement { Point = InsertionPoint.BottomLeft, GlobalOffsetAtEnd = new Vector3(0.1, 0, 0) },
+        });
+        var outline = new[] { new Vector3(0, 0, 10), new Vector3(3, 0, 10), new Vector3(3, 3, 10), new Vector3(0, 3, 10) };
+        model.SetPlate(new Plate(5, outline, 0.15, member.Material, 0.5) { Name = "L1" });
+        model.SetLoadPanel(new LoadPanel(7, outline, PanelDistribution.OneWay) { SpanDirection = new Vector3(1, 0, 0) });
+        model.SetDeflectionGroup(new DeflectionGroup("V1", new[] { 1 }, new DeflectionLimits { Total = new DeflectionLimit(250) }));
+        model.LoadCases[0].Add(new PlatePressure(5, -4.0));
+        model.LoadCases[0].Add(new PanelLoad(7, -1.0));
+        model.Analysis = model.Analysis with
+        {
+            PDelta = new PDeltaSettings { Enabled = true },
+            Modal = new ModalSettings { Modes = 4, MassFromLoads = new[] { new CaseFactor(model.LoadCases[0], 1.0) }, StiffnessCase = model.LoadCases[0] },
+            Buckling = new BucklingSettings { Case = model.LoadCases[^1], Modes = 2 },
+        };
+
+        var json = ModelFile.ToJson(model);
+        var doc = ModelBridge.FromModel(model);
+        Assert.Single(doc.Plates);
+        Assert.Single(doc.LoadPanels);
+        Assert.Empty(doc.Analysis.Modal.MassFromLoads);
+        Assert.Equal(doc.LoadCases[0].Key, doc.AnalysisCases.ModalMass.Single().CaseKey);
+        Assert.Equal(doc.LoadCases[^1].Key, doc.AnalysisCases.BucklingCaseKey);
+        Assert.Contains(doc.LoadCases[0].Loads, l => l is PlatePressure);
+        Assert.Equal(json, ModelFile.ToJson(ModelBridge.ToModel(doc)));
+
+        var path = Path.Combine(Path.GetTempPath(), $"reacao-formato7-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            var session = new Reacao.Editor.Session.DocumentSession();
+            session.OpenJson(json);
+            Assert.True(session.History.Execute(ModelEdits.MoveNodes([member.Start.Id], 0, 0, 0.5)));
+            session.Save(path);
+            var saved = ModelFile.Load(path);
+            Assert.Equal(MemberRole.Column, saved.GetMember(1).Design!.Role);
+            Assert.Equal(InsertionPoint.BottomLeft, saved.GetMember(1).Placement!.Point);
+            Assert.Same(saved.LoadCases[0], saved.Analysis.Modal.StiffnessCase);
+            Assert.Equal("L1", saved.FindPlate(5)!.Name);
+            Assert.True(session.History.Undo());
+            session.Save(path);
+            Assert.Equal(json, File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Plane_model_keeps_its_space()
     {

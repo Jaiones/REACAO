@@ -220,6 +220,18 @@ public sealed class Member
     /// <summary>Base elástica de Winkler ao longo da barra deformável; nulo = sem base elástica.</summary>
     public ElasticFoundation? Foundation { get; init; }
 
+    /// <summary>
+    /// Propriedades de projeto para as normas de dimensionamento (flambagem, travamentos, flechas, tipo); nulo = as
+    /// padrão. O solver as ignora (formato 7, ADR 0050).
+    /// </summary>
+    public MemberDesign? Design { get; init; }
+
+    /// <summary>
+    /// Disposição da seção (ponto de inserção e deslocamentos); nulo = centroide sobre a linha entre os nós. Só muda
+    /// a análise quando <see cref="SectionPlacement.AffectsAnalysis"/>, pelo modelo de análise (ADR 0050).
+    /// </summary>
+    public SectionPlacement? Placement { get; init; }
+
     /// <summary>Posição da extremidade inicial da barra deformável (nó + trecho rígido).</summary>
     public Vector3 StartPoint => new(Start.X + OffsetAtStart.X, Start.Y + OffsetAtStart.Y, Start.Z + OffsetAtStart.Z);
 
