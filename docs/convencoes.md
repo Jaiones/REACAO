@@ -57,6 +57,16 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Comprimento, eixos locais, posições de carga e esforços referem-se à barra deformável.
 - Peso próprio e cargas da barra atuam só no trecho deformável.
 
+## Disposição da seção (ponto de inserção)
+
+- O ponto de inserção diz qual ponto da seção fica sobre a linha entre os nós. O padrão é o centroide.
+- Os pontos 1 a 9 formam uma grade 3 × 3 sobre o retângulo que envolve a seção (`Section.Bounds`, medido a partir do centroide nos eixos locais). A grade é vista do nó inicial para o final, com o z local para cima:
+  - 1, 2, 3 embaixo (z mínimo); 4, 5, 6 no meio; 7, 8, 9 em cima (z máximo);
+  - 1, 4, 7 à esquerda, que é o lado do y local positivo; 3, 6, 9 à direita.
+  - O 5 é o centro do retângulo, que difere do centroide numa seção assimétrica.
+- Os deslocamentos locais usam os eixos da linha entre os nós, já com o ângulo de giro. Somam-se aos globais e podem ser diferentes em cada ponta.
+- Com "considerar no cálculo", a disposição vira trecho rígido no modelo de análise, somado aos trechos rígidos da barra. Sem isso, é só desenho (ADR 0050).
+
 ## Base elástica
 
 - Por barra, nos eixos locais: Kx, Ky e Kz, em força por unidade de comprimento por unidade de deslocamento (kN/m²).

@@ -64,7 +64,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 
-Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0049.
+Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 
 - [x] Projeto `Reacao.Codes` e interface de norma plugável (`IDesignCode`, `IActionRules`, `CodeRegistry`; ADR 0041)
 - [x] Natureza dos casos de carga (permanente, variável, vento, temperatura, excepcional, sismo), ocorrência e grupos de cargas (ADR 0040)
@@ -85,6 +85,8 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0049.
 - [x] Formato `.reacao` versão 4: dados gerais do projeto (`ProjectInfo`) no núcleo, com migração da versão 3 e do bloco provisório "projeto" da interface (ADR 0047, issue #42)
 - [x] Formato `.reacao` versão 5: motor oficial da análise (Reação, OpenSees ou Comparação) no projeto e nos dados do memorial, com migração da versão 4 (ADR 0048, issue #55)
 - [x] Formato `.reacao` versão 6: tipo do material (γg do peso próprio pelo material, com a opção do projeto como sobrescrita), descrição do caso e camadas, com migração da versão 5 e ponte do editor; ajuda PT/EN de cada opção e coeficiente da NBR 8681 para o botão "?" (ADR 0049)
+- [x] Formato `.reacao` versão 7: propriedades de projeto da barra (flambagem, travamentos e Cb, flechas limites, tipo, considerar e só verificar), grupos de flecha, disposição da seção, configurações de P-Delta, modal e flambagem, placas e panos de carga, com o modelo de análise que malha as placas, divide as barras e distribui os panos (ADR 0050)
+- [ ] Iterações do P-Delta e discretização de barras nas configurações de análise, quando o motor as aceitar (ADR 0050)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`)

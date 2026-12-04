@@ -63,7 +63,18 @@ public static class ModelBridge
                 .ToImmutableList(),
             Criteria = model.Criteria?.Clone(),
             Project = model.Project,
-            Analysis = model.Analysis,
+            Analysis = model.Analysis with
+            {
+                Modal = model.Analysis.Modal with { MassFromLoads = Array.Empty<CaseFactor>(), StiffnessCase = null },
+                Buckling = model.Analysis.Buckling with { Case = null },
+            },
+            AnalysisCases = new AnalysisCaseKeys(
+                model.Analysis.Modal.MassFromLoads.Where(t => keys.ContainsKey(t.Case)).Select(t => new CombinationTerm(keys[t.Case], t.Factor)).ToImmutableArray(),
+                model.Analysis.Modal.StiffnessCase is { } sc && keys.TryGetValue(sc, out var sk) ? sk : null,
+                model.Analysis.Buckling.Case is { } bc && keys.TryGetValue(bc, out var bk) ? bk : null),
+            DeflectionGroups = model.DeflectionGroups.ToImmutableList(),
+            Plates = model.Plates.ToImmutableSortedDictionary(p => p.Id, p => p),
+            LoadPanels = model.LoadPanels.ToImmutableSortedDictionary(p => p.Id, p => p),
             GridAxes = model.GridAxes.ToImmutableList(),
             Levels = model.Levels.ToImmutableList(),
             Layers = model.Layers.ToImmutableList(),
@@ -144,6 +155,8 @@ public static class ModelBridge
                     case SolidFaceLoad l: lc.Add(l with { Solid = V(l.Solid) }); break;
                     case SolidTemperature l: lc.Add(l with { Solid = V(l.Solid) }); break;
                     case SolidPressure l: lc.Add(l with { Solid = V(l.Solid) }); break;
+                    case PlatePressure l: lc.Add(l); break;
+                    case PanelLoad l: lc.Add(l); break;
                     default: throw new InvalidOperationException($"Tipo de carga desconhecido no documento: {load.GetType().Name}");
                 }
             }
@@ -177,7 +190,28 @@ public static class ModelBridge
 
         model.Criteria = doc.Criteria?.Clone();
         model.Project = doc.Project;
-        model.Analysis = doc.Analysis;
+        var cases = doc.AnalysisCases;
+        model.Analysis = doc.Analysis with
+        {
+            Modal = doc.Analysis.Modal with
+            {
+                MassFromLoads = cases.ModalMass.Select(t => new CaseFactor(Case(t.CaseKey, "A origem das massas do modal"), t.Factor)).ToList(),
+                StiffnessCase = cases.ModalStiffnessCaseKey is { } sk ? Case(sk, "O caso de rigidez do modal") : null,
+            },
+            Buckling = doc.Analysis.Buckling with
+            {
+                Case = cases.BucklingCaseKey is { } bk ? Case(bk, "A flambagem") : null,
+            },
+        };
+
+        foreach (var g in doc.DeflectionGroups)
+            model.SetDeflectionGroup(g);
+
+        foreach (var p in doc.Plates.Values)
+            model.SetPlate(p);
+
+        foreach (var p in doc.LoadPanels.Values)
+            model.SetLoadPanel(p);
 
         foreach (var a in doc.GridAxes)
             model.AddGridAxis(a);
@@ -212,7 +246,9 @@ public static class ModelBridge
                 .Concat(lc.ShellEdgeLoads)
                 .Concat(lc.SolidFaceLoads)
                 .Concat(lc.SolidTemperatures)
-                .Concat(lc.SolidPressures));
+                .Concat(lc.SolidPressures)
+                .Concat(lc.PlatePressures)
+                .Concat(lc.PanelLoads));
 
     private static T Find<T>(IReadOnlyCollection<T> _, int id, Func<int, T> get, string what)
     {

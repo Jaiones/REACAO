@@ -13,14 +13,125 @@ public enum AnalysisEngine
     Comparison,
 }
 
+/// <summary>Formulação da massa na análise modal.</summary>
+public enum ModalMassFormulation
+{
+    /// <summary>Massa consistente (padrão do motor).</summary>
+    Consistent,
+
+    /// <summary>Massa concentrada nos nós.</summary>
+    Lumped,
+}
+
+/// <summary>Caso de carga com um fator (origem das massas a partir das cargas).</summary>
+public sealed record CaseFactor(LoadCase Case, double Factor);
+
+/// <summary>Análise de 2ª ordem P-Delta (ADR 0050). Só os parâmetros que o motor aceita: o número de iterações é fixo no motor.</summary>
+public sealed record PDeltaSettings
+{
+    /// <summary>Verdadeiro para analisar as combinações com P-Delta.</summary>
+    public bool Enabled { get; init; }
+
+    /// <summary>Variação relativa do esforço normal aceita entre duas iterações (padrão do motor: 10⁻⁹).</summary>
+    public double Tolerance { get; init; } = 1e-9;
+}
+
+/// <summary>Análise modal (ADR 0050), com os parâmetros de <c>ModalAnalysis.Run</c> e <c>ModalOptions</c> do motor.</summary>
+public sealed record ModalSettings
+{
+    /// <summary>Número de modos.</summary>
+    public int Modes { get; init; } = 12;
+
+    /// <summary>Massa consistente ou concentrada.</summary>
+    public ModalMassFormulation Mass { get; init; }
+
+    /// <summary>Verdadeiro para contar a massa dos materiais das barras, cascas e sólidos.</summary>
+    public bool MaterialMass { get; init; } = true;
+
+    /// <summary>Inércia de rotação da seção na massa consistente das barras.</summary>
+    public bool RotaryInertia { get; init; }
+
+    /// <summary>Origem das massas a partir das cargas: casos e fatores (por exemplo g + ψ2·q); vazio = nenhuma.</summary>
+    public IReadOnlyList<CaseFactor> MassFromLoads { get; init; } = Array.Empty<CaseFactor>();
+
+    /// <summary>Aceleração da gravidade para converter as cargas em massa (m/s²).</summary>
+    public double Gravity { get; init; } = 9.80665;
+
+    /// <summary>Caso cujo esforço normal entra na rigidez (P-Delta); nulo = rigidez linear.</summary>
+    public LoadCase? StiffnessCase { get; init; }
+
+    /// <summary>Igualdade pelo conteúdo da lista de massas (registro com lista).</summary>
+    public bool Equals(ModalSettings? other) =>
+        other is not null && Modes == other.Modes && Mass == other.Mass && MaterialMass == other.MaterialMass
+        && RotaryInertia == other.RotaryInertia && MassFromLoads.SequenceEqual(other.MassFromLoads)
+        && Gravity.Equals(other.Gravity) && ReferenceEquals(StiffnessCase, other.StiffnessCase);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(Modes, Mass, MaterialMass, RotaryInertia, MassFromLoads.Count, Gravity);
+}
+
+/// <summary>Flambagem linear (ADR 0050): número de modos e o caso ou a combinação que dá os esforços normais.</summary>
+public sealed record BucklingSettings
+{
+    /// <summary>Número de modos.</summary>
+    public int Modes { get; init; } = 1;
+
+    /// <summary>Caso de carga; nulo quando é uma combinação ou ainda não foi escolhido.</summary>
+    public LoadCase? Case { get; init; }
+
+    /// <summary>Nome da combinação (a análise usa o caso único equivalente); nulo quando é um caso.</summary>
+    public string? Combination { get; init; }
+}
+
 /// <summary>
-/// Escolhas de análise que são do projeto e vão no arquivo. Hoje só o motor oficial. Os dados da máquina (caminho
-/// do Python, versão instalada do OpenSees, aceite dos termos) não entram aqui: ficam nas preferências do usuário.
+/// Escolhas de análise que são do projeto e vão no arquivo: o motor oficial (formato 5) e os parâmetros de P-Delta,
+/// modal e flambagem (formato 7, ADR 0050). Os dados da máquina (caminho do Python, versão instalada do OpenSees,
+/// aceite dos termos) não entram aqui: ficam nas preferências do usuário.
 /// </summary>
 public sealed record AnalysisSettings
 {
     /// <summary>Motor oficial; o padrão é o Reação.</summary>
     public AnalysisEngine Engine { get; init; } = AnalysisEngine.Reacao;
+
+    /// <summary>P-Delta.</summary>
+    public PDeltaSettings PDelta { get; init; } = DefaultPDelta;
+
+    /// <summary>Modal.</summary>
+    public ModalSettings Modal { get; init; } = DefaultModal;
+
+    /// <summary>Flambagem.</summary>
+    public BucklingSettings Buckling { get; init; } = DefaultBuckling;
+
+    private static readonly PDeltaSettings DefaultPDelta = new();
+    private static readonly ModalSettings DefaultModal = new();
+    private static readonly BucklingSettings DefaultBuckling = new();
+
+    /// <summary>Problemas nos valores (vazio quando estão certos).</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (PDelta.Tolerance <= 0)
+        {
+            errors.Add("P-Delta: a tolerância precisa ser maior que zero.");
+        }
+
+        if (Modal.Modes < 1 || Buckling.Modes < 1)
+        {
+            errors.Add("O número de modos precisa ser 1 ou mais.");
+        }
+
+        if (Modal.Gravity <= 0)
+        {
+            errors.Add("Modal: a gravidade precisa ser maior que zero.");
+        }
+
+        if (Buckling.Case is not null && Buckling.Combination is not null)
+        {
+            errors.Add("Flambagem: escolha um caso ou uma combinação, não os dois.");
+        }
+
+        return errors;
+    }
 
     /// <summary>Verdadeiro quando tudo está no padrão (o arquivo omite o bloco).</summary>
     public bool IsDefault => this == Default;

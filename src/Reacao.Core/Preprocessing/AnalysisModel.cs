@@ -1,0 +1,269 @@
+using Reacao.Core.IO;
+using Reacao.Core.Meshing;
+using Reacao.Core.Model;
+
+namespace Reacao.Core.Preprocessing;
+
+/// <summary>Trecho de uma barra do modelo no modelo de análise: a fração [Start, End] da barra original.</summary>
+public sealed record MemberPiece(int MemberId, double Start, double End);
+
+/// <summary>
+/// Modelo de análise (ADR 0050): cópia do modelo em que as entidades de projeto viram entrada do solver. O modelo do
+/// usuário não muda. Em ordem:
+/// <list type="number">
+/// <item>as cargas dos panos viram cargas distribuídas nas barras (<see cref="PanelLoadDistribution"/>);</item>
+/// <item>a disposição da seção com "considerar no cálculo" vira trecho rígido, somado ao da barra;</item>
+/// <item>cada placa é malhada (<see cref="PanelMesher.Polygon"/>), as cargas da placa viram pressões nas cascas e as
+/// barras de pórtico que recebem nós da malha são divididas nesses nós, com as cargas repartidas.</item>
+/// </list>
+/// Sem placas, panos nem disposição considerada, a cópia é igual ao modelo. Os casos e as combinações estão na mesma
+/// ordem do modelo do usuário.
+/// </summary>
+public sealed class AnalysisModel
+{
+    private AnalysisModel(
+        StructuralModel model,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> plateShells,
+        IReadOnlyDictionary<int, IReadOnlyList<MemberPiece>> memberPieces,
+        IReadOnlyList<string> notes)
+    {
+        Model = model;
+        PlateShells = plateShells;
+        MemberPieces = memberPieces;
+        Notes = notes;
+    }
+
+    /// <summary>Modelo pronto para o solver.</summary>
+    public StructuralModel Model { get; }
+
+    /// <summary>Elementos de casca gerados para cada placa, pelo número da placa.</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> PlateShells { get; }
+
+    /// <summary>
+    /// Barras do modelo de análise que vieram de cada barra dividida: número da barra original → trechos, do início
+    /// para o fim. O primeiro trecho mantém o número da barra. Barras não divididas não aparecem.
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<MemberPiece>> MemberPieces { get; }
+
+    /// <summary>Observações para o usuário (carga de pano sem barra, barra que não pôde ser dividida…).</summary>
+    public IReadOnlyList<string> Notes { get; }
+
+    /// <summary>Verdadeiro quando o modelo tem algo que só o modelo de análise leva ao solver.</summary>
+    public static bool IsNeeded(StructuralModel model) =>
+        model.Plates.Count > 0 || model.LoadPanels.Count > 0
+        || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
+        || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PanelLoads.Count > 0);
+
+    /// <summary>Monta o modelo de análise.</summary>
+    /// <param name="model">Modelo do usuário (não é alterado).</param>
+    /// <param name="panelResolution">Divisões da grade dos panos de carga.</param>
+    /// <param name="tolerance">Distância para nós coincidentes e barras no plano (m).</param>
+    public static AnalysisModel Build(StructuralModel model, int panelResolution = PanelLoadDistribution.DefaultResolution, double tolerance = 1e-6)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
+        var notes = new List<string>();
+
+        DistributePanels(copy, panelResolution, tolerance, notes);
+        ApplyPlacements(copy);
+        var plateShells = new Dictionary<int, IReadOnlyList<int>>();
+        var pieces = new Dictionary<int, IReadOnlyList<MemberPiece>>();
+        if (copy.Plates.Count > 0)
+        {
+            MeshPlates(copy, plateShells, tolerance);
+            SplitMembers(copy, pieces, tolerance, notes);
+        }
+
+        foreach (var c in copy.LoadCases)
+        {
+            c.ClearAreaLoads();
+        }
+
+        return new AnalysisModel(copy, plateShells, pieces, notes);
+    }
+
+    private static void DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> notes)
+    {
+        foreach (var c in model.LoadCases)
+        {
+            foreach (var load in c.PanelLoads)
+            {
+                if (model.FindLoadPanel(load.Panel) is not { } panel)
+                {
+                    notes.Add($"Caso \"{c.Name}\": o pano {load.Panel} não existe; a carga foi ignorada.");
+                    continue;
+                }
+
+                var result = PanelLoadDistribution.Distribute(model, panel, load, resolution, tolerance);
+                foreach (var l in result.Loads)
+                {
+                    c.Add(l);
+                }
+
+                var total = Math.Abs(load.Value) * PlaneGeometry.Area(panel.Outline);
+                if (Math.Abs(result.Unassigned) > 1e-9 * Math.Max(1, total))
+                {
+                    notes.Add($"Caso \"{c.Name}\", pano {panel.Id}: {Math.Abs(result.Unassigned):0.###} kN não acharam barra e ficaram fora da análise.");
+                }
+            }
+        }
+    }
+
+    private static void ApplyPlacements(StructuralModel model)
+    {
+        foreach (var m in model.Members.Where(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false }).ToList())
+        {
+            var (start, end) = m.Placement!.AxisOffsets(m, m.Section.Bounds);
+            var placed = Copy(m, m.Id, m.Start, m.End, m.ConnectionAtStart, m.ConnectionAtEnd, m.OffsetAtStart + start, m.OffsetAtEnd + end, m.Foundation);
+            Replace(model, m, new[] { (placed, 0.0, 1.0) });
+        }
+    }
+
+    private static void MeshPlates(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, double tolerance)
+    {
+        foreach (var plate in model.Plates)
+        {
+            var normal = PlaneGeometry.Normal(plate.Outline);
+            var origin = plate.Outline[0];
+            var polygon = plate.Outline;
+            var through = model.Nodes
+                .Select(n => new Vector3(n.X, n.Y, n.Z))
+                .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
+                .ToList();
+            var properties = new PanelProperties(plate.Thickness, plate.Material) { MaterialDirection = plate.LocalAxisX };
+            var mesh = PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance);
+            plateShells[plate.Id] = mesh.Shells.Select(s => s.Id).ToList();
+            foreach (var c in model.LoadCases)
+            {
+                foreach (var load in c.PlatePressures.Where(l => l.Plate == plate.Id))
+                {
+                    foreach (var shell in mesh.Shells)
+                    {
+                        c.Add(new ShellPressure(shell, load.Value, load.Direction));
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)
+    {
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var origin = plate.Outline[0];
+        var u = (plate.Outline[1] - origin).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
+        var point = To2D(p);
+        bool In(IReadOnlyList<Vector3> polygon) => PanelLoadDistribution.Inside(polygon.Select(To2D).ToArray(), point);
+        return In(plate.Outline) && !(plate.Openings ?? Array.Empty<IReadOnlyList<Vector3>>()).Any(In);
+    }
+
+    /// <summary>
+    /// Divide as barras de pórtico nos nós que caem sobre o eixo (nós da malha das placas), como
+    /// <see cref="PanelMesher.SplitMembersAtNodes"/>, mas repartindo as cargas das barras entre os trechos.
+    /// </summary>
+    private static void SplitMembers(StructuralModel model, Dictionary<int, IReadOnlyList<MemberPiece>> result, double tolerance, List<string> notes)
+    {
+        var nextId = model.Members.Count == 0 ? 1 : model.Members.Max(m => m.Id) + 1;
+        foreach (var m in model.Members.OrderBy(m => m.Id).ToList())
+        {
+            var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+            var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
+            var length = axis.Length;
+            if (length <= tolerance)
+            {
+                continue;
+            }
+
+            var cuts = new List<(double T, Node Node)>();
+            foreach (var n in model.Nodes)
+            {
+                if (ReferenceEquals(n, m.Start) || ReferenceEquals(n, m.End))
+                {
+                    continue;
+                }
+
+                var p = new Vector3(n.X, n.Y, n.Z) - a;
+                var t = Vector3.Dot(p, axis) / (length * length);
+                if (t > tolerance / length && t < 1 - tolerance / length && (p - axis * t).Length <= tolerance)
+                {
+                    cuts.Add((t, n));
+                }
+            }
+
+            if (cuts.Count == 0)
+            {
+                continue;
+            }
+
+            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || m.WarpingRestraint != WarpingRestraint.None)
+            {
+                notes.Add($"Barra {m.Id}: tem nós da malha de placa sobre o eixo, mas não é dividida (treliça, seção variável ou empenamento impedido); a placa não fica ligada a ela nesses nós.");
+                continue;
+            }
+
+            cuts.Sort((x, y) => x.T.CompareTo(y.T));
+            var stations = new List<(double T, Node Node)> { (0.0, m.Start) };
+            stations.AddRange(cuts);
+            stations.Add((1.0, m.End));
+            Vector3 Offset(double t) => m.OffsetAtStart * (1 - t) + m.OffsetAtEnd * t;
+            var parts = new List<(Member Piece, double T0, double T1)>();
+            for (var i = 0; i + 1 < stations.Count; i++)
+            {
+                var (t0, n0) = stations[i];
+                var (t1, n1) = stations[i + 1];
+                ElasticFoundation? foundation = null;
+                if (m.Foundation is { } f)
+                {
+                    var k0 = f.At(t0);
+                    var k1 = f.At(t1);
+                    foundation = new ElasticFoundation(k0[1], k0[2], k0[0], k1[1], k1[2], k1[0]) { Contact = f.Contact };
+                }
+
+                var piece = Copy(m, i == 0 ? m.Id : nextId++, n0, n1,
+                    i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
+                    i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
+                    Offset(t0), Offset(t1), foundation);
+                parts.Add((piece, t0, t1));
+            }
+
+            Replace(model, m, parts);
+            result[m.Id] = parts.Select(p => new MemberPiece(p.Piece.Id, p.T0, p.T1)).ToList();
+        }
+    }
+
+    /// <summary>Troca a barra pelos trechos no modelo e nas cargas de todos os casos.</summary>
+    private static void Replace(StructuralModel model, Member old, IReadOnlyList<(Member Piece, double T0, double T1)> parts)
+    {
+        model.RemoveMember(old.Id);
+        foreach (var (piece, _, _) in parts)
+        {
+            model.AddMember(piece);
+        }
+
+        foreach (var c in model.LoadCases)
+        {
+            c.ReplaceMember(old, parts);
+        }
+    }
+
+    private static Member Copy(
+        Member m, int id, Node start, Node end, EndConnection atStart, EndConnection atEnd, Vector3 offsetAtStart, Vector3 offsetAtEnd,
+        ElasticFoundation? foundation) =>
+        new(id, start, end, m.Section, m.Material, m.Behavior)
+        {
+            RollAngle = m.RollAngle,
+            ConnectionAtStart = atStart,
+            ConnectionAtEnd = atEnd,
+            OffsetAtStart = offsetAtStart,
+            OffsetAtEnd = offsetAtEnd,
+            WarpingRestraint = m.WarpingRestraint,
+            SectionAtEnd = m.SectionAtEnd,
+            InertiaVariation = m.InertiaVariation,
+            AxialLimit = m.AxialLimit,
+            Modifiers = m.Modifiers,
+            Foundation = foundation,
+            Design = m.Design,
+            Placement = m.Placement,
+        };
+}

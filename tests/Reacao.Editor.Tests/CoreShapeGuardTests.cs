@@ -16,7 +16,7 @@ public class CoreShapeGuardTests
 
     [Theory]
     [InlineData(typeof(Node), "Id,X,Y,Z")]
-    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,End,EndPoint,Foundation,Id,InertiaVariation,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,RollAngle,Section,SectionAtEnd,Start,StartPoint,WarpingRestraint")]
+    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,Design,End,EndPoint,Foundation,Id,InertiaVariation,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,Placement,RollAngle,Section,SectionAtEnd,Start,StartPoint,WarpingRestraint")]
     [InlineData(typeof(Support), "Axes,Fixes,Node,Springs")]
     [InlineData(typeof(SolidElement), "Faces,Id,IsHexahedron,Material,Nodes,PoissonRatio,Volume")]
     public void Copied_entities_have_known_properties(Type type, string expected) =>
@@ -29,19 +29,19 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Load_case_has_known_properties_and_load_lists() =>
-        Assert.Equal("Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads",
+        Assert.Equal("Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads",
             Shape(typeof(LoadCase)));
 
     [Fact]
     public void Model_has_known_collections() =>
-        Assert.Equal("Analysis,Combinations,Criteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,Members,Nodes,Project,RigidBodies,Shells,Solids,Space,Supports",
+        Assert.Equal("Analysis,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports",
             Shape(typeof(StructuralModel)));
 
     [Fact]
     public void Format_3_entities_have_known_properties()
     {
         // Formato 3 (ADR 0046): a seção passa inteira com a barra (registro); eixos e níveis passam pela ponte.
-        Assert.Equal("Area,AxisOnLocalY,InertiaY,InertiaZ,Name,Profile,ShearAreaY,ShearAreaZ,TorsionConstant,WarpingConstant", Shape(typeof(Section)));
+        Assert.Equal("Area,AxisOnLocalY,Bounds,InertiaY,InertiaZ,Name,Profile,ShearAreaY,ShearAreaZ,TorsionConstant,WarpingConstant", Shape(typeof(Section)));
         Assert.Equal("Catalog,Designation", Shape(typeof(CatalogReference)));
         Assert.Equal("EndX,EndY,Length,MaxZ,MinZ,Name,StartX,StartY", Shape(typeof(GridAxis)));
         Assert.Equal("Elevation,Name", Shape(typeof(Level)));
@@ -59,7 +59,22 @@ public class CoreShapeGuardTests
     [Fact]
     public void Format_5_analysis_settings_have_known_properties() =>
         // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte.
-        Assert.Equal("Engine,IsDefault", Shape(typeof(AnalysisSettings)));
+        Assert.Equal("Buckling,Engine,IsDefault,Modal,PDelta", Shape(typeof(AnalysisSettings)));
+
+    [Fact]
+    public void Format_7_entities_have_known_properties()
+    {
+        // Formato 7 (ADR 0050): registros que passam inteiros pela ponte. Campo novo aqui precisa de teste de ida e
+        // volta; as referências a casos das configurações de análise vão pela chave (AnalysisCaseKeys).
+        Assert.Equal("BucklingY,BucklingZ,CheckOnly,Deflection,ExcludeFromDesign,IsDefault,LateralBuckling,Role,SkipBuckling", Shape(typeof(MemberDesign)));
+        Assert.Equal("AffectsAnalysis,GlobalOffsetAtEnd,GlobalOffsetAtStart,IsNeutral,LocalOffsetAtEnd,LocalOffsetAtStart,Point", Shape(typeof(SectionPlacement)));
+        Assert.Equal("Id,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Thickness", Shape(typeof(Plate)));
+        Assert.Equal("Distribution,Id,Members,Name,Outline,SpanDirection", Shape(typeof(LoadPanel)));
+        Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
+        Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));
+        Assert.Equal("Case,Combination,Modes", Shape(typeof(BucklingSettings)));
+        Assert.Equal("Enabled,Tolerance", Shape(typeof(PDeltaSettings)));
+    }
 
     [Fact]
     public void Format_4_project_info_has_known_properties() =>

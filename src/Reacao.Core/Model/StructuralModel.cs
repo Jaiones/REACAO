@@ -35,6 +35,9 @@ public sealed class StructuralModel
     private readonly List<Level> _levels = new();
     private readonly List<Layer> _layers = new();
     private readonly Dictionary<(LayerTarget, int), string> _layerOf = new();
+    private readonly List<DeflectionGroup> _deflectionGroups = new();
+    private readonly SortedDictionary<int, Plate> _plates = new();
+    private readonly SortedDictionary<int, LoadPanel> _panels = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
 
     public StructuralModel(ModelSpace space = ModelSpace.Space)
@@ -210,6 +213,105 @@ public sealed class StructuralModel
 
     private static bool IsColor(string? color) =>
         color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
+
+    /// <summary>Grupos de flecha (vãos de várias barras), na ordem de entrada (formato 7, ADR 0050).</summary>
+    public IReadOnlyList<DeflectionGroup> DeflectionGroups => _deflectionGroups;
+
+    /// <summary>
+    /// Acrescenta ou troca (pelo nome) um grupo de flecha. O nome é único sem diferenciar maiúsculas; as barras são
+    /// números, distintos, e não precisam existir ainda (as que não existem saem na gravação). Uma barra fica em um
+    /// grupo só.
+    /// </summary>
+    public DeflectionGroup SetDeflectionGroup(DeflectionGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        if (string.IsNullOrWhiteSpace(group.Name))
+        {
+            throw new ArgumentException("O grupo de flecha precisa de nome.", nameof(group));
+        }
+
+        if (group.Members is null || group.Members.Count == 0 || group.Members.Distinct().Count() != group.Members.Count)
+        {
+            throw new ArgumentException($"O grupo de flecha \"{group.Name}\" precisa de barras, sem repetição.", nameof(group));
+        }
+
+        var errors = new List<string>();
+        MemberDesign.CheckLimits(group.Limits, errors);
+        if (errors.Count > 0)
+        {
+            throw new ArgumentException($"Grupo de flecha \"{group.Name}\": {errors[0]}", nameof(group));
+        }
+
+        var index = _deflectionGroups.FindIndex(g => string.Equals(g.Name, group.Name, StringComparison.OrdinalIgnoreCase));
+        var other = _deflectionGroups.Where((g, i) => i != index).SelectMany(g => g.Members.Select(m => (m, g.Name)))
+            .FirstOrDefault(x => group.Members.Contains(x.m));
+        if (other.Name is not null)
+        {
+            throw new ArgumentException($"A barra {other.m} já está no grupo de flecha \"{other.Name}\".", nameof(group));
+        }
+
+        if (index < 0)
+        {
+            _deflectionGroups.Add(group);
+            return group;
+        }
+
+        _deflectionGroups[index] = group with { Name = _deflectionGroups[index].Name };
+        return _deflectionGroups[index];
+    }
+
+    /// <summary>Retira o grupo de flecha com o nome dado; devolve falso se não existir.</summary>
+    public bool RemoveDeflectionGroup(string name) =>
+        _deflectionGroups.RemoveAll(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    /// <summary>Grupo de flecha da barra, ou nulo.</summary>
+    public DeflectionGroup? DeflectionGroupOf(int memberId) => _deflectionGroups.FirstOrDefault(g => g.Members.Contains(memberId));
+
+    /// <summary>Placas, pelo número (formato 7, ADR 0050). A malha é gerada no modelo de análise.</summary>
+    public IReadOnlyCollection<Plate> Plates => _plates.Values;
+
+    /// <summary>Acrescenta ou troca (pelo número) uma placa; a geometria e os valores são conferidos.</summary>
+    public Plate SetPlate(Plate plate)
+    {
+        ArgumentNullException.ThrowIfNull(plate);
+        var errors = plate.Validate();
+        if (errors.Count > 0)
+        {
+            throw new ArgumentException(errors[0], nameof(plate));
+        }
+
+        _plates[plate.Id] = plate;
+        return plate;
+    }
+
+    /// <summary>Placa pelo número, ou nula.</summary>
+    public Plate? FindPlate(int id) => _plates.GetValueOrDefault(id);
+
+    /// <summary>Retira a placa (as cargas dela nos casos ficam sem efeito e saem na gravação); devolve falso se não existir.</summary>
+    public bool RemovePlate(int id) => _plates.Remove(id);
+
+    /// <summary>Panos de distribuição de carga, pelo número (formato 7, ADR 0050).</summary>
+    public IReadOnlyCollection<LoadPanel> LoadPanels => _panels.Values;
+
+    /// <summary>Acrescenta ou troca (pelo número) um pano de carga; a geometria e a direção são conferidas.</summary>
+    public LoadPanel SetLoadPanel(LoadPanel panel)
+    {
+        ArgumentNullException.ThrowIfNull(panel);
+        var errors = panel.Validate();
+        if (errors.Count > 0)
+        {
+            throw new ArgumentException(errors[0], nameof(panel));
+        }
+
+        _panels[panel.Id] = panel;
+        return panel;
+    }
+
+    /// <summary>Pano pelo número, ou nulo.</summary>
+    public LoadPanel? FindLoadPanel(int id) => _panels.GetValueOrDefault(id);
+
+    /// <summary>Retira o pano (as cargas dele nos casos ficam sem efeito e saem na gravação); devolve falso se não existir.</summary>
+    public bool RemoveLoadPanel(int id) => _panels.Remove(id);
 
     /// <summary>Retira o nível com o nome dado; devolve falso se não existir.</summary>
     public bool RemoveLevel(string name) => _levels.RemoveAll(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;

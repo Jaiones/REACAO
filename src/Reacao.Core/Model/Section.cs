@@ -54,6 +54,12 @@ public sealed record Section(
     public CatalogReference? Profile { get; init; }
 
     /// <summary>
+    /// Retângulo que envolve a seção nos eixos locais, a partir do centroide (m); nulo quando não se conhece. Usado
+    /// pelos pontos de inserção 1 a 9 da disposição da seção (formato 7, ADR 0050).
+    /// </summary>
+    public SectionBounds? Bounds { get; init; }
+
+    /// <summary>
     /// Seção para modelo plano (plano XZ): basta a área e a inércia da flexão no plano (Iy).
     /// <paramref name="shearArea"/> é a área de cisalhamento para o cortante no plano (z local).
     /// </summary>

@@ -133,6 +133,8 @@ public sealed class LoadCase
     private readonly List<SolidFaceLoad> _solidFaceLoads = new();
     private readonly List<SolidTemperature> _solidTemperatures = new();
     private readonly List<SolidPressure> _solidPressures = new();
+    private readonly List<PlatePressure> _platePressures = new();
+    private readonly List<PanelLoad> _panelLoads = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
     {
@@ -271,6 +273,16 @@ public sealed class LoadCase
             {
                 merged.Add(l with { Value = f * l.Value });
             }
+
+            foreach (var l in c.PlatePressures)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
+
+            foreach (var l in c.PanelLoads)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
         }
 
         return merged;
@@ -292,6 +304,121 @@ public sealed class LoadCase
     public IReadOnlyList<SolidFaceLoad> SolidFaceLoads => _solidFaceLoads;
     public IReadOnlyList<SolidTemperature> SolidTemperatures => _solidTemperatures;
     public IReadOnlyList<SolidPressure> SolidPressures => _solidPressures;
+
+    /// <summary>Cargas por área nas placas (formato 7); viram pressões nas cascas geradas no modelo de análise.</summary>
+    public IReadOnlyList<PlatePressure> PlatePressures => _platePressures;
+
+    /// <summary>Cargas por área nos panos de carga (formato 7); viram cargas nas barras no modelo de análise.</summary>
+    public IReadOnlyList<PanelLoad> PanelLoads => _panelLoads;
+
+    public LoadCase Add(PlatePressure pressure)
+    {
+        ArgumentNullException.ThrowIfNull(pressure);
+        _platePressures.Add(pressure);
+        return this;
+    }
+
+    public LoadCase Add(PanelLoad load)
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        if (load.Direction is not (LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ))
+        {
+            throw new ArgumentException("A carga do pano precisa estar numa direção global.", nameof(load));
+        }
+
+        _panelLoads.Add(load);
+        return this;
+    }
+
+    /// <summary>Tira do caso as cargas de placa e de pano (o modelo de análise as troca por cargas nas cascas e barras).</summary>
+    internal void ClearAreaLoads()
+    {
+        _platePressures.Clear();
+        _panelLoads.Clear();
+    }
+
+    /// <summary>
+    /// Troca as cargas da barra <paramref name="old"/> pelas mesmas cargas nos trechos dados (modelo de análise, ADR
+    /// 0050). Cada trecho cobre a fração [T0, T1] da barra deformável antiga; as posições são convertidas pela fração,
+    /// os valores interpolados nos trechos parciais e o alongamento imposto repartido pelo comprimento.
+    /// </summary>
+    internal void ReplaceMember(Member old, IReadOnlyList<(Member Piece, double T0, double T1)> pieces)
+    {
+        var length = old.Length;
+        double Fraction(double x) => x / length;
+        double Local((Member Piece, double T0, double T1) p, double t) => (t - p.T0) / (p.T1 - p.T0) * p.Piece.Length;
+        double Lerp(double a, double b, double s) => a + (b - a) * s;
+        (Member Piece, double T0, double T1) At(double t) =>
+            pieces.FirstOrDefault(p => t >= p.T0 - 1e-12 && t <= p.T1 + 1e-12) is { Piece: not null } found ? found : pieces[^1];
+
+        IEnumerable<(Member Piece, double A, double B, double Va, double Vb)> Clip(double a, double b, double va, double vb)
+        {
+            var ta = Fraction(a);
+            var tb = Fraction(b);
+            foreach (var p in pieces)
+            {
+                var lo = Math.Max(ta, p.T0);
+                var hi = Math.Min(tb, p.T1);
+                if (hi - lo <= 1e-12)
+                {
+                    continue;
+                }
+
+                yield return (p.Piece, Local(p, lo), Math.Min(Local(p, hi), p.Piece.Length),
+                    Lerp(va, vb, (lo - ta) / (tb - ta)), Lerp(va, vb, (hi - ta) / (tb - ta)));
+            }
+        }
+
+        foreach (var l in _uniformLoads.Where(l => l.Member == old).ToList())
+        {
+            _uniformLoads.Remove(l);
+            _uniformLoads.AddRange(pieces.Select(p => l with { Member = p.Piece }));
+        }
+
+        foreach (var l in _distributedLoads.Where(l => l.Member == old).ToList())
+        {
+            _distributedLoads.Remove(l);
+            _distributedLoads.AddRange(Clip(l.StartPosition, l.EndPosition ?? length, l.StartValue, l.EndValue)
+                .Select(c => l with { Member = c.Piece, StartPosition = c.A, EndPosition = c.B, StartValue = c.Va, EndValue = c.Vb }));
+        }
+
+        foreach (var l in _distributedMoments.Where(l => l.Member == old).ToList())
+        {
+            _distributedMoments.Remove(l);
+            _distributedMoments.AddRange(Clip(l.StartPosition, l.EndPosition ?? length, l.StartValue, l.EndValue)
+                .Select(c => l with { Member = c.Piece, StartPosition = c.A, EndPosition = c.B, StartValue = c.Va, EndValue = c.Vb }));
+        }
+
+        foreach (var l in _pointLoads.Where(l => l.Member == old).ToList())
+        {
+            var p = At(Fraction(l.Position));
+            _pointLoads[_pointLoads.IndexOf(l)] = l with { Member = p.Piece, Position = Math.Clamp(Local(p, Fraction(l.Position)), 0, p.Piece.Length) };
+        }
+
+        foreach (var l in _pointMoments.Where(l => l.Member == old).ToList())
+        {
+            var p = At(Fraction(l.Position));
+            _pointMoments[_pointMoments.IndexOf(l)] = l with { Member = p.Piece, Position = Math.Clamp(Local(p, Fraction(l.Position)), 0, p.Piece.Length) };
+        }
+
+        foreach (var l in _temperatureLoads.Where(l => l.Member == old).ToList())
+        {
+            _temperatureLoads.Remove(l);
+            var end = l.UniformAtEnd ?? l.Uniform;
+            _temperatureLoads.AddRange(pieces.Select(p => l with
+            {
+                Member = p.Piece,
+                Uniform = Lerp(l.Uniform, end, p.T0),
+                UniformAtEnd = l.UniformAtEnd is null ? null : Lerp(l.Uniform, end, p.T1),
+            }));
+        }
+
+        foreach (var l in _elongations.Where(l => l.Member == old).ToList())
+        {
+            _elongations.Remove(l);
+            _elongations.AddRange(pieces.Select(p => l with { Member = p.Piece, Value = l.Value * (p.T1 - p.T0) }));
+        }
+    }
 
     public LoadCase Add(SolidPressure pressure)
     {

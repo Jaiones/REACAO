@@ -39,6 +39,24 @@ public sealed record LoadGroupEntry(string Name, LoadGroupRelation Relation, Imm
 /// <summary>Termo de combinação: caso (pela chave) e fator.</summary>
 public readonly record struct CombinationTerm(int CaseKey, double Factor);
 
+/// <summary>
+/// Casos de carga citados nas configurações de análise, pela chave do documento: origem das massas do modal (caso
+/// e fator), caso da rigidez do modal e caso da flambagem (ADR 0050).
+/// </summary>
+public sealed record AnalysisCaseKeys(ImmutableArray<CombinationTerm> ModalMass, int? ModalStiffnessCaseKey, int? BucklingCaseKey)
+{
+    /// <summary>Nenhum caso citado.</summary>
+    public static AnalysisCaseKeys Empty { get; } = new(ImmutableArray<CombinationTerm>.Empty, null, null);
+
+    /// <inheritdoc/>
+    public bool Equals(AnalysisCaseKeys? other) =>
+        other is not null && ModalMass.SequenceEqual(other.ModalMass)
+        && ModalStiffnessCaseKey == other.ModalStiffnessCaseKey && BucklingCaseKey == other.BucklingCaseKey;
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(ModalMass.Length, ModalStiffnessCaseKey, BucklingCaseKey);
+}
+
 /// <summary>Combinação de casos.</summary>
 public sealed record CombinationEntry(string Name, ImmutableArray<CombinationTerm> Terms)
 {
@@ -68,10 +86,25 @@ public sealed record ModelDocument
     public ProjectInfo Project { get; init; } = ProjectInfo.Empty;
 
     /// <summary>
-    /// Escolhas de análise do projeto: o motor oficial (Reação, OpenSees ou Comparação). É o
-    /// <see cref="AnalysisSettings"/> do núcleo, gravado pelo <c>ModelFile</c> desde o formato 5 (ADR 0048).
+    /// Escolhas de análise do projeto: o motor oficial (formato 5, ADR 0048) e P-Delta, modal e flambagem (formato
+    /// 7, ADR 0050). É o <see cref="AnalysisSettings"/> do núcleo, mas sem as referências a casos de carga
+    /// (<see cref="ModalSettings.MassFromLoads"/>, <see cref="ModalSettings.StiffnessCase"/> e
+    /// <see cref="BucklingSettings.Case"/> ficam vazios aqui): os casos ficam em <see cref="AnalysisCases"/>, pela chave,
+    /// porque os objetos de caso são refeitos a cada ida ao núcleo.
     /// </summary>
     public AnalysisSettings Analysis { get; init; } = AnalysisSettings.Default;
+
+    /// <summary>Casos citados nas configurações de análise, pela chave do documento (ADR 0050).</summary>
+    public AnalysisCaseKeys AnalysisCases { get; init; } = AnalysisCaseKeys.Empty;
+
+    /// <summary>Grupos de flecha (formato 7, ADR 0050).</summary>
+    public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
+
+    /// <summary>Placas, pelo número (formato 7, ADR 0050). A malha não fica no documento: é gerada no modelo de análise.</summary>
+    public ImmutableSortedDictionary<int, Plate> Plates { get; init; } = ImmutableSortedDictionary<int, Plate>.Empty;
+
+    /// <summary>Panos de carga, pelo número (formato 7, ADR 0050).</summary>
+    public ImmutableSortedDictionary<int, LoadPanel> LoadPanels { get; init; } = ImmutableSortedDictionary<int, LoadPanel>.Empty;
 
     public ModelSpace Space { get; init; } = ModelSpace.Space;
 

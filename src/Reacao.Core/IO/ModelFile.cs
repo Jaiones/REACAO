@@ -33,7 +33,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 6;
+    public const int FormatVersion = 7;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -99,6 +99,8 @@ public static class ModelFile
                 AxialLimit = m.AxialLimit,
                 Foundation = m.Foundation,
                 Modifiers = m.Modifiers,
+                Design = m.Design is { IsDefault: false } d ? d : null,
+                Placement = PlacementDto.From(m.Placement),
             }).ToList(),
             Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
             {
@@ -143,7 +145,31 @@ public static class ModelFile
                 Date = model.Project.Date,
                 Description = model.Project.Description,
             },
-            Analysis = model.Analysis.IsDefault ? null : new AnalysisDto { Engine = AnalysisSettings.Code(model.Analysis.Engine) },
+            Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
+            DeflectionGroups = model.DeflectionGroups.Count == 0
+                ? null
+                : model.DeflectionGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
+                    .Where(g => g.Members.Count > 0).ToList(),
+            Plates = model.Plates.Count == 0 ? null : model.Plates.Select(x => new PlateDto
+            {
+                Id = x.Id,
+                Name = x.Name,
+                Outline = x.Outline.Select(Full).ToArray(),
+                Openings = x.Openings?.Select(o => o.Select(Full).ToArray()).ToArray(),
+                Thickness = x.Thickness,
+                Material = Index(materials, x.Material),
+                MeshSize = x.MeshSize,
+                LocalAxisX = x.LocalAxisX is { } ax ? Full(ax) : null,
+            }).ToList(),
+            LoadPanels = model.LoadPanels.Count == 0 ? null : model.LoadPanels.Select(x => new PanelDto
+            {
+                Id = x.Id,
+                Name = x.Name,
+                Outline = x.Outline.Select(Full).ToArray(),
+                Distribution = x.Distribution,
+                SpanDirection = x.SpanDirection is { } sd ? Full(sd) : null,
+                Members = x.Members?.ToArray(),
+            }).ToList(),
             GridAxes = model.GridAxes.Count == 0
                 ? null
                 : model.GridAxes.Select(a => new GridAxisDto(a.Name, a.StartX, a.StartY, a.EndX, a.EndY, a.MinZ, a.MaxZ)).ToList(),
@@ -194,6 +220,8 @@ public static class ModelFile
                 SolidPressures = lc.SolidPressures.Select(l => new SolidPressureDto(l.Solid.Id, l.Face, l.Value, l.Follower)).ToList(),
                 ShellEdgeLoads = lc.ShellEdgeLoads
                     .Select(l => new ShellEdgeDto(l.Shell.Id, l.Edge, Full(l.Force), l.ForceAtEnd is { } f ? Full(f) : null)).ToList(),
+                PlatePressures = lc.PlatePressures.Where(l => model.FindPlate(l.Plate) is not null).ToList() is { Count: > 0 } pp ? pp : null,
+                PanelLoads = lc.PanelLoads.Where(l => model.FindLoadPanel(l.Panel) is not null).ToList() is { Count: > 0 } pl ? pl : null,
             }).ToList(),
         };
         file.Materials = materials;
@@ -263,6 +291,8 @@ public static class ModelFile
                     AxialLimit = m.AxialLimit,
                     Foundation = m.Foundation,
                     Modifiers = m.Modifiers,
+                    Design = m.Design,
+                    Placement = m.Placement?.ToPlacement(),
                 });
             }
 
@@ -302,6 +332,26 @@ public static class ModelFile
             foreach (var x in file.Solids)
             {
                 model.AddSolid(new SolidElement(x.Id, x.Nodes.Select(model.GetNode).ToArray(), file.Materials[x.Material]));
+            }
+
+            foreach (var x in file.Plates ?? new())
+            {
+                model.SetPlate(new Plate(x.Id, x.Outline.Select(Vector).ToList(), x.Thickness, file.Materials[x.Material], x.MeshSize)
+                {
+                    Name = x.Name,
+                    Openings = x.Openings?.Select(o => (IReadOnlyList<Vector3>)o.Select(Vector).ToList()).ToList(),
+                    LocalAxisX = x.LocalAxisX is null ? null : Vector(x.LocalAxisX),
+                });
+            }
+
+            foreach (var x in file.LoadPanels ?? new())
+            {
+                model.SetLoadPanel(new LoadPanel(x.Id, x.Outline.Select(Vector).ToList(), x.Distribution)
+                {
+                    Name = x.Name,
+                    SpanDirection = x.SpanDirection is null ? null : Vector(x.SpanDirection),
+                    Members = x.Members,
+                });
             }
 
             foreach (var d in file.Diaphragms)
@@ -406,6 +456,16 @@ public static class ModelFile
                     lc.Add(new SolidPressure(model.GetSolid(l.Solid), l.Face, l.Value) { Follower = l.Follower });
                 }
 
+                foreach (var l in c.PlatePressures ?? new())
+                {
+                    lc.Add(l);
+                }
+
+                foreach (var l in c.PanelLoads ?? new())
+                {
+                    lc.Add(l);
+                }
+
                 model.AddLoadCase(lc);
             }
 
@@ -461,7 +521,16 @@ public static class ModelFile
                         $"Motor de análise \"{code}\" desconhecido (o Reação conhece reacao, opensees e comparacao).");
                 }
 
-                model.Analysis = new AnalysisSettings { Engine = engine };
+                model.Analysis = analysis.ToSettings(model, engine);
+                if (model.Analysis.Validate() is { Count: > 0 } errors)
+                {
+                    throw new InvalidDataException(errors[0]);
+                }
+            }
+
+            foreach (var g in file.DeflectionGroups ?? new())
+            {
+                model.SetDeflectionGroup(g);
             }
 
             foreach (var a in file.GridAxes ?? new())
@@ -481,6 +550,8 @@ public static class ModelFile
                 Assign(LayerTarget.Member, l.Members);
                 Assign(LayerTarget.Shell, l.Shells);
                 Assign(LayerTarget.Support, l.Supports);
+                Assign(LayerTarget.Plate, l.Plates);
+                Assign(LayerTarget.LoadPanel, l.LoadPanels);
 
                 void Assign(LayerTarget target, int[]? ids)
                 {
@@ -608,7 +679,73 @@ public static class ModelFile
         public List<GridAxisDto>? GridAxes { get; set; }
         public List<Level>? Levels { get; set; }
         public List<LayerDto>? Layers { get; set; }
+        public List<DeflectionGroup>? DeflectionGroups { get; set; }
+        public List<PlateDto>? Plates { get; set; }
+        public List<PanelDto>? LoadPanels { get; set; }
         public CriteriaDto? Criteria { get; set; }
+    }
+
+    private sealed class PlateDto
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public double[][] Outline { get; set; } = Array.Empty<double[]>();
+        public double[][][]? Openings { get; set; }
+        public double Thickness { get; set; }
+        public int Material { get; set; }
+        public double MeshSize { get; set; }
+        public double[]? LocalAxisX { get; set; }
+    }
+
+    private sealed class PanelDto
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public double[][] Outline { get; set; } = Array.Empty<double[]>();
+        public PanelDistribution Distribution { get; set; }
+        public double[]? SpanDirection { get; set; }
+        public int[]? Members { get; set; }
+    }
+
+    /// <summary>Disposição da seção (formato 7): ponto de inserção, deslocamentos e "considerar no cálculo".</summary>
+    private sealed class PlacementDto
+    {
+        public InsertionPoint? Point { get; set; }
+        public double[]? LocalOffsetAtStart { get; set; }
+        public double[]? LocalOffsetAtEnd { get; set; }
+        public double[]? GlobalOffsetAtStart { get; set; }
+        public double[]? GlobalOffsetAtEnd { get; set; }
+        public bool? AffectsAnalysis { get; set; }
+
+        public static PlacementDto? From(SectionPlacement? p)
+        {
+            static double[]? V(Vector3 v) => v.IsZero ? null : new[] { v.X, v.Y, v.Z };
+            return p is null || (p.IsNeutral && !p.AffectsAnalysis)
+                ? null
+                : new PlacementDto
+                {
+                    Point = p.Point == InsertionPoint.Centroid ? null : p.Point,
+                    LocalOffsetAtStart = V(p.LocalOffsetAtStart),
+                    LocalOffsetAtEnd = V(p.LocalOffsetAtEnd),
+                    GlobalOffsetAtStart = V(p.GlobalOffsetAtStart),
+                    GlobalOffsetAtEnd = V(p.GlobalOffsetAtEnd),
+                    AffectsAnalysis = p.AffectsAnalysis ? true : null,
+                };
+        }
+
+        public SectionPlacement ToPlacement()
+        {
+            static Vector3 V(double[]? v) => v is null ? Vector3.Zero : new Vector3(v[0], v[1], v[2]);
+            return new SectionPlacement
+            {
+                Point = Point ?? InsertionPoint.Centroid,
+                LocalOffsetAtStart = V(LocalOffsetAtStart),
+                LocalOffsetAtEnd = V(LocalOffsetAtEnd),
+                GlobalOffsetAtStart = V(GlobalOffsetAtStart),
+                GlobalOffsetAtEnd = V(GlobalOffsetAtEnd),
+                AffectsAnalysis = AffectsAnalysis ?? false,
+            };
+        }
     }
 
     /// <summary>
@@ -624,6 +761,8 @@ public static class ModelFile
         public int[]? Members { get; set; }
         public int[]? Shells { get; set; }
         public int[]? Supports { get; set; }
+        public int[]? Plates { get; set; }
+        public int[]? LoadPanels { get; set; }
 
         public static LayerDto From(StructuralModel model, Layer layer)
         {
@@ -646,13 +785,123 @@ public static class ModelFile
                 Members = Ids(LayerTarget.Member, model.Members.Select(m => m.Id)),
                 Shells = Ids(LayerTarget.Shell, model.Shells.Select(x => x.Id)),
                 Supports = Ids(LayerTarget.Support, model.Supports.Select(x => x.Node.Id)),
+                Plates = Ids(LayerTarget.Plate, model.Plates.Select(x => x.Id)),
+                LoadPanels = Ids(LayerTarget.LoadPanel, model.LoadPanels.Select(x => x.Id)),
             };
         }
     }
 
+    /// <summary>Escolhas de análise: motor (formato 5) e P-Delta, modal e flambagem (formato 7). Casos pelo índice.</summary>
     private sealed class AnalysisDto
     {
         public string? Engine { get; set; }
+        public PDeltaSettings? PDelta { get; set; }
+        public ModalDto? Modal { get; set; }
+        public BucklingDto? Buckling { get; set; }
+
+        public static AnalysisDto From(StructuralModel model)
+        {
+            var a = model.Analysis;
+            int? Case(LoadCase? c)
+            {
+                if (c is null)
+                {
+                    return null;
+                }
+
+                for (var i = 0; i < model.LoadCases.Count; i++)
+                {
+                    if (ReferenceEquals(model.LoadCases[i], c))
+                    {
+                        return i;
+                    }
+                }
+
+                return null; // caso que saiu do modelo: a referência cai
+            }
+
+            var defaults = AnalysisSettings.Default;
+            return new AnalysisDto
+            {
+                Engine = a.Engine == AnalysisEngine.Reacao ? null : AnalysisSettings.Code(a.Engine),
+                PDelta = a.PDelta == defaults.PDelta ? null : a.PDelta,
+                Modal = a.Modal == defaults.Modal ? null : new ModalDto
+                {
+                    Modes = a.Modal.Modes,
+                    Mass = a.Modal.Mass,
+                    MaterialMass = a.Modal.MaterialMass,
+                    RotaryInertia = a.Modal.RotaryInertia,
+                    MassFromLoads = a.Modal.MassFromLoads.Count == 0
+                        ? null
+                        : a.Modal.MassFromLoads.Where(t => Case(t.Case) is not null).Select(t => new TermDto(Case(t.Case)!.Value, t.Factor)).ToArray(),
+                    Gravity = a.Modal.Gravity,
+                    StiffnessCase = Case(a.Modal.StiffnessCase),
+                },
+                Buckling = a.Buckling == defaults.Buckling ? null : new BucklingDto
+                {
+                    Modes = a.Buckling.Modes,
+                    Case = Case(a.Buckling.Case),
+                    Combination = a.Buckling.Combination,
+                },
+            };
+        }
+
+        public AnalysisSettings ToSettings(StructuralModel model, AnalysisEngine engine)
+        {
+            LoadCase CaseAt(int i) => i >= 0 && i < model.LoadCases.Count
+                ? model.LoadCases[i]
+                : throw new InvalidDataException($"As configurações de análise apontam para o caso {i}, que não existe.");
+            var settings = new AnalysisSettings { Engine = engine };
+            if (PDelta is { } p)
+            {
+                settings = settings with { PDelta = p };
+            }
+
+            if (Modal is { } m)
+            {
+                settings = settings with
+                {
+                    Modal = new ModalSettings
+                    {
+                        Modes = m.Modes,
+                        Mass = m.Mass,
+                        MaterialMass = m.MaterialMass,
+                        RotaryInertia = m.RotaryInertia,
+                        MassFromLoads = (m.MassFromLoads ?? Array.Empty<TermDto>()).Select(t => new CaseFactor(CaseAt(t.Case), t.Factor)).ToList(),
+                        Gravity = m.Gravity,
+                        StiffnessCase = m.StiffnessCase is { } sc ? CaseAt(sc) : null,
+                    },
+                };
+            }
+
+            if (Buckling is { } b)
+            {
+                settings = settings with
+                {
+                    Buckling = new BucklingSettings { Modes = b.Modes, Case = b.Case is { } bc ? CaseAt(bc) : null, Combination = b.Combination },
+                };
+            }
+
+            return settings;
+        }
+    }
+
+    private sealed class ModalDto
+    {
+        public int Modes { get; set; } = 12;
+        public ModalMassFormulation Mass { get; set; }
+        public bool MaterialMass { get; set; } = true;
+        public bool RotaryInertia { get; set; }
+        public TermDto[]? MassFromLoads { get; set; }
+        public double Gravity { get; set; } = 9.80665;
+        public int? StiffnessCase { get; set; }
+    }
+
+    private sealed class BucklingDto
+    {
+        public int Modes { get; set; } = 1;
+        public int? Case { get; set; }
+        public string? Combination { get; set; }
     }
 
     private sealed class ProjectDto
@@ -726,6 +975,8 @@ public static class ModelFile
         public AxialLimit AxialLimit { get; set; }
         public ElasticFoundation? Foundation { get; set; }
         public StiffnessModifiers? Modifiers { get; set; }
+        public MemberDesign? Design { get; set; }
+        public PlacementDto? Placement { get; set; }
     }
 
     private sealed class SupportDto
@@ -806,6 +1057,8 @@ public static class ModelFile
         public List<SolidFaceDto> SolidFaceLoads { get; set; } = new();
         public List<SolidTemperatureDto> SolidTemperatures { get; set; } = new();
         public List<SolidPressureDto> SolidPressures { get; set; } = new();
+        public List<PlatePressure>? PlatePressures { get; set; }
+        public List<PanelLoad>? PanelLoads { get; set; }
     }
 
     private sealed record NodalDto(int Node, double[] Values);

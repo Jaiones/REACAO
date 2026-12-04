@@ -1,0 +1,275 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Core.Preprocessing;
+
+/// <summary>Cargas que um pano levou às barras e a parte que não achou barra.</summary>
+/// <param name="Loads">Cargas distribuídas nas barras (trechos de valor constante).</param>
+/// <param name="Unassigned">Força que não chegou a nenhuma barra (kN, na direção da carga).</param>
+public sealed record PanelDistributionResult(IReadOnlyList<MemberDistributedLoad> Loads, double Unassigned);
+
+/// <summary>
+/// Distribuição da carga de um pano às barras do seu plano (ADR 0050). O pano é dividido numa grade fina; a força de
+/// cada célula vai para uma barra:
+/// <list type="bullet">
+/// <item>em duas direções, para a barra mais próxima, o que reparte o pano pelas bissetrizes entre as barras (num
+/// retângulo apoiado nos quatro lados, triângulos e trapézios com linhas a 45°, a regra das áreas de influência que a
+/// NBR 6118:2023, 14.7.6.1, admite para as reações das lajes);</item>
+/// <item>numa direção, para a barra mais próxima ao longo da direção do vão.</item>
+/// </list>
+/// Na barra, as forças das células são somadas em trechos do tamanho da célula e viram cargas distribuídas
+/// constantes por trecho. A soma é corrigida para a área exata do pano, de modo que a força total se conserva.
+/// </summary>
+public static class PanelLoadDistribution
+{
+    /// <summary>Divisões da grade ao longo do maior lado do retângulo que envolve o pano.</summary>
+    public const int DefaultResolution = 200;
+
+    /// <summary>Distribui a carga <paramref name="load"/> do pano <paramref name="panel"/> às barras de <paramref name="model"/>.</summary>
+    public static PanelDistributionResult Distribute(
+        StructuralModel model, LoadPanel panel, PanelLoad load, int resolution = DefaultResolution, double tolerance = 1e-6)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(panel);
+        ArgumentNullException.ThrowIfNull(load);
+        var outline = panel.Outline;
+        var normal = PlaneGeometry.Normal(outline);
+        var origin = outline[0];
+        var u = (outline[1] - origin - normal * Vector3.Dot(outline[1] - origin, normal)).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double X, double Y) To2D(Vector3 p) => (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v));
+        var polygon = outline.Select(To2D).ToArray();
+        var size = polygon.Max(p => Math.Max(Math.Abs(p.X), Math.Abs(p.Y)));
+        var tol = Math.Max(tolerance, 1e-9 * size);
+
+        var wanted = panel.Members?.ToHashSet();
+        var bars = new List<(Member Member, (double X, double Y) A, (double X, double Y) B)>();
+        foreach (var m in model.Members.OrderBy(m => m.Id))
+        {
+            if (wanted is not null && !wanted.Contains(m.Id))
+            {
+                continue;
+            }
+
+            var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+            var b = new Vector3(m.End.X, m.End.Y, m.End.Z);
+            if (Math.Abs(Vector3.Dot(a - origin, normal)) > tol || Math.Abs(Vector3.Dot(b - origin, normal)) > tol)
+            {
+                continue;
+            }
+
+            var a2 = To2D(a);
+            var b2 = To2D(b);
+            if (wanted is not null || Touches(polygon, a2, b2, tol))
+            {
+                bars.Add((m, a2, b2));
+            }
+        }
+
+        double minX = polygon.Min(p => p.X), maxX = polygon.Max(p => p.X);
+        double minY = polygon.Min(p => p.Y), maxY = polygon.Max(p => p.Y);
+        var h = Math.Max(maxX - minX, maxY - minY) / Math.Max(resolution, 1);
+        var nx = Math.Max(1, (int)Math.Round((maxX - minX) / h));
+        var ny = Math.Max(1, (int)Math.Round((maxY - minY) / h));
+        var hx = (maxX - minX) / nx;
+        var hy = (maxY - minY) / ny;
+
+        (double X, double Y) span = default;
+        if (panel.Distribution == PanelDistribution.OneWay)
+        {
+            var d = panel.SpanDirection ?? throw new ArgumentException($"Pano {panel.Id}: falta a direção do vão.", nameof(panel));
+            var s = (Vector3.Dot(d, u), Vector3.Dot(d, v));
+            var len = Math.Sqrt(s.Item1 * s.Item1 + s.Item2 * s.Item2);
+            span = (s.Item1 / len, s.Item2 / len);
+        }
+
+        // Empate (ponto à mesma distância de duas barras, sobre a bissetriz ou no meio do vão): a célula é repartida
+        // igualmente, para que pano e barras simétricos deem cargas simétricas.
+        var tie = 1e-9 * Math.Max(1, size);
+        var bins = new Dictionary<Member, double[]>();
+        var unassigned = 0.0;
+        var cellCount = 0;
+        for (var i = 0; i < nx; i++)
+        {
+            for (var j = 0; j < ny; j++)
+            {
+                var p = (X: minX + (i + 0.5) * hx, Y: minY + (j + 0.5) * hy);
+                if (!Inside(polygon, p))
+                {
+                    continue;
+                }
+
+                cellCount++;
+                var targets = panel.Distribution == PanelDistribution.TwoWay ? Nearest(bars, p, tie) : AlongSpan(bars, p, span, tie);
+                if (targets.Count == 0)
+                {
+                    unassigned += 1;
+                    continue;
+                }
+
+                foreach (var (index, t) in targets)
+                {
+                    var bar = bars[index];
+                    var count = Math.Max(1, (int)Math.Ceiling(Distance(bar.A, bar.B) / Math.Min(hx, hy) - 1e-9));
+                    if (!bins.TryGetValue(bar.Member, out var forces))
+                    {
+                        bins[bar.Member] = forces = new double[count];
+                    }
+
+                    forces[Math.Min(count - 1, (int)(t * count))] += 1.0 / targets.Count;
+                }
+            }
+        }
+
+        // Cada célula vale q·(área exata / número de células): a força total é a do pano.
+        var cellForce = cellCount == 0 ? 0 : load.Value * PlaneGeometry.Area(outline) / cellCount;
+        var loads = new List<MemberDistributedLoad>();
+        foreach (var (member, forces) in bins.OrderBy(b => b.Key.Id))
+        {
+            var length = member.Length;
+            var step = length / forces.Length;
+            var k = 0;
+            while (k < forces.Length)
+            {
+                var start = k;
+                while (k + 1 < forces.Length && forces[k + 1] == forces[start])
+                {
+                    k++;
+                }
+
+                k++;
+                if (forces[start] == 0)
+                {
+                    continue;
+                }
+
+                var w = forces[start] * cellForce / step;
+                var end = k == forces.Length ? (double?)null : k * step;
+                loads.Add(new MemberDistributedLoad(member, load.Direction, w, w, start * step, end));
+            }
+        }
+
+        return new PanelDistributionResult(loads, unassigned * cellForce);
+    }
+
+    private static List<(int Index, double T)> Nearest(
+        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, (double X, double Y) p, double tie)
+    {
+        var found = new List<(int, double, double)>();
+        for (var k = 0; k < bars.Count; k++)
+        {
+            var (_, a, b) = bars[k];
+            var t = Project(a, b, p);
+            var q = (a.X + t * (b.X - a.X), a.Y + t * (b.Y - a.Y));
+            found.Add((k, t, Distance(q, p)));
+        }
+
+        return Closest(found, tie);
+    }
+
+    private static List<(int Index, double T)> AlongSpan(
+        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, (double X, double Y) p, (double X, double Y) s, double tie)
+    {
+        var found = new List<(int, double, double)>();
+        for (var k = 0; k < bars.Count; k++)
+        {
+            var (_, a, b) = bars[k];
+            var e = (X: b.X - a.X, Y: b.Y - a.Y);
+            var det = s.X * -e.Y - s.Y * -e.X;
+            if (Math.Abs(det) < 1e-12 * Math.Max(1, Distance(a, b)))
+            {
+                continue; // barra paralela à direção do vão
+            }
+
+            // p + λ·s = a + t·e
+            var r = (X: a.X - p.X, Y: a.Y - p.Y);
+            var lambda = (r.X * -e.Y - r.Y * -e.X) / det;
+            var t = (s.X * r.Y - s.Y * r.X) / det;
+            if (t >= -1e-9 && t <= 1 + 1e-9)
+            {
+                found.Add((k, Math.Clamp(t, 0, 1), Math.Abs(lambda)));
+            }
+        }
+
+        return Closest(found, tie);
+    }
+
+    private static List<(int Index, double T)> Closest(List<(int Index, double T, double Distance)> found, double tie)
+    {
+        if (found.Count == 0)
+        {
+            return new List<(int, double)>();
+        }
+
+        var min = found.Min(f => f.Distance);
+        return found.Where(f => f.Distance <= min + tie).Select(f => (f.Index, f.T)).ToList();
+    }
+
+    private static double Project((double X, double Y) a, (double X, double Y) b, (double X, double Y) p)
+    {
+        var ex = b.X - a.X;
+        var ey = b.Y - a.Y;
+        var l2 = ex * ex + ey * ey;
+        return l2 == 0 ? 0 : Math.Clamp(((p.X - a.X) * ex + (p.Y - a.Y) * ey) / l2, 0, 1);
+    }
+
+    private static double Distance((double X, double Y) a, (double X, double Y) b) =>
+        Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    /// <summary>Ponto dentro do polígono (regra par-ímpar).</summary>
+    internal static bool Inside((double X, double Y)[] polygon, (double X, double Y) p)
+    {
+        var inside = false;
+        for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+        {
+            var (xi, yi) = polygon[i];
+            var (xj, yj) = polygon[j];
+            if ((yi > p.Y) != (yj > p.Y) && p.X < (xj - xi) * (p.Y - yi) / (yj - yi) + xi)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
+    }
+
+    /// <summary>Verdadeiro quando o segmento toca o polígono (dentro, sobre a borda ou cruzando-a).</summary>
+    private static bool Touches((double X, double Y)[] polygon, (double X, double Y) a, (double X, double Y) b, double tol)
+    {
+        if (Inside(polygon, a) || Inside(polygon, b) || Inside(polygon, ((a.X + b.X) / 2, (a.Y + b.Y) / 2)))
+        {
+            return true;
+        }
+
+        for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+        {
+            if (SegmentDistance(a, b, polygon[j], polygon[i]) <= tol)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static double SegmentDistance((double X, double Y) a, (double X, double Y) b, (double X, double Y) c, (double X, double Y) d)
+    {
+        static double Cross((double X, double Y) o, (double X, double Y) p, (double X, double Y) q) =>
+            (p.X - o.X) * (q.Y - o.Y) - (p.Y - o.Y) * (q.X - o.X);
+        var d1 = Cross(c, d, a);
+        var d2 = Cross(c, d, b);
+        var d3 = Cross(a, b, c);
+        var d4 = Cross(a, b, d);
+        if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)))
+        {
+            return 0;
+        }
+
+        double PointSegment((double X, double Y) p, (double X, double Y) s0, (double X, double Y) s1)
+        {
+            var t = Project(s0, s1, p);
+            return Distance(p, (s0.X + t * (s1.X - s0.X), s0.Y + t * (s1.Y - s0.Y)));
+        }
+
+        return new[] { PointSegment(a, c, d), PointSegment(b, c, d), PointSegment(c, a, b), PointSegment(d, a, b) }.Min();
+    }
+}

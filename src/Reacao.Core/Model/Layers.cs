@@ -27,4 +27,10 @@ public enum LayerTarget
 
     /// <summary>Apoio, pelo número do nó apoiado.</summary>
     Support,
+
+    /// <summary>Placa, pelo número (formato 7).</summary>
+    Plate,
+
+    /// <summary>Pano de carga, pelo número (formato 7).</summary>
+    LoadPanel,
 }

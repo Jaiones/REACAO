@@ -69,6 +69,16 @@ var memorial = MemorialBuilder.Build(model);
 | `reducao-psi2-incendio` | `nao`, `sim` (vale para o caso excepcional com classe `incendio`) | avançado |
 | `limite` | `2000` | avançado |
 
+## Modelo de análise (formato 7)
+
+Placas, panos de carga e disposição da seção "considerada no cálculo" não vão direto ao solver. Antes do cálculo, monte `AnalysisModel.Build(model)` e calcule com `.Model`:
+
+- os panos viram cargas distribuídas nas barras (`PanelLoadDistribution`);
+- a disposição vira trecho rígido;
+- as placas são malhadas e as barras sob elas divididas.
+
+Use `AnalysisModel.IsNeeded(model)` para saber se é preciso. As barras divididas aparecem em `MemberPieces`, com a fração de cada trecho, e as cascas de cada placa em `PlateShells`. As propriedades de projeto da barra (`Member.Design`) e os grupos de flecha (`StructuralModel.DeflectionGroups`) são dados para a NBR 8800 (v0.4); o solver os ignora.
+
 ## Peso próprio pelo material (formato 6)
 
 Cada `Material` tem `Kind` (`Steel`, `CastInPlaceConcrete`, `PrecastConcrete`, `Timber`, `Aluminum`, `Masonry`, `Other` ou não informado). Com `estrutura = pelo-material`, o γg do caso de peso próprio sai da Tabela 1 pelo tipo dos materiais com peso: aço e alumínio → estrutura metálica; pré-moldado e madeira → pré-moldada ou de madeira; moldado no local → moldada no local; alvenaria → elementos construtivos em geral. O caso de peso próprio é um só, então um modelo com tipos diferentes usa o maior coeficiente entre eles e recebe `PP_MATERIAIS_MISTOS`; para separar, ponha o peso de cada material num caso permanente próprio com a classe dele. Elemento com peso e sem tipo leva à linha de maior coeficiente, com `PP_SEM_TIPO`.
