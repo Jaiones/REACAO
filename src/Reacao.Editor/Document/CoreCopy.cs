@@ -17,7 +17,8 @@ public static class CoreCopy
     /// <summary>Cópia de uma barra, com nós, seção ou material trocados se informados.</summary>
     public static Member With(this Member m, Node? start = null, Node? end = null, Section? section = null,
         Material? material = null, MemberBehavior? behavior = null, int? id = null, double? rollAngle = null,
-        EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null, AxialLimit? axialLimit = null) =>
+        EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null, AxialLimit? axialLimit = null,
+        MemberDesign? design = null, SectionPlacement? placement = null) =>
         new(id ?? m.Id, start ?? m.Start, end ?? m.End, section ?? m.Section, material ?? m.Material, behavior ?? m.Behavior)
         {
             RollAngle = rollAngle ?? m.RollAngle,
@@ -31,8 +32,8 @@ public static class CoreCopy
             AxialLimit = axialLimit ?? m.AxialLimit,
             Modifiers = m.Modifiers,
             Foundation = m.Foundation,
-            Design = m.Design,
-            Placement = m.Placement,
+            Design = design ?? m.Design,
+            Placement = placement ?? m.Placement,
         };
 
     /// <summary>
