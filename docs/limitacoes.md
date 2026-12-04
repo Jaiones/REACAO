@@ -19,7 +19,9 @@ O escopo do motor está congelado na v0.1 (ADR 0016). Os itens abertos ficam em 
 
 ## Pendências
 
-Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
+| Item | Limite |
+|---|---|
+| Flecha no vão depois de força ou momento concentrado | `MemberDeflection` integra as curvaturas por Gauss na barra inteira e perde precisão ao atravessar a descontinuidade. Achado em 04/12 numa biapoiada de 6 m: erro de 1·10⁻⁴ na flecha com força concentrada e de 2,7% depois de um momento concentrado (4,119·10⁻⁴ contra 4,232·10⁻⁴ da solução fechada). Deslocamentos dos nós, reações e esforços não são afetados. Correção prevista: quebrar a integração nos pontos de carga concentrada. |
 
 ## Lista de pesquisa — médios
 
@@ -94,6 +96,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Resolução |
 |---|---|
+| Laje lançada num pórtico já carregado ficava solta das barras com carga (pedido da interface, 04/12, ADR 0029) | `PanelMesher.SplitMembersAtNodes` passa a dividir também as barras com carga, repartindo as cargas pelos trechos com a mesma rotina do modelo de análise (`LoadCase.ReplaceMember`, ADR 0050). Os trechos também herdam o projeto da barra e a disposição da seção, que antes se perdiam. A interface (`PlateEdits`) traz as cargas repartidas de volta ao documento. Seção variável, treliça e empenamento restringido continuam sem dividir. |
 | Carga de laje só lançada barra a barra (pedido da interface, 03/12: "panos" do CYPE) | `AreaLoadDistributor` leva uma carga de área às barras do contorno por áreas de influência (charneiras da NBR 6118, item 14.7.6.1, uniformes ou em triângulos e trapézios), em uma direção ou em duas (Grashof e Rankine), com bordas apoiadas, engastadas ou livres. Limites: áreas de influência só em contorno convexo (divida o pano); duas direções sem o efeito da torção da placa e com o centroide dentro do pano. Guia em `docs/malha-e-panos.md`. |
 | Interface sem saber o que a verificação do modelo confere (pedido da interface, 03/12) | `ModelValidator.Checks`: 16 verificações com código, título PT/EN, momento em que rodam e as categorias e códigos de diagnóstico de cada uma, conferidas por teste contra `docs/diagnosticos.md`. Mecanismos da estrutura inteira seguem como erro da análise. |
 | Malha de contorno qualquer ignorava os nós já existentes na borda (pedido da interface, 03/12) | `PanelMesher.Polygon` dividia os lados em passos iguais: o nó intermediário de uma viga de borda ficava fora da malha (barra solta da laje) e um ponto de passagem sobre o contorno derrubava a malha. Agora os nós do modelo sobre o contorno e as aberturas e os pontos de passagem sobre eles entram na divisão dos lados e são reaproveitados. Painéis vizinhos ficam ligados nó a nó se forem malhados com o mesmo tamanho ou o mais fino primeiro. O contorno qualquer continua só com triângulos (quadriláteros só em `Quadrilateral` e `Rectilinear`). |
@@ -165,7 +168,7 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 | Unidades de exibição | Convertem resultados, sondas, extremos, rótulos das cargas e a barra de status. As caixas de entrada (coordenadas, cargas, inspetor, tabelas) continuam em kN e m. É preferência do usuário, não do projeto. |
 | Carga em barra visual | A prévia desenha as setas sempre para baixo (o sentido aparece no texto e nos botões de direção). Gradiente de temperatura e momento distribuído só pela tabela de cargas. Posições absolutas valem só para as barras em que cabem (as outras são puladas). |
 | Casos de carga | A cor do caso vem da ordem na lista (dez cores, depois repete). |
-| Placas | A placa vira elementos de casca; não é um objeto do arquivo (editar o contorno e refazer a malha pede o formato 7). A seleção da tela não pega cascas: para apagar uma placa, selecione os nós dela por janela. Barras com carga não são divididas nos nós da malha (lance a placa antes das cargas). Pressão em placa e arestas da malha não são desenhadas. |
+| Placas | A placa vira elementos de casca; não é um objeto do arquivo (editar o contorno e refazer a malha pede o formato 7). A seleção da tela não pega cascas: para apagar uma placa, selecione os nós dela por janela. Barras com carga também são divididas, com as cargas repartidas pelos trechos. Pressão em placa e arestas da malha não são desenhadas. |
 | Tipo de barra e Verificar | Os quatro tipos prontos cobrem pórtico, treliça, contraventamento e escora; pórtico só tração fica pelo inspetor. Flambagem, flambagem lateral, flecha limite, "considerar no cálculo" e disposição ainda não existem no modelo (formato 7, frente de Normas). A lista de verificações do Verificar é da interface, sobre os códigos atuais do núcleo, até o Motor publicar a oficial. |
 | Camadas | A seleção da tela pega nós e barras; cascas entram em camadas só pelo arquivo. A cor vem de uma paleta de dez; outra cor só pelo arquivo. Mostrar e esconder fica gravado no projeto (é dado do formato 6) e conta como edição. A cor por camada vale para as barras; nós, apoios e cascas ficam com as cores do tema. |
 | Eixos e níveis | O gerador cria eixos ortogonais (paralelos a X e a Y); eixos inclinados só pelo arquivo. Gerar troca todos os eixos e níveis (com desfazer). Os eixos são desenhados na cota da planta ou na mais baixa do modelo. |

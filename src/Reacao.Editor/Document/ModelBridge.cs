@@ -229,7 +229,7 @@ public static class ModelBridge
     }
 
     /// <summary>Cargas de um caso, na ordem do arquivo: por tipo e, dentro do tipo, na ordem de entrada.</summary>
-    private static ImmutableList<object> LoadsOf(LoadCase lc) =>
+    internal static ImmutableList<object> LoadsOf(LoadCase lc) =>
         ImmutableList.CreateRange<object>(
             lc.NodalLoads.Cast<object>()
                 .Concat(lc.UniformLoads)

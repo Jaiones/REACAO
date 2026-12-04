@@ -717,41 +717,27 @@ public static class PanelMesher
     /// <summary>
     /// Divide as barras de pórtico nos nós do modelo que caem sobre o eixo entre os seus nós (por exemplo, os nós da
     /// malha de uma laje sobre uma viga). O primeiro trecho mantém o número da barra; as ligações de extremidade ficam
-    /// só nas pontas originais; trechos rígidos e base elástica são interpolados. Barras de treliça, de seção variável
-    /// ou com carga aplicada não são divididas (as cargas referem-se à barra inteira: malhe antes de carregar).
-    /// Devolve, para cada barra dividida, a lista dos trechos na ordem do início para o fim.
+    /// só nas pontas originais; trechos rígidos e base elástica são interpolados. As cargas da barra, nos casos de
+    /// carga do modelo, vão para os trechos: uniforme e temperatura em todos, trapezoidal e momento distribuído
+    /// recortados com os valores interpolados, força e momento concentrados no trecho onde caem e alongamento imposto
+    /// repartido pelo comprimento. Barras de treliça, de seção variável ou com empenamento restringido não são
+    /// divididas. Devolve, para cada barra dividida, a lista dos trechos na ordem do início para o fim.
     /// </summary>
     /// <remarks>
     /// Vale para o modelo inteiro, não só para o painel recém-malhado: toda barra de pórtico com nó sobre o eixo é
     /// dividida. O nó conta quando fica a menos de <paramref name="tolerance"/> da reta entre os nós da barra (os
     /// trechos rígidos não mudam essa reta). Os trechos novos recebem números a partir do maior existente; a
-    /// interface precisa levar a divisão para o seu documento (ou guardar a barra original e mostrar os trechos como
-    /// uma só). As barras que ficam inteiras (treliça, seção variável, empenamento restringido, com carga) mantêm o
-    /// nó solto no meio: lance as cargas depois da malha.
+    /// interface precisa levar a divisão e as cargas repartidas para o seu documento. Só os casos de carga que estão
+    /// no modelo (<see cref="StructuralModel.LoadCases"/>) são atualizados: um caso solto continua apontando para a
+    /// barra antiga. As barras que ficam inteiras mantêm o nó solto no meio.
     /// </remarks>
     public static IReadOnlyDictionary<int, IReadOnlyList<Member>> SplitMembersAtNodes(StructuralModel model, double tolerance = 1e-6)
     {
-        var loaded = new HashSet<int>();
-        foreach (var lc in model.LoadCases)
-        {
-            foreach (var id in lc.UniformLoads.Select(l => l.Member.Id)
-                .Concat(lc.DistributedLoads.Select(l => l.Member.Id))
-                .Concat(lc.PointLoads.Select(l => l.Member.Id))
-                .Concat(lc.PointMoments.Select(l => l.Member.Id))
-                .Concat(lc.DistributedMoments.Select(l => l.Member.Id))
-                .Concat(lc.TemperatureLoads.Select(l => l.Member.Id))
-                .Concat(lc.Elongations.Select(l => l.Member.Id)))
-            {
-                loaded.Add(id);
-            }
-        }
-
         var result = new Dictionary<int, IReadOnlyList<Member>>();
         var nextId = model.Members.Count == 0 ? 1 : model.Members.Max(m => m.Id) + 1;
         foreach (var m in model.Members.ToList())
         {
-            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || loaded.Contains(m.Id)
-                || m.WarpingRestraint != WarpingRestraint.None)
+            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || m.WarpingRestraint != WarpingRestraint.None)
             {
                 continue;
             }
@@ -798,6 +784,7 @@ public static class PanelMesher
             Vector3 Offset(double t) => m.OffsetAtStart * (1 - t) + m.OffsetAtEnd * t;
             model.RemoveMember(m.Id);
             var pieces = new List<Member>();
+            var parts = new List<(Member Piece, double T0, double T1)>();
             for (var i = 0; i + 1 < stations.Count; i++)
             {
                 var (t0, n0) = stations[i];
@@ -820,8 +807,16 @@ public static class PanelMesher
                     AxialLimit = m.AxialLimit,
                     Modifiers = m.Modifiers,
                     Foundation = foundation,
+                    Design = m.Design,
+                    Placement = m.Placement,
                 };
                 pieces.Add(model.AddMember(piece));
+                parts.Add((piece, t0, t1));
+            }
+
+            foreach (var lc in model.LoadCases)
+            {
+                lc.ReplaceMember(m, parts);
             }
 
             result[m.Id] = pieces;

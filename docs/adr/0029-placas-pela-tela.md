@@ -31,7 +31,7 @@ Faltavam a ferramenta e a carga.
    - As barras de pórtico sob a placa são divididas nos nós da malha.
    - O `PlateEdits` passa pela ponte (`ToModel`) só para gerar a malha. Do resultado, ele traz de volta apenas nós, barras e cascas. Casos, combinações, chaves de caso e camadas do documento ficam intactos, e os trechos de uma barra dividida herdam a camada dela.
    - Tudo é uma edição só, com desfazer.
-3. **Barras com carga não são divididas.** Essa regra é do núcleo, porque a carga se refere à barra inteira. A mensagem lista essas barras, avisando que a placa só se liga a elas nas pontas. A orientação é lançar a placa antes das cargas.
+3. **Barras com carga não são divididas.** Essa regra é do núcleo, porque a carga se refere à barra inteira. A mensagem lista essas barras, avisando que a placa só se liga a elas nas pontas. A orientação é lançar a placa antes das cargas. *(Revisto em 04/12: o núcleo passou a dividir as barras com carga, repartindo as cargas pelos trechos; a mensagem fica só para seção variável e empenamento restringido.)*
    - Se a placa não tiver nenhum nó em comum com barras ou apoios, a mensagem passa a ser um alerta de "placa solta", porque o cálculo daria mecanismo. Foi o caso de um mezanino lançado na altura de pilares com carga de vento.
    - Pedido à frente do Motor: dividir também barras com carga, levando cada carga ao trecho certo.
 4. **Contorno conferido antes:** pelo menos três cantos, cantos não alinhados, todos no mesmo plano, espessura e malha positivas.

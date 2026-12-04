@@ -16,7 +16,9 @@ Sequência para lançar uma laje ou parede:
    - Contorno ortogonal ou de quatro lados: prefira `Rectilinear` ou `QuadrilateralBySize`, que fazem quadriláteros
      (mais precisos); `Polygon` faz triângulos.
 3. Chame `PanelMesher.SplitMembersAtNodes(model)` para dividir as vigas nos nós da malha.
-4. Só então lance as cargas: barras carregadas não são divididas.
+4. As cargas podem vir antes ou depois: as cargas das barras divididas vão para os trechos (uniforme e
+   temperatura em todos, trapezoidal recortada, concentrada no trecho onde cai, alongamento pelo comprimento),
+   nos casos de carga que estão no modelo.
 
 Restrições do `Polygon` (todas saem como `ArgumentException`, antes de criar qualquer nó):
 
@@ -35,7 +37,8 @@ Efeitos que a interface precisa conhecer:
 - Os nós e cascas novos recebem números a partir do maior existente.
 - `SplitMembersAtNodes` vale para o modelo inteiro: toda barra de pórtico com um nó sobre o eixo é dividida; o
   primeiro trecho fica com o número da barra e os outros recebem números novos. Barras de treliça, de seção
-  variável, com empenamento restringido ou com carga ficam inteiras (com o nó solto no meio).
+  variável ou com empenamento restringido ficam inteiras (com o nó solto no meio). Quem guarda as cargas fora do
+  modelo (o documento da interface) precisa trazê-las de volta depois da divisão.
 - Painéis vizinhos ficam ligados nó a nó quando malhados com o mesmo tamanho, ou o mais fino primeiro.
 
 ## Panos de carga (`AreaLoadDistributor`)
