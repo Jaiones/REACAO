@@ -36,6 +36,12 @@ public static class CoreAdapters
     /// de catálogo, a referência ao catálogo e à designação (<see cref="Section.Profile"/>), para a vista 3D, o
     /// memorial e a verificação saberem se o perfil foi posto em pé ou deitado (ADR 0046).
     /// </para>
+    /// <para>
+    /// Guarda também o retângulo envolvente nos eixos locais, a partir do centroide (<see cref="Section.Bounds"/>,
+    /// formato 7, ADR 0050), para os pontos de inserção 1 a 9. Em pé, o x da seção vai no y local e o y da seção no
+    /// z local, como no desenho da barra. Deitado, o perfil gira 90° do y para o z local: o x da seção vai no z local
+    /// e o y da seção no −y local.
+    /// </para>
     /// </summary>
     /// <param name="shape">Seção do catálogo, com cotas em metros.</param>
     /// <param name="axis">Eixo da seção que fica em torno do y local da barra. Padrão: perfil em pé.</param>
@@ -44,8 +50,12 @@ public static class CoreAdapters
         ArgumentNullException.ThrowIfNull(shape);
         var p = shape.Properties;
         var (iy, iz) = axis == BendingAxis.X ? (p.Ix, p.Iy) : (p.Iy, p.Ix);
+        double left = -p.CentroidX, right = p.Width - p.CentroidX, bottom = -p.CentroidY, top = p.Height - p.CentroidY;
         return new Section(shape.Name, p.Area, iy, iz, p.J, WarpingConstant: p.Cw ?? 0.0)
         {
+            Bounds = axis == BendingAxis.X
+                ? new SectionBounds(left, right, bottom, top)
+                : new SectionBounds(-top, -bottom, left, right),
             AxisOnLocalY = axis == BendingAxis.X ? SectionAxis.X : SectionAxis.Y,
             Profile = shape is CatalogProfile profile && CatalogOf(profile) is { } catalog
                 ? new CatalogReference(catalog.Name, profile.Designation)
