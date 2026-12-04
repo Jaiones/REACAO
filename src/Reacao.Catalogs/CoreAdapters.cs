@@ -57,22 +57,33 @@ public static class CoreAdapters
     private static ProfileCatalog? CatalogOf(CatalogProfile profile) =>
         ProfileCatalogs.All.FirstOrDefault(c => c.Profiles.Any(p => ReferenceEquals(p, profile)));
 
-    /// <summary>Converte o aço para o material elástico linear do núcleo (E, γ, G, α e ρ).</summary>
+    /// <summary>
+    /// Converte o aço para o material elástico linear do núcleo (E, γ, G, α e ρ), com o tipo
+    /// <see cref="MaterialKind.Steel"/> (ADR 0049, decisão 1: o tipo escolhe a linha do γg do peso próprio).
+    /// </summary>
     public static Material ToCoreMaterial(this SteelGrade steel)
     {
         ArgumentNullException.ThrowIfNull(steel);
         return new Material(steel.Name, steel.ElasticModulus, steel.UnitWeight,
-            steel.ShearModulus, steel.ThermalExpansion, steel.UnitWeight / StandardGravity);
+            steel.ShearModulus, steel.ThermalExpansion, steel.UnitWeight / StandardGravity)
+        {
+            Kind = MaterialKind.Steel,
+        };
     }
 
     /// <summary>
     /// Converte o concreto para o material elástico linear do núcleo, com o módulo secante Ecs,
-    /// G = Ecs/2,4, α e o peso específico do concreto armado ou simples (ρ = γ/g).
+    /// G = Ecs/2,4, α e o peso específico do concreto armado ou simples (ρ = γ/g). O tipo é
+    /// <see cref="MaterialKind.CastInPlaceConcrete"/>, ou <see cref="MaterialKind.PrecastConcrete"/> com
+    /// <paramref name="precast"/> (ADR 0049, decisão 1). O tipo não muda rigidez, peso nem massa.
     /// </summary>
-    public static Material ToCoreMaterial(this Concrete concrete)
+    public static Material ToCoreMaterial(this Concrete concrete, bool precast = false)
     {
         ArgumentNullException.ThrowIfNull(concrete);
         return new Material(concrete.Name, concrete.SecantModulus, concrete.UnitWeight,
-            concrete.ShearModulus, concrete.ThermalExpansion, concrete.UnitWeight / StandardGravity);
+            concrete.ShearModulus, concrete.ThermalExpansion, concrete.UnitWeight / StandardGravity)
+        {
+            Kind = precast ? MaterialKind.PrecastConcrete : MaterialKind.CastInPlaceConcrete,
+        };
     }
 }

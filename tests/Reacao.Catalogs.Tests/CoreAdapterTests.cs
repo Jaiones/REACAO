@@ -34,6 +34,20 @@ public class CoreAdapterTests
     }
 
     [Fact]
+    public void Material_do_catalogo_leva_o_tipo_para_a_norma()
+    {
+        // ADR 0049, decisão 1: o tipo do material escolhe a linha do γg do peso próprio
+        // (NBR 8681:2025, Tabela 1) e não muda rigidez, peso nem massa.
+        Assert.All(SteelGrades.All, g => Assert.Equal(MaterialKind.Steel, g.ToCoreMaterial().Kind));
+        var cast = Concrete.FromFck(30).ToCoreMaterial();
+        var precast = Concrete.FromFck(30).ToCoreMaterial(precast: true);
+        Assert.Equal(MaterialKind.CastInPlaceConcrete, cast.Kind);
+        Assert.Equal(MaterialKind.PrecastConcrete, precast.Kind);
+        Assert.Equal(MaterialKind.CastInPlaceConcrete, Concrete.FromFck(70).ToCoreMaterial().Kind);
+        Assert.Equal(cast with { Kind = MaterialKind.PrecastConcrete }, precast);
+    }
+
+    [Fact]
     public void Secao_parametrica_e_materiais_viram_tipos_do_nucleo()
     {
         var section = new RectangleSection(0.2, 0.5, "V 20x50").ToCoreSection();
