@@ -178,6 +178,8 @@ public sealed partial class ProfileCatalog
         "concreto-T" => ProfileShape.ConcreteTee,
         "concreto-L" => ProfileShape.ConcreteL,
         "concreto-I" => ProfileShape.ConcreteI,
+        "concreto-retangular-vazada" => ProfileShape.ConcreteHollowRectangle,
+        "concreto-circular-vazada" => ProfileShape.ConcreteHollowCircle,
         _ => throw new InvalidDataException($"Formato de perfil desconhecido: \"{formato}\"."),
     };
 }

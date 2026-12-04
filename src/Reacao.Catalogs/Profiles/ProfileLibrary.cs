@@ -149,6 +149,8 @@ public sealed class ProfileLibrary
         ProfileShape.ConcreteTee => "T",
         ProfileShape.ConcreteL => "L",
         ProfileShape.ConcreteI => "I",
+        ProfileShape.ConcreteHollowRectangle => "Retangular vazada",
+        ProfileShape.ConcreteHollowCircle => "Circular vazada",
         _ => shape.ToString(),
     };
 
@@ -159,7 +161,8 @@ public sealed class ProfileLibrary
             or ProfileShape.Angle or ProfileShape.RoundBar or ProfileShape.FlatBar or ProfileShape.Tee or ProfileShape.Rail => Fabrication.Rolled,
         ProfileShape.MonosymmetricI => Fabrication.Welded,
         ProfileShape.ConcreteRectangle or ProfileShape.ConcreteCircle or ProfileShape.ConcreteTee
-            or ProfileShape.ConcreteL or ProfileShape.ConcreteI => Fabrication.Concrete,
+            or ProfileShape.ConcreteL or ProfileShape.ConcreteI or ProfileShape.ConcreteHollowRectangle
+            or ProfileShape.ConcreteHollowCircle => Fabrication.Concrete,
         _ => Fabrication.ColdFormed,
     };
 

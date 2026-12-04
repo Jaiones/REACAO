@@ -143,6 +143,34 @@ public class ConcreteSectionTests
         Near(bw * h * h * h / 12, rect.Ix);
     }
 
+    [Fact]
+    public void Secoes_vazadas_caixao_e_tubo()
+    {
+        // Caixão 60 × 120 cm, parede 15 cm: retângulo externo menos o vão de 30 × 90 cm.
+        var box = ConcreteSections.Create(ProfileShape.ConcreteHollowRectangle, Mm(("b", 60), ("h", 120), ("t", 15)));
+        var q = box.Properties;
+        Assert.Equal("Ret 60x120 vazada 15", box.Designation);
+        Near(0.60 * 1.20 - 0.30 * 0.90, q.Area);
+        Near((0.60 * Math.Pow(1.20, 3) - 0.30 * Math.Pow(0.90, 3)) / 12, q.Ix);
+        Near((1.20 * Math.Pow(0.60, 3) - 0.90 * Math.Pow(0.30, 3)) / 12, q.Iy);
+        // Bredt pela linha média (Gere, Mecânica dos Materiais, cap. 3, tubos de parede fina; citada de memória):
+        // J = 4·Am²·t / Lm, com Am = 0,45 × 1,05 m e Lm = 2 (0,45 + 1,05) m.
+        Near(4 * Math.Pow(0.45 * 1.05, 2) * 0.15 / 3.0, q.J);
+        Near(2500 * q.Area, box.MassPerMeter);
+
+        // Tubo Ø80, parede 12,5 cm: anel, J = Ip exato.
+        var tube = ConcreteSections.Create(ProfileShape.ConcreteHollowCircle, Mm(("d", 80), ("t", 125 / 10.0)));
+        var r = tube.Properties;
+        const double d = 0.80, di = 0.55;
+        Near(Math.PI * (d * d - di * di) / 4, r.Area);
+        Near(Math.PI * (Math.Pow(d, 4) - Math.Pow(di, 4)) / 64, r.Ix);
+        Near(2 * r.Ix, r.J);
+
+        // Parede que fecha o vão não forma seção.
+        Assert.Throws<ArgumentException>(() => ConcreteSections.Create(ProfileShape.ConcreteHollowRectangle, Mm(("b", 30), ("h", 60), ("t", 15))));
+        Assert.False(ConcreteSections.TryParse("Cir Ø40 vazada 20", out _));
+    }
+
     [Theory]
     [InlineData("Ret 20x50", ProfileShape.ConcreteRectangle)]
     [InlineData("ret 20 x 50", ProfileShape.ConcreteRectangle)]
@@ -152,6 +180,8 @@ public class ConcreteSectionTests
     [InlineData("T 20x60 mesa 80x10", ProfileShape.ConcreteTee)]
     [InlineData("L 20x50 mesa 60x12", ProfileShape.ConcreteL)]
     [InlineData("I 15x100 mesas 60x12 40x20", ProfileShape.ConcreteI)]
+    [InlineData("Ret 60x120 vazada 15", ProfileShape.ConcreteHollowRectangle)]
+    [InlineData("Cir Ø80 vazada 12,5", ProfileShape.ConcreteHollowCircle)]
     public void Designacao_volta_as_cotas(string designation, ProfileShape shape)
     {
         Assert.True(ConcreteSections.TryParse(designation, out var p));
@@ -193,12 +223,12 @@ public class ConcreteSectionTests
     }
 
     [Fact]
-    public void Biblioteca_mostra_o_concreto_com_os_cinco_formatos_parametricos()
+    public void Biblioteca_mostra_o_concreto_com_os_formatos_parametricos()
     {
         var concrete = ProfileLibrary.Embedded.Group(Fabrication.Concrete);
 
         Assert.Equal("Concreto", concrete.Label);
-        Assert.Equal(new[] { "Retangular", "Circular", "T", "L", "I" }, concrete.Shapes.Select(s => s.Label));
+        Assert.Equal(new[] { "Retangular", "Circular", "T", "L", "I", "Retangular vazada", "Circular vazada" }, concrete.Shapes.Select(s => s.Label));
         Assert.All(concrete.Shapes, s =>
         {
             Assert.Empty(s.Series);

@@ -97,4 +97,27 @@ public class MaterialTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Concrete.FromFck(15));
         Assert.Throws<ArgumentOutOfRangeException>(() => Concrete.FromFck(100));
     }
+
+    [Theory]
+    // Massa nominal em kg/m das tabelas de vergalhões da Gerdau e da ArcelorMittal (NBR 7480).
+    [InlineData(4.2, 0.109)]
+    [InlineData(6.3, 0.245)]
+    [InlineData(10, 0.617)]
+    [InlineData(25, 3.853)]
+    [InlineData(32, 6.313)]
+    public void Armadura_massa_nominal_pela_area(double diameterMm, double kgPerMeter)
+    {
+        Assert.Equal(kgPerMeter, Math.Round(ReinforcingSteel.MassPerMeter(diameterMm), 3));
+    }
+
+    [Fact]
+    public void Armadura_categorias_da_NBR_7480()
+    {
+        Assert.Equal(500_000, ReinforcingSteels.Find("ca50")!.Fyk);
+        Assert.Equal(210e6, ReinforcingSteels.CA60.ElasticModulus);
+        Assert.Contains(12.5, ReinforcingSteels.CA50.Diameters);
+        Assert.Contains(4.2, ReinforcingSteels.CA60.Diameters);
+        Assert.DoesNotContain(4.2, ReinforcingSteels.CA50.Diameters);
+        Assert.Null(ReinforcingSteels.Find("CA-32"));
+    }
 }
