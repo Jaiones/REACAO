@@ -196,6 +196,34 @@ mesmo diagnóstico.
 `analise` é o nome da análise em português ("análise modal", "flambagem"); `onde` é um trecho de frase em
 português ("na etapa X, fator 0,5"). Os dois ficam como texto até ganharem código próprio.
 
+## Verificações (`ModelValidator.Checks`)
+
+Lista fixa do que a verificação confere, para a interface marcar ✓ ou ✗: uma verificação falhou quando algum
+`ModelIssue` traz uma das suas categorias (`ValidationCheck.Failed`). Os códigos de diagnóstico de cada uma estão em
+`ValidationCheck.Diagnostics` e na tabela acima. "Quando": no modelo (`Validate`), em cada caso de carga
+(`ValidateLoadCase`) ou só na análise (o solver acha ao montar cargas e matrizes; `BARRA_MECANISMO_INTERNO`, da
+verificação de ligações, também só aparece na análise). Mecanismos da estrutura inteira não estão na lista: saem como
+erro da análise.
+
+| Verificação | PT-BR | EN-US | Quando | Categorias |
+|---|---|---|---|---|
+| `ELEMENTOS` | Modelo com barras, cascas ou sólidos | Model has members, shells or solids | modelo | `MODELO_VAZIO` |
+| `APOIOS` | Modelo com apoios | Model has supports | modelo | `SEM_APOIOS` |
+| `COORDENADAS` | Coordenadas dos nós | Node coordinates | modelo | `NO_INVALIDO` |
+| `NOS_COINCIDENTES` | Nós coincidentes | Coincident nodes | modelo | `NOS_COINCIDENTES` |
+| `NOS_SOLTOS` | Nós sem elemento | Nodes without elements | modelo | `NO_SOLTO` |
+| `MODELO_PLANO` | Nós, barras e apoios no plano do modelo plano | Nodes, members and supports in the plane of a plane model | modelo | `FORA_DO_PLANO` |
+| `GEOMETRIA_DAS_BARRAS` | Comprimento e sobreposição das barras | Member length and overlap | modelo | `BARRA_COMPRIMENTO_NULO`, `BARRAS_SOBREPOSTAS` |
+| `PROPRIEDADES_DAS_BARRAS` | Seção, material e base elástica das barras | Member section, material and elastic foundation | modelo | `PROPRIEDADE_INVALIDA`, `COMBINACAO_NAO_SUPORTADA` |
+| `LIGACOES_DAS_BARRAS` | Ligações e liberações das barras | Member end connections and releases | modelo | `LIGACAO_INVALIDA`, `LIBERACAO_NAS_DUAS_PONTAS`, `LIBERACOES_INSTAVEIS` |
+| `CASCAS` | Cascas | Shells | modelo | `CASCA_INVALIDA`, `CASCA_EMPENADA` |
+| `SOLIDOS` | Sólidos | Solids | modelo | `SOLIDO_INVALIDO` |
+| `EIXOS_DOS_APOIOS` | Eixos dos apoios inclinados | Inclined support axes | modelo | `EIXOS_DE_APOIO_INVALIDOS` |
+| `RESTRICOES` | Igualdades e corpos rígidos | Equal-DOF and rigid-body constraints | modelo | `RESTRICAO_INVALIDA` |
+| `DIAFRAGMAS` | Diafragmas rígidos | Rigid diaphragms | modelo | `DIAFRAGMA_INVALIDO` |
+| `CARGAS` | Cargas dos casos | Load case loads | caso de carga | `CARGA_FORA_DO_MODELO`, `CARGA_NAO_FINITA` |
+| `CARGAS_NO_PLANO` | Cargas no plano do modelo plano | Loads in the plane of a plane model | análise | `CARGA_FORA_DO_PLANO` |
+
 ## Categorias do verificador (`ModelIssue.Code`)
 
 Códigos de sempre, mantidos para quem já filtra por eles; cada um reúne vários diagnósticos da tabela de

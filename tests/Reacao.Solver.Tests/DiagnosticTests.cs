@@ -138,4 +138,42 @@ public class DiagnosticTests
         Assert.Empty(used.Except(documented).OrderBy(c => c));
         Assert.Empty(documented.Except(used).OrderBy(c => c));
     }
+
+    /// <summary>
+    /// A lista de verificações (pedido da interface, 03/12) cobre a tabela "Verificação do modelo" de
+    /// docs/diagnosticos.md: cada código está numa só verificação, com a sua categoria, e cada categoria numa só.
+    /// </summary>
+    [Fact]
+    public void Verificacoes_cobrem_todos_os_codigos()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Reacao.sln")))
+        {
+            root = root.Parent;
+        }
+
+        var doc = File.ReadAllText(Path.Combine(root!.FullName, "docs", "diagnosticos.md"));
+        var start = doc.IndexOf("## Verificação do modelo", StringComparison.Ordinal);
+        var section = doc[start..doc.IndexOf("\n## ", start + 5, StringComparison.Ordinal)];
+        var rows = new Regex(@"^\| `([A-Z_]+)` \| `([A-Z_]+)` \|", RegexOptions.Multiline).Matches(section)
+            .Select(m => (Code: m.Groups[1].Value, Category: m.Groups[2].Value)).ToList();
+        Assert.True(rows.Count > 50);
+
+        var checks = ModelValidator.Checks;
+        Assert.Equal(checks.Count, checks.Select(c => c.Code).Distinct().Count());
+        Assert.Equal(checks.Sum(c => c.Categories.Count), checks.SelectMany(c => c.Categories).Distinct().Count());
+        Assert.Equal(checks.Sum(c => c.Diagnostics.Count), checks.SelectMany(c => c.Diagnostics).Distinct().Count());
+        Assert.Equal(rows.Select(r => r.Code).OrderBy(c => c), checks.SelectMany(c => c.Diagnostics).OrderBy(c => c));
+        foreach (var (code, category) in rows)
+        {
+            Assert.Contains(category, checks.Single(c => c.Diagnostics.Contains(code)).Categories);
+        }
+
+        var model = StructuralModel.Plane();
+        model.AddNode(1, 0, 0, 0);
+        var issues = model.Validate();
+        Assert.True(checks.Single(c => c.Code == "ELEMENTOS").Failed(issues));
+        Assert.True(checks.Single(c => c.Code == "APOIOS").Failed(issues));
+        Assert.False(checks.Single(c => c.Code == "CASCAS").Failed(issues));
+    }
 }
