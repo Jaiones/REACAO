@@ -826,5 +826,9 @@
   "edit.setReferences": "generate axes and levels",
   "tip.model.grid": "Generates grid axes with naming and spacings (3x6 5…). Same button as levels.",
   "tip.model.levels": "Generates named levels and elevations. Same button as axes.",
-  "tip.model.material": "Catalogue steels and concretes with their properties."
+  "tip.model.material": "Catalogue steels and concretes with their properties.",
+  "results.bar.colorScale": "Colour scale",
+  "results.bar.colorScale.tip": "Colours the deformed shape by displacement |u| (blue zero, red maximum), with a legend.",
+  "results.legend.title": "|u|",
+  "results.probe.deformed": "Member {0} · x = {1} m · |u| = {2} {6} (ux {3} · uy {4} · uz {5} {6})"
 }

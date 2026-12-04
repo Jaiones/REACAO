@@ -85,8 +85,8 @@ public class ResultsTests
         var scale = 1000.0;
         var overlay = ResultSampler.Build(scene, q, scale, DiagramQuantity.None, false);
         var line = Assert.Single(overlay.Deformed).Points;
-        Assert.Equal(11, line.Count);
-        Assert.Equal(-flecha * scale, line[5].Z, 4); // meio do vão, para baixo
+        Assert.Equal(ResultSampler.DeformedSamples + 1, line.Count); // 21 pontos desde a escala de cores
+        Assert.Equal(-flecha * scale, line[ResultSampler.DeformedSamples / 2].Z, 4); // meio do vão, para baixo
         Assert.Equal(0, line[0].Z, 9);
     }
 

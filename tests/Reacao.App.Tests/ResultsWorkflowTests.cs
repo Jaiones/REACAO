@@ -88,6 +88,8 @@ public sealed class ResultsWorkflowTests : IDisposable
         v.PointerMoved(a + (b - a) * 0.25, f);
         Assert.StartsWith($"Barra {id}, x = ", _s.Vm.StatusBar.Cursor);
         Assert.Contains("My ", _s.Vm.StatusBar.Cursor);
+        Assert.Contains(" · |u| ", _s.Vm.StatusBar.Cursor); // o deslocamento do ponto vem junto com os esforços
+        Assert.Null(v.DeformedProbe); // no eixo original vale a sonda de esforços, não a da deformada
 
         var node = f.Nodes.First(n => n.InRange);
         v.PointerMoved(node.P, f);

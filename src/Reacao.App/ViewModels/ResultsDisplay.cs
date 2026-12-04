@@ -50,6 +50,10 @@ public sealed partial class ResultsDisplay : ObservableObject
     [ObservableProperty]
     private bool _showReactions;
 
+    /// <summary>Pinta a deformada pela escala de cores do deslocamento |u|, com a legenda.</summary>
+    [ObservableProperty]
+    private bool _colorScale = true;
+
     /// <summary>Ampliação da deformada em relação à escala automática.</summary>
     [ObservableProperty]
     private double _amplify = 1;
@@ -78,6 +82,8 @@ public sealed partial class ResultsDisplay : ObservableObject
     partial void OnShowDeformedChanged(bool value) => Rebuild();
 
     partial void OnShowReactionsChanged(bool value) => Rebuild();
+
+    partial void OnColorScaleChanged(bool value) => Rebuild();
 
     partial void OnAmplifyChanged(double value) => Rebuild();
 
@@ -167,11 +173,38 @@ public sealed partial class ResultsDisplay : ObservableObject
         }
 
         var m = f.Max;
+        // Deslocamento do ponto ao longo da barra (também sem passar o cursor na deformada).
+        var dq = Reacao.Editor.Scene.Quantity.Displacement;
+        var u = ResultSampler.DisplacementAt(state, memberId, x) is { } d
+            ? $" · |u| {Math.Round(Units.Convert(d.Length, dq), 3).ToString("0.###", c)} {Units.Unit(dq)}"
+            : "";
         if (Units == Reacao.Editor.Scene.DisplayUnits.Default)
-            return $"{head} · N {F(m.N)} · Vy {F(m.Vy)} · Vz {F(m.Vz)} kN · T {F(m.T)} · My {F(m.My)} · Mz {F(m.Mz)} kN·m";
+            return $"{head} · N {F(m.N)} · Vy {F(m.Vy)} · Vz {F(m.Vz)} kN · T {F(m.T)} · My {F(m.My)} · Mz {F(m.Mz)} kN·m{u}";
         return $"{head} · N {FQ(m.N, DiagramQuantity.N)} · Vy {FQ(m.Vy, DiagramQuantity.Vy)} · Vz {FQ(m.Vz, DiagramQuantity.Vz)} · "
-               + $"T {FQ(m.T, DiagramQuantity.T)} · My {FQ(m.My, DiagramQuantity.My)} · Mz {FQ(m.Mz, DiagramQuantity.Mz)}";
+               + $"T {FQ(m.T, DiagramQuantity.T)} · My {FQ(m.My, DiagramQuantity.My)} · Mz {FQ(m.Mz, DiagramQuantity.Mz)}{u}";
     }
+
+    /// <summary>
+    /// Sonda na deformada: o deslocamento no ponto da barra (a x metros do início), com as componentes globais e o
+    /// módulo, na unidade de deslocamento da tela.
+    /// </summary>
+    public string? ProbeDeformed(int memberId, double x)
+    {
+        if (!IsActive || !Probe || Current is not { IsEnvelope: false } state || ResultSampler.DisplacementAt(state, memberId, x) is not { } u)
+            return null;
+        var c = _l.Culture;
+        var q = Reacao.Editor.Scene.Quantity.Displacement;
+        string D(double v)
+        {
+            var r = Math.Round(Units.Convert(v, q), 3);
+            return (r == 0 ? 0 : r).ToString("0.###", c); // sem "-0"
+        }
+        return _l.Format("results.probe.deformed", memberId, x.ToString("0.00", c), D(u.Length), D(u.X), D(u.Y), D(u.Z), Units.Unit(q));
+    }
+
+    /// <summary>Deslocamento |u| no ponto (m), para o marcador da sonda; nulo sem resultado.</summary>
+    public double? DisplacementMagnitude(int memberId, double x) =>
+        IsActive && Current is { IsEnvelope: false } state && ResultSampler.DisplacementAt(state, memberId, x) is { } u ? u.Length : null;
 
     /// <summary>Texto da sonda num nó: deslocamentos (mm) e, se for apoio, a reação.</summary>
     public string? ProbeNode(int nodeId)

@@ -86,6 +86,9 @@ public sealed record LinePrim(Vec2 A, Vec2 B, LineKind Kind, int Id, double Dept
 
 public sealed record NodePrim(Vec2 P, int Id, bool InRange);
 
+/// <summary>Deformada de uma barra na tela, com o deslocamento real |u| (m) em cada ponto.</summary>
+public sealed record DeformedPrim(int MemberId, Vec2[] Points, double[] Magnitudes);
+
 /// <summary>Eixo estrutural na tela: linha tracejada e o nome nas duas pontas (bolinha).</summary>
 public sealed record GridAxisPrim(Vec2 A, Vec2 B, string Name);
 
@@ -156,6 +159,12 @@ public sealed class Frame
 
     /// <summary>Deformada: uma linha por barra.</summary>
     public IReadOnlyList<Vec2[]> DeformedLines { get; init; } = [];
+
+    /// <summary>Deformada com a barra e o |u| real (m) em cada ponto: escala de cores e sonda ao passar o mouse.</summary>
+    public IReadOnlyList<DeformedPrim> DeformedTraces { get; init; } = [];
+
+    /// <summary>Topo da escala de cores da deformada (m).</summary>
+    public double DeformedMax { get; init; }
 
     public IReadOnlyList<DiagramPrim> DiagramFills { get; init; } = [];
 
