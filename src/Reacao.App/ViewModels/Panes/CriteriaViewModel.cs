@@ -30,6 +30,51 @@ public enum CriteriaSection
 /// <summary>Material do catálogo na página Materiais (nome, norma e propriedades principais em texto).</summary>
 public sealed record MaterialRow(string Name, string Standard, string Strength, string Modulus, string Weight, bool InUse);
 
+/// <summary>
+/// Material em uso no modelo (página Materiais do modelo, ADR 0027): nome, propriedades, quantos elementos usam e o
+/// tipo (formato 6), que decide o γg do peso próprio. Trocar o tipo é uma edição com desfazer.
+/// </summary>
+public sealed partial class ModelMaterialRow : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
+{
+    private readonly Action<MaterialKind> _commit;
+    private readonly bool _ready;
+
+    public ModelMaterialRow(string name, string properties, string usage, IReadOnlyList<Choice<MaterialKind>> kinds, MaterialKind kind,
+        string? suggestion, Action<MaterialKind> commit)
+    {
+        Name = name;
+        Properties = properties;
+        Usage = usage;
+        Kinds = kinds;
+        Suggestion = suggestion;
+        _commit = commit;
+        _kind = kinds.FirstOrDefault(k => k.Value == kind);
+        _ready = true;
+    }
+
+    public string Name { get; }
+
+    public string Properties { get; }
+
+    public string Usage { get; }
+
+    public IReadOnlyList<Choice<MaterialKind>> Kinds { get; }
+
+    /// <summary>Sugestão para material sem tipo (pelo nome), ou nulo.</summary>
+    public string? Suggestion { get; }
+
+    public bool HasSuggestion => Suggestion is not null;
+
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    private Choice<MaterialKind>? _kind;
+
+    partial void OnKindChanged(Choice<MaterialKind>? value)
+    {
+        if (_ready && value is not null)
+            _commit(value.Value);
+    }
+}
+
 /// <summary>Norma adotada ou prevista, para a lista da seção geral.</summary>
 public sealed record CodeRow(string Designation, string Title, string Status, bool Available);
 
@@ -178,6 +223,9 @@ public sealed partial class CriteriaViewModel : Document
     public ObservableCollection<MaterialRow> SteelMaterials { get; } = [];
 
     public ObservableCollection<MaterialRow> ConcreteMaterials { get; } = [];
+
+    /// <summary>Materiais em uso, com o tipo editável (página Materiais do modelo).</summary>
+    public ObservableCollection<ModelMaterialRow> ModelMaterials { get; } = [];
 
     [RelayCommand]
     private void ShowEngines() => OpenEngines?.Invoke();
@@ -372,6 +420,20 @@ public sealed partial class CriteriaViewModel : Document
             SteelMaterials.Add(new MaterialRow(g.Name, g.Standard,
                 $"fy {(g.Fy / 1000).ToString("0", c)} · fu {(g.Fu / 1000).ToString("0", c)} MPa",
                 $"E {(g.ElasticModulus / 1e6).ToString("0", c)} GPa", $"{g.UnitWeight.ToString("0.0", c)} kN/m³", used.Contains(g.Name)));
+        }
+
+        ModelMaterials.Clear();
+        var kinds = Enum.GetValues<MaterialKind>().Select(k => new Choice<MaterialKind>(L["materialKind." + k], k)).ToList();
+        foreach (var m in _document.MaterialsInUse)
+        {
+            var (members, shells, solids) = MaterialEdits.Usage(_document, m);
+            var suggested = m.Kind == MaterialKind.Unspecified && MaterialEdits.Suggest(m) is var s && s != MaterialKind.Unspecified
+                ? L.Format("materials.model.suggestion", L["materialKind." + s]) : null;
+            var material = m;
+            ModelMaterials.Add(new ModelMaterialRow(m.Name,
+                $"E {(m.ElasticModulus / 1e6).ToString("0.#", c)} GPa · γ {m.UnitWeight.ToString("0.0", c)} kN/m³",
+                L.Format("materials.model.usage", members, shells + solids), kinds, m.Kind, suggested,
+                k => Run(MaterialEdits.SetKind(material, k))));
         }
 
         ConcreteMaterials.Clear();

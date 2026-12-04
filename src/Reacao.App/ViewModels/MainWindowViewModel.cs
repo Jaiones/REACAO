@@ -387,6 +387,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             "select:supports" => SelectionSet.Of(nodes: d.Supports.Keys),
             _ when key.StartsWith("select:nodes:", StringComparison.Ordinal) && Enum.TryParse<NodeGroup>(key[13..], out var g) =>
                 SelectionSet.Of(nodes: Classification.Nodes(d, g)),
+            _ when key.StartsWith("select:kind:", StringComparison.Ordinal) =>
+                SelectionSet.Of(members: d.Members.Values.Where(m => (MemberKinds.KindOf(m)?.ToString() ?? "Other") == key[12..]).Select(m => m.Id)),
             _ when key.StartsWith("select:behavior:", StringComparison.Ordinal) =>
                 SelectionSet.Of(members: d.Members.Values.Where(m => m.Behavior.ToString() == key[16..]).Select(m => m.Id)),
             _ when key.StartsWith("select:supportType:", StringComparison.Ordinal) =>
@@ -414,8 +416,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         var nodes = Enum.GetValues<NodeGroup>()
             .Select(g => (_l["project.nodes." + g.ToString().ToLowerInvariant()], Classification.Nodes(d, g).Count, "select:nodes:" + g))
             .Where(x => x.Item2 > 0).ToList();
-        var members = d.Members.Values.GroupBy(m => m.Behavior).OrderBy(g => g.Key)
-            .Select(g => (_l["behavior." + g.Key], g.Count(), "select:behavior:" + g.Key)).ToList();
+        var members = d.Members.Values.GroupBy(m => MemberKinds.KindOf(m)?.ToString() ?? "Other").OrderBy(g => g.Key == "Other" ? 9 : (int)Enum.Parse<MemberKind>(g.Key))
+            .Select(g => (_l["memberKind." + g.Key], g.Count(), "select:kind:" + g.Key)).ToList();
         var supports = d.Supports.Values.GroupBy(x => Classification.SupportKind(x)?.ToString() ?? "Other").OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => (_l["support." + g.Key.ToLowerInvariant()], g.Count(), "select:supportType:" + g.Key)).ToList();
         // Camadas: cor, nome (marcado quando escondida) e quantos objetos; o clique seleciona os objetos.
@@ -631,9 +633,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     /// <summary>Só a verificação do modelo; as mensagens vão para o painel.</summary>
     public void VerifyModel()
     {
-        var messages = Reacao.Editor.Results.AnalysisRunner.Verify(Session.Document);
+        var messages = ModelScan.Run(Session.Document, _l);
         Dock.Messages!.Show(messages);
-        Message = messages.Count == 0 ? _l["verify.ok"] : _l.Format("verify.issues", messages.Count);
+        var (ok, errors, warnings) = ModelScan.Summary(messages);
+        Message = errors + warnings == 0 ? _l.Format("verify.scan.ok", ok) : _l.Format("verify.scan.issues", ok, errors, warnings);
     }
 
     /// <summary>Resultados valem se foram calculados para a versão atual do documento.</summary>

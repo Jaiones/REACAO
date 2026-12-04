@@ -270,11 +270,33 @@
     <TabItem Header="{l:Tr criteria.section.materials}" FontSize="13">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="20,8,20,20" Spacing="6" MaxWidth="900" HorizontalAlignment="Left">
-          <TextBlock Text="{l:Tr materials.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
-          <TextBlock Text="{l:Tr materials.steel}" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,4" />
-          <ItemsControl ItemsSource="{Binding SteelMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
-          <TextBlock Text="{l:Tr materials.concrete}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4" />
-          <ItemsControl ItemsSource="{Binding ConcreteMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+          <TextBlock Text="{l:Tr materials.model.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <TextBlock Text="{l:Tr materials.model.note}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="190,190,210,*" Margin="0,12,0,2">
+            <TextBlock Text="{l:Tr materials.model.col.name}" Classes="mute" FontSize="11" />
+            <TextBlock Grid.Column="1" Text="{l:Tr materials.model.col.properties}" Classes="mute" FontSize="11" />
+            <TextBlock Grid.Column="2" Text="{l:Tr materials.model.col.usage}" Classes="mute" FontSize="11" />
+            <TextBlock Grid.Column="3" Text="{l:Tr materials.model.col.kind}" Classes="mute" FontSize="11" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding ModelMaterials}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="p:ModelMaterialRow">
+                <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="0,0,0,1" Padding="0,6">
+                  <Grid ColumnDefinitions="190,190,210,*">
+                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Properties}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Usage}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="3" Spacing="2">
+                      <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="230" FontSize="12" HorizontalAlignment="Left" />
+                      <TextBlock Text="{Binding Suggestion}" Foreground="{DynamicResource R.Warn}" FontSize="11.5" VerticalAlignment="Center"
+                                 IsVisible="{Binding HasSuggestion}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{l:Tr materials.model.catalog}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" Margin="0,10,0,0" />
         </StackPanel>
       </ScrollViewer>
     </TabItem>

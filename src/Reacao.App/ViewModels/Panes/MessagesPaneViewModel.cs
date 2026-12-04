@@ -17,6 +17,8 @@ public sealed record MessageRow(MessageSeverity Severity, string Text, string El
 
     public bool IsNote => Severity == MessageSeverity.Note;
 
+    public bool IsOk => Severity == MessageSeverity.Ok;
+
     public bool HasEntities => Entities.Count > 0;
 }
 
@@ -77,7 +79,15 @@ public sealed partial class MessagesPaneViewModel : Tool
     private void Refresh()
     {
         Rows.Clear();
-        foreach (var m in _messages.OrderBy(m => m.Severity))
+        // Erros, avisos, o que passou (✓, na ordem das verificações) e as observações.
+        static int Rank(MessageSeverity s) => s switch
+        {
+            MessageSeverity.Error => 0,
+            MessageSeverity.Warning => 1,
+            MessageSeverity.Ok => 2,
+            _ => 3,
+        };
+        foreach (var m in _messages.OrderBy(m => Rank(m.Severity)))
             Rows.Add(new MessageRow(m.Severity, Text(m), Elements(m.Entities), m.Entities));
         var errors = _messages.Count(m => m.Severity == MessageSeverity.Error);
         var warnings = _messages.Count(m => m.Severity == MessageSeverity.Warning);

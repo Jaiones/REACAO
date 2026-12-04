@@ -118,6 +118,7 @@ public sealed class ResultsWorkflowTests : IDisposable
 
         _s.Vm.Registry.Run("edit.undo");
         _s.Vm.Registry.Run("analysis.verify");
-        Assert.Equal("Verificação sem problemas.", _s.Vm.Message);
+        Assert.Equal($"Verificação concluída: {ModelScan.Checks.Count} grupo(s) de verificações sem problemas.", _s.Vm.Message);
+        Assert.DoesNotContain(_s.Vm.Dock.Messages!.Rows, r => r.IsError || r.IsWarning);
     }
 }

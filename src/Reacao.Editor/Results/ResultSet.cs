@@ -26,6 +26,9 @@ public enum MessageSeverity
     Error,
     Warning,
     Note,
+
+    /// <summary>Verificação que passou (lista da varredura do Verificar, ADR 0027).</summary>
+    Ok,
 }
 
 /// <summary>Mensagem da verificação ou do cálculo, com os elementos a que se refere (para selecionar na tela).</summary>

@@ -391,6 +391,28 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Verify_scan_materials_of_the_model_and_member_type_render()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.Registry.Run("analysis.verify");
+        Dispatch();
+        Assert.Contains(Texts(w), t => t.StartsWith("Nós (28)", StringComparison.Ordinal));
+        Capture(w, "verificar-varredura");
+
+        vm.Registry.Run("model.material");
+        Dispatch();
+        Assert.Contains("Materiais do modelo", Texts(w));
+        Capture(w, "materiais-do-modelo");
+
+        vm.Registry.Run("model.member");
+        Dispatch();
+        Assert.Contains("TIPO DE BARRA", Texts(w));
+        Capture(w, "ferramenta-barra-tipo");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Criteria_document_renders_its_sections()
     {
         var (w, vm, _) = Open(new UserSettings());

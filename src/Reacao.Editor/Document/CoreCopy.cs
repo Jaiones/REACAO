@@ -17,7 +17,7 @@ public static class CoreCopy
     /// <summary>Cópia de uma barra, com nós, seção ou material trocados se informados.</summary>
     public static Member With(this Member m, Node? start = null, Node? end = null, Section? section = null,
         Material? material = null, MemberBehavior? behavior = null, int? id = null, double? rollAngle = null,
-        EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null) =>
+        EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null, AxialLimit? axialLimit = null) =>
         new(id ?? m.Id, start ?? m.Start, end ?? m.End, section ?? m.Section, material ?? m.Material, behavior ?? m.Behavior)
         {
             RollAngle = rollAngle ?? m.RollAngle,
@@ -28,7 +28,7 @@ public static class CoreCopy
             WarpingRestraint = m.WarpingRestraint,
             SectionAtEnd = m.SectionAtEnd,
             InertiaVariation = m.InertiaVariation,
-            AxialLimit = m.AxialLimit,
+            AxialLimit = axialLimit ?? m.AxialLimit,
             Modifiers = m.Modifiers,
             Foundation = m.Foundation,
         };
@@ -73,6 +73,22 @@ public static class CoreCopy
                 Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection,
             };
     }
+
+    /// <summary>Cópia de uma casca com outro material (o resto igual).</summary>
+    public static ShellElement WithMaterial(this ShellElement s, Material material) =>
+        s.Nodes.Count == 3
+            ? new ShellElement(s.Id, s.Nodes[0], s.Nodes[1], s.Nodes[2], s.Thickness, material)
+            {
+                ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, Modifiers = s.Modifiers,
+                FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection,
+            }
+            : new ShellElement(s.Id, s.Nodes[0], s.Nodes[1], s.Nodes[2], s.Nodes[3], s.Thickness, material)
+            {
+                ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, Modifiers = s.Modifiers,
+                FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
+                Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection,
+            };
 
     /// <summary>Cópia de um sólido, com os nós informados.</summary>
     public static SolidElement With(this SolidElement s, IReadOnlyList<Node> nodes) => new(s.Id, nodes, s.Material);

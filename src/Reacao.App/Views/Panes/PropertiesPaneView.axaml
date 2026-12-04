@@ -30,6 +30,9 @@
               <DataTemplate x:DataType="core:Material"><TextBlock Text="{Binding Name}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
+          <TextBlock Text="{l:Tr tool.option.memberKind}" Classes="mute" FontSize="11" />
+          <ComboBox ItemsSource="{Binding Tools.Options.MemberKindChoices}" SelectedItem="{Binding Tools.Options.MemberKind}"
+                    HorizontalAlignment="Stretch" FontSize="12" ToolTip.Tip="{l:Tr tool.option.memberKind.tip}" />
           <CheckBox Content="{l:Tr tool.option.chain}" IsChecked="{Binding Tools.Options.Chain}" FontSize="12" />
         </StackPanel>
 

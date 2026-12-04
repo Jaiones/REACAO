@@ -61,6 +61,10 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
   - gerador de eixos e níveis (nomenclatura e espaçamentos "3x6 5"), eixos desenhados nas vistas, cruzamentos atraem o cursor e as plantas, elevações e cortes levam o nome do nível ou do eixo.
 - [x] Camadas (formato 6, ADR 0026): gerenciador na aba Modelo (criar com a seleção, ver, renomear, cor da paleta, pôr seleção, selecionar, apagar, mostrar todas), grupo Camadas no painel Projeto, campo Camada no inspetor; camada escondida sai do desenho, do clique e do snap; barras na cor da camada com o botão "Cores das camadas"; objeto apagado sai da camada; 5 testes novos entre Editor e App, um com a janela sem tela
 - [x] Deformada em cores e sonda no pórtico deformado (ADR 0025): escala contínua de |u| do azul ao vermelho com legenda na unidade escolhida e botão "Escala de cores"; mouse sobre a deformada marca o ponto e mostra |u|, ux, uy e uz; ao longo do eixo da barra a sonda de esforços também mostra |u|; 4 testes novos entre Editor e App, um com a janela sem tela
+- [x] Segunda avaliação de 03/12, itens 1, 2 e 5 (ADR 0027): tipo de barra (pórtico, treliça, contraventamento só tração, escora só compressão) na ferramenta Barra, campo Esforço axial no inspetor e barras por tipo no painel Projeto; página Materiais do modelo com o tipo do material (formato 6) e sem as listas repetidas; Verificar com a varredura (✓ por verificação, problemas e observações); 6 testes novos entre Editor e App
+- [ ] Segunda avaliação de 03/12, item 4: cargas (editar e apagar por elemento, momento nodal, deslocamento prescrito, alongamento, peso próprio por caso, copiar entre casos, cargas sobre placas)
+- [ ] Segunda avaliação de 03/12, item 6: ferramenta Placa (contorno, espessura, material e malha pelo `PanelMesher`)
+- [ ] Segunda avaliação de 03/12, item 3: janela "Tipo de barra" com flambagem, flambagem lateral, flecha limite, disposição e "considerar no cálculo" (espera o formato 7, frente de Normas)
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 
