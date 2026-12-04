@@ -826,5 +826,9 @@
   "edit.setReferences": "gerar eixos e níveis",
   "tip.model.grid": "Gera eixos estruturais com nomenclatura e espaçamentos (3x6 5…). Mesmo botão dos níveis.",
   "tip.model.levels": "Gera níveis com nome e cotas (Térreo, Pav 2…). Mesmo botão dos eixos.",
-  "tip.model.material": "Aços e concretos do catálogo, com as propriedades."
+  "tip.model.material": "Aços e concretos do catálogo, com as propriedades.",
+  "results.bar.colorScale": "Escala de cores",
+  "results.bar.colorScale.tip": "Pinta a deformada pelo deslocamento |u| (azul zero, vermelho o máximo), com a legenda.",
+  "results.legend.title": "|u|",
+  "results.probe.deformed": "Barra {0} · x = {1} m · |u| = {2} {6} (ux {3} · uy {4} · uz {5} {6})"
 }

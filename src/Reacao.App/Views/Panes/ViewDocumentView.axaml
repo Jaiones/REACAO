@@ -34,6 +34,8 @@
         <ComboBox ItemsSource="{Binding Results.Quantities}" SelectedItem="{Binding Results.Quantity}" MinWidth="150"
                   Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.quantity}" />
         <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ShowDeformed}" Content="{l:Tr cmd.results.deformed}" FontSize="12" />
+        <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ColorScale}" Content="{l:Tr results.bar.colorScale}" FontSize="12"
+                      IsEnabled="{Binding Results.ShowDeformed}" ToolTip.Tip="{l:Tr results.bar.colorScale.tip}" />
         <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ShowReactions}" Content="{l:Tr cmd.results.reactions}" FontSize="12" />
         <TextBlock Text="{l:Tr results.bar.amplify}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
         <Slider Value="{Binding Results.Amplify}" Minimum="0.2" Maximum="5" Width="90" VerticalAlignment="Center"
