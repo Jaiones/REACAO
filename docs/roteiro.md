@@ -30,6 +30,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
 - **v0.3** (interface): desenhar o contorno real das seções (`Properties.Contour`, PR #52) e o perfil deitado pela orientação gravada no formato 3, e tirar "Perfis simplificados na tela" do `docs/limitacoes.md`.
 - **Formato 7** (frente de normas, ADR 0049, decisão 7): disposição da seção por barra (ponto de inserção e deslocamentos) e configurações de análise (P-Delta, modal, flambagem, discretização), quando o motor der a lista de parâmetros e a seção do núcleo tiver as dimensões externas.
+- **v0.3** (interface, pedidos de 03/12 já atendidos no motor): ferramenta de pano de carga sobre `AreaLoadDistributor`, lista ✓/✗ da verificação sobre `ModelValidator.Checks` e lançamento de placa por contorno clicado (`PanelMesher.Polygon` e `SplitMembersAtNodes`, guia em `docs/malha-e-panos.md`). O item (h) da frente de normas parte do mesmo distribuidor.
 - **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
 
 ## v0.2 — concluída (tag `V0.2.0`, 03/12/2026)

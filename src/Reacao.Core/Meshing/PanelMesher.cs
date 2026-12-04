@@ -331,6 +331,17 @@ public static class PanelMesher
     /// vizinhos ficarem ligados nó a nó, malhe-os com o mesmo tamanho ou o mais fino primeiro. Onde o painel tem quatro lados ou contorno ortogonal, prefira
     /// <see cref="Quadrilateral"/> ou <see cref="Rectilinear"/>: o quadrilátero é mais preciso que o triângulo.
     /// </summary>
+    /// <remarks>
+    /// Para a interface (contorno clicado): os vértices precisam estar no mesmo plano, a menos de
+    /// <paramref name="tolerance"/> (distância absoluta, na unidade do modelo), senão sai <see cref="ArgumentException"/>;
+    /// a mesma tolerância decide quando um ponto da malha reaproveita um nó existente e quando um nó está sobre o
+    /// contorno. Encoste os cliques nos nós existentes antes de chamar. O contorno não pode cruzar a si mesmo; as
+    /// aberturas ficam dentro dele, sem tocá-lo, e fora umas das outras. O sentido dos vértices dá a normal dos
+    /// elementos (eixo local z): anti-horário visto de cima aponta para +Z. Nós internos já existentes (pilares) só
+    /// entram se vierem em <paramref name="through"/>. O método acrescenta nós e cascas ao <paramref name="model"/>
+    /// (números a partir do maior existente); depois, <see cref="SplitMembersAtNodes"/> liga as barras à malha.
+    /// Detalhes em docs/malha-e-panos.md.
+    /// </remarks>
     public static PolygonMesh Polygon(
         StructuralModel model,
         IReadOnlyList<Vector3> outline,
@@ -391,6 +402,19 @@ public static class PanelMesher
         }
 
         bool InDomain(double pu, double pv) => Inside(loops[0], pu, pv) && !loops.Skip(1).Any(h => Inside(h, pu, pv));
+
+        for (var h = 1; h < loops.Count; h++)
+        {
+            if (loops[h].Count < 3)
+            {
+                throw new ArgumentException($"A abertura {h - 1} precisa de pelo menos três vértices.", nameof(openings));
+            }
+
+            if (loops[h].Any(p => !Inside(loops[0], p.U, p.V)) || loops.Skip(1).Where((_, k) => k + 1 != h).Any(o => loops[h].Any(p => Inside(o, p.U, p.V))))
+            {
+                throw new ArgumentException($"A abertura {h - 1} precisa ficar dentro do contorno, sem tocá-lo, e fora das outras aberturas.", nameof(openings));
+            }
+        }
 
         // Pontos que os lados precisam conter: nós do modelo já sobre o contorno (pontas e nós intermediários das
         // barras de borda, nós de painéis vizinhos) e pontos de passagem sobre o contorno.
@@ -697,6 +721,14 @@ public static class PanelMesher
     /// ou com carga aplicada não são divididas (as cargas referem-se à barra inteira: malhe antes de carregar).
     /// Devolve, para cada barra dividida, a lista dos trechos na ordem do início para o fim.
     /// </summary>
+    /// <remarks>
+    /// Vale para o modelo inteiro, não só para o painel recém-malhado: toda barra de pórtico com nó sobre o eixo é
+    /// dividida. O nó conta quando fica a menos de <paramref name="tolerance"/> da reta entre os nós da barra (os
+    /// trechos rígidos não mudam essa reta). Os trechos novos recebem números a partir do maior existente; a
+    /// interface precisa levar a divisão para o seu documento (ou guardar a barra original e mostrar os trechos como
+    /// uma só). As barras que ficam inteiras (treliça, seção variável, empenamento restringido, com carga) mantêm o
+    /// nó solto no meio: lance as cargas depois da malha.
+    /// </remarks>
     public static IReadOnlyDictionary<int, IReadOnlyList<Member>> SplitMembersAtNodes(StructuralModel model, double tolerance = 1e-6)
     {
         var loaded = new HashSet<int>();

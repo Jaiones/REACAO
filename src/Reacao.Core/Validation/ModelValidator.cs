@@ -32,7 +32,7 @@ public sealed record ModelIssue(IssueSeverity Severity, string Code, string Mess
 /// Verificação do modelo antes do cálculo (galho "Modelo → Verificação do modelo" do mapa mental).
 /// Mecanismos são detectados pelo solver, durante a fatoração da matriz de rigidez.
 /// </summary>
-public static class ModelValidator
+public static partial class ModelValidator
 {
     /// <summary>Tolerância geométrica para nós coincidentes e barras de comprimento nulo.</summary>
     public const double GeometricTolerance = 1e-9;

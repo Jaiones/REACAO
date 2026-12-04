@@ -1209,6 +1209,13 @@ public class ShellFeatureTests
         var expected = 0.00406 * q * Math.Pow(a, 4) / (e * t * t * t / (12 * (1 - nu * nu)));
         _out.WriteLine($"{mesh.Shells.Count} triângulos; flecha no centro {-r.Displacement(centre.Id).Uz:E4} (teoria {expected:E4})");
         Near(expected, -r.Displacement(centre.Id).Uz, relative: 0.01);
+
+        // Abertura fora do contorno ou sobre outra abertura é recusada antes de criar nós.
+        var other = new StructuralModel();
+        var hole = new[] { V(1, 1, 0), V(2, 1, 0), V(2, 2, 0) };
+        Assert.Throws<ArgumentException>(() => PanelMesher.Polygon(other, outline, 0.5, new PanelProperties(t, concrete), new[] { new[] { V(3, 3, 0), V(5, 3, 0), V(5, 4, 0) } }));
+        Assert.Throws<ArgumentException>(() => PanelMesher.Polygon(other, outline, 0.5, new PanelProperties(t, concrete), new[] { hole, new[] { V(1.5, 1.2, 0), V(1.8, 1.2, 0), V(1.8, 1.5, 0) } }));
+        Assert.Empty(other.Nodes);
     }
 
     /// <summary>
