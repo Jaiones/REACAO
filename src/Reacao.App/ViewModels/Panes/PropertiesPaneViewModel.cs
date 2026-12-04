@@ -139,6 +139,19 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddNodeFields();
         if (!_selection.Members.IsEmpty)
             AddMemberFields();
+        AddLayerField();
+    }
+
+    /// <summary>Camada da seleção inteira (nós, barras e os apoios dos nós), quando o modelo tem camadas (ADR 0026).</summary>
+    private void AddLayerField()
+    {
+        if (_document.Layers.IsEmpty)
+            return;
+        var common = LayerEdits.CommonLayer(_document, _selection);
+        var items = new[] { new Choice<object>(_l["layers.none"], "") }
+            .Concat(_document.Layers.Select(l => new Choice<object>(l.Visible ? l.Name : l.Name + " " + _l["project.layer.hidden"], l.Name)));
+        Fields.Add(new ChoiceField(_l["inspector.layer"], items, common == "*" ? null : common ?? "",
+            v => Run(LayerEdits.Assign(_selection, (string)v is { Length: > 0 } name ? name : null)), Many));
     }
 
     private string Many => _l["properties.many.placeholder"];

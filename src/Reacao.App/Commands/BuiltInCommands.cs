@@ -64,6 +64,8 @@ public interface IShellActions
     /// <summary>Abre o gerador de eixos e níveis.</summary>
     void OpenReferences();
 
+    void OpenLayers();
+
     /// <summary>Abre o gerenciador de casos de carga.</summary>
     void OpenLoadCases();
 
@@ -162,7 +164,7 @@ public static class BuiltInCommands
         Plan(r, "model.slab", RibbonTab.Model, "surfaces", "slab", "0.7");
         Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
         Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
-        Plan(r, "model.layers", RibbonTab.Model, "organize", "layers", "0.5");
+        Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
         Plan(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", "0.3");
 
         // Cargas

@@ -51,6 +51,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
             new("status.nodeNumbers", "node", false),
             new("status.joints", "release", true),
             new("status.loads", "loadMember", false),
+            new("status.layerColors", "layers", true),
         ];
         Refresh();
         _l.LanguageChanged += (_, _) => Refresh();

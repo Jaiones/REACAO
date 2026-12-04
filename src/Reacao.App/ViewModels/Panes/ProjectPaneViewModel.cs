@@ -26,6 +26,12 @@ public sealed record ProjectTree(
     IReadOnlyList<(string Label, int Count, string Key)> SupportGroups)
 {
     public static ProjectTree Empty { get; } = new([], [], [], [], []);
+
+    /// <summary>Camadas (nome, objetos, chave de seleção), na ordem do modelo (ADR 0026).</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> Layers { get; init; } = [];
+
+    /// <summary>Cor #RRGGBB de cada camada, na mesma ordem.</summary>
+    public IReadOnlyList<string> LayerColors { get; init; } = [];
 }
 
 /// <summary>Linha da lista do painel Projeto.</summary>
@@ -253,6 +259,8 @@ public sealed partial class ProjectPaneViewModel : Tool
                         _sectionDetails.Select(x => (x.Name, x.Count, "select:section:" + x.Name)).ToList(), "beam"),
                     .. Group("project.item.materials", "material", N(s0.Materials), "", "materials",
                         _materialDetails.Select(x => (x.Name, x.Count, "select:material:" + x.Name)).ToList(), "material"),
+                    .. Group("project.item.layers", "layers", N(_tree.Layers.Count), _tree.Layers.Count == 0 ? "layers" : "", "layers",
+                        _tree.Layers, "layers", _tree.LayerColors),
                 ]),
             },
             "project.segment.views" => [("project.section.views", [Item("project.item.view3d", "cube", "")])],
@@ -281,7 +289,7 @@ public sealed partial class ProjectPaneViewModel : Tool
 
     /// <summary>Linha com setinha e, se aberta (ou com filtro), as linhas filhas.</summary>
     private IEnumerable<ProjectItemViewModel> Group(string key, string icon, string count, string action, string group,
-        IReadOnlyList<(string Label, int Count, string Key)> children, string childIcon)
+        IReadOnlyList<(string Label, int Count, string Key)> children, string childIcon, IReadOnlyList<string>? swatches = null)
     {
         var open = _expanded.Contains(group) || FilterText.Trim().Length > 0;
         yield return new ProjectItemViewModel(_l[key], icon, count, 0, action, children.Count > 0 ? group : "", open);
@@ -292,7 +300,7 @@ public sealed partial class ProjectPaneViewModel : Tool
         {
             yield return new ProjectItemViewModel(c.Label, childIcon, c.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, c.Key)
             {
-                Swatch = group == "cases" ? Reacao.Editor.Editing.CasePalette.Hex(i) : null,
+                Swatch = group == "cases" ? Reacao.Editor.Editing.CasePalette.Hex(i) : swatches is not null && i < swatches.Count ? swatches[i] : null,
             };
             i++;
         }

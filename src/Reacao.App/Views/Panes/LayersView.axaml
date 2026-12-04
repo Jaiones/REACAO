@@ -1,0 +1,84 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.LayersView"
+             x:DataType="p:LayersViewModel"
+             x:Name="Root"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="20,12,20,20" Spacing="8" MaxWidth="980" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr layers.title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr layers.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+
+      <!-- Nova camada -->
+      <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+        <TextBox Classes="field inspector" Text="{Binding NewName}" PlaceholderText="{l:Tr layers.newName.hint}" Width="260"
+                 Height="30" MinHeight="30" FontSize="12.5" Padding="8,2">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding AddCommand}" />
+          </TextBox.KeyBindings>
+        </TextBox>
+        <Button Classes="accent" Content="{l:Tr layers.add}" Command="{Binding AddCommand}" ToolTip.Tip="{l:Tr layers.add.tip}" />
+        <Button Content="{l:Tr layers.showAll}" Command="{Binding ShowAllCommand}" />
+        <Button Content="{l:Tr layers.clearSelection}" Command="{Binding ClearSelectionLayerCommand}" ToolTip.Tip="{l:Tr layers.clearSelection.tip}" />
+      </StackPanel>
+      <TextBlock Text="{Binding SelectionText}" Classes="text2" FontSize="12" />
+      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
+                 IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <!-- Cabeçalho -->
+      <Grid ColumnDefinitions="34,240,240,*,Auto" Margin="0,10,0,2">
+        <TextBlock Text="{l:Tr layers.col.visible}" Classes="mute" FontSize="11" />
+        <TextBlock Grid.Column="1" Text="{l:Tr layers.col.name}" Classes="mute" FontSize="11" />
+        <TextBlock Grid.Column="2" Text="{l:Tr layers.col.color}" Classes="mute" FontSize="11" />
+        <TextBlock Grid.Column="3" Text="{l:Tr layers.col.objects}" Classes="mute" FontSize="11" />
+      </Grid>
+      <TextBlock Text="{l:Tr layers.empty}" Classes="text2" FontSize="12.5" IsVisible="{Binding HasNoLayers}" Margin="0,4" />
+
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:LayerRow">
+            <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="0,0,0,1" Padding="0,6">
+              <Grid ColumnDefinitions="34,240,240,*,Auto">
+                <CheckBox IsChecked="{Binding Visible}" ToolTip.Tip="{l:Tr layers.visible.tip}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Swatch}" />
+                  <TextBox Classes="field inspector" Text="{Binding Name}" Width="200" Height="28" MinHeight="28" FontSize="12.5" Padding="8,2"
+                           LostFocus="OnNameLostFocus">
+                    <TextBox.KeyBindings>
+                      <KeyBinding Gesture="Enter" Command="{Binding CommitNameCommand}" />
+                    </TextBox.KeyBindings>
+                  </TextBox>
+                </StackPanel>
+                <ItemsControl Grid.Column="2" ItemsSource="{Binding #Root.((p:LayersViewModel)DataContext).Palette}" VerticalAlignment="Center">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="3" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="p:LayerSwatch">
+                      <Button Classes="flat" Width="20" Height="20" MinWidth="20" MinHeight="20" Padding="0" ToolTip.Tip="{Binding Hex}"
+                              Command="{Binding $parent[ItemsControl;1].((p:LayerRow)DataContext).PickCommand}" CommandParameter="{Binding}">
+                        <Border Width="16" Height="16" CornerRadius="3" Background="{Binding Brush}" />
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Grid.Column="3" Text="{Binding Count}" Classes="text2" FontSize="12" VerticalAlignment="Center" Margin="8,0" />
+                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Button Content="{l:Tr layers.assign}" Command="{Binding AssignSelectionCommand}" ToolTip.Tip="{l:Tr layers.assign.tip}" FontSize="12" />
+                  <Button Content="{l:Tr layers.select}" Command="{Binding SelectObjectsCommand}" FontSize="12" />
+                  <Button Content="{l:Tr layers.delete}" Command="{Binding DeleteCommand}" ToolTip.Tip="{l:Tr layers.delete.tip}" FontSize="12" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

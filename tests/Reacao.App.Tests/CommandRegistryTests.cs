@@ -40,6 +40,7 @@ public class CommandRegistryTests
         public void OpenEngines() => Calls.Add("engines");
         public void OpenLoadCases() => Calls.Add("loadCases");
         public void OpenReferences() => Calls.Add("references");
+        public void OpenLayers() => Calls.Add("layers");
         public void OpenComparison() => Calls.Add("comparison");
         public bool HasComparison => false;
         public string EngineLabel => "";
