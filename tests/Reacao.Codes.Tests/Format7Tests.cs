@@ -122,7 +122,8 @@ public class Format7Tests
         Assert.Equal(new Vector3(0, 0, -0.2), analysis.Model.GetMember(1).OffsetAtStart);
         Assert.Equal(Vector3.Zero, considered.GetMember(1).OffsetAtStart); // o modelo do usuário não muda
         var uz = LinearStaticAnalysis.Run(analysis.Model, analysis.Model.LoadCases[0]).Displacement(2).Uz;
-        Assert.Equal(4.0e-4, Math.Abs(uz), 9);
+        // H em +X aplicada 0,2 m acima do eixo: M = +2 kN·m em torno de Y (r × F) e a ponta desce, uz = −M·L²/(2EI).
+        Assert.Equal(-4.0e-4, uz, 9);
 
         var (drawing, _) = Cantilever(false);
         Assert.False(AnalysisModel.IsNeeded(drawing));

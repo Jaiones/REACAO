@@ -130,18 +130,10 @@ public static class ResultSampler
 
         foreach (var m in scene.Members)
         {
-            var length = (m.End - m.Start).Length;
-            foreach (var t in new[] { 0.25, 0.5, 0.75 })
-            {
-                try
-                {
-                    if (DeflectionAt(s, m.Id, length * t) is { } u)
-                        max = Math.Max(max, u.Length);
-                }
-                catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
-                {
-                }
-            }
+            if (Displacements(s, m.Id, (m.End - m.Start).Length) is not { } us)
+                continue;
+            foreach (var i in new[] { DeformedSamples / 4, DeformedSamples / 2, 3 * DeformedSamples / 4 })
+                max = Math.Max(max, us[i].Length);
         }
 
         return max;
@@ -181,6 +173,29 @@ public static class ResultSampler
 
     private static Vec3 Of(MemberPointDisplacement p) => new(p.Ux, p.Uy, p.Uz);
 
+    // A linha elástica custa centenas de avaliações de esforço por ponto e não depende do fator de exagero, do
+    // diagrama nem das reações: fica guardada por estado (some com ele) para não ser refeita a cada opção da tela.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IResultState,
+        System.Collections.Concurrent.ConcurrentDictionary<(int, double), Vec3[]?>> ElasticLines = new();
+
+    /// <summary>Deslocamentos reais (m) nos <see cref="DeformedSamples"/> + 1 pontos da barra; nulo sem resultado.</summary>
+    private static Vec3[]? Displacements(IResultState s, int memberId, double length) =>
+        ElasticLines.GetOrCreateValue(s).GetOrAdd((memberId, length), _ =>
+        {
+            var us = new Vec3[DeformedSamples + 1];
+            try
+            {
+                for (var i = 0; i <= DeformedSamples; i++)
+                    us[i] = DeflectionAt(s, memberId, length * i / DeformedSamples) ?? Vec3.Zero;
+            }
+            catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
+            {
+                return null;
+            }
+
+            return us;
+        });
+
     /// <summary>Monta o desenho do estado: deformada (fator dado; zero = sem deformada), diagrama e reações.</summary>
     public static ResultOverlay Build(SceneModel scene, ResultState state, double deformedScale, DiagramQuantity quantity, bool reactions,
         double diagramScale = double.NaN)
@@ -190,30 +205,14 @@ public static class ResultSampler
         {
             foreach (var m in scene.Members)
             {
-                var length = (m.End - m.Start).Length;
                 // 21 pontos por barra: a cor muda ao longo da barra sem degraus visíveis.
                 const int n = DeformedSamples;
-                var pts = new List<Vec3>(n + 1);
-                var us = new List<Vec3>(n + 1);
+                if (Displacements(s, m.Id, (m.End - m.Start).Length) is not { } us)
+                    continue;
+                var pts = new Vec3[n + 1];
                 for (var i = 0; i <= n; i++)
-                {
-                    var x = length * i / n;
-                    try
-                    {
-                        var u = DeflectionAt(s, m.Id, x) ?? Vec3.Zero;
-                        pts.Add(m.Start + (m.End - m.Start) * ((double)i / n) + u * deformedScale);
-                        us.Add(u);
-                    }
-                    catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
-                    {
-                        pts.Clear();
-                        us.Clear();
-                        break;
-                    }
-                }
-
-                if (pts.Count > 1)
-                    deformed.Add(new DeformedLine(m.Id, m.Start, m.End, pts) { Displacements = us });
+                    pts[i] = m.Start + (m.End - m.Start) * ((double)i / n) + us[i] * deformedScale;
+                deformed.Add(new DeformedLine(m.Id, m.Start, m.End, pts) { Displacements = us });
             }
         }
 
@@ -233,13 +232,24 @@ public static class ResultSampler
         foreach (var m in scene.Members)
         {
             var length = (m.End - m.Start).Length;
-            var xs = new double[Divisions + 1];
-            var max = new double[Divisions + 1];
-            var min = new double[Divisions + 1];
-            var ok = true;
-            for (var i = 0; i <= Divisions; i++)
+            // Além das seções igualmente espaçadas, as de mudança do carregamento (antes e logo depois): o pico do
+            // momento sob carga concentrada e o salto do cortante não caem, em geral, numa seção da malha.
+            var stations = new SortedSet<double>(Enumerable.Range(0, Divisions + 1).Select(i => length * i / Divisions));
+            foreach (var b in state.Envelope?.LoadBreakpoints(m.Id) ?? state.State?.LoadBreakpoints(m.Id) ?? [])
             {
-                xs[i] = length * i / Divisions;
+                if (b > 0 && b < length)
+                {
+                    stations.Add(b);
+                    stations.Add(Math.Min(length, b + 1e-9 * length));
+                }
+            }
+
+            var xs = stations.ToArray();
+            var max = new double[xs.Length];
+            var min = new double[xs.Length];
+            var ok = true;
+            for (var i = 0; i < xs.Length; i++)
+            {
                 if (ForcesAt(state, m.Id, xs[i]) is not { } f)
                 {
                     ok = false;

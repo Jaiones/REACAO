@@ -147,4 +147,22 @@ public class DrawEditsTests
         Assert.Contains(frame.LoadLabels, l => l.IsNodal && l.Value == 5);
         Assert.Empty(FrameBuilder.Build(s, cam, 800, 600).Arrows);
     }
+
+    [Fact]
+    public void Distributed_load_that_changes_sign_draws_arrows_on_both_sides()
+    {
+        // Carga em Z de −10 kN/m no início a +10 kN/m no fim: para baixo numa ponta e para cima na outra.
+        var m = SampleModels.Frame();
+        var lc = new LoadCase("troca de sinal");
+        lc.Add(new MemberDistributedLoad(m.GetMember(2), LoadDirection.GlobalZ, -10, 10));
+        m.AddLoadCase(lc);
+        var doc = ModelBridge.FromModel(m);
+        var s = SceneModel.Build(doc, loadCaseKey: doc.LoadCases[^1].Key);
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(s.Bounds, 800, 600);
+        var arrows = FrameBuilder.Build(s, cam, 800, 600, new DisplayOptions { ShowLoads = true }).Arrows;
+        Assert.True(arrows[0].Head.Y > arrows[0].Tail.Y);   // −10: para baixo na tela (y cresce para baixo)
+        Assert.True(arrows[^1].Head.Y < arrows[^1].Tail.Y); // +10: para cima
+    }
 }

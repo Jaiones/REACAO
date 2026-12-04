@@ -244,6 +244,8 @@ public class SceneAndFrameTests
         {
             var axes = model.GetMember(sm.Id).LocalAxes();
             Assert.Equal(axes[1, 0], sm.LocalY.X, 12);
+            Assert.Equal(axes[1, 1], sm.LocalY.Y, 12); // no pórtico em XZ é a única componente não nula de y
+            Assert.Equal(axes[2, 1], sm.LocalZ.Y, 12);
             Assert.Equal(axes[1, 2], sm.LocalY.Z, 12);
             Assert.Equal(axes[2, 0], sm.LocalZ.X, 12);
             Assert.Equal(axes[2, 2], sm.LocalZ.Z, 12);

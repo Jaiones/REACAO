@@ -338,7 +338,8 @@ public static class FrameBuilder
                 var head = camera.Project(l.A + (l.B - l.A) * t, width, height);
                 if (!head.Visible)
                     continue;
-                var tail = head.Screen - d * (MemberArrowLength * Math.Abs(value) / max);
+                // Com sinal: o trecho de sentido contrário ao do maior valor fica do outro lado do eixo.
+                var tail = head.Screen - d * (MemberArrowLength * value * sign / max);
                 if (Math.Abs(value) > 1e-12)
                     arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
                 if (previous is { } p)

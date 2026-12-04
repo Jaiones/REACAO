@@ -12,6 +12,9 @@ public interface IResultState
     InternalForces InternalForcesAt(int memberId, double x);
 
     ShellForces Shell(int shellId);
+
+    /// <summary>Posições (m) da barra em que o carregamento muda: cargas concentradas e pontas de trecho carregado.</summary>
+    IEnumerable<double> LoadBreakpoints(int memberId) => [];
 }
 
 /// <summary>
@@ -158,6 +161,9 @@ public sealed class ResultEnvelope
         });
         return (new(nodeId, a[0], a[1], a[2], a[3], a[4], a[5]), new(nodeId, b[0], b[1], b[2], b[3], b[4], b[5]));
     }
+
+    /// <summary>Posições em que o carregamento da barra muda em algum dos estados.</summary>
+    public IEnumerable<double> LoadBreakpoints(int memberId) => _states.SelectMany(s => s.State.LoadBreakpoints(memberId));
 
     public (InternalForces Max, InternalForces Min) InternalForcesAt(int memberId, double x)
     {
