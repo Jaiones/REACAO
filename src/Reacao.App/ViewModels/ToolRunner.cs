@@ -120,6 +120,45 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private double _fz = -10;
 
+    [ObservableProperty]
+    private double _mx;
+
+    [ObservableProperty]
+    private double _my;
+
+    [ObservableProperty]
+    private double _mz;
+
+    /// <summary>Ferramenta Carga nodal em modo deslocamento prescrito (recalque) em vez de força e momento.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNodalForce))]
+    private bool _prescribed;
+
+    public bool IsNodalForce
+    {
+        get => !Prescribed;
+        set => Prescribed = !value;
+    }
+
+    /// <summary>Deslocamento prescrito: translações em mm na tela (o núcleo recebe m) e rotações em rad.</summary>
+    [ObservableProperty]
+    private double _ux;
+
+    [ObservableProperty]
+    private double _uy;
+
+    [ObservableProperty]
+    private double _uz = -10;
+
+    [ObservableProperty]
+    private double _rx;
+
+    [ObservableProperty]
+    private double _ry;
+
+    [ObservableProperty]
+    private double _rz;
+
     // Carga em barra (janela visual, itens 15 e 17 da avaliação): tipo, eixos, direção e sentido, valores e trecho.
 
     [ObservableProperty]
@@ -169,7 +208,8 @@ public sealed partial class ToolOptions : ObservableObject
         Type = LoadType,
         Axes = LoadAxes,
         Axis = LoadAxis,
-        Sign = LoadSign,
+        // Temperatura e alongamento não têm sentido na tela: o sinal é o do valor digitado (+20 °C aquece).
+        Sign = HasDirection ? LoadSign : LoadValue < 0 ? -1 : 1,
         Value = Math.Abs(LoadValue),
         EndValue = Math.Abs(LoadEndValue),
         Start = LoadStart,
@@ -184,7 +224,7 @@ public sealed partial class ToolOptions : ObservableObject
 
     public bool HasPosition => LoadType is MemberLoadType.Point or MemberLoadType.Moment;
 
-    public bool HasDirection => LoadType != MemberLoadType.Temperature;
+    public bool HasDirection => LoadType is not (MemberLoadType.Temperature or MemberLoadType.Elongation);
 
     public bool HasPositionOrRange => HasPosition || IsTrapezoidal;
 
@@ -199,6 +239,7 @@ public sealed partial class ToolOptions : ObservableObject
         MemberLoadType.Point => "kN",
         MemberLoadType.Moment => "kN·m",
         MemberLoadType.Temperature => "°C",
+        MemberLoadType.Elongation => "mm",
         _ => "kN/m",
     };
 
@@ -607,8 +648,16 @@ public sealed partial class ToolRunner : ObservableObject
                 _session.History.Execute(DrawEdits.SetSupports(picked.Nodes, t.Value));
                 Message = _l.Format("tool.support.done", t.Label, picked.Nodes.Count);
                 break;
+            case ToolMode.NodalLoad when _activeCase() is { } key && Options.Prescribed:
+                var supported = picked.Nodes.Where(_session.Document.Supports.ContainsKey).ToList();
+                _session.History.Execute(LoadEdits.AddSupportDisplacements(key, supported, Options.Ux / 1000, Options.Uy / 1000, Options.Uz / 1000,
+                    Options.Rx, Options.Ry, Options.Rz));
+                Message = supported.Count == picked.Nodes.Count
+                    ? _l.Format("tool.prescribed.done", supported.Count)
+                    : _l.Format("tool.prescribed.skipped", supported.Count, picked.Nodes.Count - supported.Count);
+                break;
             case ToolMode.NodalLoad when _activeCase() is { } key:
-                _session.History.Execute(DrawEdits.AddNodalLoads(key, picked.Nodes, Options.Fx, Options.Fy, Options.Fz));
+                _session.History.Execute(LoadEdits.AddNodal(key, picked.Nodes, Options.Fx, Options.Fy, Options.Fz, Options.Mx, Options.My, Options.Mz));
                 Message = _l.Format("tool.load.done", picked.Nodes.Count);
                 break;
             case ToolMode.MemberLoad when _activeCase() is { } key:

@@ -19,6 +19,9 @@ public enum MemberLoadType
 
     /// <summary>Variação uniforme de temperatura (°C).</summary>
     Temperature,
+
+    /// <summary>Alongamento imposto (falta de ajuste, encurtamento de tirante), em mm na tela; positivo alonga.</summary>
+    Elongation,
 }
 
 /// <summary>Eixos em que a direção da carga é dada.</summary>
@@ -96,6 +99,7 @@ public sealed record MemberLoadSpec
                 End is { } e ? Position(e, length) : null, projected),
             MemberLoadType.Point => new MemberPointLoad(m, Direction, s * Value, Position(Start, length)),
             MemberLoadType.Moment => new MemberPointMoment(m, Direction, s * Value, Position(Start, length)),
+            MemberLoadType.Elongation => new MemberElongation(m, s * Value / 1000.0), // mm → m
             _ => new MemberTemperatureLoad(m, s * Value),
         };
     }

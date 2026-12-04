@@ -1,0 +1,33 @@
+using Reacao.App.Localization;
+using Reacao.Core.Model;
+
+namespace Reacao.App.ViewModels;
+
+/// <summary>Texto curto de uma carga do núcleo para listas ("Barra 3 · uniforme qZ −5 kN/m"), em kN e m.</summary>
+public static class LoadText
+{
+    public static string Describe(object load, Localizer l)
+    {
+        var c = l.Culture;
+        string N(double v) => v.ToString("0.###", c);
+        // Eixo da carga: maiúsculo nos globais, minúsculo nos locais da barra.
+        string Dir(LoadDirection d) => d.ToString() is var s && s.StartsWith("Global", StringComparison.Ordinal) ? s[6..] : s[5..].ToLowerInvariant();
+        string Components(params (string Name, double Value)[] parts) =>
+            string.Join(" · ", parts.Where(p => p.Value != 0).Select(p => $"{p.Name} {N(p.Value)}"));
+
+        return load switch
+        {
+            NodalLoad n => l.Format("loadText.nodal", n.Node.Id,
+                Components(("Fx", n.Fx), ("Fy", n.Fy), ("Fz", n.Fz), ("Mx", n.Mx), ("My", n.My), ("Mz", n.Mz))),
+            SupportDisplacement s => l.Format("loadText.prescribed", s.Node.Id,
+                Components(("Ux", s.Ux * 1000), ("Uy", s.Uy * 1000), ("Uz", s.Uz * 1000)), Components(("Rx", s.Rx), ("Ry", s.Ry), ("Rz", s.Rz))),
+            MemberUniformLoad u => l.Format("loadText.uniform", u.Member.Id, Dir(u.Direction), N(u.Value)),
+            MemberDistributedLoad t => l.Format("loadText.trapezoidal", t.Member.Id, Dir(t.Direction), N(t.StartValue), N(t.EndValue)),
+            MemberPointLoad p => l.Format("loadText.point", p.Member.Id, Dir(p.Direction), N(p.Value), N(p.Position)),
+            MemberPointMoment m => l.Format("loadText.moment", m.Member.Id, Dir(m.Direction), N(m.Value), N(m.Position)),
+            MemberTemperatureLoad t => l.Format("loadText.temperature", t.Member.Id, N(t.Uniform)),
+            MemberElongation e => l.Format("loadText.elongation", e.Member.Id, N(e.Value * 1000)),
+            _ => load.GetType().Name,
+        };
+    }
+}

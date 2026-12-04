@@ -134,6 +134,20 @@ public sealed partial class LoadCasesViewModel : Document
             e.Nature = e.Natures.FirstOrDefault(n => n.Value == tile.Nature);
     }
 
+    /// <summary>Novo caso igual ao escolhido (com as cargas), logo depois dele, já ativo.</summary>
+    [RelayCommand]
+    public void Duplicate()
+    {
+        if (Selected is not { } s)
+            return;
+        var key = _document.NextLoadCaseKey;
+        if (_execute(LoadEdits.Duplicate(s.Key, L.Format("cases.duplicate.name", s.Name))))
+        {
+            Refresh(_document, key);
+            Activate?.Invoke(key);
+        }
+    }
+
     [RelayCommand]
     public void Delete()
     {

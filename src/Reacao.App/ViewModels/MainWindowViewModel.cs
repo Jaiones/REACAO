@@ -87,6 +87,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Project.ItemActivated += (_, key) => ActivateProjectItem(key);
         Dock.Properties.Tools = Tools;
         Dock.Properties.Execute = edit => Session.History.Execute(edit);
+        Dock.Properties.ActiveCaseKey = () => ActiveCaseKey;
         Dock.Properties.PickSection = current => Dialogs.PickSectionAsync(current);
         Session.Changed += (_, _) => OnSessionChanged();
 

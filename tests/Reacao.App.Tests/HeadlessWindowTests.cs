@@ -252,7 +252,7 @@ public class HeadlessWindowTests
         vm.Registry.Run("loads.nodal");
         Dispatch();
         var boxes = w.GetVisualDescendants().OfType<NumericUpDown>().Where(n => n.IsEffectivelyVisible).ToList();
-        Assert.Equal(3, boxes.Count);
+        Assert.Equal(6, boxes.Count); // Fx, Fy, Fz, Mx, My, Mz (ADR 0028)
         Assert.Equal(-10m, boxes[2].Value);
         boxes[2].Value = -12.5m;
         Assert.Equal(-12.5, vm.Tools.Options.Fz);
@@ -409,6 +409,28 @@ public class HeadlessWindowTests
         Dispatch();
         Assert.Contains("TIPO DE BARRA", Texts(w));
         Capture(w, "ferramenta-barra-tipo");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Loads_of_the_selection_and_prescribed_displacement_render()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        var d = vm.Session.Document;
+        var member = d.LoadCases[0].Loads.OfType<Reacao.Core.Model.MemberUniformLoad>().First().Member.Id;
+        vm.Session.History.Execute(LoadEdits.AddNodal(vm.ActiveCaseKey!.Value, [d.Members[member].End.Id], 0, 0, -15, my: 4));
+        vm.Interaction.Selection = SelectionSet.Of(nodes: [d.Members[member].End.Id], members: [member]);
+        Dispatch();
+        Assert.Contains("CARGAS NA SELEÇÃO", Texts(w));
+        Capture(w, "cargas-na-selecao");
+
+        vm.Interaction.Selection = SelectionSet.Empty;
+        vm.Registry.Run("loads.nodal");
+        vm.Tools.Options.Prescribed = true;
+        Dispatch();
+        Assert.Contains("Uz (mm)", Texts(w));
+        Capture(w, "deslocamento-prescrito");
         w.Close();
     }
 
