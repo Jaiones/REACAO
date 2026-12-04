@@ -114,6 +114,37 @@
           </Grid>
         </StackPanel>
 
+        <!-- Placa: espessura, material, malha e o botão de fechar o contorno -->
+        <StackPanel IsVisible="{Binding IsPlateTool}" Spacing="6">
+          <TextBlock Text="{l:Tr plate.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+            <TextBlock Text="{l:Tr plate.thickness}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.PlateThickness}" Increment="0.01" Minimum="0.01" FormatString="0.###" FontSize="12" />
+            <TextBlock Grid.Row="1" Text="{l:Tr plate.meshSize}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Tools.Options.MeshSize}" Increment="0.1" Minimum="0.05" FormatString="0.##" FontSize="12" />
+            <TextBlock Grid.Row="2" Text="{l:Tr plate.material}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Tools.Options.PlateMaterials}" SelectedItem="{Binding Tools.Options.PlateMaterial}"
+                      HorizontalAlignment="Stretch" FontSize="12">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Material"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+          <CheckBox Content="{l:Tr plate.split}" IsChecked="{Binding Tools.Options.SplitMembers}" FontSize="12" ToolTip.Tip="{l:Tr plate.split.tip}" />
+          <Button Classes="accent" Content="{l:Tr plate.finish}" Command="{Binding FinishPlateCommand}" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" ToolTip.Tip="{l:Tr plate.finish.tip}" />
+        </StackPanel>
+
+        <!-- Carga em placas: pressão nas cascas dentro da escolha -->
+        <StackPanel IsVisible="{Binding IsShellLoadTool}" Spacing="6">
+          <TextBlock Text="{l:Tr shellLoad.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+            <TextBlock Text="q (kN/m²)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.SurfaceLoad}" Increment="0.5" FormatString="0.###" FontSize="12" />
+          </Grid>
+          <CheckBox Content="{l:Tr shellLoad.normal}" IsChecked="{Binding Tools.Options.SurfaceNormal}" FontSize="12" ToolTip.Tip="{l:Tr shellLoad.normal.tip}" />
+        </StackPanel>
+
         <StackPanel IsVisible="{Binding IsMemberLoadTool}" Spacing="6">
           <!-- Tipo de carga -->
           <TextBlock Text="{l:Tr load.title.type}" Classes="mute" FontSize="11" />

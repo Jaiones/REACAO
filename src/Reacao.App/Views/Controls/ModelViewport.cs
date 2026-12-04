@@ -121,6 +121,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawSupports(ctx, f);
         DrawLoads(ctx, f);
         DrawLabels(ctx, f);
+        DrawOutline(ctx);
         DrawSnap(ctx);
         DrawBand(ctx);
         DrawTriad(ctx, h);
@@ -461,6 +462,25 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     }
 
     /// <summary>Marcador do ponto de atração da ferramenta: quadrado (nó), triângulo (meio), xis (grade), cruz (livre).</summary>
+    /// <summary>Contorno da placa em andamento: cantos e lados já clicados.</summary>
+    private void DrawOutline(DrawingContext ctx)
+    {
+        var pts = _vm!.Interaction.Outline;
+        if (pts.Count == 0)
+            return;
+        var color = Res("R.Warn", Colors.Orange);
+        var pen = new Pen(new SolidColorBrush(color), 1.8) { LineJoin = PenLineJoin.Round };
+        var screen = pts.Select(p => _vm.Camera.Project(p, Bounds.Width, Bounds.Height)).Where(s => s.Visible).Select(s => P(s.Screen)).ToList();
+        if (screen.Count >= 3)
+            ctx.DrawGeometry(new SolidColorBrush(Color.FromArgb(40, color.R, color.G, color.B)), null, Poly(screen));
+        for (var i = 0; i + 1 < screen.Count; i++)
+            ctx.DrawLine(pen, screen[i], screen[i + 1]);
+        foreach (var p in screen)
+            ctx.DrawEllipse(new SolidColorBrush(color), null, p, 3.5, 3.5);
+        if (screen.Count >= 3)
+            ctx.DrawEllipse(null, pen, screen[0], 7, 7); // clique aqui para fechar
+    }
+
     private void DrawSnap(DrawingContext ctx)
     {
         if (_vm!.SnapPreview is not { } s)

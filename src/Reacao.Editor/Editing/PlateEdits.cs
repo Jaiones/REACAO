@@ -1,0 +1,165 @@
+using System.Collections.Immutable;
+using Reacao.Core.Meshing;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Scene;
+
+namespace Reacao.Editor.Editing;
+
+/// <summary>Placa a lançar: espessura (m), material, tamanho máximo do elemento (m) e se divide as barras nos nós da malha.</summary>
+public sealed record PlateSpec(double Thickness, Material Material, double MeshSize, bool SplitMembers = true);
+
+/// <summary>
+/// O que a última placa criou (para a mensagem): elementos, nós novos, barras divididas, barras que ficaram sem dividir
+/// e se a placa toca alguma barra ou apoio (solta = nenhum nó em comum: dá mecanismo no cálculo).
+/// </summary>
+public sealed record PlateReport(int Shells, int NewNodes, int SplitMembers, IReadOnlyList<int> NotSplit, bool Connected = true);
+
+/// <summary>
+/// Placas pela tela (item 6 da segunda avaliação de 03/12, ADR 0029). A malha é a do núcleo (<see cref="PanelMesher"/>):
+/// contorno de quatro cantos vira malha regular de quadriláteros; outro contorno, triângulos (Delaunay). Os nós que já
+/// existem sobre o contorno e no interior são reaproveitados, e as barras de pórtico sob a placa são divididas nos nós
+/// da malha para a laje ficar ligada a elas. A placa não é um objeto do arquivo (isso pede o formato 7): o que fica são
+/// os elementos de casca.
+/// </summary>
+public static class PlateEdits
+{
+    /// <summary>Por que o contorno não serve, ou nulo (chave do texto).</summary>
+    public static string? Problem(IReadOnlyList<Vec3> outline, PlateSpec spec)
+    {
+        if (outline.Count < 3)
+            return "plate.error.points";
+        if (spec.Thickness <= 0 || spec.MeshSize <= 0)
+            return "plate.error.values";
+        var n = Normal(outline);
+        if (n.Length < 1e-9)
+            return "plate.error.collinear";
+        var u = n.Normalized();
+        var tolerance = 1e-3 * Math.Max(1, Extent(outline));
+        return outline.All(p => Math.Abs(Vec3.Dot(p - outline[0], u)) <= tolerance) ? null : "plate.error.flat";
+    }
+
+    /// <summary>Gera a malha da placa (uma edição, com desfazer). <paramref name="report"/> recebe o resumo.</summary>
+    public static EditCommand Create(IReadOnlyList<Vec3> outline, PlateSpec spec, Action<PlateReport>? report = null) =>
+        new("edit.addPlate", d =>
+        {
+            if (Problem(outline, spec) is { } p)
+                throw new InvalidOperationException(p);
+            var model = ModelBridge.ToModel(d);
+            var props = new PanelProperties(spec.Thickness, spec.Material);
+            var pts = outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList();
+            int shells;
+            if (pts.Count == 4)
+                shells = PanelMesher.QuadrilateralBySize(model, pts[0], pts[1], pts[2], pts[3], spec.MeshSize, props, tolerance: 1e-4).Shells.Count;
+            else
+                shells = PanelMesher.Polygon(model, pts, spec.MeshSize, props, tolerance: 1e-4).Shells.Count;
+
+            var pieces = spec.SplitMembers ? PanelMesher.SplitMembersAtNodes(model, 1e-4) : new Dictionary<int, IReadOnlyList<Member>>();
+
+            // Barras de pórtico com nó da malha no meio do eixo que não foram divididas (com carga ou de seção
+            // variável): a placa só se liga a elas nas pontas.
+            var notSplit = model.Members
+                .Where(m => m.Behavior == MemberBehavior.Frame && !pieces.ContainsKey(m.Id) && HasInnerNode(model, m))
+                .Select(m => m.Id).OrderBy(i => i).ToList();
+
+            // Os trechos novos herdam a camada da barra dividida.
+            var layers = d.LayerAssignments.ToBuilder();
+            foreach (var (id, parts) in pieces)
+            {
+                if (d.LayerAssignments.TryGetValue((LayerTarget.Member, id), out var layer))
+                    foreach (var part in parts.Where(x => x.Id != id))
+                        layers[(LayerTarget.Member, part.Id)] = layer;
+            }
+
+            var plateNodes = model.Shells.Skip(d.Shells.Count).SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+            var connected = model.Members.Any(m => plateNodes.Contains(m.Start.Id) || plateNodes.Contains(m.End.Id))
+                            || model.Supports.Any(s => plateNodes.Contains(s.Node.Id));
+            report?.Invoke(new PlateReport(shells, model.Nodes.Count - d.Nodes.Count, pieces.Count, notSplit, connected));
+            return d with
+            {
+                Nodes = model.Nodes.ToImmutableSortedDictionary(n => n.Id, n => n),
+                Members = model.Members.ToImmutableSortedDictionary(m => m.Id, m => m),
+                Shells = model.Shells.ToImmutableSortedDictionary(s => s.Id, s => s),
+                LayerAssignments = layers.ToImmutable(),
+            };
+        }, outline.Count);
+
+    /// <summary>Cascas cujos nós estão todos na seleção (para carregar ou apagar uma placa escolhida por janela).</summary>
+    public static IReadOnlyList<int> ShellsWithin(ModelDocument d, IReadOnlySet<int> nodes) =>
+        d.Shells.Values.Where(s => s.Nodes.All(n => nodes.Contains(n.Id))).Select(s => s.Id).ToList();
+
+    /// <summary>Pressão (kN/m², eixo z local; negativa empurra contra a normal) nas cascas, no caso indicado.</summary>
+    public static EditCommand AddPressure(int caseKey, IReadOnlyCollection<int> shellIds, double value, ShellLoadDirection direction = ShellLoadDirection.GlobalZ) =>
+        new("edit.addShellPressure", d =>
+        {
+            var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
+            if (i < 0 || value == 0)
+                return d;
+            var loads = shellIds.Where(d.Shells.ContainsKey).Select(id => (object)new ShellPressure(d.Shells[id], value, direction)).ToList();
+            if (loads.Count == 0)
+                return d;
+            var c = d.LoadCases[i];
+            return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.AddRange(loads) }) };
+        }, shellIds.Count);
+
+    /// <summary>Apaga as cascas (e as cargas delas); os nós ficam.</summary>
+    public static EditCommand DeleteShells(IReadOnlyCollection<int> ids) =>
+        new("edit.deleteShells", d =>
+        {
+            var set = ids.Where(d.Shells.ContainsKey).ToHashSet();
+            if (set.Count == 0)
+                return d;
+            bool Dead(object l) => l switch
+            {
+                ShellPressure p => set.Contains(p.Shell.Id),
+                ShellTemperature t => set.Contains(t.Shell.Id),
+                ShellPointLoad pl => set.Contains(pl.Shell.Id),
+                ShellEdgeLoad e => set.Contains(e.Shell.Id),
+                _ => false,
+            };
+            return d with
+            {
+                Shells = d.Shells.RemoveRange(set),
+                LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(Dead) }).ToImmutableList(),
+            };
+        }, ids.Count);
+
+    private static bool HasInnerNode(StructuralModel model, Member m)
+    {
+        var a = new Vec3(m.Start.X, m.Start.Y, m.Start.Z);
+        var b = new Vec3(m.End.X, m.End.Y, m.End.Z);
+        var ab = b - a;
+        var len = ab.Length;
+        if (len <= 0)
+            return false;
+        var u = ab * (1 / len);
+        foreach (var n in model.Nodes)
+        {
+            if (n.Id == m.Start.Id || n.Id == m.End.Id)
+                continue;
+            var p = new Vec3(n.X, n.Y, n.Z) - a;
+            var t = Vec3.Dot(p, u);
+            if (t > 1e-4 && t < len - 1e-4 && (p - u * t).Length < 1e-4)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static Vec3 Normal(IReadOnlyList<Vec3> pts)
+    {
+        // Newell: normal de um polígono qualquer (zero se os pontos estão alinhados).
+        var n = new Vec3(0, 0, 0);
+        for (var i = 0; i < pts.Count; i++)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Count];
+            n += new Vec3((a.Y - b.Y) * (a.Z + b.Z), (a.Z - b.Z) * (a.X + b.X), (a.X - b.X) * (a.Y + b.Y));
+        }
+
+        return n;
+    }
+
+    private static double Extent(IReadOnlyList<Vec3> pts) =>
+        pts.SelectMany(p => pts.Select(q => (p - q).Length)).DefaultIfEmpty(0).Max();
+}

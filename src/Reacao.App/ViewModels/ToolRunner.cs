@@ -105,6 +105,32 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private Choice<SupportType>? _supportType;
 
+    // Placa (item 6 da segunda avaliação, ADR 0029).
+
+    /// <summary>Espessura da placa (m).</summary>
+    [ObservableProperty]
+    private double _plateThickness = 0.12;
+
+    /// <summary>Tamanho máximo do elemento da malha (m).</summary>
+    [ObservableProperty]
+    private double _meshSize = 0.5;
+
+    /// <summary>Divide as barras de pórtico sob a placa nos nós da malha.</summary>
+    [ObservableProperty]
+    private bool _splitMembers = true;
+
+    public ObservableCollection<Material> PlateMaterials { get; } = [];
+
+    [ObservableProperty]
+    private Material? _plateMaterial;
+
+    /// <summary>Pressão nas placas (kN/m²): vertical (Z global, negativa para baixo) ou normal à placa.</summary>
+    [ObservableProperty]
+    private double _surfaceLoad = -2;
+
+    [ObservableProperty]
+    private bool _surfaceNormal;
+
     /// <summary>Tipo da barra nova: pórtico, treliça, contraventamento (só tração) ou escora (só compressão).</summary>
     public ObservableCollection<Choice<MemberKind>> MemberKindChoices { get; } = [];
 
@@ -423,6 +449,21 @@ public sealed partial class ToolOptions : ObservableObject
 
         Material = Materials.FirstOrDefault(m => m.Name == keepMaterial) ?? Materials.First();
 
+        // Placas: concretos em uso e os usuais do catálogo (já com o tipo "moldado no local").
+        var keepPlate = PlateMaterial?.Name;
+        PlateMaterials.Clear();
+        foreach (var m in document.MaterialsInUse.Where(m => m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
+                     || (m.Kind == MaterialKind.Unspecified && MaterialEdits.Suggest(m) == MaterialKind.CastInPlaceConcrete)))
+            PlateMaterials.Add(m);
+        foreach (var fck in new[] { 25.0, 30, 35, 40 })
+        {
+            var c = Concrete.FromFck(fck).ToCoreMaterial() with { Kind = MaterialKind.CastInPlaceConcrete };
+            if (PlateMaterials.All(m => m.Name != c.Name))
+                PlateMaterials.Add(c);
+        }
+
+        PlateMaterial = PlateMaterials.FirstOrDefault(m => m.Name == keepPlate) ?? PlateMaterials.FirstOrDefault(m => m.Name == "C30") ?? PlateMaterials.First();
+
         var kind = MemberKind?.Value ?? Editor.Editing.MemberKind.Frame;
         MemberKindChoices.Clear();
         foreach (var k in Enum.GetValues<MemberKind>())
@@ -482,12 +523,12 @@ public sealed partial class ToolRunner : ObservableObject
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
     public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
     {
-        ToolMode.Support or ToolMode.NodalLoad => ElementKinds.Nodes,
+        ToolMode.Support or ToolMode.NodalLoad or ToolMode.ShellLoad => ElementKinds.Nodes,
         ToolMode.MemberLoad => ElementKinds.Members,
         _ => ElementKinds.All,
     };
@@ -502,7 +543,7 @@ public sealed partial class ToolRunner : ObservableObject
             return false;
         }
 
-        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad && _activeCase() is null)
+        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad && _activeCase() is null)
         {
             Message = _l["tool.needCase"];
             return false;
@@ -513,8 +554,10 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate)
             _i.Selection = SelectionSet.Empty;
+        _outline.Clear();
+        _i.Outline = [];
         RefreshPrompt();
 
         // Apoio e cargas com elementos já selecionados: aplica na hora e segue com a ferramenta para mais cliques.
@@ -526,6 +569,17 @@ public sealed partial class ToolRunner : ObservableObject
     /// <summary>Esc: volta uma etapa; na primeira, sai da ferramenta.</summary>
     public void Escape()
     {
+        if (_i.Tool == ToolMode.Plate && _outline.Count > 0)
+        {
+            // Esc tira o último canto; sem cantos, sai.
+            _outline.RemoveAt(_outline.Count - 1);
+            _i.Outline = [.. _outline];
+            _i.LastPoint = _outline.Count > 0 ? _outline[^1] : null;
+            Step = _outline.Count > 0 ? 1 : 0;
+            RefreshPrompt();
+            return;
+        }
+
         if (Step > 0)
         {
             Step = 0;
@@ -546,6 +600,20 @@ public sealed partial class ToolRunner : ObservableObject
         {
             case ToolMode.Node:
                 return PlaceNode(p);
+
+            case ToolMode.Plate:
+                // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa.
+                if (_outline.Count >= 3 && (p - _outline[0]).Length < 1e-3)
+                    return FinishPlate();
+                if (_outline.Count > 0 && (p - _outline[^1]).Length < 1e-3)
+                    return false;
+                _outline.Add(p);
+                _i.Outline = [.. _outline];
+                _i.LastPoint = p;
+                Step = 1;
+                Message = _l.Format("tool.plate.corner", _outline.Count);
+                RefreshPrompt();
+                return true;
 
             case ToolMode.Member:
                 if (Step == 0)
@@ -648,6 +716,12 @@ public sealed partial class ToolRunner : ObservableObject
                 _session.History.Execute(DrawEdits.SetSupports(picked.Nodes, t.Value));
                 Message = _l.Format("tool.support.done", t.Label, picked.Nodes.Count);
                 break;
+            case ToolMode.ShellLoad when _activeCase() is { } key:
+                var shells = PlateEdits.ShellsWithin(_session.Document, picked.Nodes.ToHashSet());
+                _session.History.Execute(PlateEdits.AddPressure(key, shells, Options.SurfaceLoad,
+                    Options.SurfaceNormal ? Core.Model.ShellLoadDirection.LocalZ : Core.Model.ShellLoadDirection.GlobalZ));
+                Message = shells.Count == 0 ? _l["tool.shellLoad.none"] : _l.Format("tool.shellLoad.done", shells.Count);
+                break;
             case ToolMode.NodalLoad when _activeCase() is { } key && Options.Prescribed:
                 var supported = picked.Nodes.Where(_session.Document.Supports.ContainsKey).ToList();
                 _session.History.Execute(LoadEdits.AddSupportDisplacements(key, supported, Options.Ux / 1000, Options.Uy / 1000, Options.Uz / 1000,
@@ -680,6 +754,42 @@ public sealed partial class ToolRunner : ObservableObject
         var (x, y, z) = (DrawEdits.Round(p.X), DrawEdits.Round(p.Y), DrawEdits.Round(p.Z));
         _session.History.Execute(ModelEdits.AddNode(x, y, z));
         Message = _l.Format("tool.node.created", _session.Document.Nodes.Keys.Max(), FormatPoint(new Vec3(x, y, z)));
+        return true;
+    }
+
+    private readonly List<Vec3> _outline = [];
+
+    /// <summary>Cantos clicados da placa em andamento.</summary>
+    public IReadOnlyList<Vec3> Outline => _outline;
+
+    /// <summary>Fecha o contorno e gera a placa com as opções da ferramenta (uma edição, com desfazer).</summary>
+    public bool FinishPlate()
+    {
+        if (Options.Material is null)
+            return false;
+        var spec = new PlateSpec(Options.PlateThickness, Options.PlateMaterial ?? Options.Material, Options.MeshSize, Options.SplitMembers);
+        if (PlateEdits.Problem(_outline, spec) is { } problem)
+        {
+            Message = _l[problem];
+            return false;
+        }
+
+        PlateReport? report = null;
+        _session.History.Execute(PlateEdits.Create([.. _outline], spec, r => report = r));
+        if (report is { } r)
+        {
+            Message = !r.Connected
+                ? _l.Format("tool.plate.loose", r.Shells, string.Join(", ", r.NotSplit.Take(8)))
+                : r.NotSplit.Count == 0
+                    ? _l.Format("tool.plate.done", r.Shells, r.NewNodes, r.SplitMembers)
+                    : _l.Format("tool.plate.notSplit", r.Shells, r.NewNodes, r.SplitMembers, string.Join(", ", r.NotSplit.Take(8)));
+        }
+
+        _outline.Clear();
+        _i.Outline = [];
+        _i.LastPoint = null;
+        Step = 0;
+        RefreshPrompt();
         return true;
     }
 

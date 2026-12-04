@@ -161,7 +161,7 @@ public static class BuiltInCommands
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
         Ready(r, "model.userProfiles", RibbonTab.Criteria, "catalog", "section", shell.OpenUserProfiles);
         Dev(r, "model.releases", RibbonTab.Model, "attributes", "release");
-        Plan(r, "model.slab", RibbonTab.Model, "surfaces", "slab", "0.7");
+        Ready(r, "model.slab", RibbonTab.Model, "surfaces", "slab", () => shell.StartTool(ViewModels.ToolMode.Plate));
         Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
         Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
         Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
@@ -173,7 +173,7 @@ public static class BuiltInCommands
         Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
         Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
         Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
-        Dev(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface");
+        Ready(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface", () => shell.StartTool(ViewModels.ToolMode.ShellLoad));
         Dev(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal");
         Plan(r, "loads.wind", RibbonTab.Loads, "generate", "wind", "0.5");
         Plan(r, "loads.seismic", RibbonTab.Loads, "generate", "seismic", "0.7");
