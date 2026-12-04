@@ -21,6 +21,9 @@ public sealed record MemberChanges
     public EndConnection? ConnectionAtEnd { get; init; }
 
     public MemberBehavior? Behavior { get; init; }
+
+    /// <summary>Tração e compressão, só tração ou só compressão (contraventamento, tirante, escora).</summary>
+    public AxialLimit? AxialLimit { get; init; }
 }
 
 /// <summary>
@@ -55,10 +58,11 @@ public static partial class PropertyEdits
                 var m = d.Members[id];
                 if ((c.Section is null || c.Section == m.Section) && (c.Material is null || c.Material == m.Material)
                     && (c.RollAngle is null || c.RollAngle == m.RollAngle) && (c.ConnectionAtStart is null || c.ConnectionAtStart == m.ConnectionAtStart)
-                    && (c.ConnectionAtEnd is null || c.ConnectionAtEnd == m.ConnectionAtEnd) && (c.Behavior is null || c.Behavior == m.Behavior))
+                    && (c.ConnectionAtEnd is null || c.ConnectionAtEnd == m.ConnectionAtEnd) && (c.Behavior is null || c.Behavior == m.Behavior)
+                    && (c.AxialLimit is null || c.AxialLimit == m.AxialLimit))
                     continue;
                 members = members.SetItem(id, m.With(section: c.Section, material: c.Material, behavior: c.Behavior, rollAngle: c.RollAngle,
-                    connectionAtStart: c.ConnectionAtStart, connectionAtEnd: c.ConnectionAtEnd));
+                    connectionAtStart: c.ConnectionAtStart, connectionAtEnd: c.ConnectionAtEnd, axialLimit: c.AxialLimit));
             }
 
             return members == d.Members ? d : d with { Members = members };

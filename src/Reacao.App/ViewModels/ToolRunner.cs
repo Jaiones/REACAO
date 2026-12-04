@@ -105,6 +105,12 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private Choice<SupportType>? _supportType;
 
+    /// <summary>Tipo da barra nova: pórtico, treliça, contraventamento (só tração) ou escora (só compressão).</summary>
+    public ObservableCollection<Choice<MemberKind>> MemberKindChoices { get; } = [];
+
+    [ObservableProperty]
+    private Choice<MemberKind>? _memberKind;
+
     [ObservableProperty]
     private double _fx;
 
@@ -376,6 +382,12 @@ public sealed partial class ToolOptions : ObservableObject
 
         Material = Materials.FirstOrDefault(m => m.Name == keepMaterial) ?? Materials.First();
 
+        var kind = MemberKind?.Value ?? Editor.Editing.MemberKind.Frame;
+        MemberKindChoices.Clear();
+        foreach (var k in Enum.GetValues<MemberKind>())
+            MemberKindChoices.Add(new(l["memberKind." + k], k));
+        MemberKind = MemberKindChoices.First(c => c.Value == kind);
+
         var support = SupportType?.Value ?? Editor.Editing.SupportType.Pinned;
         SupportTypes.Clear();
         foreach (var t in Enum.GetValues<SupportType>())
@@ -500,7 +512,8 @@ public sealed partial class ToolRunner : ObservableObject
                 var count = _session.Document.Members.Count;
                 if (Options.Section is null || Options.Material is null)
                     return false;
-                _session.History.Execute(DrawEdits.AddMember(_first!.Value, p, Options.Section, Options.Material));
+                _session.History.Execute(DrawEdits.AddMember(_first!.Value, p, Options.Section, Options.Material,
+                    Options.MemberKind?.Value ?? MemberKind.Frame));
                 var created = _session.Document.Members.Count > count;
                 Message = created
                     ? _l.Format("tool.member.created", _session.Document.Members.Keys.Max(), Options.Section.Name)

@@ -291,6 +291,14 @@ public sealed partial class PropertiesPaneViewModel : Tool
             Enum.GetValues<MemberBehavior>().Select(b => new Choice<object>(_l["behavior." + b], b)),
             behaviors.Count == 1 ? behaviors[0] : null,
             v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { Behavior = (MemberBehavior)v })), Many));
+
+        // Só tração ou só compressão (contraventamento, tirante, escora): a análise linear itera até cada barra ficar
+        // no estado certo (ADR 0027).
+        var axial = members.Select(m => m.AxialLimit).Distinct().ToList();
+        Fields.Add(new ChoiceField(_l["properties.axial"],
+            Enum.GetValues<AxialLimit>().Select(a => new Choice<object>(_l["axial." + a], a)),
+            axial.Count == 1 ? axial[0] : null,
+            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { AxialLimit = (AxialLimit)v })), Many));
     }
 
     /// <summary>Materiais oferecidos: os em uso e os aços e concretos usuais do catálogo.</summary>
