@@ -1,0 +1,136 @@
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+/// <summary>
+/// Placas pela tela (ADR 0029). A malha é a do núcleo (PanelMesher, já validada na frente do Motor); aqui se confere a
+/// ligação com o documento: contagem de elementos pela geometria, nós aproveitados, barras divididas, desfazer e
+/// cargas. Não há número de engenharia novo.
+/// </summary>
+public sealed class PlateEditsTests
+{
+    /// <summary>Quatro vigas de 4 m formando um quadrado em z = 3, sobre quatro pilares.</summary>
+    private static DocumentHistory Bay(bool loadOneBeam = false)
+    {
+        var m = new StructuralModel();
+        var c = new[] { (0.0, 0.0), (4, 0), (4, 4), (0, 4) };
+        for (var i = 0; i < 4; i++)
+        {
+            m.AddNode(i + 1, c[i].Item1, c[i].Item2, 0);
+            m.AddNode(i + 11, c[i].Item1, c[i].Item2, 3);
+            m.AddMember(new Member(i + 1, m.GetNode(i + 1), m.GetNode(i + 11), SampleModels.W, SampleModels.Steel));
+            m.AddSupport(Support.Fixed(m.GetNode(i + 1)));
+        }
+
+        for (var i = 0; i < 4; i++)
+            m.AddMember(new Member(i + 11, m.GetNode(i + 11), m.GetNode((i + 1) % 4 + 11), SampleModels.W, SampleModels.Steel));
+        var g = new LoadCase("G");
+        if (loadOneBeam)
+            g.Add(new MemberUniformLoad(m.GetMember(11), LoadDirection.GlobalZ, -5));
+        m.AddLoadCase(g);
+        return new DocumentHistory(ModelBridge.FromModel(m));
+    }
+
+    private static readonly Vec3[] Square = [new(0, 0, 3), new(4, 0, 3), new(4, 4, 3), new(0, 4, 3)];
+
+    private static PlateSpec Slab(double size = 1) => new(0.12, SampleModels.Concrete, size);
+
+    [Fact]
+    public void Four_corners_give_a_quad_mesh_tied_to_the_beams()
+    {
+        var h = Bay();
+        PlateReport? report = null;
+        Assert.True(h.Execute(PlateEdits.Create(Square, Slab(), r => report = r)));
+
+        // 4 m / 1 m = 4 divisões por lado: 16 quadriláteros e 25 nós, 4 já existiam (os cantos).
+        Assert.Equal(16, h.Current.Shells.Count);
+        Assert.All(h.Current.Shells.Values, s => Assert.Equal(4, s.Nodes.Count));
+        Assert.Equal(new PlateReport(16, 21, 4, []), report! with { NotSplit = [] });
+        Assert.Empty(report!.NotSplit);
+        Assert.Equal(8 + 21, h.Current.Nodes.Count);
+
+        // Cada viga virou 4 trechos ligados à malha; os pilares ficam inteiros.
+        Assert.Equal(4 + 4 * 4, h.Current.Members.Count);
+        Assert.All(new[] { 1, 2, 3, 4 }, id => Assert.Equal(3, h.Current.Members[id].Length, 9));
+        Assert.Equal(0.12, h.Current.Shells.Values.First().Thickness);
+
+        // O caso e as combinações do documento ficam como estavam; o modelo do núcleo valida.
+        Assert.Single(h.Current.LoadCases);
+        Assert.DoesNotContain(Reacao.Core.Validation.ModelValidator.Validate(ModelBridge.ToModel(h.Current)),
+            i => i.Severity == Reacao.Core.Validation.IssueSeverity.Error);
+
+        h.Undo();
+        Assert.Empty(h.Current.Shells);
+        Assert.Equal(8, h.Current.Members.Count);
+    }
+
+    [Fact]
+    public void Loaded_beams_are_not_split_and_are_reported()
+    {
+        var h = Bay(loadOneBeam: true);
+        PlateReport? report = null;
+        h.Execute(PlateEdits.Create(Square, Slab(), r => report = r));
+        Assert.Equal([11], report!.NotSplit);
+        Assert.True(report.Connected);
+        Assert.Equal(3, report.SplitMembers);
+        Assert.Equal(4, h.Current.Members[11].Length, 9);
+    }
+
+    [Fact]
+    public void A_plate_touching_no_member_or_support_is_reported_loose()
+    {
+        // Laje a meia altura dos pilares: nenhum nó em comum (pilares carregados não se dividem).
+        var h = Bay();
+        var g = h.Current.LoadCases[0].Key;
+        h.Execute(DrawEdits.AddMemberLoads(g, [1, 2, 3, 4], LoadDirection.GlobalX, 1));
+        PlateReport? report = null;
+        h.Execute(PlateEdits.Create([new(0, 0, 1.5), new(4, 0, 1.5), new(4, 4, 1.5), new(0, 4, 1.5)], Slab(), r => report = r));
+        Assert.False(report!.Connected);
+        Assert.Equal([1, 2, 3, 4], report.NotSplit);
+
+        // Com os pilares sem carga, eles são divididos e a placa fica ligada.
+        h = Bay();
+        h.Execute(PlateEdits.Create([new(0, 0, 1.5), new(4, 0, 1.5), new(4, 4, 1.5), new(0, 4, 1.5)], Slab(), r => report = r));
+        Assert.True(report!.Connected);
+        Assert.Equal(4, report.SplitMembers);
+    }
+
+    [Fact]
+    public void Other_outlines_give_triangles_and_bad_outlines_are_refused()
+    {
+        var h = Bay();
+        Vec3[] pentagon = [new(0, 0, 3), new(4, 0, 3), new(4, 4, 3), new(2, 5, 3), new(0, 4, 3)];
+        Assert.True(h.Execute(PlateEdits.Create(pentagon, Slab())));
+        Assert.All(h.Current.Shells.Values, s => Assert.Equal(3, s.Nodes.Count));
+
+        Assert.Equal("plate.error.points", PlateEdits.Problem([new(0, 0, 0), new(1, 0, 0)], Slab()));
+        Assert.Equal("plate.error.collinear", PlateEdits.Problem([new(0, 0, 0), new(1, 0, 0), new(2, 0, 0)], Slab()));
+        Assert.Equal("plate.error.flat", PlateEdits.Problem([new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(0, 1, 1)], Slab()));
+        Assert.Equal("plate.error.values", PlateEdits.Problem(Square, Slab(0)));
+    }
+
+    [Fact]
+    public void Pressure_goes_to_shells_inside_the_picked_nodes_and_leaves_with_them()
+    {
+        var h = Bay();
+        h.Execute(PlateEdits.Create(Square, Slab(2)));
+        var key = h.Current.LoadCases[0].Key;
+        var all = PlateEdits.ShellsWithin(h.Current, h.Current.Nodes.Keys.ToHashSet());
+        Assert.Equal(4, all.Count);
+        Assert.Empty(PlateEdits.ShellsWithin(h.Current, new HashSet<int> { 11, 12 }));
+
+        Assert.True(h.Execute(PlateEdits.AddPressure(key, all, -3)));
+        var p = h.Current.LoadCases[0].Loads.OfType<ShellPressure>().ToList();
+        Assert.Equal(4, p.Count);
+        Assert.All(p, x => Assert.Equal((-3.0, ShellLoadDirection.GlobalZ), (x.Value, x.Direction)));
+        Assert.Equal(4, ModelBridge.ToModel(h.Current).LoadCases[0].ShellPressures.Count);
+
+        Assert.True(h.Execute(PlateEdits.DeleteShells(all)));
+        Assert.Empty(h.Current.Shells);
+        Assert.Empty(h.Current.LoadCases[0].Loads.OfType<ShellPressure>());
+    }
+}

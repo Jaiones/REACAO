@@ -39,6 +39,12 @@ public enum ToolMode
 
     /// <summary>Dois pontos: distância e componentes.</summary>
     Measure,
+
+    /// <summary>Cantos do contorno da placa; fecha no primeiro ponto (ou em Fechar) e gera a malha.</summary>
+    Plate,
+
+    /// <summary>Clique ou janela em nós: pressão nas cascas cujos nós estão todos escolhidos.</summary>
+    ShellLoad,
 }
 
 /// <summary>
@@ -80,12 +86,16 @@ public sealed partial class InteractionState : ObservableObject
 
     /// <summary>A ferramenta ativa pede pontos (com snap); as outras pedem elementos.</summary>
     public bool IsPointTool => Tool is ToolMode.Node or ToolMode.Member or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate;
+
+    /// <summary>Cantos já clicados do contorno da placa (prévia na vista).</summary>
+    [ObservableProperty]
+    private IReadOnlyList<Vec3> _outline = [];
 
     /// <summary>Elementos que a ferramenta ativa aceita no clique.</summary>
     public ElementKinds ActiveKinds => Tool switch
     {
-        ToolMode.Support or ToolMode.NodalLoad => ElementKinds.Nodes,
+        ToolMode.Support or ToolMode.NodalLoad or ToolMode.ShellLoad => ElementKinds.Nodes,
         ToolMode.MemberLoad => ElementKinds.Members,
         _ => Filter,
     };
@@ -114,6 +124,8 @@ public sealed partial class InteractionState : ObservableObject
     {
         if (value == ToolMode.Select)
             LastPoint = null;
+        if (value != ToolMode.Plate)
+            Outline = [];
         OnPropertyChanged(nameof(IsPointTool));
         OnPropertyChanged(nameof(ActiveKinds));
     }

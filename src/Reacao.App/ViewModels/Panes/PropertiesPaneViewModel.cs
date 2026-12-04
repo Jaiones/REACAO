@@ -94,11 +94,19 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool IsArrayTool => Interaction.Tool == ToolMode.Array;
 
+    public bool IsPlateTool => Interaction.Tool == ToolMode.Plate;
+
+    public bool IsShellLoadTool => Interaction.Tool == ToolMode.ShellLoad;
+
+    /// <summary>Fecha o contorno da placa e gera a malha (botão da ferramenta, além do clique no primeiro canto).</summary>
+    [RelayCommand]
+    private void FinishPlate() => Tools?.FinishPlate();
+
     private void RefreshTool()
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
         foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
-                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool) })
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool) })
             OnPropertyChanged(n);
     }
 
@@ -109,6 +117,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.Support => "cmd.model.support",
         ToolMode.NodalLoad => "cmd.loads.nodal",
         ToolMode.MemberLoad => "cmd.loads.member",
+        ToolMode.Plate => "cmd.model.slab",
+        ToolMode.ShellLoad => "cmd.loads.surface",
         _ => "cmd.edit." + t.ToString().ToLowerInvariant(),
     };
 

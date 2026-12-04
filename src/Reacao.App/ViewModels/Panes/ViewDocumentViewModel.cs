@@ -454,7 +454,7 @@ public sealed partial class ViewDocumentViewModel : Document
         if (e.PropertyName == nameof(InteractionState.Prompt))
             ToolPrompt = Interaction.Prompt;
 
-        if (e.PropertyName is nameof(InteractionState.Selection) or nameof(InteractionState.Tool) or nameof(InteractionState.Filter))
+        if (e.PropertyName is nameof(InteractionState.Selection) or nameof(InteractionState.Tool) or nameof(InteractionState.Filter) or nameof(InteractionState.Outline))
             Invalidate();
     }
 

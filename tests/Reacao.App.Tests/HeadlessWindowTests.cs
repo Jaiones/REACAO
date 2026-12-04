@@ -435,6 +435,35 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Plate_tool_outline_and_meshed_slab_render()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        var d = vm.Session.Document;
+        double x0 = d.Nodes.Values.Min(n => n.X), x1 = d.Nodes.Values.Max(n => n.X), y0 = d.Nodes.Values.Min(n => n.Y), y1 = d.Nodes.Values.Max(n => n.Y);
+        // Forro no nível do beiral: os cantos e as bordas caem nos topos dos pilares, então a placa fica ligada.
+        var z = d.Nodes.Values.Where(n => n.X == x0 && n.Y == y0).Max(n => n.Z);
+        vm.Registry.Run("model.slab");
+        vm.Tools.Options.MeshSize = 1;
+        var plane = Reacao.Editor.Scene.WorkPlane.Horizontal(z);
+        vm.Tools.Point(new(x0, y0, z), plane);
+        vm.Tools.Point(new(x1, y0, z), plane);
+        vm.Tools.Point(new(x1, y1, z), plane);
+        Dispatch();
+        Assert.Contains("Fechar e gerar", w.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string));
+        Capture(w, "placa-contorno");
+
+        vm.Tools.Point(new(x0, y1, z), plane);
+        vm.Tools.FinishPlate();
+        vm.Registry.Run("select.clear");
+        Dispatch();
+        Assert.NotEmpty(vm.Session.Document.Shells);
+        Assert.DoesNotContain("ATENÇÃO", vm.Tools.Message);
+        Capture(w, "placa-malha");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Criteria_document_renders_its_sections()
     {
         var (w, vm, _) = Open(new UserSettings());

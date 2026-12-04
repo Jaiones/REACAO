@@ -27,6 +27,7 @@ public static class LoadText
             MemberPointMoment m => l.Format("loadText.moment", m.Member.Id, Dir(m.Direction), N(m.Value), N(m.Position)),
             MemberTemperatureLoad t => l.Format("loadText.temperature", t.Member.Id, N(t.Uniform)),
             MemberElongation e => l.Format("loadText.elongation", e.Member.Id, N(e.Value * 1000)),
+            ShellPressure sp => l.Format("loadText.shellPressure", sp.Shell.Id, N(sp.Value), sp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
             _ => load.GetType().Name,
         };
     }
