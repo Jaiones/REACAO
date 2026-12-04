@@ -155,6 +155,14 @@ public sealed partial class PropertiesPaneViewModel : Tool
     [ObservableProperty]
     private Choice<int>? _copyTarget;
 
+    /// <summary>Abre a janela Tipo de barra (flambagem, flecha, disposição) para as barras selecionadas.</summary>
+    public Action? OpenMemberDesign { get; set; }
+
+    public bool HasMembersSelected => HasSelection && !_selection.Members.IsEmpty;
+
+    [RelayCommand]
+    private void ShowMemberDesign() => OpenMemberDesign?.Invoke();
+
     /// <summary>Caso ativo (chave), para apagar e copiar só as cargas dele; a janela principal liga.</summary>
     public Func<int?>? ActiveCaseKey { get; set; }
 
@@ -237,6 +245,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddMemberFields();
         AddLayerField();
         BuildSelectionLoads();
+        OnPropertyChanged(nameof(HasMembersSelected));
     }
 
     /// <summary>Camada da seleção inteira (nós, barras e os apoios dos nós), quando o modelo tem camadas (ADR 0026).</summary>

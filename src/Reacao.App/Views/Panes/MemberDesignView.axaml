@@ -1,0 +1,105 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.MemberDesignView"
+             x:DataType="p:MemberDesignViewModel"
+             x:Name="Root"
+             Background="{DynamicResource R.Bg1}">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="p:DesignText">
+      <Grid ColumnDefinitions="230,140,40" Margin="0,2">
+        <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding Text}" PlaceholderText="{Binding Placeholder}"
+                 Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" />
+        <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+      </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="p:DesignFlag">
+      <CheckBox Content="{Binding Label}" IsChecked="{Binding Value}" IsThreeState="{Binding Initial, Converter={x:Static ObjectConverters.IsNull}}"
+                FontSize="12.5" Margin="0,2" />
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="20,12,20,20" Spacing="6" MaxWidth="980" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr design.title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding Header}" FontSize="13" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr design.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+
+      <StackPanel IsVisible="{Binding HasMembers}" Spacing="6">
+        <Grid ColumnDefinitions="440,40,*">
+          <!-- Coluna 1: verificação, flambagem e flambagem lateral -->
+          <StackPanel Spacing="4">
+            <TextBlock Text="{l:Tr design.section.check}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,2" />
+            <Grid ColumnDefinitions="230,210">
+              <TextBlock Text="{l:Tr design.role}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Roles}" SelectedItem="{Binding Role}" PlaceholderText="vários"
+                        HorizontalAlignment="Stretch" FontSize="12" />
+            </Grid>
+            <ContentControl Content="{Binding Flags[0]}" />
+            <ContentControl Content="{Binding Flags[1]}" />
+
+            <TextBlock Text="{l:Tr design.section.buckling}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,2" />
+            <TextBlock Text="{l:Tr design.buckling.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+            <ContentControl Content="{Binding Flags[2]}" />
+            <ItemsControl ItemsSource="{Binding Buckling}" />
+
+            <TextBlock Text="{l:Tr design.section.lateral}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,2" />
+            <TextBlock Text="{l:Tr design.lateral.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Lateral}" />
+          </StackPanel>
+
+          <!-- Coluna 2: flecha e disposição -->
+          <StackPanel Grid.Column="2" Spacing="4">
+            <TextBlock Text="{l:Tr design.section.deflection}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,2" />
+            <TextBlock Text="{l:Tr design.deflection.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Deflection}" />
+
+            <TextBlock Text="{l:Tr design.section.placement}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,2" />
+            <TextBlock Text="{l:Tr design.placement.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,4">
+              <ItemsControl ItemsSource="{Binding GridTiles}" Width="120">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:InsertionTile">
+                    <Button Classes="flat loadTile" Classes.selected="{Binding IsSelected}" Content="{Binding Label}" Height="34" Margin="1"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="12"
+                            Command="{Binding #Root.((p:MemberDesignViewModel)DataContext).PickPointCommand}" CommandParameter="{Binding}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Classes="flat loadTile" Classes.selected="{Binding CentroidTile.IsSelected}" Content="{l:Tr design.centroid}"
+                      Height="34" Padding="10,0" VerticalAlignment="Center" FontSize="12"
+                      Command="{Binding PickPointCommand}" CommandParameter="{Binding CentroidTile}" />
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Offsets}" />
+            <ContentControl Content="{Binding Flags[3]}" />
+          </StackPanel>
+        </Grid>
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Margin="0,8,0,0" />
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
+          <Button Classes="accent" Content="{l:Tr design.apply}" Command="{Binding ApplyCommand}" />
+          <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+
+  <UserControl.Styles>
+    <Style Selector="Button.loadTile">
+      <Setter Property="Background" Value="{DynamicResource R.Bg2}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="Button.loadTile.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </UserControl.Styles>
+</UserControl>

@@ -66,6 +66,8 @@ public interface IShellActions
 
     void OpenLayers();
 
+    void OpenMemberDesign();
+
     /// <summary>Abre o gerenciador de casos de carga.</summary>
     void OpenLoadCases();
 
@@ -161,6 +163,7 @@ public static class BuiltInCommands
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
         Ready(r, "model.userProfiles", RibbonTab.Criteria, "catalog", "section", shell.OpenUserProfiles);
         Dev(r, "model.releases", RibbonTab.Model, "attributes", "release");
+        Ready(r, "model.memberDesign", RibbonTab.Model, "attributes", "beam", shell.OpenMemberDesign, canExecute: () => shell.HasMemberSelection);
         Ready(r, "model.slab", RibbonTab.Model, "surfaces", "slab", () => shell.StartTool(ViewModels.ToolMode.Plate));
         Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
         Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");

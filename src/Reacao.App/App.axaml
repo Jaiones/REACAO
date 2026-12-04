@@ -40,6 +40,9 @@
     <DataTemplate DataType="panes:ReferencesViewModel">
       <views:ReferencesView />
     </DataTemplate>
+    <DataTemplate DataType="panes:MemberDesignViewModel">
+      <views:MemberDesignView />
+    </DataTemplate>
     <DataTemplate DataType="panes:LayersViewModel">
       <views:LayersView />
     </DataTemplate>

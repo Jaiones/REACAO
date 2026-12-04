@@ -464,6 +464,24 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Member_type_window_renders()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        var cols = vm.Session.Document.Members.Values.Where(m => m.Start.X == m.End.X && m.Start.Y == m.End.Y).Select(m => m.Id).ToList();
+        vm.Interaction.Selection = SelectionSet.Of(members: cols);
+        vm.Registry.Run("model.memberDesign");
+        var d = vm.MemberDesign!;
+        d.Role = d.Roles.Single(r => r.Value == Reacao.Core.Model.MemberRole.Column);
+        d.Buckling[0].Text = "2";
+        d.Deflection[0].Text = "300";
+        Dispatch();
+        Assert.Contains("Flambagem lateral", Texts(w));
+        Capture(w, "tipo-de-barra");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Criteria_document_renders_its_sections()
     {
         var (w, vm, _) = Open(new UserSettings());

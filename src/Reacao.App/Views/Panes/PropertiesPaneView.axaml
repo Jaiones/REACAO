@@ -315,6 +315,9 @@
             </ItemsControl.DataTemplates>
           </ItemsControl>
 
+          <Button Content="{l:Tr design.open}" Command="{Binding ShowMemberDesignCommand}" IsVisible="{Binding HasMembersSelected}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,10,0,0" ToolTip.Tip="{l:Tr design.open.tip}" />
+
           <!-- Cargas nos elementos selecionados (todos os casos) -->
           <TextBlock Text="{l:Tr selectionLoads.title}" Classes="mute" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,4" />
           <TextBlock Text="{l:Tr selectionLoads.empty}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding !HasSelectionLoads}" />

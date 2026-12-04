@@ -88,6 +88,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Properties.Tools = Tools;
         Dock.Properties.Execute = edit => Session.History.Execute(edit);
         Dock.Properties.ActiveCaseKey = () => ActiveCaseKey;
+        Dock.Properties.OpenMemberDesign = OpenMemberDesign;
         Dock.Properties.PickSection = current => Dialogs.PickSectionAsync(current);
         Session.Changed += (_, _) => OnSessionChanged();
 
@@ -541,6 +542,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.AddDocument(References);
     }
 
+    /// <summary>Janela Tipo de barra (projeto da barra e disposição, formato 7), para as barras selecionadas.</summary>
+    public MemberDesignViewModel? MemberDesign { get; private set; }
+
+    public void OpenMemberDesign()
+    {
+        MemberDesign ??= new MemberDesignViewModel(_l, edit => Session.History.Execute(edit));
+        MemberDesign.Refresh(Session.Document, Interaction.Selection);
+        Dock.AddDocument(MemberDesign);
+    }
+
     /// <summary>Gerenciador de camadas (criado na primeira vez que é pedido).</summary>
     public LayersViewModel? Layers { get; private set; }
 
@@ -825,6 +836,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             References = null;
         if (dockable is LayersViewModel)
             Layers = null;
+        if (dockable is MemberDesignViewModel)
+            MemberDesign = null;
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);
@@ -931,6 +944,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         {
             Dock.Properties.Show(Interaction.Selection, Session.Document);
             Layers?.SelectionChanged();
+            MemberDesign?.Refresh(Session.Document, Interaction.Selection);
             Ribbon.RefreshState();
         }
 
@@ -1005,6 +1019,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         LoadCases?.Refresh(d);
         References?.Refresh(d);
         Layers?.Refresh(d);
+        MemberDesign?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
         _engines?.Sync(d.Analysis.Engine);
         if (ResultsView is not null)
         {
