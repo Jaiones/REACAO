@@ -40,6 +40,15 @@ public sealed record SceneMemberLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Directio
 /// <summary>Força concentrada numa barra do caso mostrado: ponto de aplicação e força (kN, eixos globais).</summary>
 public sealed record ScenePointLoad(int MemberId, Vec3 At, Vec3 Force);
 
+/// <summary>
+/// Carga que os panos do caso mostrado mandam para uma barra: valores (kN/m, no sentido de <see cref="Direction"/>)
+/// em pontos igualmente espaçados do início ao fim da barra, somados entre os panos.
+/// </summary>
+public sealed record ScenePanelBeamLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, IReadOnlyList<double> Values);
+
+/// <summary>Pano de carga (formato 7): contorno e a carga dele no caso mostrado (kN/m², 0 sem carga).</summary>
+public sealed record ScenePanel(int Id, IReadOnlyList<Vec3> Corners, double Load);
+
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
 
@@ -96,6 +105,12 @@ public sealed class SceneModel
 
     /// <summary>Cargas distribuídas em barras do caso mostrado (uniformes e trapezoidais).</summary>
     public IReadOnlyList<SceneMemberLoad> MemberLoads { get; }
+
+    /// <summary>Cargas que os panos do caso mostrado levam às barras (a mesma distribuição do Calcular).</summary>
+    public IReadOnlyList<ScenePanelBeamLoad> PanelBeamLoads { get; private init; } = [];
+
+    /// <summary>Panos de carga, sempre desenhados (contorno tracejado), com a carga do caso mostrado.</summary>
+    public IReadOnlyList<ScenePanel> Panels { get; private init; } = [];
 
     /// <summary>Forças concentradas em barras do caso mostrado.</summary>
     public IReadOnlyList<ScenePointLoad> PointLoads { get; private init; } = [];
@@ -187,7 +202,62 @@ public sealed class SceneModel
             }
         }
 
-        return new SceneModel(nodes, members, supports, shells, nodal, distributed) { GridAxes = document.GridAxes, MemberColors = colors, PointLoads = points };
+        return new SceneModel(nodes, members, supports, shells, nodal, distributed) {
+            GridAxes = document.GridAxes, MemberColors = colors, PointLoads = points,
+            PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
+            Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),
+                loadCaseKey is { } k ? Editing.PanelEdits.LoadIn(document, p.Id, k) : 0)).ToList(),
+        };
+    }
+
+    /// <summary>Pontos por barra no perfil da carga dos panos.</summary>
+    public const int PanelProfilePoints = 25;
+
+    /// <summary>
+    /// Distribui as cargas de pano do caso pelas barras com a rotina do núcleo (<see cref="Reacao.Core.Preprocessing.PanelLoadDistribution"/>),
+    /// a mesma do modelo de análise, e junta por barra num perfil de valores.
+    /// </summary>
+    private static IReadOnlyList<ScenePanelBeamLoad> PanelBeamLoadsOf(ModelDocument document, int? loadCaseKey, IReadOnlyList<SceneMember> members)
+    {
+        if (loadCaseKey is not { } key || document.LoadCases.FirstOrDefault(c => c.Key == key) is not { } lc
+            || !lc.Loads.OfType<PanelLoad>().Any())
+            return [];
+        StructuralModel model;
+        try
+        {
+            model = ModelBridge.ToModel(document);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            return [];
+        }
+
+        var byId = members.ToDictionary(m => m.Id);
+        var profiles = new Dictionary<(int Member, LoadDirection Direction), double[]>();
+        foreach (var load in lc.Loads.OfType<PanelLoad>())
+        {
+            if (!document.LoadPanels.TryGetValue(load.Panel, out var panel) || panel.Validate().Count > 0)
+                continue;
+            foreach (var l in Reacao.Core.Preprocessing.PanelLoadDistribution.Distribute(model, panel, load).Loads)
+            {
+                if (!byId.TryGetValue(l.Member.Id, out var m))
+                    continue;
+                var length = (m.End - m.Start).Length;
+                var end = l.EndPosition ?? length;
+                if (!profiles.TryGetValue((m.Id, l.Direction), out var values))
+                    profiles[(m.Id, l.Direction)] = values = new double[PanelProfilePoints];
+                for (var i = 0; i < PanelProfilePoints; i++)
+                {
+                    // Trecho semiaberto [início, fim): um ponto na emenda de dois trechos conta uma vez só.
+                    var x = (i + 0.5) / PanelProfilePoints * length;
+                    if (x >= l.StartPosition - 1e-12 && x < end - 1e-12 && end > l.StartPosition)
+                        values[i] += l.StartValue + (l.EndValue - l.StartValue) * (x - l.StartPosition) / (end - l.StartPosition);
+                }
+            }
+        }
+
+        return profiles.Select(kv => new ScenePanelBeamLoad(kv.Key.Member, byId[kv.Key.Member].Start, byId[kv.Key.Member].End,
+            DirectionOf(byId[kv.Key.Member], kv.Key.Direction), kv.Value)).ToList();
     }
 
     /// <summary>Direção unitária de uma carga de barra (eixos globais ou locais da barra).</summary>

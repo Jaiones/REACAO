@@ -387,6 +387,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             "select:nodes" => SelectionSet.Of(nodes: d.Nodes.Keys),
             "select:members" => SelectionSet.Of(members: d.Members.Keys),
             "select:supports" => SelectionSet.Of(nodes: d.Supports.Keys),
+            "select:panels" => SelectionSet.Of(panels: d.LoadPanels.Keys),
+            _ when key.StartsWith("select:panel:", StringComparison.Ordinal) && int.TryParse(key[13..], out var pid) =>
+                SelectionSet.Of(panels: [pid]),
             _ when key.StartsWith("select:nodes:", StringComparison.Ordinal) && Enum.TryParse<NodeGroup>(key[13..], out var g) =>
                 SelectionSet.Of(nodes: Classification.Nodes(d, g)),
             _ when key.StartsWith("select:kind:", StringComparison.Ordinal) =>
@@ -428,8 +431,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             var (n, mm, _, _) = LayerEdits.Count(d, x.Name);
             return (x.Visible ? x.Name : x.Name + " " + _l["project.layer.hidden"], n + mm, "select:layer:" + x.Name);
         }).ToList();
+        // Panos: rótulo com a distribuição e a área; a contagem é de casos com carga no pano.
+        var panels = d.LoadPanels.Values.Select(p => (_l.Format(p.Distribution == Reacao.Core.Model.PanelDistribution.OneWay
+                ? "project.panel.oneWay" : "project.panel.twoWay", p.Id, PanelEdits.Area(p).ToString("0.#", _l.Culture)),
+                d.LoadCases.Count(c => c.Loads.OfType<Reacao.Core.Model.PanelLoad>().Any(l => l.Panel == p.Id)), "select:panel:" + p.Id))
+            .ToList();
         return new ProjectTree(grid, levels, nodes, members, supports)
         {
+            Panels = panels,
             Layers = layers,
             LayerColors = d.Layers.Select(x => x.Color).ToList(),
         };

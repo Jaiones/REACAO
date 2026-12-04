@@ -28,6 +28,7 @@ public static class LoadText
             MemberTemperatureLoad t => l.Format("loadText.temperature", t.Member.Id, N(t.Uniform)),
             MemberElongation e => l.Format("loadText.elongation", e.Member.Id, N(e.Value * 1000)),
             ShellPressure sp => l.Format("loadText.shellPressure", sp.Shell.Id, N(sp.Value), sp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
+            PanelLoad pl => l.Format("loadText.panel", pl.Panel, N(pl.Value)),
             _ => load.GetType().Name,
         };
     }

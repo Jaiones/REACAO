@@ -120,6 +120,9 @@ public enum PickKind
 {
     Node,
     Member,
+
+    /// <summary>Pano de carga: clique dentro do contorno, quando não há nó nem barra perto.</summary>
+    Panel,
 }
 
 public readonly record struct PickHit(PickKind Kind, int Id);
@@ -159,6 +162,9 @@ public sealed class Frame
     public IReadOnlyList<(Vec2 A, Vec2 B)> LoadLines { get; init; } = [];
 
     public IReadOnlyList<LoadLabelPrim> LoadLabels { get; init; } = [];
+
+    /// <summary>Panos de carga na tela: contorno, número e carga do caso mostrado (kN/m²).</summary>
+    public IReadOnlyList<(Vec2[] Points, int Id, double Load)> Panels { get; init; } = [];
 
     /// <summary>Deformada: uma linha por barra.</summary>
     public IReadOnlyList<Vec2[]> DeformedLines { get; init; } = [];
@@ -270,6 +276,32 @@ public sealed class Frame
             }
         }
 
-        return bestMember is { } m ? new PickHit(PickKind.Member, m) : null;
+        if (bestMember is { } m)
+            return new PickHit(PickKind.Member, m);
+
+        // Pano: o menor que contém o ponto (panos sobrepostos, como as águas de um telhado vistas de cima).
+        var panel = Panels.Where(x => Contains(x.Points, p)).OrderBy(x => Math.Abs(Area(x.Points))).FirstOrDefault();
+        return panel.Points is null ? null : new PickHit(PickKind.Panel, panel.Id);
+    }
+
+    private static bool Contains(Vec2[] poly, Vec2 p)
+    {
+        var inside = false;
+        for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+        {
+            if ((poly[i].Y > p.Y) != (poly[j].Y > p.Y)
+                && p.X < (poly[j].X - poly[i].X) * (p.Y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X)
+                inside = !inside;
+        }
+
+        return inside;
+    }
+
+    private static double Area(Vec2[] poly)
+    {
+        var a = 0.0;
+        for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+            a += poly[j].X * poly[i].Y - poly[i].X * poly[j].Y;
+        return a / 2;
     }
 }

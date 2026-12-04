@@ -17,7 +17,8 @@ public static class LoadEdits
     /// <summary>Verdadeiro se a carga age num nó ou numa barra da seleção.</summary>
     public static bool Touches(object load, SelectionSet selection) =>
         (ModelEdits.MemberOf(load) is { } m && selection.Members.Contains(m))
-        || (ModelEdits.NodeOf(load) is { } n && selection.Nodes.Contains(n));
+        || (ModelEdits.NodeOf(load) is { } n && selection.Nodes.Contains(n))
+        || (load is PanelLoad p && selection.Panels.Contains(p.Panel));
 
     /// <summary>Cargas nos elementos da seleção, num caso ou em todos (nulo).</summary>
     public static IReadOnlyList<LoadRef> On(ModelDocument d, SelectionSet selection, int? caseKey = null) =>

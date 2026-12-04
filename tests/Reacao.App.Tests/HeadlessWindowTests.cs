@@ -482,6 +482,42 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Load_panels_on_the_roof_render()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        var d = vm.Session.Document;
+        var ridge = d.Nodes.Values.Max(n => n.Z);
+        var eave = d.Nodes.Values.Where(n => n.X == 0 && n.Y == 0).Max(n => n.Z);
+        var xr = d.Nodes.Values.Where(n => n.Z == ridge).Min(n => n.X);
+        var x1 = d.Nodes.Values.Max(n => n.X);
+        vm.Registry.Run("loads.panel");
+        vm.Tools.Options.PanelLoad = -0.25;
+        var plane = Reacao.Editor.Scene.WorkPlane.Horizontal(eave);
+        foreach (var water in new[] { new Reacao.Editor.Scene.Vec3[] { new(0, 0, eave), new(xr, 0, ridge), new(xr, 18, ridge), new(0, 18, eave) },
+                     [new(xr, 0, ridge), new(x1, 0, eave), new(x1, 18, eave), new(xr, 18, ridge)] })
+        {
+            foreach (var c in water)
+                vm.Tools.Point(c, plane);
+            vm.Tools.FinishPanel();
+        }
+
+        Dispatch();
+        Assert.Equal(2, vm.Session.Document.LoadPanels.Count);
+        Capture(w, "panos-de-carga");
+
+        // Pano escolhido pelo painel Projeto (Elementos → Panos), com as cargas que ele manda às barras.
+        vm.Registry.Run("select.tool");
+        vm.Dock.Project.Toggle(vm.Dock.Project.Sections.SelectMany(x => x.Items).Single(i => i.Group == "panels"));
+        vm.ActivateProjectItem("select:panel:1");
+        vm.StatusBar.Toggle("status.loads");
+        Dispatch();
+        Assert.Contains("Pano P1", Texts(w));
+        Capture(w, "panos-selecao-e-cargas");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Criteria_document_renders_its_sections()
     {
         var (w, vm, _) = Open(new UserSettings());

@@ -318,7 +318,7 @@ public sealed partial class ViewDocumentViewModel : Document
         _lastFrame = frame;
 
         var hit = frame?.Pick(at);
-        if (hit is { } h0 && !Interaction.ActiveKinds.HasFlag(h0.Kind == PickKind.Node ? ElementKinds.Nodes : ElementKinds.Members))
+        if (hit is { } h0 && !Interaction.ActiveKinds.HasFlag(KindOf(h0.Kind)))
             hit = null;
 
         // Sobre o pórtico deformado: a sonda mostra o deslocamento do ponto da barra sob o cursor. Se o nó ou o eixo
@@ -415,12 +415,13 @@ public sealed partial class ViewDocumentViewModel : Document
         }
 
         var hit = frame.Pick(at);
-        if (hit is { } hk && !Interaction.ActiveKinds.HasFlag(hk.Kind == PickKind.Node ? ElementKinds.Nodes : ElementKinds.Members))
+        if (hit is { } hk && !Interaction.ActiveKinds.HasFlag(KindOf(hk.Kind)))
             hit = null;
         var picked = hit switch
         {
             { Kind: PickKind.Node } h => SelectionSet.Of(nodes: [h.Id]),
             { Kind: PickKind.Member } h => SelectionSet.Of(members: [h.Id]),
+            { Kind: PickKind.Panel } h => SelectionSet.Of(panels: [h.Id]),
             _ => SelectionSet.Empty,
         };
         if (Interaction.Tool != ToolMode.Select)
@@ -480,6 +481,11 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (hit is not { } h)
             return "";
+        if (h.Kind == PickKind.Panel)
+            return _document.LoadPanels.TryGetValue(h.Id, out var panel)
+                ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
+                    h.Id, PanelEdits.Area(panel).ToString("0.##", _l.Culture))
+                : "";
         if (Results is { IsActive: true } r)
         {
             var probe = h.Kind == PickKind.Node ? r.ProbeNode(h.Id) : ProbeX(h.Id) is { } x ? r.ProbeMember(h.Id, x) : null;
@@ -494,7 +500,19 @@ public sealed partial class ViewDocumentViewModel : Document
         return "";
     }
 
-    private bool Exists(PickHit h) => h.Kind == PickKind.Node ? _document.Nodes.ContainsKey(h.Id) : _document.Members.ContainsKey(h.Id);
+    private bool Exists(PickHit h) => h.Kind switch
+    {
+        PickKind.Node => _document.Nodes.ContainsKey(h.Id),
+        PickKind.Member => _document.Members.ContainsKey(h.Id),
+        _ => _document.LoadPanels.ContainsKey(h.Id),
+    };
+
+    private static ElementKinds KindOf(PickKind k) => k switch
+    {
+        PickKind.Node => ElementKinds.Nodes,
+        PickKind.Member => ElementKinds.Members,
+        _ => ElementKinds.Panels,
+    };
 
     private void RebuildPlanes()
     {

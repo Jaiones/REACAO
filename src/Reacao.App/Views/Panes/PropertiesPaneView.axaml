@@ -135,6 +135,32 @@
                   HorizontalContentAlignment="Center" ToolTip.Tip="{l:Tr plate.finish.tip}" />
         </StackPanel>
 
+        <!-- Pano de carga: contorno por cliques, distribuição e carga no caso ativo; lista dos panos -->
+        <StackPanel IsVisible="{Binding IsPanelTool}" Spacing="6">
+          <TextBlock Text="{l:Tr panel.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+            <TextBlock Text="q (kN/m²)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.PanelLoad}" Increment="0.25" FormatString="0.###" FontSize="12" />
+          </Grid>
+          <CheckBox Content="{l:Tr panel.oneWay}" IsChecked="{Binding Tools.Options.PanelOneWay}" FontSize="12" ToolTip.Tip="{l:Tr panel.oneWay.tip}" />
+          <CheckBox Content="{l:Tr panel.alongX}" IsChecked="{Binding Tools.Options.PanelSpanAlongX}" IsVisible="{Binding Tools.Options.PanelOneWay}"
+                    FontSize="12" Margin="22,0,0,0" />
+          <Button Classes="accent" Content="{l:Tr panel.finish}" Command="{Binding FinishPanelCommand}" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" />
+          <TextBlock Text="{l:Tr panel.list}" Classes="mute" FontSize="11" FontWeight="SemiBold" Margin="0,8,0,0" IsVisible="{Binding Tools.Options.HasPanels}" />
+          <ItemsControl ItemsSource="{Binding Tools.Options.Panels}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PanelRow">
+                <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,1">
+                  <TextBlock Text="{Binding Text}" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="flat" Content="+ q" Padding="6,0" FontSize="11" ToolTip.Tip="{l:Tr panel.addLoad.tip}" Command="{Binding AddLoadCommand}" />
+                  <Button Grid.Column="2" Classes="flat" Content="✕" Padding="6,0" FontSize="11" ToolTip.Tip="{l:Tr panel.delete.tip}" Command="{Binding DeleteCommand}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
         <!-- Carga em placas: pressão nas cascas dentro da escolha -->
         <StackPanel IsVisible="{Binding IsShellLoadTool}" Spacing="6">
           <TextBlock Text="{l:Tr shellLoad.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
