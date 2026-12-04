@@ -972,7 +972,7 @@
   "tool.shellload.prompt": "Plate load: click nodes or drag a window over the plate · Esc exits",
   "tool.plate.corner": "{0} corner(s) in the outline.",
   "tool.plate.done": "Plate meshed: {0} element(s), {1} new node(s), {2} member(s) split at mesh nodes.",
-  "tool.plate.notSplit": "Plate meshed: {0} element(s), {1} new node(s), {2} member(s) split. Members {3} have loads or varying section and were not split: the plate only connects at their ends.",
+  "tool.plate.notSplit": "Plate meshed: {0} element(s), {1} new node(s), {2} member(s) split. Members {3} have a varying section or restrained warping and were not split: the plate only connects at their ends.",
   "tool.shellLoad.done": "Pressure on {0} plate element(s).",
   "tool.shellLoad.none": "No plate element with all nodes picked. Drag the window over the plate.",
   "plate.note": "Click the outline corners, in any plane. With 4 corners the mesh is quadrilateral; otherwise triangular. Existing nodes and members on the plate are reused.",
@@ -980,7 +980,7 @@
   "plate.meshSize": "Mesh up to (m)",
   "plate.material": "Material",
   "plate.split": "Split members under the plate",
-  "plate.split.tip": "Splits frame members at mesh nodes so the slab connects to them. Loaded members are not split (apply loads after the plate).",
+  "plate.split.tip": "Splits frame members at mesh nodes so the slab connects to them. Loads on split members are carried over to the pieces.",
   "plate.finish": "Close and mesh",
   "plate.finish.tip": "Closes the outline at the first corner and meshes it.",
   "plate.error.points": "A plate needs at least three corners.",
@@ -996,5 +996,5 @@
   "loadText.shellPressure": "Plate {0} · pressure {1} kN/m² ({2})",
   "tip.model.slab": "Plate (slab, wall, raft): click the outline corners; meshes shells and ties them to members.",
   "tip.loads.surface": "Pressure in kN/m² on plate elements picked by click or window, in the active case.",
-  "tool.plate.loose": "WARNING: the plate ({0} elements) is loose, sharing no node with members or supports, and will be a mechanism in the analysis. Loaded members are not split ({1}): undo (Ctrl+Z), add the plate before the loads, or place it where nodes already exist."
+  "tool.plate.loose": "WARNING: the plate ({0} elements) is loose, sharing no node with members or supports, and will be a mechanism in the analysis. Members not split: {1}. Undo (Ctrl+Z) and place the plate where nodes or frame members already exist."
 }

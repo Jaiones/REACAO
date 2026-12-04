@@ -56,8 +56,8 @@ public static class PlateEdits
 
             var pieces = spec.SplitMembers ? PanelMesher.SplitMembersAtNodes(model, 1e-4) : new Dictionary<int, IReadOnlyList<Member>>();
 
-            // Barras de pórtico com nó da malha no meio do eixo que não foram divididas (com carga ou de seção
-            // variável): a placa só se liga a elas nas pontas.
+            // Barras de pórtico com nó da malha no meio do eixo que não foram divididas (seção variável ou
+            // empenamento restringido): a placa só se liga a elas nas pontas.
             var notSplit = model.Members
                 .Where(m => m.Behavior == MemberBehavior.Frame && !pieces.ContainsKey(m.Id) && HasInnerNode(model, m))
                 .Select(m => m.Id).OrderBy(i => i).ToList();
@@ -80,6 +80,8 @@ public static class PlateEdits
                 Nodes = model.Nodes.ToImmutableSortedDictionary(n => n.Id, n => n),
                 Members = model.Members.ToImmutableSortedDictionary(m => m.Id, m => m),
                 Shells = model.Shells.ToImmutableSortedDictionary(s => s.Id, s => s),
+                // As cargas das barras divididas foram repartidas pelos trechos no modelo (mesma ordem de casos).
+                LoadCases = pieces.Count == 0 ? d.LoadCases : d.LoadCases.Select((c, i) => c with { Loads = ModelBridge.LoadsOf(model.LoadCases[i]) }).ToImmutableList(),
                 LayerAssignments = layers.ToImmutable(),
             };
         }, outline.Count);

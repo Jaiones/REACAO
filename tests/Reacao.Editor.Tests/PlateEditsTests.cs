@@ -69,34 +69,37 @@ public sealed class PlateEditsTests
     }
 
     [Fact]
-    public void Loaded_beams_are_not_split_and_are_reported()
+    public void Loaded_beams_are_split_and_keep_their_load()
     {
         var h = Bay(loadOneBeam: true);
         PlateReport? report = null;
         h.Execute(PlateEdits.Create(Square, Slab(), r => report = r));
-        Assert.Equal([11], report!.NotSplit);
-        Assert.True(report.Connected);
-        Assert.Equal(3, report.SplitMembers);
-        Assert.Equal(4, h.Current.Members[11].Length, 9);
+        Assert.Empty(report!.NotSplit);
+        Assert.Equal(4, report.SplitMembers);
+        Assert.Equal(1, h.Current.Members[11].Length, 9);
+
+        // A carga uniforme da viga 11 (4 m) foi para os quatro trechos de 1 m, que existem no documento.
+        var loads = h.Current.LoadCases[0].Loads.OfType<MemberUniformLoad>().ToList();
+        Assert.Equal(4, loads.Count);
+        Assert.All(loads, l => Assert.Same(h.Current.Members[l.Member.Id], l.Member));
+        Assert.Equal(4, loads.Sum(l => l.Member.Length), 9);
+        Assert.True(h.Undo());
+        Assert.Single(h.Current.LoadCases[0].Loads);
     }
 
     [Fact]
-    public void A_plate_touching_no_member_or_support_is_reported_loose()
+    public void A_plate_at_mid_height_of_loaded_columns_is_tied_to_them()
     {
-        // Laje a meia altura dos pilares: nenhum nó em comum (pilares carregados não se dividem).
+        // Laje a meia altura dos pilares com vento: os pilares são divididos e a carga vai para os dois trechos.
         var h = Bay();
         var g = h.Current.LoadCases[0].Key;
         h.Execute(DrawEdits.AddMemberLoads(g, [1, 2, 3, 4], LoadDirection.GlobalX, 1));
         PlateReport? report = null;
         h.Execute(PlateEdits.Create([new(0, 0, 1.5), new(4, 0, 1.5), new(4, 4, 1.5), new(0, 4, 1.5)], Slab(), r => report = r));
-        Assert.False(report!.Connected);
-        Assert.Equal([1, 2, 3, 4], report.NotSplit);
-
-        // Com os pilares sem carga, eles são divididos e a placa fica ligada.
-        h = Bay();
-        h.Execute(PlateEdits.Create([new(0, 0, 1.5), new(4, 0, 1.5), new(4, 4, 1.5), new(0, 4, 1.5)], Slab(), r => report = r));
         Assert.True(report!.Connected);
+        Assert.Empty(report.NotSplit);
         Assert.Equal(4, report.SplitMembers);
+        Assert.Equal(8, h.Current.LoadCases[0].Loads.Count);
     }
 
     [Fact]
