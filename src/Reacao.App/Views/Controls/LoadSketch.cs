@@ -106,6 +106,12 @@ public sealed class LoadSketch : Control
                 ctx.DrawGeometry(null, pen, arc);
                 ctx.DrawEllipse(load, null, c, 1.6, 1.6);
                 break;
+            case MemberLoadType.Elongation:
+                // Alongamento: setas saindo das pontas, ao longo da barra.
+                var ym = y - r.Height * 0.35;
+                Arrow(ctx, pen, new Point(r.Center.X - 3, ym), new Point(r.Left + 1, ym), 4);
+                Arrow(ctx, pen, new Point(r.Center.X + 3, ym), new Point(r.Right - 1, ym), 4);
+                break;
             default:
                 // Temperatura: "Δt" sobre a barra.
                 var ft = new FormattedText("Δt", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -199,6 +205,9 @@ public sealed class LoadSketch : Control
             case MemberLoadType.Moment:
                 DrawType(ctx, MemberLoadType.Moment, new Rect(X(Rel(s.Start)) - 18, y - 36, 36, 36), load, text);
                 break;
+            case MemberLoadType.Elongation:
+                DrawType(ctx, MemberLoadType.Elongation, new Rect(x0, y - 40, x1 - x0, 40), load, text);
+                break;
             default:
                 DrawType(ctx, MemberLoadType.Temperature, new Rect(w / 2 - 30, y - 40, 60, 40), load, text);
                 break;
@@ -209,10 +218,11 @@ public sealed class LoadSketch : Control
             MemberLoadType.Point => " kN",
             MemberLoadType.Moment => " kN·m",
             MemberLoadType.Temperature => " °C",
+            MemberLoadType.Elongation => " mm",
             _ => " kN/m",
         };
         var axis = (s.Axes == LoadAxes.Global ? "XYZ" : "xyz")[Math.Clamp(s.Axis, 0, 2)];
-        var dir = s.Type == MemberLoadType.Temperature ? "" : $"  ({(s.Sign >= 0 ? "+" : "−")}{axis})";
+        var dir = s.Type is MemberLoadType.Temperature or MemberLoadType.Elongation ? "" : $"  ({(s.Sign >= 0 ? "+" : "−")}{axis})";
         var ft = new FormattedText(label + unit + dir, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Typeface.Default, 11, load);
         ctx.DrawText(ft, new Point(w / 2 - ft.Width / 2, 4));

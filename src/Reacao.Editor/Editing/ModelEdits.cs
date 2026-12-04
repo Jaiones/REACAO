@@ -123,7 +123,7 @@ public static class ModelEdits
             return d with { LoadCases = d.LoadCases.SetItem(i, d.LoadCases[i] with { Name = name }) };
         }, name);
 
-    private static int? MemberOf(object load) => load switch
+    internal static int? MemberOf(object load) => load switch
     {
         MemberUniformLoad l => l.Member.Id,
         MemberDistributedLoad l => l.Member.Id,
@@ -135,7 +135,7 @@ public static class ModelEdits
         _ => null,
     };
 
-    private static int? NodeOf(object load) => load switch
+    internal static int? NodeOf(object load) => load switch
     {
         NodalLoad l => l.Node.Id,
         SupportDisplacement l => l.Node.Id,

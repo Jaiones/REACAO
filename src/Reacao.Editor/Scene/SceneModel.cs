@@ -37,6 +37,9 @@ public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force);
 /// </summary>
 public sealed record SceneMemberLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, double StartValue, double EndValue);
 
+/// <summary>Força concentrada numa barra do caso mostrado: ponto de aplicação e força (kN, eixos globais).</summary>
+public sealed record ScenePointLoad(int MemberId, Vec3 At, Vec3 Force);
+
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
 
@@ -94,6 +97,9 @@ public sealed class SceneModel
     /// <summary>Cargas distribuídas em barras do caso mostrado (uniformes e trapezoidais).</summary>
     public IReadOnlyList<SceneMemberLoad> MemberLoads { get; }
 
+    /// <summary>Forças concentradas em barras do caso mostrado.</summary>
+    public IReadOnlyList<ScenePointLoad> PointLoads { get; private init; } = [];
+
     /// <summary>Caixa envolvente dos nós e barras (vazia sem nada).</summary>
     public Bounds3 Bounds { get; }
 
@@ -149,6 +155,7 @@ public sealed class SceneModel
 
         var nodal = new List<SceneNodalLoad>();
         var distributed = new List<SceneMemberLoad>();
+        var points = new List<ScenePointLoad>();
         if (loadCaseKey is { } key && document.LoadCases.FirstOrDefault(c => c.Key == key) is { } lc)
         {
             var byId = members.ToDictionary(m => m.Id);
@@ -171,11 +178,16 @@ public sealed class SceneModel
                         var s1 = Math.Clamp(l.EndPosition ?? length, 0, length);
                         distributed.Add(new SceneMemberLoad(m.Id, m.Start + axis * s0, m.Start + axis * s1, DirectionOf(m, l.Direction), l.StartValue, l.EndValue));
                         break;
+                    case MemberPointLoad l when byId.TryGetValue(l.Member.Id, out var m) && l.Value != 0:
+                        var len = (m.End - m.Start).Length;
+                        var at = m.Start + (m.End - m.Start).Normalized() * Math.Clamp(l.Position, 0, len);
+                        points.Add(new ScenePointLoad(m.Id, at, DirectionOf(m, l.Direction) * l.Value));
+                        break;
                 }
             }
         }
 
-        return new SceneModel(nodes, members, supports, shells, nodal, distributed) { GridAxes = document.GridAxes, MemberColors = colors };
+        return new SceneModel(nodes, members, supports, shells, nodal, distributed) { GridAxes = document.GridAxes, MemberColors = colors, PointLoads = points };
     }
 
     /// <summary>Direção unitária de uma carga de barra (eixos globais ou locais da barra).</summary>

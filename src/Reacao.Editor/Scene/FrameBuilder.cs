@@ -304,6 +304,20 @@ public static class FrameBuilder
             labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
         }
 
+        foreach (var l in scene.PointLoads)
+        {
+            if (!inRange(l.At))
+                continue;
+            var head = camera.Project(l.At, width, height);
+            var dir = ScreenDir(l.At, l.Force.Normalized());
+            if (!head.Visible || dir is not { } d)
+                continue;
+            var tail = head.Screen - d * NodalArrowLength;
+            if (d.Length > 0)
+                arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
+            labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
+        }
+
         foreach (var l in scene.MemberLoads)
         {
             if (!inRange(l.A) || !inRange(l.B))

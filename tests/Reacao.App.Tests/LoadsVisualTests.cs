@@ -20,7 +20,7 @@ public sealed class LoadsVisualTests : IDisposable
     {
         await _s.Vm.OpenExampleAsync();
         _s.Vm.StartTool(ToolMode.MemberLoad);
-        Assert.Equal(5, O.LoadTypeTiles.Count);
+        Assert.Equal(6, O.LoadTypeTiles.Count); // com o alongamento imposto (ADR 0028)
         Assert.Equal(6, O.DirectionTiles.Count);
         Assert.True(O.DirectionTiles.Single(t => t.Label == "−Z").IsSelected); // gravidade é o padrão
 

@@ -204,6 +204,18 @@ public sealed class CaseRow : TableRow
         }
     }
 
+    /// <summary>Descrição livre do caso (formato 6); gravada ao sair da caixa.</summary>
+    public string Description
+    {
+        get => _c.Description;
+        set
+        {
+            var v = value?.Trim() ?? "";
+            if (v != _c.Description)
+                Commit(PropertyEdits.UpdateLoadCase(Key, c => c with { Description = v }));
+        }
+    }
+
     public int LoadCount => _c.Loads.Count;
 }
 
