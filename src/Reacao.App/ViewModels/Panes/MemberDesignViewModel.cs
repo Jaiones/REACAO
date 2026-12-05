@@ -109,7 +109,9 @@ public sealed partial class MemberDesignViewModel : Document
 
     public bool HasMembers => _members.Count > 0;
 
-    public ObservableCollection<DesignFlag> Flags { get; } = [];
+    /// <summary>As quatro opções, trocadas de uma vez: a tela as lê por índice (Flags[2]) e uma lista pela metade quebra a ligação.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<DesignFlag> _flags = [];
 
     public ObservableCollection<DesignText> Buckling { get; } = [];
 
@@ -179,10 +181,9 @@ public sealed partial class MemberDesignViewModel : Document
         _initialRole = roles.Count == 1 ? roles[0] : null;
         Role = Roles.FirstOrDefault(r => r.Value == _initialRole);
 
-        Flags.Clear();
-        Flags.Add(Flag(x => !x.ExcludeFromDesign, "design.consider"));
-        Flags.Add(Flag(x => x.CheckOnly, "design.checkOnly"));
-        Flags.Add(Flag(x => x.SkipBuckling, "design.skipBuckling"));
+        var consider = Flag(x => !x.ExcludeFromDesign, "design.consider");
+        var checkOnly = Flag(x => x.CheckOnly, "design.checkOnly");
+        var skipBuckling = Flag(x => x.SkipBuckling, "design.skipBuckling");
 
         Buckling.Clear();
         Buckling.Add(Text(designs, x => x.BucklingY?.Factor, "design.ky", ""));
@@ -212,7 +213,7 @@ public sealed partial class MemberDesignViewModel : Document
         Offsets.Add(Text(places, p => p.LocalOffsetAtEnd.Y * 1000, "design.dyEnd", "mm"));
         Offsets.Add(Text(places, p => p.LocalOffsetAtEnd.Z * 1000, "design.dzEnd", "mm"));
         var affects = places.Select(p => p.AffectsAnalysis).Distinct().ToList();
-        Flags.Add(new DesignFlag(L["design.affectsAnalysis"], affects.Count == 1 ? affects[0] : null));
+        Flags = [consider, checkOnly, skipBuckling, new DesignFlag(L["design.affectsAnalysis"], affects.Count == 1 ? affects[0] : null)];
     }
 
     private DesignFlag Consider => Flags[0];
