@@ -74,7 +74,7 @@ public class CoreShapeGuardTests
     {
         // Formato 7 (ADR 0050): registros que passam inteiros pela ponte. Campo novo aqui precisa de teste de ida e
         // volta; as referências a casos das configurações de análise vão pela chave (AnalysisCaseKeys).
-        Assert.Equal("BucklingY,BucklingZ,CheckOnly,Deflection,ExcludeFromDesign,IsDefault,LateralBuckling,Role,SkipBuckling", Shape(typeof(MemberDesign)));
+        Assert.Equal("BucklingY,BucklingZ,CheckOnly,Deflection,ExcludeFromDesign,IsDefault,LateralBuckling,Pretensioned,Role,SkipBuckling", Shape(typeof(MemberDesign)));
         Assert.Equal("AffectsAnalysis,GlobalOffsetAtEnd,GlobalOffsetAtStart,IsNeutral,LocalOffsetAtEnd,LocalOffsetAtStart,Point", Shape(typeof(SectionPlacement)));
         Assert.Equal("Id,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Thickness", Shape(typeof(Plate)));
         Assert.Equal("Distribution,Id,Members,Name,Outline,SpanDirection", Shape(typeof(LoadPanel)));

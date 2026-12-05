@@ -59,6 +59,7 @@ Ordem definida pela ADR 0090.
 - [x] Interface, lote B da segunda avaliação de 05/12 (ADR 0036): laje como objeto único, como no CYPE 3D, com a malha de elementos finitos gerada só no cálculo; botão "Malha" na barra de status; inspetor da laje (espessura, malha, material, cargas em todos os casos, inclusive na normal da laje); grupo Lajes no painel Projeto; diagramas e deformada das barras divididas pela malha lidos pelos trechos
 - [x] Interface, lote C da segunda avaliação de 05/12 (ADR 0037): contraventamento com tirantes como no CYPE 3D; combinações calculadas como caso único quando há barra só de tração; tipo Tirante liga o "Só tração"; ferramenta Contraventamento em X; Verificar avisa tirante fora de quadro fechado, X incompleto e X com seções diferentes; caso V90 no exemplo. Pedidos: Normas #100, Motor #101 e #102
 - [x] Motor (PR #82): iterações e tolerância do P-Delta e discretização de barras configuráveis, com o padrão de hoje (ADR 0050); depois a frente de normas liga no formato 7 e a interface na aba Configuração
+- [x] Normas (issue #100, ADR 0051): NBR 8800:2008, limites de esbeltez de barras tracionadas e comprimidas (5.2.8.1 e 5.3.4.1), com dispensa para barra pré-tensionada (`MemberDesign.Pretensioned`), e força e rigidez mínimas das contenções de pilares e vigas, relativas e nodais (4.11), com a diagonal como contenção
 
 ## Pendências levadas para as próximas fases
 

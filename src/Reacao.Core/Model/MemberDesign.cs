@@ -168,6 +168,13 @@ public sealed record MemberDesign
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CheckOnly { get; init; }
 
+    /// <summary>
+    /// Verdadeiro para barra montada com pré-tensão (tirante de barra redonda esticado na montagem): fica fora do
+    /// limite de esbeltez das barras tracionadas (NBR 8800, 5.2.8.1).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Pretensioned { get; init; }
+
     /// <summary>Verdadeiro quando todas as propriedades são as padrão.</summary>
     [JsonIgnore]
     public bool IsDefault => this == Default;
