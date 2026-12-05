@@ -131,19 +131,73 @@ public sealed class AnalysisModel
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
                 .ToList();
             var properties = new PanelProperties(plate.Thickness, plate.Material) { MaterialDirection = plate.LocalAxisX };
-            var mesh = PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance);
-            plateShells[plate.Id] = mesh.Shells.Select(s => s.Id).ToList();
+            var shells = QuadMesh(model, plate, properties, tolerance)
+                ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
+            plateShells[plate.Id] = shells.Select(s => s.Id).ToList();
             foreach (var c in model.LoadCases)
             {
                 foreach (var load in c.PlatePressures.Where(l => l.Plate == plate.Id))
                 {
-                    foreach (var shell in mesh.Shells)
+                    foreach (var shell in shells)
                     {
                         c.Add(new ShellPressure(shell, load.Value, load.Direction));
                     }
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Malha de quadriláteros da placa de quatro cantos sem aberturas (issue #98), ou nulo quando ela não cabe:
+    /// <list type="bullet">
+    /// <item>retângulo: grade com linhas por todos os nós do modelo que estão dentro da placa ou sobre o contorno
+    /// (pilares, nós das vigas de borda), que assim entram na malha;</item>
+    /// <item>quadrilátero convexo qualquer: malha mapeada, só se não houver outro nó do modelo dentro dele ou sobre
+    /// os lados além dos cantos (a malha mapeada não passa por pontos dados); senão fica a de triângulos.</item>
+    /// </list>
+    /// </summary>
+    private static IReadOnlyList<ShellElement>? QuadMesh(StructuralModel model, Plate plate, PanelProperties properties, double tolerance)
+    {
+        var o = plate.Outline;
+        if (o.Count != 4 || plate.Openings is { Count: > 0 })
+        {
+            return null;
+        }
+
+        var normal = PlaneGeometry.Normal(o);
+        var u = (o[1] - o[0]).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double U, double V) To2D(Vector3 q) => (Vector3.Dot(q - o[0], u), Vector3.Dot(q - o[0], v));
+        var corners = o.Select(To2D).ToArray();
+
+        // Sentido de giro e distância com sinal de cada ponto a cada lado (positiva para dentro).
+        double Cross(int i, (double U, double V) p)
+        {
+            var (a, b) = (corners[i], corners[(i + 1) % 4]);
+            return (b.U - a.U) * (p.V - a.V) - (b.V - a.V) * (p.U - a.U);
+        }
+
+        var turn = Math.Sign(Cross(0, corners[2]));
+        double Inward(int i, (double U, double V) p) => turn * Cross(i, p) / (o[(i + 1) % 4] - o[i]).Length;
+        if (turn == 0 || Enumerable.Range(0, 4).Any(i => Inward(i, corners[(i + 2) % 4]) <= tolerance || Inward(i, corners[(i + 3) % 4]) <= tolerance))
+        {
+            return null; // não convexo ou degenerado
+        }
+
+        var inPlate = model.Nodes
+            .Select(n => new Vector3(n.X, n.Y, n.Z))
+            .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance && Enumerable.Range(0, 4).All(i => Inward(i, To2D(p)) >= -tolerance))
+            .ToList();
+        var rectangle = Enumerable.Range(0, 4).All(i =>
+            Math.Abs(Vector3.Dot(o[(i + 1) % 4] - o[i], o[(i + 2) % 4] - o[(i + 1) % 4])) <= tolerance * (o[(i + 1) % 4] - o[i]).Length);
+        if (rectangle)
+        {
+            return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, through: inPlate, tolerance: tolerance).Shells;
+        }
+
+        return inPlate.All(p => o.Any(c => (c - p).Length <= tolerance))
+            ? PanelMesher.QuadrilateralBySize(model, o[0], o[1], o[2], o[3], plate.MeshSize, properties, tolerance: tolerance).Shells
+            : null;
     }
 
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)

@@ -189,6 +189,71 @@ public class Format7Tests
     }
 
     /// <summary>
+    /// Laje-objeto de quatro cantos malhada com quadriláteros no modelo de análise (issue #98). O retângulo de
+    /// 6 × 4 m passa pelo nó de um pilar dentro da laje e pelo nó no meio de uma viga de borda. O quadrilátero
+    /// convexo qualquer também sai em quadriláteros; com um nó dentro dele, que a malha mapeada não alcança, fica a
+    /// malha de triângulos, que passa pelo nó.
+    /// </summary>
+    [Fact]
+    public void FourCornerPlateIsMeshedWithQuadrilaterals()
+    {
+        var concrete = new Material("C30", 30e6, 0, 12.5e6) { Kind = MaterialKind.CastInPlaceConcrete };
+        var model = Frame(true);
+        var column = model.AddNode(10, 2.5, 1.7, 0);
+        var edge = model.AddNode(11, 3.3, 0, 0);
+        model.AddSupport(Support.Pinned(column));
+        model.SetPlate(new Plate(1, Rectangle, 0.12, concrete, 1.0));
+        var analysis = AnalysisModel.Build(model);
+        var shells = analysis.PlateShells[1].Select(analysis.Model.GetShell).ToList();
+        Assert.All(shells, s => Assert.Equal(4, s.Nodes.Count));
+        Assert.Equal(24.0, shells.Sum(s => s.Area), 9);
+        Assert.Contains(shells, s => s.Nodes.Any(n => n.Id == column.Id));
+        Assert.Contains(shells, s => s.Nodes.Any(n => n.Id == edge.Id));
+        Assert.Contains(analysis.MemberPieces[1], p => Math.Abs(p.End - 3.3 / 6) < 1e-9);
+
+        var trapezoid = new[] { new Vector3(0, 0, 0), new Vector3(6, 0, 0), new Vector3(5, 4, 0), new Vector3(1, 4, 0) };
+        var free = new StructuralModel();
+        free.SetPlate(new Plate(1, trapezoid, 0.12, concrete, 1.0));
+        var mapped = AnalysisModel.Build(free);
+        Assert.All(mapped.PlateShells[1], id => Assert.Equal(4, mapped.Model.GetShell(id).Nodes.Count));
+        Assert.Equal(20.0, mapped.PlateShells[1].Sum(id => mapped.Model.GetShell(id).Area), 9);
+
+        var inside = free.AddNode(1, 3, 2.2, 0);
+        var mixed = AnalysisModel.Build(free);
+        Assert.All(mixed.PlateShells[1], id => Assert.Equal(3, mixed.Model.GetShell(id).Nodes.Count));
+        Assert.Contains(mixed.PlateShells[1], id => mixed.Model.GetShell(id).Nodes.Any(n => n.Id == inside.Id));
+    }
+
+    /// <summary>
+    /// A laje quadrada de 4 m simplesmente apoiada, lançada como objeto, dá a flecha no centro
+    /// w = 0,00406·q·a⁴/D para ν = 0,3 (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 30,
+    /// tabela 8), com a malha de quadriláteros de 0,25 m.
+    /// </summary>
+    [Fact]
+    public void SquarePlateObjectMatchesTheSimplySupportedPlate()
+    {
+        const double a = 4, t = 0.1, e = 30e6, nu = 0.3, q = 10;
+        var model = new StructuralModel();
+        var corners = new[] { new Vector3(0, 0, 0), new Vector3(a, 0, 0), new Vector3(a, a, 0), new Vector3(0, a, 0) };
+        model.SetPlate(new Plate(1, corners, t, new Material("isotrópico", e, 0, e / (2 * (1 + nu))), 0.25));
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -q, ShellLoadDirection.GlobalZ));
+        var analysis = AnalysisModel.Build(model).Model;
+        Assert.Equal(256, analysis.Shells.Count);
+        foreach (var n in analysis.Nodes.Where(n => n.X < 1e-9 || n.Y < 1e-9 || n.X > a - 1e-9 || n.Y > a - 1e-9))
+        {
+            var origin = n.X < 1e-9 && n.Y < 1e-9;
+            // Apoio simples "rígido" de Kirchhoff: flecha e giro em torno da normal à borda impedidos.
+            bool alongX = n.Y < 1e-9 || n.Y > a - 1e-9, alongY = n.X < 1e-9 || n.X > a - 1e-9;
+            analysis.AddSupport(new Support(n, new[] { origin, origin || (n.X > a - 1e-9 && n.Y < 1e-9), true, alongY, alongX, origin }));
+        }
+
+        var r = LinearStaticAnalysis.Run(analysis, analysis.LoadCases[0]);
+        var centre = analysis.Nodes.Single(n => Math.Abs(n.X - a / 2) < 1e-9 && Math.Abs(n.Y - a / 2) < 1e-9);
+        var expected = 0.00406 * q * Math.Pow(a, 4) / (e * t * t * t / (12 * (1 - nu * nu)));
+        Assert.Equal(expected, -r.Displacement(centre.Id).Uz, expected * 0.01);
+    }
+
+    /// <summary>
     /// Diagonais de contraventamento no plano do pano (treliça e tirante só de tração) não recebem carga do pano,
     /// só esforço normal pelos nós (issue #101): a distribuição é a mesma do retângulo sem elas. Escolhidas à mão na
     /// lista de barras do pano, voltam a receber.
