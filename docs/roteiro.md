@@ -27,7 +27,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 
 ## v0.3 — IA no lançamento (em andamento)
 
-Começa depois da tag `V0.2.0` (commit do merge do PR #65). Frente nova de IA, com ADRs 0090 a 0099 (ADR 0015). Regra fixa: a IA nunca produz número de engenharia; toda ação do assistente é proposta e só entra no modelo depois da aprovação do usuário.
+Começa depois da tag `V0.2.0` (04/12/2026, commit `942c0c7`, que já inclui os PRs #66 a #80). Frente nova de IA, com ADRs 0090 a 0099 (ADR 0015). Regra fixa: a IA nunca produz número de engenharia; toda ação do assistente é proposta e só entra no modelo depois da aprovação do usuário.
 
 ### IA (`Reacao.Mcp`)
 
@@ -37,7 +37,7 @@ Começa depois da tag `V0.2.0` (commit do merge do PR #65). Frente nova de IA, c
 - [ ] Entradas por texto e voz; croqui e planta (PDF/DWG)
 - [ ] Scripts: API C# e Python e geradores paramétricos
 
-### Já entregue depois da `V0.2.0` (PRs #66 a #80)
+### Entrou na `V0.2.0` depois do fechamento de 03/12 (PRs #66 a #80)
 
 - [x] Interface: deformada em cores, camadas, tipo de barra (janela do formato 7), materiais do modelo, varredura do Verificar, cargas pela seleção, placas pela tela, panos de carga e modelo de análise no Calcular (ADRs 0025 a 0031)
 - [x] Normas: formato 7 (projeto da barra, disposição da seção, configurações de análise, placas e panos; ADR 0050)
@@ -54,7 +54,7 @@ Começa depois da tag `V0.2.0` (commit do merge do PR #65). Frente nova de IA, c
 - **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
 - **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
 
-## v0.2 — concluída (tag `V0.2.0`, 03/12/2026)
+## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 
 Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees depois do esqueleto da interface (ADR 0017). Sem dimensionamento nesta fase.
 
