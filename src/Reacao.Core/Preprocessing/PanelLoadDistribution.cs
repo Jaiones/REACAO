@@ -45,7 +45,9 @@ public static class PanelLoadDistribution
         var bars = new List<(Member Member, (double X, double Y) A, (double X, double Y) B)>();
         foreach (var m in model.Members.OrderBy(m => m.Id))
         {
-            if (wanted is not null && !wanted.Contains(m.Id))
+            // Sem lista de barras, o pano não carrega treliça nem barra de um só sentido (contraventamento): elas só
+            // recebem esforço normal, pelos nós.
+            if (wanted is not null ? !wanted.Contains(m.Id) : m.Behavior == MemberBehavior.Truss || m.AxialLimit != AxialLimit.None)
             {
                 continue;
             }

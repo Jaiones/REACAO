@@ -26,6 +26,18 @@ public static class LinearStaticAnalysis
     private const int MaxAxialLimitIterations = 50;
 
     /// <summary>
+    /// Fração da rigidez que a barra de um só sentido frouxa guarda quando, sem ela, a estrutura tem uma direção
+    /// sem rigidez.
+    /// </summary>
+    internal const double SlackStiffnessRatio = 1e-9;
+
+    /// <summary>
+    /// Deformação da barra frouxa acima da qual a carga está passando por ela (mecanismo de verdade): com a rigidez
+    /// residual, um esforço de 10⁻¹⁰·E·A na barra já passa disso, e o afrouxamento normal fica abaixo de 10⁻².
+    /// </summary>
+    private const double SlackStrainLimit = 0.1;
+
+    /// <summary>
     /// Análise linear com a escolha do solver de equações. O iterativo não detecta mecanismos pelo pivô (acusa só a
     /// falta de convergência) e não se aplica a casos com barras de um só sentido ou base que descola.
     /// </summary>
@@ -52,11 +64,24 @@ public static class LinearStaticAnalysis
         IReadOnlySet<int> liftedShells = new HashSet<int>();
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
-            var result = RunOnce(
-                model,
-                loadCase,
-                new SolveOptions { Inactive = inactive, FoundationContact = contact, LiftedShells = liftedShells },
-                out var snapshot);
+            SolveOptions Options(bool slack) =>
+                new() { Inactive = inactive, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack };
+            AnalysisResult result;
+            Snapshot snapshot;
+            MechanismException? mechanism = null;
+            try
+            {
+                result = RunOnce(model, loadCase, Options(false), out snapshot);
+            }
+            catch (MechanismException e) when (limited.Any(m => inactive.Contains(m.Id)))
+            {
+                // Sem as barras frouxas há uma direção sem rigidez. Se ela não recebe carga (X de tirantes sob carga
+                // vertical), a resposta é deslocamento nulo nela: resolve de novo com as barras frouxas guardando uma
+                // rigidez residual. Se a carga passar por elas, é mecanismo de verdade (conferido na convergência).
+                mechanism = e;
+                result = RunOnce(model, loadCase, Options(true), out snapshot);
+            }
+
             var next = Forbidden(limited, snapshot);
             var nextContact = snapshot.FoundationContact;
             var sameContact = contact is null
@@ -64,6 +89,11 @@ public static class LinearStaticAnalysis
                 : nextContact.All(kv => kv.Value.SequenceEqual(contact[kv.Key]));
             if (next.SetEquals(inactive) && sameContact && snapshot.LiftedShells.SetEquals(liftedShells))
             {
+                if (mechanism is not null && limited.Any(m => inactive.Contains(m.Id) && Math.Abs(snapshot.Elongation[m.Id]) > SlackStrainLimit * m.Length))
+                {
+                    throw mechanism;
+                }
+
                 var notes = result.Diagnostics.ToList();
                 notes.Add(new Diagnostic("ANALISE_NAO_LINEAR", "Análise não linear (barras de um só sentido ou base elástica que descola): os resultados deste caso não podem ser somados aos de outros casos."));
                 if (inactive.Count > 0)
@@ -104,7 +134,10 @@ public static class LinearStaticAnalysis
             "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.").With("CONJUNTO_ATIVO_OSCILANDO");
     }
 
-    /// <summary>Barras de um só sentido que, pelo alongamento entre as extremidades, ficariam com o esforço proibido.</summary>
+    /// <summary>
+    /// Barras de um só sentido que ficariam com o esforço proibido, pelo alongamento entre as extremidades menos o
+    /// alongamento imposto (esticador, retração, temperatura).
+    /// </summary>
     internal static HashSet<int> Forbidden(IEnumerable<Member> limited, Snapshot snapshot)
     {
         var result = new HashSet<int>();
@@ -126,6 +159,9 @@ public static class LinearStaticAnalysis
     {
         /// <summary>Barras sem rigidez nesta resolução (só de tração ou só de compressão, desligadas).</summary>
         public IReadOnlySet<int> Inactive { get; init; } = new HashSet<int>();
+
+        /// <summary>As barras de um só sentido desligadas guardam a fração <see cref="SlackStiffnessRatio"/> da rigidez.</summary>
+        public bool SlackStiffness { get; init; }
 
         /// <summary>Cascas e sólidos fora da estrutura (construção em etapas): não recebem o peso próprio.</summary>
         public IReadOnlySet<int>? ShellsWithoutSelfWeight { get; init; }
@@ -354,6 +390,17 @@ public static class LinearStaticAnalysis
         {
             var stiffness = MemberMatrices.Stiffness(m);
             memberLoads.TryGetValue(m.Id, out var loads);
+            var slackOneWay = m.AxialLimit != AxialLimit.None && options.Inactive.Contains(m.Id);
+            if (slackOneWay && loads is not null)
+            {
+                // Barra de um só sentido frouxa: continua lá, então o peso e as cargas dela vão para os nós; só a
+                // deformação imposta (esticador, temperatura) deixa de agir.
+                loads = loads.Slice(0, stiffness.L, stiffness.L, includeEnd: true);
+                loads.Elongation = 0;
+                loads.FreeCurvatureXY = 0;
+                loads.FreeCurvatureXZ = 0;
+            }
+
             double[,] kl;
             double[] fef;
             FoundationElement? foundation = null;
@@ -434,9 +481,23 @@ public static class LinearStaticAnalysis
             }
             if (inactive)
             {
-                // Barra desligada: não contribui com rigidez nem com cargas.
-                kc = new double[MemberMatrices.Size, MemberMatrices.Size];
-                fc = new double[MemberMatrices.Size];
+                // Barra desligada: sem rigidez (só a residual, se pedida). A que ainda não existe também não tem carga.
+                var residual = options.SlackStiffness && m.AxialLimit != AxialLimit.None ? SlackStiffnessRatio : 0;
+                var slack = new double[MemberMatrices.Size, MemberMatrices.Size];
+                for (var i = 0; i < MemberMatrices.Size && residual > 0; i++)
+                {
+                    for (var j = 0; j < MemberMatrices.Size; j++)
+                    {
+                        slack[i, j] = residual * kc[i, j];
+                    }
+                }
+
+                kc = slack;
+                if (!slackOneWay)
+                {
+                    fc = new double[MemberMatrices.Size];
+                }
+
                 foundation = null;
             }
 
@@ -1260,8 +1321,11 @@ public static class LinearStaticAnalysis
             var data = memberData[m.Id];
             var ug = data.Map.Select(d => u[d]).ToArray();
             var ul = MemberMatrices.Multiply(data.B, ug);
-            elongation[m.Id] = ul[6] - ul[0];
-            var fl = MemberMatrices.Multiply(data.KLocal, ul);
+            // Alongamento que dá esforço: o cinemático menos o imposto (esticador, retração, temperatura).
+            elongation[m.Id] = ul[6] - ul[0] - (memberLoads.TryGetValue(m.Id, out var imposed) ? imposed.Elongation : 0);
+            // Barra desligada: esforço nulo (nem a rigidez residual nem a carga que a barra frouxa leva aos nós são
+            // resultado dela).
+            var fl = options.Inactive.Contains(m.Id) ? new double[MemberMatrices.Size] : MemberMatrices.Multiply(data.KLocal, ul);
             if (geometric.TryGetValue(m.Id, out var kgeoCondensed))
             {
                 // Forças nodais da parcela geométrica: têm resultante de força nula e momento N·Δ. É o momento
@@ -1282,7 +1346,7 @@ public static class LinearStaticAnalysis
                 secondOrderData[m.Id] = (options.AxialForces![m.Id], memberEnds);
             }
 
-            for (var i = 0; i < MemberMatrices.Size; i++)
+            for (var i = 0; i < MemberMatrices.Size && !options.Inactive.Contains(m.Id); i++)
             {
                 fl[i] += data.FefLocal[i];
             }
