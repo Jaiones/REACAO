@@ -59,8 +59,8 @@ O cliente de IA (Claude Desktop, Claude Code ou outro) inicia o servidor como pr
 
 ### 6. Pacote MCP
 
-- **Pacote:** `ModelContextProtocol` (NuGet), o SDK oficial para C#, mantido em conjunto pela Microsoft e pela Anthropic, no repositório `modelcontextprotocol/csharp-sdk`.
-- **Licença:** MIT (o repositório e a página do pacote declaram MIT). MIT é permissiva e compatível com AGPL-3.0: o Reação, sob AGPL, pode usar o pacote, e a distribuição combinada segue a AGPL. A obrigação que resta é manter o aviso de copyright do pacote nos arquivos de licença de terceiros. O PR 1 confirma o texto da licença do pacote escolhido e acrescenta o aviso ao `LICENSE` de terceiros.
+- **Pacote:** `ModelContextProtocol` (NuGet, 2.4.0), o SDK oficial para C#, mantido em conjunto pela Microsoft e pela Anthropic, no repositório `modelcontextprotocol/csharp-sdk`.
+- **Licença:** Apache-2.0. Conferido no nuspec do pacote 2.4.0 (`license` do tipo `expression`). Apache-2.0 é compatível com AGPL-3.0: o Reação, sob AGPL, pode usar e distribuir o pacote, e o conjunto segue a AGPL. As obrigações que restam são manter a licença Apache-2.0 e o arquivo `NOTICE` do pacote, se ele tiver um, junto da distribuição, e marcar as alterações. Uma busca anterior indicou MIT; a conferência direta no pacote mostrou Apache-2.0, e é essa que vale.
 - **Versão:** a versão estável mais recente que suporte .NET 10, fixada no projeto (nada de faixa aberta). O SDK ainda muda entre versões; a escolha exata e a data ficam registradas no PR 1.
 - O pacote fica **só** no `Reacao.Mcp`. Os projetos de cálculo continuam sem dependência de IA.
 
