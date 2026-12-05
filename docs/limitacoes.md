@@ -248,3 +248,10 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Formas que faltam | Mísulas, seções vazadas, celulares e caixão de concreto. |
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
 | Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
+
+## IA (v0.3)
+
+- [ ] Servidor MCP ainda não existe: a ADR 0090 (em proposta) define a arquitetura. Até o PR 1, nenhuma ferramenta de IA está disponível.
+- [ ] Propostas de alteração, aprovação na tela e desfazer marcado como feito pelo assistente: PR 2.
+- [ ] Auditoria de quem alterou o quê só vive na sessão do App até a ADR 0092 definir o formato gravado no `.reacao`.
+- [ ] Entrada por texto, voz, croqui ou planta e scripts: ainda sem ADR.
