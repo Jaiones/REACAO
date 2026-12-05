@@ -34,7 +34,7 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Model_has_known_collections() =>
-        Assert.Equal("Analysis,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports",
+        Assert.Equal("Analysis,AssistantLog,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -60,6 +60,14 @@ public class CoreShapeGuardTests
     public void Format_5_analysis_settings_have_known_properties() =>
         // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte.
         Assert.Equal("Buckling,Engine,IsDefault,Modal,PDelta", Shape(typeof(AnalysisSettings)));
+
+    [Fact]
+    public void Format_8_assistant_log_has_known_properties()
+    {
+        // Formato 8 (ADR 0092): registros que passam inteiros pela ponte.
+        Assert.Equal("Changes,Client,Date,Justification,Proposal", Shape(typeof(AssistantEntry)));
+        Assert.Equal("After,Before,Target", Shape(typeof(AssistantChange)));
+    }
 
     [Fact]
     public void Format_7_entities_have_known_properties()

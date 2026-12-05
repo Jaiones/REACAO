@@ -73,6 +73,7 @@ public static class ModelBridge
                 model.Analysis.Modal.StiffnessCase is { } sc && keys.TryGetValue(sc, out var sk) ? sk : null,
                 model.Analysis.Buckling.Case is { } bc && keys.TryGetValue(bc, out var bk) ? bk : null),
             DeflectionGroups = model.DeflectionGroups.ToImmutableList(),
+            AssistantLog = model.AssistantLog.ToImmutableList(),
             Plates = model.Plates.ToImmutableSortedDictionary(p => p.Id, p => p),
             LoadPanels = model.LoadPanels.ToImmutableSortedDictionary(p => p.Id, p => p),
             GridAxes = model.GridAxes.ToImmutableList(),
@@ -206,6 +207,9 @@ public static class ModelBridge
 
         foreach (var g in doc.DeflectionGroups)
             model.SetDeflectionGroup(g);
+
+        foreach (var e in doc.AssistantLog)
+            model.AddAssistantEntry(e);
 
         foreach (var p in doc.Plates.Values)
             model.SetPlate(p);
