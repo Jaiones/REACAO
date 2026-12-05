@@ -21,6 +21,48 @@ Lê o modelo (um arquivo `.reacao` salvo ou, sem caminho, o modelo aberto no apl
 
 Todo resultado diz o arquivo e o motor que o gerou. Os números de `reacao_resultados` são do solver; a IA não calcula nem arredonda nada.
 
+## Como conectar
+
+São três peças, todas no mesmo computador:
+
+1. O **cliente de IA** (Claude Desktop, Claude Code ou outro cliente MCP) inicia o `Reacao.Mcp` em segundo plano e fala com ele pela entrada e saída padrão. Nada passa pela internet nesse trecho.
+2. O **servidor** lê arquivos `.reacao` salvos e, com o aplicativo aberto, fala com ele pelo canal local do usuário (ADR 0091).
+3. O **aplicativo** mostra as propostas, e o usuário aprova ou recusa na tela.
+
+### Gerar o servidor
+
+```bash
+dotnet publish src/Reacao.Mcp -c Release -r win-x64 -o C:\Reacao\mcp
+```
+
+No Linux use `-r linux-x64` e, no macOS, `-r osx-arm64` ou `-r osx-x64`. O executável precisa do runtime do .NET 10 instalado (o mesmo do aplicativo).
+
+### Registrar no Claude Desktop
+
+No arquivo `claude_desktop_config.json` (no Windows, em `%APPDATA%\Claude\`; o caminho também aparece nas configurações de desenvolvedor do Claude Desktop):
+
+```json
+{
+  "mcpServers": {
+    "reacao": { "command": "C:\\Reacao\\mcp\\Reacao.Mcp.exe" }
+  }
+}
+```
+
+Reinicie o Claude Desktop. As ferramentas `reacao_*` aparecem na conversa.
+
+### Registrar no Claude Code
+
+```bash
+claude mcp add reacao -- C:\Reacao\mcp\Reacao.Mcp.exe
+```
+
+### Observações
+
+- O servidor é local (stdio). Clientes que rodam na nuvem ou no celular não o enxergam; para isso seria preciso um transporte HTTP, fora da v0.3 (ADR 0090).
+- Sem o aplicativo aberto, as ferramentas leem só arquivos salvos: passe o caminho absoluto do `.reacao`.
+- Ler o modelo aberto e propor exigem o aplicativo com o canal ligado (tela de propostas, issue #89).
+
 ## Limitações desta versão
 
 - A tela de aprovação ainda não existe no aplicativo (com a Interface, pelo consolidador). Até lá, `reacao_propor` responde que o aplicativo não está aberto.
