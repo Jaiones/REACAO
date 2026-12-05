@@ -45,9 +45,11 @@ Reacao.Core  ←  Reacao.Solver
 | 0020–0039 | Frente de interface |
 | 0040–0059 | Frente de normas, critérios e cargas |
 | 0060–0079 | Frente de concreto (reservada) |
+| 0080–0089 | Ponte OpenSees |
+| 0090–0099 | Frente de IA (v0.3, servidor MCP) |
 
 - Cada frente edita no `docs/roteiro.md` só a sua seção da v0.2. O README e o `docs/limitacoes.md` recebem linhas novas no fim da lista correspondente, sem reescrever as dos outros.
-- Branches: `v0.2/interface-<assunto>` e `v0.2/normas-<assunto>`.
+- Branches: `v<fase>/<frente>-<assunto>`, por exemplo `v0.3/ia-servidor-mcp`.
 
 ### Normas no repositório
 
