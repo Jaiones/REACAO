@@ -9,9 +9,9 @@ namespace Reacao.Editor.Scene;
 public sealed record OutlineLoop(IReadOnlyList<(double U, double V)> Points, bool IsHole);
 
 /// <summary>
-/// Contorno da seção para o desenho em perfil real, centrado no centroide. O eixo u da seção fica no y local da
-/// barra e o v no z local (perfil em pé, como em <c>CoreAdapters.ToCoreSection</c> com o eixo padrão).
-/// É simplificado para a tela: sem raios de laminação ou de dobra e com mesas inclinadas como paralelas.
+/// Contorno da seção para o desenho em perfil real, centrado no centroide, com u no y local da barra e v no z local.
+/// Vem do contorno real do catálogo (<c>SectionProperties.Contour</c>: raios, mesas inclinadas, furos); sem ele, é
+/// montado pelas cotas, simplificado. Perfil deitado: <see cref="Lying"/> (ADR 0032).
 /// </summary>
 public sealed class ProfileOutline
 {
@@ -159,9 +159,23 @@ public sealed class ProfileOutline
         return (mu * k, mv * k);
     }
 
-    /// <summary>Contorno de um perfil de catálogo pelas cotas (em milímetros no catálogo).</summary>
+    /// <summary>Contorno real do catálogo, nos eixos centroidais da seção (x → u, y → v, perfil em pé).</summary>
+    public static ProfileOutline FromContour(Reacao.Catalogs.Sections.SectionContour contour) =>
+        new(contour.Loops.Select(l => new OutlineLoop(l.Points.Select(p => (p.X, p.Y)).ToArray(), l.IsHole)).ToArray());
+
+    /// <summary>
+    /// O mesmo contorno com o perfil deitado, no giro que o catálogo usa para <c>Section.Bounds</c>: o x da seção vai
+    /// no z local e o y da seção no −y local, isto é, (u, v) → (−v, u).
+    /// </summary>
+    public ProfileOutline Lying() =>
+        new(Loops.Select(l => new OutlineLoop(l.Points.Select(p => (-p.V, p.U)).ToArray(), l.IsHole)).ToArray());
+
+    /// <summary>Contorno de um perfil de catálogo: o real (<c>Properties.Contour</c>) ou, sem ele, pelas cotas (mm).</summary>
     public static ProfileOutline? FromCatalog(CatalogProfile p)
     {
+        if (p.Properties.Contour is { } contour)
+            return FromContour(contour);
+
         double M(string k, double fallbackMm = double.NaN) =>
             (p.Dimensions.TryGetValue(k, out var v) ? v : fallbackMm) * 1e-3;
         bool Has(string k) => p.Dimensions.ContainsKey(k);
@@ -304,7 +318,9 @@ public sealed class CatalogOutlineSource(Catalog.UserProfileRegistry? registry =
                 _version = registry.Version;
             }
 
-            if (_cache.TryGetValue(section.Name, out var cached))
+            // O mesmo perfil em pé e deitado são contornos diferentes na tela.
+            var key = section.AxisOnLocalY == SectionAxis.Y ? section.Name + "\u0001deitado" : section.Name;
+            if (_cache.TryGetValue(key, out var cached))
                 return cached;
             ProfileOutline? outline = null;
             try
@@ -312,13 +328,15 @@ public sealed class CatalogOutlineSource(Catalog.UserProfileRegistry? registry =
                 var profile = registry is null ? ProfileCatalogs.FindAll(section.Name).FirstOrDefault() : registry.Find(section.Name);
                 if (profile is not null)
                     outline = ProfileOutline.FromCatalog(profile);
+                if (outline is not null && section.AxisOnLocalY == SectionAxis.Y)
+                    outline = outline.Lying();
             }
             catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidOperationException)
             {
                 outline = null;
             }
 
-            _cache[section.Name] = outline;
+            _cache[key] = outline;
             return outline;
         }
     }
