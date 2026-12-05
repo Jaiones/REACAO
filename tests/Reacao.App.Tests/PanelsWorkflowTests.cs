@@ -24,6 +24,31 @@ public sealed class PanelsWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task Panel_is_a_model_element_closed_by_enter_with_span_and_load_arrows()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var d = _s.Vm.Session.Document;
+        var eave = d.Nodes.Values.Where(n => n.X == 0 && n.Y == 0).Max(n => n.Z);
+        Assert.Equal(Reacao.App.Commands.RibbonTab.Model, _s.Vm.Registry.Get("loads.panel").Tab); // ao lado da Laje (05/12)
+
+        _s.Vm.Registry.Run("loads.panel");
+        _s.Vm.Tools.Options.PanelLoad = -1;
+        var plane = WorkPlane.Horizontal(eave);
+        foreach (var c in new Vec3[] { new(0, 0, eave), new(20, 0, eave), new(20, 6, eave) })
+            _s.Vm.Tools.Point(c, plane);
+        // Botão direito (ou Enter) conclui o contorno, como no CYPE.
+        _s.Vm.Interaction.Confirm!.Invoke();
+        var panel = Assert.Single(_s.Vm.Session.Document.LoadPanels.Values);
+        Assert.Equal(3, panel.Outline.Count);
+
+        // Duas direções: duas setas de vão; a carga do caso ativo: centro e meio caminho de cada canto.
+        var f = _s.Vm.ActiveView!.BuildFrame(1000, 700);
+        Assert.Equal(2, f.PanelSpans.Count);
+        Assert.Equal(1 + 3, f.PanelForces.Count);
+        Assert.All(f.PanelForces, a => Assert.True(a.Head.Y > a.Tail.Y)); // carga para baixo na tela (−Z)
+    }
+
+    [Fact]
     public async Task Roof_panel_by_corners_takes_its_load_to_the_frames()
     {
         await _s.Vm.OpenExampleAsync();
@@ -85,13 +110,35 @@ public sealed class PanelsWorkflowTests : IDisposable
         _s.Vm.ActivateProjectItem(row.Key);
         Assert.Equal([1], _s.Vm.Interaction.Selection.Panels.ToList());
 
-        // Inspetor: título, área, distribuição e carga no caso ativo.
+        // Inspetor: título, área, distribuição e as cargas do pano em todos os casos (item 2 de 05/12).
         var p = _s.Vm.Dock.Properties;
         Assert.Equal("Pano P1", p.SelectionTitle);
-        var load = p.Fields.OfType<TextField>().Single(f => f.Label == "q no caso ativo");
-        load.Text = "-0,5";
-        load.CommitCommand.Execute(null);
+        PanelLoadsField Loads() => p.Fields.OfType<PanelLoadsField>().Single();
+        Assert.Equal("0,25 kN/m² · ↓ −Z (gravidade)", Assert.Single(Loads().Rows).Text);
+        var add = Loads();
+        add.Magnitude = "0,25";
+        add.AddCommand.Execute(null);
         Assert.Equal(-0.5, PanelEdits.LoadIn(_s.Vm.Session.Document, 1, key));
+
+        // Vento: +Y em outro caso; inverter o sentido e apagar.
+        var wind = _s.Vm.Session.Document.LoadCases.First(c => c.Key != key);
+        add = Loads();
+        add.Case = add.Cases.Single(c => c.Value == wind.Key);
+        add.Direction = add.Directions[4];
+        add.Magnitude = "0,8";
+        add.AddCommand.Execute(null);
+        var windLoad = _s.Vm.Session.Document.LoadCases.Single(c => c.Key == wind.Key).Loads.OfType<Reacao.Core.Model.PanelLoad>().Single();
+        Assert.Equal((0.8, Reacao.Core.Model.LoadDirection.GlobalY), (windLoad.Value, windLoad.Direction));
+        var windRow = Loads().Rows.Single(r => r.CaseName == wind.Name);
+        Assert.Equal("0,8 kN/m² · → +Y", windRow.Text);
+        windRow.Flip.Execute(null);
+        Assert.Equal("0,8 kN/m² · ← −Y", Loads().Rows.Single(r => r.CaseName == wind.Name).Text);
+        Loads().Rows.Single(r => r.CaseName == wind.Name).Delete.Execute(null);
+        Assert.DoesNotContain(Loads().Rows, r => r.CaseName == wind.Name);
+        add = Loads();
+        add.Magnitude = "-1";
+        add.AddCommand.Execute(null);
+        Assert.Equal("Digite o valor da carga, positivo: o sentido vem da direção.", add.Error);
         var mode = p.Fields.OfType<ChoiceField>().Single(f => f.Label == "Distribuição");
         mode.Selected = mode.Items.Single(i => Equals(i.Value, "y"));
         Assert.Equal(Reacao.Core.Model.PanelDistribution.OneWay, _s.Vm.Session.Document.LoadPanels[1].Distribution);

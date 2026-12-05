@@ -25,11 +25,19 @@ public sealed class MemberDesignWorkflowTests : IDisposable
         _s.Vm.Dock.Properties.ShowMemberDesignCommand.Execute(null);
         Assert.Equal($"Barra {ids[0]} · {_s.Vm.Session.Document.Members[ids[0]].Section.Name}", W.Header);
 
-        // Primeira barra: K = 0,7 e flecha L/250.
+        // Primeira barra: K = 0,7 e flecha L/250. O Aplicar vale só para a aba aberta (item 8 de 05/12): a flecha
+        // digitada continua esperando, mesmo com a janela refeita pelo modelo novo.
         F(W.Buckling, "Ky").Text = "0,7";
         F(W.Deflection, "Total: L").Text = "250";
+        W.SelectedTab = 1;
         Assert.True(W.ApplyChanges());
         var d0 = _s.Vm.Session.Document.Members[ids[0]].Design!;
+        Assert.Equal(0.7, d0.BucklingY!.Factor!.Value);
+        Assert.Null(d0.Deflection);
+        Assert.Equal("250", F(W.Deflection, "Total: L").Text);
+        W.SelectedTab = 3;
+        Assert.True(W.ApplyChanges());
+        d0 = _s.Vm.Session.Document.Members[ids[0]].Design!;
         Assert.Equal((0.7, 250.0), (d0.BucklingY!.Factor!.Value, d0.Deflection!.Total!.Ratio!.Value));
 
         // As duas juntas: Ky aparece como "vários"; mudar só o tipo mantém o K da primeira.
@@ -37,7 +45,9 @@ public sealed class MemberDesignWorkflowTests : IDisposable
         Assert.Equal("2 barras selecionadas", W.Header);
         Assert.Equal("vários", F(W.Buckling, "Ky").Placeholder);
         Assert.Equal(MemberRole.Generic, W.Role!.Value); // as duas são genéricas
-        W.Role = W.Roles.Single(r => r.Value == MemberRole.Column);
+        W.PickRoleCommand.Execute(W.RoleCards.Single(c => c.Role.Value == MemberRole.Column));
+        Assert.True(W.RoleCards.Single(c => c.Role.Value == MemberRole.Column).IsSelected);
+        W.SelectedTab = 0;
         Assert.True(W.ApplyChanges());
         var d = _s.Vm.Session.Document;
         Assert.All(ids, id => Assert.Equal(MemberRole.Column, d.Members[id].Design!.Role));
@@ -45,6 +55,7 @@ public sealed class MemberDesignWorkflowTests : IDisposable
         Assert.Null(d.Members[ids[1]].Design!.BucklingY);
 
         // Valor inválido e regra do núcleo: nada é gravado.
+        W.SelectedTab = 2;
         F(W.Lateral, "Lb da mesa superior").Text = "abc";
         Assert.False(W.ApplyChanges());
         Assert.StartsWith("Número inválido", W.Error, StringComparison.Ordinal);
@@ -57,6 +68,7 @@ public sealed class MemberDesignWorkflowTests : IDisposable
         F(W.Lateral, "Lb da mesa superior").Text = "";
         W.PickPointCommand.Execute(W.Tiles.Single(t => t.Label == "8"));
         W.Flags[3].Value = true;
+        W.SelectedTab = 4;
         Assert.True(W.ApplyChanges());
         Assert.All(ids, id => Assert.Equal(InsertionPoint.TopCenter, _s.Vm.Session.Document.Members[id].Placement!.Point));
 
@@ -99,6 +111,7 @@ public sealed class MemberDesignWorkflowTests : IDisposable
     public async Task Roll_buttons_set_the_roll_angle_with_the_placement_in_one_undo_step()
     {
         var ids = await OpenOn(2);
+        W.SelectedTab = 4;
         Assert.True(W.IsRollStanding);
         Assert.NotNull(W.Outline); // W 410 do catálogo: o desenho do perfil nos botões e na posição
 
@@ -128,6 +141,7 @@ public sealed class MemberDesignWorkflowTests : IDisposable
     public async Task Offsets_same_at_both_ends_or_different_in_local_and_global_axes()
     {
         var ids = await OpenOn(1);
+        W.SelectedTab = 4;
         Assert.True(W.SameLocal);
         Assert.True(W.SameGlobal);
         W.Offsets[0].Text = "-100"; // y local
@@ -148,6 +162,21 @@ public sealed class MemberDesignWorkflowTests : IDisposable
         Assert.Equal(0.15, p.GlobalOffsetAtStart.Z, 9);
         Assert.Equal(0.05, p.GlobalOffsetAtEnd.Z, 9);
         Assert.False(W.SameGlobal); // relido do modelo: pontas diferentes
+    }
+
+    [Fact]
+    public async Task Buckling_presets_fill_k_and_clear_the_length()
+    {
+        await OpenOn(1);
+        F(W.Buckling, "ou comprimento Lfl,y").Text = "3";
+        W.PickBucklingYCommand.Execute(W.BucklingPresets[0]);
+        Assert.Equal("0,5", F(W.Buckling, "Ky").Text);
+        Assert.Equal("", F(W.Buckling, "ou comprimento Lfl,y").Text);
+        W.PickBucklingZCommand.Execute(W.BucklingPresets[3]);
+        Assert.Equal("2", F(W.Buckling, "Kz").Text);
+        Assert.Equal((0.5, 2.0), (W.Sketch.Ky, W.Sketch.Kz));
+        Assert.Equal(6, W.RoleCards.Count);
+        Assert.All(W.RoleCards, c => Assert.False(string.IsNullOrWhiteSpace(c.Text)));
     }
 
     [Fact]

@@ -200,6 +200,12 @@ public sealed partial class PropertiesPaneViewModel : Tool
                 _ => PanelEdits.SetDistribution(ids, Reacao.Core.Model.PanelDistribution.OneWay, new Reacao.Editor.Scene.Vec3(0, 1, 0)),
             }), Many));
 
+        if (ids.Count == 1)
+        {
+            AddPanelLoads(ids.Min);
+            return;
+        }
+
         if (ActiveCaseKey?.Invoke() is { } key)
         {
             var loads = ids.Select(id => PanelEdits.LoadIn(_document, id, key)).Distinct().ToList();
@@ -213,12 +219,49 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
     }
 
-    /// <summary>Camada da seleção inteira (nós, barras e os apoios dos nós), quando o modelo tem camadas (ADR 0026).</summary>
-    private void AddLayerField()
+    /// <summary>Direções das cargas de pano: (eixo global, sinal) na ordem da lista.</summary>
+    internal static readonly (Reacao.Core.Model.LoadDirection Axis, int Sign)[] PanelDirections =
+    [
+        (Reacao.Core.Model.LoadDirection.GlobalZ, -1), (Reacao.Core.Model.LoadDirection.GlobalZ, 1),
+        (Reacao.Core.Model.LoadDirection.GlobalX, 1), (Reacao.Core.Model.LoadDirection.GlobalX, -1),
+        (Reacao.Core.Model.LoadDirection.GlobalY, 1), (Reacao.Core.Model.LoadDirection.GlobalY, -1),
+    ];
+
+    /// <summary>Cargas de um pano em todos os casos, com acrescentar, inverter e apagar (item 2 de 05/12).</summary>
+    private void AddPanelLoads(int panelId)
     {
-        if (_document.Layers.IsEmpty)
-            return;
-        var common = LayerEdits.CommonLayer(_document, _selection);
+        string DirectionLabel(Reacao.Core.Model.LoadDirection axis, double value) =>
+            _l["panel.dir." + Array.IndexOf(PanelDirections, (axis, value < 0 ? -1 : 1))];
+        var rows = new List<PanelLoadRow>();
+        foreach (var c in _document.LoadCases)
+        {
+            for (var i = 0; i < c.Loads.Count; i++)
+            {
+                if (c.Loads[i] is not Reacao.Core.Model.PanelLoad pl || pl.Panel != panelId)
+                    continue;
+                var (key, index) = (c.Key, i);
+                rows.Add(new PanelLoadRow(
+                    $"{Math.Abs(pl.Value).ToString("0.###", _l.Culture)} kN/m² · {DirectionLabel(pl.Direction, pl.Value)}", c.Name,
+                    new RelayCommand(() => Run(PanelEdits.FlipLoad(key, index))),
+                    new RelayCommand(() => Run(PropertyEdits.DeleteLoads(key, [index])))));
+            }
+        }
+
+        var directions = PanelDirections.Select((_, i) => new Choice<int>(_l["panel.dir." + i], i)).ToList();
+        Fields.Add(new PanelLoadsField(_l["panel.loads"], rows, _document.LoadCases.Select(c => new Choice<int>(c.Name, c.Key)).ToList(),
+            ActiveCaseKey?.Invoke(), directions, (caseKey, magnitude, dir) =>
+            {
+                var (axis, sign) = PanelDirections[dir];
+                return Run(PanelEdits.AddLoad(panelId, caseKey, sign * magnitude, axis)) ? null : _l["panel.loads.failed"];
+            }, _l["panel.loads.invalid"]));
+    }
+
+    /// <summary>
+    /// Camada da seleção inteira (nós, barras e os apoios dos nós), ADR 0026. Aparece sempre, mesmo sem camadas no modelo
+    /// ("sem camada"), para mostrar onde a barra está (item 6 de 05/12).
+    /// </summary>
+    private void AddLayerField()
+    {        var common = LayerEdits.CommonLayer(_document, _selection);
         var items = new[] { new Choice<object>(_l["layers.none"], "") }
             .Concat(_document.Layers.Select(l => new Choice<object>(l.Visible ? l.Name : l.Name + " " + _l["project.layer.hidden"], l.Name)));
         Fields.Add(new ChoiceField(_l["inspector.layer"], items, common == "*" ? null : common ?? "",

@@ -3,6 +3,7 @@
              xmlns:p="using:Reacao.App.ViewModels.Panes"
              xmlns:l="using:Reacao.App.Localization"
              xmlns:c="using:Reacao.App.Views.Controls"
+             xmlns:th="using:Reacao.App.Themes"
              x:Class="Reacao.App.Views.Panes.MemberDesignView"
              x:DataType="p:MemberDesignViewModel"
              x:Name="Root"
@@ -34,66 +35,153 @@
     <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0" IsVisible="{Binding HasMembers}">
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
                  IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <StackPanel Orientation="Horizontal" Spacing="10">
-        <Button Classes="accent" Content="{l:Tr design.apply}" Command="{Binding ApplyCommand}" />
-        <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
-      </StackPanel>
+      <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" />
     </StackPanel>
 
     <!-- Abas à esquerda, cada uma com o desenho do que configura (ADR 0034) -->
     <TabControl SelectedIndex="{Binding SelectedTab}" TabStripPlacement="Left" Padding="12,0,0,0" IsVisible="{Binding HasMembers}">
-      <TabItem Header="{l:Tr design.section.check}" FontSize="13">
+      <TabItem>
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource Icon.verify}" /></Viewbox>
+            <TextBlock Text="{l:Tr design.section.check}" FontSize="13" />
+          </StackPanel>
+        </TabItem.Header>
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="6" MaxWidth="520" HorizontalAlignment="Left">
-            <Grid ColumnDefinitions="230,210">
-              <TextBlock Text="{l:Tr design.role}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding Roles}" SelectedItem="{Binding Role}" PlaceholderText="vários"
-                        HorizontalAlignment="Stretch" FontSize="12" />
-            </Grid>
+          <StackPanel Spacing="6" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="{l:Tr design.role}" FontSize="13" FontWeight="SemiBold" />
+            <TextBlock Text="{l:Tr design.role.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding RoleCards}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="p:RoleCard">
+                  <Button Classes="flat loadTile" Classes.selected="{Binding IsSelected}" Margin="3" Padding="10,8"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"
+                          Command="{Binding #Root.((p:MemberDesignViewModel)DataContext).PickRoleCommand}" CommandParameter="{Binding}">
+                    <Grid ColumnDefinitions="36,*">
+                      <Viewbox Width="28" Height="28" VerticalAlignment="Top"><Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" /></Viewbox>
+                      <StackPanel Grid.Column="1" Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Text}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <ContentControl Content="{Binding Flags[0]}" />
             <ContentControl Content="{Binding Flags[1]}" />
+            <Button Classes="accent" Content="{l:Tr design.applyTab}" Command="{Binding ApplyCommand}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                      ToolTip.Tip="{l:Tr design.applyTab.tip}" />
           </StackPanel>
         </ScrollViewer>
       </TabItem>
 
-      <TabItem Header="{l:Tr design.section.buckling}" FontSize="13">
+      <TabItem>
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource Icon.tab.buckling}" /></Viewbox>
+            <TextBlock Text="{l:Tr design.section.buckling}" FontSize="13" />
+          </StackPanel>
+        </TabItem.Header>
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <Grid ColumnDefinitions="440,24,*">
             <StackPanel Spacing="4">
               <TextBlock Text="{l:Tr design.buckling.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
               <ContentControl Content="{Binding Flags[2]}" />
+              <TextBlock Text="{l:Tr design.k.axisY}" FontSize="12.5" FontWeight="SemiBold" Margin="0,6,0,0" />
+              <ItemsControl ItemsSource="{Binding BucklingPresets}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:BucklingPreset">
+                    <Button Classes="flat loadTile" Width="100" Height="74" Padding="2" ToolTip.Tip="{Binding Label}"
+                            Command="{Binding #Root.((p:MemberDesignViewModel)DataContext).PickBucklingYCommand}" CommandParameter="{Binding}">
+                      <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Viewbox Width="30" Height="30"><Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" /></Viewbox>
+                        <TextBlock Text="{Binding Label}" FontSize="10.5" TextAlignment="Center" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{l:Tr design.k.axisZ}" FontSize="12.5" FontWeight="SemiBold" Margin="0,6,0,0" />
+              <ItemsControl ItemsSource="{Binding BucklingPresets}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:BucklingPreset">
+                    <Button Classes="flat loadTile" Width="100" Height="74" Padding="2" ToolTip.Tip="{Binding Label}"
+                            Command="{Binding #Root.((p:MemberDesignViewModel)DataContext).PickBucklingZCommand}" CommandParameter="{Binding}">
+                      <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Viewbox Width="30" Height="30"><Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" /></Viewbox>
+                        <TextBlock Text="{Binding Label}" FontSize="10.5" TextAlignment="Center" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{l:Tr design.k.typed}" Classes="mute" FontSize="11" Margin="0,8,0,0" />
               <ItemsControl ItemsSource="{Binding Buckling}" />
+              <Button Classes="accent" Content="{l:Tr design.applyTab}" Command="{Binding ApplyCommand}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                      ToolTip.Tip="{l:Tr design.applyTab.tip}" />
             </StackPanel>
             <Border Grid.Column="2" Classes="sketch"><c:MemberSketch Mode="Buckling" Data="{Binding Sketch}" Height="260" /></Border>
           </Grid>
         </ScrollViewer>
       </TabItem>
 
-      <TabItem Header="{l:Tr design.section.lateral}" FontSize="13">
+      <TabItem>
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource Icon.tab.lateral}" /></Viewbox>
+            <TextBlock Text="{l:Tr design.section.lateral}" FontSize="13" />
+          </StackPanel>
+        </TabItem.Header>
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <Grid ColumnDefinitions="440,24,*">
             <StackPanel Spacing="4">
               <TextBlock Text="{l:Tr design.lateral.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding Lateral}" />
+              <Button Classes="accent" Content="{l:Tr design.applyTab}" Command="{Binding ApplyCommand}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                      ToolTip.Tip="{l:Tr design.applyTab.tip}" />
             </StackPanel>
             <Border Grid.Column="2" Classes="sketch"><c:MemberSketch Mode="Lateral" Data="{Binding Sketch}" Height="200" /></Border>
           </Grid>
         </ScrollViewer>
       </TabItem>
 
-      <TabItem Header="{l:Tr design.section.deflection}" FontSize="13">
+      <TabItem>
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource Icon.tab.deflection}" /></Viewbox>
+            <TextBlock Text="{l:Tr design.section.deflection}" FontSize="13" />
+          </StackPanel>
+        </TabItem.Header>
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <Grid ColumnDefinitions="440,24,*">
             <StackPanel Spacing="4">
               <TextBlock Text="{l:Tr design.deflection.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding Deflection}" />
+              <Button Classes="accent" Content="{l:Tr design.applyTab}" Command="{Binding ApplyCommand}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                      ToolTip.Tip="{l:Tr design.applyTab.tip}" />
             </StackPanel>
             <Border Grid.Column="2" Classes="sketch"><c:MemberSketch Mode="Deflection" Data="{Binding Sketch}" Height="200" /></Border>
           </Grid>
         </ScrollViewer>
       </TabItem>
 
-      <TabItem Header="{l:Tr design.section.placement}" FontSize="13">
+      <TabItem>
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource Icon.section}" /></Viewbox>
+            <TextBlock Text="{l:Tr design.section.placement}" FontSize="13" />
+          </StackPanel>
+        </TabItem.Header>
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <Grid ColumnDefinitions="400,24,*">
             <StackPanel Spacing="10">
@@ -185,6 +273,8 @@
                   </Grid>
                 </StackPanel>
               </Border>
+              <Button Classes="accent" Content="{l:Tr design.applyTab}" Command="{Binding ApplyCommand}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                      ToolTip.Tip="{l:Tr design.applyTab.tip}" />
             </StackPanel>
 
             <!-- Posição: o perfil com as linhas de referência; clicar numa cruz escolhe o ponto de inserção -->

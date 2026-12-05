@@ -46,8 +46,11 @@ public sealed record ScenePointLoad(int MemberId, Vec3 At, Vec3 Force);
 /// </summary>
 public sealed record ScenePanelBeamLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, IReadOnlyList<double> Values);
 
-/// <summary>Pano de carga (formato 7): contorno e a carga dele no caso mostrado (kN/m², 0 sem carga).</summary>
-public sealed record ScenePanel(int Id, IReadOnlyList<Vec3> Corners, double Load);
+/// <summary>
+/// Pano de carga (formato 7): contorno, a carga dele no caso mostrado (kN/m², 0 sem carga), a direção do vão (nula =
+/// duas direções) e as cargas do caso como vetor força por área (kN/m², eixos globais, com o sinal).
+/// </summary>
+public sealed record ScenePanel(int Id, IReadOnlyList<Vec3> Corners, double Load, Vec3? Span = null, IReadOnlyList<Vec3>? Forces = null);
 
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
@@ -124,6 +127,17 @@ public sealed class SceneModel
     public bool IsEmpty => Nodes.Count == 0;
 
     /// <summary>Monta a cena; as referências do documento valem pelo número do nó (ver <see cref="ModelDocument"/>).</summary>
+    /// <summary>Cargas do pano no caso, como vetores (kN/m²) nos eixos globais.</summary>
+    private static IReadOnlyList<Vec3> PanelForces(ModelDocument document, int panelId, int? caseKey) =>
+        caseKey is not { } k ? [] : document.LoadCases.FirstOrDefault(c => c.Key == k)?.Loads.OfType<Reacao.Core.Model.PanelLoad>()
+            .Where(l => l.Panel == panelId && l.Value != 0)
+            .Select(l => l.Direction switch
+            {
+                Reacao.Core.Model.LoadDirection.GlobalX => new Vec3(l.Value, 0, 0),
+                Reacao.Core.Model.LoadDirection.GlobalY => new Vec3(0, l.Value, 0),
+                _ => new Vec3(0, 0, l.Value),
+            }).ToList() ?? [];
+
     public static SceneModel Build(ModelDocument document, IProfileOutlineSource? outlines = null, int? loadCaseKey = null)
     {
         outlines ??= CatalogOutlineSource.Instance;
@@ -209,7 +223,9 @@ public sealed class SceneModel
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points,
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
             Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),
-                loadCaseKey is { } k ? Editing.PanelEdits.LoadIn(document, p.Id, k) : 0)).ToList(),
+                loadCaseKey is { } k ? Editing.PanelEdits.LoadIn(document, p.Id, k) : 0,
+                p.Distribution == Reacao.Core.Model.PanelDistribution.OneWay && p.SpanDirection is { } sd ? new Vec3(sd.X, sd.Y, sd.Z) : null,
+                PanelForces(document, p.Id, loadCaseKey))).ToList(),
         };
     }
 

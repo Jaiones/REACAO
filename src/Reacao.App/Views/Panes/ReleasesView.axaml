@@ -2,19 +2,28 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:p="using:Reacao.App.ViewModels.Panes"
              xmlns:l="using:Reacao.App.Localization"
+             xmlns:c="using:Reacao.App.Views.Controls"
+             xmlns:th="using:Reacao.App.Themes"
              x:Class="Reacao.App.Views.Panes.ReleasesView"
              x:DataType="p:ReleasesViewModel"
              Background="{DynamicResource R.Bg1}">
   <UserControl.DataTemplates>
     <DataTemplate DataType="p:ReleaseCell">
-      <StackPanel Orientation="Horizontal" Spacing="6">
-        <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" PlaceholderText="vários" Width="120" FontSize="12">
-          <ComboBox.ItemTemplate>
-            <DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-        <TextBox Classes="field inspector" Text="{Binding Text}" IsVisible="{Binding IsSpring}" Width="100" Height="28" MinHeight="28"
-                 FontSize="12.5" Padding="8,2" />
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <Button Classes="flat relTile" Classes.selected="{Binding IsRigid}" Width="40" Height="34" Padding="2"
+                Command="{Binding PickCommand}" CommandParameter="{x:Static p:ReleaseMode.Rigid}" ToolTip.Tip="{l:Tr releases.mode.Rigid}">
+          <Viewbox Width="22" Height="22"><Path Classes="icon" Data="{StaticResource Icon.rel.rigid}" /></Viewbox>
+        </Button>
+        <Button Classes="flat relTile" Classes.selected="{Binding IsFree}" Width="40" Height="34" Padding="2"
+                Command="{Binding PickCommand}" CommandParameter="{x:Static p:ReleaseMode.Free}" ToolTip.Tip="{l:Tr releases.mode.Free}">
+          <Viewbox Width="22" Height="22"><Path Classes="icon" Data="{StaticResource Icon.rel.free}" /></Viewbox>
+        </Button>
+        <Button Classes="flat relTile" Classes.selected="{Binding IsSpring}" Width="40" Height="34" Padding="2"
+                Command="{Binding PickCommand}" CommandParameter="{x:Static p:ReleaseMode.Spring}" ToolTip.Tip="{l:Tr releases.mode.Spring}">
+          <Viewbox Width="22" Height="22"><Path Classes="icon" Data="{StaticResource Icon.rel.spring}" /></Viewbox>
+        </Button>
+        <TextBox Classes="field inspector" Text="{Binding Text}" IsVisible="{Binding IsSpring}" Width="90" Height="28" MinHeight="28"
+                 FontSize="12.5" Padding="8,2" VerticalAlignment="Center" />
         <TextBlock Text="{Binding Unit}" IsVisible="{Binding IsSpring}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
       </StackPanel>
     </DataTemplate>
@@ -27,15 +36,30 @@
       <TextBlock Text="{l:Tr releases.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
 
       <StackPanel IsVisible="{Binding HasMembers}" Spacing="6">
-        <Grid ColumnDefinitions="170,280,280" Margin="0,8,0,0">
+        <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,4,0,0">
+          <StackPanel Spacing="6">
+            <c:ReleaseSketch Start="{Binding StartEnd}" End="{Binding EndEnd}" Height="64" />
+            <TextBlock Text="{l:Tr releases.legend}" Classes="mute" FontSize="11" TextWrapping="Wrap" HorizontalAlignment="Center" />
+          </StackPanel>
+        </Border>
+        <WrapPanel Orientation="Horizontal">
+          <Button Content="{l:Tr releases.fix}" Command="{Binding FixCommand}" Margin="0,0,6,6" />
+          <Button Content="{l:Tr releases.pinStart}" Command="{Binding PinStartCommand}" Margin="0,0,6,6" />
+          <Button Content="{l:Tr releases.pinEnd}" Command="{Binding PinEndCommand}" Margin="0,0,6,6" />
+          <Button Content="{l:Tr releases.pin}" Command="{Binding PinCommand}" Margin="0,0,6,6" />
+        </WrapPanel>
+        <Grid ColumnDefinitions="200,250,250" Margin="0,8,0,0">
           <TextBlock Grid.Column="1" Text="{l:Tr releases.start}" FontSize="13" FontWeight="SemiBold" />
           <TextBlock Grid.Column="2" Text="{l:Tr releases.end}" FontSize="13" FontWeight="SemiBold" />
         </Grid>
         <ItemsControl ItemsSource="{Binding Rows}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="p:ReleaseRow">
-              <Grid ColumnDefinitions="170,280,280" Margin="0,2">
-                <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+              <Grid ColumnDefinitions="200,250,250" Margin="0,2">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Viewbox Width="22" Height="22"><Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" /></Viewbox>
+                  <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+                </StackPanel>
                 <ContentControl Grid.Column="1" Content="{Binding Start}" />
                 <ContentControl Grid.Column="2" Content="{Binding End}" />
               </Grid>
@@ -43,8 +67,6 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-          <Button Content="{l:Tr releases.pin}" Command="{Binding PinCommand}" />
-          <Button Content="{l:Tr releases.fix}" Command="{Binding FixCommand}" />
           <Button Classes="accent" Content="{l:Tr design.apply}" Command="{Binding ApplyCommand}" />
         </StackPanel>
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12.5" TextWrapping="Wrap"
@@ -52,4 +74,17 @@
       </StackPanel>
     </StackPanel>
   </ScrollViewer>
+
+  <UserControl.Styles>
+    <Style Selector="Button.relTile">
+      <Setter Property="Background" Value="{DynamicResource R.Bg2}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="Button.relTile.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource R.Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </UserControl.Styles>
 </UserControl>

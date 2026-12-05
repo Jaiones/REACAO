@@ -62,6 +62,25 @@ public sealed partial class DesignFlag(string label, bool? initial) : Observable
 public sealed record MemberSketchData(double Length, double Ky, double Kz, IReadOnlyList<double> TopBraces,
     IReadOnlyList<double> BottomBraces, double? Ratio, double? Absolute);
 
+/// <summary>Cartão de um tipo de barra na aba Verificação: desenho, o que muda na verificação e as limitações.</summary>
+public sealed partial class RoleCard(Choice<MemberRole> role, string text, string icon) : ObservableObject
+{
+    public Choice<MemberRole> Role { get; } = role;
+
+    public string Title => Role.Label;
+
+    public string Text { get; } = text;
+
+    /// <summary>Chave do ícone (Icon.role.*).</summary>
+    public string Icon { get; } = icon;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+/// <summary>Botão de caso de flambagem (vínculos nas pontas e o K teórico), com o desenho.</summary>
+public sealed record BucklingPreset(string Label, string Icon, string Factor);
+
 /// <summary>Botão de ponto de inserção (grade 3 × 3 e centroide).</summary>
 public sealed partial class InsertionTile(InsertionPoint point, string label) : ObservableObject
 {
@@ -93,6 +112,14 @@ public sealed partial class MemberDesignViewModel : Document
         CanFloat = true;
         Title = l["design.title"];
         Roles = Enum.GetValues<MemberRole>().Select(r => new Choice<MemberRole>(l["role." + r], r)).ToList();
+        RoleCards = Roles.Select(r => new RoleCard(r, l["role." + r.Value + ".text"], "role." + r.Value.ToString().ToLowerInvariant())).ToList();
+        BucklingPresets =
+        [
+            new(l["design.k.fixedFixed"], "k05", "0,5"),
+            new(l["design.k.fixedPinned"], "k07", "0,7"),
+            new(l["design.k.pinnedPinned"], "k10", "1"),
+            new(l["design.k.fixedFree"], "k20", "2"),
+        ];
         // Grade como se vê a seção: 7 8 9 em cima, 1 2 3 embaixo; o centroide (padrão) à parte.
         Tiles = [new(InsertionPoint.Centroid, "CG"), .. new[] { 7, 8, 9, 4, 5, 6, 1, 2, 3 }.Select(i => new InsertionTile((InsertionPoint)i, i.ToString(CultureInfo.InvariantCulture)))];
     }
@@ -100,6 +127,35 @@ public sealed partial class MemberDesignViewModel : Document
     public Localizer L { get; }
 
     public IReadOnlyList<Choice<MemberRole>> Roles { get; }
+
+    /// <summary>Os tipos com desenho e explicação (item 7 de 05/12).</summary>
+    public IReadOnlyList<RoleCard> RoleCards { get; }
+
+    /// <summary>Casos de flambagem prontos (K teórico pelos vínculos das pontas, item 8 de 05/12).</summary>
+    public IReadOnlyList<BucklingPreset> BucklingPresets { get; }
+
+    [RelayCommand]
+    private void PickRole(RoleCard card) => Role = card.Role;
+
+    partial void OnRoleChanged(Choice<MemberRole>? value)
+    {
+        foreach (var c in RoleCards)
+            c.IsSelected = c.Role.Value == value?.Value;
+    }
+
+    /// <summary>Escolhe o caso de flambagem no eixo y ou z: preenche o K e limpa o comprimento.</summary>
+    public void PickBuckling(char axis, BucklingPreset preset)
+    {
+        var (k, length) = axis == 'y' ? (Buckling[0], Buckling[1]) : (Buckling[2], Buckling[3]);
+        k.Text = preset.Factor;
+        length.Text = "";
+    }
+
+    [RelayCommand]
+    private void PickBucklingY(BucklingPreset preset) => PickBuckling('y', preset);
+
+    [RelayCommand]
+    private void PickBucklingZ(BucklingPreset preset) => PickBuckling('z', preset);
 
     [ObservableProperty]
     private Choice<MemberRole>? _role;
@@ -347,7 +403,85 @@ public sealed partial class MemberDesignViewModel : Document
     [RelayCommand]
     private void Apply() => ApplyChanges();
 
+    /// <summary>
+    /// Aplica só a aba aberta (avaliação de 05/12, item 8): as mudanças das outras abas saem da conta e voltam depois,
+    /// ainda por aplicar, mesmo que a janela se refaça com o modelo novo.
+    /// </summary>
     public bool ApplyChanges()
+    {
+        var restore = HoldOtherTabs();
+        try
+        {
+            return ApplyAll();
+        }
+        finally
+        {
+            restore();
+        }
+    }
+
+    /// <summary>Tira das contas o que foi mudado fora da aba aberta e devolve como pôr de volta (pela posição).</summary>
+    private Action HoldOtherTabs()
+    {
+        var tab = SelectedTab;
+        var texts = new List<(Func<IReadOnlyList<DesignText>> List, int Index, string Text)>();
+        void Texts(int owner, Func<IReadOnlyList<DesignText>> list)
+        {
+            if (owner == tab)
+                return;
+            var l = list();
+            for (var i = 0; i < l.Count; i++)
+            {
+                if (!l[i].Dirty)
+                    continue;
+                texts.Add((list, i, l[i].Text));
+                l[i].Text = l[i].Initial;
+            }
+        }
+
+        Texts(1, () => Buckling);
+        Texts(2, () => Lateral);
+        Texts(3, () => Deflection);
+        Texts(4, () => Offsets);
+        Texts(4, () => GlobalOffsets);
+
+        var flags = new List<(int Index, bool? Value)>();
+        foreach (var (index, owner) in new[] { (0, 0), (1, 0), (2, 1), (3, 4) })
+        {
+            if (owner == tab || index >= Flags.Count || !Flags[index].Dirty)
+                continue;
+            flags.Add((index, Flags[index].Value));
+            Flags[index].Value = Flags[index].Initial;
+        }
+
+        var role = tab != 0 && Role?.Value != _initialRole ? Role : null;
+        if (role is not null)
+            Role = Roles.FirstOrDefault(r => r.Value == _initialRole);
+        var placement = tab != 4 ? (Point, RollMode, RollText, SameLocal, SameGlobal) : default;
+        if (tab != 4)
+        {
+            Point = _initialPoint;
+            RollMode = _initialRoll switch { 0 => RollStanding, 90 => RollLying, null => null, _ => RollFree };
+            RollText = _initialRoll is { } r0 ? r0.ToString("0.##", L.Culture) : "";
+            (SameLocal, SameGlobal) = (_initialSameLocal, _initialSameGlobal);
+        }
+
+        return () =>
+        {
+            foreach (var (list, index, text) in texts)
+                if (list() is { } l && index < l.Count)
+                    l[index].Text = text;
+            foreach (var (index, value) in flags)
+                if (index < Flags.Count)
+                    Flags[index].Value = value;
+            if (role is not null)
+                Role = Roles.FirstOrDefault(r => r.Value == role.Value);
+            if (tab != 4)
+                (Point, RollMode, RollText, SameLocal, SameGlobal) = placement;
+        };
+    }
+
+    private bool ApplyAll()
     {
         Message = "";
         IReadOnlyList<double>? Positions(DesignText f) =>

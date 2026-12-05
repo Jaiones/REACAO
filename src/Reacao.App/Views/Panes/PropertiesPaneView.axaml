@@ -298,7 +298,7 @@
                 <TextBlock Text="{Binding Label}" Classes="mute" FontSize="11" FontWeight="SemiBold" Margin="0,10,0,4" />
               </DataTemplate>
               <DataTemplate DataType="p:ReadOnlyField">
-                <Grid ColumnDefinitions="108,*,24" Height="28">
+                <Grid ColumnDefinitions="108,*,24" MinHeight="30">
                   <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" VerticalAlignment="Center" />
                 </Grid>
@@ -314,6 +314,38 @@
                   </Grid>
                   <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Accent}" FontSize="11" Margin="108,0,0,2"
                              IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+              <DataTemplate DataType="p:PanelLoadsField">
+                <StackPanel Spacing="4" Margin="0,6,0,0">
+                  <TextBlock Text="{Binding Label}" Classes="mute" FontSize="11" FontWeight="SemiBold" />
+                  <TextBlock Text="{l:Tr panel.loads.none}" Classes="text2" FontSize="11.5" IsVisible="{Binding !HasRows}" />
+                  <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="p:PanelLoadRow">
+                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,1">
+                          <StackPanel>
+                            <TextBlock Text="{Binding Text}" FontSize="11.5" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding CaseName}" Classes="mute" FontSize="10.5" />
+                          </StackPanel>
+                          <Button Grid.Column="1" Classes="flat" Content="⇅" Padding="6,0" FontSize="12" VerticalAlignment="Center"
+                                  ToolTip.Tip="{l:Tr panel.loads.flip}" Command="{Binding Flip}" />
+                          <Button Grid.Column="2" Classes="flat" Content="✕" Padding="6,0" FontSize="11" VerticalAlignment="Center"
+                                  ToolTip.Tip="{l:Tr panel.loads.delete}" Command="{Binding Delete}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{l:Tr panel.loads.add}" Classes="mute" FontSize="11" Margin="0,6,0,0" />
+                  <ComboBox ItemsSource="{Binding Cases}" SelectedItem="{Binding Case}" HorizontalAlignment="Stretch" Height="26" MinHeight="26" FontSize="12" />
+                  <Grid ColumnDefinitions="90,*,Auto" ColumnSpacing="6">
+                    <TextBox Classes="field inspector" Text="{Binding Magnitude}" PlaceholderText="kN/m²" Height="26" MinHeight="26" FontSize="12" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" HorizontalAlignment="Stretch"
+                              Height="26" MinHeight="26" FontSize="12" />
+                    <Button Grid.Column="2" Content="+" Command="{Binding AddCommand}" Padding="10,0" ToolTip.Tip="{l:Tr panel.loads.add}" />
+                  </Grid>
+                  <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
               </DataTemplate>
               <DataTemplate DataType="p:ChoiceField">
