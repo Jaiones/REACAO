@@ -38,7 +38,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 Sem entrega de PR de código ainda. Ordem definida pela ADR 0090 (arquitetura do servidor MCP, em proposta).
 
 - [x] ADR 0090: arquitetura do servidor (processo próprio, stdio; propostas pendentes no App; aprovação como transação; pacote `ModelContextProtocol`, Apache-2.0)
-- [ ] PR 1: projeto `Reacao.Mcp` com ferramentas só de leitura (modelo, casos, combinações, resultados e mensagens da verificação), testes de ida e volta com modelo de exemplo, e teste de que o servidor não grava arquivo
+- [x] PR 1: projeto `Reacao.Mcp` com ferramentas só de leitura (modelo, casos, combinações, resultados e mensagens da verificação), testes de ida e volta com o galpão embutido, e teste de que o servidor não grava arquivo (`docs/mcp.md`; 9 testes)
 - [ ] PR 2: propor e aplicar. Canal local com o App, diferença na tela, aprovação parcial, desfazer marcado como feito pelo assistente, campo `Actor` no histórico (ADR 0092 para a auditoria gravada)
 - [ ] Entrada por texto e voz (ADR própria)
 - [ ] Entrada por croqui ou planta, PDF e DWG (ADR própria)

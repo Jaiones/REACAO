@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Servidor MCP do Reação (ADR 0090). Processo próprio, transporte stdio; lê .reacao pelo Reacao.Editor.
+       Na v0.3 (PR 1) só lê: nunca grava arquivo nem altera o modelo. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Reacao.Mcp</AssemblyName>
+    <RootNamespace>Reacao.Mcp</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reacao.Editor\Reacao.Editor.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacao.Mcp.Tests" />
+  </ItemGroup>
+
+</Project>
