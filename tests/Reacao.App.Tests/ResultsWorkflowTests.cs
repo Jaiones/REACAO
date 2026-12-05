@@ -26,11 +26,11 @@ public sealed class ResultsWorkflowTests : IDisposable
         Assert.Equal("Resultados: disponíveis", _s.Vm.ResultsText);
         // Primeiro o tipo, depois o caso ou a combinação daquele tipo (avaliação de 05/12, item 1).
         Assert.Equal(["Casos isolados", "ELU", "ELS", "Envoltória"], R.Groups.Select(g => g.Label));
-        Assert.Equal(3, R.States.Count);
+        Assert.Equal(4, R.States.Count);
         Assert.Equal("G — permanente", R.States[0].Label);
         R.SelectedGroup = R.Groups[1];
         Assert.Equal("ELU 01 — 1,25 G + 1,5 Q", R.States[0].Label);
-        Assert.Equal(3, R.SelectedState!.Value);
+        Assert.Equal(4, R.SelectedState!.Value);
         Assert.All(R.States, st => Assert.StartsWith("ELU", st.Label));
         R.SelectedGroup = R.Groups[2];
         Assert.All(R.States, st => Assert.StartsWith("ELS", st.Label));
@@ -41,7 +41,7 @@ public sealed class ResultsWorkflowTests : IDisposable
         Assert.NotEmpty(R.Overlay!.Deformed);
         Assert.True(_s.Vm.Registry.Get("results.deformed").IsEnabled);
         Assert.Equal(Reacao.App.Commands.RibbonTab.Results, _s.Vm.Ribbon.SelectedTab!.Tab);
-        Assert.StartsWith("7 estados calculados (Reação ", _s.Vm.StatusBar.Analysis, StringComparison.Ordinal);
+        Assert.StartsWith("9 estados calculados (Reação ", _s.Vm.StatusBar.Analysis, StringComparison.Ordinal);
 
         var frame = _s.Vm.Views[0].BuildFrame(1000, 700);
         Assert.NotEmpty(frame.DeformedLines);

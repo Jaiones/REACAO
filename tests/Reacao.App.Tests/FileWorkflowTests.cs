@@ -70,9 +70,9 @@ public sealed class FileWorkflowTests : IDisposable
         Assert.Equal("G — permanente", _shell.Vm.Dock.Project.ActiveCase);
         _shell.Vm.Dock.Project.SelectSegmentCommand.Execute(_shell.Vm.Dock.Project.Segments[2]);
         var loads = Assert.Single(_shell.Vm.Dock.Project.Sections).Items;
-        Assert.Equal("3", loads.Single(i => i.Label == "Casos de carga").Count);
-        Assert.Equal("3", loads.Single(i => i.Label == "Combinações").Count);
-        Assert.Equal(3, loads.Count(i => i.Level == 1)); // um por caso
+        Assert.Equal("4", loads.Single(i => i.Label == "Casos de carga").Count);
+        Assert.Equal("4", loads.Single(i => i.Label == "Combinações").Count);
+        Assert.Equal(4, loads.Count(i => i.Level == 1)); // um por caso
     }
 
     [Fact]

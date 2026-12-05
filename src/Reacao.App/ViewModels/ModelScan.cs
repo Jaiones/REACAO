@@ -85,6 +85,15 @@ public static class ModelScan
                 limited.Select(m => new EntityRef(EntityKind.Member, m.Id)).ToList()));
         }
 
+        // Tirantes (lote C de 05/12, ADR 0037): quadro fechado e par do X, como o CYPE confere.
+        var (open, lonely, mismatched) = BracingEdits.Review(d);
+        foreach (var (key, ids) in new[] { ("scan.ties.open", open), ("scan.ties.lonely", lonely), ("scan.ties.mismatched", mismatched) })
+        {
+            if (ids.Count > 0)
+                result.Add(new ResultMessage(MessageSeverity.Warning, key, l.Format(key, ids.Count, string.Join(", ", ids.Take(8))),
+                    ids.Select(id => new EntityRef(EntityKind.Member, id)).ToList()));
+        }
+
         var hidden = d.Layers.Where(x => !x.Visible).ToList();
         if (hidden.Count > 0)
         {

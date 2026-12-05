@@ -113,8 +113,8 @@ public sealed class EnginesWorkflowTests : IDisposable
 
         Assert.Equal(1, _fake.Runs);
         Assert.Equal(EngineInfo.OpenSeesName, _s.Vm.LastResults.Engine.Name);
-        Assert.Equal(7, _s.Vm.LastResults.States.Count);
-        Assert.Equal("7 estados calculados (OpenSees 3.8.0)", _s.Vm.StatusBar.Analysis);
+        Assert.Equal(9, _s.Vm.LastResults.States.Count); // 4 casos, 4 combinações e a envoltória
+        Assert.Equal("9 estados calculados (OpenSees 3.8.0)", _s.Vm.StatusBar.Analysis);
         Assert.NotEmpty(_s.Vm.ResultsView.Overlay!.Deformed);
         Assert.Equal("Pronto: OpenSees 3.8.0.", E.Status);
     }

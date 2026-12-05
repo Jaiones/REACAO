@@ -64,7 +64,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool ShowSelectionPanel => !ShowTool;
 
-    public bool IsMemberTool => Interaction.Tool == ToolMode.Member;
+    public bool IsMemberTool => Interaction.Tool is ToolMode.Member or ToolMode.Bracing;
+
+    public bool IsBracingTool => Interaction.Tool == ToolMode.Bracing;
 
     public bool IsSupportTool => Interaction.Tool == ToolMode.Support;
 
@@ -90,7 +92,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     private void RefreshTool()
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
-        foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
+        foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsBracingTool), nameof(IsSupportTool),
                      nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool) })
             OnPropertyChanged(n);
     }

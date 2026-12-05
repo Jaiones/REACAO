@@ -79,7 +79,7 @@ public sealed class ToolWorkflowTests : IDisposable
 
         await _s.Vm.OpenExampleAsync();
         var project = _s.Vm.Dock.Project;
-        Assert.Equal(3, project.Cases.Count);
+        Assert.Equal(4, project.Cases.Count);
         project.SelectedCase = project.Cases[1]; // Q
         var q = project.Cases[1].Value;
         _s.Vm.StartTool(ToolMode.NodalLoad);

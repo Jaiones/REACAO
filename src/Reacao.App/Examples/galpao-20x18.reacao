@@ -1163,6 +1163,20 @@
       "kind": "User"
     },
     {
+      "name": "ELU 03 \u2014 1,0 G \u002B 1,4 V90",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "User"
+    },
+    {
       "name": "ELS 01 \u2014 G \u002B Q",
       "terms": [
         {
@@ -1568,6 +1582,54 @@
           "member": 20,
           "direction": "GlobalX",
           "value": 0.75,
+          "projected": false
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": []
+    },
+    {
+      "name": "V90 \u2014 vento a 90\u00B0",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 1,
+          "direction": "GlobalY",
+          "value": 2.8,
+          "projected": false
+        },
+        {
+          "member": 2,
+          "direction": "GlobalY",
+          "value": 2.8,
+          "projected": false
+        },
+        {
+          "member": 19,
+          "direction": "GlobalY",
+          "value": 1.2,
+          "projected": false
+        },
+        {
+          "member": 20,
+          "direction": "GlobalY",
+          "value": 1.2,
           "projected": false
         }
       ],
