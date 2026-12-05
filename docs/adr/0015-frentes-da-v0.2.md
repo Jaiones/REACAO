@@ -48,6 +48,7 @@ Reacao.Core  ←  Reacao.Solver
 | 0080–0089 | Ponte OpenSees |
 | 0090–0099 | Frente de IA (v0.3, servidor MCP) |
 
+- Seções novas no `docs/roteiro.md` (uma por fase) são criadas só pelo consolidador; as frentes marcam e acrescentam itens dentro da seção da fase em andamento.
 - Cada frente edita no `docs/roteiro.md` só a sua seção da v0.2. O README e o `docs/limitacoes.md` recebem linhas novas no fim da lista correspondente, sem reescrever as dos outros.
 - Branches: `v<fase>/<frente>-<assunto>`, por exemplo `v0.3/ia-servidor-mcp`.
 

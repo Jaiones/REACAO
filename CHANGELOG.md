@@ -4,12 +4,9 @@ Registro das versões publicadas. O roteiro está em [docs/roteiro.md](docs/rote
 
 ## Não publicado (v0.3)
 
-- Interface: deformada em cores, camadas, janela Tipo de barra, materiais do modelo, varredura do Verificar, cargas pela seleção (momentos, recalque, alongamento), placas pela tela, panos de carga e modelo de análise no Calcular (PRs #66, #67, #69, #71, #73, #76, #77, #79).
-- Formato `.reacao` versão 7: projeto da barra, disposição da seção, configurações de análise, placas e panos de carga (ADR 0050, PR #72).
-- Núcleo: panos de carga e lista de verificações (#70), barras carregadas divididas nos nós (#74), revisão do motor gráfico (#75).
-- Catálogo: tipo do material (#68), `Section.Bounds` (#78), concreto vazado e aço de armadura (#80).
+Nada ainda.
 
-## V0.2.0 — Interface e cargas (03/12/2026)
+## V0.2.0 — Interface e cargas (04/12/2026)
 
 Segunda versão: o Reação ganha **interface gráfica**, **normas de ações e combinações** e um **segundo motor de cálculo** para conferência (OpenSees). Ainda sem dimensionamento.
 
@@ -32,7 +29,7 @@ Segunda versão: o Reação ganha **interface gráfica**, **normas de ações e 
 - Geração das combinações da NBR 8681:2025: ELU normal, especial ou de construção e excepcional; ELS quase permanente, frequente e rara.
 - γ e ψ da NBR 8681 e cargas de uso, pesos de materiais e componentes da NBR 6120:2019 como dados, cada valor com o item e a tabela de origem (sem texto da norma).
 - Imperfeições globais como casos de carga; perfis de critérios em três níveis com aviso de desvio da norma; importação de cargas por CSV; dados do memorial com a origem de cada coeficiente.
-- Formato `.reacao` evoluiu da versão 1 à 6 (natureza e grupos, eixos e níveis, orientação do perfil, dados do projeto, motor oficial, tipo do material, descrição do caso e camadas), com migração automática.
+- Formato `.reacao` evoluiu da versão 1 à 7 (natureza e grupos, eixos e níveis, orientação do perfil, dados do projeto, motor oficial, tipo do material, descrição do caso, camadas, projeto da barra, placas e panos de carga), com migração automática.
 - γg do peso próprio pelo tipo de cada material (aço, moldado no local, pré-moldado, madeira etc.), com a opção do projeto como sobrescrita; sem tipo informado, vale o maior coeficiente, como antes, e nenhum projeto existente muda de número.
 - Ajuda em PT-BR e EN-US de cada opção e coeficiente da NBR 8681, em redação própria, para o botão "?".
 
@@ -49,13 +46,20 @@ Segunda versão: o Reação ganha **interface gráfica**, **normas de ações e 
 - Seções de concreto paramétricas no catálogo (retangular, circular, T, L e I; ADR 0060) e malha de contorno qualquer reaproveitando os nós da borda.
 - Contorno real das seções (raios de laminação e de dobra, mesas inclinadas, furos) em todos os 5.258 perfis do catálogo e orientação do perfil gravada na seção; a tela passa a usá-los na próxima versão.
 
+### Entrou depois do fechamento de 03/12 (PRs #66 a #80)
+
+- Interface: deformada em cores, camadas, janela Tipo de barra, materiais do modelo, varredura do Verificar, cargas pela seleção (momentos, recalque, alongamento), placas pela tela, panos de carga e modelo de análise no Calcular (PRs #66, #67, #69, #71, #73, #76, #77, #79).
+- Formato `.reacao` versão 7: projeto da barra, disposição da seção, configurações de análise, placas e panos de carga (ADR 0050, PR #72).
+- Núcleo: panos de carga e lista de verificações (#70), barras carregadas divididas nos nós (#74), revisão do motor gráfico (#75).
+- Catálogo: tipo do material (#68), `Section.Bounds` (#78), concreto vazado e aço de armadura (#80).
+
 ### Decisões
 
-ADRs 0015 a 0024 (frentes, escopo do motor congelado, dois motores, .NET 10, trilha de cálculo e apostila, interface), 0040 a 0049 (normas e formatos 2 a 6), 0060 (seções de concreto) e 0080 e 0081 (ponte OpenSees).
+ADRs 0015 a 0031 (frentes, escopo do motor congelado, dois motores, .NET 10, trilha de cálculo e apostila, interface), 0040 a 0050 (normas e formatos 2 a 7), 0060 (seções de concreto) e 0080 e 0081 (ponte OpenSees).
 
 ### Validação
 
-1.295 testes automáticos (motor 743, catálogo 160, editor 155, interface 124, normas 69, ponte OpenSees 44), mais 62 que rodam quando o OpenSees está instalado. Projeto em .NET 10.
+1.372 testes automáticos (motor 752, catálogo 171, editor 183, interface 144, normas 78, ponte OpenSees 44), mais 62 que rodam quando o OpenSees está instalado. Projeto em .NET 10.
 
 ### Ainda não tem
 
