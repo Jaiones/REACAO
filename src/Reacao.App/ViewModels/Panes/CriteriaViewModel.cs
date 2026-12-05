@@ -23,7 +23,6 @@ public enum CriteriaSection
     Steel,
     Concrete,
     Materials,
-    UserProfiles,
     Library,
 }
 
@@ -304,6 +303,10 @@ public sealed partial class CriteriaViewModel : Document
     }
 
     public void Show(CriteriaSection section) => SelectedSection = (int)section;
+
+    /// <summary>Aba da Biblioteca de perfis: 0 = catálogo, 1 = perfis do usuário.</summary>
+    [ObservableProperty]
+    private int _libraryPage;
 
     /// <summary>Norma de ações dos critérios (a padrão, NBR 8681:2025, quando o projeto ainda não tem critérios).</summary>
     public IDesignCode? Code => CodeRegistry.Find(_document.Criteria?.Code is { Length: > 0 } c ? c : CriteriaEdits.DefaultCode);

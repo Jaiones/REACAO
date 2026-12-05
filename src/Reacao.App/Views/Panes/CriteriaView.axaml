@@ -301,14 +301,16 @@
       </ScrollViewer>
     </TabItem>
 
-    <!-- Perfis do usuário -->
-    <TabItem Header="{l:Tr criteria.section.userProfiles}" FontSize="13">
-      <ContentControl Content="{Binding UserProfiles}" />
-    </TabItem>
-
-    <!-- Biblioteca -->
+    <!-- Biblioteca: catálogo e perfis do usuário -->
     <TabItem Header="{l:Tr criteria.section.library}" FontSize="13">
-      <v:SectionPickerView DataContext="{Binding Library}" />
+      <TabControl SelectedIndex="{Binding LibraryPage}" Padding="0">
+        <TabItem Header="{l:Tr criteria.library.catalog}" FontSize="12.5">
+          <v:SectionPickerView DataContext="{Binding Library}" />
+        </TabItem>
+        <TabItem Header="{l:Tr criteria.section.userProfiles}" FontSize="12.5">
+          <ContentControl Content="{Binding UserProfiles}" />
+        </TabItem>
+      </TabControl>
     </TabItem>
   </TabControl>
   <UserControl.Styles>

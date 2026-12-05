@@ -110,14 +110,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     /// <summary>Perfis do usuário em uso (biblioteca da escolha de seção e desenho em perfil real).</summary>
     public UserProfileRegistry UserProfileRegistry { get; }
 
-    /// <summary>Cadastro de perfis do usuário (criado na primeira vez que é pedido).</summary>
-    public UserProfilesViewModel? UserProfiles { get; private set; }
+    /// <summary>Cadastro de perfis do usuário, dentro da Biblioteca de perfis da Configuração.</summary>
+    public UserProfilesViewModel? UserProfiles => Criteria?.UserProfiles;
 
+    /// <summary>Abre a Biblioteca de perfis na aba dos perfis do usuário.</summary>
     public void OpenUserProfiles()
     {
-        UserProfiles ??= new UserProfilesViewModel(_l, UserProfileRegistry, ProfileStore.Save) { FilePath = ProfileStore.Path };
-        UserProfiles.Refresh();
-        Dock.AddDocument(UserProfiles);
+        OpenCriteria(CriteriaSection.Library);
+        Criteria!.LibraryPage = 1;
     }
 
     /// <summary>Projeto aberto: documento, histórico e arquivo (Reacao.Editor).</summary>
@@ -197,8 +197,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     [ObservableProperty]
     private string _resultsText = "";
 
-    [ObservableProperty]
-    private string _themeLabel = "";
 
     [ObservableProperty]
     private string _searchWatermark = "";
@@ -613,6 +611,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.AddDocument(MemberDesign);
     }
 
+    public void OpenMemberDesignAt(int tab)
+    {
+        OpenMemberDesign();
+        MemberDesign!.SelectedTab = tab;
+    }
+
+    /// <summary>Janela Liberações das barras selecionadas.</summary>
+    public ReleasesViewModel? Releases { get; private set; }
+
+    public void OpenReleases()
+    {
+        Releases ??= new ReleasesViewModel(_l, edit => Session.History.Execute(edit));
+        Releases.Refresh(Session.Document, Interaction.Selection);
+        Dock.AddDocument(Releases);
+    }
+
     /// <summary>Gerenciador de camadas (criado na primeira vez que é pedido).</summary>
     public LayersViewModel? Layers { get; private set; }
 
@@ -772,11 +786,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     public void OpenCriteria(CriteriaSection section)
     {
         Criteria ??= NewCriteria();
-        Criteria.UserProfiles ??= UserProfiles ?? new UserProfilesViewModel(_l, UserProfileRegistry, ProfileStore.Save) { FilePath = ProfileStore.Path };
+        Criteria.UserProfiles ??= new UserProfilesViewModel(_l, UserProfileRegistry, ProfileStore.Save) { FilePath = ProfileStore.Path };
         Criteria.Library ??= new SectionPickerViewModel(_l.Culture, library: UserProfileRegistry.Library) { IsBrowser = true, Planned = _l["picker.section.planned"] };
         Criteria.UserProfiles.Refresh();
         Criteria.Refresh(Session.Document);
         Criteria.Show(section);
+        if (section == CriteriaSection.Library)
+            Criteria.LibraryPage = 0;
         Dock.AddDocument(Criteria);
     }
 
@@ -887,8 +903,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             Tables = null;
         if (dockable is CriteriaViewModel)
             Criteria = null;
-        if (dockable is UserProfilesViewModel)
-            UserProfiles = null;
         if (dockable is ComparisonViewModel)
             Comparison = null;
         if (dockable is LoadCasesViewModel)
@@ -899,6 +913,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             Layers = null;
         if (dockable is MemberDesignViewModel)
             MemberDesign = null;
+        if (dockable is ReleasesViewModel)
+            Releases = null;
         if (dockable is AssistantProposalsViewModel)
             Proposals = null;
         if (dockable is not ViewDocumentViewModel v)
@@ -933,9 +949,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     public void Escape()
     {
         if (Interaction.Tool != ToolMode.Select)
+        {
             Tools.Escape();
-        else
-            Interaction.Selection = SelectionSet.Empty;
+            return;
+        }
+
+        // Fora de ferramenta, Esc sai de tudo: limpa a seleção e tira deformada, diagrama e reações da vista.
+        Interaction.Selection = SelectionSet.Empty;
+        ResultsView.ShowDeformed = false;
+        ResultsView.ShowReactions = false;
+        ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
     }
 
     public void DeleteSelection()
@@ -1008,6 +1031,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             Dock.Properties.Show(Interaction.Selection, Session.Document);
             Layers?.SelectionChanged();
             MemberDesign?.Refresh(Session.Document, Interaction.Selection);
+            Releases?.Refresh(Session.Document, Interaction.Selection);
             Ribbon.RefreshState();
         }
 
@@ -1083,6 +1107,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         References?.Refresh(d);
         Layers?.Refresh(d);
         MemberDesign?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
+        Releases?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
         _engines?.Sync(d.Analysis.Engine);
         if (ResultsView is not null)
         {
@@ -1114,7 +1139,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(WindowTitle));
         ResultsText = _l["results." + Results.ToString().ToLowerInvariant()];
-        ThemeLabel = _l[IsDark ? "status.theme.dark" : "status.theme.light"];
         SearchWatermark = _l["title.search"];
     }
 }

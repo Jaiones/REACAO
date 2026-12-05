@@ -29,7 +29,9 @@
     <Border IsVisible="{Binding ShowResultsBar}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
             Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="8" Padding="8,4">
       <StackPanel Orientation="Horizontal" Spacing="8">
-        <ComboBox ItemsSource="{Binding Results.States}" SelectedItem="{Binding Results.SelectedState}" MinWidth="220" MaxWidth="320"
+        <ComboBox ItemsSource="{Binding Results.Groups}" SelectedItem="{Binding Results.SelectedGroup}" MinWidth="130"
+                  Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.group}" />
+        <ComboBox ItemsSource="{Binding Results.States}" SelectedItem="{Binding Results.SelectedState}" MinWidth="200" MaxWidth="320"
                   Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.state}" />
         <ComboBox ItemsSource="{Binding Results.Quantities}" SelectedItem="{Binding Results.Quantity}" MinWidth="150"
                   Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.quantity}" />

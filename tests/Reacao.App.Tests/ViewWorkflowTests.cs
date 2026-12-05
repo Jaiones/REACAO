@@ -63,7 +63,9 @@ public sealed class ViewWorkflowTests : IDisposable
         var drawn = frame.Body.OfType<FacePrim>().Select(f => f.Id).Distinct().Count();
         var ghosts = frame.Body.OfType<LinePrim>().Count(l => l.Kind == LineKind.Ghost);
         // Pórtico Y = 0: duas colunas e duas tesouras de cobertura, mais as diagonais da parede de oitão, se houver.
-        Assert.InRange(drawn, 4, 10);
+        Assert.InRange(frame.MemberAxes.Count, 4, 10);
+        // As terças e vigas que atravessam o plano aparecem cortadas (perfil no ponto de corte).
+        Assert.True(drawn > frame.MemberAxes.Count);
         Assert.Equal(47 - frame.MemberAxes.Count, ghosts);
     }
 

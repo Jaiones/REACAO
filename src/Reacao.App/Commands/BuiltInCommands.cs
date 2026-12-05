@@ -68,6 +68,9 @@ public interface IShellActions
 
     void OpenMemberDesign();
 
+    /// <summary>Abre a janela Tipo de barra direto numa aba (0 verificação … 4 disposição).</summary>
+    void OpenMemberDesignAt(int tab);
+
     /// <summary>Painel de propostas do assistente.</summary>
     void OpenProposals();
 
@@ -87,6 +90,9 @@ public interface IShellActions
 
     /// <summary>Abre o cadastro de perfis do usuário.</summary>
     void OpenUserProfiles();
+
+    /// <summary>Liberações das extremidades das barras selecionadas.</summary>
+    void OpenReleases();
 
     /// <summary>Abre as tabelas do modelo na aba pedida.</summary>
     void OpenTables(ViewModels.Panes.TableTab tab);
@@ -138,18 +144,33 @@ public static class BuiltInCommands
         Plan(r, "criteria.coldFormed", RibbonTab.Criteria, "design", "coldFormed", "0.6");
         Plan(r, "criteria.seismic", RibbonTab.Criteria, "design", "seismic", "0.7");
 
-        // Modelo
+        // Modelo: lançamento primeiro (referências, barras e apoios, superfícies, atributos), depois seleção e edição,
+        // organização e, por último, o assistente (avaliação de 05/12).
         Ready(r, "model.grid", RibbonTab.Model, "references", "grid", shell.OpenReferences);
         Ready(r, "model.levels", RibbonTab.Model, "references", "level", shell.OpenReferences);
+        Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
+        Ready(r, "model.member", RibbonTab.Model, "draw", "beam", () => shell.StartTool(ViewModels.ToolMode.Member));
+        Ready(r, "model.support", RibbonTab.Model, "draw", "support", () => shell.StartTool(ViewModels.ToolMode.Support));
+        Ready(r, "model.slab", RibbonTab.Model, "surfaces", "slab", () => shell.StartTool(ViewModels.ToolMode.Plate));
+        Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
+        Dev(r, "model.section", RibbonTab.Model, "attributes", "section");
+        Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection);
+        r.Register(new AppCommand("model.memberDesign", RibbonTab.Model, "grp.attributes", "cmd.model.memberDesign", "beam", CommandStatus.Ready,
+            CommandRegistry.CurrentVersion)
+        {
+            Execute = shell.OpenMemberDesign,
+            TooltipKey = "tip.model.memberDesign",
+            CanExecute = () => shell.HasMemberSelection,
+            // A seta ▾ abre direto em cada aba da janela (avaliação de 05/12, item 10).
+            Menu = new[] { "check", "buckling", "lateral", "deflection", "placement" }
+                .Select((k, i) => ("cmd.model.memberDesign." + k, (Action)(() => shell.OpenMemberDesignAt(i)))).ToList(),
+        });
         Ready(r, "select.tool", RibbonTab.Model, "selection", "cursor", shell.SelectTool);
         Ready(r, "select.all", RibbonTab.Model, "selection", "selectAll", shell.SelectAll, gesture: "Ctrl+A", small: true);
         Ready(r, "select.invert", RibbonTab.Model, "selection", "selectInvert", shell.InvertSelection, small: true);
         Ready(r, "select.similar", RibbonTab.Model, "selection", "selectSimilar", shell.SelectSameSection, small: true,
             canExecute: () => shell.HasMemberSelection);
         Ready(r, "select.clear", RibbonTab.Model, "selection", "selectClear", shell.Escape, gesture: "Escape", small: true);
-        Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
-        Ready(r, "model.member", RibbonTab.Model, "draw", "beam", () => shell.StartTool(ViewModels.ToolMode.Member));
-        Ready(r, "model.support", RibbonTab.Model, "draw", "support", () => shell.StartTool(ViewModels.ToolMode.Support));
         Ready(r, "edit.move", RibbonTab.Model, "edit", "move", () => shell.StartTool(ViewModels.ToolMode.Move), small: true,
             canExecute: () => shell.HasSelection);
         Ready(r, "edit.copy", RibbonTab.Model, "edit", "copy", () => shell.StartTool(ViewModels.ToolMode.Copy), small: true,
@@ -161,27 +182,21 @@ public static class BuiltInCommands
         Ready(r, "edit.measure", RibbonTab.Model, "edit", "measure", () => shell.StartTool(ViewModels.ToolMode.Measure), small: true);
         Ready(r, "edit.delete", RibbonTab.Model, "edit", "delete", shell.DeleteSelection, gesture: "Delete", small: true,
             canExecute: () => shell.HasSelection);
-        Dev(r, "model.section", RibbonTab.Model, "attributes", "section");
-        // Material, perfis do usuário e biblioteca ficam na aba Configuração (item 13 da avaliação).
+        // Material e biblioteca (com os perfis do usuário) ficam na aba Configuração.
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
-        Ready(r, "model.userProfiles", RibbonTab.Criteria, "catalog", "section", shell.OpenUserProfiles);
-        Dev(r, "model.releases", RibbonTab.Model, "attributes", "release");
-        Ready(r, "model.memberDesign", RibbonTab.Model, "attributes", "beam", shell.OpenMemberDesign, canExecute: () => shell.HasMemberSelection);
-        Ready(r, "model.slab", RibbonTab.Model, "surfaces", "slab", () => shell.StartTool(ViewModels.ToolMode.Plate));
-        Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
         Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
         Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
         Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
 
-        // Cargas
-        Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
-        Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
-        Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
+        // Cargas: lançamento primeiro, depois casos e combinações.
         Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
         Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
         Ready(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface", () => shell.StartTool(ViewModels.ToolMode.ShellLoad));
         Ready(r, "loads.panel", RibbonTab.Loads, "apply", "slab", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
         Dev(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal");
+        Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
+        Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
+        Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
         Plan(r, "loads.wind", RibbonTab.Loads, "generate", "wind", "0.5");
         Plan(r, "loads.seismic", RibbonTab.Loads, "generate", "seismic", "0.7");
         Plan(r, "loads.windTunnel", RibbonTab.Loads, "generate", "tunnel", "0.9");

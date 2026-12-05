@@ -31,11 +31,13 @@ public sealed class UserProfilesWorkflowTests : IDisposable
     }
 
     [Fact]
-    public void Command_opens_the_document_with_an_empty_form()
+    public void User_profiles_open_inside_the_profile_library()
     {
-        Assert.Equal(Reacao.App.Commands.CommandStatus.Ready, _s.Vm.Registry.Get("model.userProfiles").Status);
-        _s.Vm.Registry.Run("model.userProfiles");
-        Assert.Contains(U, _s.Vm.Dock.Views!.VisibleDockables!);
+        Assert.Null(_s.Vm.Registry.All.FirstOrDefault(c => c.Id == "model.userProfiles"));
+        _s.Vm.OpenUserProfiles();
+        Assert.Contains(_s.Vm.Criteria!, _s.Vm.Dock.Views!.VisibleDockables!);
+        Assert.Equal((int)Reacao.App.ViewModels.Panes.CriteriaSection.Library, _s.Vm.Criteria!.SelectedSection);
+        Assert.Equal(1, _s.Vm.Criteria.LibraryPage);
         Assert.Equal("Perfis do usuário", U.Title);
         Assert.False(U.HasProfiles);
         Assert.Equal("Novo perfil", U.Heading);

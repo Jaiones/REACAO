@@ -53,7 +53,7 @@ public sealed class ConfigurationTests : IDisposable
         Assert.Contains(C.SteelMaterials, m => m.Name == "ASTM A572 Grau 50" && m.InUse);
         Assert.Contains(C.ConcreteMaterials, m => m.Name == "C30");
 
-        _s.Vm.OpenCriteria(CriteriaSection.UserProfiles);
+        _s.Vm.OpenCriteria(CriteriaSection.Library);
         Assert.NotNull(C.UserProfiles);
         _s.Vm.Registry.Run("criteria.library");
         Assert.True(C.Library!.IsBrowser);

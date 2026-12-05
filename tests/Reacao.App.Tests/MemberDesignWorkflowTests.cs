@@ -71,4 +71,131 @@ public sealed class MemberDesignWorkflowTests : IDisposable
         Assert.Equal(MemberRole.Column, _s.Vm.Session.Document.Members[ids[1]].Design!.Role);
         Assert.Equal(0.7, _s.Vm.Session.Document.Members[ids[0]].Design!.BucklingY!.Factor);
     }
+
+    private async Task<int[]> OpenOn(int count)
+    {
+        await _s.Vm.OpenExampleAsync();
+        var ids = _s.Vm.Session.Document.Members.Values.Where(m => m.Section.Name.StartsWith("W 410", StringComparison.Ordinal))
+            .Take(count).Select(m => m.Id).ToArray();
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
+        _s.Vm.OpenMemberDesign();
+        return ids;
+    }
+
+    [Fact]
+    public async Task Ribbon_arrow_opens_the_window_on_each_tab()
+    {
+        await OpenOn(1);
+        var menu = _s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Model).Groups.SelectMany(g => g.Items)
+            .Single(b => b.Id == "model.memberDesign").MenuItems;
+        Assert.Equal(["Verificação", "Flambagem", "Flambagem lateral", "Flecha limite", "Disposição da seção"], menu.Select(m => m.Label));
+        menu[4].Run.Execute(null);
+        Assert.Equal(4, W.SelectedTab);
+        menu[1].Run.Execute(null);
+        Assert.Equal(1, W.SelectedTab);
+    }
+
+    [Fact]
+    public async Task Roll_buttons_set_the_roll_angle_with_the_placement_in_one_undo_step()
+    {
+        var ids = await OpenOn(2);
+        Assert.True(W.IsRollStanding);
+        Assert.NotNull(W.Outline); // W 410 do catálogo: o desenho do perfil nos botões e na posição
+
+        W.PickRollCommand.Execute("1");
+        W.Point = InsertionPoint.TopCenter;
+        Assert.True(W.ApplyChanges());
+        var d = _s.Vm.Session.Document;
+        Assert.All(ids, id => Assert.Equal(Math.PI / 2, d.Members[id].RollAngle, 12));
+        Assert.All(ids, id => Assert.Equal(InsertionPoint.TopCenter, d.Members[id].Placement!.Point));
+        Assert.True(W.IsRollLying);
+
+        W.PickRollCommand.Execute("2");
+        W.RollText = "trinta";
+        Assert.False(W.ApplyChanges());
+        W.RollText = "30";
+        Assert.Equal(Math.PI / 6, W.RollRadians, 12);
+        Assert.True(W.ApplyChanges());
+        Assert.Equal(Math.PI / 6, _s.Vm.Session.Document.Members[ids[0]].RollAngle, 12);
+
+        _s.Vm.Undo();
+        _s.Vm.Undo();
+        Assert.All(ids, id => Assert.Equal(0, _s.Vm.Session.Document.Members[id].RollAngle));
+        Assert.All(ids, id => Assert.Null(_s.Vm.Session.Document.Members[id].Placement));
+    }
+
+    [Fact]
+    public async Task Offsets_same_at_both_ends_or_different_in_local_and_global_axes()
+    {
+        var ids = await OpenOn(1);
+        Assert.True(W.SameLocal);
+        Assert.True(W.SameGlobal);
+        W.Offsets[0].Text = "-100"; // y local
+        W.GlobalOffsets[2].Text = "150"; // Z global
+        Assert.True(W.ApplyChanges());
+        var p = _s.Vm.Session.Document.Members[ids[0]].Placement!;
+        Assert.Equal(-0.1, p.LocalOffsetAtStart.Y, 9);
+        Assert.Equal(-0.1, p.LocalOffsetAtEnd.Y, 9);
+        Assert.Equal(0.15, p.GlobalOffsetAtStart.Z, 9);
+        Assert.Equal(0.15, p.GlobalOffsetAtEnd.Z, 9);
+
+        // Diferentes em cada ponta: o fim fica com o seu campo.
+        Assert.True(W.SameGlobal);
+        W.SameGlobal = false;
+        W.GlobalOffsets[5].Text = "50";
+        Assert.True(W.ApplyChanges());
+        p = _s.Vm.Session.Document.Members[ids[0]].Placement!;
+        Assert.Equal(0.15, p.GlobalOffsetAtStart.Z, 9);
+        Assert.Equal(0.05, p.GlobalOffsetAtEnd.Z, 9);
+        Assert.False(W.SameGlobal); // relido do modelo: pontas diferentes
+    }
+
+    [Fact]
+    public async Task Sketch_follows_the_typed_values()
+    {
+        await OpenOn(1);
+        Assert.Equal(1, W.Sketch.Ky);
+        F(W.Buckling, "Ky").Text = "0,5";
+        F(W.Buckling, "ou comprimento Lfl,z").Text = (W.Length * 2).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        F(W.Lateral, "ou travamentos da superior").Text = "1; 2";
+        F(W.Deflection, "Total: L").Text = "300";
+        var k = W.Sketch;
+        Assert.Equal((0.5, 2.0), (k.Ky, Math.Round(k.Kz, 9)));
+        Assert.Equal([1.0, 2.0], k.TopBraces);
+        Assert.Equal(300, k.Ratio);
+    }
 }
+
+/// <summary>Desenho da disposição: o y local à esquerda (visto do nó inicial) e o giro no sentido do eixo x.</summary>
+public sealed class PlacementSketchTests
+{
+    [Fact]
+    public void Section_is_seen_from_the_start_node_and_rolls_about_x()
+    {
+        Assert.Equal((-1.0, 0.0), Views.Controls.PlacementSketch.ToSketch(1, 0, 0));
+        var (x, up) = Views.Controls.PlacementSketch.ToSketch(0, 1, Math.PI / 2);
+        Assert.Equal((1.0, 0.0), (Math.Round(x, 12), Math.Round(up, 12))); // z local vai para a direita com +90°
+    }
+
+    [Fact]
+    public void Insertion_points_sit_on_the_section_envelope()
+    {
+        var outline = Reacao.Editor.Scene.ProfileOutline.FromCatalog(Reacao.Catalogs.Profiles.ProfileCatalogs.FindAll("W 410 x 46,1").First())!;
+        var pts = Views.Controls.PlacementSketch.InsertionPoints(outline);
+        Assert.Equal(10, pts.Count);
+        var top = pts.Single(p => p.Point == InsertionPoint.TopLeft);
+        var all = outline.Loops.SelectMany(l => l.Points).ToList();
+        Assert.Equal(all.Max(p => p.U), top.U, 9); // esquerda = y+
+        Assert.Equal(all.Max(p => p.V), top.V, 9);
+        Assert.Equal((0.0, 0.0), (pts.Single(p => p.Point == InsertionPoint.Centroid).U, pts.Single(p => p.Point == InsertionPoint.Centroid).V));
+    }
+
+    [Fact]
+    public void Buckled_shape_has_one_half_wave_per_effective_length()
+    {
+        Assert.Equal(1, Views.Controls.MemberSketch.BuckledShape(0.5, 1), 12);
+        Assert.Equal(0, Views.Controls.MemberSketch.BuckledShape(0.5, 0.5), 12); // K = 0,5: nó no meio
+        Assert.Equal(1, Views.Controls.MemberSketch.BuckledShape(1, 2), 12); // K = 2: ponta livre no máximo
+    }
+}
+

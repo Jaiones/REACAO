@@ -11,24 +11,6 @@ using Reacao.Editor.Editing;
 
 namespace Reacao.App.ViewModels.Panes;
 
-/// <summary>Carga de um elemento selecionado: caso (com a cor), texto e o botão para apagar.</summary>
-public sealed partial class SelectionLoadRow(PropertiesPaneViewModel owner, LoadRef reference, string caseName, string swatch, string text, bool active)
-{
-    public LoadRef Ref { get; } = reference;
-
-    public string CaseName { get; } = caseName;
-
-    public string Swatch { get; } = swatch;
-
-    public string Text { get; } = text;
-
-    /// <summary>Carga do caso ativo (aparece em destaque).</summary>
-    public bool IsActiveCase { get; } = active;
-
-    [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void Delete() => owner.DeleteLoad(this);
-}
-
 /// <summary>
 /// Painel Propriedades: opções da ferramenta ativa, filtro de seleção e o inspetor da seleção, com edição em lote
 /// (roteiro v0.2, itens 4 a 6).
@@ -76,8 +58,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         LoadBrush = color is { } c ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.FromUInt32(c)) : null;
         ActiveCaseText = name is null ? _l["load.noCase"] : _l.Format("load.activeCase", name);
-        if (HasSelection)
-            BuildSelectionLoads();
     }
 
     public bool ShowTool => Interaction.Tool != ToolMode.Select;
@@ -150,17 +130,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
     private string _filterMembersLabel = "";
 
 
-    /// <summary>Cargas nos nós e barras selecionados, em todos os casos (item 4 da segunda avaliação, ADR 0028).</summary>
-    public ObservableCollection<SelectionLoadRow> SelectionLoads { get; } = [];
-
-    public bool HasSelectionLoads => SelectionLoads.Count > 0;
-
-    /// <summary>Casos para onde copiar as cargas da seleção (todos menos o ativo).</summary>
-    public ObservableCollection<Choice<int>> CopyTargets { get; } = [];
-
-    [ObservableProperty]
-    private Choice<int>? _copyTarget;
-
     /// <summary>Abre a janela Tipo de barra (flambagem, flecha, disposição) para as barras selecionadas.</summary>
     public Action? OpenMemberDesign { get; set; }
 
@@ -171,52 +140,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     /// <summary>Caso ativo (chave), para apagar e copiar só as cargas dele; a janela principal liga.</summary>
     public Func<int?>? ActiveCaseKey { get; set; }
-
-    [ObservableProperty]
-    private string _loadsMessage = "";
-
-    private void BuildSelectionLoads()
-    {
-        SelectionLoads.Clear();
-        CopyTargets.Clear();
-        var active = ActiveCaseKey?.Invoke();
-        for (var i = 0; i < _document.LoadCases.Count; i++)
-        {
-            var c = _document.LoadCases[i];
-            var swatch = CasePalette.Hex(i);
-            foreach (var r in LoadEdits.On(_document, _selection, c.Key))
-                SelectionLoads.Add(new SelectionLoadRow(this, r, c.Name, swatch, LoadText.Describe(r.Load, _l), c.Key == active));
-            if (c.Key != active)
-                CopyTargets.Add(new Choice<int>(c.Name, c.Key));
-        }
-
-        CopyTarget = CopyTargets.FirstOrDefault();
-        OnPropertyChanged(nameof(HasSelectionLoads));
-    }
-
-    internal void DeleteLoad(SelectionLoadRow row) => Run(PropertyEdits.DeleteLoads(row.Ref.CaseKey, [row.Ref.Index]));
-
-    /// <summary>Apaga as cargas da seleção no caso ativo.</summary>
-    [RelayCommand]
-    private void DeleteActiveCaseLoads()
-    {
-        if (ActiveCaseKey?.Invoke() is { } key)
-            Run(LoadEdits.DeleteOn(_selection, key));
-    }
-
-    /// <summary>Apaga as cargas da seleção em todos os casos.</summary>
-    [RelayCommand]
-    private void DeleteAllLoads() => Run(LoadEdits.DeleteOn(_selection));
-
-    /// <summary>Copia as cargas da seleção do caso ativo para o caso escolhido.</summary>
-    [RelayCommand]
-    private void CopyLoads()
-    {
-        if (ActiveCaseKey?.Invoke() is not { } from || CopyTarget is not { } to)
-            return;
-        var count = LoadEdits.On(_document, _selection, from).Count;
-        LoadsMessage = Run(LoadEdits.CopyTo(from, to.Value, _selection)) ? _l.Format("selectionLoads.copied", count, to.Label) : _l["selectionLoads.nothing"];
-    }
 
     /// <summary>Campos do inspetor para a seleção atual.</summary>
     public ObservableCollection<InspectorField> Fields { get; } = [];
@@ -233,14 +156,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
         _selection = selection.Prune(document);
         _document = document;
         Fields.Clear();
-        LoadsMessage = "";
         HasSelection = !_selection.IsEmpty;
         if (_selection.IsEmpty)
-        {
-            SelectionLoads.Clear();
-            OnPropertyChanged(nameof(HasSelectionLoads));
             return;
-        }
 
         SelectionTitle = _selection.Count == 1
             ? _selection.Nodes.Count == 1 ? _l.Format("properties.node", _selection.Nodes.Min)
@@ -255,7 +173,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddPanelFields();
         if (!_selection.Nodes.IsEmpty || !_selection.Members.IsEmpty)
             AddLayerField();
-        BuildSelectionLoads();
         OnPropertyChanged(nameof(HasMembersSelected));
     }
 

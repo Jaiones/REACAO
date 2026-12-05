@@ -43,7 +43,11 @@ public class CommandRegistryTests
         public void OpenLayers() => Calls.Add("layers");
         public void OpenMemberDesign() => Calls.Add("memberDesign");
 
+        public void OpenMemberDesignAt(int tab) => Calls.Add("memberDesign:" + tab);
+
         public void OpenProposals() => Calls.Add("proposals");
+
+        public void OpenReleases() => Calls.Add("releases");
         public void OpenComparison() => Calls.Add("comparison");
         public bool HasComparison => false;
         public string EngineLabel => "";

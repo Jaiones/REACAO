@@ -43,6 +43,9 @@
     <DataTemplate DataType="panes:AssistantProposalsViewModel">
       <views:AssistantProposalsView />
     </DataTemplate>
+    <DataTemplate DataType="panes:ReleasesViewModel">
+      <views:ReleasesView />
+    </DataTemplate>
     <DataTemplate DataType="panes:MemberDesignViewModel">
       <views:MemberDesignView />
     </DataTemplate>

@@ -8,6 +8,16 @@ using Reacao.Solver;
 
 namespace Reacao.App.ViewModels;
 
+/// <summary>Tipo de resultado escolhido primeiro na barra de resultados (avaliação de 05/12, item 1).</summary>
+public enum ResultGroup
+{
+    Cases,
+    Ultimate,
+    Service,
+    User,
+    Envelope,
+}
+
 /// <summary>
 /// Resultados na tela (roteiro v0.2, item 7), comuns a todas as vistas: o estado escolhido (caso, combinação ou
 /// envoltória), o que mostrar (deformada, reações, diagrama) e o desenho já montado no mundo (<see cref="Overlay"/>),
@@ -25,6 +35,9 @@ public sealed partial class ResultsDisplay : ObservableObject
         _l.LanguageChanged += (_, _) =>
         {
             RefreshChoices();
+            _building = true;
+            RefreshGroups();
+            _building = false;
             RefreshStates();
         };
     }
@@ -34,7 +47,16 @@ public sealed partial class ResultsDisplay : ObservableObject
     /// <summary>Cena do documento calculado (sem cargas), para amostrar os resultados.</summary>
     public SceneModel Scene { get; private set; } = SceneModel.Empty;
 
+    /// <summary>Tipos que têm resultado: casos isolados, ELU, ELS, combinações do usuário, envoltória.</summary>
+    public ObservableCollection<Choice<ResultGroup>> Groups { get; } = [];
+
+    [ObservableProperty]
+    private Choice<ResultGroup>? _selectedGroup;
+
+    /// <summary>Estados do tipo escolhido (o valor é o índice em <see cref="ResultSet.States"/>).</summary>
     public ObservableCollection<Choice<int>> States { get; } = [];
+
+    private ResultGroup[] _groupOf = [];
 
     public ObservableCollection<Choice<DiagramQuantity>> Quantities { get; } = [];
 
@@ -77,6 +99,24 @@ public sealed partial class ResultsDisplay : ObservableObject
 
     partial void OnSelectedStateChanged(Choice<int>? value) => Rebuild();
 
+    partial void OnSelectedGroupChanged(Choice<ResultGroup>? value)
+    {
+        if (!_building)
+            RefreshStates();
+    }
+
+    /// <summary>Escolhe um estado pelo índice no conjunto, trocando o tipo se for preciso.</summary>
+    public void SelectState(int index)
+    {
+        if (index < 0 || index >= _groupOf.Length)
+            return;
+        _building = true;
+        SelectedGroup = Groups.First(g => g.Value == _groupOf[index]);
+        _building = false;
+        RefreshStates();
+        SelectedState = States.First(c => c.Value == index);
+    }
+
     partial void OnQuantityChanged(Choice<DiagramQuantity>? value) => Rebuild();
 
     partial void OnShowDeformedChanged(bool value) => Rebuild();
@@ -94,7 +134,22 @@ public sealed partial class ResultsDisplay : ObservableObject
     {
         Set = set;
         Scene = SceneModel.Build(document);
+        var kinds = document.Combinations.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First().Kind);
+        _groupOf = set.States.Select(s => s.Kind switch
+        {
+            ResultKind.Case => ResultGroup.Cases,
+            ResultKind.Envelope => ResultGroup.Envelope,
+            _ => kinds.GetValueOrDefault(s.Name) switch
+            {
+                // Combinação do usuário: o nome diz o estado-limite quando começa por ELU ou ELS (como no exemplo).
+                Reacao.Core.Model.CombinationKind.User => s.Name.StartsWith("ELU", StringComparison.OrdinalIgnoreCase) ? ResultGroup.Ultimate
+                    : s.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase) ? ResultGroup.Service : ResultGroup.User,
+                >= Reacao.Core.Model.CombinationKind.ServiceQuasiPermanent => ResultGroup.Service,
+                _ => ResultGroup.Ultimate,
+            },
+        }).ToArray();
         _building = true;
+        RefreshGroups();
         RefreshStates();
         _building = false;
         IsActive = set.HasResults;
@@ -106,20 +161,25 @@ public sealed partial class ResultsDisplay : ObservableObject
 
     public void SetQuantity(DiagramQuantity q) => Quantity = Quantities.First(x => x.Value == q);
 
+    private void RefreshGroups()
+    {
+        var keep = SelectedGroup?.Value;
+        Groups.Clear();
+        foreach (var g in Enum.GetValues<ResultGroup>().Where(g => _groupOf.Contains(g)))
+            Groups.Add(new Choice<ResultGroup>(_l["results.group." + g], g));
+        SelectedGroup = Groups.FirstOrDefault(c => c.Value == keep) ?? Groups.FirstOrDefault();
+    }
+
     private void RefreshStates()
     {
         var keep = SelectedState?.Value;
         States.Clear();
-        for (var i = 0; i < Set.States.Count; i++)
+        for (var i = 0; i < Set.States.Count && i < _groupOf.Length; i++)
         {
+            if (_groupOf[i] != SelectedGroup?.Value)
+                continue;
             var s = Set.States[i];
-            var label = s.Kind switch
-            {
-                ResultKind.Case => _l.Format("results.state.case", s.Name),
-                ResultKind.Combination => _l.Format("results.state.combination", s.Name),
-                _ => _l["results.state.envelope"],
-            };
-            States.Add(new Choice<int>(label, i));
+            States.Add(new Choice<int>(s.IsEnvelope ? _l["results.state.envelope"] : s.Name, i));
         }
 
         SelectedState = States.FirstOrDefault(c => c.Value == keep) ?? States.FirstOrDefault();

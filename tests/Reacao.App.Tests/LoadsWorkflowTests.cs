@@ -58,44 +58,6 @@ public sealed class LoadsWorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task Inspector_lists_deletes_and_copies_the_loads_of_the_selection()
-    {
-        await _s.Vm.OpenExampleAsync();
-        var d = _s.Vm.Session.Document;
-        var g = Active;
-        var member = d.LoadCases.Single(c => c.Key == g).Loads.Select(l => l switch
-        {
-            MemberUniformLoad u => u.Member.Id,
-            MemberDistributedLoad t => t.Member.Id,
-            _ => 0,
-        }).First(id => id > 0);
-        var p = _s.Vm.Dock.Properties;
-        _s.Vm.Interaction.Selection = SelectionSet.Of(members: [member]);
-        Assert.True(p.HasSelectionLoads);
-        var count = p.SelectionLoads.Count;
-        Assert.Contains(p.SelectionLoads, r => r.Text.StartsWith($"Barra {member} · ", StringComparison.Ordinal));
-
-        // Copiar para outro caso.
-        var target = p.CopyTarget!;
-        var targetBefore = Case(target.Value).Loads.Count;
-        var inActive = p.SelectionLoads.Count(r => r.Ref.CaseKey == g);
-        p.CopyLoadsCommand.Execute(null);
-        Assert.Equal(targetBefore + inActive, Case(target.Value).Loads.Count);
-        Assert.Equal(count + inActive, p.SelectionLoads.Count);
-        Assert.StartsWith($"{inActive} carga(s) copiada(s)", p.LoadsMessage, StringComparison.Ordinal);
-
-        // Apagar uma pela lista, depois as do caso ativo, depois todas.
-        p.SelectionLoads.First(r => r.Ref.CaseKey == target.Value).DeleteCommand.Execute(null);
-        Assert.Equal(count + inActive - 1, p.SelectionLoads.Count);
-        p.DeleteActiveCaseLoadsCommand.Execute(null);
-        Assert.DoesNotContain(p.SelectionLoads, r => r.Ref.CaseKey == g);
-        p.DeleteAllLoadsCommand.Execute(null);
-        Assert.False(p.HasSelectionLoads);
-        _s.Vm.Registry.Run("edit.undo");
-        Assert.True(p.HasSelectionLoads);
-    }
-
-    [Fact]
     public async Task Case_manager_duplicates_and_edits_the_description()
     {
         await _s.Vm.OpenExampleAsync();

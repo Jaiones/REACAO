@@ -12,6 +12,17 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="44">
 
+  <Window.Styles>
+    <!-- A barra de título é nossa (nome do projeto no centro): esconde o título que as decorações do Avalonia 12
+         desenham no canto, que no Windows ficava por cima do logotipo. -->
+    <Style Selector=":is(Control)#PART_TitleTextPanel">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Control)#PART_TitlePresenter">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+  </Window.Styles>
+
   <DockPanel>
 
     <!-- Barra de título -->
@@ -130,6 +141,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:RibbonButtonViewModel">
+                    <StackPanel Orientation="Horizontal">
                     <Button Classes="flat big" Classes.planned="{Binding IsPlanned}" Command="{Binding RunCommand}"
                             ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True">
                       <Grid RowDefinitions="Auto,*,Auto" Margin="2,6,2,3">
@@ -143,6 +155,21 @@
                         </Border>
                       </Grid>
                     </Button>
+                    <!-- Seta ▾: abre o menu do botão (por exemplo, as abas do Tipo de barra) -->
+                    <Button Classes="flat" IsVisible="{Binding HasMenu}" IsEnabled="{Binding IsEnabled}" Width="16" Padding="0"
+                            VerticalAlignment="Stretch" Content="▾" FontSize="11" ToolTip.Tip="{Binding Label}">
+                      <Button.Flyout>
+                        <MenuFlyout ItemsSource="{Binding MenuItems}">
+                          <MenuFlyout.ItemContainerTheme>
+                            <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vm:RibbonMenuItem">
+                              <Setter Property="Header" Value="{Binding Label}" />
+                              <Setter Property="Command" Value="{Binding Run}" />
+                            </ControlTheme>
+                          </MenuFlyout.ItemContainerTheme>
+                        </MenuFlyout>
+                      </Button.Flyout>
+                    </Button>
+                    </StackPanel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -176,60 +203,51 @@
     <Border DockPanel.Dock="Bottom" Height="34" Background="{DynamicResource R.Bg0}" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource R.Line}" Padding="10,0">
       <DockPanel>
+        <!-- À direita: unidades e memória em uso. Tema e idioma ficam na aba Arquivo. -->
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="{Binding StatusBar.Analysis}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
-          <Border Classes="vsep" Height="16" Margin="12,0" />
-          <Button Classes="flat" Padding="8,0" Height="24" Command="{Binding RunCommandCommand}" CommandParameter="app.language"
-                  ToolTip.Tip="{l:Tr cmd.app.language}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Viewbox Width="14" Height="14"><Path Classes="icon" Data="{StaticResource Icon.globe}" Stroke="{DynamicResource R.Text2}" /></Viewbox>
-              <TextBlock Text="{Binding StatusBar.Language}" FontSize="12" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
-        </StackPanel>
-
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Classes="flat" Padding="8,0" Height="24" Command="{Binding RunCommandCommand}" CommandParameter="app.theme"
-                  ToolTip.Tip="{l:Tr cmd.app.theme}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Viewbox Width="14" Height="14"><Path Classes="icon" Data="{StaticResource Icon.theme}" Stroke="{DynamicResource R.Text2}" /></Viewbox>
-              <TextBlock Text="{Binding ThemeLabel}" FontSize="12" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
-          <Border Classes="vsep" Height="16" />
+          <!-- Andamento do cálculo, só enquanto ele roda -->
+          <TextBlock Text="{Binding StatusBar.Analysis}" IsVisible="{Binding IsRunning}" Classes="text2" FontSize="12" Margin="6,0"
+                     VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusBar.Units}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
                      ToolTip.Tip="{l:Tr status.units.tip}" />
-          <Border Classes="vsep" Height="16" />
-          <TextBlock Text="{Binding StatusBar.Cursor}" Classes="mute" FontSize="12" Margin="6,0" MinWidth="170"
+          <Border Classes="vsep" Height="16" Margin="6,0" />
+          <TextBlock Text="{Binding StatusBar.Memory}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
+                     ToolTip.Tip="{l:Tr status.memory.tip}" />
+        </StackPanel>
+
+        <!-- Ajudas de desenho e de exibição, junto das unidades -->
+        <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding StatusBar.Toggles}" VerticalAlignment="Center" Margin="0,0,8,0">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:StatusToggleViewModel">
+              <StackPanel Orientation="Horizontal">
+                <Border Classes="vsep" Height="16" Margin="8,0" IsVisible="{Binding StartsGroup}" />
+                <ToggleButton Classes="flat pill" IsChecked="{Binding IsOn}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Viewbox Width="14" Height="14">
+                      <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                    </Viewbox>
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </ToggleButton>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- À esquerda: leitura do cursor ou da sonda, caixa de coordenadas e a mensagem, que encolhe com reticências -->
+        <DockPanel VerticalAlignment="Center">
+          <TextBlock DockPanel.Dock="Left" Text="{Binding StatusBar.Cursor}" Classes="mute" FontSize="12" Margin="6,0"
                      VerticalAlignment="Center" />
           <!-- Entrada de coordenadas: x; y; z · a; b no plano da vista · @dx; dy · @d<ângulo -->
-          <TextBox x:Name="CoordinateBox" IsVisible="{Binding ShowCoordinateBox}" Text="{Binding CoordinateText}" Classes="field"
+          <TextBox DockPanel.Dock="Left" x:Name="CoordinateBox" IsVisible="{Binding ShowCoordinateBox}" Text="{Binding CoordinateText}" Classes="field"
                    Width="190" Height="24" MinHeight="24" FontSize="12" Padding="8,2" VerticalContentAlignment="Center"
                    PlaceholderText="{l:Tr coord.watermark}" ToolTip.Tip="{l:Tr coord.tip}" Margin="4,0" />
           <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
-                     MaxWidth="260" TextTrimming="CharacterEllipsis" />
-          <Border Classes="vsep" Height="16" />
-          <ItemsControl ItemsSource="{Binding StatusBar.Toggles}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:StatusToggleViewModel">
-                <StackPanel Orientation="Horizontal">
-                  <Border Classes="vsep" Height="16" Margin="8,0" IsVisible="{Binding StartsGroup}" />
-                  <ToggleButton Classes="flat pill" IsChecked="{Binding IsOn}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <Viewbox Width="14" Height="14">
-                        <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
-                      </Viewbox>
-                      <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </ToggleButton>
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
+                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Message}" />
+        </DockPanel>
       </DockPanel>
     </Border>
 
