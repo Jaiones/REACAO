@@ -208,6 +208,12 @@ public static class FrameBuilder
                 .Select(p => (Pts: p.Corners.Select(c => camera.Project(c, width, height)).ToList(), p))
                 .Where(x => x.Pts.All(s => s.Visible))
                 .Select(x => (x.Pts.Select(s => s.Screen).ToArray(), x.p.Id, x.p.Load)).ToList(),
+            Plates = scene.Plates
+                .Select(p => (Pts: p.Corners.Select(c => camera.Project(c, width, height)).ToList(), p))
+                .Where(x => x.Pts.All(s => s.Visible) && x.p.Corners.All(InRange))
+                .Select(x => (x.Pts.Select(s => s.Screen).ToArray(), x.p.Id, x.p.Load, x.p.Thickness)).ToList(),
+            PlateMesh = options.PlateMesh.Select(e => e.Select(c => camera.Project(c, width, height)).ToList())
+                .Where(e => e.All(s => s.Visible)).Select(e => e.Select(s => s.Screen).ToArray()).ToList(),
             PanelSpans = spans,
             PanelForces = forces,
             DeformedLines = result.Deformed ?? [],

@@ -438,6 +438,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             "select:members" => SelectionSet.Of(members: d.Members.Keys),
             "select:supports" => SelectionSet.Of(nodes: d.Supports.Keys),
             "select:panels" => SelectionSet.Of(panels: d.LoadPanels.Keys),
+            "select:plates" => SelectionSet.Of(plates: d.Plates.Keys),
+            _ when key.StartsWith("select:plate:", StringComparison.Ordinal) && int.TryParse(key[13..], out var lid) =>
+                SelectionSet.Of(plates: [lid]),
             _ when key.StartsWith("select:panel:", StringComparison.Ordinal) && int.TryParse(key[13..], out var pid) =>
                 SelectionSet.Of(panels: [pid]),
             _ when key.StartsWith("select:nodes:", StringComparison.Ordinal) && Enum.TryParse<NodeGroup>(key[13..], out var g) =>
@@ -486,9 +489,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
                 ? "project.panel.oneWay" : "project.panel.twoWay", p.Id, PanelEdits.Area(p).ToString("0.#", _l.Culture)),
                 d.LoadCases.Count(c => c.Loads.OfType<Reacao.Core.Model.PanelLoad>().Any(l => l.Panel == p.Id)), "select:panel:" + p.Id))
             .ToList();
+        var plates = d.Plates.Values.Select(p => (_l.Format("project.plate", p.Id, (p.Thickness * 100).ToString("0.#", _l.Culture), p.Material.Name),
+                d.LoadCases.Count(c => c.Loads.OfType<Reacao.Core.Model.PlatePressure>().Any(l => l.Plate == p.Id)), "select:plate:" + p.Id))
+            .ToList();
         return new ProjectTree(grid, levels, nodes, members, supports)
         {
             Panels = panels,
+            Plates = plates,
             Layers = layers,
             LayerColors = d.Layers.Select(x => x.Color).ToList(),
         };
@@ -1061,6 +1068,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Display.ShowJoints = On("status.joints");
         Display.ShowLoads = On("status.loads");
         Display.ShowLayerColors = On("status.layerColors");
+        Display.ShowPlateMesh = On("status.plateMesh");
     }
 
     [RelayCommand]

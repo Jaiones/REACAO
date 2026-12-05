@@ -52,6 +52,9 @@ public sealed record ScenePanelBeamLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direc
 /// </summary>
 public sealed record ScenePanel(int Id, IReadOnlyList<Vec3> Corners, double Load, Vec3? Span = null, IReadOnlyList<Vec3>? Forces = null);
 
+/// <summary>Laje (placa do formato 7) como um objeto só: contorno, espessura (m) e a carga dela no caso mostrado (kN/m²).</summary>
+public sealed record ScenePlate(int Id, IReadOnlyList<Vec3> Corners, double Thickness, double Load);
+
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
 
@@ -90,6 +93,9 @@ public sealed class SceneModel
 
     /// <summary>Eixos estruturais do documento (só desenho).</summary>
     public IReadOnlyList<Reacao.Core.Model.GridAxis> GridAxes { get; private init; } = [];
+
+    /// <summary>Lajes do documento, cada uma como um objeto (a malha só existe no cálculo).</summary>
+    public IReadOnlyList<ScenePlate> Plates { get; private init; } = [];
 
     /// <summary>Níveis de referência do documento (só desenho).</summary>
     public IReadOnlyList<Reacao.Core.Model.Level> Levels { get; private init; } = [];
@@ -220,6 +226,9 @@ public sealed class SceneModel
         }
 
         return new SceneModel(nodes, members, supports, shells, nodal, distributed) {
+            Plates = document.Plates.Values.Select(p => new ScenePlate(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(), p.Thickness,
+                loadCaseKey is { } lk ? document.LoadCases.FirstOrDefault(c => c.Key == lk)?.Loads.OfType<Reacao.Core.Model.PlatePressure>()
+                    .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)).ToList(),
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points,
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
             Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),

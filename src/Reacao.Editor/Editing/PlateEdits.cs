@@ -86,6 +86,110 @@ public static class PlateEdits
             };
         }, outline.Count);
 
+    /// <summary>
+    /// Cria a laje como objeto do formato 7 (lote B de 05/12, ADR 0036): um contorno, espessura, material e tamanho da
+    /// malha. Nada de nós e cascas no documento: o modelo de análise gera a malha de elementos finitos a cada cálculo e
+    /// divide as barras sob a laje nos nós dela, como faz o CYPE 3D. <paramref name="report"/> recebe a malha que o
+    /// cálculo vai usar (quantos elementos e se a laje toca barra ou apoio).
+    /// </summary>
+    public static EditCommand AddPlate(IReadOnlyList<Vec3> outline, PlateSpec spec, Action<PlateReport>? report = null) =>
+        new("edit.addPlate", d =>
+        {
+            if (Problem(outline, spec) is { } p)
+                throw new InvalidOperationException(p);
+            var id = d.Plates.IsEmpty ? 1 : d.Plates.Keys.Max() + 1;
+            var plate = new Plate(id, outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList(), spec.Thickness, spec.Material, spec.MeshSize);
+            if (plate.Validate() is { Count: > 0 } errors)
+                throw new InvalidOperationException(errors[0]);
+            var next = d with { Plates = d.Plates.Add(id, plate) };
+            if (report is not null)
+            {
+                var mesh = Mesh(next, id);
+                report(new PlateReport(mesh.Shells, 0, 0, [], mesh.Connected));
+            }
+
+            return next;
+        }, outline.Count);
+
+    /// <summary>A malha que o cálculo vai gerar para a laje: elementos, contornos (para mostrar) e se toca barra ou apoio.</summary>
+    public static (int Shells, IReadOnlyList<IReadOnlyList<Vec3>> Elements, bool Connected) Mesh(ModelDocument d, int plateId)
+    {
+        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(d));
+        if (!analysis.PlateShells.TryGetValue(plateId, out var ids))
+            return (0, [], false);
+        var shells = ids.Select(analysis.Model.GetShell).ToList();
+        var nodes = shells.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+        var connected = analysis.Model.Members.Any(m => nodes.Contains(m.Start.Id) || nodes.Contains(m.End.Id))
+                        || analysis.Model.Supports.Any(s => nodes.Contains(s.Node.Id));
+        return (shells.Count, shells.Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList(), connected);
+    }
+
+    /// <summary>Contornos de todos os elementos que o cálculo gera para as lajes (para "mostrar malha").</summary>
+    public static IReadOnlyList<IReadOnlyList<Vec3>> MeshAll(ModelDocument d)
+    {
+        if (d.Plates.IsEmpty)
+            return [];
+        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(d));
+        return analysis.PlateShells.Values.SelectMany(ids => ids).Select(analysis.Model.GetShell)
+            .Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList();
+    }
+
+    /// <summary>Troca espessura, tamanho da malha e material das lajes (nulo mantém).</summary>
+    public static EditCommand SetPlates(IReadOnlyCollection<int> ids, double? thickness = null, double? meshSize = null, Material? material = null) =>
+        new("edit.setPlates", d =>
+        {
+            var plates = d.Plates;
+            foreach (var id in ids.Where(d.Plates.ContainsKey))
+            {
+                var old = d.Plates[id];
+                var p = new Plate(id, old.Outline, thickness ?? old.Thickness, material ?? old.Material, meshSize ?? old.MeshSize)
+                {
+                    Name = old.Name, Openings = old.Openings, LocalAxisX = old.LocalAxisX,
+                };
+                if (p.Validate() is { Count: > 0 } errors)
+                    throw new InvalidOperationException(errors[0]);
+                plates = plates.SetItem(id, p);
+            }
+
+            return plates == d.Plates ? d : d with { Plates = plates };
+        }, ids.Count);
+
+    /// <summary>Carga por área na laje (kN/m²) no caso, numa direção (eixos globais ou o z local da laje), somada às que houver.</summary>
+    public static EditCommand AddPlatePressure(int plateId, int caseKey, double value, ShellLoadDirection direction = ShellLoadDirection.GlobalZ) =>
+        new("edit.addPlatePressure", d =>
+        {
+            var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
+            if (value == 0 || i < 0 || !d.Plates.ContainsKey(plateId))
+                return d;
+            var c = d.LoadCases[i];
+            return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.Add(new PlatePressure(plateId, value, direction)) }) };
+        }, plateId);
+
+    /// <summary>Inverte o sentido da carga de laje na posição <paramref name="index"/> do caso.</summary>
+    public static EditCommand FlipPlatePressure(int caseKey, int index) =>
+        new("edit.flipPlatePressure", d =>
+        {
+            var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
+            if (i < 0 || index < 0 || index >= d.LoadCases[i].Loads.Count || d.LoadCases[i].Loads[index] is not PlatePressure pp)
+                return d;
+            var c = d.LoadCases[i];
+            return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.SetItem(index, pp with { Value = -pp.Value }) }) };
+        }, 1);
+
+    /// <summary>Apaga as lajes e as cargas delas em todos os casos.</summary>
+    public static EditCommand DeletePlates(IReadOnlyCollection<int> ids) =>
+        new("edit.deletePlates", d =>
+        {
+            var set = ids.Where(d.Plates.ContainsKey).ToHashSet();
+            if (set.Count == 0)
+                return d;
+            return d with
+            {
+                Plates = d.Plates.RemoveRange(set),
+                LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(l => l is PlatePressure pp && set.Contains(pp.Plate)) }).ToImmutableList(),
+            };
+        }, ids.Count);
+
     /// <summary>Cascas cujos nós estão todos na seleção (para carregar ou apagar uma placa escolhida por janela).</summary>
     public static IReadOnlyList<int> ShellsWithin(ModelDocument d, IReadOnlySet<int> nodes) =>
         d.Shells.Values.Where(s => s.Nodes.All(n => nodes.Contains(n.Id))).Select(s => s.Id).ToList();

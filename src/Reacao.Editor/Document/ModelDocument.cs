@@ -176,10 +176,11 @@ public sealed record ModelDocument
     public IReadOnlyList<Section> SectionsInUse =>
         Members.Values.SelectMany(m => m.SectionAtEnd is null ? new[] { m.Section } : new[] { m.Section, m.SectionAtEnd }).Distinct().ToList();
 
-    /// <summary>Materiais usados por barras, cascas e sólidos (distintos).</summary>
+    /// <summary>Materiais usados por barras, cascas, sólidos e lajes (distintos).</summary>
     public IReadOnlyList<Material> MaterialsInUse =>
         Members.Values.Select(m => m.Material)
             .Concat(Shells.Values.Select(s => s.Material))
             .Concat(Solids.Values.Select(s => s.Material))
+            .Concat(Plates.Values.Select(p => p.Material))
             .Distinct().ToList();
 }

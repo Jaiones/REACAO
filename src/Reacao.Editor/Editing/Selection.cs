@@ -13,7 +13,10 @@ public enum ElementKinds
 
     /// <summary>Panos de carga (formato 7, ADR 0031).</summary>
     Panels = 4,
-    All = Nodes | Members | Panels,
+
+    /// <summary>Lajes (placas do formato 7, desenhadas como um objeto só).</summary>
+    Plates = 8,
+    All = Nodes | Members | Panels | Plates,
 }
 
 /// <summary>
@@ -31,15 +34,20 @@ public sealed record SelectionSet
     /// <summary>Panos de carga selecionados, pelo número.</summary>
     public ImmutableSortedSet<int> Panels { get; init; } = ImmutableSortedSet<int>.Empty;
 
-    public bool IsEmpty => Nodes.IsEmpty && Members.IsEmpty && Panels.IsEmpty;
+    /// <summary>Lajes (placas) selecionadas, pelo número.</summary>
+    public ImmutableSortedSet<int> Plates { get; init; } = ImmutableSortedSet<int>.Empty;
 
-    public int Count => Nodes.Count + Members.Count + Panels.Count;
+    public bool IsEmpty => Nodes.IsEmpty && Members.IsEmpty && Panels.IsEmpty && Plates.IsEmpty;
 
-    public static SelectionSet Of(IEnumerable<int>? nodes = null, IEnumerable<int>? members = null, IEnumerable<int>? panels = null) => new()
+    public int Count => Nodes.Count + Members.Count + Panels.Count + Plates.Count;
+
+    public static SelectionSet Of(IEnumerable<int>? nodes = null, IEnumerable<int>? members = null, IEnumerable<int>? panels = null,
+        IEnumerable<int>? plates = null) => new()
     {
         Nodes = (nodes ?? []).ToImmutableSortedSet(),
         Members = (members ?? []).ToImmutableSortedSet(),
         Panels = (panels ?? []).ToImmutableSortedSet(),
+        Plates = (plates ?? []).ToImmutableSortedSet(),
     };
 
     public bool Contains(ElementKinds kind, int id) => kind switch
@@ -47,14 +55,23 @@ public sealed record SelectionSet
         ElementKinds.Nodes => Nodes.Contains(id),
         ElementKinds.Members => Members.Contains(id),
         ElementKinds.Panels => Panels.Contains(id),
+        ElementKinds.Plates => Plates.Contains(id),
         _ => false,
     };
 
     public SelectionSet Union(SelectionSet other) =>
-        new() { Nodes = Nodes.Union(other.Nodes), Members = Members.Union(other.Members), Panels = Panels.Union(other.Panels) };
+        new()
+        {
+            Nodes = Nodes.Union(other.Nodes), Members = Members.Union(other.Members), Panels = Panels.Union(other.Panels),
+            Plates = Plates.Union(other.Plates),
+        };
 
     public SelectionSet Except(SelectionSet other) =>
-        new() { Nodes = Nodes.Except(other.Nodes), Members = Members.Except(other.Members), Panels = Panels.Except(other.Panels) };
+        new()
+        {
+            Nodes = Nodes.Except(other.Nodes), Members = Members.Except(other.Members), Panels = Panels.Except(other.Panels),
+            Plates = Plates.Except(other.Plates),
+        };
 
     /// <summary>Tira os que estão em <paramref name="other"/> e põe os que não estão (Ctrl + clique).</summary>
     public SelectionSet Toggle(SelectionSet other) => Except(other).Union(other.Except(this));
@@ -65,6 +82,7 @@ public sealed record SelectionSet
         Nodes = kinds.HasFlag(ElementKinds.Nodes) ? Nodes : ImmutableSortedSet<int>.Empty,
         Members = kinds.HasFlag(ElementKinds.Members) ? Members : ImmutableSortedSet<int>.Empty,
         Panels = kinds.HasFlag(ElementKinds.Panels) ? Panels : ImmutableSortedSet<int>.Empty,
+        Plates = kinds.HasFlag(ElementKinds.Plates) ? Plates : ImmutableSortedSet<int>.Empty,
     };
 
     /// <summary>Tira o que não existe mais no documento (depois de apagar, desfazer ou abrir outro projeto).</summary>
@@ -73,14 +91,15 @@ public sealed record SelectionSet
         var nodes = Nodes.Where(document.Nodes.ContainsKey).ToImmutableSortedSet();
         var members = Members.Where(document.Members.ContainsKey).ToImmutableSortedSet();
         var panels = Panels.Where(document.LoadPanels.ContainsKey).ToImmutableSortedSet();
-        return nodes.Count == Nodes.Count && members.Count == Members.Count && panels.Count == Panels.Count
+        var plates = Plates.Where(document.Plates.ContainsKey).ToImmutableSortedSet();
+        return nodes.Count == Nodes.Count && members.Count == Members.Count && panels.Count == Panels.Count && plates.Count == Plates.Count
             ? this
-            : new SelectionSet { Nodes = nodes, Members = members, Panels = panels };
+            : new SelectionSet { Nodes = nodes, Members = members, Panels = panels, Plates = plates };
     }
 
     /// <summary>Tudo do documento, respeitando o filtro.</summary>
     public static SelectionSet All(ModelDocument document, ElementKinds kinds = ElementKinds.All) =>
-        Of(document.Nodes.Keys, document.Members.Keys, document.LoadPanels.Keys).Filter(kinds);
+        Of(document.Nodes.Keys, document.Members.Keys, document.LoadPanels.Keys, document.Plates.Keys).Filter(kinds);
 
     /// <summary>O que não está selecionado, respeitando o filtro.</summary>
     public SelectionSet Invert(ModelDocument document, ElementKinds kinds = ElementKinds.All) => All(document, kinds).Except(this);
@@ -92,5 +111,5 @@ public sealed record SelectionSet
         return Of(members: document.Members.Values.Where(m => names.Contains(m.Section.Name)).Select(m => m.Id));
     }
 
-    public override string ToString() => $"{Nodes.Count} nó(s), {Members.Count} barra(s), {Panels.Count} pano(s)";
+    public override string ToString() => $"{Nodes.Count} nó(s), {Members.Count} barra(s), {Panels.Count} pano(s), {Plates.Count} laje(s)";
 }

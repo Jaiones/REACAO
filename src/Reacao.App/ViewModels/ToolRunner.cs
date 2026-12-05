@@ -164,11 +164,22 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private double _meshSize = 0.5;
 
-    /// <summary>Divide as barras de pórtico sob a placa nos nós da malha.</summary>
-    [ObservableProperty]
-    private bool _splitMembers = true;
-
     public ObservableCollection<Material> PlateMaterials { get; } = [];
+
+    /// <summary>Materiais de laje: concretos em uso e os usuais do catálogo (já com o tipo "moldado no local").</summary>
+    internal static IReadOnlyList<Material> PlateMaterialChoices(ModelDocument document)
+    {
+        var list = document.MaterialsInUse.Where(m => m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
+                       || (m.Kind == MaterialKind.Unspecified && MaterialEdits.Suggest(m) == MaterialKind.CastInPlaceConcrete)).ToList();
+        foreach (var fck in new[] { 25.0, 30, 35, 40 })
+        {
+            var c = Concrete.FromFck(fck).ToCoreMaterial() with { Kind = MaterialKind.CastInPlaceConcrete };
+            if (list.All(m => m.Name != c.Name))
+                list.Add(c);
+        }
+
+        return list;
+    }
 
     [ObservableProperty]
     private Material? _plateMaterial;
@@ -501,15 +512,8 @@ public sealed partial class ToolOptions : ObservableObject
         // Placas: concretos em uso e os usuais do catálogo (já com o tipo "moldado no local").
         var keepPlate = PlateMaterial?.Name;
         PlateMaterials.Clear();
-        foreach (var m in document.MaterialsInUse.Where(m => m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
-                     || (m.Kind == MaterialKind.Unspecified && MaterialEdits.Suggest(m) == MaterialKind.CastInPlaceConcrete)))
+        foreach (var m in PlateMaterialChoices(document))
             PlateMaterials.Add(m);
-        foreach (var fck in new[] { 25.0, 30, 35, 40 })
-        {
-            var c = Concrete.FromFck(fck).ToCoreMaterial() with { Kind = MaterialKind.CastInPlaceConcrete };
-            if (PlateMaterials.All(m => m.Name != c.Name))
-                PlateMaterials.Add(c);
-        }
 
         PlateMaterial = PlateMaterials.FirstOrDefault(m => m.Name == keepPlate) ?? PlateMaterials.FirstOrDefault(m => m.Name == "C30") ?? PlateMaterials.First();
 
@@ -837,7 +841,7 @@ public sealed partial class ToolRunner : ObservableObject
     {
         if (Options.Material is null)
             return false;
-        var spec = new PlateSpec(Options.PlateThickness, Options.PlateMaterial ?? Options.Material, Options.MeshSize, Options.SplitMembers);
+        var spec = new PlateSpec(Options.PlateThickness, Options.PlateMaterial ?? Options.Material, Options.MeshSize);
         if (PlateEdits.Problem(_outline, spec) is { } problem)
         {
             Message = _l[problem];
@@ -845,15 +849,9 @@ public sealed partial class ToolRunner : ObservableObject
         }
 
         PlateReport? report = null;
-        _session.History.Execute(PlateEdits.Create([.. _outline], spec, r => report = r));
+        _session.History.Execute(PlateEdits.AddPlate([.. _outline], spec, r => report = r));
         if (report is { } r)
-        {
-            Message = !r.Connected
-                ? _l.Format("tool.plate.loose", r.Shells, string.Join(", ", r.NotSplit.Take(8)))
-                : r.NotSplit.Count == 0
-                    ? _l.Format("tool.plate.done", r.Shells, r.NewNodes, r.SplitMembers)
-                    : _l.Format("tool.plate.notSplit", r.Shells, r.NewNodes, r.SplitMembers, string.Join(", ", r.NotSplit.Take(8)));
-        }
+            Message = r.Connected ? _l.Format("tool.plate.object", r.Shells) : _l.Format("tool.plate.objectLoose", r.Shells);
 
         _outline.Clear();
         _i.Outline = [];

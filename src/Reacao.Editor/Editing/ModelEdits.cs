@@ -65,6 +65,8 @@ public static class ModelEdits
             var next = DeleteCore(d, selection.Nodes, selection.Members);
             foreach (var id in selection.Panels)
                 next = PanelEdits.Delete(id).Apply(next);
+            if (!selection.Plates.IsEmpty)
+                next = PlateEdits.DeletePlates(selection.Plates).Apply(next);
             return next;
         }, selection.Count);
 
