@@ -19,9 +19,7 @@ O escopo do motor está congelado na v0.1 (ADR 0016). Os itens abertos ficam em 
 
 ## Pendências
 
-| Item | Limite |
-|---|---|
-| Flecha no vão depois de força ou momento concentrado | `MemberDeflection` integra as curvaturas por Gauss na barra inteira e perde precisão ao atravessar a descontinuidade. Achado em 04/12 numa biapoiada de 6 m: erro de 1·10⁻⁴ na flecha com força concentrada e de 2,7% depois de um momento concentrado (4,119·10⁻⁴ contra 4,232·10⁻⁴ da solução fechada). Deslocamentos dos nós, reações e esforços não são afetados. Correção prevista: quebrar a integração nos pontos de carga concentrada. |
+Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
 
 ## Lista de pesquisa — médios
 
@@ -96,6 +94,7 @@ O escopo do motor está congelado na v0.1 (ADR 0016). Os itens abertos ficam em 
 
 | Item | Resolução |
 |---|---|
+| Flecha no vão imprecisa depois de força ou momento concentrado (achado em 04/12) | `MemberDeflection` integrava as curvaturas por Gauss atravessando o salto ou a quina dos esforços: erro de 1·10⁻⁴ com força concentrada e de 2,7% depois de um momento concentrado. Agora a integração para em cada ponto de carga concentrada ou ponta de carga parcial (`LoadBreakpoints`), no caso simples, nas combinações e na construção por etapas, e a flecha confere com a linha elástica da viga biapoiada. Deslocamentos dos nós, reações e esforços nunca foram afetados. |
 | Laje lançada num pórtico já carregado ficava solta das barras com carga (pedido da interface, 04/12, ADR 0029) | `PanelMesher.SplitMembersAtNodes` passa a dividir também as barras com carga, repartindo as cargas pelos trechos com a mesma rotina do modelo de análise (`LoadCase.ReplaceMember`, ADR 0050). Os trechos também herdam o projeto da barra e a disposição da seção, que antes se perdiam. A interface (`PlateEdits`) traz as cargas repartidas de volta ao documento. Seção variável, treliça e empenamento restringido continuam sem dividir. |
 | Revisão de 04/12: pico de esforço fora da malha dos diagramas | Os diagramas e a ferramenta Extremos liam 21 seções igualmente espaçadas; com carga concentrada fora dessas seções o momento máximo saía até 2,5 % abaixo (P a L/3: 39 em vez de 40 kN·m). Agora entram também as seções de mudança do carregamento, antes e logo depois (`LoadBreakpoints`), e o salto do cortante é desenhado na vertical. |
 | Revisão de 04/12: deformada sob gradiente de temperatura | `DeflectionAt` integrava só M/EI e ignorava a curvatura livre −α·g: a barra biapoiada aparecia reta (em vez de α·g·L²/8) e a biengastada, curva. A curvatura livre entra agora na linha elástica, também nas combinações. |
