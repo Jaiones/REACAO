@@ -31,11 +31,14 @@ Começa depois da tag `V0.2.0` (04/12/2026, commit `942c0c7`, que já inclui os 
 
 ### IA (`Reacao.Mcp`)
 
-- [ ] ADR 0090: arquitetura do servidor MCP (onde roda, proposta como transação do histórico do `Reacao.Editor`, aprovação na tela, pacote MCP e licença compatível com a AGPL)
-- [ ] Ferramentas de leitura: modelo, casos, combinações, resultados e mensagens da verificação
-- [ ] Propor e aplicar: diferença na tela, aprovação e passo do desfazer marcado como do assistente; auditoria de quem alterou o quê
-- [ ] Entradas por texto e voz; croqui e planta (PDF/DWG)
-- [ ] Scripts: API C# e Python e geradores paramétricos
+Ordem definida pela ADR 0090.
+
+- [x] ADR 0090: arquitetura do servidor (processo próprio, stdio; propostas pendentes no App; aprovação como transação; pacote `ModelContextProtocol`, Apache-2.0)
+- [ ] PR 1: projeto `Reacao.Mcp` com ferramentas só de leitura (modelo, casos, combinações, resultados e mensagens da verificação), testes de ida e volta com modelo de exemplo, e teste de que o servidor não grava arquivo
+- [ ] PR 2: propor e aplicar. Canal local com o App, diferença na tela, aprovação parcial, desfazer marcado como feito pelo assistente, campo `Actor` no histórico (ADR 0092 para a auditoria gravada)
+- [ ] Entrada por texto e voz (ADR própria)
+- [ ] Entrada por croqui ou planta, PDF e DWG (ADR própria)
+- [ ] Scripts: API C# e Python, geradores paramétricos (ADR própria)
 
 ### Entrou na `V0.2.0` depois do fechamento de 03/12 (PRs #66 a #80)
 
@@ -44,10 +47,11 @@ Começa depois da tag `V0.2.0` (04/12/2026, commit `942c0c7`, que já inclui os 
 - [x] Núcleo: panos de carga, lista de verificações, malha de contorno, divisão das barras carregadas e revisão do motor gráfico
 - [x] Catálogo: tipo do material no `CoreAdapters` (ADR 0049), `Section.Bounds` (ADR 0050), seções de concreto vazadas e aço de armadura (C1)
 
-### Pendências
+### Entregue na v0.3
 
-- [ ] Interface: contorno real das seções (`Properties.Contour`, PR #52) e perfil deitado pela orientação gravada (issue #25); tirar "Perfis simplificados na tela" do `docs/limitacoes.md` e limpar as linhas superadas da tabela da interface
-- [ ] Motor: iterações e tolerância do P-Delta e discretização de barras configuráveis, com o padrão de hoje (ADR 0050); depois a frente de normas liga no formato 7 e a interface na aba Configuração
+- [x] Motor (PR #87): flecha no vão exata depois de força ou momento concentrado
+- [x] Interface: contorno real das seções (`Properties.Contour`, PR #52; entregue no PR #84) e perfil deitado pela orientação gravada (issue #25); tirar "Perfis simplificados na tela" do `docs/limitacoes.md` e limpar as linhas superadas da tabela da interface
+- [x] Motor (PR #82): iterações e tolerância do P-Delta e discretização de barras configuráveis, com o padrão de hoje (ADR 0050); depois a frente de normas liga no formato 7 e a interface na aba Configuração
 
 ## Pendências levadas para as próximas fases
 
@@ -115,7 +119,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 - [x] Formato `.reacao` versão 5: motor oficial da análise (Reação, OpenSees ou Comparação) no projeto e nos dados do memorial, com migração da versão 4 (ADR 0048, issue #55)
 - [x] Formato `.reacao` versão 6: tipo do material (γg do peso próprio pelo material, com a opção do projeto como sobrescrita), descrição do caso e camadas, com migração da versão 5 e ponte do editor; ajuda PT/EN de cada opção e coeficiente da NBR 8681 para o botão "?" (ADR 0049)
 - [x] Formato `.reacao` versão 7: propriedades de projeto da barra (flambagem, travamentos e Cb, flechas limites, tipo, considerar e só verificar), grupos de flecha, disposição da seção, configurações de P-Delta, modal e flambagem, placas e panos de carga, com o modelo de análise que malha as placas, divide as barras e distribui os panos (ADR 0050)
-- [ ] Iterações do P-Delta e discretização de barras nas configurações de análise, quando o motor as aceitar (ADR 0050)
+- [ ] Iterações do P-Delta e discretização de barras nas configurações de análise (ADR 0050). O motor já aceita: `PDeltaAnalysis.Run(..., tolerance, maxIterations)` (padrão 50) e `PanelMesher.SubdivideMembers(modelo, divisões)` para dividir as barras no modelo de análise. Falta a frente de Normas levar os dois ao formato 7 (`AnalysisSettings` e `AnalysisModel.Build`) e a Interface pôr na aba Configuração.
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`)

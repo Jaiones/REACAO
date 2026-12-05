@@ -49,7 +49,7 @@ public sealed class CombinedResult : IResultState
         }
 
         return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
-            freeCurvatureXY: xy, freeCurvatureXZ: xz);
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId));
     }
 
     public NodeDisplacement Displacement(int nodeId)

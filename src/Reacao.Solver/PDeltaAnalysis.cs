@@ -22,19 +22,25 @@ namespace Reacao.Solver;
 /// </remarks>
 public static class PDeltaAnalysis
 {
-    private const int MaxIterations = 50;
+    /// <summary>Máximo de iterações quando nada é informado.</summary>
+    public const int DefaultMaxIterations = 50;
 
     /// <summary>Resolve o caso de carga com efeitos de 2ª ordem.</summary>
     /// <param name="model">Modelo estrutural.</param>
     /// <param name="loadCase">Caso de carga (já com os coeficientes de ponderação, pois o efeito não é linear).</param>
-    /// <param name="tolerance">Variação relativa do esforço normal aceita entre duas iterações.</param>
+    /// <param name="tolerance">Variação relativa do esforço normal aceita entre duas iterações (maior que zero).</param>
+    /// <param name="maxIterations">
+    /// Máximo de iterações (1 ou mais); sem convergir nesse número, a análise falha com o diagnóstico
+    /// <c>PDELTA_NAO_CONVERGIU</c>.
+    /// </param>
     public static AnalysisResult Run(
         StructuralModel model,
         LoadCase loadCase,
-        double tolerance = 1e-9)
+        double tolerance = 1e-9,
+        int maxIterations = DefaultMaxIterations)
     {
         using var scope = AnalysisScope.Enter("P-Delta");
-        return RunCore(model, loadCase, tolerance);
+        return RunCore(model, loadCase, tolerance, maxIterations);
     }
 
     /// <summary>
@@ -47,15 +53,24 @@ public static class PDeltaAnalysis
         LoadCase loadCase,
         CancellationToken cancellationToken,
         IProgress<AnalysisProgress>? progress = null,
-        double tolerance = 1e-9)
+        double tolerance = 1e-9,
+        int maxIterations = DefaultMaxIterations)
     {
         using var scope = AnalysisScope.Enter("P-Delta", cancellationToken, progress);
-        return RunCore(model, loadCase, tolerance);
+        return RunCore(model, loadCase, tolerance, maxIterations);
     }
 
     /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
-    private static AnalysisResult RunCore(StructuralModel model, LoadCase loadCase, double tolerance = 1e-9) =>
-        Solve(model, loadCase, tolerance, out _);
+    private static AnalysisResult RunCore(StructuralModel model, LoadCase loadCase, double tolerance, int maxIterations)
+    {
+        if (!(tolerance > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(tolerance), "A tolerância do P-Delta precisa ser maior que zero.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxIterations, 1);
+        return Solve(model, loadCase, tolerance, out _, out _, maxIterations);
+    }
 
     internal static AnalysisResult Solve(
         StructuralModel model, LoadCase loadCase, double tolerance, out IReadOnlyDictionary<int, double> axialForces) =>
@@ -66,7 +81,8 @@ public static class PDeltaAnalysis
         LoadCase loadCase,
         double tolerance,
         out IReadOnlyDictionary<int, double> axialForces,
-        out IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> shellMembrane)
+        out IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> shellMembrane,
+        int maxIterations = DefaultMaxIterations)
     {
         // Barras só de tração ou só de compressão: o conjunto de barras desligadas é atualizado junto com o
         // esforço normal, até os dois estabilizarem.
@@ -77,7 +93,7 @@ public static class PDeltaAnalysis
         {
             LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions(), out var first);
             inactive = LinearStaticAnalysis.Forbidden(limited, first);
-            for (var i = 0; i < MaxIterations; i++)
+            for (var i = 0; i < DefaultMaxIterations; i++)
             {
                 result = LinearStaticAnalysis.RunOnce(
                     model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive }, out var s);
@@ -105,7 +121,7 @@ public static class PDeltaAnalysis
         var membrane = ShellMembrane(model, result);
         var solids = SolidStresses(model, result);
         var membraneNodes = ShellMembraneNodes(model, result);
-        for (var iteration = 1; iteration <= MaxIterations; iteration++)
+        for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
             AnalysisScope.Step(iteration - 1, 0);
             var sameSet = true;

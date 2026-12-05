@@ -22,7 +22,7 @@ internal static class MemberDeflection
 
     public static MemberPointDisplacement At(
         Member member, double x, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32,
-        double freeCurvatureXY = 0, double freeCurvatureXZ = 0)
+        double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null)
     {
         start = Shifted(start, member.OffsetAtStart);
         end = Shifted(end, member.OffsetAtEnd);
@@ -55,24 +55,30 @@ internal static class MemberDeflection
                 return sum;
             }
 
-            var h = s / pieces;
-            for (var p = 0; p < pieces; p++)
+            // A integração para em cada carga concentrada ou ponta de carga parcial: os esforços têm salto ou quina
+            // ali, e a quadratura de Gauss só é exata em trechos lisos.
+            var cuts = (breaks ?? []).Where(c => c > 0 && c < s).Append(0).Append(s).Distinct().Order().ToArray();
+            for (var c = 0; c + 1 < cuts.Length; c++)
             {
-                for (var g = 0; g < 4; g++)
+                var h = (cuts[c + 1] - cuts[c]) / pieces;
+                for (var p = 0; p < pieces; p++)
                 {
-                    var t = h * (p + 0.5 * (1 + GaussPoints[g]));
-                    var weight = 0.5 * h * GaussWeights[g];
-                    var f = forces(t);
-                    var r = stiffness.At(t);
-                    sum[0] += weight * f.N / r[0];
-                    if (truss)
+                    for (var g = 0; g < 4; g++)
                     {
-                        continue;
-                    }
+                        var t = cuts[c] + h * (p + 0.5 * (1 + GaussPoints[g]));
+                        var weight = 0.5 * h * GaussWeights[g];
+                        var f = forces(t);
+                        var r = stiffness.At(t);
+                        sum[0] += weight * f.N / r[0];
+                        if (truss)
+                        {
+                            continue;
+                        }
 
-                    // Fórmula de Cauchy: ∫₀ˢ∫₀^τ κ = ∫₀ˢ (s − t)·κ(t) dt.
-                    sum[1] += weight * ((s - t) * f.My / r[1] - (r[5] > 0 ? f.Vz / r[5] : 0));
-                    sum[2] += weight * ((s - t) * f.Mz / r[2] - (r[4] > 0 ? f.Vy / r[4] : 0));
+                        // Fórmula de Cauchy: ∫₀ˢ∫₀^τ κ = ∫₀ˢ (s − t)·κ(t) dt.
+                        sum[1] += weight * ((s - t) * f.My / r[1] - (r[5] > 0 ? f.Vz / r[5] : 0));
+                        sum[2] += weight * ((s - t) * f.Mz / r[2] - (r[4] > 0 ? f.Vy / r[4] : 0));
+                    }
                 }
             }
 

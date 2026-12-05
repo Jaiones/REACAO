@@ -36,8 +36,9 @@ public static class CombinationAnalysis
         LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination));
 
     /// <summary>Combinação resolvida em 2ª ordem (P-Delta) como um caso único com as ações já majoradas.</summary>
-    public static AnalysisResult RunSecondOrder(StructuralModel model, LoadCombination combination, double tolerance = 1e-9) =>
-        PDeltaAnalysis.Run(model, LoadCase.FromCombination(combination), tolerance);
+    public static AnalysisResult RunSecondOrder(
+        StructuralModel model, LoadCombination combination, double tolerance = 1e-9, int maxIterations = PDeltaAnalysis.DefaultMaxIterations) =>
+        PDeltaAnalysis.Run(model, LoadCase.FromCombination(combination), tolerance, maxIterations);
 
     /// <summary>Várias combinações, resolvendo cada caso de carga uma só vez.</summary>
     public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<LoadCombination> combinations)
