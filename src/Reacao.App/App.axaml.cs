@@ -20,6 +20,8 @@ public partial class App : Application, IThemeHost
         {
             var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(), this, Reacao.Editor.Catalog.UserProfileRegistry.Shared);
             desktop.MainWindow = new MainWindow { DataContext = vm };
+            _ = vm.StartAssistantChannelAsync();
+            desktop.Exit += (_, _) => vm.StopAssistantChannelAsync().GetAwaiter().GetResult();
         }
         base.OnFrameworkInitializationCompleted();
     }

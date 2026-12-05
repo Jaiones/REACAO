@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:a="using:Reacao.Editor.Assistant"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.AssistantProposalsView"
+             x:DataType="p:AssistantProposalsViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="20,12,20,20" Spacing="8" MaxWidth="980" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr assistant.title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr assistant.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <TextBlock Text="{l:Tr assistant.empty}" Classes="mute" FontSize="12.5" IsVisible="{Binding NothingPending}" Margin="0,8,0,0" />
+
+      <ItemsControl ItemsSource="{Binding Cards}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:ProposalCard">
+            <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,6">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Header}" FontSize="13.5" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Justification}" IsVisible="{Binding HasJustification}" Classes="text2" FontSize="12"
+                           TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding Items}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="p:ProposalItem">
+                      <StackPanel Margin="0,4">
+                        <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" FontSize="12.5" FontWeight="SemiBold" />
+                        <ItemsControl ItemsSource="{Binding Changes}" Margin="28,0,0,0">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="a:ProposalChange">
+                              <Grid ColumnDefinitions="260,220,24,*" Margin="0,1">
+                                <TextBlock Text="{Binding Alvo}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Text="{Binding Antes}" Classes="mute" FontSize="12" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="2" Text="→" Classes="mute" FontSize="12" />
+                                <TextBlock Grid.Column="3" Text="{Binding Depois}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{l:Tr assistant.stale}" IsVisible="{Binding IsStale}" Foreground="{DynamicResource R.Warn}"
+                           FontSize="12.5" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                  <Button Classes="accent" Content="{l:Tr assistant.approve}" Command="{Binding ApproveCommand}" IsVisible="{Binding IsPending}" />
+                  <Button Content="{l:Tr assistant.reject}" Command="{Binding RejectCommand}" IsVisible="{Binding IsPending}" />
+                  <Button Content="{l:Tr assistant.dismiss}" Command="{Binding DismissCommand}" IsVisible="{Binding IsStale}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

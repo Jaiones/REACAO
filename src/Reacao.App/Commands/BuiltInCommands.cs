@@ -68,6 +68,9 @@ public interface IShellActions
 
     void OpenMemberDesign();
 
+    /// <summary>Painel de propostas do assistente.</summary>
+    void OpenProposals();
+
     /// <summary>Abre o gerenciador de casos de carga.</summary>
     void OpenLoadCases();
 
@@ -168,7 +171,7 @@ public static class BuiltInCommands
         Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
         Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
         Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
-        Plan(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", "0.3");
+        Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
 
         // Cargas
         Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
