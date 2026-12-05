@@ -99,15 +99,7 @@ public class SplitLoadedMemberTests
                 var f = r.InternalForcesAt(piece.Id, x - piece.Start.X);
                 Near(f0.My, f.My, absolute: 1e-8);
                 Near(f0.N, f.N, absolute: 1e-8);
-
-                // A flecha no vão vem da integração numérica das curvaturas, que perde precisão ao atravessar força
-                // ou momento concentrado (docs/limitacoes.md): até 5·10⁻⁴ aqui, e mais depois do momento concentrado
-                // (x = 5,2 no caso "outras"), que por isso fica fora da comparação.
-                if (c == 0 || x < 4.5)
-                {
-                    Near(r0.DeflectionAt(1, x).Uz, r.DeflectionAt(piece.Id, x - piece.Start.X).Uz, relative: 5e-4, absolute: 1e-12);
-                }
-
+                Near(r0.DeflectionAt(1, x).Uz, r.DeflectionAt(piece.Id, x - piece.Start.X).Uz, absolute: 1e-12);
                 if (x is not (2.0 or 1.5 or 4.0 or 4.5)) // no ponto da força ou do corte, o cortante depende do lado
                 {
                     Near(f0.Vz, f.Vz, absolute: 1e-8);
@@ -120,6 +112,37 @@ public class SplitLoadedMemberTests
                 Near(58, r.Reaction(2).Fz);
                 Near(102, r.InternalForcesAt(pieces[1].Id, 1.5).My);
             }
+        }
+    }
+
+    /// <summary>
+    /// Flecha no vão depois de carga concentrada, contra a linha elástica da viga biapoiada (integração dupla de
+    /// M/EI; Gere e Goodno, Mecânica dos Materiais, 7ª ed., cap. 9 e apêndice G, viga simples com carga concentrada
+    /// e com momento aplicado no vão). Força P em a, seção x ≥ a: δ = P·a·(L − x)·(2·L·x − a² − x²)/(6·L·EI).
+    /// Momento M₀ em a, com R = M₀/L: EI·δ(x) = R·x³/6 − M₀·(x − a)²/2 (x ≥ a) − x·(R·L²/6 − M₀·(L − a)²/(2·L)).
+    /// A integração por Gauss atravessava o salto do momento e errava 2,7% depois dele.
+    /// </summary>
+    [Fact]
+    public void Flecha_no_vao_depois_de_carga_concentrada()
+    {
+        var (model, _) = Beam(split: false);
+        var beam = model.Members.Single();
+        var ei = E * I;
+
+        const double p = 20, a = 2;
+        var force = LinearStaticAnalysis.Run(model, new LoadCase("P").Add(new MemberPointLoad(beam, LoadDirection.GlobalZ, -p, a)));
+        foreach (var x in new[] { 2.0, 3.0, 5.2 })
+        {
+            Near(-p * a * (L - x) * (2 * L * x - a * a - x * x) / (6 * L * ei), force.DeflectionAt(1, x).Uz);
+        }
+
+        const double m0 = 15, b = 4.5;
+        var moment = LinearStaticAnalysis.Run(model, new LoadCase("M").Add(new MemberPointMoment(beam, LoadDirection.GlobalY, m0, b)));
+        var r = m0 / L;
+        foreach (var x in new[] { 3.0, 4.5, 5.2 })
+        {
+            var expected = (r * x * x * x / 6 - (x > b ? m0 * (x - b) * (x - b) / 2 : 0) - x * (r * L * L / 6 - m0 * (L - b) * (L - b) / (2 * L))) / ei;
+            Near(-expected, moment.DeflectionAt(1, x).Uz);
         }
     }
 }
