@@ -17,6 +17,30 @@ public sealed class MemberDesignWorkflowTests : IDisposable
     private static DesignText F(IEnumerable<DesignText> list, string label) => list.Single(f => f.Label.StartsWith(label, StringComparison.Ordinal));
 
     [Fact]
+    public async Task Tie_type_makes_the_member_tension_only_in_the_analysis_with_one_undo()
+    {
+        // Lote C de 05/12 (ADR 0037): o tirante do CYPE 3D só trabalha tracionado também no cálculo.
+        await _s.Vm.OpenExampleAsync();
+        var diagonals = _s.Vm.Session.Document.Members.Values.Where(m => m.Behavior == MemberBehavior.Truss).Select(m => m.Id).ToList();
+        Assert.NotEmpty(diagonals);
+        // Começam como treliça comum e genéricas (no exemplo já são tirantes).
+        _s.Vm.Session.History.Execute(MemberKinds.Set(diagonals, MemberKind.Truss));
+        _s.Vm.Session.History.Execute(MemberDesignEdits.Set(diagonals.ToDictionary(id => id,
+            id => (MemberDesign.Default, new SectionPlacement()))));
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: diagonals);
+        _s.Vm.Dock.Properties.ShowMemberDesignCommand.Execute(null);
+        W.PickRoleCommand.Execute(W.RoleCards.Single(c => c.Role.Value == MemberRole.Tie));
+        W.SelectedTab = 0;
+        Assert.True(W.ApplyChanges());
+        var d = _s.Vm.Session.Document;
+        Assert.All(diagonals, id => Assert.Equal((MemberRole.Tie, MemberKind.Bracing),
+            (d.Members[id].Design!.Role, MemberKinds.KindOf(d.Members[id]))));
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.All(diagonals, id => Assert.Equal(MemberKind.Truss, MemberKinds.KindOf(_s.Vm.Session.Document.Members[id])));
+    }
+
+    [Fact]
     public async Task Only_changed_fields_are_applied_to_the_selection_with_undo_and_file()
     {
         await _s.Vm.OpenExampleAsync();
@@ -226,5 +250,6 @@ public sealed class PlacementSketchTests
         Assert.Equal(0, Views.Controls.MemberSketch.BuckledShape(0.5, 0.5), 12); // K = 0,5: nó no meio
         Assert.Equal(1, Views.Controls.MemberSketch.BuckledShape(1, 2), 12); // K = 2: ponta livre no máximo
     }
+
 }
 

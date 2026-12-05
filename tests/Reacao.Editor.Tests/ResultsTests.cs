@@ -192,4 +192,52 @@ public class ResultsTests
 
         Assert.DoesNotContain(AnalysisRunner.Verify(SimpleBeam()), m => m.Severity == MessageSeverity.Error);
     }
+
+    [Fact]
+    public void Combination_with_tension_only_braces_is_solved_as_one_case()
+    {
+        // Lote C de 05/12 (ADR 0037): com barra só de tração a superposição não vale (a diagonal que ficou frouxa num
+        // caso pode trabalhar na combinação). A combinação é resolvida como um caso único com as ações majoradas, e o
+        // resultado tem de ser o mesmo de um caso montado à mão com essas ações. Pórtico plano 4 × 3 m em XZ, pilares
+        // engastados, viga e duas diagonais em X só de tração.
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 4, 0, 0);
+        m.AddNode(3, 0, 0, 3);
+        m.AddNode(4, 4, 0, 3);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), SampleModels.W, SampleModels.Steel));
+        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(4), SampleModels.W, SampleModels.Steel));
+        m.AddMember(new Member(3, m.GetNode(3), m.GetNode(4), SampleModels.W, SampleModels.Steel));
+        var tie = new Section("Redondo 16", 2.0e-4, 3.2e-9, 3.2e-9, 6.4e-9);
+        m.AddMember(new Member(4, m.GetNode(1), m.GetNode(4), tie, SampleModels.Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        m.AddMember(new Member(5, m.GetNode(2), m.GetNode(3), tie, SampleModels.Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        m.AddSupport(Support.Fixed(m.GetNode(1)));
+        m.AddSupport(Support.Fixed(m.GetNode(2)));
+        m.AddSupport(new Support(m.GetNode(3), [false, true, false, true, false, true]));
+        m.AddSupport(new Support(m.GetNode(4), [false, true, false, true, false, true]));
+        var g = new LoadCase("G");
+        g.Add(new NodalLoad(m.GetNode(3), Fz: -200));
+        g.Add(new NodalLoad(m.GetNode(4), Fz: -200));
+        var w = new LoadCase("W");
+        w.Add(new NodalLoad(m.GetNode(3), Fx: 10));
+        m.AddLoadCase(g);
+        m.AddLoadCase(w);
+        var d = ModelBridge.FromModel(m);
+        d = PropertyEdits.AddCombination("ELU", [new(d.LoadCases[0].Key, 1.0), new(d.LoadCases[1].Key, 1.4)]).Apply(d);
+
+        var set = AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken);
+        double N(string name, int member) => set.States.Single(s => s.Name == name).State!.InternalForcesAt(member, 1).N;
+
+        var byHand = new LoadCase("à mão");
+        byHand.Add(new NodalLoad(m.GetNode(3), Fx: 14, Fz: -200));
+        byHand.Add(new NodalLoad(m.GetNode(4), Fz: -200));
+        var reference = Reacao.Solver.LinearStaticAnalysis.Run(m, byHand);
+
+        Assert.Equal(reference.InternalForcesAt(4, 1).N, N("ELU", 4), 1e-6);
+        Assert.Equal(reference.InternalForcesAt(5, 1).N, N("ELU", 5), 1e-6);
+        Assert.Equal(0, N("G", 4), 9); // sob o peso, as duas diagonais encurtam e saem
+        var superposed = N("G", 4) + 1.4 * N("W", 4);
+        Assert.True(Math.Abs(superposed - N("ELU", 4)) > 0.01 * Math.Abs(superposed)); // somar daria outro número
+        Assert.DoesNotContain(set.Messages, x => x.Code == "COMBINACAO_APROXIMADA");
+    }
 }

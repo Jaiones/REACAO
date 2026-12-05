@@ -195,6 +195,10 @@ public static class AnalysisRunner
         var model = prepared!;
 
         var states = new List<ResultState>();
+        var nonlinear = new HashSet<LoadCase>(ReferenceEqualityComparer.Instance);
+        // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
+        // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
+        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
         foreach (var lc in model.LoadCases)
@@ -205,19 +209,25 @@ public static class AnalysisRunner
             {
                 var r = LinearStaticAnalysis.Run(model, lc);
                 states.Add(new ResultState(lc.Name, ResultKind.Case, r));
+                if (r.Diagnostics.Any(d => d.Code == "ANALISE_NAO_LINEAR"))
+                    nonlinear.Add(lc);
                 messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                messages.Add(FromException(e, lc.Name));
+                var m = FromException(e, lc.Name);
+                messages.Add(oneWay && model.Combinations.Count > 0
+                    ? m with { Severity = MessageSeverity.Note, Code = "CASO_ISOLADO_SEM_SOLUCAO", Text = m.Text + " " + OneWayCaseNote }
+                    : m);
             }
 
             done++;
         }
 
-        // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos).
-        var combined = new List<CombinedResult>();
-        if (states.Count == model.LoadCases.Count)
+        // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
+        // sentido cada combinação é resolvida sozinha.
+        var combined = new List<(string Name, IResultState State)>();
+        if (states.Count == model.LoadCases.Count || oneWay)
         {
             foreach (var c in model.Combinations)
             {
@@ -225,10 +235,23 @@ public static class AnalysisRunner
                 progress?.Report(new AnalysisProgress(done, total, c.Name));
                 try
                 {
-                    var r = CombinationAnalysis.Run(model, c);
-                    combined.Add(r);
-                    states.Add(new ResultState(c.Name, ResultKind.Combination, r));
-                    messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Warning, d, c.Name)));
+                    // Barra só de tração (ou base que descola) não se soma: a combinação vira um caso único com as ações
+                    // majoradas, como no CYPE 3D com tirantes (lote C de 05/12, ADR 0037).
+                    if (oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case)))
+                    {
+                        var r = CombinationAnalysis.RunAsSingleCase(model, c);
+                        combined.Add((c.Name, r));
+                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
+                        messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
+                            .Select(d => FromDiagnostic(MessageSeverity.Note, d, c.Name)));
+                    }
+                    else
+                    {
+                        var r = CombinationAnalysis.Run(model, c);
+                        combined.Add((c.Name, r));
+                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
+                        messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Warning, d, c.Name)));
+                    }
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
@@ -251,6 +274,9 @@ public static class AnalysisRunner
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(severity, d.Code, $"{state}: {d.Message}", d.Entities);
+
+    private const string OneWayCaseNote =
+        "Com barras só de tração o caso sozinho pode não ter solução (diagonais frouxas); valem os resultados das combinações.";
 
     internal static ResultMessage FromException(Exception e, string state)
     {
