@@ -2,6 +2,13 @@
 
 Registro das versões publicadas. O roteiro está em [docs/roteiro.md](docs/roteiro.md).
 
+## Não publicado (v0.3)
+
+- Interface: deformada em cores, camadas, janela Tipo de barra, materiais do modelo, varredura do Verificar, cargas pela seleção (momentos, recalque, alongamento), placas pela tela, panos de carga e modelo de análise no Calcular (PRs #66, #67, #69, #71, #73, #76, #77, #79).
+- Formato `.reacao` versão 7: projeto da barra, disposição da seção, configurações de análise, placas e panos de carga (ADR 0050, PR #72).
+- Núcleo: panos de carga e lista de verificações (#70), barras carregadas divididas nos nós (#74), revisão do motor gráfico (#75).
+- Catálogo: tipo do material (#68), `Section.Bounds` (#78), concreto vazado e aço de armadura (#80).
+
 ## V0.2.0 — Interface e cargas (03/12/2026)
 
 Segunda versão: o Reação ganha **interface gráfica**, **normas de ações e combinações** e um **segundo motor de cálculo** para conferência (OpenSees). Ainda sem dimensionamento.

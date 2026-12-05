@@ -6,7 +6,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
 | v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681, ponte OpenSees (o memorial virou a apostila da ADR 0019) — **concluída** |
-| v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento |
+| v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento — **em andamento** |
 | v0.4 | Aço e estabilidade | Trilha de cálculo (ADR 0019), NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
 | v0.6 | Formatos e desempenho | IFC, DXF, CSV, formados a frio, solver iterativo |
@@ -25,12 +25,33 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
+## v0.3 — IA no lançamento (em andamento)
+
+Começa depois da tag `V0.2.0` (commit do merge do PR #65). Frente nova de IA, com ADRs 0090 a 0099 (ADR 0015). Regra fixa: a IA nunca produz número de engenharia; toda ação do assistente é proposta e só entra no modelo depois da aprovação do usuário.
+
+### IA (`Reacao.Mcp`)
+
+- [ ] ADR 0090: arquitetura do servidor MCP (onde roda, proposta como transação do histórico do `Reacao.Editor`, aprovação na tela, pacote MCP e licença compatível com a AGPL)
+- [ ] Ferramentas de leitura: modelo, casos, combinações, resultados e mensagens da verificação
+- [ ] Propor e aplicar: diferença na tela, aprovação e passo do desfazer marcado como do assistente; auditoria de quem alterou o quê
+- [ ] Entradas por texto e voz; croqui e planta (PDF/DWG)
+- [ ] Scripts: API C# e Python e geradores paramétricos
+
+### Já entregue depois da `V0.2.0` (PRs #66 a #80)
+
+- [x] Interface: deformada em cores, camadas, tipo de barra (janela do formato 7), materiais do modelo, varredura do Verificar, cargas pela seleção, placas pela tela, panos de carga e modelo de análise no Calcular (ADRs 0025 a 0031)
+- [x] Normas: formato 7 (projeto da barra, disposição da seção, configurações de análise, placas e panos; ADR 0050)
+- [x] Núcleo: panos de carga, lista de verificações, malha de contorno, divisão das barras carregadas e revisão do motor gráfico
+- [x] Catálogo: tipo do material no `CoreAdapters` (ADR 0049), `Section.Bounds` (ADR 0050), seções de concreto vazadas e aço de armadura (C1)
+
+### Pendências
+
+- [ ] Interface: contorno real das seções (`Properties.Contour`, PR #52) e perfil deitado pela orientação gravada (issue #25); tirar "Perfis simplificados na tela" do `docs/limitacoes.md` e limpar as linhas superadas da tabela da interface
+- [ ] Motor: iterações e tolerância do P-Delta e discretização de barras configuráveis, com o padrão de hoje (ADR 0050); depois a frente de normas liga no formato 7 e a interface na aba Configuração
+
 ## Pendências levadas para as próximas fases
 
 - **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
-- **v0.3** (interface): desenhar o contorno real das seções (`Properties.Contour`, PR #52) e o perfil deitado pela orientação gravada no formato 3, e tirar "Perfis simplificados na tela" do `docs/limitacoes.md`.
-- **Formato 7** (frente de normas, ADR 0049, decisão 7): disposição da seção por barra (ponto de inserção e deslocamentos) e configurações de análise (P-Delta, modal, flambagem, discretização), quando o motor der a lista de parâmetros e a seção do núcleo tiver as dimensões externas.
-- **v0.3** (interface, pedidos de 03/12 já atendidos no motor): ferramenta de pano de carga sobre `AreaLoadDistributor`, lista ✓/✗ da verificação sobre `ModelValidator.Checks` e lançamento de placa por contorno clicado (`PanelMesher.Polygon` e `SplitMembersAtNodes`, guia em `docs/malha-e-panos.md`). O item (h) da frente de normas parte do mesmo distribuidor.
 - **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
 
 ## v0.2 — concluída (tag `V0.2.0`, 03/12/2026)
@@ -66,7 +87,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 - [x] Segunda avaliação de 03/12, item 4 (ADR 0028): carga nodal com momentos, deslocamento prescrito nos apoios, alongamento imposto em barra, cargas na seleção no inspetor (listar, apagar no caso ativo ou em todos, copiar para outro caso), duplicar caso e descrição do caso (formato 6), força concentrada em barra desenhada; corrigido o sinal da temperatura; 7 testes novos entre Editor e App (cargas sobre placas vão com o item 6; panos dependem do Motor)
 - [x] Segunda avaliação de 03/12, item 6 (ADR 0029): ferramenta Laje por cliques no contorno (espessura, material, tamanho da malha; quadriláteros com 4 cantos, triângulos nos outros; nós aproveitados e barras divididas nos nós da malha, com aviso das barras carregadas que não se dividem) e carga em placa (pressão vertical ou normal nas cascas escolhidas por janela), alerta de placa solta; 7 testes novos entre Editor e App, um calculando o galpão com a placa
 - [x] Revisão de 04/12 (motor gráfico e testes de validação): diagramas e Extremos passam pelas seções de mudança do carregamento, deformada com gradiente de temperatura, seta de carga que troca de sinal, linha elástica guardada por estado (a atualização do desenho de resultados cai de ~0,5 s para ~10 ms num pórtico de 410 barras) e três testes endurecidos; 4 testes novos
-- [ ] Ligar `AnalysisModel.Build` ao Calcular e à ponte OpenSees (placas como entidade do formato 7, panos e disposição considerada hoje só entram nos testes; a ferramenta Laje da ADR 0029 grava cascas e calcula; ver `docs/limitacoes.md`, Interface)
+- [x] Ligar `AnalysisModel.Build` ao Calcular e à ponte OpenSees (PR #79) (placas como entidade do formato 7, panos e disposição considerada hoje só entram nos testes; a ferramenta Laje da ADR 0029 grava cascas e calcula; ver `docs/limitacoes.md`, Interface)
 - [x] Segunda avaliação de 03/12, item 3 (ADR 0030): janela "Tipo de barra" (formato 7) com tipo para verificação, considerar no dimensionamento e só verificar, flambagem (K ou comprimento), flambagem lateral (Lb ou travamentos por mesa, Cb), flecha limite total e ativa, disposição da seção (pontos 1 a 9, deslocamentos, considerar no cálculo); várias barras de uma vez, aplicando só os campos mudados; 5 testes novos entre Editor e App
 - [x] Panos de carga e modelo de análise no Calcular (ADR 0031): ferramenta Pano (contorno por cliques, uma ou duas direções, carga no caso ativo, lista com somar carga e apagar, desenho tracejado na vista e as cargas que ele manda às barras); pano selecionável (clique, painel Projeto → Elementos → Panos, inspetor com distribuição e carga, Delete); o Calcular (Reação e OpenSees) passa pelo `AnalysisModel` do núcleo, então panos e a disposição "considerar no cálculo" entram no resultado; 9 testes novos, com equilíbrio q × área
 
