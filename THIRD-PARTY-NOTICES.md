@@ -1,0 +1,13 @@
+# Avisos de componentes de terceiros
+
+O Reação é distribuído sob AGPL-3.0-or-later (ver `LICENSE`). Os componentes abaixo são usados por outras licenças, que continuam valendo para eles.
+
+## Servidor MCP (`Reacao.Mcp`, ADR 0090)
+
+| Pacote (NuGet) | Versão | Licença | Uso |
+| --- | --- | --- | --- |
+| `ModelContextProtocol` | 2.4.0 | Apache-2.0 | SDK oficial do Model Context Protocol para C# (Microsoft e Anthropic) |
+| `ModelContextProtocol.Core` | 2.4.0 | Apache-2.0 | Dependência do pacote acima |
+| `Microsoft.Extensions.Hosting` | 10.0.14 | MIT | Hospedagem do processo do servidor |
+
+Os textos completos das licenças estão nos pacotes publicados no NuGet (<https://www.nuget.org>). Ao redistribuir o servidor, mantenha este arquivo e as licenças junto do binário.
