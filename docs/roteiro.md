@@ -54,6 +54,17 @@ Começa depois da tag `V0.2.0` (commit do merge do PR #65). Frente nova de IA, c
 - **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
 - **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
 
+## v0.3 — IA no lançamento (em andamento)
+
+Sem entrega de PR de código ainda. Ordem definida pela ADR 0090 (arquitetura do servidor MCP, em proposta).
+
+- [x] ADR 0090: arquitetura do servidor (processo próprio, stdio; propostas pendentes no App; aprovação como transação; pacote `ModelContextProtocol`, Apache-2.0)
+- [ ] PR 1: projeto `Reacao.Mcp` com ferramentas só de leitura (modelo, casos, combinações, resultados e mensagens da verificação), testes de ida e volta com modelo de exemplo, e teste de que o servidor não grava arquivo
+- [ ] PR 2: propor e aplicar. Canal local com o App, diferença na tela, aprovação parcial, desfazer marcado como feito pelo assistente, campo `Actor` no histórico (ADR 0092 para a auditoria gravada)
+- [ ] Entrada por texto e voz (ADR própria)
+- [ ] Entrada por croqui ou planta, PDF e DWG (ADR própria)
+- [ ] Scripts: API C# e Python, geradores paramétricos (ADR própria)
+
 ## v0.2 — concluída (tag `V0.2.0`, 03/12/2026)
 
 Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees depois do esqueleto da interface (ADR 0017). Sem dimensionamento nesta fase.
@@ -115,7 +126,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 - [x] Formato `.reacao` versão 5: motor oficial da análise (Reação, OpenSees ou Comparação) no projeto e nos dados do memorial, com migração da versão 4 (ADR 0048, issue #55)
 - [x] Formato `.reacao` versão 6: tipo do material (γg do peso próprio pelo material, com a opção do projeto como sobrescrita), descrição do caso e camadas, com migração da versão 5 e ponte do editor; ajuda PT/EN de cada opção e coeficiente da NBR 8681 para o botão "?" (ADR 0049)
 - [x] Formato `.reacao` versão 7: propriedades de projeto da barra (flambagem, travamentos e Cb, flechas limites, tipo, considerar e só verificar), grupos de flecha, disposição da seção, configurações de P-Delta, modal e flambagem, placas e panos de carga, com o modelo de análise que malha as placas, divide as barras e distribui os panos (ADR 0050)
-- [ ] Iterações do P-Delta e discretização de barras nas configurações de análise, quando o motor as aceitar (ADR 0050)
+- [ ] Iterações do P-Delta e discretização de barras nas configurações de análise (ADR 0050). O motor já aceita: `PDeltaAnalysis.Run(..., tolerance, maxIterations)` (padrão 50) e `PanelMesher.SubdivideMembers(modelo, divisões)` para dividir as barras no modelo de análise. Falta a frente de Normas levar os dois ao formato 7 (`AnalysisSettings` e `AnalysisModel.Build`) e a Interface pôr na aba Configuração.
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`)
