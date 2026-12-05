@@ -19,9 +19,7 @@ O escopo do motor está congelado na v0.1 (ADR 0016). Os itens abertos ficam em 
 
 ## Pendências
 
-| Item | Limite |
-|---|---|
-| Flecha no vão depois de força ou momento concentrado | `MemberDeflection` integra as curvaturas por Gauss na barra inteira e perde precisão ao atravessar a descontinuidade. Achado em 04/12 numa biapoiada de 6 m: erro de 1·10⁻⁴ na flecha com força concentrada e de 2,7% depois de um momento concentrado (4,119·10⁻⁴ contra 4,232·10⁻⁴ da solução fechada). Deslocamentos dos nós, reações e esforços não são afetados. Correção prevista: quebrar a integração nos pontos de carga concentrada. |
+Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
 
 ## Lista de pesquisa — médios
 
@@ -96,6 +94,8 @@ O escopo do motor está congelado na v0.1 (ADR 0016). Os itens abertos ficam em 
 
 | Item | Resolução |
 |---|---|
+| Flecha no vão imprecisa depois de força ou momento concentrado (achado em 04/12) | `MemberDeflection` integrava as curvaturas por Gauss atravessando o salto ou a quina dos esforços: erro de 1·10⁻⁴ com força concentrada e de 2,7% depois de um momento concentrado. Agora a integração para em cada ponto de carga concentrada ou ponta de carga parcial (`LoadBreakpoints`), no caso simples, nas combinações e na construção por etapas, e a flecha confere com a linha elástica da viga biapoiada. Deslocamentos dos nós, reações e esforços nunca foram afetados. |
+| P-Delta com 50 iterações fixas e sem discretização configurável das barras (pedido para o formato 7, 04/12; cabe no escopo congelado, ADR 0016) | `PDeltaAnalysis.Run` e `Combinations.RunSecondOrder` recebem `maxIterations` (padrão 50, resultados iguais); sem convergir no limite, sai `PDELTA_NAO_CONVERGIU`. `PanelMesher.SubdivideMembers` divide as barras de pórtico em n trechos iguais, com as cargas repartidas, para P-Delta, flambagem e modal. Pilar de Euler biarticulado: erro de 21,6% com 1 barra, 0,75% com 2, 0,05% com 4 e 0,003% com 8; a flecha de 2ª ordem da viga-coluna segue os mesmos erros. |
 | Laje lançada num pórtico já carregado ficava solta das barras com carga (pedido da interface, 04/12, ADR 0029) | `PanelMesher.SplitMembersAtNodes` passa a dividir também as barras com carga, repartindo as cargas pelos trechos com a mesma rotina do modelo de análise (`LoadCase.ReplaceMember`, ADR 0050). Os trechos também herdam o projeto da barra e a disposição da seção, que antes se perdiam. A interface (`PlateEdits`) traz as cargas repartidas de volta ao documento. Seção variável, treliça e empenamento restringido continuam sem dividir. |
 | Revisão de 04/12: pico de esforço fora da malha dos diagramas | Os diagramas e a ferramenta Extremos liam 21 seções igualmente espaçadas; com carga concentrada fora dessas seções o momento máximo saía até 2,5 % abaixo (P a L/3: 39 em vez de 40 kN·m). Agora entram também as seções de mudança do carregamento, antes e logo depois (`LoadBreakpoints`), e o salto do cortante é desenhado na vertical. |
 | Revisão de 04/12: deformada sob gradiente de temperatura | `DeflectionAt` integrava só M/EI e ignorava a curvatura livre −α·g: a barra biapoiada aparecia reta (em vez de α·g·L²/8) e a biengastada, curva. A curvatura livre entra agora na linha elástica, também nas combinações. |
@@ -202,11 +202,11 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Imperfeição em todas as combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento (v0.4 e frente de concreto); o valor da inclinação é dado de entrada. |
 | CSV de cargas | Prática | Cargas em sólidos e cargas em pontos ou lados de casca não entram pela tabela. |
 | Fadiga e equilíbrio (NBR 8681) | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. No equilíbrio (5.1.7), a variável estabilizante obrigatória com γqs = 1,0 fica com o usuário. |
-| Peso próprio de modelo misto | Média | O peso próprio é um caso só: com aço e concreto no mesmo modelo, vale o maior γg (1,35 em vez de 1,25 no aço), a favor da segurança. Para coeficientes separados, lance o peso de cada material num caso permanente próprio. Resolver de vez pede peso próprio por material no motor (ADR 0049). Materiais do catálogo ainda saem sem tipo até o `CoreAdapters` preenchê-lo. |
+| Peso próprio de modelo misto | Média | O peso próprio é um caso só: com aço e concreto no mesmo modelo, vale o maior γg (1,35 em vez de 1,25 no aço), a favor da segurança. Para coeficientes separados, lance o peso de cada material num caso permanente próprio. Resolver de vez pede peso próprio por material no motor (ADR 0049). O catálogo já preenche o tipo (aço; concreto moldado no local ou pré-moldado, PR #68). |
 | Ajuda das normas | Prática | Só a NBR 8681 tem textos de ajuda; a NBR 6120 é consulta e não tem opções. Os textos são redação própria e o teste confere presença e item, não o conteúdo. |
 | Pano de carga | Prática | A distribuição é por grade (200 divisões no maior lado). A força total é exata, mas o diagrama nas barras sai em degraus do tamanho da célula, com pico até cerca de 2% diferente das linhas a 45°. Em duas direções, cada ponto vai para a barra mais próxima (bissetrizes), sem a regra de 60° da NBR 6118 entre lado engastado e apoiado. Em uma direção, cada faixa vai para a barra mais próxima ao longo do vão. Só barras no plano do pano recebem carga. |
 | Placas no modelo de análise | Média | A malha é refeita a cada cálculo, então os números dos elementos podem mudar; leia os resultados pela placa (`AnalysisModel.PlateShells`). Barras de treliça, de seção variável ou com empenamento impedido sob a placa não são divididas e ficam soltas da malha no meio do vão, com observação. Placas vizinhas só ficam ligadas nó a nó com o mesmo tamanho de malha. |
-| Configurações de análise | Prática | Só o que o motor aceita hoje: as iterações do P-Delta (fixas em 50) e a discretização de barras não são configuráveis. A flambagem por combinação usa o caso único equivalente da combinação. |
+| Configurações de análise | Prática | O motor já aceita o máximo de iterações do P-Delta (`maxIterations`, padrão 50) e a discretização das barras (`PanelMesher.SubdivideMembers`: divisões iguais por barra de pórtico; treliça, seção variável e empenamento restringido ficam inteiros), mas os dois ainda não estão no formato 7 nem na tela. Os resultados da barra dividida saem por trecho: quem divide (o modelo de análise) precisa mapear de volta para a barra original. A flambagem por combinação usa o caso único equivalente da combinação. |
 | Disposição da seção | Prática | O catálogo preenche `Section.Bounds` pelo retângulo envolvente do contorno, sem raios de laminação ou de dobra. Seções digitadas fora do catálogo não têm `Bounds`, e o modelo de análise recusa nelas a disposição considerada no cálculo. O giro do perfil deitado (x da seção no z local, y da seção no −y local) foi escolhido pelo catálogo; ADR 0046 não fixa o sentido. |
 
 ## Ponte OpenSees (v0.2)
@@ -243,3 +243,10 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Formas que faltam | Mísulas, seções vazadas, celulares e caixão de concreto. |
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
 | Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
+
+## IA (v0.3)
+
+- [ ] Servidor MCP ainda não existe: a ADR 0090 (em proposta) define a arquitetura. Até o PR 1, nenhuma ferramenta de IA está disponível.
+- [ ] Propostas de alteração, aprovação na tela e desfazer marcado como feito pelo assistente: PR 2.
+- [ ] Auditoria de quem alterou o quê só vive na sessão do App até a ADR 0092 definir o formato gravado no `.reacao`.
+- [ ] Entrada por texto, voz, croqui ou planta e scripts: ainda sem ADR.

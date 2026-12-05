@@ -138,7 +138,8 @@ public sealed class StagedCreepResult : IResultState
             return new InternalForces(t, v[0], v[1], v[2], v[3], v[4], v[5]);
         }
 
-        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), Effective);
+        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), Effective,
+            breaks: terms.Keys.SelectMany(r => r.LoadBreakpoints(memberId)));
     }
 
     public NodeDisplacement Displacement(int nodeId)
