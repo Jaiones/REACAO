@@ -55,6 +55,7 @@ Ordem definida pela ADR 0090.
 
 ## Pendências levadas para as próximas fases
 
+- **v0.3** (interface): Verificar com a lista oficial `ModelValidator.Checks` do Motor (#70) no lugar da lista da interface (ADR 0027); placa como objeto do formato 7 pela tela (editar o contorno e refazer a malha); grupos de flecha; seleção por janela de panos, apoios e cascas; escolher perfil deitado pela tela.
 - **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
 - **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
 
@@ -94,6 +95,7 @@ Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees
 - [x] Ligar `AnalysisModel.Build` ao Calcular e à ponte OpenSees (PR #79) (placas como entidade do formato 7, panos e disposição considerada hoje só entram nos testes; a ferramenta Laje da ADR 0029 grava cascas e calcula; ver `docs/limitacoes.md`, Interface)
 - [x] Segunda avaliação de 03/12, item 3 (ADR 0030): janela "Tipo de barra" (formato 7) com tipo para verificação, considerar no dimensionamento e só verificar, flambagem (K ou comprimento), flambagem lateral (Lb ou travamentos por mesa, Cb), flecha limite total e ativa, disposição da seção (pontos 1 a 9, deslocamentos, considerar no cálculo); várias barras de uma vez, aplicando só os campos mudados; 5 testes novos entre Editor e App
 - [x] Panos de carga e modelo de análise no Calcular (ADR 0031): ferramenta Pano (contorno por cliques, uma ou duas direções, carga no caso ativo, lista com somar carga e apagar, desenho tracejado na vista e as cargas que ele manda às barras); pano selecionável (clique, painel Projeto → Elementos → Panos, inspetor com distribuição e carga, Delete); o Calcular (Reação e OpenSees) passa pelo `AnalysisModel` do núcleo, então panos e a disposição "considerar no cálculo" entram no resultado; 9 testes novos, com equilíbrio q × área
+- [x] Contorno real das seções e perfil deitado (issue #25, ADR 0032): as vistas desenham o `SectionProperties.Contour` do catálogo (raios de laminação e de dobra, mesas inclinadas, furos; os perfis dos catálogos e as seções de concreto paramétricas) e giram o perfil deitado (`Section.AxisOnLocalY`) no mesmo sentido do `Section.Bounds` do catálogo; seções sem contorno continuam como antes; 9 testes novos (envolvente igual ao `Bounds` em pé e deitado)
 
 ### Normas, critérios e cargas (`Reacao.Codes`)
 

@@ -518,6 +518,29 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Real_contours_and_a_lying_profile_render()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        // Terças em U deitadas (formato 3): o desenho gira o contorno real do catálogo.
+        var u = Reacao.Catalogs.Profiles.ProfileCatalogs.FindAll("U 152 x 12,2").First();
+        var lying = Reacao.Catalogs.CoreAdapters.ToCoreSection(u, Reacao.Catalogs.BendingAxis.Y);
+        var purlins = vm.Session.Document.Members.Values.Where(m => m.Section.Name == u.Name).Select(m => m.Id).ToList();
+        vm.Session.History.Execute(ModelEdits.SetSection(purlins, lying));
+        var purlin = vm.Session.Document.Members[purlins[0]];
+        Dispatch();
+        var v = vm.ActiveView!;
+        v.Camera.Target = new Reacao.Editor.Scene.Vec3(purlin.Start.X, purlin.Start.Y + 0.6, purlin.Start.Z);
+        v.Camera.ViewHeight = 1.4;
+        v.Invalidate();
+        Dispatch();
+        var faces = v.BuildFrame(1000, 700).Body.OfType<Reacao.Editor.Scene.FacePrim>().Count(f => f.Id == purlin.Id);
+        Assert.True(faces > 4, "a terça é desenhada em perfil real");
+        Capture(w, "contorno-real-e-deitado");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Criteria_document_renders_its_sections()
     {
         var (w, vm, _) = Open(new UserSettings());
