@@ -776,53 +776,112 @@ public static class PanelMesher
                 continue;
             }
 
-            cuts.Sort((x, y) => x.T.CompareTo(y.T));
-            var stations = new List<(double T, Node Node)> { (0.0, m.Start) };
-            stations.AddRange(cuts);
-            stations.Add((1.0, m.End));
-
-            Vector3 Offset(double t) => m.OffsetAtStart * (1 - t) + m.OffsetAtEnd * t;
-            model.RemoveMember(m.Id);
-            var pieces = new List<Member>();
-            var parts = new List<(Member Piece, double T0, double T1)>();
-            for (var i = 0; i + 1 < stations.Count; i++)
-            {
-                var (t0, n0) = stations[i];
-                var (t1, n1) = stations[i + 1];
-                ElasticFoundation? foundation = null;
-                if (m.Foundation is { } f)
-                {
-                    var k0 = f.At(t0);
-                    var k1 = f.At(t1);
-                    foundation = new ElasticFoundation(k0[1], k0[2], k0[0], k1[1], k1[2], k1[0]) { Contact = f.Contact };
-                }
-
-                var piece = new Member(i == 0 ? m.Id : nextId++, n0, n1, m.Section, m.Material, m.Behavior)
-                {
-                    RollAngle = m.RollAngle,
-                    ConnectionAtStart = i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
-                    ConnectionAtEnd = i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
-                    OffsetAtStart = Offset(t0),
-                    OffsetAtEnd = Offset(t1),
-                    AxialLimit = m.AxialLimit,
-                    Modifiers = m.Modifiers,
-                    Foundation = foundation,
-                    Design = m.Design,
-                    Placement = m.Placement,
-                };
-                pieces.Add(model.AddMember(piece));
-                parts.Add((piece, t0, t1));
-            }
-
-            foreach (var lc in model.LoadCases)
-            {
-                lc.ReplaceMember(m, parts);
-            }
-
-            result[m.Id] = pieces;
+            result[m.Id] = Split(model, m, cuts, ref nextId);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Divide as barras de pórtico em <paramref name="divisions"/> trechos iguais, criando os nós intermediários:
+    /// é a discretização para a 2ª ordem (P-Delta), a flambagem e a análise modal, em que a resposta dentro da barra
+    /// depende do número de elementos. Altera o modelo: use numa cópia (o modelo de análise) quando o do usuário
+    /// precisa ficar como está. As cargas vão para os trechos como em <see cref="SplitMembersAtNodes"/>, e as mesmas
+    /// barras ficam inteiras (treliça, seção variável, empenamento restringido). Onde já existe um nó na posição de
+    /// um corte, esse corte é pulado, para não ligar à barra um nó que não estava ligado. Devolve, para cada barra
+    /// dividida, os trechos do início para o fim; o primeiro mantém o número da barra.
+    /// </summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<Member>> SubdivideMembers(StructuralModel model, int divisions, double tolerance = 1e-6)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(divisions, 1);
+        var result = new Dictionary<int, IReadOnlyList<Member>>();
+        if (divisions == 1)
+        {
+            return result;
+        }
+
+        var locator = new NodeLocator(model, tolerance);
+        var nextNode = model.Nodes.Count == 0 ? 1 : model.Nodes.Max(n => n.Id) + 1;
+        var nextId = model.Members.Count == 0 ? 1 : model.Members.Max(m => m.Id) + 1;
+        foreach (var m in model.Members.ToList())
+        {
+            var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+            var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
+            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || m.WarpingRestraint != WarpingRestraint.None
+                || axis.Length <= divisions * tolerance)
+            {
+                continue;
+            }
+
+            var cuts = new List<(double T, Node Node)>();
+            for (var k = 1; k < divisions; k++)
+            {
+                var t = (double)k / divisions;
+                var p = a + axis * t;
+                if (locator.Find(p) is null)
+                {
+                    var node = model.AddNode(nextNode++, p.X, p.Y, p.Z);
+                    locator.Add(node);
+                    cuts.Add((t, node));
+                }
+            }
+
+            if (cuts.Count > 0)
+            {
+                result[m.Id] = Split(model, m, cuts, ref nextId);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Troca a barra pelos trechos entre os cortes (fração do eixo e nó), levando ligações, trechos rígidos, base e cargas.</summary>
+    private static List<Member> Split(StructuralModel model, Member m, List<(double T, Node Node)> cuts, ref int nextId)
+    {
+        cuts.Sort((x, y) => x.T.CompareTo(y.T));
+        var stations = new List<(double T, Node Node)> { (0.0, m.Start) };
+        stations.AddRange(cuts);
+        stations.Add((1.0, m.End));
+
+        Vector3 Offset(double t) => m.OffsetAtStart * (1 - t) + m.OffsetAtEnd * t;
+        model.RemoveMember(m.Id);
+        var pieces = new List<Member>();
+        var parts = new List<(Member Piece, double T0, double T1)>();
+        for (var i = 0; i + 1 < stations.Count; i++)
+        {
+            var (t0, n0) = stations[i];
+            var (t1, n1) = stations[i + 1];
+            ElasticFoundation? foundation = null;
+            if (m.Foundation is { } f)
+            {
+                var k0 = f.At(t0);
+                var k1 = f.At(t1);
+                foundation = new ElasticFoundation(k0[1], k0[2], k0[0], k1[1], k1[2], k1[0]) { Contact = f.Contact };
+            }
+
+            var piece = new Member(i == 0 ? m.Id : nextId++, n0, n1, m.Section, m.Material, m.Behavior)
+            {
+                RollAngle = m.RollAngle,
+                ConnectionAtStart = i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
+                ConnectionAtEnd = i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
+                OffsetAtStart = Offset(t0),
+                OffsetAtEnd = Offset(t1),
+                AxialLimit = m.AxialLimit,
+                Modifiers = m.Modifiers,
+                Foundation = foundation,
+                Design = m.Design,
+                Placement = m.Placement,
+            };
+            pieces.Add(model.AddMember(piece));
+            parts.Add((piece, t0, t1));
+        }
+
+        foreach (var lc in model.LoadCases)
+        {
+            lc.ReplaceMember(m, parts);
+        }
+
+        return pieces;
     }
 
     /// <summary>Busca de nó por posição, com tolerância (malha de células).</summary>
