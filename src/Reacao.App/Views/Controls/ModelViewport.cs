@@ -474,8 +474,37 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 ? $"P{id}"
                 : $"P{id} · {Math.Abs(load).ToString("0.##", Localizer.Instance.Culture)} kN/m²"; // shortcut: kN/m² fixo, sem unidade de exibição para carga por área
             var ft = new FormattedText(text, Localizer.Instance.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, new SolidColorBrush(color));
-            ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2));
+            ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2) + new Vector(0, 14));
         }
+
+        // Para onde a carga caminha (seta de duas pontas) e as cargas do caso (direção e sentido).
+        var spanPen = new Pen(new SolidColorBrush(color), 1.6) { LineCap = PenLineCap.Round };
+        foreach (var (a, b, _) in f.PanelSpans)
+        {
+            var (pa, pb) = (P(a), P(b));
+            ctx.DrawLine(spanPen, pa, pb);
+            ArrowHead(ctx, spanPen, pb, pb - pa);
+            ArrowHead(ctx, spanPen, pa, pa - pb);
+        }
+
+        var forcePen = new Pen(new SolidColorBrush(color), 1.3) { LineCap = PenLineCap.Round };
+        foreach (var arrow in f.PanelForces)
+        {
+            var (tail, head) = (P(arrow.Tail), P(arrow.Head));
+            ctx.DrawLine(forcePen, tail, head);
+            ArrowHead(ctx, forcePen, head, head - tail);
+        }
+    }
+
+    private static void ArrowHead(DrawingContext ctx, Pen pen, Point tip, Vector direction)
+    {
+        var len = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+        if (len < 1)
+            return;
+        var u = direction / len;
+        var n = new Vector(-u.Y, u.X);
+        ctx.DrawLine(pen, tip, tip - u * 8 + n * 4);
+        ctx.DrawLine(pen, tip, tip - u * 8 - n * 4);
     }
 
     private void DrawLoads(DrawingContext ctx, Frame f)
@@ -563,9 +592,20 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             case SnapKind.Midpoint:
                 ctx.DrawGeometry(null, pen, Poly([new(p.X, p.Y - r), new(p.X + r, p.Y + r * 0.8), new(p.X - r, p.Y + r * 0.8)]));
                 break;
-            case SnapKind.Grid:
+            case SnapKind.Grid or SnapKind.Intersection:
                 ctx.DrawLine(pen, p + new Vector(-r, -r), p + new Vector(r, r));
                 ctx.DrawLine(pen, p + new Vector(-r, r), p + new Vector(r, -r));
+                break;
+            case SnapKind.Perpendicular:
+                // Símbolo do AutoCAD: um canto em L com o quadradinho do ângulo reto.
+                ctx.DrawLine(pen, p + new Vector(-r, r), p + new Vector(r, r));
+                ctx.DrawLine(pen, p + new Vector(-r, r), p + new Vector(-r, -r));
+                ctx.DrawLine(pen, p + new Vector(-r, 0), p + new Vector(0, 0));
+                ctx.DrawLine(pen, p + new Vector(0, 0), p + new Vector(0, r));
+                break;
+            case SnapKind.Nearest:
+                // Ampulheta, como o "próximo" do AutoCAD.
+                ctx.DrawGeometry(null, pen, Poly([new(p.X - r, p.Y - r), new(p.X + r, p.Y - r), new(p.X - r, p.Y + r), new(p.X + r, p.Y + r)]));
                 break;
             default:
                 ctx.DrawLine(pen, p + new Vector(-r, 0), p + new Vector(r, 0));
@@ -677,6 +717,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             return;
         }
 
+        if (props.IsRightButtonPressed)
+            _rightAt = pos;
+
         if (props.IsLeftButtonPressed)
         {
             _pressAt = pos;
@@ -739,9 +782,23 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         _vm.PointerMoved(V(pos), _drag == DragMode.None && cube is null ? _frame : null);
     }
 
+    /// <summary>Onde o botão direito foi apertado: soltar sem arrastar numa ferramenta de pontos vale como Enter.</summary>
+    private Point? _rightAt;
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (e.InitialPressMouseButton == MouseButton.Right && _rightAt is { } r && _vm is not null)
+        {
+            _rightAt = null;
+            var p = e.GetPosition(this);
+            if (_vm.Interaction.IsPointTool && Math.Abs(p.X - r.X) + Math.Abs(p.Y - r.Y) < 5)
+            {
+                _vm.Interaction.Confirm?.Invoke();
+                InvalidateVisual();
+            }
+        }
+
         if (_pressAt is { } start && _vm is not null && e.InitialPressMouseButton == MouseButton.Left)
         {
             var modifier = _pressModifiers.HasFlag(KeyModifiers.Control) ? ViewModels.SelectionModifier.Toggle

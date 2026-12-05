@@ -153,6 +153,8 @@ public static class FrameBuilder
             }
         }
 
+        var (spans, forces) = PanelArrows(scene, Proj);
+
         var supports = new List<SupportPrim>();
         if (options.ShowSupports)
         {
@@ -206,6 +208,8 @@ public static class FrameBuilder
                 .Select(p => (Pts: p.Corners.Select(c => camera.Project(c, width, height)).ToList(), p))
                 .Where(x => x.Pts.All(s => s.Visible))
                 .Select(x => (x.Pts.Select(s => s.Screen).ToArray(), x.p.Id, x.p.Load)).ToList(),
+            PanelSpans = spans,
+            PanelForces = forces,
             DeformedLines = result.Deformed ?? [],
             DeformedTraces = result.Traces ?? [],
             DeformedMax = result.MaxDisplacement,
@@ -429,6 +433,49 @@ public static class FrameBuilder
             : Vec3.Dot(normal, camera.Eye - pointOnFace) > 1e-9;
 
     /// <summary>Extrusão do contorno ao longo da barra: faces laterais de cada laço e as duas tampas.</summary>
+    /// <summary>
+    /// Setas dos panos: a do vão no centro (uma direção: ao longo do vão; duas direções: nos dois lados do pano), com 40 %
+    /// da largura do pano naquela direção, e as das cargas (direção e sentido) no centro e a meio caminho dos cantos,
+    /// com 15 % da diagonal, chegando ao plano do pano.
+    /// </summary>
+    internal static (List<(Vec2, Vec2, int)> Spans, List<ArrowPrim> Forces) PanelArrows(SceneModel scene,
+        Func<Vec3, (Vec2 P, double D, bool V)> proj)
+    {
+        var spans = new List<(Vec2, Vec2, int)>();
+        var forces = new List<ArrowPrim>();
+        foreach (var p in scene.Panels.Where(p => p.Corners.Count >= 3))
+        {
+            var c = p.Corners.Aggregate(Vec3.Zero, (a, b) => a + b) * (1.0 / p.Corners.Count);
+            var normal = Vec3.Cross(p.Corners[1] - p.Corners[0], p.Corners[2] - p.Corners[0]).Normalized();
+            var first = (p.Corners[1] - p.Corners[0]).Normalized();
+            var dirs = p.Span is { } s ? [(s - normal * Vec3.Dot(s, normal)).Normalized()] : new[] { first, Vec3.Cross(normal, first).Normalized() };
+            foreach (var d in dirs)
+            {
+                var half = 0.2 * (p.Corners.Max(v => Vec3.Dot(v, d)) - p.Corners.Min(v => Vec3.Dot(v, d)));
+                var (a, b) = (proj(c - d * half), proj(c + d * half));
+                if (a.V && b.V)
+                    spans.Add((a.P, b.P, p.Id));
+            }
+
+            if (p.Forces is not { Count: > 0 })
+                continue;
+            var diagonal = p.Corners.Max(v => (v - p.Corners[0]).Length);
+            var at = new[] { c }.Concat(p.Corners.Select(v => c + (v - c) * 0.5)).ToList();
+            foreach (var f in p.Forces)
+            {
+                var u = f.Normalized() * (0.15 * diagonal);
+                foreach (var x in at)
+                {
+                    var (tail, head) = (proj(x - u), proj(x));
+                    if (tail.V && head.V)
+                        forces.Add(new ArrowPrim(tail.P, head.P, p.Id, false));
+                }
+            }
+        }
+
+        return (spans, forces);
+    }
+
     /// <summary>Ponto onde o eixo da barra cruza o plano da faixa (barra não paralela a ele), ou nulo.</summary>
     internal static Vec3? CutPoint(SceneMember m, ViewRange plane)
     {

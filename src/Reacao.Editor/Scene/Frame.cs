@@ -171,6 +171,12 @@ public sealed class Frame
     /// <summary>Panos de carga na tela: contorno, número e carga do caso mostrado (kN/m²).</summary>
     public IReadOnlyList<(Vec2[] Points, int Id, double Load)> Panels { get; init; } = [];
 
+    /// <summary>Setas de duas pontas no meio de cada pano: para onde a carga caminha (uma direção ou as duas).</summary>
+    public IReadOnlyList<(Vec2 A, Vec2 B, int Id)> PanelSpans { get; init; } = [];
+
+    /// <summary>Setas das cargas dos panos no caso mostrado: direção e sentido da força.</summary>
+    public IReadOnlyList<ArrowPrim> PanelForces { get; init; } = [];
+
     /// <summary>Deformada: uma linha por barra.</summary>
     public IReadOnlyList<Vec2[]> DeformedLines { get; init; } = [];
 

@@ -11,6 +11,15 @@ public enum SnapKind
     Grid,
     Midpoint,
     Node,
+
+    /// <summary>Cruzamento de duas barras (como o "interseção" do AutoCAD).</summary>
+    Intersection,
+
+    /// <summary>Pé da perpendicular do ponto anterior a uma barra.</summary>
+    Perpendicular,
+
+    /// <summary>Ponto da barra mais perto do cursor (projeção sobre a linha, o "próximo" do AutoCAD).</summary>
+    Nearest,
 }
 
 /// <summary>Ponto resolvido para uma ferramenta: no mundo, na tela e o que o atraiu.</summary>
@@ -30,8 +39,9 @@ public sealed record SnapOptions
 }
 
 /// <summary>
-/// Resolve o ponto do cursor para as ferramentas de desenho. Prioridade: nó, meio de barra, grade; sem atração,
-/// o ponto do plano de trabalho. O ortogonal prende o ponto às direções do plano a partir do ponto anterior, como no
+/// Resolve o ponto do cursor para as ferramentas de desenho, com as atrações do AutoCAD (avaliação de 05/12, item 3).
+/// Prioridade: nó, cruzamento de eixos, interseção de barras, meio de barra, perpendicular a partir do ponto anterior,
+/// ponto mais próximo sobre a barra e grade; sem atração, o ponto do plano de trabalho. O ortogonal prende o ponto às direções do plano a partir do ponto anterior, como no
 /// AutoCAD: a atração a nós e meios vence o ortogonal; a grade não.
 /// </summary>
 public static class Snapper
@@ -78,6 +88,59 @@ public static class Snapper
 
             if (best is not null)
                 return best;
+
+            // Barras que passam perto do cursor na tela (segmento projetado).
+            var near = new List<(SceneMember M, Vec2 A, Vec2 B, double T)>();
+            foreach (var (_, _, id) in frame.MemberAxes)
+            {
+                if (scene.Member(id) is not { } m)
+                    continue;
+                var (a, _, va) = camera.Project(m.Start, w, h);
+                var (b, _, vb) = camera.Project(m.End, w, h);
+                if (!va || !vb)
+                    continue;
+                var ab = b - a;
+                var len2 = Vec2.Dot(ab, ab);
+                if (len2 < 1e-9)
+                    continue;
+                var t = Math.Clamp(Vec2.Dot(cursor - a, ab) / len2, 0, 1);
+                if ((a + ab * t - cursor).Length <= options.Tolerance)
+                    near.Add((m, a, b, t));
+            }
+
+            for (var i = 0; i < near.Count; i++)
+            for (var j = i + 1; j < near.Count; j++)
+            {
+                if (Intersection(near[i].M, near[j].M) is { } x)
+                {
+                    var (sx, _, vx) = camera.Project(x, w, h);
+                    if (vx && (sx - cursor).Length <= options.Tolerance)
+                        return new SnapResult(x, sx, SnapKind.Intersection);
+                }
+            }
+
+            if (previous is { } from)
+            {
+                foreach (var n in near)
+                {
+                    var d = n.M.End - n.M.Start;
+                    var t = Vec3.Dot(from - n.M.Start, d) / Vec3.Dot(d, d);
+                    if (t is < 0 or > 1)
+                        continue;
+                    var foot = n.M.Start + d * t;
+                    var (sf, _, vf) = camera.Project(foot, w, h);
+                    if (vf && (sf - cursor).Length <= options.Tolerance && (foot - from).Length > 1e-6)
+                        return new SnapResult(foot, sf, SnapKind.Perpendicular, n.M.Id);
+                }
+            }
+
+            if (near.Count > 0)
+            {
+                var n = near.MinBy(x => (x.A + (x.B - x.A) * x.T - cursor).Length);
+                // shortcut: o parâmetro vem da tela; em perspectiva o ponto escorrega um pouco ao longo da barra, trocar por raio × reta se incomodar.
+                var p = n.M.Start + (n.M.End - n.M.Start) * n.T;
+                return new SnapResult(p, camera.Project(p, w, h).Screen, SnapKind.Nearest, n.M.Id);
+            }
         }
 
         // Orto: prende à direção global X, Y ou Z mais alinhada com o mouse na tela, a partir do último ponto. Funciona
@@ -101,6 +164,27 @@ public static class Snapper
         }
 
         return new SnapResult(free, camera.Project(free, w, h).Screen, SnapKind.Free);
+    }
+
+    /// <summary>Ponto onde os eixos de duas barras se cruzam dentro das duas (nulo se não se cruzam ou são paralelas).</summary>
+    public static Vec3? Intersection(SceneMember m1, SceneMember m2)
+    {
+        var d1 = m1.End - m1.Start;
+        var d2 = m2.End - m2.Start;
+        var r = m1.Start - m2.Start;
+        double a = Vec3.Dot(d1, d1), b = Vec3.Dot(d1, d2), c = Vec3.Dot(d2, d2), d = Vec3.Dot(d1, r), e = Vec3.Dot(d2, r);
+        var den = a * c - b * b;
+        if (den < 1e-12 * a * c)
+            return null;
+        var s = (b * e - c * d) / den;
+        var t = (a * e - b * d) / den;
+        if (s is < -1e-9 or > 1 + 1e-9 || t is < -1e-9 or > 1 + 1e-9)
+            return null;
+        var p1 = m1.Start + d1 * s;
+        var p2 = m2.Start + d2 * t;
+        // Pontas comuns já são nós; só interessa o cruzamento no meio das barras.
+        var tol = 1e-4 * Math.Sqrt(Math.Max(a, c));
+        return (p1 - p2).Length <= tol && s is > 1e-6 and < 1 - 1e-6 ? (p1 + p2) * 0.5 : null;
     }
 
     /// <summary>

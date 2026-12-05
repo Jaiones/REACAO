@@ -182,6 +182,37 @@ public class SnapperTests
     }
 
     [Fact]
+    public void Perpendicular_from_the_previous_point_then_nearest_point_on_the_member()
+    {
+        var (f, c, s) = Front();
+        var plane = WorkPlane.FrontAt(0);
+        var o = new SnapOptions { Grid = false };
+
+        // De (2; 0; 0) até a viga em z = 3: o pé da perpendicular.
+        var perp = Snapper.Resolve(P(c, 2, 3) + new Vec2(2, 2), f, s, c, plane, o, previous: new Vec3(2, 0, 0))!.Value;
+        Assert.Equal(SnapKind.Perpendicular, perp.Kind);
+        Assert.Equal(2, perp.Point.X, 9);
+        Assert.Equal(3, perp.Point.Z, 9);
+
+        // Sem ponto anterior: o ponto da viga mais perto do cursor.
+        var near = Snapper.Resolve(P(c, 4, 3) + new Vec2(0, 4), f, s, c, plane, o)!.Value;
+        Assert.Equal(SnapKind.Nearest, near.Kind);
+        Assert.Equal(4, near.Point.X, 6);
+        Assert.Equal(3, near.Point.Z, 9);
+    }
+
+    [Fact]
+    public void Crossing_members_meet_in_the_middle_but_not_at_shared_ends()
+    {
+        SceneMember M(int id, Vec3 a, Vec3 b) => new(id, 0, 0, a, b, new Vec3(0, 1, 0), new Vec3(0, 0, 1), "", null);
+        var x = Snapper.Intersection(M(1, new(0, 0, 0), new(4, 0, 4)), M(2, new(0, 0, 4), new(4, 0, 0)));
+        Assert.Equal(new Vec3(2, 0, 2), x);
+        Assert.Null(Snapper.Intersection(M(1, new(0, 0, 0), new(4, 0, 4)), M(2, new(4, 0, 4), new(8, 0, 0)))); // ponta comum
+        Assert.Null(Snapper.Intersection(M(1, new(0, 0, 0), new(4, 0, 0)), M(2, new(0, 1, 0), new(4, 1, 0)))); // paralelas
+        Assert.Null(Snapper.Intersection(M(1, new(0, 0, 0), new(4, 0, 0)), M(2, new(2, 1, -1), new(2, 1, 1)))); // reversas
+    }
+
+    [Fact]
     public void Ortho_keeps_the_dominant_direction_but_nodes_still_attract()
     {
         var (f, c, s) = Front();

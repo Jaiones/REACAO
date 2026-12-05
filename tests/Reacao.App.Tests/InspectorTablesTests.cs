@@ -34,6 +34,7 @@ public sealed class InspectorTablesTests : IDisposable
         var ids = await TwoColumns();
         Assert.Equal("2 elementos selecionados", P.SelectionTitle);
         Assert.Equal("W 360 x 32,9", Field<PickerField>("Seção").Value);
+        Assert.Equal("(sem camada)", Field<ChoiceField>("Camada").Selected!.Label); // sempre à vista, mesmo sem camadas
 
         var roll = Field<TextField>("Giro");
         roll.Text = "90";

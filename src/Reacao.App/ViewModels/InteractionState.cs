@@ -80,6 +80,9 @@ public sealed partial class InteractionState : ObservableObject
     /// <summary>Quem recebe os pontos das ferramentas, com o plano da vista onde foram dados.</summary>
     public Func<Vec3, WorkPlane, bool>? PlacePoint { get; set; }
 
+    /// <summary>Botão direito sem arrastar, como o Enter: conclui o contorno ou a etapa da ferramenta (o executor liga).</summary>
+    public Action? Confirm { get; set; }
+
     /// <summary>Quem recebe os elementos clicados com uma ferramenta de clique (apoio e cargas).</summary>
     public Action<SelectionSet>? PickElements { get; set; }
 

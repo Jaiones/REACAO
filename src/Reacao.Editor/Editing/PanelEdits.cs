@@ -34,9 +34,23 @@ public static class PanelEdits
             return caseKey is { } k && value != 0 ? AddLoadTo(next, k, id, value) : next;
         }, outline.Count);
 
-    /// <summary>Carga do pano no caso (kN/m², Z global, negativa para baixo), somada às que já houver.</summary>
-    public static EditCommand AddLoad(int panelId, int caseKey, double value) =>
-        new("edit.addPanelLoad", d => value == 0 || !d.LoadPanels.ContainsKey(panelId) ? d : AddLoadTo(d, caseKey, panelId, value), panelId);
+    /// <summary>
+    /// Carga do pano no caso (kN/m² numa direção global: Z por padrão, negativa para baixo; X ou Y para vento numa
+    /// parede, com o sinal dando o sentido), somada às que já houver.
+    /// </summary>
+    public static EditCommand AddLoad(int panelId, int caseKey, double value, LoadDirection direction = LoadDirection.GlobalZ) =>
+        new("edit.addPanelLoad", d => value == 0 || !d.LoadPanels.ContainsKey(panelId) ? d : AddLoadTo(d, caseKey, panelId, value, direction), panelId);
+
+    /// <summary>Inverte o sentido da carga de pano na posição <paramref name="index"/> do caso.</summary>
+    public static EditCommand FlipLoad(int caseKey, int index) =>
+        new("edit.flipPanelLoad", d =>
+        {
+            var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
+            if (i < 0 || index < 0 || index >= d.LoadCases[i].Loads.Count || d.LoadCases[i].Loads[index] is not PanelLoad pl)
+                return d;
+            var c = d.LoadCases[i];
+            return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.SetItem(index, pl with { Value = -pl.Value }) }) };
+        }, 1);
 
     /// <summary>Troca a distribuição dos panos (numa direção pede a direção do vão); conferida pelo núcleo.</summary>
     public static EditCommand SetDistribution(IReadOnlyCollection<int> ids, PanelDistribution distribution, Vec3? span) =>
@@ -104,12 +118,12 @@ public static class PanelEdits
         return n.Length / 2;
     }
 
-    private static ModelDocument AddLoadTo(ModelDocument d, int caseKey, int panelId, double value)
+    private static ModelDocument AddLoadTo(ModelDocument d, int caseKey, int panelId, double value, LoadDirection direction = LoadDirection.GlobalZ)
     {
         var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
         if (i < 0)
             return d;
         var c = d.LoadCases[i];
-        return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.Add(new PanelLoad(panelId, value)) }) };
+        return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.Add(new PanelLoad(panelId, value, direction)) }) };
     }
 }

@@ -105,3 +105,63 @@ public sealed class PickerField(string label, string value, string placeholder, 
 
 /// <summary>Título de um grupo de campos.</summary>
 public sealed class HeaderField(string label) : InspectorField(label);
+
+/// <summary>Uma carga do pano: caso, texto (valor, direção e sentido) e os botões de inverter e apagar.</summary>
+public sealed record PanelLoadRow(string Text, string CaseName, IRelayCommand Flip, IRelayCommand Delete);
+
+/// <summary>
+/// Cargas do pano em todos os casos (avaliação de 05/12, item 2): a lista, com inverter o sentido e apagar, e a linha
+/// para acrescentar uma carga num caso, com o valor e a direção (gravidade, +Z, ±X, ±Y).
+/// </summary>
+public sealed partial class PanelLoadsField : InspectorField
+{
+    private readonly Func<int, double, int, string?> _add;
+    private readonly string _invalid;
+
+    public PanelLoadsField(string label, IReadOnlyList<PanelLoadRow> rows, IReadOnlyList<Choice<int>> cases, int? activeCase,
+        IReadOnlyList<Choice<int>> directions, Func<int, double, int, string?> add, string invalid) : base(label)
+    {
+        _invalid = invalid;
+        Rows = rows;
+        Cases = cases;
+        Directions = directions;
+        _add = add;
+        _case = cases.FirstOrDefault(c => c.Value == activeCase) ?? cases.FirstOrDefault();
+        _direction = directions.FirstOrDefault();
+    }
+
+    public IReadOnlyList<PanelLoadRow> Rows { get; }
+
+    public bool HasRows => Rows.Count > 0;
+
+    public IReadOnlyList<Choice<int>> Cases { get; }
+
+    public IReadOnlyList<Choice<int>> Directions { get; }
+
+    [ObservableProperty]
+    private Choice<int>? _case;
+
+    [ObservableProperty]
+    private Choice<int>? _direction;
+
+    [ObservableProperty]
+    private string _magnitude = "";
+
+    [ObservableProperty]
+    private string _error = "";
+
+    [RelayCommand]
+    private void Add()
+    {
+        if (Case is null || Direction is null)
+            return;
+        var t = Magnitude.Trim().Replace(',', '.');
+        if (!double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v <= 0)
+        {
+            Error = _invalid;
+            return;
+        }
+
+        Error = _add(Case.Value, v, Direction.Value) ?? "";
+    }
+}

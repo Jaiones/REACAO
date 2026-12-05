@@ -34,7 +34,11 @@ public sealed class ReleasesWorkflowTests : IDisposable
         Assert.Equal(6, R.Rows.Count);
         Assert.All(R.Rows, r => Assert.Equal(ReleaseMode.Rigid, r.Start.Mode!.Value));
 
+        Assert.Equal((ReleaseEnd.Rigid, ReleaseEnd.Rigid), (R.StartEnd, R.EndEnd));
+        R.PinStartCommand.Execute(null);
+        Assert.Equal((ReleaseEnd.Hinge, ReleaseEnd.Rigid), (R.StartEnd, R.EndEnd)); // o desenho acompanha
         R.PinCommand.Execute(null);
+        Assert.Equal((ReleaseEnd.Hinge, ReleaseEnd.Hinge), (R.StartEnd, R.EndEnd));
         Assert.True(R.ApplyChanges());
         foreach (var id in ids)
         {
@@ -53,7 +57,8 @@ public sealed class ReleasesWorkflowTests : IDisposable
     {
         var ids = await Open(1);
         var mz = R.Rows[5].End;
-        Choice(mz, ReleaseMode.Spring);
+        mz.PickCommand.Execute(ReleaseMode.Spring); // botão com o desenho da mola
+        Assert.Equal(ReleaseEnd.Spring, R.EndEnd);
         Assert.True(mz.IsSpring);
         mz.Text = "zero";
         Assert.False(R.ApplyChanges());

@@ -557,6 +557,7 @@ public sealed partial class ToolRunner : ObservableObject
         _l = l;
         _activeCase = activeCase;
         _i.PlacePoint = Point;
+        _i.Confirm = Enter;
         _i.PickElements = Pick;
         _l.LanguageChanged += (_, _) => RefreshPrompt();
     }
@@ -615,6 +616,24 @@ public sealed partial class ToolRunner : ObservableObject
         if (!IsPointTool(tool) && !_i.Selection.Filter(PickKinds(tool)).IsEmpty)
             Pick(_i.Selection);
         return true;
+    }
+
+    /// <summary>
+    /// Enter (ou botão direito sem arrastar, como no CYPE e no AutoCAD): fecha o contorno da laje ou do pano com três
+    /// cantos ou mais; nas outras ferramentas encerra a etapa em andamento, como o Esc.
+    /// </summary>
+    public void Enter()
+    {
+        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel && _outline.Count >= 3)
+        {
+            if (_i.Tool == ToolMode.Plate)
+                FinishPlate();
+            else
+                FinishPanel();
+            return;
+        }
+
+        Escape();
     }
 
     /// <summary>Esc: volta uma etapa; na primeira, sai da ferramenta.</summary>

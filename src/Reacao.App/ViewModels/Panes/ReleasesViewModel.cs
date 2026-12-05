@@ -48,8 +48,19 @@ public sealed partial class ReleaseCell : ObservableObject
     public string Unit { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSpring))]
+    [NotifyPropertyChangedFor(nameof(IsSpring), nameof(IsRigid), nameof(IsFree))]
     private Choice<ReleaseMode>? _mode;
+
+    public bool IsRigid => Mode?.Value == ReleaseMode.Rigid;
+
+    public bool IsFree => Mode?.Value == ReleaseMode.Free;
+
+    /// <summary>Botões com desenho (engaste, rótula, mola) no lugar da lista.</summary>
+    [RelayCommand]
+    private void Pick(ReleaseMode mode) => Mode = Modes.Single(m => m.Value == mode);
+
+    /// <summary>Modo mostrado no desenho: o escolhido ou, com barras diferentes, rígido.</summary>
+    public ReleaseMode Shown => Mode?.Value ?? ReleaseMode.Rigid;
 
     [ObservableProperty]
     private string _text;
@@ -66,8 +77,17 @@ public sealed partial class ReleaseCell : ObservableObject
         : DesignText.Parse(Text) is > 0 and var k ? k : double.NaN;
 }
 
-/// <summary>Linha da tabela: o grau de liberdade e as duas extremidades.</summary>
-public sealed record ReleaseRow(string Label, ReleaseCell Start, ReleaseCell End);
+/// <summary>Linha da tabela: o grau de liberdade, o desenho do que ele é e as duas extremidades.</summary>
+public sealed record ReleaseRow(string Label, string Icon, ReleaseCell Start, ReleaseCell End);
+
+/// <summary>Como desenhar cada ponta: rígida, rotulada na flexão, com mola ou com outra liberação.</summary>
+public enum ReleaseEnd
+{
+    Rigid,
+    Hinge,
+    Spring,
+    Other,
+}
 
 /// <summary>
 /// Janela "Liberações" (avaliação de 05/12, item 13): rigidez de cada grau de liberdade local nas duas extremidades das
@@ -120,15 +140,48 @@ public sealed partial class ReleasesViewModel : Document
         {
             var dof = i;
             var unit = dof < 3 ? "kN/m" : "kN·m/rad";
-            Rows.Add(new ReleaseRow(L["releases.dof." + Dofs[dof]],
+            var row = new ReleaseRow(L["releases.dof." + Dofs[dof]], "dof." + Dofs[dof],
                 new ReleaseCell(modes, unit, members.Select(m => m.ConnectionAtStart.Stiffnesses[dof]), L.Culture),
-                new ReleaseCell(modes, unit, members.Select(m => m.ConnectionAtEnd.Stiffnesses[dof]), L.Culture)));
+                new ReleaseCell(modes, unit, members.Select(m => m.ConnectionAtEnd.Stiffnesses[dof]), L.Culture));
+            row.Start.PropertyChanged += (_, _) => OnPropertyChanged(nameof(StartEnd));
+            row.End.PropertyChanged += (_, _) => OnPropertyChanged(nameof(EndEnd));
+            Rows.Add(row);
         }
+
+        OnPropertyChanged(nameof(StartEnd));
+        OnPropertyChanged(nameof(EndEnd));
     }
+
+    /// <summary>Desenho da ponta inicial e da final, pelo que está escolhido agora.</summary>
+    public ReleaseEnd StartEnd => EndOf(r => r.Start);
+
+    public ReleaseEnd EndEnd => EndOf(r => r.End);
+
+    private ReleaseEnd EndOf(Func<ReleaseRow, ReleaseCell> cell)
+    {
+        if (Rows.Count < 6)
+            return ReleaseEnd.Rigid;
+        var modes = Rows.Select(r => cell(r).Shown).ToList();
+        if (modes.All(m => m == ReleaseMode.Rigid))
+            return ReleaseEnd.Rigid;
+        if (modes.Contains(ReleaseMode.Spring))
+            return ReleaseEnd.Spring;
+        // Rótula de flexão: My e Mz livres, forças rígidas.
+        return modes.Take(3).All(m => m == ReleaseMode.Rigid) && modes[4] == ReleaseMode.Free && modes[5] == ReleaseMode.Free
+            ? ReleaseEnd.Hinge
+            : ReleaseEnd.Other;
+    }
+
+    /// <summary>Rótula de flexão só no início (My e Mz livres no início, fim como está).</summary>
+    [RelayCommand]
+    private void PinStart() => SetBending(ReleaseMode.Free, start: true, end: false);
+
+    [RelayCommand]
+    private void PinEnd() => SetBending(ReleaseMode.Free, start: false, end: true);
 
     /// <summary>Rótula de flexão nas duas extremidades (My e Mz livres), sem aplicar ainda.</summary>
     [RelayCommand]
-    private void Pin() => SetBending(ReleaseMode.Free);
+    private void Pin() => SetBending(ReleaseMode.Free, start: true, end: true);
 
     /// <summary>Tudo rígido nas duas extremidades, sem aplicar ainda.</summary>
     [RelayCommand]
@@ -139,11 +192,15 @@ public sealed partial class ReleasesViewModel : Document
                 c.Mode = c.Modes.Single(m => m.Value == ReleaseMode.Rigid);
     }
 
-    private void SetBending(ReleaseMode mode)
+    private void SetBending(ReleaseMode mode, bool start, bool end)
     {
         foreach (var r in Rows.Skip(4))
-            foreach (var c in new[] { r.Start, r.End })
-                c.Mode = c.Modes.Single(m => m.Value == mode);
+        {
+            if (start)
+                r.Start.Mode = r.Start.Modes.Single(m => m.Value == mode);
+            if (end)
+                r.End.Mode = r.End.Modes.Single(m => m.Value == mode);
+        }
     }
 
     [RelayCommand]
