@@ -57,6 +57,8 @@ public class SlackTieTests
         Assert.True(r.Equilibrium.IsSatisfied());
         Near(p + w * d, r.Reaction(1).Fz);
         Near(0, r.Displacement(2).Ux, absolute: 1e-9);
+        Assert.Equal(0, r.InternalForcesAt(4, 1).N);
+        Assert.Equal(0, r.InternalForcesAt(4, 1).Vz);
     }
 
     /// <summary>

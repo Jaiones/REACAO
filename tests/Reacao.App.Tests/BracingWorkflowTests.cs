@@ -18,8 +18,8 @@ public sealed class BracingWorkflowTests : IDisposable
     public async Task With_tension_only_ties_each_combination_is_one_case_and_lone_cases_are_notes()
     {
         // As diagonais do exemplo viram tirantes. Com vento a 90° (longitudinal), em cada X uma diagonal trabalha
-        // tracionada e a outra fica frouxa. Sob só gravidade, hoje o motor acusa mecanismo na direção sem carga
-        // (issue #102); a tela mostra o caso isolado como observação e calcula as combinações com vento.
+        // tracionada e a outra fica frouxa. Sob só gravidade as duas afrouxam e a direção longitudinal fica sem
+        // carga: desde a issue #102 o motor resolve esse caso (deslocamento nulo nela), sem observação na tela.
         await _s.Vm.OpenExampleAsync();
         var ties = _s.Vm.Session.Document.Members.Values.Where(m => m.Behavior == MemberBehavior.Truss).Select(m => m.Id).ToList();
         Assert.Equal(8, ties.Count);
@@ -36,7 +36,7 @@ public sealed class BracingWorkflowTests : IDisposable
         _s.Vm.RunAnalysisNow();
         var r = _s.Vm.LastResults;
         Assert.DoesNotContain(r.Messages, m => m.Code == "COMBINACAO_APROXIMADA");
-        Assert.Contains(r.Messages, m => m.Code == "CASO_ISOLADO_SEM_SOLUCAO" && m.Severity == MessageSeverity.Note);
+        Assert.DoesNotContain(r.Messages, m => m.Code == "CASO_ISOLADO_SEM_SOLUCAO");
 
         var state = r.States.Single(s => s.Name.StartsWith("ELU 03", StringComparison.Ordinal));
         var d = _s.Vm.Session.Document;

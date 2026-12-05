@@ -1323,7 +1323,8 @@ public static class LinearStaticAnalysis
             var ul = MemberMatrices.Multiply(data.B, ug);
             // Alongamento que dá esforço: o cinemático menos o imposto (esticador, retração, temperatura).
             elongation[m.Id] = ul[6] - ul[0] - (memberLoads.TryGetValue(m.Id, out var imposed) ? imposed.Elongation : 0);
-            // Barra desligada: esforço nulo (a rigidez residual da barra frouxa não é resultado).
+            // Barra desligada: esforço nulo (nem a rigidez residual nem a carga que a barra frouxa leva aos nós são
+            // resultado dela).
             var fl = options.Inactive.Contains(m.Id) ? new double[MemberMatrices.Size] : MemberMatrices.Multiply(data.KLocal, ul);
             if (geometric.TryGetValue(m.Id, out var kgeoCondensed))
             {
@@ -1345,7 +1346,7 @@ public static class LinearStaticAnalysis
                 secondOrderData[m.Id] = (options.AxialForces![m.Id], memberEnds);
             }
 
-            for (var i = 0; i < MemberMatrices.Size; i++)
+            for (var i = 0; i < MemberMatrices.Size && !options.Inactive.Contains(m.Id); i++)
             {
                 fl[i] += data.FefLocal[i];
             }
