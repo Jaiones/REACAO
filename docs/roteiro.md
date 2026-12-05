@@ -33,6 +33,17 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - **v0.3** (interface, pedidos de 03/12 já atendidos no motor): ferramenta de pano de carga sobre `AreaLoadDistributor`, lista ✓/✗ da verificação sobre `ModelValidator.Checks` e lançamento de placa por contorno clicado (`PanelMesher.Polygon` e `SplitMembersAtNodes`, guia em `docs/malha-e-panos.md`). O item (h) da frente de normas parte do mesmo distribuidor.
 - **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
 
+## v0.3 — IA no lançamento (em andamento)
+
+Sem entrega de PR de código ainda. Ordem definida pela ADR 0090 (arquitetura do servidor MCP, em proposta).
+
+- [x] ADR 0090: arquitetura do servidor (processo próprio, stdio; propostas pendentes no App; aprovação como transação; pacote `ModelContextProtocol`, MIT)
+- [ ] PR 1: projeto `Reacao.Mcp` com ferramentas só de leitura (modelo, casos, combinações, resultados e mensagens da verificação), testes de ida e volta com modelo de exemplo, e teste de que o servidor não grava arquivo
+- [ ] PR 2: propor e aplicar. Canal local com o App, diferença na tela, aprovação parcial, desfazer marcado como feito pelo assistente, campo `Actor` no histórico (ADR 0092 para a auditoria gravada)
+- [ ] Entrada por texto e voz (ADR própria)
+- [ ] Entrada por croqui ou planta, PDF e DWG (ADR própria)
+- [ ] Scripts: API C# e Python, geradores paramétricos (ADR própria)
+
 ## v0.2 — concluída (tag `V0.2.0`, 03/12/2026)
 
 Duas frentes em paralelo, uma conversa cada (ADR 0015), e a ponte com o OpenSees depois do esqueleto da interface (ADR 0017). Sem dimensionamento nesta fase.
