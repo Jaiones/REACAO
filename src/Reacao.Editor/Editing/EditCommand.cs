@@ -8,4 +8,16 @@ namespace Reacao.Editor.Editing;
 /// <c>edit.moveNodes</c> com o número de nós.
 /// Devolver o mesmo documento significa "nada mudou" e não entra no histórico.
 /// </summary>
-public sealed record EditCommand(string NameKey, Func<ModelDocument, ModelDocument> Apply, params object[] Args);
+public sealed record EditCommand(string NameKey, Func<ModelDocument, ModelDocument> Apply, params object[] Args)
+{
+    /// <summary>Quem fez a edição (ADR 0090, decisão 5). O padrão é o usuário.</summary>
+    public EditActor Actor { get; init; } = EditActor.User;
+}
+
+/// <summary>Autor de uma edição: o usuário ou o assistente de IA, com o cliente e a proposta de origem.</summary>
+public sealed record EditActor(bool IsAssistant, string? Client = null, string? ProposalId = null)
+{
+    public static EditActor User { get; } = new(false);
+
+    public static EditActor Assistant(string client, string proposalId) => new(true, client, proposalId);
+}
