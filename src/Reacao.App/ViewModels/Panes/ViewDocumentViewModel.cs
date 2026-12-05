@@ -46,6 +46,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private bool _showLayerColors = true;
 
+    /// <summary>Mostra por cima das lajes a malha de elementos finitos que o cálculo vai gerar (ADR 0036).</summary>
+    [ObservableProperty]
+    private bool _showPlateMesh;
+
     /// <summary>Unidades de exibição (item 9): só a tela muda; o núcleo continua em kN e m.</summary>
     [ObservableProperty]
     private Reacao.Editor.Scene.DisplayUnits _units = Reacao.Editor.Scene.DisplayUnits.Default;
@@ -221,10 +225,33 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowJoints = Display.ShowJoints,
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
+            PlateMesh = Display.ShowPlateMesh ? PlateMesh() : [],
             Range = plane is { } v ? ViewRange.At(normal, v) : null,
             Results = Results is { IsActive: true } r ? r.Overlay : null,
             GridPlane = grid,
         };
+    }
+
+    private ModelDocument? _meshOf;
+    private IReadOnlyList<IReadOnlyList<Vec3>> _mesh = [];
+
+    /// <summary>Malha das lajes, refeita só quando o documento muda (o modelo de análise é montado uma vez).</summary>
+    private IReadOnlyList<IReadOnlyList<Vec3>> PlateMesh()
+    {
+        if (!ReferenceEquals(_meshOf, _document))
+        {
+            _meshOf = _document;
+            try
+            {
+                _mesh = PlateEdits.MeshAll(_document);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+            {
+                _mesh = []; // laje que o núcleo não malha: o Verificar e o Calcular dizem por quê
+            }
+        }
+
+        return _mesh;
     }
 
     /// <summary>Monta o quadro para a área de desenho; enquadra na primeira vez que o tamanho é conhecido.</summary>
@@ -422,6 +449,7 @@ public sealed partial class ViewDocumentViewModel : Document
             { Kind: PickKind.Node } h => SelectionSet.Of(nodes: [h.Id]),
             { Kind: PickKind.Member } h => SelectionSet.Of(members: [h.Id]),
             { Kind: PickKind.Panel } h => SelectionSet.Of(panels: [h.Id]),
+            { Kind: PickKind.Plate } h => SelectionSet.Of(plates: [h.Id]),
             _ => SelectionSet.Empty,
         };
         if (Interaction.Tool != ToolMode.Select)
@@ -481,6 +509,10 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (hit is not { } h)
             return "";
+        if (h.Kind == PickKind.Plate)
+            return _document.Plates.TryGetValue(h.Id, out var plate)
+                ? _l.Format("hover.plate", h.Id, (plate.Thickness * 100).ToString("0.#", _l.Culture), plate.Material.Name)
+                : "";
         if (h.Kind == PickKind.Panel)
             return _document.LoadPanels.TryGetValue(h.Id, out var panel)
                 ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
@@ -504,6 +536,7 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         PickKind.Node => _document.Nodes.ContainsKey(h.Id),
         PickKind.Member => _document.Members.ContainsKey(h.Id),
+        PickKind.Plate => _document.Plates.ContainsKey(h.Id),
         _ => _document.LoadPanels.ContainsKey(h.Id),
     };
 
@@ -511,6 +544,7 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         PickKind.Node => ElementKinds.Nodes,
         PickKind.Member => ElementKinds.Members,
+        PickKind.Plate => ElementKinds.Plates,
         _ => ElementKinds.Panels,
     };
 

@@ -96,6 +96,7 @@ public static class ResultSampler
     {
         try
         {
+            (memberId, x) = state.Locate(memberId, x);
             if (state.Envelope is { } env)
                 return env.InternalForcesAt(memberId, x);
             var f = state.State!.InternalForcesAt(memberId, x);
@@ -130,7 +131,7 @@ public static class ResultSampler
 
         foreach (var m in scene.Members)
         {
-            if (Displacements(s, m.Id, (m.End - m.Start).Length) is not { } us)
+            if (Displacements(state, m.Id, (m.End - m.Start).Length) is not { } us)
                 continue;
             foreach (var i in new[] { DeformedSamples / 4, DeformedSamples / 2, 3 * DeformedSamples / 4 })
                 max = Math.Max(max, us[i].Length);
@@ -152,16 +153,22 @@ public static class ResultSampler
     /// <summary>Deslocamento global (m) num ponto da barra, a x metros do início; nulo sem resultado.</summary>
     public static Vec3? DisplacementAt(ResultState state, int memberId, double x)
     {
-        if (state.State is not { } s)
+        if (state.State is null)
             return null;
         try
         {
-            return DeflectionAt(s, memberId, x);
+            return DeflectionAt(state, memberId, x);
         }
         catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
         {
             return null;
         }
+    }
+
+    private static Vec3? DeflectionAt(ResultState state, int memberId, double x)
+    {
+        (memberId, x) = state.Locate(memberId, x);
+        return DeflectionAt(state.State!, memberId, x);
     }
 
     private static Vec3? DeflectionAt(IResultState s, int memberId, double x) => s switch
@@ -179,14 +186,14 @@ public static class ResultSampler
         System.Collections.Concurrent.ConcurrentDictionary<(int, double), Vec3[]?>> ElasticLines = new();
 
     /// <summary>Deslocamentos reais (m) nos <see cref="DeformedSamples"/> + 1 pontos da barra; nulo sem resultado.</summary>
-    private static Vec3[]? Displacements(IResultState s, int memberId, double length) =>
-        ElasticLines.GetOrCreateValue(s).GetOrAdd((memberId, length), _ =>
+    private static Vec3[]? Displacements(ResultState state, int memberId, double length) =>
+        ElasticLines.GetOrCreateValue(state.State!).GetOrAdd((memberId, length), _ =>
         {
             var us = new Vec3[DeformedSamples + 1];
             try
             {
                 for (var i = 0; i <= DeformedSamples; i++)
-                    us[i] = DeflectionAt(s, memberId, length * i / DeformedSamples) ?? Vec3.Zero;
+                    us[i] = DeflectionAt(state, memberId, length * i / DeformedSamples) ?? Vec3.Zero;
             }
             catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
             {
@@ -207,7 +214,7 @@ public static class ResultSampler
             {
                 // 21 pontos por barra: a cor muda ao longo da barra sem degraus visíveis.
                 const int n = DeformedSamples;
-                if (Displacements(s, m.Id, (m.End - m.Start).Length) is not { } us)
+                if (Displacements(state, m.Id, (m.End - m.Start).Length) is not { } us)
                     continue;
                 var pts = new Vec3[n + 1];
                 for (var i = 0; i <= n; i++)
@@ -235,7 +242,7 @@ public static class ResultSampler
             // Além das seções igualmente espaçadas, as de mudança do carregamento (antes e logo depois): o pico do
             // momento sob carga concentrada e o salto do cortante não caem, em geral, numa seção da malha.
             var stations = new SortedSet<double>(Enumerable.Range(0, Divisions + 1).Select(i => length * i / Divisions));
-            foreach (var b in state.Envelope?.LoadBreakpoints(m.Id) ?? state.State?.LoadBreakpoints(m.Id) ?? [])
+            foreach (var b in state.LoadBreakpoints(m.Id))
             {
                 if (b > 0 && b < length)
                 {

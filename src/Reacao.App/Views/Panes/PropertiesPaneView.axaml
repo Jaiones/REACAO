@@ -130,7 +130,6 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
           </Grid>
-          <CheckBox Content="{l:Tr plate.split}" IsChecked="{Binding Tools.Options.SplitMembers}" FontSize="12" ToolTip.Tip="{l:Tr plate.split.tip}" />
           <Button Classes="accent" Content="{l:Tr plate.finish}" Command="{Binding FinishPlateCommand}" HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center" ToolTip.Tip="{l:Tr plate.finish.tip}" />
         </StackPanel>

@@ -63,6 +63,9 @@ public sealed record DisplayOptions
 
     /// <summary>Plano da grade; nulo usa o horizontal na cota mais baixa do modelo.</summary>
     public WorkPlane? GridPlane { get; init; }
+
+    /// <summary>Elementos da malha das lajes a desenhar por cima (vazio = não mostra a malha).</summary>
+    public IReadOnlyList<IReadOnlyList<Vec3>> PlateMesh { get; init; } = [];
 }
 
 public enum LineKind
@@ -126,6 +129,9 @@ public enum PickKind
 
     /// <summary>Pano de carga: clique dentro do contorno, quando não há nó nem barra perto.</summary>
     Panel,
+
+    /// <summary>Laje: clique dentro do contorno, quando não há nó, barra nem pano perto.</summary>
+    Plate,
 }
 
 public readonly record struct PickHit(PickKind Kind, int Id);
@@ -170,6 +176,12 @@ public sealed class Frame
 
     /// <summary>Panos de carga na tela: contorno, número e carga do caso mostrado (kN/m²).</summary>
     public IReadOnlyList<(Vec2[] Points, int Id, double Load)> Panels { get; init; } = [];
+
+    /// <summary>Lajes na tela: contorno projetado, número e a carga no caso mostrado (kN/m²).</summary>
+    public IReadOnlyList<(Vec2[] Points, int Id, double Load, double Thickness)> Plates { get; init; } = [];
+
+    /// <summary>Contornos dos elementos da malha que o cálculo gera (só com "mostrar malha").</summary>
+    public IReadOnlyList<Vec2[]> PlateMesh { get; init; } = [];
 
     /// <summary>Setas de duas pontas no meio de cada pano: para onde a carga caminha (uma direção ou as duas).</summary>
     public IReadOnlyList<(Vec2 A, Vec2 B, int Id)> PanelSpans { get; init; } = [];
@@ -292,7 +304,10 @@ public sealed class Frame
 
         // Pano: o menor que contém o ponto (panos sobrepostos, como as águas de um telhado vistas de cima).
         var panel = Panels.Where(x => Contains(x.Points, p)).OrderBy(x => Math.Abs(Area(x.Points))).FirstOrDefault();
-        return panel.Points is null ? null : new PickHit(PickKind.Panel, panel.Id);
+        if (panel.Points is not null)
+            return new PickHit(PickKind.Panel, panel.Id);
+        var plate = Plates.Where(x => Contains(x.Points, p)).OrderBy(x => Math.Abs(Area(x.Points))).FirstOrDefault();
+        return plate.Points is null ? null : new PickHit(PickKind.Plate, plate.Id);
     }
 
     private static bool Contains(Vec2[] poly, Vec2 p)

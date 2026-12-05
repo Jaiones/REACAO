@@ -83,6 +83,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             ctx.DrawLine(l.Kind == LineKind.GridMajor ? gridMajorPen : gridPen, P(l.A), P(l.B));
         DrawGridAxes(ctx, f);
         DrawLevels(ctx, f, text: false);
+        DrawPlates(ctx, f);
 
         var steel = Res("R.Steel", Colors.LightSlateGray);
         var hoverColor = Res("R.Selection", Colors.DodgerBlue);
@@ -452,6 +453,36 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
     /// <summary>Setas das cargas do caso ativo, com o valor (kN ou kN/m).</summary>
     /// <summary>Panos de carga: contorno tracejado, preenchimento leve e o valor do caso ativo no centro.</summary>
+    /// <summary>Lajes como um objeto só (como no CYPE 3D): a face, o contorno e "L1 · 12 cm"; a malha só com o botão Malha.</summary>
+    private void DrawPlates(DrawingContext ctx, Frame f)
+    {
+        if (f.Plates.Count == 0)
+            return;
+        var shell = Res("R.Shell", Color.FromArgb(90, 61, 139, 253));
+        var fill = new SolidColorBrush(shell);
+        var edge = new Pen(new SolidColorBrush(Color.FromArgb(220, shell.R, shell.G, shell.B)), 1.4);
+        var sel = Res("R.Selection", Colors.DodgerBlue);
+        var selFill = new SolidColorBrush(Color.FromArgb(110, sel.R, sel.G, sel.B));
+        var selPen = new Pen(new SolidColorBrush(sel), 2.2);
+        var hoverFill = new SolidColorBrush(Color.FromArgb(70, sel.R, sel.G, sel.B));
+        var meshPen = new Pen(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 0.6);
+        foreach (var e in f.PlateMesh)
+            ctx.DrawGeometry(null, meshPen, Poly(e.Select(P).ToList()));
+        var l = Localizer.Instance;
+        foreach (var (points, id, load, t) in f.Plates)
+        {
+            var pts = points.Select(P).ToList();
+            var selected = _vm!.Interaction.Selection.Plates.Contains(id);
+            var hovered = IsHover(_vm.Hover, PickKind.Plate, id);
+            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, Poly(pts));
+            var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
+            var thickness = (t * 100).ToString("0.#", l.Culture) + " cm";
+            var text = load == 0 ? $"L{id} · {thickness}" : $"L{id} · {thickness} · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";
+            var ft = new FormattedText(text, l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, new SolidColorBrush(sel));
+            ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2));
+        }
+    }
+
     private void DrawPanels(DrawingContext ctx, Frame f)
     {
         if (f.Panels.Count == 0)

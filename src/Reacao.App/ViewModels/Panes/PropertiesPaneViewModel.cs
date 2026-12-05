@@ -163,7 +163,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
         SelectionTitle = _selection.Count == 1
             ? _selection.Nodes.Count == 1 ? _l.Format("properties.node", _selection.Nodes.Min)
             : _selection.Members.Count == 1 ? _l.Format("properties.member", _selection.Members.Min)
-            : _l.Format("properties.panel", _selection.Panels.Min)
+            : _selection.Panels.Count == 1 ? _l.Format("properties.panel", _selection.Panels.Min)
+            : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
         if (!_selection.Nodes.IsEmpty)
             AddNodeFields();
@@ -171,6 +172,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddMemberFields();
         if (!_selection.Panels.IsEmpty)
             AddPanelFields();
+        if (!_selection.Plates.IsEmpty)
+            AddPlateFields();
         if (!_selection.Nodes.IsEmpty || !_selection.Members.IsEmpty)
             AddLayerField();
         OnPropertyChanged(nameof(HasMembersSelected));
@@ -253,6 +256,84 @@ public sealed partial class PropertiesPaneViewModel : Tool
             {
                 var (axis, sign) = PanelDirections[dir];
                 return Run(PanelEdits.AddLoad(panelId, caseKey, sign * magnitude, axis)) ? null : _l["panel.loads.failed"];
+            }, _l["panel.loads.invalid"]));
+    }
+
+    /// <summary>Lajes (ADR 0036): espessura, tamanho da malha, material e, com uma só, as cargas por área.</summary>
+    private void AddPlateFields()
+    {
+        var ids = _selection.Plates;
+        var plates = ids.Select(id => _document.Plates[id]).ToList();
+        if (_selection.Count > ids.Count)
+            Fields.Add(new HeaderField(_l.Format("properties.plates", ids.Count)));
+        Fields.Add(new TextField(_l["plate.thickness"], Common(plates, p => p.Thickness.ToString("0.###", _l.Culture)) ?? "", Many, text =>
+        {
+            if (Number(text, out var t) is { } error)
+                return error;
+            return t > 0 && Run(PlateEdits.SetPlates(ids, thickness: t)) ? null : _l["properties.error.number"];
+        }));
+        Fields.Add(new TextField(_l["plate.meshSize"], Common(plates, p => p.MeshSize.ToString("0.##", _l.Culture)) ?? "", Many, text =>
+        {
+            if (Number(text, out var size) is { } error)
+                return error;
+            return size > 0 && Run(PlateEdits.SetPlates(ids, meshSize: size)) ? null : _l["properties.error.number"];
+        }));
+        var materials = ToolOptions.PlateMaterialChoices(_document);
+        var common = Common(plates, p => p.Material.Name);
+        Fields.Add(new ChoiceField(_l["plate.material"], materials.Select(m => new Choice<object>(m.Name, m.Name)),
+            common, v => Run(PlateEdits.SetPlates(ids, material: materials.First(m => m.Name == (string)v))), Many));
+        if (ids.Count != 1)
+            return;
+
+        var id = ids.Min;
+        try
+        {
+            Fields.Add(new ReadOnlyField(_l["plate.elements"], PlateEdits.Mesh(_document, id).Shells.ToString(_l.Culture)));
+        }
+        catch (Exception)
+        {
+            // Malha que não fecha (contorno ruim) não impede mostrar o resto do inspetor.
+        }
+
+        AddPlateLoads(id);
+    }
+
+    /// <summary>Direções das cargas de laje: (direção do núcleo, sinal) na ordem da lista; as seis globais são as do pano.</summary>
+    internal static readonly (Reacao.Core.Model.ShellLoadDirection Axis, int Sign)[] PlateDirections =
+    [
+        (Reacao.Core.Model.ShellLoadDirection.GlobalZ, -1), (Reacao.Core.Model.ShellLoadDirection.GlobalZ, 1),
+        (Reacao.Core.Model.ShellLoadDirection.GlobalX, 1), (Reacao.Core.Model.ShellLoadDirection.GlobalX, -1),
+        (Reacao.Core.Model.ShellLoadDirection.GlobalY, 1), (Reacao.Core.Model.ShellLoadDirection.GlobalY, -1),
+        (Reacao.Core.Model.ShellLoadDirection.LocalZ, -1), (Reacao.Core.Model.ShellLoadDirection.LocalZ, 1),
+    ];
+
+    private string PlateDirectionLabel(int i) => i < 6 ? _l["panel.dir." + i] : _l["plate.dir." + i];
+
+    /// <summary>Cargas de uma laje em todos os casos, com acrescentar, inverter e apagar (mesma lista do pano).</summary>
+    private void AddPlateLoads(int plateId)
+    {
+        var rows = new List<PanelLoadRow>();
+        foreach (var c in _document.LoadCases)
+        {
+            for (var i = 0; i < c.Loads.Count; i++)
+            {
+                if (c.Loads[i] is not Reacao.Core.Model.PlatePressure pp || pp.Plate != plateId)
+                    continue;
+                var (key, index) = (c.Key, i);
+                var dir = Array.IndexOf(PlateDirections, (pp.Direction, pp.Value < 0 ? -1 : 1));
+                rows.Add(new PanelLoadRow(
+                    $"{Math.Abs(pp.Value).ToString("0.###", _l.Culture)} kN/m² · {PlateDirectionLabel(dir)}", c.Name,
+                    new RelayCommand(() => Run(PlateEdits.FlipPlatePressure(key, index))),
+                    new RelayCommand(() => Run(PropertyEdits.DeleteLoads(key, [index])))));
+            }
+        }
+
+        var directions = PlateDirections.Select((_, i) => new Choice<int>(PlateDirectionLabel(i), i)).ToList();
+        Fields.Add(new PanelLoadsField(_l["plate.loads"], rows, _document.LoadCases.Select(c => new Choice<int>(c.Name, c.Key)).ToList(),
+            ActiveCaseKey?.Invoke(), directions, (caseKey, magnitude, dir) =>
+            {
+                var (axis, sign) = PlateDirections[dir];
+                return Run(PlateEdits.AddPlatePressure(plateId, caseKey, sign * magnitude, axis)) ? null : _l["panel.loads.failed"];
             }, _l["panel.loads.invalid"]));
     }
 

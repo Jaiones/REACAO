@@ -19,7 +19,34 @@ public enum ResultKind
 public sealed record ResultState(string Name, ResultKind Kind, IResultState? State, ResultEnvelope? Envelope = null)
 {
     public bool IsEnvelope => Kind == ResultKind.Envelope;
+
+    /// <summary>
+    /// Barras do documento divididas só no cálculo (malha das lajes, ADR 0036): número → trechos do modelo de análise,
+    /// com o intervalo em metros ao longo da barra do documento. Vazio quando nenhuma barra foi dividida.
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>> Pieces { get; init; } = new Dictionary<int, IReadOnlyList<PieceSpan>>();
+
+    /// <summary>Barra do modelo de análise e posição nela (m) para a posição <paramref name="x"/> (m) da barra do documento.</summary>
+    public (int Member, double X) Locate(int memberId, double x)
+    {
+        if (!Pieces.TryGetValue(memberId, out var spans))
+            return (memberId, x);
+        var span = spans.FirstOrDefault(p => x <= p.To + 1e-9) ?? spans[^1];
+        return (span.Member, Math.Clamp(x - span.From, 0, span.To - span.From));
+    }
+
+    /// <summary>Mudanças de carregamento (m) na barra do documento, juntando as dos trechos e as divisas entre eles.</summary>
+    public IEnumerable<double> LoadBreakpoints(int memberId)
+    {
+        IEnumerable<double> Of(int id) => Envelope?.LoadBreakpoints(id) ?? State?.LoadBreakpoints(id) ?? [];
+        return Pieces.TryGetValue(memberId, out var spans)
+            ? spans.SelectMany(p => Of(p.Member).Select(b => p.From + b).Append(p.From)).Skip(1)
+            : Of(memberId);
+    }
 }
+
+/// <summary>Trecho do modelo de análise de uma barra do documento: o número no cálculo e o intervalo (m) na barra.</summary>
+public sealed record PieceSpan(int Member, double From, double To);
 
 public enum MessageSeverity
 {
@@ -48,7 +75,8 @@ public sealed class ResultSet
     {
         Version = version;
         Model = model;
-        States = states;
+        var pieces = model is null ? null : AnalysisRunner.PiecesOf(model);
+        States = pieces is null ? states : states.Select(x => x with { Pieces = pieces }).ToList();
         Messages = messages;
         Engine = engine ?? EngineInfo.Reacao;
     }
@@ -79,6 +107,13 @@ public sealed class ResultSet
 /// </summary>
 public static class AnalysisRunner
 {
+    // O modelo de análise não sabe de onde vieram os trechos; o Prepare anota aqui e o ResultSet lê ao montar os estados.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>> Pieces = new();
+
+    /// <summary>Trechos das barras divididas só no cálculo, para o modelo que o <see cref="Prepare"/> devolveu (nulo se nenhum).</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>? PiecesOf(StructuralModel model) =>
+        Pieces.TryGetValue(model, out var p) ? p : null;
+
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
@@ -137,11 +172,15 @@ public static class AnalysisRunner
             }
 
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
-            // shortcut: barra dividida pela malha de uma placa-objeto mostra só o primeiro trecho; mapear os trechos (MemberPieces) quando a tela criar placas-objeto.
             if (analysis.MemberPieces.Count > 0)
-                messages.Add(new ResultMessage(MessageSeverity.Warning, "BARRAS_DIVIDIDAS_NA_ANALISE",
-                    $"{analysis.MemberPieces.Count} barra(s) foram divididas pela malha das placas só no cálculo: os resultados delas na tela são do primeiro trecho.",
-                    analysis.MemberPieces.Keys.Select(EntityRef.Member).ToList()));
+            {
+                // Os resultados das barras divididas são lidos pelos trechos (ResultState.Locate): a tela continua
+                // mostrando a barra inteira do documento.
+                var lengths = model.Members.ToDictionary(m => m.Id, m => m.Length);
+                Pieces.AddOrUpdate(analysis.Model, analysis.MemberPieces.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<PieceSpan>)kv.Value
+                    .Select(p => new PieceSpan(p.MemberId, p.Start * lengths[kv.Key], p.End * lengths[kv.Key])).ToList()));
+            }
+
             return (analysis.Model, messages, true);
         }
 

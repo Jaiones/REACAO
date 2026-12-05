@@ -453,16 +453,22 @@ public class HeadlessWindowTests
         vm.Tools.Point(new(x1, y0, z), plane);
         vm.Tools.Point(new(x1, y1, z), plane);
         Dispatch();
-        Assert.Contains("Fechar e gerar", w.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string));
+        Assert.Contains("Fechar a laje", w.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string));
         Capture(w, "placa-contorno");
 
         vm.Tools.Point(new(x0, y1, z), plane);
         vm.Tools.FinishPlate();
         vm.Registry.Run("select.clear");
         Dispatch();
-        Assert.NotEmpty(vm.Session.Document.Shells);
+        Assert.Single(vm.Session.Document.Plates);
+        Assert.Empty(vm.Session.Document.Shells);
         Assert.DoesNotContain("ATENÇÃO", vm.Tools.Message);
-        Capture(w, "placa-malha");
+        Capture(w, "laje-objeto");
+
+        // "Malha" na barra de status mostra os elementos que o cálculo vai gerar.
+        vm.StatusBar.Toggles.Single(t => t.Key == "status.plateMesh").IsOn = true;
+        Dispatch();
+        Capture(w, "laje-malha");
         w.Close();
     }
 

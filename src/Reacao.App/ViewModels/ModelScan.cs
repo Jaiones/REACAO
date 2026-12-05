@@ -57,7 +57,7 @@ public static class ModelScan
                 "scan.releases" => [N(d.Members.Values.Count(m => Classification.Of(m.ConnectionAtStart) != JointKind.Rigid
                     || Classification.Of(m.ConnectionAtEnd) != JointKind.Rigid))],
                 "scan.supports" => [N(d.Supports.Count)],
-                "scan.shells" => [N(d.Shells.Count), N(d.Solids.Count)],
+                "scan.shells" => [N(d.Shells.Count), N(d.Solids.Count), N(d.Plates.Count)],
                 "scan.constraints" => [N(d.Diaphragms.Count + d.RigidBodies.Count + d.EqualConstraints.Count)],
                 "scan.loads" => [N(d.LoadCases.Sum(x => x.Loads.Count)), N(d.LoadCases.Count)],
                 "scan.combinations" => [N(d.Combinations.Count)],

@@ -51,4 +51,4 @@ Faltavam a ferramenta e a carga.
 - Testes:
   - `PlateEditsTests` (Editor): malha de quadriláteros com contagem pela geometria, nós aproveitados, vigas divididas, barra carregada não dividida, triângulos, contorno recusado, pressão e apagar;
   - `PlatesWorkflowTests` (App): lança a placa por cliques e a pressão por janela, e calcula o galpão com a placa;
-  - janela sem tela, com as capturas `docs/interface/placa-contorno.png` e `placa-malha.png`.
+  - janela sem tela, com as capturas `docs/interface/placa-contorno.png` e `placa-malha.png` (esta trocada por `laje-malha.png` na ADR 0036).

@@ -136,4 +136,96 @@ public sealed class PlateEditsTests
         Assert.Empty(h.Current.Shells);
         Assert.Empty(h.Current.LoadCases[0].Loads.OfType<ShellPressure>());
     }
+
+    [Fact]
+    public void Slab_object_keeps_the_document_and_meshes_only_for_analysis()
+    {
+        // Lote B de 05/12 (ADR 0036): a laje é um objeto (formato 7). O documento não ganha nós, barras nem cascas;
+        // a malha e a divisão das vigas são do modelo de análise do núcleo.
+        var h = Bay(loadOneBeam: true);
+        var before = h.Current;
+        PlateReport? report = null;
+        Assert.True(h.Execute(PlateEdits.AddPlate(Square, Slab(), r => report = r)));
+        var plate = Assert.Single(h.Current.Plates.Values);
+        Assert.Equal((0.12, 1.0), (plate.Thickness, plate.MeshSize));
+        Assert.Equal((before.Nodes.Count, before.Members.Count, 0), (h.Current.Nodes.Count, h.Current.Members.Count, h.Current.Shells.Count));
+        Assert.Equal(before.LoadCases, h.Current.LoadCases);
+
+        var mesh = PlateEdits.Mesh(h.Current, plate.Id);
+        Assert.True(mesh.Connected);
+        Assert.Equal(mesh.Shells, report!.Shells);
+        Assert.Equal(mesh.Shells, mesh.Elements.Count);
+        Assert.Equal(mesh.Shells, PlateEdits.MeshAll(h.Current).Count);
+        Assert.All(mesh.Elements.SelectMany(e => e), v => Assert.Equal(3, v.Z, 9));
+
+        // Malha mais fina: mais elementos, mesmo objeto.
+        Assert.True(h.Execute(PlateEdits.SetPlates([plate.Id], meshSize: 0.5)));
+        Assert.True(PlateEdits.Mesh(h.Current, plate.Id).Shells > mesh.Shells);
+        Assert.Equal(0.12, h.Current.Plates[plate.Id].Thickness);
+    }
+
+    [Fact]
+    public void Slab_pressure_flips_and_goes_away_with_the_slab()
+    {
+        var h = Bay();
+        h.Execute(PlateEdits.AddPlate(Square, Slab()));
+        var key = h.Current.LoadCases[0].Key;
+        Assert.True(h.Execute(PlateEdits.AddPlatePressure(1, key, -3)));
+        var index = h.Current.LoadCases[0].Loads.Count - 1;
+        Assert.Equal(new PlatePressure(1, -3, ShellLoadDirection.GlobalZ), h.Current.LoadCases[0].Loads[index]);
+        h.Execute(PlateEdits.FlipPlatePressure(key, index));
+        Assert.Equal(3, ((PlatePressure)h.Current.LoadCases[0].Loads[index]).Value);
+
+        // Apagar pela seleção leva a carga junto; desfazer devolve as duas.
+        Assert.True(h.Execute(ModelEdits.DeleteSelection(SelectionSet.Of(plates: [1]))));
+        Assert.Empty(h.Current.Plates);
+        Assert.DoesNotContain(h.Current.LoadCases[0].Loads, l => l is PlatePressure);
+        h.Undo();
+        Assert.Single(h.Current.Plates);
+        Assert.Contains(h.Current.LoadCases[0].Loads, l => l is PlatePressure);
+    }
+
+    [Fact]
+    public void Selection_set_carries_plates()
+    {
+        var a = SelectionSet.Of(nodes: [1], plates: [2]);
+        Assert.True(a.Contains(ElementKinds.Plates, 2));
+        Assert.Equal(2, a.Count);
+        Assert.Equal([2], a.Filter(ElementKinds.Plates).Plates.ToList());
+        Assert.Empty(a.Filter(ElementKinds.Nodes).Plates);
+        Assert.Empty(a.Except(SelectionSet.Of(plates: [2])).Plates);
+        var h = Bay();
+        Assert.Empty(a.Prune(h.Current).Plates); // a laje 2 não existe
+    }
+
+    [Fact]
+    public void Beam_split_by_the_slab_mesh_shows_results_along_the_whole_beam()
+    {
+        // As vigas sob a laje-objeto são divididas só no cálculo (ADR 0036). A tela lê a barra do documento pelos
+        // trechos (ResultState.Locate). Referência: o mesmo pórtico sem laje. Com uma laje de 1 mm (rigidez de flexão
+        // ~t³, desprezível) os momentos da viga carregada têm de ser os do pórtico sozinho; sem o mapeamento, a
+        // posição do meio do vão cairia fora do primeiro trecho e não haveria resultado.
+        static double Moment(ModelDocument d, double x)
+        {
+            var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken);
+            var state = set.States.First(s => s.Kind == Reacao.Editor.Results.ResultKind.Case);
+            var f = Reacao.Editor.Results.ResultSampler.ForcesAt(state, 11, x)!.Value.Max;
+            return Math.Sqrt(f.My * f.My + f.Mz * f.Mz);
+        }
+
+        var bare = Bay(loadOneBeam: true);
+        var h = Bay(loadOneBeam: true);
+        h.Execute(PlateEdits.AddPlate(Square, new PlateSpec(0.001, SampleModels.Concrete, 1)));
+        var set = Reacao.Editor.Results.AnalysisRunner.Run(h.Current, 1, TestContext.Current.CancellationToken);
+        var state = set.States.First(s => s.Kind == Reacao.Editor.Results.ResultKind.Case);
+        Assert.Equal(4, state.Pieces[11].Count); // 4 m em trechos de 1 m
+        Assert.Equal((state.Pieces[11][2].Member, 0.5), state.Locate(11, 2.5));
+        Assert.Contains(2.0, state.LoadBreakpoints(11)); // divisa entre trechos
+
+        // A laje fina ainda trava a viga no plano (membrana), o que tira ~0,13 kN·m dos engastes: tolerância de 3% do
+        // maior momento. A forma do diagrama (engaste, ponto de momento nulo, meio do vão) tem de ser a mesma.
+        var max = Moment(bare.Current, 2);
+        foreach (var x in new[] { 0.0, 1.0, 1.5, 2.0, 2.5, 3.25, 4.0 })
+            Assert.Equal(Moment(bare.Current, x), Moment(h.Current, x), 0.03 * max);
+    }
 }
