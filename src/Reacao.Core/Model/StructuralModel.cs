@@ -36,6 +36,7 @@ public sealed class StructuralModel
     private readonly List<Layer> _layers = new();
     private readonly Dictionary<(LayerTarget, int), string> _layerOf = new();
     private readonly List<DeflectionGroup> _deflectionGroups = new();
+    private readonly List<AssistantEntry> _assistantLog = new();
     private readonly SortedDictionary<int, Plate> _plates = new();
     private readonly SortedDictionary<int, LoadPanel> _panels = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
@@ -213,6 +214,21 @@ public sealed class StructuralModel
 
     private static bool IsColor(string? color) =>
         color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
+
+    /// <summary>Propostas do assistente aplicadas ao modelo, na ordem de aprovação (formato 8, ADR 0092).</summary>
+    public IReadOnlyList<AssistantEntry> AssistantLog => _assistantLog;
+
+    /// <summary>Acrescenta ao registro do assistente uma proposta aplicada; a data precisa ser UTC.</summary>
+    public AssistantEntry AddAssistantEntry(AssistantEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Date.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("A data do registro do assistente precisa ser UTC.", nameof(entry));
+        if (string.IsNullOrWhiteSpace(entry.Proposal) || entry.Changes is null || entry.Changes.Count == 0)
+            throw new ArgumentException("O registro do assistente precisa da proposta e de pelo menos uma alteração.", nameof(entry));
+        _assistantLog.Add(entry);
+        return entry;
+    }
 
     /// <summary>Grupos de flecha (vãos de várias barras), na ordem de entrada (formato 7, ADR 0050).</summary>
     public IReadOnlyList<DeflectionGroup> DeflectionGroups => _deflectionGroups;

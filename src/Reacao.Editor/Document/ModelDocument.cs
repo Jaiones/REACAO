@@ -97,6 +97,12 @@ public sealed record ModelDocument
     /// <summary>Casos citados nas configurações de análise, pela chave do documento (ADR 0050).</summary>
     public AnalysisCaseKeys AnalysisCases { get; init; } = AnalysisCaseKeys.Empty;
 
+    /// <summary>
+    /// Registro do assistente: propostas aplicadas, só com as linhas aprovadas (formato 8, ADR 0092). Entra no
+    /// documento no mesmo passo do desfazer que aplica a proposta, então desfazer antes de salvar tira a entrada.
+    /// </summary>
+    public ImmutableList<AssistantEntry> AssistantLog { get; init; } = ImmutableList<AssistantEntry>.Empty;
+
     /// <summary>Grupos de flecha (formato 7, ADR 0050).</summary>
     public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
 

@@ -233,7 +233,10 @@ public sealed class Proposal
             return false;
         }
 
-        var result = d;
+        // Registro no arquivo (formato 8, ADR 0092): no mesmo passo, para o desfazer tirar a entrada junto.
+        var entry = new AssistantEntry(DateTime.UtcNow, Client, Id, Justification,
+            items.SelectMany(i => Changes[i]).Select(c => new AssistantChange(c.Alvo, c.Antes, c.Depois)).ToList());
+        var result = d with { AssistantLog = d.AssistantLog.Add(entry) };
         var done = history.Execute(new EditCommand("edit.assistantProposal", _ => result, items.Count, Client)
         {
             Actor = EditActor.Assistant(Client, Id),

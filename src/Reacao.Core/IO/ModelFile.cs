@@ -33,7 +33,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 7;
+    public const int FormatVersion = 8;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -146,6 +146,7 @@ public static class ModelFile
                 Description = model.Project.Description,
             },
             Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
+            Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
             DeflectionGroups = model.DeflectionGroups.Count == 0
                 ? null
                 : model.DeflectionGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
@@ -533,6 +534,11 @@ public static class ModelFile
                 model.SetDeflectionGroup(g);
             }
 
+            foreach (var e in file.Assistant ?? new())
+            {
+                model.AddAssistantEntry(e);
+            }
+
             foreach (var a in file.GridAxes ?? new())
             {
                 model.AddGridAxis(new GridAxis(a.Name, a.StartX, a.StartY, a.EndX, a.EndY) { MinZ = a.MinZ, MaxZ = a.MaxZ });
@@ -680,6 +686,10 @@ public static class ModelFile
         public List<Level>? Levels { get; set; }
         public List<LayerDto>? Layers { get; set; }
         public List<DeflectionGroup>? DeflectionGroups { get; set; }
+
+        /// <summary>Registro do assistente (formato 8, ADR 0092); nome da chave em português, como na ADR.</summary>
+        [JsonPropertyName("assistente")]
+        public List<AssistantEntry>? Assistant { get; set; }
         public List<PlateDto>? Plates { get; set; }
         public List<PanelDto>? LoadPanels { get; set; }
         public CriteriaDto? Criteria { get; set; }
