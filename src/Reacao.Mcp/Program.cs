@@ -1,0 +1,18 @@
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Reacao.Mcp.Tools;
+
+// Servidor MCP do Reação (ADR 0090). O transporte é stdio: o log vai para a saída de erro,
+// porque a saída padrão é o canal do protocolo.
+var builder = Host.CreateApplicationBuilder(args);
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+
+builder.Services
+    .AddMcpServer()
+    .WithStdioServerTransport()
+    .WithTools<ReadTools>()
+    .WithTools<ProposalTools>();
+
+await builder.Build().RunAsync();

@@ -1,0 +1,226 @@
+using System.IO.Pipes;
+using System.Text.Json;
+using Reacao.Core.IO;
+using Reacao.Editor.Document;
+using Reacao.Editor.Session;
+
+namespace Reacao.Editor.Assistant;
+
+/// <summary>
+/// Caixa de propostas do assistente no App (ADR 0091): recebe pelo canal, guarda as pendentes até a tela aprovar
+/// ou recusar e mantém o registro da sessão (quem propôs o quê e o que foi feito, ADR 0092).
+/// <see cref="Received"/> é disparado na thread do canal: a tela precisa passar para a sua thread.
+/// </summary>
+public sealed class AssistantInbox(DocumentSession session)
+{
+    private readonly object _lock = new();
+    private readonly List<Proposal> _all = [];
+
+    /// <summary>Uma proposta nova chegou e está pendente.</summary>
+    public event EventHandler<Proposal>? Received;
+
+    /// <summary>Todas as propostas da sessão, na ordem de chegada (registro da sessão).</summary>
+    public IReadOnlyList<Proposal> Proposals
+    {
+        get { lock (_lock) return _all.ToList(); }
+    }
+
+    public IReadOnlyList<Proposal> Pending
+    {
+        get { lock (_lock) return _all.Where(p => p.Status == ProposalStatus.Pendente).ToList(); }
+    }
+
+    public Proposal? Find(string? id)
+    {
+        lock (_lock) return _all.FirstOrDefault(p => p.Id == id);
+    }
+
+    /// <summary>Valida contra o documento aberto e guarda como pendente. Inválida lança <see cref="ProposalException"/>.</summary>
+    public Proposal Submit(string client, string justification, IReadOnlyList<ProposalOperation> operations)
+    {
+        var proposal = Proposal.Create(session.Document, client, justification, operations);
+        lock (_lock) _all.Add(proposal);
+        Received?.Invoke(this, proposal);
+        return proposal;
+    }
+
+    /// <summary>Aprovação na tela: aplica os itens escolhidos como um passo do desfazer. Chame na thread da tela.</summary>
+    public bool Approve(string id, IReadOnlyCollection<int> items)
+    {
+        lock (_lock) return (Find(id) ?? throw new ArgumentException("Proposta desconhecida.", nameof(id))).Apply(session.History, items);
+    }
+
+    public void Reject(string id)
+    {
+        lock (_lock) (Find(id) ?? throw new ArgumentException("Proposta desconhecida.", nameof(id))).Reject();
+    }
+}
+
+/// <summary>Pedido do servidor MCP ao App: <c>documento</c>, <c>propor</c> ou <c>situacao</c>.</summary>
+public sealed record ChannelRequest(string Pedido, string? Cliente = null, string? Justificativa = null,
+    IReadOnlyList<ProposalOperation>? Operacoes = null, string? Id = null);
+
+/// <summary>Resposta do App. Só os campos do pedido feito vêm preenchidos.</summary>
+public sealed record ChannelResponse(bool Ok, string? Erro = null, string? Json = null, long? Versao = null, string? Arquivo = null,
+    string? Id = null, IReadOnlyList<IReadOnlyList<ProposalChange>>? Alteracoes = null, string? Situacao = null,
+    IReadOnlyList<int>? Aplicadas = null);
+
+/// <summary>
+/// Canal local entre o App e o servidor MCP (ADR 0091): pipe com nome por usuário (no Linux e no macOS vira socket de
+/// domínio), só o mesmo usuário conecta (<see cref="PipeOptions.CurrentUserOnly"/>), uma linha JSON por mensagem.
+/// O canal não altera o modelo: propor só põe na caixa; aplicar é ato da tela.
+/// </summary>
+public static class AssistantChannel
+{
+    public static string DefaultPipeName => $"reacao-assistente-{Environment.UserName}";
+
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Atende um pedido. Exposto para os testes; o host chama para cada linha.</summary>
+    public static ChannelResponse Handle(ChannelRequest? request, AssistantInbox inbox, DocumentSession session)
+    {
+        try
+        {
+            switch (request?.Pedido)
+            {
+                case "documento":
+                    return new ChannelResponse(true, Json: ModelFile.ToJson(ModelBridge.ToModel(session.Document)),
+                        Versao: session.History.Version, Arquivo: session.FilePath);
+                case "propor":
+                    var p = inbox.Submit(request.Cliente ?? "", request.Justificativa ?? "", request.Operacoes ?? []);
+                    return new ChannelResponse(true, Id: p.Id, Alteracoes: p.Changes, Situacao: p.Status.ToString());
+                case "situacao":
+                    var found = inbox.Find(request.Id);
+                    return found is null
+                        ? new ChannelResponse(false, "Proposta desconhecida.")
+                        : new ChannelResponse(true, Id: found.Id, Situacao: found.Status.ToString(), Aplicadas: found.Applied);
+                default:
+                    return new ChannelResponse(false, "Pedido desconhecido.");
+            }
+        }
+        catch (ProposalException e)
+        {
+            return new ChannelResponse(false, e.Message);
+        }
+    }
+
+    /// <summary>Lado do servidor MCP: manda um pedido e espera a resposta. Nulo se o App não está aberto.</summary>
+    public static async Task<ChannelResponse?> SendAsync(ChannelRequest request, string? pipeName = null, int timeoutMs = 1500,
+        CancellationToken cancellationToken = default)
+    {
+        // Uma conexão que chega enquanto o App fecha a anterior pode cair antes de o pedido ser lido (socket no Linux):
+        // o App não viu o pedido, então tentar de novo uma vez não duplica nada.
+        try
+        {
+            return await SendOnceAsync(request, pipeName, timeoutMs, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            return await SendOnceAsync(request, pipeName, timeoutMs, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<ChannelResponse?> SendOnceAsync(ChannelRequest request, string? pipeName, int timeoutMs,
+        CancellationToken cancellationToken)
+    {
+        await using var pipe = new NamedPipeClientStream(".", pipeName ?? DefaultPipeName, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        try
+        {
+            await pipe.ConnectAsync(timeoutMs, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(pipe);
+        await using var writer = new StreamWriter(pipe) { AutoFlush = true };
+        await writer.WriteLineAsync(JsonSerializer.Serialize(request, Json).AsMemory(), cancellationToken).ConfigureAwait(false);
+        var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+        return line is null ? null : JsonSerializer.Deserialize<ChannelResponse>(line, Json);
+    }
+}
+
+/// <summary>
+/// Lado do App: escuta o canal em segundo plano até ser descartado. Um cliente por vez.
+/// Se outro App já ocupa o canal, este não escuta (<see cref="Error"/> diz por quê) e o App segue normal.
+/// </summary>
+public sealed class AssistantChannelHost : IAsyncDisposable
+{
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Task _loop;
+
+    public AssistantChannelHost(AssistantInbox inbox, DocumentSession session, string? pipeName = null)
+    {
+        var name = pipeName ?? AssistantChannel.DefaultPipeName;
+        _loop = Task.Run(() => RunAsync(name, inbox, session, _cts.Token));
+    }
+
+    /// <summary>Motivo de o canal não estar escutando, ou nulo.</summary>
+    public string? Error { get; private set; }
+
+    private async Task RunAsync(string name, AssistantInbox inbox, DocumentSession session, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            NamedPipeServerStream pipe;
+            try
+            {
+                pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            }
+            catch (IOException e)
+            {
+                Error = e.Message;
+                return;
+            }
+
+            await using (pipe)
+            {
+                try
+                {
+                    await pipe.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                    using var reader = new StreamReader(pipe);
+                    await using var writer = new StreamWriter(pipe) { AutoFlush = true };
+                    while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+                    {
+                        ChannelResponse response;
+                        try
+                        {
+                            response = AssistantChannel.Handle(JsonSerializer.Deserialize<ChannelRequest>(line, AssistantChannel.Json), inbox, session);
+                        }
+                        catch (JsonException)
+                        {
+                            response = new ChannelResponse(false, "Mensagem inválida.");
+                        }
+
+                        await writer.WriteLineAsync(JsonSerializer.Serialize(response, AssistantChannel.Json).AsMemory(), ct).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (IOException)
+                {
+                    // Cliente saiu no meio: volta a esperar o próximo.
+                }
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cts.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await _loop.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        _cts.Dispose();
+    }
+}

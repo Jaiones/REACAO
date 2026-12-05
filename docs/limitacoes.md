@@ -246,7 +246,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 ## IA (v0.3)
 
-- [ ] Servidor MCP ainda não existe: a ADR 0090 (em proposta) define a arquitetura. Até o PR 1, nenhuma ferramenta de IA está disponível.
-- [ ] Propostas de alteração, aprovação na tela e desfazer marcado como feito pelo assistente: PR 2.
-- [ ] Auditoria de quem alterou o quê só vive na sessão do App até a ADR 0092 definir o formato gravado no `.reacao`.
+- [ ] O App ainda não hospeda o canal nem mostra as propostas: o servidor lê só arquivos salvos e `reacao_propor` responde que o App não está aberto, até a tela da Interface (ADR 0091).
+- [ ] Propostas com quatro tipos de operação (nó novo, mover nó, trocar seção, carga nodal). Analisar uma proposta no solver antes de aprovar ainda não existe.
+- [ ] O registro do que o assistente alterou vive só na sessão do App até o formato 8 do `.reacao` (ADR 0092, pelo consolidador).
 - [ ] Entrada por texto, voz, croqui ou planta e scripts: ainda sem ADR.

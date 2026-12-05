@@ -34,8 +34,10 @@ Começa depois da tag `V0.2.0` (04/12/2026, commit `942c0c7`, que já inclui os 
 Ordem definida pela ADR 0090.
 
 - [x] ADR 0090: arquitetura do servidor (processo próprio, stdio; propostas pendentes no App; aprovação como transação; pacote `ModelContextProtocol`, Apache-2.0)
-- [ ] PR 1: projeto `Reacao.Mcp` com ferramentas só de leitura (modelo, casos, combinações, resultados e mensagens da verificação), testes de ida e volta com modelo de exemplo, e teste de que o servidor não grava arquivo
-- [ ] PR 2: propor e aplicar. Canal local com o App, diferença na tela, aprovação parcial, desfazer marcado como feito pelo assistente, campo `Actor` no histórico (ADR 0092 para a auditoria gravada)
+- [x] PR 1: projeto `Reacao.Mcp` com ferramentas só de leitura (modelo, casos, combinações, resultados e mensagens da verificação), testes de ida e volta com o galpão embutido, e teste de que o servidor não grava arquivo (`docs/mcp.md`; 9 testes)
+- [x] PR 2: propor e aplicar no `Reacao.Editor` e no servidor (ADR 0091 e 0092): quatro operações tipadas, validação na chegada, diferença guardada, aprovação parcial como um passo do desfazer com `Actor` do assistente, proposta desatualizada se o modelo mudar, canal local por usuário, leitura do modelo aberto e as ferramentas `reacao_propor` e `reacao_situacao_proposta` (9 testes no Editor e 2 no servidor)
+- [ ] Tela de propostas no App: painel com a diferença, aprovar e recusar por item, marca "feito pelo assistente" no desfazer e o host do canal (Interface, pelo consolidador)
+- [ ] Registro do assistente gravado no `.reacao`, formato 8 (ADR 0092; núcleo, pelo consolidador)
 - [ ] Entrada por texto e voz (ADR própria)
 - [ ] Entrada por croqui ou planta, PDF e DWG (ADR própria)
 - [ ] Scripts: API C# e Python, geradores paramétricos (ADR própria)
