@@ -189,6 +189,33 @@ public class Format7Tests
     }
 
     /// <summary>
+    /// Diagonais de contraventamento no plano do pano (treliça e tirante só de tração) não recebem carga do pano,
+    /// só esforço normal pelos nós (issue #101): a distribuição é a mesma do retângulo sem elas. Escolhidas à mão na
+    /// lista de barras do pano, voltam a receber.
+    /// </summary>
+    [Fact]
+    public void PanelSkipsTrussAndOneWayMembers()
+    {
+        var model = Frame(false);
+        var a = model.Members.First(m => m.Id == 1).Start;
+        var c = model.Members.First(m => m.Id == 2).End;
+        var b = model.Members.First(m => m.Id == 1).End;
+        var d = model.Members.First(m => m.Id == 3).End;
+        var bar = model.Members.First();
+        model.AddMember(new Member(20, a, c, bar.Section, bar.Material, MemberBehavior.Truss));
+        model.AddMember(new Member(21, b, d, bar.Section, bar.Material) { AxialLimit = AxialLimit.TensionOnly });
+
+        var result = PanelLoadDistribution.Distribute(model, new LoadPanel(1, Rectangle), new PanelLoad(1, -5.0));
+        Assert.DoesNotContain(result.Loads, l => l.Member.Id is 20 or 21);
+        Assert.Equal(-40.0, Total(result.Loads, 1), 0);
+        Assert.Equal(-20.0, Total(result.Loads, 2), 0);
+        Assert.Equal(0.0, result.Unassigned, 9);
+
+        var chosen = PanelLoadDistribution.Distribute(model, new LoadPanel(2, Rectangle) { Members = new[] { 1, 3, 20 } }, new PanelLoad(2, -5.0));
+        Assert.Contains(chosen.Loads, l => l.Member.Id == 20);
+    }
+
+    /// <summary>
     /// Pano numa direção (vão em Y) no mesmo retângulo: cada viga de 6 m recebe metade da faixa de 4 m, q·2 = 10 kN/m
     /// uniforme (60 kN); as barras paralelas ao vão não recebem nada. Só com as vigas até x = 3 m, a metade do pano
     /// além delas fica sem barra (60 kN) e é informada.
