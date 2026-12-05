@@ -1,0 +1,50 @@
+using System.ComponentModel;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using Reacao.Editor.Assistant;
+
+namespace Reacao.Mcp.Tools;
+
+/// <summary>
+/// Propostas ao modelo aberto no aplicativo (ADR 0091). Nenhuma ferramenta daqui altera o modelo: propor só põe a
+/// proposta na caixa do App, e quem aplica é o usuário, aprovando na tela.
+/// </summary>
+[McpServerToolType]
+public sealed class ProposalTools
+{
+    [McpServerTool(Name = "reacao_propor", Destructive = false, Idempotent = false)]
+    [Description("Propõe alterações ao modelo aberto no aplicativo. A proposta aparece na tela como diferença e só entra no modelo se o usuário aprovar. " +
+        "Use só dados de entrada vindos do pedido do usuário (geometria, cargas, escolha de seção): nunca resultado de cálculo ou de verificação, que é do solver. " +
+        "Operações (campo \"tipo\"): acrescentar_no {x,y,z} em m; mover_no {no,x,y,z}; trocar_secao {barras,secao}; acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais.")]
+    public static ProposalReply Propose(
+        McpServer server,
+        [Description("O pedido do usuário de onde vêm os valores, mostrado na tela junto da diferença")] string justificativa,
+        [Description("Operações, na ordem em que serão aplicadas")] ProposalOperation[] operacoes)
+    {
+        var client = server.ClientInfo?.Name ?? "assistente";
+        var r = Send(new ChannelRequest("propor", client, justificativa, operacoes));
+        return new ProposalReply(r.Id!, r.Situacao!, r.Alteracoes ?? [],
+            "A proposta está pendente: o usuário aprova ou recusa na tela. Consulte com reacao_situacao_proposta.");
+    }
+
+    [McpServerTool(Name = "reacao_situacao_proposta", ReadOnly = true, Idempotent = true)]
+    [Description("Situação de uma proposta: Pendente, Aplicada, AplicadaEmParte (com os itens aplicados), Recusada ou Desatualizada (o modelo mudou antes da aprovação).")]
+    public static ProposalStatusReply Status([Description("Identificador devolvido por reacao_propor")] string id)
+    {
+        var r = Send(new ChannelRequest("situacao", Id: id));
+        return new ProposalStatusReply(r.Id!, r.Situacao!, r.Aplicadas ?? []);
+    }
+
+    private static ChannelResponse Send(ChannelRequest request)
+    {
+        var r = AssistantChannel.SendAsync(request, ReadTools.PipeName).GetAwaiter().GetResult()
+            ?? throw new McpException("O aplicativo Reação não está aberto: propostas só valem para o modelo aberto, e a aprovação é na tela.");
+        return r.Ok ? r : throw new McpException(r.Erro ?? "O aplicativo recusou o pedido.");
+    }
+}
+
+/// <summary>Resposta de <c>reacao_propor</c>: identificador, situação e a diferença de cada operação.</summary>
+public sealed record ProposalReply(string Id, string Situacao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes, string Aviso);
+
+/// <summary>Resposta de <c>reacao_situacao_proposta</c>.</summary>
+public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyList<int> Aplicadas);

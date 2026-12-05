@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using Reacao.Core.Model;
 using Reacao.Core.IO;
+using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
 using Reacao.Editor.Session;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
 namespace Reacao.Mcp.Tools;
@@ -17,9 +19,14 @@ namespace Reacao.Mcp.Tools;
 [McpServerToolType]
 public sealed class ReadTools
 {
+    internal const string PathHelp = "Caminho absoluto de um arquivo .reacao salvo; vazio para o modelo aberto no aplicativo";
+
+    /// <summary>Nome do canal com o App; os testes trocam para não depender de um App aberto.</summary>
+    internal static string? PipeName { get; set; }
+
     [McpServerTool(Name = "reacao_ler_modelo", ReadOnly = true, Idempotent = true)]
-    [Description("Resumo do modelo .reacao salvo: contagens de nós, barras, apoios, placas, casos, combinações, níveis e camadas.")]
-    public static ModelSummary ReadModel([Description("Caminho absoluto do arquivo .reacao")] string path)
+    [Description("Resumo do modelo (arquivo salvo ou o aberto no aplicativo): contagens de nós, barras, apoios, placas, casos, combinações, níveis e camadas.")]
+    public static ModelSummary ReadModel([Description(PathHelp)] string? path = null)
     {
         var (document, source) = Open(path);
         return new ModelSummary(source, document.Space.ToString(), document.Nodes.Count, document.Members.Count,
@@ -28,8 +35,8 @@ public sealed class ReadTools
     }
 
     [McpServerTool(Name = "reacao_listar_casos", ReadOnly = true, Idempotent = true)]
-    [Description("Casos de carga do modelo .reacao salvo, com natureza, ocorrência, classes γ e ψ da NBR 8681 e a quantidade de cargas.")]
-    public static IReadOnlyList<CaseInfo> ListCases([Description("Caminho absoluto do arquivo .reacao")] string path)
+    [Description("Casos de carga do modelo, com natureza, ocorrência, classes γ e ψ da NBR 8681 e a quantidade de cargas.")]
+    public static IReadOnlyList<CaseInfo> ListCases([Description(PathHelp)] string? path = null)
     {
         var (document, _) = Open(path);
         return document.LoadCases.Select(c => new CaseInfo(c.Key, c.Name, c.Nature.ToString(), c.Occurrence.ToString(),
@@ -37,8 +44,8 @@ public sealed class ReadTools
     }
 
     [McpServerTool(Name = "reacao_listar_combinacoes", ReadOnly = true, Idempotent = true)]
-    [Description("Combinações de carga do modelo .reacao salvo, com cada caso e seu fator.")]
-    public static IReadOnlyList<CombinationInfo> ListCombinations([Description("Caminho absoluto do arquivo .reacao")] string path)
+    [Description("Combinações de carga do modelo, com cada caso e seu fator.")]
+    public static IReadOnlyList<CombinationInfo> ListCombinations([Description(PathHelp)] string? path = null)
     {
         var (document, _) = Open(path);
         var names = document.LoadCases.ToDictionary(c => c.Key, c => c.Name);
@@ -47,8 +54,8 @@ public sealed class ReadTools
     }
 
     [McpServerTool(Name = "reacao_mensagens_verificacao", ReadOnly = true, Idempotent = true)]
-    [Description("Mensagens da verificação do modelo salvo (erros, avisos e observações), sem calcular. Cada mensagem aponta os elementos citados.")]
-    public static IReadOnlyList<MessageInfo> VerificationMessages([Description("Caminho absoluto do arquivo .reacao")] string path)
+    [Description("Mensagens da verificação do modelo (erros, avisos e observações), sem calcular. Cada mensagem aponta os elementos citados.")]
+    public static IReadOnlyList<MessageInfo> VerificationMessages([Description(PathHelp)] string? path = null)
     {
         var (document, _) = Open(path);
         var (_, messages, _) = AnalysisRunner.Prepare(document);
@@ -56,9 +63,9 @@ public sealed class ReadTools
     }
 
     [McpServerTool(Name = "reacao_resultados", ReadOnly = true, Idempotent = true)]
-    [Description("Resultados do cálculo do modelo .reacao salvo, feito pelo solver. Sem estado: a lista de casos, combinações e envoltória com o maior deslocamento de cada um. Com o nome de um estado: deslocamentos e reações de cada nó; para \"Envoltória\", o máximo e o mínimo de cada deslocamento.")]
+    [Description("Resultados do cálculo do modelo, feito pelo solver. Sem estado: a lista de casos, combinações e envoltória com o maior deslocamento de cada um. Com o nome de um estado: deslocamentos e reações de cada nó; para \"Envoltória\", o máximo e o mínimo de cada deslocamento.")]
     public static ResultsReport Results(
-        [Description("Caminho absoluto do arquivo .reacao")] string path,
+        [Description(PathHelp)] string? path = null,
         [Description("Nome de um caso ou combinação, ou \"Envoltória\"; vazio para o resumo de todos")] string? state = null)
     {
         var (document, source) = Open(path);
@@ -73,9 +80,9 @@ public sealed class ReadTools
         }
 
         var selected = result.States.FirstOrDefault(s => string.Equals(DisplayName(s), state, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"Não há estado de resultado chamado \"{state}\" neste modelo.");
+            ?? throw new McpException($"Não há estado de resultado chamado \"{state}\" neste modelo.");
         if (model is null)
-            throw new InvalidOperationException($"O estado \"{DisplayName(selected)}\" não tem resultado: confira as mensagens da verificação.");
+            throw new McpException($"O estado \"{DisplayName(selected)}\" não tem resultado: confira as mensagens da verificação.");
 
         if (selected.IsEnvelope)
         {
@@ -89,7 +96,7 @@ public sealed class ReadTools
         }
 
         if (selected.State is null)
-            throw new InvalidOperationException($"O estado \"{DisplayName(selected)}\" não tem resultado: confira as mensagens da verificação.");
+            throw new McpException($"O estado \"{DisplayName(selected)}\" não tem resultado: confira as mensagens da verificação.");
         // Reação só existe nos nós apoiados (como na tela); nos demais ela vem nula.
         var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
         var nodes = model.Nodes.OrderBy(n => n.Id).Select(n =>
@@ -105,18 +112,40 @@ public sealed class ReadTools
 
     // ---- apoio ----
 
-    /// <summary>Abre o arquivo só para leitura. Recusa caminho relativo, extensão errada e arquivo inexistente.</summary>
-    internal static (ModelDocument Document, string Source) Open(string path)
+    /// <summary>
+    /// Abre o modelo só para leitura: o arquivo salvo, ou, sem caminho, o modelo aberto no App pelo canal local
+    /// (com as alterações ainda não salvas). Recusa caminho relativo, extensão errada e arquivo inexistente.
+    /// </summary>
+    internal static (ModelDocument Document, string Source) Open(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
-            throw new ArgumentException("O caminho precisa ser absoluto.");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            // O host MCP não tem contexto de sincronização, então esperar aqui não trava.
+            var live = AssistantChannel.SendAsync(new ChannelRequest("documento"), PipeName).GetAwaiter().GetResult()
+                ?? throw new McpException("O aplicativo Reação não está aberto: informe o caminho de um arquivo .reacao.");
+            if (!live.Ok || live.Json is null)
+                throw new McpException(live.Erro ?? "O aplicativo não devolveu o modelo.");
+            return (ModelBridge.FromModel(ModelFile.FromJson(live.Json)),
+                $"modelo aberto no aplicativo ({live.Arquivo ?? "não salvo"}, versão {live.Versao})");
+        }
+
+        if (!Path.IsPathFullyQualified(path))
+            throw new McpException("O caminho precisa ser absoluto.");
         if (!string.Equals(Path.GetExtension(path), ModelFile.Extension, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"O arquivo precisa ter a extensão {ModelFile.Extension}.");
+            throw new McpException($"O arquivo precisa ter a extensão {ModelFile.Extension}.");
         if (!File.Exists(path))
-            throw new FileNotFoundException("Arquivo não encontrado.", path);
+            throw new McpException($"Arquivo não encontrado: {path}");
 
         var session = new DocumentSession();
-        session.Open(path);
+        try
+        {
+            session.Open(path);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            throw new McpException($"Não foi possível ler o arquivo: {e.Message}");
+        }
+
         return (session.Document, Path.GetFullPath(path));
     }
 
@@ -146,7 +175,7 @@ public sealed class ReadTools
 
 // ---- formatos de saída (todos em português, como o restante do Reação) ----
 
-/// <summary>Resumo do modelo salvo.</summary>
+/// <summary>Resumo do modelo.</summary>
 public sealed record ModelSummary(string Arquivo, string Espaco, int Nos, int Barras, int Apoios, int Cascas, int Solidos,
     int Placas, int Casos, int Combinacoes, int Niveis, int Camadas);
 

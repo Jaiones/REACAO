@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Mcp.Tools;
+using ModelContextProtocol;
 using Xunit;
 
 namespace Reacao.Mcp.Tests;
@@ -108,7 +109,7 @@ public sealed class ReadToolsTests
     [Fact]
     public void Estado_inexistente_e_recusado()
     {
-        Assert.Throws<ArgumentException>(() => ReadTools.Results(Example(), "nao-existe"));
+        Assert.Throws<McpException>(() => ReadTools.Results(Example(), "nao-existe"));
     }
 
     [Fact]
@@ -134,9 +135,9 @@ public sealed class ReadToolsTests
     [Fact]
     public void Caminho_relativo_extensao_errada_e_arquivo_ausente_sao_recusados()
     {
-        Assert.Throws<ArgumentException>(() => ReadTools.ReadModel("modelo.reacao"));
-        Assert.Throws<ArgumentException>(() => ReadTools.ReadModel(Path.Combine(Path.GetTempPath(), "x.json")));
-        Assert.Throws<FileNotFoundException>(() =>
+        Assert.Throws<McpException>(() => ReadTools.ReadModel("modelo.reacao"));
+        Assert.Throws<McpException>(() => ReadTools.ReadModel(Path.Combine(Path.GetTempPath(), "x.json")));
+        Assert.Throws<McpException>(() =>
             ReadTools.ReadModel(Path.Combine(Path.GetTempPath(), "nao-existe-" + Guid.NewGuid().ToString("N") + ".reacao")));
     }
 }
