@@ -246,7 +246,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 ## IA (v0.3)
 
-- [ ] O App ainda não hospeda o canal nem mostra as propostas: o servidor lê só arquivos salvos e `reacao_propor` responde que o App não está aberto, até a tela da Interface (ADR 0091).
+- [ ] Um App por usuário atende o canal: o segundo Reação aberto segue sem assistente, com aviso na barra de status. O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional).
 - [ ] Propostas com quatro tipos de operação (nó novo, mover nó, trocar seção, carga nodal). Analisar uma proposta no solver antes de aprovar ainda não existe.
 - [ ] O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. Propostas recusadas, desatualizadas ou desfeitas antes de salvar não aparecem (ADR 0092).
 - [ ] Entrada por texto, voz, croqui ou planta e scripts: ainda sem ADR.

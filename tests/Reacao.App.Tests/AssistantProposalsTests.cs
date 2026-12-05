@@ -1,0 +1,201 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using Reacao.App.Localization;
+using Reacao.App.Settings;
+using Reacao.App.ViewModels;
+using Reacao.App.ViewModels.Panes;
+using Reacao.App.Views;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Editing;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+/// <summary>
+/// Painel de propostas do assistente na janela sem tela (issue #89, ADR 0091). A regra é do Reacao.Editor.Assistant;
+/// aqui se confere que a tela a usa: recebe pelo canal, aprova em parte, avisa a desatualizada, recusa e marca o desfazer.
+/// </summary>
+public class AssistantProposalsTests
+{
+    private static (MainWindow window, MainWindowViewModel vm) Open()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
+        var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(Path.Combine(dir, "settings.json")), (App)Application.Current!);
+        var window = new MainWindow { DataContext = vm, Width = 1600, Height = 940 };
+        window.Show();
+        Dispatch();
+        return (window, vm);
+    }
+
+    private static void Dispatch()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+
+    /// <summary>Espera uma tarefa rodando a fila da tela (o canal posta nela).</summary>
+    private static T Pump<T>(Task<T> task)
+    {
+        var limit = DateTime.UtcNow.AddSeconds(30);
+        while (!task.IsCompleted && DateTime.UtcNow < limit)
+        {
+            Dispatch();
+            Thread.Sleep(5);
+        }
+
+        Assert.True(task.IsCompleted, "A tarefa não terminou em 30 s.");
+        var result = task.GetAwaiter().GetResult();
+        Dispatch();
+        return result;
+    }
+
+    private static void Pump(Task task) => Pump(task.ContinueWith(t => { t.GetAwaiter().GetResult(); return 0; }, TaskScheduler.Default));
+
+    private static IEnumerable<string> Texts(Visual root) =>
+        root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "");
+
+    private static void Capture(Window w, string name)
+    {
+        Dispatch();
+        var dir = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (string.IsNullOrEmpty(dir) || w.CaptureRenderedFrame() is not { } frame)
+            return;
+        Directory.CreateDirectory(dir);
+        frame.Save(Path.Combine(dir, name + ".png"), new PngBitmapEncoderOptions());
+    }
+
+    /// <summary>Proposta enviada de outra thread, como o canal faz; a tela recebe pela fila.</summary>
+    private static Proposal Submit(MainWindowViewModel vm, params ProposalOperation[] ops)
+    {
+        var p = Pump(Task.Run(() => vm.Assistant.Submit("Claude", "pedido do usuário: três nós na linha", ops)));
+        Assert.NotNull(vm.Proposals);
+        return p;
+    }
+
+    private static ProposalCard Card(MainWindowViewModel vm, Proposal p) => vm.Proposals!.Cards.Single(c => c.Proposal == p);
+
+    [AvaloniaFact]
+    public void Proposal_received_through_the_channel_appears_in_the_panel()
+    {
+        var (window, vm) = Open();
+        var pipe = "reacao-teste-" + Guid.NewGuid().ToString("N")[..8];
+        Pump(vm.StartAssistantChannelAsync(pipe));
+        Assert.Null(vm.AssistantChannelError);
+        try
+        {
+            var response = Pump(AssistantChannel.SendAsync(new ChannelRequest("propor", "Claude", "pedido do usuário",
+                [new AddNodeOp(1, 0, 0), new AddNodeOp(2, 0, 3)]), pipe, timeoutMs: 5000));
+            Assert.True(response is { Ok: true }, response?.Erro);
+            for (var i = 0; i < 100 && vm.Proposals is null; i++)
+            {
+                Dispatch();
+                Thread.Sleep(10);
+            }
+
+            var card = Assert.Single(vm.Proposals!.Cards);
+            Assert.Equal(2, card.Items.Count);
+            Assert.Empty(vm.Session.Document.Nodes);
+            Assert.Equal("Nova proposta do assistente no painel Propostas.", vm.Message);
+            var texts = Texts(window).ToList();
+            Assert.Contains("Claude propõe:", texts);
+            Assert.Contains("nó novo (1)", texts);
+            Assert.Contains("(2; 0; 3) m", texts);
+            Capture(window, "assistente-propostas");
+        }
+        finally
+        {
+            Pump(vm.StopAssistantChannelAsync());
+        }
+    }
+
+    [AvaloniaFact]
+    public void Partial_approval_applies_only_checked_items_in_one_undo_step_marked_with_the_client()
+    {
+        var (_, vm) = Open();
+        var p = Submit(vm, new AddNodeOp(0, 0, 0), new AddNodeOp(4, 0, 0), new AddNodeOp(8, 0, 0));
+        var card = Card(vm, p);
+        card.Items[2].IsChecked = false;
+        card.ApproveCommand.Execute(null);
+        Dispatch();
+
+        Assert.Equal(2, vm.Session.Document.Nodes.Count);
+        Assert.Equal(ProposalStatus.AplicadaEmParte, p.Status);
+        Assert.Empty(vm.Proposals!.Cards);
+        Assert.Equal("Proposta de Claude aplicada: 2 item(ns).", vm.Message);
+        Assert.Equal("Desfazer: proposta do assistente (Claude): 2 item(ns) — feito pelo assistente (Claude)", vm.UndoDetail);
+
+        vm.Undo();
+        Assert.Empty(vm.Session.Document.Nodes);
+        Assert.False(vm.CanUndo);
+    }
+
+    [AvaloniaFact]
+    public void Stale_proposal_shows_the_warning_and_changes_nothing()
+    {
+        var (window, vm) = Open();
+        vm.Session.History.Execute(ModelEdits.AddNode(0, 0, 0));
+        var p = Submit(vm, new SetNodeOp(1, 0, 0, 3));
+        vm.Session.History.Execute(PropertyEdits.SetNodes([1], 5, null, null));
+        var before = vm.Session.Document;
+
+        var card = Card(vm, p);
+        card.ApproveCommand.Execute(null);
+        Dispatch();
+
+        Assert.True(card.IsStale);
+        Assert.Equal(ProposalStatus.Desatualizada, p.Status);
+        Assert.Same(before, vm.Session.Document);
+        Assert.Contains(vm.Proposals!.Cards, c => c == card);
+        Assert.Contains(Localizer.Instance["assistant.stale"], Texts(window));
+        Capture(window, "assistente-desatualizada");
+
+        card.DismissCommand.Execute(null);
+        Assert.Empty(vm.Proposals.Cards);
+    }
+
+    [AvaloniaFact]
+    public void Reject_does_not_change_the_model()
+    {
+        var (_, vm) = Open();
+        vm.Session.History.Execute(ModelEdits.AddNode(0, 0, 0));
+        var before = vm.Session.Document;
+        var undo = vm.UndoDetail;
+        var p = Submit(vm, new SetNodeOp(1, 0, 0, 3), new AddNodeOp(1, 1, 1));
+
+        Card(vm, p).RejectCommand.Execute(null);
+        Dispatch();
+
+        Assert.Equal(ProposalStatus.Recusada, p.Status);
+        Assert.Same(before, vm.Session.Document);
+        Assert.Equal(undo, vm.UndoDetail);
+        Assert.Empty(vm.Proposals!.Cards);
+        Assert.Equal("Proposta de Claude recusada; o modelo não mudou.", vm.Message);
+    }
+
+    [AvaloniaFact]
+    public void Second_app_on_a_busy_channel_goes_on_with_a_status_warning()
+    {
+        var (_, first) = Open();
+        var (_, second) = Open();
+        var pipe = "reacao-teste-" + Guid.NewGuid().ToString("N")[..8];
+        Pump(first.StartAssistantChannelAsync(pipe));
+        try
+        {
+            Pump(second.StartAssistantChannelAsync(pipe));
+            Assert.Null(first.AssistantChannelError);
+            Assert.NotNull(second.AssistantChannelError);
+            Assert.StartsWith("Assistente desligado nesta janela: outro Reação já atende o canal", second.Message);
+            second.Session.History.Execute(ModelEdits.AddNode(0, 0, 0));
+            Assert.Single(second.Session.Document.Nodes);
+        }
+        finally
+        {
+            Pump(second.StopAssistantChannelAsync());
+            Pump(first.StopAssistantChannelAsync());
+        }
+    }
+}
