@@ -151,6 +151,7 @@ public static class BuiltInCommands
         Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
         Ready(r, "model.member", RibbonTab.Model, "draw", "beam", () => shell.StartTool(ViewModels.ToolMode.Member));
         Ready(r, "model.support", RibbonTab.Model, "draw", "support", () => shell.StartTool(ViewModels.ToolMode.Support));
+        Ready(r, "model.bracing", RibbonTab.Model, "draw", "bracing", () => shell.StartTool(ViewModels.ToolMode.Bracing));
         Ready(r, "model.slab", RibbonTab.Model, "surfaces", "slab", () => shell.StartTool(ViewModels.ToolMode.Plate));
         // O pano é um elemento do modelo (lançado ao lado da laje); as cargas dele ficam nas propriedades do pano.
         Ready(r, "loads.panel", RibbonTab.Model, "surfaces", "panel", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));

@@ -30,10 +30,15 @@
               <DataTemplate x:DataType="core:Material"><TextBlock Text="{Binding Name}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Text="{l:Tr tool.option.memberKind}" Classes="mute" FontSize="11" />
-          <ComboBox ItemsSource="{Binding Tools.Options.MemberKindChoices}" SelectedItem="{Binding Tools.Options.MemberKind}"
-                    HorizontalAlignment="Stretch" FontSize="12" ToolTip.Tip="{l:Tr tool.option.memberKind.tip}" />
-          <CheckBox Content="{l:Tr tool.option.chain}" IsChecked="{Binding Tools.Options.Chain}" FontSize="12" />
+          <StackPanel IsVisible="{Binding !IsBracingTool}" Spacing="6">
+            <TextBlock Text="{l:Tr tool.option.memberKind}" Classes="mute" FontSize="11" />
+            <ComboBox ItemsSource="{Binding Tools.Options.MemberKindChoices}" SelectedItem="{Binding Tools.Options.MemberKind}"
+                      HorizontalAlignment="Stretch" FontSize="12" ToolTip.Tip="{l:Tr tool.option.memberKind.tip}" />
+            <CheckBox Content="{l:Tr tool.option.chain}" IsChecked="{Binding Tools.Options.Chain}" FontSize="12" />
+          </StackPanel>
+          <StackPanel IsVisible="{Binding IsBracingTool}" Spacing="6">
+            <TextBlock Text="{l:Tr bracing.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          </StackPanel>
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsSupportTool}" Spacing="6">

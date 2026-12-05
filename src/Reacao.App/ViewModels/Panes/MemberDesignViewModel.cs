@@ -596,6 +596,14 @@ public sealed partial class MemberDesignViewModel : Document
             edit = new EditCommand("edit.memberDesign", d => roll.Apply(design.Apply(d)), _members.Count);
         }
 
+        // Tirante, como o "Tie" do CYPE 3D: treliça que só trabalha tracionada também na análise (lote C, ADR 0037).
+        if (Role?.Value == MemberRole.Tie && Role.Value != _initialRole)
+        {
+            var tension = MemberKinds.Set(_members.Select(m => m.Id).ToList(), MemberKind.Bracing);
+            var before = edit;
+            edit = new EditCommand("edit.memberDesign", d => tension.Apply(before.Apply(d)), _members.Count);
+        }
+
         var done = _execute(edit);
         Message = done ? L.Format("design.applied", _members.Count) : L["design.unchanged"];
         return true;

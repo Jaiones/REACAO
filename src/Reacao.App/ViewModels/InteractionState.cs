@@ -43,6 +43,9 @@ public enum ToolMode
     /// <summary>Cantos do contorno da placa; fecha no primeiro ponto (ou em Fechar) e gera a malha.</summary>
     Plate,
 
+    /// <summary>Contraventamento em X: dois cantos opostos do quadro (ADR 0037).</summary>
+    Bracing,
+
     /// <summary>Clique ou janela em nós: pressão nas cascas cujos nós estão todos escolhidos.</summary>
     ShellLoad,
 

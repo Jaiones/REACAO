@@ -576,7 +576,7 @@ public sealed partial class ToolRunner : ObservableObject
     public int Step { get; private set; }
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
-    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Move or ToolMode.Copy
+    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.Move or ToolMode.Copy
         or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
@@ -610,7 +610,7 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -715,6 +715,11 @@ public sealed partial class ToolRunner : ObservableObject
 
                 RefreshPrompt();
                 return created;
+
+            case ToolMode.Bracing:
+                if (Step == 0)
+                    return Begin(p);
+                return FinishBracing(p);
 
             case ToolMode.Move or ToolMode.Copy or ToolMode.Array:
                 if (Step == 0)
@@ -859,6 +864,39 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         RefreshPrompt();
         return true;
+    }
+
+    /// <summary>Segundo canto do contraventamento em X: cria as duas diagonais (uma edição, com desfazer).</summary>
+    private bool FinishBracing(Vec3 c)
+    {
+        var d = _session.Document;
+        var a = _first!.Value;
+        Step = 0;
+        _first = null;
+        _i.LastPoint = null;
+        RefreshPrompt();
+        if (Options.Section is null || Options.Material is null)
+            return false;
+        if (DrawEdits.NodeAt(d, a) is not { } na || DrawEdits.NodeAt(d, c) is not { } nc)
+        {
+            Message = _l["tool.bracing.noNode"];
+            return false;
+        }
+
+        if (BracingEdits.Frame(d, na, nc) is not { Sides: >= BracingEdits.MinSides })
+        {
+            Message = _l["tool.bracing.noFrame"];
+            return false;
+        }
+
+        BracingReport? report = null;
+        _session.History.Execute(BracingEdits.AddX(a, c, Options.Section, Options.Material, r => report = r));
+        if (report is not { } r)
+            return false;
+        Message = r.FramedSides == 4
+            ? _l.Format("tool.bracing.done", r.Members.Count, Options.Section.Name)
+            : _l.Format("tool.bracing.open", r.Members.Count, r.FramedSides);
+        return r.Members.Count > 0;
     }
 
     /// <summary>Fecha o contorno e cria o pano, com a carga no caso ativo (uma edição, com desfazer).</summary>

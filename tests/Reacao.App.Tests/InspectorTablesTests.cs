@@ -195,21 +195,21 @@ public sealed class InspectorTablesTests : IDisposable
         _s.Vm.Registry.Run("loads.cases");
         var t = _s.Vm.Tables!;
         Assert.Equal((int)TableTab.Cases, t.SelectedTab);
-        Assert.Equal(3, t.Cases.Count);
+        Assert.Equal(4, t.Cases.Count); // G, Q, V0 e V90
         Assert.Equal("Vento", t.Cases[2].Nature!.Label);
         Assert.True(t.Cases[0].GammaClasses.Count > 1); // classes de ações permanentes da NBR 8681
         Assert.True(t.Cases[1].PsiClasses.Count > 1);
 
         t.AddCaseCommand.Execute(null);
-        Assert.Equal(4, _s.Vm.Session.Document.LoadCases.Count);
-        var row = t.Cases[3];
+        Assert.Equal(5, _s.Vm.Session.Document.LoadCases.Count);
+        var row = t.Cases[4];
         row.Name = "SC — sobrecarga de piso";
         row.Gamma = row.GammaClasses[1];
-        Assert.Equal("SC — sobrecarga de piso", _s.Vm.Session.Document.LoadCases[3].Name);
-        Assert.NotNull(_s.Vm.Session.Document.LoadCases[3].GammaClass);
-        _s.Vm.Tables!.Cases[3].Nature = _s.Vm.Tables.Cases[3].Natures.Single(n => n.Value == LoadNature.Permanent);
-        Assert.Null(_s.Vm.Session.Document.LoadCases[3].GammaClass); // trocar a natureza limpa as classes
-        Assert.Equal(4, _s.Vm.Dock.Project.Cases.Count);
+        Assert.Equal("SC — sobrecarga de piso", _s.Vm.Session.Document.LoadCases[4].Name);
+        Assert.NotNull(_s.Vm.Session.Document.LoadCases[4].GammaClass);
+        _s.Vm.Tables!.Cases[4].Nature = _s.Vm.Tables.Cases[4].Natures.Single(n => n.Value == LoadNature.Permanent);
+        Assert.Null(_s.Vm.Session.Document.LoadCases[4].GammaClass); // trocar a natureza limpa as classes
+        Assert.Equal(5, _s.Vm.Dock.Project.Cases.Count);
 
         // Combinação escrita à mão, com nomes curtos.
         var combo = _s.Vm.Tables.Combinations[0];
@@ -232,7 +232,7 @@ public sealed class InspectorTablesTests : IDisposable
         _s.Vm.Tables.SelectedTab = (int)TableTab.Cases;
         _s.Vm.Tables.SelectedRows = [_s.Vm.Tables.Cases[2]];
         _s.Vm.Tables.DeleteSelectedCommand.Execute(null);
-        Assert.Equal(3, _s.Vm.Session.Document.LoadCases.Count);
+        Assert.Equal(4, _s.Vm.Session.Document.LoadCases.Count);
         Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
     }
 }
