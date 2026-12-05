@@ -302,6 +302,47 @@ public class SceneAndFrameTests
     }
 
     [Fact]
+    public void Plan_of_one_level_shows_the_cut_section_of_the_columns()
+    {
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Top);
+        var scene = SceneModel.Build(FrameDoc());
+        cam.Fit(scene.Bounds, W, H);
+        var column = scene.Members.Single(m => m.Id == 1);
+        var area = (Vec2[] p) => Math.Abs(p.Select((a, i) => a.X * p[(i + 1) % p.Length].Y - p[(i + 1) % p.Length].X * a.Y).Sum()) / 2;
+
+        // Planta no pé do pilar (avaliação de 05/12, item 7) e a meia altura: o perfil aparece cortado, clicável.
+        foreach (var z in new[] { column.Start.Z, (column.Start.Z + column.End.Z) / 2 })
+        {
+            var frame = FrameBuilder.Build(scene, cam, W, H, new DisplayOptions { Range = ViewRange.At(Vec3.UnitZ, z) });
+            var cut = Assert.Single(frame.Body.OfType<FacePrim>(), f => f.Id == 1);
+            Assert.True(area(cut.Points.ToArray()) > 1);
+        }
+
+        // Sem perfis na tela, nada de corte.
+        var lines = FrameBuilder.Build(scene, cam, W, H, new DisplayOptions { Range = ViewRange.At(Vec3.UnitZ, column.Start.Z), ShowProfiles = false });
+        Assert.DoesNotContain(lines.Body.OfType<FacePrim>(), f => f.Id == 1);
+    }
+
+    [Fact]
+    public void Levels_are_drawn_with_name_in_elevations_but_not_in_plans()
+    {
+        var doc = FrameDoc() with { Levels = [new Level("Térreo", 0), new Level("Cobertura", 4)] };
+        var scene = SceneModel.Build(doc);
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(scene.Bounds, W, H);
+        var elevation = FrameBuilder.Build(scene, cam, W, H, new DisplayOptions { GridPlane = WorkPlane.FrontAt(0) });
+        Assert.Equal(["Térreo", "Cobertura"], elevation.Levels.Select(l => l.Name));
+        var (low, high) = (elevation.Levels[0], elevation.Levels[1]);
+        Assert.Equal(low.A.Y, low.B.Y, 6); // horizontal na tela
+        Assert.True(high.A.Y < low.A.Y); // a cobertura fica acima do térreo
+
+        cam.SetOrientation(ViewOrientation.Top);
+        Assert.Empty(FrameBuilder.Build(scene, cam, W, H, new DisplayOptions { GridPlane = WorkPlane.Horizontal(0) }).Levels);
+    }
+
+    [Fact]
     public void Without_profiles_members_are_lines()
     {
         var cam = new Camera();

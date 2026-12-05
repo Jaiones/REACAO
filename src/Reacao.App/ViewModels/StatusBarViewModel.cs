@@ -30,7 +30,8 @@ public enum ResultsState
 }
 
 /// <summary>
-/// Barra de status: unidades, coordenadas do cursor, ajudas de desenho e de exibição, idioma e tema.
+/// Barra de status: coordenadas do cursor, mensagem, ajudas de desenho e de exibição, unidades e memória em uso.
+/// Tema e idioma ficam só na aba Arquivo (avaliação de 05/12, item 11).
 /// As ajudas de desenho só guardam o estado nesta etapa; o comportamento entra nos itens 3 e 4 do roteiro.
 /// </summary>
 public sealed partial class StatusBarViewModel : ObservableObject
@@ -68,8 +69,12 @@ public sealed partial class StatusBarViewModel : ObservableObject
     [ObservableProperty]
     private string _analysis = "";
 
+
+    /// <summary>Memória em uso pelo programa (conjunto de trabalho), atualizada pela janela a cada poucos segundos.</summary>
     [ObservableProperty]
-    private string _language = "";
+    private string _memory = "";
+
+    public void UpdateMemory(long bytes) => Memory = _l.Format("status.memory", (bytes / (1024.0 * 1024.0)).ToString("0", _l.Culture));
 
     /// <summary>Troca o estado de um botão pela chave.</summary>
     public void Toggle(string key)
@@ -84,6 +89,5 @@ public sealed partial class StatusBarViewModel : ObservableObject
             t.Label = _l[t.Key];
         Cursor = _l["status.cursorNone"];
         Analysis = _l["status.noAnalysis"];
-        Language = _l.Language.ToUpperInvariant();
     }
 }

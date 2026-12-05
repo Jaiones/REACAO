@@ -88,6 +88,9 @@ public sealed class SceneModel
     /// <summary>Eixos estruturais do documento (só desenho).</summary>
     public IReadOnlyList<Reacao.Core.Model.GridAxis> GridAxes { get; private init; } = [];
 
+    /// <summary>Níveis de referência do documento (só desenho).</summary>
+    public IReadOnlyList<Reacao.Core.Model.Level> Levels { get; private init; } = [];
+
     public SceneNode? Node(int id) => _nodeById.GetValueOrDefault(id);
 
     public SceneMember? Member(int id) => _memberById.GetValueOrDefault(id);
@@ -203,7 +206,7 @@ public sealed class SceneModel
         }
 
         return new SceneModel(nodes, members, supports, shells, nodal, distributed) {
-            GridAxes = document.GridAxes, MemberColors = colors, PointLoads = points,
+            GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points,
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
             Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),
                 loadCaseKey is { } k ? Editing.PanelEdits.LoadIn(document, p.Id, k) : 0)).ToList(),

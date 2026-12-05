@@ -53,10 +53,13 @@ Ordem definida pela ADR 0090.
 
 - [x] Motor (PR #87): flecha no vão exata depois de força ou momento concentrado
 - [x] Interface: contorno real das seções (`Properties.Contour`, PR #52; entregue no PR #84) e perfil deitado pela orientação gravada (issue #25); tirar "Perfis simplificados na tela" do `docs/limitacoes.md` e limpar as linhas superadas da tabela da interface
+- [x] Interface, qualidade de vida (avaliação de 05/12, ADR 0033): Vista depois de Configuração; lançamento antes de edição e assistente por último na aba Modelo; cargas antes de casos e combinações; perfis do usuário dentro da Biblioteca de perfis; janela Liberações (rígido, livre ou mola por grau de liberdade); resultados por tipo (casos, ELU, ELS, envoltória), depois caso e esforço; Esc sai da deformada e dos diagramas; inspetor sem a lista de cargas; barra de status com a memória em uso; título que sobrepunha o logotipo no Windows; barras cortadas pelo plano nas plantas, elevações e cortes; níveis com nome e cota nas elevações e cortes
+- [x] Interface: janela Tipo de barra em abas com desenho (flambagem, flambagem lateral, flecha) e disposição como no CYPE 3D: perfil com linhas de referência e pontos clicáveis, giro com o desenho do perfil, deslocamentos locais e globais iguais ou diferentes nas pontas; seta ▾ no botão para abrir direto em cada aba (ADR 0034)
 - [x] Motor (PR #82): iterações e tolerância do P-Delta e discretização de barras configuráveis, com o padrão de hoje (ADR 0050); depois a frente de normas liga no formato 7 e a interface na aba Configuração
 
 ## Pendências levadas para as próximas fases
 
+- **v0.3** (interface, aprovado pelo João em 05/12): corte por linha desenhada na planta e vistas com nome no navegador do projeto, guardados no próprio `.reacao` (itens 6 e 8; espera o formato 9, issue #95).
 - **v0.3** (interface): Verificar com a lista oficial `ModelValidator.Checks` do Motor (#70) no lugar da lista da interface (ADR 0027); placa como objeto do formato 7 pela tela (editar o contorno e refazer a malha); grupos de flecha; seleção por janela de panos, apoios e cascas; escolher perfil deitado pela tela.
 - **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
 - **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.

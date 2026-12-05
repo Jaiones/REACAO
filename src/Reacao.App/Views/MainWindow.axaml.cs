@@ -18,16 +18,23 @@ public partial class MainWindow : Window
         SearchBox.KeyDown += OnSearchKeyDown;
         CoordinateBox.KeyDown += OnCoordinateKeyDown;
         DataContextChanged += (_, _) => Attach();
+        // Memória em uso na barra de status, a cada 2 s.
+        _memoryTimer = new Avalonia.Threading.DispatcherTimer(TimeSpan.FromSeconds(2), Avalonia.Threading.DispatcherPriority.Background,
+            (_, _) => Vm?.StatusBar.UpdateMemory(Environment.WorkingSet));
+        Closed += (_, _) => _memoryTimer.Stop();
         Closing += OnClosing;
     }
 
     private bool _closeConfirmed;
+
+    private readonly Avalonia.Threading.DispatcherTimer _memoryTimer;
 
     /// <summary>Liga os diálogos de verdade e os atalhos do registro de comandos.</summary>
     private void Attach()
     {
         if (Vm is not { } vm)
             return;
+        vm.StatusBar.UpdateMemory(Environment.WorkingSet);
         var dialogs = new WindowDialogs(this, Localizer.Instance);
         vm.Dialogs = dialogs;
         vm.Files = dialogs;

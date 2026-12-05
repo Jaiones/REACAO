@@ -24,9 +24,19 @@ public sealed class ResultsWorkflowTests : IDisposable
 
         Assert.Equal(ResultsState.Available, _s.Vm.Results);
         Assert.Equal("Resultados: disponíveis", _s.Vm.ResultsText);
-        Assert.Equal(3 + 3 + 1, R.States.Count);
-        Assert.Equal(["Caso: G — permanente", "Combinação: ELU 01 — 1,25 G + 1,5 Q", "Envoltória das combinações"],
-            new[] { R.States[0].Label, R.States[3].Label, R.States[6].Label });
+        // Primeiro o tipo, depois o caso ou a combinação daquele tipo (avaliação de 05/12, item 1).
+        Assert.Equal(["Casos isolados", "ELU", "ELS", "Envoltória"], R.Groups.Select(g => g.Label));
+        Assert.Equal(3, R.States.Count);
+        Assert.Equal("G — permanente", R.States[0].Label);
+        R.SelectedGroup = R.Groups[1];
+        Assert.Equal("ELU 01 — 1,25 G + 1,5 Q", R.States[0].Label);
+        Assert.Equal(3, R.SelectedState!.Value);
+        Assert.All(R.States, st => Assert.StartsWith("ELU", st.Label));
+        R.SelectedGroup = R.Groups[2];
+        Assert.All(R.States, st => Assert.StartsWith("ELS", st.Label));
+        R.SelectedGroup = R.Groups[3];
+        Assert.Equal("Envoltória das combinações", Assert.Single(R.States).Label);
+        R.SelectedGroup = R.Groups[0];
         Assert.True(R.IsActive);
         Assert.NotEmpty(R.Overlay!.Deformed);
         Assert.True(_s.Vm.Registry.Get("results.deformed").IsEnabled);
@@ -51,13 +61,37 @@ public sealed class ResultsWorkflowTests : IDisposable
         Assert.True(frame.ReactionArrows.Count >= 8); // ao menos a vertical em cada um dos 8 apoios
         Assert.Contains(frame.ResultLabels, l => l.Unit == "kN·m");
 
-        R.SelectedState = R.States[^1]; // envoltória
+        R.SelectState(R.Set.States.Count - 1); // envoltória
+        Assert.Equal(ResultGroup.Envelope, R.SelectedGroup!.Value);
         Assert.All(R.Overlay!.Diagrams, d => Assert.NotNull(d.Lower));
         Assert.Empty(R.Overlay.Deformed); // envoltória não tem deformada
 
         _s.Vm.Registry.Run("results.extremes");
         Assert.StartsWith("My: máx ", _s.Vm.Message);
         Assert.NotEmpty(_s.Vm.Interaction.Selection.Members);
+    }
+
+    [Fact]
+    public async Task Escape_leaves_deformed_diagrams_and_reactions_back_to_the_plain_model()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.RunAnalysisNow();
+        _s.Vm.Registry.Run("results.diagrams");
+        _s.Vm.Registry.Run("results.reactions");
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: [1]);
+
+        _s.Vm.Escape();
+        Assert.True(_s.Vm.Interaction.Selection.IsEmpty);
+        Assert.False(R.ShowDeformed);
+        Assert.False(R.ShowReactions);
+        Assert.Equal(DiagramQuantity.None, R.Quantity!.Value);
+        var frame = _s.Vm.Views[0].BuildFrame(1000, 700);
+        Assert.Empty(frame.DeformedLines);
+        Assert.Empty(frame.DiagramFills);
+        Assert.Empty(frame.ReactionArrows);
+
+        _s.Vm.Registry.Run("results.deformed");
+        Assert.True(R.ShowDeformed);
     }
 
     [Fact]

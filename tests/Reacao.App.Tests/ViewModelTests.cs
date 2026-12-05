@@ -12,7 +12,7 @@ public class RibbonViewModelTests
     public void Tabs_follow_the_workflow_and_model_starts_selected()
     {
         using var s = new Shell();
-        Assert.Equal(["Arquivo", "Configuração", "Modelo", "Cargas", "Análise", "Resultados", "Vista"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
+        Assert.Equal(["Arquivo", "Configuração", "Vista", "Modelo", "Cargas", "Análise", "Resultados"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
         Assert.Equal(RibbonTab.Model, s.Vm.Ribbon.SelectedTab!.Tab);
         Assert.Single(s.Vm.Ribbon.Tabs, t => t.IsSelected);
     }
@@ -57,10 +57,10 @@ public class RibbonViewModelTests
     public void In_development_commands_explain_why_they_are_disabled()
     {
         using var s = new Shell();
-        var node = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Model).Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.releases");
+        var node = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Model).Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.section");
         Assert.False(node.IsEnabled);
         Assert.Null(node.VersionTag);
-        Assert.Equal("Liberações\nEm desenvolvimento para a v0.2.", node.Tooltip);
+        Assert.Equal("Seção\nEm desenvolvimento para a v0.2.", node.Tooltip);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public class RibbonViewModelTests
         using var s = new Shell();
         s.Vm.Ribbon.Select(RibbonTab.Loads);
         s.Vm.Registry.Run("app.language");
-        Assert.Equal(["File", "Settings", "Model", "Loads", "Analysis", "Results", "View"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
+        Assert.Equal(["File", "Settings", "View", "Model", "Loads", "Analysis", "Results"], s.Vm.Ribbon.Tabs.Select(t => t.Header));
         Assert.Equal(RibbonTab.Loads, s.Vm.Ribbon.SelectedTab!.Tab);
         Assert.Equal("en-US", s.Store.Load().Language);
         Assert.Equal("Untitled", s.Vm.ProjectName);
@@ -93,7 +93,6 @@ public class MainWindowViewModelTests
         Assert.Equal(AppTheme.Light, s.Theme.Last);
         Assert.Equal("en-US", s.L.Language);
         Assert.False(s.Vm.Ribbon.ShowFuture);
-        Assert.Equal("Light", s.Vm.ThemeLabel);
     }
 
     [Fact]
@@ -104,7 +103,6 @@ public class MainWindowViewModelTests
         s.Vm.Registry.Run("app.theme");
         Assert.Equal(AppTheme.Light, s.Theme.Last);
         Assert.False(s.Vm.IsDark);
-        Assert.Equal("Claro", s.Vm.ThemeLabel);
         Assert.Equal(AppTheme.Light, s.Store.Load().Theme);
     }
 

@@ -85,10 +85,9 @@ public sealed class PanelsWorkflowTests : IDisposable
         _s.Vm.ActivateProjectItem(row.Key);
         Assert.Equal([1], _s.Vm.Interaction.Selection.Panels.ToList());
 
-        // Inspetor: título, área, distribuição e carga no caso ativo; a lista de cargas da seleção traz a do pano.
+        // Inspetor: título, área, distribuição e carga no caso ativo.
         var p = _s.Vm.Dock.Properties;
         Assert.Equal("Pano P1", p.SelectionTitle);
-        Assert.Contains(p.SelectionLoads, r => r.Text == "Pano P1 · -0,25 kN/m²");
         var load = p.Fields.OfType<TextField>().Single(f => f.Label == "q no caso ativo");
         load.Text = "-0,5";
         load.CommitCommand.Execute(null);

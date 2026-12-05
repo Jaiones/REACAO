@@ -82,6 +82,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         foreach (var l in f.Grid)
             ctx.DrawLine(l.Kind == LineKind.GridMajor ? gridMajorPen : gridPen, P(l.A), P(l.B));
         DrawGridAxes(ctx, f);
+        DrawLevels(ctx, f, text: false);
 
         var steel = Res("R.Steel", Colors.LightSlateGray);
         var hoverColor = Res("R.Selection", Colors.DodgerBlue);
@@ -122,6 +123,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawPanels(ctx, f);
         DrawLoads(ctx, f);
         DrawLabels(ctx, f);
+        DrawLevels(ctx, f, text: true);
         DrawOutline(ctx);
         DrawSnap(ctx);
         DrawBand(ctx);
@@ -238,6 +240,42 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 var ft = new FormattedText(a.Name, l.Culture, FlowDirection.LeftToRight, face, a.Name.Length > 2 ? 8.5 : 10.5, brush);
                 ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2));
             }
+        }
+    }
+
+    /// <summary>Níveis nas elevações e cortes: traço longo, triângulo na ponta direita e "Nome +0,00".</summary>
+    private void DrawLevels(DrawingContext ctx, Frame f, bool text)
+    {
+        if (f.Levels.Count == 0)
+            return;
+        var brush = new SolidColorBrush(Res("R.Axis", Color.FromRgb(0x5C, 0x9D, 0xE8)));
+        var pen = new Pen(brush, 1, new DashStyle([14, 4], 0));
+        var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+        var l = Localizer.Instance;
+        foreach (var lv in f.Levels)
+        {
+            var (a, b) = (P(lv.A), P(lv.B));
+            var right = a.X > b.X ? a : b;
+            if (text)
+            {
+                // Nome e cota por cima do desenho, depois do triângulo; perto da borda da vista, encosta nela.
+                var label = $"{lv.Name} {(lv.Elevation >= 0 ? "+" : "")}{lv.Elevation.ToString("0.00", l.Culture)}";
+                var ft = new FormattedText(label, l.Culture, FlowDirection.LeftToRight, face, 11, brush);
+                ctx.DrawText(ft, new Point(Math.Min(right.X + 10, Bounds.Width - ft.Width - 6), right.Y - ft.Height - 10));
+                continue;
+            }
+
+            ctx.DrawLine(pen, a, b);
+            var tri = new StreamGeometry();
+            using (var g = tri.Open())
+            {
+                g.BeginFigure(right, true);
+                g.LineTo(right + new Vector(-6, -9));
+                g.LineTo(right + new Vector(6, -9));
+                g.EndFigure(true);
+            }
+
+            ctx.DrawGeometry(brush, null, tri);
         }
     }
 

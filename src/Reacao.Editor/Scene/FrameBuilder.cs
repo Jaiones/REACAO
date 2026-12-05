@@ -34,6 +34,15 @@ public static class FrameBuilder
             {
                 if (options.ShowGhosts)
                     body.Add(new LinePrim(a.P, b.P, LineKind.Ghost, m.Id, double.MaxValue));
+                // Vista de um plano só (planta de um nível): a barra que atravessa ou toca o plano aparece cortada,
+                // com o contorno da seção no ponto de corte (a base dos pilares na planta do nível 0).
+                if (options.ShowProfiles && m.Outline is { } cut && range is { } r && r.Max - r.Min < ViewRange.Tolerance
+                    && CutPoint(m, r) is { } at)
+                {
+                    var axis = (m.End - m.Start).Normalized();
+                    AddCap(body, m, cut, at, FacesEye(axis, at, camera) ? axis : -axis, camera, light, Proj, q => m.LocalY * q.U + m.LocalZ * q.V);
+                }
+
                 continue;
             }
 
@@ -122,6 +131,28 @@ public static class FrameBuilder
             }
         }
 
+        // Níveis nas vistas de lado (elevação e corte): linha na cota, esticada 1 m além do modelo, com o nome.
+        var levels = new List<LevelPrim>();
+        if (scene.Levels.Count > 0 && options.GridPlane is { } side && Math.Abs(side.Normal.Z) < 0.01 && !scene.Bounds.IsEmpty)
+        {
+            var along = side.AxisA;
+            double lo = double.MaxValue, hi = double.MinValue;
+            foreach (var c in new[] { scene.Bounds.Min, scene.Bounds.Max })
+            {
+                lo = Math.Min(lo, Vec3.Dot(c, along));
+                hi = Math.Max(hi, Vec3.Dot(c, along));
+            }
+
+            var origin = side.Origin - along * Vec3.Dot(side.Origin, along);
+            foreach (var lv in scene.Levels)
+            {
+                var a = Proj(origin + along * (lo - 1) + new Vec3(0, 0, lv.Elevation - origin.Z));
+                var b = Proj(origin + along * (hi + 1) + new Vec3(0, 0, lv.Elevation - origin.Z));
+                if (a.V && b.V)
+                    levels.Add(new LevelPrim(a.P, b.P, lv.Name, lv.Elevation));
+            }
+        }
+
         var supports = new List<SupportPrim>();
         if (options.ShowSupports)
         {
@@ -162,6 +193,7 @@ public static class FrameBuilder
             Nodes = nodes,
             Joints = joints,
             GridAxes = axesPrims,
+            Levels = levels,
             AxisCrossings = crossings,
             Supports = supports,
             Labels = labels,
@@ -397,6 +429,16 @@ public static class FrameBuilder
             : Vec3.Dot(normal, camera.Eye - pointOnFace) > 1e-9;
 
     /// <summary>Extrusão do contorno ao longo da barra: faces laterais de cada laço e as duas tampas.</summary>
+    /// <summary>Ponto onde o eixo da barra cruza o plano da faixa (barra não paralela a ele), ou nulo.</summary>
+    internal static Vec3? CutPoint(SceneMember m, ViewRange plane)
+    {
+        double d0 = Vec3.Dot(m.Start, plane.Normal), d1 = Vec3.Dot(m.End, plane.Normal);
+        if (Math.Abs(d1 - d0) < ViewRange.Tolerance)
+            return null;
+        var t = (plane.Min - d0) / (d1 - d0);
+        return t is >= -1e-9 and <= 1 + 1e-9 ? m.Start + (m.End - m.Start) * t : null;
+    }
+
     private static void AddPrism(List<BodyPrim> body, SceneMember m, ProfileOutline outline, Camera camera, Vec3 light,
         Func<Vec3, (Vec2 P, double D, bool V)> proj)
     {

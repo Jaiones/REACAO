@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.ReleasesView"
+             x:DataType="p:ReleasesViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="p:ReleaseCell">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" PlaceholderText="vários" Width="120" FontSize="12">
+          <ComboBox.ItemTemplate>
+            <DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBox Classes="field inspector" Text="{Binding Text}" IsVisible="{Binding IsSpring}" Width="100" Height="28" MinHeight="28"
+                 FontSize="12.5" Padding="8,2" />
+        <TextBlock Text="{Binding Unit}" IsVisible="{Binding IsSpring}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="20,12,20,20" Spacing="8" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr releases.title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding Header}" FontSize="13" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr releases.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+
+      <StackPanel IsVisible="{Binding HasMembers}" Spacing="6">
+        <Grid ColumnDefinitions="170,280,280" Margin="0,8,0,0">
+          <TextBlock Grid.Column="1" Text="{l:Tr releases.start}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Grid.Column="2" Text="{l:Tr releases.end}" FontSize="13" FontWeight="SemiBold" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:ReleaseRow">
+              <Grid ColumnDefinitions="170,280,280" Margin="0,2">
+                <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+                <ContentControl Grid.Column="1" Content="{Binding Start}" />
+                <ContentControl Grid.Column="2" Content="{Binding End}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+          <Button Content="{l:Tr releases.pin}" Command="{Binding PinCommand}" />
+          <Button Content="{l:Tr releases.fix}" Command="{Binding FixCommand}" />
+          <Button Classes="accent" Content="{l:Tr design.apply}" Command="{Binding ApplyCommand}" />
+        </StackPanel>
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12.5" TextWrapping="Wrap"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

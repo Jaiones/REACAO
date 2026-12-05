@@ -84,8 +84,12 @@ public class HeadlessWindowTests
         var texts = Texts(w).ToList();
         var missing = new[] { "Reação", "Arquivo", "Modelo", "Cargas", "Análise", "Resultados", "Vista",
                      "Diagramas", "Sonda", "Aço NBR 8800", "v0.4", "Projeto", "Propriedades", "Nada selecionado",
-                     "ELEMENTOS", "Grade", "Snap", "Sem resultados", "PT-BR" }.Except(texts).ToList();
+                     "ELEMENTOS", "Grade", "Snap", "Sem resultados", "kN · m · °C" }.Except(texts).ToList();
         Assert.True(missing.Count == 0, "Textos ausentes: " + string.Join(", ", missing));
+        // Barra de status enxuta (avaliação de 05/12): memória em uso, sem tema nem idioma.
+        Assert.Contains(texts, t => t.StartsWith("Memória: ", StringComparison.Ordinal) && t.EndsWith(" MB", StringComparison.Ordinal));
+        Assert.DoesNotContain("PT-BR", texts);
+        Assert.DoesNotContain("Escuro", texts);
         w.Close();
     }
 
@@ -312,7 +316,7 @@ public class HeadlessWindowTests
         vm.Registry.Run("file.openExample");
         vm.RunAnalysisNow();
         vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.My);
-        vm.ResultsView.SelectedState = vm.ResultsView.States[3]; // ELU 01
+        vm.ResultsView.SelectState(3); // ELU 01
         Dispatch();
         var texts = Texts(w).ToList();
         Assert.Contains("Resultados: disponíveis", texts);
@@ -321,7 +325,7 @@ public class HeadlessWindowTests
 
         vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
         vm.ResultsView.ShowReactions = true;
-        vm.ResultsView.SelectedState = vm.ResultsView.States[0];
+        vm.ResultsView.SelectState(0);
         vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Elevation);
         vm.ActiveView!.SelectedPlane = vm.ActiveView.Planes[1];
         Dispatch();
@@ -369,7 +373,7 @@ public class HeadlessWindowTests
         vm.Registry.Run("file.openExample");
         vm.RunAnalysisNow();
         vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
-        vm.ResultsView.SelectedState = vm.ResultsView.States[0];
+        vm.ResultsView.SelectState(0);
         vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Elevation);
         vm.ActiveView!.SelectedPlane = vm.ActiveView.Planes[1];
         Dispatch();
@@ -413,17 +417,16 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
-    public void Loads_of_the_selection_and_prescribed_displacement_render()
+    public void Prescribed_displacement_renders_and_the_inspector_has_no_load_list()
     {
         var (w, vm, _) = Open(new UserSettings());
         vm.Registry.Run("file.openExample");
         var d = vm.Session.Document;
         var member = d.LoadCases[0].Loads.OfType<Reacao.Core.Model.MemberUniformLoad>().First().Member.Id;
-        vm.Session.History.Execute(LoadEdits.AddNodal(vm.ActiveCaseKey!.Value, [d.Members[member].End.Id], 0, 0, -15, my: 4));
-        vm.Interaction.Selection = SelectionSet.Of(nodes: [d.Members[member].End.Id], members: [member]);
+        vm.Interaction.Selection = SelectionSet.Of(members: [member]);
         Dispatch();
-        Assert.Contains("CARGAS NA SELEÇÃO", Texts(w));
-        Capture(w, "cargas-na-selecao");
+        // A lista de cargas da seleção saiu do inspetor (avaliação de 05/12, item 9).
+        Assert.DoesNotContain("CARGAS NA SELEÇÃO", Texts(w));
 
         vm.Interaction.Selection = SelectionSet.Empty;
         vm.Registry.Run("loads.nodal");
@@ -474,10 +477,31 @@ public class HeadlessWindowTests
         var d = vm.MemberDesign!;
         d.Role = d.Roles.Single(r => r.Value == Reacao.Core.Model.MemberRole.Column);
         d.Buckling[0].Text = "2";
+        d.Buckling[2].Text = "0,5";
         d.Deflection[0].Text = "300";
+        d.Lateral[1].Text = "2; 4";
         Dispatch();
         Assert.Contains("Flambagem lateral", Texts(w));
         Capture(w, "tipo-de-barra");
+
+        // Abas com o desenho do que cada campo configura (ADR 0034).
+        foreach (var (tab, name) in new[] { (1, "tipo-de-barra-flambagem"), (2, "tipo-de-barra-flambagem-lateral"), (3, "tipo-de-barra-flecha") })
+        {
+            d.SelectedTab = tab;
+            Dispatch();
+            Assert.Single(w.GetVisualDescendants().OfType<Views.Controls.MemberSketch>(), x => x.IsEffectivelyVisible);
+            Capture(w, name);
+        }
+
+        d.SelectedTab = 4;
+        d.Point = Reacao.Core.Model.InsertionPoint.TopCenter;
+        d.SameGlobal = false;
+        Dispatch();
+        var sketches = w.GetVisualDescendants().OfType<Views.Controls.PlacementSketch>().Where(x => x.IsEffectivelyVisible).ToList();
+        Assert.Equal(4, sketches.Count); // três botões de giro e a posição
+        Assert.All(sketches, x => Assert.NotNull(x.Outline));
+        Assert.Contains("Deslocamentos nos eixos globais", Texts(w));
+        Capture(w, "tipo-de-barra-disposicao");
         w.Close();
     }
 
@@ -568,7 +592,7 @@ public class HeadlessWindowTests
     public void User_profiles_document_shows_the_preview()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("model.userProfiles");
+        vm.OpenUserProfiles();
         var u = vm.UserProfiles!;
         u.Shape = u.Shapes.Single(s => s.Value.Key == "UE-dobrado");
         u.Designation = "Ue 150 x 60 x 20 x 2,25 especial";
@@ -673,6 +697,60 @@ public class HeadlessWindowTests
         Dispatch();
         Assert.Contains("U 152 x 12,2", Texts(w));
         Capture(w, "escolha-secao");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Ribbon_order_plan_cut_releases_and_results_type_render()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        // Aba Modelo: lançamento, atributos, seleção e edição, organização e o assistente por último.
+        vm.Ribbon.Select(Commands.RibbonTab.Model);
+        var groups = vm.Ribbon.SelectedTab!.Groups.Select(g => g.Key).ToList();
+        Assert.Equal(["grp.references", "grp.draw", "grp.surfaces", "grp.attributes", "grp.selection", "grp.edit", "grp.organize", "grp.assistant"], groups);
+        Assert.Equal(["grp.apply", "grp.cases"], vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.Loads).Groups.Select(g => g.Key).Take(2));
+
+        // Planta no nível 0: a base dos pilares aparece cortada.
+        vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Plan);
+        Dispatch();
+        var plan = vm.ActiveView!;
+        plan.SelectedPlane = plan.Planes.First(p => p.Value is { } z && Math.Abs(z) < 1e-6);
+        Dispatch();
+        var frame = plan.BuildFrame(plan.Viewport.Width, plan.Viewport.Height);
+        // Os 8 pilares e as 8 diagonais que chegam ao nível 0, cada um com o perfil cortado.
+        Assert.Equal(16, frame.Body.OfType<Reacao.Editor.Scene.FacePrim>().Select(f => f.Id).Distinct().Count());
+        var corner = vm.Session.Document.Nodes.Values.Where(n => n.Z == 0).OrderBy(n => n.X + n.Y).First();
+        plan.Camera.Target = new Reacao.Editor.Scene.Vec3(corner.X, corner.Y, 0);
+        plan.Camera.ViewHeight = 3;
+        plan.Invalidate();
+        Capture(w, "planta-nivel-0-pilares");
+
+        // Níveis com nome nas elevações (item 8).
+        vm.Session.History.Execute(Reacao.Editor.Editing.ReferenceGenerator.SetReferences(vm.Session.Document.GridAxes,
+            [new Reacao.Core.Model.Level("Térreo", 0), new Reacao.Core.Model.Level("Beiral", vm.Session.Document.Nodes.Values.Where(n => n.X == 0 && n.Y == 0).Max(n => n.Z))]));
+        vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Elevation);
+        Dispatch();
+        var elevation = vm.ActiveView!.BuildFrame(vm.ActiveView.Viewport.Width, vm.ActiveView.Viewport.Height);
+        Assert.Equal(["Térreo", "Beiral"], elevation.Levels.Select(l => l.Name));
+        Capture(w, "elevacao-com-niveis");
+
+        // Liberações das barras selecionadas.
+        var ids = vm.Session.Document.Members.Keys.Take(3).ToArray();
+        vm.Interaction.Selection = SelectionSet.Of(members: ids);
+        vm.Registry.Run("model.releases");
+        Dispatch();
+        Assert.Contains("Extremidade inicial", Texts(w));
+        Capture(w, "liberacoes");
+
+        // Resultados: tipo, depois caso ou combinação, depois o esforço.
+        vm.RunAnalysisNow();
+        vm.ResultsView.SelectedGroup = vm.ResultsView.Groups.Single(g => g.Label == "ELU");
+        vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.My);
+        vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.ThreeD);
+        Dispatch();
+        Assert.Contains("ELU", Texts(w));
+        Capture(w, "resultados-por-tipo");
         w.Close();
     }
 }

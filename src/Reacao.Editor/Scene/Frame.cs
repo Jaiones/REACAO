@@ -95,6 +95,9 @@ public sealed record DeformedPrim(int MemberId, Vec2[] Points, double[] Magnitud
 /// <summary>Eixo estrutural na tela: linha tracejada e o nome nas duas pontas (bolinha).</summary>
 public sealed record GridAxisPrim(Vec2 A, Vec2 B, string Name);
 
+/// <summary>Nível de referência visto de lado (elevações e cortes): linha horizontal na cota, com nome e cota.</summary>
+public sealed record LevelPrim(Vec2 A, Vec2 B, string Name, double Elevation);
+
 /// <summary>Símbolo da ligação de uma ponta de barra, um pouco para dentro da barra a partir do nó.</summary>
 public sealed record JointPrim(Vec2 P, Editing.JointKind Kind, int MemberId, int NodeId);
 
@@ -148,6 +151,8 @@ public sealed class Frame
     public IReadOnlyList<JointPrim> Joints { get; init; } = [];
 
     public IReadOnlyList<GridAxisPrim> GridAxes { get; init; } = [];
+
+    public IReadOnlyList<LevelPrim> Levels { get; init; } = [];
 
     /// <summary>Cruzamentos dos eixos na tela, com o ponto no mundo (atração do cursor).</summary>
     public IReadOnlyList<(Vec2 Screen, Vec3 World)> AxisCrossings { get; init; } = [];
