@@ -77,16 +77,18 @@ public sealed class ViewsWorkflowTests : IDisposable
         foreach (var p in new[] { new Vec3(0, 0, 6), new Vec3(0, 18, 6), new Vec3(10, 0, 7.8) })
             _s.Vm.Tools.Point(p, ground);
         var roof = _s.Vm.ActiveView!;
-        Assert.Equal("Plano 2", roof.Title);
+        Assert.Equal("Plano 1", roof.Title);
         var onRoof = Drawn(roof);
         Assert.NotEmpty(onRoof);
         Assert.All(onRoof, id => Assert.True(InPlane(roof.CustomPlane!, id), $"barra {id} fora da água"));
 
-        // As duas aparecem em Projeto › Vistas › Vistas criadas.
+        // As duas ficam guardadas no arquivo e aparecem em Projeto › Vistas › Vistas salvas.
+        Assert.Equal(["Corte 1", "Plano 1"], _s.Vm.Session.Document.Views.Select(v => v.Name));
+        Assert.Equal(new Reacao.Core.Model.CutLine(0, 6, 20, 6, 0), _s.Vm.Session.Document.Views[0].CutLine);
         var pane = _s.Vm.Dock.Project;
         pane.SelectedSegment = pane.Segments[1];
         pane.Toggle(pane.Sections.SelectMany(x => x.Items).Single(i => i.Group == "customViews"));
-        Assert.Equal(["Corte 1", "Plano 2"], pane.Sections.SelectMany(x => x.Items).Where(i => i.Key.StartsWith("view:open:", StringComparison.Ordinal)).Select(i => i.Label));
+        Assert.Equal(["Corte 1", "Plano 1"], pane.Sections.SelectMany(x => x.Items).Where(i => i.Key.StartsWith("view:saved:", StringComparison.Ordinal)).Select(i => i.Label));
     }
 
     [Fact]
@@ -107,5 +109,63 @@ public sealed class ViewsWorkflowTests : IDisposable
         _s.Vm.Session.History.Execute(DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(20, 0, 3), spec.Section!, spec.Material!));
         Assert.Contains(_s.Vm.Session.Document.Members.Keys.Max(), Drawn(v));
         Assert.Equal(4, Drawn(v).Count);
+    }
+
+    [Fact]
+    public async Task Saved_views_go_to_the_file_with_camera_and_can_be_renamed_deleted_and_undone()
+    {
+        // Formato 9 (ADR 0039; issue #95): salvar a vista ativa com nome, renomear, apagar, desfazer e reabrir do arquivo.
+        await _s.Vm.OpenExampleAsync();
+        var p = _s.Vm.Dock.Properties;
+        _s.Vm.OpenView(ViewKind.Elevation);
+        var elevation = _s.Vm.ActiveView!;
+        elevation.SelectedPlane = elevation.Planes.First(x => x.Value is { } y && Math.Abs(y - 6) < 1e-6);
+        elevation.Camera.ViewHeight = 9.5;
+        Assert.False(p.IsSavedView);
+
+        p.ViewName = "Pórtico B";
+        p.SaveActiveViewCommand.Execute(null);
+        Assert.Equal("Vista \"Pórtico B\" salva no arquivo.", p.ViewMessage);
+        Assert.True(p.IsSavedView);
+        var saved = Assert.Single(_s.Vm.Session.Document.Views);
+        Assert.Equal((Reacao.Core.Model.ModelViewKind.Elevation, 6.0, 9.5), (saved.Kind, saved.Plane!.Value, saved.Camera!.Height));
+        Assert.Equal("Pórtico B", elevation.Title);
+
+        // Nome repetido é recusado; renomear pelo mesmo campo.
+        _s.Vm.OpenView(ViewKind.Plan);
+        p.ViewName = "pórtico b";
+        p.SaveActiveViewCommand.Execute(null);
+        Assert.Equal("Já existe uma vista com esse nome.", p.ViewMessage);
+        _s.Vm.Dock.ActivateView(elevation);
+        _s.Vm.ActiveView = elevation;
+        p.ViewName = "Elevação do pórtico B";
+        p.SaveActiveViewCommand.Execute(null);
+        Assert.Equal(["Elevação do pórtico B"], _s.Vm.Session.Document.Views.Select(v => v.Name));
+
+        // Gravar e reabrir: a vista volta pelo painel, no plano e com a câmera guardados.
+        var path = Path.Combine(Path.GetTempPath(), $"reacao-vistas-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            Reacao.Core.IO.ModelFile.Save(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), path);
+            using var other = new Shell();
+            other.Vm.Session.Open(path);
+            other.Vm.ActivateProjectItem("view:saved:Elevação do pórtico B");
+            var reopened = other.Vm.ActiveView!;
+            Assert.Equal((ViewKind.Elevation, 6.0, 9.5, "Elevação do pórtico B"),
+                (reopened.Kind, reopened.SelectedPlane!.Value!.Value, reopened.Camera.ViewHeight, reopened.Title));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        // Apagar e desfazer.
+        p.DeleteActiveViewCommand.Execute(null);
+        Assert.Empty(_s.Vm.Session.Document.Views);
+        Assert.False(p.IsSavedView);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Single(_s.Vm.Session.Document.Views);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal("Pórtico B", Assert.Single(_s.Vm.Session.Document.Views).Name);
     }
 }

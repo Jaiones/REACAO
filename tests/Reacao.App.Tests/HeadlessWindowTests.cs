@@ -731,7 +731,8 @@ public class HeadlessWindowTests
         vm.Registry.Run("select.clear");
         Dispatch();
         Capture(w, "vista-3d-selecao");
-        Assert.Equal("3D seleção 3", vm.ActiveView!.Title);
+        Assert.Equal("3D seleção 1", vm.ActiveView!.Title);
+        Assert.Equal(["Corte 1", "Plano 1", "3D seleção 1"], vm.Session.Document.Views.Select(v => v.Name));
     }
 
     [AvaloniaFact]

@@ -7,6 +7,11 @@ using Reacao.App.Localization;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
+using CutLine = Reacao.Core.Model.CutLine;
+using ModelView = Reacao.Core.Model.ModelView;
+using ModelViewKind = Reacao.Core.Model.ModelViewKind;
+using ViewCamera = Reacao.Core.Model.ViewCamera;
+using ViewElements = Reacao.Core.Model.ViewElements;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -153,6 +158,79 @@ public sealed partial class ViewDocumentViewModel : Document
 
     private SelectionSet _known = SelectionSet.Empty;
     private string? _customTitle;
+    private CutLine? _cutLine;
+    private double[][]? _points;
+
+    /// <summary>Nome da vista guardada no arquivo que esta aba mostra (formato 9, ADR 0039); nulo se não foi salva.</summary>
+    public string? SavedName { get; private set; }
+
+    /// <summary>Liga a aba à vista guardada com esse nome (o título passa a ser o nome); nulo desliga.</summary>
+    public void Link(string? name)
+    {
+        SavedName = name;
+        if (name is not null)
+            _customTitle = name;
+        Refresh();
+    }
+
+    /// <summary>Corte pela linha desenhada na planta (de a para b), como vista 2D do plano vertical.</summary>
+    public void UseCutLine(Vec3 a, Vec3 b, string title)
+    {
+        _cutLine = new CutLine(a.X, a.Y, b.X, b.Y, 0);
+        UsePlane(ViewPlanes.Vertical(a, b) ?? throw new ArgumentException("A linha de corte precisa de dois pontos distintos em planta."), title);
+    }
+
+    /// <summary>Vista 2D do plano pelos três pontos.</summary>
+    public void UsePoints(Vec3 a, Vec3 b, Vec3 c, string title)
+    {
+        _points = [[a.X, a.Y, a.Z], [b.X, b.Y, b.Z], [c.X, c.Y, c.Z]];
+        UsePlane(ViewPlanes.Through(a, b, c) ?? throw new ArgumentException("Os três pontos estão alinhados."), title);
+    }
+
+    /// <summary>O que esta aba mostra agora, como vista guardada com o nome dado (tipo, plano, linha, pontos, elementos e câmera).</summary>
+    public ModelView ToModelView(string name)
+    {
+        var camera = new ViewCamera([Camera.Target.X, Camera.Target.Y, Camera.Target.Z], Camera.Yaw * 180 / Math.PI, Camera.Pitch * 180 / Math.PI,
+            Camera.ViewHeight, Camera.Projection == Projection.Perspective);
+        if (Isolated is { } only)
+        {
+            static int[]? Ids(IEnumerable<int> ids) => ids.Any() ? ids.Order().ToArray() : null;
+            return new ModelView(name, ModelViewKind.ThreeD, Camera: camera,
+                Elements: new ViewElements(Ids(only.Nodes), Ids(only.Members), Ids(only.Plates), Ids(only.Panels)));
+        }
+
+        if (_cutLine is { } cut)
+            return new ModelView(name, ModelViewKind.Section, CutLine: cut, Camera: camera);
+        if (_points is { } pts)
+            return new ModelView(name, ModelViewKind.Plane, Points: pts, Camera: camera);
+        var kind = Kind switch { ViewKind.Plan => ModelViewKind.Plan, ViewKind.Elevation => ModelViewKind.Elevation, ViewKind.Section => ModelViewKind.Section, _ => ModelViewKind.ThreeD };
+        return new ModelView(name, kind, Plane: HasPlanes ? SelectedPlane?.Value : null, Camera: camera);
+    }
+
+    /// <summary>Monta a aba a partir de uma vista guardada (o tipo da aba já foi escolhido por quem a criou).</summary>
+    public void Apply(ModelView v)
+    {
+        if (v.CutLine is { } c)
+            UseCutLine(new Vec3(c.X1, c.Y1, 0), new Vec3(c.X2, c.Y2, 0), v.Name);
+        else if (v.Kind == ModelViewKind.Plane && v.Points is [var a, var b, var p])
+            UsePoints(new Vec3(a[0], a[1], a[2]), new Vec3(b[0], b[1], b[2]), new Vec3(p[0], p[1], p[2]), v.Name);
+        else if (v.Elements is { } e)
+            Isolate(SelectionSet.Of(nodes: e.Nodes ?? [], members: e.Members ?? [], plates: e.Plates ?? [], panels: e.LoadPanels ?? []), v.Name);
+        else if (v.Plane is { } z && HasPlanes)
+            SelectedPlane = Planes.FirstOrDefault(x => x.Value is { } y && Math.Abs(y - z) < 1e-3) ?? SelectedPlane;
+
+        Link(v.Name);
+        if (v.Camera is { Target: [var tx, var ty, var tz] } cam)
+        {
+            Camera.Target = new Vec3(tx, ty, tz);
+            Camera.Yaw = cam.Azimuth * Math.PI / 180;
+            Camera.Pitch = cam.Elevation * Math.PI / 180;
+            Camera.ViewHeight = cam.Height;
+            Camera.Projection = cam.Perspective ? Projection.Perspective : Projection.Orthographic;
+            _needsFit = false;
+            Invalidate();
+        }
+    }
 
     /// <summary>Faz desta uma vista 2D do plano dado; a câmera olha de frente, com o primeiro eixo do plano para a direita.</summary>
     public void UsePlane(WorkPlane plane, string title)

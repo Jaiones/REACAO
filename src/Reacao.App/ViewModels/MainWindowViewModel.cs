@@ -73,6 +73,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Tools = new ToolRunner(Session, Interaction, new ToolOptions { UserProfiles = UserProfileRegistry }, _l, () => ActiveCaseKey);
         UserProfileRegistry.Changed += (_, _) => Tools.Options.Refresh(Session.Document, _l);
         Tools.ViewPlanePicked += OpenPlaneView;
+        Dock.Properties.SaveView = SaveActiveView;
+        Dock.Properties.DeleteView = DeleteActiveView;
         Tools.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ToolRunner.Message))
@@ -408,23 +410,98 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         }
 
         var view = NewView(ViewKind.ThreeD);
-        view.Isolate(Interaction.Selection, _l.Format("view.selection.title", CustomCount() + 1));
+        var name = ViewEdits.NextName(Session.Document, _l["view.selection.prefix"]);
+        view.Isolate(Interaction.Selection, name);
         Dock.AddView(view, ActiveView);
         ActiveView = view;
-        Dock.Project.SetTree(BuildTree(Session.Document));
+        SaveView(view, name);
     }
 
-    /// <summary>Plano escolhido pela ferramenta de corte ou de plano por três pontos: abre a vista 2D dele.</summary>
-    private void OpenPlaneView(Reacao.Editor.Scene.WorkPlane plane, ToolMode tool)
+    /// <summary>
+    /// Pontos dados na ferramenta de corte (a linha desenhada na planta) ou de plano por três pontos: abre a vista 2D e
+    /// a guarda no arquivo com um nome livre, com desfazer (formato 9, ADR 0039).
+    /// </summary>
+    private void OpenPlaneView(ToolMode tool, Reacao.Editor.Scene.Vec3[] p)
     {
         var view = NewView(ViewKind.Section);
-        view.UsePlane(plane, _l.Format(tool == ToolMode.ViewSection ? "view.cut.title" : "view.plane.title", CustomCount() + 1));
+        var name = ViewEdits.NextName(Session.Document, _l[tool == ToolMode.ViewSection ? "view.cut.prefix" : "view.plane.prefix"]);
+        if (tool == ToolMode.ViewSection)
+            view.UseCutLine(p[0], p[1], name);
+        else
+            view.UsePoints(p[0], p[1], p[2], name);
         Dock.AddView(view, ActiveView);
         ActiveView = view;
-        Dock.Project.SetTree(BuildTree(Session.Document));
+        SaveView(view, name);
     }
 
-    private int CustomCount() => _views.Count(v => v.CustomPlane is not null || v.Isolated is not null);
+    /// <summary>Guarda a aba como vista com o nome dado (troca a de mesmo nome; renomeia se a aba já tinha outro).</summary>
+    private string? SaveView(ViewDocumentViewModel view, string name)
+    {
+        var d = Session.Document;
+        var target = name.Trim();
+        var old = view.SavedName is { } s && ViewEdits.Find(d, s) is not null ? s : null;
+        if (ViewEdits.NameProblem(d, target, old) is { } problem)
+            return problem;
+        var save = ViewEdits.Save(view.ToModelView(target));
+        var edit = old is null || string.Equals(old, target, StringComparison.Ordinal)
+            ? save
+            : new Reacao.Editor.Editing.EditCommand("edit.saveView", x => save.Apply(ViewEdits.Rename(old, target).Apply(x)), target);
+        if (!Session.History.Execute(edit))
+            return "views.error.invalid";
+        view.Link(target);
+        Dock.Project.SetTree(BuildTree(Session.Document));
+        UpdateActiveViewPanel();
+        return null;
+    }
+
+    /// <summary>Salva a vista ativa (barra de propriedades sem seleção ou aba Vista): nome digitado ou o da aba.</summary>
+    public string? SaveActiveView(string? name = null)
+    {
+        if (ActiveView is not { } v)
+            return "views.error.noView";
+        var target = string.IsNullOrWhiteSpace(name) ? v.SavedName ?? ViewEdits.NextName(Session.Document, v.Title) : name;
+        return SaveView(v, target);
+    }
+
+    /// <summary>Apaga do arquivo a vista guardada da aba ativa (a aba continua aberta, sem nome guardado).</summary>
+    public void DeleteActiveView()
+    {
+        if (ActiveView is not { SavedName: { } name } v)
+            return;
+        Session.History.Execute(ViewEdits.Delete(name));
+        v.Link(null);
+        Dock.Project.SetTree(BuildTree(Session.Document));
+        UpdateActiveViewPanel();
+    }
+
+    /// <summary>Abre (ou traz para a frente) a aba da vista guardada com esse nome.</summary>
+    private void OpenSavedView(string name)
+    {
+        if (ViewEdits.Find(Session.Document, name) is not { } saved)
+            return;
+        var view = _views.FirstOrDefault(v => string.Equals(v.SavedName, saved.Name, StringComparison.OrdinalIgnoreCase));
+        if (view is null)
+        {
+            view = NewView(saved.Kind switch
+            {
+                Reacao.Core.Model.ModelViewKind.Plan => ViewKind.Plan,
+                Reacao.Core.Model.ModelViewKind.Elevation => ViewKind.Elevation,
+                Reacao.Core.Model.ModelViewKind.ThreeD => ViewKind.ThreeD,
+                _ => ViewKind.Section,
+            });
+            view.Apply(saved);
+            Dock.AddView(view, ActiveView);
+        }
+
+        Dock.ActivateView(view);
+        ActiveView = view;
+    }
+
+    private void UpdateActiveViewPanel()
+    {
+        var saved = ActiveView?.SavedName is { } n && ViewEdits.Find(Session.Document, n) is not null;
+        Dock.Properties.SetActiveView(ActiveView?.Title, saved);
+    }
 
     /// <summary>Abre (ou traz para a frente) a planta, elevação ou corte no plano dado.</summary>
     private void ShowViewAt(ViewKind kind, double value)
@@ -482,9 +559,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
                 case "sect":
                     ShowViewAt(ViewKind.Section, At());
                     break;
-                case "open" when _views.FirstOrDefault(v => v.Id == parts[2]) is { } open:
-                    Dock.ActivateView(open);
-                    ActiveView = open;
+                case "saved":
+                    OpenSavedView(parts[2]);
                     break;
             }
 
@@ -572,7 +648,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
                 Math.Abs(x.a.StartY - x.a.EndY) < 1e-6 ? "view:elev:" + x.a.StartY.ToString("R", CultureInfo.InvariantCulture)
                     : "view:sect:" + x.a.StartX.ToString("R", CultureInfo.InvariantCulture)))
             .ToList();
-        var customViews = _views.Where(v => v.CustomPlane is not null || v.Isolated is not null).Select(v => (v.Title, -1, "view:open:" + v.Id)).ToList();
+        var customViews = d.Views.Select(v => (v.Name, -1, "view:saved:" + v.Name)).ToList();
         return new ProjectTree(grid, levels, nodes, members, supports)
         {
             PlanViews = planViews,
@@ -1015,7 +1091,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             ActiveView = _views.LastOrDefault();
     }
 
-    partial void OnActiveViewChanged(ViewDocumentViewModel? value) => UpdateCursor();
+    partial void OnActiveViewChanged(ViewDocumentViewModel? value)
+    {
+        UpdateCursor();
+        UpdateActiveViewPanel();
+    }
 
     private void UpdateCursor()
     {
@@ -1187,6 +1267,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             d.Members.Values.GroupBy(m => m.Material.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList(),
             d.LoadCases.Select(c => (c.Key, c.Name, c.Loads.Count)).ToList());
         Dock.Project.SetTree(BuildTree(d));
+        UpdateActiveViewPanel();
         Display.ActiveCaseKey = ActiveCaseKey;
         SyncCaseColor();
         var refit = _refitViews;

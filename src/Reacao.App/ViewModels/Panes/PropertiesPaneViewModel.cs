@@ -64,6 +64,46 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool ShowSelectionPanel => !ShowTool;
 
+    /// <summary>Nome da vista ativa, para salvar ou renomear (formato 9, ADR 0039); aparece quando nada está selecionado.</summary>
+    [ObservableProperty]
+    private string _viewName = "";
+
+    /// <summary>A vista ativa está guardada no arquivo.</summary>
+    [ObservableProperty]
+    private bool _isSavedView;
+
+    /// <summary>Resposta da última ação de vista (salva, nome repetido...).</summary>
+    [ObservableProperty]
+    private string _viewMessage = "";
+
+    /// <summary>Salva a vista ativa com o nome dado; devolve a chave do erro ou nulo.</summary>
+    public Func<string?, string?>? SaveView { get; set; }
+
+    /// <summary>Apaga do arquivo a vista guardada ativa.</summary>
+    public Action? DeleteView { get; set; }
+
+    /// <summary>Atualiza o bloco da vista ativa (chamado quando a aba ou o documento muda).</summary>
+    public void SetActiveView(string? title, bool saved)
+    {
+        ViewName = title ?? "";
+        IsSavedView = saved;
+    }
+
+    [RelayCommand]
+    private void SaveActiveView()
+    {
+        var error = SaveView?.Invoke(ViewName);
+        ViewMessage = error is null ? _l.Format("views.saved", ViewName) : _l[error];
+    }
+
+    [RelayCommand]
+    private void DeleteActiveView()
+    {
+        var name = ViewName;
+        DeleteView?.Invoke();
+        ViewMessage = _l.Format("views.deleted", name);
+    }
+
     public bool IsMemberTool => Interaction.Tool is ToolMode.Member or ToolMode.Bracing;
 
     public bool IsBracingTool => Interaction.Tool == ToolMode.Bracing;

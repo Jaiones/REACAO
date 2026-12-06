@@ -554,8 +554,8 @@ public sealed partial class ToolRunner : ObservableObject
     private Vec3? _first;
     private Vec3? _second;
 
-    /// <summary>Plano escolhido pelas ferramentas de nova vista (corte por dois pontos, plano por três).</summary>
-    public event Action<WorkPlane, ToolMode>? ViewPlanePicked;
+    /// <summary>Pontos dados nas ferramentas de nova vista: dois (linha do corte) ou três (plano), já conferidos.</summary>
+    public event Action<ToolMode, Vec3[]>? ViewPlanePicked;
 
     public ToolRunner(DocumentSession session, InteractionState interaction, ToolOptions options, Localizer l, Func<int?> activeCase)
     {
@@ -898,12 +898,14 @@ public sealed partial class ToolRunner : ObservableObject
             return false;
         }
 
+        var (first, second) = (_first!.Value, _second);
         _first = _second = null;
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = ToolMode.Select;
         _i.Prompt = "";
-        ViewPlanePicked?.Invoke(plane, tool);
+        Vec3[] points = tool == ToolMode.ViewSection ? [first, p] : [first, second!.Value, p];
+        ViewPlanePicked?.Invoke(tool, points);
         return true;
     }
 

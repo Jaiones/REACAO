@@ -290,6 +290,19 @@
         </Border>
         <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
         <TextBlock Text="{Binding EmptyHint}" Classes="mute" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" />
+
+        <!-- Vista ativa: salvar com nome, renomear e apagar (formato 9, ADR 0039) -->
+        <Border Background="{DynamicResource R.Bg2}" CornerRadius="8" Padding="12" Margin="0,18,0,0">
+          <StackPanel Spacing="8">
+            <TextBlock Text="{l:Tr views.active}" Classes="mute" FontSize="11" />
+            <TextBox Text="{Binding ViewName}" FontSize="12" ToolTip.Tip="{l:Tr views.name.tip}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{l:Tr views.save}" Command="{Binding SaveActiveViewCommand}" FontSize="12" ToolTip.Tip="{l:Tr views.save.tip}" />
+              <Button Content="{l:Tr views.delete}" Command="{Binding DeleteActiveViewCommand}" IsVisible="{Binding IsSavedView}" FontSize="12" />
+            </StackPanel>
+            <TextBlock Text="{Binding ViewMessage}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
       </StackPanel>
 
       <!-- Inspetor: campos editáveis, em lote quando há mais de um elemento -->

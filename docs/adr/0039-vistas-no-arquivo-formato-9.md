@@ -33,6 +33,12 @@ A regra da frente de Interface deixa o estado só de tela (câmera, vistas, tema
    Nada além disso: as vistas não entram no cálculo.
 5. **Edição no Editor** (`ViewEdits`): salvar (acrescenta, ou troca a vista de mesmo nome), renomear e apagar, cada uma com desfazer, no padrão das camadas. A vista passa inteira pela ponte (`ModelDocument.Views`), porque é um registro imutável.
 
+6. **Tela** (parte 2 do #95):
+   - **Corte por dois pontos, plano por três e 3D da seleção** (ADR 0038) viram vista guardada assim que são criados, com nome livre ("Corte 1", "Plano 1", "3D seleção 1") e desfazer. O corte desenhado na planta grava a `linhaDeCorte`.
+   - **Propriedades, sem seleção:** bloco "Vista ativa", com o nome, "Salvar vista" e "Apagar vista". Salvar guarda o plano e a câmera de agora. Com outro nome, renomeia; com o mesmo nome, atualiza. Apagar tira a vista do arquivo e deixa a aba aberta.
+   - **Projeto › Vistas › Vistas salvas:** abre a vista guardada no plano e com a câmera dela; se a aba já está aberta, traz para a frente.
+   - **Item 8:** a planta a partir do nível já está em "Plantas por nível" e pode ser salva com nome; as linhas dos níveis com nome nas elevações já existiam (ADR 0034).
+
 ## Consequências
 
 - O arquivo passa a carregar estado de desenho além do modelo. É a mesma escolha das camadas: o cálculo ignora as duas.
