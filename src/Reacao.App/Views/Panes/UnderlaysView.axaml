@@ -26,6 +26,8 @@
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock Text="{Binding Info}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
                 </StackPanel>
+                <TextBlock IsVisible="{Binding IsMissing}" Text="{Binding Missing}" Foreground="{DynamicResource R.Warn}"
+                           FontSize="12" TextWrapping="Wrap" />
                 <Grid ColumnDefinitions="Auto,220,Auto,110,Auto,140" RowDefinitions="Auto" >
                   <TextBlock Text="{l:Tr underlays.plane}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0" />
                   <ComboBox Grid.Column="1" ItemsSource="{Binding Planes}" SelectedItem="{Binding Plane}" HorizontalAlignment="Stretch" FontSize="12">

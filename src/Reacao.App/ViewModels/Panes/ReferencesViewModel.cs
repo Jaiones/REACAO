@@ -56,35 +56,45 @@ public sealed partial class GeneratorGroup(ReferencesViewModel owner, NamingStyl
 }
 
 /// <summary>
-/// Eixos e níveis (itens 11 e 12 da avaliação): gerador com a nomenclatura e os espaçamentos ("3x6 5"), para os eixos
-/// nas duas direções e para os níveis, prévia do que vai ser criado e uma só edição (com desfazer) que troca os eixos e
-/// os níveis do modelo. Os dois botões da faixa (Eixos e Níveis) abrem esta tela.
+/// Eixos ou níveis (itens 11 e 12 da avaliação; separados na avaliação de 06/12, item 3): gerador com a nomenclatura e
+/// os espaçamentos ("3x6 5"), prévia do que vai ser criado e uma só edição (com desfazer). A tela de eixos troca só os
+/// eixos e a de níveis só os níveis; cada botão da faixa abre a sua.
 /// </summary>
 public sealed partial class ReferencesViewModel : Document
 {
     private readonly Func<EditCommand, bool> _execute;
     private ModelDocument _document = ModelDocument.Empty();
 
-    public ReferencesViewModel(Localizer l, Func<EditCommand, bool> execute)
+    public ReferencesViewModel(Localizer l, Func<EditCommand, bool> execute, bool levels)
     {
         L = l;
         _execute = execute;
-        Id = "References";
+        IsLevels = levels;
+        Id = levels ? "References.Levels" : "References.Axes";
         CanClose = true;
         CanFloat = true;
-        Title = l["refs.title"];
+        Title = l[TitleKey];
         AxesX = new GeneratorGroup(this, NamingStyle.Numbers, "1", "3x6");
         AxesY = new GeneratorGroup(this, NamingStyle.Letters, "A", "3x6");
         LevelsGroup = new GeneratorGroup(this, NamingStyle.Prefixed, "1", "3") { Prefix = L["refs.levelPrefix"] };
         BuildStyles();
         L.LanguageChanged += (_, _) =>
         {
-            Title = L["refs.title"];
+            Title = L[TitleKey];
             BuildStyles();
         };
     }
 
     public Localizer L { get; }
+
+    /// <summary>Tela de níveis (falso: de eixos).</summary>
+    public bool IsLevels { get; }
+
+    public bool IsAxes => !IsLevels;
+
+    public string TitleKey => IsLevels ? "refs.title.levels" : "refs.title.axes";
+
+    public string Intro => L[IsLevels ? "refs.intro.levels" : "refs.intro.axes"];
 
     public ObservableCollection<Choice<NamingStyle>> Styles { get; } = [];
 
@@ -141,13 +151,19 @@ public sealed partial class ReferencesViewModel : Document
             return ([], []); // ainda montando a tela
         var axes = new List<GridAxis>();
         var levels = new List<Level>();
+        // A outra metade fica como está no modelo.
+        if (IsLevels)
+        {
+            var z = Positions(LevelsGroup, out error);
+            if (error is not null)
+                return null;
+            return (_document.GridAxes, ReferenceGenerator.Levels(z, LevelsGroup.Style!.Value, LevelsGroup.First, LevelsGroup.Prefix, GroundName).ToList());
+        }
+
         var x = AxesX.Enabled ? Positions(AxesX, out error) : [];
         if (error is not null)
             return null;
         var y = AxesY.Enabled ? Positions(AxesY, out error) : [];
-        if (error is not null)
-            return null;
-        var z = LevelsGroup.Enabled ? Positions(LevelsGroup, out error) : [];
         if (error is not null)
             return null;
 
@@ -159,8 +175,7 @@ public sealed partial class ReferencesViewModel : Document
             axes.AddRange(ReferenceGenerator.Axes(true, x, y0, y1, AxesX.Style!.Value, AxesX.First, AxesX.Prefix));
         if (AxesY.Enabled)
             axes.AddRange(ReferenceGenerator.Axes(false, y, x0, x1, AxesY.Style!.Value, AxesY.First, AxesY.Prefix));
-        if (LevelsGroup.Enabled)
-            levels.AddRange(ReferenceGenerator.Levels(z, LevelsGroup.Style!.Value, LevelsGroup.First, LevelsGroup.Prefix, GroundName));
+        levels.AddRange(_document.Levels);
 
         if (ReferenceGenerator.Duplicate(axes.Select(a => a.Name)) is { } dup)
         {
@@ -202,16 +217,16 @@ public sealed partial class ReferencesViewModel : Document
         }
 
         var ok = _execute(ReferenceGenerator.SetReferences(g.Axes, g.Levels));
-        Message = ok ? L.Format("refs.applied", g.Axes.Count, g.Levels.Count) : "";
+        Message = ok ? L.Format(IsLevels ? "refs.applied.levels" : "refs.applied.axes", IsLevels ? g.Levels.Count : g.Axes.Count) : "";
         return ok;
     }
 
-    /// <summary>Apaga todos os eixos e níveis.</summary>
+    /// <summary>Apaga todos os eixos (ou todos os níveis, na tela de níveis).</summary>
     [RelayCommand]
     public void Clear()
     {
-        if (_execute(ReferenceGenerator.SetReferences([], [])))
-            Message = L["refs.cleared"];
+        if (_execute(IsLevels ? ReferenceGenerator.SetReferences(_document.GridAxes, []) : ReferenceGenerator.SetReferences([], _document.Levels)))
+            Message = L[IsLevels ? "refs.cleared.levels" : "refs.cleared.axes"];
     }
 
     private static List<double> Positions(GeneratorGroup g, out string? error)

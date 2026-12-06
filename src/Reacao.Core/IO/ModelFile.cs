@@ -30,6 +30,11 @@ namespace Reacao.Core.IO;
 /// câmera. Só desenho; o cálculo as ignora. Arquivos anteriores ficam sem vistas e a chave só aparece quando há alguma.
 /// </para>
 /// <para>
+/// Versão 10 (ADR 0038, revisão de 06/12): máscaras DWG de lançamento (<c>mascaras</c>): caminho do desenho, escala,
+/// base, origem, ligada e camadas escondidas. Só desenho. Arquivos anteriores ficam sem máscaras e a chave só aparece
+/// quando há alguma.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -37,7 +42,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 9;
+    public const int FormatVersion = 10;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -181,6 +186,7 @@ public static class ModelFile
             Levels = model.Levels.Count == 0 ? null : model.Levels.ToList(),
             Layers = model.Layers.Count == 0 ? null : model.Layers.Select(l => LayerDto.From(model, l)).ToList(),
             Views = model.Views.Count == 0 ? null : model.Views.ToList(),
+            Underlays = model.Underlays.Count == 0 ? null : model.Underlays.ToList(),
             LoadGroups = model.LoadGroups.Select(g => new GroupDto(
                 g.Name, g.Relation, g.Cases.Select(c => IndexOfCase(model, c, g.Name)).ToArray())).ToList(),
             Criteria = model.Criteria is { } criteria
@@ -578,6 +584,11 @@ public static class ModelFile
                 model.AddView(v);
             }
 
+            foreach (var u in file.Underlays ?? new())
+            {
+                model.AddUnderlay(u);
+            }
+
             foreach (var g in file.LoadGroups)
             {
                 model.AddLoadGroup(g.Name, g.Relation, g.Cases.Select(i => model.LoadCases[i]).ToArray());
@@ -705,6 +716,10 @@ public static class ModelFile
         /// <summary>Vistas com nome (formato 9, ADR 0039); nome da chave em português, como no issue #95.</summary>
         [JsonPropertyName("vistas")]
         public List<ModelView>? Views { get; set; }
+
+        /// <summary>Máscaras DWG de lançamento (formato 10, ADR 0038).</summary>
+        [JsonPropertyName("mascaras")]
+        public List<ModelUnderlay>? Underlays { get; set; }
         public List<PanelDto>? LoadPanels { get; set; }
         public CriteriaDto? Criteria { get; set; }
     }

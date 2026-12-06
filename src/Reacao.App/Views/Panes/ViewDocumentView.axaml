@@ -11,8 +11,9 @@
     <!-- Desenho do modelo (ADR 0020, decisão 2: Skia primeiro) -->
     <c:ModelViewport x:Name="Viewport" />
 
-    <!-- Plano da planta, da elevação ou do corte -->
-    <Border IsVisible="{Binding HasPlanes}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
+    <!-- Barra da vista: plano, nome, guardar/apagar e, no corte, profundidade e sentido (avaliação de 06/12, item 1) -->
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
+    <Border IsVisible="{Binding HasPlanes}"
             Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="7"
             Padding="2">
       <ComboBox x:Name="PlanePicker" ItemsSource="{Binding Planes}" SelectedItem="{Binding SelectedPlane}" MinWidth="170"
@@ -24,6 +25,30 @@
         </ComboBox.ItemTemplate>
       </ComboBox>
     </Border>
+    <Border IsVisible="{Binding IsActiveView}" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}"
+            BorderThickness="1" CornerRadius="7" Padding="6,2">
+      <StackPanel Orientation="Horizontal" Spacing="4" x:DataType="p:ViewDocumentViewModel">
+        <TextBox Text="{Binding ViewBar.ViewName}" Width="150" Height="28" MinHeight="28" FontSize="12" BorderThickness="0"
+                 Background="Transparent" VerticalContentAlignment="Center" ToolTip.Tip="{l:Tr views.name.tip}" />
+        <Button Classes="flat" Command="{Binding ViewBar.SaveActiveViewCommand}" Padding="5" ToolTip.Tip="{l:Tr views.save.tip}">
+          <Viewbox Width="15" Height="15"><Path Classes="icon" Data="{StaticResource Icon.save}" /></Viewbox>
+        </Button>
+        <Button Classes="flat" Command="{Binding ViewBar.DeleteActiveViewCommand}" IsVisible="{Binding ViewBar.IsSavedView}" Padding="5"
+                ToolTip.Tip="{l:Tr views.delete}">
+          <Viewbox Width="15" Height="15"><Path Classes="icon" Data="{StaticResource Icon.delete}" /></Viewbox>
+        </Button>
+        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ViewBar.HasCutDepth}">
+          <Border Classes="vsep" Height="18" Margin="4,0" />
+          <TextBlock Text="{l:Tr views.depth.short}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
+          <TextBox Text="{Binding ViewBar.ViewDepth}" Width="54" Height="28" MinHeight="28" FontSize="12" ToolTip.Tip="{l:Tr views.depth.tip}" />
+          <Button Classes="flat" Command="{Binding ViewBar.FlipActiveCutCommand}" IsVisible="{Binding ViewBar.IsCutByLine}" Padding="5"
+                  ToolTip.Tip="{l:Tr views.flip.tip}">
+            <Viewbox Width="15" Height="15"><Path Classes="icon" Data="{StaticResource Icon.mirror}" /></Viewbox>
+          </Button>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    </StackPanel>
 
     <!-- Barra de resultados: estado, esforço do diagrama, deformada, reações e ampliação -->
     <Border IsVisible="{Binding ShowResultsBar}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"

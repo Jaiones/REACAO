@@ -68,7 +68,9 @@ public interface IShellActions
     void CheckCriteria();
 
     /// <summary>Abre o gerador de eixos e níveis.</summary>
-    void OpenReferences();
+    void OpenAxes();
+
+    void OpenLevels();
 
     void OpenLayers();
 
@@ -158,7 +160,6 @@ public static class BuiltInCommands
         Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
         Ready(r, "model.member", RibbonTab.Model, "draw", "beam", () => shell.StartTool(ViewModels.ToolMode.Member));
         Ready(r, "model.support", RibbonTab.Model, "draw", "support", () => shell.StartTool(ViewModels.ToolMode.Support));
-        Ready(r, "model.bracing", RibbonTab.Model, "draw", "bracing", () => shell.StartTool(ViewModels.ToolMode.Bracing));
         Ready(r, "model.slab", RibbonTab.Model, "surfaces", "slab", () => shell.StartTool(ViewModels.ToolMode.Plate));
         // O pano é um elemento do modelo (lançado ao lado da laje); as cargas dele ficam nas propriedades do pano.
         Ready(r, "loads.panel", RibbonTab.Model, "surfaces", "panel", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
@@ -172,8 +173,8 @@ public static class BuiltInCommands
             TooltipKey = "tip.model.memberDesign",
             CanExecute = () => shell.HasMemberSelection,
             // A seta ▾ abre direto em cada aba da janela (avaliação de 05/12, item 10).
-            Menu = new[] { "check", "buckling", "lateral", "deflection", "placement" }
-                .Select((k, i) => ("cmd.model.memberDesign." + k, (Action)(() => shell.OpenMemberDesignAt(i)))).ToList(),
+            Menu = new[] { ("check", "verify"), ("buckling", "tab.buckling"), ("lateral", "tab.lateral"), ("deflection", "tab.deflection"), ("placement", "section") }
+                .Select((k, i) => new MenuEntry("cmd.model.memberDesign." + k.Item1, () => shell.OpenMemberDesignAt(i), k.Item2)).ToList(),
         });
         Ready(r, "select.tool", RibbonTab.Model, "selection", "cursor", shell.SelectTool);
         Ready(r, "select.all", RibbonTab.Model, "selection", "selectAll", shell.SelectAll, gesture: "Ctrl+A", small: true);
@@ -232,28 +233,33 @@ public static class BuiltInCommands
         Plan(r, "design.coldFormed", RibbonTab.Results, "design", "coldFormed", "0.6");
         Plan(r, "design.connections", RibbonTab.Results, "design", "connection", "0.8");
 
-        // Vista
-        Ready(r, "view.3d", RibbonTab.View, "views", "cube", () => shell.OpenView(ViewModels.Panes.ViewKind.ThreeD));
-        Ready(r, "view.plan", RibbonTab.View, "views", "plan", () => shell.OpenView(ViewModels.Panes.ViewKind.Plan));
-        Ready(r, "view.elevation", RibbonTab.View, "views", "elevation", () => shell.OpenView(ViewModels.Panes.ViewKind.Elevation));
-        Ready(r, "view.section", RibbonTab.View, "views", "cut", () => shell.OpenView(ViewModels.Panes.ViewKind.Section));
-        // Nova vista como no CYPE 3D (Janela › Abrir nova): corte por dois pontos, plano por três e 3D da seleção (ADR 0038).
+        // Vista. Níveis e eixos na frente, cada um com a sua tela (avaliação de 06/12, itens 3 e 6).
+        Ready(r, "model.levels", RibbonTab.View, "references", "level", shell.OpenLevels);
+        Ready(r, "model.grid", RibbonTab.View, "references", "grid", shell.OpenAxes);
+        // Os tipos de vista só pela Nova vista (e pela busca de comandos).
+        ViewOnly(r, "view.3d", "cube", () => shell.OpenView(ViewModels.Panes.ViewKind.ThreeD));
+        ViewOnly(r, "view.plan", "plan", () => shell.OpenView(ViewModels.Panes.ViewKind.Plan));
+        ViewOnly(r, "view.elevation", "elevation", () => shell.OpenView(ViewModels.Panes.ViewKind.Elevation));
+        ViewOnly(r, "view.section", "cut", () => shell.OpenView(ViewModels.Panes.ViewKind.Section));
+        // Nova vista como no CYPE 3D (Janela › Abrir nova): o botão abre a lista com ícones (ADR 0038).
         r.Register(new AppCommand("view.new", RibbonTab.View, "grp.views", "cmd.view.new", "viewNew", CommandStatus.Ready, CommandRegistry.CurrentVersion)
         {
             Execute = () => shell.StartTool(ViewModels.ToolMode.ViewSection),
             TooltipKey = "tip.view.new",
+            MenuOnly = true,
             Menu =
             [
-                ("cmd.view.new.section", () => shell.StartTool(ViewModels.ToolMode.ViewSection)),
-                ("cmd.view.new.plane", () => shell.StartTool(ViewModels.ToolMode.ViewPlane)),
-                ("cmd.view.new.selection", shell.OpenSelectionView),
+                new("cmd.view.new.3d", () => shell.OpenView(ViewModels.Panes.ViewKind.ThreeD), "cube"),
+                new("cmd.view.new.plan", () => shell.OpenView(ViewModels.Panes.ViewKind.Plan), "plan"),
+                new("cmd.view.new.elevation", () => shell.OpenView(ViewModels.Panes.ViewKind.Elevation), "elevation"),
+                new("cmd.view.new.section", () => shell.StartTool(ViewModels.ToolMode.ViewSection), "cut"),
+                new("cmd.view.new.plane", () => shell.StartTool(ViewModels.ToolMode.ViewPlane), "viewNew"),
+                new("cmd.view.new.selection", shell.OpenSelectionView, "selectSimilar"),
             ],
         });
         Ready(r, "view.split", RibbonTab.View, "layout", "split", shell.SplitViews);
         Ready(r, "view.tables", RibbonTab.View, "layout", "table", () => shell.OpenTables(ViewModels.Panes.TableTab.Nodes));
         Ready(r, "view.zoomFit", RibbonTab.View, "navigate", "fit", shell.ZoomFit, gesture: "Ctrl+Shift+F");
-        Ready(r, "model.grid", RibbonTab.View, "references", "grid", shell.OpenReferences);
-        Ready(r, "model.levels", RibbonTab.View, "references", "level", shell.OpenReferences);
         Plan(r, "revit.link", RibbonTab.View, "integration", "revit", "1.0");
 
         return r;
@@ -270,6 +276,14 @@ public static class BuiltInCommands
             InQuickAccess = quick,
             CanExecute = canExecute,
             Detail = detail,
+        });
+
+    private static void ViewOnly(CommandRegistry r, string id, string icon, Action action) =>
+        r.Register(new AppCommand(id, RibbonTab.View, "grp.views", "cmd." + id, icon, CommandStatus.Ready, CommandRegistry.CurrentVersion)
+        {
+            Execute = action,
+            TooltipKey = "tip." + id,
+            InRibbon = false,
         });
 
     private static void Dev(CommandRegistry r, string id, RibbonTab tab, string group, string icon,

@@ -40,7 +40,7 @@ public sealed class ViewFileTests
     {
         var json = ModelFile.ToJson(WithViews());
         Assert.Contains($"\"format\": {ModelFile.FormatVersion}", json);
-        Assert.Equal(9, ModelFile.FormatVersion);
+        Assert.True(ModelFile.FormatVersion >= 9);
         foreach (var key in new[] { "vistas", "nome", "tipo", "plano", "linhaDeCorte", "profundidade", "pontos", "elementos", "barras", "camera", "alvo", "azimute", "elevacao", "altura", "perspectiva" })
             Assert.Contains($"\"{key}\"", json);
         foreach (var kind in new[] { "3d", "planta", "elevacao", "corte", "plano" })
@@ -65,7 +65,7 @@ public sealed class ViewFileTests
         var root = JsonNode.Parse(File.ReadAllText(Example()))!.AsObject();
         root["format"] = 8;
         var model = ModelFile.FromJson(root.ToJsonString(), out var migration);
-        Assert.Equal((8, 9), (migration!.FromVersion, migration.ToVersion));
+        Assert.Equal((8, ModelFile.FormatVersion), (migration!.FromVersion, migration.ToVersion));
         Assert.Empty(model.Views);
         Assert.DoesNotContain("\"vistas\"", ModelFile.ToJson(model));
     }
@@ -137,5 +137,27 @@ public sealed class ViewFileTests
         h.Undo();
         Assert.Equal(["Corte 1"], h.Current.Views.Select(v => v.Name));
         Assert.Null(h.Current.Views[0].Camera);
+    }
+
+    [Fact]
+    public void Formato_10_guarda_as_mascaras_e_confere_os_numeros()
+    {
+        // Máscara DWG no arquivo (ADR 0038, revisão de 06/12): chave "mascaras" só quando há alguma.
+        var model = WithViews();
+        model.AddUnderlay(new ModelUnderlay("C:/obra/arq.dwg", 0.01, [100, 200], [0, 0, 3], Visible: false, HiddenLayers: ["MOBILIARIO"]));
+        var json = ModelFile.ToJson(model);
+        foreach (var key in new[] { "mascaras", "arquivo", "escala", "base", "origem", "visivel", "camadasOcultas" })
+            Assert.Contains($"\"{key}\"", json);
+        var back = ModelFile.FromJson(json).Underlays.Single();
+        Assert.Equal(("C:/obra/arq.dwg", 0.01, false), (back.Path, back.Scale, back.Visible));
+        Assert.Equal([100.0, 200.0], back.Base);
+        Assert.Equal([0.0, 0.0, 3.0], back.Origin);
+        Assert.Equal(["MOBILIARIO"], back.HiddenLayers!);
+        Assert.DoesNotContain("\"mascaras\"", ModelFile.ToJson(WithViews()));
+
+        Assert.Throws<ArgumentException>(() => new StructuralModel().AddUnderlay(new ModelUnderlay("a.dwg", 0, [0, 0], [0, 0, 0])));
+        Assert.Throws<ArgumentException>(() => new StructuralModel().AddUnderlay(new ModelUnderlay("a.dwg", 1, [0], [0, 0, 0])));
+        Assert.Throws<ArgumentException>(() => new StructuralModel().AddUnderlay(new ModelUnderlay(" ", 1, [0, 0], [0, 0, 0])));
+        Assert.Throws<ArgumentException>(() => new StructuralModel().AddUnderlay(new ModelUnderlay("a.dwg", 1, [0, 0], [0, double.NaN, 0])));
     }
 }

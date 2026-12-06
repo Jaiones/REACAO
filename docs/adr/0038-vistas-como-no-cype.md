@@ -93,4 +93,17 @@ O João pediu para importar um DWG como máscara de lançamento:
 4. **Snap.** O lançamento prende na ponta de linha da máscara (ponto final, quadrado como no AutoCAD), no cruzamento de duas linhas e no ponto mais próximo de uma linha. Nós e barras do modelo têm prioridade.
 5. **Ligar e desligar:** "Máscara" na barra de status liga e desliga todas. "Visível", no painel Máscaras DWG, liga e desliga cada uma. Em "Camadas do desenho", cada camada tem a caixa de mostrar ou esconder, com "Mostrar todas" e "Esconder todas"; a camada escondida some da vista e do snap.
 6. **Desenhos grandes.** O quadro só leva os trechos que caem na tela (a reta com as duas pontas do mesmo lado de fora fica de fora) e só os textos com 4 px ou mais. O snap procura nesses trechos.
-7. **Estado de tela.** Por ora a máscara vale enquanto o programa está aberto. Gravar no `.reacao` (caminho do arquivo, escala, base, origem, nível, visível, camadas escondidas) precisa de formato novo do núcleo: pedido ao consolidador no issue #118.
+7. **No arquivo (formato 10).** Pela decisão do João (avaliação de 06/12, item 2, com mudança no núcleo autorizada só para isto), a máscara fica no `.reacao`, na lista `mascaras`: caminho do desenho (`arquivo`), `escala`, `base` (x, y do desenho), `origem` (x, y, z do modelo; z é o nível), `visivel` e `camadasOcultas`. O desenho não entra no projeto. Ao abrir, ele é procurado no caminho gravado e, se não estiver lá, com o mesmo nome na pasta do projeto; sem o desenho, a máscara fica no arquivo e o painel avisa. Cada ajuste (escala, origem, nível, ligar, camadas) é um passo do desfazer. O núcleo confere caminho não vazio, escala positiva e números finitos; o cálculo ignora as máscaras. Fecha o issue #118.
+
+## Revisão de 06/12 (tarde): avaliação da tela, itens 1 a 7
+
+1. **Barra da vista dentro da vista.** O bloco "Vista ativa" sai das Propriedades. A vista ativa mostra, no canto de cima, ao lado do plano: o nome (mude e guarde para renomear), guardar, apagar e, no corte, a profundidade e inverter o sentido. Corte, plano e 3D da seleção já são guardados ao criar.
+2. **Máscara no arquivo:** item 7 da revisão da máscara (formato 10).
+3. **Eixos e Níveis em telas separadas.** Cada botão abre a sua: a de eixos troca só os eixos; a de níveis, só os níveis. Apagar também vale só para a sua metade.
+4. **Contraventamento sem comando próprio.** A ferramenta Barra pede o tipo antes de lançar, em botões com ícone (Genérica, Pilar, Viga, Contravento, Terça, Tirante). O tipo já escolhe a análise: contravento rotulado, tirante só à tração (ADR 0037), o resto pórtico; e grava o tipo da barra para a verificação. Os critérios do contraventamento são vistos no lançamento pelo Verificar (F5): X em quadro fechado e completo, tirante sem a outra diagonal.
+5. **Corte mais claro.** Pedido fora da planta, vai para uma planta aberta ou abre uma. Depois da linha, a faixa da profundidade e a seta do lado para onde se olha seguem o cursor. As ferramentas de corte, plano e medir ou mover a máscara passam a ter snap e marcador do cursor na vista (estavam fora da lista de ferramentas de pontos). As opções da ferramenta deixam de mostrar o nome da chave do texto.
+6. **Aba Vista.** Níveis e Eixos na frente. Os botões 3D, Planta, Elevação e Corte saem da faixa (continuam na busca de comandos). "Nova vista" abre a lista com ícone: 3D, planta de um nível, elevação de um eixo, corte por dois pontos, plano por três pontos e 3D da seleção.
+7. **Ícones nos menus da faixa.** Os itens do menu ▾ têm ícone: "Tipo de barra" (verificação, flambagem, flambagem lateral, flecha, disposição) e "Nova vista".
+
+O item 8 (janela de verificação pensando no concreto) é proposta, em `docs/interface/criterios-por-tipo.md`, e espera a aprovação do João.
+

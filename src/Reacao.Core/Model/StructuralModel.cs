@@ -38,6 +38,7 @@ public sealed class StructuralModel
     private readonly List<DeflectionGroup> _deflectionGroups = new();
     private readonly List<AssistantEntry> _assistantLog = new();
     private readonly List<ModelView> _views = new();
+    private readonly List<ModelUnderlay> _underlays = new();
     private readonly SortedDictionary<int, Plate> _plates = new();
     private readonly SortedDictionary<int, LoadPanel> _panels = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
@@ -252,6 +253,26 @@ public sealed class StructuralModel
             throw new ArgumentException($"A câmera da vista \"{view.Name}\" precisa do alvo (x, y, z).", nameof(view));
         _views.Add(view);
         return view;
+    }
+
+    /// <summary>Máscaras DWG de lançamento, na ordem de entrada (formato 10, ADR 0038). O cálculo as ignora.</summary>
+    public IReadOnlyList<ModelUnderlay> Underlays => _underlays;
+
+    /// <summary>
+    /// Acrescenta uma máscara. Confere só o que ela precisa para ser desenhada: caminho não vazio, escala finita e
+    /// positiva, base com dois números e origem com três, todos finitos.
+    /// </summary>
+    public ModelUnderlay AddUnderlay(ModelUnderlay underlay)
+    {
+        ArgumentNullException.ThrowIfNull(underlay);
+        if (string.IsNullOrWhiteSpace(underlay.Path))
+            throw new ArgumentException("A máscara precisa do caminho do desenho.", nameof(underlay));
+        if (!double.IsFinite(underlay.Scale) || underlay.Scale <= 0)
+            throw new ArgumentException($"A máscara \"{underlay.Path}\" precisa de escala positiva.", nameof(underlay));
+        if (underlay.Base is not { Length: 2 } || underlay.Origin is not { Length: 3 } || underlay.Base.Concat(underlay.Origin).Any(x => !double.IsFinite(x)))
+            throw new ArgumentException($"A máscara \"{underlay.Path}\" precisa da base (x, y) e da origem (x, y, z) com números finitos.", nameof(underlay));
+        _underlays.Add(underlay);
+        return underlay;
     }
 
     /// <summary>Grupos de flecha (vãos de várias barras), na ordem de entrada (formato 7, ADR 0050).</summary>

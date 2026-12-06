@@ -5,6 +5,8 @@ using ACadSharp.IO;
 using ACadSharp.Types.Units;
 using Reacao.Editor.Scene;
 
+using Reacao.Core.Model;
+
 namespace Reacao.Editor.Underlays;
 
 /// <summary>Linha do desenho (unidades do desenho), com a camada e a cor (0xRRGGBB) já resolvidas.</summary>
@@ -240,6 +242,17 @@ public sealed record Underlay(int Id, string Path, DwgDrawing Drawing, double Sc
 
     /// <summary>Põe o desenho na cota dada (o plano do nível).</summary>
     public Underlay AtElevation(double z) => this with { Origin = Origin with { Z = z } };
+
+    /// <summary>Como a máscara vai para o arquivo (formato 10).</summary>
+    public ModelUnderlay ToModel() => new(Path, Scale, [Base.X, Base.Y], [Origin.X, Origin.Y, Origin.Z], Visible,
+        HiddenLayers.Count == 0 ? null : HiddenLayers.Order(StringComparer.OrdinalIgnoreCase).ToArray());
+
+    /// <summary>Máscara do arquivo com o desenho já lido.</summary>
+    public static Underlay FromModel(int id, ModelUnderlay m, DwgDrawing drawing) =>
+        new(id, m.Path, drawing, m.Scale, new Vec2(m.Base[0], m.Base[1]), new Vec3(m.Origin[0], m.Origin[1], m.Origin[2]), m.Visible)
+        {
+            HiddenLayers = new HashSet<string>(m.HiddenLayers ?? [], StringComparer.OrdinalIgnoreCase),
+        };
 
     /// <summary>Máscara nova: ponto (0, 0) do desenho na origem do modelo, escala pela unidade do arquivo (ou 1 m).</summary>
     public static Underlay Create(int id, string path, DwgDrawing drawing, double elevation) =>

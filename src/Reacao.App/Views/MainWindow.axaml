@@ -143,7 +143,7 @@
                   <DataTemplate x:DataType="vm:RibbonButtonViewModel">
                     <StackPanel Orientation="Horizontal">
                     <Button Classes="flat big" Classes.planned="{Binding IsPlanned}" Command="{Binding RunCommand}"
-                            ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True">
+                            IsVisible="{Binding !IsMenuOnly}" ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True">
                       <Grid RowDefinitions="Auto,*,Auto" Margin="2,6,2,3">
                         <Viewbox Width="23" Height="23" HorizontalAlignment="Center">
                           <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
@@ -155,8 +155,36 @@
                         </Border>
                       </Grid>
                     </Button>
+                    <!-- Botão que só abre a lista (Nova vista): ícone, texto e ▾ embaixo -->
+                    <Button Classes="flat big" IsVisible="{Binding IsMenuOnly}" IsEnabled="{Binding IsEnabled}"
+                            ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True" Name="MenuOnlyButton">
+                      <Grid RowDefinitions="Auto,*,Auto" Margin="2,6,2,3">
+                        <Viewbox Width="23" Height="23" HorizontalAlignment="Center">
+                          <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                        </Viewbox>
+                        <TextBlock Grid.Row="1" Text="{Binding Label}" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="2" Text="▾" FontSize="10" HorizontalAlignment="Center" />
+                      </Grid>
+                      <Button.Flyout>
+                        <MenuFlyout ItemsSource="{Binding MenuItems}">
+                          <MenuFlyout.ItemContainerTheme>
+                            <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vm:RibbonMenuItem">
+                              <Setter Property="Header" Value="{Binding Label}" />
+                              <Setter Property="Command" Value="{Binding Run}" />
+                              <Setter Property="Icon">
+                                <Template>
+                                  <Viewbox Width="16" Height="16" IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                    <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                                  </Viewbox>
+                                </Template>
+                              </Setter>
+                            </ControlTheme>
+                          </MenuFlyout.ItemContainerTheme>
+                        </MenuFlyout>
+                      </Button.Flyout>
+                    </Button>
                     <!-- Seta ▾: abre o menu do botão (por exemplo, as abas do Tipo de barra) -->
-                    <Button Classes="flat" IsVisible="{Binding HasMenu}" IsEnabled="{Binding IsEnabled}" Width="16" Padding="0"
+                    <Button Classes="flat" IsVisible="{Binding HasArrow}" IsEnabled="{Binding IsEnabled}" Width="16" Padding="0"
                             VerticalAlignment="Stretch" Content="▾" FontSize="11" ToolTip.Tip="{Binding Label}">
                       <Button.Flyout>
                         <MenuFlyout ItemsSource="{Binding MenuItems}">
@@ -164,6 +192,13 @@
                             <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vm:RibbonMenuItem">
                               <Setter Property="Header" Value="{Binding Label}" />
                               <Setter Property="Command" Value="{Binding Run}" />
+                              <Setter Property="Icon">
+                                <Template>
+                                  <Viewbox Width="16" Height="16" IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                    <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                                  </Viewbox>
+                                </Template>
+                              </Setter>
                             </ControlTheme>
                           </MenuFlyout.ItemContainerTheme>
                         </MenuFlyout>

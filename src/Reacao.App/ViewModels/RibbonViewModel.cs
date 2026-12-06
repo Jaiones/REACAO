@@ -7,7 +7,7 @@ using Reacao.App.Localization;
 namespace Reacao.App.ViewModels;
 
 /// <summary>Item do menu ▾ de um botão da faixa.</summary>
-public sealed record RibbonMenuItem(string Label, IRelayCommand Run);
+public sealed record RibbonMenuItem(string Label, IRelayCommand Run, string? Icon);
 
 /// <summary>Botão da faixa ou da barra de acesso rápido, montado a partir de um <see cref="AppCommand"/>.</summary>
 public sealed partial class RibbonButtonViewModel : ObservableObject
@@ -23,13 +23,18 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
         Command = command;
         Label = l[command.LabelKey];
         RunCommand = new RelayCommand(() => _registry.Run(Command.Id), () => Command.IsEnabled);
-        MenuItems = command.Menu.Select(m => new RibbonMenuItem(l[m.LabelKey], new RelayCommand(m.Run, () => Command.IsEnabled))).ToList();
+        MenuItems = command.Menu.Select(m => new RibbonMenuItem(l[m.LabelKey], new RelayCommand(m.Run, () => Command.IsEnabled), m.Icon)).ToList();
     }
 
     /// <summary>Itens do menu ▾ (vazio para os botões comuns).</summary>
     public IReadOnlyList<RibbonMenuItem> MenuItems { get; }
 
     public bool HasMenu => MenuItems.Count > 0;
+
+    /// <summary>Botão grande que só abre o menu (sem seta ao lado).</summary>
+    public bool IsMenuOnly => Command.MenuOnly && HasMenu;
+
+    public bool HasArrow => HasMenu && !Command.MenuOnly;
 
     public AppCommand Command { get; }
 
@@ -172,7 +177,7 @@ public sealed partial class RibbonViewModel : ObservableObject
         foreach (var tab in Enum.GetValues<RibbonTab>())
         {
             var groups = _registry.All
-                .Where(c => c.Tab == tab && (_showFuture || c.Status != CommandStatus.Planned))
+                .Where(c => c.Tab == tab && c.InRibbon && (_showFuture || c.Status != CommandStatus.Planned))
                 .GroupBy(c => c.Group)
                 .Select(g => new RibbonGroupViewModel(g.Key, _l[g.Key],
                     g.Select(c => new RibbonButtonViewModel(c, _registry, _l)).ToList()))

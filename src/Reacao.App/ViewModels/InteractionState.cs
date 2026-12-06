@@ -43,9 +43,6 @@ public enum ToolMode
     /// <summary>Cantos do contorno da placa; fecha no primeiro ponto (ou em Fechar) e gera a malha.</summary>
     Plate,
 
-    /// <summary>Contraventamento em X: dois cantos opostos do quadro (ADR 0037).</summary>
-    Bracing,
-
     /// <summary>Máscara DWG: dois pontos sobre o desenho para escalar pela medida real (ADR 0038, revisão de 06/12).</summary>
     UnderlayMeasure,
 
@@ -106,8 +103,7 @@ public sealed partial class InteractionState : ObservableObject
     private string _prompt = "";
 
     /// <summary>A ferramenta ativa pede pontos (com snap); as outras pedem elementos.</summary>
-    public bool IsPointTool => Tool is ToolMode.Node or ToolMode.Member or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
+    public bool IsPointTool => ToolRunner.IsPointTool(Tool);
 
     /// <summary>Cantos já clicados do contorno da placa (prévia na vista).</summary>
     [ObservableProperty]

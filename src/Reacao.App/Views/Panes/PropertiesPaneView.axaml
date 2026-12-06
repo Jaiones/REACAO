@@ -5,6 +5,7 @@
              xmlns:vm="using:Reacao.App.ViewModels"
              xmlns:c="using:Reacao.App.Views.Controls"
              xmlns:core="using:Reacao.Core.Model"
+             xmlns:th="using:Reacao.App.Themes"
              x:Class="Reacao.App.Views.Panes.PropertiesPaneView"
              x:DataType="p:PropertiesPaneViewModel"
              Background="{DynamicResource R.Bg1}">
@@ -30,15 +31,29 @@
               <DataTemplate x:DataType="core:Material"><TextBlock Text="{Binding Name}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <StackPanel IsVisible="{Binding !IsBracingTool}" Spacing="6">
-            <TextBlock Text="{l:Tr tool.option.memberKind}" Classes="mute" FontSize="11" />
-            <ComboBox ItemsSource="{Binding Tools.Options.MemberKindChoices}" SelectedItem="{Binding Tools.Options.MemberKind}"
-                      HorizontalAlignment="Stretch" FontSize="12" ToolTip.Tip="{l:Tr tool.option.memberKind.tip}" />
-            <CheckBox Content="{l:Tr tool.option.chain}" IsChecked="{Binding Tools.Options.Chain}" FontSize="12" />
-          </StackPanel>
-          <StackPanel IsVisible="{Binding IsBracingTool}" Spacing="6">
-            <TextBlock Text="{l:Tr bracing.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
-          </StackPanel>
+          <TextBlock Text="{l:Tr tool.option.role}" Classes="mute" FontSize="11" />
+          <ItemsControl ItemsSource="{Binding Tools.Options.RoleTiles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LoadTile">
+                <Button Classes="flat loadTile" Classes.selected="{Binding IsSelected}" Height="54" Margin="1" Padding="2"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="{Binding Label}"
+                        Command="{Binding $parent[UserControl].((p:PropertiesPaneViewModel)DataContext).Tools.Options.PickRoleCommand}"
+                        CommandParameter="{Binding}">
+                  <StackPanel Spacing="3">
+                    <Viewbox Width="20" Height="20" HorizontalAlignment="Center">
+                      <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                    </Viewbox>
+                    <TextBlock Text="{Binding Label}" FontSize="10.5" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{l:Tr tool.option.role.tip}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          <CheckBox Content="{l:Tr tool.option.chain}" IsChecked="{Binding Tools.Options.Chain}" FontSize="12" />
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsSupportTool}" Spacing="6">
@@ -291,23 +306,6 @@
         <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
         <TextBlock Text="{Binding EmptyHint}" Classes="mute" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" />
 
-        <!-- Vista ativa: salvar com nome, renomear e apagar (formato 9, ADR 0039) -->
-        <Border Background="{DynamicResource R.Bg2}" CornerRadius="8" Padding="12" Margin="0,18,0,0">
-          <StackPanel Spacing="8">
-            <TextBlock Text="{l:Tr views.active}" Classes="mute" FontSize="11" />
-            <TextBox Text="{Binding ViewName}" FontSize="12" ToolTip.Tip="{l:Tr views.name.tip}" />
-            <StackPanel IsVisible="{Binding HasCutDepth}" Spacing="4">
-              <TextBlock Text="{l:Tr views.depth}" Classes="mute" FontSize="11" />
-              <TextBox Text="{Binding ViewDepth}" FontSize="12" ToolTip.Tip="{l:Tr views.depth.tip}" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="{l:Tr views.save}" Command="{Binding SaveActiveViewCommand}" FontSize="12" ToolTip.Tip="{l:Tr views.save.tip}" />
-              <Button Content="{l:Tr views.delete}" Command="{Binding DeleteActiveViewCommand}" IsVisible="{Binding IsSavedView}" FontSize="12" />
-              <Button Content="{l:Tr views.flip}" Command="{Binding FlipActiveCutCommand}" IsVisible="{Binding IsCutByLine}" FontSize="12" ToolTip.Tip="{l:Tr views.flip.tip}" />
-            </StackPanel>
-            <TextBlock Text="{Binding ViewMessage}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
-          </StackPanel>
-        </Border>
       </StackPanel>
 
       <!-- Inspetor: campos editáveis, em lote quando há mais de um elemento -->

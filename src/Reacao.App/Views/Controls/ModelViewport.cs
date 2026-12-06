@@ -742,6 +742,32 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 break;
         }
 
+        // Corte: caixa da profundidade da linha até o cursor e a seta do lado para onde se olha.
+        if (_vm.Interaction.Tool == ViewModels.ToolMode.ViewSection && _vm.Interaction.Outline is [var a0, var b0])
+        {
+            var along = new Vec3(b0.X - a0.X, b0.Y - a0.Y, 0);
+            if (along.Length > 1e-9)
+            {
+                var n = new Vec3(-along.Y, along.X, 0) * (1 / along.Length);
+                var depth = Vec3.Dot(s.Point - a0, n);
+                Point Sc(Vec3 w) => P(_vm.Camera.Project(w, Bounds.Width, Bounds.Height).Screen);
+                var quad = new[] { Sc(a0), Sc(b0), Sc(b0 + n * depth), Sc(a0 + n * depth) };
+                ctx.DrawGeometry(new SolidColorBrush(Color.FromArgb(34, color.R, color.G, color.B)),
+                    new Pen(new SolidColorBrush(color), 1) { DashStyle = DashStyle.Dash }, Poly(quad));
+                var mid = (a0 + b0) * 0.5;
+                var tip = Sc(mid + n * (Math.Sign(depth == 0 ? 1 : depth) * Math.Min(Math.Abs(depth) * 0.5 + 0.3, 1.5)));
+                var from = Sc(mid);
+                ctx.DrawLine(new Pen(new SolidColorBrush(color), 2.2) { LineCap = PenLineCap.Round }, from, tip);
+                Vector dir = tip - from;
+                if (dir.Length > 1)
+                {
+                    var u = dir / dir.Length;
+                    var w = new Vector(-u.Y, u.X);
+                    ctx.DrawGeometry(new SolidColorBrush(color), null, Poly([tip, tip - u * 9 + w * 5, tip - u * 9 - w * 5]));
+                }
+            }
+        }
+
         if (_vm.Interaction.LastPoint is { } last)
         {
             var (a, _, visible) = _vm.Camera.Project(last, Bounds.Width, Bounds.Height);

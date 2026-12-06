@@ -46,30 +46,33 @@ public sealed class BracingWorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task Bracing_tool_closes_an_x_in_a_frame_and_the_model_still_runs()
+    public async Task Member_tool_with_tie_type_draws_tension_only_ties_and_verify_reviews_the_x()
     {
+        // Avaliação de 06/12, item 4: sem comando próprio; lança com Barra escolhendo o tipo.
         await _s.Vm.OpenExampleAsync();
         var before = _s.Vm.Session.Document.Members.Count;
-        _s.Vm.Registry.Run("model.bracing");
-        Assert.Equal(ToolMode.Bracing, _s.Vm.Interaction.Tool);
-        Assert.True(_s.Vm.Dock.Properties.IsBracingTool);
+        _s.Vm.Registry.Run("model.member");
+        var o = _s.Vm.Tools.Options;
+        o.Chain = false;
+        o.PickRoleCommand.Execute(o.RoleTiles.Single(t => (MemberRole)t.Value == MemberRole.Tie));
+        Assert.Equal(MemberKind.Bracing, o.MemberKind!.Value);
         var plane = WorkPlane.Horizontal(0);
 
-        // Vão do meio da parede x = 0 (y de 6 a 12).
+        // Uma só diagonal no vão do meio da parede x = 0 (y de 6 a 12): o Verificar acusa o X incompleto.
         _s.Vm.Tools.Point(new Vec3(0, 6, 0), plane);
         _s.Vm.Tools.Point(new Vec3(0, 12, 6), plane);
-        Assert.StartsWith("Contraventamento criado: 2 barra(s)", _s.Vm.Tools.Message, StringComparison.Ordinal);
-        Assert.Equal(before + 2, _s.Vm.Session.Document.Members.Count);
+        var d = _s.Vm.Session.Document;
+        var tie = d.Members[d.Members.Keys.Max()];
+        Assert.Equal(before + 1, d.Members.Count);
+        Assert.Equal(MemberRole.Tie, tie.Design!.Role);
+        Assert.Equal(MemberKind.Bracing, MemberKinds.KindOf(tie));
+        _s.Vm.Registry.Run("analysis.verify");
+        Assert.Contains(_s.Vm.Dock.Messages!.Rows, r => r.IsWarning && r.Text.StartsWith("1 tirante(s) sem a outra diagonal do X", StringComparison.Ordinal));
 
-        // Segundo clique fora de nó.
-        _s.Vm.Tools.Point(new Vec3(0, 6, 0), plane);
-        _s.Vm.Tools.Point(new Vec3(3, 9, 2), plane);
-        Assert.Equal("Os dois cliques precisam cair em nós (cantos do quadro).", _s.Vm.Tools.Message);
-
-        // Com vento longitudinal a combinação calcula (só gravidade ainda esbarra no #102).
-        _s.Vm.RunAnalysisNow();
-        Assert.Contains(_s.Vm.LastResults.States, st => st.Name.StartsWith("ELU 03", StringComparison.Ordinal));
-        _s.Vm.Registry.Run("edit.undo");
-        Assert.Equal(before, _s.Vm.Session.Document.Members.Count);
+        // A outra diagonal fecha o X.
+        _s.Vm.Tools.Point(new Vec3(0, 12, 0), plane);
+        _s.Vm.Tools.Point(new Vec3(0, 6, 6), plane);
+        _s.Vm.Registry.Run("analysis.verify");
+        Assert.DoesNotContain(_s.Vm.Dock.Messages!.Rows, r => r.IsWarning && r.Text.Contains("tirante", StringComparison.Ordinal));
     }
 }

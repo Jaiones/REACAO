@@ -36,7 +36,7 @@ public class CoreShapeGuardTests
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports,Views",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports,Underlays,Views",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -67,6 +67,11 @@ public class CoreShapeGuardTests
         Assert.Equal("Azimuth,Elevation,Height,Perspective,Target", Shape(typeof(ViewCamera)));
         Assert.Equal("LoadPanels,Members,Nodes,Plates", Shape(typeof(ViewElements)));
     }
+
+    [Fact]
+    public void Format_10_underlays_have_known_properties() =>
+        // Formato 10 (ADR 0038): a máscara é um registro imutável e passa inteira pela ponte.
+        Assert.Equal("Base,HiddenLayers,Origin,Path,Scale,Visible", Shape(typeof(ModelUnderlay)));
 
     [Fact]
     public void Format_5_analysis_settings_have_known_properties() =>

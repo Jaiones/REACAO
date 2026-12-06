@@ -4,7 +4,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
+using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
 using Reacao.Editor.Underlays;
 
@@ -79,6 +81,11 @@ public sealed partial class UnderlayRow : ObservableObject
 
     public string Name => Underlay.Drawing.Name;
 
+    /// <summary>O desenho não foi achado (a máscara fica no arquivo, sem linhas, até o desenho voltar).</summary>
+    public string? Missing { get; internal set; }
+
+    public bool IsMissing => Missing is not null;
+
     public string Info => _owner.L.Format("underlays.info", Underlay.Drawing.Segments.Count, Underlay.Drawing.Texts.Count, Underlay.Drawing.Layers.Count,
         Underlay.Drawing.MetersPerUnit is { } u ? _owner.L.Format("underlays.unit", u.ToString("0.####", _owner.L.Culture)) : _owner.L["underlays.unit.none"]);
 
@@ -116,11 +123,19 @@ public sealed partial class UnderlayRow : ObservableObject
         _loading = false;
     }
 
-    internal void Set(Underlay u)
+    /// <summary>Muda a máscara no documento (um passo do desfazer); a lista se refaz pelo documento.</summary>
+    internal void Set(Underlay u) => _owner.Replace(this, u);
+
+    /// <summary>Recebe a máscara do documento.</summary>
+    internal void Load(Underlay u, string? missing)
     {
         Underlay = u;
+        Missing = missing is null ? null : _owner.L.Format("underlays.error.missing", missing);
+        OnPropertyChanged(nameof(Missing));
+        OnPropertyChanged(nameof(IsMissing));
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Info));
         Sync();
-        _owner.Changed();
     }
 
     partial void OnVisibleChanged(bool value)
@@ -176,25 +191,87 @@ public sealed partial class UnderlayRow : ObservableObject
 }
 
 /// <summary>
+/// Desenhos das máscaras lidos uma vez (por caminho e data do arquivo). Acha o desenho também na pasta do projeto,
+/// quando o projeto mudou de computador ou de pasta.
+/// </summary>
+public sealed class UnderlayLibrary
+{
+    private readonly Dictionary<string, (DateTime Stamp, DwgDrawing Drawing)> _cache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Pasta do projeto aberto (para achar o desenho ao lado dele).</summary>
+    public Func<string?> ProjectFolder { get; init; } = () => null;
+
+    /// <summary>Lê (ou devolve do cache) o desenho; sem arquivo, um desenho vazio e a mensagem.</summary>
+    public DwgDrawing Load(string path, out string? missing)
+    {
+        missing = null;
+        var found = File.Exists(path) ? path
+            : ProjectFolder() is { } dir && File.Exists(Path.Combine(dir, Path.GetFileName(path))) ? Path.Combine(dir, Path.GetFileName(path))
+            : null;
+        if (found is null)
+        {
+            missing = path;
+            return new DwgDrawing(Path.GetFileName(path), [], null);
+        }
+
+        var stamp = File.GetLastWriteTimeUtc(found);
+        if (_cache.TryGetValue(found, out var c) && c.Stamp == stamp)
+            return c.Drawing;
+        var drawing = DwgDrawing.Read(found);
+        _cache[found] = (stamp, drawing);
+        return drawing;
+    }
+
+    /// <summary>Máscaras do documento com os desenhos; um desenho que não abre fica vazio, com a mensagem.</summary>
+    public IReadOnlyList<(Underlay Underlay, string? Missing)> Of(ModelDocument d) =>
+        d.Underlays.Select((m, i) =>
+        {
+            string? missing;
+            DwgDrawing drawing;
+            try
+            {
+                drawing = Load(m.Path, out missing);
+            }
+            catch (Exception e)
+            {
+                (drawing, missing) = (new DwgDrawing(Path.GetFileName(m.Path), [], null), m.Path + " (" + e.Message + ")");
+            }
+
+            return (Underlay.FromModel(i + 1, m, drawing), missing);
+        }).ToList();
+
+    /// <summary>Linhas e textos das máscaras ligadas, para as vistas.</summary>
+    public UnderlayGeometry Geometry(ModelDocument d)
+    {
+        var parts = Of(d).Where(x => x.Underlay.Visible).Select(x => x.Underlay.Geometry()).ToList();
+        return parts.Count == 0 ? UnderlayGeometry.Empty
+            : new UnderlayGeometry(parts.SelectMany(p => p.Lines).ToList(), parts.SelectMany(p => p.Texts).ToList());
+    }
+}
+
+/// <summary>
 /// Máscaras de lançamento em DWG/DXF (ADR 0038, revisão de 06/12), como o desenho de referência do CYPE 3D: importar,
-/// escolher o nível, escalar medindo um elemento, mover a origem, ligar e desligar. Estado de tela, fora do cálculo.
+/// escolher o nível, escalar medindo um elemento, mover a origem, ligar e desligar. Ficam no .reacao (formato 10); cada
+/// mudança é um passo do desfazer e a lista se refaz pelo documento.
 /// </summary>
 public sealed partial class UnderlaysViewModel : Document
 {
     private readonly Func<Task<string?>> _pick;
     private readonly Action<ToolMode> _startTool;
-    private readonly Action _changed;
+    private readonly Func<EditCommand, bool> _execute;
     private readonly Func<double> _defaultElevation;
+    private readonly UnderlayLibrary _library;
     private UnderlayRow? _target;
-    private int _nextId = 1;
 
-    public UnderlaysViewModel(Localizer l, Func<Task<string?>> pick, Action<ToolMode> startTool, Action changed, Func<double> defaultElevation)
+    public UnderlaysViewModel(Localizer l, Func<Task<string?>> pick, Action<ToolMode> startTool, Func<EditCommand, bool> execute,
+        Func<double> defaultElevation, UnderlayLibrary library)
     {
         L = l;
         _pick = pick;
         _startTool = startTool;
-        _changed = changed;
+        _execute = execute;
         _defaultElevation = defaultElevation;
+        _library = library;
         Id = "Underlays";
         CanClose = true;
         CanFloat = true;
@@ -213,9 +290,25 @@ public sealed partial class UnderlaysViewModel : Document
 
     public bool HasNoRows => Rows.Count == 0;
 
-    /// <summary>Atualiza a lista de níveis quando o documento muda.</summary>
+    /// <summary>Refaz a lista pelas máscaras e pelos níveis do documento.</summary>
     public void Refresh(ModelDocument d)
     {
+        var items = _library.Of(d);
+        while (Rows.Count > items.Count)
+            Rows.RemoveAt(Rows.Count - 1);
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (i < Rows.Count)
+                Rows[i].Load(items[i].Underlay, items[i].Missing);
+            else
+            {
+                var row = new UnderlayRow(this, items[i].Underlay);
+                row.Load(items[i].Underlay, items[i].Missing);
+                Rows.Add(row);
+            }
+        }
+
+        OnPropertyChanged(nameof(HasNoRows));
         var c = L.Culture;
         Planes = d.Levels.Count == 0
             ? [new UnderlayPlane(L["underlays.plane.ground"], 0)]
@@ -225,13 +318,6 @@ public sealed partial class UnderlaysViewModel : Document
         {
             r.PlanesChanged();
         }
-    }
-
-    /// <summary>Linhas e textos visíveis de todas as máscaras (camadas escondidas ficam de fora), no modelo.</summary>
-    public UnderlayGeometry Geometry()
-    {
-        var parts = Rows.Where(r => r.Underlay.Visible).Select(r => r.Underlay.Geometry()).ToList();
-        return new UnderlayGeometry(parts.SelectMany(p => p.Lines).ToList(), parts.SelectMany(p => p.Texts).ToList());
     }
 
     [RelayCommand]
@@ -246,13 +332,11 @@ public sealed partial class UnderlaysViewModel : Document
     {
         try
         {
-            var drawing = DwgDrawing.Read(path);
-            var row = new UnderlayRow(this, Underlay.Create(_nextId++, path, drawing, _defaultElevation()));
-            Rows.Add(row);
+            var drawing = _library.Load(path, out _);
+            if (!_execute(UnderlayEdits.Add(Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel())))
+                return null;
             Error = drawing.Segments.Count == 0 ? L["underlays.error.empty"] : "";
-            OnPropertyChanged(nameof(HasNoRows));
-            Changed();
-            return row;
+            return Rows.LastOrDefault();
         }
         catch (Exception e)
         {
@@ -285,12 +369,7 @@ public sealed partial class UnderlaysViewModel : Document
         }
     }
 
-    internal void Remove(UnderlayRow row)
-    {
-        Rows.Remove(row);
-        OnPropertyChanged(nameof(HasNoRows));
-        Changed();
-    }
+    internal void Remove(UnderlayRow row) => _execute(UnderlayEdits.Remove(Rows.IndexOf(row)));
 
-    internal void Changed() => _changed();
+    internal void Replace(UnderlayRow row, Underlay u) => _execute(UnderlayEdits.Replace(Rows.IndexOf(row), u.ToModel()));
 }
