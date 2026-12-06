@@ -98,6 +98,8 @@ public static partial class OpenSeesExporter
             Line("}");
             Line("# Massa das barras em cada análise modal: índice -> (massa do material entra, massa consistente).");
             Line($"MASSA = {{{string.Join(", ", MassTable().Select(x => $"{x.Index}: ({Py(x.Material)}, {Py(x.Consistent)})"))}}}");
+            Line("# Forças de engastamento das barras de um só sentido (eixos locais), somadas às pontas da barra que trabalha.");
+            Line($"ENGASTAMENTO = {{{string.Join(", ", FixedEndTable().Select(x => $"{x.Index}: {{{string.Join(", ", x.Members.Select(b => $"'{b.Member}': [{string.Join(", ", b.Forces.Select(F))}]"))}}}"))}}}");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
             Line();
@@ -205,6 +207,8 @@ public static partial class OpenSeesExporter
 
             Line("# Massa das barras em cada análise modal: índice -> {massa do material entra, massa consistente}.");
             Line($"set MASSA [dict create {string.Join(" ", MassTable().Select(x => $"{x.Index} {{{(x.Material ? 1 : 0)} {(x.Consistent ? 1 : 0)}}}"))}]");
+            Line("# Forças de engastamento das barras de um só sentido (eixos locais), somadas às pontas da barra que trabalha.");
+            Line($"set ENGASTAMENTO [dict create {string.Join(" ", FixedEndTable().Select(x => $"{x.Index} {{{string.Join(" ", x.Members.Select(b => $"{b.Member} {{{string.Join(" ", b.Forces.Select(F))}}}"))}}}"))}]");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
             Line();

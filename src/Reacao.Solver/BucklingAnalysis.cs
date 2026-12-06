@@ -85,6 +85,7 @@ public static class BucklingAnalysis
                 SolidStresses = PDeltaAnalysis.SolidStresses(model, linear),
                 ShellMembraneNodes = PDeltaAnalysis.ShellMembraneNodes(model, linear),
                 Inactive = state?.Inactive ?? new HashSet<int>(),
+                HalvePairs = true,
                 FoundationContact = state?.FoundationContact,
                 LiftedShells = state?.LiftedShells ?? new HashSet<int>(),
             },

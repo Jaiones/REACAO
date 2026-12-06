@@ -94,6 +94,9 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         SetFocusedDockable(dock, view);
     }
 
+    /// <summary>Traz uma vista já aberta para a frente; se foi fechada, devolve ao grupo central.</summary>
+    public void ActivateView(ViewDocumentViewModel view) => AddDocument(view);
+
     /// <summary>Acrescenta um documento qualquer (tabelas) ao grupo central e o ativa.</summary>
     public void AddDocument(IDockable document)
     {

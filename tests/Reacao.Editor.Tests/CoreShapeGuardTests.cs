@@ -34,7 +34,9 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Model_has_known_collections() =>
-        Assert.Equal("Analysis,AssistantLog,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports,Views",
+        // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
+        // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports,Views",
             Shape(typeof(StructuralModel)));
 
     [Fact]

@@ -401,7 +401,8 @@ public static partial class OpenSeesExporter
         private void PlanTrussLoads()
         {
             var geometric = HasSecondOrder || HasBuckling;
-            foreach (var m in _members.Where(m => m.Behavior == MemberBehavior.Truss))
+            // A barra de um só sentido fica treliça de material bilinear: as cargas uniformes vão para os nós.
+            foreach (var m in _members.Where(m => m.Behavior == MemberBehavior.Truss && m.AxialLimit == AxialLimit.None))
             {
                 var loaded = LoadedCases.Any(c =>
                     (c.IncludeSelfWeight && c.SelfWeightFactor != 0 && m.Material.UnitWeight * m.Section.Area != 0)
@@ -447,11 +448,11 @@ public static partial class OpenSeesExporter
                     me);
             }
 
-            if (m.AxialLimit != AxialLimit.None && _trussAsBeam.Contains(m.Id))
+            if (m.AxialLimit != AxialLimit.None && m.Behavior == MemberBehavior.Truss && HasPointOrPartialLoad(m))
             {
                 Block(
-                    "barra de um só sentido com carga ao longo dela, em 2ª ordem ou em flambagem",
-                    "A barra de um só sentido vai como treliça de material bilinear, que não recebe carga de barra nem tem rigidez geométrica.",
+                    "barra de um só sentido com carga concentrada ou em trecho",
+                    "A barra de um só sentido vai como treliça de material bilinear; só as cargas uniformes na barra inteira (e o peso próprio) são levadas aos nós.",
                     me);
             }
 
@@ -951,9 +952,10 @@ public static partial class OpenSeesExporter
                 Block("barra de um só sentido em análise modal ou de flambagem", "O estado das barras frouxas é de uma análise não linear; a ponte exporta barras de um só sentido só na análise estática.", oneSided);
             }
 
-            if (oneSided.Length > 0 && HasSecondOrder)
+            var struts = _members.Where(m => m.AxialLimit == AxialLimit.CompressionOnly).Select(m => EntityRef.Member(m.Id)).ToArray();
+            if (struts.Length > 0 && HasSecondOrder)
             {
-                Block("barra de um só sentido em 2ª ordem", "A barra de um só sentido vai como treliça de material bilinear, sem rigidez geométrica.", oneSided);
+                Block("barra só de compressão em 2ª ordem", "A barra de um só sentido vai como treliça bilinear sem rigidez geométrica (Truss); na escora, a rigidez geométrica que falta desestabiliza. O tirante passa (catálogo, \"tirante-segunda-ordem\").", struts);
             }
 
             foreach (var m in _analyses.OfType<ModalRequest>())

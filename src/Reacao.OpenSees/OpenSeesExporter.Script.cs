@@ -367,6 +367,76 @@ public static partial class OpenSeesExporter
             return body;
         }
 
+        /// <summary>Componentes locais (x, y, z) de uma carga de valor unitário na direção dada.</summary>
+        private static double[] LocalUnit(double[,] axes, LoadDirection direction, bool projected)
+        {
+            var k = (int)direction;
+            if (k < 3)
+            {
+                var unit = new double[3];
+                unit[k] = 1;
+                return unit;
+            }
+
+            k -= 3;
+            var factor = projected ? Math.Sqrt(Math.Max(0, 1 - axes[0, k] * axes[0, k])) : 1.0;
+            return new[] { Clean(axes[0, k]) * factor, Clean(axes[1, k]) * factor, Clean(axes[2, k]) * factor };
+        }
+
+        /// <summary>Carga por metro na barra inteira num caso (peso próprio, uniformes, distribuídas constantes), em eixos locais.</summary>
+        private static double[] UniformLocal(Member m, LoadCase c)
+        {
+            var axes = m.LocalAxes();
+            var uniform = new double[3];
+            void AddUniform(double[] unit, double value)
+            {
+                for (var d = 0; d < 3; d++)
+                {
+                    uniform[d] += unit[d] * value;
+                }
+            }
+
+            if (c.IncludeSelfWeight)
+            {
+                AddUniform(LocalUnit(axes, LoadDirection.GlobalZ, false), -m.Material.UnitWeight * m.Section.Area * c.SelfWeightFactor);
+            }
+
+            foreach (var l in c.UniformLoads.Where(l => ReferenceEquals(l.Member, m)))
+            {
+                AddUniform(LocalUnit(axes, l.Direction, l.Projected), l.Value);
+            }
+
+            foreach (var l in c.DistributedLoads.Where(l => ReferenceEquals(l.Member, m) && IsFullUniform(l)))
+            {
+                AddUniform(LocalUnit(axes, l.Direction, l.Projected), l.StartValue);
+            }
+
+            return uniform;
+        }
+
+        /// <summary>
+        /// Forças de engastamento (eixos locais, 12 valores) da carga uniforme das barras de um só sentido em cada
+        /// análise estática: a barra biarticulada leva q·L/2 a cada ponta. O script soma às pontas da barra que trabalha.
+        /// </summary>
+        private IEnumerable<(int Index, IReadOnlyList<(int Member, double[] Forces)> Members)> FixedEndTable() =>
+            _analyses.Select((a, i) => (Analysis: a, Index: i))
+                .Where(x => x.Analysis is StaticAnalysis)
+                .Select(x =>
+                {
+                    var c = ((StaticAnalysis)x.Analysis).LoadCase;
+                    var list = _plans.Where(p => p.Kind == ElementKind.Truss && p.AxialLimit != AxialLimit.None)
+                        .Select(p => (p.Member.Id, Q: UniformLocal(p.Member, c), p.Member.Length))
+                        .Where(t => t.Q.Any(v => v != 0))
+                        .Select(t =>
+                        {
+                            var h = t.Q.Select(v => -v * t.Length / 2).ToArray();
+                            return (t.Id, new[] { h[0], h[1], h[2], 0.0, 0.0, 0.0, h[0], h[1], h[2], 0.0, 0.0, 0.0 });
+                        })
+                        .ToList();
+                    return (x.Index, (IReadOnlyList<(int, double[])>)list);
+                })
+                .Where(x => x.Item2.Count > 0);
+
         /// <summary>Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix).</summary>
         private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c)
         {
@@ -391,6 +461,21 @@ public static partial class OpenSeesExporter
                 AddNodal(node, force);
             }
 
+            // Barra de um só sentido (treliça bilinear): a carga uniforme vai metade para cada nó, como na barra
+            // biarticulada do Reação; as forças de engastamento voltam às pontas no resultado (ENGASTAMENTO).
+            foreach (var p in _plans.Where(p => p.Kind == ElementKind.Truss && p.AxialLimit != AxialLimit.None))
+            {
+                var m = p.Member;
+                var q = UniformLocal(m, c);
+                var axes = m.LocalAxes();
+                var half = Enumerable.Range(0, 3).Select(k => (q[0] * axes[0, k] + q[1] * axes[1, k] + q[2] * axes[2, k]) * m.Length / 2).ToArray();
+                if (half.Any(x => x != 0))
+                {
+                    AddNodal(m.Start.Id, half);
+                    AddNodal(m.End.Id, half);
+                }
+            }
+
             foreach (var (id, v) in nodal.Where(n => n.Value.Any(x => x != 0)))
             {
                 body.Add(new Cmd("load", new[] { I(_nodeTag[id]) }.Concat(v.Take(Ndf(id)).Select(D)).ToArray()));
@@ -401,47 +486,8 @@ public static partial class OpenSeesExporter
                 var m = p.Member;
                 var axes = m.LocalAxes();
                 var length = m.Length;
-
-                // Componentes locais (x, y, z) de uma carga de valor unitário na direção dada.
-                double[] Local(LoadDirection direction, bool projected)
-                {
-                    var k = (int)direction;
-                    if (k < 3)
-                    {
-                        var unit = new double[3];
-                        unit[k] = 1;
-                        return unit;
-                    }
-
-                    k -= 3;
-                    var factor = projected ? Math.Sqrt(Math.Max(0, 1 - axes[0, k] * axes[0, k])) : 1.0;
-                    return new[] { Clean(axes[0, k]) * factor, Clean(axes[1, k]) * factor, Clean(axes[2, k]) * factor };
-                }
-
-                var uniform = new double[3];
-                void AddUniform(double[] unit, double value)
-                {
-                    for (var d = 0; d < 3; d++)
-                    {
-                        uniform[d] += unit[d] * value;
-                    }
-                }
-
-                if (c.IncludeSelfWeight)
-                {
-                    AddUniform(Local(LoadDirection.GlobalZ, false), -m.Material.UnitWeight * m.Section.Area * c.SelfWeightFactor);
-                }
-
-                foreach (var l in c.UniformLoads.Where(l => ReferenceEquals(l.Member, m)))
-                {
-                    AddUniform(Local(l.Direction, l.Projected), l.Value);
-                }
-
-                foreach (var l in c.DistributedLoads.Where(l => ReferenceEquals(l.Member, m) && IsFullUniform(l)))
-                {
-                    AddUniform(Local(l.Direction, l.Projected), l.StartValue);
-                }
-
+                double[] Local(LoadDirection direction, bool projected) => LocalUnit(axes, direction, projected);
+                var uniform = UniformLocal(m, c);
                 if (uniform.Any(x => x != 0))
                 {
                     body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(uniform[1]), D(uniform[2]), D(uniform[0]) }));

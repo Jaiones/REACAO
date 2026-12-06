@@ -65,6 +65,15 @@ de experimentos com o OpenSeesPy 3.8.0.0, comparando elemento a elemento com o R
    Tcl, a execução e a leitura, não o binário oficial. `REACAO_OPENSEES_TCL` aponta um executável real quando houver;
    o job semanal usa o simulado.
 
+10. **Tirante em 2ª ordem como `Truss` bilinear, sem rigidez geométrica** (06/12/2026, issue #101, item 3). A
+    `corotTruss`, única treliça do OpenSees com rigidez geométrica, é de grandes deslocamentos: soma o alongamento do
+    tirante pelo deslocamento transversal das pontas, que o P-Delta do Reação não tem, e no galpão de exemplo
+    quadruplicou a força nos tirantes. Com a `Truss`, falta só o P-Δ do próprio tirante, pequeno e enrijecedor; a
+    diferença vai para o catálogo ("tirante-segunda-ordem"). A escora (só compressão) continua bloqueada em 2ª ordem,
+    porque nela a rigidez geométrica que falta desestabiliza. O peso próprio e a carga uniforme da barra de um só
+    sentido vão aos nós (q·L/2) e as forças de engastamento voltam às pontas da barra que trabalha, como na barra
+    biarticulada do Reação (1ª ordem igual em 10⁻¹³).
+
 ## Fora desta entrega
 
 - O OpenSees.exe oficial não foi rodado: falta o teste do João no Windows com o executável baixado do site.

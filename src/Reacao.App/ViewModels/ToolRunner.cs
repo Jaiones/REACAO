@@ -552,6 +552,10 @@ public sealed partial class ToolRunner : ObservableObject
     private readonly Localizer _l;
     private readonly Func<int?> _activeCase;
     private Vec3? _first;
+    private Vec3? _second;
+
+    /// <summary>Plano escolhido pelas ferramentas de nova vista (corte por dois pontos, plano por três).</summary>
+    public event Action<WorkPlane, ToolMode>? ViewPlanePicked;
 
     public ToolRunner(DocumentSession session, InteractionState interaction, ToolOptions options, Localizer l, Func<int?> activeCase)
     {
@@ -576,7 +580,7 @@ public sealed partial class ToolRunner : ObservableObject
     public int Step { get; private set; }
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
-    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.Move or ToolMode.Copy
+    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.Move or ToolMode.Copy
         or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
@@ -658,6 +662,7 @@ public sealed partial class ToolRunner : ObservableObject
         {
             Step = 0;
             _first = null;
+            _second = null;
             _i.LastPoint = null;
             RefreshPrompt();
             return;
@@ -720,6 +725,22 @@ public sealed partial class ToolRunner : ObservableObject
                 if (Step == 0)
                     return Begin(p);
                 return FinishBracing(p);
+
+            case ToolMode.ViewSection or ToolMode.ViewPlane:
+                if (Step == 0)
+                    return Begin(p);
+                if (_i.Tool == ToolMode.ViewPlane && Step == 1)
+                {
+                    if ((p - _first!.Value).Length < 1e-6)
+                        return false;
+                    _second = p;
+                    _i.LastPoint = p;
+                    Step = 2;
+                    RefreshPrompt();
+                    return true;
+                }
+
+                return FinishViewPlane(p);
 
             case ToolMode.Move or ToolMode.Copy or ToolMode.Array:
                 if (Step == 0)
@@ -863,6 +884,26 @@ public sealed partial class ToolRunner : ObservableObject
         _i.LastPoint = null;
         Step = 0;
         RefreshPrompt();
+        return true;
+    }
+
+    /// <summary>Último ponto de uma nova vista: monta o plano e devolve a ferramenta de seleção.</summary>
+    private bool FinishViewPlane(Vec3 p)
+    {
+        var tool = _i.Tool;
+        var plane = tool == ToolMode.ViewSection ? ViewPlanes.Vertical(_first!.Value, p) : ViewPlanes.Through(_first!.Value, _second!.Value, p);
+        if (plane is null)
+        {
+            Message = _l["tool.view.degenerate"];
+            return false;
+        }
+
+        _first = _second = null;
+        Step = 0;
+        _i.LastPoint = null;
+        _i.Tool = ToolMode.Select;
+        _i.Prompt = "";
+        ViewPlanePicked?.Invoke(plane, tool);
         return true;
     }
 

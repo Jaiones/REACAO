@@ -143,7 +143,51 @@ public sealed partial class ViewDocumentViewModel : Document
 
     public ObservableCollection<PlaneChoice> Planes { get; } = [];
 
-    public bool HasPlanes => Kind != ViewKind.ThreeD;
+    public bool HasPlanes => Kind != ViewKind.ThreeD && CustomPlane is null;
+
+    /// <summary>Plano da vista criada por pontos (corte por dois pontos, plano por três), como no CYPE 3D; nulo nas outras.</summary>
+    public WorkPlane? CustomPlane { get; private set; }
+
+    /// <summary>Vista 3D de uma seleção: só estes elementos e os criados depois (CYPE 3D, "3D de uma seleção").</summary>
+    public SelectionSet? Isolated { get; private set; }
+
+    private SelectionSet _known = SelectionSet.Empty;
+    private string? _customTitle;
+
+    /// <summary>Faz desta uma vista 2D do plano dado; a câmera olha de frente, com o primeiro eixo do plano para a direita.</summary>
+    public void UsePlane(WorkPlane plane, string title)
+    {
+        CustomPlane = plane;
+        _customTitle = title;
+        Camera.SetOrientation(Facing(plane));
+        OnPropertyChanged(nameof(HasPlanes));
+        Refresh();
+        RequestFit();
+        Invalidate();
+    }
+
+    /// <summary>Faz desta uma vista só dos elementos dados (e dos que forem criados depois nela ou em outra vista).</summary>
+    public void Isolate(SelectionSet only, string title)
+    {
+        Isolated = only;
+        _known = SelectionSet.All(_document);
+        _customTitle = title;
+        SetDocument(_document, refit: true);
+        Refresh();
+    }
+
+    /// <summary>Orientação que olha o plano de frente: eixo A para a direita; plano horizontal vira planta.</summary>
+    public static ViewOrientation Facing(WorkPlane plane)
+    {
+        var n = plane.Normal;
+        if (Math.Abs(n.Z) > 0.999)
+            return ViewOrientation.Top;
+        var a = plane.AxisA;
+        var e0 = new Vec3(a.Y, -a.X, 0); // a girado −90°: o olho que deixa a para a direita
+        if (Vec3.Dot(n, e0) < 0)
+            n = n * -1;
+        return new ViewOrientation(Math.Atan2(n.Y, n.X), Math.Asin(Math.Clamp(n.Z, -1, 1)), "orient.custom");
+    }
 
     [ObservableProperty]
     private PlaneChoice? _selectedPlane;
@@ -194,6 +238,13 @@ public sealed partial class ViewDocumentViewModel : Document
         var wasEmpty = _scene.IsEmpty;
         _document = document;
         _scene = SceneModel.Build(document, loadCaseKey: Display.ActiveCaseKey);
+        if (Isolated is { } only)
+        {
+            var k = _known;
+            _scene = _scene.Only(n => only.Nodes.Contains(n) || !k.Nodes.Contains(n), m => only.Members.Contains(m) || !k.Members.Contains(m),
+                p => only.Plates.Contains(p) || !k.Plates.Contains(p), p => only.Panels.Contains(p) || !k.Panels.Contains(p));
+        }
+
         IsEmpty = _scene.IsEmpty;
         RebuildPlanes();
         if (refit || wasEmpty)
@@ -209,7 +260,7 @@ public sealed partial class ViewDocumentViewModel : Document
         var bounds = _scene.Bounds;
         var plane = SelectedPlane?.Value;
         var normal = PlaneAxis switch { 0 => Vec3.UnitX, 1 => Vec3.UnitY, _ => Vec3.UnitZ };
-        WorkPlane grid = Kind switch
+        WorkPlane grid = CustomPlane ?? Kind switch
         {
             ViewKind.Elevation => WorkPlane.FrontAt(plane ?? (bounds.IsEmpty ? 0 : bounds.Min.Y)),
             ViewKind.Section => WorkPlane.SideAt(plane ?? (bounds.IsEmpty ? 0 : bounds.Max.X)),
@@ -226,7 +277,8 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
             PlateMesh = Display.ShowPlateMesh ? PlateMesh() : [],
-            Range = plane is { } v ? ViewRange.At(normal, v) : null,
+            Range = CustomPlane is { } cp ? ViewRange.At(cp.Normal, Vec3.Dot(cp.Origin, cp.Normal))
+                : plane is { } v ? ViewRange.At(normal, v) : null,
             Results = Results is { IsActive: true } r ? r.Overlay : null,
             GridPlane = grid,
         };
@@ -611,7 +663,7 @@ public sealed partial class ViewDocumentViewModel : Document
     private void Refresh()
     {
         var name = _l["view." + Kind.ToString().ToLowerInvariant()];
-        Title = Number > 1 ? $"{name} {Number.ToString(CultureInfo.InvariantCulture)}" : name;
+        Title = _customTitle ?? (Number > 1 ? $"{name} {Number.ToString(CultureInfo.InvariantCulture)}" : name);
         EmptyText = _l["view.empty"];
         EmptyHint = _l["view.empty.hint"];
         var selected = SelectedPlane?.Value;
