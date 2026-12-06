@@ -1237,5 +1237,7 @@
   "edit.deleteView": "Apagar vista {0}",
   "view.cut.prefix": "Corte",
   "view.plane.prefix": "Plano",
-  "view.selection.prefix": "3D seleção"
+  "view.selection.prefix": "3D seleção",
+  "views.depth": "Profundidade (m)",
+  "views.depth.tip": "Além do plano da vista, mostra o que está até essa distância atrás dele (longe de quem olha). Zero = só o plano. Salve a vista para guardar."
 }

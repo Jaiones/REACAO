@@ -75,6 +75,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Tools.ViewPlanePicked += OpenPlaneView;
         Dock.Properties.SaveView = SaveActiveView;
         Dock.Properties.DeleteView = DeleteActiveView;
+        Dock.Properties.SetCutDepth = SetActiveCutDepth;
         Tools.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ToolRunner.Message))
@@ -497,10 +498,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         ActiveView = view;
     }
 
+    /// <summary>
+    /// Projeto aberto ou novo: as abas do projeto anterior fecham e as vistas salvas no arquivo abrem
+    /// sozinhas (formato 9, ADR 0039); o 3D fica na frente.
+    /// </summary>
+    private void OpenSavedViews(Reacao.Editor.Document.ModelDocument d)
+    {
+        // As abas do projeto anterior fecham (o 3D fica): a tela volta ao que o arquivo guardou.
+        foreach (var v in _views.Where(v => !ReferenceEquals(v, Dock.View3D)).ToList())
+        {
+            Dock.RemoveDockable(v, collapse: false);
+            _views.Remove(v);
+        }
+        foreach (var saved in d.Views)
+            OpenSavedView(saved.Name);
+        Dock.ActivateView(Dock.View3D);
+        ActiveView = Dock.View3D;
+    }
+
+    /// <summary>Profundidade do corte por linha da vista ativa (m); ignora outras vistas.</summary>
+    public void SetActiveCutDepth(double depth) => ActiveView?.SetCutDepth(depth);
+
     private void UpdateActiveViewPanel()
     {
         var saved = ActiveView?.SavedName is { } n && ViewEdits.Find(Session.Document, n) is not null;
-        Dock.Properties.SetActiveView(ActiveView?.Title, saved);
+        Dock.Properties.SetActiveView(ActiveView?.Title, saved, ActiveView?.CutDepth);
     }
 
     /// <summary>Abre (ou traz para a frente) a planta, elevação ou corte no plano dado.</summary>
@@ -1055,6 +1077,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         {
             if (s == ActiveView && e.PropertyName is nameof(ViewDocumentViewModel.CursorText) or nameof(ViewDocumentViewModel.HoverText))
                 UpdateCursor();
+            if (s == ActiveView && e.PropertyName == nameof(ViewDocumentViewModel.SelectedPlane))
+                UpdateActiveViewPanel(); // "todos os planos" não tem profundidade; um plano só tem
         };
     }
 
@@ -1298,6 +1322,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             {
                 Interaction.Tool = ToolMode.Select;
                 Tools.Options.Reset();
+                OpenSavedViews(d);
             }
 
             Tools.Options.Refresh(d, _l);

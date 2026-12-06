@@ -1237,5 +1237,7 @@
   "edit.deleteView": "Delete view {0}",
   "view.cut.prefix": "Section",
   "view.plane.prefix": "Plane",
-  "view.selection.prefix": "3D selection"
+  "view.selection.prefix": "3D selection",
+  "views.depth": "Depth (m)",
+  "views.depth.tip": "Besides the view plane, shows what lies up to this distance behind it (away from the viewer). Zero = the plane only. Save the view to keep it."
 }

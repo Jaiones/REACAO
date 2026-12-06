@@ -62,7 +62,7 @@ public class CoreShapeGuardTests
     public void Format_9_views_have_known_properties()
     {
         // Formato 9 (ADR 0039): a vista e as partes dela são registros imutáveis e passam inteiros pela ponte.
-        Assert.Equal("Camera,CutLine,Elements,Kind,Name,Plane,Points", Shape(typeof(ModelView)));
+        Assert.Equal("Camera,CutLine,Depth,Elements,Kind,Name,Plane,Points", Shape(typeof(ModelView)));
         Assert.Equal("Depth,X1,X2,Y1,Y2", Shape(typeof(CutLine)));
         Assert.Equal("Azimuth,Elevation,Height,Perspective,Target", Shape(typeof(ViewCamera)));
         Assert.Equal("LoadPanels,Members,Nodes,Plates", Shape(typeof(ViewElements)));
