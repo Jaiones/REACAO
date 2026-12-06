@@ -154,6 +154,7 @@ public static class FrameBuilder
         }
 
         var (spans, forces) = PanelArrows(scene, Proj);
+        var marks = SectionMarkPrims(scene, options, p => { var q = Proj(p); return (q.P, q.V); });
 
         var supports = new List<SupportPrim>();
         if (options.ShowSupports)
@@ -196,6 +197,7 @@ public static class FrameBuilder
             Joints = joints,
             GridAxes = axesPrims,
             Levels = levels,
+            SectionMarks = marks,
             AxisCrossings = crossings,
             Supports = supports,
             Labels = labels,
@@ -674,5 +676,44 @@ public static class FrameBuilder
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// Marcas dos cortes guardados (ADR 0038), como no Revit. Na planta (grade horizontal): a linha na cota da planta, o
+    /// sentido em que se olha e a faixa da profundidade. No 3D (sem faixa): o plano do corte, da base ao topo do modelo.
+    /// Elevações e cortes não mostram marcas.
+    /// </summary>
+    private static List<SectionMarkPrim> SectionMarkPrims(SceneModel scene, DisplayOptions options, Func<Vec3, (Vec2 P, bool V)> proj)
+    {
+        var list = new List<SectionMarkPrim>();
+        if (options.SectionMarks.Count == 0 || scene.Bounds.IsEmpty)
+            return list;
+        var plan = options.SectionMarksInPlan;
+        var z = plan && options.Range is { } r && Math.Abs(r.Normal.Z) > 0.99 ? r.Max : scene.Bounds.Min.Z;
+        var top = scene.Bounds.Max.Z;
+        foreach (var m in options.SectionMarks)
+        {
+            Vec3 At(Vec3 p, double h) => new(p.X, p.Y, h);
+            var (a, b, look) = (At(m.A, z), At(m.B, z), m.Look);
+            var pa = proj(a);
+            var pb = proj(b);
+            var pl = proj(a + look);
+            if (!pa.V || !pb.V || !pl.V)
+                continue;
+            var screenLook = pl.P - pa.P;
+            screenLook = screenLook.Length < 1e-9 ? new Vec2(0, 0) : screenLook * (1 / screenLook.Length);
+            var box = new[] { a, b, b + look * m.Depth, a + look * m.Depth }.Select(proj).ToList();
+            Vec2[]? plane = null;
+            if (!plan)
+            {
+                var corners = new[] { a, b, At(m.B, top), At(m.A, top) }.Select(proj).ToList();
+                if (corners.All(c => c.V))
+                    plane = corners.Select(c => c.P).ToArray();
+            }
+
+            list.Add(new SectionMarkPrim(m.Name, pa.P, pb.P, screenLook, box.All(c => c.V) ? box.Select(c => c.P).ToArray() : [], plane));
+        }
+
+        return list;
     }
 }

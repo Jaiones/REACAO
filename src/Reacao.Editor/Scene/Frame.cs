@@ -66,7 +66,35 @@ public sealed record DisplayOptions
 
     /// <summary>Elementos da malha das lajes a desenhar por cima (vazio = não mostra a malha).</summary>
     public IReadOnlyList<IReadOnlyList<Vec3>> PlateMesh { get; init; } = [];
+
+    /// <summary>Cortes guardados a marcar, como no Revit: na planta a linha e a faixa, no 3D o plano (ADR 0038).</summary>
+    public IReadOnlyList<SectionMark> SectionMarks { get; init; } = [];
+
+    /// <summary>Marcas como na planta (linha e faixa); falso = como no 3D (o plano).</summary>
+    public bool SectionMarksInPlan { get; init; }
 }
+
+/// <summary>
+/// Corte guardado, em planta: linha de <see cref="A"/> a <see cref="B"/> (z ignorado) e profundidade (m). Olha-se para a
+/// esquerda de A→B (o primeiro ponto fica à esquerda na vista do corte), e a faixa vai até a profundidade desse lado.
+/// </summary>
+public sealed record SectionMark(string Name, Vec3 A, Vec3 B, double Depth)
+{
+    /// <summary>Sentido em que se olha (unitário, horizontal): a esquerda de A→B.</summary>
+    public Vec3 Look
+    {
+        get
+        {
+            var d = new Vec3(B.X - A.X, B.Y - A.Y, 0).Normalized();
+            return new Vec3(-d.Y, d.X, 0);
+        }
+    }
+}
+
+/// <summary>
+/// Marca de corte na tela: linha, sentido em que se olha (na tela), faixa da profundidade (planta) e plano (3D).
+/// </summary>
+public sealed record SectionMarkPrim(string Name, Vec2 A, Vec2 B, Vec2 Look, Vec2[] Box, Vec2[]? Plane);
 
 public enum LineKind
 {
@@ -268,6 +296,23 @@ public sealed class Frame
     /// Elemento sob o ponto: o nó mais próximo dentro da tolerância e, se não houver, a barra mais próxima.
     /// Só o que está dentro da faixa da vista responde.
     /// </summary>
+    /// <summary>Marcas de corte guardadas (ADR 0038).</summary>
+    public IReadOnlyList<SectionMarkPrim> SectionMarks { get; init; } = [];
+
+    /// <summary>Nome do corte cuja marca está sob o ponto (linha na planta, borda do plano no 3D), ou nulo.</summary>
+    public string? PickSectionMark(Vec2 p, double tolerance = 7)
+    {
+        foreach (var m in SectionMarks)
+        {
+            if (Vec2.DistanceToSegment(p, m.A, m.B) <= tolerance)
+                return m.Name;
+            if (m.Plane is { } pl && pl.Select((q, i) => Vec2.DistanceToSegment(p, q, pl[(i + 1) % pl.Length])).Min() <= tolerance)
+                return m.Name;
+        }
+
+        return null;
+    }
+
     public PickHit? Pick(Vec2 p, double tolerance = 6)
     {
         NodePrim? bestNode = null;

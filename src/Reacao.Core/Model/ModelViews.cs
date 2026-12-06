@@ -60,6 +60,8 @@ public sealed record ViewElements(
 /// <param name="Points">Três pontos (x, y, z) do plano, no tipo <see cref="ModelViewKind.Plane"/>.</param>
 /// <param name="Elements">Elementos mostrados, na vista 3D da seleção; ausente = o modelo todo.</param>
 /// <param name="Camera">Câmera guardada; ausente = enquadrar tudo.</param>
+/// <param name="Depth">Profundidade (m) das vistas 2D sem linha de corte (planta, elevação, corte num plano, plano por
+/// três pontos): além do plano, mostra o que está até essa distância atrás dele. No corte por linha, vale a da linha.</param>
 public sealed record ModelView(
     [property: JsonPropertyName("nome")] string Name,
     [property: JsonPropertyName("tipo")] ModelViewKind Kind,
@@ -67,13 +69,16 @@ public sealed record ModelView(
     [property: JsonPropertyName("linhaDeCorte")] CutLine? CutLine = null,
     [property: JsonPropertyName("pontos")] double[][]? Points = null,
     [property: JsonPropertyName("elementos")] ViewElements? Elements = null,
-    [property: JsonPropertyName("camera")] ViewCamera? Camera = null)
+    [property: JsonPropertyName("camera")] ViewCamera? Camera = null,
+    [property: JsonPropertyName("profundidade")] double? Depth = null)
 {
     /// <summary>Números da vista que não são finitos (para a mensagem de erro); vazio quando está tudo certo.</summary>
     internal IEnumerable<double> Numbers()
     {
         if (Plane is { } p)
             yield return p;
+        if (Depth is { } depth)
+            yield return depth;
         if (CutLine is { } c)
         {
             yield return c.X1;

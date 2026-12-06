@@ -717,6 +717,7 @@ public class HeadlessWindowTests
         vm.Registry.Run("view.new");
         vm.Tools.Point(new Reacao.Editor.Scene.Vec3(0, 6, 0), ground);
         vm.Tools.Point(new Reacao.Editor.Scene.Vec3(20, 6, 0), ground);
+        vm.Tools.Point(new Reacao.Editor.Scene.Vec3(10, 9, 0), ground); // lado +Y, 3 m de profundidade
         Dispatch();
         Capture(w, "vista-corte-dois-pontos");
 
@@ -733,6 +734,15 @@ public class HeadlessWindowTests
         Capture(w, "vista-3d-selecao");
         Assert.Equal("3D seleção 1", vm.ActiveView!.Title);
         Assert.Equal(["Corte 1", "Plano 1", "3D seleção 1"], vm.Session.Document.Views.Select(v => v.Name));
+
+        // Marcas do corte, como no Revit: na planta (linha, cabeças e faixa) e no 3D (o plano).
+        vm.OpenView(ViewModels.Panes.ViewKind.Plan);
+        Dispatch();
+        Capture(w, "corte-marca-planta");
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        Dispatch();
+        Capture(w, "corte-marca-3d");
     }
 
     [AvaloniaFact]

@@ -82,11 +82,47 @@ public sealed partial class PropertiesPaneViewModel : Tool
     /// <summary>Apaga do arquivo a vista guardada ativa.</summary>
     public Action? DeleteView { get; set; }
 
+    /// <summary>A vista ativa é um corte por linha: mostra o campo de profundidade.</summary>
+    [ObservableProperty]
+    private bool _hasCutDepth;
+
+    /// <summary>Profundidade do corte por linha (m), como texto.</summary>
+    [ObservableProperty]
+    private string _viewDepth = "";
+
+    /// <summary>Muda a profundidade do corte da vista ativa (m).</summary>
+    public Action<double>? SetCutDepth { get; set; }
+
+    private bool _settingView;
+
     /// <summary>Atualiza o bloco da vista ativa (chamado quando a aba ou o documento muda).</summary>
-    public void SetActiveView(string? title, bool saved)
+    /// <summary>A vista ativa é um corte por linha: mostra o botão de inverter o sentido.</summary>
+    [ObservableProperty]
+    private bool _isCutByLine;
+
+    /// <summary>Inverte o sentido do corte ativo.</summary>
+    public Action? FlipCut { get; set; }
+
+    [RelayCommand]
+    private void FlipActiveCut() => FlipCut?.Invoke();
+
+    public void SetActiveView(string? title, bool saved, double? cutDepth = null, bool cutByLine = false)
     {
+        _settingView = true;
+        IsCutByLine = cutByLine;
         ViewName = title ?? "";
         IsSavedView = saved;
+        HasCutDepth = cutDepth is not null;
+        ViewDepth = cutDepth?.ToString("0.###", _l.Culture) ?? "";
+        _settingView = false;
+    }
+
+    partial void OnViewDepthChanged(string value)
+    {
+        if (_settingView)
+            return;
+        if (double.TryParse(value, System.Globalization.NumberStyles.Float, _l.Culture, out var depth) && double.IsFinite(depth) && depth >= 0)
+            SetCutDepth?.Invoke(depth);
     }
 
     [RelayCommand]

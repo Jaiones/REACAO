@@ -37,9 +37,12 @@ public sealed class ViewWorkflowTests : IDisposable
     [Fact]
     public async Task Opening_the_example_fills_every_view_and_its_planes()
     {
+        // Abrir um projeto fecha as abas soltas do anterior (ADR 0039); as abertas depois mostram o exemplo.
+        _s.Vm.OpenView(ViewKind.Elevation);
+        await _s.Vm.OpenExampleAsync();
+        Assert.Equal([ViewKind.ThreeD], _s.Vm.Views.Select(v => v.Kind));
         _s.Vm.OpenView(ViewKind.Elevation);
         _s.Vm.OpenView(ViewKind.Plan);
-        await _s.Vm.OpenExampleAsync();
         Assert.All(_s.Vm.Views, v => Assert.Equal(47, v.Scene.Members.Count));
         Assert.All(_s.Vm.Views, v => Assert.False(v.IsEmpty));
 

@@ -1208,8 +1208,8 @@
   "cmd.view.new.section": "Section by two points",
   "cmd.view.new.plane": "Plane by three points",
   "cmd.view.new.selection": "3D of the selection",
-  "tool.viewsection.prompt0": "Section: click the first point of the cut line · Esc exits",
-  "tool.viewsection.prompt1": "Section: click the second point · Esc goes back",
+  "tool.viewsection.prompt0": "Section: click the first point of the cut line (in plan) · Esc exits",
+  "tool.viewsection.prompt1": "Section: click the second point of the line · Esc goes back",
   "tool.viewplane.prompt0": "Plane: click the first point (preferably a node) · Esc exits",
   "tool.viewplane.prompt1": "Plane: click the second point (sets the rightward direction) · Esc goes back",
   "tool.viewplane.prompt2": "Plane: click the third point, off the line of the first two · Esc goes back",
@@ -1237,5 +1237,10 @@
   "edit.deleteView": "Delete view {0}",
   "view.cut.prefix": "Section",
   "view.plane.prefix": "Plane",
-  "view.selection.prefix": "3D selection"
+  "view.selection.prefix": "3D selection",
+  "views.depth": "Depth (m)",
+  "views.depth.tip": "Besides the view plane, shows what lies up to this distance behind it (away from the viewer). Zero = the plane only. Save the view to keep it.",
+  "tool.viewsection.prompt2": "Section: click on the side you look at, at the depth distance · Enter or right-click = no depth · Esc goes back",
+  "views.flip": "Flip direction",
+  "views.flip.tip": "The section looks to the other side of the line (like flipping a section in Revit)."
 }

@@ -296,9 +296,14 @@
           <StackPanel Spacing="8">
             <TextBlock Text="{l:Tr views.active}" Classes="mute" FontSize="11" />
             <TextBox Text="{Binding ViewName}" FontSize="12" ToolTip.Tip="{l:Tr views.name.tip}" />
+            <StackPanel IsVisible="{Binding HasCutDepth}" Spacing="4">
+              <TextBlock Text="{l:Tr views.depth}" Classes="mute" FontSize="11" />
+              <TextBox Text="{Binding ViewDepth}" FontSize="12" ToolTip.Tip="{l:Tr views.depth.tip}" />
+            </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="{l:Tr views.save}" Command="{Binding SaveActiveViewCommand}" FontSize="12" ToolTip.Tip="{l:Tr views.save.tip}" />
               <Button Content="{l:Tr views.delete}" Command="{Binding DeleteActiveViewCommand}" IsVisible="{Binding IsSavedView}" FontSize="12" />
+              <Button Content="{l:Tr views.flip}" Command="{Binding FlipActiveCutCommand}" IsVisible="{Binding IsCutByLine}" FontSize="12" ToolTip.Tip="{l:Tr views.flip.tip}" />
             </StackPanel>
             <TextBlock Text="{Binding ViewMessage}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
           </StackPanel>

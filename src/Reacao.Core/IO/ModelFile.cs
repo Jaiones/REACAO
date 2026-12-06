@@ -11,7 +11,7 @@ namespace Reacao.Core.IO;
 /// unidades (o núcleo trabalha com unidades consistentes; a interface grava as suas preferências à parte).
 /// O campo <c>format</c> é a versão do formato: um arquivo de versão mais nova que a do programa é recusado.
 /// <para>
-/// Versão 2 (ADR 0040): natureza, ocorrência e classes de cada caso de carga, casos de imperfeição, grupos de
+/// Versão 2 (ADR 0038): natureza, ocorrência e classes de cada caso de carga, casos de imperfeição, grupos de
 /// cargas, tipo e descrição das combinações e critérios de projeto. Arquivos da versão 1 são lidos e migrados na
 /// memória; a gravação é sempre na versão atual. Use <see cref="FromJson(string, out FileMigration?)"/> para saber
 /// o que a migração fez.

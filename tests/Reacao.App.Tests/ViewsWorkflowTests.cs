@@ -62,6 +62,7 @@ public sealed class ViewsWorkflowTests : IDisposable
         var ground = WorkPlane.Horizontal(0);
         _s.Vm.Tools.Point(new Vec3(0, 6, 0), ground);
         _s.Vm.Tools.Point(new Vec3(20, 6, 0), ground);
+        _s.Vm.Tools.Enter(); // terceiro passo: sem profundidade
         var cut = _s.Vm.ActiveView!;
         Assert.Equal("Corte 1", cut.Title);
         Assert.False(cut.HasPlanes);
@@ -148,8 +149,13 @@ public sealed class ViewsWorkflowTests : IDisposable
         {
             Reacao.Core.IO.ModelFile.Save(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), path);
             using var other = new Shell();
-            other.Vm.Session.Open(path);
+            await other.Vm.OpenProjectAsync(path);
+
+            // A vista salva abre sozinha com o arquivo; o 3D fica na frente.
+            Assert.Same(other.Vm.Dock.View3D, other.Vm.ActiveView);
+            Assert.Contains(other.Vm.Dock.Views!.VisibleDockables!.OfType<ViewDocumentViewModel>(), v => v.Title == "Elevação do pórtico B");
             other.Vm.ActivateProjectItem("view:saved:Elevação do pórtico B");
+            Assert.Equal(1, other.Vm.Dock.Views!.VisibleDockables!.OfType<ViewDocumentViewModel>().Count(v => v.Title == "Elevação do pórtico B"));
             var reopened = other.Vm.ActiveView!;
             Assert.Equal((ViewKind.Elevation, 6.0, 9.5, "Elevação do pórtico B"),
                 (reopened.Kind, reopened.SelectedPlane!.Value!.Value, reopened.Camera.ViewHeight, reopened.Title));
@@ -167,5 +173,133 @@ public sealed class ViewsWorkflowTests : IDisposable
         Assert.Single(_s.Vm.Session.Document.Views);
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal("Pórtico B", Assert.Single(_s.Vm.Session.Document.Views).Name);
+    }
+
+    [Fact]
+    public async Task Cut_depth_shows_what_lies_behind_the_cut_and_is_saved()
+    {
+        // Corte pela linha do pórtico y = 6, olhando de −Y: com 6 m de profundidade aparece também o pórtico y = 12.
+        await _s.Vm.OpenExampleAsync();
+        var d = _s.Vm.Session.Document;
+        var ground = WorkPlane.Horizontal(0);
+        _s.Vm.Registry.Run("view.new");
+        _s.Vm.Tools.Point(new Vec3(0, 6, 0), ground);
+        _s.Vm.Tools.Point(new Vec3(20, 6, 0), ground);
+        _s.Vm.Tools.Enter(); // terceiro passo: sem profundidade
+        var cut = _s.Vm.ActiveView!;
+        var p = _s.Vm.Dock.Properties;
+        Assert.True(p.HasCutDepth);
+        Assert.Equal("0", p.ViewDepth);
+        double[] Ys() => Drawn(cut).SelectMany(id => new[] { d.Members[id].Start.Y, d.Members[id].End.Y }).Distinct().Order().ToArray();
+        Assert.Equal([6.0], Ys());
+
+        p.ViewDepth = "6";
+        Assert.Equal([6.0, 12.0], Ys());
+        p.SaveActiveViewCommand.Execute(null);
+        Assert.Equal(6, _s.Vm.Session.Document.Views.Single().CutLine!.Depth);
+
+        // Planta de "todos os níveis" não tem profundidade; num nível só, tem.
+        _s.Vm.OpenView(ViewKind.Plan);
+        var plan = _s.Vm.ActiveView!;
+        Assert.False(p.HasCutDepth);
+        plan.SelectedPlane = plan.Planes.First(x => x.Value is { } z && Math.Abs(z - 6) < 1e-6);
+        Assert.True(p.HasCutDepth);
+
+        // Elevação em y = 0 com 6 m: aparece também o pórtico y = 6, atrás dela; salva e volta com a profundidade.
+        _s.Vm.OpenView(ViewKind.Elevation);
+        var elevation = _s.Vm.ActiveView!;
+        elevation.SelectedPlane = elevation.Planes.First(x => x.Value is { } y && Math.Abs(y) < 1e-6);
+        double[] ElevYs() => Drawn(elevation).SelectMany(id => new[] { d.Members[id].Start.Y, d.Members[id].End.Y }).Distinct().Order().ToArray();
+        Assert.Equal([0.0], ElevYs());
+        p.ViewDepth = "6";
+        Assert.Equal([0.0, 6.0], ElevYs());
+        p.ViewName = "Pórtico A e B";
+        p.SaveActiveViewCommand.Execute(null);
+        Assert.Equal(6, _s.Vm.Session.Document.Views.Single(v => v.Name == "Pórtico A e B").Depth);
+
+        // Plano por três pontos também tem profundidade.
+        _s.Vm.Registry.Get("view.new").Menu.Single(m => m.LabelKey == "cmd.view.new.plane").Run();
+        foreach (var q in new[] { new Vec3(0, 0, 0), new Vec3(20, 0, 0), new Vec3(0, 0, 6) })
+            _s.Vm.Tools.Point(q, ground);
+        Assert.True(p.HasCutDepth);
+    }
+
+    [Fact]
+    public async Task Opening_a_project_closes_the_previous_tabs_and_opens_its_saved_views()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.OpenView(ViewKind.Plan);
+        _s.Vm.OpenView(ViewKind.Elevation);
+        _s.Vm.Dock.Properties.ViewName = "Elevação guardada";
+        _s.Vm.Dock.Properties.SaveActiveViewCommand.Execute(null);
+        var path = Path.Combine(Path.GetTempPath(), $"reacao-abas-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            Reacao.Core.IO.ModelFile.Save(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), path);
+
+            var dialogs = new FakeDialogs();
+            dialogs.Answers.Enqueue(Reacao.App.Services.SaveChoice.Discard);
+            _s.Vm.Dialogs = dialogs;
+
+            // Projeto novo: sobra só o 3D.
+            await _s.Vm.NewProjectAsync();
+            Assert.Equal([_s.Vm.Dock.View3D], _s.Vm.Dock.Views!.VisibleDockables!.OfType<ViewDocumentViewModel>());
+
+            // Reabrir: o 3D e a vista guardada, nada das abas soltas de antes.
+            await _s.Vm.OpenProjectAsync(path);
+            Assert.Equal(["3D", "Elevação guardada"], _s.Vm.Dock.Views!.VisibleDockables!.OfType<ViewDocumentViewModel>().Select(v => v.Title));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Section_drawn_in_plan_like_revit_with_side_depth_marks_and_flip()
+    {
+        // ADR 0038: dois pontos da linha e o terceiro do lado e na distância da profundidade, como no Revit.
+        await _s.Vm.OpenExampleAsync();
+        var ground = WorkPlane.Horizontal(0);
+        _s.Vm.Registry.Run("view.new");
+        _s.Vm.Tools.Point(new Vec3(0, 6, 0), ground);
+        _s.Vm.Tools.Point(new Vec3(20, 6, 0), ground);
+        Assert.Equal(ToolMode.ViewSection, _s.Vm.Interaction.Tool); // ainda falta o lado
+        _s.Vm.Tools.Point(new Vec3(10, 2, 0), ground); // lado −Y, 4 m
+        var cut = _s.Vm.ActiveView!;
+        var saved = _s.Vm.Session.Document.Views.Single();
+        // Olhar para −Y é olhar para a esquerda de (20,6)→(0,6): a linha fica invertida.
+        Assert.Equal(new Reacao.Core.Model.CutLine(20, 6, 0, 6, 4), saved.CutLine);
+        Assert.Equal(Math.PI / 2, cut.Camera.Yaw, 9); // olho em +Y
+        var d = _s.Vm.Session.Document;
+        var drawn = Drawn(cut);
+        Assert.NotEmpty(drawn);
+        Assert.All(drawn.SelectMany(id => new[] { d.Members[id].Start.Y, d.Members[id].End.Y }), y => Assert.InRange(y, 2 - 1e-6, 6 + 1e-6));
+
+        // Na planta e no 3D aparece a marca; o próprio corte não se marca.
+        Assert.Empty(cut.BuildFrame(800, 600).SectionMarks);
+        _s.Vm.OpenView(ViewKind.Plan);
+        var plan = _s.Vm.ActiveView!;
+        var pf = plan.BuildFrame(800, 600);
+        var mark = Assert.Single(pf.SectionMarks);
+        Assert.Equal(("Corte 1", 4, (Vec2[]?)null), (mark.Name, mark.Box.Length, mark.Plane));
+        var f3 = _s.Vm.Dock.View3D.BuildFrame(800, 600);
+        Assert.NotNull(Assert.Single(f3.SectionMarks).Plane);
+        _s.Vm.OpenView(ViewKind.Elevation);
+        Assert.Empty(_s.Vm.ActiveView!.BuildFrame(800, 600).SectionMarks);
+
+        // Clicar na marca, na planta, abre o corte.
+        _s.Vm.Dock.ActivateView(plan);
+        _s.Vm.ActiveView = plan;
+        var mid = new Vec2((mark.A.X + mark.B.X) / 2, (mark.A.Y + mark.B.Y) / 2);
+        plan.Click(mid, pf, SelectionModifier.Replace);
+        Assert.Same(cut, _s.Vm.ActiveView);
+
+        // Inverter sentido troca as pontas e guarda de novo; desfazer volta.
+        _s.Vm.Dock.Properties.FlipActiveCutCommand.Execute(null);
+        Assert.Equal(new Reacao.Core.Model.CutLine(0, 6, 20, 6, 4), _s.Vm.Session.Document.Views.Single().CutLine);
+        Assert.Equal(-Math.PI / 2, cut.Camera.Yaw, 9);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(new Reacao.Core.Model.CutLine(20, 6, 0, 6, 4), _s.Vm.Session.Document.Views.Single().CutLine);
     }
 }

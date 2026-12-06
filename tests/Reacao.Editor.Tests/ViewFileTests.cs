@@ -20,7 +20,7 @@ public sealed class ViewFileTests
     private static readonly ModelView[] Sample =
     [
         new("Cobertura", ModelViewKind.Plan, Plane: 6),
-        new("Pórtico B", ModelViewKind.Elevation, Plane: 6, Camera: new ViewCamera([10, 6, 3.5], -90, 0, 12)),
+        new("Pórtico B", ModelViewKind.Elevation, Plane: 6, Camera: new ViewCamera([10, 6, 3.5], -90, 0, 12), Depth: 3),
         // Corte inclinado desenhado na planta, com faixa de 0,5 m.
         new("Corte inclinado", ModelViewKind.Section, CutLine: new CutLine(0, 0, 20, 18, 0.5)),
         new("Água esquerda", ModelViewKind.Plane, Points: [[0, 0, 6], [0, 18, 6], [10, 0, 7.8]]),
@@ -54,6 +54,7 @@ public sealed class ViewFileTests
         // A linha inclinada volta como foi desenhada.
         Assert.Equal(new CutLine(0, 0, 20, 18, 0.5), copy.Views[2].CutLine);
         Assert.Equal([10, 0, 7.8], copy.Views[3].Points![2]);
+        Assert.Equal(3, copy.Views[1].Depth);
         Assert.Equal([1, 2, 3], copy.Views[4].Elements!.Members!);
         Assert.True(copy.Views[4].Camera!.Perspective);
     }
@@ -76,6 +77,7 @@ public sealed class ViewFileTests
         Assert.Throws<ArgumentException>(() => model.AddView(new ModelView("cobertura", ModelViewKind.Plan))); // sem diferenciar maiúsculas
         Assert.Throws<ArgumentException>(() => model.AddView(new ModelView(" ", ModelViewKind.Plan)));
         Assert.Throws<ArgumentException>(() => model.AddView(new ModelView("X", ModelViewKind.Plan, Plane: double.NaN)));
+        Assert.Throws<ArgumentException>(() => model.AddView(new ModelView("X2", ModelViewKind.Plan, Plane: 3, Depth: double.PositiveInfinity)));
         Assert.Throws<ArgumentException>(() => model.AddView(new ModelView("Y", ModelViewKind.Section, CutLine: new CutLine(0, 0, double.PositiveInfinity, 1, 0))));
         Assert.Throws<ArgumentException>(() => model.AddView(new ModelView("Z", ModelViewKind.Plane, Points: [[0, 0, 0], [1, 0, 0]])));
         Assert.Throws<ArgumentException>(() => model.AddView(new ModelView("W", (ModelViewKind)42)));

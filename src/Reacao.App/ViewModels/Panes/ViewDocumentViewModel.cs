@@ -159,6 +159,7 @@ public sealed partial class ViewDocumentViewModel : Document
     private SelectionSet _known = SelectionSet.Empty;
     private string? _customTitle;
     private CutLine? _cutLine;
+    private double _depth;
     private double[][]? _points;
 
     /// <summary>Nome da vista guardada no arquivo que esta aba mostra (formato 9, ADR 0039); nulo se não foi salva.</summary>
@@ -171,6 +172,43 @@ public sealed partial class ViewDocumentViewModel : Document
         if (name is not null)
             _customTitle = name;
         Refresh();
+    }
+
+    /// <summary>
+    /// Profundidade da vista 2D (m): a da linha no corte por linha, a da vista nas outras; nulo no 3D e na planta ou
+    /// elevação de "todos os planos", em que não há um plano só.
+    /// </summary>
+    /// <summary>A aba é um corte por linha (tem sentido para inverter).</summary>
+    public bool IsCutByLine => _cutLine is not null;
+
+    public double? CutDepth => _cutLine?.Depth ?? (CustomPlane is not null || (Kind != ViewKind.ThreeD && SelectedPlane?.Value is not null) ? _depth : null);
+
+    /// <summary>
+    /// Muda a profundidade do corte por linha: além dos elementos no plano, aparecem os que estão até essa distância
+    /// atrás dele, no sentido em que se olha (como a faixa de vista do Revit). Zero = só o plano.
+    /// </summary>
+    public void SetCutDepth(double depth)
+    {
+        if (!double.IsFinite(depth) || depth < 0 || CutDepth is null)
+            return;
+        if (_cutLine is { } c)
+            _cutLine = c with { Depth = depth };
+        else
+            _depth = depth;
+        Invalidate();
+    }
+
+    /// <summary>Abre a vista do corte guardado com esse nome (clique na marca do corte).</summary>
+    public Action<string>? OpenSection { get; set; }
+
+    /// <summary>Inverte o sentido do corte por linha (troca as pontas): passa a olhar para o outro lado.</summary>
+    public void FlipCut()
+    {
+        if (_cutLine is not { } c)
+            return;
+        var title = _customTitle ?? Title;
+        UseCutLine(new Vec3(c.X2, c.Y2, 0), new Vec3(c.X1, c.Y1, 0), title);
+        SetCutDepth(c.Depth);
     }
 
     /// <summary>Corte pela linha desenhada na planta (de a para b), como vista 2D do plano vertical.</summary>
@@ -201,17 +239,21 @@ public sealed partial class ViewDocumentViewModel : Document
 
         if (_cutLine is { } cut)
             return new ModelView(name, ModelViewKind.Section, CutLine: cut, Camera: camera);
+        double? depth = _depth > 0 && CutDepth is not null ? _depth : null;
         if (_points is { } pts)
-            return new ModelView(name, ModelViewKind.Plane, Points: pts, Camera: camera);
+            return new ModelView(name, ModelViewKind.Plane, Points: pts, Camera: camera, Depth: depth);
         var kind = Kind switch { ViewKind.Plan => ModelViewKind.Plan, ViewKind.Elevation => ModelViewKind.Elevation, ViewKind.Section => ModelViewKind.Section, _ => ModelViewKind.ThreeD };
-        return new ModelView(name, kind, Plane: HasPlanes ? SelectedPlane?.Value : null, Camera: camera);
+        return new ModelView(name, kind, Plane: HasPlanes ? SelectedPlane?.Value : null, Camera: camera, Depth: depth);
     }
 
     /// <summary>Monta a aba a partir de uma vista guardada (o tipo da aba já foi escolhido por quem a criou).</summary>
     public void Apply(ModelView v)
     {
         if (v.CutLine is { } c)
+        {
             UseCutLine(new Vec3(c.X1, c.Y1, 0), new Vec3(c.X2, c.Y2, 0), v.Name);
+            SetCutDepth(c.Depth);
+        }
         else if (v.Kind == ModelViewKind.Plane && v.Points is [var a, var b, var p])
             UsePoints(new Vec3(a[0], a[1], a[2]), new Vec3(b[0], b[1], b[2]), new Vec3(p[0], p[1], p[2]), v.Name);
         else if (v.Elements is { } e)
@@ -219,6 +261,8 @@ public sealed partial class ViewDocumentViewModel : Document
         else if (v.Plane is { } z && HasPlanes)
             SelectedPlane = Planes.FirstOrDefault(x => x.Value is { } y && Math.Abs(y - z) < 1e-3) ?? SelectedPlane;
 
+        if (v.Depth is { } d)
+            SetCutDepth(d);
         Link(v.Name);
         if (v.Camera is { Target: [var tx, var ty, var tz] } cam)
         {
@@ -252,6 +296,14 @@ public sealed partial class ViewDocumentViewModel : Document
         _customTitle = title;
         SetDocument(_document, refit: true);
         Refresh();
+    }
+
+    /// <summary>Faixa do plano da vista (normal n, posição v); com profundidade, vai do plano até ela, longe do olho.</summary>
+    private ViewRange CutRange(Vec3 n, double v)
+    {
+        var depth = CutDepth ?? 0;
+        // O olho fica do lado de Camera.EyeDirection; o que está atrás do plano tem coordenada menor nesse sentido.
+        return Vec3.Dot(Camera.EyeDirection, n) >= 0 ? new ViewRange(n, v - depth, v) : new ViewRange(n, v, v + depth);
     }
 
     /// <summary>Orientação que olha o plano de frente: eixo A para a direita; plano horizontal vira planta.</summary>
@@ -355,8 +407,14 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
             PlateMesh = Display.ShowPlateMesh ? PlateMesh() : [],
-            Range = CustomPlane is { } cp ? ViewRange.At(cp.Normal, Vec3.Dot(cp.Origin, cp.Normal))
-                : plane is { } v ? ViewRange.At(normal, v) : null,
+            // Os outros cortes guardados aparecem como no Revit (o próprio corte não se marca).
+            SectionMarksInPlan = Kind == ViewKind.Plan,
+            SectionMarks = Kind is not (ViewKind.Plan or ViewKind.ThreeD) || CustomPlane is not null ? [] : _document.Views
+                .Where(v => v.CutLine is not null && !string.Equals(v.Name, SavedName, StringComparison.OrdinalIgnoreCase))
+                .Select(v => new SectionMark(v.Name, new Vec3(v.CutLine!.X1, v.CutLine.Y1, 0), new Vec3(v.CutLine.X2, v.CutLine.Y2, 0), v.CutLine.Depth))
+                .ToList(),
+            Range = CustomPlane is { } cp ? CutRange(cp.Normal, Vec3.Dot(cp.Origin, cp.Normal))
+                : plane is { } v ? CutRange(normal, v) : null,
             Results = Results is { IsActive: true } r ? r.Overlay : null,
             GridPlane = grid,
         };
@@ -568,6 +626,13 @@ public sealed partial class ViewDocumentViewModel : Document
             if (Snapper.Resolve(at, frame, _scene, Camera, WorkPlane, Interaction.SnapOptions, Interaction.LastPoint) is { } snap)
                 Interaction.PlacePoint?.Invoke(snap.Point, WorkPlane);
             PointerMoved(at, frame);
+            return;
+        }
+
+        // Clique na marca de um corte abre a vista dele, como o duplo clique na cabeça do corte no Revit.
+        if (frame.PickSectionMark(at) is { } section && OpenSection is { } open)
+        {
+            open(section);
             return;
         }
 

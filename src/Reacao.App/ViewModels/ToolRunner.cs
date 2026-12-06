@@ -632,6 +632,13 @@ public sealed partial class ToolRunner : ObservableObject
     /// </summary>
     public void Enter()
     {
+        // Corte: Enter (ou clique direito) no terceiro passo cria sem profundidade, olhando para o lado padrão.
+        if (_i.Tool == ToolMode.ViewSection && Step == 2 && _second is { } b)
+        {
+            FinishViewPlane(b);
+            return;
+        }
+
         if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel && _outline.Count >= 3)
         {
             if (_i.Tool == ToolMode.Plate)
@@ -729,7 +736,7 @@ public sealed partial class ToolRunner : ObservableObject
             case ToolMode.ViewSection or ToolMode.ViewPlane:
                 if (Step == 0)
                     return Begin(p);
-                if (_i.Tool == ToolMode.ViewPlane && Step == 1)
+                if (Step == 1)
                 {
                     if ((p - _first!.Value).Length < 1e-6)
                         return false;
@@ -891,7 +898,8 @@ public sealed partial class ToolRunner : ObservableObject
     private bool FinishViewPlane(Vec3 p)
     {
         var tool = _i.Tool;
-        var plane = tool == ToolMode.ViewSection ? ViewPlanes.Vertical(_first!.Value, p) : ViewPlanes.Through(_first!.Value, _second!.Value, p);
+        // Corte como no Revit: dois pontos dão a linha; o terceiro, o lado para onde se olha e a profundidade.
+        var plane = tool == ToolMode.ViewSection ? ViewPlanes.Vertical(_first!.Value, _second!.Value) : ViewPlanes.Through(_first!.Value, _second!.Value, p);
         if (plane is null)
         {
             Message = _l["tool.view.degenerate"];
@@ -904,7 +912,7 @@ public sealed partial class ToolRunner : ObservableObject
         _i.LastPoint = null;
         _i.Tool = ToolMode.Select;
         _i.Prompt = "";
-        Vec3[] points = tool == ToolMode.ViewSection ? [first, p] : [first, second!.Value, p];
+        Vec3[] points = [first, second!.Value, p];
         ViewPlanePicked?.Invoke(tool, points);
         return true;
     }
