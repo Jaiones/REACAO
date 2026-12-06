@@ -96,7 +96,7 @@ public static class PDeltaAnalysis
             for (var i = 0; i < DefaultMaxIterations; i++)
             {
                 result = LinearStaticAnalysis.RunOnce(
-                    model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive }, out var s);
+                    model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive, HalvePairs = true }, out var s);
                 var next = LinearStaticAnalysis.Forbidden(limited, s);
                 if (next.SetEquals(inactive))
                 {
@@ -132,7 +132,7 @@ public static class PDeltaAnalysis
                     loadCase,
                     new LinearStaticAnalysis.SolveOptions
                     {
-                        AxialForces = axial, Inactive = inactive, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
+                        AxialForces = axial, Inactive = inactive, HalvePairs = true, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
                         FoundationContact = contact, LiftedShells = lifted,
                     },
                     out var snapshot);
@@ -200,13 +200,7 @@ public static class PDeltaAnalysis
                     "PDELTA_NAO_SOMAVEL",
                     $"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.",
                     ("iteracoes", iteration)));
-                if (inactive.Count > 0)
-                {
-                    notes.Add(Diagnostic.Create(
-                        "BARRAS_DESLIGADAS",
-                        $"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.",
-                        Diagnostic.List(EntityKind.Member, "barras", inactive.OrderBy(i => i))));
-                }
+                LinearStaticAnalysis.AddSlackNotes(model, inactive, notes);
 
                 axialForces = axial;
                 shellMembrane = membrane;
@@ -262,6 +256,7 @@ internal sealed record StiffnessState(
         ShellMembraneNodes = state?.MembraneNodes,
         SolidStresses = state?.Solids,
         Inactive = state?.Active?.Inactive ?? new HashSet<int>(),
+        HalvePairs = true,
         FoundationContact = state?.Active?.FoundationContact,
         LiftedShells = state?.Active?.LiftedShells ?? new HashSet<int>(),
         Mass = mass?.Mass,
