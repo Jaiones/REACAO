@@ -38,6 +38,7 @@
   <StreamGeometry x:Key="Icon.role.generic">M5 19 19 5 M5 19m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M19 5m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0</StreamGeometry>
   <StreamGeometry x:Key="Icon.role.column">M12 4v15 M8 4h8 M7 19h10 M9 22h6</StreamGeometry>
   <StreamGeometry x:Key="Icon.role.beam">M3 9h18 M5 9l-2 5h4z M19 9l-2 5h4z M8 5v3 M12 5v3 M16 5v3</StreamGeometry>
+  <StreamGeometry x:Key="Icon.viewNew">M3 5h12v12H3z M3 11h12 M19 3v6 M16 6h6</StreamGeometry>
   <StreamGeometry x:Key="Icon.bracing">M4 21V5h16v16 M4 21 20 5 M4 5l16 16 M2 21h20</StreamGeometry>
   <StreamGeometry x:Key="Icon.role.brace">M4 4h16v16H4z M4 4l16 16 M20 4 4 20</StreamGeometry>
   <StreamGeometry x:Key="Icon.role.purlin">M3 17l9-9 9 9 M6.5 13.5v2 M9.5 10.5v2 M14.5 10.5v2 M17.5 13.5v2</StreamGeometry>

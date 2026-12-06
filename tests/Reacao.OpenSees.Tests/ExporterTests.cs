@@ -221,4 +221,30 @@ public class ExporterTests
         Assert.Equal(new[] { ".cs", ".csproj" }, files);
         Assert.False(File.Exists(Path.Combine(root.FullName, ".gitmodules")));
     }
+
+    /// <summary>
+    /// Tirantes em 2ª ordem (issue #101): o galpão com diagonais só de tração exporta; o peso do tirante vai aos nós e
+    /// as forças de engastamento vão para a tabela que o script soma às pontas. Escora em 2ª ordem e tirante na modal
+    /// continuam bloqueados.
+    /// </summary>
+    [Fact]
+    public void Tirantes_em_2a_ordem()
+    {
+        var shed = TensionBracingBridgeTests.Shed();
+        var elu02 = LoadCase.FromCombination(shed.Combinations.Single(c => c.Name.StartsWith("ELU 02", StringComparison.Ordinal)));
+        var export = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) });
+        Assert.True(export.Supported, string.Join(" | ", export.Blocking.Select(d => d.Message)));
+        Assert.Contains("ENGASTAMENTO = {0: {'40': [", export.Script);
+        Assert.Contains("'Truss', 40,", export.Script);
+        var tcl = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) }, ScriptLanguage.Tcl);
+        Assert.Contains("set ENGASTAMENTO [dict create 0 {40 {", tcl.Script);
+
+        var modal = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new ModalRequest(2) });
+        Assert.Contains(modal.Blocking, d => (string?)d["recurso"] == "barra de um só sentido em análise modal ou de flambagem");
+
+        var (braced, load) = PendingFeaturesBridgeTests.Braced();
+        var struts = OpenSeesExporter.Export(braced, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) });
+        Assert.Contains(struts.Blocking, d => (string?)d["recurso"] == "barra só de compressão em 2ª ordem");
+        Assert.DoesNotContain(struts.Blocking, d => ((string?)d["recurso"] ?? string.Empty).Contains("tração", StringComparison.Ordinal));
+    }
 }

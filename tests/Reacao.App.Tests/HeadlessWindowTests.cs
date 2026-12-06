@@ -707,14 +707,45 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void New_views_by_points_and_of_the_selection_render()
+    {
+        // ADR 0038: corte por dois pontos, plano por três (água do telhado) e 3D da seleção, como no CYPE 3D.
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        Dispatch();
+        var ground = Reacao.Editor.Scene.WorkPlane.Horizontal(0);
+        vm.Registry.Run("view.new");
+        vm.Tools.Point(new Reacao.Editor.Scene.Vec3(0, 6, 0), ground);
+        vm.Tools.Point(new Reacao.Editor.Scene.Vec3(20, 6, 0), ground);
+        Dispatch();
+        Capture(w, "vista-corte-dois-pontos");
+
+        vm.Registry.Get("view.new").Menu.Single(m => m.LabelKey == "cmd.view.new.plane").Run();
+        foreach (var p in new[] { new Reacao.Editor.Scene.Vec3(0, 0, 6), new Reacao.Editor.Scene.Vec3(0, 18, 6), new Reacao.Editor.Scene.Vec3(10, 0, 7.8) })
+            vm.Tools.Point(p, ground);
+        Dispatch();
+        Capture(w, "vista-plano-tres-pontos");
+
+        vm.Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: vm.Session.Document.Members.Values.Where(m => m.Start.Y == 0 || m.End.Y == 0).Select(m => m.Id));
+        vm.OpenSelectionView();
+        vm.Registry.Run("select.clear");
+        Dispatch();
+        Capture(w, "vista-3d-selecao");
+        Assert.Equal("3D seleção 3", vm.ActiveView!.Title);
+    }
+
+    [AvaloniaFact]
     public void Ribbon_order_plan_cut_releases_and_results_type_render()
     {
         var (w, vm, _) = Open(new UserSettings());
         vm.Registry.Run("file.openExample");
-        // Aba Modelo: lançamento, atributos, seleção e edição, organização e o assistente por último.
+        // Aba Modelo: camadas primeiro, lançamento, atributos, seleção e edição e o assistente por último; eixos e níveis
+        // ficam na aba Vista (avaliação de 06/12).
         vm.Ribbon.Select(Commands.RibbonTab.Model);
         var groups = vm.Ribbon.SelectedTab!.Groups.Select(g => g.Key).ToList();
-        Assert.Equal(["grp.references", "grp.draw", "grp.surfaces", "grp.attributes", "grp.selection", "grp.edit", "grp.organize", "grp.assistant"], groups);
+        Assert.Equal(["grp.organize", "grp.draw", "grp.surfaces", "grp.attributes", "grp.selection", "grp.edit", "grp.assistant"], groups);
+        Assert.Equal(["grp.views", "grp.layout", "grp.navigate", "grp.references"],
+            vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.View).Groups.Select(g => g.Key).Take(4));
         Assert.Equal(["grp.apply", "grp.cases"], vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.Loads).Groups.Select(g => g.Key).Take(2));
 
         // Planta no nível 0: a base dos pilares aparece cortada.

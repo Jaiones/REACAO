@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -78,6 +78,13 @@ public class TclBridgeTests : BridgeTestBase
             {
                 var (m, l) = PendingFeaturesBridgeTests.FoldedPlate();
                 return (m, new EngineAnalysis[] { new StaticAnalysis(l), new ModalRequest(3, lumped) });
+            }
+
+            case "tirantes":
+            {
+                var m = TensionBracingBridgeTests.Shed();
+                var c = LoadCase.FromCombination(m.Combinations.Single(x => x.Name.StartsWith("ELU 02", StringComparison.Ordinal)));
+                return (m, new EngineAnalysis[] { new StaticAnalysis(c), new StaticAnalysis(c, SecondOrder: true) });
             }
 
             default:

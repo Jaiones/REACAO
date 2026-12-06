@@ -27,6 +27,15 @@ public sealed record ProjectTree(
 {
     public static ProjectTree Empty { get; } = new([], [], [], [], []);
 
+    /// <summary>Plantas, uma por nível (rótulo, nós no nível, chave "view:plan:z"), ADR 0038.</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> PlanViews { get; init; } = [];
+
+    /// <summary>Elevações e cortes, um por eixo (rótulo, nós no eixo, chave "view:elev:y" ou "view:sect:x").</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> AxisViews { get; init; } = [];
+
+    /// <summary>Vistas criadas pelo usuário e abertas agora (rótulo, −1, chave "view:open:Id").</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> CustomViews { get; init; } = [];
+
     /// <summary>Camadas (nome, objetos, chave de seleção), na ordem do modelo (ADR 0026).</summary>
     public IReadOnlyList<(string Label, int Count, string Key)> Layers { get; init; } = [];
 
@@ -273,7 +282,13 @@ public sealed partial class ProjectPaneViewModel : Tool
                         _tree.Layers, "layers", _tree.LayerColors),
                 ]),
             },
-            "project.segment.views" => [("project.section.views", [Item("project.item.view3d", "cube", "")])],
+            "project.segment.views" => [("project.section.views",
+                [
+                    Item("project.item.view3d", "cube", "", "view:3d"),
+                    .. Group("project.item.planViews", "plan", N(_tree.PlanViews.Count), "", "planViews", _tree.PlanViews, "plan"),
+                    .. Group("project.item.axisViews", "elevation", N(_tree.AxisViews.Count), "", "axisViews", _tree.AxisViews, "elevation"),
+                    .. Group("project.item.customViews", "cut", N(_tree.CustomViews.Count), "", "customViews", _tree.CustomViews, "cut"),
+                ])],
             "project.segment.loads" => [("project.section.loads",
                 [
                     .. Group("project.item.loadCases", "loadCase", N(s0.LoadCases), "tables:cases", "cases",
@@ -308,7 +323,7 @@ public sealed partial class ProjectPaneViewModel : Tool
         var i = 0;
         foreach (var c in children)
         {
-            yield return new ProjectItemViewModel(c.Label, childIcon, c.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, c.Key)
+            yield return new ProjectItemViewModel(c.Label, childIcon, c.Count < 0 ? "" : c.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, c.Key)
             {
                 Swatch = group == "cases" ? Reacao.Editor.Editing.CasePalette.Hex(i) : swatches is not null && i < swatches.Count ? swatches[i] : null,
             };

@@ -109,6 +109,19 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.ReactionMoment, ComparedQuantity.EndMoment, ComparedQuantity.EndForce },
         new[] { Cook142, TimoshenkoGere, McGuire, Crisfield });
 
+    /// <summary>Tirante em 2ª ordem: com rigidez geométrica × treliça bilinear sem rigidez geométrica.</summary>
+    public static FormulationDifference TensionTie { get; } = new(
+        "tirante-segunda-ordem",
+        "Tirante em 2ª ordem: rigidez geométrica N/L × treliça bilinear sem rigidez geométrica",
+        "Tension tie in second order: geometric stiffness N/L × bilinear truss without geometric stiffness",
+        "A barra só de tração que trabalha entra no P-Delta como as outras, com a rigidez geométrica N/L da corda; a frouxa sai da estrutura e a carga dela vai aos nós.",
+        "A ponte exporta o tirante como treliça (Truss) de material bilinear, resolvida por Newton junto com as barras de transformação PDelta. A Truss do OpenSees não tem rigidez geométrica. A treliça corrotacional (corotTruss), que tem, é de grandes deslocamentos: soma ao tirante o alongamento causado pelo deslocamento transversal das pontas (efeito de cabo), que o P-Delta não tem, e no galpão de exemplo quadruplica a força nos tirantes; por isso não é usada.",
+        "Falta ao OpenSees só o P-Δ do próprio tirante, que é pequeno e enrijece (tração): os deslocamentos dele saem um pouco maiores. No galpão de exemplo (ELU 02 em 2ª ordem, os oito tirantes trabalhando) a diferença entre os motores sobe de 1,3·10⁻³ (diagonais como treliça comum, só a diferença da 2ª ordem dos pórticos) para 2,2·10⁻³ nos deslocamentos; a força nos tirantes difere 10⁻⁴. A barra só de compressão em 2ª ordem fica bloqueada: nela a rigidez geométrica que falta desestabiliza.",
+        "Only the tie's own P-Δ is missing in OpenSees; it is small and stiffening (tension). In the example shed (ULS 02, second order, all eight ties working) the engine difference grows from 1.3e-3 (plain truss diagonals, frame second-order difference only) to 2.2e-3 in displacements; tie forces differ 1e-4. Compression-only members stay blocked in second order.",
+        "Galpão de exemplo, ELU 02 em 2ª ordem: deslocamentos 2,2·10⁻³ (1,3·10⁻³ com treliça comum); forças nos tirantes 10⁻⁴.",
+        new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.ReactionForce, ComparedQuantity.EndForce, ComparedQuantity.EndMoment },
+        new[] { Cook142, Crisfield });
+
     /// <summary>Flambagem linear: rigidez geométrica consistente × rigidez geométrica da corda.</summary>
     public static FormulationDifference Buckling { get; } = new(
         "flambagem",
@@ -188,7 +201,7 @@ public static class FormulationCatalog
         new[] { Cook9 });
 
     /// <summary>Todas as diferenças catalogadas.</summary>
-    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints };
+    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, TensionTie, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints };
 
     /// <summary>
     /// As diferenças que se aplicam a este modelo e a estas análises: são as explicações possíveis de um desvio (e, sem
@@ -208,6 +221,10 @@ public static class FormulationCatalog
         if (analyses.OfType<StaticAnalysis>().Any(s => s.SecondOrder))
         {
             list.Add(SecondOrder);
+            if (model.Members.Any(m => m.AxialLimit == AxialLimit.TensionOnly))
+            {
+                list.Add(TensionTie);
+            }
         }
 
         if (analyses.OfType<BucklingRequest>().Any())

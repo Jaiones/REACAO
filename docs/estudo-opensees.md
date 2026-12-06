@@ -56,6 +56,27 @@ Pcr = π²EI/(4L²) = 1370,78 kN.
   todos os algarismos (as duas são não lineares completas e diferem da 2ª ordem linearizada).
 - O OpenSees não tem flambagem linear (autovalores de K + λ·Kg).
 
+### 2ª ordem com tirantes (issue #101, 06/12/2026)
+
+Galpão de exemplo (`galpao-20x18.reacao`) com as oito diagonais passadas a só de tração, ELU 02 (1,0 G + 1,4 V0), em que
+os oito tirantes trabalham. Pela ponte (`TensionBracingBridgeTests`), maior diferença relativa entre os motores:
+
+| Diagonais no OpenSees | Deslocamentos | Rotações | Reações | Forças nas pontas | Força no tirante (diagonal 40) |
+|---|---|---|---|---|---|
+| Treliça comum (referência: só a diferença da 2ª ordem dos pórticos) | 1,3·10⁻³ | 2,5·10⁻³ | 1,7·10⁻⁴ | 2,0·10⁻⁴ | — |
+| Tirante como `Truss` bilinear (o que a ponte exporta) | 2,2·10⁻³ | 3,4·10⁻³ | 4,6·10⁻⁴ | 5,0·10⁻⁴ | 1,4527 × 1,4526 kN |
+| Tirante como `corotTruss` bilinear (rejeitado) | 1,6·10⁻³ | 2,9·10⁻³ | 1,1·10⁻¹ | 1,5·10⁻¹ | 5,5575 × 1,4526 kN |
+| Em 1ª ordem, tirante como `Truss` | 3·10⁻¹³ | 3·10⁻¹³ | 1·10⁻¹³ | 3·10⁻¹³ | igual |
+
+- A `corotTruss` é de grandes deslocamentos: o tirante se alonga também com o deslocamento transversal das pontas
+  (efeito de cabo, da ordem de w²/2L), que o P-Delta linearizado do Reação não tem. No galpão isso quadruplica a força
+  nos tirantes; a comparação ficaria inútil.
+- A `Truss` não tem rigidez geométrica: falta ao OpenSees o P-Δ do próprio tirante (N/L, pequeno e enrijecedor na
+  tração). A diferença sobe pouco em relação à treliça comum e fica no catálogo ("tirante-segunda-ordem").
+- Nas outras três combinações (ELU 01, ELU 03 e ELS 01) as diagonais afrouxam e a 2ª ordem do próprio Reação acusa
+  mecanismo (limitações, "X de tirantes só de tração com as duas diagonais frouxas"); depende dos pares de
+  contraventamento do Motor (issue #101, item 2).
+
 Balanço de 1 m com EI = 1, 40 passos de carga:
 
 | Caso | Elementos | OpenSees (u; w) | Reação (u; w) |
