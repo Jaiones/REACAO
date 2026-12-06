@@ -1,0 +1,128 @@
+"""Cliente Python do Reação (ADR 0094).
+
+Fala com o aplicativo aberto pelo canal local do usuário, o mesmo do servidor MCP (ADR 0091). Tudo o que o script
+manda vira proposta: aparece na tela como diferença e só entra no modelo se o usuário aprovar. Só biblioteca padrão.
+
+Uso:
+    import reacao
+    modelo = reacao.documento()
+    pid, alteracoes = reacao.propor("pórtico de dois vãos", [reacao.portico([5, 4], [3, 3], "W 200 x 26,6", "W 250 x 32,7", "MR250")])
+    print(reacao.situacao(pid))
+
+Unidades m, kN e kN·m; eixos com Z para cima (docs/convencoes.md).
+"""
+
+import getpass
+import json
+import os
+import socket
+import sys
+
+
+class ErroReacao(Exception):
+    """O aplicativo recusou o pedido (a mensagem diz o motivo) ou não está aberto."""
+
+
+def _canal():
+    return os.environ.get("REACAO_CANAL") or f"reacao-assistente-{getpass.getuser()}"
+
+
+def _ler_linha(ler):
+    partes = []
+    while True:
+        b = ler(1)
+        if not b:
+            raise ErroReacao("O aplicativo fechou o canal sem responder.")
+        if b == b"\n":
+            return b"".join(partes).decode("utf-8")
+        partes.append(b)
+
+
+def _uma_vez(mensagem, nome):
+    if sys.platform == "win32":
+        try:
+            f = open("\\\\.\\pipe\\" + nome, "r+b", buffering=0)
+        except FileNotFoundError:
+            raise ErroReacao("O aplicativo Reação não está aberto.") from None
+        with f:
+            f.write(mensagem)
+            return _ler_linha(f.read)
+    # No Linux e no macOS o .NET implementa o pipe como socket de domínio em $TMPDIR/CoreFxPipe_<nome>.
+    caminho = os.path.join(os.environ.get("TMPDIR", "/tmp"), "CoreFxPipe_" + nome)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        try:
+            s.connect(caminho)
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise ErroReacao("O aplicativo Reação não está aberto.") from None
+        s.sendall(mensagem)
+        return _ler_linha(s.recv)
+
+
+def _enviar(pedido):
+    mensagem = (json.dumps(pedido, ensure_ascii=False) + "\n").encode("utf-8")
+    nome = _canal()
+    try:
+        linha = _uma_vez(mensagem, nome)
+    except (BrokenPipeError, ConnectionResetError):
+        # A conexão caiu antes de o App ler o pedido (troca de conexão no App): repetir uma vez não duplica nada.
+        linha = _uma_vez(mensagem, nome)
+    resposta = json.loads(linha)
+    if not resposta.get("ok"):
+        raise ErroReacao(resposta.get("erro") or "O aplicativo recusou o pedido.")
+    return resposta
+
+
+def documento():
+    """O modelo aberto no aplicativo (com as alterações não salvas), como o dicionário do arquivo .reacao."""
+    return json.loads(_enviar({"pedido": "documento"})["json"])
+
+
+def propor(justificativa, operacoes, cliente=None):
+    """Manda as operações como proposta. Devolve (identificador, diferença de cada operação). Nada é aplicado aqui."""
+    nome = cliente or "script Python: " + os.path.basename(sys.argv[0] or "interativo")
+    r = _enviar({"pedido": "propor", "cliente": nome, "justificativa": justificativa, "operacoes": list(operacoes)})
+    return r["id"], r["alteracoes"]
+
+
+def situacao(identificador):
+    """Pendente, Aplicada, AplicadaEmParte, Recusada ou Desatualizada."""
+    return _enviar({"pedido": "situacao", "id": identificador})["situacao"]
+
+
+# ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
+
+def no(x, y, z):
+    return {"tipo": "acrescentar_no", "x": x, "y": y, "z": z}
+
+
+def mover_no(numero, x, y, z):
+    return {"tipo": "mover_no", "no": numero, "x": x, "y": y, "z": z}
+
+
+def barra(inicio, fim, secao, material):
+    """Barra entre dois pontos (x, y, z) em m; usa os nós que já existem nos pontos."""
+    (xi, yi, zi), (xf, yf, zf) = inicio, fim
+    return {"tipo": "acrescentar_barra", "xi": xi, "yi": yi, "zi": zi, "xf": xf, "yf": yf, "zf": zf,
+            "secao": secao, "material": material}
+
+
+def apoio(pontos, tipo="engaste"):
+    """Apoio nos nós dos pontos: engaste, rotula ou livre."""
+    return {"tipo": "definir_apoio", "pontos": [list(p) for p in pontos], "apoio": tipo}
+
+
+def trocar_secao(barras, secao):
+    return {"tipo": "trocar_secao", "barras": list(barras), "secao": secao}
+
+
+def carga_nodal(caso, nos, fx=0.0, fy=0.0, fz=0.0, mx=0.0, my=0.0, mz=0.0):
+    """Carga nodal em kN e kN·m, eixos globais (peso é fz negativo)."""
+    return {"tipo": "acrescentar_carga_nodal", "caso": caso, "nos": list(nos),
+            "fx": fx, "fy": fy, "fz": fz, "mx": mx, "my": my, "mz": mz}
+
+
+def portico(vaos, alturas, secao_pilar, secao_viga, material, apoio="engaste", direcao="X", origem=(0.0, 0.0, 0.0)):
+    """Gerador de pórtico plano: vãos e alturas dos pavimentos em m, ao longo de X ou de Y."""
+    x, y, z = origem
+    return {"tipo": "gerar_portico", "vaos": list(vaos), "alturas": list(alturas), "secaoPilar": secao_pilar,
+            "secaoViga": secao_viga, "material": material, "apoio": apoio, "direcao": direcao, "x": x, "y": y, "z": z}

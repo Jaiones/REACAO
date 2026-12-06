@@ -44,7 +44,7 @@ Ordem definida pela ADR 0090.
 - [x] Analisar a proposta no solver antes de aprovar: ferramenta `reacao_analisar_proposta` (cópia do modelo, maior deslocamento atual e proposto de cada estado; `Proposal.Preview` no Editor; 3 testes, um conferindo contra o arquivo já alterado)
 - [x] Entrada por texto e voz (ADR 0093): a conversa e a voz ficam com o cliente de IA; o servidor manda no `initialize` as regras do Reação (não produzir número, só propor, perguntar o que faltar, unidades e eixos, repetir os números entendidos por voz antes de propor)
 - [ ] Entrada por croqui ou planta, PDF e DWG (ADR própria)
-- [ ] Scripts: API C# e Python, geradores paramétricos (ADR própria)
+- [x] Scripts e geradores (ADR 0094): gerador de pórtico plano no Editor (`GeneratorEdits`), operações por coordenadas `acrescentar_barra`, `definir_apoio` e `gerar_portico`, cliente Python só com biblioteca padrão pelo canal (tudo vira proposta) e script C# de arquivo único do .NET 10 (`docs/scripts.md`; 7 testes do gerador e 1 do Python de ponta a ponta)
 
 ### Entrou na `V0.2.0` depois do fechamento de 03/12 (PRs #66 a #80)
 

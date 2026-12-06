@@ -20,7 +20,7 @@ O pedido chega pelo cliente de IA, por texto ou pela voz do cliente (ou pelo dit
 | `reacao_mensagens_verificacao` | caminho | erros, avisos e observações da verificação, com os elementos citados |
 | `reacao_resultados` | caminho e, opcional, o nome de um estado | sem estado: o maior deslocamento de cada caso, combinação e envoltória. Com estado: deslocamentos de cada nó e, nos apoios, as reações. Para a envoltória: máximo e mínimo de cada deslocamento |
 
-| `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
+| `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`, `acrescentar_barra`, `definir_apoio`, `gerar_portico`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
 | `reacao_situacao_proposta` | identificador | Pendente, Aplicada, AplicadaEmParte (com os itens), Recusada ou Desatualizada |
 | `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara o maior deslocamento de cada caso, combinação e envoltória; nada é alterado nem proposto |
 
@@ -71,6 +71,6 @@ claude mcp add reacao -- C:\Reacao\mcp\Reacao.Mcp.exe
 ## Limitações desta versão
 
 - A tela de aprovação ainda não existe no aplicativo (com a Interface, pelo consolidador). Até lá, `reacao_propor` responde que o aplicativo não está aberto.
-- Quatro tipos de operação; novos tipos entram um de cada vez.
+- Sete tipos de operação e um gerador (pórtico plano); novos tipos entram um de cada vez. Scripts em Python e C#: `docs/scripts.md`.
 - O registro do que o assistente alterou vive só na sessão até o formato 8 (ADR 0092).
 - Resultados de placas, cascas e sólidos saem como o solver os entrega; a leitura detalhada deles fica para depois.

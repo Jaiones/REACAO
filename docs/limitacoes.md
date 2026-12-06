@@ -260,7 +260,8 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 ## IA (v0.3)
 
 - [ ] Um App por usuário atende o canal: o segundo Reação aberto segue sem assistente, com aviso na barra de status. O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional).
-- [ ] Propostas com quatro tipos de operação (nó novo, mover nó, trocar seção, carga nodal). A análise antes de aprovar compara só o maior deslocamento de cada estado; a tela de propostas ainda não a mostra.
+- [ ] Propostas com sete tipos de operação (nó novo, mover nó, trocar seção, carga nodal, barra e apoio por coordenadas, pórtico plano); um gerador só (pórtico plano); material novo só de aço do catálogo.
+- [ ] Scripts: o cliente Python no Windows (named pipe) não é testado na integração contínua; sem console de scripts dentro do aplicativo nem pacote publicado (ADR 0094). A análise antes de aprovar compara só o maior deslocamento de cada estado; a tela de propostas ainda não a mostra.
 - [ ] Vistas guardadas (formato 9, ADR 0039): a vista 3D da seleção guarda só os elementos escolhidos; os criados depois não entram nela ao reabrir o arquivo.
 - [ ] O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. Propostas recusadas, desatualizadas ou desfeitas antes de salvar não aparecem (ADR 0092).
 - [ ] Texto e voz dependem do cliente de IA (ADR 0093): a qualidade da transcrição é a dele, e as regras mandadas ao cliente orientam, mas não garantem; a garantia é a aprovação na tela.

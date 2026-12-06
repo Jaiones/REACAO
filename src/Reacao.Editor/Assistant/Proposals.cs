@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
 
 namespace Reacao.Editor.Assistant;
 
@@ -23,6 +25,9 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(SetNodeOp), "mover_no")]
 [JsonDerivedType(typeof(SetSectionOp), "trocar_secao")]
 [JsonDerivedType(typeof(AddNodalLoadOp), "acrescentar_carga_nodal")]
+[JsonDerivedType(typeof(AddMemberOp), "acrescentar_barra")]
+[JsonDerivedType(typeof(SetSupportOp), "definir_apoio")]
+[JsonDerivedType(typeof(PlaneFrameOp), "gerar_portico")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -38,6 +43,20 @@ public abstract record ProposalOperation
         if (values.Any(v => !double.IsFinite(v)))
             throw new ProposalException($"{what}: valor que não é número finito.");
     }
+
+    private protected static string P(Vec3 p) => $"({F(p.X)}; {F(p.Y)}; {F(p.Z)})";
+
+    /// <summary>Seção pela designação: uma já usada no modelo ou uma do catálogo.</summary>
+    private protected static Section ResolveSection(ModelDocument d, string? name) =>
+        d.SectionsInUse.FirstOrDefault(s => s.Name == name)
+        ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
+        ?? throw new ProposalException($"Seção \"{name}\" não está no modelo nem no catálogo.");
+
+    /// <summary>Material pelo nome: um já usado no modelo ou um aço do catálogo.</summary>
+    private protected static Material ResolveMaterial(ModelDocument d, string? name) =>
+        d.MaterialsInUse.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase))
+        ?? SteelGrades.Find(name ?? "")?.ToCoreMaterial()
+        ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo de aços.");
 
     private protected static void NodesExist(ModelDocument d, IReadOnlyList<int> ids)
     {
@@ -89,16 +108,11 @@ public sealed record SetSectionOp(IReadOnlyList<int> Barras, string Secao) : Pro
         foreach (var id in Barras)
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
-        _ = Resolve(d);
+        _ = ResolveSection(d, Secao);
         return Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, Secao)).ToList();
     }
 
-    internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.SetSection(Barras.Distinct().ToList(), Resolve(d));
-
-    private Section Resolve(ModelDocument d) =>
-        d.SectionsInUse.FirstOrDefault(s => s.Name == Secao)
-        ?? ProfileCatalogs.FindAll(Secao ?? "").FirstOrDefault()?.ToCoreSection()
-        ?? throw new ProposalException($"Seção \"{Secao}\" não está no modelo nem no catálogo.");
+    internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.SetSection(Barras.Distinct().ToList(), ResolveSection(d, Secao));
 }
 
 /// <summary>Carga nodal (kN, kN·m, eixos globais) num caso existente, em cada nó.</summary>
@@ -121,6 +135,121 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
     private LoadCaseEntry Case(ModelDocument d) =>
         d.LoadCases.FirstOrDefault(c => string.Equals(c.Name, Caso, StringComparison.OrdinalIgnoreCase))
         ?? throw new ProposalException($"Não existe o caso de carga \"{Caso}\".");
+}
+
+/// <summary>Barra nova entre dois pontos (m); usa os nós que já existem nos pontos e cria os que faltam.</summary>
+public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string Secao, string Material) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        Finite("Barra nova", Xi, Yi, Zi, Xf, Yf, Zf);
+        Vec3 a = new(Xi, Yi, Zi), b = new(Xf, Yf, Zf);
+        if ((a - b).Length <= DrawEdits.MergeTolerance)
+            throw new ProposalException("Barra nova com as duas pontas no mesmo ponto.");
+        if (DrawEdits.NodeAt(d, a) is { } na && DrawEdits.NodeAt(d, b) is { } nb && d.Members.Values.Any(m =>
+                (m.Start.Id == na.Id && m.End.Id == nb.Id) || (m.Start.Id == nb.Id && m.End.Id == na.Id)))
+            throw new ProposalException($"Já existe barra entre {P(a)} e {P(b)}.");
+        var section = ResolveSection(d, Secao);
+        var material = ResolveMaterial(d, Material);
+        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {material.Name}")];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d) =>
+        DrawEdits.AddMember(new Vec3(Xi, Yi, Zi), new Vec3(Xf, Yf, Zf), ResolveSection(d, Secao), ResolveMaterial(d, Material));
+}
+
+/// <summary>Apoio nos nós que estão nos pontos (m): <c>engaste</c>, <c>rotula</c> ou <c>livre</c> (tira o apoio).</summary>
+public sealed record SetSupportOp(IReadOnlyList<double[]> Pontos, string Apoio) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var type = Type(Apoio);
+        if (Pontos is null || Pontos.Count == 0)
+            throw new ProposalException("O apoio precisa de pelo menos um ponto.");
+        if (Pontos.Count > Proposal.MaxTargets)
+            throw new ProposalException($"No máximo {Proposal.MaxTargets} alvos por operação.");
+        return Nodes(d).Select(n => new ProposalChange($"nó {n.Id}, apoio", Name(d, n.Id), Name(type))).ToList();
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d) => DrawEdits.SetSupports(Nodes(d).Select(n => n.Id).ToList(), Type(Apoio));
+
+    private List<Node> Nodes(ModelDocument d) => Pontos.Select(p =>
+    {
+        if (p is null || p.Length != 3)
+            throw new ProposalException("Cada ponto precisa de três coordenadas.");
+        Finite("Ponto do apoio", p);
+        var v = new Vec3(p[0], p[1], p[2]);
+        return DrawEdits.NodeAt(d, v) ?? throw new ProposalException($"Não há nó em {P(v)} m.");
+    }).DistinctBy(n => n.Id).ToList();
+
+    internal static SupportType Type(string? name) => name?.Trim().ToLowerInvariant() switch
+    {
+        "engaste" => SupportType.Fixed,
+        "rotula" or "rótula" => SupportType.Pinned,
+        "livre" => SupportType.None,
+        _ => throw new ProposalException($"Tipo de apoio \"{name}\" desconhecido: use engaste, rotula ou livre."),
+    };
+
+    internal static string Name(SupportType t) => t switch
+    {
+        SupportType.Fixed => "engaste",
+        SupportType.Pinned => "rótula",
+        SupportType.None => "livre",
+        _ => t.ToString(),
+    };
+
+    private static string Name(ModelDocument d, int node)
+    {
+        if (!d.Supports.TryGetValue(node, out var s))
+            return "livre";
+        var preset = SupportPresets.All.FirstOrDefault(p => p.Fixes.SequenceEqual(s.Fixes));
+        return preset is null ? "personalizado" : Name(preset.Type);
+    }
+}
+
+/// <summary>
+/// Gerador de pórtico plano (ADR 0094): vãos e alturas dos pavimentos (m), pilares e vigas com as seções dadas e o
+/// apoio na base. O plano é vertical, passa pela origem e corre ao longo de X ou de Y.
+/// </summary>
+public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<double> Alturas, string SecaoPilar, string SecaoViga,
+    string Material, string Apoio = "engaste", string Direcao = "X", double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        Finite("Origem do pórtico", X, Y, Z);
+        var lines = Lines();
+        var column = ResolveSection(d, SecaoPilar).Name;
+        var beam = ResolveSection(d, SecaoViga).Name;
+        var material = ResolveMaterial(d, Material).Name;
+        var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
+        return lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
+                $"{(l.IsColumn ? column : beam)}, {material}"))
+            .Concat(GeneratorEdits.PlaneFrameBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .ToList();
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d) =>
+        GeneratorEdits.PlaneFrame(new Vec3(X, Y, Z), Vaos, Alturas, AlongY(), ResolveSection(d, SecaoPilar), ResolveSection(d, SecaoViga),
+            ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
+
+    private IReadOnlyList<GeneratorEdits.Line> Lines()
+    {
+        try
+        {
+            return GeneratorEdits.PlaneFrameLines(new Vec3(X, Y, Z), Vaos, Alturas, AlongY());
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
+
+    private bool AlongY() => Direcao?.Trim().ToUpperInvariant() switch
+    {
+        "X" => false,
+        "Y" => true,
+        _ => throw new ProposalException($"Direção \"{Direcao}\" desconhecida: use X ou Y."),
+    };
 }
 
 /// <summary>Situação de uma proposta na caixa do App.</summary>
