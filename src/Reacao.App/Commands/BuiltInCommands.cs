@@ -32,6 +32,9 @@ public interface IShellActions
     /// <summary>Põe uma segunda vista ao lado da ativa.</summary>
     void SplitViews();
 
+    /// <summary>Nova vista 3D só da seleção (ADR 0038).</summary>
+    void OpenSelectionView();
+
     /// <summary>Enquadra o modelo na vista ativa.</summary>
     void ZoomFit();
 
@@ -144,10 +147,10 @@ public static class BuiltInCommands
         Plan(r, "criteria.coldFormed", RibbonTab.Criteria, "design", "coldFormed", "0.6");
         Plan(r, "criteria.seismic", RibbonTab.Criteria, "design", "seismic", "0.7");
 
-        // Modelo: lançamento primeiro (referências, barras e apoios, superfícies, atributos), depois seleção e edição,
-        // organização e, por último, o assistente (avaliação de 05/12).
-        Ready(r, "model.grid", RibbonTab.Model, "references", "grid", shell.OpenReferences);
-        Ready(r, "model.levels", RibbonTab.Model, "references", "level", shell.OpenReferences);
+        // Modelo: camadas primeiro, depois lançamento (barras e apoios, superfícies, atributos), seleção e edição e, por
+        // último, o assistente (avaliações de 05/12 e 06/12; eixos e níveis foram para a aba Vista).
+        Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
+        Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
         Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
         Ready(r, "model.member", RibbonTab.Model, "draw", "beam", () => shell.StartTool(ViewModels.ToolMode.Member));
         Ready(r, "model.support", RibbonTab.Model, "draw", "support", () => shell.StartTool(ViewModels.ToolMode.Support));
@@ -187,8 +190,6 @@ public static class BuiltInCommands
             canExecute: () => shell.HasSelection);
         // Material e biblioteca (com os perfis do usuário) ficam na aba Configuração.
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
-        Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
-        Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
         Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
 
         // Cargas: lançamento primeiro, depois casos e combinações.
@@ -232,9 +233,23 @@ public static class BuiltInCommands
         Ready(r, "view.plan", RibbonTab.View, "views", "plan", () => shell.OpenView(ViewModels.Panes.ViewKind.Plan));
         Ready(r, "view.elevation", RibbonTab.View, "views", "elevation", () => shell.OpenView(ViewModels.Panes.ViewKind.Elevation));
         Ready(r, "view.section", RibbonTab.View, "views", "cut", () => shell.OpenView(ViewModels.Panes.ViewKind.Section));
+        // Nova vista como no CYPE 3D (Janela › Abrir nova): corte por dois pontos, plano por três e 3D da seleção (ADR 0038).
+        r.Register(new AppCommand("view.new", RibbonTab.View, "grp.views", "cmd.view.new", "viewNew", CommandStatus.Ready, CommandRegistry.CurrentVersion)
+        {
+            Execute = () => shell.StartTool(ViewModels.ToolMode.ViewSection),
+            TooltipKey = "tip.view.new",
+            Menu =
+            [
+                ("cmd.view.new.section", () => shell.StartTool(ViewModels.ToolMode.ViewSection)),
+                ("cmd.view.new.plane", () => shell.StartTool(ViewModels.ToolMode.ViewPlane)),
+                ("cmd.view.new.selection", shell.OpenSelectionView),
+            ],
+        });
         Ready(r, "view.split", RibbonTab.View, "layout", "split", shell.SplitViews);
         Ready(r, "view.tables", RibbonTab.View, "layout", "table", () => shell.OpenTables(ViewModels.Panes.TableTab.Nodes));
         Ready(r, "view.zoomFit", RibbonTab.View, "navigate", "fit", shell.ZoomFit, gesture: "Ctrl+Shift+F");
+        Ready(r, "model.grid", RibbonTab.View, "references", "grid", shell.OpenReferences);
+        Ready(r, "model.levels", RibbonTab.View, "references", "level", shell.OpenReferences);
         Plan(r, "revit.link", RibbonTab.View, "integration", "revit", "1.0");
 
         return r;

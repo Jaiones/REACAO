@@ -1,3 +1,4 @@
+using System.Globalization;
 using Reacao.OpenSees;
 using Reacao.Editor.Results;
 using Reacao.Editor.Catalog;
@@ -71,6 +72,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Session = new DocumentSession();
         Tools = new ToolRunner(Session, Interaction, new ToolOptions { UserProfiles = UserProfileRegistry }, _l, () => ActiveCaseKey);
         UserProfileRegistry.Changed += (_, _) => Tools.Options.Refresh(Session.Document, _l);
+        Tools.ViewPlanePicked += OpenPlaneView;
         Tools.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ToolRunner.Message))
@@ -396,6 +398,49 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         ActiveView = view;
     }
 
+    /// <summary>Nova vista 3D só dos elementos selecionados (CYPE 3D, "3D de uma seleção"), ADR 0038.</summary>
+    public void OpenSelectionView()
+    {
+        if (Interaction.Selection.IsEmpty)
+        {
+            Message = _l["view.selection.empty"];
+            return;
+        }
+
+        var view = NewView(ViewKind.ThreeD);
+        view.Isolate(Interaction.Selection, _l.Format("view.selection.title", CustomCount() + 1));
+        Dock.AddView(view, ActiveView);
+        ActiveView = view;
+        Dock.Project.SetTree(BuildTree(Session.Document));
+    }
+
+    /// <summary>Plano escolhido pela ferramenta de corte ou de plano por três pontos: abre a vista 2D dele.</summary>
+    private void OpenPlaneView(Reacao.Editor.Scene.WorkPlane plane, ToolMode tool)
+    {
+        var view = NewView(ViewKind.Section);
+        view.UsePlane(plane, _l.Format(tool == ToolMode.ViewSection ? "view.cut.title" : "view.plane.title", CustomCount() + 1));
+        Dock.AddView(view, ActiveView);
+        ActiveView = view;
+        Dock.Project.SetTree(BuildTree(Session.Document));
+    }
+
+    private int CustomCount() => _views.Count(v => v.CustomPlane is not null || v.Isolated is not null);
+
+    /// <summary>Abre (ou traz para a frente) a planta, elevação ou corte no plano dado.</summary>
+    private void ShowViewAt(ViewKind kind, double value)
+    {
+        var view = _views.FirstOrDefault(v => v.Kind == kind && v.CustomPlane is null && v.SelectedPlane?.Value is { } x && Math.Abs(x - value) < 1e-3);
+        if (view is null)
+        {
+            view = NewView(kind);
+            view.SelectedPlane = view.Planes.FirstOrDefault(p => p.Value is { } x && Math.Abs(x - value) < 1e-3) ?? view.SelectedPlane;
+            Dock.AddView(view, ActiveView);
+        }
+
+        Dock.ActivateView(view);
+        ActiveView = view;
+    }
+
     public void SplitViews()
     {
         var beside = ActiveView ?? Dock.View3D;
@@ -415,6 +460,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         if (key.StartsWith("case:", StringComparison.Ordinal) && int.TryParse(key[5..], out var caseKey))
         {
             Dock.Project.SelectedCase = Dock.Project.Cases.FirstOrDefault(c => c.Value == caseKey) ?? Dock.Project.SelectedCase;
+            return;
+        }
+
+        if (key.StartsWith("view:", StringComparison.Ordinal))
+        {
+            var parts = key.Split(':', 3);
+            double At() => double.Parse(parts[2], CultureInfo.InvariantCulture);
+            switch (parts[1])
+            {
+                case "3d":
+                    Dock.ActivateView(Dock.View3D);
+                    ActiveView = Dock.View3D;
+                    break;
+                case "plan":
+                    ShowViewAt(ViewKind.Plan, At());
+                    break;
+                case "elev":
+                    ShowViewAt(ViewKind.Elevation, At());
+                    break;
+                case "sect":
+                    ShowViewAt(ViewKind.Section, At());
+                    break;
+                case "open" when _views.FirstOrDefault(v => v.Id == parts[2]) is { } open:
+                    Dock.ActivateView(open);
+                    ActiveView = open;
+                    break;
+            }
+
             return;
         }
 
@@ -492,8 +565,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         var plates = d.Plates.Values.Select(p => (_l.Format("project.plate", p.Id, (p.Thickness * 100).ToString("0.#", _l.Culture), p.Material.Name),
                 d.LoadCases.Count(c => c.Loads.OfType<Reacao.Core.Model.PlatePressure>().Any(l => l.Plate == p.Id)), "select:plate:" + p.Id))
             .ToList();
+        // Vistas montadas do modelo, como no CYPE 3D: uma planta por nível e uma elevação ou corte por eixo (ADR 0038).
+        var planViews = d.Levels.Select((v, i) => (levels[i].Item1, levels[i].Item2, "view:plan:" + v.Elevation.ToString("R", CultureInfo.InvariantCulture))).ToList();
+        var axisViews = d.GridAxes.Select((a, i) => (a, i)).Where(x => Math.Abs(x.a.StartY - x.a.EndY) < 1e-6 || Math.Abs(x.a.StartX - x.a.EndX) < 1e-6)
+            .Select(x => (_l.Format(Math.Abs(x.a.StartY - x.a.EndY) < 1e-6 ? "project.view.elevation" : "project.view.section", x.a.Name), grid[x.i].Item2,
+                Math.Abs(x.a.StartY - x.a.EndY) < 1e-6 ? "view:elev:" + x.a.StartY.ToString("R", CultureInfo.InvariantCulture)
+                    : "view:sect:" + x.a.StartX.ToString("R", CultureInfo.InvariantCulture)))
+            .ToList();
+        var customViews = _views.Where(v => v.CustomPlane is not null || v.Isolated is not null).Select(v => (v.Title, -1, "view:open:" + v.Id)).ToList();
         return new ProjectTree(grid, levels, nodes, members, supports)
         {
+            PlanViews = planViews,
+            AxisViews = axisViews,
+            CustomViews = customViews,
             Panels = panels,
             Plates = plates,
             Layers = layers,
