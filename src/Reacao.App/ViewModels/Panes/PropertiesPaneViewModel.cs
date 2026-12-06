@@ -96,9 +96,20 @@ public sealed partial class PropertiesPaneViewModel : Tool
     private bool _settingView;
 
     /// <summary>Atualiza o bloco da vista ativa (chamado quando a aba ou o documento muda).</summary>
-    public void SetActiveView(string? title, bool saved, double? cutDepth = null)
+    /// <summary>A vista ativa é um corte por linha: mostra o botão de inverter o sentido.</summary>
+    [ObservableProperty]
+    private bool _isCutByLine;
+
+    /// <summary>Inverte o sentido do corte ativo.</summary>
+    public Action? FlipCut { get; set; }
+
+    [RelayCommand]
+    private void FlipActiveCut() => FlipCut?.Invoke();
+
+    public void SetActiveView(string? title, bool saved, double? cutDepth = null, bool cutByLine = false)
     {
         _settingView = true;
+        IsCutByLine = cutByLine;
         ViewName = title ?? "";
         IsSavedView = saved;
         HasCutDepth = cutDepth is not null;

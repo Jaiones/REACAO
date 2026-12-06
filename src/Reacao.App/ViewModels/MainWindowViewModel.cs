@@ -76,6 +76,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Properties.SaveView = SaveActiveView;
         Dock.Properties.DeleteView = DeleteActiveView;
         Dock.Properties.SetCutDepth = SetActiveCutDepth;
+        Dock.Properties.FlipCut = FlipActiveCut;
+        Dock.View3D.OpenSection = OpenSavedView;
         Tools.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ToolRunner.Message))
@@ -427,7 +429,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         var view = NewView(ViewKind.Section);
         var name = ViewEdits.NextName(Session.Document, _l[tool == ToolMode.ViewSection ? "view.cut.prefix" : "view.plane.prefix"]);
         if (tool == ToolMode.ViewSection)
-            view.UseCutLine(p[0], p[1], name);
+        {
+            // O terceiro ponto diz o lado e a profundidade; do outro lado, a linha é invertida (olha-se para a esquerda).
+            var (a, b) = (p[0], p[1]);
+            var mark = new Reacao.Editor.Scene.SectionMark(name, a, b, 0);
+            var side = Reacao.Editor.Scene.Vec3.Dot(p[2] - a, mark.Look);
+            if (side < 0)
+                (a, b) = (b, a);
+            view.UseCutLine(a, b, name);
+            view.SetCutDepth(Math.Abs(side));
+        }
         else
             view.UsePoints(p[0], p[1], p[2], name);
         Dock.AddView(view, ActiveView);
@@ -516,13 +527,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         ActiveView = Dock.View3D;
     }
 
+    /// <summary>Inverte o sentido do corte da vista ativa e, se ela está guardada, guarda de novo.</summary>
+    public void FlipActiveCut()
+    {
+        if (ActiveView is not { } v || v.CutDepth is null)
+            return;
+        v.FlipCut();
+        if (v.SavedName is { } name && ViewEdits.Find(Session.Document, name) is not null)
+            SaveView(v, name);
+    }
+
     /// <summary>Profundidade do corte por linha da vista ativa (m); ignora outras vistas.</summary>
     public void SetActiveCutDepth(double depth) => ActiveView?.SetCutDepth(depth);
 
     private void UpdateActiveViewPanel()
     {
         var saved = ActiveView?.SavedName is { } n && ViewEdits.Find(Session.Document, n) is not null;
-        Dock.Properties.SetActiveView(ActiveView?.Title, saved, ActiveView?.CutDepth);
+        Dock.Properties.SetActiveView(ActiveView?.Title, saved, ActiveView?.CutDepth, ActiveView?.IsCutByLine == true);
     }
 
     /// <summary>Abre (ou traz para a frente) a planta, elevação ou corte no plano dado.</summary>
@@ -1064,7 +1085,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     private ViewDocumentViewModel NewView(ViewKind kind)
     {
         var number = _views.Where(v => v.Kind == kind).Select(v => v.Number).DefaultIfEmpty(0).Max() + 1;
-        var view = new ViewDocumentViewModel(_l, kind, Display, number, Interaction, ResultsView);
+        var view = new ViewDocumentViewModel(_l, kind, Display, number, Interaction, ResultsView) { OpenSection = OpenSavedView };
         Register(view);
         return view;
     }

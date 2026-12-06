@@ -1208,8 +1208,8 @@
   "cmd.view.new.section": "Corte por dois pontos",
   "cmd.view.new.plane": "Plano por três pontos",
   "cmd.view.new.selection": "3D da seleção",
-  "tool.viewsection.prompt0": "Corte: clique o primeiro ponto da linha do corte · Esc sai",
-  "tool.viewsection.prompt1": "Corte: clique o segundo ponto · Esc volta",
+  "tool.viewsection.prompt0": "Corte: clique o primeiro ponto da linha do corte (na planta) · Esc sai",
+  "tool.viewsection.prompt1": "Corte: clique o segundo ponto da linha · Esc volta",
   "tool.viewplane.prompt0": "Plano: clique o primeiro ponto (de preferência um nó) · Esc sai",
   "tool.viewplane.prompt1": "Plano: clique o segundo ponto (define a direção para a direita) · Esc volta",
   "tool.viewplane.prompt2": "Plano: clique o terceiro ponto, fora da linha dos dois primeiros · Esc volta",
@@ -1239,5 +1239,8 @@
   "view.plane.prefix": "Plano",
   "view.selection.prefix": "3D seleção",
   "views.depth": "Profundidade (m)",
-  "views.depth.tip": "Além do plano da vista, mostra o que está até essa distância atrás dele (longe de quem olha). Zero = só o plano. Salve a vista para guardar."
+  "views.depth.tip": "Além do plano da vista, mostra o que está até essa distância atrás dele (longe de quem olha). Zero = só o plano. Salve a vista para guardar.",
+  "tool.viewsection.prompt2": "Corte: clique do lado para onde se olha, na distância da profundidade · Enter ou botão direito = sem profundidade · Esc volta",
+  "views.flip": "Inverter sentido",
+  "views.flip.tip": "O corte passa a olhar para o outro lado da linha (como as setas do corte no Revit)."
 }

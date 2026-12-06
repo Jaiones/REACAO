@@ -54,3 +54,22 @@ Numa vista 2D, só aparecem os elementos contidos no plano. Com níveis e eixos 
 
 - CYPE, "CYPE 3D — Work environment and options in the Window tab" (info.cype.com).
 - CYPE 3D, manual do usuário, item 2.1, janelas e vistas.
+
+## Revisão de 06/12: corte lançado na planta, como no Revit e no Eberick
+
+O João pediu que o corte seja lançado na planta 2D, definindo onde fica e a profundidade, e que apareça desenhado como no Revit, na planta e no 3D. A faixa de ADRs da Interface acabou (0039), por isso a decisão fica registrada aqui.
+
+1. **Ferramenta de corte com três cliques:**
+   - os dois primeiros dão a linha;
+   - o terceiro diz o lado para onde se olha e a profundidade (a distância do ponto à linha);
+   - Enter ou clique direito no terceiro passo cria o corte sem profundidade.
+
+   No arquivo, a linha é gravada de modo que se olhe para a esquerda do primeiro ponto para o segundo. O primeiro ponto fica à esquerda na vista do corte.
+2. **Marca do corte:**
+   - **na planta:** a linha traço-ponto, com as cabeças apontando para onde se olha, o nome e a faixa tracejada da profundidade;
+   - **no 3D:** o plano do corte transparente, da base ao topo do modelo, com a borda e o nome;
+   - elevações e os próprios cortes não mostram marcas;
+   - as marcas são desenhadas por cima das barras, como anotação.
+3. **Clique na marca** (linha na planta, borda do plano no 3D) abre a vista do corte, como o duplo clique na cabeça do corte no Revit.
+4. **Inverter sentido** (bloco "Vista ativa"): troca as pontas da linha, a câmera passa a olhar para o outro lado, e o corte guardado é atualizado, com desfazer.
+5. **Planta e elevação "de todos os planos"** continuam sem campo de profundidade: já mostram tudo. A planta de um nível, a elevação ou o corte de um eixo e o plano por três pontos têm profundidade (ADR 0039).

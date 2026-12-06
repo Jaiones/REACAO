@@ -125,6 +125,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawLoads(ctx, f);
         DrawLabels(ctx, f);
         DrawLevels(ctx, f, text: true);
+        DrawSectionMarks(ctx, f); // por cima das barras, como anotação
         DrawOutline(ctx);
         DrawSnap(ctx);
         DrawBand(ctx);
@@ -277,6 +278,67 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             }
 
             ctx.DrawGeometry(brush, null, tri);
+        }
+    }
+
+    /// <summary>
+    /// Cortes guardados como no Revit (ADR 0038): na planta, a linha traço-ponto com as cabeças apontando para onde se
+    /// olha, o nome e a faixa tracejada da profundidade; no 3D, o plano do corte transparente com a borda e o nome.
+    /// </summary>
+    private void DrawSectionMarks(DrawingContext ctx, Frame f)
+    {
+        if (f.SectionMarks.Count == 0)
+            return;
+        var color = Res("R.Accent", Colors.Red);
+        var brush = new SolidColorBrush(color);
+        var line = new Pen(brush, 2, new DashStyle([12, 3, 2, 3], 0));
+        var thin = new Pen(brush, 1, new DashStyle([5, 4], 0));
+        var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+        var l = Localizer.Instance;
+        foreach (var m in f.SectionMarks)
+        {
+            if (m.Plane is { } pl)
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(P(pl[0]), true);
+                    foreach (var q in pl.Skip(1))
+                        c.LineTo(P(q));
+                    c.EndFigure(true);
+                }
+
+                ctx.DrawGeometry(new SolidColorBrush(color, 0.12), new Pen(brush, 1.2), g);
+            }
+            else if (m.Box.Length == 4)
+            {
+                for (var i = 1; i < 4; i++)
+                    ctx.DrawLine(thin, P(m.Box[i]), P(m.Box[(i + 1) % 4]));
+            }
+
+            var (a, b) = (P(m.A), P(m.B));
+            var along = new Vector(b.X - a.X, b.Y - a.Y);
+            along = along.Length < 1e-6 ? new Vector(1, 0) : along / along.Length;
+            ctx.DrawLine(line, a - along * 12, b + along * 12);
+            var look = new Vector(m.Look.X, m.Look.Y);
+            var side = new Vector(-look.Y, look.X);
+            foreach (var end in new[] { a - along * 12, b + along * 12 })
+            {
+                var head = new StreamGeometry();
+                using (var c = head.Open())
+                {
+                    c.BeginFigure(end + look * 13, true);
+                    c.LineTo(end + side * 7);
+                    c.LineTo(end - side * 7);
+                    c.EndFigure(true);
+                }
+
+                ctx.DrawGeometry(brush, null, head);
+            }
+
+            var ft = new FormattedText(m.Name, l.Culture, FlowDirection.LeftToRight, face, 11, brush);
+            var at = m.Plane is { } p2 ? P(p2[3]) + new Vector(4, -ft.Height - 2) : a - along * 12 - look * 10 - new Vector(ft.Width / 2, ft.Height / 2);
+            ctx.DrawText(ft, at);
         }
     }
 

@@ -62,6 +62,7 @@ public sealed class ViewsWorkflowTests : IDisposable
         var ground = WorkPlane.Horizontal(0);
         _s.Vm.Tools.Point(new Vec3(0, 6, 0), ground);
         _s.Vm.Tools.Point(new Vec3(20, 6, 0), ground);
+        _s.Vm.Tools.Enter(); // terceiro passo: sem profundidade
         var cut = _s.Vm.ActiveView!;
         Assert.Equal("Corte 1", cut.Title);
         Assert.False(cut.HasPlanes);
@@ -184,6 +185,7 @@ public sealed class ViewsWorkflowTests : IDisposable
         _s.Vm.Registry.Run("view.new");
         _s.Vm.Tools.Point(new Vec3(0, 6, 0), ground);
         _s.Vm.Tools.Point(new Vec3(20, 6, 0), ground);
+        _s.Vm.Tools.Enter(); // terceiro passo: sem profundidade
         var cut = _s.Vm.ActiveView!;
         var p = _s.Vm.Dock.Properties;
         Assert.True(p.HasCutDepth);
@@ -251,5 +253,53 @@ public sealed class ViewsWorkflowTests : IDisposable
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public async Task Section_drawn_in_plan_like_revit_with_side_depth_marks_and_flip()
+    {
+        // ADR 0038: dois pontos da linha e o terceiro do lado e na distância da profundidade, como no Revit.
+        await _s.Vm.OpenExampleAsync();
+        var ground = WorkPlane.Horizontal(0);
+        _s.Vm.Registry.Run("view.new");
+        _s.Vm.Tools.Point(new Vec3(0, 6, 0), ground);
+        _s.Vm.Tools.Point(new Vec3(20, 6, 0), ground);
+        Assert.Equal(ToolMode.ViewSection, _s.Vm.Interaction.Tool); // ainda falta o lado
+        _s.Vm.Tools.Point(new Vec3(10, 2, 0), ground); // lado −Y, 4 m
+        var cut = _s.Vm.ActiveView!;
+        var saved = _s.Vm.Session.Document.Views.Single();
+        // Olhar para −Y é olhar para a esquerda de (20,6)→(0,6): a linha fica invertida.
+        Assert.Equal(new Reacao.Core.Model.CutLine(20, 6, 0, 6, 4), saved.CutLine);
+        Assert.Equal(Math.PI / 2, cut.Camera.Yaw, 9); // olho em +Y
+        var d = _s.Vm.Session.Document;
+        var drawn = Drawn(cut);
+        Assert.NotEmpty(drawn);
+        Assert.All(drawn.SelectMany(id => new[] { d.Members[id].Start.Y, d.Members[id].End.Y }), y => Assert.InRange(y, 2 - 1e-6, 6 + 1e-6));
+
+        // Na planta e no 3D aparece a marca; o próprio corte não se marca.
+        Assert.Empty(cut.BuildFrame(800, 600).SectionMarks);
+        _s.Vm.OpenView(ViewKind.Plan);
+        var plan = _s.Vm.ActiveView!;
+        var pf = plan.BuildFrame(800, 600);
+        var mark = Assert.Single(pf.SectionMarks);
+        Assert.Equal(("Corte 1", 4, (Vec2[]?)null), (mark.Name, mark.Box.Length, mark.Plane));
+        var f3 = _s.Vm.Dock.View3D.BuildFrame(800, 600);
+        Assert.NotNull(Assert.Single(f3.SectionMarks).Plane);
+        _s.Vm.OpenView(ViewKind.Elevation);
+        Assert.Empty(_s.Vm.ActiveView!.BuildFrame(800, 600).SectionMarks);
+
+        // Clicar na marca, na planta, abre o corte.
+        _s.Vm.Dock.ActivateView(plan);
+        _s.Vm.ActiveView = plan;
+        var mid = new Vec2((mark.A.X + mark.B.X) / 2, (mark.A.Y + mark.B.Y) / 2);
+        plan.Click(mid, pf, SelectionModifier.Replace);
+        Assert.Same(cut, _s.Vm.ActiveView);
+
+        // Inverter sentido troca as pontas e guarda de novo; desfazer volta.
+        _s.Vm.Dock.Properties.FlipActiveCutCommand.Execute(null);
+        Assert.Equal(new Reacao.Core.Model.CutLine(0, 6, 20, 6, 4), _s.Vm.Session.Document.Views.Single().CutLine);
+        Assert.Equal(-Math.PI / 2, cut.Camera.Yaw, 9);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(new Reacao.Core.Model.CutLine(20, 6, 0, 6, 4), _s.Vm.Session.Document.Views.Single().CutLine);
     }
 }
