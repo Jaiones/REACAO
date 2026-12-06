@@ -165,6 +165,9 @@ public sealed class Proposal
     /// <summary>Diferença de cada operação (mesma ordem), como estava quando a proposta chegou.</summary>
     public IReadOnlyList<IReadOnlyList<ProposalChange>> Changes { get; }
 
+    /// <summary>O modelo como ficaria com todas as operações, sobre o documento de quando a proposta chegou. Não entra no histórico.</summary>
+    public ModelDocument Preview { get; private init; } = null!;
+
     public ProposalStatus Status { get; internal set; } = ProposalStatus.Pendente;
 
     /// <summary>Índices das operações aplicadas.</summary>
@@ -197,7 +200,7 @@ public sealed class Proposal
         }
 
         return new Proposal(Guid.NewGuid().ToString("N")[..12], string.IsNullOrWhiteSpace(client) ? "assistente" : client.Trim(),
-            justification?.Trim() ?? "", operations, changes);
+            justification?.Trim() ?? "", operations, changes) { Preview = d };
     }
 
     /// <summary>

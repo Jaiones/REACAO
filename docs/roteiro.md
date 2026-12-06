@@ -41,6 +41,7 @@ Ordem definida pela ADR 0090.
 - [x] Tela das vistas guardadas (#95, parte 2): corte, plano e 3D da seleção viram vista guardada; bloco "Vista ativa" nas Propriedades (salvar com nome, renomear, apagar); Projeto › Vistas salvas reabre com plano e câmera (ADR 0039)
 - [x] Vistas com nome gravadas no `.reacao`, formato 9: lista `vistas` (nome, tipo, plano, linha de corte com profundidade, pontos, elementos, câmera), migração do 8 com lista vazia, validação de nome, tipo e números; edição com desfazer no Editor (ADR 0039, issue #95)
 - [x] Registro do assistente gravado no `.reacao`, formato 8: lista `assistente` com as propostas aplicadas e só as linhas aprovadas, gravada no mesmo passo do desfazer da aprovação; migração do formato 7 (ADR 0092, issue #90)
+- [x] Analisar a proposta no solver antes de aprovar: ferramenta `reacao_analisar_proposta` (cópia do modelo, maior deslocamento atual e proposto de cada estado; `Proposal.Preview` no Editor; 3 testes, um conferindo contra o arquivo já alterado)
 - [ ] Entrada por texto e voz (ADR própria)
 - [ ] Entrada por croqui ou planta, PDF e DWG (ADR própria)
 - [ ] Scripts: API C# e Python, geradores paramétricos (ADR própria)

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Reacao.Editor.Assistant;
+using Reacao.Editor.Results;
 
 namespace Reacao.Mcp.Tools;
 
@@ -35,6 +36,36 @@ public sealed class ProposalTools
         return new ProposalStatusReply(r.Id!, r.Situacao!, r.Aplicadas ?? []);
     }
 
+    [McpServerTool(Name = "reacao_analisar_proposta", ReadOnly = true, Idempotent = true)]
+    [Description("Calcula com o solver o modelo como está e como ficaria com as operações, sem alterar nada nem criar proposta, e compara o maior deslocamento de cada caso, combinação e envoltória. " +
+        "Use antes de reacao_propor para mostrar o efeito ao usuário. As operações têm o mesmo formato de reacao_propor.")]
+    public static ProposalAnalysis Analyze(
+        [Description("Operações, no formato de reacao_propor")] ProposalOperation[] operacoes,
+        [Description(ReadTools.PathHelp)] string? path = null)
+    {
+        var (document, source) = ReadTools.Open(path);
+        Proposal proposal;
+        try
+        {
+            proposal = Proposal.Create(document, "análise", "", operacoes);
+        }
+        catch (ProposalException e)
+        {
+            throw new McpException(e.Message);
+        }
+
+        var now = AnalysisRunner.Run(document, version: 0);
+        var then = AnalysisRunner.Run(proposal.Preview, version: 0);
+        var current = now.States.ToDictionary(ReadTools.DisplayName, s => ReadTools.MaxDisplacement(s, now.Model));
+        var states = then.States.Select(s =>
+        {
+            var name = ReadTools.DisplayName(s);
+            return new StateComparison(name, s.Kind.ToString(), current.TryGetValue(name, out var v) ? v : null,
+                ReadTools.MaxDisplacement(s, then.Model));
+        }).ToList();
+        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then));
+    }
+
     private static ChannelResponse Send(ChannelRequest request)
     {
         var r = AssistantChannel.SendAsync(request, ReadTools.PipeName).GetAwaiter().GetResult()
@@ -48,3 +79,10 @@ public sealed record ProposalReply(string Id, string Situacao, IReadOnlyList<IRe
 
 /// <summary>Resposta de <c>reacao_situacao_proposta</c>.</summary>
 public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyList<int> Aplicadas);
+
+/// <summary>Maior deslocamento (m) de um estado no modelo atual e no proposto; nulo se o estado não existe hoje.</summary>
+public sealed record StateComparison(string Nome, string Tipo, double? Atual, double Proposto);
+
+/// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
+public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,
+    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens);

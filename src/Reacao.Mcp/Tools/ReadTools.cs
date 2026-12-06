@@ -150,9 +150,9 @@ public sealed class ReadTools
     }
 
     /// <summary>Nome do estado para mostrar: a envoltória não tem nome no núcleo, então recebe "Envoltória".</summary>
-    private static string DisplayName(ResultState state) => state.IsEnvelope ? "Envoltória" : state.Name;
+    internal static string DisplayName(ResultState state) => state.IsEnvelope ? "Envoltória" : state.Name;
 
-    private static double MaxDisplacement(ResultState state, StructuralModel? model)
+    internal static double MaxDisplacement(ResultState state, StructuralModel? model)
     {
         if (model is null)
             return 0;
@@ -167,7 +167,7 @@ public sealed class ReadTools
             .DefaultIfEmpty(0).Max();
     }
 
-    private static List<MessageInfo> Messages(ResultSet result) => result.Messages.Select(ToInfo).ToList();
+    internal static List<MessageInfo> Messages(ResultSet result) => result.Messages.Select(ToInfo).ToList();
 
     private static MessageInfo ToInfo(ResultMessage m) =>
         new(m.Severity.ToString(), m.Code, m.Text, m.Entities.Select(e => e.ToString()).ToList());

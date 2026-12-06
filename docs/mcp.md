@@ -18,6 +18,7 @@ Lê o modelo (um arquivo `.reacao` salvo ou, sem caminho, o modelo aberto no apl
 
 | `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
 | `reacao_situacao_proposta` | identificador | Pendente, Aplicada, AplicadaEmParte (com os itens), Recusada ou Desatualizada |
+| `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara o maior deslocamento de cada caso, combinação e envoltória; nada é alterado nem proposto |
 
 Todo resultado diz o arquivo e o motor que o gerou. Os números de `reacao_resultados` são do solver; a IA não calcula nem arredonda nada.
 

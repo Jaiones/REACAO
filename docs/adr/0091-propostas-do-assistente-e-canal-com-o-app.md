@@ -55,7 +55,7 @@ Erros para o usuário saem como `McpException`: o SDK esconde a mensagem das dem
 ## Fora desta ADR
 
 - A tela (painel de propostas pendentes, diferença, aprovar e recusar por item, marca "feito pelo assistente" no desfazer e a tradução de `edit.assistantProposal`): com a Interface, pelo consolidador.
-- Analisar uma proposta antes de aprovar (o solver numa cópia): fica para depois do primeiro uso real.
+- Analisar uma proposta antes de aprovar (o solver numa cópia): entrou depois, como a ferramenta `reacao_analisar_proposta` (06/12/2026), que não cria proposta nem altera nada.
 - Auditoria gravada no arquivo: ADR 0092.
 
 ## Consequências
