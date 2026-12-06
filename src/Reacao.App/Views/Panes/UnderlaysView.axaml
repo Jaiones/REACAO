@@ -1,0 +1,88 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.UnderlaysView"
+             x:DataType="p:UnderlaysViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="20,12,20,20" Spacing="8" MaxWidth="980" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr underlays.title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr underlays.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+        <Button Classes="accent" Content="{l:Tr underlays.import}" Command="{Binding ImportCommand}" />
+      </StackPanel>
+      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
+                 IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{l:Tr underlays.empty}" Classes="text2" FontSize="12.5" IsVisible="{Binding HasNoRows}" Margin="0,4" />
+
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:UnderlayRow">
+            <Border Background="{DynamicResource R.Bg2}" CornerRadius="8" Padding="14" Margin="0,6">
+              <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <CheckBox IsChecked="{Binding Visible}" Content="{l:Tr underlays.visible}" FontSize="12" />
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Info}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
+                </StackPanel>
+                <Grid ColumnDefinitions="Auto,220,Auto,110,Auto,140" RowDefinitions="Auto" >
+                  <TextBlock Text="{l:Tr underlays.plane}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Planes}" SelectedItem="{Binding Plane}" HorizontalAlignment="Stretch" FontSize="12">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="p:UnderlayPlane">
+                        <TextBlock Text="{Binding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Grid.Column="2" Text="{l:Tr underlays.elevation}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="14,0,8,0" />
+                  <TextBox Grid.Column="3" Classes="field inspector" Text="{Binding ElevationText}" FontSize="12" Height="28" MinHeight="28" />
+                  <TextBlock Grid.Column="4" Text="{l:Tr underlays.scale}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="14,0,8,0" />
+                  <TextBox Grid.Column="5" Classes="field inspector" Text="{Binding ScaleText}" FontSize="12" Height="28" MinHeight="28" />
+                </Grid>
+                <TextBlock Text="{Binding Placement}" Classes="text2" FontSize="12" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="{l:Tr underlays.measure}" Command="{Binding StartMeasureCommand}" ToolTip.Tip="{l:Tr underlays.measure.tip}" />
+                  <Button Content="{l:Tr underlays.move}" Command="{Binding StartMoveCommand}" ToolTip.Tip="{l:Tr underlays.move.tip}" />
+                  <Button Content="{l:Tr underlays.remove}" Command="{Binding RemoveCommand}" />
+                </StackPanel>
+                <Expander Header="{l:Tr underlays.layers}" IsExpanded="True" HorizontalAlignment="Stretch" Padding="8">
+                  <StackPanel Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="{l:Tr underlays.layers.all}" Command="{Binding ShowAllLayersCommand}" FontSize="12" />
+                      <Button Content="{l:Tr underlays.layers.none}" Command="{Binding HideAllLayersCommand}" FontSize="12" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Layers}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="p:UnderlayLayerRow">
+                          <CheckBox IsChecked="{Binding Visible}" Content="{Binding Name}" FontSize="12" Width="220" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Expander>
+                <StackPanel IsVisible="{Binding HasMeasure}" Spacing="6">
+                  <TextBlock Text="{Binding MeasuredText}" FontSize="12" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{l:Tr underlays.real}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
+                    <TextBox Classes="field inspector" Text="{Binding RealLength}" Width="120" Height="28" MinHeight="28" FontSize="12">
+                      <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding ApplyMeasureCommand}" />
+                      </TextBox.KeyBindings>
+                    </TextBox>
+                    <Button Classes="accent" Content="{l:Tr underlays.apply}" Command="{Binding ApplyMeasureCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

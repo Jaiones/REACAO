@@ -70,6 +70,9 @@ public sealed record DisplayOptions
     /// <summary>Cortes guardados a marcar, como no Revit: na planta a linha e a faixa, no 3D o plano (ADR 0038).</summary>
     public IReadOnlyList<SectionMark> SectionMarks { get; init; } = [];
 
+    /// <summary>Máscaras de lançamento (DWG) a desenhar por baixo do modelo e a usar no snap, no modelo.</summary>
+    public UnderlayGeometry Underlay { get; init; } = UnderlayGeometry.Empty;
+
     /// <summary>Marcas como na planta (linha e faixa); falso = como no 3D (o plano).</summary>
     public bool SectionMarksInPlan { get; init; }
 }
@@ -94,6 +97,24 @@ public sealed record SectionMark(string Name, Vec3 A, Vec3 B, double Depth)
 /// <summary>
 /// Marca de corte na tela: linha, sentido em que se olha (na tela), faixa da profundidade (planta) e plano (3D).
 /// </summary>
+/// <summary>Linha da máscara DWG no modelo, com a cor do desenho (0xRRGGBB).</summary>
+public sealed record UnderlayLine(Vec3 A, Vec3 B, uint Color);
+
+/// <summary>Texto da máscara DWG no modelo: inserção, altura (m), ângulo no plano (rad), conteúdo e cor.</summary>
+public sealed record UnderlayText(Vec3 At, double Height, double Rotation, string Value, uint Color);
+
+/// <summary>Tudo o que as máscaras visíveis desenham.</summary>
+public sealed record UnderlayGeometry(IReadOnlyList<UnderlayLine> Lines, IReadOnlyList<UnderlayText> Texts)
+{
+    public static UnderlayGeometry Empty { get; } = new([], []);
+}
+
+/// <summary>Trecho da máscara DWG: na tela e no modelo, com a cor.</summary>
+public sealed record UnderlayPrim(Vec2 A, Vec2 B, Vec3 WA, Vec3 WB, uint Color = 0x8A94A6);
+
+/// <summary>Texto da máscara na tela: ponto, altura em pixels, ângulo na tela (rad) e cor.</summary>
+public sealed record UnderlayTextPrim(Vec2 At, double Size, double Angle, string Value, uint Color);
+
 public sealed record SectionMarkPrim(string Name, Vec2 A, Vec2 B, Vec2 Look, Vec2[] Box, Vec2[]? Plane);
 
 public enum LineKind
@@ -296,6 +317,12 @@ public sealed class Frame
     /// Elemento sob o ponto: o nó mais próximo dentro da tolerância e, se não houver, a barra mais próxima.
     /// Só o que está dentro da faixa da vista responde.
     /// </summary>
+    /// <summary>Trechos visíveis da máscara DWG (por baixo do modelo; snap de ponto final, interseção e mais próximo).</summary>
+    public IReadOnlyList<UnderlayPrim> Underlay { get; init; } = [];
+
+    /// <summary>Textos visíveis da máscara DWG (só os que dão para ler: pelo menos 4 px de altura).</summary>
+    public IReadOnlyList<UnderlayTextPrim> UnderlayTexts { get; init; } = [];
+
     /// <summary>Marcas de corte guardadas (ADR 0038).</summary>
     public IReadOnlyList<SectionMarkPrim> SectionMarks { get; init; } = [];
 

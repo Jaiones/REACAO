@@ -51,6 +51,13 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private bool _showLayerColors = true;
 
+    /// <summary>Máscaras DWG ligadas (barra de status) e os segmentos delas no modelo.</summary>
+    [ObservableProperty]
+    private bool _showUnderlay = true;
+
+    [ObservableProperty]
+    private UnderlayGeometry _underlay = UnderlayGeometry.Empty;
+
     /// <summary>Mostra por cima das lajes a malha de elementos finitos que o cálculo vai gerar (ADR 0036).</summary>
     [ObservableProperty]
     private bool _showPlateMesh;
@@ -409,6 +416,8 @@ public sealed partial class ViewDocumentViewModel : Document
             PlateMesh = Display.ShowPlateMesh ? PlateMesh() : [],
             // Os outros cortes guardados aparecem como no Revit (o próprio corte não se marca).
             SectionMarksInPlan = Kind == ViewKind.Plan,
+            // A máscara é planta: aparece nas plantas (no nível dela, pela faixa) e no 3D.
+            Underlay = Display.ShowUnderlay && Kind is ViewKind.Plan or ViewKind.ThreeD && Isolated is null ? Display.Underlay : UnderlayGeometry.Empty,
             SectionMarks = Kind is not (ViewKind.Plan or ViewKind.ThreeD) || CustomPlane is not null ? [] : _document.Views
                 .Where(v => v.CutLine is not null && !string.Equals(v.Name, SavedName, StringComparison.OrdinalIgnoreCase))
                 .Select(v => new SectionMark(v.Name, new Vec3(v.CutLine!.X1, v.CutLine.Y1, 0), new Vec3(v.CutLine.X2, v.CutLine.Y2, 0), v.CutLine.Depth))

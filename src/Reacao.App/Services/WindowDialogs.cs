@@ -24,6 +24,17 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }
 
+    public async Task<string?> PickDrawingAsync()
+    {
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = l["underlays.import"],
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType(l["underlays.filter"]) { Patterns = ["*.dwg", "*.dxf", "*.DWG", "*.DXF"] }],
+        });
+        return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
     public async Task<string?> PickSaveAsync(string suggestedName)
     {
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

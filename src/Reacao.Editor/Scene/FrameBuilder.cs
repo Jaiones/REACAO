@@ -198,6 +198,8 @@ public static class FrameBuilder
             GridAxes = axesPrims,
             Levels = levels,
             SectionMarks = marks,
+            Underlay = UnderlayLines(options, camera, width, height),
+            UnderlayTexts = UnderlayTexts(options, camera, width, height),
             AxisCrossings = crossings,
             Supports = supports,
             Labels = labels,
@@ -712,6 +714,55 @@ public static class FrameBuilder
             }
 
             list.Add(new SectionMarkPrim(m.Name, pa.P, pb.P, screenLook, box.All(c => c.V) ? box.Select(c => c.P).ToArray() : [], plane));
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Linhas da máscara na faixa da vista e na tela (as que ficam inteiras de um lado de fora da tela saem, para
+    /// desenho grande não pesar no desenho nem no snap).
+    /// </summary>
+    private static List<UnderlayPrim> UnderlayLines(DisplayOptions options, Camera camera, double width, double height)
+    {
+        var list = new List<UnderlayPrim>();
+        const double margin = 20;
+        foreach (var s in options.Underlay.Lines)
+        {
+            if (options.Range is { } r && !(r.Contains(s.A) && r.Contains(s.B)))
+                continue;
+            var a = camera.Project(s.A, width, height);
+            var b = camera.Project(s.B, width, height);
+            if (!a.Visible || !b.Visible)
+                continue;
+            var (p, q) = (a.Screen, b.Screen);
+            if ((p.X < -margin && q.X < -margin) || (p.X > width + margin && q.X > width + margin)
+                || (p.Y < -margin && q.Y < -margin) || (p.Y > height + margin && q.Y > height + margin))
+                continue;
+            list.Add(new UnderlayPrim(p, q, s.A, s.B, s.Color));
+        }
+
+        return list;
+    }
+
+    private static List<UnderlayTextPrim> UnderlayTexts(DisplayOptions options, Camera camera, double width, double height)
+    {
+        var list = new List<UnderlayTextPrim>();
+        foreach (var t in options.Underlay.Texts)
+        {
+            if (options.Range is { } r && !r.Contains(t.At))
+                continue;
+            var (cos, sin) = (Math.Cos(t.Rotation), Math.Sin(t.Rotation));
+            var at = camera.Project(t.At, width, height);
+            var along = camera.Project(t.At + new Vec3(cos, sin, 0) * t.Height, width, height);
+            var up = camera.Project(t.At + new Vec3(-sin, cos, 0) * t.Height, width, height);
+            if (!at.Visible || !along.Visible || !up.Visible)
+                continue;
+            var size = (up.Screen - at.Screen).Length;
+            if (size < 4 || at.Screen.X < -200 || at.Screen.X > width + 50 || at.Screen.Y < -50 || at.Screen.Y > height + 50)
+                continue;
+            var d = along.Screen - at.Screen;
+            list.Add(new UnderlayTextPrim(at.Screen, size, Math.Atan2(d.Y, d.X), t.Value, t.Color));
         }
 
         return list;

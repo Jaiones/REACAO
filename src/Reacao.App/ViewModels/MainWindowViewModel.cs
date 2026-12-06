@@ -73,6 +73,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Tools = new ToolRunner(Session, Interaction, new ToolOptions { UserProfiles = UserProfileRegistry }, _l, () => ActiveCaseKey);
         UserProfileRegistry.Changed += (_, _) => Tools.Options.Refresh(Session.Document, _l);
         Tools.ViewPlanePicked += OpenPlaneView;
+        Tools.UnderlayPointsPicked += (tool, p) => Underlays?.PointsPicked(tool, p);
         Dock.Properties.SaveView = SaveActiveView;
         Dock.Properties.DeleteView = DeleteActiveView;
         Dock.Properties.SetCutDepth = SetActiveCutDepth;
@@ -840,6 +841,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     /// <summary>Gerenciador de camadas (criado na primeira vez que é pedido).</summary>
     public LayersViewModel? Layers { get; private set; }
 
+    /// <summary>Máscaras DWG (criado na primeira vez; continua vivo se a aba fechar, para a máscara não sumir).</summary>
+    public UnderlaysViewModel? Underlays { get; private set; }
+
+    public void OpenUnderlays()
+    {
+        Underlays ??= new UnderlaysViewModel(_l, () => Files.PickDrawingAsync(), StartTool,
+            () => Display.Underlay = Underlays?.Geometry() ?? Reacao.Editor.Scene.UnderlayGeometry.Empty,
+            () => ActiveView is { Kind: ViewKind.Plan, SelectedPlane.Value: { } z } ? z : Session.Document.Levels.Select(l => l.Elevation).DefaultIfEmpty(0).Min());
+        Underlays.Refresh(Session.Document);
+        Dock.AddDocument(Underlays);
+    }
+
     public void OpenLayers()
     {
         Layers ??= new LayersViewModel(_l, edit => Session.History.Execute(edit), () => Interaction.Selection, s => Interaction.Selection = s);
@@ -1278,6 +1291,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Display.ShowLoads = On("status.loads");
         Display.ShowLayerColors = On("status.layerColors");
         Display.ShowPlateMesh = On("status.plateMesh");
+        Display.ShowUnderlay = On("status.underlay");
     }
 
     [RelayCommand]
@@ -1324,6 +1338,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         LoadCases?.Refresh(d);
         References?.Refresh(d);
         Layers?.Refresh(d);
+        Underlays?.Refresh(d);
         MemberDesign?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
         Releases?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
         _engines?.Sync(d.Analysis.Engine);

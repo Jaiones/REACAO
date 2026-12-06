@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Leitura de DWG e DXF para a máscara de lançamento (MIT; ver THIRD-PARTY-NOTICES.md). -->
+    <PackageReference Include="ACadSharp" Version="3.8.67" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Reacao.Editor.Tests" />
   </ItemGroup>
 

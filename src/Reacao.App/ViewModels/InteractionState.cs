@@ -46,6 +46,12 @@ public enum ToolMode
     /// <summary>Contraventamento em X: dois cantos opostos do quadro (ADR 0037).</summary>
     Bracing,
 
+    /// <summary>Máscara DWG: dois pontos sobre o desenho para escalar pela medida real (ADR 0038, revisão de 06/12).</summary>
+    UnderlayMeasure,
+
+    /// <summary>Máscara DWG: um ponto do desenho e o ponto do modelo onde ele deve ficar.</summary>
+    UnderlayMove,
+
     /// <summary>Nova vista de corte: dois pontos da linha do corte, plano vertical (ADR 0038).</summary>
     ViewSection,
 

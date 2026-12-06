@@ -73,3 +73,24 @@ O João pediu que o corte seja lançado na planta 2D, definindo onde fica e a pr
 3. **Clique na marca** (linha na planta, borda do plano no 3D) abre a vista do corte, como o duplo clique na cabeça do corte no Revit.
 4. **Inverter sentido** (bloco "Vista ativa"): troca as pontas da linha, a câmera passa a olhar para o outro lado, e o corte guardado é atualizado, com desfazer.
 5. **Planta e elevação "de todos os planos"** continuam sem campo de profundidade: já mostram tudo. A planta de um nível, a elevação ou o corte de um eixo e o plano por três pontos têm profundidade (ADR 0039).
+
+## Revisão de 06/12: máscara DWG de lançamento, como no CYPE 3D
+
+O João pediu para importar um DWG como máscara de lançamento:
+- definir a escala e o ponto de origem, e o plano (nível) a que o desenho pertence;
+- escalar como no CYPE 3D: mede-se um elemento do desenho, diz-se quanto ele tem em metros e a escala se ajusta sem trocar a origem;
+- ligar e desligar a máscara.
+
+1. **Leitura do DWG e do DXF.** A biblioteca é o **ACadSharp** (MIT, em `THIRD-PARTY-NOTICES.md`), dentro do `Reacao.Editor`, em `Underlays`.
+   - Entram retas, polilinhas (trecho curvo, o bulge, vira arco em pedaços de até 10°), arcos e círculos (em trechos), sólidos 2D e blocos explodidos.
+   - Entram também texto e texto múltiplo (só o texto, sem formatação), cotas (as linhas e o texto do bloco da cota) e o contorno das hachuras (o padrão de preenchimento fica de fora).
+   - Cada linha e texto guarda a camada e a cor (da entidade, da camada ou do bloco). Dentro de bloco, o que está na camada "0" toma a camada do bloco, como no AutoCAD.
+   - A unidade do arquivo ($INSUNITS) dá a escala inicial (mm, cm, m, polegada, pé). Sem unidade, começa com 1 m por unidade.
+2. **Posição** (`Underlay`). Um ponto do desenho (`Base`) fica num ponto do modelo (`Origin`), com a escala em metros por unidade. O desenho fica deitado no plano horizontal da cota do nível escolhido.
+   - **Medir para escalar:** dois cliques sobre o desenho e a medida real. A escala muda e a origem fica no lugar.
+   - **Mover origem:** um clique no ponto do desenho e outro no ponto do modelo onde ele deve ficar.
+3. **Onde aparece.** Linhas finas, nas cores do desenho e um pouco apagadas (branco e preto viram a cor neutra do tema), e textos por baixo do modelo, nas plantas do nível da máscara (pela faixa da vista) e no 3D. Não aparece nas elevações nem nos cortes.
+4. **Snap.** O lançamento prende na ponta de linha da máscara (ponto final, quadrado como no AutoCAD), no cruzamento de duas linhas e no ponto mais próximo de uma linha. Nós e barras do modelo têm prioridade.
+5. **Ligar e desligar:** "Máscara" na barra de status liga e desliga todas. "Visível", no painel Máscaras DWG, liga e desliga cada uma. Em "Camadas do desenho", cada camada tem a caixa de mostrar ou esconder, com "Mostrar todas" e "Esconder todas"; a camada escondida some da vista e do snap.
+6. **Desenhos grandes.** O quadro só leva os trechos que caem na tela (a reta com as duas pontas do mesmo lado de fora fica de fora) e só os textos com 4 px ou mais. O snap procura nesses trechos.
+7. **Estado de tela.** Por ora a máscara vale enquanto o programa está aberto. Gravar no `.reacao` (caminho do arquivo, escala, base, origem, nível, visível, camadas escondidas) precisa de formato novo do núcleo: pedido ao consolidador no issue #118.
