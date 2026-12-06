@@ -65,12 +65,20 @@ os oito tirantes trabalham. Pela ponte (`TensionBracingBridgeTests`), maior dife
 |---|---|---|---|---|---|
 | Treliça comum (referência: só a diferença da 2ª ordem dos pórticos) | 1,3·10⁻³ | 2,5·10⁻³ | 1,7·10⁻⁴ | 2,0·10⁻⁴ | — |
 | Tirante como `Truss` bilinear (o que a ponte exporta) | 2,2·10⁻³ | 3,4·10⁻³ | 4,6·10⁻⁴ | 5,0·10⁻⁴ | 1,4527 × 1,4526 kN |
-| Tirante como `corotTruss` bilinear (rejeitado) | 1,6·10⁻³ | 2,9·10⁻³ | 1,1·10⁻¹ | 1,5·10⁻¹ | 5,5575 × 1,4526 kN |
+| Tirante como `corotTruss` com pórticos em `PDelta` (mistura, rejeitada) | 1,6·10⁻³ | 2,9·10⁻³ | 1,1·10⁻¹ | 1,5·10⁻¹ | 5,5575 × 1,4526 kN |
 | Em 1ª ordem, tirante como `Truss` | 3·10⁻¹³ | 3·10⁻¹³ | 1·10⁻¹³ | 3·10⁻¹³ | igual |
 
-- A `corotTruss` é de grandes deslocamentos: o tirante se alonga também com o deslocamento transversal das pontas
-  (efeito de cabo, da ordem de w²/2L), que o P-Delta linearizado do Reação não tem. No galpão isso quadruplica a força
-  nos tirantes; a comparação ficaria inútil.
+- A `corotTruss` é de grandes deslocamentos. Misturada com pórticos de transformação `PDelta` (linearizados), a
+  análise fica inconsistente e a força nos tirantes sai 3 a 4 vezes maior; a comparação ficaria inútil.
+- Grandes deslocamentos (verificação de 06/12/2026, `Galpao_com_tirantes_em_grandes_deslocamentos`): com o ELU 02
+  levado aos nós (q·L/2 por barra, para as cargas serem as mesmas nos dois motores) e o OpenSees todo corrotacional
+  (pórticos `Corotational`, tirantes `corotTruss`, 10 passos), a análise de grandes deslocamentos do Reação dá a mesma
+  força nos tirantes (diagonal 40: 1,3301 kN nos dois) e os mesmos deslocamentos (6·10⁻⁷). Com as cargas de barra
+  originais a força difere 8% (1,33 × 1,44 kN): o Reação leva a carga de barra aos nós na geometria inicial e a
+  `eleLoad` do OpenSees acompanha a barra deformada, e a força num tirante pouco carregado é muito sensível aos
+  deslocamentos das pontas.
+- Em grandes deslocamentos as diagonais 41, 42, 45 e 46 afrouxam nos dois motores; no P-Delta as duas análises
+  (Reação e OpenSees) as deixam com pouca tração (0,53 e 0,28 kN). A mudança vem do método, não do motor.
 - A `Truss` não tem rigidez geométrica: falta ao OpenSees o P-Δ do próprio tirante (N/L, pequeno e enrijecedor na
   tração). A diferença sobe pouco em relação à treliça comum e fica no catálogo ("tirante-segunda-ordem").
 - Nas outras três combinações (ELU 01, ELU 03 e ELS 01) as diagonais afrouxam e a 2ª ordem do próprio Reação acusa
