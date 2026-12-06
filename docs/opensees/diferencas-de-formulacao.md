@@ -58,7 +58,7 @@ Identificador: `tirante-segunda-ordem` (passo da trilha: `opensees.diferenca.tir
 | | |
 | --- | --- |
 | **Reação** | A barra só de tração que trabalha entra no P-Delta como as outras, com a rigidez geométrica N/L da corda; a frouxa sai da estrutura e a carga dela vai aos nós. |
-| **OpenSees** | A ponte exporta o tirante como treliça (Truss) de material bilinear, resolvida por Newton junto com as barras de transformação PDelta. A Truss do OpenSees não tem rigidez geométrica. A treliça corrotacional (corotTruss), que tem, é de grandes deslocamentos: soma ao tirante o alongamento causado pelo deslocamento transversal das pontas (efeito de cabo), que o P-Delta não tem, e no galpão de exemplo quadruplica a força nos tirantes; por isso não é usada. |
+| **OpenSees** | A ponte exporta o tirante como treliça (Truss) de material bilinear, resolvida por Newton junto com as barras de transformação PDelta. A Truss do OpenSees não tem rigidez geométrica. A treliça corrotacional (corotTruss), que tem, é de grandes deslocamentos: junto com pórticos de transformação PDelta (linearizados) a análise fica inconsistente e, no galpão de exemplo, a força nos tirantes sai 3 a 4 vezes maior; por isso não é usada. Com tudo corrotacional (pórticos Corotational e tirantes corotTruss), o OpenSees coincide com a análise de grandes deslocamentos do Reação (força nos tirantes igual em 4 algarismos). |
 | **Desvio esperado** | Galpão de exemplo, ELU 02 em 2ª ordem: deslocamentos 2,2·10⁻³ (1,3·10⁻³ com treliça comum); forças nos tirantes 10⁻⁴. |
 | **Aparece em** | deslocamentos, rotações, forças de reação, forças nas pontas das barras, momentos nas pontas das barras |
 

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.OpenSees;
+using Reacao.Solver;
 using Xunit;
 
 namespace Reacao.OpenSees.Tests;
@@ -103,5 +104,115 @@ public class TensionBracingBridgeTests : BridgeTestBase
             var b = opensees.Results.Statics[0].EndForces[id].FxJ;
             Assert.Equal(a, b, Math.Abs(a) * 1e-3);
         }
+    }
+
+    /// <summary>
+    /// O ELU 02 com cada carga de barra levada aos nós como q·L/2, sem momentos: as cargas são as mesmas nos dois
+    /// motores também em grandes deslocamentos (o Reação leva a carga de barra aos nós na geometria inicial; a eleLoad
+    /// do OpenSees acompanha a barra deformada).
+    /// </summary>
+    private static LoadCase NodalOnly(StructuralModel model, LoadCase source)
+    {
+        var forces = new Dictionary<Node, double[]>();
+        foreach (var m in model.Members)
+        {
+            var axes = m.LocalAxes();
+            var w = new double[3];
+            void Uniform(LoadDirection direction, bool projected, double value)
+            {
+                var k = (int)direction;
+                if (k < 3)
+                {
+                    for (var i = 0; i < 3; i++)
+                    {
+                        w[i] += axes[k, i] * value;
+                    }
+
+                    return;
+                }
+
+                k -= 3;
+                w[k] += value * (projected ? Math.Sqrt(Math.Max(0, 1 - axes[0, k] * axes[0, k])) : 1.0);
+            }
+
+            if (source.IncludeSelfWeight)
+            {
+                Uniform(LoadDirection.GlobalZ, false, -m.Material.UnitWeight * m.Section.Area * source.SelfWeightFactor);
+            }
+
+            foreach (var l in source.UniformLoads.Where(l => ReferenceEquals(l.Member, m)))
+            {
+                Uniform(l.Direction, l.Projected, l.Value);
+            }
+
+            Assert.DoesNotContain(source.DistributedLoads, l => ReferenceEquals(l.Member, m));
+            Assert.DoesNotContain(source.PointLoads, l => ReferenceEquals(l.Member, m));
+            foreach (var n in new[] { m.Start, m.End })
+            {
+                var f = forces.TryGetValue(n, out var v) ? v : forces[n] = new double[3];
+                for (var i = 0; i < 3; i++)
+                {
+                    f[i] += w[i] * m.Length / 2;
+                }
+            }
+        }
+
+        var load = new LoadCase(source.Name + " (nodal)");
+        foreach (var (n, f) in forces)
+        {
+            load.Add(new NodalLoad(n, Fx: f[0], Fy: f[1], Fz: f[2]));
+        }
+
+        return load;
+    }
+
+    /// <summary>
+    /// Grandes deslocamentos (verificação pedida pelo João em 06/12/2026): a análise de grandes deslocamentos do Reação
+    /// e o OpenSees todo corrotacional (pórticos com a transformação Corotational, tirantes com a corotTruss, 10
+    /// passos) dão a mesma força nos tirantes e os mesmos deslocamentos no galpão. A força de 4 vezes que a corotTruss
+    /// deu na 2ª ordem vem de misturá-la com pórticos de transformação PDelta (linearizados), não de falha do Reação.
+    /// </summary>
+    [Fact]
+    public async Task Galpao_com_tirantes_em_grandes_deslocamentos()
+    {
+        var python = OpenSeesAvailability.Require();
+        var shed = Shed();
+        var load = NodalOnly(shed, Elu02(shed, true).LoadCase);
+        var reacao = LargeDisplacementAnalysis.Run(shed, load, steps: 10)[^1];
+
+        var analyses = new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) };
+        var script = OpenSeesExporter.Export(shed, analyses).Script!;
+        string Corotational(string text, string tie) => Regex.Replace(
+            text.Replace("modelo('PDelta' if segunda_ordem else 'Linear', None, soltos)", "modelo('Corotational' if segunda_ordem else 'Linear', None, soltos)")
+                .Replace("ops.integrator('LoadControl', 1.0)", "ops.integrator('LoadControl', 0.1)")
+                .Replace("retorno = ops.analyze(1)", "retorno = ops.analyze(10)"),
+            @"ops\.element\('Truss', (4[0-7]),",
+            m => $"ops.element('{tie}', {m.Groups[1].Value},");
+        async Task<EngineResults> RunAsync(string text)
+        {
+            var run = await OpenSeesRunner.RunAsync(python, text, cancellationToken: Token);
+            Assert.True(run.Succeeded, string.Join(" | ", run.Diagnostics.Select(d => d.Message)));
+            return OpenSeesResultReader.Read(run.ResultJson!, analyses, python);
+        }
+
+        var corotational = await RunAsync(Corotational(script, "corotTruss"));
+        var scale = reacao.Displacements.Values.Max(d => Math.Max(Math.Abs(d.Ux), Math.Max(Math.Abs(d.Uy), Math.Abs(d.Uz))));
+        foreach (var (id, d) in reacao.Displacements)
+        {
+            var o = corotational.Statics[0].Displacements[id];
+            Assert.Equal(d.Ux, o.Ux, scale * 1e-5);
+            Assert.Equal(d.Uy, o.Uy, scale * 1e-5);
+            Assert.Equal(d.Uz, o.Uz, scale * 1e-5);
+        }
+
+        foreach (var id in Enumerable.Range(40, 8))
+        {
+            Output.WriteLine($"tirante {id}: Reação {reacao.Members[id].Axial:F4} × OpenSees {corotational.Statics[0].EndForces[id].FxJ:F4}");
+            Assert.Equal(reacao.Members[id].Axial, corotational.Statics[0].EndForces[id].FxJ, 1e-3);
+        }
+
+        // A mistura: pórticos em PDelta e tirantes em corotTruss. A força nos tirantes que trabalham fica 3 a 4 vezes maior.
+        var mixed = await RunAsync(Regex.Replace(script, @"ops\.element\('Truss', (4[0-7]),", m => $"ops.element('corotTruss', {m.Groups[1].Value},"));
+        Assert.True(mixed.Statics[0].EndForces[40].FxJ > 3 * reacao.Members[40].Axial);
     }
 }
