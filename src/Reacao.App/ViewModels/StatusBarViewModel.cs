@@ -54,6 +54,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
             new("status.loads", "loadMember", false),
             new("status.layerColors", "layers", true),
             new("status.plateMesh", "slab", false),
+            new("status.underlay", "dwg", true),
         ];
         Refresh();
         _l.LanguageChanged += (_, _) => Refresh();

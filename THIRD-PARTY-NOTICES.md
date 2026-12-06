@@ -10,4 +10,11 @@ O Reação é distribuído sob AGPL-3.0-or-later (ver `LICENSE`). Os componentes
 | `ModelContextProtocol.Core` | 2.4.0 | Apache-2.0 | Dependência do pacote acima |
 | `Microsoft.Extensions.Hosting` | 10.0.14 | MIT | Hospedagem do processo do servidor |
 
+## Máscara DWG (`Reacao.Editor`, ADR 0038)
+
+| Pacote (NuGet) | Versão | Licença | Uso |
+| --- | --- | --- | --- |
+| `ACadSharp` | 3.8.67 | MIT | Leitura de DWG e DXF para a máscara de lançamento (<https://github.com/DomCR/ACadSharp>) |
+| `CSMath` | (com o ACadSharp) | MIT | Dependência do pacote acima |
+
 Os textos completos das licenças estão nos pacotes publicados no NuGet (<https://www.nuget.org>). Ao redistribuir o servidor, mantenha este arquivo e as licenças junto do binário.

@@ -554,6 +554,9 @@ public sealed partial class ToolRunner : ObservableObject
     private Vec3? _first;
     private Vec3? _second;
 
+    /// <summary>Dois pontos das ferramentas da máscara DWG (medir para escalar, mover).</summary>
+    public event Action<ToolMode, Vec3[]>? UnderlayPointsPicked;
+
     /// <summary>Pontos dados nas ferramentas de nova vista: dois (linha do corte) ou três (plano), já conferidos.</summary>
     public event Action<ToolMode, Vec3[]>? ViewPlanePicked;
 
@@ -580,7 +583,7 @@ public sealed partial class ToolRunner : ObservableObject
     public int Step { get; private set; }
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
-    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.Move or ToolMode.Copy
+    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
         or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
@@ -732,6 +735,21 @@ public sealed partial class ToolRunner : ObservableObject
                 if (Step == 0)
                     return Begin(p);
                 return FinishBracing(p);
+
+            case ToolMode.UnderlayMeasure or ToolMode.UnderlayMove:
+            {
+                if (Step == 0)
+                    return Begin(p);
+                var tool = _i.Tool;
+                var first = _first!.Value;
+                _first = null;
+                Step = 0;
+                _i.LastPoint = null;
+                _i.Tool = ToolMode.Select;
+                _i.Prompt = "";
+                UnderlayPointsPicked?.Invoke(tool, [first, p]);
+                return true;
+            }
 
             case ToolMode.ViewSection or ToolMode.ViewPlane:
                 if (Step == 0)
