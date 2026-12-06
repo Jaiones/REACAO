@@ -114,4 +114,41 @@ public sealed class UnderlayWorkflowTests : IDisposable
         Assert.Null(_s.Vm.Underlays!.Import(bad));
         Assert.StartsWith("Não deu para ler ruim.dwg", _s.Vm.Underlays.Error, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Underlay_is_kept_in_the_project_file_with_undo_and_found_next_to_the_project()
+    {
+        // Avaliação de 06/12, item 2: a máscara fica no .reacao (formato 10).
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.underlay");
+        var row = _s.Vm.Underlays!.Import(Drawing())!;
+        Assert.Single(_s.Vm.Session.Document.Underlays);
+        row.ScaleText = "0,01";
+        row.Layers.Single().Visible = false;
+        var saved = _s.Vm.Session.Document.Underlays.Single();
+        Assert.Equal(0.01, saved.Scale, 12);
+        Assert.Equal(["0"], saved.HiddenLayers!);
+        _s.Vm.Registry.Run("edit.undo"); // a camada volta
+        Assert.Null(_s.Vm.Session.Document.Underlays.Single().HiddenLayers);
+        Assert.True(_s.Vm.Underlays.Rows.Single().Layers.Single().Visible);
+
+        // Projeto e desenho levados para outra pasta: o desenho é achado ao lado do projeto.
+        var moved = Directory.CreateDirectory(Path.Combine(_dir, "outra-pasta")).FullName;
+        var project = Path.Combine(moved, "galpao.reacao");
+        _s.Vm.Session.Save(project);
+        File.Move(Path.Combine(_dir, "arquitetura.dwg"), Path.Combine(moved, "arquitetura.dwg"));
+
+        using var other = new Shell();
+        await other.Vm.OpenProjectAsync(project);
+        Assert.Single(other.Vm.Session.Document.Underlays);
+        Assert.NotEmpty(other.Vm.Dock.View3D.BuildFrame(800, 600).Underlay); // aparece sem abrir o painel
+
+        // Sem o desenho, a máscara continua no arquivo e o painel avisa.
+        File.Delete(Path.Combine(moved, "arquitetura.dwg"));
+        using var third = new Shell();
+        await third.Vm.OpenProjectAsync(project);
+        third.Vm.Registry.Run("model.underlay");
+        Assert.True(third.Vm.Underlays!.Rows.Single().IsMissing);
+        Assert.Empty(third.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
+    }
 }

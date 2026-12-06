@@ -526,6 +526,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             OpenSavedView(saved.Name);
         Dock.ActivateView(Dock.View3D);
         ActiveView = Dock.View3D;
+        UpdateActiveViewPanel(); // o 3D pode já ser a ativa: a barra da vista não pode ficar com a da última aberta
     }
 
     /// <summary>Inverte o sentido do corte da vista ativa e, se ela está guardada, guarda de novo.</summary>
@@ -803,13 +804,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     public void OpenEngines() => Dock.AddDocument(Engines);
 
     /// <summary>Gerador de eixos e níveis (criado na primeira vez que é pedido).</summary>
-    public ReferencesViewModel? References { get; private set; }
+    public ReferencesViewModel? AxesPane { get; private set; }
 
-    public void OpenReferences()
+    public ReferencesViewModel? LevelsPane { get; private set; }
+
+    public void OpenAxes()
     {
-        References ??= new ReferencesViewModel(_l, edit => Session.History.Execute(edit));
-        References.Refresh(Session.Document);
-        Dock.AddDocument(References);
+        AxesPane ??= new ReferencesViewModel(_l, edit => Session.History.Execute(edit), levels: false);
+        AxesPane.Refresh(Session.Document);
+        Dock.AddDocument(AxesPane);
+    }
+
+    public void OpenLevels()
+    {
+        LevelsPane ??= new ReferencesViewModel(_l, edit => Session.History.Execute(edit), levels: true);
+        LevelsPane.Refresh(Session.Document);
+        Dock.AddDocument(LevelsPane);
     }
 
     /// <summary>Janela Tipo de barra (projeto da barra e disposição, formato 7), para as barras selecionadas.</summary>
@@ -844,11 +854,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     /// <summary>Máscaras DWG (criado na primeira vez; continua vivo se a aba fechar, para a máscara não sumir).</summary>
     public UnderlaysViewModel? Underlays { get; private set; }
 
+    /// <summary>Desenhos das máscaras do documento (lidos uma vez).</summary>
+    private UnderlayLibrary? _underlayLibrary;
+
+    private UnderlayLibrary UnderlayLibrary => _underlayLibrary ??= new UnderlayLibrary
+    {
+        ProjectFolder = () => Session?.FilePath is { } f ? System.IO.Path.GetDirectoryName(f) : null,
+    };
+
     public void OpenUnderlays()
     {
-        Underlays ??= new UnderlaysViewModel(_l, () => Files.PickDrawingAsync(), StartTool,
-            () => Display.Underlay = Underlays?.Geometry() ?? Reacao.Editor.Scene.UnderlayGeometry.Empty,
-            () => ActiveView is { Kind: ViewKind.Plan, SelectedPlane.Value: { } z } ? z : Session.Document.Levels.Select(l => l.Elevation).DefaultIfEmpty(0).Min());
+        Underlays ??= new UnderlaysViewModel(_l, () => Files.PickDrawingAsync(), StartTool, edit => Session.History.Execute(edit),
+            () => ActiveView is { Kind: ViewKind.Plan, SelectedPlane.Value: { } z } ? z : Session.Document.Levels.Select(l => l.Elevation).DefaultIfEmpty(0).Min(),
+            UnderlayLibrary);
         Underlays.Refresh(Session.Document);
         Dock.AddDocument(Underlays);
     }
@@ -1098,7 +1116,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     private ViewDocumentViewModel NewView(ViewKind kind)
     {
         var number = _views.Where(v => v.Kind == kind).Select(v => v.Number).DefaultIfEmpty(0).Max() + 1;
-        var view = new ViewDocumentViewModel(_l, kind, Display, number, Interaction, ResultsView) { OpenSection = OpenSavedView };
+        var view = new ViewDocumentViewModel(_l, kind, Display, number, Interaction, ResultsView) { OpenSection = OpenSavedView, ViewBar = Dock.Properties };
         Register(view);
         return view;
     }
@@ -1132,8 +1150,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             Comparison = null;
         if (dockable is LoadCasesViewModel)
             LoadCases = null;
-        if (dockable is ReferencesViewModel)
-            References = null;
+        if (dockable == AxesPane)
+            AxesPane = null;
+        if (dockable == LevelsPane)
+            LevelsPane = null;
         if (dockable is LayersViewModel)
             Layers = null;
         if (dockable is MemberDesignViewModel)
@@ -1151,6 +1171,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     partial void OnActiveViewChanged(ViewDocumentViewModel? value)
     {
+        foreach (var v in _views)
+            v.IsActiveView = v == value;
         UpdateCursor();
         UpdateActiveViewPanel();
     }
@@ -1206,6 +1228,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     /// <summary>Liga uma ferramenta; as de carga também ligam a exibição das cargas.</summary>
     public void StartTool(ToolMode tool)
     {
+        // O corte se desenha na planta: fora dela, vai para uma planta aberta ou abre uma.
+        if (tool == ToolMode.ViewSection && ActiveView?.Kind != ViewKind.Plan)
+        {
+            if (_views.FirstOrDefault(v => v.Kind == ViewKind.Plan && v.CustomPlane is null) is { } plan)
+            {
+                Dock.ActivateView(plan);
+                ActiveView = plan;
+            }
+            else
+                OpenView(ViewKind.Plan);
+        }
+
         if (!Tools.Start(tool))
             return;
         if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad)
@@ -1336,9 +1370,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Tables?.Refresh(d, ActiveCaseKey);
         Criteria?.Refresh(d);
         LoadCases?.Refresh(d);
-        References?.Refresh(d);
+        AxesPane?.Refresh(d);
+        LevelsPane?.Refresh(d);
         Layers?.Refresh(d);
         Underlays?.Refresh(d);
+        // A máscara vem do arquivo (formato 10): aparece mesmo sem o painel aberto.
+        Display.Underlay = d.Underlays.Count == 0 ? Reacao.Editor.Scene.UnderlayGeometry.Empty : UnderlayLibrary.Geometry(d);
         MemberDesign?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
         Releases?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
         _engines?.Sync(d.Analysis.Engine);

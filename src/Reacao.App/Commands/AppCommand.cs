@@ -63,8 +63,14 @@ public sealed record AppCommand(
     /// <summary>Texto extra da dica no momento (por exemplo, "Desfazer: mover 2 nós"). Nulo: nenhum.</summary>
     public Func<string?>? Detail { get; init; }
 
-    /// <summary>Itens do menu do botão (seta ▾): chave do texto e ação. Com menu, o botão abre o menu em vez de executar.</summary>
-    public IReadOnlyList<(string LabelKey, Action Run)> Menu { get; init; } = [];
+    /// <summary>Itens do menu do botão (seta ▾): chave do texto, ação e ícone.</summary>
+    public IReadOnlyList<MenuEntry> Menu { get; init; } = [];
+
+    /// <summary>O botão grande também abre o menu, em vez de executar (Nova vista).</summary>
+    public bool MenuOnly { get; init; }
+
+    /// <summary>Aparece na faixa; falso: só na busca de comandos e nos atalhos.</summary>
+    public bool InRibbon { get; init; } = true;
 
     /// <summary>Está pronto e tem ação (não depende do momento).</summary>
     public bool IsAvailable => Status == CommandStatus.Ready && Execute is not null;
@@ -72,6 +78,9 @@ public sealed record AppCommand(
     /// <summary>Pode ser executado agora.</summary>
     public bool IsEnabled => IsAvailable && (CanExecute?.Invoke() ?? true);
 }
+
+/// <summary>Item do menu ▾ de um comando: chave do texto, ação e chave do ícone (sem o "Icon.").</summary>
+public sealed record MenuEntry(string LabelKey, Action Run, string? Icon = null);
 
 /// <summary>Abas da faixa, na ordem do fluxo de trabalho.</summary>
 public enum RibbonTab

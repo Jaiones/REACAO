@@ -106,6 +106,9 @@ public sealed record ModelDocument
     /// <summary>Vistas com nome guardadas no arquivo (formato 9, ADR 0039). Só desenho.</summary>
     public ImmutableList<ModelView> Views { get; init; } = ImmutableList<ModelView>.Empty;
 
+    /// <summary>Máscaras DWG de lançamento (formato 10, ADR 0038). Só desenho.</summary>
+    public ImmutableList<ModelUnderlay> Underlays { get; init; } = ImmutableList<ModelUnderlay>.Empty;
+
     /// <summary>Grupos de flecha (formato 7, ADR 0050).</summary>
     public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
 

@@ -68,7 +68,8 @@ public static class DrawEdits
     /// Barra entre dois pontos: usa os nós que já existem nos pontos e cria os que faltam. Pontos coincidentes ou barra
     /// repetida (mesmos nós) não mudam nada.
     /// </summary>
-    public static EditCommand AddMember(Vec3 a, Vec3 b, Section section, Material material, MemberKind kind = MemberKind.Frame) =>
+    public static EditCommand AddMember(Vec3 a, Vec3 b, Section section, Material material, MemberKind kind = MemberKind.Frame,
+        MemberRole role = MemberRole.Generic) =>
         new("edit.addMember", d =>
         {
             if ((a - b).Length <= MergeTolerance)
@@ -79,7 +80,8 @@ public static class DrawEdits
                 return d;
             var id = d2.NextMemberId;
             var (behavior, axial) = MemberKinds.Of(kind);
-            return d2 with { Members = d2.Members.Add(id, new Member(id, na, nb, section, material, behavior) { AxialLimit = axial }) };
+            var design = role == MemberRole.Generic ? null : new MemberDesign { Role = role };
+            return d2 with { Members = d2.Members.Add(id, new Member(id, na, nb, section, material, behavior) { AxialLimit = axial, Design = design }) };
         });
 
     /// <summary>Põe (ou troca, ou tira) o apoio dos nós.</summary>

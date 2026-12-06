@@ -24,6 +24,14 @@ public enum MemberKind
 
 public static class MemberKinds
 {
+    /// <summary>Tipo de análise que o tipo da barra pede ao lançar: contraventamento rotulado, tirante só à tração, o resto pórtico.</summary>
+    public static MemberKind ForRole(MemberRole role) => role switch
+    {
+        MemberRole.Brace => MemberKind.Truss,
+        MemberRole.Tie => MemberKind.Bracing,
+        _ => MemberKind.Frame,
+    };
+
     public static (MemberBehavior Behavior, AxialLimit Axial) Of(MemberKind kind) => kind switch
     {
         MemberKind.Truss => (MemberBehavior.Truss, AxialLimit.None),

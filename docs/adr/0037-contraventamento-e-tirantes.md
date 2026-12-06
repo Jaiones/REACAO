@@ -72,3 +72,7 @@ CYPE 3D, em que as diagonais trabalham como tirantes. A pesquisa (fontes no fim)
 - CYPE 3D, aba "Properties": barras só de tração e só de compressão.
 - CYPE Learning, FAQ "The bar in tension is not associated to a completely braced frame".
 - ABNT NBR 8800:2008, itens 4.11, 5.2.8 e 5.3.4 (só citados).
+
+## Revisão de 06/12
+
+A ferramenta Contraventamento saiu da faixa (avaliação de 06/12, item 4): o contravento e o tirante se lançam com a ferramenta Barra, escolhendo o tipo em botões com ícone, e o Verificar (F5) continua conferindo os X. Ver ADR 0038, revisão da tarde de 06/12.

@@ -75,6 +75,7 @@ public static class ModelBridge
             DeflectionGroups = model.DeflectionGroups.ToImmutableList(),
             AssistantLog = model.AssistantLog.ToImmutableList(),
             Views = model.Views.ToImmutableList(),
+            Underlays = model.Underlays.ToImmutableList(),
             Plates = model.Plates.ToImmutableSortedDictionary(p => p.Id, p => p),
             LoadPanels = model.LoadPanels.ToImmutableSortedDictionary(p => p.Id, p => p),
             GridAxes = model.GridAxes.ToImmutableList(),
@@ -214,6 +215,9 @@ public static class ModelBridge
 
         foreach (var v in doc.Views)
             model.AddView(v);
+
+        foreach (var u in doc.Underlays)
+            model.AddUnderlay(u);
 
         foreach (var p in doc.Plates.Values)
             model.SetPlate(p);

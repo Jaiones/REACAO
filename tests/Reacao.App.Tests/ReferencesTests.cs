@@ -15,9 +15,11 @@ public sealed class ReferencesTests : IDisposable
     {
         await _s.Vm.OpenExampleAsync();
         Assert.Equal(Reacao.App.Commands.CommandStatus.Ready, _s.Vm.Registry.Get("model.grid").Status);
-        _s.Vm.Registry.Run("model.levels");
-        var r = _s.Vm.References!;
+        // Eixos e níveis em telas separadas (avaliação de 06/12, item 3).
+        _s.Vm.Registry.Run("model.grid");
+        var r = _s.Vm.AxesPane!;
         Assert.Contains(r, _s.Vm.Dock.Views!.VisibleDockables!);
+        Assert.Null(_s.Vm.LevelsPane);
 
         var d = _s.Vm.Session.Document;
         var xs = d.Nodes.Values.Select(n => n.X).Distinct().Order().ToList();
@@ -27,16 +29,30 @@ public sealed class ReferencesTests : IDisposable
         r.AxesY.Spacings = string.Join(' ', ys.Zip(ys.Skip(1), (a, b) => (b - a).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         r.AxesX.Origin = xs[0];
         r.AxesY.Origin = ys[0];
-        r.LevelsGroup.Spacings = top.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        r.GroundName = "Térreo";
         Assert.True(r.CanApply);
         Assert.Equal(xs.Count + ys.Count, r.PreviewAxes.Count);
-        Assert.Equal(["Térreo", "Pav 2"], r.PreviewLevels.Select(l => l.Name));
-
         Assert.True(r.Apply());
         d = _s.Vm.Session.Document;
         Assert.Equal(xs.Count + ys.Count, d.GridAxes.Count);
         Assert.Equal("A", d.GridAxes[xs.Count].Name);
+        Assert.Empty(d.Levels);
+
+        _s.Vm.Registry.Run("model.levels");
+        var lv = _s.Vm.LevelsPane!;
+        Assert.NotSame(r, lv);
+        lv.LevelsGroup.Spacings = top.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        lv.GroundName = "Térreo";
+        Assert.Equal(["Térreo", "Pav 2"], lv.PreviewLevels.Select(l => l.Name));
+        Assert.True(lv.Apply());
+        d = _s.Vm.Session.Document;
+        Assert.Equal(2, d.Levels.Count);
+        Assert.Equal(xs.Count + ys.Count, d.GridAxes.Count); // os eixos ficaram
+
+        // Apagar níveis não mexe nos eixos.
+        lv.Clear();
+        Assert.Empty(_s.Vm.Session.Document.Levels);
+        Assert.Equal(xs.Count + ys.Count, _s.Vm.Session.Document.GridAxes.Count);
+        _s.Vm.Registry.Run("edit.undo");
 
         // As plantas passam a mostrar o nome do nível; o painel Projeto lista os eixos.
         _s.Vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Plan);
@@ -50,6 +66,7 @@ public sealed class ReferencesTests : IDisposable
         Assert.False(r.CanApply);
         Assert.False(r.Apply());
 
+        _s.Vm.Registry.Run("edit.undo");
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.GridAxes);
     }

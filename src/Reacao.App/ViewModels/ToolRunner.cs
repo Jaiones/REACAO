@@ -38,6 +38,9 @@ public sealed partial class LoadTile(string label, object value) : ObservableObj
     /// <summary>Apoio do botão (nulo no personalizado).</summary>
     public SupportType? Support => Value as SupportType?;
 
+    /// <summary>Chave do ícone (sem o "Icon."), nos botões com ícone.</summary>
+    public string? Icon { get; init; }
+
     [ObservableProperty]
     private bool _isSelected;
 }
@@ -196,6 +199,22 @@ public sealed partial class ToolOptions : ObservableObject
 
     [ObservableProperty]
     private Choice<MemberKind>? _memberKind;
+
+    /// <summary>Tipo da barra nova (pilar, viga, contraventamento…), em botões com ícone; já escolhe o tipo de análise.</summary>
+    public ObservableCollection<LoadTile> RoleTiles { get; } = [];
+
+    public MemberRole Role { get; private set; } = MemberRole.Generic;
+
+    [RelayCommand]
+    private void PickRole(LoadTile tile)
+    {
+        Role = (MemberRole)tile.Value;
+        var kind = MemberKinds.ForRole(Role);
+        MemberKind = MemberKindChoices.FirstOrDefault(c => c.Value == kind);
+        foreach (var x in RoleTiles)
+            x.IsSelected = x == tile;
+        OnPropertyChanged(nameof(Role));
+    }
 
     [ObservableProperty]
     private double _fx;
@@ -522,6 +541,9 @@ public sealed partial class ToolOptions : ObservableObject
         foreach (var k in Enum.GetValues<MemberKind>())
             MemberKindChoices.Add(new(l["memberKind." + k], k));
         MemberKind = MemberKindChoices.First(c => c.Value == kind);
+        RoleTiles.Clear();
+        foreach (var r in Enum.GetValues<MemberRole>())
+            RoleTiles.Add(new LoadTile(l["role." + r + ".short"], r) { Icon = "role." + r.ToString().ToLowerInvariant(), IsSelected = r == Role });
 
         var support = SupportType?.Value ?? Editor.Editing.SupportType.Pinned;
         SupportTypes.Clear();
@@ -583,7 +605,7 @@ public sealed partial class ToolRunner : ObservableObject
     public int Step { get; private set; }
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
-    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
+    public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
         or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
@@ -617,7 +639,7 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Bracing or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -711,7 +733,7 @@ public sealed partial class ToolRunner : ObservableObject
                 if (Options.Section is null || Options.Material is null)
                     return false;
                 _session.History.Execute(DrawEdits.AddMember(_first!.Value, p, Options.Section, Options.Material,
-                    Options.MemberKind?.Value ?? MemberKind.Frame));
+                    Options.MemberKind?.Value ?? MemberKind.Frame, Options.Role));
                 var created = _session.Document.Members.Count > count;
                 Message = created
                     ? _l.Format("tool.member.created", _session.Document.Members.Keys.Max(), Options.Section.Name)
@@ -730,11 +752,6 @@ public sealed partial class ToolRunner : ObservableObject
 
                 RefreshPrompt();
                 return created;
-
-            case ToolMode.Bracing:
-                if (Step == 0)
-                    return Begin(p);
-                return FinishBracing(p);
 
             case ToolMode.UnderlayMeasure or ToolMode.UnderlayMove:
             {
@@ -760,6 +777,13 @@ public sealed partial class ToolRunner : ObservableObject
                         return false;
                     _second = p;
                     _i.LastPoint = p;
+                    if (_i.Tool == ToolMode.ViewSection)
+                    {
+                        // Prévia do corte: a linha fica marcada e a caixa da profundidade segue o cursor.
+                        _i.Outline = [_first!.Value, p];
+                        _i.LastPoint = null;
+                    }
+
                     Step = 2;
                     RefreshPrompt();
                     return true;
@@ -928,44 +952,12 @@ public sealed partial class ToolRunner : ObservableObject
         _first = _second = null;
         Step = 0;
         _i.LastPoint = null;
+        _i.Outline = [];
         _i.Tool = ToolMode.Select;
         _i.Prompt = "";
         Vec3[] points = [first, second!.Value, p];
         ViewPlanePicked?.Invoke(tool, points);
         return true;
-    }
-
-    /// <summary>Segundo canto do contraventamento em X: cria as duas diagonais (uma edição, com desfazer).</summary>
-    private bool FinishBracing(Vec3 c)
-    {
-        var d = _session.Document;
-        var a = _first!.Value;
-        Step = 0;
-        _first = null;
-        _i.LastPoint = null;
-        RefreshPrompt();
-        if (Options.Section is null || Options.Material is null)
-            return false;
-        if (DrawEdits.NodeAt(d, a) is not { } na || DrawEdits.NodeAt(d, c) is not { } nc)
-        {
-            Message = _l["tool.bracing.noNode"];
-            return false;
-        }
-
-        if (BracingEdits.Frame(d, na, nc) is not { Sides: >= BracingEdits.MinSides })
-        {
-            Message = _l["tool.bracing.noFrame"];
-            return false;
-        }
-
-        BracingReport? report = null;
-        _session.History.Execute(BracingEdits.AddX(a, c, Options.Section, Options.Material, r => report = r));
-        if (report is not { } r)
-            return false;
-        Message = r.FramedSides == 4
-            ? _l.Format("tool.bracing.done", r.Members.Count, Options.Section.Name)
-            : _l.Format("tool.bracing.open", r.Members.Count, r.FramedSides);
-        return r.Members.Count > 0;
     }
 
     /// <summary>Fecha o contorno e cria o pano, com a carga no caso ativo (uma edição, com desfazer).</summary>

@@ -47,3 +47,7 @@ A regra da frente de Interface deixa o estado só de tela (câmera, vistas, tema
 - O arquivo passa a carregar estado de desenho além do modelo. É a mesma escolha das camadas: o cálculo ignora as duas.
 - A vista 3D da seleção guarda só os elementos escolhidos. Os criados depois aparecem enquanto o arquivo está aberto, mas não entram na vista ao reabrir; para isso, é preciso salvar a vista de novo.
 - O intervalo de ADRs da Interface (0020 a 0039) acaba aqui. As próximas decisões da frente precisam de uma faixa nova, a combinar com o consolidador.
+
+## Revisão de 06/12
+
+O bloco "Vista ativa" saiu das Propriedades e virou a barra da vista, dentro da própria vista (nome, guardar, apagar, profundidade e sentido do corte). Ver ADR 0038, revisão da tarde de 06/12.

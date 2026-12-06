@@ -172,6 +172,13 @@ public sealed partial class ViewDocumentViewModel : Document
     /// <summary>Nome da vista guardada no arquivo que esta aba mostra (formato 9, ADR 0039); nulo se não foi salva.</summary>
     public string? SavedName { get; private set; }
 
+    /// <summary>Barra da vista ativa (nome, guardar, apagar, profundidade e sentido do corte), dentro da própria vista.</summary>
+    public PropertiesPaneViewModel? ViewBar { get; init; }
+
+    /// <summary>É a vista ativa: só ela mostra a barra da vista.</summary>
+    [ObservableProperty]
+    private bool _isActiveView;
+
     /// <summary>Liga a aba à vista guardada com esse nome (o título passa a ser o nome); nulo desliga.</summary>
     public void Link(string? name)
     {

@@ -643,8 +643,8 @@ public class HeadlessWindowTests
         Dispatch();
 
         // Eixos e níveis gerados, ligações nas pontas das barras e o painel com as setinhas abertas.
-        vm.OpenReferences();
-        var r = vm.References!;
+        vm.OpenAxes();
+        var r = vm.AxesPane!;
         var d = vm.Session.Document;
         var xs = d.Nodes.Values.Select(n => n.X).Distinct().Order().ToList();
         var ys = d.Nodes.Values.Select(n => n.Y).Distinct().Order().ToList();
@@ -653,11 +653,16 @@ public class HeadlessWindowTests
         r.AxesY.Spacings = Sp(ys);
         r.AxesX.Origin = xs[0];
         r.AxesY.Origin = ys[0];
-        r.LevelsGroup.Spacings = d.Nodes.Values.Max(n => n.Z).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        r.GroundName = "Térreo";
         Dispatch();
-        Capture(w, "eixos-niveis");
+        Capture(w, "eixos");
         r.Apply();
+        vm.OpenLevels();
+        var lv = vm.LevelsPane!;
+        lv.LevelsGroup.Spacings = d.Nodes.Values.Max(n => n.Z).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        lv.GroundName = "Térreo";
+        Dispatch();
+        Capture(w, "niveis");
+        lv.Apply();
         var nodes = vm.Dock.Project.Sections.Single(x => x.Header == "ELEMENTOS").Items.Single(i => i.Label == "Nós");
         vm.Dock.Project.ToggleCommand.Execute(nodes);
         vm.Dock.Project.ToggleCommand.Execute(vm.Dock.Project.Sections.Single(x => x.Header == "REFERÊNCIAS").Items.Single(i => i.Label == "Eixos"));
@@ -767,13 +772,33 @@ public class HeadlessWindowTests
         var (w, vm, _) = Open(new UserSettings());
         vm.Registry.Run("file.openExample");
         Dispatch();
+        // Corte pedido no 3D: vai para a planta e mostra a caixa da profundidade seguindo o cursor (item 5).
         var ground = Reacao.Editor.Scene.WorkPlane.Horizontal(0);
         vm.Registry.Run("view.new");
+        Assert.Equal(ViewModels.Panes.ViewKind.Plan, vm.ActiveView!.Kind);
         vm.Tools.Point(new Reacao.Editor.Scene.Vec3(0, 6, 0), ground);
         vm.Tools.Point(new Reacao.Editor.Scene.Vec3(20, 6, 0), ground);
+        Dispatch();
+        Capture(w, "corte-linha"); // desenha a planta (o cursor precisa do quadro)
+        var vp = w.GetVisualDescendants().OfType<Reacao.App.Views.Controls.ModelViewport>().Single(v => v.IsEffectivelyVisible);
+        w.MouseMove(vp.TranslatePoint(new Point(vp.Bounds.Width * 0.55, vp.Bounds.Height * 0.32), w)!.Value);
+        Dispatch();
+        Assert.Equal(2, vm.Interaction.Outline.Count);
+        Assert.NotNull(vm.ActiveView.SnapPreview);
+        Capture(w, "corte-previa");
         vm.Tools.Point(new Reacao.Editor.Scene.Vec3(10, 9, 0), ground); // lado +Y, 3 m de profundidade
         Dispatch();
         Capture(w, "vista-corte-dois-pontos");
+
+        // Nova vista abre a lista com ícones (avaliação de 06/12, item 6).
+        vm.Ribbon.Select(Commands.RibbonTab.View);
+        Dispatch();
+        var menuButton = w.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First(b => b.Name == "MenuOnlyButton" && b.IsEffectivelyVisible);
+        menuButton.Flyout!.ShowAt(menuButton);
+        Dispatch();
+        Capture(w, "nova-vista-menu");
+        menuButton.Flyout.Hide();
+
 
         vm.Registry.Get("view.new").Menu.Single(m => m.LabelKey == "cmd.view.new.plane").Run();
         foreach (var p in new[] { new Reacao.Editor.Scene.Vec3(0, 0, 6), new Reacao.Editor.Scene.Vec3(0, 18, 6), new Reacao.Editor.Scene.Vec3(10, 0, 7.8) })
@@ -809,8 +834,13 @@ public class HeadlessWindowTests
         vm.Ribbon.Select(Commands.RibbonTab.Model);
         var groups = vm.Ribbon.SelectedTab!.Groups.Select(g => g.Key).ToList();
         Assert.Equal(["grp.organize", "grp.draw", "grp.surfaces", "grp.attributes", "grp.selection", "grp.edit", "grp.assistant"], groups);
-        Assert.Equal(["grp.views", "grp.layout", "grp.navigate", "grp.references"],
-            vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.View).Groups.Select(g => g.Key).Take(4));
+        // Aba Vista: níveis e eixos na frente; os tipos de vista só pela Nova vista (avaliação de 06/12, item 6).
+        var view = vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.View);
+        Assert.Equal(["grp.references", "grp.views", "grp.layout", "grp.navigate"], view.Groups.Select(g => g.Key).Take(4));
+        Assert.Equal(["model.levels", "model.grid"], view.Groups[0].Items.Select(b => b.Id));
+        var newView = Assert.Single(view.Groups[1].Items);
+        Assert.True(newView.IsMenuOnly);
+        Assert.All(newView.MenuItems, m => Assert.NotNull(m.Icon));
         Assert.Equal(["grp.apply", "grp.cases"], vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.Loads).Groups.Select(g => g.Key).Take(2));
 
         // Planta no nível 0: a base dos pilares aparece cortada.

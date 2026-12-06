@@ -140,9 +140,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ViewMessage = _l.Format("views.deleted", name);
     }
 
-    public bool IsMemberTool => Interaction.Tool is ToolMode.Member or ToolMode.Bracing;
-
-    public bool IsBracingTool => Interaction.Tool == ToolMode.Bracing;
+    public bool IsMemberTool => Interaction.Tool is ToolMode.Member;
 
     public bool IsSupportTool => Interaction.Tool == ToolMode.Support;
 
@@ -168,7 +166,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     private void RefreshTool()
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
-        foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsBracingTool), nameof(IsSupportTool),
+        foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
                      nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool) })
             OnPropertyChanged(n);
     }
@@ -183,6 +181,10 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.Plate => "cmd.model.slab",
         ToolMode.ShellLoad => "cmd.loads.surface",
         ToolMode.LoadPanel => "cmd.loads.panel",
+        ToolMode.ViewSection => "cmd.view.new.section",
+        ToolMode.ViewPlane => "cmd.view.new.plane",
+        ToolMode.UnderlayMeasure => "underlays.measure",
+        ToolMode.UnderlayMove => "underlays.move",
         _ => "cmd.edit." + t.ToString().ToLowerInvariant(),
     };
 

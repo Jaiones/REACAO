@@ -41,7 +41,9 @@ public class CommandRegistryTests
         public void OpenUserProfiles() => Calls.Add("userProfiles");
         public void OpenEngines() => Calls.Add("engines");
         public void OpenLoadCases() => Calls.Add("loadCases");
-        public void OpenReferences() => Calls.Add("references");
+        public void OpenAxes() => Calls.Add("axes");
+
+        public void OpenLevels() => Calls.Add("levels");
         public void OpenLayers() => Calls.Add("layers");
         public void OpenMemberDesign() => Calls.Add("memberDesign");
 
