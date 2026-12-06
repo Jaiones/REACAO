@@ -103,6 +103,9 @@ public sealed record ModelDocument
     /// </summary>
     public ImmutableList<AssistantEntry> AssistantLog { get; init; } = ImmutableList<AssistantEntry>.Empty;
 
+    /// <summary>Vistas com nome guardadas no arquivo (formato 9, ADR 0039). Só desenho.</summary>
+    public ImmutableList<ModelView> Views { get; init; } = ImmutableList<ModelView>.Empty;
+
     /// <summary>Grupos de flecha (formato 7, ADR 0050).</summary>
     public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
 

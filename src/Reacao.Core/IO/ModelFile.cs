@@ -26,6 +26,10 @@ namespace Reacao.Core.IO;
 /// some na próxima gravação.
 /// </para>
 /// <para>
+/// Versão 9 (ADR 0039): vistas com nome (<c>vistas</c>): tipo, plano, linha de corte, pontos do plano, elementos e
+/// câmera. Só desenho; o cálculo as ignora. Arquivos anteriores ficam sem vistas e a chave só aparece quando há alguma.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -33,7 +37,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 8;
+    public const int FormatVersion = 9;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -176,6 +180,7 @@ public static class ModelFile
                 : model.GridAxes.Select(a => new GridAxisDto(a.Name, a.StartX, a.StartY, a.EndX, a.EndY, a.MinZ, a.MaxZ)).ToList(),
             Levels = model.Levels.Count == 0 ? null : model.Levels.ToList(),
             Layers = model.Layers.Count == 0 ? null : model.Layers.Select(l => LayerDto.From(model, l)).ToList(),
+            Views = model.Views.Count == 0 ? null : model.Views.ToList(),
             LoadGroups = model.LoadGroups.Select(g => new GroupDto(
                 g.Name, g.Relation, g.Cases.Select(c => IndexOfCase(model, c, g.Name)).ToArray())).ToList(),
             Criteria = model.Criteria is { } criteria
@@ -568,6 +573,11 @@ public static class ModelFile
                 }
             }
 
+            foreach (var v in file.Views ?? new())
+            {
+                model.AddView(v);
+            }
+
             foreach (var g in file.LoadGroups)
             {
                 model.AddLoadGroup(g.Name, g.Relation, g.Cases.Select(i => model.LoadCases[i]).ToArray());
@@ -691,6 +701,10 @@ public static class ModelFile
         [JsonPropertyName("assistente")]
         public List<AssistantEntry>? Assistant { get; set; }
         public List<PlateDto>? Plates { get; set; }
+
+        /// <summary>Vistas com nome (formato 9, ADR 0039); nome da chave em português, como no issue #95.</summary>
+        [JsonPropertyName("vistas")]
+        public List<ModelView>? Views { get; set; }
         public List<PanelDto>? LoadPanels { get; set; }
         public CriteriaDto? Criteria { get; set; }
     }

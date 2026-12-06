@@ -148,6 +148,6 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Restrições: o primeiro nó da lista é a referência; os demais dependem dele. Apoios vão no nó de referência.
 - Flambagem lateral: deslocamento lateral no y local, torção em torno de x; altura da carga positiva no sentido de +z local a partir do centro de cisalhamento; posição das contenções medida ao longo da linha de barras.
 - Cabo de protensão em laje: excentricidade ao longo da normal informada (negativa abaixo do plano médio quando a normal é +Z); a ancoragem ativa é o primeiro nó do caminho.
-- Arquivo `.reacao`: JSON, chaves em inglês como no código, ligação rígida = `null`.
+- Arquivo `.reacao`: JSON, chaves em inglês como no código, ligação rígida = `null`. Exceções com nomes em português, fixados nas ADRs: o registro do assistente `assistente` (formato 8, ADR 0092) e as vistas `vistas` (formato 9, ADR 0039).
 - Malha de painel: cantos em sequência; i corre do canto 1 ao 2 e j do canto 1 ao 4; a normal dos elementos segue a regra da mão direita na ordem dos cantos.
 - Flambagem e P-Delta com cascas: usam os esforços de membrana do centro de cada elemento.

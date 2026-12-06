@@ -74,6 +74,7 @@ public static class ModelBridge
                 model.Analysis.Buckling.Case is { } bc && keys.TryGetValue(bc, out var bk) ? bk : null),
             DeflectionGroups = model.DeflectionGroups.ToImmutableList(),
             AssistantLog = model.AssistantLog.ToImmutableList(),
+            Views = model.Views.ToImmutableList(),
             Plates = model.Plates.ToImmutableSortedDictionary(p => p.Id, p => p),
             LoadPanels = model.LoadPanels.ToImmutableSortedDictionary(p => p.Id, p => p),
             GridAxes = model.GridAxes.ToImmutableList(),
@@ -210,6 +211,9 @@ public static class ModelBridge
 
         foreach (var e in doc.AssistantLog)
             model.AddAssistantEntry(e);
+
+        foreach (var v in doc.Views)
+            model.AddView(v);
 
         foreach (var p in doc.Plates.Values)
             model.SetPlate(p);
