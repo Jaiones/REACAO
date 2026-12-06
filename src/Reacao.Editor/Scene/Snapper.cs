@@ -15,6 +15,9 @@ public enum SnapKind
     /// <summary>Cruzamento de duas barras (como o "interseção" do AutoCAD).</summary>
     Intersection,
 
+    /// <summary>Ponta de uma linha da máscara DWG (o "ponto final" do AutoCAD).</summary>
+    Endpoint,
+
     /// <summary>Pé da perpendicular do ponto anterior a uma barra.</summary>
     Perpendicular,
 
@@ -89,6 +92,10 @@ public static class Snapper
             if (best is not null)
                 return best;
 
+            // Máscara DWG: ponta de linha antes do resto, como o "ponto final" do AutoCAD.
+            if (UnderlayEndpoint(cursor, frame, options.Tolerance) is { } end)
+                return end;
+
             // Barras que passam perto do cursor na tela (segmento projetado).
             var near = new List<(SceneMember M, Vec2 A, Vec2 B, double T)>();
             foreach (var (_, _, id) in frame.MemberAxes)
@@ -141,6 +148,9 @@ public static class Snapper
                 var p = n.M.Start + (n.M.End - n.M.Start) * n.T;
                 return new SnapResult(p, camera.Project(p, w, h).Screen, SnapKind.Nearest, n.M.Id);
             }
+
+            if (UnderlayLine(cursor, frame, options.Tolerance) is { } line)
+                return line;
         }
 
         // Orto: prende à direção global X, Y ou Z mais alinhada com o mouse na tela, a partir do último ponto. Funciona
@@ -164,6 +174,67 @@ public static class Snapper
         }
 
         return new SnapResult(free, camera.Project(free, w, h).Screen, SnapKind.Free);
+    }
+
+    private static SnapResult? UnderlayEndpoint(Vec2 cursor, Frame frame, double tolerance)
+    {
+        SnapResult? best = null;
+        var bestD = tolerance;
+        foreach (var u in frame.Underlay)
+        {
+            foreach (var (s, w) in new[] { (u.A, u.WA), (u.B, u.WB) })
+            {
+                var d = (s - cursor).Length;
+                if (d <= bestD)
+                {
+                    bestD = d;
+                    best = new SnapResult(w, s, SnapKind.Endpoint);
+                }
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Linhas da máscara perto do cursor: cruzamento de duas (interseção) ou o ponto mais próximo de uma.</summary>
+    private static SnapResult? UnderlayLine(Vec2 cursor, Frame frame, double tolerance)
+    {
+        var near = new List<(UnderlayPrim U, double T, double D)>();
+        foreach (var u in frame.Underlay)
+        {
+            var ab = u.B - u.A;
+            var len2 = Vec2.Dot(ab, ab);
+            if (len2 < 1e-9)
+                continue;
+            var t = Math.Clamp(Vec2.Dot(cursor - u.A, ab) / len2, 0, 1);
+            var d = (u.A + ab * t - cursor).Length;
+            if (d <= tolerance)
+                near.Add((u, t, d));
+        }
+
+        for (var i = 0; i < near.Count; i++)
+        for (var j = i + 1; j < near.Count; j++)
+        {
+            // Cruzamento na tela; o ponto do modelo sai pelo parâmetro na primeira linha (as linhas da máscara são planas).
+            var (p, r) = (near[i].U, near[j].U);
+            var (d1, d2) = (p.B - p.A, r.B - r.A);
+            var den = d1.X * d2.Y - d1.Y * d2.X;
+            if (Math.Abs(den) < 1e-9)
+                continue;
+            var q = r.A - p.A;
+            var t = (q.X * d2.Y - q.Y * d2.X) / den;
+            var s = (q.X * d1.Y - q.Y * d1.X) / den;
+            if (t is < 0 or > 1 || s is < 0 or > 1)
+                continue;
+            var screen = p.A + d1 * t;
+            if ((screen - cursor).Length <= tolerance)
+                return new SnapResult(p.WA + (p.WB - p.WA) * t, screen, SnapKind.Intersection);
+        }
+
+        if (near.Count == 0)
+            return null;
+        var n = near.MinBy(x => x.D);
+        return new SnapResult(n.U.WA + (n.U.WB - n.U.WA) * n.T, n.U.A + (n.U.B - n.U.A) * n.T, SnapKind.Nearest);
     }
 
     /// <summary>Ponto onde os eixos de duas barras se cruzam dentro das duas (nulo se não se cruzam ou são paralelas).</summary>

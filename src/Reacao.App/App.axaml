@@ -49,6 +49,9 @@
     <DataTemplate DataType="panes:MemberDesignViewModel">
       <views:MemberDesignView />
     </DataTemplate>
+    <DataTemplate DataType="panes:UnderlaysViewModel">
+      <views:UnderlaysView />
+    </DataTemplate>
     <DataTemplate DataType="panes:LayersViewModel">
       <views:LayersView />
     </DataTemplate>

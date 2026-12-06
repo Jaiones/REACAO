@@ -35,6 +35,9 @@ public interface IShellActions
     /// <summary>Nova vista 3D só da seleção (ADR 0038).</summary>
     void OpenSelectionView();
 
+    /// <summary>Máscaras DWG de lançamento (ADR 0038, revisão de 06/12).</summary>
+    void OpenUnderlays();
+
     /// <summary>Enquadra o modelo na vista ativa.</summary>
     void ZoomFit();
 
@@ -151,6 +154,7 @@ public static class BuiltInCommands
         // último, o assistente (avaliações de 05/12 e 06/12; eixos e níveis foram para a aba Vista).
         Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
         Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
+        Ready(r, "model.underlay", RibbonTab.Model, "organize", "dwg", shell.OpenUnderlays);
         Ready(r, "model.node", RibbonTab.Model, "draw", "node", shell.NodeTool);
         Ready(r, "model.member", RibbonTab.Model, "draw", "beam", () => shell.StartTool(ViewModels.ToolMode.Member));
         Ready(r, "model.support", RibbonTab.Model, "draw", "support", () => shell.StartTool(ViewModels.ToolMode.Support));

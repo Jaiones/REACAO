@@ -82,6 +82,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         foreach (var l in f.Grid)
             ctx.DrawLine(l.Kind == LineKind.GridMajor ? gridMajorPen : gridPen, P(l.A), P(l.B));
         DrawGridAxes(ctx, f);
+        DrawUnderlay(ctx, f);
         DrawLevels(ctx, f, text: false);
         DrawPlates(ctx, f);
 
@@ -278,6 +279,41 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             }
 
             ctx.DrawGeometry(brush, null, tri);
+        }
+    }
+
+    /// <summary>Máscara DWG: linhas finas e apagadas por baixo do modelo, como o desenho de referência do CYPE.</summary>
+    private void DrawUnderlay(DrawingContext ctx, Frame f)
+    {
+        if (f.Underlay.Count == 0 && f.UnderlayTexts.Count == 0)
+            return;
+        // Cores do desenho, um pouco apagadas; branco e preto (cor 7 do AutoCAD) viram a cor neutra do tema.
+        var neutral = Res("R.Mute", Color.FromRgb(0x8A, 0x94, 0xA6));
+        var pens = new Dictionary<uint, Pen>();
+        var brushes = new Dictionary<uint, IBrush>();
+        Color Of(uint rgb)
+        {
+            var c = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+            return (c.R > 225 && c.G > 225 && c.B > 225) || (c.R < 30 && c.G < 30 && c.B < 30) ? neutral : c;
+        }
+
+        foreach (var u in f.Underlay)
+        {
+            if (!pens.TryGetValue(u.Color, out var pen))
+                pens[u.Color] = pen = new Pen(new SolidColorBrush(Of(u.Color), 0.7), 1);
+            ctx.DrawLine(pen, P(u.A), P(u.B));
+        }
+
+        var face = new Typeface(FontFamily.Default);
+        var culture = Localizer.Instance.Culture;
+        foreach (var t in f.UnderlayTexts)
+        {
+            if (!brushes.TryGetValue(t.Color, out var brush))
+                brushes[t.Color] = brush = new SolidColorBrush(Of(t.Color), 0.8);
+            var ft = new FormattedText(t.Value, culture, FlowDirection.LeftToRight, face, Math.Min(t.Size * 1.35, 200), brush);
+            // O ponto de inserção é a base do texto; a fonte desenha do topo.
+            using (ctx.PushTransform(Matrix.CreateTranslation(0, -ft.Baseline) * Matrix.CreateRotation(t.Angle) * Matrix.CreateTranslation(t.At.X, t.At.Y)))
+                ctx.DrawText(ft, new Point(0, 0));
         }
     }
 
@@ -679,7 +715,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         const double r = 6;
         switch (s.Kind)
         {
-            case SnapKind.Node:
+            case SnapKind.Node or SnapKind.Endpoint:
                 ctx.DrawRectangle(null, pen, new Rect(p.X - r, p.Y - r, 2 * r, 2 * r));
                 break;
             case SnapKind.Midpoint:

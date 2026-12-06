@@ -707,6 +707,60 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Dwg_underlay_renders_in_plan_and_in_its_pane()
+    {
+        // Máscara DWG (ADR 0038, revisão de 06/12): planta de arquitetura por baixo do galpão, e o painel da máscara.
+        var dir = Directory.CreateTempSubdirectory("reacao-mascara-").FullName;
+        try
+        {
+            var doc = new ACadSharp.CadDocument();
+            doc.Header.InsUnits = ACadSharp.Types.Units.UnitsType.Centimeters;
+            foreach (var (a, b) in new[] { ((0.0, 0.0), (2000.0, 0.0)), ((2000.0, 0.0), (2000.0, 1800.0)), ((2000.0, 1800.0), (0.0, 1800.0)), ((0.0, 1800.0), (0.0, 0.0)),
+                         ((0.0, 900.0), (2000.0, 900.0)), ((1000.0, 0.0), (1000.0, 900.0)) })
+                doc.Entities.Add(new ACadSharp.Entities.Line(new CSMath.XYZ(a.Item1, a.Item2, 0), new CSMath.XYZ(b.Item1, b.Item2, 0)));
+            doc.Entities.Add(new ACadSharp.Entities.Circle { Center = new CSMath.XYZ(500, 450, 0), Radius = 120 });
+            // Camadas com cor, texto, porta em arco (bulge) e hachura; o mobiliário fica escondido no painel.
+            ACadSharp.Tables.Layer L(string n, short c) { var l = new ACadSharp.Tables.Layer(n) { Color = new ACadSharp.Color(c) }; doc.Layers.Add(l); return l; }
+            var textos = L("TEXTOS", 2);
+            var portas = L("PORTAS", 4);
+            var hach = L("HACHURA", 8);
+            var mob = L("MOBILIARIO", 6);
+            doc.Entities.Add(new ACadSharp.Entities.TextEntity { Value = "DEPÓSITO", InsertPoint = new CSMath.XYZ(1300, 1300, 0), Height = 60, Layer = textos });
+            doc.Entities.Add(new ACadSharp.Entities.TextEntity { Value = "ESCRITÓRIO", InsertPoint = new CSMath.XYZ(250, 650, 0), Height = 45, Layer = textos });
+            var porta = new ACadSharp.Entities.LwPolyline { Layer = portas };
+            porta.Vertices.Add(new ACadSharp.Entities.LwPolyline.Vertex(new CSMath.XY(1000, 300)) { Bulge = Math.Tan(Math.PI / 8) });
+            porta.Vertices.Add(new ACadSharp.Entities.LwPolyline.Vertex(new CSMath.XY(1100, 400)));
+            doc.Entities.Add(porta);
+            var h = new ACadSharp.Entities.Hatch { Layer = hach };
+            var bp = new ACadSharp.Entities.Hatch.BoundaryPath();
+            var pl = new ACadSharp.Entities.Hatch.BoundaryPath.Polyline { IsClosed = true };
+            foreach (var (x, y) in new[] { (1700.0, 0.0), (2000.0, 0.0), (2000.0, 300.0), (1700.0, 300.0) })
+                pl.Vertices.Add(new CSMath.XYZ(x, y, 0));
+            bp.Edges.Add(pl);
+            h.Paths.Add(bp);
+            doc.Entities.Add(h);
+            doc.Entities.Add(new ACadSharp.Entities.Line(new CSMath.XYZ(200, 200, 0), new CSMath.XYZ(700, 200, 0)) { Layer = mob });
+            var path = Path.Combine(dir, "arquitetura.dwg");
+            ACadSharp.IO.DwgWriter.Write(path, doc);
+
+            var (w, vm, _) = Open(new UserSettings());
+            vm.Registry.Run("file.openExample");
+            vm.Registry.Run("model.underlay");
+            vm.Underlays!.Import(path)!.Layers.Single(l => l.Name == "MOBILIARIO").Visible = false;
+            Dispatch();
+            Capture(w, "mascara-painel");
+            vm.OpenView(ViewModels.Panes.ViewKind.Plan);
+            Dispatch();
+            Capture(w, "mascara-planta");
+            Assert.Equal(0.01, vm.Underlays.Rows.Single().Underlay.Scale, 12); // arquivo em cm
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
     public void New_views_by_points_and_of_the_selection_render()
     {
         // ADR 0038: corte por dois pontos, plano por três (água do telhado) e 3D da seleção, como no CYPE 3D.

@@ -1,0 +1,117 @@
+using ACadSharp;
+using ACadSharp.Entities;
+using ACadSharp.IO;
+using ACadSharp.Types.Units;
+using CSMath;
+using Reacao.App.ViewModels;
+using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Scene;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+/// <summary>Máscara DWG de lançamento, como no CYPE 3D (ADR 0038, revisão de 06/12).</summary>
+public sealed class UnderlayWorkflowTests : IDisposable
+{
+    private readonly Shell _s = new();
+    private readonly string _dir = Directory.CreateTempSubdirectory("reacao-mascara-").FullName;
+
+    public void Dispose()
+    {
+        _s.Dispose();
+        Directory.Delete(_dir, recursive: true);
+    }
+
+    /// <summary>Planta sem unidade: retângulo 2000 × 1800 (unidades) com uma diagonal; vale 20 × 18 m.</summary>
+    private string Drawing()
+    {
+        var doc = new CadDocument();
+        doc.Header.InsUnits = UnitsType.Unitless;
+        var rect = new LwPolyline { IsClosed = true };
+        foreach (var (x, y) in new[] { (0.0, 0.0), (2000.0, 0.0), (2000.0, 1800.0), (0.0, 1800.0) })
+            rect.Vertices.Add(new LwPolyline.Vertex(new XY(x, y)));
+        doc.Entities.Add(rect);
+        doc.Entities.Add(new Line(new XYZ(0, 0, 0), new XYZ(2000, 1800, 0)));
+        var path = Path.Combine(_dir, "arquitetura.dwg");
+        DwgWriter.Write(path, doc);
+        return path;
+    }
+
+    [Fact]
+    public async Task Import_scale_by_measuring_move_origin_snap_and_toggle()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.underlay");
+        var pane = _s.Vm.Underlays!;
+        var row = pane.Import(Drawing())!;
+        Assert.Equal("", pane.Error);
+        Assert.Equal(1, row.Underlay.Scale); // sem unidade: 1 m por unidade até medir
+
+        // Medir a parede de baixo (2000 unidades) e dizer que tem 20 m: escala 0,01, origem no lugar.
+        row.StartMeasureCommand.Execute(null);
+        Assert.Equal(ToolMode.UnderlayMeasure, _s.Vm.Interaction.Tool);
+        var ground = WorkPlane.Horizontal(0);
+        _s.Vm.Tools.Point(new Vec3(0, 0, 0), ground);
+        _s.Vm.Tools.Point(new Vec3(2000, 0, 0), ground);
+        Assert.Equal(ToolMode.Select, _s.Vm.Interaction.Tool);
+        Assert.True(row.HasMeasure);
+        Assert.StartsWith("Medida no desenho, na escala atual: 2000 m", row.MeasuredText, StringComparison.Ordinal);
+        row.RealLength = "20";
+        row.ApplyMeasureCommand.Execute(null);
+        Assert.Equal(0.01, row.Underlay.Scale, 12);
+        Assert.Equal(new Vec3(0, 0, 0), row.Underlay.World(new Vec2(0, 0)));
+        Assert.Equal(new Vec3(20, 18, 0), row.Underlay.World(new Vec2(2000, 1800)));
+
+        // Mover: o canto (0, 0) do desenho vai para o nó (0, 6, 0) do modelo.
+        row.StartMoveCommand.Execute(null);
+        _s.Vm.Tools.Point(new Vec3(0, 0, 0), ground);
+        _s.Vm.Tools.Point(new Vec3(0, 6, 0), ground);
+        Assert.Equal(new Vec3(0, 6, 0), row.Underlay.World(new Vec2(0, 0)));
+
+        // Na planta do térreo aparece; o lançamento prende na ponta da diagonal (fora de qualquer nó).
+        _s.Vm.OpenView(ViewKind.Plan);
+        var plan = _s.Vm.ActiveView!;
+        plan.SelectedPlane = plan.Planes.First(p => p.Value is { } z && Math.Abs(z) < 1e-9);
+        var frame = plan.BuildFrame(800, 600);
+        Assert.NotEmpty(frame.Underlay); // trechos fora da tela ficam de fora do quadro
+        var corner = frame.Underlay.Single(u => u.WB == new Vec3(20, 24, 0) && u.WA == new Vec3(0, 6, 0)).B;
+        var snap = Snapper.Resolve(corner, frame, plan.Scene, plan.Camera, ground, new SnapOptions(), null);
+        Assert.Equal((SnapKind.Endpoint, new Vec3(20, 24, 0)), (snap!.Value.Kind, snap.Value.Point));
+
+        // Na elevação não aparece; noutro nível também não; desligada na barra de status, some.
+        _s.Vm.OpenView(ViewKind.Elevation);
+        Assert.Empty(_s.Vm.ActiveView!.BuildFrame(800, 600).Underlay);
+        plan.SelectedPlane = plan.Planes.First(p => p.Value is { } z && z > 1);
+        Assert.Empty(plan.BuildFrame(800, 600).Underlay);
+        row.Plane = row.Planes.Single(); // só o térreo (o exemplo não tem níveis)
+        _s.Vm.StatusBar.Toggles.Single(t => t.Key == "status.underlay").IsOn = false;
+        Assert.Empty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
+        _s.Vm.StatusBar.Toggles.Single(t => t.Key == "status.underlay").IsOn = true;
+        Assert.NotEmpty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
+
+        // Camada escondida pela lista do painel some das vistas; mostrar todas traz de volta.
+        var layer = Assert.Single(row.Layers); // o desenho de teste está todo na camada "0"
+        layer.Visible = false;
+        Assert.Empty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
+        row.ShowAllLayersCommand.Execute(null);
+        Assert.True(row.Layers.Single().Visible);
+        Assert.NotEmpty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
+
+        // Visível por máscara e remover.
+        row.Visible = false;
+        Assert.Empty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
+        row.RemoveCommand.Execute(null);
+        Assert.True(pane.HasNoRows);
+    }
+
+    [Fact]
+    public async Task Unreadable_file_reports_without_crashing()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.OpenUnderlays();
+        var bad = Path.Combine(_dir, "ruim.dwg");
+        await File.WriteAllTextAsync(bad, "não é um dwg", TestContext.Current.CancellationToken);
+        Assert.Null(_s.Vm.Underlays!.Import(bad));
+        Assert.StartsWith("Não deu para ler ruim.dwg", _s.Vm.Underlays.Error, StringComparison.Ordinal);
+    }
+}
