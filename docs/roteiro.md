@@ -151,6 +151,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Rótula com carga concentrada ou parcial (nó duplicado), apoio inclinado (molas de penalidade nos eixos do apoio, reação recalculada pelo equilíbrio) e treliça só de tração ou só de compressão (material bilinear) (ADR 0081)
 - [x] Rodar modelos pelo executável do OpenSees (Tcl), além do OpenSeesPy: script Tcl do mesmo modelo de comandos; testado com executável simulado (Tcl de verdade + OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰; o OpenSees.exe oficial ainda não foi rodado
 - [x] Seletor de motor e tela de comparação na interface (issue #46, feito pela frente de interface no PR #56)
+- [x] 2ª ordem com tirantes (issue #101, item 3): tirante como `Truss` bilinear, peso aos nós; galpão de exemplo com diferença de 2,2·10⁻³ (1,3·10⁻³ com treliça comum), no catálogo ("tirante-segunda-ordem") e em `docs/estudo-opensees.md`. Escora em 2ª ordem, modal e flambagem com barras de um só sentido seguem bloqueadas, à espera dos pares de contraventamento (item 2, Motor)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 

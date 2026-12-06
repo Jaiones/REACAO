@@ -99,6 +99,10 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
         if tipo == 'trelica':
             axial = float(ops.eleResponse(t, 'axialForce')[0])
             barras[str(b)] = [-axial, 0.0, 0.0, 0.0, 0.0, 0.0, axial, 0.0, 0.0, 0.0, 0.0, 0.0]
+            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            # Barra frouxa (esforço nulo): como no Reação, a carga dela foi aos nós e a barra fica sem esforço.
+            if engaste is not None and axial != 0.0:
+                barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
         else:
             g = [float(v) for v in ops.eleResponse(t, 'globalForce')]
             barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(g[6:9], g[9:12], eixos, fim)
@@ -286,7 +290,7 @@ proc positivos {valores quantos} {
 }
 
 proc estatica {indice nome segunda_ordem carga soltos} {
-    global NOS APOIOS BARRAS TOLERANCIA
+    global NOS APOIOS BARRAS TOLERANCIA ENGASTAMENTO
     modelo [expr {$segunda_ordem ? "PDelta" : "Linear"}] -1 $soltos
     timeSeries Linear 1
     pattern Plain 1 1 [list $carga]
@@ -334,6 +338,10 @@ proc estatica {indice nome segunda_ordem carga soltos} {
         if {$tipo eq "trelica"} {
             set axial [lindex [eleResponse $t axialForce] 0]
             set v [list [expr {-$axial}] 0.0 0.0 0.0 0.0 0.0 $axial 0.0 0.0 0.0 0.0 0.0]
+            if {$axial != 0.0 && [dict exists $ENGASTAMENTO $indice $b]} {
+                set v [soma6 [lrange $v 0 5] [lrange [dict get $ENGASTAMENTO $indice $b] 0 5]]
+                set v [concat $v [soma6 [list $axial 0.0 0.0 0.0 0.0 0.0] [lrange [dict get $ENGASTAMENTO $indice $b] 6 11]]]
+            }
         } else {
             set g [eleResponse $t globalForce]
             set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $g 6 8] [lrange $g 9 11] $eixos $fim]]
