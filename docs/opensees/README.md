@@ -53,7 +53,7 @@ var secao = CrossCheck.From(comparacao);                           // dados para
   trechos rígidos, giro de seção, fatores de rigidez, deformação por cortante, apoios, molas, recalques, diafragma
   rígido, igualdade de graus de liberdade e corpo rígido.
 - Também: rótula com carga concentrada ou em trecho (nó duplicado), apoio inclinado (molas de penalidade nos eixos
-  do apoio) e treliça só de tração ou só de compressão (material bilinear).
+  do apoio) e treliça só de tração ou só de compressão (material bilinear; o tirante também em 2ª ordem).
 - **Cascas** quadriláteras isotrópicas (ASDShellQ4; diferença de formulação pequena, explicada no catálogo) e
   **sólidos** tetraédricos de 4 nós (iguais em todos os algarismos).
 - **Cargas:** nodais, peso próprio, uniforme (com carga projetada), uniforme em trecho e concentrada; pressão e carga

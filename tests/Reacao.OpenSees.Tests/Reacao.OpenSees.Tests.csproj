@@ -27,6 +27,7 @@
   <ItemGroup>
     <None Include="..\Reacao.Solver.Tests\Data\OpenSeesSMF\*.json" Link="Data\OpenSeesSMF\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Tcl\opensees_tcl.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Reacao.App\Examples\galpao-20x18.reacao" Link="Modelos\galpao-20x18.reacao" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Reacao.Solver.Tests\Data\GuHuang\referencias.json" Link="Data\GuHuang\referencias.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
