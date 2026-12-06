@@ -37,6 +37,7 @@ public sealed class StructuralModel
     private readonly Dictionary<(LayerTarget, int), string> _layerOf = new();
     private readonly List<DeflectionGroup> _deflectionGroups = new();
     private readonly List<AssistantEntry> _assistantLog = new();
+    private readonly List<ModelView> _views = new();
     private readonly SortedDictionary<int, Plate> _plates = new();
     private readonly SortedDictionary<int, LoadPanel> _panels = new();
     private readonly Dictionary<int, ShellElement> _shells = new();
@@ -228,6 +229,29 @@ public sealed class StructuralModel
             throw new ArgumentException("O registro do assistente precisa da proposta e de pelo menos uma alteração.", nameof(entry));
         _assistantLog.Add(entry);
         return entry;
+    }
+
+    /// <summary>Vistas com nome guardadas no arquivo, na ordem de entrada (formato 9, ADR 0039). O cálculo as ignora.</summary>
+    public IReadOnlyList<ModelView> Views => _views;
+
+    /// <summary>
+    /// Acrescenta uma vista. Confere só o que a vista precisa para ser aberta: nome não vazio e único (sem diferenciar
+    /// maiúsculas), tipo válido, números finitos, três pontos de três números no tipo plano e alvo da câmera com três.
+    /// </summary>
+    public ModelView AddView(ModelView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        CheckName(view.Name, _views.Select(v => v.Name), "vista");
+        if (!Enum.IsDefined(view.Kind))
+            throw new ArgumentException($"A vista \"{view.Name}\" tem um tipo desconhecido.", nameof(view));
+        if (view.Numbers().Any(x => !double.IsFinite(x)))
+            throw new ArgumentException($"A vista \"{view.Name}\" tem um número que não é finito.", nameof(view));
+        if (view.Kind == ModelViewKind.Plane && (view.Points is not { Length: 3 } pts || pts.Any(p => p is not { Length: 3 })))
+            throw new ArgumentException($"A vista \"{view.Name}\" é de plano e precisa de três pontos (x, y, z).", nameof(view));
+        if (view.Camera is { } cam && cam.Target is not { Length: 3 })
+            throw new ArgumentException($"A câmera da vista \"{view.Name}\" precisa do alvo (x, y, z).", nameof(view));
+        _views.Add(view);
+        return view;
     }
 
     /// <summary>Grupos de flecha (vãos de várias barras), na ordem de entrada (formato 7, ADR 0050).</summary>

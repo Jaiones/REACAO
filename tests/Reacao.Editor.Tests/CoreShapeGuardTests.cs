@@ -35,8 +35,8 @@ public class CoreShapeGuardTests
     [Fact]
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
-        // com o formato (Normas) e a tela (Interface).
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports",
+        // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports,Views",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -56,6 +56,16 @@ public class CoreShapeGuardTests
         // passam pela ponte campo a campo.
         Assert.Equal("ElasticModulus,Kind,MassDensity,Name,ShearModulus,ThermalExpansion,UnitWeight", Shape(typeof(Material)));
         Assert.Equal("Color,Name,Visible", Shape(typeof(Layer)));
+    }
+
+    [Fact]
+    public void Format_9_views_have_known_properties()
+    {
+        // Formato 9 (ADR 0039): a vista e as partes dela são registros imutáveis e passam inteiros pela ponte.
+        Assert.Equal("Camera,CutLine,Elements,Kind,Name,Plane,Points", Shape(typeof(ModelView)));
+        Assert.Equal("Depth,X1,X2,Y1,Y2", Shape(typeof(CutLine)));
+        Assert.Equal("Azimuth,Elevation,Height,Perspective,Target", Shape(typeof(ViewCamera)));
+        Assert.Equal("LoadPanels,Members,Nodes,Plates", Shape(typeof(ViewElements)));
     }
 
     [Fact]
