@@ -15,6 +15,7 @@ O engenheiro quer automatizar a montagem do modelo: um pórtico pelos vãos e al
 - Os geradores ficam em `Reacao.Editor/Editing/GeneratorEdits.cs`, como as demais edições: recebem medidas e devolvem um `EditCommand`. Só geometria e apoios; nenhuma carga, combinação ou dimensionamento.
 - Primeiro gerador: **pórtico plano** com vários vãos e pavimentos, ao longo de X ou de Y, com seção de pilar, seção de viga, material e apoio da base. Usa `DrawEdits.AddMember`, então nós coincidentes se unem ao que já existe. Limite de 1000 barras.
 - Novos geradores (treliça, grelha, galpão) entram um a um, com teste por contagem de conta fechada.
+- **Uma regra só para todos (combinado com a Interface, 06/12/2026):** o botão "Geradores" da aba Modelo (planejado para a v0.5) usa estes mesmos `GeneratorEdits`. A Interface faz só a janela e o botão; a geometria, a validação e os limites ficam aqui. Assim tela, IA e scripts geram o mesmo pórtico.
 
 ### 2. Operações por coordenadas
 
