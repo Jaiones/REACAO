@@ -14,15 +14,16 @@ public class SlackTieTests
     /// Quadro contraventado em X: pilares rotulados na base, viga biarticulada e duas diagonais só de tração.
     /// Sem as diagonais é um mecanismo de deslocamento lateral.
     /// </summary>
-    private static StructuralModel BracedBay()
+    private static StructuralModel BracedBay(double? tieArea = null)
     {
+        var tie = tieArea is { } area ? Section.Plane("tirante", area, 1e-10) : PlaneSection;
         var model = StructuralModel.Plane();
         var n = new[] { model.AddPlaneNode(1, 0, 0), model.AddPlaneNode(2, 0, H), model.AddPlaneNode(3, B, H), model.AddPlaneNode(4, B, 0) };
         model.AddMember(Frame(1, n[0], n[1]));
         model.AddMember(Frame(2, n[1], n[2], releaseI: true, releaseJ: true));
         model.AddMember(Frame(3, n[3], n[2]));
-        model.AddMember(new Member(4, n[0], n[2], PlaneSection, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
-        model.AddMember(new Member(5, n[3], n[1], PlaneSection, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        model.AddMember(new Member(4, n[0], n[2], tie, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        model.AddMember(new Member(5, n[3], n[1], tie, Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
         model.AddSupport(Support.Pinned(n[0]));
         model.AddSupport(Support.Pinned(n[3]));
         return model;
@@ -132,5 +133,114 @@ public class SlackTieTests
         var slack = LinearStaticAnalysis.Run(model, Case(1.5 * k * delta));
         Near(1.5 * delta, slack.Displacement(2).Ux);
         Assert.Equal(0, slack.InternalForcesAt(2, 1).N);
+    }
+
+    // ---------------------------------------------------------------- pares de contraventamento (issue #101, item 2)
+
+    private const double TieArea = 1e-5;
+
+    /// <summary>Rigidez lateral de uma diagonal inteira do X: k = E·A·cos²θ/d (d a diagonal, cos θ = b/d).</summary>
+    private static readonly double Lateral = E * TieArea * (B / 5) * (B / 5) / 5;
+
+    private static LoadCase Gravity(StructuralModel model, double p, double h = 0) => new LoadCase("G")
+        .Add(new NodalLoad(model.GetNode(2), Fx: h, Fz: -p)).Add(new NodalLoad(model.GetNode(3), Fz: -p));
+
+    /// <summary>
+    /// Só com gravidade as duas diagonais do X comprimem. Sem par, saem as duas e a flambagem não tem rigidez
+    /// lateral (comportamento de sempre). Com o par, ficam com metade da rigidez axial cada uma e o quadro tem a
+    /// rigidez lateral k de uma diagonal inteira. Os pilares são biarticulados (escorados só pelo X), então o modo
+    /// crítico é o de corpo rígido: pelo equilíbrio do pilar inclinado, ΣP·Δ = k·Δ·h, e com P em cada pilar
+    /// P_cr = k·h/2 (solução fechada; é o modelo de barra rígida com mola de Winter para a rigidez ideal de
+    /// contraventamento), bem abaixo da carga de Euler dos pilares.
+    /// </summary>
+    [Fact]
+    public void Par_de_contraventamento_da_carga_critica_finita_so_com_gravidade()
+    {
+        var model = BracedBay(TieArea);
+        Assert.Throws<MechanismException>(() => { BucklingAnalysis.Run(model, Gravity(model, 1)); });
+
+        model.AddBracingPair(4, 5);
+        var buckling = BucklingAnalysis.Run(model, Gravity(model, 1));
+        Assert.True(Lateral * H / 2 < 0.05 * Math.PI * Math.PI * E * I / (H * H));
+        Near(Lateral * H / 2, buckling.Modes[0].Factor, relative: 1e-3);
+        Assert.Contains(buckling.Diagnostics, d => d.Code == "PARES_COM_MEIA_RIGIDEZ");
+    }
+
+    /// <summary>
+    /// Na 1ª ordem, o par comprimido aparece com meia rigidez: sem deslocamento lateral, as duas diagonais com a
+    /// mesma compressão pequena (N = (E·A/2)·ε, com ε do encurtamento medido entre os nós) e a observação própria. Com
+    /// carga lateral, uma diagonal traciona, o par deixa de valer e o resultado é o mesmo de sem par.
+    /// </summary>
+    [Fact]
+    public void Par_comprimido_fica_ativo_com_meia_rigidez_e_com_carga_lateral_nao_muda_nada()
+    {
+        const double p = 100;
+        var model = BracedBay(TieArea);
+        model.AddBracingPair(4, 5);
+        var r = LinearStaticAnalysis.Run(model, Gravity(model, p));
+        Assert.True(r.Equilibrium.IsSatisfied());
+        // As diagonais comprimidas abrem a viga por igual (topos em sentidos opostos): não há deslocamento lateral.
+        Near(0, r.Displacement(2).Ux + r.Displacement(3).Ux, absolute: 1e-12);
+        var n = r.InternalForcesAt(4, 1).N;
+        Near(n, r.InternalForcesAt(5, 1).N);
+        var stretch = (r.Displacement(3).Ux * B + r.Displacement(3).Uz * H) / 5;   // projeção do deslocamento do topo na diagonal
+        Near(E * TieArea / 2 * stretch / 5, n);
+        Assert.InRange(n, -1e-3 * p, 0);
+        Assert.DoesNotContain(r.Diagnostics, d => d.Code == "BARRAS_DESLIGADAS");
+        Assert.Contains(r.Diagnostics, d => d.Code == "PARES_COM_MEIA_RIGIDEZ");
+
+        var lateral = LinearStaticAnalysis.Run(model, Gravity(model, p, h: 10));
+        var other = BracedBay(TieArea);
+        var plain = LinearStaticAnalysis.Run(other, Gravity(other, p, h: 10));
+        Assert.Equal(plain.Displacement(2).Ux, lateral.Displacement(2).Ux);
+        Assert.Equal(plain.InternalForcesAt(4, 1).N, lateral.InternalForcesAt(4, 1).N);
+        Assert.Equal(0, lateral.InternalForcesAt(5, 1).N);
+    }
+
+    /// <summary>
+    /// 2ª ordem e modal em torno do estado de gravidade, com o par. P-Delta com carga lateral H e P = P_cr/4 em
+    /// cada pilar: a carga vertical tira ΣP/h da rigidez lateral k (pilar inclinado), e o deslocamento de 1ª ordem
+    /// sai amplificado por 1/(1 − ΣP/(k·h)) = 4/3. Modal com massa M em cada topo e a rigidez do caso de gravidade:
+    /// ω² = (k − ΣP/h)/(2·M), oscilador de um grau de liberdade.
+    /// </summary>
+    [Fact]
+    public void Par_na_segunda_ordem_e_na_modal()
+    {
+        const double h = 2, mass = 5;
+        var p = Lateral * H / 8;
+        var model = BracedBay(TieArea);
+        model.AddBracingPair(4, 5);
+        var reduced = Lateral - 2 * p / H;
+
+        var vertical = PDeltaAnalysis.Run(model, Gravity(model, p));
+        Near(0, vertical.Displacement(2).Ux + vertical.Displacement(3).Ux, absolute: 1e-12);
+        // Com a carga lateral só uma diagonal trabalha, e o encurtamento δ = P·h/EA dos pilares também desloca o
+        // topo (δ·tg θ, para a diagonal não encurtar): Δ₁ = H/k + δ·tg θ, amplificado por 1/(1 − ΣP/(k·h)).
+        var first = h / Lateral + p * H / EA * (H / B);
+        Near(first / (1 - 2 * p / (Lateral * H)), PDeltaAnalysis.Run(model, Gravity(model, p, h)).Displacement(2).Ux, relative: 5e-3);
+
+        var modal = ModalAnalysis.Run(model, 1, new ModalOptions
+        {
+            MaterialMass = false,
+            NodalMasses = new[] { new NodalMass(model.GetNode(2), mass), new NodalMass(model.GetNode(3), mass) },
+            StiffnessCase = Gravity(model, p),
+        });
+        Near(Math.Sqrt(reduced / (2 * mass)), modal.Modes[0].AngularFrequency, relative: 5e-3);
+    }
+
+    /// <summary>O par só aceita duas barras de treliça de um só sentido, cada uma em um par; e passa ao modelo de análise.</summary>
+    [Fact]
+    public void Par_de_contraventamento_e_conferido_e_vai_para_o_modelo_de_analise()
+    {
+        var model = BracedBay(TieArea);
+        Assert.Throws<ArgumentException>(() => model.AddBracingPair(4, 4));
+        Assert.Throws<ArgumentException>(() => model.AddBracingPair(4, 99));
+        Assert.Throws<ArgumentException>(() => model.AddBracingPair(1, 4));   // pilar: não é treliça de um só sentido
+        model.AddBracingPair(5, 4);
+        model.AddBracingPair(4, 5);                                          // o mesmo par: nada muda
+        Assert.Equal(new BracingPair(4, 5), Assert.Single(model.BracingPairs));
+        Assert.Equal(model.BracingPairs, Reacao.Core.Preprocessing.AnalysisModel.Build(model).Model.BracingPairs);
+        Assert.True(model.RemoveBracingPair(5));
+        Assert.Empty(model.BracingPairs);
     }
 }

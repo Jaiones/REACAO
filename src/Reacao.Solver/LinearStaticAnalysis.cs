@@ -65,7 +65,7 @@ public static class LinearStaticAnalysis
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
             SolveOptions Options(bool slack) =>
-                new() { Inactive = inactive, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack };
+                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack };
             AnalysisResult result;
             Snapshot snapshot;
             MechanismException? mechanism = null;
@@ -96,13 +96,7 @@ public static class LinearStaticAnalysis
 
                 var notes = result.Diagnostics.ToList();
                 notes.Add(new Diagnostic("ANALISE_NAO_LINEAR", "Análise não linear (barras de um só sentido ou base elástica que descola): os resultados deste caso não podem ser somados aos de outros casos."));
-                if (inactive.Count > 0)
-                {
-                    notes.Add(Diagnostic.Create(
-                        "BARRAS_DESLIGADAS",
-                        $"Barras desligadas por não resistirem ao esforço: {string.Join(", ", inactive.OrderBy(i => i))}.",
-                        Diagnostic.List(EntityKind.Member, "barras", inactive.OrderBy(i => i))));
-                }
+                AddSlackNotes(model, inactive, notes);
 
                 var lifted = nextContact.Where(kv => kv.Value.Any(c => !c)).Select(kv => kv.Key).OrderBy(i => i).ToList();
                 if (lifted.Count > 0)
@@ -134,6 +128,39 @@ public static class LinearStaticAnalysis
             "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.").With("CONJUNTO_ATIVO_OSCILANDO");
     }
 
+    /// <summary>Observações do estado das barras de um só sentido: as desligadas e os pares com meia rigidez.</summary>
+    internal static void AddSlackNotes(StructuralModel model, IReadOnlySet<int> forbidden, List<Diagnostic> notes)
+    {
+        var halved = HalvedPairs(model, forbidden);
+        var slack = forbidden.Where(id => !halved.Contains(id)).OrderBy(i => i).ToList();
+        if (slack.Count > 0)
+        {
+            notes.Add(Diagnostic.Create(
+                "BARRAS_DESLIGADAS",
+                $"Barras desligadas por não resistirem ao esforço: {string.Join(", ", slack)}.",
+                Diagnostic.List(EntityKind.Member, "barras", slack)));
+        }
+
+        if (halved.Count > 0)
+        {
+            var list = halved.OrderBy(i => i).ToList();
+            notes.Add(Diagnostic.Create(
+                "PARES_COM_MEIA_RIGIDEZ",
+                $"Pares de contraventamento com as duas barras no sentido que não resistem: ficam ativas com metade da rigidez axial ({string.Join(", ", list)}).",
+                Diagnostic.List(EntityKind.Member, "barras", list)));
+        }
+    }
+
+    /// <summary>
+    /// Barras dos pares de contraventamento em que as duas estão no conjunto das que ficariam com o esforço
+    /// proibido: em vez de saírem, trabalham com metade da rigidez axial (o X mantém a rigidez lateral de uma
+    /// diagonal inteira).
+    /// </summary>
+    internal static HashSet<int> HalvedPairs(StructuralModel model, IReadOnlySet<int> forbidden) => model.BracingPairs
+        .Where(p => forbidden.Contains(p.MemberA) && forbidden.Contains(p.MemberB)
+            && model.Members.Any(m => m.Id == p.MemberA) && model.Members.Any(m => m.Id == p.MemberB))
+        .SelectMany(p => new[] { p.MemberA, p.MemberB }).ToHashSet();
+
     /// <summary>
     /// Barras de um só sentido que ficariam com o esforço proibido, pelo alongamento entre as extremidades menos o
     /// alongamento imposto (esticador, retração, temperatura).
@@ -159,6 +186,12 @@ public static class LinearStaticAnalysis
     {
         /// <summary>Barras sem rigidez nesta resolução (só de tração ou só de compressão, desligadas).</summary>
         public IReadOnlySet<int> Inactive { get; init; } = new HashSet<int>();
+
+        /// <summary>
+        /// <see cref="Inactive"/> é o conjunto das barras de um só sentido no sentido proibido (e não o das barras
+        /// que ainda não existem): os pares de contraventamento com as duas nele ficam com metade da rigidez.
+        /// </summary>
+        public bool HalvePairs { get; init; }
 
         /// <summary>As barras de um só sentido desligadas guardam a fração <see cref="SlackStiffnessRatio"/> da rigidez.</summary>
         public bool SlackStiffness { get; init; }
@@ -353,6 +386,9 @@ public static class LinearStaticAnalysis
             throw new InvalidModelException(errors);
         }
 
+        // Par de contraventamento com as duas barras no sentido proibido: ficam ativas com metade da rigidez axial.
+        var halved = options.HalvePairs ? HalvedPairs(model, options.Inactive) : new HashSet<int>();
+        IReadOnlySet<int> off = halved.Count == 0 ? options.Inactive : options.Inactive.Where(id => !halved.Contains(id)).ToHashSet();
         var plane = model.Space == ModelSpace.PlaneXZ;
         var notes = new List<Diagnostic>();
         var nodes = model.Nodes.OrderBy(n => n.Id).ToList();
@@ -390,7 +426,7 @@ public static class LinearStaticAnalysis
         {
             var stiffness = MemberMatrices.Stiffness(m);
             memberLoads.TryGetValue(m.Id, out var loads);
-            var slackOneWay = m.AxialLimit != AxialLimit.None && options.Inactive.Contains(m.Id);
+            var slackOneWay = m.AxialLimit != AxialLimit.None && off.Contains(m.Id);
             if (slackOneWay && loads is not null)
             {
                 // Barra de um só sentido frouxa: continua lá, então o peso e as cargas dela vão para os nós; só a
@@ -413,17 +449,32 @@ public static class LinearStaticAnalysis
             }
             else
             {
+                var half = halved.Contains(m.Id);
+                if (half && loads is not null)
+                {
+                    // Com metade de E·A, o alongamento imposto dá metade do esforço.
+                    loads = loads.Slice(0, stiffness.L, stiffness.L, includeEnd: true);
+                    loads.Elongation /= 2;
+                }
+
                 kl = MemberMatrices.LocalStiffness(stiffness);
                 fef = loads is not null
                     ? MemberMatrices.FixedEndForces(stiffness, kl, loads)
                     : new double[MemberMatrices.Size];
+                for (var i = 0; i < MemberMatrices.Size && half; i++)
+                {
+                    for (var j = 0; j < MemberMatrices.Size; j++)
+                    {
+                        kl[i, j] /= 2; // barra de treliça: toda a rigidez é axial
+                    }
+                }
             }
 
             (EndConnection Start, EndConnection End)? replaced =
                 options.Connections is not null && options.Connections.TryGetValue(m.Id, out var pair) ? pair : null;
             double[,]? kLinear = null;
             double[,]? extraLocal = null;
-            var inactive = options.Inactive.Contains(m.Id);
+            var inactive = off.Contains(m.Id);
             if (options.AxialForces is not null && options.AxialForces.TryGetValue(m.Id, out var axial) && axial != 0
                 && !inactive)
             {
@@ -1021,7 +1072,7 @@ public static class LinearStaticAnalysis
             }
         }
 
-        if (options.Inactive.Count > 0)
+        if (off.Count > 0)
         {
             // Nó só com barras desligadas (ainda não construído ou já removido): fica parado até entrar na estrutura.
             var alive = new HashSet<int>();
@@ -1030,7 +1081,7 @@ public static class LinearStaticAnalysis
             {
                 attached.Add(m.Start.Id);
                 attached.Add(m.End.Id);
-                if (!options.Inactive.Contains(m.Id))
+                if (!off.Contains(m.Id))
                 {
                     alive.Add(m.Start.Id);
                     alive.Add(m.End.Id);
@@ -1310,7 +1361,7 @@ public static class LinearStaticAnalysis
         var contactState = new Dictionary<int, bool[]>();
         var jumps = new Dictionary<int, double[]>();
         var resultLoads = memberLoads
-            .Where(kv => !options.Inactive.Contains(kv.Key))
+            .Where(kv => !off.Contains(kv.Key))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
         var foundationReactions = new Dictionary<int, Resultant>();
         var reactionAcc = new ResultantAccumulator();
@@ -1325,7 +1376,7 @@ public static class LinearStaticAnalysis
             elongation[m.Id] = ul[6] - ul[0] - (memberLoads.TryGetValue(m.Id, out var imposed) ? imposed.Elongation : 0);
             // Barra desligada: esforço nulo (nem a rigidez residual nem a carga que a barra frouxa leva aos nós são
             // resultado dela).
-            var fl = options.Inactive.Contains(m.Id) ? new double[MemberMatrices.Size] : MemberMatrices.Multiply(data.KLocal, ul);
+            var fl = off.Contains(m.Id) ? new double[MemberMatrices.Size] : MemberMatrices.Multiply(data.KLocal, ul);
             if (geometric.TryGetValue(m.Id, out var kgeoCondensed))
             {
                 // Forças nodais da parcela geométrica: têm resultante de força nula e momento N·Δ. É o momento
@@ -1346,7 +1397,7 @@ public static class LinearStaticAnalysis
                 secondOrderData[m.Id] = (options.AxialForces![m.Id], memberEnds);
             }
 
-            for (var i = 0; i < MemberMatrices.Size && !options.Inactive.Contains(m.Id); i++)
+            for (var i = 0; i < MemberMatrices.Size && !off.Contains(m.Id); i++)
             {
                 fl[i] += data.FefLocal[i];
             }

@@ -283,6 +283,49 @@ public sealed class StructuralModel
     /// <summary>Grupo de flecha da barra, ou nulo.</summary>
     public DeflectionGroup? DeflectionGroupOf(int memberId) => _deflectionGroups.FirstOrDefault(g => g.Members.Contains(memberId));
 
+    private readonly List<BracingPair> _bracingPairs = new();
+
+    /// <summary>
+    /// Pares de contraventamento (as duas diagonais de um X de tirantes): quando as duas ficam com o esforço
+    /// proibido no mesmo caso, continuam ativas com metade da rigidez axial em vez de saírem (ADR 00191). Sem
+    /// pares, nada muda.
+    /// </summary>
+    public IReadOnlyList<BracingPair> BracingPairs => _bracingPairs;
+
+    /// <summary>
+    /// Declara o par. As duas barras precisam existir, ser de treliça, de um só sentido (o mesmo) e não estar em
+    /// outro par. Declarar de novo o mesmo par não faz nada.
+    /// </summary>
+    public BracingPair AddBracingPair(int memberA, int memberB)
+    {
+        var pair = new BracingPair(Math.Min(memberA, memberB), Math.Max(memberA, memberB));
+        if (_bracingPairs.Contains(pair))
+        {
+            return pair;
+        }
+
+        if (memberA == memberB || !_members.TryGetValue(memberA, out var a) || !_members.TryGetValue(memberB, out var b))
+        {
+            throw new ArgumentException($"O par de contraventamento precisa de duas barras diferentes do modelo ({memberA} e {memberB}).");
+        }
+
+        if (a.Behavior != MemberBehavior.Truss || b.Behavior != MemberBehavior.Truss || a.AxialLimit == AxialLimit.None || a.AxialLimit != b.AxialLimit)
+        {
+            throw new ArgumentException($"As barras {memberA} e {memberB} do par precisam ser de treliça e de um só sentido, o mesmo nas duas.");
+        }
+
+        if (_bracingPairs.Any(q => q.Contains(memberA) || q.Contains(memberB)))
+        {
+            throw new ArgumentException($"A barra {memberA} ou a {memberB} já está em outro par de contraventamento.");
+        }
+
+        _bracingPairs.Add(pair);
+        return pair;
+    }
+
+    /// <summary>Desfaz o par que contém a barra; devolve falso se não havia.</summary>
+    public bool RemoveBracingPair(int member) => _bracingPairs.RemoveAll(q => q.Contains(member)) > 0;
+
     /// <summary>Placas, pelo número (formato 7, ADR 0050). A malha é gerada no modelo de análise.</summary>
     public IReadOnlyCollection<Plate> Plates => _plates.Values;
 
