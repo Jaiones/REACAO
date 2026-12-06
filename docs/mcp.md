@@ -6,6 +6,10 @@ O `Reacao.Mcp` é um servidor do Model Context Protocol que um cliente de IA ini
 
 Lê o modelo (um arquivo `.reacao` salvo ou, sem caminho, o modelo aberto no aplicativo, com as alterações não salvas) e propõe alterações ao modelo aberto. Nenhuma ferramenta grava arquivo nem altera o modelo: a proposta só entra se o usuário aprovar na tela (ADR 0091). Os testes conferem isso (`tests/Reacao.Mcp.Tests` e `tests/Reacao.Editor.Tests/AssistantProposalTests.cs`).
 
+## Texto e voz
+
+O pedido chega pelo cliente de IA, por texto ou pela voz do cliente (ou pelo ditado do sistema, Win+H no Windows). O Reação não tem reconhecedor de voz nem modelo de linguagem próprio (ADR 0093). Ao conectar, o servidor manda ao cliente as regras do Reação: não produzir número de engenharia, só propor, perguntar o que faltar, usar m, kN e kN·m com Z para cima e, por voz, repetir os números entendidos antes de propor.
+
 ## Ferramentas
 
 | Ferramenta | Entrada | Devolve |
@@ -16,7 +20,7 @@ Lê o modelo (um arquivo `.reacao` salvo ou, sem caminho, o modelo aberto no apl
 | `reacao_mensagens_verificacao` | caminho | erros, avisos e observações da verificação, com os elementos citados |
 | `reacao_resultados` | caminho e, opcional, o nome de um estado | sem estado: o maior deslocamento de cada caso, combinação e envoltória. Com estado: deslocamentos de cada nó e, nos apoios, as reações. Para a envoltória: máximo e mínimo de cada deslocamento |
 
-| `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
+| `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`, `acrescentar_barra`, `definir_apoio`, `gerar_portico`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
 | `reacao_situacao_proposta` | identificador | Pendente, Aplicada, AplicadaEmParte (com os itens), Recusada ou Desatualizada |
 | `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara o maior deslocamento de cada caso, combinação e envoltória; nada é alterado nem proposto |
 
@@ -67,6 +71,6 @@ claude mcp add reacao -- C:\Reacao\mcp\Reacao.Mcp.exe
 ## Limitações desta versão
 
 - A tela de aprovação ainda não existe no aplicativo (com a Interface, pelo consolidador). Até lá, `reacao_propor` responde que o aplicativo não está aberto.
-- Quatro tipos de operação; novos tipos entram um de cada vez.
+- Sete tipos de operação e um gerador (pórtico plano); novos tipos entram um de cada vez. Scripts em Python e C#: `docs/scripts.md`.
 - O registro do que o assistente alterou vive só na sessão até o formato 8 (ADR 0092).
 - Resultados de placas, cascas e sólidos saem como o solver os entrega; a leitura detalhada deles fica para depois.

@@ -1,0 +1,49 @@
+# Scripts e geradores paramétricos
+
+Arquitetura e decisões na ADR 0094. Unidades m, kN e kN·m; eixos com Z para cima (`docs/convencoes.md`).
+
+## Python
+
+Precisa só do Python 3, sem pacote nenhum. Copie `scripts/python/reacao.py` para junto do seu script (ou rode na pasta dele) e deixe o Reação aberto.
+
+```python
+import reacao
+
+pid, alteracoes = reacao.propor(
+    "pórtico de dois vãos",
+    [reacao.portico([5, 4], [3, 3], "W 200 x 26,6", "W 250 x 32,7", "MR250", apoio="engaste")],
+)
+print(reacao.situacao(pid))   # Pendente, até você aprovar na tela
+```
+
+Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do assistente" com a diferença e só entra no modelo se você aprovar. Exemplo completo: `scripts/python/exemplo_portico.py`.
+
+| Função | O que faz |
+| --- | --- |
+| `documento()` | o modelo aberto (com alterações não salvas), como o dicionário do `.reacao` |
+| `propor(justificativa, operacoes)` | manda a proposta; devolve o identificador e a diferença |
+| `situacao(id)` | Pendente, Aplicada, AplicadaEmParte, Recusada ou Desatualizada |
+| `portico(vaos, alturas, secao_pilar, secao_viga, material, apoio, direcao, origem)` | gerador de pórtico plano |
+| `barra(inicio, fim, secao, material)` | barra entre dois pontos; usa os nós que já existem |
+| `apoio(pontos, tipo)` | engaste, rotula ou livre nos nós dos pontos |
+| `no`, `mover_no`, `trocar_secao`, `carga_nodal` | as demais operações da proposta |
+
+Erros (App fechado, seção desconhecida, nó inexistente) saem como `reacao.ErroReacao`, com o motivo.
+
+## C#
+
+Precisa do SDK do .NET 10. Na pasta do repositório:
+
+```bash
+dotnet run scripts/csharp/portico.cs -- C:\projetos\portico.reacao
+```
+
+O script usa o `Reacao.Editor` direto (`#:project`), monta o pórtico com `GeneratorEdits.PlaneFrame` e grava um arquivo novo; não sobrescreve arquivo existente. Copie o exemplo e troque as medidas. Para mexer no modelo aberto, use `AssistantChannel.SendAsync` com um pedido `propor`, que passa pela aprovação na tela.
+
+## Geradores
+
+| Gerador | Medidas | Monta |
+| --- | --- | --- |
+| Pórtico plano | vãos e alturas dos pavimentos, direção X ou Y, origem | (n + 1)·p pilares, n·p vigas e apoio nos n + 1 nós da base |
+
+Os geradores só montam geometria e apoios. Cargas, combinações e verificações ficam com você e com o solver.
