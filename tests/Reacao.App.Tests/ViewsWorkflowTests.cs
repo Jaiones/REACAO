@@ -302,4 +302,33 @@ public sealed class ViewsWorkflowTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal(new Reacao.Core.Model.CutLine(20, 6, 0, 6, 4), _s.Vm.Session.Document.Views.Single().CutLine);
     }
+
+    [Fact]
+    public async Task View_bar_of_the_3D_has_its_name_and_no_cut_fields_after_a_section()
+    {
+        // Tela de 06/12: a barra da vista no 3D aparecia vazia e com a profundidade do corte.
+        await _s.Vm.OpenExampleAsync();
+        var ground = Reacao.Editor.Scene.WorkPlane.Horizontal(0);
+        _s.Vm.Registry.Get("view.new").Menu.Single(m => m.LabelKey == "cmd.view.new.section").Run();
+        _s.Vm.Tools.Point(new Reacao.Editor.Scene.Vec3(0, 6, 0), ground);
+        _s.Vm.Tools.Point(new Reacao.Editor.Scene.Vec3(20, 6, 0), ground);
+        _s.Vm.Tools.Point(new Reacao.Editor.Scene.Vec3(10, 9, 0), ground);
+        Assert.True(_s.Vm.Dock.Properties.HasCutDepth);
+
+        _s.Vm.Dock.ActivateView(_s.Vm.Dock.View3D);
+        _s.Vm.ActiveView = _s.Vm.Dock.View3D;
+        var bar = _s.Vm.Dock.Properties;
+        Assert.Equal("3D", bar.ViewName);
+        Assert.False(bar.HasCutDepth);
+        Assert.False(bar.IsCutByLine);
+
+        // Reaberto com o corte guardado: o 3D fica na frente com a barra dele.
+        var path = Path.Combine(Path.GetTempPath(), "reacao-barra-" + Guid.NewGuid().ToString("N") + ".reacao");
+        _s.Vm.Session.Save(path);
+        using var other = new Shell();
+        await other.Vm.OpenProjectAsync(path);
+        File.Delete(path);
+        Assert.Equal("3D", other.Vm.Dock.Properties.ViewName);
+        Assert.False(other.Vm.Dock.Properties.HasCutDepth);
+    }
 }

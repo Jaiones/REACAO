@@ -107,3 +107,4 @@ O João pediu para importar um DWG como máscara de lançamento:
 
 O item 8 (janela de verificação pensando no concreto) é proposta, em `docs/interface/criterios-por-tipo.md`, e espera a aprovação do João.
 
+**Ajuste da noite de 06/12:** o botão Máscara DWG vai para a aba Arquivo, no grupo das importações (é desenho de referência importado), e o campo Camada passa a ser o primeiro das Propriedades.

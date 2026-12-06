@@ -36,8 +36,8 @@ public sealed class LayersWorkflowTests : IDisposable
         Assert.Equal(columns.Count, LayerEdits.Count(_s.Vm.Session.Document, "Pilares").Members);
         Assert.Equal($"{columns.Count} barras", Layers.Rows[0].Count);
 
-        // Inspetor: campo Camada com a camada comum.
-        var field = Assert.IsType<ChoiceField>(_s.Vm.Dock.Properties.Fields.Last());
+        // Inspetor: campo Camada, em primeiro, com a camada comum.
+        var field = Assert.IsType<ChoiceField>(_s.Vm.Dock.Properties.Fields.First());
         Assert.Equal("Camada", field.Label);
         Assert.Equal("Pilares", field.Selected!.Value);
 

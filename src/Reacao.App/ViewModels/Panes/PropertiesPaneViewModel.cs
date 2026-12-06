@@ -246,6 +246,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
             : _selection.Panels.Count == 1 ? _l.Format("properties.panel", _selection.Panels.Min)
             : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
+        // Camada em primeiro (avaliação de 06/12): é o que mais se troca ao organizar o modelo.
+        if (!_selection.Nodes.IsEmpty || !_selection.Members.IsEmpty)
+            AddLayerField();
         if (!_selection.Nodes.IsEmpty)
             AddNodeFields();
         if (!_selection.Members.IsEmpty)
@@ -254,8 +257,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddPanelFields();
         if (!_selection.Plates.IsEmpty)
             AddPlateFields();
-        if (!_selection.Nodes.IsEmpty || !_selection.Members.IsEmpty)
-            AddLayerField();
         OnPropertyChanged(nameof(HasMembersSelected));
     }
 
