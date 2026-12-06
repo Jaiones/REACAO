@@ -10,7 +10,7 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 
 builder.Services
-    .AddMcpServer()
+    .AddMcpServer(o => o.ServerInstructions = Reacao.Mcp.ServerInstructions.Text)
     .WithStdioServerTransport()
     .WithTools<ReadTools>()
     .WithTools<ProposalTools>();
