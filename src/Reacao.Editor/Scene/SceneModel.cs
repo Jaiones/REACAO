@@ -132,6 +132,30 @@ public sealed class SceneModel
 
     public bool IsEmpty => Nodes.Count == 0;
 
+    /// <summary>
+    /// Só parte da cena, para a vista 3D de uma seleção (como no CYPE 3D): nós, barras, lajes e panos que passam no
+    /// filtro, com os apoios e as cargas deles. Os nós nas pontas das barras mantidas ficam sempre.
+    /// </summary>
+    public SceneModel Only(Func<int, bool> node, Func<int, bool> member, Func<int, bool> plate, Func<int, bool> panel)
+    {
+        var members = Members.Where(m => member(m.Id)).ToList();
+        var ends = members.SelectMany(m => new[] { m.StartNode, m.EndNode }).ToHashSet();
+        var nodes = Nodes.Where(n => node(n.Id) || ends.Contains(n.Id)).ToList();
+        var kept = nodes.Select(n => n.Id).ToHashSet();
+        var memberIds = members.Select(m => m.Id).ToHashSet();
+        return new SceneModel(nodes, members, Supports.Where(x => kept.Contains(x.NodeId)).ToList(), [],
+            NodalLoads.Where(l => kept.Contains(l.NodeId)).ToList(), MemberLoads.Where(l => memberIds.Contains(l.MemberId)).ToList())
+        {
+            MemberColors = MemberColors,
+            GridAxes = GridAxes,
+            Levels = Levels,
+            Plates = Plates.Where(x => plate(x.Id)).ToList(),
+            Panels = Panels.Where(x => panel(x.Id)).ToList(),
+            PanelBeamLoads = PanelBeamLoads.Where(l => memberIds.Contains(l.MemberId)).ToList(),
+            PointLoads = PointLoads.Where(l => memberIds.Contains(l.MemberId)).ToList(),
+        };
+    }
+
     /// <summary>Monta a cena; as referências do documento valem pelo número do nó (ver <see cref="ModelDocument"/>).</summary>
     /// <summary>Cargas do pano no caso, como vetores (kN/m²) nos eixos globais.</summary>
     private static IReadOnlyList<Vec3> PanelForces(ModelDocument document, int panelId, int? caseKey) =>

@@ -16,6 +16,7 @@ public class CommandRegistryTests
         public string? RedoDetail => null;
         public void OpenView(Reacao.App.ViewModels.Panes.ViewKind kind) => Calls.Add("view." + kind);
         public void SplitViews() => Calls.Add("split");
+        public void OpenSelectionView() => Calls.Add("selectionView");
         public void ZoomFit() => Calls.Add("fit");
         public void SelectTool() => Calls.Add("selectTool");
         public void SelectAll() => Calls.Add("all");

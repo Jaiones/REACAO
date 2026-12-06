@@ -46,6 +46,12 @@ public enum ToolMode
     /// <summary>Contraventamento em X: dois cantos opostos do quadro (ADR 0037).</summary>
     Bracing,
 
+    /// <summary>Nova vista de corte: dois pontos da linha do corte, plano vertical (ADR 0038).</summary>
+    ViewSection,
+
+    /// <summary>Nova vista 2D de um plano por três pontos: pórtico, fachada, água do telhado (ADR 0038).</summary>
+    ViewPlane,
+
     /// <summary>Clique ou janela em nós: pressão nas cascas cujos nós estão todos escolhidos.</summary>
     ShellLoad,
 
