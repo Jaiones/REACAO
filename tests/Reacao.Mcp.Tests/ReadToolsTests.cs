@@ -141,3 +141,18 @@ public sealed class ReadToolsTests
             ReadTools.ReadModel(Path.Combine(Path.GetTempPath(), "nao-existe-" + Guid.NewGuid().ToString("N") + ".reacao")));
     }
 }
+
+/// <summary>Instruções ao cliente de IA (ADR 0093): as regras fixas do Reação precisam estar no texto.</summary>
+public sealed class ServerInstructionsTests
+{
+    [Fact]
+    public void Instrucoes_trazem_as_regras_fixas()
+    {
+        var t = ServerInstructions.Text;
+        Assert.Contains("Nunca produza número de engenharia", t);
+        Assert.Contains("aprovando na tela", t);
+        Assert.Contains("−Z", t);
+        Assert.Contains("kN", t);
+        Assert.Contains("confirma?", t);
+    }
+}

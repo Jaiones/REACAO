@@ -6,6 +6,10 @@ O `Reacao.Mcp` é um servidor do Model Context Protocol que um cliente de IA ini
 
 Lê o modelo (um arquivo `.reacao` salvo ou, sem caminho, o modelo aberto no aplicativo, com as alterações não salvas) e propõe alterações ao modelo aberto. Nenhuma ferramenta grava arquivo nem altera o modelo: a proposta só entra se o usuário aprovar na tela (ADR 0091). Os testes conferem isso (`tests/Reacao.Mcp.Tests` e `tests/Reacao.Editor.Tests/AssistantProposalTests.cs`).
 
+## Texto e voz
+
+O pedido chega pelo cliente de IA, por texto ou pela voz do cliente (ou pelo ditado do sistema, Win+H no Windows). O Reação não tem reconhecedor de voz nem modelo de linguagem próprio (ADR 0093). Ao conectar, o servidor manda ao cliente as regras do Reação: não produzir número de engenharia, só propor, perguntar o que faltar, usar m, kN e kN·m com Z para cima e, por voz, repetir os números entendidos antes de propor.
+
 ## Ferramentas
 
 | Ferramenta | Entrada | Devolve |
