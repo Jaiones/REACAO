@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             xmlns:th="using:Reacao.App.Themes"
+             x:Class="Reacao.App.Views.Panes.BehaviorHelpView"
+             x:DataType="p:BehaviorHelpViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer>
+    <StackPanel Margin="20,16" Spacing="10" MaxWidth="1100" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr behaviorHelp.title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr behaviorHelp.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding SelectionText}" Classes="mute" FontSize="12" />
+      <ItemsControl ItemsSource="{Binding Cards}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:BehaviorCard">
+            <Border Background="{DynamicResource R.Bg2}" CornerRadius="8" Padding="14,12" Margin="0,0,10,10">
+              <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto,Auto,*">
+                <Border Grid.RowSpan="4" Width="76" Height="76" VerticalAlignment="Top" CornerRadius="6" Background="{DynamicResource R.Bg0}">
+                  <Viewbox Margin="10">
+                    <Path Classes="icon" StrokeThickness="1.4" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />
+                  </Viewbox>
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="1" Grid.Row="1" Text="{Binding When}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                <TextBlock Grid.Column="1" Grid.Row="2" Text="{Binding Analysis}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" Margin="0,6,0,0" />
+                <Button Grid.Column="1" Grid.Row="3" Content="{l:Tr behaviorHelp.apply}" HorizontalAlignment="Left" Margin="0,8,0,0" FontSize="12"
+                        IsEnabled="{Binding $parent[UserControl].((p:BehaviorHelpViewModel)DataContext).HasSelection}"
+                        Command="{Binding $parent[UserControl].((p:BehaviorHelpViewModel)DataContext).ApplyCommand}" CommandParameter="{Binding}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="{Binding Message}" Foreground="{DynamicResource R.Ok}" FontSize="12" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

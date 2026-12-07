@@ -70,7 +70,10 @@
       </StackPanel>
 
       <!-- Busca de comandos (Ctrl+K); margem à direita para os botões da janela -->
-      <Grid Grid.Column="3" Width="300" Height="30" Margin="0,0,150,0">
+      <!-- Memória em uso ao lado da busca (tela de 07/12: sai da barra de baixo para abrir espaço) -->
+      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10" Margin="0,0,150,0">
+      <TextBlock Text="{Binding StatusBar.Memory}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" ToolTip.Tip="{l:Tr status.memory.tip}" />
+      <Grid Width="300" Height="30">
         <TextBox x:Name="SearchBox" Classes="field" Text="{Binding Search.Query}" PlaceholderText="{Binding SearchWatermark}" />
         <Viewbox Width="15" Height="15" HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False">
           <Path Data="{StaticResource Icon.search}" Width="24" Height="24" Stroke="{DynamicResource R.Mute}"
@@ -103,6 +106,7 @@
           </Border>
         </Popup>
       </Grid>
+      </StackPanel>
     </Grid>
 
     <!-- Abas pelo fluxo de trabalho -->
@@ -238,16 +242,11 @@
     <Border DockPanel.Dock="Bottom" Height="34" Background="{DynamicResource R.Bg0}" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource R.Line}" Padding="10,0">
       <DockPanel>
-        <!-- À direita: unidades e memória em uso. Tema e idioma ficam na aba Arquivo. -->
+        <!-- À direita: andamento do cálculo, só enquanto ele roda. Unidades ficam na Configuração e a memória no topo,
+             ao lado da busca (tela de 07/12). -->
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <!-- Andamento do cálculo, só enquanto ele roda -->
           <TextBlock Text="{Binding StatusBar.Analysis}" IsVisible="{Binding IsRunning}" Classes="text2" FontSize="12" Margin="6,0"
                      VerticalAlignment="Center" />
-          <TextBlock Text="{Binding StatusBar.Units}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
-                     ToolTip.Tip="{l:Tr status.units.tip}" />
-          <Border Classes="vsep" Height="16" Margin="6,0" />
-          <TextBlock Text="{Binding StatusBar.Memory}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
-                     ToolTip.Tip="{l:Tr status.memory.tip}" />
         </StackPanel>
 
         <!-- Ajudas de desenho e de exibição, junto das unidades -->

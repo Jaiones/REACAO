@@ -108,3 +108,13 @@ O João pediu para importar um DWG como máscara de lançamento:
 O item 8 (janela de verificação pensando no concreto) é proposta, em `docs/interface/criterios-por-tipo.md`, e espera a aprovação do João.
 
 **Ajuste da noite de 06/12:** o botão Máscara DWG vai para a aba Arquivo, no grupo das importações (é desenho de referência importado), e o campo Camada passa a ser o primeiro das Propriedades.
+
+## Revisão de 07/12: leitura do lançamento
+
+1. **Tirante tracejado.** No modo de linhas, a barra só à tração aparece tracejada.
+2. **Ligação no nó.** O símbolo fica em cima do nó: quadrado engastado, bolinha rotulado, triângulo semirrígido (semirrígido vence rotulado, que vence engastado, como no grupo do nó no painel Projeto). Nas Propriedades do nó sai o apoio (que se lança com a ferramenta Apoio) e entra "Ligação no nó", que muda a ponta de todas as barras de pórtico que chegam ali. As Propriedades da barra deixam de mostrar ligação de início e fim; a ponta de uma barra só continua na janela Liberações.
+3. **Como trabalha.** "Comportamento" e "Esforço axial" viram um campo só (pórtico, treliça, contraventamento só à tração, escora só à compressão), com "Como escolher?", que abre a explicação de cada opção e a aplica às barras selecionadas.
+4. **Vistas pelo botão direito** na lista do Projeto: renomear (ali mesmo), copiar e apagar.
+5. **Barra de status mais curta.** As unidades saem dela (ficam na Configuração) e a memória vai para o topo, ao lado da busca.
+6. **Correção:** a aba 3D de partida não tinha a barra da vista ligada e mostrava os campos de corte vazios.
+

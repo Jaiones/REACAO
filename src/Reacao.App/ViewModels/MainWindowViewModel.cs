@@ -98,6 +98,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Properties.Execute = edit => Session.History.Execute(edit);
         Dock.Properties.ActiveCaseKey = () => ActiveCaseKey;
         Dock.Properties.OpenMemberDesign = OpenMemberDesign;
+        Dock.Properties.OpenBehaviorHelp = OpenBehaviorHelp;
+        // O 3D de partida nasce no leiaute da doca, fora do NewView: sem isto a barra da vista ficava vazia (tela de 07/12).
+        Dock.View3D.ViewBar = Dock.Properties;
+        Dock.Project.RenameView = RenameSavedView;
+        Dock.Project.CopyView = CopySavedView;
+        Dock.Project.DeleteView = DeleteSavedView;
         Dock.Properties.PickSection = current => Dialogs.PickSectionAsync(current);
         Session.Changed += (_, _) => OnSessionChanged();
         Assistant = new AssistantInbox(Session);
@@ -487,6 +493,47 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         UpdateActiveViewPanel();
     }
 
+    /// <summary>Renomeia a vista guardada pela lista do Projeto (botão direito); a aba aberta acompanha.</summary>
+    private string? RenameSavedView(string name, string newName)
+    {
+        if (string.IsNullOrWhiteSpace(newName))
+            return "views.error.empty";
+        try
+        {
+            if (!Session.History.Execute(ViewEdits.Rename(name, newName)))
+                return "views.error.invalid";
+        }
+        catch (InvalidOperationException e)
+        {
+            return e.Message;
+        }
+
+        foreach (var v in _views.Where(v => string.Equals(v.SavedName, name, StringComparison.OrdinalIgnoreCase)))
+            v.Link(newName.Trim());
+        Dock.Project.SetTree(BuildTree(Session.Document));
+        UpdateActiveViewPanel();
+        return null;
+    }
+
+    /// <summary>Copia a vista guardada com o próximo nome livre ("Corte 1 (2)").</summary>
+    private void CopySavedView(string name)
+    {
+        if (ViewEdits.Find(Session.Document, name) is not { } view)
+            return;
+        Session.History.Execute(ViewEdits.Save(view with { Name = ViewEdits.NextName(Session.Document, name) }));
+        Dock.Project.SetTree(BuildTree(Session.Document));
+    }
+
+    /// <summary>Apaga a vista guardada; a aba aberta continua, sem nome guardado.</summary>
+    private void DeleteSavedView(string name)
+    {
+        Session.History.Execute(ViewEdits.Delete(name));
+        foreach (var v in _views.Where(v => string.Equals(v.SavedName, name, StringComparison.OrdinalIgnoreCase)))
+            v.Link(null);
+        Dock.Project.SetTree(BuildTree(Session.Document));
+        UpdateActiveViewPanel();
+    }
+
     /// <summary>Abre (ou traz para a frente) a aba da vista guardada com esse nome.</summary>
     private void OpenSavedView(string name)
     {
@@ -861,6 +908,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     {
         ProjectFolder = () => Session?.FilePath is { } f ? System.IO.Path.GetDirectoryName(f) : null,
     };
+
+    public BehaviorHelpViewModel? BehaviorHelp { get; private set; }
+
+    /// <summary>Explicação de como a barra trabalha, com o botão que aplica às barras selecionadas.</summary>
+    public void OpenBehaviorHelp()
+    {
+        BehaviorHelp ??= new BehaviorHelpViewModel(_l, () => Interaction.Selection.Members, edit => Session.History.Execute(edit));
+        BehaviorHelp.Refresh();
+        Dock.AddDocument(BehaviorHelp);
+    }
 
     public void OpenUnderlays()
     {

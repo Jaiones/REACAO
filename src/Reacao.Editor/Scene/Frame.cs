@@ -120,6 +120,9 @@ public sealed record SectionMarkPrim(string Name, Vec2 A, Vec2 B, Vec2 Look, Vec
 public enum LineKind
 {
     Member,
+
+    /// <summary>Barra só à tração (tirante), tracejada no modo de linhas (tela de 07/12).</summary>
+    Tie,
     Ghost,
     Grid,
     GridMajor,

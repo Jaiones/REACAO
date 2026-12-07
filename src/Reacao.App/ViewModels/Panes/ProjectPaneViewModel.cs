@@ -50,9 +50,24 @@ public sealed record ProjectTree(
 }
 
 /// <summary>Linha da lista do painel Projeto.</summary>
-public sealed class ProjectItemViewModel(string label, string icon, string count, int level = 0, string key = "",
-    string group = "", bool expanded = false)
+public sealed partial class ProjectItemViewModel(string label, string icon, string count, int level = 0, string key = "",
+    string group = "", bool expanded = false) : ObservableObject
 {
+    /// <summary>Vista guardada: o botão direito oferece renomear, copiar e apagar (tela de 07/12).</summary>
+    public bool IsSavedView => Key.StartsWith(ProjectPaneViewModel.SavedViewPrefix, StringComparison.Ordinal);
+
+    public string ViewName => IsSavedView ? Key[ProjectPaneViewModel.SavedViewPrefix.Length..] : "";
+
+    /// <summary>Renomeando aqui mesmo na lista.</summary>
+    [ObservableProperty]
+    private bool _isRenaming;
+
+    [ObservableProperty]
+    private string _renameText = "";
+
+    [ObservableProperty]
+    private string _renameError = "";
+
     /// <summary>Grupo que a setinha abre e fecha; vazio = linha sem filhos.</summary>
     public string Group { get; } = group;
 
@@ -111,6 +126,49 @@ public sealed partial class ProjectSegmentViewModel(string key) : ObservableObje
 /// </summary>
 public sealed partial class ProjectPaneViewModel : Tool
 {
+    /// <summary>Começo da chave das linhas de vista guardada ("view:saved:Nome").</summary>
+    public const string SavedViewPrefix = "view:saved:";
+
+    /// <summary>Renomeia a vista guardada (nome atual, novo); devolve a chave do erro ou nulo.</summary>
+    public Func<string, string, string?>? RenameView { get; set; }
+
+    /// <summary>Copia a vista guardada com outro nome.</summary>
+    public Action<string>? CopyView { get; set; }
+
+    /// <summary>Apaga a vista guardada do arquivo.</summary>
+    public Action<string>? DeleteView { get; set; }
+
+    [RelayCommand]
+    private void StartRename(ProjectItemViewModel item)
+    {
+        item.RenameText = item.ViewName;
+        item.RenameError = "";
+        item.IsRenaming = true;
+    }
+
+    [RelayCommand]
+    private void CommitRename(ProjectItemViewModel item)
+    {
+        if (!item.IsRenaming)
+            return;
+        if (RenameView?.Invoke(item.ViewName, item.RenameText) is { } error)
+        {
+            item.RenameError = _l[error];
+            return;
+        }
+
+        item.IsRenaming = false;
+    }
+
+    [RelayCommand]
+    private void CancelRename(ProjectItemViewModel item) => item.IsRenaming = false;
+
+    [RelayCommand]
+    private void CopySavedView(ProjectItemViewModel item) => CopyView?.Invoke(item.ViewName);
+
+    [RelayCommand]
+    private void DeleteSavedView(ProjectItemViewModel item) => DeleteView?.Invoke(item.ViewName);
+
     private readonly Localizer _l;
     private ModelSummary _summary = ModelSummary.Empty;
 

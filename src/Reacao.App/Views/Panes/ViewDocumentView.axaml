@@ -33,15 +33,15 @@
         <Button Classes="flat" Command="{Binding ViewBar.SaveActiveViewCommand}" Padding="5" ToolTip.Tip="{l:Tr views.save.tip}">
           <Viewbox Width="15" Height="15"><Path Classes="icon" Data="{StaticResource Icon.save}" /></Viewbox>
         </Button>
-        <Button Classes="flat" Command="{Binding ViewBar.DeleteActiveViewCommand}" IsVisible="{Binding ViewBar.IsSavedView}" Padding="5"
+        <Button Classes="flat" Command="{Binding ViewBar.DeleteActiveViewCommand}" IsVisible="{Binding ViewBar.IsSavedView, FallbackValue=False}" Padding="5"
                 ToolTip.Tip="{l:Tr views.delete}">
           <Viewbox Width="15" Height="15"><Path Classes="icon" Data="{StaticResource Icon.delete}" /></Viewbox>
         </Button>
-        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ViewBar.HasCutDepth}">
+        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ViewBar.HasCutDepth, FallbackValue=False}">
           <Border Classes="vsep" Height="18" Margin="4,0" />
           <TextBlock Text="{l:Tr views.depth.short}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
           <TextBox Text="{Binding ViewBar.ViewDepth}" Width="54" Height="28" MinHeight="28" FontSize="12" ToolTip.Tip="{l:Tr views.depth.tip}" />
-          <Button Classes="flat" Command="{Binding ViewBar.FlipActiveCutCommand}" IsVisible="{Binding ViewBar.IsCutByLine}" Padding="5"
+          <Button Classes="flat" Command="{Binding ViewBar.FlipActiveCutCommand}" IsVisible="{Binding ViewBar.IsCutByLine, FallbackValue=False}" Padding="5"
                   ToolTip.Tip="{l:Tr views.flip.tip}">
             <Viewbox Width="15" Height="15"><Path Classes="icon" Data="{StaticResource Icon.mirror}" /></Viewbox>
           </Button>

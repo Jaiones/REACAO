@@ -228,6 +228,12 @@ public sealed partial class PropertiesPaneViewModel : Tool
     [RelayCommand]
     private void ShowMemberDesign() => OpenMemberDesign?.Invoke();
 
+    /// <summary>Abre a explicação de como a barra trabalha (pórtico, treliça, tirante, escora).</summary>
+    public Action? OpenBehaviorHelp { get; set; }
+
+    [RelayCommand]
+    private void ShowBehaviorHelp() => OpenBehaviorHelp?.Invoke();
+
     /// <summary>Caso ativo (chave), para apagar e copiar só as cargas dele; a janela principal liga.</summary>
     public Func<int?>? ActiveCaseKey { get; set; }
 
@@ -479,19 +485,34 @@ public sealed partial class PropertiesPaneViewModel : Tool
         Fields.Add(Coord("Y", n => n.Y, v => PropertyEdits.SetNodes(ids, null, v, null)));
         Fields.Add(Coord("Z", n => n.Z, v => PropertyEdits.SetNodes(ids, null, null, v)));
 
-        var kinds = nodes.Select(n => SupportOf(n.Id)).Distinct().ToList();
-        Fields.Add(new ChoiceField(_l["properties.support"],
-            Enum.GetValues<SupportType>().Select(t => new Choice<object>(_l["support." + t.ToString().ToLowerInvariant()], t)),
-            kinds.Count == 1 ? kinds[0] : null,
-            v => Run(DrawEdits.SetSupports(ids, (SupportType)v)), Many));
-    }
-
-    /// <summary>Tipo de apoio do nó na lista da ferramenta (nulo para apoios com molas ou restrições fora da lista).</summary>
-    private object? SupportOf(int nodeId)
-    {
-        if (!_document.Supports.TryGetValue(nodeId, out var s))
-            return SupportType.None;
-        return Classification.SupportKind(s);
+        // Ligação das barras no nó (tela de 07/12); o apoio se lança com a ferramenta Apoio.
+        var frameEnds = _document.Members.Values.Where(m => m.Behavior == MemberBehavior.Frame)
+            .SelectMany(m => new[] { (Node: m.Start.Id, C: m.ConnectionAtStart), (Node: m.End.Id, C: m.ConnectionAtEnd) })
+            .Where(e => ids.Contains(e.Node)).Select(e => e.C).Distinct().ToList();
+        if (frameEnds.Count == 0)
+            return;
+        var current = frameEnds.Count == 1 ? frameEnds[0] : null;
+        var semiDefault = new EndConnection(My: 1e4, Mz: 1e4);
+        Fields.Add(new ChoiceField(_l["properties.nodeJoint"],
+        [
+            new(_l["properties.connection.rigid"], EndConnection.Rigid),
+            new(_l["properties.connection.pinned"], EndConnection.Pinned),
+            current is { } cur && Classification.Of(cur) == JointKind.SemiRigid
+                ? new(_l["properties.connection.semi"], cur)
+                : new(_l["properties.connection.semi"], semiDefault),
+        ], current, v => Run(ReleaseEdits.AtNodes(ids, (EndConnection)v)), Many));
+        if (current is { } c2 && Classification.Of(c2) == JointKind.SemiRigid)
+        {
+            Fields.Add(new TextField(_l["properties.connection.stiffness"], c2.My.ToString("0.###", _l.Culture), "", text =>
+            {
+                if (Number(text, out var k) is { } error)
+                    return error;
+                if (k <= 0)
+                    return _l["properties.connection.stiffness.positive"];
+                Run(ReleaseEdits.AtNodes(ids, c2 with { My = k, Mz = k }));
+                return null;
+            }, "kN·m/rad"));
+        }
     }
 
     private void AddMemberFields()
@@ -535,56 +556,15 @@ public sealed partial class PropertiesPaneViewModel : Tool
             return null;
         }, "°"));
 
-        // Semirrígida: mola à rotação nas duas flexões (padrão 10 000 kN·m/rad, editável no campo de rigidez).
-        var semiDefault = new EndConnection(My: 1e4, Mz: 1e4);
-        Choice<object>[] Connections(object? current) =>
-        [
-            new(_l["properties.connection.rigid"], EndConnection.Rigid),
-            new(_l["properties.connection.pinned"], EndConnection.Pinned),
-            current is EndConnection { } cur && Classification.Of(cur) == JointKind.SemiRigid
-                ? new(_l["properties.connection.semi"], cur)
-                : new(_l["properties.connection.semi"], semiDefault),
-        ];
-        object? CommonConnection(Func<Member, EndConnection> get)
-        {
-            var list = members.Select(get).Distinct().ToList();
-            return list.Count == 1 ? list[0] : null;
-        }
-
-        void Connection(string key, Func<Member, EndConnection> get, Func<EndConnection, MemberChanges> change)
-        {
-            var current = CommonConnection(get);
-            Fields.Add(new ChoiceField(_l[key], Connections(current), current, v => Run(PropertyEdits.SetMembers(ids, change((EndConnection)v))), Many));
-            if (current is EndConnection { } c && Classification.Of(c) == JointKind.SemiRigid)
-            {
-                Fields.Add(new TextField(_l["properties.connection.stiffness"], c.My.ToString("0.###", _l.Culture), "", text =>
-                {
-                    if (Number(text, out var k) is { } error)
-                        return error;
-                    if (k <= 0)
-                        return _l["properties.connection.stiffness.positive"];
-                    Run(PropertyEdits.SetMembers(ids, change(c with { My = k, Mz = k })));
-                    return null;
-                }, "kN·m/rad"));
-            }
-        }
-
-        Connection("properties.connection.start", m => m.ConnectionAtStart, v => new MemberChanges { ConnectionAtStart = v });
-        Connection("properties.connection.end", m => m.ConnectionAtEnd, v => new MemberChanges { ConnectionAtEnd = v });
-
-        var behaviors = members.Select(m => m.Behavior).Distinct().ToList();
-        Fields.Add(new ChoiceField(_l["properties.behavior"],
-            Enum.GetValues<MemberBehavior>().Select(b => new Choice<object>(_l["behavior." + b], b)),
-            behaviors.Count == 1 ? behaviors[0] : null,
-            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { Behavior = (MemberBehavior)v })), Many));
-
-        // Só tração ou só compressão (contraventamento, tirante, escora): a análise linear itera até cada barra ficar
-        // no estado certo (ADR 0027).
-        var axial = members.Select(m => m.AxialLimit).Distinct().ToList();
-        Fields.Add(new ChoiceField(_l["properties.axial"],
-            Enum.GetValues<AxialLimit>().Select(a => new Choice<object>(_l["axial." + a], a)),
-            axial.Count == 1 ? axial[0] : null,
-            v => Run(PropertyEdits.SetMembers(ids, new MemberChanges { AxialLimit = (AxialLimit)v })), Many));
+        // Como a barra trabalha (tela de 07/12): um campo só no lugar de "comportamento" e "esforço axial"; o botão
+        // "Como escolher" abre a explicação de cada opção.
+        var kinds = members.Select(MemberKinds.KindOf).Distinct().ToList();
+        Fields.Add(new ChoiceField(_l["properties.kind"],
+            Enum.GetValues<MemberKind>().Select(k => new Choice<object>(_l["memberKind." + k], k)),
+            kinds.Count == 1 && kinds[0] is { } k0 ? k0 : null,
+            v => Run(MemberKinds.Set(ids, (MemberKind)v)), Many));
+        if (kinds.Contains(null))
+            Fields.Add(new ReadOnlyField("", _l["memberKind.Other"]));
     }
 
     /// <summary>Materiais oferecidos: os em uso e os aços e concretos usuais do catálogo.</summary>

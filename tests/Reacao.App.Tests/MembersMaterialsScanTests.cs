@@ -25,11 +25,11 @@ public sealed class MembersMaterialsScanTests : IDisposable
         var d = _s.Vm.Session.Document;
         var ids = d.Members.Keys.Take(2).ToList();
 
-        // Inspetor: campo Esforço axial; "Só tração" grava no núcleo e desfaz.
+        // Inspetor: "Como trabalha" > contraventamento (só tração) grava no núcleo e desfaz.
         _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
-        var axial = Assert.IsType<ChoiceField>(_s.Vm.Dock.Properties.Fields.Single(f => f.Label == "Esforço axial"));
-        Assert.Equal(AxialLimit.None, axial.Selected!.Value);
-        axial.Selected = axial.Items.Single(i => Equals(i.Value, AxialLimit.TensionOnly));
+        var axial = Assert.IsType<ChoiceField>(_s.Vm.Dock.Properties.Fields.Single(f => f.Label == "Como trabalha"));
+        Assert.Equal(MemberKind.Frame, axial.Selected!.Value);
+        axial.Selected = axial.Items.Single(i => Equals(i.Value, MemberKind.Bracing));
         Assert.All(ids, id => Assert.Equal(AxialLimit.TensionOnly, _s.Vm.Session.Document.Members[id].AxialLimit));
         Assert.Equal(AxialLimit.TensionOnly, Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document).Members.First(m => m.Id == ids[0]).AxialLimit);
         _s.Vm.Registry.Run("edit.undo");
