@@ -47,6 +47,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
             new("status.snap", "snap", true),
             new("status.dynamicInput", "dynamicInput", false),
             new("status.ortho", "ortho", false),
+            new("status.crossNodes", "crossNode", true),
             new("status.profiles", "beam", true, startsGroup: true),
             new("status.supports", "support", true),
             new("status.nodeNumbers", "node", false),

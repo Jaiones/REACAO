@@ -205,6 +205,9 @@ public sealed partial class ToolOptions : ObservableObject
 
     public MemberRole Role { get; private set; } = MemberRole.Generic;
 
+    /// <summary>Barra nova que cruza outra de pórtico: nó no cruzamento e as duas divididas (botão da barra de status).</summary>
+    public bool NodeAtCrossings { get; set; } = true;
+
     [RelayCommand]
     private void PickRole(LoadTile tile)
     {
@@ -490,6 +493,15 @@ public sealed partial class ToolOptions : ObservableObject
         Material = null;
     }
 
+    /// <summary>Seção escolhida no catálogo (botão "…"): entra na lista, se ainda não estiver, e fica escolhida.</summary>
+    public void UseSection(Section section)
+    {
+        var known = Sections.FirstOrDefault(s => s.Name == section.Name);
+        if (known is null)
+            Sections.Add(known = section);
+        Section = known;
+    }
+
     /// <summary>Atualiza as listas pelo documento e pelo idioma, mantendo as escolhas quando possível.</summary>
     public void Refresh(ModelDocument document, Localizer l)
     {
@@ -520,7 +532,8 @@ public sealed partial class ToolOptions : ObservableObject
         Materials.Clear();
         foreach (var m in document.MaterialsInUse.OrderBy(m => m.Name, StringComparer.Ordinal))
             Materials.Add(m);
-        foreach (var g in new[] { SteelGrades.A572Grade50, SteelGrades.A36 })
+        // Todos os aços do catálogo, não só os dois mais comuns (tela de 06/12).
+        foreach (var g in new[] { SteelGrades.A572Grade50, SteelGrades.A36 }.Concat(SteelGrades.All))
         {
             if (Materials.All(m => m.Name != g.Name))
                 Materials.Add(g.ToCoreMaterial());
@@ -733,7 +746,7 @@ public sealed partial class ToolRunner : ObservableObject
                 if (Options.Section is null || Options.Material is null)
                     return false;
                 _session.History.Execute(DrawEdits.AddMember(_first!.Value, p, Options.Section, Options.Material,
-                    Options.MemberKind?.Value ?? MemberKind.Frame, Options.Role));
+                    Options.MemberKind?.Value ?? MemberKind.Frame, Options.Role, Options.NodeAtCrossings));
                 var created = _session.Document.Members.Count > count;
                 Message = created
                     ? _l.Format("tool.member.created", _session.Document.Members.Keys.Max(), Options.Section.Name)

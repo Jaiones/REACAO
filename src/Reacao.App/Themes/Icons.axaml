@@ -108,6 +108,7 @@
 
   <StreamGeometry x:Key="Icon.search">M4.5 10.5a6 6 0 1 0 12 0a6 6 0 1 0-12 0z M15 15l5 5</StreamGeometry>
   <StreamGeometry x:Key="Icon.snap">M7 4v7a5 5 0 0 0 10 0V4 M7 8h3 M14 8h3</StreamGeometry>
+  <StreamGeometry x:Key="Icon.crossNode">M4 4l16 16 M20 4 4 20 M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z</StreamGeometry>
   <StreamGeometry x:Key="Icon.ortho">M5 4v15h15</StreamGeometry>
   <StreamGeometry x:Key="Icon.dynamicInput">M3.5 7h17v10h-17z M7 12h2 M11 12h6</StreamGeometry>
   <StreamGeometry x:Key="Icon.check">M5 12l4.5 4.5L19 7</StreamGeometry>

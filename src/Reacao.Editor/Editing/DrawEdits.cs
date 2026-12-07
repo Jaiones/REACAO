@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Scene;
@@ -66,10 +67,11 @@ public static class DrawEdits
 
     /// <summary>
     /// Barra entre dois pontos: usa os nós que já existem nos pontos e cria os que faltam. Pontos coincidentes ou barra
-    /// repetida (mesmos nós) não mudam nada.
+    /// repetida (mesmos nós) não mudam nada. Com <paramref name="nodeAtCrossings"/>, onde a barra nova cruza ou toca
+    /// outra barra de pórtico fora das pontas nasce um nó e as duas se dividem nele (no mesmo passo do desfazer).
     /// </summary>
     public static EditCommand AddMember(Vec3 a, Vec3 b, Section section, Material material, MemberKind kind = MemberKind.Frame,
-        MemberRole role = MemberRole.Generic) =>
+        MemberRole role = MemberRole.Generic, bool nodeAtCrossings = false) =>
         new("edit.addMember", d =>
         {
             if ((a - b).Length <= MergeTolerance)
@@ -81,8 +83,76 @@ public static class DrawEdits
             var id = d2.NextMemberId;
             var (behavior, axial) = MemberKinds.Of(kind);
             var design = role == MemberRole.Generic ? null : new MemberDesign { Role = role };
-            return d2 with { Members = d2.Members.Add(id, new Member(id, na, nb, section, material, behavior) { AxialLimit = axial, Design = design }) };
+            var d3 = d2 with { Members = d2.Members.Add(id, new Member(id, na, nb, section, material, behavior) { AxialLimit = axial, Design = design }) };
+            return nodeAtCrossings ? SplitAtCrossings(d3, d3.Members[id]) : d3;
         });
+
+    /// <summary>Distância máxima entre os eixos para contar como cruzamento (1 mm).</summary>
+    public const double CrossingTolerance = 1e-3;
+
+    /// <summary>
+    /// Nós nos cruzamentos da barra com as outras barras de pórtico (as de treliça, como as diagonais de um X, não se
+    /// dividem e ficam de fora), e as barras divididas nesses nós, com as cargas repartidas e a camada herdada.
+    /// </summary>
+    /// <remarks>shortcut: a divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha
+    /// nó solto sobre o eixo também se divide. Trocar por uma divisão só das barras cruzadas se isso incomodar.</remarks>
+    public static ModelDocument SplitAtCrossings(ModelDocument d, Member added)
+    {
+        if (added.Behavior != MemberBehavior.Frame)
+            return d;
+        var (a, b) = (P(added.Start), P(added.End));
+        var points = d.Members.Values
+            .Where(m => m.Id != added.Id && m.Behavior == MemberBehavior.Frame)
+            .Select(m => Crossing(a, b, P(m.Start), P(m.End)))
+            .OfType<Vec3>().ToList();
+        if (points.Count == 0)
+            return d;
+        foreach (var p in points)
+            d = EnsureNode(d, p).Doc;
+
+        var model = ModelBridge.ToModel(d);
+        var pieces = PanelMesher.SplitMembersAtNodes(model, MergeTolerance);
+        var layers = d.LayerAssignments.ToBuilder();
+        foreach (var (id, parts) in pieces)
+        {
+            if (d.LayerAssignments.TryGetValue((LayerTarget.Member, id), out var layer))
+                foreach (var part in parts.Where(x => x.Id != id))
+                    layers[(LayerTarget.Member, part.Id)] = layer;
+        }
+
+        return d with
+        {
+            Nodes = model.Nodes.ToImmutableSortedDictionary(n => n.Id, n => n),
+            Members = model.Members.ToImmutableSortedDictionary(m => m.Id, m => m),
+            LoadCases = pieces.Count == 0 ? d.LoadCases : d.LoadCases.Select((c, i) => c with { Loads = ModelBridge.LoadsOf(model.LoadCases[i]) }).ToImmutableList(),
+            LayerAssignments = layers.ToImmutable(),
+        };
+    }
+
+    /// <summary>
+    /// Ponto onde os segmentos p1–p2 e q1–q2 se encontram (eixos a menos de <see cref="CrossingTolerance"/>), quando ele
+    /// fica fora das pontas de pelo menos um deles; nulo se são paralelos, não se tocam ou só se tocam nas pontas.
+    /// </summary>
+    public static Vec3? Crossing(Vec3 p1, Vec3 p2, Vec3 q1, Vec3 q2)
+    {
+        var (u, v, w) = (p2 - p1, q2 - q1, p1 - q1);
+        double a = Vec3.Dot(u, u), b = Vec3.Dot(u, v), c = Vec3.Dot(v, v), dd = Vec3.Dot(u, w), e = Vec3.Dot(v, w);
+        var den = a * c - b * b;
+        if (a < 1e-12 || c < 1e-12 || den <= 1e-9 * a * c)
+            return null; // paralelas
+        var s = (b * e - c * dd) / den;
+        var t = (a * e - b * dd) / den;
+        var (lu, lv) = (Math.Sqrt(a), Math.Sqrt(c));
+        if (s * lu < -CrossingTolerance || (1 - s) * lu < -CrossingTolerance || t * lv < -CrossingTolerance || (1 - t) * lv < -CrossingTolerance)
+            return null;
+        var x = p1 + u * Math.Clamp(s, 0, 1);
+        if ((x - (q1 + v * Math.Clamp(t, 0, 1))).Length > CrossingTolerance)
+            return null;
+        bool Inside(double k, double l) => k * l > CrossingTolerance && (1 - k) * l > CrossingTolerance;
+        return Inside(s, lu) || Inside(t, lv) ? new Vec3(Round(x.X), Round(x.Y), Round(x.Z)) : null;
+    }
+
+    private static Vec3 P(Node n) => new(n.X, n.Y, n.Z);
 
     /// <summary>Põe (ou troca, ou tira) o apoio dos nós.</summary>
     public static EditCommand SetSupports(IReadOnlyCollection<int> nodeIds, SupportType type) =>

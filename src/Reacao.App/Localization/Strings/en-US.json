@@ -1286,5 +1286,9 @@
   "role.Beam.short": "Beam",
   "role.Brace.short": "Brace",
   "role.Purlin.short": "Purlin",
-  "role.Tie.short": "Tie"
+  "role.Tie.short": "Tie",
+  "tool.option.section.catalog": "Catalog…",
+  "tool.option.section.catalog.tip": "Pick any profile from the catalog: rolled, welded, tubes, channels, angles and cold-formed.",
+  "status.crossNodes": "Node at crossing",
+  "status.crossNodes.tip": "On: a new member that crosses or touches the middle of another frame member creates a node there and splits both. Truss members (like the diagonals of an X) are not split."
 }

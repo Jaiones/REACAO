@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.App.ViewModels;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
@@ -74,5 +75,42 @@ public sealed class BracingWorkflowTests : IDisposable
         _s.Vm.Tools.Point(new Vec3(0, 6, 6), plane);
         _s.Vm.Registry.Run("analysis.verify");
         Assert.DoesNotContain(_s.Vm.Dock.Messages!.Rows, r => r.IsWarning && r.Text.Contains("tirante", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Member_tool_offers_every_steel_grade_and_any_catalog_profile_and_nodes_at_crossings()
+    {
+        // Tela de 06/12: escolher qualquer aço e qualquer perfil ao lançar; nó automático no cruzamento.
+        var dialogs = new FakeDialogs();
+        _s.Vm.Dialogs = dialogs;
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.member");
+        var o = _s.Vm.Tools.Options;
+        Assert.Contains(o.Materials, m => m.Name == "MR250");
+        Assert.Contains(o.Materials, m => m.Name == "ASTM A992");
+
+        var tube = Reacao.Catalogs.Profiles.ProfileCatalogs.ArcelorMittalTubesAndColdFormed.Profiles.First().ToCoreSection();
+        dialogs.Sections.Enqueue(tube);
+        await _s.Vm.Dock.Properties.PickToolSectionCommand.ExecuteAsync(null);
+        Assert.Equal(tube.Name, o.Section!.Name);
+        Assert.Contains(o.Sections, x => x.Name == tube.Name);
+
+        // Barra no meio do pórtico y = 6 cruzando a viga de beiral: com o botão ligado, nó e as duas divididas.
+        o.Chain = false;
+        var plane = WorkPlane.Horizontal(0);
+        var before = _s.Vm.Session.Document.Members.Count;
+        _s.Vm.StatusBar.Toggles.Single(t => t.Key == "status.crossNodes").IsOn = false;
+        _s.Vm.Tools.Point(new Vec3(-2, 3, 6), plane);
+        _s.Vm.Tools.Point(new Vec3(2, 3, 6), plane);
+        Assert.Equal(before + 1, _s.Vm.Session.Document.Members.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        _s.Vm.StatusBar.Toggles.Single(t => t.Key == "status.crossNodes").IsOn = true;
+        _s.Vm.Tools.Point(new Vec3(-2, 3, 6), plane);
+        _s.Vm.Tools.Point(new Vec3(2, 3, 6), plane);
+        Assert.Equal(before + 3, _s.Vm.Session.Document.Members.Count); // a nova em 2 e a viga em 2
+        Assert.Contains(_s.Vm.Session.Document.Nodes.Values, n => n.X == 0 && n.Y == 3 && n.Z == 6);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(before, _s.Vm.Session.Document.Members.Count);
     }
 }

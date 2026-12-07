@@ -163,6 +163,16 @@ public sealed partial class PropertiesPaneViewModel : Tool
     [RelayCommand]
     private void FinishPlate() => Tools?.FinishPlate();
 
+    /// <summary>Ferramenta Barra: qualquer perfil do catálogo (tubos, U, cantoneiras, formados a frio...), não só os da lista.</summary>
+    [RelayCommand]
+    private async Task PickToolSection()
+    {
+        if (PickSection is null || Tools is null)
+            return;
+        if (await PickSection(Tools.Options.Section?.Name) is { } chosen)
+            Tools.Options.UseSection(chosen);
+    }
+
     private void RefreshTool()
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
@@ -246,6 +256,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
             : _selection.Panels.Count == 1 ? _l.Format("properties.panel", _selection.Panels.Min)
             : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
+        // Camada em primeiro (avaliação de 06/12): é o que mais se troca ao organizar o modelo.
+        if (!_selection.Nodes.IsEmpty || !_selection.Members.IsEmpty)
+            AddLayerField();
         if (!_selection.Nodes.IsEmpty)
             AddNodeFields();
         if (!_selection.Members.IsEmpty)
@@ -254,8 +267,6 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddPanelFields();
         if (!_selection.Plates.IsEmpty)
             AddPlateFields();
-        if (!_selection.Nodes.IsEmpty || !_selection.Members.IsEmpty)
-            AddLayerField();
         OnPropertyChanged(nameof(HasMembersSelected));
     }
 

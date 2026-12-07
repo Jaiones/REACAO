@@ -1316,6 +1316,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             Interaction.Grid = On("status.grid");
         }
 
+        if (Tools is not null)
+            Tools.Options.NodeAtCrossings = On("status.crossNodes");
+
         OnPropertyChanged(nameof(ShowCoordinateBox));
         Display.ShowGrid = On("status.grid");
         Display.ShowProfiles = On("status.profiles");
