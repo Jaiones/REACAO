@@ -1286,5 +1286,9 @@
   "role.Beam.short": "Viga",
   "role.Brace.short": "Contravento",
   "role.Purlin.short": "Terça",
-  "role.Tie.short": "Tirante"
+  "role.Tie.short": "Tirante",
+  "tool.option.section.catalog": "Catálogo…",
+  "tool.option.section.catalog.tip": "Escolher qualquer perfil do catálogo: laminados, soldados, tubos, U, cantoneiras e formados a frio.",
+  "status.crossNodes": "Nó no cruzamento",
+  "status.crossNodes.tip": "Ligado: a barra lançada que cruza ou encosta no meio de outra barra de pórtico cria um nó ali e divide as duas. Barras de treliça (como as diagonais de um X) não se dividem."
 }

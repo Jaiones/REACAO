@@ -163,6 +163,16 @@ public sealed partial class PropertiesPaneViewModel : Tool
     [RelayCommand]
     private void FinishPlate() => Tools?.FinishPlate();
 
+    /// <summary>Ferramenta Barra: qualquer perfil do catálogo (tubos, U, cantoneiras, formados a frio...), não só os da lista.</summary>
+    [RelayCommand]
+    private async Task PickToolSection()
+    {
+        if (PickSection is null || Tools is null)
+            return;
+        if (await PickSection(Tools.Options.Section?.Name) is { } chosen)
+            Tools.Options.UseSection(chosen);
+    }
+
     private void RefreshTool()
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";

@@ -18,12 +18,16 @@
 
         <StackPanel IsVisible="{Binding IsMemberTool}" Spacing="6">
           <TextBlock Text="{l:Tr tool.option.section}" Classes="mute" FontSize="11" />
-          <ComboBox ItemsSource="{Binding Tools.Options.Sections}" SelectedItem="{Binding Tools.Options.Section}"
-                    HorizontalAlignment="Stretch" FontSize="12">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
+          <Grid ColumnDefinitions="*,Auto">
+            <ComboBox ItemsSource="{Binding Tools.Options.Sections}" SelectedItem="{Binding Tools.Options.Section}"
+                      HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickToolSectionCommand}" Margin="4,0,0,0"
+                    FontSize="12" ToolTip.Tip="{l:Tr tool.option.section.catalog.tip}" />
+          </Grid>
           <TextBlock Text="{l:Tr tool.option.material}" Classes="mute" FontSize="11" />
           <ComboBox ItemsSource="{Binding Tools.Options.Materials}" SelectedItem="{Binding Tools.Options.Material}"
                     HorizontalAlignment="Stretch" FontSize="12">
