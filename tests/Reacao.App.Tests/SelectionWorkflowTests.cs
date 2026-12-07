@@ -1,3 +1,4 @@
+using Reacao.Core.Model;
 using Reacao.App.ViewModels;
 using Reacao.App.ViewModels.Panes;
 using Reacao.Editor.Editing;
@@ -136,7 +137,7 @@ public sealed class SelectionWorkflowTests : IDisposable
 
         I.Selection = SelectionSet.Of(nodes: [1]);
         Assert.Equal("Nó 1", p.SelectionTitle);
-        Assert.Contains(p.Fields.OfType<ChoiceField>(), f => f.Label == "Apoio" && f.Selected?.Label == "Rótula");
+        Assert.Contains(p.Fields.OfType<ChoiceField>(), f => f.Label == "Ligação no nó");
     }
 
     [Fact]
@@ -217,5 +218,51 @@ public sealed class SelectionWorkflowTests : IDisposable
         var snap = v.SnapPreview!.Value;
         Assert.Equal(SnapKind.Ortho, snap.Kind);
         Assert.Equal(0, snap.Point.Z, 9);
+    }
+
+    [Fact]
+    public async Task Node_joint_sets_the_frame_ends_at_the_node_and_views_rename_copy_and_delete_from_the_tree()
+    {
+        // Tela de 07/12, itens 2 e 5.
+        await _s.Vm.OpenExampleAsync();
+        var d = _s.Vm.Session.Document;
+        var node = d.Members.Values.Where(m => m.Behavior == MemberBehavior.Frame).GroupBy(m => m.End.Id).First(g => g.Count() >= 1).Key;
+        _s.Vm.Interaction.Selection = SelectionSet.Of(nodes: [node]);
+        var joint = Assert.IsType<ChoiceField>(_s.Vm.Dock.Properties.Fields.Single(f => f.Label == "Ligação no nó"));
+        joint.Selected = joint.Items.Single(i => i.Label == "Rotulada");
+        foreach (var m in _s.Vm.Session.Document.Members.Values.Where(m => m.Behavior == MemberBehavior.Frame))
+        {
+            if (m.Start.Id == node)
+                Assert.Equal(EndConnection.Pinned, m.ConnectionAtStart);
+            if (m.End.Id == node)
+                Assert.Equal(EndConnection.Pinned, m.ConnectionAtEnd);
+        }
+
+        _s.Vm.Registry.Run("edit.undo");
+
+        // Vista guardada: renomear, copiar e apagar pela lista do Projeto.
+        _s.Vm.Session.History.Execute(Reacao.Editor.Editing.ViewEdits.Save(new Reacao.Core.Model.ModelView("Corte A", Reacao.Core.Model.ModelViewKind.Plan, Plane: 0)));
+        var pane = _s.Vm.Dock.Project;
+        var item = new ProjectItemViewModel("Corte A", "cut", "", key: ProjectPaneViewModel.SavedViewPrefix + "Corte A");
+        Assert.True(item.IsSavedView);
+        pane.StartRenameCommand.Execute(item);
+        Assert.True(item.IsRenaming);
+        item.RenameText = "Corte B";
+        pane.CommitRenameCommand.Execute(item);
+        Assert.False(item.IsRenaming);
+        Assert.Equal(["Corte B"], _s.Vm.Session.Document.Views.Select(v => v.Name));
+        pane.CopySavedViewCommand.Execute(new ProjectItemViewModel("Corte B", "cut", "", key: ProjectPaneViewModel.SavedViewPrefix + "Corte B"));
+        Assert.Equal(2, _s.Vm.Session.Document.Views.Count);
+        pane.DeleteSavedViewCommand.Execute(new ProjectItemViewModel("Corte B", "cut", "", key: ProjectPaneViewModel.SavedViewPrefix + "Corte B"));
+        Assert.Single(_s.Vm.Session.Document.Views);
+
+        // Explicação de como a barra trabalha aplica à seleção.
+        var ids = _s.Vm.Session.Document.Members.Keys.Take(2).ToList();
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
+        _s.Vm.Dock.Properties.ShowBehaviorHelpCommand.Execute(null);
+        var help = _s.Vm.BehaviorHelp!;
+        Assert.Equal(4, help.Cards.Count);
+        help.ApplyCommand.Execute(help.Cards.Single(c => c.Kind == Reacao.Editor.Editing.MemberKind.Strut));
+        Assert.All(ids, id => Assert.Equal(AxialLimit.CompressionOnly, _s.Vm.Session.Document.Members[id].AxialLimit));
     }
 }

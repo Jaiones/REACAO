@@ -103,9 +103,11 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     ctx.DrawLine(ghostPen, P(l.A), P(l.B));
                     break;
                 case LinePrim l:
-                    ctx.DrawLine(IsHover(hover, PickKind.Member, l.Id) ? hoverLinePen
+                    var lp = IsHover(hover, PickKind.Member, l.Id) ? hoverLinePen
                         : selection.Members.Contains(l.Id) ? selectedLinePen
-                        : f.MemberColors.TryGetValue(l.Id, out var lc) ? LayerPen(lc) : linePen, P(l.A), P(l.B));
+                        : f.MemberColors.TryGetValue(l.Id, out var lc) ? LayerPen(lc) : linePen;
+                    // Tirante (só tração) tracejado, para se ler de longe.
+                    ctx.DrawLine(l.Kind == LineKind.Tie ? new Pen(lp.Brush, lp.Thickness, new DashStyle([5, 3.5], 0)) : lp, P(l.A), P(l.B));
                     break;
                 case FacePrim face:
                     // Cor da camada da barra (ADR 0026), senão a do tema.
@@ -378,7 +380,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
     }
 
-    /// <summary>Ligações nas pontas das barras: quadrado engastada, bolinha rotulada, triângulo semirrígida.</summary>
+    /// <summary>Ligação de cada nó, em cima dele: quadrado engastado, bolinha rotulado, triângulo semirrígido.</summary>
     private void DrawJoints(DrawingContext ctx, Frame f)
     {
         if (f.Joints.Count == 0)
@@ -395,13 +397,13 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             switch (j.Kind)
             {
                 case Reacao.Editor.Editing.JointKind.Rigid:
-                    ctx.DrawRectangle(rigid, null, new Rect(p.X - 2.6, p.Y - 2.6, 5.2, 5.2));
+                    ctx.DrawRectangle(rigid, null, new Rect(p.X - 3, p.Y - 3, 6, 6));
                     break;
                 case Reacao.Editor.Editing.JointKind.Pinned:
-                    ctx.DrawEllipse(bg, pinnedPen, p, 3.6, 3.6);
+                    ctx.DrawEllipse(bg, pinnedPen, p, 4.6, 4.6);
                     break;
                 default:
-                    ctx.DrawGeometry(bg, semiPen, Poly([new(p.X, p.Y - 4.4), new(p.X + 4.2, p.Y + 3), new(p.X - 4.2, p.Y + 3)]));
+                    ctx.DrawGeometry(bg, semiPen, Poly([new(p.X, p.Y - 5.6), new(p.X + 5.2, p.Y + 3.6), new(p.X - 5.2, p.Y + 3.6)]));
                     break;
             }
         }

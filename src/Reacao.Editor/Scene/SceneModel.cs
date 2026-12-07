@@ -24,7 +24,8 @@ public sealed record SceneNode(int Id, Vec3 Position);
 /// <summary>Barra da cena: eixo (com excentricidades) e eixos locais y e z, iguais aos do núcleo.</summary>
 public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start, Vec3 End, Vec3 LocalY, Vec3 LocalZ,
     string SectionName, ProfileOutline? Outline,
-    Editing.JointKind JointAtStart = Editing.JointKind.Rigid, Editing.JointKind JointAtEnd = Editing.JointKind.Rigid);
+    Editing.JointKind JointAtStart = Editing.JointKind.Rigid, Editing.JointKind JointAtEnd = Editing.JointKind.Rigid,
+    bool TensionOnly = false);
 
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
@@ -195,7 +196,8 @@ public sealed class SceneModel
             members.Add(new SceneMember(m.Id, a.Id, b.Id, new Vec3(sp.X, sp.Y, sp.Z), new Vec3(ep.X, ep.Y, ep.Z),
                 new Vec3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vec3(axes[2, 0], axes[2, 1], axes[2, 2]),
                 m.Section.Name, outlines.Find(m.Section),
-                Editing.Classification.Of(m.ConnectionAtStart), Editing.Classification.Of(m.ConnectionAtEnd)));
+                Editing.Classification.Of(m.ConnectionAtStart), Editing.Classification.Of(m.ConnectionAtEnd),
+                m.AxialLimit == AxialLimit.TensionOnly));
         }
 
         var supports = new List<SceneSupport>(document.Supports.Count);

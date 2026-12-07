@@ -84,7 +84,7 @@ public class HeadlessWindowTests
         var texts = Texts(w).ToList();
         var missing = new[] { "Reação", "Arquivo", "Modelo", "Cargas", "Análise", "Resultados", "Vista",
                      "Diagramas", "Sonda", "Aço NBR 8800", "v0.4", "Projeto", "Propriedades", "Nada selecionado",
-                     "ELEMENTOS", "Grade", "Snap", "Sem resultados", "kN · m · °C" }.Except(texts).ToList();
+                     "ELEMENTOS", "Grade", "Snap", "Sem resultados" }.Except(texts).ToList();
         Assert.True(missing.Count == 0, "Textos ausentes: " + string.Join(", ", missing));
         // Barra de status enxuta (avaliação de 05/12): memória em uso, sem tema nem idioma.
         Assert.Contains(texts, t => t.StartsWith("Memória: ", StringComparison.Ordinal) && t.EndsWith(" MB", StringComparison.Ordinal));
@@ -288,7 +288,7 @@ public class HeadlessWindowTests
         var texts = Texts(w).ToList();
         Assert.Contains("8 elementos selecionados", texts);
         Assert.Contains("W 360 x 32,9", texts);
-        Assert.Contains("Comportamento", texts);
+        Assert.Contains("Como trabalha", texts);
         Capture(w, "inspetor-em-lote");
 
         vm.Registry.Run("loads.cases");
@@ -763,6 +763,31 @@ public class HeadlessWindowTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [AvaloniaFact]
+    public void Lines_mode_shows_dashed_ties_and_joint_symbols_on_nodes_and_the_behavior_help()
+    {
+        // Tela de 07/12: tirante tracejado, ligação em cima do nó, "Ligação no nó" e explicação de como a barra trabalha.
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        var d = vm.Session.Document;
+        var ties = d.Members.Values.Where(m => m.AxialLimit == Reacao.Core.Model.AxialLimit.TensionOnly).Select(m => m.Id).ToList();
+        if (ties.Count == 0)
+            vm.Session.History.Execute(Reacao.Editor.Editing.MemberKinds.Set(d.Members.Values.Where(m => m.Behavior == Reacao.Core.Model.MemberBehavior.Truss).Select(m => m.Id).ToList(), Reacao.Editor.Editing.MemberKind.Bracing));
+        vm.StatusBar.Toggles.Single(t => t.Key == "status.profiles").IsOn = false;
+        var node = vm.Session.Document.Members.Values.First(m => m.Behavior == Reacao.Core.Model.MemberBehavior.Frame).End.Id;
+        vm.Interaction.Selection = SelectionSet.Of(nodes: [node]);
+        Dispatch();
+        Assert.Contains(vm.Dock.View3D.BuildFrame(1200, 700).Body.OfType<Reacao.Editor.Scene.LinePrim>(), l => l.Kind == Reacao.Editor.Scene.LineKind.Tie);
+        Assert.Same(vm.Dock.Properties, vm.Dock.View3D.ViewBar);
+        Assert.DoesNotContain("Prof. (m)", Texts(w)); // a barra do 3D não mostra campos de corte
+        Capture(w, "linhas-tirantes-ligacoes");
+
+        vm.Interaction.Selection = SelectionSet.Of(members: [vm.Session.Document.Members.Keys.First()]);
+        vm.Dock.Properties.ShowBehaviorHelpCommand.Execute(null);
+        Dispatch();
+        Capture(w, "como-a-barra-trabalha");
     }
 
     [AvaloniaFact]

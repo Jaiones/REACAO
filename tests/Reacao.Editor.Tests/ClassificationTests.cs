@@ -81,7 +81,7 @@ public class ClassificationTests
     }
 
     [Fact]
-    public void Frame_draws_a_joint_symbol_at_each_member_end()
+    public void Frame_draws_one_joint_symbol_on_each_node()
     {
         var d = Frame(EndConnection.Pinned, EndConnection.Rigid);
         var scene = SceneModel.Build(d);
@@ -89,9 +89,11 @@ public class ClassificationTests
         cam.SetOrientation(ViewOrientation.Front);
         cam.Fit(scene.Bounds, 800, 600);
         var f = FrameBuilder.Build(scene, cam, 800, 600);
-        Assert.Equal(6, f.Joints.Count);
-        Assert.Equal(JointKind.Pinned, f.Joints.Single(j => j.MemberId == 2 && j.NodeId == 2).Kind);
-        Assert.Equal(JointKind.Rigid, f.Joints.Single(j => j.MemberId == 2 && j.NodeId == 3).Kind);
+        // Tela de 07/12: o símbolo fica em cima do nó; rotulado vence engastado quando as barras do nó diferem.
+        Assert.Equal(4, f.Joints.Count);
+        Assert.Equal(JointKind.Pinned, f.Joints.Single(j => j.NodeId == 2).Kind);
+        Assert.Equal(JointKind.Rigid, f.Joints.Single(j => j.NodeId == 3).Kind);
+        Assert.Equal(f.Nodes.Single(n => n.Id == 2).P, f.Joints.Single(j => j.NodeId == 2).P);
 
         var off = FrameBuilder.Build(scene, cam, 800, 600, new DisplayOptions { ShowJoints = false });
         Assert.Empty(off.Joints);

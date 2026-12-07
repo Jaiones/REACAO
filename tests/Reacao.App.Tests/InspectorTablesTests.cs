@@ -48,14 +48,14 @@ public sealed class InspectorTablesTests : IDisposable
         Assert.Equal("Digite um número (vírgula ou ponto decimal).", bad.Error);
         Assert.Equal("90", bad.Text);
 
-        Field<ChoiceField>("Ligação fim").Selected = Field<ChoiceField>("Ligação fim").Items.Single(i => i.Label == "Rotulada");
-        Field<ChoiceField>("Comportamento").Selected = Field<ChoiceField>("Comportamento").Items.Single(i => i.Label == "Treliça");
+        // Ligação nas pontas saiu da barra (vai pelo nó); "Como trabalha" junta comportamento e esforço axial (tela de 07/12).
+        Assert.DoesNotContain(_s.Vm.Dock.Properties.Fields, f => f.Label is "Ligação fim" or "Ligação início" or "Comportamento" or "Esforço axial");
+        Field<ChoiceField>("Como trabalha").Selected = Field<ChoiceField>("Como trabalha").Items.Single(i => i.Label == "Treliça");
         var material = Field<ChoiceField>("Material");
         material.Selected = material.Items.Single(i => i.Label == "ASTM A36");
         foreach (var id in ids)
         {
             var m = _s.Vm.Session.Document.Members[id];
-            Assert.Equal(EndConnection.Pinned, m.ConnectionAtEnd);
             Assert.Equal(MemberBehavior.Truss, m.Behavior);
             Assert.Equal("ASTM A36", m.Material.Name);
         }
@@ -84,9 +84,8 @@ public sealed class InspectorTablesTests : IDisposable
         z.Commit();
         Assert.All(ids, id => Assert.Equal(-0.5, _s.Vm.Session.Document.Nodes[id].Z));
 
-        var support = Field<ChoiceField>("Apoio");
-        support.Selected = support.Items.Single(i => i.Label == "Engaste");
-        Assert.All(ids, id => Assert.True(_s.Vm.Session.Document.Supports[id].Fixes.All(f => f)));
+        // O apoio se lança com a ferramenta; no nó, a ligação das barras (tela de 07/12).
+        Assert.DoesNotContain(_s.Vm.Dock.Properties.Fields, f => f.Label == "Apoio");
     }
 
     [Fact]

@@ -397,6 +397,8 @@
             </ItemsControl.DataTemplates>
           </ItemsControl>
 
+          <Button Content="{l:Tr behaviorHelp.open}" Command="{Binding ShowBehaviorHelpCommand}" IsVisible="{Binding HasMembersSelected}"
+                  Classes="flat" HorizontalAlignment="Right" FontSize="11.5" Margin="0,4,0,0" ToolTip.Tip="{l:Tr behaviorHelp.open.tip}" />
           <Button Content="{l:Tr design.open}" Command="{Binding ShowMemberDesignCommand}" IsVisible="{Binding HasMembersSelected}"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,10,0,0" ToolTip.Tip="{l:Tr design.open.tip}" />
 

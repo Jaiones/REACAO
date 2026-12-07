@@ -50,7 +50,7 @@ public static class FrameBuilder
             if (options.ShowProfiles && m.Outline is { } outline)
                 AddPrism(body, m, outline, camera, light, Proj);
             else
-                body.Add(new LinePrim(a.P, b.P, LineKind.Member, m.Id, (a.D + b.D) / 2));
+                body.Add(new LinePrim(a.P, b.P, m.TensionOnly ? LineKind.Tie : LineKind.Member, m.Id, (a.D + b.D) / 2));
         }
 
         foreach (var sh in scene.Shells)
@@ -80,25 +80,31 @@ public static class FrameBuilder
                 labels.Add(new LabelPrim(p.P, n.Id.ToString(CultureInfo.InvariantCulture)));
         }
 
-        // Ligações: um símbolo em cada ponta, a 11 px do nó ao longo da barra (barras curtas na tela ficam sem).
+        // Ligações: um símbolo em cima de cada nó com barras (tela de 07/12): semirrígido vence rotulado, que vence
+        // engastado, como no grupo do nó no painel Projeto. MemberId é a primeira barra que define o símbolo.
         var joints = new List<JointPrim>();
         if (options.ShowJoints)
         {
+            var atNode = new Dictionary<int, (Vec3 At, Editing.JointKind Kind, int Member)>();
+            void Add(int node, Vec3 at, Editing.JointKind kind, int member)
+            {
+                if (!atNode.TryGetValue(node, out var cur) || kind > cur.Kind)
+                    atNode[node] = (at, kind, member);
+            }
+
             foreach (var m in scene.Members)
             {
-                if (!InRange(m.Start) || !InRange(m.End))
-                    continue;
-                var a = Proj(m.Start);
-                var b = Proj(m.End);
-                if (!a.V || !b.V)
-                    continue;
-                var ab = b.P - a.P;
-                var len = ab.Length;
-                if (len < 36)
-                    continue;
-                var u = ab * (1 / len);
-                joints.Add(new JointPrim(a.P + u * 11, m.JointAtStart, m.Id, m.StartNode));
-                joints.Add(new JointPrim(b.P - u * 11, m.JointAtEnd, m.Id, m.EndNode));
+                if (InRange(m.Start))
+                    Add(m.StartNode, m.Start, m.JointAtStart, m.Id);
+                if (InRange(m.End))
+                    Add(m.EndNode, m.End, m.JointAtEnd, m.Id);
+            }
+
+            foreach (var (node, j) in atNode)
+            {
+                var p = Proj(j.At);
+                if (p.V)
+                    joints.Add(new JointPrim(p.P, j.Kind, j.Member, node));
             }
         }
 

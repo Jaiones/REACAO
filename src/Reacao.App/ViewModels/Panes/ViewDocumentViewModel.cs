@@ -173,7 +173,7 @@ public sealed partial class ViewDocumentViewModel : Document
     public string? SavedName { get; private set; }
 
     /// <summary>Barra da vista ativa (nome, guardar, apagar, profundidade e sentido do corte), dentro da própria vista.</summary>
-    public PropertiesPaneViewModel? ViewBar { get; init; }
+    public PropertiesPaneViewModel? ViewBar { get; set; }
 
     /// <summary>É a vista ativa: só ela mostra a barra da vista.</summary>
     [ObservableProperty]

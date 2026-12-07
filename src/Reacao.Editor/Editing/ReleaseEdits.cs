@@ -31,6 +31,26 @@ public static class ReleaseEdits
             return members == d.Members ? d : d with { Members = members };
         }, ids.Count);
 
+    /// <summary>
+    /// Ligação no nó (tela de 07/12): a ponta de cada barra de pórtico que chega nos nós passa a ter a ligação dada
+    /// (as de treliça já são rotuladas). Um passo do desfazer.
+    /// </summary>
+    public static EditCommand AtNodes(IReadOnlyCollection<int> nodes, EndConnection connection) =>
+        new("edit.releases", d =>
+        {
+            var set = nodes.ToHashSet();
+            var members = d.Members;
+            foreach (var m in d.Members.Values.Where(m => m.Behavior == MemberBehavior.Frame))
+            {
+                var start = set.Contains(m.Start.Id) ? connection : m.ConnectionAtStart;
+                var end = set.Contains(m.End.Id) ? connection : m.ConnectionAtEnd;
+                if (start != m.ConnectionAtStart || end != m.ConnectionAtEnd)
+                    members = members.SetItem(m.Id, m.With(connectionAtStart: start, connectionAtEnd: end));
+            }
+
+            return members == d.Members ? d : d with { Members = members };
+        }, nodes.Count);
+
     private static EndConnection Merge(EndConnection current, IReadOnlyList<double?> changes) =>
         Of(current.Stiffnesses.Select((k, i) => changes[i] ?? k).ToArray());
 }
