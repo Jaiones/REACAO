@@ -327,11 +327,11 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
 }
 
 /// <summary>
-/// Altera barras existentes pelo número: seção, material, tipo de barra, função e rotação do perfil (graus). Só os campos
-/// informados mudam.
+/// Altera barras existentes pelo número: seção (designação ou composta), material, tipo de barra, função e rotação do
+/// perfil (graus). Só os campos informados mudam.
 /// </summary>
 public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = null, string? Material = null, string? TipoBarra = null,
-    string? Funcao = null, double? Rotacao = null) : ProposalOperation
+    string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -340,9 +340,9 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
         foreach (var id in Barras)
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
-        if (Secao is null && Material is null && TipoBarra is null && Funcao is null && Rotacao is null)
-            throw new ProposalException("Diga o que alterar: secao, material, tipoBarra, funcao ou rotacao.");
-        var section = Secao is null ? null : ResolveSection(d, Secao);
+        if (Secao is null && Composta is null && Material is null && TipoBarra is null && Funcao is null && Rotacao is null)
+            throw new ProposalException("Diga o que alterar: secao (ou composta), material, tipoBarra, funcao ou rotacao.");
+        var section = Secao is null && Composta is null ? null : ResolveSection(d, Secao, Composta);
         var material = Material is null ? null : ResolveMaterial(d, Material);
         var kind = Kind(TipoBarra);
         var role = Role(Funcao);
@@ -374,7 +374,7 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
         var (behavior, axial) = kind is { } k ? MemberKinds.Of(k) : default;
         var props = PropertyEdits.SetMembers(ids, new MemberChanges
         {
-            Section = Secao is null ? null : ResolveSection(d, Secao),
+            Section = Secao is null && Composta is null ? null : ResolveSection(d, Secao, Composta),
             Material = Material is null ? null : ResolveMaterial(d, Material),
             RollAngle = Radians(Rotacao),
             Behavior = kind is null ? null : behavior,
@@ -434,17 +434,19 @@ public sealed record SetSupportOp(IReadOnlyList<double[]> Pontos, string Apoio) 
 
 /// <summary>
 /// Gerador de pórtico plano (ADR 0094): vãos e alturas dos pavimentos (m), pilares e vigas com as seções dadas e o
-/// apoio na base. O plano é vertical, passa pela origem e corre ao longo de X ou de Y.
+/// apoio na base. O plano é vertical, passa pela origem e corre ao longo de X ou de Y. Pilar e viga podem ter seção composta
+/// (<c>compostaPilar</c>, <c>compostaViga</c>), no lugar da designação.
 /// </summary>
-public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<double> Alturas, string SecaoPilar, string SecaoViga,
-    string Material, string Apoio = "engaste", string Direcao = "X", double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<double> Alturas, string? SecaoPilar, string? SecaoViga,
+    string Material, string Apoio = "engaste", string Direcao = "X", double X = 0, double Y = 0, double Z = 0,
+    CompositeSpec? CompostaPilar = null, CompositeSpec? CompostaViga = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         Finite("Origem do pórtico", X, Y, Z);
         var lines = Lines();
-        var column = ResolveSection(d, SecaoPilar).Name;
-        var beam = ResolveSection(d, SecaoViga).Name;
+        var column = ResolveSection(d, SecaoPilar, CompostaPilar).Name;
+        var beam = ResolveSection(d, SecaoViga, CompostaViga).Name;
         var material = ResolveMaterial(d, Material).Name;
         var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
         return lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
@@ -454,7 +456,7 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
     }
 
     internal override EditCommand ToEdit(ModelDocument d) =>
-        GeneratorEdits.PlaneFrame(new Vec3(X, Y, Z), Vaos, Alturas, AlongY(), ResolveSection(d, SecaoPilar), ResolveSection(d, SecaoViga),
+        GeneratorEdits.PlaneFrame(new Vec3(X, Y, Z), Vaos, Alturas, AlongY(), ResolveSection(d, SecaoPilar, CompostaPilar), ResolveSection(d, SecaoViga, CompostaViga),
             ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
 
     private IReadOnlyList<GeneratorEdits.Line> Lines()

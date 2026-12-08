@@ -105,4 +105,49 @@ public sealed class CompositeSectionProposalTests
         var add = Assert.IsType<AddMemberOp>(request.Operacoes[1]);
         Assert.Equal("U 152 x 12,2", add.Composta!.SegundoPerfil);
     }
+
+    [Fact]
+    public void Alterar_barras_troca_por_composta_junto_com_a_funcao()
+    {
+        var start = Proposal.Create(ModelDocument.Empty(), "t", "", [new AddMemberOp(0, 0, 0, 0, 0, 3, I, "MR250")]).Preview;
+        var id = start.Members.Keys.Single();
+        var data = new CompositeData(); // caixão soldado: mesas encostadas, separação zero (o catálogo exige)
+
+        var p = Proposal.Create(start, "t", "", [new AlterMembersOp([id], Funcao: "pilar", Composta: new CompositeSpec(I, "Duplo em caixão", "soldada", data))]);
+
+        var expected = Catalog(I, CompositeArrangement.DoubleBox, CompositeConnection.Welded, data);
+        Assert.Contains(p.Changes[0], c => c.Alvo == $"barra {id}, seção" && c.Antes == I && c.Depois == expected.Name);
+        SameProperties(expected, p.Preview.Members[id].Section);
+        Assert.Equal(MemberRole.Column, p.Preview.Members[id].Design!.Role);
+        Assert.Contains("não as duas", Assert.Throws<ProposalException>(() => Proposal.Create(start, "t", "",
+            [new AlterMembersOp([id], Secao: I, Composta: new CompositeSpec(I, "Duplo em caixão", "soldada", data))])).Message);
+    }
+
+    [Fact]
+    public void Portico_com_pilar_composto_e_viga_simples()
+    {
+        var data = new CompositeData();
+        var d = Proposal.Create(ModelDocument.Empty(), "t", "", [new PlaneFrameOp([6], [3], null, I, "MR250",
+            CompostaPilar: new CompositeSpec(I, "DoubleBox", "Welded", data))]).Preview;
+
+        var expected = Catalog(I, CompositeArrangement.DoubleBox, CompositeConnection.Welded, data);
+        var columns = d.Members.Values.Where(m => m.Design?.Role == MemberRole.Column).ToList();
+        Assert.Equal(2, columns.Count);
+        Assert.All(columns, m => SameProperties(expected, m.Section));
+        Assert.Equal(I, d.Members.Values.Single(m => m.Design?.Role == MemberRole.Beam).Section.Name);
+    }
+
+    [Fact]
+    public void Composta_do_portico_e_do_alterar_chegam_pelo_json()
+    {
+        const string json = """
+            {"pedido":"propor","operacoes":[
+              {"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoViga":"W 150 x 13,0","material":"MR250","compostaPilar":{"perfil":"W 150 x 13,0","disposicao":"DoubleBox","ligacao":"Welded"}},
+              {"tipo":"alterar_barras","barras":[1],"composta":{"perfil":"W 150 x 13,0","disposicao":"meio perfil","dados":{"cutHeight":75}}}]}
+            """;
+        var request = JsonSerializer.Deserialize<ChannelRequest>(json, AssistantChannel.Json)!;
+
+        Assert.Equal("DoubleBox", Assert.IsType<PlaneFrameOp>(request.Operacoes![0]).CompostaPilar!.Disposicao);
+        Assert.Equal(75, Assert.IsType<AlterMembersOp>(request.Operacoes[1]).Composta!.Dados!.CutHeight);
+    }
 }

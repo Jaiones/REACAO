@@ -138,9 +138,10 @@ def _secao(op, secao):
 
 
 def alterar_barras(barras, secao=None, material=None, tipo_barra=None, funcao=None, rotacao=None):
-    """Altera barras existentes pelo número; só os campos informados mudam (mesmos valores de barra())."""
-    return _opcionais({"tipo": "alterar_barras", "barras": list(barras)}, secao=secao, material=material,
-                      tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
+    """Altera barras existentes pelo número; só os campos informados mudam (mesmos valores de barra()).
+    secao pode ser a designação ou composta(...)."""
+    op = _secao({"tipo": "alterar_barras", "barras": list(barras)}, secao)
+    return _opcionais(op, material=material, tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
 
 
 def apoio(pontos, tipo="engaste"):
@@ -160,7 +161,11 @@ def carga_nodal(caso, nos, fx=0.0, fy=0.0, fz=0.0, mx=0.0, my=0.0, mz=0.0):
 
 
 def portico(vaos, alturas, secao_pilar, secao_viga, material, apoio="engaste", direcao="X", origem=(0.0, 0.0, 0.0)):
-    """Gerador de pórtico plano: vãos e alturas dos pavimentos em m, ao longo de X ou de Y."""
+    """Gerador de pórtico plano: vãos e alturas dos pavimentos em m, ao longo de X ou de Y.
+    secao_pilar e secao_viga: designação ou composta(...)."""
     x, y, z = origem
-    return {"tipo": "gerar_portico", "vaos": list(vaos), "alturas": list(alturas), "secaoPilar": secao_pilar,
-            "secaoViga": secao_viga, "material": material, "apoio": apoio, "direcao": direcao, "x": x, "y": y, "z": z}
+    op = {"tipo": "gerar_portico", "vaos": list(vaos), "alturas": list(alturas), "material": material,
+          "apoio": apoio, "direcao": direcao, "x": x, "y": y, "z": z}
+    for campo, secao in (("Pilar", secao_pilar), ("Viga", secao_viga)):
+        op["composta" + campo if isinstance(secao, dict) else "secao" + campo] = secao
+    return op
