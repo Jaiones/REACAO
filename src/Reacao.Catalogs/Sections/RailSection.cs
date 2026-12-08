@@ -8,9 +8,10 @@ namespace Reacao.Catalogs.Sections;
 /// <para>
 /// As alturas do patim e do boleto são medidas no eixo do trilho, até o encontro das superfícies
 /// inclinadas (como nas figuras da norma). As faces da alma são arcos de raio grande, com a espessura
-/// mínima tw na altura do centro do raio, e o topo do boleto tem raio de coroamento; os dois arcos
-/// entram no contorno como poligonais. Simplificações em relação ao desenho da norma: laterais do
-/// boleto verticais, um só raio na alma e no coroamento e sem os raios de 1,59 mm.
+/// mínima tw na altura do centro do raio, e o topo do boleto tem raio de coroamento; os arcos entram no
+/// contorno como poligonais. As laterais do boleto podem ser inclinadas (1:40 no TR57 e no TR68, 1:16 no TR50) e
+/// o coroamento pode ter um raio secundário fora da faixa central (TR57 e TR68). Simplificações em relação ao
+/// desenho da norma: um só raio na alma e sem os raios de 1,59 mm.
 /// </para>
 /// </summary>
 public sealed class RailSection : SectionShapeBase
@@ -27,7 +28,8 @@ public sealed class RailSection : SectionShapeBase
     /// <param name="headCorner">Raio dos cantos superiores do boleto.</param>
     public RailSection(double h, double b, double c, double tw, double headHeight, double baseHeight, double slope,
         double headFillet = 0, double baseFillet = 0, double headCorner = 0,
-        double webRadius = 0, double webRadiusHeight = 0, double crownRadius = 0, string? name = null) : base(name)
+        double webRadius = 0, double webRadiusHeight = 0, double crownRadius = 0, string? name = null,
+        double headSideSlope = 0, double crownSecondaryRadius = 0, double crownCenterWidth = 0) : base(name)
     {
         H = Positive(h, nameof(h));
         B = Positive(b, nameof(b));
@@ -45,6 +47,13 @@ public sealed class RailSection : SectionShapeBase
         WebRadius = webRadius;
         WebRadiusHeight = webRadius > 0 ? webRadiusHeight : 0;
         CrownRadius = crownRadius;
+        if (headSideSlope < 0 || crownSecondaryRadius < 0 || crownCenterWidth < 0)
+            throw new ArgumentOutOfRangeException(nameof(headSideSlope), "Inclinação e raios do boleto não podem ser negativos.");
+        HeadSideSlope = headSideSlope;
+        CrownSecondaryRadius = crownRadius > 0 && crownCenterWidth > 0 ? crownSecondaryRadius : 0;
+        CrownCenterWidth = CrownSecondaryRadius > 0 ? crownCenterWidth : 0;
+        Require(CrownSecondaryRadius == 0 || (CrownSecondaryRadius < crownRadius && crownCenterWidth < c),
+            "O raio secundário do coroamento deve ser menor que o principal, com a faixa central dentro do boleto.");
         Require(webRadius == 0 || (webRadiusHeight > baseHeight && webRadiusHeight < h - headHeight && webRadius > h),
             "O centro do raio da alma deve ficar entre o patim e o boleto, e o raio deve ser maior que a altura.");
         Require(crownRadius == 0 || crownRadius > c, "O raio de coroamento deve ser maior que a largura do boleto.");
@@ -74,6 +83,15 @@ public sealed class RailSection : SectionShapeBase
     /// <summary>Raio de coroamento do topo do boleto (zero: topo plano).</summary>
     public double CrownRadius { get; }
 
+    /// <summary>Inclinação das laterais do boleto (horizontal por vertical; o boleto afina para cima).</summary>
+    public double HeadSideSlope { get; }
+
+    /// <summary>Raio secundário do coroamento, fora da faixa central (zero: um só raio).</summary>
+    public double CrownSecondaryRadius { get; }
+
+    /// <summary>Largura da faixa central do coroamento, onde vale o raio principal.</summary>
+    public double CrownCenterWidth { get; }
+
     /// <summary>Espessura do patim na borda.</summary>
     public double BaseEdge => BaseHeight - Slope * B / 2;
 
@@ -88,7 +106,17 @@ public sealed class RailSection : SectionShapeBase
         : Tw / 2;
 
     /// <summary>Rebaixo do topo do boleto à distância x do eixo, pelo raio de coroamento.</summary>
-    private double CrownDrop(double x) => CrownRadius > 0 ? CrownRadius - Math.Sqrt(CrownRadius * CrownRadius - x * x) : 0;
+    private double CrownDrop(double x)
+    {
+        if (CrownRadius <= 0) return 0;
+        var xc = CrownCenterWidth / 2;
+        if (CrownSecondaryRadius <= 0 || x <= xc) return CrownRadius - Math.Sqrt(CrownRadius * CrownRadius - x * x);
+        // Raio secundário tangente ao principal na borda da faixa central: centro na mesma normal.
+        double r1 = CrownRadius, r2 = CrownSecondaryRadius, yc = Math.Sqrt(r1 * r1 - xc * xc);
+        double cx = xc - r2 * xc / r1, cy = yc - r2 * yc / r1; // centro do secundário, com y a partir do centro do principal
+        var dy = Math.Sqrt(Math.Max(0, r2 * r2 - (x - cx) * (x - cx)));
+        return r1 - (cy + dy);
+    }
 
     protected override SectionProperties Compute()
     {
@@ -113,13 +141,16 @@ public sealed class RailSection : SectionShapeBase
             right.Add(new Corner(HalfWeb(y), y, i == 0 ? BaseFillet : i == webPoints ? HeadFillet : 0));
         }
         right.Add(new Corner(c, headUnder));
-        right.Add(new Corner(c, H - CrownDrop(c), HeadCorner));
+        // Lateral do boleto inclinada: o topo da lateral recua HeadSideSlope por unidade de altura.
+        var cTop = c;
+        for (var i = 0; i < 20; i++) cTop = c - HeadSideSlope * (H - CrownDrop(cTop) - headUnder);
+        right.Add(new Corner(cTop, H - CrownDrop(cTop), HeadCorner));
         if (CrownRadius > 0)
         {
-            var crownPoints = Math.Max(1, (int)Math.Floor(c / Math.Max(1.2 * HeadCorner, c / 12)));
+            var crownPoints = Math.Max(1, (int)Math.Floor(cTop / Math.Max(1.2 * HeadCorner, cTop / 12)));
             for (var i = 1; i < crownPoints; i++)
             {
-                var x = c * (1 - (double)i / crownPoints);
+                var x = cTop * (1 - (double)i / crownPoints);
                 right.Add(new Corner(x, H - CrownDrop(x)));
             }
         }
@@ -128,13 +159,8 @@ public sealed class RailSection : SectionShapeBase
         if (CrownRadius > 0) corners.Add(new Corner(0, H));
         for (var i = right.Count - 1; i >= 0; i--) corners.Add(new Corner(-right[i].X, right[i].Y, right[i].Radius));
 
-        // Torção: soma das constantes de Saint-Venant de três retângulos equivalentes ao patim, à alma
-        // e ao boleto (aproximação; o trilho é uma seção cheia e compacta).
-        var baseMean = (BaseEdge + yBase) / 2;
-        var headMean = (HeadEdge + (H - yHead)) / 2;
-        var j = RectangleSection.TorsionConstant(B, baseMean) + RectangleSection.TorsionConstant(yHead - yBase, Tw)
-                + RectangleSection.TorsionConstant(C, headMean);
-
-        return new Outline().Add(corners).Build(j);
+        // Torção pela seção real (função de Prandtl no contorno, com os raios): o trilho é uma seção cheia e compacta.
+        var props = new Outline().Add(corners).Build(0);
+        return props with { J = SaintVenantTorsion.Of(props.Contour!.Loops.Select(l => l.Points)) };
     }
 }

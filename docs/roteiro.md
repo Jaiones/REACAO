@@ -284,7 +284,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 
 - [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
 - [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
-- [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
+- [x] Trilho: inclinação lateral do boleto (1:16 no TR50, 1:40 no TR57 e TR68; o TR45 traz só duas larguras, fica vertical), raio secundário do coroamento (TR57 e TR68) e torção pela seção real (função de Prandtl, `SaintVenantTorsion`). Fica de fora o raio secundário da alma (R 76,2 no TR57, R 203,2 no TR68): erro de até 2,5 % nas propriedades contra as tabelas da NBR 7590
 - [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
