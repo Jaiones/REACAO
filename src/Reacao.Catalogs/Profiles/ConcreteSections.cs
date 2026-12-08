@@ -94,6 +94,23 @@ public static partial class ConcreteSections
         return profile;
     }
 
+    /// <summary>
+    /// Seção intermediária de uma mísula: cada cota varia linearmente entre a seção <paramref name="from"/> (fração 0)
+    /// e a <paramref name="to"/> (fração 1), do mesmo formato. Dá as seções em pontos da barra para
+    /// <c>Member.SectionStations</c> (ADR 00192); o motor interpola as propriedades entre elas, então pontos mais
+    /// próximos seguem melhor a inércia, que não varia linearmente com a altura.
+    /// </summary>
+    public static CatalogProfile Interpolate(CatalogProfile from, CatalogProfile to, double fraction)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        if (from.Shape != to.Shape || Find(from.Shape) is null)
+            throw new ArgumentException("A mísula liga duas seções paramétricas do mesmo formato.", nameof(to));
+        if (!(fraction >= 0 && fraction <= 1))
+            throw new ArgumentOutOfRangeException(nameof(fraction), "A fração vai de 0 a 1.");
+        return Create(from.Shape, from.Dimensions.ToDictionary(d => d.Key, d => d.Value + fraction * (to.Dimensions[d.Key] - d.Value)));
+    }
+
     /// <summary>Designação gerada pelas cotas em milímetros, escrita em centímetros (ex.: "T 20x60 mesa 80x12").</summary>
     public static string Designation(ProfileShape shape, IReadOnlyDictionary<string, double> dimensionsMm)
     {
