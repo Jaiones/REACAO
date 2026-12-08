@@ -74,7 +74,8 @@ public static class AssistantChannel
 {
     public static string DefaultPipeName => $"reacao-assistente-{Environment.UserName}";
 
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // O "tipo" da operação pode vir fora de ordem: clientes reordenam as chaves do JSON.
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { AllowOutOfOrderMetadataProperties = true };
 
     /// <summary>Atende um pedido. Exposto para os testes; o host chama para cada linha.</summary>
     public static ChannelResponse Handle(ChannelRequest? request, AssistantInbox inbox, DocumentSession session)
