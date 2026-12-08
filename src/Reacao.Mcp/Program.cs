@@ -13,6 +13,6 @@ builder.Services
     .AddMcpServer(o => o.ServerInstructions = Reacao.Mcp.ServerInstructions.Text)
     .WithStdioServerTransport()
     .WithTools<ReadTools>()
-    .WithTools<ProposalTools>();
+    .WithTools<ProposalTools>(ProposalTools.JsonOptions);
 
 await builder.Build().RunAsync();

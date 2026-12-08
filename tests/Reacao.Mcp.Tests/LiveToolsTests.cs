@@ -56,3 +56,15 @@ public sealed class LiveToolsTests
         }
     }
 }
+
+/// <summary>Clientes MCP reordenam as chaves do JSON (visto em 08/12/2026: o "tipo" chegou depois de "material").</summary>
+public sealed class OperationJsonTests
+{
+    [Fact]
+    public void O_tipo_da_operacao_pode_vir_fora_de_ordem()
+    {
+        const string json = """{"material":"MR250","secao":"U 152 x 12,2","tipo":"acrescentar_barra","xf":0,"xi":0,"yf":0,"yi":0,"zf":0.6,"zi":0}""";
+        var op = System.Text.Json.JsonSerializer.Deserialize<ProposalOperation>(json, ProposalTools.JsonOptions);
+        Assert.Equal(new AddMemberOp(0, 0, 0, 0, 0, 0.6, "U 152 x 12,2", "MR250"), op);
+    }
+}
