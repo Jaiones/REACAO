@@ -191,6 +191,11 @@ public static class Nbr8800Compression
         };
 
         var (ne, mode, builtUpCheck) = BucklingForce(section, lengths, steel, builtUp, root);
+        return Finish(root, section, ne, mode, builtUpCheck, steel, axialForce);
+    }
+
+    private static CompressionResult Finish(CalcStep root, CompressionSection section, double ne, string mode, BuiltUpCheck? builtUpCheck, SteelGrade steel, double? axialForce)
+    {
         var lambda0 = Math.Sqrt(section.Area * steel.Fy / ne);
         root.Add(new CalcStep
         {
@@ -219,6 +224,100 @@ public static class Nbr8800Compression
         root.Unit = "kN";
         root.Verdict = axialForce is { } n ? Nbr8800.Verdict(n, resistance) : null;
         return new CompressionResult(ne, mode, lambda0, chi, aef, resistance, builtUpCheck, root);
+    }
+
+    /// <summary>
+    /// Cantoneira simples conectada por uma aba (5.3.5.4): flambagem por flexão em relação ao eixo paralelo à aba
+    /// conectada com o comprimento equivalente de 5.3.5.4.2 (treliça plana ou barra isolada) ou 5.3.5.4.3 (treliça
+    /// espacial). A aba conectada é a <see cref="BuiltUpSections.Angle.VerticalLeg"/> e <see cref="BuiltUpSections.Angle.Iy"/>
+    /// é a inércia em relação ao eixo paralelo a ela. Com b/t acima de 0,71·√(E/fy), soma a flexo-torção (5.3.5.4.4), só
+    /// para abas iguais. Outras ligações ou abas com razão acima de 1,7 vão para a flexocompressão (5.3.5.4.5).
+    /// </summary>
+    public static CompressionResult SingleAngle(BuiltUpSections.Angle a, double length, SteelGrade steel, bool spaceTruss = false, double? axialForce = null)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(steel);
+        Nbr8800.Positive(a.Area, a.Iy, a.MinRadius, length, steel.Fy);
+        var large = Math.Max(a.VerticalLeg, a.HorizontalLeg);
+        var small = Math.Min(a.VerticalLeg, a.HorizontalLeg);
+        if (large / small > 1.7)
+            throw new NotSupportedException("Abas com razão acima de 1,7: tratar como flexocompressão (5.3.5.4.5).");
+
+        var rx1 = Math.Sqrt(a.Iy / a.Area);
+        var ratio = length / rx1;
+        double leq = spaceTruss
+            ? (ratio <= 75 ? 60 * rx1 + 0.80 * length : 45 * rx1 + length)
+            : (ratio <= 80 ? 72 * rx1 + 0.75 * length : 32 * rx1 + 1.25 * length);
+        var shortConnected = a.VerticalLeg < a.HorizontalLeg;
+        if (shortConnected)
+        {
+            var bump = (spaceTruss ? 6 : 4) * (Math.Pow(large / small, 2) - 1) * rx1;
+            leq = Math.Max(leq + bump, (spaceTruss ? 0.82 : 0.95) * length * rx1 / a.MinRadius);
+        }
+
+        var root = new CalcStep
+        {
+            Id = "nbr8800.compressao",
+            Title = "Cantoneira simples conectada por uma aba: força axial de compressão resistente de cálculo",
+            Formula = "N_c,Rd = χ · A_ef · f_y / γ_a1",
+            Norm = Nbr8800.Ref("5.3.5.4"),
+        };
+        var ne = Euler(steel.E, a.Iy, leq);
+        var step = root.Add(new CalcStep
+        {
+            Id = "nbr8800.compressao.ne",
+            Title = "Flambagem com o comprimento equivalente",
+            Formula = spaceTruss
+                ? (ratio <= 75 ? "L_x1,eq = 60·r_x1 + 0,80·L_x1" : "L_x1,eq = 45·r_x1 + L_x1")
+                : (ratio <= 80 ? "L_x1,eq = 72·r_x1 + 0,75·L_x1" : "L_x1,eq = 32·r_x1 + 1,25·L_x1"),
+            Symbols = new[] { S("L_x1", length, "m", "comprimento entre pontos de trabalho"), S("r_x1", rx1, "m", "raio em relação ao eixo paralelo à aba conectada"), S("L_x1,eq", leq, "m", shortConnected ? "com o acréscimo e o mínimo da aba menor conectada" : "comprimento equivalente") },
+            Value = ne,
+            Unit = "kN",
+            Norm = Nbr8800.Ref(spaceTruss ? "5.3.5.4.3" : "5.3.5.4.2"),
+            Comment = $"N_ex = π²·E·I_x1/L_x1,eq². L_x1,eq/r_x1 = {leq / rx1:0.#}.",
+            Verdict = new TrailVerdict(leq / rx1 <= 200, leq / rx1 / 200),
+        });
+        if (leq / rx1 > 200)
+            step.Comment += " Acima de 200: o comprimento equivalente não se aplica (5.3.5.4.1-d).";
+
+        var mode = "flexão (comprimento equivalente)";
+        var bt = large / a.Thickness;
+        if (bt > 0.71 * steel.RootEOverFy)
+        {
+            if (a.VerticalLeg != a.HorizontalLeg)
+                throw new NotSupportedException("Cantoneira de abas desiguais com b/t acima de 0,71·√(E/fy): flexo-torção pela cúbica de 5.3.5.3 com as propriedades principais.");
+            var iv = a.Area * a.MinRadius * a.MinRadius;
+            var iu = a.Ix + a.Iy - iv;
+            var offset = Math.Sqrt(2) * (a.Xc - a.Thickness / 2);
+            var principal = new CompressionSection(a.Area, iu, iv, a.J, 0, SectionSymmetry.MonoX, offset, 0);
+            var neu = Euler(steel.E, iu, length);
+            var nez = Torsional(principal, steel, length);
+            var neuz = FlexuralTorsional(neu, nez, offset, principal.R0);
+            step.Add(new CalcStep
+            {
+                Id = "nbr8800.compressao.neuz",
+                Title = "Flexo-torção da cantoneira (b/t acima de 0,71·√(E/fy))",
+                Formula = "N_euz pela expressão de seção monossimétrica, eixo de simetria u",
+                Symbols = new[] { S("N_eu", neu, "kN", "flexão em relação ao eixo de simetria"), S("N_ez", nez, "kN", "torção"), S("e0", offset, "m", "centro de cisalhamento no canto") },
+                Value = neuz,
+                Unit = "kN",
+                Norm = Nbr8800.Ref("5.3.5.4.4 e 5.3.5.2"),
+            });
+            if (neuz < ne)
+                (ne, mode) = (neuz, "flexo-torção");
+        }
+
+        step.Title += $": governa {mode}";
+        step.Value = ne;
+        var section = new CompressionSection(a.Area, a.Ix, a.Iy, a.J, 0)
+        {
+            Elements = new[]
+            {
+                new PlateElement("aba vertical", a.VerticalLeg, a.Thickness, PlateGroup.AL3),
+                new PlateElement("aba horizontal", a.HorizontalLeg, a.Thickness, PlateGroup.AL3),
+            },
+        };
+        return Finish(root, section, ne, mode, null, steel, axialForce);
     }
 
     /// <summary>χ em função de λ0 (5.3.3.1).</summary>
@@ -320,7 +419,7 @@ public static class Nbr8800Compression
     }
 
     /// <summary>Menor raiz da cúbica de 5.3.5.3, por bisseção entre 0 e o menor dos três valores.</summary>
-    private static double Cubic(double nex, double ney, double nez, double ax, double ay)
+    internal static double Cubic(double nex, double ney, double nez, double ax, double ay)
     {
         double F(double n) => (n - nex) * (n - ney) * (n - nez) - n * n * (n - ney) * ax * ax - n * n * (n - nex) * ay * ay;
         double lo = 0, hi = Math.Min(nex, Math.Min(ney, nez));

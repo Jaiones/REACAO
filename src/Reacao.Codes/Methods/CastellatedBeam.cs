@@ -52,6 +52,21 @@ public sealed record CastellatedSection(double Depth, double FlangeWidth, double
 
     /// <summary>Braço de alavanca entre os centros de gravidade dos dois tês.</summary>
     public double LeverArm => Depth - 2 * TeeCentroid;
+
+    /// <summary>
+    /// Seção líquida (os dois tês) como perfil I soldado, para a flambagem lateral com torção (ADR 0053): A = 2·A_t,
+    /// I_x pelos tês, I_y pelas mesas e as almas dos tês, J = Σ b·t³/3, W_x = I_x/(d_g/2) e Z_x = A_t·z.
+    /// </summary>
+    public ISection NetSection()
+    {
+        var stem = TeeDepth - FlangeThickness;
+        var teeOwn = FlangeWidth * Math.Pow(FlangeThickness, 3) / 12 + FlangeWidth * FlangeThickness * Math.Pow(TeeCentroid - FlangeThickness / 2, 2)
+            + WebThickness * Math.Pow(stem, 3) / 12 + WebThickness * stem * Math.Pow(FlangeThickness + stem / 2 - TeeCentroid, 2);
+        var ix = 2 * (teeOwn + TeeArea * Math.Pow(Depth / 2 - TeeCentroid, 2));
+        var iy = 2 * (FlangeThickness * Math.Pow(FlangeWidth, 3) / 12 + stem * Math.Pow(WebThickness, 3) / 12);
+        var j = 2 * (FlangeWidth * Math.Pow(FlangeThickness, 3) + stem * Math.Pow(WebThickness, 3)) / 3;
+        return new ISection(Depth, FlangeWidth, FlangeThickness, WebThickness, Depth - 2 * FlangeThickness, 2 * TeeArea, ix, iy, j, ix / (Depth / 2), TeeArea * LeverArm, Welded: true);
+    }
 }
 
 /// <summary>Esforços solicitantes de cálculo no centro de uma abertura (kN e kN·m).</summary>
@@ -69,8 +84,8 @@ public sealed record CastellatedResult(double GlobalBending, double Shear, doubl
 /// manda, no Anexo F (F.2), usar um procedimento baseado em princípios reconhecidos; este segue a linha do AISC
 /// Design Guide 2 e do SCI P355 com a resistência dos materiais da NBR 8800 (γa1, χ de 5.3.3). Verifica, em cada
 /// abertura: flexão global pelos tês, cortante na seção líquida, flexão Vierendeel do tê (interação linear),
-/// cisalhamento horizontal e flambagem do montante de alma. A flambagem lateral com torção fica com
-/// <see cref="Nbr8800Flexure"/> sobre a seção líquida. Unidades: kN e m.
+/// cisalhamento horizontal e flambagem do montante de alma. A flambagem lateral com torção sai de
+/// <see cref="LateralTorsional"/>, pela seção líquida. Unidades: kN e m.
 /// </summary>
 public static class CastellatedBeam
 {
@@ -188,6 +203,18 @@ public static class CastellatedBeam
         root.Value = result.Utilization;
         root.Verdict = new TrailVerdict(result.Utilization <= 1, result.Utilization);
         return result;
+    }
+
+    /// <summary>
+    /// Flambagem lateral com torção da viga alveolar pela seção líquida (ADR 0053), com o Anexo D (ou o E, se a alma
+    /// for esbelta) da NBR 8800.
+    /// </summary>
+    public static FlexureResult LateralTorsional(CastellatedSection s, SteelGrade steel, double unbracedLength, double cb = 1.0, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        var r = Nbr8800Flexure.Resistance(s.NetSection(), steel, unbracedLength, cb, moment);
+        r.Trail.Comment = "Viga alveolar: propriedades da seção líquida, no centro da abertura (ADR 0053).";
+        return r;
     }
 
     /// <summary>Módulo plástico do tê em relação à sua linha neutra plástica, Z (m³); multiplique por f_y.</summary>

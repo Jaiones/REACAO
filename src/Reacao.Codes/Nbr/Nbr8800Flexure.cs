@@ -76,7 +76,8 @@ public static class Nbr8800Flexure
     /// <param name="unbracedLength">Comprimento destravado Lb (m); 0 = contido lateralmente (sem FLT).</param>
     /// <param name="cb">Fator Cb.</param>
     /// <param name="moment">MSd (kN·m), para a conclusão na trilha.</param>
-    public static FlexureResult Resistance(ISection s, SteelGrade steel, double unbracedLength, double cb = 1.0, double? moment = null)
+    /// <param name="stiffenerSpacing">Distância a entre enrijecedores transversais, só para o limite de h/tw da alma esbelta (E.5.3-b).</param>
+    public static FlexureResult Resistance(ISection s, SteelGrade steel, double unbracedLength, double cb = 1.0, double? moment = null, double? stiffenerSpacing = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(steel);
@@ -108,7 +109,7 @@ public static class Nbr8800Flexure
         var webLambda = s.H / s.Tw;
         var webLimitR = 5.70 * steel.RootEOverFy;
         if (webLambda > webLimitR)
-            throw new NotSupportedException($"Alma esbelta (h/tw = {webLambda:0.#} > {webLimitR:0.#}): viga de alma esbelta, Anexo E, ainda não implementado.");
+            return SlenderWeb(s, steel, unbracedLength, cb, moment, stiffenerSpacing, root);
 
         if (unbracedLength > 0)
         {
@@ -152,6 +153,78 @@ public static class Nbr8800Flexure
         root.Title += $": governa {(resistance < governing.Resistance ? "o limite de 5.4.2.2" : governing.Name)}";
         root.Verdict = moment is { } m ? Nbr8800.Verdict(m, resistance) : null;
         return new FlexureResult(resistance, resistance < governing.Resistance ? "5.4.2.2" : governing.Name, states, root);
+    }
+
+    /// <summary>
+    /// Viga de alma esbelta (Anexo E, numeração impressa E.5 e E.6): perfil I soldado duplamente simétrico com
+    /// h/tw acima de 5,70·√(E/fy). Escoamento da mesa tracionada (E.6.1), FLT (E.6.2-a) e FLM (E.6.3), com k_pg.
+    /// </summary>
+    private static FlexureResult SlenderWeb(ISection s, SteelGrade steel, double lb, double cb, double? moment, double? a, CalcStep root)
+    {
+        var fy = steel.Fy;
+        var e = steel.E;
+        var sigmaR = ResidualStressRatio * fy;
+        var lambdaW = s.H / s.Tw;
+        var limit = a is { } spacing && spacing / s.H <= 1.5 ? 11.7 * steel.RootEOverFy : 0.42 * e / fy;
+        if (lambdaW > Math.Min(260, limit))
+            throw new NotSupportedException($"h/tw = {lambdaW:0.#} acima do limite de E.5.3-b) ({Math.Min(260, limit):0.#}).");
+
+        var afc = s.Bf * s.Tf;
+        var ar = Math.Min(10, s.H * s.Tw / afc);
+        var kpg = Math.Min(1.0, 1 - ar / (1200 + 300 * ar) * (lambdaW - 5.70 * steel.RootEOverFy));
+        root.Title = "Momento fletor resistente de cálculo, viga de alma esbelta";
+        root.Formula = "M_Rd = menor entre escoamento da mesa tracionada, FLT e FLM";
+        root.Norm = Nbr8800.Ref("E.6");
+        root.Add(new CalcStep
+        {
+            Id = "nbr8800.flexao.kpg",
+            Title = "Redução pela alma esbelta",
+            Formula = "k_pg = 1 − a_r/(1200 + 300·a_r) · (h_c/t_w − 5,70·√(E/f_y)) ≤ 1, a_r = h_c·t_w/A_fc ≤ 10",
+            Symbols = new[] { S("a_r", ar, "", "alma sobre mesa comprimida"), S("h_c/t_w", lambdaW, "", "esbeltez da alma") },
+            Value = kpg,
+            Norm = Nbr8800.Ref("E.6.2"),
+        });
+
+        var my = kpg * fy * s.Wx;
+        var mr = kpg * (fy - sigmaR) * s.Wx;
+        var states = new List<FlexureLimitState>();
+        var tension = s.Wx * fy / Nbr8800.GammaA1;
+        root.Add(new CalcStep
+        {
+            Id = "nbr8800.flexao.mesatracionada",
+            Title = "Escoamento da mesa tracionada",
+            Formula = "M_Rd = W_xt · f_y / γ_a1",
+            Value = tension,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("E.6.1"),
+        });
+        states.Add(new FlexureLimitState("Escoamento da mesa tracionada", double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, tension, Nbr8800.Ref("E.6.1")));
+
+        if (lb > 0)
+        {
+            // Mesa comprimida mais 1/3 da alma comprimida (h_c/2 na seção duplamente simétrica).
+            var webPart = s.H / 6;
+            var ryc = Math.Sqrt((s.Tf * Math.Pow(s.Bf, 3) / 12 + webPart * Math.Pow(s.Tw, 3) / 12) / (afc + webPart * s.Tw));
+            var lambda = lb / ryc;
+            var mcr = cb * kpg * Math.PI * Math.PI * e * s.Wx / (lambda * lambda);
+            states.Add(State("FLT", lambda, 1.10 * steel.RootEOverFy, Math.PI * Math.Sqrt(e * cb / (fy - sigmaR)), my, mr, mcr, "E.6.2", root,
+                "Flambagem lateral com torção (alma esbelta)", "λ = L_b / r_yc; M_y = k_pg·f_y·W_xc; M_cr = C_b·k_pg·π²·E·W_xc/λ²",
+                S("r_yc", ryc, "m", "mesa comprimida mais 1/3 da alma comprimida"), S("C_b", cb, "", "fator de modificação")));
+        }
+
+        {
+            var kc = Kc(s.H, s.Tw);
+            var lambda = s.Bf / (2 * s.Tf);
+            var mcr = 0.90 * kpg * e * kc * s.Wx / (lambda * lambda);
+            states.Add(State("FLM", lambda, 0.38 * steel.RootEOverFy, 0.95 * Math.Sqrt(kc * e / (fy - sigmaR)), my, mr, mcr, "E.6.3", root,
+                "Flambagem local da mesa comprimida (alma esbelta)", "λ = b_f/(2·t_f); M_cr = 0,90·k_pg·E·k_c·W_xc/λ²"));
+        }
+
+        var governing = states.MinBy(st => st.Resistance)!;
+        root.Value = governing.Resistance;
+        root.Title += $": governa {governing.Name}";
+        root.Verdict = moment is { } m ? Nbr8800.Verdict(m, governing.Resistance) : null;
+        return new FlexureResult(governing.Resistance, governing.Name, states, root);
     }
 
     private static FlexureLimitState State(string name, double lambda, double lp, double lr, double mpl, double mr, double mcr,

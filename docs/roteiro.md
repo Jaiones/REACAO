@@ -83,7 +83,8 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4** (ADR 0019, feito na ADR 0052): infraestrutura da trilha de cálculo (`Reacao.Codes.Trail`) e cadastro único de bibliografia (`Data/bibliografia.json`).
 - [x] **v0.4**, Normas (ADR 0052): NBR 8800:2024 — compressão com barra composta (5.3.6: espaçamento das presilhas, ligações e N_e,m), flexo-torção da dupla cantoneira (5.3.5.2), flexão de perfil I (Anexo D) e cortante (5.4.3.1); NBR 14762:2010 — compressão (9.7.2, MLE), limites e barras compostas (9.7.4, 9.7.5, 9.6.3); viga mista biapoiada (Anexo L).
 - [x] **v0.4**, Normas (ADR 0053): viga alveolar (castelada e celular) por método próprio, pela abertura da NBR 8800 (F.2).
-- **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra), tração (5.2), flexocompressão (5.5), cantoneira simples (5.3.5.4) e a viga mista com alma semicompacta, contínua ou com fôrma de aço.
+- [x] **v0.4**, Normas (PR #133, segunda parte): tração (5.2), flexocompressão (5.5.1.2), cantoneira simples (5.3.5.4), alma esbelta (Anexo E); NBR 14762 com distorcional (9.7.3), MSE e seção assimétrica; viga mista semicompacta, contínua (momento negativo e distorção), com fôrma de aço e cisalhamento longitudinal da laje; flambagem lateral da viga alveolar.
+- **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra); flexão de seções monossimétricas, tubos, U e dupla cantoneira (Anexo D); contenção de torção de vigas (4.12.3.6 e 4.12.3.7).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

@@ -3,13 +3,31 @@ using static Reacao.Codes.Nbr.Nbr8800Compression;
 
 namespace Reacao.Codes.Nbr;
 
+/// <summary>Tipo de laje da viga mista.</summary>
+public enum SlabKind
+{
+    /// <summary>Laje maciça moldada no local (ou com pré-laje).</summary>
+    Solid,
+
+    /// <summary>Fôrma de aço incorporada com nervuras perpendiculares ao perfil: o concreto abaixo do topo da fôrma é desprezado (L.6.6.2).</summary>
+    DeckPerpendicular,
+
+    /// <summary>Fôrma de aço incorporada com nervuras paralelas ao perfil; o concreto das nervuras é desprezado, a favor da segurança (L.6.6.3).</summary>
+    DeckParallel,
+}
+
 /// <summary>Laje de concreto da viga mista (kN e m).</summary>
 /// <param name="Thickness">Espessura tc: total na laje maciça; acima da fôrma ou da pré-laje nos demais casos.</param>
 /// <param name="Fck">Resistência característica à compressão (kN/m²).</param>
 /// <param name="Ec">Módulo de elasticidade do concreto (kN/m²), conforme a ABNT NBR 6118.</param>
 /// <param name="FormHeight">Altura da fôrma de aço ou espessura da pré-laje, hF (0 na laje maciça).</param>
-public sealed record CompositeSlab(double Thickness, double Fck, double Ec, double FormHeight = 0)
+/// <param name="Kind">Tipo de laje.</param>
+/// <param name="Density">Massa específica do concreto ρ_c (kg/m³), para η do cisalhamento longitudinal (L.5.3.4).</param>
+public sealed record CompositeSlab(double Thickness, double Fck, double Ec, double FormHeight = 0, SlabKind Kind = SlabKind.Solid, double Density = 2400)
 {
+    /// <summary>Verdadeiro com fôrma de aço incorporada.</summary>
+    public bool HasDeck => Kind != SlabKind.Solid;
+
     /// <summary>ηc = (40/fck)^(1/3) ≤ 1, com fck em MPa (L.5.3.4).</summary>
     public double EtaC => Math.Min(1.0, Math.Pow(40.0 / (Fck / 1000.0), 1.0 / 3.0));
 }
@@ -26,13 +44,32 @@ public sealed record StudConnector(double Diameter, double Fu, double Rg = 1.0, 
 
     /// <summary>Área do fuste.</summary>
     public double Area => Math.PI * Diameter * Diameter / 4;
+
+    /// <summary>
+    /// R_g e R_p para conectores em laje com fôrma de aço (L.8.2.1.2 e L.8.2.1.3). Nervuras perpendiculares: R_g = 1,00
+    /// com um conector por nervura, 0,85 com dois e 0,70 com três ou mais; R_p = 0,75 com e_mh ≥ 50 mm e 0,60 abaixo.
+    /// Nervuras paralelas: R_g = 1,00 com b_F/h_F ≥ 1,5 e 0,85 abaixo; R_p = 0,75.
+    /// </summary>
+    /// <param name="kind">Tipo de laje.</param>
+    /// <param name="studsPerRib">Conectores por nervura (perpendicular).</param>
+    /// <param name="emh">e_mh, da borda do fuste à alma da nervura, a meia altura (m) (perpendicular).</param>
+    /// <param name="ribWidthOverHeight">b_F/h_F (paralela).</param>
+    public static (double Rg, double Rp) DeckFactors(SlabKind kind, int studsPerRib = 1, double emh = 0.05, double ribWidthOverHeight = 1.5) => kind switch
+    {
+        SlabKind.Solid => (1.0, 0.75),
+        SlabKind.DeckPerpendicular => (studsPerRib <= 1 ? 1.0 : studsPerRib == 2 ? 0.85 : 0.70, emh >= 0.05 - 1e-9 ? 0.75 : 0.60),
+        _ => (ribWidthOverHeight >= 1.5 ? 1.0 : 0.85, 0.75),
+    };
 }
 
 /// <summary>Viga mista biapoiada de alma cheia com perfil I duplamente simétrico (Anexo L).</summary>
 /// <param name="Steel">Perfil de aço.</param>
 /// <param name="Grade">Aço do perfil.</param>
 /// <param name="Slab">Laje.</param>
-/// <param name="Span">Vão entre linhas de centro dos apoios (m).</param>
+/// <param name="Span">
+/// Vão entre linhas de centro dos apoios (m); nas vigas contínuas e semicontínuas, a distância entre pontos de momento
+/// nulo do trecho de momento positivo (<see cref="Nbr8800CompositeBeam.EquivalentSpan"/>, L.6.2.2).
+/// </param>
 /// <param name="LeftWidth">Metade da distância à viga adjacente de um lado, ou a distância à borda do balanço (m).</param>
 /// <param name="RightWidth">O mesmo do outro lado (m).</param>
 /// <param name="Stud">Conector.</param>
@@ -40,8 +77,8 @@ public sealed record StudConnector(double Diameter, double Fu, double Rg = 1.0, 
 /// <param name="Shored">Verdadeiro para construção escorada.</param>
 public sealed record CompositeBeam(ISection Steel, SteelGrade Grade, CompositeSlab Slab, double Span, double LeftWidth, double RightWidth, StudConnector Stud, int StudsPerHalfSpan, bool Shored)
 {
-    /// <summary>βvm: 1,00 para vigas biapoiadas (L.6.3.1.1.1).</summary>
-    public const double BetaVm = 1.0;
+    /// <summary>β_vm: 1,00 para vigas biapoiadas e contínuas; 0,85 a 0,95 nas semicontínuas (L.6.3.1.1.1 e Anexo O).</summary>
+    public double BetaVm { get; init; } = 1.0;
 }
 
 /// <summary>Resultado da viga mista.</summary>
@@ -66,10 +103,11 @@ public sealed record CompositeBeamResult(
 }
 
 /// <summary>
-/// Vigas mistas de aço e concreto pela NBR 8800:2024, Anexo L, no caso biapoiado de alma cheia compacta
-/// (h/tw ≤ 3,76·√(E/fy)) com perfil I duplamente simétrico: largura efetiva, conectores pino com cabeça, momento
-/// resistente com interação completa ou parcial, grau mínimo de interação, momento de inércia efetivo, verificação
-/// da construção não escorada e força cortante. Os itens seguem a numeração impressa do anexo (L.5 a L.8; o texto
+/// Vigas mistas de aço e concreto pela NBR 8800:2024, Anexo L, com perfil I duplamente simétrico e alma cheia:
+/// largura efetiva (também de vigas contínuas), conectores pino com cabeça (laje maciça ou com fôrma de aço), momento
+/// positivo com alma compacta (plástico, interação completa ou parcial) ou semicompacta (elástico), grau mínimo de
+/// interação, momento negativo com a armadura e flambagem lateral com distorção, momento de inércia efetivo,
+/// construção não escorada, cisalhamento longitudinal da laje e disposição dos conectores. Os itens seguem a numeração impressa do anexo (L.5 a L.8; o texto
 /// da norma se refere a eles como L.1 a L.4). Unidades: kN e m.
 /// </summary>
 public static class Nbr8800CompositeBeam
@@ -85,8 +123,9 @@ public static class Nbr8800CompositeBeam
         var slab = beam.Slab;
         Nbr8800.Positive(beam.Span, slab.Thickness, slab.Fck, slab.Ec, beam.Stud.Diameter, beam.Stud.Fu);
         var limit = 3.76 * g.RootEOverFy;
-        if (s.H / s.Tw > limit)
-            throw new NotSupportedException($"h/tw = {s.H / s.Tw:0.#} acima de 3,76·√(E/fy) = {limit:0.#}: viga mista pelas propriedades elásticas (L.6.3.1.2) ainda não implementada.");
+        var semicompact = s.H / s.Tw > limit;
+        if (s.H / s.Tw > 5.70 * g.RootEOverFy)
+            throw new NotSupportedException($"h/tw = {s.H / s.Tw:0.#} acima de 5,70·√(E/fy): o Anexo L não trata viga mista de alma esbelta.");
 
         var root = new CalcStep
         {
@@ -148,7 +187,7 @@ public static class Nbr8800CompositeBeam
         {
             kind = 'a';
             var a = tadMax / (0.85 * eta * fcd * b);
-            mrd = CompositeBeam.BetaVm * tadMax * (d / 2 + hf + tc - a / 2);
+            mrd = beam.BetaVm * tadMax * (d / 2 + hf + tc - a / 2);
             root.Formula = "M_Rd = β_vm · T_ad · (d1 + h_F + t_c − a/2), a = T_ad / (0,85 · η_c · f_cd · b)";
             root.Symbols = new[] { S("T_ad", tadMax, "kN", "A_a · f_yd"), S("a", a, "m", "altura comprimida da laje"), S("d1", d / 2, "m", "centro do perfil à face superior") };
         }
@@ -161,17 +200,35 @@ public static class Nbr8800CompositeBeam
             var (yp, yc, yt) = PlasticAxis(s, cad, fyd, aaf, aaw);
             var a = ccd / (0.85 * eta * fcd * b);
             mrd = full
-                ? CompositeBeam.BetaVm * (cad * (d - yt - yc) + ccd * (tc / 2 + hf + d - yt))
-                : CompositeBeam.BetaVm * (cad * (d - yt - yc) + ccd * (tc - a / 2 + hf + d - yt));
+                ? beam.BetaVm * (cad * (d - yt - yc) + ccd * (tc / 2 + hf + d - yt))
+                : beam.BetaVm * (cad * (d - yt - yc) + ccd * (tc - a / 2 + hf + d - yt));
             root.Formula = full
                 ? "M_Rd = β_vm · [C_ad · (d − y_t − y_c) + C_cd · (t_c/2 + h_F + d − y_t)]"
                 : "M_Rd = β_vm · [C_ad · (d − y_t − y_c) + C_cd · (t_c − a/2 + h_F + d − y_t)], C_cd = ΣQ_Rd";
             root.Symbols = new[] { S("C_cd", ccd, "kN", "compressão na laje"), S("C_ad", cad, "kN", "compressão no perfil"), S("y_p", yp, "m", "linha neutra plástica a partir do topo do perfil"), S("y_c", yc, "m", "centro da parte comprimida do perfil"), S("y_t", yt, "m", "centro da parte tracionada do perfil"), S("a", a, "m", "espessura efetiva da laje") };
         }
 
-        root.Title += $" (caso {kind})";
+        // Momento de inércia efetivo (L.5.2.2.1) e módulos efetivos (L.6.3.1.2-b).
+        var alphaE = g.E / slab.Ec;
+        var (itr, witr, wtop) = Homogenized(s, b, tc, hf, alphaE);
+        var (itrLong, witrLong, wtopLong) = Homogenized(s, b, tc, hf, 3 * alphaE);
+        var factor = Math.Sqrt(Math.Min(1.0, sumQ / fhd));
+        var wef = s.Wx + factor * (witr - s.Wx);
+        if (semicompact)
+        {
+            kind = 'e';
+            var wefLong = s.Wx + factor * (witrLong - s.Wx);
+            var shortTerm = Math.Min(wef * fyd, alphaE * wtop * 0.85 * fcd);
+            var longTerm = Math.Min(wefLong * fyd, 3 * alphaE * wtopLong * 0.85 * fcd);
+            mrd = Math.Min(shortTerm, longTerm);
+            root.Formula = "M_Rd = min(W_ef,i · f_yd; α_E · (W_tr)_s · 0,85 · f_cd), com α_E e 3·α_E";
+            root.Symbols = new[] { S("W_ef,i", wef, "m³", "módulo efetivo inferior"), S("(W_tr)_s", wtop, "m³", "módulo homogeneizado na face superior da laje"), S("α_E", alphaE, "", "razão modular"), S("f_yd", fyd, "kN/m²", "f_y/γ_a1"), S("f_cd", fcd, "kN/m²", "f_ck/γ_c") };
+            root.Comment = "Alma semicompacta: as tensões vêm da análise elástica da seção homogeneizada; a fluência entra pelo menor dos dois valores.";
+        }
+
+        root.Title += kind == 'e' ? " (alma semicompacta, elástico)" : $" (caso {kind})";
         root.Value = mrd;
-        root.Norm = Nbr8800.Ref($"L.6.3.1.1.1-{kind})");
+        root.Norm = Nbr8800.Ref(kind == 'e' ? "L.6.3.1.2" : $"L.6.3.1.1.1-{kind})");
         root.Verdict = moment is { } m ? Nbr8800.Verdict(m, mrd) : null;
 
         // Grau mínimo de interação (L.6.3.1.1.2), só com interação parcial.
@@ -185,7 +242,7 @@ public static class Nbr8800CompositeBeam
             Value = interaction,
             Norm = Nbr8800.Ref("L.6.3.1.1.2"),
         });
-        if (kind == 'c')
+        if (sumQ < fhd)
         {
             var cp = beam.Shored ? 1.0 : 0.85;
             var cr = Math.Max(0.7, moment is { } mm ? Math.Abs(mm) / mrd : 1.0);
@@ -205,14 +262,8 @@ public static class Nbr8800CompositeBeam
             interactionStep.Verdict = new TrailVerdict(interaction + 1e-12 >= minimum, minimum / interaction);
         }
 
-        // Momento de inércia efetivo (L.5.2.2.1) e módulo efetivo (L.6.3.1.2-b).
-        var alphaE = g.E / slab.Ec;
-        var (itr, witr) = Homogenized(s, b, tc, hf, alphaE);
-        var (itrLong, _) = Homogenized(s, b, tc, hf, 3 * alphaE);
-        var factor = Math.Sqrt(Math.Min(1.0, sumQ / fhd));
         var ief = s.Ix + factor * (itr - s.Ix);
         var iefLong = s.Ix + factor * (itrLong - s.Ix);
-        var wef = s.Wx + factor * (witr - s.Wx);
         root.Add(new CalcStep
         {
             Id = "nbr8800.mista.ief",
@@ -249,26 +300,258 @@ public static class Nbr8800CompositeBeam
     }
 
     /// <summary>
-    /// Disposições dos conectores pino com cabeça: espaçamento longitudinal entre 6·d e 8·(espessura total da laje)
-    /// (L.8.3.3 e L.8.3.4) e diâmetro até 2,5·tf quando fora da alma (L.8.4.1).
+    /// Disposições dos conectores pino com cabeça: espaçamento longitudinal entre 6·d (4·d com fôrma de aço) e
+    /// 8·(espessura total da laje), até 915 mm com nervuras perpendiculares (L.8.3.3 e L.8.3.4), e diâmetro até 2,5·tf
+    /// quando fora da alma (L.8.4.1).
     /// </summary>
     public static CalcStep StudLayout(CompositeBeam beam, double spacing, bool overWeb = false)
     {
         var d = beam.Stud.Diameter;
         var max = 8 * (beam.Slab.Thickness + beam.Slab.FormHeight);
-        var min = 6 * d;
+        if (beam.Slab.Kind == SlabKind.DeckPerpendicular)
+            max = Math.Min(max, 0.915);
+        var min = (beam.Slab.HasDeck ? 4 : 6) * d;
         var diameterOk = overWeb || d <= 2.5 * beam.Steel.Tf;
         var ok = spacing >= min && spacing <= max && diameterOk;
         return new CalcStep
         {
             Id = "nbr8800.mista.conectores.disposicao",
             Title = "Disposição dos conectores",
-            Formula = "6·d ≤ s ≤ 8·h_laje; d ≤ 2,5·t_f (fora da alma)",
-            Symbols = new[] { S("s", spacing, "m", "espaçamento ao longo do vão"), S("6·d", min, "m", "mínimo"), S("8·h_laje", max, "m", "máximo"), S("2,5·t_f", 2.5 * beam.Steel.Tf, "m", "diâmetro máximo") },
+            Formula = beam.Slab.HasDeck ? "4·d ≤ s ≤ min(8·h_laje; 915 mm com nervuras perpendiculares); d ≤ 2,5·t_f (fora da alma)" : "6·d ≤ s ≤ 8·h_laje; d ≤ 2,5·t_f (fora da alma)",
+            Symbols = new[] { S("s", spacing, "m", "espaçamento ao longo do vão"), S("s_min", min, "m", "mínimo"), S("s_max", max, "m", "máximo"), S("2,5·t_f", 2.5 * beam.Steel.Tf, "m", "diâmetro máximo") },
             Value = spacing,
             Unit = "m",
             Norm = Nbr8800.Ref("L.8.3.3, L.8.3.4 e L.8.4.1"),
             Verdict = new TrailVerdict(ok, ok ? Math.Max(min / spacing, spacing / max) : double.PositiveInfinity),
+        };
+    }
+
+    /// <summary>Região da viga contínua para a largura efetiva (L.6.2.2).</summary>
+    public enum ContinuousRegion
+    {
+        /// <summary>Momento positivo em vão extremo: 4/5 do vão.</summary>
+        EndSpan,
+
+        /// <summary>Momento positivo em vão interno: 7/10 do vão.</summary>
+        InteriorSpan,
+
+        /// <summary>Momento negativo no apoio: 1/4 da soma dos vãos adjacentes.</summary>
+        Support,
+    }
+
+    /// <summary>
+    /// Distância simplificada entre pontos de momento nulo de viga contínua ou semicontínua (L.6.2.2), para usar no lugar
+    /// do vão na largura efetiva e no grau mínimo de interação.
+    /// </summary>
+    /// <param name="region">Região.</param>
+    /// <param name="span">Vão entre apoios (m).</param>
+    /// <param name="adjacentSpan">Vão do outro lado do apoio (só para <see cref="ContinuousRegion.Support"/>).</param>
+    public static double EquivalentSpan(ContinuousRegion region, double span, double adjacentSpan = 0) => region switch
+    {
+        ContinuousRegion.EndSpan => 0.8 * span,
+        ContinuousRegion.InteriorSpan => 0.7 * span,
+        _ => 0.25 * (span + adjacentSpan),
+    };
+
+    /// <summary>
+    /// Limites da laje com fôrma de aço incorporada (L.6.6.1): h_F ≤ 75 mm, b_F ≥ 50 mm, conector de até 19 mm,
+    /// projeção do conector acima da fôrma ≥ 40 mm e cobrimento acima da fôrma ≥ 50 mm.
+    /// </summary>
+    /// <param name="beam">Viga.</param>
+    /// <param name="ribWidth">b_F, largura média da nervura sobre o perfil (m).</param>
+    /// <param name="studHeight">Altura do conector instalado (m).</param>
+    public static CalcStep DeckLimits(CompositeBeam beam, double ribWidth, double studHeight)
+    {
+        var slab = beam.Slab;
+        var checks = new (string Name, bool Ok)[]
+        {
+            ("h_F ≤ 75 mm", slab.FormHeight <= 0.075 + 1e-9),
+            ("b_F ≥ 50 mm", ribWidth >= 0.05 - 1e-9),
+            ("d ≤ 19 mm", beam.Stud.Diameter <= 0.019 + 1e-9),
+            ("projeção ≥ 40 mm", studHeight - slab.FormHeight >= 0.04 - 1e-9),
+            ("cobrimento ≥ 50 mm", slab.Thickness >= 0.05 - 1e-9),
+        };
+        var failed = checks.Where(c => !c.Ok).Select(c => c.Name).ToArray();
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.forma",
+            Title = "Laje com fôrma de aço incorporada: limites",
+            Formula = string.Join("; ", checks.Select(c => c.Name)),
+            Symbols = new[] { S("h_F", slab.FormHeight, "m", "altura da nervura"), S("b_F", ribWidth, "m", "largura média da nervura"), S("h_cs", studHeight, "m", "altura do conector"), S("t_c", slab.Thickness, "m", "concreto acima da fôrma") },
+            Norm = Nbr8800.Ref("L.6.6.1"),
+            Verdict = new TrailVerdict(failed.Length == 0, failed.Length == 0 ? 0 : double.PositiveInfinity),
+            Comment = failed.Length == 0 ? null : "Não atende: " + string.Join(", ", failed) + ".",
+        };
+    }
+
+    /// <summary>
+    /// Construção não escorada com alma semicompacta (L.6.3.2-c): M_Ga,Sd/W_a + M_L,Sd/W_ef ≤ f_yd, com os momentos das
+    /// combinações últimas normais antes e depois de o concreto atingir 0,75·f_ck.
+    /// </summary>
+    public static CalcStep UnshoredSemicompactStress(CompositeBeamResult r, ISection s, SteelGrade g, double momentBefore, double momentAfter)
+    {
+        var step = UnshoredServiceStress(r, s, g, momentBefore, momentAfter);
+        var fyd = g.Fy / Nbr8800.GammaA1;
+        step.Id = "nbr8800.mista.naoescorada.semicompacta";
+        step.Title = "Construção não escorada, alma semicompacta: tensão de cálculo na mesa inferior";
+        step.Formula = "M_Ga,Sd / W_a + M_L,Sd / W_ef ≤ f_yd";
+        step.Norm = Nbr8800.Ref("L.6.3.2-c)");
+        step.Verdict = Nbr8800.Verdict(step.Value, fyd);
+        return step;
+    }
+
+    /// <summary>
+    /// Momento fletor resistente de cálculo negativo (L.6.4): perfil de aço mais a armadura longitudinal dentro da largura
+    /// efetiva, M_Rd⁻ = T_ds·d3 + A_at·f_yd·d4 + A_ac·f_yd·d5, com T_ds = A_sℓ·f_sd. Exige b_f/(2t_f) ≤ 0,38·√(E/f_y) e
+    /// h_p/t_w ≤ 3,76·√(E/f_y), com h_p o dobro da altura comprimida da alma (L.6.4.1.1), e ΣQ_Rd ≥ T_ds (L.6.4.2).
+    /// </summary>
+    /// <param name="steel">Perfil.</param>
+    /// <param name="grade">Aço do perfil.</param>
+    /// <param name="rebarArea">A_sℓ, armadura longitudinal dentro da largura efetiva (m²).</param>
+    /// <param name="rebarFy">f_ys da armadura (kN/m²).</param>
+    /// <param name="rebarHeight">Altura do centro da armadura acima da face superior do perfil (m).</param>
+    /// <param name="connectorForce">ΣQ_Rd entre o apoio e o ponto de momento nulo (kN).</param>
+    /// <param name="moment">M_Sd⁻ em módulo (kN·m).</param>
+    public static CalcStep NegativeMoment(ISection steel, SteelGrade grade, double rebarArea, double rebarFy, double rebarHeight, double connectorForce, double? moment = null)
+    {
+        Nbr8800.Positive(rebarArea, rebarFy, rebarHeight);
+        var fyd = grade.Fy / Nbr8800.GammaA1;
+        var tds = rebarArea * rebarFy / Nbr8800.GammaS;
+        var aaf = steel.Bf * steel.Tf;
+        var aaw = (steel.D - 2 * steel.Tf) * steel.Tw;
+        var plates = 2 * aaf + aaw;
+        var compressed = 0.5 * (plates * fyd + tds); // A_ac·f_yd: equilíbrio T_ds + A_at·f_yd = A_ac·f_yd
+        if (compressed >= plates * fyd)
+            throw new ArgumentException("Armadura grande demais: a linha neutra sai do perfil.");
+        var (yp, yc, yt) = PlasticAxis(steel, compressed, fyd, aaf, aaw); // medido a partir da mesa inferior (comprimida)
+        var d3 = steel.D + rebarHeight - yp;
+        var d4 = steel.D - yt - yp;
+        var d5 = yp - yc;
+        var tension = plates * fyd - compressed;
+        var mrd = tds * d3 + tension * d4 + compressed * d5;
+
+        var hp = 2 * Math.Max(0, yp - steel.Tf);
+        var flangeOk = steel.Bf / (2 * steel.Tf) <= 0.38 * grade.RootEOverFy;
+        var webOk = hp / steel.Tw <= 3.76 * grade.RootEOverFy;
+        var studsOk = connectorForce >= tds;
+        var ok = flangeOk && webOk && studsOk && (moment is not { } m || Math.Abs(m) <= mrd);
+        var problems = new List<string>();
+        if (!flangeOk) problems.Add("mesa comprimida acima de 0,38·√(E/f_y)");
+        if (!webOk) problems.Add("h_p/t_w acima de 3,76·√(E/f_y)");
+        if (!studsOk) problems.Add("ΣQ_Rd abaixo de T_ds (L.6.4.2)");
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.negativo",
+            Title = "Momento fletor resistente de cálculo negativo",
+            Formula = "M_Rd⁻ = T_ds · d3 + A_at · f_yd · d4 + A_ac · f_yd · d5, T_ds = A_sℓ · f_sd",
+            Symbols = new[] { S("T_ds", tds, "kN", "tração na armadura"), S("A_ac·f_yd", compressed, "kN", "compressão no perfil"), S("A_at·f_yd", tension, "kN", "tração no perfil"), S("d3", d3, "m", "armadura à LNP"), S("d4", d4, "m", "LNP ao centro da parte tracionada"), S("d5", d5, "m", "LNP ao centro da parte comprimida"), S("ΣQ_Rd", connectorForce, "kN", "conectores na região negativa") },
+            Value = mrd,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("L.6.4.1.3"),
+            Verdict = new TrailVerdict(ok, moment is { } mm ? Math.Abs(mm) / mrd : 0),
+            Comment = problems.Count == 0 ? null : "Não atende: " + string.Join("; ", problems) + ".",
+        };
+    }
+
+    /// <summary>
+    /// Flambagem lateral com distorção na região de momento negativo (L.6.5), pelo λ_dist simplificado de perfil
+    /// duplamente simétrico (L.6.5.7) e a curva χ de 5.3.3: M_dist,Rd = χ_dist·M_Rd⁻. C_dist vem das Tabelas L.1 a L.3.
+    /// </summary>
+    /// <param name="negative">Passo de <see cref="NegativeMoment"/>.</param>
+    /// <param name="steel">Perfil.</param>
+    /// <param name="grade">Aço.</param>
+    /// <param name="cdist">C_dist (Tabelas L.1, L.2 ou L.3).</param>
+    /// <param name="moment">γ_n·M_Sd⁻ em módulo (kN·m).</param>
+    public static CalcStep DistortionalBuckling(CalcStep negative, ISection steel, SteelGrade grade, double cdist, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(negative);
+        Nbr8800.Positive(cdist);
+        var ho = steel.Ho;
+        var lambda = 2.0 * Math.Pow(1 + steel.Tw * ho / (4 * steel.Bf * steel.Tf), 0.5)
+            * Math.Pow(Math.Pow(grade.Fy / (grade.E * cdist), 2) * Math.Pow(ho / steel.Tw, 3) * (steel.Tf / steel.Bf), 0.25);
+        var chi = Chi(lambda);
+        var resistance = chi * negative.Value;
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.distorcional",
+            Title = "Flambagem lateral com distorção (momento negativo)",
+            Formula = "M_dist,Rd⁻ = χ_dist · M_Rd⁻; λ_dist = 2,0 · (1 + t_w·h_o/(4·b_f·t_f))^0,5 · [(f_y/(E·C_dist))² · (h_o/t_w)³ · (t_f/b_f)]^0,25",
+            Symbols = new[] { S("C_dist", cdist, "", "Tabelas L.1 a L.3"), S("λ_dist", lambda, "", "esbeltez reduzida"), S("χ_dist", chi, "", "curva de 5.3.3"), S("M_Rd⁻", negative.Value, "kN·m", "seção transversal", negative.Id) },
+            Value = resistance,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("L.6.5.2 e L.6.5.7"),
+            Verdict = moment is { } m ? Nbr8800.Verdict(m, resistance) : null,
+        };
+    }
+
+    /// <summary>Superfície de cisalhamento da laje (L.5.3.5, Figura L.2).</summary>
+    /// <param name="Name">Seção (a-a, b-b, c-c, d-d ou e-e).</param>
+    /// <param name="ConcreteAreaPerLength">A_cv/s (m²/m).</param>
+    /// <param name="CompressedConcreteArea">A_blc, área comprimida entre as seções de cisalhamento (m²).</param>
+    public sealed record ShearSurface(string Name, double ConcreteAreaPerLength, double CompressedConcreteArea)
+    {
+        /// <summary>Seções a-a (laje maciça, por fora da mesa): A_cv/s = 2·t_c, A_blc = b_fs·t_c.</summary>
+        public static ShearSurface SectionAA(double slabThickness, double flangeWidth) => new("a-a", 2 * slabThickness, flangeWidth * slabThickness);
+
+        /// <summary>Seções e-e (fôrma com nervuras paralelas, simplificada): A_cv/s = 2·t_c, A_blc = b_fs·(t_c + h_F).</summary>
+        public static ShearSurface SectionEE(double slabThickness, double formHeight, double flangeWidth) => new("e-e", 2 * slabThickness, flangeWidth * (slabThickness + formHeight));
+    }
+
+    /// <summary>
+    /// Cisalhamento longitudinal da laje (L.5.3.4): v_Sd ≤ v_Rd ≤ v_Rd,max, com a armadura de costura A_s/s e a fôrma
+    /// A_F/s, e a armadura mínima de 0,2 % (0,1 % com nervuras transversais) da área de cisalhamento (L.5.3.6).
+    /// </summary>
+    /// <param name="beam">Viga.</param>
+    /// <param name="r">Resultado de <see cref="Resistance"/> (usa b e ΣQ_Rd).</param>
+    /// <param name="surface">Superfície de cisalhamento.</param>
+    /// <param name="length">L_m, do momento máximo ao momento nulo (m).</param>
+    /// <param name="transverseSteel">A_s/s, armadura de costura por metro (m²/m).</param>
+    /// <param name="rebarFy">f_ys (kN/m²).</param>
+    /// <param name="tensionRebar">A_long, armadura longitudinal tracionada entre as seções (m²); 0 no momento positivo usual.</param>
+    /// <param name="negativeRegion">Verdadeiro na região de momento negativo.</param>
+    /// <param name="deckAreaPerLength">A_F/s, fôrma contínua com nervuras perpendiculares (m²/m).</param>
+    /// <param name="deckFy">f_yF da fôrma (kN/m²).</param>
+    public static CalcStep SlabLongitudinalShear(CompositeBeam beam, CompositeBeamResult r, ShearSurface surface, double length, double transverseSteel, double rebarFy,
+        double tensionRebar = 0, bool negativeRegion = false, double deckAreaPerLength = 0, double deckFy = 0)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        ArgumentNullException.ThrowIfNull(surface);
+        Nbr8800.Positive(length, rebarFy);
+        var slab = beam.Slab;
+        var fcd = slab.Fck / Nbr8800.GammaC;
+        var fsd = rebarFy / Nbr8800.GammaS;
+        var fyFd = deckFy / Nbr8800.GammaA1;
+        var fckMpa = slab.Fck / 1000;
+        var fctk = 0.21 * Math.Pow(fckMpa, 2.0 / 3.0) * 1000;
+        var eta = 0.3 + 0.7 * Math.Min(slab.Density, 2400) / 2400;
+        var side = beam.Span / 8;
+        var b1 = Math.Max(Math.Min(side, beam.LeftWidth), Math.Min(side, beam.RightWidth));
+        var b2 = Math.Min(Math.Min(side, beam.LeftWidth), Math.Min(side, beam.RightWidth));
+        var n = 2 * b1 / (b1 + b2);
+        var sumQ = Math.Min(r.ConnectorForce, r.FullInteractionForce);
+        var vsd = (n * sumQ - tensionRebar * fsd - (negativeRegion ? 0 : 0.85 * slab.EtaC * fcd * surface.CompressedConcreteArea)) / length;
+        var acv = surface.ConcreteAreaPerLength;
+        var vMax = 0.2 * eta * acv * slab.EtaC * fcd + 1.2 * deckAreaPerLength * fyFd;
+        var vrd = Math.Min(vMax, 0.6 * eta * acv * fctk / Nbr8800.GammaC + transverseSteel * fsd + 2 * deckAreaPerLength * fyFd);
+        var minimumRatio = slab.Kind == SlabKind.DeckPerpendicular ? 0.001 : 0.002;
+        var minimumOk = transverseSteel >= minimumRatio * acv;
+        var ok = vsd <= vrd && minimumOk;
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.costura",
+            Title = $"Cisalhamento longitudinal da laje, seções {surface.Name}",
+            Formula = "v_Sd ≤ v_Rd = 0,6·η·(A_cv/s)·f_ctk,inf/γ_c + (A_s/s)·f_sd + 2·(A_F/s)·f_yFd ≤ 0,2·η·(A_cv/s)·η_c·f_cd + 1,2·(A_F/s)·f_yFd",
+            Symbols = new[]
+            {
+                S("v_Sd", vsd, "kN/m", negativeRegion ? "(n·ΣQ − A_long·f_sd)/L_m" : "(n·ΣQ − A_long·f_sd − 0,85·η_c·f_cd·A_blc)/L_m"),
+                S("n", n, "", "assimetria da largura efetiva"), S("η", eta, "", "concreto de densidade normal = 1"), S("f_ctk,inf", fctk, "kN/m²", "0,21·f_ck^(2/3)"),
+                S("A_cv/s", acv, "m²/m", "área de cisalhamento"), S("A_s/s", transverseSteel, "m²/m", "armadura de costura"), S("v_Rd,max", vMax, "kN/m", "limite"),
+            },
+            Value = vrd,
+            Unit = "kN/m",
+            Norm = Nbr8800.Ref("L.5.3.4 a L.5.3.6"),
+            Verdict = new TrailVerdict(ok, vsd / vrd),
+            Comment = minimumOk ? null : $"Armadura de costura abaixo do mínimo de {minimumRatio * 100:0.#} % da área de cisalhamento (L.5.3.6).",
         };
     }
 
@@ -302,7 +585,7 @@ public static class Nbr8800CompositeBeam
     }
 
     /// <summary>Seção homogeneizada sem concreto tracionado: inércia e módulo inferior (L.5.2.1).</summary>
-    internal static (double I, double WBottom) Homogenized(ISection s, double b, double tc, double hf, double alphaE)
+    internal static (double I, double WBottom, double WTop) Homogenized(ISection s, double b, double tc, double hf, double alphaE)
     {
         var bc = b / alphaE;
         var top = s.D + hf; // face inferior da laje considerada, medida a partir da base do perfil
@@ -325,6 +608,6 @@ public static class Nbr8800CompositeBeam
         var ac = bc * concreteDepth;
         var yc = top + tc - concreteDepth / 2;
         var i = s.Ix + s.Area * Math.Pow(y - steelY, 2) + bc * Math.Pow(concreteDepth, 3) / 12 + ac * Math.Pow(yc - y, 2);
-        return (i, i / y);
+        return (i, i / y, i / Math.Max(top + tc - y, 1e-9));
     }
 }

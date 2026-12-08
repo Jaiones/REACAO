@@ -31,7 +31,7 @@ O consolidador pediu um método próprio documentado em ADR.
 ### Limites
 
 - Só perfil I duplamente simétrico, sem reforço de abertura e sem laje (viga alveolar mista fica para depois).
-- A flambagem lateral com torção não está na classe: usa-se `Nbr8800Flexure` com as propriedades da seção líquida (dois tês). A flambagem do montante com momento (Darwin DG2, com fórmulas próprias para almas muito esbeltas) não entra.
+- A flambagem lateral com torção sai de `CastellatedBeam.LateralTorsional`, que passa a seção líquida (dois tês, `CastellatedSection.NetSection`) ao `Nbr8800Flexure`. A flambagem do montante com momento (Darwin DG2, com fórmulas próprias para almas muito esbeltas) não entra.
 - Não há exemplo de livro com a mesma combinação de verificações; o teste confere cada número com cálculo à mão a partir das fórmulas acima. Quando houver um exemplo publicado (Veríssimo et al. 2006 ou ensaio), entra como benchmark em `docs/benchmarks.md`.
 
 ## Consequências

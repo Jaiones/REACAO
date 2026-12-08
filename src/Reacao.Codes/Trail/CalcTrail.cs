@@ -38,7 +38,7 @@ public sealed record TrailVerdict(bool Ok, double Utilization);
 public sealed class CalcStep
 {
     /// <summary>Identificador estável (por exemplo, <c>nbr8800.compressao.chi</c>).</summary>
-    public required string Id { get; init; }
+    public required string Id { get; set; }
 
     /// <summary>Título curto.</summary>
     public required string Title { get; set; }

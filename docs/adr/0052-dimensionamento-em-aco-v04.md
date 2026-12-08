@@ -25,7 +25,7 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
   - Dupla simetria: menor entre as duas flexões e a torção.
   - Monossimetria: flexão no eixo que não é de simetria e flexo-torção (5.3.5.2).
   - Seção assimétrica: menor raiz da cúbica de 5.3.5.3, por bisseção.
-  - A cantoneira simples (5.3.5.4) fica para depois.
+  - Cantoneira simples conectada por uma aba (5.3.5.4): comprimento equivalente de treliça plana ou espacial, com o acréscimo e o mínimo da aba menor conectada; com b/t acima de 0,71·√(E/fy), soma a flexo-torção pelo eixo de simetria (só abas iguais; abas desiguais nesse caso pedem a cúbica de 5.3.5.3 com as propriedades principais).
 - **Barra composta (5.3.6):**
   - ℓ/r_min ≤ 3/4·(L/r)0, com pelo menos duas ligações intermediárias uniformemente espaçadas (5.3.6.1); ligações de extremidade soldadas ou com parafusos protendidos (5.3.6.2).
   - Esbeltez modificada N_e,m (5.3.6.3): a) parafusos só apertados; b) soldadas ou protendidas, com o patamar de ℓ/r_min ≤ 40 e K_i = 0,50 (dupla cantoneira em T), 0,75 (dois perfis U em I) ou 0,86 (os demais).
@@ -38,17 +38,24 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
 - N_c,Rd = χ·A_ef·f_y/γ com γ = 1,20 e a mesma curva χ (9.7.2). N_e por 9.7.2.1 e 9.7.2.2 com os comprimentos efetivos K·L, que a 14762 mantém.
 - A_ef pelo método da largura efetiva (9.2.2.1) com σ = χ·f_y; k = 4,0 para elemento AA e 0,43 para AL uniformemente comprimido. O método da seção efetiva (9.7.2-b) não entra.
 - Limites: KL/r ≤ 200 (9.7.4); barra composta com presilhas, cada perfil abaixo da metade da esbeltez máxima do conjunto, e com travejamento em treliça, abaixo da máxima, com o travejamento abaixo de 140 (9.7.5); tração, L/r ≤ 300 também por perfil (9.6.3).
-- A flambagem distorcional (9.7.3) não é verificada. A seção assimétrica (9.7.2.3) recusa com `NotSupportedException`.
+- Método da seção efetiva (9.7.2-b) opcional, com k_ℓ informado (Tabela 9 ou 10, ou análise).
+- Seção assimétrica (9.7.2.3) pela mesma cúbica da NBR 8800.
+- Flambagem distorcional (9.7.3): N_dist é dado de entrada, porque a norma pede análise de estabilidade elástica (faixas finitas, por exemplo); a Tabela 11 (dispensa para U e Z enrijecidos) está no código com interpolação dupla.
 
 ### 4. Flexão e cortante pela NBR 8800:2024 (`Nbr8800Flexure`)
 
 - Perfil I duplamente simétrico, laminado ou soldado: FLT, FLM e FLA pelo Anexo D, com C_b de 5.4.2.3, tensão residual de 30 % de f_y e o teto de 1,5·W·f_y/γ_a1 (5.4.2.2).
 - Cortante por 5.4.3.1, com k_v de alma sem enrijecedor ou com enrijecedores a a/h.
-- Alma esbelta (Anexo E) recusa com `NotSupportedException`. A flexão serve à fase de construção da viga mista e à flambagem lateral da viga alveolar.
+- Alma esbelta pelo Anexo E (perfil I soldado duplamente simétrico): escoamento da mesa tracionada, FLT e FLM com k_pg, e o limite de h/tw de E.5.3. Como no Anexo L, o PDF imprime os títulos como E.5 e E.6; o código cita a numeração impressa.
+
+### 4a. Tração e flexocompressão (`Nbr8800Tension`, `Nbr8800Combined`)
+
+- Tração (5.2.2): escoamento da seção bruta e ruptura da líquida efetiva. C_t pelos casos de 5.2.5 da 2024 (soldas transversais, seção aberta com o mínimo A_c/A_g, chapa com soldas longitudinais e tubos). Barra redonda rosqueada (5.2.7 com a área efetiva de 0,75·A_b de 6.3.2.2) e chapa ligada por pino (5.2.6.1, sem a pressão de contato, que é de ligações).
+- Flexocompressão e flexo-tração: as duas equações de interação de 5.5.1.2. Os momentos de segunda ordem vêm da análise (P-Delta do motor); a classe só combina os esforços com os resistentes.
 
 ### 5. Viga mista pela NBR 8800:2024, Anexo L (`Nbr8800CompositeBeam`)
 
-- **Escopo:** viga biapoiada, perfil I duplamente simétrico de alma compacta (h/tw ≤ 3,76·√(E/fy)), laje maciça ou com altura de fôrma h_F, conectores pino com cabeça.
+- **Escopo:** perfil I duplamente simétrico de alma cheia, compacta (plástico) ou semicompacta (elástico, L.6.3.1.2), laje maciça ou com fôrma de aço, conectores pino com cabeça. Vigas contínuas e semicontínuas pelo trecho: `EquivalentSpan` dá a distância entre pontos de momento nulo de L.6.2.2 e β_vm é propriedade da viga.
 - **Numeração do anexo:** no PDF de 2024 os títulos do Anexo L são impressos como L.5 a L.8, mas o próprio texto remete a eles como L.1 a L.4. O código e a trilha citam a numeração impressa (por exemplo, L.6.3.1.1.1 para o momento resistente). Quando a errata corrigir, muda só o texto das referências.
 - **Conteúdo:**
   - largura efetiva (L.6.2.1.1);
@@ -57,13 +64,12 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
   - grau mínimo de interação com c_p, c_r, η0 e η_lim (L.6.3.1.1.2);
   - I_ef de curta e longa duração (L.5.2.2.1, com α_E triplicado);
   - tensão em serviço na construção não escorada (L.6.3.2-b);
-  - disposição dos conectores (L.8.3.3, L.8.3.4 e L.8.4.1).
-- **Fora do escopo:**
-  - alma semicompacta (L.6.3.1.2);
-  - vigas contínuas e momento negativo;
-  - fôrma de aço com nervuras (R_g e R_p ficam como dados de entrada);
-  - cisalhamento longitudinal da laje (L.5.3.4);
-  - flechas (a trilha entrega I_ef para a frente de análise).
+  - disposição dos conectores (L.8.3.3, L.8.3.4 e L.8.4.1), com as regras da fôrma de aço;
+  - alma semicompacta: M_Rd elástico pela seção homogeneizada sem concreto tracionado, o menor entre α_E e 3·α_E (fluência), e a construção não escorada de L.6.3.2-c;
+  - momento negativo (L.6.4: armadura mais perfil, limites de b/t e h_p/t_w, conectores ΣQ_Rd ≥ T_ds) e flambagem lateral com distorção pelo λ_dist simplificado de L.6.5.7, com C_dist informado das Tabelas L.1 a L.3;
+  - fôrma de aço: R_g e R_p de L.8.2.1.2 e L.8.2.1.3, limites de L.6.6.1; o concreto das nervuras é desprezado também com nervuras paralelas (a favor da segurança);
+  - cisalhamento longitudinal da laje (L.5.3.4 a L.5.3.6), pelas seções a-a ou e-e prontas ou por uma superfície informada.
+- **Fora do escopo:** flechas (a trilha entrega I_ef para a frente de análise), M_cr da distorção por análise (L.6.5.3; só o caminho simplificado), lajes alveolares e treliças mistas.
 
 ## Consequências
 

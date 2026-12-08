@@ -112,10 +112,15 @@ Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fó
 | Classe | O que faz | Itens |
 | --- | --- | --- |
 | `Nbr8800Compression.Resistance` | N_c,Rd de seção qualquer, com barra composta opcional (`BuiltUpMember`) | NBR 8800:2024, 5.3.2 a 5.3.6 |
+| `Nbr8800Compression.SingleAngle` | Cantoneira simples conectada por uma aba | NBR 8800:2024, 5.3.5.4 |
+| `Nbr8800Tension` | N_t,Rd, C_t, barra rosqueada e chapa com pino | NBR 8800:2024, 5.2 |
+| `Nbr8800Combined.Interaction` | Força axial com momentos | NBR 8800:2024, 5.5.1.2 |
 | `BuiltUpSections.DoubleAngleT` | Monta a dupla cantoneira em T | — |
-| `Nbr14762.Compression` | N_c,Rd de perfil formado a frio, com barra composta opcional (`ColdFormedBuiltUp`) | NBR 14762:2010, 9.2.2.1, 9.7.2, 9.7.4 e 9.7.5 |
-| `Nbr8800Flexure.Resistance` e `.Shear` | M_Rd (FLT, FLM, FLA) e V_Rd de perfil I | NBR 8800:2024, Anexo D, 5.4.2 e 5.4.3 |
-| `Nbr8800CompositeBeam.Resistance` | Viga mista biapoiada: b, Q_Rd, M_Rd, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
-| `CastellatedBeam.Check` | Viga alveolar em uma abertura | Método próprio (ADR 0053), NBR 8800:2024, F.2 |
+| `Nbr14762.Compression` | N_c,Rd de perfil formado a frio, com barra composta (`ColdFormedBuiltUp`) e MSE (`EffectiveSectionData`) opcionais | NBR 14762:2010, 9.2.2.1, 9.7.2, 9.7.4 e 9.7.5 |
+| `Nbr14762.Distortional` e `.DistortionalExemptionRatio` | Distorcional com N_dist informado; dispensa da Tabela 11 | NBR 14762:2010, 9.7.3 |
+| `Nbr8800Flexure.Resistance` e `.Shear` | M_Rd (FLT, FLM, FLA; alma esbelta pelo Anexo E) e V_Rd de perfil I | NBR 8800:2024, Anexos D e E, 5.4.2 e 5.4.3 |
+| `Nbr8800CompositeBeam.Resistance` | Viga mista: b, Q_Rd, M_Rd plástico ou elástico, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
+| `Nbr8800CompositeBeam.NegativeMoment`, `.DistortionalBuckling`, `.SlabLongitudinalShear`, `.DeckLimits`, `.StudLayout` | Momento negativo, distorção, costura da laje, fôrma de aço e conectores | NBR 8800:2024, L.5.3, L.6.4 a L.6.6, L.8 |
+| `CastellatedBeam.Check` e `.LateralTorsional` | Viga alveolar em uma abertura e FLT pela seção líquida | Método próprio (ADR 0053), NBR 8800:2024, F.2 |
 
 Unidades: kN e m, como o núcleo. Os comprimentos da NBR 8800:2024 são os destravados (sem K); os da NBR 14762 são os efetivos K·L.
