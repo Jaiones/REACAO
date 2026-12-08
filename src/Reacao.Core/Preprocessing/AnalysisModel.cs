@@ -62,11 +62,6 @@ public sealed class AnalysisModel
     {
         ArgumentNullException.ThrowIfNull(model);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
-        foreach (var pair in model.BracingPairs)
-        {
-            copy.AddBracingPair(pair.MemberA, pair.MemberB); // ainda não estão no arquivo (o formato fica com Normas)
-        }
-
         var notes = new List<string>();
 
         DistributePanels(copy, panelResolution, tolerance, notes);

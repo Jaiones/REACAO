@@ -101,3 +101,29 @@ public sealed class BracingEditsTests
     private static string Expect(int[] open, int[] lonely, int[] mismatched) =>
         $"aberto [{string.Join(",", open.Order())}] só [{string.Join(",", lonely.Order())}] diferente [{string.Join(",", mismatched.Order())}]";
 }
+
+/// <summary>Pares de contraventamento no documento do editor (formato 12, ADR 0056).</summary>
+public sealed class BracingPairBridgeTests
+{
+    private static readonly Section Rod = new("Redondo 16", 2.0e-4, 3.2e-9, 3.2e-9, 6.4e-9);
+
+    [Fact]
+    public void Pairs_survive_the_document_and_invalid_ones_are_dropped()
+    {
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 0, 0, 4);
+        m.AddNode(4, 6, 0, 4);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), SampleModels.W, SampleModels.Steel));
+        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(4), SampleModels.W, SampleModels.Steel));
+        m.AddMember(new Member(3, m.GetNode(1), m.GetNode(4), Rod, SampleModels.Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        m.AddMember(new Member(4, m.GetNode(2), m.GetNode(3), Rod, SampleModels.Steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        m.AddBracingPair(3, 4);
+
+        var doc = ModelBridge.FromModel(m);
+        Assert.Equal(new BracingPair(3, 4), ModelBridge.ToModel(doc).BracingPairs.Single());
+        var edited = doc with { BracingPairs = doc.BracingPairs.Add(new BracingPair(1, 2)) };
+        Assert.Single(ModelBridge.ToModel(edited).BracingPairs);
+    }
+}

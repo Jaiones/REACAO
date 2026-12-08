@@ -113,7 +113,7 @@ public sealed record ModelDocument
     public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
 
     /// <summary>
-    /// Pares de contraventamento (issue #101): ficam no documento para não se perderem ao editar na tela. Par que deixou
+    /// Pares de contraventamento (issue #101; gravados no formato 12, ADR 0056): ficam no documento para não se perderem ao editar na tela. Par que deixou
     /// de valer (barra apagada ou que não é mais tirante) não vai para o modelo de análise.
     /// </summary>
     public ImmutableList<BracingPair> BracingPairs { get; init; } = ImmutableList<BracingPair>.Empty;

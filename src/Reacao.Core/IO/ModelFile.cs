@@ -30,6 +30,12 @@ namespace Reacao.Core.IO;
 /// câmera. Só desenho; o cálculo as ignora. Arquivos anteriores ficam sem vistas e a chave só aparece quando há alguma.
 /// </para>
 /// <para>
+/// Versão 12 (ADR 0056): pares de contraventamento (<c>bracingPairs</c>, cada um com os números das duas barras) e
+/// seções intermediárias da barra (<c>stations</c>: posição a partir do início, em m, e índice da seção), para
+/// mísulas e altura variável por trechos. Arquivos anteriores ficam sem pares e sem seções intermediárias; as chaves
+/// só aparecem quando há algum.
+/// </para>
+/// <para>
 /// Versão 11 (ADR 0038, revisão de 08/12): seção composta. O <c>profile</c> da seção ganha a disposição
 /// (<c>arrangement</c>), a forma de ligação (<c>connection</c>) e os dados adicionais (<c>data</c>, em mm), além do
 /// perfil-base (<c>catalog</c> e <c>designation</c>). Arquivos anteriores ficam com perfis simples.
@@ -47,7 +53,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 11;
+    public const int FormatVersion = 12;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -109,6 +115,7 @@ public static class ModelFile
                 OffsetAtEnd = Vector(m.OffsetAtEnd),
                 WarpingRestraint = m.WarpingRestraint,
                 SectionAtEnd = m.SectionAtEnd is null ? null : Index(sections, m.SectionAtEnd),
+                Stations = m.SectionStations is { Count: > 0 } st ? st.Select(x => new StationDto(x.Position, Index(sections, x.Section))).ToList() : null,
                 InertiaVariation = m.InertiaVariation,
                 AxialLimit = m.AxialLimit,
                 Foundation = m.Foundation,
@@ -161,6 +168,7 @@ public static class ModelFile
             },
             Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
+            BracingPairs = model.BracingPairs.Count == 0 ? null : model.BracingPairs.Select(p => new[] { p.MemberA, p.MemberB }).ToList(),
             DeflectionGroups = model.DeflectionGroups.Count == 0
                 ? null
                 : model.DeflectionGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
@@ -315,6 +323,7 @@ public static class ModelFile
                     OffsetAtEnd = Vector(m.OffsetAtEnd),
                     WarpingRestraint = m.WarpingRestraint,
                     SectionAtEnd = m.SectionAtEnd is { } s ? file.Sections[s] : null,
+                    SectionStations = m.Stations?.Select(x => new SectionStation(x.Position, file.Sections[x.Section])).ToList(),
                     InertiaVariation = m.InertiaVariation,
                     AxialLimit = m.AxialLimit,
                     Foundation = m.Foundation,
@@ -556,6 +565,16 @@ public static class ModelFile
                 }
             }
 
+            foreach (var p in file.BracingPairs ?? new())
+            {
+                if (p.Length != 2)
+                    throw new InvalidDataException("Cada par de contraventamento tem exatamente duas barras.");
+                var key = new BracingPair(Math.Min(p[0], p[1]), Math.Max(p[0], p[1]));
+                if (model.BracingPairs.Contains(key))
+                    throw new InvalidDataException($"O par de contraventamento {key.MemberA}-{key.MemberB} está repetido.");
+                model.AddBracingPair(p[0], p[1]); // valida: barras existem, diferentes, treliça do mesmo sentido, sem outro par
+            }
+
             foreach (var g in file.DeflectionGroups ?? new())
             {
                 model.SetDeflectionGroup(g);
@@ -723,6 +742,9 @@ public static class ModelFile
         public List<Level>? Levels { get; set; }
         public List<LayerDto>? Layers { get; set; }
         public List<DeflectionGroup>? DeflectionGroups { get; set; }
+
+        /// <summary>Pares de contraventamento (formato 12): números das duas barras.</summary>
+        public List<int[]>? BracingPairs { get; set; }
 
         /// <summary>Registro do assistente (formato 8, ADR 0092); nome da chave em português, como na ADR.</summary>
         [JsonPropertyName("assistente")]
@@ -1026,6 +1048,9 @@ public static class ModelFile
         public double[]? OffsetAtEnd { get; set; }
         public WarpingRestraint WarpingRestraint { get; set; }
         public int? SectionAtEnd { get; set; }
+
+        /// <summary>Seções intermediárias (formato 12).</summary>
+        public List<StationDto>? Stations { get; set; }
         public InertiaVariation InertiaVariation { get; set; } = InertiaVariation.Linear;
         public AxialLimit AxialLimit { get; set; }
         public ElasticFoundation? Foundation { get; set; }
@@ -1033,6 +1058,8 @@ public static class ModelFile
         public MemberDesign? Design { get; set; }
         public PlacementDto? Placement { get; set; }
     }
+
+    private sealed record StationDto(double Position, int Section);
 
     private sealed class SupportDto
     {
