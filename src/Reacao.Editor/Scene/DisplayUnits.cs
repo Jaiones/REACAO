@@ -72,6 +72,12 @@ public sealed record DisplayUnits(ForceUnit Force = ForceUnit.KiloNewton, Length
     };
 
     /// <summary>Converte do núcleo (kN, kN·m, kN/m, m) para a unidade da tela.</summary>
+    /// <summary>Metros por unidade de comprimento de exibição (o que se digita nas caixas de coordenadas).</summary>
+    public double MetersPerUnit => 1 / LengthFactor(Length);
+
+    /// <summary>Volta do valor na unidade de exibição para kN e m (o que se digita nas caixas de entrada).</summary>
+    public double ToBase(double value, Quantity q) => value / Convert(1, q);
+
     public double Convert(double value, Quantity q) => q switch
     {
         Quantity.Force => value * ForceFactor,

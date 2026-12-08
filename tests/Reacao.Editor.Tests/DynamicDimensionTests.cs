@@ -64,3 +64,26 @@ public sealed class DynamicInputModeTests
         Assert.Equal("coord.error.noPrevious", DynamicInput.Place(DynamicInputMode.Displacement, ["1", "", ""], null, null, Elevation).ErrorKey);
     }
 }
+
+/// <summary>Caixas de entrada nas unidades de exibição (pedido do consolidador): o que se digita volta para m.</summary>
+public sealed class TypedUnitsTests
+{
+    [Fact]
+    public void Typed_lengths_follow_the_display_unit()
+    {
+        var cm = new DisplayUnits(Length: LengthUnit.Centimeter);
+        Assert.Equal(0.01, cm.MetersPerUnit, 12);
+        Assert.Equal(2.5, cm.ToBase(250, Quantity.Length), 12);
+        Assert.Equal(9.80665, new DisplayUnits(Force: ForceUnit.TonneForce).ToBase(1, Quantity.Force), 9);
+
+        var plan = WorkPlane.Horizontal(0);
+        var p = CoordinateInput.Parse("300; 150; 0", plan, null, metersPerUnit: 0.01).Point!.Value;
+        Assert.Equal((3.0, 1.5), (p.X, p.Y));
+        var polar = CoordinateInput.Parse("@200<90", plan, new Vec3(1, 1, 0), metersPerUnit: 0.01).Point!.Value;
+        Assert.Equal(3, polar.Y, 9);
+        var len = CoordinateInput.Parse("50", plan, Vec3.Zero, Vec3.UnitX, 0.01).Point!.Value;
+        Assert.Equal(0.5, len.X, 12);
+        var angle = DynamicInput.Place(DynamicInputMode.LengthAngle, ["100", "90"], Vec3.Zero, null, plan, 0.01).Point!.Value;
+        Assert.Equal(1, angle.Y, 9); // o ângulo continua em graus
+    }
+}

@@ -318,10 +318,10 @@ public sealed partial class ToolOptions : ObservableObject
         Axis = LoadAxis,
         // Temperatura e alongamento não têm sentido na tela: o sinal é o do valor digitado (+20 °C aquece).
         Sign = HasDirection ? LoadSign : LoadValue < 0 ? -1 : 1,
-        Value = Math.Abs(LoadValue),
-        EndValue = Math.Abs(LoadEndValue),
-        Start = LoadStart,
-        End = LoadType == MemberLoadType.Trapezoidal ? LoadEnd : null,
+        Value = Math.Abs(ValueQuantityOrNull is { } q ? Units.ToBase(LoadValue, q) : LoadValue),
+        EndValue = Math.Abs(ValueQuantityOrNull is { } q2 ? Units.ToBase(LoadEndValue, q2) : LoadEndValue),
+        Start = RelativePositions ? LoadStart : Units.ToBase(LoadStart, Quantity.Length),
+        End = LoadType == MemberLoadType.Trapezoidal ? (RelativePositions ? LoadEnd : Units.ToBase(LoadEnd, Quantity.Length)) : null,
         RelativePositions = RelativePositions,
         Projected = Projected,
     };
@@ -336,7 +336,7 @@ public sealed partial class ToolOptions : ObservableObject
 
     public bool HasPositionOrRange => HasPosition || IsTrapezoidal;
 
-    public string PositionUnit => RelativePositions ? "× L" : "m";
+    public string PositionUnit => RelativePositions ? "× L" : Units.LengthSymbol;
 
     partial void OnRelativePositionsChanged(bool value) => OnPropertyChanged(nameof(PositionUnit));
 
@@ -344,12 +344,73 @@ public sealed partial class ToolOptions : ObservableObject
 
     public string ValueUnit => LoadType switch
     {
-        MemberLoadType.Point => "kN",
-        MemberLoadType.Moment => "kN·m",
         MemberLoadType.Temperature => "°C",
         MemberLoadType.Elongation => "mm",
-        _ => "kN/m",
+        _ => Units.Unit(ValueQuantity),
     };
+
+    /// <summary>Grandeza do valor da carga em barra (temperatura e alongamento não mudam de unidade).</summary>
+    private Quantity? ValueQuantityOrNull => LoadType switch
+    {
+        MemberLoadType.Point => Quantity.Force,
+        MemberLoadType.Moment => Quantity.Moment,
+        MemberLoadType.Temperature or MemberLoadType.Elongation => null,
+        _ => Quantity.ForcePerLength,
+    };
+
+    private Quantity ValueQuantity => ValueQuantityOrNull ?? Quantity.Force;
+
+    // ------------------------------------------------------------------ unidades de exibição
+
+    private DisplayUnits _units = DisplayUnits.Default;
+
+    /// <summary>
+    /// Unidades de exibição: as caixas de carga e as posições em metro se digitam nelas, e o que vai para o modelo volta
+    /// para kN e m. Trocar a unidade converte o que já está digitado (a carga continua a mesma).
+    /// </summary>
+    public DisplayUnits Units
+    {
+        get => _units;
+        set
+        {
+            if (value == _units)
+                return;
+            double Re(double v, Quantity q) => value.Convert(_units.ToBase(v, q), q);
+            Fx = Re(Fx, Quantity.Force);
+            Fy = Re(Fy, Quantity.Force);
+            Fz = Re(Fz, Quantity.Force);
+            Mx = Re(Mx, Quantity.Moment);
+            My = Re(My, Quantity.Moment);
+            Mz = Re(Mz, Quantity.Moment);
+            if (ValueQuantityOrNull is { } q)
+            {
+                LoadValue = Re(LoadValue, q);
+                LoadEndValue = Re(LoadEndValue, q);
+            }
+
+            if (!RelativePositions)
+            {
+                LoadStart = Re(LoadStart, Quantity.Length);
+                LoadEnd = Re(LoadEnd, Quantity.Length);
+            }
+
+            _units = value;
+            OnPropertyChanged(nameof(Units));
+            OnPropertyChanged(nameof(ValueUnit));
+            OnPropertyChanged(nameof(PositionUnit));
+            OnPropertyChanged(nameof(ForceUnit));
+            OnPropertyChanged(nameof(MomentUnit));
+        }
+    }
+
+    public string ForceUnit => Units.ForceSymbol;
+
+    public string MomentUnit => Units.Unit(Quantity.Moment);
+
+    /// <summary>Forças e momentos nodais em kN e kN·m, para o modelo.</summary>
+    public (double Fx, double Fy, double Fz, double Mx, double My, double Mz) NodalInBase =>
+        (Units.ToBase(Fx, Quantity.Force), Units.ToBase(Fy, Quantity.Force), Units.ToBase(Fz, Quantity.Force),
+            Units.ToBase(Mx, Quantity.Moment), Units.ToBase(My, Quantity.Moment), Units.ToBase(Mz, Quantity.Moment));
 
     /// <summary>Nomes dos eixos nos botões de direção (maiúsculos globais, minúsculos locais).</summary>
     public IReadOnlyList<string> AxisNames => LoadAxes == LoadAxes.Global ? ["X", "Y", "Z"] : ["x", "y", "z"];
@@ -893,7 +954,8 @@ public sealed partial class ToolRunner : ObservableObject
                     : _l.Format("tool.prescribed.skipped", supported.Count, picked.Nodes.Count - supported.Count);
                 break;
             case ToolMode.NodalLoad when _activeCase() is { } key:
-                _session.History.Execute(LoadEdits.AddNodal(key, picked.Nodes, Options.Fx, Options.Fy, Options.Fz, Options.Mx, Options.My, Options.Mz));
+                _session.History.Execute(LoadEdits.AddNodal(key, picked.Nodes, Options.NodalInBase.Fx, Options.NodalInBase.Fy,
+                    Options.NodalInBase.Fz, Options.NodalInBase.Mx, Options.NodalInBase.My, Options.NodalInBase.Mz));
                 Message = _l.Format("tool.load.done", picked.Nodes.Count);
                 break;
             case ToolMode.MemberLoad when _activeCase() is { } key:

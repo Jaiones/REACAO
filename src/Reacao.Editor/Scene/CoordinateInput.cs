@@ -28,7 +28,8 @@ public static partial class CoordinateInput
     [GeneratedRegex(@"^\s*(@)?\s*([^<]+)<\s*([^<]+)\s*$")]
     private static partial Regex PolarPattern();
 
-    public static CoordinateParse Parse(string? text, WorkPlane plane, Vec3? previous, Vec3? toward = null)
+    /// <param name="metersPerUnit">Metros por unidade digitada (unidade de comprimento de exibição; 0,01 em cm).</param>
+    public static CoordinateParse Parse(string? text, WorkPlane plane, Vec3? previous, Vec3? toward = null, double metersPerUnit = 1)
     {
         var t = (text ?? "").Trim();
         if (t.Length == 0)
@@ -41,7 +42,7 @@ public static partial class CoordinateInput
             var dir = to - from;
             if (dir.Length < 1e-9)
                 return new(null, "coord.error.direction");
-            return new(from + dir * (length / dir.Length), null);
+            return new(from + dir * (length * metersPerUnit / dir.Length), null);
         }
 
         var polar = PolarPattern().Match(t);
@@ -53,6 +54,7 @@ public static partial class CoordinateInput
             if (relative && previous is null)
                 return new(null, "coord.error.noPrevious");
             var a = angle * Math.PI / 180;
+            dist *= metersPerUnit;
             var origin = relative ? previous!.Value : plane.Origin;
             return new(origin + plane.AxisA * (dist * Math.Cos(a)) + plane.AxisB * (dist * Math.Sin(a)), null);
         }
@@ -69,6 +71,7 @@ public static partial class CoordinateInput
         {
             if (!TryNumber(parts[i], out values[i]))
                 return new(null, "coord.error.number");
+            values[i] *= metersPerUnit;
         }
 
         Vec3 v;

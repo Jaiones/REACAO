@@ -820,9 +820,10 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             return;
         var culture = Localizer.Instance.Culture;
         var typed = _vm.Interaction.Typed;
+        var units = _vm.Display.Units;
         var text = typed.Length > 0
-            ? typed + " m"
-            : string.Format(culture, "{0:0.000} m  < {1:0.0}°", length, angle);
+            ? typed + " " + units.LengthSymbol
+            : string.Format(culture, "{0:0.###} {1}  < {2:0.0}°", units.Convert(length, Quantity.Length), units.LengthSymbol, angle);
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, typed.Length > 0 ? FontWeight.Bold : FontWeight.Normal);
         var ft = new FormattedText(text, culture, FlowDirection.LeftToRight, face, 12, Brush("R.Text", Colors.White));
         Vector along = b - a;
