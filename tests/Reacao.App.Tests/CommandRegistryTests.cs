@@ -17,6 +17,8 @@ public class CommandRegistryTests
         public void OpenView(Reacao.App.ViewModels.Panes.ViewKind kind) => Calls.Add("view." + kind);
         public void SplitViews() => Calls.Add("split");
         public void OpenUnderlays() => Calls.Add("underlays");
+
+        public void OpenGenerators() => Calls.Add("generators");
         public void OpenSelectionView() => Calls.Add("selectionView");
         public void ZoomFit() => Calls.Add("fit");
         public void SelectTool() => Calls.Add("selectTool");

@@ -49,6 +49,9 @@
     <DataTemplate DataType="panes:MemberDesignViewModel">
       <views:MemberDesignView />
     </DataTemplate>
+    <DataTemplate DataType="panes:GeneratorsViewModel">
+      <views:GeneratorsView />
+    </DataTemplate>
     <DataTemplate DataType="panes:BehaviorHelpViewModel">
       <views:BehaviorHelpView />
     </DataTemplate>

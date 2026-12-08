@@ -118,3 +118,7 @@ O item 8 (janela de verificação pensando no concreto) é proposta, em `docs/in
 5. **Barra de status mais curta.** As unidades saem dela (ficam na Configuração) e a memória vai para o topo, ao lado da busca.
 6. **Correção:** a aba 3D de partida não tinha a barra da vista ligada e mostrava os campos de corte vazios.
 
+## Revisão de 08/12: janela dos geradores (issue #121)
+
+O botão Geradores da aba Modelo abre a janela "Geradores": galeria à esquerda (pórtico plano pronto; treliça, grelha e galpão com a versão prevista), medidas no meio e esboço em elevação com cotas e apoios à direita. Vãos e alturas usam o formato dos eixos (`ReferenceGenerator.ParseSpacings`). Gerar chama `GeneratorEdits.PlaneFrame` (ADR 0094) como edição do usuário, um passo do desfazer ("gerar pórtico (N barras)"), sem a aprovação das propostas da IA. Geometria, validação e o limite de 1000 barras ficam no Editor: a janela só mostra o motivo e bloqueia o botão. Seções e materiais são as listas da ferramenta Barra, com o "Catálogo…" para qualquer perfil.
+

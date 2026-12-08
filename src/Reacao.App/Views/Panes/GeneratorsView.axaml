@@ -1,0 +1,101 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:c="using:Reacao.App.Views.Controls"
+             xmlns:v="using:Reacao.App.Views.Panes"
+             xmlns:core="using:Reacao.Core.Model"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.GeneratorsView"
+             x:DataType="p:GeneratorsViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <Grid ColumnDefinitions="180,340,*" Margin="16,12,16,16">
+    <!-- Galeria de geradores: o pórtico plano agora, os outros com a versão prevista -->
+    <StackPanel Spacing="6">
+      <TextBlock Text="{l:Tr gen.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+      <ItemsControl ItemsSource="{Binding Kinds}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:GeneratorKind">
+            <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6" BorderBrush="{DynamicResource R.Accent}"
+                    BorderThickness="{Binding IsReady, Converter={x:Static v:GeneratorsView.Border}}"
+                    Opacity="{Binding IsReady, Converter={x:Static v:GeneratorsView.Dim}}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding Label}" FontSize="12.5" />
+                <TextBlock Text="{Binding Version, StringFormat='v{0}'}" FontSize="10" Classes="mute" VerticalAlignment="Center"
+                           IsVisible="{Binding Version, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+    <!-- Medidas do pórtico -->
+    <ScrollViewer Grid.Column="1" Margin="16,0">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{l:Tr gen.kind.frame}" FontSize="14" FontWeight="SemiBold" />
+        <TextBlock Text="{l:Tr gen.frame.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+        <TextBlock Text="{l:Tr gen.spans}" Classes="mute" FontSize="11.5" />
+        <TextBox Classes="field inspector" Text="{Binding SpansText}" FontSize="12" />
+        <TextBlock Text="{l:Tr gen.heights}" Classes="mute" FontSize="11.5" />
+        <TextBox Classes="field inspector" Text="{Binding HeightsText}" FontSize="12" />
+        <TextBlock Text="{l:Tr gen.repeat.tip}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,8,*" Margin="0,6,0,0">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{l:Tr gen.direction}" Classes="mute" FontSize="11.5" />
+            <ComboBox ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" HorizontalAlignment="Stretch" FontSize="12"
+                      DisplayMemberBinding="{Binding Label}" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Spacing="4">
+            <TextBlock Text="{l:Tr gen.support}" Classes="mute" FontSize="11.5" />
+            <ComboBox ItemsSource="{Binding Supports}" SelectedItem="{Binding Support}" HorizontalAlignment="Stretch" FontSize="12"
+                      DisplayMemberBinding="{Binding Label}" />
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{l:Tr gen.origin}" Classes="mute" FontSize="11.5" Margin="0,6,0,0" />
+        <Grid ColumnDefinitions="*,6,*,6,*">
+          <TextBox Classes="field inspector" Text="{Binding OriginX}" FontSize="12" ToolTip.Tip="x (m)" />
+          <TextBox Grid.Column="2" Classes="field inspector" Text="{Binding OriginY}" FontSize="12" ToolTip.Tip="y (m)" />
+          <TextBox Grid.Column="4" Classes="field inspector" Text="{Binding OriginZ}" FontSize="12" ToolTip.Tip="z (m)" />
+        </Grid>
+        <TextBlock Text="{l:Tr gen.column}" Classes="mute" FontSize="11.5" Margin="0,6,0,0" />
+        <Grid ColumnDefinitions="*,Auto">
+          <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding ColumnSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickColumnSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+        </Grid>
+        <TextBlock Text="{l:Tr gen.beam}" Classes="mute" FontSize="11.5" />
+        <Grid ColumnDefinitions="*,Auto">
+          <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding BeamSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickBeamSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+        </Grid>
+        <TextBlock Text="{l:Tr gen.material}" Classes="mute" FontSize="11.5" />
+        <ComboBox ItemsSource="{Binding Materials}" SelectedItem="{Binding Material}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="core:Material"><TextBlock Text="{Binding Name}" /></DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Esboço ao vivo, resumo e Gerar -->
+    <Border Grid.Column="2" Background="{DynamicResource R.Bg2}" CornerRadius="8">
+      <Grid RowDefinitions="Auto,*,Auto,Auto">
+        <TextBlock Text="{l:Tr gen.preview}" Classes="mute" FontSize="11.5" Margin="12,10" />
+        <c:FrameSketch Grid.Row="1" Model="{Binding}" />
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="14,0,14,8">
+          <TextBlock Text="{Binding Summary}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button Grid.Column="1" Classes="accent" Content="{l:Tr gen.generate}" Command="{Binding GenerateFrameCommand}" IsEnabled="{Binding CanGenerate}" />
+        </Grid>
+        <TextBlock Grid.Row="3" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" Margin="14,0,14,12"
+                   Foreground="{DynamicResource R.Mute}" Classes.error="{Binding MessageIsError}" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

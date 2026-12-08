@@ -909,6 +909,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         ProjectFolder = () => Session?.FilePath is { } f ? System.IO.Path.GetDirectoryName(f) : null,
     };
 
+    public GeneratorsViewModel? Generators { get; private set; }
+
+    /// <summary>Geradores paramétricos: o pórtico plano gera como um passo do desfazer (issue #121).</summary>
+    public void OpenGenerators()
+    {
+        Generators ??= new GeneratorsViewModel(_l, Tools.Options.Sections, Tools.Options.Materials, edit => Session.History.Execute(edit),
+            Dock.Properties.PickSection);
+        Generators.Refresh();
+        Dock.AddDocument(Generators);
+    }
+
     public BehaviorHelpViewModel? BehaviorHelp { get; private set; }
 
     /// <summary>Explicação de como a barra trabalha, com o botão que aplica às barras selecionadas.</summary>
