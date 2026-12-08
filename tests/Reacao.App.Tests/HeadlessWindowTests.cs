@@ -712,6 +712,27 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Section_picker_arrangement_step_renders()
+    {
+        // Passo "Disposição": U em caixão soldado, com o contorno montado e as propriedades.
+        var vm = new ViewModels.SectionPickerViewModel(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "U 152 x 12,2")
+        {
+            Translate = key => Localization.Localizer.Instance.Has(key) ? Localization.Localizer.Instance[key] : null,
+        };
+        var w = new Window { Width = 1080, Height = 720, Content = new Views.SectionPickerView { DataContext = vm } };
+        w.Show();
+        vm.ShowArrangementStepCommand.Execute(null);
+        vm.SelectArrangement(vm.Arrangements.Single(a => a.Option.Arrangement == Reacao.Catalogs.Profiles.CompositeArrangement.DoubleBox));
+        Dispatch();
+        var texts = Texts(w);
+        Assert.Contains("Forma de ligação", texts);
+        Assert.Contains("Separação entre as peças", texts);
+        Assert.Contains(vm.CompositeTitle, texts);
+        Capture(w, "secao-disposicao");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Dwg_underlay_renders_in_plan_and_in_its_pane()
     {
         // Máscara DWG (ADR 0038, revisão de 06/12): planta de arquitetura por baixo do galpão, e o painel da máscara.

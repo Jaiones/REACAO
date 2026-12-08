@@ -9,6 +9,43 @@ using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels;
 
+/// <summary>Disposição válida para o perfil escolhido, com o desenho do contorno montado.</summary>
+public sealed partial class ArrangementTile(CompositeOption option, ProfileOutline? outline) : ObservableObject
+{
+    public CompositeOption Option { get; } = option;
+
+    public string Label => Option.Label;
+
+    public ProfileOutline? Outline { get; } = outline;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+/// <summary>Forma de ligação aceita pela disposição.</summary>
+public sealed record ConnectionChoice(string Label, CompositeConnection Value)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>Dado adicional da disposição (mm), ou a caixa de trocar as abas da cantoneira.</summary>
+public sealed partial class ArrangementDataField(string name, string label, bool isFlag, double value) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public string Label { get; } = label;
+
+    public bool IsFlag { get; } = isFlag;
+
+    public bool IsNumber => !IsFlag;
+
+    [ObservableProperty]
+    private string _text = value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
+
+    [ObservableProperty]
+    private bool _flag = value != 0;
+}
+
 /// <summary>Série da biblioteca, com o caminho completo (fabricação › formato › série) e o nome curto da lista.</summary>
 public sealed record SeriesItem(string Path, LibrarySeries Series)
 {
@@ -137,8 +174,300 @@ public sealed partial class SectionPickerViewModel : ObservableObject
 
     public bool IsSearching => Search.Trim().Length > 0;
 
+    // ------------------------------------------------------------------ passo "Disposição"
+
+    /// <summary>Passo 2 aberto: disposição, ligação, dados e propriedades da seção montada.</summary>
+    [ObservableProperty]
+    private bool _isArrangementStep;
+
+    /// <summary>Disposições válidas para o perfil escolhido (a primeira é a simples).</summary>
+    public ObservableCollection<ArrangementTile> Arrangements { get; } = [];
+
+    public ObservableCollection<ConnectionChoice> Connections { get; } = [];
+
+    public ObservableCollection<ArrangementDataField> DataFields { get; } = [];
+
+    /// <summary>Propriedades da seção montada, à vista.</summary>
+    public ObservableCollection<PropertyRow> CompositeProperties { get; } = [];
+
+    [ObservableProperty]
+    private ArrangementTile? _selectedArrangement;
+
+    [ObservableProperty]
+    private ConnectionChoice? _selectedConnection;
+
+    [ObservableProperty]
+    private ProfileOutline? _compositeOutline;
+
+    [ObservableProperty]
+    private string _compositeTitle = "";
+
+    /// <summary>Por que a seção não monta (dado faltando ou fora da faixa); vazio quando monta.</summary>
+    [ObservableProperty]
+    private string _compositeError = "";
+
+    /// <summary>Seção montada com as escolhas do passo 2 (nula se não monta).</summary>
+    public CompositeSection? Composite { get; private set; }
+
+    public bool HasConnections => Connections.Count > 1;
+
+    public bool HasData => DataFields.Count > 0;
+
+    /// <summary>Dá para fechar com OK: perfil escolhido e, no passo 2, a seção montada.</summary>
+    public bool CanAccept => Selected is not null && (!IsArrangementStep || Composite is not null);
+
+    partial void OnIsArrangementStepChanged(bool value) => OnPropertyChanged(nameof(CanAccept));
+
+    [RelayCommand]
+    private void ShowProfileStep() => IsArrangementStep = false;
+
+    [RelayCommand]
+    public void ShowArrangementStep()
+    {
+        if (Selected is null)
+            return;
+        if (Arrangements.Count == 0)
+            FillArrangements();
+        IsArrangementStep = true;
+    }
+
+    [RelayCommand]
+    public void SelectArrangement(ArrangementTile tile) => SelectedArrangement = tile;
+
+    partial void OnSelectedArrangementChanged(ArrangementTile? value)
+    {
+        foreach (var t in Arrangements)
+            t.IsSelected = t == value;
+        _typed.Clear();
+        Connections.Clear();
+        if (value is not null)
+        {
+            foreach (var c in value.Option.Connections)
+                Connections.Add(new ConnectionChoice(CompositeSection.ConnectionLabel(c), c));
+        }
+
+        OnPropertyChanged(nameof(HasConnections));
+        _selectedConnection = Connections.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedConnection));
+        FillData();
+    }
+
+    partial void OnSelectedConnectionChanged(ConnectionChoice? value) => FillData();
+
+    /// <summary>Valores já digitados, para não se perderem ao trocar a ligação.</summary>
+    private readonly Dictionary<string, ArrangementDataField> _typed = [];
+
+    /// <summary>
+    /// Campos dos dados da disposição que valem para a ligação escolhida: presilhas só com presilhas e a chapa do
+    /// caixão só com chapas contínuas, quando a disposição oferece outras ligações.
+    /// </summary>
+    private void FillData()
+    {
+        foreach (var f in DataFields)
+            f.PropertyChanged -= DataChanged;
+        DataFields.Clear();
+        if (SelectedArrangement is { Option: var o } && Selected is not null && SelectedConnection is { Value: var c })
+        {
+            var several = o.Connections.Count > 1;
+            foreach (var name in o.Data)
+            {
+                if (several && name.StartsWith("Batten", StringComparison.Ordinal) && c != CompositeConnection.BattenPlates)
+                    continue;
+                if (several && name is nameof(CompositeData.PlateWidth) or nameof(CompositeData.PlateThickness)
+                    && o.Connections.Contains(CompositeConnection.ContinuousPlates) && c != CompositeConnection.ContinuousPlates)
+                    continue;
+                if (!_typed.TryGetValue(name, out var f))
+                    _typed[name] = f = new ArrangementDataField(name, Label("composite.data." + name, name), name == nameof(CompositeData.SwapLegs),
+                        DefaultData(Selected.Profile, name));
+                f.PropertyChanged += DataChanged;
+                DataFields.Add(f);
+            }
+        }
+
+        OnPropertyChanged(nameof(HasData));
+        Rebuild();
+    }
+
+    private void DataChanged(object? s, System.ComponentModel.PropertyChangedEventArgs e) => Rebuild();
+
+    /// <summary>Textos das chaves de dados (a tela passa o tradutor; sem ele, o nome da chave).</summary>
+    public Func<string, string?> Translate { get; init; } = _ => null;
+
+    private string Label(string key, string fallback) => Translate(key) ?? fallback;
+
+    private void FillArrangements()
+    {
+        Arrangements.Clear();
+        if (Selected is null)
+            return;
+        // O segundo perfil (peças diferentes) ainda não tem escolha na tela: ficam as disposições de um perfil só.
+        foreach (var o in CompositeSection.OptionsFor(Selected.Profile.Shape).Where(o => o.Second != SecondProfile.Required))
+            Arrangements.Add(new ArrangementTile(o, o.Arrangement == CompositeArrangement.Single
+                ? OutlineOf(Selected.Profile)
+                : OutlineOf(Build(Selected.Profile, o, o.Connections[0], Defaults(Selected.Profile, o)))));
+        SelectedArrangement = Arrangements.FirstOrDefault();
+    }
+
+    /// <summary>Monta a seção com as escolhas do passo 2 e atualiza o desenho e as propriedades.</summary>
+    private void Rebuild()
+    {
+        Composite = null;
+        CompositeProperties.Clear();
+        CompositeOutline = null;
+        CompositeError = "";
+        CompositeTitle = "";
+        if (Selected is null || SelectedArrangement is null || SelectedConnection is null)
+        {
+            OnPropertyChanged(nameof(CanAccept));
+            return;
+        }
+
+        var data = new CompositeData();
+        foreach (var f in DataFields)
+        {
+            var prop = typeof(CompositeData).GetProperty(f.Name)!;
+            if (f.IsFlag)
+            {
+                prop.SetValue(data, f.Flag);
+                continue;
+            }
+
+            if (!double.TryParse(f.Text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+                || !double.IsFinite(v) || v < 0)
+            {
+                CompositeError = f.Label + ": " + Label("composite.error.number", "número maior ou igual a zero");
+                OnPropertyChanged(nameof(CanAccept));
+                return;
+            }
+
+            prop.SetValue(data, v);
+        }
+
+        try
+        {
+            Composite = new CompositeSection(Selected.Profile, SelectedArrangement.Option.Arrangement, SelectedConnection.Value, data);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            CompositeError = e.Message;
+        }
+
+        if (Composite is { } c)
+        {
+            CompositeTitle = c.Name;
+            CompositeOutline = c.Arrangement == CompositeArrangement.Single ? OutlineOf(c.Profile) : OutlineOf(c);
+            var p = c.Properties;
+            var cu = _culture;
+            CompositeProperties.Add(new("A", (p.Area * 1e4).ToString("0.00", cu), "cm²"));
+            CompositeProperties.Add(new("I_{x}", (p.Ix * 1e8).ToString("0.0", cu), "cm⁴"));
+            CompositeProperties.Add(new("I_{y}", (p.Iy * 1e8).ToString("0.0", cu), "cm⁴"));
+            CompositeProperties.Add(new("W_{x}", (p.Wx * 1e6).ToString("0.0", cu), "cm³"));
+            CompositeProperties.Add(new("W_{y}", (p.Wy * 1e6).ToString("0.0", cu), "cm³"));
+            CompositeProperties.Add(new("Z_{x}", (p.Zx * 1e6).ToString("0.0", cu), "cm³"));
+            CompositeProperties.Add(new("Z_{y}", (p.Zy * 1e6).ToString("0.0", cu), "cm³"));
+            CompositeProperties.Add(new("r_{x}", (p.Rx * 1e2).ToString("0.00", cu), "cm"));
+            CompositeProperties.Add(new("r_{y}", (p.Ry * 1e2).ToString("0.00", cu), "cm"));
+            CompositeProperties.Add(new("J", (c.Gross.J * 1e8).ToString("0.000", cu), "cm⁴"));
+            if (c.Gross.Cw is { } cw)
+                CompositeProperties.Add(new("C_{w}", (cw * 1e12).ToString("0", cu), "cm⁶"));
+        }
+
+        OnPropertyChanged(nameof(CanAccept));
+    }
+
+    private static CompositeSection? Build(CatalogProfile p, CompositeOption o, CompositeConnection c, CompositeData d)
+    {
+        try
+        {
+            return new CompositeSection(p, o.Arrangement, c, d);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static CompositeData Defaults(CatalogProfile p, CompositeOption o)
+    {
+        var data = new CompositeData();
+        foreach (var name in o.Data)
+        {
+            var prop = typeof(CompositeData).GetProperty(name)!;
+            var v = DefaultData(p, name);
+            prop.SetValue(data, prop.PropertyType == typeof(bool) ? v != 0 : v);
+        }
+
+        return data;
+    }
+
+    /// <summary>Valor inicial de cada dado (mm), para a seção já montar ao escolher a disposição.</summary>
+    private static double DefaultData(CatalogProfile p, string name)
+    {
+        var (w, h) = (p.Properties.Width * 1e3, p.Properties.Height * 1e3);
+        return name switch
+        {
+            // Cantoneiras abrem para a chapa de ligação; as outras peças ficam encostadas.
+            nameof(CompositeData.Separation) or nameof(CompositeData.SeparationY) =>
+                p.Shape is ProfileShape.Angle or ProfileShape.ColdFormedAngle or ProfileShape.ColdFormedLippedAngle ? 8 : 0,
+            nameof(CompositeData.PlateWidth) or nameof(CompositeData.BottomPlateWidth) => Math.Round(Math.Max(w, 50)),
+            nameof(CompositeData.PlateThickness) or nameof(CompositeData.BottomPlateThickness) => 8,
+            nameof(CompositeData.CutHeight) => Math.Round(h / 2),
+            nameof(CompositeData.HaunchDepth) => Math.Round(h),
+            nameof(CompositeData.OpeningHeight) => Math.Round(h / 2),
+            nameof(CompositeData.FinalDepth) => Math.Round(h * 1.5),
+            nameof(CompositeData.SlabWidth) => 1000,
+            nameof(CompositeData.SlabThickness) => 100,
+            nameof(CompositeData.ModularRatio) => 8,
+            nameof(CompositeData.BattenWidth) => Math.Round(Math.Max(w, 50)),
+            nameof(CompositeData.BattenHeight) => 150,
+            nameof(CompositeData.BattenThickness) => 8,
+            nameof(CompositeData.BattenSpacing) => 600,
+            _ => 0,
+        };
+    }
+
+    private static ProfileOutline? OutlineOf(CompositeSection? c)
+    {
+        try
+        {
+            return c?.Properties.Contour is { } contour ? ProfileOutline.FromContour(contour) : null;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Seção do núcleo do perfil escolhido (nula sem escolha).</summary>
-    public Section? Result => Selected?.Profile.ToCoreSection();
+    /// <remarks>A composta leva as quatro partes na referência ao catálogo (formato 11).</remarks>
+    public Section? Result => IsArrangementStep && Composite is { } c && c.Arrangement != CompositeArrangement.Single
+        ? Reacao.Editor.Catalog.CompositeReferences.ToSection(c)
+        : Selected?.Profile.ToCoreSection();
+
+    /// <summary>
+    /// Reabre a janela na composta gravada: perfil-base escolhido, passo 2 aberto, disposição, ligação e dados de volta.
+    /// </summary>
+    public void OpenComposite(CatalogReference reference)
+    {
+        if (Reacao.Editor.Catalog.CompositeReferences.Build(reference) is not { } c)
+            return;
+        if (AllSeries.FirstOrDefault(x => x.Series.Family.Profiles.Contains(c.Profile)) is { } series)
+            GoTo(series);
+        Selected = Profiles.FirstOrDefault(p => p.Profile == c.Profile);
+        if (Selected is null)
+            return;
+        ShowArrangementStep();
+        SelectedArrangement = Arrangements.FirstOrDefault(a => a.Option.Arrangement == c.Arrangement) ?? SelectedArrangement;
+        SelectedConnection = Connections.FirstOrDefault(x => x.Value == c.Connection) ?? SelectedConnection;
+        foreach (var f in DataFields)
+        {
+            var v = typeof(CompositeData).GetProperty(f.Name)!.GetValue(c.Data);
+            if (v is bool b)
+                f.Flag = b;
+            else if (v is double d)
+                f.Text = d.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
+        }
+    }
 
     [RelayCommand]
     public void SelectFabrication(FabricationTab tab)
@@ -190,6 +519,11 @@ public sealed partial class SectionPickerViewModel : ObservableObject
 
     partial void OnSelectedChanged(ProfileItem? value)
     {
+        // Outro perfil: as disposições se refazem para o formato dele.
+        Arrangements.Clear();
+        if (IsArrangementStep)
+            FillArrangements();
+        OnPropertyChanged(nameof(CanAccept));
         Properties.Clear();
         Outline = null;
         SelectedTitle = value?.Designation ?? "";

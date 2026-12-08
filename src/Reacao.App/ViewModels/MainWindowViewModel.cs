@@ -104,7 +104,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Project.RenameView = RenameSavedView;
         Dock.Project.CopyView = CopySavedView;
         Dock.Project.DeleteView = DeleteSavedView;
-        Dock.Properties.PickSection = current => Dialogs.PickSectionAsync(current);
+        // Seção composta atual: a janela reabre na disposição gravada (formato 11).
+        Dock.Properties.PickSection = current => Dialogs.PickSectionAsync(current,
+            Session.Document.Members.Values.Select(m => m.Section).FirstOrDefault(s => s.Name == current)?.Profile);
         Session.Changed += (_, _) => OnSessionChanged();
         Assistant = new AssistantInbox(Session);
         // Received chega na thread do canal: a tela trata na sua.

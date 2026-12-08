@@ -275,6 +275,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Mísula e altura variável | Prática | O catálogo dá a seção em cada ponto da mísula; a barra de seção variável é do motor (PR #130). |
 | Madeira | Prática | Seção bruta; massa linear com 600 kg/m³ até o catálogo ter as classes da NBR 7190. A eficiência das peças compostas com espaçadores ou pregadas é da frente de Normas. |
 | Presilhas | Prática | Guardadas, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
+| Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção, e o `.reacao` não grava o segundo perfil. Entram quando o formato ganhar o campo. |
 | Alumínio | Sem dados | Não há perfis de alumínio no catálogo. As disposições valem por formato: quando houver séries de alumínio (I, U, L, tubos), elas aparecem sozinhas. |
 
 ## IA (v0.3)
