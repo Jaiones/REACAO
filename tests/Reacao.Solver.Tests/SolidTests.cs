@@ -1390,4 +1390,62 @@ public class SolidTests
 
         Assert.True(checkedPoints >= 10, "O ramo descendente precisa ter pontos.");
     }
+    /// <summary>
+    /// Extrusão em tetraedros: pilar vazado (hexágono de raio 0,5 m com furo quadrado de 0,3 m, altura 2 m). Volume
+    /// igual a área × altura; faces internas compartilhadas por exatamente dois tetraedros e as de fora somando a área
+    /// do contorno (2A + perímetro × altura), o que mostra que as divisões dos prismas vizinhos conferem. Teste da
+    /// malha (patch test) com compressão uniforme p no topo e expansão lateral livre: estado uniaxial exato,
+    /// σz = −p e encurtamento p·H/E (lei de Hooke; Timoshenko e Goodier, Teoria da Elasticidade, 3ª ed., cap. 1),
+    /// que os dois tetraedros reproduzem em todos os elementos.
+    /// </summary>
+    [Theory]
+    [InlineData(SolidMeshType.LinearTetrahedra)]
+    [InlineData(SolidMeshType.QuadraticTetrahedra)]
+    public void Extrusao_em_tetraedros_confere_volume_faces_e_compressao_uniforme(SolidMeshType type)
+    {
+        const double e = 30e6, nu = 0.2, radius = 0.5, hole = 0.3, height = 2, p = 1000;
+        var model = new StructuralModel();
+        var outline = Enumerable.Range(0, 6).Select(i => V(radius * Math.Cos(i * Math.PI / 3), radius * Math.Sin(i * Math.PI / 3), 0)).ToArray();
+        var opening = new[] { V(-hole / 2, -hole / 2, 0), V(-hole / 2, hole / 2, 0), V(hole / 2, hole / 2, 0), V(hole / 2, -hole / 2, 0) };
+        var mesh = SolidMesher.Extrusion(model, outline, V(0, 0, height), 4, 0.15, Iso(e, nu), type, new[] { opening });
+
+        var area = 3 * Math.Sqrt(3) / 2 * radius * radius - hole * hole;
+        Assert.All(mesh.Solids, so => Assert.True(so.Volume > 0));
+        Near(area * height, mesh.Solids.Sum(so => so.Volume), relative: 1e-12);
+
+        Vector3 P(Node n) => V(n.X, n.Y, n.Z);
+        var faces = mesh.Solids.SelectMany(so => so.Faces.Select(f => f.Take(3).Select(i => so.Nodes[i]).ToArray()))
+            .GroupBy(f => string.Join(",", f.Select(n => n.Id).OrderBy(id => id)))
+            .ToList();
+        Assert.All(faces, g => Assert.InRange(g.Count(), 1, 2));
+        var outside = faces.Where(g => g.Count() == 1)
+            .Sum(g => { var f = g.First(); return Vector3.Cross(P(f[1]) - P(f[0]), P(f[2]) - P(f[0])).Length / 2; });
+        Near(2 * area + (6 * radius + 4 * hole) * height, outside, relative: 1e-12);
+
+        var bottom = model.Nodes.Where(n => Math.Abs(n.Z) < 1e-9).ToList();
+        var first = bottom.OrderBy(n => n.X).ThenBy(n => n.Y).First();
+        var last = bottom.OrderByDescending(n => n.X).First();
+        foreach (var n in bottom)
+        {
+            model.AddSupport(Fix(n, n == first, n == first || n == last, true));
+        }
+
+        var lc = new LoadCase("p");
+        foreach (var so in mesh.Solids)
+        {
+            for (var f = 0; f < so.Faces.Count; f++)
+            {
+                if (so.Faces[f].Take(3).All(i => Math.Abs(so.Nodes[i].Z - height) < 1e-9))
+                {
+                    lc.Add(new SolidFaceLoad(so, f, V(0, 0, -p)));
+                }
+            }
+        }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        Near(p * area, r.Reactions.Sum(x => x.Fz), relative: 1e-9);
+        Assert.All(mesh.Layers[^1], n => Near(-p * height / e, r.Displacement(n.Id).Uz, relative: 1e-8));
+        Assert.All(mesh.Solids, so => Near(-p, r.Solid(so.Id).Sz, relative: 1e-8));
+        _out.WriteLine($"{type}: {mesh.Solids.Count} tetraedros, {model.Nodes.Count} nós");
+    }
 }

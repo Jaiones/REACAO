@@ -35,7 +35,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Limite |
 |---|---|
-| Sólidos de forma qualquer | A malha automática só faz blocos de seis faces (falta gerador de tetraedros; TetGen com licença a confirmar). |
+| Sólidos de forma qualquer | A malha automática faz blocos de seis faces e extrusões de contorno qualquer, com aberturas, em tetraedros (`SolidMesher.Extrusion`, gerador próprio; ADR 00193: o TetGen é AGPL e, embutido, travaria a licença comercial do CLA). Falta o sólido de superfície fechada livre, que pede recuperação de contorno com pontos de Steiner; entra se a interface pedir. |
 | Interação tração–compressão e confinamento no concreto dos sólidos | A compressão de cada eixo não perde resistência com a fissura transversal (amolecimento de Vecchio e Collins) nem ganha com a compressão lateral (confinamento); o esmagamento só existe na fissura girante. |
 
 ## Inerentes à formulação (não são defeitos)
