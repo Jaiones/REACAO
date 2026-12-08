@@ -10,6 +10,9 @@ public enum MemberBehavior
     Truss,
 }
 
+/// <summary>Seção numa posição da barra deformável (distância ao início, na unidade do modelo).</summary>
+public sealed record SectionStation(double Position, Section Section);
+
 /// <summary>Lei de variação do momento de inércia numa barra de seção variável.</summary>
 public enum InertiaVariation
 {
@@ -208,8 +211,32 @@ public sealed class Member
     /// </summary>
     public Section? SectionAtEnd { get; init; }
 
-    /// <summary>Lei de variação dos momentos de inércia quando há <see cref="SectionAtEnd"/>.</summary>
+    /// <summary>
+    /// Seções em pontos intermediários da barra deformável, em ordem (ADR 00192): mísulas nas pontas e altura
+    /// variável por trechos. Entre duas seções vizinhas (contando a inicial e a final) as propriedades variam como
+    /// em <see cref="SectionAtEnd"/>; duas vizinhas iguais dão um trecho prismático. Com seções intermediárias e
+    /// <see cref="SectionAtEnd"/> nulo, a seção final é a inicial (mísulas iguais nas duas pontas). Nulo ou vazio =
+    /// sem trechos.
+    /// </summary>
+    public IReadOnlyList<SectionStation>? SectionStations { get; init; }
+
+    /// <summary>Lei de variação dos momentos de inércia em cada trecho de seção variável.</summary>
     public InertiaVariation InertiaVariation { get; init; } = InertiaVariation.Linear;
+
+    /// <summary>Verdadeiro quando a seção é a mesma em toda a barra.</summary>
+    public bool IsPrismatic => SectionAtEnd is null && SectionStations is not { Count: > 0 };
+
+    /// <summary>
+    /// As seções ao longo da barra deformável, do início (posição 0) ao fim (posição <see cref="Length"/>), com as
+    /// intermediárias de <see cref="SectionStations"/>.
+    /// </summary>
+    public IReadOnlyList<SectionStation> SectionProfile()
+    {
+        var profile = new List<SectionStation> { new(0, Section) };
+        profile.AddRange(SectionStations ?? Array.Empty<SectionStation>());
+        profile.Add(new SectionStation(Length, SectionAtEnd ?? Section));
+        return profile;
+    }
 
     /// <summary>Limite de esforço normal: barra só de tração ou só de compressão.</summary>
     public AxialLimit AxialLimit { get; init; } = AxialLimit.None;

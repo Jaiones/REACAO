@@ -704,7 +704,7 @@ public static class FiberFrameAnalysis
         foreach (var m in model.Members.OrderBy(m => m.Id))
         {
             if (m.Behavior != MemberBehavior.Frame || m.ConnectionAtStart != EndConnection.Rigid || m.ConnectionAtEnd != EndConnection.Rigid
-                || m.SectionAtEnd is not null || !m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero || m.Foundation is { IsActive: true })
+                || !m.IsPrismatic || !m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero || m.Foundation is { IsActive: true })
             {
                 throw new NotSupportedException($"Barra {m.Id}: a análise com fibras aceita barras de pórtico prismáticas com ligações rígidas.");
             }

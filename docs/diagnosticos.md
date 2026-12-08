@@ -80,7 +80,8 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 | `BARRA_AREA_OU_E` | `PROPRIEDADE_INVALIDA` | — | Member | A barra precisa de área e módulo de elasticidade positivos. | The member needs positive area and modulus of elasticity. |
 | `BARRA_LIGACAO_INVALIDA` | `LIGACAO_INVALIDA` | — | Member | A barra tem rigidez de ligação negativa ou indefinida. | The member has a negative or undefined connection stiffness. |
 | `BARRA_FATOR_DE_RIGIDEZ` | `PROPRIEDADE_INVALIDA` | — | Member | A barra tem fator de rigidez nulo ou negativo. | The member has a zero or negative stiffness modifier. |
-| `BARRA_VARIAVEL_AREA` | `PROPRIEDADE_INVALIDA` | — | Member | A barra de seção variável precisa de área positiva nas duas extremidades. | The tapered member needs a positive area at both ends. |
+| `BARRA_VARIAVEL_AREA` | `PROPRIEDADE_INVALIDA` | — | Member | A barra de seção variável precisa de área positiva em todas as seções. | The tapered member needs a positive area at every section. |
+| `BARRA_VARIAVEL_POSICAO` | `PROPRIEDADE_INVALIDA` | — | Member | As seções intermediárias da barra precisam estar em ordem, em posições diferentes, dentro da barra. | The intermediate sections of the member must be in order, at distinct positions, inside the member. |
 | `BARRA_VARIAVEL_COM_BASE` | `COMBINACAO_NAO_SUPORTADA` | — | Member | A barra combina seção variável com base elástica, o que ainda não é suportado. Divida a barra em trechos prismáticos. | The member combines a tapered section with an elastic foundation, not yet supported. Split it into prismatic segments. |
 | `BARRA_BASE_NEGATIVA` | `PROPRIEDADE_INVALIDA` | — | Member | A barra tem rigidez de base elástica negativa. | The member has a negative elastic foundation stiffness. |
 | `BARRA_GIRO_EM_MODELO_PLANO` | `FORA_DO_PLANO` | — | Member | A barra tem giro de seção, que não cabe num modelo plano. | The member has a section rotation, not allowed in a plane model. |
@@ -90,7 +91,7 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 | `BARRA_MECANISMO_INTERNO` | `LIBERACOES_INSTAVEIS` | — | Member | As liberações da barra deixam a própria barra solta (mecanismo interno). Reveja as ligações das extremidades. | The member releases leave the member itself loose (internal mechanism). Review the end connections. |
 | `BARRA_SEM_IY` | `PROPRIEDADE_INVALIDA` | — | Member | A barra de pórtico precisa de momento de inércia Iy positivo. | The frame member needs a positive moment of inertia Iy. |
 | `BARRA_SEM_IZ` | `PROPRIEDADE_INVALIDA` | — | Member | A barra de pórtico precisa de momento de inércia Iz positivo. | The frame member needs a positive moment of inertia Iz. |
-| `BARRA_VARIAVEL_SEM_IZ` | `PROPRIEDADE_INVALIDA` | — | Member | A barra de pórtico precisa de momento de inércia Iz positivo nas duas extremidades. | The frame member needs a positive moment of inertia Iz at both ends. |
+| `BARRA_VARIAVEL_SEM_IZ` | `PROPRIEDADE_INVALIDA` | — | Member | A barra de pórtico precisa de momento de inércia Iz positivo em todas as seções. | The frame member needs a positive moment of inertia Iz at every section. |
 | `BARRA_SEM_J_OU_G` | `PROPRIEDADE_INVALIDA` | — | Member | A barra de pórtico precisa de constante de torção J e módulo transversal G positivos. | The frame member needs positive torsion constant J and shear modulus G. |
 | `BARRA_SEM_CW` | `PROPRIEDADE_INVALIDA` | — | Member | A barra declara empenamento impedido, mas a seção não tem constante de empenamento Cw. | The member declares restrained warping, but the section has no warping constant Cw. |
 | `BARRA_AREA_DE_CISALHAMENTO_NEGATIVA` | `PROPRIEDADE_INVALIDA` | — | Member | A barra tem área de cisalhamento negativa. | The member has a negative shear area. |

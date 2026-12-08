@@ -384,12 +384,19 @@ public static partial class ModelValidator
             issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_FATOR_DE_RIGIDEZ", $"A barra {m.Id} tem fator de rigidez nulo ou negativo.", EntityRef.Member(m.Id)));
         }
 
-        if (m.SectionAtEnd is { } endSection)
+        if (!m.IsPrismatic)
         {
-            if (!(endSection.Area > 0))
+            var profile = m.SectionProfile();
+            if (Enumerable.Range(1, profile.Count - 1).Any(i => !(profile[i].Position - profile[i - 1].Position > 1e-9 * m.Length)))
+            {
+                issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_VARIAVEL_POSICAO",
+                    $"As seções intermediárias da barra {m.Id} precisam estar em ordem, em posições diferentes, dentro da barra (entre 0 e {m.Length:0.###}).", EntityRef.Member(m.Id)));
+            }
+
+            if (profile.Any(st => !(st.Section.Area > 0)))
             {
                 issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_VARIAVEL_AREA",
-                    $"A barra de seção variável {m.Id} precisa de área positiva nas duas extremidades (as inércias são conferidas com os planos de flexão).", EntityRef.Member(m.Id)));
+                    $"A barra de seção variável {m.Id} precisa de área positiva em todas as seções (as inércias são conferidas com os planos de flexão).", EntityRef.Member(m.Id)));
             }
 
             if (m.Foundation is { IsActive: true })
@@ -450,7 +457,7 @@ public static partial class ModelValidator
             var torsionFree = a[3] == 0 || b[3] == 0;
             var needsG = false;
 
-            if (!bendingYFree && !(s.InertiaY > 0 && (m.SectionAtEnd is not { } endY || endY.InertiaY > 0)))
+            if (!bendingYFree && !m.SectionProfile().All(st => st.Section.InertiaY > 0))
             {
                 issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", "BARRA_SEM_IY",
                     $"A barra de pórtico {m.Id} precisa de momento de inércia Iy positivo.", EntityRef.Member(m.Id)));
@@ -459,10 +466,10 @@ public static partial class ModelValidator
             // No modelo plano não há flexão fora do plano nem torção: Iz, J e G não são exigidos.
             if (!plane)
             {
-                if (!bendingZFree && !(s.InertiaZ > 0 && (m.SectionAtEnd is not { } end || end.InertiaZ > 0)))
+                if (!bendingZFree && !m.SectionProfile().All(st => st.Section.InertiaZ > 0))
                 {
-                    issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", m.SectionAtEnd is null ? "BARRA_SEM_IZ" : "BARRA_VARIAVEL_SEM_IZ",
-                        $"A barra de pórtico {m.Id} precisa de momento de inércia Iz positivo{(m.SectionAtEnd is null ? "" : " nas duas extremidades")}.", EntityRef.Member(m.Id)));
+                    issues.Add(Issue(IssueSeverity.Error, "PROPRIEDADE_INVALIDA", m.IsPrismatic ? "BARRA_SEM_IZ" : "BARRA_VARIAVEL_SEM_IZ",
+                        $"A barra de pórtico {m.Id} precisa de momento de inércia Iz positivo{(m.IsPrismatic ? "" : " em todas as seções")}.", EntityRef.Member(m.Id)));
                 }
 
                 if (!torsionFree && (s.TorsionConstant <= 0 || m.Material.ShearModulus <= 0))

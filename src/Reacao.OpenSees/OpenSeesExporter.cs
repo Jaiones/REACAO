@@ -425,7 +425,7 @@ public static partial class OpenSeesExporter
         {
             var me = EntityRef.Member(m.Id);
             var blockedBefore = BlockCount;
-            if (m.SectionAtEnd is not null)
+            if (!m.IsPrismatic)
             {
                 Block("barra de seção variável", "O OpenSees não tem barra elástica de seção variável com as leis de inércia do Reação.", me);
             }

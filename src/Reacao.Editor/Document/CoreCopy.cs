@@ -28,6 +28,7 @@ public static class CoreCopy
             OffsetAtEnd = m.OffsetAtEnd,
             WarpingRestraint = m.WarpingRestraint,
             SectionAtEnd = m.SectionAtEnd,
+            SectionStations = m.SectionStations,
             InertiaVariation = m.InertiaVariation,
             AxialLimit = axialLimit ?? m.AxialLimit,
             Modifiers = m.Modifiers,

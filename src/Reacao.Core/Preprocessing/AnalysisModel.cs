@@ -255,7 +255,7 @@ public sealed class AnalysisModel
                 continue;
             }
 
-            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || m.WarpingRestraint != WarpingRestraint.None)
+            if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
             {
                 notes.Add($"Barra {m.Id}: tem nós da malha de placa sobre o eixo, mas não é dividida (treliça, seção variável ou empenamento impedido); a placa não fica ligada a ela nesses nós.");
                 continue;
@@ -318,6 +318,7 @@ public sealed class AnalysisModel
             OffsetAtEnd = offsetAtEnd,
             WarpingRestraint = m.WarpingRestraint,
             SectionAtEnd = m.SectionAtEnd,
+            SectionStations = m.SectionStations,
             InertiaVariation = m.InertiaVariation,
             AxialLimit = m.AxialLimit,
             Modifiers = m.Modifiers,
