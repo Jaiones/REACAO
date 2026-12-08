@@ -11,6 +11,50 @@ public class LinearAlgebraTests
     /// de uma malha 2D) mais termos antissimétricos de acoplamento. A solução por GMRES pré-condicionado pela parte
     /// simétrica (caminho acima do limite denso) tem de coincidir com a do LU denso.
     /// </summary>
+    /// <summary>
+    /// Cholesky em perfil com o produto escalar vetorizado: laplaciano de uma malha 3D de 10 × 10 × 8 (800 incógnitas,
+    /// acima do limite da renumeração, com linhas longas no perfil) mais a diagonal, que é simétrico positivo definido.
+    /// A solução tem de coincidir com a eliminação de Gauss densa e o resíduo ficar no arredondamento.
+    /// </summary>
+    [Fact]
+    public void Cholesky_em_perfil_vetorizado_coincide_com_Gauss_denso()
+    {
+        const int nx = 10, ny = 10, nz = 8, n = nx * ny * nz;
+        var k = new SparseMatrix(n);
+        int Id(int i, int j, int l) => i + nx * (j + ny * l);
+        for (var l = 0; l < nz; l++)
+        {
+            for (var j = 0; j < ny; j++)
+            {
+                for (var i = 0; i < nx; i++)
+                {
+                    var a = Id(i, j, l);
+                    k[a, a] = 6.5;
+                    foreach (var (di, dj, dl) in new[] { (1, 0, 0), (0, 1, 0), (0, 0, 1) })
+                    {
+                        if (i + di < nx && j + dj < ny && l + dl < nz)
+                        {
+                            var b = Id(i + di, j + dj, l + dl);
+                            k[a, b] = k[b, a] = -1;
+                        }
+                    }
+                }
+            }
+        }
+
+        var rhs = Enumerable.Range(0, n).Select(i => Math.Sin(0.37 * i) + 0.1 * i / n).ToArray();
+        var x = Cholesky.TryFactor(k, out var failed)!.Solve(rhs);
+        Assert.Equal(-1, failed);
+        var exact = DenseLu.Solve(k.ToDense(), rhs);
+        for (var i = 0; i < n; i++)
+        {
+            Assert.Equal(exact[i], x[i], 1e-12);
+        }
+
+        var residual = k.Multiply(x).Zip(rhs, (a, b) => Math.Abs(a - b)).Max();
+        Assert.True(residual < 1e-12, $"resíduo {residual:E2}");
+    }
+
     [Fact]
     public void Tangente_nao_simetrica_grande_por_GMRES_coincide_com_LU_denso()
     {
