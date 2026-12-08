@@ -301,18 +301,13 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 
 ### Catálogo — pendências para as próximas versões
 
-- [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
-- [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
 - [x] Trilho: inclinação lateral do boleto (1:16 no TR50, 1:40 no TR57 e TR68; o TR45 traz só duas larguras, fica vertical), raio secundário do coroamento (TR57 e TR68) e torção pela seção real (função de Prandtl, `SaintVenantTorsion`). Fica de fora o raio secundário da alma (R 76,2 no TR57, R 203,2 no TR68): erro de até 2,5 % nas propriedades contra as tabelas da NBR 7590
-- [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
 - [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal). Em 08/12 a pasta de normas não tem a NBR 15279: pedido ao João pelo consolidador
 - [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias. Em 08/12: os catálogos da pasta não trazem os raios (pedido ao João); o J com concordâncias já vale nos I de mesas paralelas (El Darwish e Johnston). Para mesas inclinadas, U e cantoneiras não há fórmula publicada à mão: a do I aplicada ao IPN fica 10 % abaixo e ao UPN 20 % a 30 % acima das tabelas europeias, e a função de Prandtl por diferenças finitas não é precisa em parede fina (pede elementos finitos com malha ajustada ao contorno)
-- [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
 - [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro). Em 08/12 a pasta só tem tabelas da biblioteca do CYPE de origem argentina (Z, prontuário IAS) ou genéricas (ômega com enrijecedor, cantoneira dobrada de abas desiguais): pedido ao João pelo consolidador
-- [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [x] Perfis T laminados: série Gerdau com as bitolas da NBR 15980:2011, Tabela A.6, conferida contra a tabela da Gerdau (A, Ix e centroide). Cantoneiras de abas desiguais: a NBR 15980 só padroniza abas iguais (Tabela A.1) e nenhum catálogo brasileiro da pasta traz abas desiguais laminadas; fica a série europeia (EN 10056-1) que já está no catálogo
 - [x] Perfis soldados fora das tabelas da NBR 5884:2013: séries PS (item 5.1.4) e PSM (item 5.2.2) como seções paramétricas do grupo Soldado (`PS d x bf x tw x tf`, `PSM d x bfs x tfs x bfi x tfi x tw`, em mm). A designação da norma (série, altura e massa, seção 6) não volta às cotas; o catálogo usa as cotas
-- [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
+- [ ] Cantoneiras de abas desiguais (os perfis T laminados já entraram)
 - [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
 - [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)
 - [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1
