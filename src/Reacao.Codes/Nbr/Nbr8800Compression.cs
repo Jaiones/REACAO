@@ -341,12 +341,29 @@ public static class Nbr8800Compression
     }
 
     /// <summary>
-    /// Propriedades principais da cantoneira pelas chapas (aba vertical em x ∈ [0, t], horizontal em y ∈ [0, t]), com o
-    /// centro de cisalhamento no encontro das linhas médias das abas, em coordenadas principais (X0 no eixo maior u).
-    /// I_x e I_y do resultado são os momentos principais maior e menor.
+    /// Propriedades principais da cantoneira (aba vertical em x ∈ [0, t], horizontal em y ∈ [0, t]), com o centro de
+    /// cisalhamento no encontro das linhas médias das abas, em coordenadas principais (X0 no eixo maior u). I_x e I_y do
+    /// resultado são os momentos principais maior e menor. Quando as propriedades do catálogo (I_x, I_y, centro
+    /// geométrico e r_mín, com o raio da raiz) são coerentes entre si, saem delas: I_v = A·r_mín², I_u = I_x + I_y − I_v
+    /// e o produto de inércia pela diferença; senão, pelas chapas.
     /// </summary>
     internal static (CompressionSection Section, string OffsetText) AnglePrincipal(BuiltUpSections.Angle a)
     {
+        var imin = a.Area * a.MinRadius * a.MinRadius;
+        var imax = a.Ix + a.Iy - imin;
+        var half = (imax - imin) / 2;
+        var diff = (a.Ix - a.Iy) / 2;
+        if (a.Xc > 0 && a.Yc > 0 && imin > 0 && half * half >= diff * diff && imin <= Math.Min(a.Ix, a.Iy) + 1e-15)
+        {
+            var ixyCat = -Math.Sqrt(half * half - diff * diff); // abas para +x e +y: produto de inércia negativo
+            var thetaCat = 0.5 * Math.Atan2(-2 * ixyCat, a.Ix - a.Iy);
+            var (ex, ey) = (a.Thickness / 2 - a.Xc, a.Thickness / 2 - a.Yc);
+            var uc = ex * Math.Cos(thetaCat) + ey * Math.Sin(thetaCat);
+            var vc = -ex * Math.Sin(thetaCat) + ey * Math.Cos(thetaCat);
+            var fromCatalog = new CompressionSection(a.Area, imax, imin, a.J, 0, a.VerticalLeg == a.HorizontalLeg ? SectionSymmetry.MonoX : SectionSymmetry.None, uc, vc);
+            return (fromCatalog, "propriedades do catálogo; centro de cisalhamento no encontro das abas, nos eixos principais");
+        }
+
         var t = a.Thickness;
         (double A, double X, double Y, double Ix, double Iy)[] parts =
         {

@@ -86,6 +86,13 @@ public sealed record CompositeBeam(ISection Steel, SteelGrade Grade, CompositeSl
 {
     /// <summary>β_vm: 1,00 para vigas biapoiadas e contínuas; 0,85 a 0,95 nas semicontínuas (L.6.3.1.1.1 e Anexo O).</summary>
     public double BetaVm { get; init; } = 1.0;
+
+    /// <summary>
+    /// Perfil I monossimétrico no lugar de <see cref="Steel"/> no momento positivo (L.6.3.1.1): a mesa comprimida
+    /// (<c>Bfc</c>, <c>Tfc</c>) fica em cima, junto da laje, e a mesa inferior pode ter até três vezes a área da superior
+    /// (L.6.3.1.1.2). Use <see cref="Nbr8800CompositeBeam.Monosymmetric"/> para montar a viga.
+    /// </summary>
+    public MonoISection? Monosymmetric { get; init; }
 }
 
 /// <summary>Resultado da viga mista.</summary>
@@ -119,20 +126,43 @@ public sealed record CompositeBeamResult(
 /// </summary>
 public static class Nbr8800CompositeBeam
 {
+    /// <summary>Viga mista com perfil I monossimétrico (mesa superior <c>Bfc</c> × <c>Tfc</c>, inferior <c>Bft</c> × <c>Tft</c>).</summary>
+    public static CompositeBeam Monosymmetric(MonoISection steel, SteelGrade grade, CompositeSlab slab, double span, double leftWidth, double rightWidth, StudConnector stud, int studsPerHalfSpan, bool shored)
+    {
+        ArgumentNullException.ThrowIfNull(steel);
+        var proxy = new ISection(steel.D, steel.Bfc, steel.Tfc, steel.Tw, steel.H, steel.Area, steel.Ix, steel.Iy, steel.J, steel.Wt, steel.Zx, steel.Welded);
+        return new CompositeBeam(proxy, grade, slab, span, leftWidth, rightWidth, stud, studsPerHalfSpan, shored) { Monosymmetric = steel };
+    }
+
+    /// <summary>Geometria do perfil para a viga mista: mesa superior (junto da laje), alma e mesa inferior.</summary>
+    internal sealed record Plates(double D, double Bft, double Tft, double Bfb, double Tfb, double Tw, double Area, double Ix, double WBottom, double CentroidFromBottom, double WebH)
+    {
+        /// <summary>Altura da alma entre as mesas, para as áreas (sem raios).</summary>
+        public double H => D - Tft - Tfb;
+
+        public static Plates Of(ISection s) => new(s.D, s.Bf, s.Tf, s.Bf, s.Tf, s.Tw, s.Area, s.Ix, s.Wx, s.D / 2, s.H);
+
+        public static Plates Of(MonoISection m) => new(m.D, m.Bfc, m.Tfc, m.Bft, m.Tft, m.Tw, m.Area, m.Ix, m.Wt, m.Centroid, m.H);
+
+        public static Plates Of(CompositeBeam beam) => beam.Monosymmetric is { } m ? Of(m) : Of(beam.Steel);
+    }
+
     /// <summary>Calcula a viga mista.</summary>
     /// <param name="beam">Dados da viga.</param>
     /// <param name="moment">MSd positivo (kN·m): entra no grau mínimo de interação (c_r) e na conclusão.</param>
     public static CompositeBeamResult Resistance(CompositeBeam beam, double? moment = null)
     {
         ArgumentNullException.ThrowIfNull(beam);
-        var s = beam.Steel;
+        var s = Plates.Of(beam);
         var g = beam.Grade;
         var slab = beam.Slab;
         Nbr8800.Positive(beam.Span, slab.Thickness, slab.Fck, slab.Ec, beam.Stud.Diameter, beam.Stud.Fu);
+        if (s.Bfb * s.Tfb > 3 * s.Bft * s.Tft + 1e-12)
+            throw new ArgumentException("A mesa inferior não pode ter mais de três vezes a área da superior (L.6.3.1.1.2).", nameof(beam));
         var limit = 3.76 * g.RootEOverFy;
-        var semicompact = s.H / s.Tw > limit;
-        if (s.H / s.Tw > 5.70 * g.RootEOverFy)
-            throw new NotSupportedException($"h/tw = {s.H / s.Tw:0.#} acima de 5,70·√(E/fy): o Anexo L não trata viga mista de alma esbelta.");
+        var semicompact = s.WebH / s.Tw > limit;
+        if (s.WebH / s.Tw > 5.70 * g.RootEOverFy)
+            throw new NotSupportedException($"h/tw = {s.WebH / s.Tw:0.#} acima de 5,70·√(E/fy): o Anexo L não trata viga mista de alma esbelta.");
 
         var root = new CalcStep
         {
@@ -188,15 +218,15 @@ public static class Nbr8800CompositeBeam
 
         double mrd;
         char kind;
-        var aaf = s.Bf * s.Tf;
-        var aaw = (d - 2 * s.Tf) * s.Tw;
+        var aaf = s.Bft * s.Tft;
+        var aaw = s.H * s.Tw;
         if (sumQ >= tadMax && ccdMax >= tadMax)
         {
             kind = 'a';
             var a = tadMax / (0.85 * eta * fcd * b);
-            mrd = beam.BetaVm * tadMax * (d / 2 + hf + tc - a / 2);
+            mrd = beam.BetaVm * tadMax * (d - s.CentroidFromBottom + hf + tc - a / 2);
             root.Formula = "M_Rd = β_vm · T_ad · (d1 + h_F + t_c − a/2), a = T_ad / (0,85 · η_c · f_cd · b)";
-            root.Symbols = new[] { S("T_ad", tadMax, "kN", "A_a · f_yd"), S("a", a, "m", "altura comprimida da laje"), S("d1", d / 2, "m", "centro do perfil à face superior") };
+            root.Symbols = new[] { S("T_ad", tadMax, "kN", "A_a · f_yd"), S("a", a, "m", "altura comprimida da laje"), S("d1", d - s.CentroidFromBottom, "m", "centro do perfil à face superior") };
         }
         else
         {
@@ -204,7 +234,7 @@ public static class Nbr8800CompositeBeam
             kind = full ? 'b' : 'c';
             var ccd = full ? ccdMax : sumQ;
             var cad = 0.5 * (tadMax - ccd);
-            var (yp, yc, yt) = PlasticAxis(s, cad, fyd, aaf, aaw);
+            var (yp, yc, yt) = PlasticAxis(s, cad, fyd);
             var a = ccd / (0.85 * eta * fcd * b);
             mrd = full
                 ? beam.BetaVm * (cad * (d - yt - yc) + ccd * (tc / 2 + hf + d - yt))
@@ -220,11 +250,11 @@ public static class Nbr8800CompositeBeam
         var (itr, witr, wtop) = Homogenized(s, b, tc, hf, alphaE);
         var (itrLong, witrLong, wtopLong) = Homogenized(s, b, tc, hf, 3 * alphaE);
         var factor = Math.Sqrt(Math.Min(1.0, sumQ / fhd));
-        var wef = s.Wx + factor * (witr - s.Wx);
+        var wef = s.WBottom + factor * (witr - s.WBottom);
         if (semicompact)
         {
             kind = 'e';
-            var wefLong = s.Wx + factor * (witrLong - s.Wx);
+            var wefLong = s.WBottom + factor * (witrLong - s.WBottom);
             var shortTerm = Math.Min(wef * fyd, alphaE * wtop * 0.85 * fcd);
             var longTerm = Math.Min(wefLong * fyd, 3 * alphaE * wtopLong * 0.85 * fcd);
             mrd = Math.Min(shortTerm, longTerm);
@@ -253,7 +283,7 @@ public static class Nbr8800CompositeBeam
         {
             var cp = beam.Shored ? 1.0 : 0.85;
             var cr = Math.Max(0.7, moment is { } mm ? Math.Abs(mm) / mrd : 1.0);
-            const double rho = 0.0; // perfil duplamente simétrico: A_fb = A_ft
+            var rho = 0.5 * (s.Bfb * s.Tfb / (s.Bft * s.Tft) - 1); // parâmetro de assimetria: 0 no perfil duplamente simétrico
             var eta0 = 1 - g.E / (580 * g.Fy) * (0.75 - 0.45 * rho - (0.030 - 0.015 * rho) * beam.Span);
             var etaLim = 0.4 * cr * (1 + 0.8 * rho);
             minimum = Math.Min(1.0, Math.Max(cp * cr * cr * eta0, etaLim));
@@ -262,7 +292,7 @@ public static class Nbr8800CompositeBeam
                 Id = "nbr8800.mista.interacao.minima",
                 Title = "Grau mínimo de interação",
                 Formula = "η_i ≥ c_p · c_r² · η0 ≥ η_lim, η0 = 1 − E/(580·f_y) · [0,75 − 0,45ρ − (0,030 − 0,015ρ)·L_e], η_lim = 0,4 · c_r · (1 + 0,8ρ)",
-                Symbols = new[] { S("c_p", cp, "", beam.Shored ? "escorada" : "não escorada"), S("c_r", cr, "", "M_Sd/M_Rd, no mínimo 0,7"), S("η0", eta0, "", "grau básico"), S("η_lim", etaLim, "", "limite inferior"), S("L_e", beam.Span, "m", "trecho de momento positivo") },
+                Symbols = new[] { S("c_p", cp, "", beam.Shored ? "escorada" : "não escorada"), S("c_r", cr, "", "M_Sd/M_Rd, no mínimo 0,7"), S("η0", eta0, "", "grau básico"), S("η_lim", etaLim, "", "limite inferior"), S("ρ", rho, "", "½·(A_fb/A_ft − 1)"), S("L_e", beam.Span, "m", "trecho de momento positivo") },
                 Value = minimum,
                 Norm = Nbr8800.Ref("L.6.3.1.1.2"),
             });
@@ -822,40 +852,49 @@ public static class Nbr8800CompositeBeam
     }
 
     /// <summary>Linha neutra plástica no perfil (L.6.3.1.1.1-b) e os centros das partes comprimida e tracionada.</summary>
-    internal static (double Yp, double Yc, double Yt) PlasticAxis(ISection s, double cad, double fyd, double aaf, double aaw)
+    internal static (double Yp, double Yc, double Yt) PlasticAxis(ISection s, double cad, double fyd, double aaf, double aaw) => PlasticAxis(Plates.Of(s), cad, fyd);
+
+    /// <summary>Mesma conta com a mesa superior e a inferior diferentes (o comprimido parte da mesa superior).</summary>
+    internal static (double Yp, double Yc, double Yt) PlasticAxis(Plates s, double cad, double fyd)
     {
-        var hw = s.D - 2 * s.Tf;
+        var hw = s.H;
+        var aaf = s.Bft * s.Tft;
+        var aaw = hw * s.Tw;
         double yp, compressedArea, compressedMoment;
         if (cad <= aaf * fyd)
         {
-            yp = cad / (aaf * fyd) * s.Tf;
-            compressedArea = s.Bf * yp;
+            yp = cad / (aaf * fyd) * s.Tft;
+            compressedArea = s.Bft * yp;
             compressedMoment = compressedArea * yp / 2;
         }
         else
         {
             var webDepth = hw * (cad - aaf * fyd) / (aaw * fyd);
-            yp = s.Tf + webDepth;
+            yp = s.Tft + webDepth;
             compressedArea = aaf + webDepth * s.Tw;
-            compressedMoment = aaf * s.Tf / 2 + webDepth * s.Tw * (s.Tf + webDepth / 2);
+            compressedMoment = aaf * s.Tft / 2 + webDepth * s.Tw * (s.Tft + webDepth / 2);
         }
 
         var yc = compressedMoment / compressedArea;
 
         // Parte tracionada: o restante do perfil de chapas, medido a partir da face inferior.
-        var plateArea = 2 * aaf + aaw;
-        var totalMomentFromBottom = aaf * s.Tf / 2 + aaw * (s.Tf + hw / 2) + aaf * (s.D - s.Tf / 2);
+        var afb = s.Bfb * s.Tfb;
+        var plateArea = aaf + afb + aaw;
+        var totalMomentFromBottom = afb * s.Tfb / 2 + aaw * (s.Tfb + hw / 2) + aaf * (s.D - s.Tft / 2);
         var compressedFromBottom = compressedArea * (s.D - yc);
         var yt = (totalMomentFromBottom - compressedFromBottom) / (plateArea - compressedArea);
         return (yp, yc, yt);
     }
 
     /// <summary>Seção homogeneizada sem concreto tracionado: inércia e módulo inferior (L.5.2.1).</summary>
-    internal static (double I, double WBottom, double WTop) Homogenized(ISection s, double b, double tc, double hf, double alphaE)
+    internal static (double I, double WBottom, double WTop) Homogenized(ISection s, double b, double tc, double hf, double alphaE) =>
+        Homogenized(Plates.Of(s), b, tc, hf, alphaE);
+
+    internal static (double I, double WBottom, double WTop) Homogenized(Plates s, double b, double tc, double hf, double alphaE)
     {
         var bc = b / alphaE;
         var top = s.D + hf; // face inferior da laje considerada, medida a partir da base do perfil
-        var steelY = s.D / 2;
+        var steelY = s.CentroidFromBottom;
 
         // Linha neutra: tenta toda a laje comprimida; se cair dentro da laje, refaz com a altura comprimida x.
         double y, concreteDepth;
