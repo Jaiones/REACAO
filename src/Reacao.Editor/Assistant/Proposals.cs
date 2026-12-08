@@ -54,6 +54,14 @@ public abstract record ProposalOperation
         ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
         ?? throw new ProposalException($"Seção \"{name}\" não está no modelo nem no catálogo.");
 
+    /// <summary>Seção simples pela designação ou composta pelo catálogo; uma das duas, nunca as duas.</summary>
+    private protected static Section ResolveSection(ModelDocument d, string? name, CompositeSpec? composite) => composite switch
+    {
+        null => ResolveSection(d, name),
+        _ when !string.IsNullOrWhiteSpace(name) => throw new ProposalException("Informe secao ou composta, não as duas."),
+        _ => composite.Build(),
+    };
+
     /// <summary>Material pelo nome: um já usado no modelo ou um aço do catálogo.</summary>
     private protected static Material ResolveMaterial(ModelDocument d, string? name) =>
         d.MaterialsInUse.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase))
@@ -135,7 +143,7 @@ public abstract record ProposalOperation
         new("edit.memberRole", d => MemberDesignEdits.Set(ids.Where(d.Members.ContainsKey).ToDictionary(id => id, id =>
             ((d.Members[id].Design ?? new MemberDesign()) with { Role = role }, d.Members[id].Placement ?? new SectionPlacement()))).Apply(d));
 
-    private static string Plain(string? s) => new string((s ?? "").Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD)
+    internal static string Plain(string? s) => new string((s ?? "").Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
 
     private protected static void NodesExist(ModelDocument d, IReadOnlyList<int> ids)
@@ -174,8 +182,11 @@ public sealed record SetNodeOp(int No, double X, double Y, double Z) : ProposalO
     internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.SetNodes([No], X, Y, Z);
 }
 
-/// <summary>Troca a seção das barras pela designação: uma já usada no modelo ou uma do catálogo.</summary>
-public sealed record SetSectionOp(IReadOnlyList<int> Barras, string Secao) : ProposalOperation
+/// <summary>
+/// Troca a seção das barras: pela designação (uma já usada no modelo ou uma do catálogo) ou por uma seção composta,
+/// montada pelo catálogo (<see cref="CompositeSpec"/>).
+/// </summary>
+public sealed record SetSectionOp(IReadOnlyList<int> Barras, string? Secao = null, CompositeSpec? Composta = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -184,11 +195,74 @@ public sealed record SetSectionOp(IReadOnlyList<int> Barras, string Secao) : Pro
         foreach (var id in Barras)
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
-        _ = ResolveSection(d, Secao);
-        return Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, Secao)).ToList();
+        var name = ResolveSection(d, Secao, Composta).Name;
+        return Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, name)).ToList();
     }
 
-    internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.SetSection(Barras.Distinct().ToList(), ResolveSection(d, Secao));
+    internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.SetSection(Barras.Distinct().ToList(), ResolveSection(d, Secao, Composta));
+}
+
+/// <summary>
+/// Seção composta pedida numa proposta (pedido do consolidador, 08/12/2026): perfil-base, disposição, ligação, dados
+/// adicionais em mm e, se a disposição usar, o segundo perfil. Só dados de entrada: quem monta, valida e calcula as
+/// propriedades é o catálogo (<see cref="CompositeSection"/>), com a mesma validação da tela.
+/// Disposição e ligação aceitam o nome do código (<c>DoubleTee</c>, <c>Welded</c>) ou o rótulo do catálogo
+/// ("Dupla em T", "soldada contínua"); os dados usam os nomes de <see cref="CompositeData"/> (<c>separation</c>...).
+/// </summary>
+public sealed record CompositeSpec(string Perfil, string Disposicao, string? Ligacao = null, CompositeData? Dados = null,
+    string? SegundoPerfil = null)
+{
+    internal Section Build()
+    {
+        var profile = Profile(Perfil);
+        var options = CompositeSection.OptionsFor(profile.Shape);
+        var option = options.FirstOrDefault(o => Same(o.Arrangement.ToString(), Disposicao) || Same(o.Label, Disposicao))
+            ?? throw new ProposalException($"A disposição \"{Disposicao}\" não serve para o perfil {profile.Designation}. " +
+                $"Disponíveis: {string.Join("; ", options.Select(o => $"{o.Label} ({o.Arrangement})"))}.");
+        var connection = Connection(option);
+        var data = Dados ?? new CompositeData();
+
+        // O catálogo ignora dado que a disposição não usa; numa proposta isso esconderia um erro, então recusa.
+        var unused = typeof(CompositeData).GetProperties()
+            .Where(p => !option.Data.Contains(p.Name) && !Equals(p.GetValue(data), p.GetValue(new CompositeData())))
+            .Select(p => p.Name).ToList();
+        if (unused.Count > 0)
+            throw new ProposalException($"A disposição {option.Label} não usa {string.Join(", ", unused)}. " +
+                $"Dados desta disposição (mm): {(option.Data.Count == 0 ? "nenhum" : string.Join(", ", option.Data))}.");
+
+        try
+        {
+            return new CompositeSection(profile, option.Arrangement, connection, data, SegundoPerfil is null ? null : Profile(SegundoPerfil)).ToCoreSection();
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException($"Seção composta: {e.Message}");
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new ProposalException($"Seção composta: {e.Message}");
+        }
+    }
+
+    private CompositeConnection Connection(CompositeOption option)
+    {
+        if (string.IsNullOrWhiteSpace(Ligacao))
+            return option.Connections.Count == 1
+                ? option.Connections[0]
+                : throw new ProposalException($"Informe a ligação de {option.Label}: {Labels(option)}.");
+        return option.Connections.Cast<CompositeConnection?>().FirstOrDefault(c => Same(c!.Value.ToString(), Ligacao)
+                || Same(CompositeSection.ConnectionLabel(c.Value), Ligacao) || Same(CompositeSection.ConnectionLabel(c.Value).Split(' ')[0], Ligacao))
+            ?? throw new ProposalException($"A ligação \"{Ligacao}\" não serve para {option.Label}: use {Labels(option)}.");
+    }
+
+    private static string Labels(CompositeOption option) =>
+        string.Join(", ", option.Connections.Select(c => $"{CompositeSection.ConnectionLabel(c)} ({c})"));
+
+    private static CatalogProfile Profile(string? designation) =>
+        ProfileCatalogs.FindAll(designation ?? "").FirstOrDefault()
+        ?? throw new ProposalException($"Perfil \"{designation}\" não está no catálogo.");
+
+    private static bool Same(string a, string? b) => ProposalOperation.Plain(a) == ProposalOperation.Plain(b);
 }
 
 /// <summary>Carga nodal (kN, kN·m, eixos globais) num caso existente, em cada nó.</summary>
@@ -216,10 +290,10 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
 /// <summary>
 /// Barra nova entre dois pontos (m); usa os nós que já existem nos pontos e cria os que faltam. Opcionais: tipo de barra
 /// (portico, trelica, contraventamento, escora), função (pilar, viga, diagonal, terca, tirante) e rotação do perfil em
-/// graus em torno do eixo da barra.
+/// graus em torno do eixo da barra. A seção vem pela designação (<c>secao</c>) ou composta (<c>composta</c>).
 /// </summary>
-public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string Secao, string Material,
-    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null) : ProposalOperation
+public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string? Secao, string Material,
+    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -230,7 +304,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         if (DrawEdits.NodeAt(d, a) is { } na && DrawEdits.NodeAt(d, b) is { } nb && d.Members.Values.Any(m =>
                 (m.Start.Id == na.Id && m.End.Id == nb.Id) || (m.Start.Id == nb.Id && m.End.Id == na.Id)))
             throw new ProposalException($"Já existe barra entre {P(a)} e {P(b)}.");
-        var section = ResolveSection(d, Secao);
+        var section = ResolveSection(d, Secao, Composta);
         var material = ResolveMaterial(d, Material);
         var kind = Kind(TipoBarra) ?? MemberKind.Frame;
         var role = Role(Funcao) ?? MemberRole.Generic;
@@ -241,7 +315,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
 
     internal override EditCommand ToEdit(ModelDocument d)
     {
-        var add = DrawEdits.AddMember(new Vec3(Xi, Yi, Zi), new Vec3(Xf, Yf, Zf), ResolveSection(d, Secao), ResolveMaterial(d, Material),
+        var add = DrawEdits.AddMember(new Vec3(Xi, Yi, Zi), new Vec3(Xf, Yf, Zf), ResolveSection(d, Secao, Composta), ResolveMaterial(d, Material),
             Kind(TipoBarra) ?? MemberKind.Frame, Role(Funcao) ?? MemberRole.Generic);
         var roll = Radians(Rotacao) ?? 0;
         return roll == 0 ? add : new EditCommand(add.NameKey, doc =>

@@ -113,8 +113,28 @@ def barra(inicio, fim, secao, material, tipo_barra=None, funcao=None, rotacao=No
     rotacao: giro do perfil em graus em torno do eixo da barra.
     """
     (xi, yi, zi), (xf, yf, zf) = inicio, fim
-    return _opcionais({"tipo": "acrescentar_barra", "xi": xi, "yi": yi, "zi": zi, "xf": xf, "yf": yf, "zf": zf,
-                       "secao": secao, "material": material}, tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
+    op = {"tipo": "acrescentar_barra", "xi": xi, "yi": yi, "zi": zi, "xf": xf, "yf": yf, "zf": zf, "material": material}
+    return _opcionais(_secao(op, secao), tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
+
+
+def composta(perfil, disposicao, ligacao=None, dados=None, segundo_perfil=None):
+    """Seção composta montada pelo catálogo; use no lugar da designação em barra() e trocar_secao().
+
+    disposicao: rótulo do catálogo ("Dupla em T", "Com chapas nas mesas") ou nome do código (DoubleTee, FlangePlates).
+    ligacao: "soldada", "presilhas", "chapas contínuas", "união genérica"...; pode faltar se a disposição só tiver uma.
+    dados: dicionário em mm com os nomes do catálogo, por exemplo {"separation": 8, "battenSpacing": 600}.
+    As propriedades (área, inércias, torção) são calculadas pelo catálogo, não pelo script.
+    """
+    return _opcionais({"perfil": perfil, "disposicao": disposicao}, ligacao=ligacao, dados=dados, segundoPerfil=segundo_perfil)
+
+
+def _secao(op, secao):
+    # secao pode ser a designação (texto) ou uma seção composta (dicionário de composta()).
+    if isinstance(secao, dict):
+        op["composta"] = secao
+    elif secao is not None:
+        op["secao"] = secao
+    return op
 
 
 def alterar_barras(barras, secao=None, material=None, tipo_barra=None, funcao=None, rotacao=None):
@@ -129,7 +149,8 @@ def apoio(pontos, tipo="engaste"):
 
 
 def trocar_secao(barras, secao):
-    return {"tipo": "trocar_secao", "barras": list(barras), "secao": secao}
+    """secao: designação do catálogo ou do modelo, ou composta(...)."""
+    return _secao({"tipo": "trocar_secao", "barras": list(barras)}, secao)
 
 
 def carga_nodal(caso, nos, fx=0.0, fy=0.0, fz=0.0, mx=0.0, my=0.0, mz=0.0):

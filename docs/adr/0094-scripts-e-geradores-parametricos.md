@@ -31,6 +31,8 @@ Material: um já usado no modelo, um aço do catálogo (`SteelGrades`) ou concre
 
 Revisão de 08/12/2026 (pedido do João depois do teste com o galpão treliçado): `acrescentar_barra` aceita, opcionais, o **tipo de barra** (portico, trelica, contraventamento, escora, pelo `MemberKinds`), a **função** (generica, pilar ou poste, viga, diagonal, terca, tirante) e a **rotação do perfil em graus** em torno do eixo da barra; e a operação `alterar_barras` muda seção, material, tipo, função e rotação de barras existentes pelo número, só nos campos informados.
 
+Revisão de 08/12/2026 (pedido do consolidador): `trocar_secao` e `acrescentar_barra` aceitam **seção composta** no campo `composta` (perfil-base, disposição, ligação, dados em mm e segundo perfil), no lugar de `secao`. A proposta leva só esses dados; quem monta, valida e calcula as propriedades é o `CompositeSection` do catálogo, com a mesma validação da tela. Disposição e ligação aceitam o rótulo do catálogo ou o nome do código; a ligação pode faltar quando a disposição só tem uma. Além do que o catálogo valida, a proposta recusa dado que a disposição não usa (o catálogo o ignoraria em silêncio) e lista os dados aceitos.
+
 ### 3. Python: cliente do canal, só biblioteca padrão
 
 - `scripts/python/reacao.py` fala com o App aberto pelo mesmo canal do servidor MCP (named pipe no Windows; no Linux e no macOS, o socket que o .NET cria em `$TMPDIR/CoreFxPipe_<nome>`).

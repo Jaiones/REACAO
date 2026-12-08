@@ -25,6 +25,7 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `situacao(id)` | Pendente, Aplicada, AplicadaEmParte, Recusada ou Desatualizada |
 | `portico(vaos, alturas, secao_pilar, secao_viga, material, apoio, direcao, origem)` | gerador de pórtico plano |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
+| `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()` e `trocar_secao()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |
 | `apoio(pontos, tipo)` | engaste, rotula ou livre nos nós dos pontos |
 | `no`, `mover_no`, `trocar_secao`, `carga_nodal` | as demais operações da proposta |
