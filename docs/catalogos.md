@@ -165,6 +165,23 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0014): **fabri
 
 A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o Reação ainda não tem (conferência de 30/11/2026: 50 séries do CYPE comparadas por cotas; onde a série é a mesma, as cotas coincidem).
 
+## Seções compostas
+
+`CompositeSection(perfil, disposição, ligação, dados)` monta a seção composta de um perfil do catálogo (documento "Perfis compostos e disposições" do consolidador). `CompositeSection.OptionsFor(formato)` lista as disposições válidas para o formato, com as ligações aceitas e os dados adicionais que cada uma usa; a primeira é sempre a simples.
+
+| Formato | Disposições |
+| --- | --- |
+| I e H (mesas paralelas ou inclinadas) | duplo em caixão, duplo em cruz, chapas laterais, chapas nas mesas, meio perfil |
+| U laminado, U e Ue formados a frio | duplo em caixão (soldada, presilhas, chapas contínuas, genérica), duplo em I |
+| Cantoneira laminada | dupla em T, dupla em U, dupla pelos vértices, dupla em caixa, quádrupla em cruz, em caixão e em I |
+| Cantoneira formada a frio (simples e enrijecida) | dupla em T, dupla em U, dupla em cruz (pelos vértices) |
+| Tubo retangular e circular | duplo e quádruplo (genérica) |
+
+- **Dados adicionais em milímetros**, como as cotas: separação (e separação vertical nas quádruplas), chapas, altura do meio perfil, presilhas e troca de abas da cantoneira.
+- **Propriedades pelo contorno montado:** área, centroide, Ix, Iy, Ixy e eixos principais, raios de giração, módulos elásticos e plásticos, com as mesmas fórmulas de polígono dos perfis.
+- **Torção pela ligação:** caixão soldado com as peças encostadas, U fechado por chapas contínuas, I com chapas laterais e duas cantoneiras em caixa são seções fechadas (J de Bredt pela linha média, Cw = 0). Nas demais, J e Cw somam as peças abertas e o centro de cisalhamento fica no centro de simetria. I com chapas nas mesas segue o I monossimétrico; o meio perfil, as fórmulas do T.
+- **Peça isolada:** `Piece` devolve as propriedades do perfil-base, para a esbeltez entre presilhas.
+
 ## Seções de concreto paramétricas
 
 Retangular, circular, T, L, I, retangular vazada e circular vazada (ADR 0060), montadas pelas cotas sem série de catálogo: `ConcreteSections.Create(formato, cotas em mm)` ou `LibraryShape.Parametric.Create`, com a lista de cotas e a descrição de cada uma em `Parametric.Dimensions`.

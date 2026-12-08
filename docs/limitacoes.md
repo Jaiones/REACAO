@@ -258,6 +258,16 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
 | Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
 
+## Catálogo: seções compostas
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Empenamento do conjunto soldado aberto | Média | U em I e cantoneiras em T soldados somam J e Cw das peças, como as presilhas. Para dois U soldados costas com costas o Cw real é o do I, bem maior: o valor é conservador. Falta o solver setorial de seções ramificadas. |
+| Torção das seções fechadas | Prática | J de Bredt pela linha média, com cantos vivos e sem as partes abertas que sobram (meias mesas para fora no caixão de dois I); Cw = 0. Contra a tabela de Maia (UFMG) o caixão de dois Ue fica 2 % acima. |
+| Peças iguais | Prática | Todas as peças usam o mesmo perfil-base; perfis diferentes, I monossimétrico composto, madeira e alumínio compostos ficam para depois. |
+| Presilhas | Prática | Largura, altura, espessura e espaçamento são guardados, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
+| Meio perfil | Prática | J e Cw do T pelas fórmulas de parede fina, sem os raios de concordância. |
+
 ## IA (v0.3)
 
 - [ ] Um App por usuário atende o canal: o segundo Reação aberto segue sem assistente, com aviso na barra de status. O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional).
