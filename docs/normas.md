@@ -142,5 +142,8 @@ Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fó
 | `Nbr8800CompositeBeam.Resistance` | Viga mista: b, Q_Rd, M_Rd plástico ou elástico, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
 | `Nbr8800CompositeBeam.NegativeMoment`, `.DistortionalBuckling`, `.SlabLongitudinalShear`, `.DeckLimits`, `.StudLayout` | Momento negativo, distorção, costura da laje, fôrma de aço e conectores | NBR 8800:2024, L.5.3, L.6.4 a L.6.6, L.8 |
 | `CastellatedBeam.Check` e `.LateralTorsional` | Viga alveolar em uma abertura e FLT pela seção líquida | Método próprio (ADR 0053), NBR 8800:2024, F.2 |
+| `Nbr8800Connections` | Rigidez, soldas (com centro instantâneo), parafusos, atrito, efeito alavanca, furos, pinos, elementos de ligação, rasgamento e pressão de contato | NBR 8800:2024, 6.1.2 a 6.6 |
+| `Nbr8800ColumnBase` | Bases de pilares: casos C1 a T3, placa de cisalhamento e arruelas soldadas | NBR 8800:2024, 6.7 |
+| `Nbr14762Connections` | Soldas, parafusos, rasgamento e parafusos auto-atarraxantes de perfis formados a frio | NBR 14762:2010, Seção 10 |
 
 Unidades: kN e m, como o núcleo. Os comprimentos da NBR 8800:2024 são os destravados (sem K); os da NBR 14762 são os efetivos K·L.

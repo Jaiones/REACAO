@@ -90,7 +90,8 @@ Ordem definida pela ADR 0090.
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
 - [x] **v0.4**, Normas (PR #133, sexta parte): NBR 14762 além da compressão (9.6, 9.8, 9.9), faixas finitas sob flexão, NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
 - [x] **v0.4**, Normas (PR #133, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
-- **Depois:** ligações (Seção 6 da NBR 8800 e Seção 10 da NBR 14762, frente de ligações) e ligação à interface (issue #137).
+- [x] **v0.4**, Normas (PR #133, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
+- **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 
