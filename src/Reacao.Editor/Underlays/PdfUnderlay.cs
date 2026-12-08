@@ -29,23 +29,51 @@ public static class PdfDrawing
         {
             foreach (var page in pdf.GetPages())
             {
-                var layer = $"Página {page.Number}";
+                var pageLayer = $"Página {page.Number}";
+                var (pathLayer, letterLayer) = CadLayers(page);
                 // Só traços: preenchimento puro é hachura ou texto convertido em curva, que só faria ruído no encaixe.
                 foreach (var p in page.Paths.Where(p => p.IsStroked))
                 {
                     var color = Rgb(p.StrokeColor);
+                    var layer = pathLayer.GetValueOrDefault(p, pageLayer);
                     foreach (var sub in p)
                         Add(sub, layer, color, lines);
                 }
 
                 foreach (var w in page.GetWords().Where(w => !string.IsNullOrWhiteSpace(w.Text)))
-                    texts.Add(new DwgText(new Vec2(w.BoundingBox.BottomLeft.X, w.BoundingBox.BottomLeft.Y), w.BoundingBox.Height, 0, w.Text, layer, Black));
+                    texts.Add(new DwgText(new Vec2(w.BoundingBox.BottomLeft.X, w.BoundingBox.BottomLeft.Y), w.BoundingBox.Height, 0, w.Text,
+                        w.Letters.Count > 0 ? letterLayer.GetValueOrDefault(w.Letters[0], pageLayer) : pageLayer, Black));
             }
         }
 
         if (lines.Count == 0)
             throw new InvalidDataException("O PDF não tem linhas vetoriais (pode ser uma imagem digitalizada). Use um PDF exportado do CAD ou converta para DWG.");
         return new DwgDrawing(Path.GetFileNameWithoutExtension(path), lines, MetersPerPoint) { Texts = texts };
+    }
+
+    /// <summary>
+    /// Camadas do CAD gravadas no PDF (conteúdo opcional): qual traço e qual letra estão em cada uma. O que não está em
+    /// camada nenhuma fica na camada da página. Conteúdo opcional dentro de XObject ainda não é lido pela PdfPig.
+    /// </summary>
+    private static (Dictionary<PdfPath, string> Paths, Dictionary<UglyToad.PdfPig.Content.Letter, string> Letters) CadLayers(UglyToad.PdfPig.Content.Page page)
+    {
+        var paths = new Dictionary<PdfPath, string>(ReferenceEqualityComparer.Instance);
+        var letters = new Dictionary<UglyToad.PdfPig.Content.Letter, string>(ReferenceEqualityComparer.Instance);
+        void Collect(UglyToad.PdfPig.Content.MarkedContentElement e, string layer)
+        {
+            foreach (var p in e.Paths)
+                paths.TryAdd(p, layer);
+            foreach (var l in e.Letters)
+                letters.TryAdd(l, layer);
+            foreach (var child in e.Children)
+                Collect(child, layer);
+        }
+
+        foreach (var (name, groups) in page.GetOptionalContents())
+            foreach (var g in groups)
+                if (g.MarkedContent is { } mc)
+                    Collect(mc, string.IsNullOrWhiteSpace(g.Name) ? name : g.Name);
+        return (paths, letters);
     }
 
     private static void Add(PdfSubpath sub, string layer, uint color, List<DwgLine> lines)

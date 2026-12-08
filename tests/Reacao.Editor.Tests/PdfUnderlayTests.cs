@@ -76,4 +76,50 @@ public sealed class PdfUnderlayTests
 
         Assert.Contains("não tem linhas vetoriais", Assert.Throws<InvalidDataException>(() => DwgDrawing.Read(path)).Message);
     }
+
+    /// <summary>
+    /// PDF mínimo escrito à mão, como os programas de CAD gravam camadas: conteúdo opcional (OCG) chamado "PILARES",
+    /// com um traço e uma palavra dentro (BDC /OC ... EMC) e um traço fora. A PdfPig não escreve OCG, por isso à mão.
+    /// </summary>
+    private static string PdfWithCadLayer()
+    {
+        const string content = "/OC /oc1 BDC\n1 w 100 100 m 400 100 l S\nBT /F1 12 Tf 100 120 Td (P1) Tj ET\nEMC\n1 w 50 50 m 60 60 l S\n";
+        string[] objects =
+        [
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R] /D << /Order [5 0 R] /ON [5 0 R] >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 600] /Contents 4 0 R /Resources << /Properties << /oc1 5 0 R >> /Font << /F1 6 0 R >> >> >>",
+            $"<< /Length {content.Length} >>\nstream\n{content}endstream",
+            "<< /Type /OCG /Name (PILARES) >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ];
+        var text = new System.Text.StringBuilder("%PDF-1.5\n");
+        var offsets = new List<int>();
+        for (var i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(text.Length);
+            text.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+
+        var xref = text.Length;
+        text.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        foreach (var o in offsets)
+            text.Append($"{o:D10} 00000 n \n");
+        text.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        var path = Path.Combine(Path.GetTempPath(), "reacao-pdf-ocg-" + Guid.NewGuid().ToString("N") + ".pdf");
+        File.WriteAllText(path, text.ToString(), System.Text.Encoding.ASCII);
+        return path;
+    }
+
+    [Fact]
+    public void Camadas_do_cad_gravadas_no_pdf_viram_camadas_da_mascara()
+    {
+        var d = DwgDrawing.Read(PdfWithCadLayer());
+
+        Assert.Equal(["PILARES", "Página 1"], d.Layers.OrderBy(l => l, StringComparer.Ordinal));
+        var inLayer = Assert.Single(d.Segments, s => s.Layer == "PILARES");
+        Assert.Equal((100.0, 100.0, 400.0, 100.0), (inLayer.A.X, inLayer.A.Y, inLayer.B.X, inLayer.B.Y));
+        Assert.Equal((50.0, 50.0), (Assert.Single(d.Segments, s => s.Layer == "Página 1").A.X, 50.0)); // fora de camada: na da página
+        Assert.Equal("PILARES", Assert.Single(d.Texts).Layer);
+    }
 }

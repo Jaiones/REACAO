@@ -36,7 +36,7 @@ As instruções do servidor (ADR 0093) ganham a regra: de croqui, foto ou PDF di
 
 Revisto a pedido do consolidador. O PDF vetorial entra **pela própria máscara**, sem conversão manual: `DwgDrawing.Read` aceita `.pdf` e devolve a mesma estrutura do DWG (`PdfDrawing`, biblioteca PdfPig 0.1.16, Apache-2.0). Assim a máscara, o encaixe e o `reacao_ler_mascara` valem para PDF sem mudança.
 - Entram os **traços** (linhas, retângulos, curvas em pedaços) e as **palavras** como textos. Preenchimento puro fica de fora: é hachura ou texto convertido em curva, ruído no encaixe.
-- **Cada página é uma camada** ("Página 1", "Página 2"...). As camadas do CAD gravadas no PDF ainda não são lidas.
+- **Camadas:** as camadas do CAD gravadas no PDF (conteúdo opcional, OCG) viram camadas da máscara com o mesmo nome; o que estiver fora delas fica na camada da página ("Página 1", "Página 2"...). Camada dentro de XObject (bloco reaproveitado) ainda não é separada pela PdfPig e cai na camada da página.
 - A unidade é o ponto do papel (1/72 pol): a escala da planta vem da **calibração da máscara pelo usuário** (medir uma cota conhecida), como no DWG sem unidade. A IA não calibra.
 - PDF digitalizado (imagem) não tem traço: a leitura recusa com o motivo, e ele segue o caminho do croqui.
 

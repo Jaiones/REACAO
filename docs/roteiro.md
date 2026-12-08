@@ -62,6 +62,7 @@ Ordem definida pela ADR 0090.
 - [x] Limitações da v0.3, grupo 4 (08/12): PDF vetorial como máscara sem conversão manual (`PdfDrawing` com PdfPig, Apache-2.0; traços e palavras, uma camada por página, escala pela calibração); janela de importar aceita `.pdf`; instruções ao cliente atualizadas; 5 testes com PDF gerado na hora
 - [x] Croqui ou planta, PR 2 (08/12): `reacao_ler_mascara` devolve os contornos fechados isolados (retângulo, círculo, polígono) com centro pelo centroide de área e medidas, montados no servidor a partir das linhas do leitor (sem mexer no código da Interface); 2 testes por conta fechada
 - [x] Limitações da v0.3, grupo 6 (08/12): concreto pré-moldado pelo nome ("C30 pré-moldado", "C30 pm") nas propostas, com o rótulo na diferença; material do modelo achado pelo rótulo ("C30" não acha mais o pré-moldado); madeira depende do catálogo
+- [x] Limitações da v0.3, grupo 7 (08/12): camadas do CAD gravadas no PDF (conteúdo opcional) viram camadas da máscara; o que está fora fica na camada da página; teste com PDF escrito à mão
 - [x] Scripts e geradores (ADR 0094): gerador de pórtico plano no Editor (`GeneratorEdits`), operações por coordenadas `acrescentar_barra`, `definir_apoio` e `gerar_portico`, cliente Python só com biblioteca padrão pelo canal (tudo vira proposta) e script C# de arquivo único do .NET 10 (`docs/scripts.md`; 7 testes do gerador e 1 do Python de ponta a ponta)
 
 ### Entrou na `V0.2.0` depois do fechamento de 03/12 (PRs #66 a #80)
