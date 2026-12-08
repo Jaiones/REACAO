@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,7 @@ version = "0.3.0"
 description = "Cliente Python do Reação: propõe alterações ao modelo aberto no aplicativo, aprovadas na tela (ADR 0094)."
 readme = { text = "Cliente do canal local do Reação. Uso e exemplos em docs/scripts.md do repositório.", content-type = "text/plain" }
 requires-python = ">=3.9"
-license = { text = "AGPL-3.0-or-later" }
+license = "AGPL-3.0-or-later"
 dependencies = []
 
 [project.urls]
