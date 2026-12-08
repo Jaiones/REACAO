@@ -152,6 +152,30 @@ public class ResultsTests
     }
 
     [Fact]
+    public void Envelope_reactions_show_the_minimum_too_for_uplift()
+    {
+        // C3 = G − 2·Q: a carga resulta para cima e o apoio arranca. A envoltória mostra compressão e arrancamento.
+        var doc = SimpleBeam();
+        doc = PropertyEdits.AddCombination("C3", [new(doc.LoadCases[0].Key, 1.0), new(doc.LoadCases[1].Key, -2.0)]).Apply(doc);
+        var set = AnalysisRunner.Run(doc, 1, cancel: TestContext.Current.CancellationToken);
+        var scene = SceneModel.Build(doc);
+        var env = set.States[^1];
+        var overlay = ResultSampler.Build(scene, env, 0, DiagramQuantity.None, reactions: true);
+        Assert.All(overlay.Reactions, r =>
+        {
+            Assert.Equal(1.5 * Q * L / 2, r.Force.Z, 6);
+            Assert.Equal(-1.5 * Q * L / 2, r.MinForce!.Value.Z, 6); // (0,5 − 2)·Q·L/2
+        });
+
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(scene.Bounds, 800, 600);
+        var frame = FrameBuilder.Build(scene, cam, 800, 600, new DisplayOptions { Results = overlay });
+        Assert.Equal(4, frame.ReactionArrows.Count); // para cima e para baixo em cada apoio
+        Assert.Contains(frame.ResultLabels, l => l.Value < 0 && l.Unit == "kN");
+    }
+
+    [Fact]
     public void Frame_projects_results_with_colors_by_sign()
     {
         var doc = SimpleBeam();

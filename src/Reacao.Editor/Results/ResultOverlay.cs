@@ -34,7 +34,8 @@ public sealed record DeformedLine(int MemberId, Vec3 Start, Vec3 End, IReadOnlyL
 }
 
 /// <summary>Reação de um apoio: força e momento (eixos globais).</summary>
-public sealed record ReactionShape(int NodeId, Vec3 At, Vec3 Force, Vec3 Moment);
+/// <param name="MinForce">Na envoltória, o mínimo de cada componente (o arrancamento, por exemplo); nulo num estado só.</param>
+public sealed record ReactionShape(int NodeId, Vec3 At, Vec3 Force, Vec3 Moment, Vec3? MinForce = null);
 
 /// <summary>O que desenhar por cima do modelo para um estado de resultados, no mundo (a projeção é do FrameBuilder).</summary>
 public sealed record ResultOverlay
@@ -315,8 +316,17 @@ public static class ResultSampler
         {
             try
             {
-                var r = state.Envelope is { } env ? env.Reaction(s.NodeId).Max : state.State!.Reaction(s.NodeId);
-                list.Add(new ReactionShape(s.NodeId, s.Position, new Vec3(r.Fx, r.Fy, r.Fz), new Vec3(r.Mx, r.My, r.Mz)));
+                if (state.Envelope is { } env)
+                {
+                    var (hi, lo) = env.Reaction(s.NodeId);
+                    list.Add(new ReactionShape(s.NodeId, s.Position, new Vec3(hi.Fx, hi.Fy, hi.Fz), new Vec3(hi.Mx, hi.My, hi.Mz),
+                        new Vec3(lo.Fx, lo.Fy, lo.Fz)));
+                }
+                else
+                {
+                    var r = state.State!.Reaction(s.NodeId);
+                    list.Add(new ReactionShape(s.NodeId, s.Position, new Vec3(r.Fx, r.Fy, r.Fz), new Vec3(r.Mx, r.My, r.Mz)));
+                }
             }
             catch (KeyNotFoundException)
             {
