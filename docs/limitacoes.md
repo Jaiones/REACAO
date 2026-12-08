@@ -250,11 +250,10 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Restrições | Um nó dependente só pode ter uma restrição, e não há restrição encadeada (limite do tratamento por transformação do OpenSees). |
 | Rotações sem rigidez | O script trava as do nó só com treliças e, no plano, as do nó em que todas as barras chegam rotuladas. Direção inclinada sem rigidez, que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
 | Massa consistente | Só em barra contínua sem trecho rígido. A inércia de torção da barra é diferente no OpenSees (constante J no lugar do momento polar): em perfil aberto os modos de torção das barras não coincidem (catálogo, "massa"). |
-| Esforços ao longo da barra | A comparação cobre os esforços nas pontas. Diagramas do OpenSees pedem um tipo público de resultados no motor (issue). |
+| Esforços ao longo da barra | A comparação cobre os esforços nas pontas. O motor já tem o que a ponte precisa para os diagramas: `AnalysisResult.FromEngine` monta o resultado do OpenSees (deslocamentos, reações e esforços de extremidade) no formato do Reação, e `Diagram`, `InternalForcesAt` e `DeflectionAt` dão os esforços e flechas ao longo da barra (PR #53). Falta a ponte usar. |
 | Executável do OpenSees (Tcl) | Os modelos rodam pelo Tcl, com o mesmo script em outra linguagem. Testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy): Tcl e Python iguais em 10⁻¹⁰. O OpenSees.exe oficial não foi rodado; falta o teste do João no Windows. |
 | Referências do catálogo | Todas conferidas (os dois cap. 9, de Cook e de McGuire, nos exemplares em 03/12/2026; PR #58). |
 | Windows e macOS | A ponte foi testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`; falta o teste do João. |
-| Mola de ponta muito rígida (motor) | Achado da comparação: mola dez ordens de grandeza acima de E·I/L perde precisão na condensação do Reação (4·10⁻⁶ no 1º período do SMF2CG). Issue para a frente do motor; não afeta ligações de rigidez usual. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 
