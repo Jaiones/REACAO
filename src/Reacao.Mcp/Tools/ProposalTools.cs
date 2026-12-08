@@ -3,6 +3,7 @@ using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Results;
+using Reacao.Editor.Scene;
 
 namespace Reacao.Mcp.Tools;
 
@@ -46,7 +47,8 @@ public sealed class ProposalTools
     }
 
     [McpServerTool(Name = "reacao_analisar_proposta", ReadOnly = true, Idempotent = true)]
-    [Description("Calcula com o solver o modelo como está e como ficaria com as operações, sem alterar nada nem criar proposta, e compara o maior deslocamento de cada caso, combinação e envoltória. " +
+    [Description("Calcula com o solver o modelo como está e como ficaria com as operações, sem alterar nada nem criar proposta, e compara, em cada caso, combinação e envoltória, " +
+        "o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio. Repita os números como vieram, citando o motor. " +
         "Use antes de reacao_propor para mostrar o efeito ao usuário. As operações têm o mesmo formato de reacao_propor.")]
     public static ProposalAnalysis Analyze(
         [Description("Operações, no formato de reacao_propor")] ProposalOperation[] operacoes,
@@ -65,14 +67,45 @@ public sealed class ProposalTools
 
         var now = AnalysisRunner.Run(document, version: 0);
         var then = AnalysisRunner.Run(proposal.Preview, version: 0);
-        var current = now.States.ToDictionary(ReadTools.DisplayName, s => ReadTools.MaxDisplacement(s, now.Model));
+        var nowScene = SceneModel.Build(document);
+        var thenScene = SceneModel.Build(proposal.Preview);
+        var current = now.States.ToDictionary(ReadTools.DisplayName, s => Peaks(s, now, nowScene));
         var states = then.States.Select(s =>
         {
             var name = ReadTools.DisplayName(s);
-            return new StateComparison(name, s.Kind.ToString(), current.TryGetValue(name, out var v) ? v : null,
-                ReadTools.MaxDisplacement(s, then.Model));
+            return new StateComparison(name, s.Kind.ToString(), current.GetValueOrDefault(name), Peaks(s, then, thenScene));
         }).ToList();
         return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then));
+    }
+
+    /// <summary>
+    /// Maiores valores absolutos de um estado, todos do solver: deslocamento pela mesma regra de reacao_resultados;
+    /// esforços pela amostragem dos diagramas da tela (seções da malha e mudanças de carga); reação como a resultante
+    /// das forças em cada apoio (na envoltória, com o maior valor absoluto de cada componente).
+    /// </summary>
+    internal static Peaks Peaks(ResultState state, ResultSet result, SceneModel scene)
+    {
+        if (result.Model is null || (state.State is null && !state.IsEnvelope))
+            return new Peaks(0, 0, 0, 0, 0);
+        double Max(params DiagramQuantity[] quantities) => quantities
+            .SelectMany(q => ResultSampler.Sample(scene, state, q))
+            .SelectMany(m => m.Max.Concat(m.Min))
+            .Select(Math.Abs).DefaultIfEmpty(0).Max();
+        double Reaction(int node)
+        {
+            if (state.IsEnvelope)
+            {
+                var (max, min) = state.Envelope!.Reaction(node);
+                double A(double a, double b) => Math.Max(Math.Abs(a), Math.Abs(b));
+                return Math.Sqrt(Math.Pow(A(max.Fx, min.Fx), 2) + Math.Pow(A(max.Fy, min.Fy), 2) + Math.Pow(A(max.Fz, min.Fz), 2));
+            }
+
+            var r = state.State!.Reaction(node);
+            return Math.Sqrt(r.Fx * r.Fx + r.Fy * r.Fy + r.Fz * r.Fz);
+        }
+
+        return new Peaks(ReadTools.MaxDisplacement(state, result.Model), Max(DiagramQuantity.N), Max(DiagramQuantity.Vy, DiagramQuantity.Vz),
+            Max(DiagramQuantity.My, DiagramQuantity.Mz), result.Model.Supports.Select(sup => Reaction(sup.Node.Id)).DefaultIfEmpty(0).Max());
     }
 
     private static ChannelResponse Send(ChannelRequest request)
@@ -89,8 +122,14 @@ public sealed record ProposalReply(string Id, string Situacao, IReadOnlyList<IRe
 /// <summary>Resposta de <c>reacao_situacao_proposta</c>.</summary>
 public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyList<int> Aplicadas);
 
-/// <summary>Maior deslocamento (m) de um estado no modelo atual e no proposto; nulo se o estado não existe hoje.</summary>
-public sealed record StateComparison(string Nome, string Tipo, double? Atual, double Proposto);
+/// <summary>Maiores valores de um estado no modelo atual e no proposto; o atual é nulo se o estado não existe hoje.</summary>
+public sealed record StateComparison(string Nome, string Tipo, Peaks? Atual, Peaks Proposto);
+
+/// <summary>
+/// Maiores valores absolutos de um estado: deslocamento (m), esforço normal e cortante (kN), momento fletor (kN·m) nas
+/// barras e reação resultante num apoio (kN). Do solver; a IA só repete.
+/// </summary>
+public sealed record Peaks(double Deslocamento, double Normal, double Cortante, double Momento, double Reacao);
 
 /// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
 public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,

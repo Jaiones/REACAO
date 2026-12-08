@@ -26,7 +26,7 @@ Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e orig
 
 | `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`, `acrescentar_barra`, `definir_apoio`, `gerar_portico`, `alterar_barras`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
 | `reacao_situacao_proposta` | identificador | Pendente, Aplicada, AplicadaEmParte (com os itens), Recusada ou Desatualizada |
-| `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara o maior deslocamento de cada caso, combinação e envoltória; nada é alterado nem proposto |
+| `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara, em cada caso, combinação e envoltória, o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio; nada é alterado nem proposto |
 | `reacao_ler_mascara` | opcional: caminho, camadas (`*` = visíveis), região [xmin, ymin, xmax, ymax] em m, número da máscara, limite | sem camadas, o resumo de cada máscara e camada; com camadas, linhas e textos em m do modelo, pela escala, base e origem da máscara (ADR 0095) |
 
 Todo resultado diz o arquivo e o motor que o gerou. Os números de `reacao_resultados` são do solver; a IA não calcula nem arredonda nada.
