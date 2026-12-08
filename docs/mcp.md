@@ -62,6 +62,16 @@ Reinicie o Claude Desktop. As ferramentas `reacao_*` aparecem na conversa.
 claude mcp add reacao -- C:\Reacao\mcp\Reacao.Mcp.exe
 ```
 
+### Testar pelo Visual Studio
+
+A conexão é feita uma vez só; não precisa refazer a cada teste.
+
+1. Gere o servidor com o `dotnet publish` acima e registre o `C:\Reacao\mcp\Reacao.Mcp.exe` no Claude Desktop.
+2. No Visual Studio, rode o `Reacao.App` (F5) como sempre. O Claude Desktop não depende do Visual Studio: ele inicia o servidor sozinho quando abre.
+3. Com os dois abertos, peça no Claude Desktop (por texto ou pelo ditado do Windows, Win+H). As propostas aparecem no painel "Propostas do assistente" do App em teste.
+
+Use a cópia publicada, não o executável de `bin\Debug`: o Claude Desktop mantém o servidor aberto, e o Visual Studio não consegue sobrescrever o arquivo enquanto ele roda. O F5 do `Reacao.App` também não compila o `Reacao.Mcp`, que não é dependência dele. Só publique de novo quando o código do servidor ou do `Reacao.Editor.Assistant` mudar (depois de um `git pull` que os altere), com o Claude Desktop fechado pela bandeja do sistema.
+
 ### Observações
 
 - O servidor é local (stdio). Clientes que rodam na nuvem ou no celular não o enxergam; para isso seria preciso um transporte HTTP, fora da v0.3 (ADR 0090).
@@ -70,7 +80,6 @@ claude mcp add reacao -- C:\Reacao\mcp\Reacao.Mcp.exe
 
 ## Limitações desta versão
 
-- A tela de aprovação ainda não existe no aplicativo (com a Interface, pelo consolidador). Até lá, `reacao_propor` responde que o aplicativo não está aberto.
 - Sete tipos de operação e um gerador (pórtico plano); novos tipos entram um de cada vez. Scripts em Python e C#: `docs/scripts.md`.
-- O registro do que o assistente alterou vive só na sessão até o formato 8 (ADR 0092).
+- O registro do que o assistente alterou é gravado no `.reacao` (formato 8, ADR 0092) como texto da diferença, para auditoria; não serve para refazer a proposta.
 - Resultados de placas, cascas e sólidos saem como o solver os entrega; a leitura detalhada deles fica para depois.
