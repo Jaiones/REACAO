@@ -93,8 +93,8 @@
       },
       "permanentes-favoraveis": {
         "item": "5.1.3.1 e 5.1.7",
-        "pt": "Controla as combinações em que o peso ajuda (sucção de vento, tombamento, levantamento de apoio). Sim: gera também a versão com todas as permanentes no coeficiente favorável. Por ação: cada permanente entra favorável ou desfavorável de forma independente, para a verificação de equilíbrio. Não: só desfavoráveis, o que é um desvio.",
-        "en": "Controls the combinations in which weight helps (wind suction, overturning, support uplift). Yes: also generates the version with every permanent action at its favourable factor. Per action: each permanent action is favourable or unfavourable independently, for the equilibrium check. No: unfavourable only, which is a deviation."
+        "pt": "Controla as combinações em que o peso ajuda (sucção de vento, tombamento, levantamento de apoio). Automático (padrão): por ação quando há de 2 a 4 permanentes independentes, em bloco fora disso. Sim: gera também a versão com todas as permanentes no coeficiente favorável. Por ação: cada permanente entra favorável ou desfavorável de forma independente, para a verificação de equilíbrio. Não: só desfavoráveis, o que é um desvio.",
+        "en": "Controls the combinations in which weight helps (wind suction, overturning, support uplift). Automatic (default): per action with 2 to 4 independent permanent actions, as a block otherwise. Yes: also generates the version with every permanent action at its favourable factor. Per action: each permanent action is favourable or unfavourable independently, for the equilibrium check. No: unfavourable only, which is a deviation."
       },
       "subconjuntos": {
         "item": "5.1.3.1",

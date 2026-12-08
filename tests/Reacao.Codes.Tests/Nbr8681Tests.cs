@@ -104,6 +104,9 @@ public class Nbr8681Tests
         var effects = new Dictionary<LoadCase, double> { [g1] = 10, [g2] = -4, [w] = -20 };
         double E(GeneratedCombination c) => c.Terms.Sum(t => t.Factor * effects[t.Case]);
 
+        // O padrão (auto) já gera por ação com duas permanentes; em bloco, só pedindo.
+        Assert.Equal(-24.0, Code.Generate(model, criteria).Combinations.Min(E), 12);
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "sim";
         var block = Code.Generate(model, criteria).Combinations;
         Assert.Equal(-22.0, block.Min(E), 12);
 
@@ -267,6 +270,24 @@ public class Nbr8681Tests
     }
 
     /// <summary>
+    /// Modo automático das permanentes favoráveis: com cinco permanentes independentes (acima do limite de 4), volta ao
+    /// bloco com observação; com uma só, bloco e por ação são o mesmo (duas combinações).
+    /// </summary>
+    [Fact]
+    public void FavorablePermanentsAutoFallsBackToBlock()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal";
+        Case(model, "G1", LoadNature.Permanent, "pp-metalica");
+        Assert.Equal(2, Code.Generate(model, criteria).Combinations.Count);
+        for (var i = 2; i <= 5; i++)
+            Case(model, $"G{i}", LoadNature.Permanent, "construtivos-gerais");
+        var set = Code.Generate(model, criteria);
+        Assert.Equal(2, set.Combinations.Count);
+        Assert.Contains(set.Issues, x => x.Id == "PERMANENTES_EM_BLOCO");
+    }
+
+    /// <summary>
     /// NBR 8681:2025, Tabela 3: os efeitos de recalque e retração somem quando favoráveis (coeficiente zero tira o caso
     /// da combinação); a protensão fica com 1,20 desfavorável e 0,90 favorável.
     /// </summary>
@@ -277,6 +298,7 @@ public class Nbr8681Tests
         criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal";
         var g = Case(model, "G", LoadNature.Permanent, "pp-moldada-no-local");
         var r = Case(model, "Recalque", LoadNature.Permanent, "recalque-retracao");
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "sim";
         var set = Code.Generate(model, criteria).Combinations;
         Assert.Equal(2, set.Count);
         Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, r }, 1.35, 1.2));
