@@ -1,0 +1,8 @@
+[
+  { "id": "pfeil-2009", "authors": "PFEIL, W.; PFEIL, M.", "title": "Estruturas de aço: dimensionamento prático", "edition": "8. ed.", "publisher": "LTC", "year": 2009 },
+  { "id": "darwin-dg2", "authors": "DARWIN, D.", "title": "Steel and Composite Beams with Web Openings, Steel Design Guide 2", "edition": "rev. 2015", "publisher": "AISC", "year": 1990 },
+  { "id": "sci-p355", "authors": "LAWSON, R. M.; HICKS, S. J.", "title": "Design of Composite Beams with Large Web Openings, SCI P355", "edition": null, "publisher": "The Steel Construction Institute", "year": 2011 },
+  { "id": "verissimo-2006", "authors": "VERÍSSIMO, G. S.; FAKURY, R. H.; RIBEIRO, J. C. L.", "title": "Design Aids for Unreinforced Web Openings in Steel and Composite Beams with W-Shapes", "edition": "AISC Engineering Journal, 3rd quarter", "publisher": "AISC", "year": 2006 },
+  { "id": "kerdal-nethercot-1984", "authors": "KERDAL, D.; NETHERCOT, D. A.", "title": "Failure modes for castellated beams", "edition": "Journal of Constructional Steel Research, v. 4, n. 4, p. 295-315", "publisher": "Elsevier", "year": 1984 },
+  { "id": "timoshenko-gere-1961", "authors": "TIMOSHENKO, S. P.; GERE, J. M.", "title": "Theory of Elastic Stability", "edition": "2nd ed.", "publisher": "McGraw-Hill", "year": 1961 }
+]

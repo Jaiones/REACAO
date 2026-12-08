@@ -73,7 +73,7 @@ Ordem definida pela ADR 0090.
 - [x] Interface, lote C da segunda avaliação de 05/12 (ADR 0037): contraventamento com tirantes como no CYPE 3D; combinações calculadas como caso único quando há barra só de tração; tipo Tirante liga o "Só tração"; ferramenta Contraventamento em X; Verificar avisa tirante fora de quadro fechado, X incompleto e X com seções diferentes; caso V90 no exemplo. Pedidos: Normas #100, Motor #101 e #102
 - [x] Interface, avaliação de 06/12 (ADR 0038): eixos e níveis na aba Vista e camadas no começo da aba Modelo; Projeto › Vistas com uma planta por nível e uma elevação ou corte por eixo; Nova vista como no CYPE 3D (corte por dois pontos, plano por três pontos, 3D da seleção). Gravar as vistas no arquivo espera o formato 9 (#95)
 - [x] Motor (PR #82): iterações e tolerância do P-Delta e discretização de barras configuráveis, com o padrão de hoje (ADR 0050); depois a frente de normas liga no formato 7 e a interface na aba Configuração
-- [x] Normas (issue #100, ADR 0051): NBR 8800:2008, limites de esbeltez de barras tracionadas e comprimidas (5.2.8.1 e 5.3.4.1), com dispensa para barra pré-tensionada (`MemberDesign.Pretensioned`), e força e rigidez mínimas das contenções de pilares e vigas, relativas e nodais (4.11), com a diagonal como contenção
+- [x] Normas (issue #100, ADR 0051): limites de esbeltez de barras tracionadas e comprimidas, com dispensa para barra pré-tensionada (`MemberDesign.Pretensioned`), e força e rigidez mínimas das contenções, com a diagonal como contenção. Revisto para a NBR 8800:2024 no PR da v0.4 (5.2.8.1, 5.3.7.1 e 4.12, só contenção nodal)
 
 ## Pendências levadas para as próximas fases
 
@@ -81,7 +81,11 @@ Ordem definida pela ADR 0090.
 - **v0.3** (interface, aprovado pelo João em 05/12): corte por linha desenhada na planta e vistas com nome no navegador do projeto, guardados no próprio `.reacao` (itens 6 e 8; espera o formato 9, issue #95).
 - **v0.3** (interface): Verificar com a lista oficial `ModelValidator.Checks` do Motor (#70) no lugar da lista da interface (ADR 0027); placa como objeto do formato 7 pela tela (editar o contorno e refazer a malha); grupos de flecha; seleção por janela de panos, apoios e cascas; escolher perfil deitado pela tela.
 - **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
-- **v0.4** (ADR 0019): infraestrutura da trilha de cálculo e cadastro único de bibliografia, junto com a primeira verificação da NBR 8800.
+- [x] **v0.4** (ADR 0019, feito na ADR 0052): infraestrutura da trilha de cálculo (`Reacao.Codes.Trail`) e cadastro único de bibliografia (`Data/bibliografia.json`).
+- [x] **v0.4**, Normas (ADR 0052): NBR 8800:2024 — compressão com barra composta (5.3.6: espaçamento das presilhas, ligações e N_e,m), flexo-torção da dupla cantoneira (5.3.5.2), flexão de perfil I (Anexo D) e cortante (5.4.3.1); NBR 14762:2010 — compressão (9.7.2, MLE), limites e barras compostas (9.7.4, 9.7.5, 9.6.3); viga mista biapoiada (Anexo L).
+- [x] **v0.4**, Normas (ADR 0053): viga alveolar (castelada e celular) por método próprio, pela abertura da NBR 8800 (F.2).
+- [x] **v0.4**, Normas (PR #133, segunda parte): tração (5.2), flexocompressão (5.5.1.2), cantoneira simples (5.3.5.4), alma esbelta (Anexo E); NBR 14762 com distorcional (9.7.3), MSE e seção assimétrica; viga mista semicompacta, contínua (momento negativo e distorção), com fôrma de aço e cisalhamento longitudinal da laje; flambagem lateral da viga alveolar.
+- **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra); flexão de seções monossimétricas, tubos, U e dupla cantoneira (Anexo D); contenção de torção de vigas (4.12.3.6 e 4.12.3.7).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 
