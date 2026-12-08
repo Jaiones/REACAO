@@ -100,7 +100,9 @@ public class NonlinearLinkTests
         var pivot = nodes.Zip(nodes.Skip(1)).First(pair => below[^1].State.Displacement(pair.First.Id).Ux * below[^1].State.Displacement(pair.Second.Id).Ux < 0);
         _out.WriteLine($"giro entre z = {pivot.First.Z:F2} e {pivot.Second.Z:F2} (teoria {-length / Math.Sqrt(2):F2}); topo {below[^1].State.Displacement(1).Ux:E3}");
         Assert.InRange(-length / Math.Sqrt(2), pivot.Second.Z - 0.3, pivot.First.Z + 0.3);
-        Near(0.97 * ultimate, below[^1].Links.Sum(l => l.Force), relative: 1e-7);
+        // A estaca é quase rígida (E·I/L³ ~ 10¹² contra molas ~ 1): o Newton para no piso de arredondamento 10⁻¹³·K·q
+        // (~3·10⁻³ kN aqui), então a soma das molas confere com a carga em 10⁻⁶, não além.
+        Near(0.97 * ultimate, below[^1].Links.Sum(l => l.Force), relative: 1e-6);
         Assert.Throws<InvalidOperationException>(() => NonlinearLinkAnalysis.RunStatic(
             model, new LoadCase("H").Add(new NodalLoad(nodes[0], Fx: 1.03 * ultimate)), links, steps: 20));
     }

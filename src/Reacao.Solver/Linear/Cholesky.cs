@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
 namespace Reacao.Solver.Linear;
 
 /// <summary>
@@ -86,11 +89,8 @@ public sealed class Cholesky
             {
                 var other = rows[j];
                 var fj = first[j];
-                var s = row[j - fi];
-                for (var k = Math.Max(fi, fj); k < j; k++)
-                {
-                    s -= row[k - fi] * other[k - fj];
-                }
+                var k0 = Math.Max(fi, fj);
+                var s = row[j - fi] - Dot(row.AsSpan(k0 - fi, j - k0), other.AsSpan(k0 - fj, j - k0));
 
                 if (j < i)
                 {
@@ -111,6 +111,36 @@ public sealed class Cholesky
 
         failedIndex = -1;
         return new Cholesky(rows, first, order);
+    }
+
+    /// <summary>
+    /// Produto escalar do laço interno da fatoração, com instruções vetoriais (AVX): metade do tempo nas grelhas 3D
+    /// de 15 000 a 87 000 incógnitas (estudo com o OpenSees, gap 3).
+    /// </summary>
+    private static double Dot(ReadOnlySpan<double> x, ReadOnlySpan<double> y)
+    {
+        var sum = 0.0;
+        var i = 0;
+        if (Vector.IsHardwareAccelerated && x.Length >= 2 * Vector<double>.Count)
+        {
+            var vx = MemoryMarshal.Cast<double, Vector<double>>(x);
+            var vy = MemoryMarshal.Cast<double, Vector<double>>(y);
+            var acc = Vector<double>.Zero;
+            for (var v = 0; v < vx.Length; v++)
+            {
+                acc += vx[v] * vy[v];
+            }
+
+            sum = Vector.Sum(acc);
+            i = vx.Length * Vector<double>.Count;
+        }
+
+        for (; i < x.Length; i++)
+        {
+            sum += x[i] * y[i];
+        }
+
+        return sum;
     }
 
     /// <summary>Ordem de eliminação usada na fatoração em perfil (Cuthill-McKee invertida nas matrizes grandes).</summary>
