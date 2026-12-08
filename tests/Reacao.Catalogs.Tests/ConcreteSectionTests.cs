@@ -237,7 +237,7 @@ public class ConcreteSectionTests
         });
         Assert.Empty(ProfileLibrary.Embedded.MissingShapes(Fabrication.Concrete));
         // Os formatos de aço seguem sem formato paramétrico.
-        Assert.All(ProfileLibrary.Embedded.Groups.Where(g => g.Fabrication != Fabrication.Concrete).SelectMany(g => g.Shapes),
+        Assert.All(ProfileLibrary.Embedded.Groups.Where(g => g.Fabrication is not (Fabrication.Concrete or Fabrication.Timber)).SelectMany(g => g.Shapes),
             s => Assert.Null(s.Parametric));
 
         var tee = concrete.Shapes.Single(s => s.Shape == ProfileShape.ConcreteTee).Parametric!;

@@ -23,6 +23,9 @@ public abstract class ColdFormedSectionBase : SectionShapeBase
     /// <summary>Linha média da chapa, com cantos vivos.</summary>
     protected abstract (double X, double Y)[] Centerline { get; }
 
+    /// <summary>Linha média com cantos vivos, para montar seções compostas.</summary>
+    internal (double X, double Y)[] MidLine => Centerline;
+
     /// <summary>Comprimento desenvolvido da chapa (largura da tira antes da dobra).</summary>
     public double DevelopedLength => Outline.DevelopedLength(Centerline, T, InnerRadius);
 

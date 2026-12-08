@@ -263,11 +263,13 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
-| Empenamento do conjunto soldado aberto | Média | U em I e cantoneiras em T soldados somam J e Cw das peças, como as presilhas. Para dois U soldados costas com costas o Cw real é o do I, bem maior: o valor é conservador. Falta o solver setorial de seções ramificadas. |
-| Torção das seções fechadas | Prática | J de Bredt pela linha média, com cantos vivos e sem as partes abertas que sobram (meias mesas para fora no caixão de dois I); Cw = 0. Contra a tabela de Maia (UFMG) o caixão de dois Ue fica 2 % acima. |
-| Peças iguais | Prática | Todas as peças usam o mesmo perfil-base; perfis diferentes, I monossimétrico composto, madeira e alumínio compostos ficam para depois. |
-| Presilhas | Prática | Largura, altura, espessura e espaçamento são guardados, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
-| Meio perfil | Prática | J e Cw do T pelas fórmulas de parede fina, sem os raios de concordância. |
+| Parede fina | Prática | Torção, centro de cisalhamento e empenamento das peças que trabalham juntas saem da linha média com cantos vivos (teoria de Vlasov). J das abertas soma o J do catálogo de cada peça (com as concordâncias) e o acréscimo das paredes encostadas; nas fechadas, Bredt pela linha média. Cw = 0 nas seções fechadas. |
+| Alveolares | Prática | `Properties` é a seção no centro do furo; J, Cw e o centro de cisalhamento são os da seção cheia. A flexibilidade de Vierendeel e a verificação dos montantes são da frente de Normas (método próprio, sem item na NBR 8800). |
+| Laje de concreto | Prática | Seção homogeneizada para momento positivo, interação completa, largura efetiva e n dados pelo usuário. Fissuração no negativo, interação parcial e fase construtiva são da frente de Normas (v0.4). |
+| Mísula e altura variável | Prática | O catálogo dá a seção em cada ponto da mísula; a barra de seção variável é do motor (PR #130). |
+| Madeira | Prática | Seção bruta; massa linear com 600 kg/m³ até o catálogo ter as classes da NBR 7190. A eficiência das peças compostas com espaçadores ou pregadas é da frente de Normas. |
+| Presilhas | Prática | Guardadas, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
+| Alumínio | Sem dados | Não há perfis de alumínio no catálogo. As disposições valem por formato: quando houver séries de alumínio (I, U, L, tubos), elas aparecem sozinhas. |
 
 ## IA (v0.3)
 

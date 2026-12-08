@@ -43,7 +43,9 @@ public class ProfileLibraryTests
     {
         var library = ProfileLibrary.Embedded;
 
-        Assert.Empty(library.Group(Fabrication.Timber).Shapes);
+        // Madeira só com as seções paramétricas (retangular e roliça), sem séries de catálogo.
+        Assert.All(library.Group(Fabrication.Timber).Shapes, x => Assert.Empty(x.Series));
+        Assert.Equal(2, library.Group(Fabrication.Timber).Shapes.Count);
         Assert.Empty(library.Group(Fabrication.Aluminium).Shapes);
         Assert.Empty(library.Series(Fabrication.Concrete, ProfileShape.ParallelFlangeI));
         Assert.Empty(library.MissingShapes(Fabrication.Rolled));
