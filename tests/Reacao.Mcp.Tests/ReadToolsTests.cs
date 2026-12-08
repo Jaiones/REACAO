@@ -154,5 +154,7 @@ public sealed class ServerInstructionsTests
         Assert.Contains("−Z", t);
         Assert.Contains("kN", t);
         Assert.Contains("confirma?", t);
+        Assert.Contains("reacao_ler_mascara", t);
+        Assert.Contains("nunca meça a imagem por proporção", t);
     }
 }

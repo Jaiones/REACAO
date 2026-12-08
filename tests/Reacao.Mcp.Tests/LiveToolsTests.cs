@@ -22,6 +22,8 @@ public sealed class LiveToolsTests
         var inbox = new AssistantInbox(session);
         var pipe = "reacao-teste-" + Guid.NewGuid().ToString("N")[..8];
         await using var host = new AssistantChannelHost(inbox, session, pipe);
+        // Espera o canal subir: com a máquina carregada pelos outros testes, 1,5 s da ferramenta podem não bastar.
+        Assert.NotNull(await AssistantChannel.SendAsync(new ChannelRequest("documento"), pipe, 15000, TestContext.Current.CancellationToken));
         ReadTools.PipeName = pipe;
         try
         {
