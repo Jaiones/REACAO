@@ -1,3 +1,4 @@
+using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 using Xunit;
 using Xunit.Abstractions;
@@ -1286,5 +1287,37 @@ public class NonlinearTests
         var end = re.DeflectionAt(1, re.InternalForcesAt(1, 0).X + eccentric.GetMember(1).Length);
         Near(tip.Ux + tip.Ry * -ecc, end.Ux, relative: 1e-9);
         Near(tip.Uz, end.Uz, relative: 1e-9, absolute: 1e-15);
+    }
+
+    /// <summary>
+    /// Tolerância abaixo do arredondamento (estudo com o OpenSees, gap 4). Balanço de comprimento L = 1 com EI = 1 e
+    /// EA = 10⁴ em 32 elementos, com momento na ponta M = 2π·EI/L: a curvatura M/EI é constante e a barra enrola num
+    /// círculo de raio EI/M = L/(2π), com a ponta de volta ao engaste (solução fechada da flexão pura, válida para
+    /// qualquer rotação). Com tolerância 10⁻¹² o resíduo para no arredondamento desta malha (~10⁻¹¹ da escala): a
+    /// análise diz que é a tolerância e sugere 10⁻⁹, em vez de mandar aumentar os passos. Com a sugestão, fecha.
+    /// </summary>
+    [Fact]
+    public void Tolerancia_abaixo_do_arredondamento_tem_mensagem_propria()
+    {
+        const int n = 32;
+        var model = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, n + 1).Select(k => model.AddPlaneNode(k + 1, 1.0 * k / n, 0)).ToArray();
+        for (var k = 0; k < n; k++)
+        {
+            model.AddMember(new Member(k + 1, nodes[k], nodes[k + 1], Section.Plane("p", 1e4, 1), new Material("m", 1)));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var load = new LoadCase("M").Add(new NodalLoad(nodes[^1], My: -2 * Math.PI));
+
+        var error = Assert.Throws<InvalidOperationException>(() => LargeDisplacementAnalysis.Run(model, load, steps: 40, tolerance: 1e-12, maxIterations: 100));
+        var diagnostic = error.GetDiagnostic();
+        Assert.Equal("GRANDES_TOLERANCIA_ABAIXO_DO_ARREDONDAMENTO", diagnostic.Code);
+        var suggestion = Convert.ToDouble(diagnostic.Arguments.Single(a => a.Name == "sugestao").Value);
+        Assert.InRange(Convert.ToDouble(diagnostic.Arguments.Single(a => a.Name == "residuo").Value), 1e-12, 1e-8);
+
+        var tip = LargeDisplacementAnalysis.Run(model, load, steps: 40, tolerance: suggestion, maxIterations: 100)[^1].Displacements[n + 1];
+        Near(-1, tip.Ux, absolute: 1e-6);
+        Near(0, tip.Uz, absolute: 1e-6);
     }
 }

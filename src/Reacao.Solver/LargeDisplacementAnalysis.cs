@@ -165,6 +165,11 @@ public static class LargeDisplacementAnalysis
 
                 if (++cuts > 10)
                 {
+                    if (outcome == Outcome.BelowRoundoff)
+                    {
+                        throw BelowRoundoffError(tolerance);
+                    }
+
                     throw new InvalidOperationException(outcome == Outcome.Singular
                         ? $"A rigidez tangente ficou singular no passo {step}: a estrutura chegou a um ponto limite ou é um mecanismo. Use a análise por comprimento de arco para passar de pontos limite."
                         : outcome == Outcome.Inverted
@@ -192,6 +197,28 @@ public static class LargeDisplacementAnalysis
 
         /// <summary>Algum sólido ficou com det F abaixo de <see cref="MinimumVolumeRatio"/> num ponto de integração.</summary>
         Inverted,
+
+        /// <summary>
+        /// O resíduo parou num valor minúsculo, acima da tolerância pedida: se nem dividindo o passo fechar, a
+        /// tolerância está abaixo do arredondamento.
+        /// </summary>
+        BelowRoundoff,
+    }
+
+    /// <summary>Resíduo relativo abaixo do qual um Newton que não fecha está parado no arredondamento, e não longe.</summary>
+    private const double StagnationLevel = 1e-8;
+
+    /// <summary>Menor resíduo relativo (norma/escala) do último Newton, para a mensagem da tolerância.</summary>
+    [ThreadStatic]
+    private static double _bestResidual;
+
+    private static InvalidOperationException BelowRoundoffError(double tolerance)
+    {
+        // Sugestão: a potência de 10 acima de dez vezes o resíduo alcançado.
+        var suggestion = Math.Pow(10, Math.Ceiling(Math.Log10(10 * _bestResidual)));
+        return new InvalidOperationException(
+            $"A análise de grandes deslocamentos não fecha com a tolerância {tolerance:G2}: o resíduo parou em {_bestResidual:E1} da escala das forças, no arredondamento desta malha. Use tolerância de {suggestion:G1} ou maior.")
+            .With("GRANDES_TOLERANCIA_ABAIXO_DO_ARREDONDAMENTO", ("tolerancia", tolerance), ("residuo", _bestResidual), ("sugestao", suggestion));
     }
 
     /// <summary>
@@ -217,6 +244,7 @@ public static class LargeDisplacementAnalysis
     {
         inner = Array.Empty<double>();
         iterations = 0;
+        _bestResidual = double.PositiveInfinity;
         for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
             AnalysisScope.Check();
@@ -240,6 +268,10 @@ public static class LargeDisplacementAnalysis
             }
 
             var residual = problem.Residual(lambda, inner, out var norm, out var scale);
+            if (iteration > 1 && scale > 0)
+            {
+                _bestResidual = Math.Min(_bestResidual, norm / scale);
+            }
 
             // Piso de arredondamento: as forças internas são diferenças de parcelas da ordem de EA.
             // Só aceita se os Newtons locais dos elementos também convergiram neste estado.
@@ -266,7 +298,10 @@ public static class LargeDisplacementAnalysis
             problem.Apply(delta);
         }
 
-        return Outcome.NotConverged;
+        // Chegou perto do equilíbrio e parou acima da tolerância: é a tolerância que está abaixo do arredondamento.
+        return _bestResidual <= StagnationLevel && _bestResidual > tolerance && !LocalConvergence.Failed
+            ? Outcome.BelowRoundoff
+            : Outcome.NotConverged;
     }
 
     /// <summary>
@@ -423,6 +458,11 @@ public static class LargeDisplacementAnalysis
 
                 if (++cuts > 40 || increment < 1e-4 / stepsPerStage)
                 {
+                    if (outcome == Outcome.BelowRoundoff)
+                    {
+                        throw BelowRoundoffError(tolerance);
+                    }
+
                     throw new InvalidOperationException(outcome == Outcome.Singular
                         ? $"A rigidez tangente ficou singular {where}: a estrutura é um mecanismo ou chegou a um ponto limite."
                         : outcome == Outcome.Inverted
