@@ -38,6 +38,8 @@ public interface IShellActions
     /// <summary>Máscaras DWG de lançamento (ADR 0038, revisão de 06/12).</summary>
     void OpenUnderlays();
 
+    void OpenGenerators();
+
     /// <summary>Enquadra o modelo na vista ativa.</summary>
     void ZoomFit();
 
@@ -154,7 +156,8 @@ public static class BuiltInCommands
 
         // Modelo: camadas primeiro, depois lançamento (barras e apoios, superfícies, atributos), seleção e edição e, por
         // último, o assistente (avaliações de 05/12 e 06/12; eixos e níveis foram para a aba Vista).
-        Plan(r, "model.generators", RibbonTab.Model, "organize", "generator", "0.5");
+        // Geradores paramétricos (issue #121, ADR 0094): o pórtico plano já pronto; os outros na galeria com a versão.
+        Ready(r, "model.generators", RibbonTab.Model, "organize", "generator", shell.OpenGenerators);
         Ready(r, "model.layers", RibbonTab.Model, "organize", "layers", shell.OpenLayers);
         // Máscara DWG é desenho de referência importado: fica em Arquivo, ao lado das importações (avaliação de 06/12).
         Ready(r, "model.underlay", RibbonTab.File, "exchange", "dwg", shell.OpenUnderlays);

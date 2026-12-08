@@ -766,6 +766,25 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Frame_generator_window_renders_and_generates()
+    {
+        // Issue #121: botão Geradores abre o pórtico plano com esboço ao vivo.
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        vm.Registry.Run("model.generators");
+        vm.Generators!.OriginY = "30";
+        Dispatch();
+        Assert.Contains("Pórtico plano", Texts(w));
+        Capture(w, "gerador-portico");
+        Assert.True(vm.Generators.Generate());
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        vm.Registry.Run("view.zoomFit");
+        Dispatch();
+        Capture(w, "gerador-portico-3d");
+    }
+
+    [AvaloniaFact]
     public void Lines_mode_shows_dashed_ties_and_joint_symbols_on_nodes_and_the_behavior_help()
     {
         // Tela de 07/12: tirante tracejado, ligação em cima do nó, "Ligação no nó" e explicação de como a barra trabalha.
