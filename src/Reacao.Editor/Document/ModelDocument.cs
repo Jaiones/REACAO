@@ -109,6 +109,9 @@ public sealed record ModelDocument
     /// <summary>Máscaras DWG de lançamento (formato 10, ADR 0038). Só desenho.</summary>
     public ImmutableList<ModelUnderlay> Underlays { get; init; } = ImmutableList<ModelUnderlay>.Empty;
 
+    /// <summary>Pares de contraventamento (formato 12, ADR 0056).</summary>
+    public ImmutableList<BracingPair> BracingPairs { get; init; } = ImmutableList<BracingPair>.Empty;
+
     /// <summary>Grupos de flecha (formato 7, ADR 0050).</summary>
     public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
 

@@ -73,6 +73,7 @@ public static class ModelBridge
                 model.Analysis.Modal.StiffnessCase is { } sc && keys.TryGetValue(sc, out var sk) ? sk : null,
                 model.Analysis.Buckling.Case is { } bc && keys.TryGetValue(bc, out var bk) ? bk : null),
             DeflectionGroups = model.DeflectionGroups.ToImmutableList(),
+            BracingPairs = model.BracingPairs.ToImmutableList(),
             AssistantLog = model.AssistantLog.ToImmutableList(),
             Views = model.Views.ToImmutableList(),
             Underlays = model.Underlays.ToImmutableList(),
@@ -209,6 +210,13 @@ public static class ModelBridge
 
         foreach (var g in doc.DeflectionGroups)
             model.SetDeflectionGroup(g);
+
+        // Par que ficou inválido por edição (barra apagada ou com outro tipo) sai: o motor recusaria o modelo.
+        foreach (var p in doc.BracingPairs)
+        {
+            try { model.AddBracingPair(p.MemberA, p.MemberB); }
+            catch (ArgumentException) { }
+        }
 
         foreach (var e in doc.AssistantLog)
             model.AddAssistantEntry(e);
