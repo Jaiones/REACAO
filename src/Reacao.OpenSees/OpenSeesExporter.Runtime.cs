@@ -106,6 +106,9 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
         else:
             g = [float(v) for v in ops.eleResponse(t, 'globalForce')]
             barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(g[6:9], g[9:12], eixos, fim)
+            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            if engaste is not None:
+                barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
     return {'indice': indice, 'nome': nome, 'tipo': 'estatica', 'segunda_ordem': segunda_ordem, 'ok': True,
             'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
 
@@ -345,6 +348,10 @@ proc estatica {indice nome segunda_ordem carga soltos} {
         } else {
             set g [eleResponse $t globalForce]
             set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $g 6 8] [lrange $g 9 11] $eixos $fim]]
+            if {[dict exists $ENGASTAMENTO $indice $b]} {
+                set e [dict get $ENGASTAMENTO $indice $b]
+                set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
+            }
         }
         lappend barras "\"$b\": [lista_json $v]"
     }

@@ -179,6 +179,9 @@ public static partial class OpenSeesExporter
 
         private bool HasSecondOrder => _analyses.OfType<StaticAnalysis>().Any(s => s.SecondOrder);
 
+        /// <summary>Há análise que usa a rigidez geométrica: 2ª ordem ou flambagem.</summary>
+        private bool HasGeometricStiffness => HasSecondOrder || _analyses.Any(a => a is BucklingRequest);
+
         private int Ndf(int nodeId) => _solidOnly.Contains(nodeId) ? 3 : 6;
 
         private void Block(string feature, string reason, params EntityRef[] entities)
@@ -886,16 +889,22 @@ public static partial class OpenSeesExporter
                     BlockLoad("momento em nó só de sólidos", "O nó só de sólidos não tem rotação no OpenSees.", momentsOnSolidNodes);
                 }
 
-                // O elemento formulado em forças (ligação semirrígida) integra a carga por pontos de Gauss: só é exato
-                // para carga uniforme na barra inteira.
+                // O elemento formulado em forças (ligação semirrígida) integra a carga por pontos de Gauss e a barra de
+                // Timoshenko ignora a concentrada: na 1ª ordem essas cargas vão pelas forças de engastamento
+                // (UsesFixedEndLoads); na 2ª ordem a carga nodal equivalente perderia o P-δ da carga na barra.
+                if (!HasGeometricStiffness)
+                {
+                    continue;
+                }
+
                 foreach (var l in c.PointLoads.Where(l => PlanOf(l.Member)?.Kind == ElementKind.ForceBased))
                 {
-                    BlockLoad("carga concentrada em barra com ligação semirrígida", "No elemento do OpenSees usado para a ligação semirrígida a carga concentrada não é integrada com exatidão.", EntityRef.Member(l.Member.Id));
+                    BlockLoad("carga concentrada em barra com ligação semirrígida, em 2ª ordem ou flambagem", "No elemento do OpenSees usado para a ligação semirrígida a carga concentrada não é integrada com exatidão; na 1ª ordem ela vai pelas forças de engastamento.", EntityRef.Member(l.Member.Id));
                 }
 
                 foreach (var l in c.PointLoads.Where(l => PlanOf(l.Member)?.Kind == ElementKind.Timoshenko))
                 {
-                    BlockLoad("carga concentrada em barra com deformação por cortante", "A barra de Timoshenko do OpenSees (3.8) só tem carga uniforme na barra inteira; a carga concentrada é ignorada.", EntityRef.Member(l.Member.Id));
+                    BlockLoad("carga concentrada em barra com deformação por cortante, em 2ª ordem ou flambagem", "A barra de Timoshenko do OpenSees (3.8) só tem carga uniforme na barra inteira; na 1ª ordem a concentrada vai pelas forças de engastamento.", EntityRef.Member(l.Member.Id));
                 }
 
                 // A carga trapezoidal ou triangular vai como três cargas concentradas nos pontos de Gauss do trecho
@@ -905,10 +914,10 @@ public static partial class OpenSeesExporter
                     switch (PlanOf(l.Member))
                     {
                         case { Kind: ElementKind.ForceBased }:
-                            BlockLoad("carga parcial em barra com ligação semirrígida", "No elemento do OpenSees usado para a ligação semirrígida só a carga uniforme na barra inteira é integrada com exatidão.", EntityRef.Member(l.Member.Id));
+                            BlockLoad("carga parcial ou variável em barra com ligação semirrígida, em 2ª ordem ou flambagem", "No elemento do OpenSees usado para a ligação semirrígida só a carga uniforme na barra inteira é integrada com exatidão; na 1ª ordem ela vai pelas forças de engastamento.", EntityRef.Member(l.Member.Id));
                             break;
                         case { Kind: ElementKind.Timoshenko }:
-                            BlockLoad("carga parcial em barra com deformação por cortante", "A barra de Timoshenko do OpenSees (3.8) só tem carga uniforme na barra inteira.", EntityRef.Member(l.Member.Id));
+                            BlockLoad("carga parcial ou variável em barra com deformação por cortante, em 2ª ordem ou flambagem", "A barra de Timoshenko do OpenSees (3.8) só tem carga uniforme na barra inteira; na 1ª ordem ela vai pelas forças de engastamento.", EntityRef.Member(l.Member.Id));
                             break;
                     }
                 }

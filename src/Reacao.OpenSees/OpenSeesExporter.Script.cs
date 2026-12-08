@@ -435,10 +435,36 @@ public static partial class OpenSeesExporter
                             var h = t.Q.Select(v => -v * t.Length / 2).ToArray();
                             return (t.Id, new[] { h[0], h[1], h[2], 0.0, 0.0, 0.0, h[0], h[1], h[2], 0.0, 0.0, 0.0 });
                         })
+                        .Concat(_plans.Where(UsesFixedEndLoads)
+                            .Select(p => (p.Member.Id, F: FixedEndForces(p, p.Member.Material.ElasticModulus, LocalPointLoads(p.Member, c))))
+                            .Where(t => t.F.Any(v => v != 0)))
                         .ToList();
                     return (x.Index, (IReadOnlyList<(int, double[])>)list);
                 })
                 .Where(x => x.Item2.Count > 0);
+
+        /// <summary>Forças de engastamento das cargas concentradas e em trecho, em eixos globais (12 valores); nulo = sem carga.</summary>
+        private double[]? FixedEndGlobal(MemberPlan p, LoadCase c)
+        {
+            var points = LocalPointLoads(p.Member, c);
+            if (points.Count == 0)
+            {
+                return null;
+            }
+
+            var local = FixedEndForces(p, p.Member.Material.ElasticModulus, points);
+            var axes = p.Member.LocalAxes();
+            var global = new double[12];
+            for (var block = 0; block < 4; block++)
+            {
+                for (var k = 0; k < 3; k++)
+                {
+                    global[3 * block + k] = local[3 * block] * axes[0, k] + local[3 * block + 1] * axes[1, k] + local[3 * block + 2] * axes[2, k];
+                }
+            }
+
+            return global;
+        }
 
         /// <summary>Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix).</summary>
         private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c)
@@ -479,6 +505,17 @@ public static partial class OpenSeesExporter
                 }
             }
 
+            // Timoshenko e ligação semirrígida: carga concentrada ou em trecho pelas forças de engastamento.
+            foreach (var p in _plans.Where(UsesFixedEndLoads))
+            {
+                var f = FixedEndGlobal(p, c);
+                if (f is not null)
+                {
+                    AddNodal(p.Member.Start.Id, f.Take(6).Select(v => -v).ToArray());
+                    AddNodal(p.Member.End.Id, f.Skip(6).Select(v => -v).ToArray());
+                }
+            }
+
             foreach (var (id, v) in nodal.Where(n => n.Value.Any(x => x != 0)))
             {
                 body.Add(new Cmd("load", new[] { I(_nodeTag[id]) }.Concat(v.Take(Ndf(id)).Select(D)).ToArray()));
@@ -494,6 +531,11 @@ public static partial class OpenSeesExporter
                 if (uniform.Any(x => x != 0))
                 {
                     body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(uniform[1]), D(uniform[2]), D(uniform[0]) }));
+                }
+
+                if (UsesFixedEndLoads(p))
+                {
+                    continue;
                 }
 
                 foreach (var l in c.DistributedLoads.Where(l => ReferenceEquals(l.Member, m) && !IsFullUniform(l)))

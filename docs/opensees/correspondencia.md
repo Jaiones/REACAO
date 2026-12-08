@@ -74,9 +74,10 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Carga nodal | `load(nó, Fx, Fy, Fz, Mx, My, Mz)` | Somadas por nó. |
 | Peso próprio | `eleLoad(…, '-beamUniform', wy, wz, wx)` com −γ·A·fator em Z global, decomposto nos eixos locais | |
 | Uniforme na barra, local ou global | `eleLoad(…, '-beamUniform', wy, wz, wx)` | Carga projetada: valor × seno do ângulo entre a barra e a carga. As uniformes da barra são somadas. |
-| Uniforme num trecho | `eleLoad(…, '-beamUniform', wy, wz, wx, a/L, b/L)` | Só em barra contínua de Euler-Bernoulli; com rótula, cortante ou ligação semirrígida **bloqueia**. |
+| Uniforme num trecho | `eleLoad(…, '-beamUniform', wy, wz, wx, a/L, b/L)` | Na barra de Euler-Bernoulli. Com rótula: nó duplicado. Com cortante (Timoshenko) ou ligação semirrígida: forças de engastamento (linha abaixo). |
 | Concentrada na barra | `eleLoad(…, '-beamPoint', Py, Pz, x/L, Px)` | Idem. |
 | Trapezoidal ou triangular | Três `eleLoad(…, '-beamPoint', …)` nos pontos de Gauss-Legendre do trecho, com o valor da carga no ponto × peso × metade do trecho | O OpenSeesPy 3.8 aceita os valores finais da `-beamUniform` na barra espacial e os ignora. Na barra elástica a troca é exata nas forças de engastamento (carga linear × influência cúbica = grau 4; Gauss de 3 pontos é exato até o grau 5): nós e esforços nas pontas iguais aos do Reação. Barra de Timoshenko e ligação semirrígida **bloqueiam**. |
+| Concentrada, em trecho ou trapezoidal em barra de Timoshenko ou com ligação semirrígida | Forças de engastamento calculadas pela ponte (Timoshenko com as molas das pontas, por condensação das rotações) levadas aos nós com `load`; a tabela `ENGASTAMENTO` as devolve às pontas | O `ElasticTimoshenkoBeam` ignora a concentrada e a parcial; o elemento formulado em forças as integra por pontos de Gauss. Nas forças de engastamento as cargas distribuídas entram pelos 3 pontos de Gauss do trecho (exato). Só na 1ª ordem: em 2ª ordem ou flambagem **bloqueia** (a carga nodal equivalente perde o efeito da carga na barra). |
 | Momento concentrado ou distribuído; temperatura; variação de comprimento imposta | **Bloqueia** | |
 
 ## Análises e massa
