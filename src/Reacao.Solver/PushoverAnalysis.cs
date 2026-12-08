@@ -48,13 +48,24 @@ public sealed record PushoverOptions
     /// <summary>Componente do deslocamento de controle: 0 a 5 = Ux, Uy, Uz, Rx, Ry, Rz.</summary>
     public required int ControlComponent { get; init; }
 
-    /// <summary>Deslocamento de controle em que a análise para (com sinal).</summary>
+    /// <summary>
+    /// Deslocamento de controle em que a análise para (com sinal), total: com <see cref="ConstantLoad"/>, inclui o
+    /// deslocamento que a carga constante já deu.
+    /// </summary>
     public required double TargetDisplacement { get; init; }
 
     /// <summary>Limite do fator de carga.</summary>
     public double MaxLoadFactor { get; init; } = double.PositiveInfinity;
 
     public int MaxEvents { get; init; } = 500;
+
+    /// <summary>
+    /// Carga constante (gravidade) aplicada antes do padrão de carga e mantida durante o empurrão, como o
+    /// <c>loadConst</c> do OpenSees. Entra como resposta elástica inicial: as rótulas partem dos esforços que ela dá, e
+    /// a análise recusa (<c>PUSHOVER_CARGA_CONSTANTE_PLASTIFICA</c>) se algum deles já passar do escoamento. O fator
+    /// de carga mede só o padrão. Nulo = sem carga constante.
+    /// </summary>
+    public LoadCase? ConstantLoad { get; init; }
 }
 
 /// <summary>Estado de uma rótula: esforço atual e deformação plástica acumulada (com sinal).</summary>
@@ -120,7 +131,28 @@ public static class PushoverAnalysis
         var none = new HashSet<int>();
         var steps = new List<PushoverStep>();
         double lambda = 0, control = 0;
-        var direction = Math.Sign(options.TargetDisplacement);
+        if (options.ConstantLoad is { } constantLoad)
+        {
+            // Carga constante elástica (todas as rótulas rígidas): é o estado de partida do empurrão.
+            var initial = Solve(model, constantLoad, states);
+            foreach (var s in states)
+            {
+                s.Force = EndForce(initial, s.Hinge);
+                s.Axial = Axial(initial, s.Hinge);
+            }
+
+            if (states.FirstOrDefault(s => s.BeyondYield()) is { } yielded)
+            {
+                throw new NotSupportedException(
+                    $"A carga constante já leva a rótula ({Describe(yielded.Hinge)}) além do escoamento: a análise de rótulas aceita só carga constante elástica. Use a análise com fibras.")
+                    .With("PUSHOVER_CARGA_CONSTANTE_PLASTIFICA", EntityRef.Member(yielded.Hinge.Member.Id));
+            }
+
+            parts.Add((initial, 1.0, none));
+            control = Component(initial.Displacement(options.ControlNode.Id), options.ControlComponent);
+        }
+
+        var direction = Math.Sign(options.TargetDisplacement - control);
 
         void Record(string what) => steps.Add(new PushoverStep(
             what,
@@ -452,6 +484,9 @@ public static class PushoverAnalysis
         public double AxialRate { get; set; }
 
         private IReadOnlyList<(double Axial, double Factor)>? Interaction => Hinge.Interaction;
+
+        /// <summary>Rótula rígida com esforço acima do escoamento (o da curva, corrigido pelo diagrama de interação).</summary>
+        public bool BeyondYield() => Math.Abs(Force) > Curve[0].Force * InteractionFactor(Axial) * (1 + 1e-9);
 
         /// <summary>Fator do diagrama de interação para o esforço normal dado (1 sem interação).</summary>
         private double InteractionFactor(double axial)
