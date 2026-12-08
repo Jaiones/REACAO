@@ -99,7 +99,10 @@ public sealed partial class ViewDocumentViewModel : Document
                 if (e.PropertyName is nameof(ResultsDisplay.Overlay))
                     Invalidate();
                 if (e.PropertyName is nameof(ResultsDisplay.IsActive))
+                {
                     OnPropertyChanged(nameof(ShowResultsBar));
+                    Invalidate();
+                }
             };
         _l = l;
         Kind = kind;
@@ -186,6 +189,7 @@ public sealed partial class ViewDocumentViewModel : Document
         if (name is not null)
             _customTitle = name;
         Refresh();
+        Invalidate();
     }
 
     /// <summary>
@@ -468,8 +472,21 @@ public sealed partial class ViewDocumentViewModel : Document
             Camera.Fit(_scene.Bounds, width, height);
         }
 
-        return FrameBuilder.Build(_scene, Camera, width, height, Options());
+        // O quadro só se refaz quando algo do desenho muda; cursor, pré-seleção e atração só redesenham por cima.
+        var key = (width, height, Camera.Target, Camera.Yaw, Camera.Pitch, Camera.ViewHeight, Camera.Projection);
+        if (_frame is null || _frameDirty || key != _frameKey)
+        {
+            _frame = FrameBuilder.Build(_scene, Camera, width, height, Options());
+            _frameKey = key;
+            _frameDirty = false;
+        }
+
+        return _frame;
     }
+
+    private Frame? _frame;
+    private bool _frameDirty = true;
+    private (double, double, Vec3, double, double, double, Projection) _frameKey;
 
     /// <summary>Enquadra o modelo (agora, se o tamanho já é conhecido; senão no próximo quadro).</summary>
     public void FitAll()
@@ -538,6 +555,8 @@ public sealed partial class ViewDocumentViewModel : Document
         {
             var snap = Snapper.Resolve(at, frame, _scene, Camera, WorkPlane, Interaction.SnapOptions, Interaction.LastPoint);
             SnapPreview = snap;
+            if (snap is { } at3)
+                Interaction.CursorPoint = at3.Point;
             CursorText = snap is { } r ? FormatPoint(r.Point) : "";
             if (Hover is not null)
                 Hover = null;
@@ -691,6 +710,8 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (e.PropertyName == nameof(InteractionState.Tool))
             SnapPreview = null;
+        if (e.PropertyName == nameof(InteractionState.Typed))
+            Redraw();
         if (e.PropertyName == nameof(InteractionState.Prompt))
             ToolPrompt = Interaction.Prompt;
 
@@ -700,15 +721,23 @@ public sealed partial class ViewDocumentViewModel : Document
 
     private void RefreshPrompt() => ToolPrompt = Interaction.Prompt;
 
-    partial void OnSnapPreviewChanged(SnapResult? value) => Invalidate();
+    partial void OnSnapPreviewChanged(SnapResult? value) => Redraw();
 
     partial void OnHoverChanged(PickHit? value)
     {
         HoverText = Describe(value);
-        Invalidate();
+        Redraw();
     }
 
-    public void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);
+    /// <summary>Algo do desenho mudou: refaz o quadro e redesenha.</summary>
+    public void Invalidate()
+    {
+        _frameDirty = true;
+        Invalidated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Só o que vai por cima do quadro mudou (cursor, pré-seleção, seleção, texto digitado): redesenha sem refazer.</summary>
+    private void Redraw() => Invalidated?.Invoke(this, EventArgs.Empty);
 
     /// <summary>Texto de um ponto, com vírgula decimal no português.</summary>
     public string FormatPoint(Vec3 p) =>

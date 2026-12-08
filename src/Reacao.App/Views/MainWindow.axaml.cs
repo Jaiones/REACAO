@@ -17,6 +17,7 @@ public partial class MainWindow : Window
         TitleBar.PointerPressed += OnTitleBarPressed;
         SearchBox.KeyDown += OnSearchKeyDown;
         CoordinateBox.KeyDown += OnCoordinateKeyDown;
+        AddHandler(TextInputEvent, OnTypedOverView, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) => Attach();
         // Memória em uso na barra de status, a cada 2 s.
         _memoryTimer = new Avalonia.Threading.DispatcherTimer(TimeSpan.FromSeconds(2), Avalonia.Threading.DispatcherPriority.Background,
@@ -46,6 +47,23 @@ public partial class MainWindow : Window
             var id = c.Id;
             KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(c.Gesture!), Command = new RelayCommand(() => vm.Registry.Run(id)) });
         }
+    }
+
+    /// <summary>
+    /// Cota dinâmica, como no CYPE 3D: com uma ferramenta de ponto ativa, digitar um número fora de uma caixa de texto vai
+    /// para a caixa de coordenadas; o Enter coloca o ponto na direção do cursor.
+    /// </summary>
+    private void OnTypedOverView(object? sender, TextInputEventArgs e)
+    {
+        if (Vm is not { } vm || !vm.Interaction.IsPointTool || e.Text is not { Length: > 0 } t
+            || FocusManager?.GetFocusedElement() is TextBox)
+            return;
+        if (!ViewModels.MainWindowViewModel.IsCoordinateText(t, vm.CoordinateText.Length == 0))
+            return;
+        vm.CoordinateText += t;
+        CoordinateBox.Focus();
+        CoordinateBox.CaretIndex = vm.CoordinateText.Length;
+        e.Handled = true;
     }
 
     /// <summary>Enter confirma a coordenada digitada; Esc sai da caixa e da ferramenta.</summary>

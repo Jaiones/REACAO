@@ -18,10 +18,9 @@ public sealed class SectionArrangementTests : IDisposable
     [Fact]
     public void Only_valid_arrangements_with_drawing_and_the_assembled_properties()
     {
+        // Na mesma tela do perfil: as disposições já estão lá, começando pela simples.
         var vm = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
-        Assert.False(vm.IsArrangementStep);
-        vm.ShowArrangementStepCommand.Execute(null);
-        Assert.True(vm.IsArrangementStep);
+        Assert.False(vm.IsComposite);
 
         // As do formato U, sem as que pedem segundo perfil; a primeira é a simples; todas com desenho.
         var profile = vm.Selected!.Profile;
@@ -59,9 +58,13 @@ public sealed class SectionArrangementTests : IDisposable
             Assert.True(vm.CanAccept);
         }
 
-        // Voltar ao passo do perfil: sai o perfil simples.
-        vm.ShowProfileStepCommand.Execute(null);
-        Assert.Equal(profile.Designation, vm.Result!.Name);
+        // Outro U: a disposição escolhida fica; voltando à simples, sai o perfil.
+        var other = vm.Profiles.First(p => p.Profile != profile);
+        vm.Selected = other;
+        Assert.Equal(CompositeArrangement.DoubleBox, vm.SelectedArrangement!.Option.Arrangement);
+        Assert.True(vm.IsComposite);
+        vm.SelectArrangement(vm.Arrangements[0]);
+        Assert.Equal(other.Designation, vm.Result!.Name);
     }
 
     [Fact]
@@ -75,7 +78,6 @@ public sealed class SectionArrangementTests : IDisposable
         _s.Vm.Interaction.Selection = SelectionSet.Of(members: [id]);
 
         var picker = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
-        picker.ShowArrangementStepCommand.Execute(null);
         picker.SelectArrangement(picker.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.DoubleBox));
         dialogs.Sections.Enqueue(picker.Result!);
         var field = Assert.IsType<PickerField>(_s.Vm.Dock.Properties.Fields.Single(f => f.Label == "Seção"));
@@ -90,7 +92,6 @@ public sealed class SectionArrangementTests : IDisposable
     public void The_result_carries_the_four_parts_and_reopens_on_the_same_choice()
     {
         var vm = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
-        vm.ShowArrangementStepCommand.Execute(null);
         vm.SelectArrangement(vm.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.DoubleBox));
         vm.SelectedConnection = vm.Connections.Single(c => c.Value == CompositeConnection.BattenPlates);
         vm.DataFields.Single(f => f.Name == nameof(CompositeData.BattenSpacing)).Text = "550";
@@ -100,7 +101,7 @@ public sealed class SectionArrangementTests : IDisposable
 
         var again = new SectionPickerViewModel(PtBr, vm.Result.Name);
         again.OpenComposite(reference);
-        Assert.True(again.IsArrangementStep);
+        Assert.True(again.IsComposite);
         Assert.Equal(CompositeArrangement.DoubleBox, again.SelectedArrangement!.Option.Arrangement);
         Assert.Equal(CompositeConnection.BattenPlates, again.SelectedConnection!.Value);
         Assert.Equal("550", again.DataFields.Single(f => f.Name == nameof(CompositeData.BattenSpacing)).Text);

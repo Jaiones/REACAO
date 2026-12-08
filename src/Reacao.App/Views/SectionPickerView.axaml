@@ -9,29 +9,14 @@
              x:Name="Root"
              Background="{DynamicResource R.Bg1}">
   <DockPanel Margin="14">
-    <!-- Passos: 1 perfil, 2 disposição (só com perfil escolhido) -->
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,10" IsVisible="{Binding !IsBrowser}">
-      <Button Classes="flat seg" Classes.selected="{Binding !IsArrangementStep}" Content="{l:Tr picker.step.profile}" Padding="12,5"
-              FontSize="12.5" Command="{Binding ShowProfileStepCommand}" />
-      <Button x:Name="ArrangementStepButton" Classes="flat seg" Classes.selected="{Binding IsArrangementStep}" Content="{l:Tr picker.step.arrangement}"
-              Padding="12,5" FontSize="12.5" Command="{Binding ShowArrangementStepCommand}"
-              IsEnabled="{Binding CanAccept}" />
-      <TextBlock Text="{Binding SelectedTitle}" Classes="mute" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
-    </StackPanel>
-
-    <!-- Busca em todo o catálogo -->
-    <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Classes="field" Text="{Binding Search}" Height="30" Margin="0,0,0,10"
-             PlaceholderText="{l:Tr picker.section.search}" IsVisible="{Binding !IsArrangementStep}" />
+    <!-- Tudo numa tela, como no CYPE 3D: formato, série e perfil em cima; disposição, ligação e dados embaixo; a ficha
+         mostra o perfil ou, com disposição, a seção montada (tela de 08/12, item 4). -->
+    <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Classes="field" Text="{Binding Search}" Height="30" Margin="0,0,0,8"
+             PlaceholderText="{l:Tr picker.section.search}" />
 
     <!-- Fabricação -->
     <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Fabrications}" Margin="0,0,0,8"
-                  x:Name="FabricationTabs">
-      <ItemsControl.IsVisible>
-        <MultiBinding Converter="{x:Static BoolConverters.And}">
-          <Binding Path="!IsSearching" />
-          <Binding Path="!IsArrangementStep" />
-        </MultiBinding>
-      </ItemsControl.IsVisible>
+                  x:Name="FabricationTabs" IsVisible="{Binding !IsSearching}">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
@@ -45,25 +30,20 @@
     </ItemsControl>
 
     <!-- Formatos, com o desenho -->
-    <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,10">
-      <ScrollViewer.IsVisible>
-        <MultiBinding Converter="{x:Static BoolConverters.And}">
-          <Binding Path="!IsSearching" />
-          <Binding Path="!IsArrangementStep" />
-        </MultiBinding>
-      </ScrollViewer.IsVisible>
+    <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,8"
+                  IsVisible="{Binding !IsSearching}">
       <ItemsControl ItemsSource="{Binding Shapes}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:ShapeTile">
-            <Button Classes="flat shapeTile" Classes.selected="{Binding IsSelected}" Width="104" Height="104" Padding="4"
+            <Button Classes="flat shapeTile" Classes.selected="{Binding IsSelected}" Width="86" Height="86" Padding="4"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                     ToolTip.Tip="{Binding Label}"
                     Command="{Binding #Root.((vm:SectionPickerViewModel)DataContext).SelectShapeCommand}" CommandParameter="{Binding}">
               <DockPanel>
-                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Label}" FontSize="10.5" TextWrapping="Wrap" TextAlignment="Center"
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Label}" FontSize="10" TextWrapping="Wrap" TextAlignment="Center"
                            MaxLines="2" HorizontalAlignment="Center" />
                 <c:ProfileOutlineView Outline="{Binding Outline}" Compact="True" />
               </DockPanel>
@@ -73,46 +53,50 @@
       </ItemsControl>
     </ScrollViewer>
 
-    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0"
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0"
                 IsVisible="{Binding !IsBrowser}">
       <Button x:Name="OkButton" Classes="accent" Content="{l:Tr dialog.ok}" MinWidth="96" IsDefault="True"
-              IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              IsEnabled="{Binding CanAccept}" />
       <Button x:Name="CancelButton" Content="{l:Tr dialog.cancel}" MinWidth="96" IsCancel="True" />
     </StackPanel>
 
-    <!-- Passo 2: disposição, ligação, dados e a seção montada -->
-    <Grid ColumnDefinitions="*,10,300,10,300" IsVisible="{Binding IsArrangementStep}">
-      <ScrollViewer>
-        <ItemsControl ItemsSource="{Binding Arrangements}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:ArrangementTile">
-              <Button Classes="flat shapeTile" Classes.selected="{Binding IsSelected}" Width="118" Height="118" Padding="4" Margin="0,0,6,6"
-                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" ToolTip.Tip="{Binding Label}"
-                      Command="{Binding #Root.((vm:SectionPickerViewModel)DataContext).SelectArrangementCommand}" CommandParameter="{Binding}">
-                <DockPanel>
-                  <TextBlock DockPanel.Dock="Bottom" Text="{Binding Label}" FontSize="10.5" TextWrapping="Wrap" TextAlignment="Center"
-                             MaxLines="2" HorizontalAlignment="Center" />
-                  <c:ProfileOutlineView Outline="{Binding Outline}" Compact="True" />
-                </DockPanel>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
+    <!-- Dados adicionais: disposição, ligação e dados, sempre à vista -->
+    <Border DockPanel.Dock="Bottom" x:Name="ArrangementPanel" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}"
+            BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,10,0,0" IsVisible="{Binding HasArrangements}">
+      <Grid ColumnDefinitions="*,14,Auto,14,320" RowDefinitions="Auto,*">
+        <TextBlock Text="{l:Tr picker.arrangement}" Classes="mute" FontSize="11.5" Margin="0,0,0,6" />
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Arrangements}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ArrangementTile">
+                <Button Classes="flat shapeTile" Classes.selected="{Binding IsSelected}" Width="92" Height="92" Padding="4"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" ToolTip.Tip="{Binding Label}"
+                        Command="{Binding #Root.((vm:SectionPickerViewModel)DataContext).SelectArrangementCommand}" CommandParameter="{Binding}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Label}" FontSize="10" TextWrapping="Wrap" TextAlignment="Center"
+                               MaxLines="2" HorizontalAlignment="Center" />
+                    <c:ProfileOutlineView Outline="{Binding Outline}" Compact="True" />
+                  </DockPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
 
-      <Border Grid.Column="2" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="6" Padding="10">
-        <ScrollViewer>
-          <StackPanel Spacing="6">
-            <TextBlock Text="{l:Tr picker.connection}" Classes="mute" FontSize="11.5" IsVisible="{Binding HasConnections}" />
-            <ListBox ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection}" FontSize="12" IsVisible="{Binding HasConnections}" />
-            <TextBlock Text="{l:Tr picker.data}" Classes="mute" FontSize="11.5" IsVisible="{Binding HasData}" Margin="0,6,0,0" />
+        <TextBlock Grid.Column="2" Text="{l:Tr picker.connection}" Classes="mute" FontSize="11.5" Margin="0,0,0,6" IsVisible="{Binding HasConnections}" />
+        <ListBox Grid.Column="2" Grid.Row="1" ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection}" FontSize="12"
+                 MinWidth="200" MaxHeight="118" IsVisible="{Binding HasConnections}" />
+
+        <TextBlock Grid.Column="4" Text="{l:Tr picker.data}" Classes="mute" FontSize="11.5" Margin="0,0,0,6" IsVisible="{Binding HasData}" />
+        <ScrollViewer Grid.Column="4" Grid.Row="1" MaxHeight="118">
+          <StackPanel>
             <ItemsControl ItemsSource="{Binding DataFields}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ArrangementDataField">
-                  <Grid ColumnDefinitions="*,90,30" Margin="0,0,0,4">
+                  <Grid ColumnDefinitions="*,84,28" Margin="0,0,0,3">
                     <TextBlock Text="{Binding Label}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <TextBox Grid.Column="1" Classes="field" Text="{Binding Text}" FontSize="12" IsVisible="{Binding IsNumber}" />
                     <TextBlock Grid.Column="2" Text="mm" Classes="mute" FontSize="11" VerticalAlignment="Center" Margin="4,0,0,0" IsVisible="{Binding IsNumber}" />
@@ -124,30 +108,10 @@
             <TextBlock Text="{Binding CompositeError}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap" />
           </StackPanel>
         </ScrollViewer>
-      </Border>
+      </Grid>
+    </Border>
 
-      <Border Grid.Column="4" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="6" Padding="10">
-        <ScrollViewer>
-          <StackPanel Spacing="6">
-            <TextBlock Text="{Binding CompositeTitle}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <c:ProfileOutlineView Outline="{Binding CompositeOutline}" Height="190" />
-            <ItemsControl ItemsSource="{Binding CompositeProperties}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="p:PropertyRow">
-                  <Grid ColumnDefinitions="44,*,46" MinHeight="22">
-                    <c:FormulaBlock Formula="{Binding Symbol}" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </ScrollViewer>
-      </Border>
-    </Grid>
-
-    <Grid ColumnDefinitions="240,10,*,10,260" IsVisible="{Binding !IsArrangementStep}">
+    <Grid ColumnDefinitions="220,10,*,10,270">
       <!-- Séries do formato -->
       <ListBox ItemsSource="{Binding Series}" SelectedItem="{Binding SelectedSeries}" FontSize="12"
                IsEnabled="{Binding !IsSearching}">
@@ -173,26 +137,43 @@
         </ListBox.ItemTemplate>
       </ListBox>
 
-      <!-- Ficha do perfil -->
+      <!-- Ficha: o perfil ou a seção montada -->
       <Border Grid.Column="4" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line}" BorderThickness="1"
               CornerRadius="6" Padding="10">
         <ScrollViewer>
-          <StackPanel Spacing="6">
-            <TextBlock Text="{Binding SelectedTitle}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding SelectedPath}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
-            <c:ProfileOutlineView Outline="{Binding Outline}" Height="180" />
-            <ItemsControl ItemsSource="{Binding Properties}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="p:PropertyRow">
-                  <Grid ColumnDefinitions="44,*,46" MinHeight="22">
-                    <c:FormulaBlock Formula="{Binding Symbol}" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
+          <Panel>
+            <StackPanel Spacing="6" IsVisible="{Binding !IsComposite}">
+              <TextBlock Text="{Binding SelectedTitle}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedPath}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+              <c:ProfileOutlineView Outline="{Binding Outline}" Height="170" />
+              <ItemsControl ItemsSource="{Binding Properties}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:PropertyRow">
+                    <Grid ColumnDefinitions="44,*,46" MinHeight="21">
+                      <c:FormulaBlock Formula="{Binding Symbol}" FontSize="12.5" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <StackPanel Spacing="6" IsVisible="{Binding IsComposite}">
+              <TextBlock Text="{Binding CompositeTitle}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <c:ProfileOutlineView Outline="{Binding CompositeOutline}" Height="170" />
+              <ItemsControl ItemsSource="{Binding CompositeProperties}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:PropertyRow">
+                    <Grid ColumnDefinitions="44,*,46" MinHeight="21">
+                      <c:FormulaBlock Formula="{Binding Symbol}" FontSize="12.5" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Panel>
         </ScrollViewer>
       </Border>
     </Grid>

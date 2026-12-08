@@ -174,11 +174,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
 
     public bool IsSearching => Search.Trim().Length > 0;
 
-    // ------------------------------------------------------------------ passo "Disposição"
-
-    /// <summary>Passo 2 aberto: disposição, ligação, dados e propriedades da seção montada.</summary>
-    [ObservableProperty]
-    private bool _isArrangementStep;
+    // ------------------------------------------------------------------ dados adicionais (disposição), na mesma tela
 
     /// <summary>Disposições válidas para o perfil escolhido (a primeira é a simples).</summary>
     public ObservableCollection<ArrangementTile> Arrangements { get; } = [];
@@ -206,30 +202,21 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     [ObservableProperty]
     private string _compositeError = "";
 
-    /// <summary>Seção montada com as escolhas do passo 2 (nula se não monta).</summary>
+    /// <summary>Seção montada com a disposição, a ligação e os dados escolhidos (nula se não monta).</summary>
     public CompositeSection? Composite { get; private set; }
 
     public bool HasConnections => Connections.Count > 1;
 
+    /// <summary>O perfil escolhido tem disposições (a faixa "Dados adicionais" aparece).</summary>
+    public bool HasArrangements => Arrangements.Count > 1;
+
     public bool HasData => DataFields.Count > 0;
 
-    /// <summary>Dá para fechar com OK: perfil escolhido e, no passo 2, a seção montada.</summary>
-    public bool CanAccept => Selected is not null && (!IsArrangementStep || Composite is not null);
+    /// <summary>Disposição diferente da simples: a ficha mostra a seção montada no lugar do perfil.</summary>
+    public bool IsComposite => SelectedArrangement is { Option.Arrangement: not CompositeArrangement.Single };
 
-    partial void OnIsArrangementStepChanged(bool value) => OnPropertyChanged(nameof(CanAccept));
-
-    [RelayCommand]
-    private void ShowProfileStep() => IsArrangementStep = false;
-
-    [RelayCommand]
-    public void ShowArrangementStep()
-    {
-        if (Selected is null)
-            return;
-        if (Arrangements.Count == 0)
-            FillArrangements();
-        IsArrangementStep = true;
-    }
+    /// <summary>Dá para fechar com OK: perfil escolhido e, com disposição, a seção montada.</summary>
+    public bool CanAccept => Selected is not null && (!IsComposite || Composite is not null);
 
     [RelayCommand]
     public void SelectArrangement(ArrangementTile tile) => SelectedArrangement = tile;
@@ -238,6 +225,8 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     {
         foreach (var t in Arrangements)
             t.IsSelected = t == value;
+        OnPropertyChanged(nameof(IsComposite));
+        OnPropertyChanged(nameof(CanAccept));
         _typed.Clear();
         Connections.Clear();
         if (value is not null)
@@ -291,21 +280,42 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     private void DataChanged(object? s, System.ComponentModel.PropertyChangedEventArgs e) => Rebuild();
 
     /// <summary>Textos das chaves de dados (a tela passa o tradutor; sem ele, o nome da chave).</summary>
-    public Func<string, string?> Translate { get; init; } = _ => null;
+    /// <remarks>Chega depois do construtor (que já escolheu o perfil): refaz a faixa para os nomes saírem traduzidos.</remarks>
+    public Func<string, string?> Translate
+    {
+        get => _translate;
+        init
+        {
+            _translate = value;
+            FillArrangements();
+        }
+    }
+
+    private Func<string, string?> _translate = _ => null;
 
     private string Label(string key, string fallback) => Translate(key) ?? fallback;
 
     private void FillArrangements()
     {
+        // Trocando de perfil do mesmo formato, a disposição e a ligação escolhidas ficam.
+        var keep = SelectedArrangement?.Option.Arrangement;
+        var keepConnection = SelectedConnection?.Value;
         Arrangements.Clear();
-        if (Selected is null)
+        if (Selected is null || IsBrowser)
+        {
+            OnPropertyChanged(nameof(HasArrangements));
+            SelectedArrangement = null;
             return;
+        }
         // O segundo perfil (peças diferentes) ainda não tem escolha na tela: ficam as disposições de um perfil só.
         foreach (var o in CompositeSection.OptionsFor(Selected.Profile.Shape).Where(o => o.Second != SecondProfile.Required))
             Arrangements.Add(new ArrangementTile(o, o.Arrangement == CompositeArrangement.Single
                 ? OutlineOf(Selected.Profile)
                 : OutlineOf(Build(Selected.Profile, o, o.Connections[0], Defaults(Selected.Profile, o)))));
-        SelectedArrangement = Arrangements.FirstOrDefault();
+        OnPropertyChanged(nameof(HasArrangements));
+        SelectedArrangement = Arrangements.FirstOrDefault(a => a.Option.Arrangement == keep) ?? Arrangements.FirstOrDefault();
+        if (keepConnection is { } kc && Connections.FirstOrDefault(c => c.Value == kc) is { } same)
+            SelectedConnection = same;
     }
 
     /// <summary>Monta a seção com as escolhas do passo 2 e atualiza o desenho e as propriedades.</summary>
@@ -440,12 +450,12 @@ public sealed partial class SectionPickerViewModel : ObservableObject
 
     /// <summary>Seção do núcleo do perfil escolhido (nula sem escolha).</summary>
     /// <remarks>A composta leva as quatro partes na referência ao catálogo (formato 11).</remarks>
-    public Section? Result => IsArrangementStep && Composite is { } c && c.Arrangement != CompositeArrangement.Single
+    public Section? Result => IsComposite && Composite is { } c
         ? Reacao.Editor.Catalog.CompositeReferences.ToSection(c)
         : Selected?.Profile.ToCoreSection();
 
     /// <summary>
-    /// Reabre a janela na composta gravada: perfil-base escolhido, passo 2 aberto, disposição, ligação e dados de volta.
+    /// Reabre a janela na composta gravada: perfil-base escolhido e disposição, ligação e dados de volta.
     /// </summary>
     public void OpenComposite(CatalogReference reference)
     {
@@ -456,7 +466,6 @@ public sealed partial class SectionPickerViewModel : ObservableObject
         Selected = Profiles.FirstOrDefault(p => p.Profile == c.Profile);
         if (Selected is null)
             return;
-        ShowArrangementStep();
         SelectedArrangement = Arrangements.FirstOrDefault(a => a.Option.Arrangement == c.Arrangement) ?? SelectedArrangement;
         SelectedConnection = Connections.FirstOrDefault(x => x.Value == c.Connection) ?? SelectedConnection;
         foreach (var f in DataFields)
@@ -520,9 +529,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     partial void OnSelectedChanged(ProfileItem? value)
     {
         // Outro perfil: as disposições se refazem para o formato dele.
-        Arrangements.Clear();
-        if (IsArrangementStep)
-            FillArrangements();
+        FillArrangements();
         OnPropertyChanged(nameof(CanAccept));
         Properties.Clear();
         Outline = null;

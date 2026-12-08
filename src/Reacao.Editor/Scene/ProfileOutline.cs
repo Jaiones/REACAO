@@ -31,6 +31,82 @@ public sealed class ProfileOutline
 
     public IReadOnlyList<OutlineLoop> Loops { get; }
 
+    /// <summary>
+    /// Laços para o desenho 3D: os arcos das concordâncias viram poucas cordas (desvio de até 20°), o que corta as faces
+    /// de uma cantoneira de ~100 para ~18 (tela de 08/12, item 2: treliças pesadas).
+    /// </summary>
+    public IReadOnlyList<OutlineLoop> DrawLoops => _drawLoops ??= Loops.Select(l => new OutlineLoop(Simplify(l.Points, 20), l.IsHole)).ToArray();
+
+    /// <summary>Retângulo que envolve o contorno: o desenho das barras que ficam com poucos pixels na tela.</summary>
+    public IReadOnlyList<OutlineLoop> BoxLoops => _boxLoops ??= BoxOf();
+
+    private IReadOnlyList<OutlineLoop>? _drawLoops;
+    private IReadOnlyList<OutlineLoop>? _boxLoops;
+
+    private OutlineLoop[] BoxOf()
+    {
+        var pts = Loops.SelectMany(l => l.Points).ToArray();
+        double u0 = pts.Min(p => p.U), u1 = pts.Max(p => p.U), v0 = pts.Min(p => p.V), v1 = pts.Max(p => p.V);
+        return [new OutlineLoop([(u0, v0), (u1, v0), (u1, v1), (u0, v1)], false)]; // anti-horário, como os externos
+    }
+
+    /// <summary>
+    /// Mantém um ponto quando a direção do lado seguinte já girou mais que <paramref name="degrees"/> desde o último
+    /// ponto mantido (giro acumulado: um lado longo seguido de arco não engole o arco).
+    /// </summary>
+    internal static IReadOnlyList<(double U, double V)> Simplify(IReadOnlyList<(double U, double V)> pts, double degrees)
+    {
+        if (pts.Count <= 4)
+            return pts;
+        var cos = Math.Cos(degrees * Math.PI / 180);
+        (double U, double V) Dir(int i)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Count];
+            double du = b.U - a.U, dv = b.V - a.V, l = Math.Sqrt(du * du + dv * dv);
+            return l < 1e-12 ? (0, 0) : (du / l, dv / l);
+        }
+
+        // As pontas dos lados longos (alma, mesas) ficam sempre: o arco que vem depois começa no lugar certo.
+        double extent = Math.Max(pts.Max(p => p.U) - pts.Min(p => p.U), pts.Max(p => p.V) - pts.Min(p => p.V));
+        double Len(int i)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Count];
+            return Math.Sqrt((b.U - a.U) * (b.U - a.U) + (b.V - a.V) * (b.V - a.V));
+        }
+
+        var keep = new bool[pts.Count];
+        keep[0] = true;
+        for (var i = 0; i < pts.Count; i++)
+        {
+            if (Len(i) > 0.15 * extent)
+                keep[i] = keep[(i + 1) % pts.Count] = true;
+        }
+
+        var reference = Dir(0);
+        for (var i = 1; i < pts.Count; i++)
+        {
+            var d = Dir(i);
+            if (keep[i])
+            {
+                reference = d;
+                continue;
+            }
+
+            if (d == (0, 0))
+                continue;
+            if (reference == (0, 0) || reference.U * d.U + reference.V * d.V < cos)
+            {
+                keep[i] = true;
+                reference = d;
+            }
+        }
+
+        var kept = pts.Where((_, i) => keep[i]).ToList();
+        return kept.Count >= 3 ? kept : pts;
+    }
+
     /// <summary>Área líquida do contorno simplificado (externos menos furos).</summary>
     public double Area { get; }
 
