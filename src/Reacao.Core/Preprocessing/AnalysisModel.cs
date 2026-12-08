@@ -75,7 +75,7 @@ public sealed class AnalysisModel
         var pieces = new Dictionary<int, IReadOnlyList<MemberPiece>>();
         if (copy.Plates.Count > 0)
         {
-            MeshPlates(copy, plateShells, tolerance);
+            MeshPlates(copy, plateShells, tolerance, notes);
             SplitMembers(copy, pieces, tolerance, notes);
         }
 
@@ -124,9 +124,19 @@ public sealed class AnalysisModel
         }
     }
 
-    private static void MeshPlates(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, double tolerance)
+    /// <summary>Elementos reservados a cada placa: a placa n fica com os números n·<see cref="PlateShellBlock"/> + 1 em diante.</summary>
+    public const int PlateShellBlock = 100_000;
+
+    private static void MeshPlates(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, double tolerance, List<string> notes)
     {
-        foreach (var plate in model.Plates)
+        // Numeração estável: cada placa tem a sua faixa, que não depende das outras placas nem da ordem de malha.
+        var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Plates.All(p => p.Id > 0 && p.Id < int.MaxValue / PlateShellBlock - 1);
+        if (!stable)
+        {
+            notes.Add($"Os elementos das placas ficam com a numeração da malha, que pode mudar entre cálculos: há casca do usuário com número a partir de {PlateShellBlock} ou placa com número fora da faixa.");
+        }
+
+        foreach (var plate in model.Plates.OrderBy(p => p.Id))
         {
             var normal = PlaneGeometry.Normal(plate.Outline);
             var origin = plate.Outline[0];
@@ -138,6 +148,20 @@ public sealed class AnalysisModel
             var properties = new PanelProperties(plate.Thickness, plate.Material) { MaterialDirection = plate.LocalAxisX };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
+            if (stable && shells.Count < PlateShellBlock)
+            {
+                foreach (var s in shells)
+                {
+                    model.RemoveShell(s.Id);
+                }
+
+                shells = shells.Select((s, k) => model.AddShell(s.WithId(plate.Id * PlateShellBlock + k + 1))).ToList();
+            }
+            else if (stable)
+            {
+                notes.Add($"Placa {plate.Id}: a malha passa de {PlateShellBlock - 1} elementos e fica com a numeração da malha.");
+            }
+
             plateShells[plate.Id] = shells.Select(s => s.Id).ToList();
             foreach (var c in model.LoadCases)
             {
