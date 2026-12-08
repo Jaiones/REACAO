@@ -18,8 +18,31 @@ public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<
     /// <summary>Graus de liberdade restringidos: (nó, grau), grau 0 = X, 1 = longitudinal, 2 = Z, 3 = rotação.</summary>
     public IReadOnlyList<(int Node, int Dof)> Restraints { get; init; } = Array.Empty<(int, int)>();
 
+    /// <summary>
+    /// Tensão de referência por nó (compressão positiva); nulo = compressão uniforme unitária. Com tensões de flexão, o
+    /// autovalor é a tensão crítica na fibra de referência (tensão 1).
+    /// </summary>
+    public IReadOnlyList<double>? Stresses { get; init; }
+
     /// <summary>Área.</summary>
     public double Area => Strips.Sum(s => Width(s) * s.Thickness);
+
+    /// <summary>
+    /// A mesma seção sob flexão em relação ao eixo horizontal que passa pelo centroide, com tensão 1 de compressão na
+    /// fibra superior (maior Z). Devolve também W_c, o módulo da fibra comprimida, para M_cr = σ_cr·W_c.
+    /// </summary>
+    public (StripSection Section, double Wc) BendingAboutX()
+    {
+        var a = Area;
+        var zc = Strips.Sum(s => Width(s) * s.Thickness * (Nodes[s.I].Z + Nodes[s.J].Z) / 2) / a;
+        var i = Strips.Sum(s =>
+        {
+            var (z1, z2) = (Nodes[s.I].Z - zc, Nodes[s.J].Z - zc);
+            return Width(s) * s.Thickness * (z1 * z1 + z1 * z2 + z2 * z2) / 3;
+        });
+        var top = Nodes.Max(n => n.Z) - zc;
+        return (this with { Stresses = Nodes.Select(n => (n.Z - zc) / top).ToArray() }, i / top);
+    }
 
     internal double Width(Strip s) => Math.Sqrt(Math.Pow(Nodes[s.J].X - Nodes[s.I].X, 2) + Math.Pow(Nodes[s.J].Z - Nodes[s.I].Z, 2));
 
@@ -111,7 +134,7 @@ public static class FiniteStrip
         var kg = new double[n, n];
         foreach (var s in section.Strips)
         {
-            var (kl, gl) = Local(section.Width(s), s.Thickness, length, e, nu);
+            var (kl, gl) = Local(section.Width(s), s.Thickness, length, e, nu, section.Stresses?[s.I] ?? 1, section.Stresses?[s.J] ?? 1);
             var t = Transformation(section, s);
             var map = new[] { 4 * s.I, 4 * s.I + 1, 4 * s.I + 2, 4 * s.I + 3, 4 * s.J, 4 * s.J + 1, 4 * s.J + 2, 4 * s.J + 3 };
             var kGlobal = TripleProduct(t, kl);
@@ -175,6 +198,34 @@ public static class FiniteStrip
         };
     }
 
+    /// <summary>
+    /// M_ℓ e M_dist da NBR 14762 (9.8.2.1 e 9.8.2.3) por faixas finitas sob flexão em relação ao eixo horizontal:
+    /// tensões críticas na fibra comprimida vezes W_c. O valor do passo é M_dist (NaN sem segundo mínimo); M_ℓ vai nos
+    /// símbolos.
+    /// </summary>
+    public static CalcStep BendingMoments(StripSection section, double minLength, double maxLength, double e = 200e6)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        var (bending, wc) = section.BendingAboutX();
+        var sig = Signature(bending, minLength, maxLength, e: e);
+        return new CalcStep
+        {
+            Id = "nbr14762.flexao.faixasfinitas",
+            Title = "Momentos de flambagem local e distorcional elásticos por faixas finitas",
+            Formula = "M = σ_cr · W_c, nos mínimos da curva de assinatura sob flexão",
+            Symbols = new[]
+            {
+                S("M_ℓ", (sig.Local?.CriticalStress ?? double.NaN) * wc, "kN·m", "mínimo local"), S("L_ℓ", sig.Local?.HalfWavelength ?? double.NaN, "m", "meia onda local"),
+                S("M_dist", (sig.Distortional?.CriticalStress ?? double.NaN) * wc, "kN·m", "mínimo distorcional"), S("L_dist", sig.Distortional?.HalfWavelength ?? double.NaN, "m", "meia onda distorcional"),
+                S("W_c", wc, "m³", "fibra comprimida, linha média"),
+            },
+            Value = (sig.Distortional?.CriticalStress ?? double.NaN) * wc,
+            Unit = "kN·m",
+            Norm = Nbr14762.Ref("9.8.2.3 e C.2"),
+            Books = new[] { new BookReference("cheung-1976", "método das faixas finitas"), new BookReference("schafer-adany-2006", "curva de assinatura") },
+        };
+    }
+
     private static SignaturePoint Refine(StripSection section, double a, double b, double e, double nu)
     {
         // Busca de seção áurea em log(L).
@@ -193,7 +244,7 @@ public static class FiniteStrip
     }
 
     // Matrizes locais 8 × 8, graus [u1 v1 w1 θ1 u2 v2 w2 θ2], integradas por Gauss na largura (exatas para os polinômios).
-    internal static (double[,] K, double[,] Kg) Local(double b, double t, double a, double e, double nu)
+    internal static (double[,] K, double[,] Kg) Local(double b, double t, double a, double e, double nu, double stressI = 1, double stressJ = 1)
     {
         var k = new double[8, 8];
         var g = new double[8, 8];
@@ -210,6 +261,7 @@ public static class FiniteStrip
             var x = (xs[q] + 1) / 2 * b;
             var w = ws[q] * b / 2 * a / 2; // Gauss na largura e a/2 na longitudinal
             var xi = x / b;
+            var sigma = stressI * (1 - xi) + stressJ * xi;
             double[] nL = { 1 - xi, xi };
             double[] dL = { -1 / b, 1 / b };
             double[] h = { 1 - 3 * xi * xi + 2 * xi * xi * xi, b * (xi - 2 * xi * xi + xi * xi * xi), 3 * xi * xi - 2 * xi * xi * xi, b * (-xi * xi + xi * xi * xi) };
@@ -226,7 +278,7 @@ public static class FiniteStrip
                 for (var j = 0; j < 4; j++)
                 {
                     k[mem[i], mem[j]] += w * t * (e1 * (ex[i] * ex[j] + ey[i] * ey[j] + nu * (ex[i] * ey[j] + ey[i] * ex[j])) + gm * gxy[i] * gxy[j]);
-                    g[mem[i], mem[j]] += w * t * (gu[i] * gu[j] + gv[i] * gv[j]);
+                    g[mem[i], mem[j]] += w * t * sigma * (gu[i] * gu[j] + gv[i] * gv[j]);
                 }
 
             // Flexão: [w1 θ1 w2 θ2]
@@ -238,7 +290,7 @@ public static class FiniteStrip
                 for (var j = 0; j < 4; j++)
                 {
                     k[ben[i], ben[j]] += w * d * (kx[i] * kx[j] + ky[i] * ky[j] + nu * (kx[i] * ky[j] + ky[i] * kx[j]) + (1 - nu) / 2 * kxy[i] * kxy[j]);
-                    g[ben[i], ben[j]] += w * t * gw[i] * gw[j];
+                    g[ben[i], ben[j]] += w * t * sigma * gw[i] * gw[j];
                 }
         }
 

@@ -88,7 +88,8 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #133, quarta parte): Anexo E para monossimétrico e caixão, cortante de todas as seções e enrijecedores (5.4.3), torção (5.5.2), área líquida (5.2.4), cantoneira de abas desiguais com flexo-torção, FLT com M_cr de análise (D.2.1), k_ℓ da Tabela 9 (NBR 14762), e na viga mista M_cr da distorção, flecha, treliça mista, laje alveolar e pré-laje.
 - [x] **v0.4**, Normas (PR #133, quinta parte, ADR 0054): faixas finitas para N_dist e N_ℓ (NBR 14762), barra composta por análise (5.3.6.4), torção com empenamento (Vlasov) e ligações mistas (Anexo O).
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
-- **Próximo módulo de normas (fora deste pedido):** NBR 14762 além da compressão (tração 9.6, flexão 9.8, cortante e combinações); NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
+- [x] **v0.4**, Normas (PR #133, sexta parte): NBR 14762 além da compressão (9.6, 9.8, 9.9), faixas finitas sob flexão, NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
+- **Depois:** NBR 14762 com MLE na flexão, Anexo F (terças com telha), shear lag (9.4) e vigas mistas de perfis formados a frio; NBR 8800 fadiga (Anexo H) e ligações (frente de ligações).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

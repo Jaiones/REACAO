@@ -79,6 +79,20 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
   - tensões de empenamento de seção aberta com torção;
   - ligações mistas do Anexo O, que são da frente de ligações.
 
+### 4d. Sexta parte: NBR 14762 além da compressão, forças localizadas e seção variável
+
+- **NBR 14762:**
+  - tração (9.6.2, com os C_t e a área líquida);
+  - flexão pelo MSE (9.8.2.1 a 9.8.2.3), com M_ℓ pela Tabela 12 ou por faixas finitas sob flexão e M_e de 9.8.2.2;
+  - dispensa da distorcional pela Tabela 14;
+  - cortante (9.8.3), interação (9.8.4) e I_ef (9.8.5);
+  - ligação de dois U em I (9.8.6) e flexão composta (9.9).
+- **Faixas finitas:** aceitam tensão variável na seção. A flexão usa tensão 1 na fibra comprimida e M = σ_cr·W_c. O mínimo local bate com a Tabela 12 a menos de 5 %.
+- **NBR 8800, 5.7:** flexão local da mesa, escoamento local da alma, enrugamento, flambagem lateral da alma, instabilidade por par de forças, painel de alma e enrijecedores (5.7.9.4 e 5.7.9.5).
+- **NBR 8800, Anexo G:**
+  - tração e compressão pela seção de menor altura, com N_ex e N_ez de análise racional;
+  - flexão com os parâmetros de esbeltez da maior seção (G.8.2). Como as mesas são constantes, o momento na seção verificada é o da maior seção vezes W_x,verificada/W_x,maior. É a mesma tensão-limite na mesa comprimida; trata-se de uma leitura nossa de G.8, que a norma não detalha.
+
 ### 4a. Tração e flexocompressão (`Nbr8800Tension`, `Nbr8800Combined`)
 
 - Tração (5.2.2): escoamento da seção bruta e ruptura da líquida efetiva. C_t pelos casos de 5.2.5 da 2024 (soldas transversais, seção aberta com o mínimo A_c/A_g, chapa com soldas longitudinais e tubos). Barra redonda rosqueada (5.2.7 com a área efetiva de 0,75·A_b de 6.3.2.2) e chapa ligada por pino (5.2.6.1, sem a pressão de contato, que é de ligações).

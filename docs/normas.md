@@ -130,6 +130,10 @@ Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fó
 | `BuiltUpAnalysis` e `Nbr8800Compression.ResistanceFromNe` | Barra composta com presilhas ou treliçado por análise | NBR 8800:2024, 5.3.6.4 |
 | `WarpingTorsion` | Tensões de empenamento de perfil I (Vlasov) e verificação por tensões | NBR 8800:2024, 5.5.2.3 |
 | `Nbr8800CompositeConnection` | Ligação mista: rigidez, momento resistente, rotação | NBR 8800:2024, Anexo O |
+| `Nbr14762Members` | Tração, flexão (MSE), cortante, interação, I_ef, ligação de dois U e flexão composta | NBR 14762:2010, 9.6, 9.8 e 9.9 |
+| `FiniteStrip.BendingMoments` | M_ℓ e M_dist por faixas finitas | NBR 14762:2010, 9.8.2 e C.2 |
+| `Nbr8800LocalForces` | Forças localizadas em mesas e almas e enrijecedores | NBR 8800:2024, 5.7 |
+| `Nbr8800Tapered` | Barras de seção variável | NBR 8800:2024, Anexo G |
 | `Nbr8800.TorsionalBracing` | M_br e S_Tb da contenção de torção de vigas | NBR 8800:2024, 4.12.3.6 e 4.12.3.7 |
 | `Nbr8800CompositeBeam.Resistance` | Viga mista: b, Q_Rd, M_Rd plástico ou elástico, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
 | `Nbr8800CompositeBeam.NegativeMoment`, `.DistortionalBuckling`, `.SlabLongitudinalShear`, `.DeckLimits`, `.StudLayout` | Momento negativo, distorção, costura da laje, fôrma de aço e conectores | NBR 8800:2024, L.5.3, L.6.4 a L.6.6, L.8 |
