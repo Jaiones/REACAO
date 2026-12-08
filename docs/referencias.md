@@ -191,6 +191,12 @@ Citadas de memória (falta conferir no exemplar ou no artigo):
 
 React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3D, AltoQi Eberick, TQS, Ftool e LESM (PUC-Rio). Ver ADRs e o dossiê.
 
+## Cadastro de bibliografia da trilha
+
+Os livros citados pela trilha de cálculo ficam em `src/Reacao.Codes/Data/bibliografia.json` (ADRs 0019 e 0052), com identificador, autores, título, edição, editora e ano. Cada passo cita pelo identificador; um teste confere que toda citação existe no cadastro. Para citar um livro novo, cadastre-o lá primeiro. Entradas atuais: Pfeil (8. ed., 2009), Darwin (AISC Design Guide 2), Lawson e Hicks (SCI P355), Veríssimo, Fakury e Ribeiro (2006), Kerdal e Nethercot (1984) e Timoshenko e Gere (1961).
+
+Edições usadas no dimensionamento em aço: **NBR 8800:2024** (errata 1, 2025) e **NBR 14762:2010**. Os exemplos de Pfeil seguem a NBR 8800:2008; os testes dizem onde a 2024 muda o resultado.
+
 ## Normas (ABNT)
 
 NBR 6118, 6120, 6122, 6123, 7190, 8681, 8800, 9062, 14323, 14762, 15200 e 15421. As normas não são distribuídas; o código cita o item usado.

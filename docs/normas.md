@@ -104,3 +104,18 @@ Tipos: `nodal` (direção FX, FY, FZ, MX, MY, MZ); `uniforme`, `distribuida`, `p
 1. Edite o arquivo em `src/Reacao.Codes/Data` (um por norma e edição). Cada linha tem chave, descrição curta própria, valor, `item` e `tabela`. Não copie texto da norma.
 2. Depois de conferir todas as linhas contra a norma, troque `"conferencia": "pendente"` por `"conferida"`, ajuste o campo `fonte` e atualize o teste que trava a situação.
 3. Edição nova de uma norma: arquivo novo com outro `id` e registro no `CodeRegistry`.
+
+## Dimensionamento em aço (v0.4, ADRs 0052 e 0053)
+
+Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fórmula, símbolos, valor, item da norma, livros e conclusão. Use `trilha.ToText()` para conferir no console e `trilha.Find("id")` para achar um passo.
+
+| Classe | O que faz | Itens |
+| --- | --- | --- |
+| `Nbr8800Compression.Resistance` | N_c,Rd de seção qualquer, com barra composta opcional (`BuiltUpMember`) | NBR 8800:2024, 5.3.2 a 5.3.6 |
+| `BuiltUpSections.DoubleAngleT` | Monta a dupla cantoneira em T | — |
+| `Nbr14762.Compression` | N_c,Rd de perfil formado a frio, com barra composta opcional (`ColdFormedBuiltUp`) | NBR 14762:2010, 9.2.2.1, 9.7.2, 9.7.4 e 9.7.5 |
+| `Nbr8800Flexure.Resistance` e `.Shear` | M_Rd (FLT, FLM, FLA) e V_Rd de perfil I | NBR 8800:2024, Anexo D, 5.4.2 e 5.4.3 |
+| `Nbr8800CompositeBeam.Resistance` | Viga mista biapoiada: b, Q_Rd, M_Rd, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
+| `CastellatedBeam.Check` | Viga alveolar em uma abertura | Método próprio (ADR 0053), NBR 8800:2024, F.2 |
+
+Unidades: kN e m, como o núcleo. Os comprimentos da NBR 8800:2024 são os destravados (sem K); os da NBR 14762 são os efetivos K·L.
