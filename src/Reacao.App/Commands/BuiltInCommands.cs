@@ -54,6 +54,16 @@ public interface IShellActions
     void NodeTool();
 
     void RunAnalysis();
+
+    /// <summary>Combinações com P-Delta (2ª ordem), pelo motor do Reação.</summary>
+    void RunPDelta();
+
+    /// <summary>Análise modal com as configurações do projeto; os modos entram nos resultados.</summary>
+    void RunModal();
+
+    /// <summary>Flambagem linear com as configurações do projeto; os modos entram nos resultados.</summary>
+    void RunBuckling();
+
     void VerifyModel();
     bool CanRunAnalysis { get; }
     bool HasResults { get; }
@@ -220,9 +230,9 @@ public static class BuiltInCommands
         Ready(r, "analysis.verify", RibbonTab.Analysis, "check", "verify", shell.VerifyModel);
         Ready(r, "analysis.run", RibbonTab.Analysis, "run", "run", shell.RunAnalysis, gesture: "F5", quick: true,
             canExecute: () => shell.CanRunAnalysis, detail: () => shell.EngineLabel);
-        Dev(r, "analysis.modal", RibbonTab.Analysis, "run", "modal");
-        Dev(r, "analysis.buckling", RibbonTab.Analysis, "run", "buckling");
-        Dev(r, "analysis.pdelta", RibbonTab.Analysis, "run", "pdelta");
+        Ready(r, "analysis.modal", RibbonTab.Analysis, "run", "modal", shell.RunModal, canExecute: () => shell.CanRunAnalysis);
+        Ready(r, "analysis.buckling", RibbonTab.Analysis, "run", "buckling", shell.RunBuckling, canExecute: () => shell.CanRunAnalysis);
+        Ready(r, "analysis.pdelta", RibbonTab.Analysis, "run", "pdelta", shell.RunPDelta, canExecute: () => shell.CanRunAnalysis);
         Plan(r, "analysis.gammaZ", RibbonTab.Analysis, "stability", "gammaZ", "0.4");
         Ready(r, "analysis.engine", RibbonTab.Analysis, "engine", "engine", shell.OpenEngines);
         Ready(r, "analysis.comparison", RibbonTab.Analysis, "engine", "compare", shell.OpenComparison, canExecute: () => shell.HasComparison);

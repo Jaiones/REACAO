@@ -16,6 +16,8 @@ public enum ResultGroup
     Service,
     User,
     Envelope,
+    Modes,
+    Buckling,
 }
 
 /// <summary>
@@ -139,6 +141,8 @@ public sealed partial class ResultsDisplay : ObservableObject
         {
             ResultKind.Case => ResultGroup.Cases,
             ResultKind.Envelope => ResultGroup.Envelope,
+            ResultKind.Mode => ResultGroup.Modes,
+            ResultKind.Buckling => ResultGroup.Buckling,
             _ => kinds.GetValueOrDefault(s.Name) switch
             {
                 // Combinação do usuário: o nome diz o estado-limite quando começa por ELU ou ELS (como no exemplo).
@@ -179,11 +183,21 @@ public sealed partial class ResultsDisplay : ObservableObject
             if (_groupOf[i] != SelectedGroup?.Value)
                 continue;
             var s = Set.States[i];
-            States.Add(new Choice<int>(s.IsEnvelope ? _l["results.state.envelope"] : s.Name, i));
+            States.Add(new Choice<int>(Label(s), i));
         }
 
         SelectedState = States.FirstOrDefault(c => c.Value == keep) ?? States.FirstOrDefault();
     }
+
+    /// <summary>Rótulo do estado: o nome, ou o modo com a frequência e o período (modal) ou o fator λ (flambagem).</summary>
+    private string Label(ResultState s) => s switch
+    {
+        { IsEnvelope: true } => _l["results.state.envelope"],
+        { Kind: ResultKind.Mode, Mode: { } m } => _l.Format("results.state.mode", m.Number, m.Value.ToString("0.###", _l.Culture),
+            (m.Period ?? 0).ToString("0.###", _l.Culture), ((m.MassRatio?.Max() ?? 0) * 100).ToString("0", _l.Culture)),
+        { Kind: ResultKind.Buckling, Mode: { } m } => _l.Format("results.state.buckling", m.Number, m.Value.ToString("0.###", _l.Culture)),
+        _ => s.Name,
+    };
 
     private void RefreshChoices()
     {
