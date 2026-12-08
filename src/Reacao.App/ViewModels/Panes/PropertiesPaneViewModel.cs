@@ -246,6 +246,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
     /// <summary>Abre a escolha de seção no catálogo (nulo se o usuário cancelar).</summary>
     public Func<string?, Task<Section?>>? PickSection { get; set; }
 
+    /// <summary>Unidades de exibição (as coordenadas dos nós se digitam nelas).</summary>
+    public Func<Reacao.Editor.Scene.DisplayUnits> Units { get; set; } = () => Reacao.Editor.Scene.DisplayUnits.Default;
+
     /// <summary>Mostra a seleção com os campos editáveis (em lote quando há mais de um elemento).</summary>
     public void Show(SelectionSet selection, ModelDocument document)
     {
@@ -472,14 +475,16 @@ public sealed partial class PropertiesPaneViewModel : Tool
         if (!_selection.Members.IsEmpty)
             Fields.Add(new HeaderField(_l.Format("properties.header.nodes", ids.Count)));
 
+        // Coordenadas na unidade de comprimento de exibição; o modelo recebe metros.
+        var u = Units();
         TextField Coord(string name, Func<Node, double> get, Func<double, EditCommand> edit) =>
-            new(name, Common(nodes, n => get(n).ToString("0.####", c)) ?? "", Many, text =>
+            new(name, Common(nodes, n => u.Convert(get(n), Reacao.Editor.Scene.Quantity.Length).ToString("0.####", c)) ?? "", Many, text =>
             {
                 if (Number(text, out var v) is { } error)
                     return error;
-                Run(edit(Math.Round(v, 6)));
+                Run(edit(Math.Round(u.ToBase(v, Reacao.Editor.Scene.Quantity.Length), 6)));
                 return null;
-            }, "m");
+            }, u.LengthSymbol);
 
         Fields.Add(Coord("X", n => n.X, v => PropertyEdits.SetNodes(ids, v, null, null)));
         Fields.Add(Coord("Y", n => n.Y, v => PropertyEdits.SetNodes(ids, null, v, null)));
@@ -530,7 +535,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             var b = _document.Nodes.GetValueOrDefault(m.End.Id) ?? m.End;
             var length = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2));
             Fields.Add(new ReadOnlyField(_l["properties.nodes"], $"{a.Id} → {b.Id}"));
-            Fields.Add(new ReadOnlyField(_l["properties.length"], length.ToString("0.000", c) + " m"));
+            Fields.Add(new ReadOnlyField(_l["properties.length"], Units().Format(length, Reacao.Editor.Scene.Quantity.Length, c, "0.###")));
         }
 
         var section = Common(members, m => m.Section.Name);

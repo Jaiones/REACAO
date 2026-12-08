@@ -36,7 +36,9 @@ public static class DynamicInput
     /// <summary>Precisa de ponto anterior (todos menos as coordenadas absolutas).</summary>
     public static bool NeedsPrevious(DynamicInputMode mode) => mode != DynamicInputMode.Coordinates;
 
-    public static CoordinateParse Place(DynamicInputMode mode, IReadOnlyList<string> values, Vec3? previous, Vec3? toward, WorkPlane plane)
+    /// <param name="metersPerUnit">Metros por unidade digitada nos comprimentos (o ângulo fica em graus).</param>
+    public static CoordinateParse Place(DynamicInputMode mode, IReadOnlyList<string> values, Vec3? previous, Vec3? toward, WorkPlane plane,
+        double metersPerUnit = 1)
     {
         var v = new double[values.Count];
         for (var i = 0; i < values.Count; i++)
@@ -52,6 +54,8 @@ public static class DynamicInput
             if (!double.TryParse(t.Replace(',', '.').Replace('−', '-'), NumberStyles.Float, CultureInfo.InvariantCulture, out v[i])
                 || !double.IsFinite(v[i]))
                 return new(null, "coord.error.number");
+            if (!(mode == DynamicInputMode.LengthAngle && i == 1))
+                v[i] *= metersPerUnit;
         }
 
         if (mode == DynamicInputMode.Coordinates)
