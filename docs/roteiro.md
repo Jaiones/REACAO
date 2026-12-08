@@ -282,10 +282,10 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 
 ### Catálogo — pendências para as próximas versões
 
-- [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal)
-- [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
+- [ ] Conferir as séries CE, CVE e VE contra o texto da NBR 15279 (norma cancelada; cotas vindas do banco da Dlubal). Em 08/12 a pasta de normas não tem a NBR 15279: pedido ao João pelo consolidador
+- [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias. Em 08/12: os catálogos da pasta não trazem os raios (pedido ao João); o J com concordâncias já vale nos I de mesas paralelas (El Darwish e Johnston). Para mesas inclinadas, U e cantoneiras não há fórmula publicada à mão: a do I aplicada ao IPN fica 10 % abaixo e ao UPN 20 % a 30 % acima das tabelas europeias, e a função de Prandtl por diferenças finitas não é precisa em parede fina (pede elementos finitos com malha ajustada ao contorno)
 - [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
-- [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
+- [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro). Em 08/12 a pasta só tem tabelas da biblioteca do CYPE de origem argentina (Z, prontuário IAS) ou genéricas (ômega com enrijecedor, cantoneira dobrada de abas desiguais): pedido ao João pelo consolidador
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
 - [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
