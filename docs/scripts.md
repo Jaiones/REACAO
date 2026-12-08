@@ -4,7 +4,13 @@ Arquitetura e decisões na ADR 0094. Unidades m, kN e kN·m; eixos com Z para ci
 
 ## Python
 
-Precisa só do Python 3, sem pacote nenhum. Copie `scripts/python/reacao.py` para junto do seu script (ou rode na pasta dele) e deixe o Reação aberto.
+Precisa só do Python 3, sem dependência. Instale o cliente direto do repositório:
+
+```bash
+pip install "git+https://github.com/Jaiones/REACAO#subdirectory=scripts/python"
+```
+
+ou copie `scripts/python/reacao.py` para junto do seu script. Deixe o Reação aberto.
 
 ```python
 import reacao

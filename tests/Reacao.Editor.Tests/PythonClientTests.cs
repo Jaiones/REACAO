@@ -34,6 +34,8 @@ public sealed class PythonClientTests
     public async Task Exemplo_em_python_chega_como_proposta_e_so_entra_aprovado()
     {
         var python = Python();
+        // Na integração contínua do Windows o Python é obrigatório: lá, faltar Python é falha, não teste pulado.
+        Assert.False(python is null && Environment.GetEnvironmentVariable("REACAO_EXIGIR_PYTHON") == "1", "Python exigido e não encontrado.");
         Assert.SkipWhen(python is null, "python3 não está instalado");
 
         var session = new DocumentSession();

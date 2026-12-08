@@ -54,7 +54,7 @@ Revisão de 08/12/2026 (pedido do consolidador): `trocar_secao`, `acrescentar_ba
 ## Fora desta ADR
 
 - Console de scripts dentro do aplicativo (rodar Python ou C# pela tela).
-- Pacote publicado (PyPI ou NuGet) para a API: só depois de a API estabilizar.
+- Pacote publicado (PyPI ou NuGet) para a API: só depois de a API estabilizar, e com conta do João. Desde 08/12/2026 o cliente Python instala do repositório com pip (`scripts/python/pyproject.toml`) e é testado no Windows na integração contínua.
 - Entrada por croqui ou planta (PDF e DWG): ADR própria.
 
 ## Consequências

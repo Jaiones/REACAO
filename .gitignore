@@ -482,3 +482,7 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Pacote do cliente Python (pip install ./scripts/python)
+scripts/python/build/
+scripts/python/*.egg-info/
