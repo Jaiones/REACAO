@@ -112,11 +112,11 @@ public class ExporterTests
         foreach (var expected in new[]
                  {
                      "flambagem com cascas ou sólidos (caso \"misto\")",
-                     "barra de seção variável",
+                     "barra de seção variável em 2ª ordem ou flambagem",
                      "base elástica ao longo da barra",
                      "barra de pórtico só de tração ou só de compressão",
                      "barra de um só sentido em análise modal ou de flambagem",
-                     "liberação ou ligação semirrígida de força normal, cortante ou torção",
+                     "liberação ou mola de força normal ou cortante com análise modal",
                      "temperatura na barra (caso \"misto\")",
                      "momento concentrado na barra (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",
@@ -126,21 +126,21 @@ public class ExporterTests
         }
 
         // Cada bloqueio aponta os elementos e explica o motivo; nada vem sem motivo.
-        var taperedBlock = export.Blocking.Single(d => (string?)d["recurso"] == "barra de seção variável");
+        var taperedBlock = export.Blocking.Single(d => (string?)d["recurso"] == "barra de seção variável em 2ª ordem ou flambagem");
         Assert.Equal(new[] { EntityRef.Member(tapered.Id) }, taperedBlock.Entities);
         Assert.All(export.Blocking.Skip(1), d => Assert.False(string.IsNullOrWhiteSpace((string)d["motivo"]!)));
         Assert.Equal(features.OrderBy(f => f, StringComparer.Ordinal), features);
     }
 
     /// <summary>
-    /// Limites do OpenSeesPy 3.8 achados na validação e por isso bloqueados: carga concentrada em barra de Timoshenko
-    /// (ignorada) e carga concentrada em barra com ligação semirrígida (integração por pontos de Gauss). A carga
-    /// concentrada ou parcial em barra com rótula, que o OpenSees não libera, passou a ir com nó duplicado.
+    /// Limites do OpenSeesPy 3.8 achados na validação: carga concentrada em barra de Timoshenko (ignorada) e em barra
+    /// com ligação semirrígida (integração por pontos de Gauss). Na 1ª ordem passam pelas forças de engastamento; na 2ª
+    /// ordem bloqueiam. A carga concentrada ou parcial em barra com rótula vai com nó duplicado.
     /// </summary>
     [Fact]
     public void Limites_do_OpenSees_achados_na_validacao_bloqueiam()
     {
-        string[] Features(Func<Node, Node, Member> create, Func<Member, LoadCase> loads)
+        string[] Features(Func<Node, Node, Member> create, Func<Member, LoadCase> loads, bool secondOrder = false)
         {
             var model = StructuralModel.Plane();
             var n1 = model.AddPlaneNode(1, 0, 0);
@@ -149,7 +149,7 @@ public class ExporterTests
             model.AddSupport(Support.Fixed(n1));
             model.AddSupport(Support.Fixed(n2));
             var load = model.AddLoadCase(loads(member));
-            return Blocked(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) }));
+            return Blocked(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load, secondOrder) }));
         }
 
         var plain = Section.Plane("perfil", 0.008, 1.2e-4);
@@ -162,9 +162,12 @@ public class ExporterTests
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Point));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Partial));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Uniform));
-        Assert.Equal(new[] { "carga concentrada em barra com deformação por cortante (caso \"c\")" }, Features((a, b) => new Member(1, a, b, shear, Steel), Point));
+        // Timoshenko e semirrígida: na 1ª ordem a carga vai pelas forças de engastamento; na 2ª ordem bloqueia.
+        Assert.Empty(Features((a, b) => new Member(1, a, b, shear, Steel), Point));
+        Assert.Equal(new[] { "carga concentrada em barra com deformação por cortante, em 2ª ordem ou flambagem (caso \"c\")" }, Features((a, b) => new Member(1, a, b, shear, Steel), Point, secondOrder: true));
         Assert.Empty(Features((a, b) => new Member(1, a, b, shear, Steel), Uniform));
-        Assert.Equal(new[] { "carga concentrada em barra com ligação semirrígida (caso \"c\")" }, Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Point));
+        Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Point));
+        Assert.Equal(new[] { "carga concentrada em barra com ligação semirrígida, em 2ª ordem ou flambagem (caso \"c\")" }, Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Point, secondOrder: true));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Uniform));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel), Partial));
     }

@@ -88,11 +88,11 @@ public static partial class OpenSeesExporter
             Line("}");
             Line("# Barras: número do Reação -> (identificador, tipo, eixos locais x, y, z do Reação, trecho rígido inicial, final).");
             Line("BARRAS = {");
-            foreach (var (id, tag, truss, axes, start, end) in MemberTable())
+            foreach (var (id, tag, truss, axes, start, end, last) in MemberTable())
             {
                 Line(truss
                     ? $"    {id}: ({tag}, 'trelica', None, None, None),"
-                    : $"    {id}: ({tag}, 'portico', [{string.Join(", ", axes!.Select(r => $"[{string.Join(", ", r.Select(F))}]"))}], [{string.Join(", ", start!.Select(F))}], [{string.Join(", ", end!.Select(F))}]),");
+                    : $"    {id}: ({(last == tag ? $"{tag}" : $"({tag}, {last})")}, 'portico', [{string.Join(", ", axes!.Select(r => $"[{string.Join(", ", r.Select(F))}]"))}], [{string.Join(", ", start!.Select(F))}], [{string.Join(", ", end!.Select(F))}]),");
             }
 
             Line("}");
@@ -198,11 +198,11 @@ public static partial class OpenSeesExporter
 
             Line("# Barras: número do Reação -> {identificador, tipo, eixos locais x, y, z do Reação, trecho rígido inicial, final}.");
             Line("set BARRAS [dict create]");
-            foreach (var (id, tag, truss, axes, start, end) in MemberTable())
+            foreach (var (id, tag, truss, axes, start, end, last) in MemberTable())
             {
                 Line(truss
                     ? $"dict set BARRAS {id} {{{tag} trelica {{}} {{}} {{}}}}"
-                    : $"dict set BARRAS {id} {{{tag} portico {{{string.Join(" ", axes!.Select(r => $"{{{string.Join(" ", r.Select(F))}}}"))}}} {{{string.Join(" ", start!.Select(F))}}} {{{string.Join(" ", end!.Select(F))}}}}}");
+                    : $"dict set BARRAS {id} {{{(last == tag ? $"{tag}" : $"{{{tag} {last}}}")} portico {{{string.Join(" ", axes!.Select(r => $"{{{string.Join(" ", r.Select(F))}}}"))}}} {{{string.Join(" ", start!.Select(F))}}} {{{string.Join(" ", end!.Select(F))}}}}}");
             }
 
             Line("# Massa das barras em cada análise modal: índice -> {massa do material entra, massa consistente}.");
@@ -302,13 +302,13 @@ public static partial class OpenSeesExporter
             }
         }
 
-        private IEnumerable<(int Id, int Tag, bool Truss, double[][]? Axes, double[]? Start, double[]? End)> MemberTable()
+        private IEnumerable<(int Id, int Tag, bool Truss, double[][]? Axes, double[]? Start, double[]? End, int Last)> MemberTable()
         {
             foreach (var p in _plans)
             {
                 if (p.Kind == ElementKind.Truss)
                 {
-                    yield return (p.Member.Id, p.Tag, true, null, null, null);
+                    yield return (p.Member.Id, p.Tag, true, null, null, null, p.Tag);
                     continue;
                 }
 
@@ -316,7 +316,7 @@ public static partial class OpenSeesExporter
                 var axes = Enumerable.Range(0, 3).Select(i => new[] { Clean(r[i, 0]), Clean(r[i, 1]), Clean(r[i, 2]) }).ToArray();
                 var a = p.Member.OffsetAtStart;
                 var b = p.Member.OffsetAtEnd;
-                yield return (p.Member.Id, p.Tag, false, axes, new[] { a.X, a.Y, a.Z }, new[] { b.X, b.Y, b.Z });
+                yield return (p.Member.Id, p.Tag, false, axes, new[] { a.X, a.Y, a.Z }, new[] { b.X, b.Y, b.Z }, p.Chain?[^1].Element ?? p.Tag);
             }
         }
 

@@ -24,6 +24,7 @@ public static class BridgeDiagnostics
     public const string RotationsLocked = "OPENSEES_ROTACOES_TRAVADAS";
     public const string PlaneAsSpace = "OPENSEES_PLANO_EM_3D";
     public const string InclinedSupportPenalty = "OPENSEES_APOIO_INCLINADO_PENALIDADE";
+    public const string EndLinkPenalty = "OPENSEES_LIGACAO_PENALIDADE";
     public const string ReducedPrecision = "OPENSEES_MATRIZ_PRECISAO_REDUZIDA";
     public const string Timeout = "OPENSEES_TEMPO_ESGOTADO";
     public const string Canceled = "OPENSEES_CANCELADO";
@@ -54,6 +55,7 @@ public static class BridgeDiagnostics
         [ModeBlocked] = ("O modo OpenSees está bloqueado para este modelo: {quantidade} recurso(s) sem equivalente.", "OpenSees mode is blocked for this model: {quantidade} feature(s) without an equivalent."),
         [RotationsLocked] = ("Rotações sem rigidez travadas no script do OpenSees, como o Reação faz, nos nós: {nos}.", "Rotations without stiffness were locked in the OpenSees script, as Reação does, at nodes: {nos}."),
         [PlaneAsSpace] = ("Modelo plano exportado como espacial, com Uy, Rx e Rz impedidos em todos os nós; as propriedades fora do plano que faltam recebem valores que não influem no resultado.", "Plane model exported as a space model with Uy, Rx and Rz restrained at every node; missing out-of-plane properties get values that do not affect the results."),
+        [EndLinkPenalty] = ("Ligações de ponta das barras {barras} (força normal, cortante ou torção liberada ou com mola, ou rótula com mola) representadas por nó duplicado e molas nos eixos da barra; os graus rígidos têm penalidade de {fator} vezes a maior rigidez de referência: o resultado difere da ligação exata na ordem de 10⁻⁸.", "End connections of members {barras} (axial, shear or torsion released or with a spring, or a hinge with a spring) represented by a duplicated node and springs in the member axes; rigid degrees use a penalty of {fator} times the largest reference stiffness: results differ from the exact connection by about 1e-8."),
         [InclinedSupportPenalty] = ("Apoio inclinado nos nós {nos} representado por molas de rigidez {rigidez} nos eixos do apoio (penalidade, {fator} vezes a maior rigidez de referência do modelo): o resultado difere do apoio exato na ordem de 1/{fator}.", "Inclined support at nodes {nos} represented by springs of stiffness {rigidez} in the support axes (penalty, {fator} times the largest reference stiffness of the model): results differ from the exact support by about 1/{fator}."),
         [ReducedPrecision] = ("Flambagem \"{analise}\": o executável do OpenSees não devolveu as matrizes com todos os algarismos (printA -ret); os fatores foram calculados das matrizes gravadas em arquivo, com a precisão que o programa gravou.", "Buckling \"{analise}\": the OpenSees executable did not return the matrices with full precision (printA -ret); factors were computed from the matrices written to file, with the precision the program wrote."),
         [Timeout] = ("O OpenSees passou do tempo limite de {segundos} s e foi interrompido.", "OpenSees exceeded the {segundos} s time limit and was stopped."),

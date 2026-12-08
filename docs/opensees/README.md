@@ -93,7 +93,8 @@ No OpenSeesPy 3.8 (por isso bloqueados na exportação):
 - `TenNodeTetrahedron`: 1,5% de diferença com cargas nodais e falha ao receber massa (`Node::setMass`); bloqueado;
 - o comando `mass` lê tantos valores quanto o `ndf` do construtor de modelo atual: a massa dos nós de 3 graus vai com
   o construtor trocado para `-ndf 3`;
-- carga concentrada na barra de Timoshenko (`ElasticTimoshenkoBeam`): ignorada, com aviso só na saída de erro;
+- carga concentrada na barra de Timoshenko (`ElasticTimoshenkoBeam`): ignorada, com aviso só na saída de erro.
+  Contornado na 1ª ordem: forças de engastamento levadas aos nós e devolvidas às pontas;
 - restrições encadeadas (nó dependente de um nó que também depende de outro) com o tratamento `Transformation`:
   inexatas; e o tratamento por multiplicadores de Lagrange não serve à análise modal;
 - o elemento formulado em forças só leva a carga de barra ao equilíbrio na segunda iteração: a análise linear
