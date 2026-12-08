@@ -108,17 +108,17 @@
             <RadioButton GroupName="nodalKind" Content="{l:Tr tool.nodal.prescribed}" IsChecked="{Binding Tools.Options.Prescribed}" FontSize="12" ToolTip.Tip="{l:Tr tool.nodal.prescribed.tip}" />
           </StackPanel>
           <Grid IsVisible="{Binding Tools.Options.IsNodalForce}" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
-            <TextBlock Text="Fx (kN)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding Tools.Options.ForceUnit, StringFormat='Fx ({0})'}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
             <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.Fx}" Increment="1" FormatString="0.###" FontSize="12" />
-            <TextBlock Grid.Row="1" Text="Fy (kN)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="1" Text="{Binding Tools.Options.ForceUnit, StringFormat='Fy ({0})'}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
             <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Tools.Options.Fy}" Increment="1" FormatString="0.###" FontSize="12" />
-            <TextBlock Grid.Row="2" Text="Fz (kN)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="2" Text="{Binding Tools.Options.ForceUnit, StringFormat='Fz ({0})'}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
             <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Tools.Options.Fz}" Increment="1" FormatString="0.###" FontSize="12" />
-            <TextBlock Grid.Row="3" Text="Mx (kN·m)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="3" Text="{Binding Tools.Options.MomentUnit, StringFormat='Mx ({0})'}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
             <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Tools.Options.Mx}" Increment="1" FormatString="0.###" FontSize="12" />
-            <TextBlock Grid.Row="4" Text="My (kN·m)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="4" Text="{Binding Tools.Options.MomentUnit, StringFormat='My ({0})'}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
             <NumericUpDown Grid.Row="4" Grid.Column="1" Value="{Binding Tools.Options.My}" Increment="1" FormatString="0.###" FontSize="12" />
-            <TextBlock Grid.Row="5" Text="Mz (kN·m)" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="5" Text="{Binding Tools.Options.MomentUnit, StringFormat='Mz ({0})'}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
             <NumericUpDown Grid.Row="5" Grid.Column="1" Value="{Binding Tools.Options.Mz}" Increment="1" FormatString="0.###" FontSize="12" />
           </Grid>
           <Grid IsVisible="{Binding Tools.Options.Prescribed}" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">

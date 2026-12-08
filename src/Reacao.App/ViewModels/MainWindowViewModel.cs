@@ -96,7 +96,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Project.ItemActivated += (_, key) => ActivateProjectItem(key);
         Dock.Properties.Tools = Tools;
         Interaction.DynamicInput = new DynamicInputViewModel(_l, Interaction, () => (ActiveView ?? _views.FirstOrDefault())?.WorkPlane,
-            (p, plane) => Tools.Point(p, plane), m => Message = m);
+            (p, plane) => Tools.Point(p, plane), m => Message = m) { Units = () => Units };
         Dock.Properties.Execute = edit => Session.History.Execute(edit);
         Dock.Properties.ActiveCaseKey = () => ActiveCaseKey;
         Dock.Properties.OpenMemberDesign = OpenMemberDesign;
@@ -395,7 +395,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         for (var i = 0; i < 20 && _channel.Error is null; i++)
             await Task.Delay(50);
         if (_channel.Error is { } error)
-            Message = _l.Format("assistant.channelBusy", error);
+        {
+            // Um canal por usuário (ADR 0091): diz qual janela atende, para o usuário saber que modelo o assistente vê.
+            var serving = await AssistantChannel.SendAsync(new ChannelRequest("janela"), pipeName);
+            Message = serving is { Ok: true }
+                ? _l.Format("assistant.channelServedBy", serving.Arquivo is { } file ? Path.GetFileName(file) : _l["assistant.unsavedModel"])
+                : _l.Format("assistant.channelBusy", error);
+        }
     }
 
     /// <summary>Erro do canal (outro App já o ocupa), ou nulo.</summary>
@@ -1159,6 +1165,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Display.Units = Units;
         ResultsView.Units = Units;
         StatusBar.Units = Units.Summary;
+        Interaction.DynamicInput?.Refresh();
+        Tools.Options.Units = Units;
+        Dock.Properties.Units = () => Units;
+        Dock.Properties.Show(Interaction.Selection, Session.Document);
         foreach (var v in _views)
             v.Invalidate();
     }
@@ -1361,7 +1371,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         if (view is null)
             return;
         var parse = Reacao.Editor.Scene.CoordinateInput.Parse(CoordinateText, view.WorkPlane, Interaction.LastPoint,
-            Interaction.IsPointTool ? Interaction.CursorPoint : null);
+            Interaction.IsPointTool ? Interaction.CursorPoint : null, Units.MetersPerUnit);
         if (!parse.Ok)
         {
             Message = _l[parse.ErrorKey!];

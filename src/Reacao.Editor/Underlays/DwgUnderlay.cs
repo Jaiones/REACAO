@@ -28,9 +28,11 @@ public sealed record DwgDrawing(string Name, IReadOnlyList<DwgLine> Segments, do
     public IReadOnlyList<string> Layers => Segments.Select(s => s.Layer).Concat(Texts.Select(t => t.Layer)).Distinct()
         .Order(StringComparer.OrdinalIgnoreCase).ToList();
 
-    /// <summary>Lê o arquivo (DWG ou DXF, pela extensão).</summary>
+    /// <summary>Lê o arquivo (DWG, DXF ou PDF vetorial, pela extensão).</summary>
     public static DwgDrawing Read(string path)
     {
+        if (Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            return PdfDrawing.Read(path);
         var doc = Path.GetExtension(path).Equals(".dxf", StringComparison.OrdinalIgnoreCase)
             ? DxfReader.Read(path)
             : DwgReader.Read(path);

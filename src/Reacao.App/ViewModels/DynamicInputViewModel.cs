@@ -58,6 +58,22 @@ public sealed partial class DynamicInputViewModel : ObservableObject
         OnModeChanged(Mode);
     }
 
+    /// <summary>Unidades de exibição: os comprimentos se digitam nelas (padrão m).</summary>
+    public Func<DisplayUnits> Units
+    {
+        get => _units;
+        init
+        {
+            _units = value;
+            Refresh();
+        }
+    }
+
+    private Func<DisplayUnits> _units = () => DisplayUnits.Default;
+
+    /// <summary>Troca de unidades: refaz os campos com o símbolo novo.</summary>
+    public void Refresh() => OnModeChanged(Mode);
+
     public ObservableCollection<DynamicModeChoice> Modes { get; } = [];
 
     public ObservableCollection<DynamicField> Fields { get; } = [];
@@ -74,7 +90,7 @@ public sealed partial class DynamicInputViewModel : ObservableObject
             m.IsSelected = m.Mode == value;
         Fields.Clear();
         foreach (var key in DynamicInput.Fields(value))
-            Fields.Add(new DynamicField(key, _l["dyn.field." + key], key == "angle" ? "°" : "m"));
+            Fields.Add(new DynamicField(key, _l["dyn.field." + key], key == "angle" ? "°" : Units().LengthSymbol));
     }
 
     /// <summary>Enter: calcula o ponto e entrega à ferramenta; com erro, diz o motivo e deixa os campos.</summary>
@@ -82,7 +98,7 @@ public sealed partial class DynamicInputViewModel : ObservableObject
     {
         if (_plane() is not { } plane)
             return false;
-        var r = DynamicInput.Place(Mode, Fields.Select(f => f.Text).ToList(), _i.LastPoint, _i.CursorPoint, plane);
+        var r = DynamicInput.Place(Mode, Fields.Select(f => f.Text).ToList(), _i.LastPoint, _i.CursorPoint, plane, Units().MetersPerUnit);
         if (!r.Ok)
         {
             _message(_l[r.ErrorKey!]);

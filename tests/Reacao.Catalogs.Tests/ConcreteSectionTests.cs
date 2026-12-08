@@ -253,7 +253,7 @@ public class ConcreteSectionTests
         });
         Assert.Empty(ProfileLibrary.Embedded.MissingShapes(Fabrication.Concrete));
         // Os formatos de aço seguem sem formato paramétrico.
-        Assert.All(ProfileLibrary.Embedded.Groups.Where(g => g.Fabrication is not (Fabrication.Concrete or Fabrication.Timber)).SelectMany(g => g.Shapes),
+        Assert.All(ProfileLibrary.Embedded.Groups.Where(g => g.Fabrication is not (Fabrication.Concrete or Fabrication.Timber or Fabrication.Welded)).SelectMany(g => g.Shapes),
             s => Assert.Null(s.Parametric));
 
         var tee = concrete.Shapes.Single(s => s.Shape == ProfileShape.ConcreteTee).Parametric!;
@@ -286,5 +286,30 @@ public class ConcreteSectionTests
         Near(same.MassPerMeter, vpi.MassPerMeter);
         var library = new ProfileLibrary(new[] { catalog });
         Assert.Single(library.Series(Fabrication.Concrete, ProfileShape.ConcreteI));
+    }
+
+    [Fact]
+    public void Perfis_soldados_PS_e_PSM_fora_das_tabelas()
+    {
+        // ABNT NBR 5884:2013, itens 5.1.4 e 5.2.2: séries PS e PSM, perfis soldados não tabelados, montados pelas cotas.
+        // Área de chapas sem raios: A = Σ b·t (exata).
+        Assert.True(ConcreteSections.TryParse("PS 400 x 200 x 8 x 12,5", out var ps));
+        Assert.Equal(ProfileShape.ParallelFlangeI, ps!.Shape);
+        Near((2 * 200 * 12.5 + (400 - 25) * 8) * 1e-6, ps.Properties.Area);
+        Assert.Equal(7850, ps.Density);
+        Assert.Equal("PS 400 x 200 x 8 x 12,5", ps.Designation);
+
+        Assert.True(ConcreteSections.TryParse("PSM 400 x 200 x 12,5 x 150 x 9,5 x 8", out var psm));
+        Assert.Equal(ProfileShape.MonosymmetricI, psm!.Shape);
+        Near((200 * 12.5 + 150 * 9.5 + (400 - 12.5 - 9.5) * 8) * 1e-6, psm.Properties.Area);
+        Assert.True(psm.Properties.CentroidY > 0.2); // mesa de cima maior
+        Assert.False(ConcreteSections.TryParse("PS 400 x 200 x 8", out _));
+
+        // Aparecem como paramétricos no grupo dos soldados, e só nele; o W laminado continua sem.
+        var welded = ProfileLibrary.Embedded.Group(Fabrication.Welded).Shapes;
+        Assert.NotNull(welded.Single(x => x.Shape == ProfileShape.ParallelFlangeI).Parametric);
+        Assert.NotNull(welded.Single(x => x.Shape == ProfileShape.MonosymmetricI).Parametric);
+        Assert.Null(ProfileLibrary.Embedded.Group(Fabrication.Rolled).Shapes.Single(x => x.Shape == ProfileShape.ParallelFlangeI).Parametric);
+        Assert.Single(ProfileCatalogs.FindAll("PS 400 x 200 x 8 x 12,5"));
     }
 }

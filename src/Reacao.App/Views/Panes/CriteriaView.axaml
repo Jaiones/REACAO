@@ -23,12 +23,17 @@
   <UserControl.DataTemplates>
     <!-- Campos com rótulo largo (descrições das opções da norma) -->
     <DataTemplate DataType="p:TextField">
-      <Grid ColumnDefinitions="260,*" MinHeight="34">
+      <Grid ColumnDefinitions="260,*" RowDefinitions="Auto,Auto" MinHeight="34">
         <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
         <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding Text}" PlaceholderText="{Binding Placeholder}"
                  Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" VerticalContentAlignment="Center" Width="460"
                  HorizontalAlignment="Left" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="11.5" TextWrapping="Wrap"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="p:HeaderField">
+      <TextBlock Text="{Binding Label}" FontSize="13.5" FontWeight="SemiBold" Margin="0,14,0,4" />
     </DataTemplate>
     <DataTemplate DataType="p:ChoiceField">
       <Grid ColumnDefinitions="260,*" MinHeight="34">

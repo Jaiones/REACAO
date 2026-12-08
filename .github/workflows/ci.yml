@@ -19,3 +19,21 @@ jobs:
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
       - run: dotnet test --no-build -c Release --verbosity normal
+
+  # Cliente Python no Windows (named pipe), ADR 0094: roda o exemplo contra o canal real do App de teste.
+  # REACAO_EXIGIR_PYTHON faz o teste falhar, e não ser pulado, se o Python não estiver no caminho.
+  python-client-windows:
+    runs-on: windows-latest
+    env:
+      REACAO_EXIGIR_PYTHON: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ./scripts/python
+      - run: python -c "import reacao; print(reacao.__file__)"
+      - run: dotnet test tests/Reacao.Editor.Tests -c Release --filter "FullyQualifiedName~PythonClient" --verbosity normal

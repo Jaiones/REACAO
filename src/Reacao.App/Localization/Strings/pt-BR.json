@@ -803,7 +803,14 @@
   "units.note": "Converte o que a tela mostra (resultados, sondas, extremos, rótulos das cargas e a barra de status). O modelo e o arquivo continuam em kN e m; nesta versão as caixas de entrada (coordenadas, cargas, inspetor) seguem em kN e m.",
   "analysis.title": "Análise",
   "analysis.engines": "Abrir o painel do OpenSees",
-  "analysis.pending": "P-Delta, análise modal (número de modos, massas), flambagem e discretização das barras entram aqui quando o formato do arquivo tiver esses campos (pedido às frentes de Normas e do Motor).",
+  "analysis.pending": "O número máximo de iterações do P-Delta e a discretização das barras já existem no motor, mas não no formato do arquivo (pedido ao núcleo, que esta frente não altera). Análise modal (modos, massas) e flambagem entram aqui com os botões dessas análises.",
+  "analysis.pdelta": "P-Delta (2ª ordem)",
+  "analysis.pdelta.enabled": "Combinações com P-Delta",
+  "analysis.pdelta.on": "Sim",
+  "analysis.pdelta.off": "Não",
+  "analysis.pdelta.tolerance": "Tolerância do esforço normal",
+  "analysis.pdelta.tolerance.error": "Use um número maior que zero, por exemplo 1E-9.",
+  "edit.setPDelta": "alterar o P-Delta",
   "steel.title": "Estruturas de aço",
   "steel.note": "O dimensionamento pela ABNT NBR 8800 está previsto para a v0.4 e pela NBR 14762 (formados a frio) para a v0.6. As configurações de verificação (coeficientes de flambagem, travamentos, limites de esbeltez) entram aqui.",
   "concrete.title": "Estruturas de concreto",
@@ -1262,7 +1269,7 @@
   "underlays.title": "Máscaras DWG",
   "underlays.intro": "O desenho fica por baixo do modelo, nas plantas do nível dele e no 3D, com as cores, os textos, as cotas e o contorno das hachuras; o lançamento prende nas pontas, cruzamentos e linhas dele. Esconda as camadas que atrapalham. Para a escala, meça um elemento do desenho e diga quanto ele tem em metros, como no CYPE 3D: a origem não sai do lugar.",
   "underlays.import": "Importar DWG ou DXF…",
-  "underlays.filter": "Desenhos (DWG, DXF)",
+  "underlays.filter": "Desenhos (DWG, DXF, PDF vetorial)",
   "underlays.empty": "Nenhuma máscara. Importe um DWG ou DXF.",
   "underlays.info": "{0} linhas · {1} textos · {2} camadas · {3}",
   "underlays.unit": "arquivo em {0} m por unidade",
@@ -1386,5 +1393,7 @@
   "composite.data.BattenHeight": "Presilha: altura",
   "composite.data.BattenThickness": "Presilha: espessura",
   "composite.data.BattenSpacing": "Presilha: espaçamento",
-  "composite.data.SwapLegs": "Encostar a outra aba"
+  "composite.data.SwapLegs": "Encostar a outra aba",
+  "assistant.channelServedBy": "Assistente desligado nesta janela: o assistente atende a janela do Reação com {0}.",
+  "assistant.unsavedModel": "o modelo ainda não salvo"
 }

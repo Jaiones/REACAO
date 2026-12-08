@@ -18,3 +18,9 @@ O Reação é distribuído sob AGPL-3.0-or-later (ver `LICENSE`). Os componentes
 | `CSMath` | (com o ACadSharp) | MIT | Dependência do pacote acima |
 
 Os textos completos das licenças estão nos pacotes publicados no NuGet (<https://www.nuget.org>). Ao redistribuir o servidor, mantenha este arquivo e as licenças junto do binário.
+
+## Máscara em PDF vetorial (`Reacao.Editor`, ADR 0095)
+
+| Pacote (NuGet) | Versão | Licença | Uso |
+| --- | --- | --- | --- |
+| `PdfPig` | 0.1.16 | Apache-2.0 | Leitura dos traços e das palavras de PDF vetorial como máscara |

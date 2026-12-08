@@ -803,7 +803,14 @@
   "units.note": "Converts what the screen shows (results, probes, extremes, load labels and the status bar). The model and file stay in kN and m; in this version input boxes (coordinates, loads, inspector) stay in kN and m.",
   "analysis.title": "Analysis",
   "analysis.engines": "Open the OpenSees panel",
-  "analysis.pending": "P-Delta, modal analysis (modes, masses), buckling and member discretisation come here when the file format has those fields (requested from the Codes and Solver fronts).",
+  "analysis.pending": "The P-Delta iteration limit and member discretisation already exist in the solver but not in the file format (requested from the core, which this front does not change). Modal analysis (modes, masses) and buckling come here with the buttons for those analyses.",
+  "analysis.pdelta": "P-Delta (2nd order)",
+  "analysis.pdelta.enabled": "Combinations with P-Delta",
+  "analysis.pdelta.on": "Yes",
+  "analysis.pdelta.off": "No",
+  "analysis.pdelta.tolerance": "Axial force tolerance",
+  "analysis.pdelta.tolerance.error": "Use a number greater than zero, for example 1E-9.",
+  "edit.setPDelta": "change P-Delta",
   "steel.title": "Steel structures",
   "steel.note": "Design to ABNT NBR 8800 is planned for v0.4 and NBR 14762 (cold-formed) for v0.6. Check settings (buckling factors, bracing, slenderness limits) come here.",
   "concrete.title": "Concrete structures",
@@ -1262,7 +1269,7 @@
   "underlays.title": "DWG underlays",
   "underlays.intro": "The drawing sits under the model, in the plans of its level and in 3D, with its colors, texts, dimensions and hatch outlines; drafting snaps to its ends, crossings and lines. Hide the layers in the way. For the scale, measure an element of the drawing and say how long it is in meters, as in CYPE 3D: the origin stays put.",
   "underlays.import": "Import DWG or DXF…",
-  "underlays.filter": "Drawings (DWG, DXF)",
+  "underlays.filter": "Drawings (DWG, DXF, vector PDF)",
   "underlays.empty": "No underlays. Import a DWG or DXF.",
   "underlays.info": "{0} lines · {1} texts · {2} layers · {3}",
   "underlays.unit": "file in {0} m per unit",
@@ -1386,5 +1393,7 @@
   "composite.data.BattenHeight": "Batten: height",
   "composite.data.BattenThickness": "Batten: thickness",
   "composite.data.BattenSpacing": "Batten: spacing",
-  "composite.data.SwapLegs": "Long legs back to back"
+  "composite.data.SwapLegs": "Long legs back to back",
+  "assistant.channelServedBy": "Assistant off in this window: it serves the Reação window with {0}.",
+  "assistant.unsavedModel": "the unsaved model"
 }

@@ -4,7 +4,13 @@ Arquitetura e decisões na ADR 0094. Unidades m, kN e kN·m; eixos com Z para ci
 
 ## Python
 
-Precisa só do Python 3, sem pacote nenhum. Copie `scripts/python/reacao.py` para junto do seu script (ou rode na pasta dele) e deixe o Reação aberto.
+Precisa só do Python 3, sem dependência. Instale o cliente direto do repositório:
+
+```bash
+pip install "git+https://github.com/Jaiones/REACAO#subdirectory=scripts/python"
+```
+
+ou copie `scripts/python/reacao.py` para junto do seu script. Deixe o Reação aberto.
 
 ```python
 import reacao
@@ -24,7 +30,7 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `propor(justificativa, operacoes)` | manda a proposta; devolve o identificador e a diferença |
 | `situacao(id)` | Pendente, Aplicada, AplicadaEmParte, Recusada ou Desatualizada |
 | `portico(vaos, alturas, secao_pilar, secao_viga, material, apoio, direcao, origem)` | gerador de pórtico plano |
-| `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
+| `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |
 | `apoio(pontos, tipo)` | engaste, rotula ou livre nos nós dos pontos |
