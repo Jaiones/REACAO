@@ -117,7 +117,7 @@ public static class EngineRunner
             or BridgeDiagnostics.TermsNotAccepted => MessageSeverity.Error,
         BridgeDiagnostics.ProcessMessages or BridgeDiagnostics.VersionChanged or BridgeDiagnostics.OutOfTolerance
             or BridgeDiagnostics.NotCompared or BridgeDiagnostics.RepeatedModes or BridgeDiagnostics.RotationsLocked
-            or BridgeDiagnostics.PlaneAsSpace or BridgeDiagnostics.InclinedSupportPenalty or BridgeDiagnostics.ReducedPrecision
+            or BridgeDiagnostics.PlaneAsSpace or BridgeDiagnostics.InclinedSupportPenalty or BridgeDiagnostics.EndLinkPenalty or BridgeDiagnostics.ReducedPrecision
             or BridgeDiagnostics.NewerVersion or BridgeDiagnostics.PyPiUnavailable => MessageSeverity.Warning,
         _ => MessageSeverity.Note,
     };

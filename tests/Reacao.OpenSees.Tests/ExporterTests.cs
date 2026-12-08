@@ -116,7 +116,7 @@ public class ExporterTests
                      "base elástica ao longo da barra",
                      "barra de pórtico só de tração ou só de compressão",
                      "barra de um só sentido em análise modal ou de flambagem",
-                     "liberação ou ligação semirrígida de força normal, cortante ou torção",
+                     "liberação ou mola de força normal ou cortante com análise modal",
                      "temperatura na barra (caso \"misto\")",
                      "momento concentrado na barra (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",

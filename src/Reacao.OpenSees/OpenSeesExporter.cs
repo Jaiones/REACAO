@@ -56,7 +56,16 @@ public static partial class OpenSeesExporter
     /// </summary>
     public const double PenaltyFactor = 1e10;
 
+    /// <summary>
+    /// Fator da penalidade dos graus rígidos da ligação de ponta por zeroLength. Menor que o do apoio inclinado: com
+    /// 10¹⁰ o autovalor do OpenSees perde algarismos (períodos 10⁻⁴ diferentes). O erro da estática cai e o da modal
+    /// sobe com o fator; com 10⁶ os dois ficam abaixo de 2·10⁻⁸ (EndConnectionsBridgeTests).
+    /// </summary>
+    public const double LinkPenaltyFactor = 1e6;
+
     private static readonly string[] DofNames = { "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" };
+
+    private static readonly string[] LocalDofNames = { "N", "Vy", "Vz", "T", "My", "Mz" };
 
     /// <summary>Mantém os acentos no texto e escapa só aspas, barra invertida e caracteres de controle.</summary>
     private static readonly JsonSerializerOptions TextOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -121,6 +130,15 @@ public static partial class OpenSeesExporter
         public (int Tag, int[] Dofs)? DetachedStart { get; init; }
 
         public (int Tag, int[] Dofs)? DetachedEnd { get; init; }
+
+        /// <summary>
+        /// Ligação geral da ponta (liberação ou mola de força normal, cortante ou torção, ou rótula com mola): o nó
+        /// duplicado recebe, além do <c>equalDOF</c> dos ternos todos rígidos, um <c>zeroLength</c> nos eixos locais da
+        /// barra com a rigidez de cada grau (∞ = penalidade, 0 = livre). Nulo = sem ligação geral.
+        /// </summary>
+        public (int Element, double[] Stiffness)? LinkStart { get; init; }
+
+        public (int Element, double[] Stiffness)? LinkEnd { get; init; }
     }
 
     private sealed record ShellPlan(ShellElement Shell, int Tag, int Section);
@@ -227,6 +245,14 @@ public static partial class OpenSeesExporter
             if (_plane && Blocked.Count == 0)
             {
                 Notes.Insert(0, BridgeDiagnostics.Create(BridgeDiagnostics.PlaneAsSpace));
+            }
+
+            var linked = _plans.Where(p => p.LinkStart is not null || p.LinkEnd is not null).Select(p => p.Member.Id).ToArray();
+            if (linked.Length > 0 && Blocked.Count == 0)
+            {
+                Notes.Add(BridgeDiagnostics.Create(
+                    BridgeDiagnostics.EndLinkPenalty,
+                    Diagnostic.List(EntityKind.Member, "barras", linked).Append(("fator", LinkPenaltyFactor)).ToArray()));
             }
 
             if (_inclined.Count > 0 && Blocked.Count == 0)
@@ -520,14 +546,7 @@ public static partial class OpenSeesExporter
                 : c.Stiffnesses.ToArray();
             var ci = Connection(m.ConnectionAtStart);
             var cj = Connection(m.ConnectionAtEnd);
-            if (new[] { ci[0], ci[1], ci[2], ci[3], cj[0], cj[1], cj[2], cj[3] }.Any(k => !double.IsPositiveInfinity(k)))
-            {
-                Block(
-                    "liberação ou ligação semirrígida de força normal, cortante ou torção",
-                    "Esta versão da ponte só exporta liberações e ligações semirrígidas de flexão (My e Mz).",
-                    me);
-            }
-
+            var otherThanBending = new[] { ci[0], ci[1], ci[2], ci[3], cj[0], cj[1], cj[2], cj[3] }.Any(k => !double.IsPositiveInfinity(k));
             var bending = new[] { ci[4], ci[5], cj[4], cj[5] };
             var hasRelease = bending.Any(k => k == 0);
             var hasSpring = bending.Any(k => k > 0 && !double.IsPositiveInfinity(k));
@@ -547,20 +566,27 @@ public static partial class OpenSeesExporter
                 Block("área de cisalhamento sem módulo G", "A deformação por cortante precisa do módulo transversal do material.", me);
             }
 
-            if (timoshenko && (hasRelease || hasSpring))
+            // Ligação geral por nó duplicado e zeroLength: força normal, cortante ou torção liberadas ou com mola,
+            // rótula e mola na mesma barra, e rótula ou mola na barra de Timoshenko (que não tem liberação).
+            var general = otherThanBending || (hasRelease && hasSpring) || (timoshenko && (hasRelease || hasSpring));
+            if (general)
             {
-                Block(
-                    "barra com deformação por cortante e rótula ou ligação semirrígida",
-                    "A barra de Timoshenko do OpenSees não tem liberação de extremidade.",
-                    me);
-            }
+                var translationReleased = new[] { ci[0], ci[1], ci[2], cj[0], cj[1], cj[2] }.Any(k => !double.IsPositiveInfinity(k));
+                if (translationReleased && _analyses.Any(x => x is ModalRequest))
+                {
+                    Block(
+                        "liberação ou mola de força normal ou cortante com análise modal",
+                        "A ponta solta vai para um nó duplicado que leva a massa da barra num grau que o Reação condensa: os modos não seriam os mesmos.",
+                        me);
+                }
 
-            if (hasRelease && hasSpring)
-            {
-                Block(
-                    "rótula e ligação semirrígida na mesma barra",
-                    "O elemento usado para a ligação semirrígida não aceita momento liberado; a combinação ainda não foi implementada.",
-                    me);
+                if (_analyses.OfType<ModalRequest>().Any(x => (x.Options ?? new ModalOptions()).Mass == MassFormulation.Consistent))
+                {
+                    Block(
+                        "ligação de ponta por nó duplicado com massa consistente",
+                        "A massa consistente da barra tem termos de rotação, que ficariam no nó duplicado em vez de no nó do Reação.",
+                        me);
+                }
             }
 
             if (_plane)
@@ -591,13 +617,27 @@ public static partial class OpenSeesExporter
 
             static int Code(double start, double end) => (start == 0 ? 1 : 0) + (end == 0 ? 2 : 0);
             double? Spring(double k) => k > 0 && !double.IsPositiveInfinity(k) ? k : null;
-            var plan = new MemberPlan(m, tag, hasSpring ? ElementKind.ForceBased : timoshenko ? ElementKind.Timoshenko : ElementKind.Elastic)
+            var plan = general
+                ? new MemberPlan(m, tag, timoshenko ? ElementKind.Timoshenko : ElementKind.Elastic) { A = a, Iy = iy, Iz = iz, J = j, G = g, Asy = asy, Asz = asz, MassPerLength = mass }
+                : new MemberPlan(m, tag, hasSpring ? ElementKind.ForceBased : timoshenko ? ElementKind.Timoshenko : ElementKind.Elastic)
+                {
+                    A = a, Iy = iy, Iz = iz, J = j, G = g, Asy = asy, Asz = asz, MassPerLength = mass,
+                    ReleaseY = Code(ci[4], cj[4]),
+                    ReleaseZ = Code(ci[5], cj[5]),
+                    Springs = new[] { Spring(ci[4]), Spring(ci[5]), Spring(cj[4]), Spring(cj[5]) },
+                };
+            if (general)
             {
-                A = a, Iy = iy, Iz = iz, J = j, G = g, Asy = asy, Asz = asz, MassPerLength = mass,
-                ReleaseY = Code(ci[4], cj[4]),
-                ReleaseZ = Code(ci[5], cj[5]),
-                Springs = new[] { Spring(ci[4]), Spring(ci[5]), Spring(cj[4]), Spring(cj[5]) },
-            };
+                var linked = Link(plan, ci, cj);
+                if (linked is null)
+                {
+                    return;
+                }
+
+                _plans.Add(linked);
+                return;
+            }
+
             if (plan.Kind == ElementKind.Elastic && hasRelease && HasPointOrPartialLoad(m))
             {
                 var detached = Detach(plan);
@@ -685,6 +725,56 @@ public static partial class OpenSeesExporter
             var start = End(m.Start, (plan.ReleaseY & 1) != 0, (plan.ReleaseZ & 1) != 0);
             var end = End(m.End, (plan.ReleaseY & 2) != 0, (plan.ReleaseZ & 2) != 0);
             return failed ? null : plan with { DetachedStart = start, DetachedEnd = end };
+        }
+
+        /// <summary>
+        /// Ligação geral: em cada ponta com algum grau não rígido, nó duplicado preso ao nó do modelo por equalDOF nos
+        /// ternos (translações, rotações) todos rígidos e por um zeroLength nos eixos locais da barra nos outros graus:
+        /// mola com a rigidez do Reação, grau rígido com penalidade, grau liberado sem material. Nulo = bloqueado.
+        /// </summary>
+        private MemberPlan? Link(MemberPlan plan, double[] ci, double[] cj)
+        {
+            var m = plan.Member;
+            var failed = false;
+            ((int Tag, int[] Dofs)? Node, (int Element, double[] Stiffness)? Link) End(Node node, double[] c)
+            {
+                if (c.All(double.IsPositiveInfinity))
+                {
+                    return (null, null);
+                }
+
+                if (_slaveDofs.ContainsKey(node.Id))
+                {
+                    Block(
+                        "ligação de ponta em nó dependente de restrição",
+                        "O nó duplicado da ligação encadearia restrições, o que o OpenSees (restrições por transformação) não resolve com exatidão.",
+                        EntityRef.Member(m.Id), EntityRef.Node(node.Id));
+                    failed = true;
+                    return (null, null);
+                }
+
+                var tied = new List<int>();
+                var local = (double[])c.Clone();
+                foreach (var first in new[] { 0, 3 })
+                {
+                    if (Enumerable.Range(first, 3).All(d => double.IsPositiveInfinity(c[d])))
+                    {
+                        tied.AddRange(Enumerable.Range(first + 1, 3));
+                        for (var d = first; d < first + 3; d++)
+                        {
+                            local[d] = 0;
+                        }
+                    }
+                }
+
+                var tag = _nextNodeTag++;
+                _detachedNodes.Add((node.Id, tag, node.X, node.Y, node.Z));
+                return ((tag, tied.ToArray()), (_nextElementTag++, local));
+            }
+
+            var (startNode, startLink) = End(m.Start, ci);
+            var (endNode, endLink) = End(m.End, cj);
+            return failed ? null : plan with { DetachedStart = startNode, DetachedEnd = endNode, LinkStart = startLink, LinkEnd = endLink };
         }
 
         private void PlanShells()
@@ -1038,6 +1128,31 @@ public static partial class OpenSeesExporter
                 if (p.Member.Behavior == MemberBehavior.Truss)
                 {
                     continue;
+                }
+
+                // Ponta com zeroLength: as rotações globais que têm componente de um eixo local com rigidez (mola ou
+                // penalidade) recebem rigidez; as dos eixos liberados, não.
+                var axes = p.Member.LocalAxes();
+                foreach (var (link, node) in new[] { (p.LinkStart, p.Member.Start), (p.LinkEnd, p.Member.End) })
+                {
+                    if (link is not { } l)
+                    {
+                        continue;
+                    }
+
+                    var mask = tiedOnly.TryGetValue(node.Id, out var existing) ? existing : tiedOnly[node.Id] = new bool[6];
+                    for (var k = 0; k < 3; k++)
+                    {
+                        if (l.Stiffness[3 + k] == 0)
+                        {
+                            continue;
+                        }
+
+                        for (var g = 0; g < 3; g++)
+                        {
+                            mask[3 + g] |= Math.Abs(axes[k, g]) > 1e-9;
+                        }
+                    }
                 }
 
                 // Ponta em nó duplicado: o nó da estrutura só recebe as rotações ligadas pelo equalDOF.

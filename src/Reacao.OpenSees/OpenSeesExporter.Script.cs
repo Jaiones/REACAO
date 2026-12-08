@@ -158,7 +158,7 @@ public static partial class OpenSeesExporter
                 {
                     foreach (var (end, node) in new[] { (p.DetachedStart, p.Member.Start), (p.DetachedEnd, p.Member.End) })
                     {
-                        if (end is { } e)
+                        if (end is { } e && e.Dofs.Length > 0)
                         {
                             body.Add(new Cmd("equalDOF", new[] { I(_nodeTag[node.Id]), I(e.Tag) }.Concat(e.Dofs.Select(I)).ToArray(), $"rótula da barra {p.Member.Id}"));
                         }
@@ -204,6 +204,44 @@ public static partial class OpenSeesExporter
                     }
 
                     body.Add(new Cmd("element", new[] { S("zeroLength"), I(_groundElement[id]), I(ground), I(_nodeTag[id]), S("-mat") }.Concat(mats).Append(S("-dir")).Concat(dirs).ToArray()));
+                }
+            }
+
+            if (_plans.Any(p => p.LinkStart is not null || p.LinkEnd is not null))
+            {
+                body.Add(new Remark("Ligações de ponta (zeroLength nos eixos locais da barra entre o nó e o nó duplicado)"));
+                foreach (var p in _plans)
+                {
+                    var axes = p.Member.LocalAxes();
+                    var orient = new[] { axes[0, 0], axes[0, 1], axes[0, 2], axes[1, 0], axes[1, 1], axes[1, 2] }.Select(v => D(Clean(v))).ToArray();
+                    foreach (var (link, node, dup, name) in new[] { (p.LinkStart, p.Member.Start, p.DetachedStart, "início"), (p.LinkEnd, p.Member.End, p.DetachedEnd, "fim") })
+                    {
+                        if (link is not { } l)
+                        {
+                            continue;
+                        }
+
+                        var mats = new List<Arg>();
+                        var dirs = new List<Arg>();
+                        for (var d = 0; d < 6; d++)
+                        {
+                            var k = l.Stiffness[d];
+                            if (k == 0)
+                            {
+                                continue;
+                            }
+
+                            var rigid = double.IsPositiveInfinity(k);
+                            body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(rigid ? _penalty / PenaltyFactor * LinkPenaltyFactor : k) }, $"barra {p.Member.Id}, {name}: {LocalDofNames[d]} {(rigid ? "rígido (penalidade)" : "mola")}"));
+                            mats.Add(I(material));
+                            dirs.Add(I(d + 1));
+                        }
+
+                        if (mats.Count > 0)
+                        {
+                            body.Add(new Cmd("element", new[] { S("zeroLength"), I(l.Element), I(_nodeTag[node.Id]), I(dup!.Value.Tag), S("-mat") }.Concat(mats).Append(S("-dir")).Concat(dirs).Append(S("-orient")).Concat(orient).ToArray()));
+                        }
+                    }
                 }
             }
 
@@ -506,19 +544,38 @@ public static partial class OpenSeesExporter
             }
 
             // Timoshenko e ligação semirrígida: carga concentrada ou em trecho pelas forças de engastamento.
+            // A ponta num nó duplicado recebe a carga nele, não no nó do modelo.
+            var detachedLoads = new List<(int Tag, double[] Force)>();
             foreach (var p in _plans.Where(UsesFixedEndLoads))
             {
                 var f = FixedEndGlobal(p, c);
-                if (f is not null)
+                if (f is null)
                 {
-                    AddNodal(p.Member.Start.Id, f.Take(6).Select(v => -v).ToArray());
-                    AddNodal(p.Member.End.Id, f.Skip(6).Select(v => -v).ToArray());
+                    continue;
+                }
+
+                foreach (var (dup, node, part) in new[] { (p.DetachedStart, p.Member.Start, f.Take(6)), (p.DetachedEnd, p.Member.End, f.Skip(6)) })
+                {
+                    var force = part.Select(v => -v).ToArray();
+                    if (dup is { } d)
+                    {
+                        detachedLoads.Add((d.Tag, force));
+                    }
+                    else
+                    {
+                        AddNodal(node.Id, force);
+                    }
                 }
             }
 
             foreach (var (id, v) in nodal.Where(n => n.Value.Any(x => x != 0)))
             {
                 body.Add(new Cmd("load", new[] { I(_nodeTag[id]) }.Concat(v.Take(Ndf(id)).Select(D)).ToArray()));
+            }
+
+            foreach (var (tag, v) in detachedLoads.Where(l => l.Force.Any(x => x != 0)))
+            {
+                body.Add(new Cmd("load", new[] { I(tag) }.Concat(v.Select((x, d) => D(_plane && d is 1 or 3 or 5 ? 0 : x))).ToArray()));
             }
 
             foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss))
