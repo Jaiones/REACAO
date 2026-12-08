@@ -498,6 +498,8 @@ public sealed class StructuralModel
 
     public ShellElement GetShell(int id) => _shells[id];
 
+    internal bool RemoveShell(int id) => _shells.Remove(id);
+
     public IReadOnlyCollection<SolidElement> Solids => _solids.Values;
 
     public SolidElement AddSolid(SolidElement solid)
