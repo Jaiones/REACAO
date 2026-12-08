@@ -144,6 +144,20 @@ public class ConcreteSectionTests
     }
 
     [Fact]
+    public void Misula_interpola_as_cotas()
+    {
+        // Viga 20 × 40 com mísula até 20 × 80: no meio, 20 × 60 (cotas lineares, inércia pelo retângulo).
+        var end = ConcreteSections.Create(ProfileShape.ConcreteRectangle, Mm(("b", 20), ("h", 80)));
+        var span = ConcreteSections.Create(ProfileShape.ConcreteRectangle, Mm(("b", 20), ("h", 40)));
+        var mid = ConcreteSections.Interpolate(span, end, 0.5);
+        Assert.Equal("Ret 20x60", mid.Designation);
+        Near(0.2 * Math.Pow(0.6, 3) / 12, mid.Properties.Ix);
+        Assert.Equal(span.Designation, ConcreteSections.Interpolate(span, end, 0).Designation);
+        Assert.Throws<ArgumentException>(() => ConcreteSections.Interpolate(span, ProfileCatalogs.FindAll("Cir Ø40").Single(), 0.5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ConcreteSections.Interpolate(span, end, 1.5));
+    }
+
+    [Fact]
     public void Secoes_vazadas_caixao_e_tubo()
     {
         // Caixão 60 × 120 cm, parede 15 cm: retângulo externo menos o vão de 30 × 90 cm.

@@ -287,11 +287,12 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
 - [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
 - [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
-- [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
+- [x] Perfis T laminados: série Gerdau com as bitolas da NBR 15980:2011, Tabela A.6, conferida contra a tabela da Gerdau (A, Ix e centroide). Cantoneiras de abas desiguais: a NBR 15980 só padroniza abas iguais (Tabela A.1) e nenhum catálogo brasileiro da pasta traz abas desiguais laminadas; fica a série europeia (EN 10056-1) que já está no catálogo
 - [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
 - [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)
 - [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1
-- [ ] Seções de concreto: mísulas (o motor já aceita seções intermediárias na barra, `Member.SectionStations`, ADR 00192; faltam o formato com Normas, a tela com a Interface e as seções por cota do catálogo) e caixão celular ou de paredes diferentes
+- [x] Seções de concreto com mísula: `ConcreteSections.Interpolate` dá a seção em qualquer ponto entre duas seções do mesmo formato, para `Member.SectionStations` (ADR 00192). O formato do arquivo é com Normas e a tela com a Interface
+- [ ] Seções de concreto: caixão celular ou de paredes diferentes
 - [x] `CoreAdapters.ToCoreMaterial` preenche o tipo do material (ADR 0049, decisão 1): aço → `Steel`, concreto → `CastInPlaceConcrete` ou, com `precast: true`, `PrecastConcrete`
 - [x] `CoreAdapters.ToCoreSection` preenche `Section.Bounds` (ADR 0050, formato 7) a partir do centroide: em pé, x da seção no y local e y no z local; deitado, giro de 90° (x da seção no z local, y no −y local). Pedido da janela Tipo de barra (ADR 0030)
 - [x] Seção composta (`CompositeSection`): perfil-base + disposição + ligação + dados adicionais, para todas as linhas da tabela "Disposições por família de perfil" do consolidador; propriedades pelo contorno montado, J e Cw pela ligação (caixão fechado por Bredt, demais pela soma das peças), peça isolada e lista de disposições por formato. Testes contra AISC (Exemplos D.6 e E.5) e Maia (UFMG, Tabela 4.1)
