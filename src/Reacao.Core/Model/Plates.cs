@@ -100,8 +100,9 @@ public sealed record LoadPanel(int Id, IReadOnlyList<Vector3> Outline, PanelDist
 }
 
 /// <summary>
-/// Carga por unidade de área do pano (kN/m², sobre a área do pano), numa direção global. Sinal como nas cargas de
-/// barra: gravidade é negativa em Z.
+/// Carga por unidade de área do pano (kN/m², sobre a área do pano), numa direção global ou na normal do pano
+/// (<see cref="LoadDirection.LocalZ"/>: a normal do contorno pela regra da mão direita, <see cref="PlaneGeometry.Normal"/>),
+/// que serve ao pano inclinado (vento no telhado). Sinal como nas cargas de barra: gravidade é negativa em Z.
 /// </summary>
 public sealed record PanelLoad(int Panel, double Value, LoadDirection Direction = LoadDirection.GlobalZ);
 

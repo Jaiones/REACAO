@@ -321,9 +321,9 @@ public sealed class LoadCase
     public LoadCase Add(PanelLoad load)
     {
         ArgumentNullException.ThrowIfNull(load);
-        if (load.Direction is not (LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ))
+        if (load.Direction is not (LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ or LoadDirection.LocalZ))
         {
-            throw new ArgumentException("A carga do pano precisa estar numa direção global.", nameof(load));
+            throw new ArgumentException("A carga do pano precisa estar numa direção global ou na normal do pano (z local).", nameof(load));
         }
 
         _panelLoads.Add(load);
