@@ -104,6 +104,9 @@ public interface IShellActions
     /// <summary>Liberações das extremidades das barras selecionadas.</summary>
     void OpenReleases();
 
+    /// <summary>Escolhe no catálogo a seção das barras selecionadas (um passo do desfazer).</summary>
+    void AssignSection();
+
     /// <summary>Abre as tabelas do modelo na aba pedida.</summary>
     void OpenTables(ViewModels.Panes.TableTab tab);
 
@@ -168,7 +171,7 @@ public static class BuiltInCommands
         // O pano é um elemento do modelo (lançado ao lado da laje); as cargas dele ficam nas propriedades do pano.
         Ready(r, "loads.panel", RibbonTab.Model, "surfaces", "panel", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
         Plan(r, "model.wall", RibbonTab.Model, "surfaces", "wall", "0.7");
-        Dev(r, "model.section", RibbonTab.Model, "attributes", "section");
+        Ready(r, "model.section", RibbonTab.Model, "attributes", "section", shell.AssignSection, canExecute: () => shell.HasMemberSelection);
         Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection);
         r.Register(new AppCommand("model.memberDesign", RibbonTab.Model, "grp.attributes", "cmd.model.memberDesign", "beam", CommandStatus.Ready,
             CommandRegistry.CurrentVersion)

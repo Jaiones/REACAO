@@ -22,6 +22,9 @@
       <SolidColorBrush x:Key="R.Ok" Color="#2FD07A" />
       <SolidColorBrush x:Key="R.OkBg" Color="#173226" />
       <SolidColorBrush x:Key="R.Warn" Color="#F4B63F" />
+      <!-- Símbolos dos nós (quadrado, bolinha, triângulo): preenchidos de escuro, borda amarela -->
+      <SolidColorBrush x:Key="R.NodeMark" Color="#F2B84B" />
+      <SolidColorBrush x:Key="R.NodeMarkFill" Color="#121418" />
       <SolidColorBrush x:Key="R.Selection" Color="#3D8BFD" />
       <SolidColorBrush x:Key="R.Steel" Color="#A9B4C2" />
       <SolidColorBrush x:Key="R.SteelEdge" Color="#59202630" />
@@ -104,6 +107,9 @@
       <SolidColorBrush x:Key="R.Ok" Color="#13834A" />
       <SolidColorBrush x:Key="R.OkBg" Color="#DDF3E6" />
       <SolidColorBrush x:Key="R.Warn" Color="#B7800E" />
+      <!-- No tema claro, borda azul-escura sobre fundo claro -->
+      <SolidColorBrush x:Key="R.NodeMark" Color="#1F3A7A" />
+      <SolidColorBrush x:Key="R.NodeMarkFill" Color="#FFFFFF" />
       <SolidColorBrush x:Key="R.Selection" Color="#1E6FE8" />
       <SolidColorBrush x:Key="R.Steel" Color="#C3CBD6" />
       <SolidColorBrush x:Key="R.SteelEdge" Color="#40404854" />

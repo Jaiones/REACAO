@@ -77,6 +77,42 @@
       <TextBlock Text="{Binding ToolPrompt}" FontSize="12" Classes="text2" />
     </Border>
 
+    <!-- Entrada dinâmica junto do cursor, como no CYPE 3D (tela de 08/12, item 2); a posição vem do código da vista -->
+    <Canvas x:Name="DynamicLayer" ClipToBounds="True" IsVisible="{Binding ShowDynamicInput}">
+      <Border x:Name="DynamicPanel" DataContext="{Binding Interaction.DynamicInput}"
+              x:DataType="vm:DynamicInputViewModel" Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line2}"
+              BorderThickness="1" CornerRadius="7" Padding="8,6" BoxShadow="0 4 14 0 #50000000" MinWidth="210">
+        <StackPanel Spacing="6">
+          <ItemsControl ItemsSource="{Binding Modes}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DynamicModeChoice">
+                <Button Classes="flat seg" Classes.selected="{Binding IsSelected}" Content="{Binding Label}" ToolTip.Tip="{Binding Tip}"
+                        FontSize="12" Padding="9,3" MinWidth="40" Focusable="False"
+                        Command="{Binding $parent[ItemsControl].((vm:DynamicInputViewModel)DataContext).SelectModeCommand}"
+                        CommandParameter="{Binding}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <ItemsControl ItemsSource="{Binding Fields}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DynamicField">
+                <Grid ColumnDefinitions="90,*,22" Margin="0,0,0,3">
+                  <TextBlock Text="{Binding Label}" FontSize="12" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="1" Classes="field dynField" Text="{Binding Text}" FontSize="12" Height="26" MinHeight="26" Width="90"
+                           HorizontalContentAlignment="Right" />
+                  <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="mute" FontSize="11" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{l:Tr dyn.hint}" Classes="mute" FontSize="10.5" TextWrapping="Wrap" MaxWidth="230" />
+        </StackPanel>
+      </Border>
+    </Canvas>
+
     <!-- Modelo vazio -->
     <StackPanel IsVisible="{Binding IsEmpty}" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
       <Viewbox Width="56" Height="56" HorizontalAlignment="Center" Opacity="0.5">

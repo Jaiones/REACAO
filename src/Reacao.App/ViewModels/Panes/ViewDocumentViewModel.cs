@@ -180,7 +180,11 @@ public sealed partial class ViewDocumentViewModel : Document
 
     /// <summary>É a vista ativa: só ela mostra a barra da vista.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDynamicInput))]
     private bool _isActiveView;
+
+    /// <summary>Entrada dinâmica à vista: vista ativa, ferramenta de ponto e um ponto já dado.</summary>
+    public bool ShowDynamicInput => IsActiveView && Interaction.IsPointTool && Interaction.LastPoint is not null;
 
     /// <summary>Liga a aba à vista guardada com esse nome (o título passa a ser o nome); nulo desliga.</summary>
     public void Link(string? name)
@@ -712,6 +716,8 @@ public sealed partial class ViewDocumentViewModel : Document
             SnapPreview = null;
         if (e.PropertyName == nameof(InteractionState.Typed))
             Redraw();
+        if (e.PropertyName is nameof(InteractionState.LastPoint) or nameof(InteractionState.Tool))
+            OnPropertyChanged(nameof(ShowDynamicInput));
         if (e.PropertyName == nameof(InteractionState.Prompt))
             ToolPrompt = Interaction.Prompt;
 

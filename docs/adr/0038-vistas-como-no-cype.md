@@ -135,3 +135,11 @@ As quatro partes (perfil-base, disposição, ligação e dados) vão para o `.re
 3. **Símbolos de nó do mesmo tamanho**: quadrado (engastado e nó solto, vazado), bolinha e triângulo com 9 a 12 px.
 4. **Janela de seção numa tela só**, como no CYPE 3D: formato, série e perfil em cima; disposição, ligação e dados numa faixa embaixo, sempre à vista; a ficha mostra o perfil ou, com disposição, a seção montada. Trocar de perfil do mesmo formato mantém a disposição e a ligação. Os passos "1 Perfil" e "2 Disposição" saem.
 
+## Revisão de 08/12 (noite): símbolos, entrada dinâmica, disposições e botão Seção
+
+1. **Símbolos de nó num padrão só**: quadrado, bolinha e triângulo preenchidos de escuro com borda amarela; no tema claro, fundo claro com borda azul-escura (`R.NodeMark`, `R.NodeMarkFill`). A forma diz a ligação; a cor é a mesma.
+2. **Entrada dinâmica em painel junto do cursor**, como no CYPE 3D: quatro modos (comprimento na direção do cursor; comprimento e ângulo no plano da vista; deslocamento ΔX, ΔY, ΔZ; coordenadas X, Y, Z). O painel segue o cursor até se digitar nele. Os números digitados sobre a vista vão para o primeiro campo, Tab passa de campo, Enter põe o ponto, Esc limpa. A conta fica no Editor (`DynamicInput`). A caixa de coordenadas da barra de status continua.
+3. **Disposições sem desenho**: as chapas laterais começam com a altura do perfil e a mísula com metade dela. A disposição que não monta com o perfil escolhido (a cruz de um I de mesa larga) não aparece. Um teste passa por todos os formatos do catálogo.
+4. **Solda descontínua**: depende do Catálogo (issue #140).
+5. **Botão Seção** (aba Modelo) pronto: abre o catálogo para as barras selecionadas e troca a seção num passo do desfazer.
+

@@ -35,3 +35,32 @@ public sealed class DynamicDimensionTests
         Assert.Equal(90, CoordinateInput.Measure(new Vec3(0, 0, 3), new Vec3(0, 0, 4), Plan).Angle, 9);
     }
 }
+
+/// <summary>Os quatro modos da entrada dinâmica (tela de 08/12 à noite, item 2).</summary>
+public sealed class DynamicInputModeTests
+{
+    private static readonly WorkPlane Elevation = WorkPlane.FrontAt(0); // eixos X e Z
+
+    [Theory]
+    [InlineData(DynamicInputMode.Length, new[] { "2" }, 3.0, 0.0, 0.0)]
+    [InlineData(DynamicInputMode.LengthAngle, new[] { "2", "90" }, 1.0, 0.0, 2.0)]
+    [InlineData(DynamicInputMode.Displacement, new[] { "1,5", "", "-1" }, 2.5, 0.0, -1.0)]
+    [InlineData(DynamicInputMode.Coordinates, new[] { "4", "5", "6" }, 4.0, 5.0, 6.0)]
+    public void Each_mode_gives_its_point(DynamicInputMode mode, string[] values, double x, double y, double z)
+    {
+        var r = DynamicInput.Place(mode, values, new Vec3(1, 0, 0), new Vec3(9, 0, 0), Elevation);
+        var p = r.Point!.Value;
+        Assert.Equal(x, p.X, 9);
+        Assert.Equal(y, p.Y, 9);
+        Assert.Equal(z, p.Z, 9);
+        Assert.Equal(values.Length, DynamicInput.Fields(mode).Count);
+    }
+
+    [Fact]
+    public void Errors_name_the_problem()
+    {
+        Assert.Equal("coord.error.empty", DynamicInput.Place(DynamicInputMode.Length, [""], Vec3.Zero, Vec3.UnitX, Elevation).ErrorKey);
+        Assert.Equal("coord.error.number", DynamicInput.Place(DynamicInputMode.LengthAngle, ["2", "x"], Vec3.Zero, null, Elevation).ErrorKey);
+        Assert.Equal("coord.error.noPrevious", DynamicInput.Place(DynamicInputMode.Displacement, ["1", "", ""], null, null, Elevation).ErrorKey);
+    }
+}

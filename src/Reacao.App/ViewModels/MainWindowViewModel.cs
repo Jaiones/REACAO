@@ -95,6 +95,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         };
         Dock.Project.ItemActivated += (_, key) => ActivateProjectItem(key);
         Dock.Properties.Tools = Tools;
+        Interaction.DynamicInput = new DynamicInputViewModel(_l, Interaction, () => (ActiveView ?? _views.FirstOrDefault())?.WorkPlane,
+            (p, plane) => Tools.Point(p, plane), m => Message = m);
         Dock.Properties.Execute = edit => Session.History.Execute(edit);
         Dock.Properties.ActiveCaseKey = () => ActiveCaseKey;
         Dock.Properties.OpenMemberDesign = OpenMemberDesign;
@@ -895,6 +897,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     /// <summary>Janela Liberações das barras selecionadas.</summary>
     public ReleasesViewModel? Releases { get; private set; }
+
+    /// <summary>Botão Seção: a janela do catálogo para as barras selecionadas, com a seção comum (ou a primeira) marcada.</summary>
+    public async void AssignSection() => await AssignSectionAsync();
+
+    public async Task AssignSectionAsync()
+    {
+        var ids = Interaction.Selection.Members.Where(Session.Document.Members.ContainsKey).ToList();
+        if (ids.Count == 0)
+            return;
+        var current = Session.Document.Members[ids[0]].Section;
+        if (await Dialogs.PickSectionAsync(current.Name, current.Profile) is { } chosen)
+            Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.SetMembers(ids,
+                new Reacao.Editor.Editing.MemberChanges { Section = chosen }));
+    }
 
     public void OpenReleases()
     {

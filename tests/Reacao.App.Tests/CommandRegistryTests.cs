@@ -54,6 +54,8 @@ public class CommandRegistryTests
         public void OpenProposals() => Calls.Add("proposals");
 
         public void OpenReleases() => Calls.Add("releases");
+
+        public void AssignSection() => Calls.Add("section");
         public void OpenComparison() => Calls.Add("comparison");
         public bool HasComparison => false;
         public string EngineLabel => "";
