@@ -224,4 +224,28 @@ public class ComparerTests
         Assert.Contains(section.Bibliography, b => b.Id == "cook-1989-13.3");
         Assert.Contains(section.Bibliography, b => b.Id == "cook-1989-14.2");
     }
+
+    /// <summary>
+    /// Modo de torção pura: as translações são ruído de arredondamento (10⁻¹⁷) diferente em cada motor; o MAC usa as
+    /// rotações e dá 1 para formas iguais. Com translações de verdade, continuam valendo as translações.
+    /// </summary>
+    [Fact]
+    public void MAC_de_modo_de_torcao_usa_as_rotacoes()
+    {
+        var a = new Dictionary<int, NodeDisplacement>
+        {
+            [1] = new(1, 1e-17, -2e-17, 3e-18, 0.5, 0, 0),
+            [2] = new(2, -4e-17, 1e-17, 0, 1.0, 1e-16, 0),
+        };
+        var b = new Dictionary<int, NodeDisplacement>
+        {
+            [1] = new(1, -3e-17, 5e-18, 1e-17, -1.0, 0, 0),
+            [2] = new(2, 2e-17, 2e-17, -1e-17, -2.0, 0, 0),
+        };
+        Assert.Equal(1.0, EngineComparer.Mac(a, b)!.Value, 12);
+
+        var bending = new Dictionary<int, NodeDisplacement> { [1] = new(1, 0, 0, 0.3, 0, 0.1, 0), [2] = new(2, 0, 0, 1.0, 0, 0.2, 0) };
+        var other = new Dictionary<int, NodeDisplacement> { [1] = new(1, 0, 0, 1.0, 0, 0.1, 0), [2] = new(2, 0, 0, 0.3, 0, 0.2, 0) };
+        Assert.True(EngineComparer.Mac(bending, other) < 0.9);
+    }
 }

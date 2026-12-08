@@ -149,6 +149,20 @@ public static partial class OpenSeesExporter
 
         /// <summary>Nós internos da cadeia (um entre cada dois elementos).</summary>
         public int[] ChainNodes { get; init; } = Array.Empty<int>();
+
+        /// <summary>
+        /// Trecho rígido com massa consistente: nó no fim do trecho, preso ao nó do modelo por <c>rigidLink</c> (a massa
+        /// consistente do OpenSees não acompanha o <c>-jntOffset</c>). Nulo = sem nó (trecho na transformação ou sem trecho).
+        /// </summary>
+        public int? OffsetStart { get; init; }
+
+        public int? OffsetEnd { get; init; }
+
+        /// <summary>
+        /// Elemento auxiliar em paralelo que leva a diferença da inércia de torção na massa consistente: o OpenSees usa
+        /// ρ·A·J/A, o Reação ρ·(Iy + Iz). Rigidez e massa de translação 10⁻¹² das da barra. Nulo = sem elemento.
+        /// </summary>
+        public (int Tag, double E, double G, double J, double I, double Mass)? TorsionMass { get; init; }
     }
 
     private sealed record ShellPlan(ShellElement Shell, int Tag, int Section);
@@ -177,6 +191,9 @@ public static partial class OpenSeesExporter
         private readonly Dictionary<int, bool[]> _slaveDofs = new();
         private readonly List<Stmt> _constraints = new();
         private readonly HashSet<int> _trussAsBeam = new();
+
+        /// <summary>Nós no fim do trecho rígido (massa consistente): tag, coordenadas e barra.</summary>
+        private readonly List<(int Tag, double X, double Y, double Z, int Member)> _offsetNodes = new();
         private readonly HashSet<int> _solidOnly = new();
         private readonly Dictionary<int, int> _solidTwin = new();
         private readonly List<(int Node, int Tag, double X, double Y, double Z)> _detachedNodes = new();
@@ -651,6 +668,11 @@ public static partial class OpenSeesExporter
                     ReleaseZ = Code(ci[5], cj[5]),
                     Springs = new[] { Spring(ci[4]), Spring(ci[5]), Spring(cj[4]), Spring(cj[5]) },
                 };
+            if (ConsistentMass && plan.Kind == ElementKind.Elastic && !general && mass > 0)
+            {
+                plan = ConsistentMassPlan(plan);
+            }
+
             if (general)
             {
                 var linked = Link(plan, ci, cj);
@@ -910,6 +932,55 @@ public static partial class OpenSeesExporter
             var a = m.WarpingRestraint == WarpingRestraint.Both ? lambda * m.Length / 2 : lambda * m.Length;
             var reduction = a < 1e-2 ? a * a / 3 - 2 * Math.Pow(a, 4) / 15 + 17 * Math.Pow(a, 6) / 315 : 1 - Math.Tanh(a) / a;
             return 1 / reduction;
+        }
+
+        /// <summary>Alguma análise modal usa a massa consistente do material.</summary>
+        private bool ConsistentMass => _analyses.OfType<ModalRequest>().Any(x => (x.Options ?? new ModalOptions()) is { MaterialMass: true, Mass: MassFormulation.Consistent });
+
+        /// <summary>
+        /// Massa consistente igual à do Reação: trecho rígido por nó e rigidLink, e a diferença da inércia de torção
+        /// (ρ·(Iy + Iz) no Reação, ρ·J no OpenSees) num elemento auxiliar em paralelo, de rigidez e massa de translação
+        /// desprezíveis (10⁻¹²).
+        /// </summary>
+        private MemberPlan ConsistentMassPlan(MemberPlan plan)
+        {
+            var m = plan.Member;
+            int? Offset(Node node, Vector3 offset)
+            {
+                if (offset.IsZero)
+                {
+                    return null;
+                }
+
+                if (_slaveDofs.ContainsKey(node.Id))
+                {
+                    Block(
+                        "massa consistente em barra com trecho rígido em nó dependente de restrição",
+                        "O trecho rígido vai por nó e rigidLink com a massa consistente; no nó dependente isso encadearia restrições.",
+                        EntityRef.Member(m.Id), EntityRef.Node(node.Id));
+                    return null;
+                }
+
+                var tag = _nextNodeTag++;
+                _offsetNodes.Add((tag, node.X + offset.X, node.Y + offset.Y, node.Z + offset.Z, m.Id));
+                _constraints.Add(new Cmd("rigidLink", new[] { S("beam"), I(_nodeTag[node.Id]), I(tag) }, $"trecho rígido da barra {m.Id} (massa consistente)"));
+                return tag;
+            }
+
+            var profile = m.SectionProfile();
+            var polar = 0.5 * (profile[0].Section.InertiaY + profile[0].Section.InertiaZ + profile[^1].Section.InertiaY + profile[^1].Section.InertiaZ);
+            var needed = m.Material.MassDensity * polar - plan.MassPerLength * plan.J / plan.A;
+            (int, double, double, double, double, double)? torsion = null;
+            if (Math.Abs(needed) > 1e-12 * m.Material.MassDensity * polar && plan.J > 0)
+            {
+                var tiny = 1e-12;
+                var massD = tiny * plan.MassPerLength;
+                var jD = needed / massD;
+                var e = m.Material.ElasticModulus;
+                torsion = (_nextElementTag++, tiny * e * plan.A, tiny * plan.G * plan.J / Math.Abs(jD), jD, Math.Min(plan.Iy, plan.Iz) / plan.A, massD);
+            }
+
+            return plan with { OffsetStart = Offset(m.Start, m.OffsetAtStart), OffsetEnd = Offset(m.End, m.OffsetAtEnd), TorsionMass = torsion };
         }
 
         private void PlanShells()
@@ -1208,10 +1279,7 @@ public static partial class OpenSeesExporter
                 if (o.MaterialMass && o.Mass == MassFormulation.Consistent)
                 {
                     var offset = _plans.Where(p => p.MassPerLength != 0 && (!p.Member.OffsetAtStart.IsZero || !p.Member.OffsetAtEnd.IsZero)).Select(p => EntityRef.Member(p.Member.Id)).ToArray();
-                    if (offset.Length > 0)
-                    {
-                        Block("massa consistente em barra com trecho rígido", "A massa consistente do OpenSees não acompanha o trecho rígido da transformação.", offset);
-                    }
+                    _ = offset;
 
                     var special = _plans.Where(p => p.MassPerLength != 0 && (p.Kind is ElementKind.ForceBased or ElementKind.Timoshenko || p.ReleaseY != 0 || p.ReleaseZ != 0) && p.Member.Behavior == MemberBehavior.Frame)
                         .Select(p => EntityRef.Member(p.Member.Id)).ToArray();
