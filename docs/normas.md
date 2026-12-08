@@ -126,6 +126,10 @@ Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fó
 | `Nbr8800Tension.NetArea` | Área líquida por cadeias de furos | NBR 8800:2024, 5.2.4 |
 | `Nbr14762.LocalCoefficient` | k_ℓ da seção completa | NBR 14762:2010, Tabela 9 |
 | `Nbr8800CompositeBeam.CriticalDistortionalMoment`, `.Deflection`, `.CompositeTruss`, `.HollowCoreLimits`, `.PrecastPlankLimits` | M_cr da distorção, flecha, treliça mista, laje alveolar e pré-laje | NBR 8800:2024, L.5.2, L.6.3.1.1.1-d, L.6.5, L.6.7, L.6.8 |
+| `FiniteStrip` (`Reacao.Codes.Stability`) | Curva de assinatura, N_ℓ e N_dist por faixas finitas | NBR 14762:2010, 9.7.3 e C.2 (ADR 0054) |
+| `BuiltUpAnalysis` e `Nbr8800Compression.ResistanceFromNe` | Barra composta com presilhas ou treliçado por análise | NBR 8800:2024, 5.3.6.4 |
+| `WarpingTorsion` | Tensões de empenamento de perfil I (Vlasov) e verificação por tensões | NBR 8800:2024, 5.5.2.3 |
+| `Nbr8800CompositeConnection` | Ligação mista: rigidez, momento resistente, rotação | NBR 8800:2024, Anexo O |
 | `Nbr8800.TorsionalBracing` | M_br e S_Tb da contenção de torção de vigas | NBR 8800:2024, 4.12.3.6 e 4.12.3.7 |
 | `Nbr8800CompositeBeam.Resistance` | Viga mista: b, Q_Rd, M_Rd plástico ou elástico, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
 | `Nbr8800CompositeBeam.NegativeMoment`, `.DistortionalBuckling`, `.SlabLongitudinalShear`, `.DeckLimits`, `.StudLayout` | Momento negativo, distorção, costura da laje, fôrma de aço e conectores | NBR 8800:2024, L.5.3, L.6.4 a L.6.6, L.8 |

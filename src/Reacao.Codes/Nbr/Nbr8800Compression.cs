@@ -194,6 +194,27 @@ public static class Nbr8800Compression
         return Finish(root, section, ne, mode, builtUpCheck, steel, axialForce);
     }
 
+    /// <summary>
+    /// N_c,Rd (5.3.2 a 5.3.4) com a força de flambagem elástica dada, por exemplo de análise de estabilidade
+    /// (5.3.6.4) ou de <see cref="BuiltUpAnalysis.ShearFlexible"/>.
+    /// </summary>
+    public static CompressionResult ResistanceFromNe(CompressionSection section, double ne, string mode, SteelGrade steel, double? axialForce = null, CalcStep? detail = null)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        Nbr8800.Positive(ne);
+        var root = new CalcStep
+        {
+            Id = "nbr8800.compressao",
+            Title = "Força axial de compressão resistente de cálculo, com N_e de análise",
+            Formula = "N_c,Rd = χ · A_ef · f_y / γ_a1",
+            Unit = "kN",
+            Norm = Nbr8800.Ref("5.3.2"),
+        };
+        if (detail is not null)
+            root.Add(detail);
+        return Finish(root, section, ne, mode, null, steel, axialForce);
+    }
+
     private static CompressionResult Finish(CalcStep root, CompressionSection section, double ne, string mode, BuiltUpCheck? builtUpCheck, SteelGrade steel, double? axialForce)
     {
         var lambda0 = Math.Sqrt(section.Area * steel.Fy / ne);

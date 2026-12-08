@@ -86,6 +86,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #133, segunda parte): tração (5.2), flexocompressão (5.5.1.2), cantoneira simples (5.3.5.4), alma esbelta (Anexo E); NBR 14762 com distorcional (9.7.3), MSE e seção assimétrica; viga mista semicompacta, contínua (momento negativo e distorção), com fôrma de aço e cisalhamento longitudinal da laje; flambagem lateral da viga alveolar.
 - [x] **v0.4**, Normas (PR #133, terceira parte): flexão de todas as seções do Anexo D (I monossimétrico, eixo de menor inércia, U, T, dupla cantoneira, sólidas, tubos e caixões) e contenção de torção de vigas (4.12.3.6 e 4.12.3.7).
 - [x] **v0.4**, Normas (PR #133, quarta parte): Anexo E para monossimétrico e caixão, cortante de todas as seções e enrijecedores (5.4.3), torção (5.5.2), área líquida (5.2.4), cantoneira de abas desiguais com flexo-torção, FLT com M_cr de análise (D.2.1), k_ℓ da Tabela 9 (NBR 14762), e na viga mista M_cr da distorção, flecha, treliça mista, laje alveolar e pré-laje.
+- [x] **v0.4**, Normas (PR #133, quinta parte, ADR 0054): faixas finitas para N_dist e N_ℓ (NBR 14762), barra composta por análise (5.3.6.4), torção com empenamento (Vlasov) e ligações mistas (Anexo O).
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
 - **Próximo módulo de normas (fora deste pedido):** NBR 14762 além da compressão (tração 9.6, flexão 9.8, cortante e combinações); NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
 

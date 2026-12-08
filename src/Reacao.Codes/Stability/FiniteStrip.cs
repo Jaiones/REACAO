@@ -1,0 +1,384 @@
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Trail;
+using static Reacao.Codes.Nbr.Nbr8800Compression;
+
+namespace Reacao.Codes.Stability;
+
+/// <summary>Nó da linha média da seção (m): X horizontal, Z vertical.</summary>
+public sealed record StripNode(double X, double Z);
+
+/// <summary>Faixa entre dois nós, de espessura t (m).</summary>
+public sealed record Strip(int I, int J, double Thickness);
+
+/// <summary>Seção de parede fina discretizada em faixas.</summary>
+/// <param name="Nodes">Nós.</param>
+/// <param name="Strips">Faixas.</param>
+public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<Strip> Strips)
+{
+    /// <summary>Graus de liberdade restringidos: (nó, grau), grau 0 = X, 1 = longitudinal, 2 = Z, 3 = rotação.</summary>
+    public IReadOnlyList<(int Node, int Dof)> Restraints { get; init; } = Array.Empty<(int, int)>();
+
+    /// <summary>Área.</summary>
+    public double Area => Strips.Sum(s => Width(s) * s.Thickness);
+
+    internal double Width(Strip s) => Math.Sqrt(Math.Pow(Nodes[s.J].X - Nodes[s.I].X, 2) + Math.Pow(Nodes[s.J].Z - Nodes[s.I].Z, 2));
+
+    /// <summary>
+    /// U enrijecido pela linha média: alma b_w, mesas b_f, enrijecedores D, espessura t; cada trecho dividido em
+    /// <paramref name="perWeb"/>, <paramref name="perFlange"/> e <paramref name="perLip"/> faixas. Sem enrijecedor
+    /// (D = 0), U simples.
+    /// </summary>
+    public static StripSection LippedChannel(double web, double flange, double lip, double t, int perWeb = 8, int perFlange = 4, int perLip = 2)
+    {
+        var points = new List<StripNode>();
+        void Line(double x0, double z0, double x1, double z1, int n, bool first)
+        {
+            for (var i = first ? 0 : 1; i <= n; i++)
+                points.Add(new StripNode(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n));
+        }
+
+        var hasLip = lip > 0;
+        if (hasLip) Line(flange, web - lip, flange, web, perLip, true);
+        Line(flange, web, 0, web, perFlange, !hasLip);
+        Line(0, web, 0, 0, perWeb, false);
+        Line(0, 0, flange, 0, perFlange, false);
+        if (hasLip) Line(flange, 0, flange, lip, perLip, false);
+        var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
+        return new StripSection(points, strips);
+    }
+
+    /// <summary>Tubo retangular fechado pela linha média (b × h, parede t), com <paramref name="perSide"/> faixas por lado.</summary>
+    public static StripSection RectangularTube(double b, double h, double t, int perSide = 4)
+    {
+        var points = new List<StripNode>();
+        (double, double)[] corners = { (0, 0), (b, 0), (b, h), (0, h) };
+        for (var c = 0; c < 4; c++)
+        {
+            var (x0, z0) = corners[c];
+            var (x1, z1) = corners[(c + 1) % 4];
+            for (var i = 0; i < perSide; i++)
+                points.Add(new StripNode(x0 + (x1 - x0) * i / perSide, z0 + (z1 - z0) * i / perSide));
+        }
+
+        var strips = Enumerable.Range(0, points.Count).Select(i => new Strip(i, (i + 1) % points.Count, t)).ToArray();
+        return new StripSection(points, strips);
+    }
+
+    /// <summary>Placa plana de largura b com as bordas longitudinais simplesmente apoiadas (deslocamento fora do plano impedido).</summary>
+    public static StripSection SupportedPlate(double b, double t, int strips = 8)
+    {
+        var points = Enumerable.Range(0, strips + 1).Select(i => new StripNode(b * i / strips, 0)).ToArray();
+        return new StripSection(points, Enumerable.Range(0, strips).Select(i => new Strip(i, i + 1, t)).ToArray())
+        {
+            Restraints = new[] { (0, 2), (strips, 2) },
+        };
+    }
+}
+
+/// <summary>Ponto da curva de assinatura: meia onda e tensão crítica.</summary>
+public sealed record SignaturePoint(double HalfWavelength, double CriticalStress);
+
+/// <summary>Resultado da análise: curva de assinatura e os mínimos local e distorcional.</summary>
+/// <param name="Curve">Curva de assinatura.</param>
+/// <param name="Local">Primeiro mínimo (flambagem local), se houver.</param>
+/// <param name="Distortional">Segundo mínimo (flambagem distorcional), se houver.</param>
+/// <param name="Area">Área da seção.</param>
+public sealed record SignatureCurve(IReadOnlyList<SignaturePoint> Curve, SignaturePoint? Local, SignaturePoint? Distortional, double Area)
+{
+    /// <summary>N_ℓ = σ_ℓ·A (kN), se houver mínimo local.</summary>
+    public double? LocalForce => Local?.CriticalStress * Area;
+
+    /// <summary>N_dist = σ_dist·A (kN), se houver mínimo distorcional.</summary>
+    public double? DistortionalForce => Distortional?.CriticalStress * Area;
+}
+
+/// <summary>
+/// Método das faixas finitas (Cheung, 1976; formulação de Schafer e Ádány, CUFSM) para a flambagem elástica de barras de
+/// parede fina sob compressão uniforme, com extremidades simplesmente apoiadas e uma meia onda: faixas com membrana
+/// linear e flexão cúbica na transversal e seno ou cosseno na longitudinal. A curva de assinatura (tensão crítica por
+/// meia onda) dá os mínimos local e distorcional que a NBR 14762 pede por análise de estabilidade elástica (9.7.3 e C.2).
+/// Unidades: kN e m.
+/// </summary>
+public static class FiniteStrip
+{
+    /// <summary>Menor tensão crítica (kN/m²) sob compressão uniforme para a meia onda <paramref name="length"/>.</summary>
+    public static double CriticalStress(StripSection section, double length, double e = 200e6, double nu = 0.3)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        Nbr8800.Positive(length, e);
+        var n = section.Nodes.Count * 4;
+        var k = new double[n, n];
+        var kg = new double[n, n];
+        foreach (var s in section.Strips)
+        {
+            var (kl, gl) = Local(section.Width(s), s.Thickness, length, e, nu);
+            var t = Transformation(section, s);
+            var map = new[] { 4 * s.I, 4 * s.I + 1, 4 * s.I + 2, 4 * s.I + 3, 4 * s.J, 4 * s.J + 1, 4 * s.J + 2, 4 * s.J + 3 };
+            var kGlobal = TripleProduct(t, kl);
+            var gGlobal = TripleProduct(t, gl);
+            for (var a = 0; a < 8; a++)
+                for (var b = 0; b < 8; b++)
+                {
+                    k[map[a], map[b]] += kGlobal[a, b];
+                    kg[map[a], map[b]] += gGlobal[a, b];
+                }
+        }
+
+        var fixedDofs = section.Restraints.Select(r => 4 * r.Node + r.Dof).ToHashSet();
+        var free = Enumerable.Range(0, n).Where(i => !fixedDofs.Contains(i)).ToArray();
+        var kr = Reduce(k, free);
+        var gr = Reduce(kg, free);
+        return SmallestPositive(kr, gr);
+    }
+
+    /// <summary>Curva de assinatura entre as meias ondas dadas (escala logarítmica) e os dois primeiros mínimos, refinados.</summary>
+    public static SignatureCurve Signature(StripSection section, double minLength, double maxLength, int points = 60, double e = 200e6, double nu = 0.3)
+    {
+        Nbr8800.Positive(minLength, maxLength);
+        var curve = Enumerable.Range(0, points)
+            .Select(i => minLength * Math.Pow(maxLength / minLength, (double)i / (points - 1)))
+            .Select(l => new SignaturePoint(l, CriticalStress(section, l, e, nu)))
+            .ToList();
+        var minima = new List<SignaturePoint>();
+        for (var i = 1; i < curve.Count - 1; i++)
+        {
+            if (curve[i].CriticalStress < curve[i - 1].CriticalStress && curve[i].CriticalStress <= curve[i + 1].CriticalStress)
+                minima.Add(Refine(section, curve[i - 1].HalfWavelength, curve[i + 1].HalfWavelength, e, nu));
+        }
+
+        return new SignatureCurve(curve, minima.ElementAtOrDefault(0), minima.ElementAtOrDefault(1), section.Area);
+    }
+
+    /// <summary>
+    /// N_dist da NBR 14762 (9.7.3) pelo segundo mínimo da curva de assinatura, com a trilha; nulo se a curva não tiver
+    /// mínimo distorcional (por exemplo, U simples).
+    /// </summary>
+    public static CalcStep DistortionalForce(StripSection section, double minLength, double maxLength, double e = 200e6)
+    {
+        var sig = Signature(section, minLength, maxLength, e: e);
+        return new CalcStep
+        {
+            Id = "nbr14762.distorcional.ndist",
+            Title = "Força axial de flambagem distorcional elástica por faixas finitas",
+            Formula = "N_dist = σ_dist · A, σ_dist no segundo mínimo da curva de assinatura (o primeiro é o local)",
+            Symbols = new[]
+            {
+                S("σ_ℓ", sig.Local?.CriticalStress ?? double.NaN, "kN/m²", "mínimo local"), S("L_ℓ", sig.Local?.HalfWavelength ?? double.NaN, "m", "meia onda local"),
+                S("σ_dist", sig.Distortional?.CriticalStress ?? double.NaN, "kN/m²", "mínimo distorcional"), S("L_dist", sig.Distortional?.HalfWavelength ?? double.NaN, "m", "meia onda distorcional"),
+                S("A", sig.Area, "m²", "área da linha média"),
+            },
+            Value = sig.DistortionalForce ?? double.NaN,
+            Unit = "kN",
+            Norm = Nbr14762.Ref("9.7.3 e C.2"),
+            Books = new[] { new BookReference("cheung-1976", "método das faixas finitas"), new BookReference("schafer-adany-2006", "curva de assinatura") },
+            Comment = sig.Distortional is null ? "A curva não tem segundo mínimo: sem modo distorcional identificável." : null,
+        };
+    }
+
+    private static SignaturePoint Refine(StripSection section, double a, double b, double e, double nu)
+    {
+        // Busca de seção áurea em log(L).
+        double la = Math.Log(a), lb = Math.Log(b);
+        var g = (Math.Sqrt(5) - 1) / 2;
+        double x1 = lb - g * (lb - la), x2 = la + g * (lb - la);
+        double f1 = CriticalStress(section, Math.Exp(x1), e, nu), f2 = CriticalStress(section, Math.Exp(x2), e, nu);
+        for (var i = 0; i < 25; i++)
+        {
+            if (f1 < f2) { lb = x2; x2 = x1; f2 = f1; x1 = lb - g * (lb - la); f1 = CriticalStress(section, Math.Exp(x1), e, nu); }
+            else { la = x1; x1 = x2; f1 = f2; x2 = la + g * (lb - la); f2 = CriticalStress(section, Math.Exp(x2), e, nu); }
+        }
+
+        var x = f1 < f2 ? x1 : x2;
+        return new SignaturePoint(Math.Exp(x), Math.Min(f1, f2));
+    }
+
+    // Matrizes locais 8 × 8, graus [u1 v1 w1 θ1 u2 v2 w2 θ2], integradas por Gauss na largura (exatas para os polinômios).
+    internal static (double[,] K, double[,] Kg) Local(double b, double t, double a, double e, double nu)
+    {
+        var k = new double[8, 8];
+        var g = new double[8, 8];
+        var km = Math.PI / a;
+        var e1 = e / (1 - nu * nu);
+        var gm = e / (2 * (1 + nu));
+        var d = e1 * t * t * t / 12;
+        double[] xs = { -0.8611363115940526, -0.3399810435848563, 0.3399810435848563, 0.8611363115940526 };
+        double[] ws = { 0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.3478548451374538 };
+        int[] mem = { 0, 1, 4, 5 };
+        int[] ben = { 2, 3, 6, 7 };
+        for (var q = 0; q < 4; q++)
+        {
+            var x = (xs[q] + 1) / 2 * b;
+            var w = ws[q] * b / 2 * a / 2; // Gauss na largura e a/2 na longitudinal
+            var xi = x / b;
+            double[] nL = { 1 - xi, xi };
+            double[] dL = { -1 / b, 1 / b };
+            double[] h = { 1 - 3 * xi * xi + 2 * xi * xi * xi, b * (xi - 2 * xi * xi + xi * xi * xi), 3 * xi * xi - 2 * xi * xi * xi, b * (-xi * xi + xi * xi * xi) };
+            double[] h1 = { (-6 * xi + 6 * xi * xi) / b, 1 - 4 * xi + 3 * xi * xi, (6 * xi - 6 * xi * xi) / b, -2 * xi + 3 * xi * xi };
+            double[] h2 = { (-6 + 12 * xi) / (b * b), (-4 + 6 * xi) / b, (6 - 12 * xi) / (b * b), (-2 + 6 * xi) / b };
+
+            // Membrana: [u1 v1 u2 v2]
+            var ex = new[] { dL[0], 0, dL[1], 0 };
+            var ey = new[] { 0, -km * nL[0], 0, -km * nL[1] };
+            var gxy = new[] { km * nL[0], dL[0], km * nL[1], dL[1] };
+            var gu = new[] { km * nL[0], 0, km * nL[1], 0 };
+            var gv = new[] { 0, km * nL[0], 0, km * nL[1] };
+            for (var i = 0; i < 4; i++)
+                for (var j = 0; j < 4; j++)
+                {
+                    k[mem[i], mem[j]] += w * t * (e1 * (ex[i] * ex[j] + ey[i] * ey[j] + nu * (ex[i] * ey[j] + ey[i] * ex[j])) + gm * gxy[i] * gxy[j]);
+                    g[mem[i], mem[j]] += w * t * (gu[i] * gu[j] + gv[i] * gv[j]);
+                }
+
+            // Flexão: [w1 θ1 w2 θ2]
+            var kx = h2.Select(v => -v).ToArray();
+            var ky = h.Select(v => km * km * v).ToArray();
+            var kxy = h1.Select(v => -2 * km * v).ToArray();
+            var gw = h.Select(v => km * v).ToArray();
+            for (var i = 0; i < 4; i++)
+                for (var j = 0; j < 4; j++)
+                {
+                    k[ben[i], ben[j]] += w * d * (kx[i] * kx[j] + ky[i] * ky[j] + nu * (kx[i] * ky[j] + ky[i] * kx[j]) + (1 - nu) / 2 * kxy[i] * kxy[j]);
+                    g[ben[i], ben[j]] += w * t * gw[i] * gw[j];
+                }
+        }
+
+        return (k, g);
+    }
+
+    private static double[,] Transformation(StripSection section, Strip s)
+    {
+        var b = section.Width(s);
+        var c = (section.Nodes[s.J].X - section.Nodes[s.I].X) / b;
+        var sn = (section.Nodes[s.J].Z - section.Nodes[s.I].Z) / b;
+        var t = new double[8, 8];
+        for (var node = 0; node < 2; node++)
+        {
+            var o = 4 * node;
+            t[o, o] = c; t[o, o + 2] = sn;        // u = c·U + s·W
+            t[o + 1, o + 1] = 1;                   // v = V
+            t[o + 2, o] = -sn; t[o + 2, o + 2] = c; // w = −s·U + c·W
+            t[o + 3, o + 3] = 1;                   // θ = Θ
+        }
+
+        return t;
+    }
+
+    private static double[,] TripleProduct(double[,] t, double[,] k)
+    {
+        var r = new double[8, 8];
+        for (var i = 0; i < 8; i++)
+            for (var j = 0; j < 8; j++)
+            {
+                double sum = 0;
+                for (var p = 0; p < 8; p++)
+                {
+                    if (t[p, i] == 0) continue;
+                    for (var q = 0; q < 8; q++)
+                        sum += t[p, i] * k[p, q] * t[q, j];
+                }
+
+                r[i, j] = sum;
+            }
+
+        return r;
+    }
+
+    private static double[,] Reduce(double[,] m, int[] keep)
+    {
+        var r = new double[keep.Length, keep.Length];
+        for (var i = 0; i < keep.Length; i++)
+            for (var j = 0; j < keep.Length; j++)
+                r[i, j] = m[keep[i], keep[j]];
+        return r;
+    }
+
+    // K·d = λ·Kg·d: Cholesky de K, C = L⁻¹·Kg·L⁻ᵀ, Jacobi; λ = 1/μ_max.
+    private static double SmallestPositive(double[,] k, double[,] kg)
+    {
+        var n = k.GetLength(0);
+        var l = new double[n, n];
+        for (var j = 0; j < n; j++)
+        {
+            var sum = k[j, j];
+            for (var p = 0; p < j; p++) sum -= l[j, p] * l[j, p];
+            if (sum <= 0) throw new InvalidOperationException("Rigidez não positiva: a seção tem modo de corpo rígido ou restrições insuficientes.");
+            l[j, j] = Math.Sqrt(sum);
+            for (var i = j + 1; i < n; i++)
+            {
+                var v = k[i, j];
+                for (var p = 0; p < j; p++) v -= l[i, p] * l[j, p];
+                l[i, j] = v / l[j, j];
+            }
+        }
+
+        // Y = L⁻¹·Kg (substituição direta por colunas); C = L⁻¹·Yᵀ.
+        var y = new double[n, n];
+        for (var col = 0; col < n; col++)
+            for (var i = 0; i < n; i++)
+            {
+                var v = kg[i, col];
+                for (var p = 0; p < i; p++) v -= l[i, p] * y[p, col];
+                y[i, col] = v / l[i, i];
+            }
+
+        var cm = new double[n, n];
+        for (var col = 0; col < n; col++)
+            for (var i = 0; i < n; i++)
+            {
+                var v = y[col, i];
+                for (var p = 0; p < i; p++) v -= l[i, p] * cm[p, col];
+                cm[i, col] = v / l[i, i];
+            }
+
+        var mu = JacobiEigenvalues(cm).Max();
+        if (mu <= 0) throw new InvalidOperationException("Sem flambagem sob compressão.");
+        return 1 / mu;
+    }
+
+    private static double[] JacobiEigenvalues(double[,] input)
+    {
+        var n = input.GetLength(0);
+        var a = (double[,])input.Clone();
+        for (var i = 0; i < n; i++)
+            for (var j = i + 1; j < n; j++)
+                a[i, j] = a[j, i] = (a[i, j] + a[j, i]) / 2;
+        for (var sweep = 0; sweep < 100; sweep++)
+        {
+            double off = 0, diag = 0;
+            for (var i = 0; i < n; i++)
+            {
+                diag += a[i, i] * a[i, i];
+                for (var j = i + 1; j < n; j++) off += a[i, j] * a[i, j];
+            }
+
+            if (off <= 1e-24 * diag) break;
+            for (var p = 0; p < n - 1; p++)
+                for (var q = p + 1; q < n; q++)
+                {
+                    if (Math.Abs(a[p, q]) < 1e-300) continue;
+                    var theta = (a[q, q] - a[p, p]) / (2 * a[p, q]);
+                    var tt = Math.Sign(theta) / (Math.Abs(theta) + Math.Sqrt(theta * theta + 1));
+                    if (theta == 0) tt = 1;
+                    var c = 1 / Math.Sqrt(tt * tt + 1);
+                    var s = tt * c;
+                    for (var r = 0; r < n; r++)
+                    {
+                        var arp = a[r, p];
+                        var arq = a[r, q];
+                        a[r, p] = c * arp - s * arq;
+                        a[r, q] = s * arp + c * arq;
+                    }
+
+                    for (var r = 0; r < n; r++)
+                    {
+                        var apr = a[p, r];
+                        var aqr = a[q, r];
+                        a[p, r] = c * apr - s * aqr;
+                        a[q, r] = s * apr + c * aqr;
+                    }
+                }
+        }
+
+        return Enumerable.Range(0, n).Select(i => a[i, i]).ToArray();
+    }
+}
