@@ -70,7 +70,11 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
 
     public async Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current)
     {
-        var vm = new ViewModels.SectionPickerViewModel(l.Culture, current) { Planned = l["picker.section.planned"] };
+        var vm = new ViewModels.SectionPickerViewModel(l.Culture, current)
+        {
+            Planned = l["picker.section.planned"],
+            Translate = key => l.Has(key) ? l[key] : null,
+        };
         var ok = false;
         var view = new Views.SectionPickerView { DataContext = vm };
         var window = new Window
