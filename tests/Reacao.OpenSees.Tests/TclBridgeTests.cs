@@ -151,7 +151,9 @@ public class TclBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Executável que não devolve as matrizes pelo printA -ret (versões antigas): a flambagem sai das matrizes gravadas
-    /// em arquivo, com aviso de precisão reduzida, e os fatores continuam perto dos do Python.
+    /// em arquivo, com aviso de precisão reduzida. Com poucos algarismos a diferença K + Kg − K só se salva com o mesmo
+    /// elemento nas duas matrizes, então esse caminho usa a Kg só da corda: os fatores ficam um pouco acima dos do
+    /// Python, que usa a Kg consistente.
     /// </summary>
     [Fact]
     public async Task Flambagem_sem_printA_ret_avisa_precisao_reduzida()
@@ -177,7 +179,9 @@ public class TclBridgeTests : BridgeTestBase
         Assert.Equal(a.Count, b.Count);
         for (var i = 0; i < a.Count; i++)
         {
-            Assert.Equal(a[i], b[i], a[i] * 1e-4);
+            // Sem -ret a Kg é só a da corda: a carga crítica sai um pouco acima da consistente (pilar de 4 barras).
+            Output.WriteLine($"modo {i + 1}: consistente {a[i]:G8}, só da corda {b[i]:G8}");
+            Assert.InRange(b[i] / a[i], 1.0, 1.2);
         }
     }
 }

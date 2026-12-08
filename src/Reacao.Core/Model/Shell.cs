@@ -26,6 +26,24 @@ public sealed class ShellElement
         Material = material;
     }
 
+    /// <summary>Cópia com outro número (renumeração da malha das placas no modelo de análise).</summary>
+    internal ShellElement WithId(int id) => new(id, this);
+
+    private ShellElement(int id, ShellElement o)
+    {
+        Id = id;
+        Nodes = o.Nodes;
+        Thickness = o.Thickness;
+        Material = o.Material;
+        BendingThickness = o.BendingThickness;
+        Modifiers = o.Modifiers;
+        ThinPlate = o.ThinPlate;
+        FoundationModulus = o.FoundationModulus;
+        FoundationContact = o.FoundationContact;
+        Orthotropy = o.Orthotropy;
+        MaterialDirection = o.MaterialDirection;
+    }
+
     /// <summary>Verdadeiro para o elemento triangular.</summary>
     public bool IsTriangle => Nodes.Count == 3;
 

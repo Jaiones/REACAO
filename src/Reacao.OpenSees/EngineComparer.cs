@@ -304,7 +304,7 @@ public static class EngineComparer
 
     /// <summary>
     /// Critério de correlação modal (MAC) entre duas formas, com as translações dos nós comuns (as rotações, se não
-    /// houver translação): (φa·φb)² / ((φa·φa)·(φb·φb)). Vale 1 em formas iguais, qualquer que seja a normalização e o
+    /// houver translação ou se ela for só ruído de arredondamento, como num modo de torção pura): (φa·φb)² / ((φa·φa)·(φb·φb)). Vale 1 em formas iguais, qualquer que seja a normalização e o
     /// sinal. Nulo quando uma das formas é nula.
     /// </summary>
     public static double? Mac(IReadOnlyDictionary<int, NodeDisplacement> a, IReadOnlyDictionary<int, NodeDisplacement> b)
@@ -331,7 +331,16 @@ public static class EngineComparer
             return aa > 0 && bb > 0 ? ab * ab / (aa * bb) : null;
         }
 
-        return Compute(0) ?? Compute(3);
+        // Modo de rotação pura (torção de barra): as translações são só ruído de arredondamento e dariam um MAC sem
+        // sentido; usa as rotações. Desprezível: menos de 10⁻²⁰ da soma dos quadrados das rotações, nas duas formas.
+        bool OnlyNoise(IReadOnlyDictionary<int, NodeDisplacement> shape)
+        {
+            var t = shape.Values.Sum(d => d.Ux * d.Ux + d.Uy * d.Uy + d.Uz * d.Uz);
+            var r = shape.Values.Sum(d => d.Rx * d.Rx + d.Ry * d.Ry + d.Rz * d.Rz);
+            return t <= 1e-20 * r;
+        }
+
+        return OnlyNoise(a) && OnlyNoise(b) ? Compute(3) : Compute(0) ?? Compute(3);
     }
 
     private static double[] Values(NodeDisplacement d) => new[] { d.Ux, d.Uy, d.Uz, d.Rx, d.Ry, d.Rz };

@@ -138,9 +138,10 @@ def _modal(indice, nome, modos, massas):
             'autovalores': [float(v) for v in autovalores], 'modos': formas, 'avisos': avisos}
 
 
-def _matriz(transformacao, carga, soltos):
-    # Matriz do sistema depois de um passo linear com o caso de carga: com a transformação Linear é K; com a P-Delta,
-    # K + Kg dos esforços normais da análise de 1ª ordem (a rigidez do OpenSees é formada no estado atual).
+def _matriz(transformacao, carga, soltos, fator=1.0):
+    # Matriz do sistema depois de um passo linear com o caso de carga vezes o fator: com fator 0 é K; com 1, K + Kg
+    # dos esforços normais da análise de 1ª ordem (a rigidez do OpenSees é formada no estado atual). As duas vêm do
+    # mesmo modelo, para os arredondamentos se cancelarem na diferença.
     modelo(transformacao, None, soltos)
     ops.timeSeries('Linear', 1)
     ops.pattern('Plain', 1, 1)
@@ -150,7 +151,7 @@ def _matriz(transformacao, carga, soltos):
     ops.system('FullGeneral')
     ops.test('NormDispIncr', TOLERANCIA, 50)
     ops.algorithm('Linear')
-    ops.integrator('LoadControl', 1.0)
+    ops.integrator('LoadControl', fator)
     ops.analysis('Static')
     retorno = ops.analyze(1)
     if retorno != 0:
@@ -165,10 +166,15 @@ def _matriz(transformacao, carga, soltos):
 
 
 def _flambagem(indice, nome, modos, carga, soltos):
-    n, k = _matriz('Linear', carga, soltos)
-    m, t = _matriz('PDelta', carga, soltos)
-    if m != n:
-        raise RuntimeError('as duas matrizes têm tamanhos diferentes (%d e %d)' % (n, m))
+    # Rigidez do mesmo modelo ('PDeltaNL': transformação P-Delta e, nas barras contínuas, elemento com P-δ) com a carga
+    # vezes 0, +1 e −1. A parte ímpar, (T(+1) − T(−1))/2, é a rigidez geométrica dos esforços normais da 1ª ordem; os
+    # termos dos deslocamentos antes da flambagem, pares na carga, se cancelam, como na flambagem linear do Reação.
+    n, k = _matriz('PDeltaNL', carga, soltos, 0.0)
+    m, mais = _matriz('PDeltaNL', carga, soltos, 1.0)
+    p, menos = _matriz('PDeltaNL', carga, soltos, -1.0)
+    if m != n or p != n:
+        raise RuntimeError('as matrizes têm tamanhos diferentes (%d, %d e %d)' % (n, m, p))
+    t = [a + (b - c) / 2 for a, b, c in zip(k, mais, menos)]
     rigidez = [[i, j, k[i * n + j]] for i in range(n) for j in range(n) if k[i * n + j] != 0.0]
     geometrica = [[i, j, t[i * n + j] - k[i * n + j]] for i in range(n) for j in range(n) if t[i * n + j] != k[i * n + j]]
     if not _finito([v for _, _, v in rigidez]) or not _finito([v for _, _, v in geometrica]):
@@ -390,7 +396,7 @@ proc modal {indice nome modos massas} {
 
 # Matriz do sistema depois de um passo linear (ver o script Python). Pede a matriz com -ret (todos os algarismos);
 # se o OpenSees não tiver a opção, lê o arquivo do -file, que pode vir com menos algarismos.
-proc matriz {transformacao carga soltos} {
+proc matriz {transformacao carga soltos {fator 1.0}} {
     global TOLERANCIA MAXIMO_EQUACOES SAIDA PRECISAO_REDUZIDA
     modelo $transformacao -1 $soltos
     timeSeries Linear 1
@@ -400,7 +406,7 @@ proc matriz {transformacao carga soltos} {
     system FullGeneral
     test NormDispIncr $TOLERANCIA 50
     algorithm Linear
-    integrator LoadControl 1.0
+    integrator LoadControl $fator
     analysis Static
     set retorno [analyze 1]
     if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou mecanismo)" }
@@ -422,8 +428,20 @@ proc matriz {transformacao carga soltos} {
 proc flambagem {indice nome modos carga soltos} {
     global PRECISAO_REDUZIDA
     set PRECISAO_REDUZIDA 0
-    lassign [matriz Linear $carga $soltos] n k
-    lassign [matriz PDelta $carga $soltos] m t
+    lassign [matriz PDeltaNL $carga $soltos 0.0] n k
+    if {$PRECISAO_REDUZIDA} {
+        # Sem printA -ret a matriz vem do arquivo, com poucos algarismos: a diferença K + Kg − K só se salva com o mesmo
+        # elemento nas duas matrizes. Volta à Kg só da corda (elasticBeamColumn, transformações Linear e PDelta).
+        lassign [matriz Linear $carga $soltos] n k
+        lassign [matriz PDelta $carga $soltos] m t
+    } else {
+        # Parte ímpar na carga: (T(+1) − T(−1))/2, sem os termos dos deslocamentos antes da flambagem (ver o Python).
+        lassign [matriz PDeltaNL $carga $soltos 1.0] m mais
+        lassign [matriz PDeltaNL $carga $soltos -1.0] p menos
+        if {$p != $n} { error "as matrizes têm tamanhos diferentes ($n e $p)" }
+        set t {}
+        foreach a $k b $mais c $menos { lappend t [expr {$a + ($b - $c) / 2.0}] }
+    }
     if {$m != $n} { error "as duas matrizes têm tamanhos diferentes ($n e $m)" }
     set rigidez {}
     set geometrica {}

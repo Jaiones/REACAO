@@ -1093,55 +1093,85 @@ internal sealed class SolidMatrices
         var et = ft / e;
         var delta = 2 * law.FractureEnergy / (ft * h);
         double Soft(double x) => x <= et ? e * x : delta <= et ? 0 : Math.Max(ft * (1 - x / delta) / (1 - et / delta), 0);
-        var peak = 2 * fc / e;
-        var crushing = law.CompressiveFractureEnergy > 0 ? 2 * law.CompressiveFractureEnergy / (fc * h) : 0;
-        double Crush(double x)
+        double Crush(double x, double f)
         {
+            var peak = 2 * f / e;
             if (x <= peak)
             {
                 var r = x / peak;
-                return fc * (2 * r - r * r);
+                return f * (2 * r - r * r);
             }
 
-            return crushing <= peak ? 0 : Math.Max(fc * (crushing - x) / (crushing - peak), 0);
+            var crushing = law.CompressiveFractureEnergy > 0 ? 2 * law.CompressiveFractureEnergy / (f * h) : 0;
+            return crushing <= peak ? 0 : Math.Max(f * (crushing - x) / (crushing - peak), 0);
         }
 
         var (values, vectors) = Symmetric3(elastic);
-        var principal = new double[3];
+        var strength = new double[3];
         for (var i = 0; i < 3; i++)
         {
-            var equivalent = values[i] / e;
-            if (equivalent >= 0)
+            strength[i] = fc;
+            if (law.CompressionSoftening)
             {
-                var max = old[7 + i];
-                if (equivalent >= max && equivalent > et)
+                // Tração transversal: maior deformação equivalente positiva dos outros eixos (Vecchio e Collins, 1986).
+                var tension = Enumerable.Range(0, 3).Where(j => j != i).Max(j => Math.Max(values[j] / e, 0));
+                strength[i] *= Math.Min(1, 1 / (0.8 + 0.34 * tension / (2 * fc / e)));
+            }
+        }
+
+        double[] Principal(double[] f)
+        {
+            var principal = new double[3];
+            for (var i = 0; i < 3; i++)
+            {
+                var equivalent = values[i] / e;
+                if (equivalent >= 0)
                 {
-                    principal[i] = Soft(equivalent);
-                    state[7 + i] = equivalent;
+                    var max = old[7 + i];
+                    if (equivalent >= max && equivalent > et)
+                    {
+                        principal[i] = Soft(equivalent);
+                        state[7 + i] = equivalent;
+                    }
+                    else
+                    {
+                        principal[i] = max > et ? Soft(max) / max * equivalent : e * equivalent;
+                    }
+                }
+                else if (law.CompressiveFractureEnergy <= 0)
+                {
+                    principal[i] = e * equivalent;
                 }
                 else
                 {
-                    principal[i] = max > et ? Soft(max) / max * equivalent : e * equivalent;
+                    var x = -equivalent;
+                    var max = old[10 + i];
+                    if (x >= max)
+                    {
+                        principal[i] = -Crush(x, f[i]);
+                        state[10 + i] = x;
+                    }
+                    else
+                    {
+                        principal[i] = -Crush(max, f[i]) / max * x;
+                    }
                 }
             }
-            else if (law.CompressiveFractureEnergy <= 0)
+
+            return principal;
+        }
+
+        var principal = Principal(strength);
+        if (law.Confinement && law.CompressiveFractureEnergy > 0)
+        {
+            // Confinamento pela tensão lateral da primeira passada (Richart, Brandtzaeg e Brown, 1928).
+            var first = principal;
+            for (var i = 0; i < 3; i++)
             {
-                principal[i] = e * equivalent;
+                strength[i] += 4.1 * Enumerable.Range(0, 3).Where(j => j != i).Min(j => Math.Max(-first[j], 0));
             }
-            else
-            {
-                var x = -equivalent;
-                var max = old[10 + i];
-                if (x >= max)
-                {
-                    principal[i] = -Crush(x);
-                    state[10 + i] = x;
-                }
-                else
-                {
-                    principal[i] = -Crush(max) / max * x;
-                }
-            }
+
+            principal = Principal(strength);
         }
 
         state[6] = 1;

@@ -96,6 +96,11 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("node", new[] { I(d.Tag), D(d.X), D(d.Y), D(d.Z) }, $"rótula por nó duplicado no nó {d.Node}"));
             }
 
+            foreach (var o in _offsetNodes)
+            {
+                body.Add(new Cmd("node", new[] { I(o.Tag), D(o.X), D(o.Y), D(o.Z) }, $"fim do trecho rígido da barra {o.Member}"));
+            }
+
             foreach (var p in _plans.Where(p => p.ChainNodes.Length > 0))
             {
                 var (s0, s1) = (p.Member.Start, p.Member.End);
@@ -161,7 +166,7 @@ public static partial class OpenSeesExporter
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, Ndf(id)).ToArray()));
             }
 
-            if (_constraints.Count > 0 || _detachedNodes.Count > 0 || _solidTwin.Count > 0)
+            if (_constraints.Count > 0 || _detachedNodes.Count > 0 || _solidTwin.Count > 0 || _offsetNodes.Count > 0)
             {
                 body.Add(new Remark("Restrições entre nós"));
                 body.AddRange(_constraints);
@@ -264,8 +269,8 @@ public static partial class OpenSeesExporter
             foreach (var p in _plans)
             {
                 var m = p.Member;
-                var i = p.DetachedStart?.Tag ?? _nodeTag[m.Start.Id];
-                var j = p.DetachedEnd?.Tag ?? _nodeTag[m.End.Id];
+                var i = p.DetachedStart?.Tag ?? p.OffsetStart ?? _nodeTag[m.Start.Id];
+                var j = p.DetachedEnd?.Tag ?? p.OffsetEnd ?? _nodeTag[m.End.Id];
                 var e = m.Material.ElasticModulus;
                 var massArg = new Arg($"*_massa_barra(massa, {F(p.MassPerLength)})", $"{{*}}[massa_barra $massa {F(p.MassPerLength)}]");
                 if (p.Kind == ElementKind.Truss)
@@ -291,8 +296,8 @@ public static partial class OpenSeesExporter
                 }
 
                 var axes = m.LocalAxes();
-                var transf = new List<Arg> { new("transformacao", "$transformacao"), I(p.Tag), D(Clean(axes[2, 0])), D(Clean(axes[2, 1])), D(Clean(axes[2, 2])) };
-                if (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
+                var transf = new List<Arg> { new("'PDelta' if transformacao == 'PDeltaNL' else transformacao", "[expr {$transformacao eq \"PDeltaNL\" ? \"PDelta\" : $transformacao}]"), I(p.Tag), D(Clean(axes[2, 0])), D(Clean(axes[2, 1])), D(Clean(axes[2, 2])) };
+                if ((!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero) && p.OffsetStart is null && p.OffsetEnd is null)
                 {
                     transf.AddRange(new[] { S("-jntOffset"), D(m.OffsetAtStart.X), D(m.OffsetAtStart.Y), D(m.OffsetAtStart.Z), D(m.OffsetAtEnd.X), D(m.OffsetAtEnd.Y), D(m.OffsetAtEnd.Z) });
                 }
@@ -313,7 +318,36 @@ public static partial class OpenSeesExporter
                             args.AddRange(new[] { S("-releasey"), I(p.ReleaseY) });
                         }
 
+                        if (HasBuckling && !detached && p.ReleaseY == 0 && p.ReleaseZ == 0)
+                        {
+                            // Flambagem: na matriz com carga ('PDeltaNL'), a barra contínua vai como dispBeamColumnNL, que
+                            // tem a rigidez geométrica dentro da barra (P-δ) com as funções de forma cúbicas: a Kg
+                            // consistente do Reação. Na matriz sem carga e nas outras análises, o elasticBeamColumn.
+                            body.Add(new Cmd("section", new[] { S("Elastic"), I(++section), D(e), D(p.A), D(p.Iz), D(p.Iy), D(p.G > 0 ? p.G : e), D(p.J > 0 ? p.J : p.Iy) }));
+                            body.Add(new Cmd("beamIntegration", new[] { S("Legendre"), I(p.Tag), I(section), I(5) }));
+                            var linearPy = string.Join(", ", args.Skip(1).Take(args.Count - 2).Select(x => x.Py));
+                            var linearTcl = string.Join(" ", args.Skip(1).Take(args.Count - 2).Select(x => x.Tcl));
+                            var nl = $"'dispBeamColumnNL', {p.Tag}, {i}, {j}, {p.Tag}, {p.Tag}";
+                            args = new List<Arg>
+                            {
+                                new(
+                                    $"*(({nl}) if transformacao == 'PDeltaNL' else ('elasticBeamColumn', {linearPy}, {massArg.Py}))",
+                                    $"{{*}}[expr {{$transformacao eq \"PDeltaNL\" ? [list dispBeamColumnNL {p.Tag} {i} {j} {p.Tag} {p.Tag}] : [list elasticBeamColumn {linearTcl} {massArg.Tcl}]}}]"),
+                            };
+                        }
+
                         body.Add(new Cmd("element", args.ToArray()));
+                        if (p.TorsionMass is { } t)
+                        {
+                            // Inércia de torção da massa consistente igual à do Reação (ρ·(Iy + Iz)): elemento em paralelo
+                            // com a diferença, rigidez e massa de translação 10⁻¹² das da barra.
+                            body.Add(new Cmd("element", new[]
+                            {
+                                S("elasticBeamColumn"), I(t.Tag), I(i), I(j), D(1.0), D(t.E), D(t.G), D(t.J), D(t.I), D(t.I), I(p.Tag),
+                                new Arg($"*_massa_barra(massa, {F(t.Mass)})", $"{{*}}[massa_barra $massa {F(t.Mass)} 1]"),
+                            }, $"inércia de torção da massa da barra {m.Id}"));
+                        }
+
                         break;
                     case ElementKind.Timoshenko:
                         body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg }));

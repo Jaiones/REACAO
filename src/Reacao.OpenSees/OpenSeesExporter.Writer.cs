@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Reacao.Core.Model;
 using Reacao.Solver;
 
 namespace Reacao.OpenSees;
@@ -314,8 +315,9 @@ public static partial class OpenSeesExporter
 
                 var r = p.Member.LocalAxes();
                 var axes = Enumerable.Range(0, 3).Select(i => new[] { Clean(r[i, 0]), Clean(r[i, 1]), Clean(r[i, 2]) }).ToArray();
-                var a = p.Member.OffsetAtStart;
-                var b = p.Member.OffsetAtEnd;
+                // Com o trecho rígido por nó (massa consistente), o elemento já está no fim do trecho.
+                var a = p.OffsetStart is null ? p.Member.OffsetAtStart : Vector3.Zero;
+                var b = p.OffsetEnd is null ? p.Member.OffsetAtEnd : Vector3.Zero;
                 yield return (p.Member.Id, p.Tag, false, axes, new[] { a.X, a.Y, a.Z }, new[] { b.X, b.Y, b.Z }, p.Chain?[^1].Element ?? p.Tag);
             }
         }
