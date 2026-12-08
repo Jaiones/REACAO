@@ -888,6 +888,14 @@ public static class LargeDisplacementAnalysis
             var innerNodes = new HashSet<int>();
             foreach (var m in model.Members)
             {
+                if (m.SectionStations is { Count: > 0 })
+                {
+                    // shortcut: a divisão em trechos usa só as seções das duas extremidades; para aceitar seções
+                    // intermediárias, SectionAt precisa interpolar por trecho.
+                    throw new NotSupportedException(
+                        $"Barra {m.Id}: a análise de grandes deslocamentos aceita seção variável só entre as duas extremidades. Divida a barra nas seções intermediárias.");
+                }
+
                 var divisions = m.Behavior != MemberBehavior.Frame || cableOf.ContainsKey(m.Id)
                     ? 1
                     : Math.Max(1, fiberOf.ContainsKey(m.Id) ? fiberDivisions : memberDivisions);
@@ -897,7 +905,7 @@ public static class LargeDisplacementAnalysis
                     continue;
                 }
 
-                if ((m.SectionAtEnd is not null && fiberOf.ContainsKey(m.Id)) || m.AxialLimit != AxialLimit.None)
+                if ((!m.IsPrismatic && fiberOf.ContainsKey(m.Id)) || m.AxialLimit != AxialLimit.None)
                 {
                     throw new NotSupportedException(
                         $"Barra {m.Id}: a divisão da barra pela análise vale para barras sem limite de esforço normal (as de fibras, prismáticas).");
@@ -3100,7 +3108,7 @@ public static class LargeDisplacementAnalysis
             _kbz = Bending(_eiz, _l0, start.Mz, end.Mz);
             static bool Slides(EndConnection c) => !double.IsPositiveInfinity(c.Fy) || !double.IsPositiveInfinity(c.Fz);
             var sheared = member.Material.ShearModulus > 0 && (member.Section.ShearAreaY > 0 || member.Section.ShearAreaZ > 0);
-            if (member.Behavior == MemberBehavior.Frame && (member.SectionAtEnd is not null || sheared || Slides(start) || Slides(end)))
+            if (member.Behavior == MemberBehavior.Frame && (!member.IsPrismatic || sheared || Slides(start) || Slides(end)))
             {
                 // Seção variável, deformação por cortante ou liberação de cortante: as rigidezes das deformações naturais (alongamento, torção
                 // e rotações das pontas em relação à corda) são lidas da matriz local da análise linear, já com as

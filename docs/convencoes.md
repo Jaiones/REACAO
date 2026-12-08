@@ -38,7 +38,7 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Seção: A, Iy, Iz (eixos locais principais), J (torção de Saint-Venant), Asy e Asz (áreas de cisalhamento) e Cw (empenamento).
 - Asy = 0 ou Asz = 0 despreza a deformação por cortante naquele plano.
 - O material precisa do módulo transversal G para torção e para cortante. O núcleo não presume coeficiente de Poisson.
-- Seção variável: a barra tem a seção da extremidade inicial e, opcionalmente, outra na final. Área, J e áreas de cisalhamento variam linearmente; a inércia varia com expoente 1 (linear), 2 (parabólica: raiz quadrada linear) ou 3 (cúbica: raiz cúbica linear, como numa seção retangular de altura linear).
+- Seção variável: a barra tem a seção da extremidade inicial e, opcionalmente, outra na final. Área, J e áreas de cisalhamento variam linearmente; a inércia varia com expoente 1 (linear), 2 (parabólica: raiz quadrada linear) ou 3 (cúbica: raiz cúbica linear, como numa seção retangular de altura linear). Seções intermediárias (`SectionStations`, ADR 00192) dividem a barra em trechos com a mesma lei: mísulas nas pontas e altura variável por trechos numa barra só.
 - Massa específica do material em unidade consistente (força·tempo²/comprimento⁴): em kN e m, t/m³. Só a análise modal usa.
 
 ## Ligações das extremidades

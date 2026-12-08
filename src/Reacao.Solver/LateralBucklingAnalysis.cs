@@ -87,7 +87,7 @@ public static class LateralBucklingAnalysis
         for (var i = 0; i < line.Count; i++)
         {
             var m = line[i];
-            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null)
+            if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic)
             {
                 throw new NotSupportedException($"Barra {m.Id}: a flambagem lateral aceita barras de pórtico prismáticas.");
             }

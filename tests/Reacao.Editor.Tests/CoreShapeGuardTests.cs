@@ -16,7 +16,7 @@ public class CoreShapeGuardTests
 
     [Theory]
     [InlineData(typeof(Node), "Id,X,Y,Z")]
-    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,Design,End,EndPoint,Foundation,Id,InertiaVariation,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,Placement,RollAngle,Section,SectionAtEnd,Start,StartPoint,WarpingRestraint")]
+    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,Design,End,EndPoint,Foundation,Id,InertiaVariation,IsPrismatic,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,Placement,RollAngle,Section,SectionAtEnd,SectionStations,Start,StartPoint,WarpingRestraint")]
     [InlineData(typeof(Support), "Axes,Fixes,Node,Springs")]
     [InlineData(typeof(SolidElement), "Faces,Id,IsHexahedron,Material,Nodes,PoissonRatio,Volume")]
     public void Copied_entities_have_known_properties(Type type, string expected) =>

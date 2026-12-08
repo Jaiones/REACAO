@@ -121,11 +121,11 @@ public static class MemorialBuilder
                 m.Name, m.ElasticModulus, m.ShearModulus, m.UnitWeight, m.ThermalExpansion,
                 model.Members.Count(x => x.Material.Equals(m)), model.Shells.Count(x => x.Material.Equals(m)), model.Solids.Count(x => x.Material.Equals(m))))
             .ToList();
-        var sections = model.Members.SelectMany(m => m.SectionAtEnd is { } end ? new[] { m.Section, end } : new[] { m.Section })
+        var sections = model.Members.SelectMany(m => m.IsPrismatic ? new[] { m.Section } : m.SectionProfile().Select(st => st.Section))
             .Distinct()
             .Select(s => new MemorialSection(
                 s.Name, s.Area, s.InertiaY, s.InertiaZ, s.TorsionConstant,
-                model.Members.Count(x => x.Section.Equals(s) || (x.SectionAtEnd?.Equals(s) ?? false))))
+                model.Members.Count(x => x.SectionProfile().Any(st => st.Section.Equals(s)))))
             .ToList();
         var summary = new MemorialModel(
             model.Space, model.Nodes.Count, model.Members.Count, model.Shells.Count, model.Solids.Count, model.Supports.Count, materials, sections);

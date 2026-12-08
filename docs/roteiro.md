@@ -283,7 +283,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
 - [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)
 - [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1
-- [ ] Seções de concreto: mísulas (seção variável, depende do motor) e caixão celular ou de paredes diferentes
+- [ ] Seções de concreto: mísulas (o motor já aceita seções intermediárias na barra, `Member.SectionStations`, ADR 00192; faltam o formato com Normas, a tela com a Interface e as seções por cota do catálogo) e caixão celular ou de paredes diferentes
 - [x] `CoreAdapters.ToCoreMaterial` preenche o tipo do material (ADR 0049, decisão 1): aço → `Steel`, concreto → `CastInPlaceConcrete` ou, com `precast: true`, `PrecastConcrete`
 - [x] `CoreAdapters.ToCoreSection` preenche `Section.Bounds` (ADR 0050, formato 7) a partir do centroide: em pé, x da seção no y local e y no z local; deitado, giro de 90° (x da seção no z local, y no −y local). Pedido da janela Tipo de barra (ADR 0030)
 - [x] Seção composta (`CompositeSection`): perfil-base + disposição + ligação + dados adicionais, para todas as linhas da tabela "Disposições por família de perfil" do consolidador; propriedades pelo contorno montado, J e Cw pela ligação (caixão fechado por Bredt, demais pela soma das peças), peça isolada e lista de disposições por formato. Testes contra AISC (Exemplos D.6 e E.5) e Maia (UFMG, Tabela 4.1)

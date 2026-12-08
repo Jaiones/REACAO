@@ -57,7 +57,7 @@ internal static class MemberDeflection
 
             // A integração para em cada carga concentrada ou ponta de carga parcial: os esforços têm salto ou quina
             // ali, e a quadratura de Gauss só é exata em trechos lisos.
-            var cuts = (breaks ?? []).Where(c => c > 0 && c < s).Append(0).Append(s).Distinct().Order().ToArray();
+            var cuts = (breaks ?? []).Concat(stiffness.Breaks).Where(c => c > 0 && c < s).Append(0).Append(s).Distinct().Order().ToArray();
             for (var c = 0; c + 1 < cuts.Length; c++)
             {
                 var h = (cuts[c + 1] - cuts[c]) / pieces;

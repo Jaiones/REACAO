@@ -177,6 +177,7 @@ public static class CreepAnalysis
                 OffsetAtEnd = copy.OffsetAtEnd,
                 WarpingRestraint = copy.WarpingRestraint,
                 SectionAtEnd = copy.SectionAtEnd,
+                SectionStations = copy.SectionStations,
                 InertiaVariation = copy.InertiaVariation,
                 Foundation = copy.Foundation,
                 Modifiers = new StiffnessModifiers(

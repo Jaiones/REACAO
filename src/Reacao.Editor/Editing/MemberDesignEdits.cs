@@ -66,7 +66,7 @@ public static class MemberDesignEdits
                 {
                     RollAngle = copy.RollAngle, ConnectionAtStart = copy.ConnectionAtStart, ConnectionAtEnd = copy.ConnectionAtEnd,
                     OffsetAtStart = copy.OffsetAtStart, OffsetAtEnd = copy.OffsetAtEnd, WarpingRestraint = copy.WarpingRestraint,
-                    SectionAtEnd = copy.SectionAtEnd, InertiaVariation = copy.InertiaVariation, AxialLimit = copy.AxialLimit,
+                    SectionAtEnd = copy.SectionAtEnd, SectionStations = copy.SectionStations, InertiaVariation = copy.InertiaVariation, AxialLimit = copy.AxialLimit,
                     Modifiers = copy.Modifiers, Foundation = copy.Foundation, Design = newDesign, Placement = newPlacement,
                 });
             }
