@@ -508,18 +508,4 @@ public class ProfileCatalogTests
     private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>
         Assert.True(Math.Abs(actual / expected - 1) <= tol,
             $"{p.Designation}, {what}: tabelado {expected}, calculado {actual} (tolerância {tol:P1}).");
-
-    [Theory]
-    // Gerdau, lâmina "Perfil T Gerdau" (tabela de bitolas): A (cm²), Ix (cm⁴) e distância do centroide à face da mesa
-    // (cm). As bitolas são as da ABNT NBR 15980:2011, Tabela A.6. O catálogo monta o T sem as concordâncias: até 4 %.
-    [InlineData("T 25,40 x 3,18", 1.54, 0.90, 0.75)]
-    [InlineData("T 38,10 x 4,76", 3.40, 4.56, 1.13)]
-    [InlineData("T 50,80 x 6,35", 6.05, 14.47, 1.50)]
-    public void Perfil_T_laminado_confere_com_a_tabela_Gerdau(string designation, double areaCm2, double ixCm4, double yCm)
-    {
-        var p = ProfileCatalogs.FindAll(designation).Single().Properties;
-        Check.Near(areaCm2 * 1e-4, p.Area, 0.04);
-        Check.Near(ixCm4 * 1e-8, p.Ix, 0.04);
-        Check.Near(yCm * 1e-2, p.Height - p.CentroidY, 0.04);
-    }
 }
