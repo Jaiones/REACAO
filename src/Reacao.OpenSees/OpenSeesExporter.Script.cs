@@ -296,7 +296,7 @@ public static partial class OpenSeesExporter
                 }
 
                 var axes = m.LocalAxes();
-                var transf = new List<Arg> { new("transformacao", "$transformacao"), I(p.Tag), D(Clean(axes[2, 0])), D(Clean(axes[2, 1])), D(Clean(axes[2, 2])) };
+                var transf = new List<Arg> { new("'PDelta' if transformacao == 'PDeltaNL' else transformacao", "[expr {$transformacao eq \"PDeltaNL\" ? \"PDelta\" : $transformacao}]"), I(p.Tag), D(Clean(axes[2, 0])), D(Clean(axes[2, 1])), D(Clean(axes[2, 2])) };
                 if ((!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero) && p.OffsetStart is null && p.OffsetEnd is null)
                 {
                     transf.AddRange(new[] { S("-jntOffset"), D(m.OffsetAtStart.X), D(m.OffsetAtStart.Y), D(m.OffsetAtStart.Z), D(m.OffsetAtEnd.X), D(m.OffsetAtEnd.Y), D(m.OffsetAtEnd.Z) });
@@ -316,6 +316,24 @@ public static partial class OpenSeesExporter
                         if (!detached && p.ReleaseY != 0)
                         {
                             args.AddRange(new[] { S("-releasey"), I(p.ReleaseY) });
+                        }
+
+                        if (HasBuckling && !detached && p.ReleaseY == 0 && p.ReleaseZ == 0)
+                        {
+                            // Flambagem: na matriz com carga ('PDeltaNL'), a barra contínua vai como dispBeamColumnNL, que
+                            // tem a rigidez geométrica dentro da barra (P-δ) com as funções de forma cúbicas: a Kg
+                            // consistente do Reação. Na matriz sem carga e nas outras análises, o elasticBeamColumn.
+                            body.Add(new Cmd("section", new[] { S("Elastic"), I(++section), D(e), D(p.A), D(p.Iz), D(p.Iy), D(p.G > 0 ? p.G : e), D(p.J > 0 ? p.J : p.Iy) }));
+                            body.Add(new Cmd("beamIntegration", new[] { S("Legendre"), I(p.Tag), I(section), I(5) }));
+                            var linearPy = string.Join(", ", args.Skip(1).Take(args.Count - 2).Select(x => x.Py));
+                            var linearTcl = string.Join(" ", args.Skip(1).Take(args.Count - 2).Select(x => x.Tcl));
+                            var nl = $"'dispBeamColumnNL', {p.Tag}, {i}, {j}, {p.Tag}, {p.Tag}";
+                            args = new List<Arg>
+                            {
+                                new(
+                                    $"*(({nl}) if transformacao == 'PDeltaNL' else ('elasticBeamColumn', {linearPy}, {massArg.Py}))",
+                                    $"{{*}}[expr {{$transformacao eq \"PDeltaNL\" ? [list dispBeamColumnNL {p.Tag} {i} {j} {p.Tag} {p.Tag}] : [list elasticBeamColumn {linearTcl} {massArg.Tcl}]}}]"),
+                            };
                         }
 
                         body.Add(new Cmd("element", args.ToArray()));

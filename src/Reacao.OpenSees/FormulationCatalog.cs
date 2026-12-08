@@ -122,16 +122,16 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.ReactionForce, ComparedQuantity.EndForce, ComparedQuantity.EndMoment },
         new[] { Cook142, Crisfield });
 
-    /// <summary>Flambagem linear: rigidez geométrica consistente × rigidez geométrica da corda.</summary>
+    /// <summary>Flambagem linear: rigidez geométrica consistente × elemento não linear do OpenSees.</summary>
     public static FormulationDifference Buckling { get; } = new(
         "flambagem",
-        "Flambagem linear: rigidez geométrica consistente × só P-Δ da corda",
-        "Linear buckling: consistent geometric stiffness × chord P-Δ only",
-        "Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ) feita com os esforços do caso de carga em análise linear.",
-        "Não tem a análise de autovalores de flambagem. A ponte monta duas vezes o modelo, com a transformação Linear e com a PDelta, faz um passo linear com o caso de carga, extrai as matrizes (printA) e o Reação resolve o problema de autovalores com elas: Kg = K(PDelta) − K(Linear). Essa Kg só tem o P-Δ da corda de cada barra.",
-        "Treliça (sem flexão): as duas Kg são a mesma e os fatores coincidem. Com barras fletidas, a Kg só da corda despreza o P-δ dentro da barra e superestima a carga crítica quando cada pilar tem um só elemento (balanço com 1 elemento: +21,6% no OpenSees, +0,75% no Reação). A diferença some com o refino: com 8 elementos, +0,32% e 10⁻⁵. É a diferença esperada, não erro; para comparar, divida os pilares em 4 ou mais. A extração das matrizes é densa e vale até 3000 equações.",
-        "Trusses: identical geometric stiffness and factors. With bending members the chord-only Kg ignores P-δ and overestimates the critical load with one element per column (cantilever, 1 element: +21.6% OpenSees, +0.75% Reação); refining removes it (8 elements: +0.32% and 1e-5).",
-        "Treliça: 10⁻¹³. Pilar em balanço (teste da ponte): 1 elemento, +21,6% × +0,75% da carga de Euler; 8 elementos, +0,32% × 10⁻⁵.",
+        "Flambagem linear: rigidez geométrica consistente × elemento com P-δ do OpenSees",
+        "Linear buckling: consistent geometric stiffness × OpenSees element with P-δ",
+        "Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ, funções de forma cúbicas) feita com os esforços normais do caso de carga em análise linear.",
+        "Não tem a análise de autovalores de flambagem. A ponte extrai do OpenSees a rigidez do modelo com a carga vezes 0, +1 e −1 (printA), nas barras contínuas com o dispBeamColumnNL (P-δ dentro da barra, funções de forma cúbicas) e transformação PDelta, e toma Kg = (T(+1) − T(−1))/2; o Reação resolve os autovalores. A parte ímpar cancela os termos quadráticos dos deslocamentos antes da flambagem. Barras com rótula, mola, cortante ou seção variável ficam com o elasticBeamColumn (Kg só da corda).",
+        "Em barra sem flexão antes da flambagem (pilar, treliça) as duas Kg são a mesma: pilar em balanço com 1 elemento, +0,7522% nos dois. Na barra fletida antes da flambagem, o elemento não linear tem ainda um termo de acoplamento axial-flexão proporcional a E·A·v′ dos deslocamentos de 1ª ordem, que também é linear na carga e a flambagem linear do Reação não tem: com uma barra por lado o desvio chega a alguns por cento nos modos superiores; com 4 elementos por barra, 5·10⁻⁴ a 9·10⁻³. Divida as barras fletidas para comparar. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 3000 equações.",
+        "Members without bending before buckling (columns, trusses): identical geometric stiffness (cantilever, 1 element: +0.7522% in both). Bent members: the OpenSees nonlinear element adds an axial-bending coupling term proportional to E·A·v′, also linear in the load, absent from Reação's linear buckling; a few percent in higher modes with one element per member, 5e-4 to 9e-3 with 4 elements.",
+        "Pilar e treliça: 10⁻¹⁰. Pórtico com 4 elementos por barra: 5·10⁻⁴ a 9·10⁻³; com 1 elemento por barra, alguns por cento nos modos superiores.",
         new[] { ComparedQuantity.BucklingFactor },
         new[] { Cook145, McGuire, TimoshenkoGere });
 
