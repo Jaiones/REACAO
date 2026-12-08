@@ -31,6 +31,14 @@ Proposta para o núcleo: uma lista `assistente` no `.reacao`, só com as propost
 - Desfazer uma proposta aplicada antes de salvar tira a entrada; o registro mostra o que está no modelo salvo.
 - Migração do formato 7: lista vazia.
 
+#### Recusadas e desfeitas ficam fora do arquivo (revisão de 08/12/2026)
+
+Revisto a pedido do consolidador ("guardar também propostas recusadas ou desfeitas, se servir à auditoria"). Decisão: **não guardar no arquivo**.
+- O registro do `.reacao` responde "o que o assistente mudou neste modelo salvo". Uma proposta recusada ou desfeita não mudou nada nele.
+- Guardá-la poria no arquivo, que pode ser compartilhado e é público quando o projeto é, pedidos e justificativas que ninguém aceitou.
+- Quem precisa do histórico da conversa tem o registro da sessão (`AssistantInbox.Proposals`, com a situação de cada proposta) e o próprio cliente de IA.
+- Se um dia a auditoria pedir, a entrada ganha um campo de situação: mudança de formato, pelo consolidador.
+
 #### Como ficou (formato 8, issue #90)
 
 - **Núcleo:**

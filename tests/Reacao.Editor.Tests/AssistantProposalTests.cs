@@ -151,6 +151,10 @@ public sealed class AssistantProposalTests
         var pipe = "reacao-teste-" + Guid.NewGuid().ToString("N")[..8];
         await using var host = new AssistantChannelHost(inbox, s, pipe);
 
+        var window = await AssistantChannel.SendAsync(new ChannelRequest("janela"), pipe, 5000, TestContext.Current.CancellationToken);
+        Assert.Equal(s.FilePath, window!.Arquivo); // o galpão aberto do disco: a outra janela diz qual é
+        Assert.Null(window.Json); // leve: não manda o modelo
+
         var doc = await AssistantChannel.SendAsync(new ChannelRequest("documento"), pipe, 5000, TestContext.Current.CancellationToken);
         Assert.True(doc!.Ok);
         Assert.Equal(s.Document.Nodes.Count, Core.IO.ModelFile.FromJson(doc.Json!).Nodes.Count);

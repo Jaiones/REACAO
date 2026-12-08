@@ -1082,6 +1082,8 @@
   "assistant.rejected": "Proposal from {0} rejected; the model did not change.",
   "assistant.received": "New assistant proposal in the Proposals panel.",
   "assistant.channelBusy": "Assistant off in this window: another Reação already serves the channel ({0}).",
+  "assistant.channelServedBy": "Assistant off in this window: it serves the Reação window with {0}.",
+  "assistant.unsavedModel": "the unsaved model",
   "tip.model.releases": "End releases of the selected members: rigid, free or spring for each degree of freedom (Fx, Fy, Fz, Mx, My, Mz).",
   "edit.releases": "releases of {0} member(s)",
   "releases.title": "Releases",

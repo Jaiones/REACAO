@@ -188,7 +188,8 @@ public class AssistantProposalsTests
             Pump(second.StartAssistantChannelAsync(pipe));
             Assert.Null(first.AssistantChannelError);
             Assert.NotNull(second.AssistantChannelError);
-            Assert.StartsWith("Assistente desligado nesta janela: outro Reação já atende o canal", second.Message);
+            // Diz qual janela atende (a primeira, com o exemplo ainda não salvo), não o erro do pipe.
+            Assert.Equal("Assistente desligado nesta janela: o assistente atende a janela do Reação com o modelo ainda não salvo.", second.Message);
             second.Session.History.Execute(ModelEdits.AddNode(0, 0, 0));
             Assert.Single(second.Session.Document.Nodes);
         }

@@ -56,6 +56,7 @@ Ordem definida pela ADR 0090.
 - [x] Propostas depois do teste com o galpão treliçado (08/12): sem limite de operações, alvos e barras do gerador; tipo de barra, função (pilar/poste, viga, diagonal, terça, tirante) e rotação do perfil em graus na barra nova; operação `alterar_barras`; concreto pela classe (C30); gerador marca pilares e vigas
 - [x] Seção composta nas propostas (08/12, pedido do consolidador): campo `composta` em `trocar_secao` e `acrescentar_barra` (perfil-base, disposição, ligação, dados, segundo perfil), montada e validada pelo `CompositeSection` do catálogo; `composta()` no cliente Python; 5 testes contra a seção montada direto pelo catálogo
 - [x] Seção composta também em `alterar_barras` e no gerador de pórtico (`compostaPilar`, `compostaViga`); 3 testes contra o catálogo
+- [x] Limitações da v0.3, grupo 1 (08/12): um canal por usuário, com a janela que não atende dizendo qual atende (pedido `janela`); agrupar e paginar propostas grandes pedido à Interface (#143); recusadas e desfeitas fora do registro do arquivo, por decisão (ADR 0092)
 - [ ] Croqui ou planta, PR 2: contornos fechados (pilares, furos) com centro e medidas no leitor da máscara (Interface, pelo consolidador)
 - [x] Scripts e geradores (ADR 0094): gerador de pórtico plano no Editor (`GeneratorEdits`), operações por coordenadas `acrescentar_barra`, `definir_apoio` e `gerar_portico`, cliente Python só com biblioteca padrão pelo canal (tudo vira proposta) e script C# de arquivo único do .NET 10 (`docs/scripts.md`; 7 testes do gerador e 1 do Python de ponta a ponta)
 

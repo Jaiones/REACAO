@@ -1082,6 +1082,8 @@
   "assistant.rejected": "Proposta de {0} recusada; o modelo não mudou.",
   "assistant.received": "Nova proposta do assistente no painel Propostas.",
   "assistant.channelBusy": "Assistente desligado nesta janela: outro Reação já atende o canal ({0}).",
+  "assistant.channelServedBy": "Assistente desligado nesta janela: o assistente atende a janela do Reação com {0}.",
+  "assistant.unsavedModel": "o modelo ainda não salvo",
   "tip.model.releases": "Liberações das extremidades das barras selecionadas: rígido, livre ou mola em cada grau de liberdade (Fx, Fy, Fz, Mx, My, Mz).",
   "edit.releases": "liberações de {0} barra(s)",
   "releases.title": "Liberações",
