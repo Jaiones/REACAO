@@ -298,7 +298,7 @@ public static class FrameBuilder
         }
 
         var arrows = new List<ArrowPrim>();
-        var max = o.Reactions.Select(r => r.Force.Length).DefaultIfEmpty(0).Max();
+        var max = o.Reactions.Select(r => Math.Max(r.Force.Length, r.MinForce?.Length ?? 0)).DefaultIfEmpty(0).Max();
         foreach (var r in o.Reactions)
         {
             if (!inRange(r.At))
@@ -306,7 +306,13 @@ public static class FrameBuilder
             var head = camera.Project(r.At, width, height);
             if (!head.Visible)
                 continue;
-            foreach (var (axis, value) in new[] { (Vec3.UnitX, r.Force.X), (Vec3.UnitY, r.Force.Y), (Vec3.UnitZ, r.Force.Z) })
+            // Na envoltória, cada componente mostra o maior positivo e o menor negativo: as duas setas quando o sinal troca
+            // (compressão e arrancamento no mesmo apoio).
+            var components = r.MinForce is not { } lo
+                ? new[] { (Vec3.UnitX, r.Force.X), (Vec3.UnitY, r.Force.Y), (Vec3.UnitZ, r.Force.Z) }
+                : new[] { (Vec3.UnitX, r.Force.X, lo.X), (Vec3.UnitY, r.Force.Y, lo.Y), (Vec3.UnitZ, r.Force.Z, lo.Z) }
+                    .SelectMany(c => new[] { (c.Item1, Math.Max(c.Item2, 0)), (c.Item1, Math.Min(c.Item3, 0)) }).ToArray();
+            foreach (var (axis, value) in components)
             {
                 if (Math.Abs(value) < Math.Max(max * 1e-3, 1e-9))
                     continue;

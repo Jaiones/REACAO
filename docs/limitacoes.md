@@ -161,7 +161,6 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 | Item | Situação |
 | --- | --- |
 | Modelo de análise no Calcular (ADR 0031) | O Calcular e a ponte OpenSees passam pelo `AnalysisModel` (panos, disposição considerada, placas-objeto). Barras divididas só no cálculo, pela malha das lajes, mostram os resultados lidos pelos trechos (ADR 0036). As cargas nocionais da frente de Normas ainda usam o modelo do usuário. |
-| Reações na envoltória | A seta mostra só o máximo de cada componente; o mínimo (arrancamento, por exemplo) fica na sonda do nó em cada combinação. |
 | Deformada com temperatura variando ao longo do eixo | Os nós estão certos; dentro da barra o deslocamento axial é interpolado como se a variação fosse uniforme. |
 | Máximo de diagrama sob carga distribuída parcial | O vértice da parábola entre duas seções da malha de L/20 pode ficar até 0,25 % abaixo (q·L²/3200); `AnalysisResult.Extremes` do motor refina, a tela ainda não usa. |
 | Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). As vistas desenham em Skia, que o Avalonia acelera na placa de vídeo quando pode; o João testa no Windows. |
