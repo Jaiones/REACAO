@@ -24,7 +24,7 @@ Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e orig
 | `reacao_mensagens_verificacao` | caminho | erros, avisos e observações da verificação, com os elementos citados |
 | `reacao_resultados` | caminho e, opcional, o nome de um estado | sem estado: o maior deslocamento de cada caso, combinação e envoltória. Com estado: deslocamentos de cada nó e, nos apoios, as reações. Para a envoltória: máximo e mínimo de cada deslocamento |
 
-| `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`, `acrescentar_barra`, `definir_apoio`, `gerar_portico`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
+| `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`, `acrescentar_barra`, `definir_apoio`, `gerar_portico`, `alterar_barras`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
 | `reacao_situacao_proposta` | identificador | Pendente, Aplicada, AplicadaEmParte (com os itens), Recusada ou Desatualizada |
 | `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara o maior deslocamento de cada caso, combinação e envoltória; nada é alterado nem proposto |
 | `reacao_ler_mascara` | opcional: caminho, camadas (`*` = visíveis), região [xmin, ymin, xmax, ymax] em m, número da máscara, limite | sem camadas, o resumo de cada máscara e camada; com camadas, linhas e textos em m do modelo, pela escala, base e origem da máscara (ADR 0095) |
@@ -85,6 +85,6 @@ Use a cópia publicada, não o executável de `bin\Debug`: o Claude Desktop mant
 
 ## Limitações desta versão
 
-- Sete tipos de operação e um gerador (pórtico plano); novos tipos entram um de cada vez. Scripts em Python e C#: `docs/scripts.md`.
+- Oito tipos de operação, sem limite de tamanho, e um gerador (pórtico plano); novos tipos entram um de cada vez. Scripts em Python e C#: `docs/scripts.md`.
 - O registro do que o assistente alterou é gravado no `.reacao` (formato 8, ADR 0092) como texto da diferença, para auditoria; não serve para refazer a proposta.
 - Resultados de placas, cascas e sólidos saem como o solver os entrega; a leitura detalhada deles fica para depois.

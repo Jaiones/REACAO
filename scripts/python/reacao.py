@@ -99,11 +99,28 @@ def mover_no(numero, x, y, z):
     return {"tipo": "mover_no", "no": numero, "x": x, "y": y, "z": z}
 
 
-def barra(inicio, fim, secao, material):
-    """Barra entre dois pontos (x, y, z) em m; usa os nós que já existem nos pontos."""
+def _opcionais(op, **campos):
+    op.update({k: v for k, v in campos.items() if v is not None})
+    return op
+
+
+def barra(inicio, fim, secao, material, tipo_barra=None, funcao=None, rotacao=None):
+    """Barra entre dois pontos (x, y, z) em m; usa os nós que já existem nos pontos.
+
+    material: um do modelo, um aço do catálogo (MR250, A572-50...) ou concreto pela classe (C25, C30...).
+    tipo_barra: portico (padrão), trelica, contraventamento (só tração) ou escora (só compressão).
+    funcao: generica, pilar (ou poste), viga, diagonal, terca ou tirante.
+    rotacao: giro do perfil em graus em torno do eixo da barra.
+    """
     (xi, yi, zi), (xf, yf, zf) = inicio, fim
-    return {"tipo": "acrescentar_barra", "xi": xi, "yi": yi, "zi": zi, "xf": xf, "yf": yf, "zf": zf,
-            "secao": secao, "material": material}
+    return _opcionais({"tipo": "acrescentar_barra", "xi": xi, "yi": yi, "zi": zi, "xf": xf, "yf": yf, "zf": zf,
+                       "secao": secao, "material": material}, tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
+
+
+def alterar_barras(barras, secao=None, material=None, tipo_barra=None, funcao=None, rotacao=None):
+    """Altera barras existentes pelo número; só os campos informados mudam (mesmos valores de barra())."""
+    return _opcionais({"tipo": "alterar_barras", "barras": list(barras)}, secao=secao, material=material,
+                      tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
 
 
 def apoio(pontos, tipo="engaste"):
