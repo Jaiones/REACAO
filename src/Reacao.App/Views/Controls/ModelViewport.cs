@@ -115,7 +115,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     var baseColor = face.Kind == FaceKind.Shell ? shell
                         : selection.Members.Contains(face.Id) ? Mix(body, hoverColor, IsHover(hover, PickKind.Member, face.Id) ? 0.95 : 0.8)
                         : IsHover(hover, PickKind.Member, face.Id) ? Mix(body, hoverColor, 0.55) : body;
-                    ctx.DrawGeometry(new SolidColorBrush(Shade(baseColor, 0.45 + 0.55 * face.Shade)), edge, Polygon(face));
+                    ctx.DrawGeometry(FaceBrush(Shade(baseColor, 0.45 + 0.55 * Math.Round(face.Shade * 48) / 48)), edge, _faceGeometry.GetValue(face, Polygon));
                     break;
             }
         }
@@ -139,6 +139,24 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
     private readonly Dictionary<uint, Pen> _layerPens = [];
 
+    // Geometria de cada face guardada enquanto o quadro vive (o quadro só se refaz quando o desenho muda) e pincéis
+    // reaproveitados por cor: menos alocação por quadro nas treliças com muitas barras.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FacePrim, StreamGeometry> _faceGeometry = new();
+    private readonly Dictionary<uint, IBrush> _faceBrushes = [];
+
+    private IBrush FaceBrush(Color c)
+    {
+        var key = c.ToUInt32();
+        if (!_faceBrushes.TryGetValue(key, out var b))
+        {
+            if (_faceBrushes.Count > 4096)
+                _faceBrushes.Clear();
+            _faceBrushes[key] = b = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(c);
+        }
+
+        return b;
+    }
+
     private Pen LayerPen(uint argb)
     {
         if (!_layerPens.TryGetValue(argb, out var pen))
@@ -153,6 +171,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var showAll = !f.Options.ShowProfiles || f.Options.ShowNodeNumbers || _vm!.Interaction.Tool != ViewModels.ToolMode.Select;
         var brush = Brush("R.Text2", Colors.Gray);
         var hoverBrush = Brush("R.Selection", Colors.DodgerBlue);
+        var bg = Brush("R.Bg0", Colors.Black);
         foreach (var n in f.Nodes)
         {
             if (!n.InRange)
@@ -161,8 +180,13 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var isSelected = selection.Nodes.Contains(n.Id);
             if (!showAll && !isHover && !isSelected)
                 continue;
-            var r = isHover ? 4.5 : isSelected ? 3.8 : 2.2;
-            ctx.DrawRectangle(isHover || isSelected ? hoverBrush : brush, null, new Rect(n.P.X - r, n.P.Y - r, 2 * r, 2 * r));
+            // Mesmo tamanho dos símbolos de ligação (tela de 08/12, item 3): quadrado vazado de 9 px, cheio quando marcado.
+            var r = isHover ? 5.5 : JointHalf;
+            var rect = new Rect(n.P.X - r, n.P.Y - r, 2 * r, 2 * r);
+            if (isHover || isSelected)
+                ctx.DrawRectangle(hoverBrush, null, rect);
+            else
+                ctx.DrawRectangle(bg, new Pen(brush, 1.5), rect);
         }
     }
 
@@ -380,6 +404,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
     }
 
+    /// <summary>Meio lado dos símbolos de nó: quadrado, bolinha e triângulo com o mesmo tamanho visual.</summary>
+    private const double JointHalf = 4.5;
+
     /// <summary>Ligação de cada nó, em cima dele: quadrado engastado, bolinha rotulado, triângulo semirrígido.</summary>
     private void DrawJoints(DrawingContext ctx, Frame f)
     {
@@ -397,13 +424,15 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             switch (j.Kind)
             {
                 case Reacao.Editor.Editing.JointKind.Rigid:
-                    ctx.DrawRectangle(rigid, null, new Rect(p.X - 3, p.Y - 3, 6, 6));
+                    ctx.DrawRectangle(rigid, new Pen(bg, 1), new Rect(p.X - JointHalf, p.Y - JointHalf, 2 * JointHalf, 2 * JointHalf));
                     break;
                 case Reacao.Editor.Editing.JointKind.Pinned:
-                    ctx.DrawEllipse(bg, pinnedPen, p, 4.6, 4.6);
+                    ctx.DrawEllipse(bg, pinnedPen, p, JointHalf + 0.5, JointHalf + 0.5);
                     break;
                 default:
-                    ctx.DrawGeometry(bg, semiPen, Poly([new(p.X, p.Y - 5.6), new(p.X + 5.2, p.Y + 3.6), new(p.X - 5.2, p.Y + 3.6)]));
+                    // Triângulo um pouco maior que o quadrado para ter a mesma presença (a área dele é menor).
+                    const double t = JointHalf * 1.45;
+                    ctx.DrawGeometry(bg, semiPen, Poly([new(p.X, p.Y - t), new(p.X + t * 0.95, p.Y + t * 0.65), new(p.X - t * 0.95, p.Y + t * 0.65)]));
                     break;
             }
         }
@@ -774,8 +803,37 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         {
             var (a, _, visible) = _vm.Camera.Project(last, Bounds.Width, Bounds.Height);
             if (visible)
+            {
                 ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(150, color.R, color.G, color.B)), 1) { DashStyle = DashStyle.Dash }, P(a), p);
+                DrawDynamicDimension(ctx, last, s.Point, P(a), p, color);
+            }
         }
+    }
+
+    /// <summary>
+    /// Cota dinâmica do trecho em andamento, como no CYPE 3D: comprimento e ângulo junto da linha; o que se digita aparece
+    /// no lugar e, com Enter, vira o comprimento na direção do cursor.
+    /// </summary>
+    private void DrawDynamicDimension(DrawingContext ctx, Vec3 from, Vec3 to, Point a, Point b, Color color)
+    {
+        var (length, angle) = CoordinateInput.Measure(from, to, _vm!.WorkPlane);
+        if (length < 1e-6)
+            return;
+        var culture = Localizer.Instance.Culture;
+        var typed = _vm.Interaction.Typed;
+        var text = typed.Length > 0
+            ? typed + " m"
+            : string.Format(culture, "{0:0.000} m  < {1:0.0}°", length, angle);
+        var face = new Typeface(FontFamily.Default, FontStyle.Normal, typed.Length > 0 ? FontWeight.Bold : FontWeight.Normal);
+        var ft = new FormattedText(text, culture, FlowDirection.LeftToRight, face, 12, Brush("R.Text", Colors.White));
+        Vector along = b - a;
+        var normal = along.Length > 1 ? new Vector(-along.Y, along.X) / along.Length : new Vector(0, -1);
+        if (normal.Y > 0)
+            normal = -normal;
+        var mid = a + along * 0.5 + normal * 18;
+        var box = new Rect(mid.X - ft.Width / 2 - 6, mid.Y - ft.Height / 2 - 3, ft.Width + 12, ft.Height + 6);
+        ctx.DrawRectangle(Brush("R.Bg2", Colors.Black), new Pen(new SolidColorBrush(color), typed.Length > 0 ? 1.6 : 1), box, 4, 4);
+        ctx.DrawText(ft, new Point(box.X + 6, box.Y + 3));
     }
 
     /// <summary>Retângulo de seleção: janela (contínuo, azul) ou cruzada (tracejado, verde), como no AutoCAD.</summary>

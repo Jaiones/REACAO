@@ -40,7 +40,7 @@ public static class FrameBuilder
                     && CutPoint(m, r) is { } at)
                 {
                     var axis = (m.End - m.Start).Normalized();
-                    AddCap(body, m, cut, at, FacesEye(axis, at, camera) ? axis : -axis, camera, light, Proj, q => m.LocalY * q.U + m.LocalZ * q.V);
+                    AddCap(body, cut.Loops, m, at, FacesEye(axis, at, camera) ? axis : -axis, camera, light, Proj, q => m.LocalY * q.U + m.LocalZ * q.V);
                 }
 
                 continue;
@@ -507,8 +507,9 @@ public static class FrameBuilder
     {
         Vec3 Offset((double U, double V) q) => m.LocalY * q.U + m.LocalZ * q.V;
         var axis = (m.End - m.Start).Normalized();
+        var loops = Pixels(m, outline, proj) < SmallProfilePixels ? outline.BoxLoops : outline.DrawLoops;
 
-        foreach (var loop in outline.Loops)
+        foreach (var loop in loops)
         {
             var pts = loop.Points;
             for (var i = 0; i < pts.Count; i++)
@@ -533,11 +534,26 @@ public static class FrameBuilder
             }
         }
 
-        AddCap(body, m, outline, m.Start, -axis, camera, light, proj, Offset);
-        AddCap(body, m, outline, m.End, axis, camera, light, proj, Offset);
+        AddCap(body, loops, m, m.Start, -axis, camera, light, proj, Offset);
+        AddCap(body, loops, m, m.End, axis, camera, light, proj, Offset);
     }
 
-    private static void AddCap(List<BodyPrim> body, SceneMember m, ProfileOutline outline, Vec3 at, Vec3 normal, Camera camera,
+    /// <summary>Abaixo disto (maior lado da seção na tela, em pixels) a barra é desenhada como caixa.</summary>
+    private const double SmallProfilePixels = 7;
+
+    /// <summary>Maior lado da seção na tela, no meio da barra.</summary>
+    private static double Pixels(SceneMember m, ProfileOutline outline, Func<Vec3, (Vec2 P, double D, bool V)> proj)
+    {
+        var mid = (m.Start + m.End) * 0.5;
+        var c = proj(mid);
+        var u = proj(mid + m.LocalY * outline.Width);
+        var v = proj(mid + m.LocalZ * outline.Height);
+        if (!c.V || !u.V || !v.V)
+            return double.PositiveInfinity;
+        return Math.Max((u.P - c.P).Length, (v.P - c.P).Length);
+    }
+
+    private static void AddCap(List<BodyPrim> body, IReadOnlyList<OutlineLoop> loops, SceneMember m, Vec3 at, Vec3 normal, Camera camera,
         Vec3 light, Func<Vec3, (Vec2 P, double D, bool V)> proj, Func<(double U, double V), Vec3> offset)
     {
         if (!FacesEye(normal, at, camera))
@@ -546,7 +562,7 @@ public static class FrameBuilder
         var holes = new List<Vec2[]>();
         double depth = 0;
         var count = 0;
-        foreach (var loop in outline.Loops)
+        foreach (var loop in loops)
         {
             var s = loop.Points.Select(q => proj(at + offset(q))).ToArray();
             if (s.Any(x => !x.V))

@@ -89,6 +89,13 @@ public sealed partial class InteractionState : ObservableObject
     [ObservableProperty]
     private Vec3? _lastPoint;
 
+    /// <summary>Último ponto do cursor numa vista com ferramenta de ponto: dá a direção do comprimento digitado.</summary>
+    public Vec3? CursorPoint { get; set; }
+
+    /// <summary>Texto digitado na caixa de coordenadas, mostrado na cota dinâmica junto do cursor.</summary>
+    [ObservableProperty]
+    private string _typed = "";
+
     /// <summary>Quem recebe os pontos das ferramentas, com o plano da vista onde foram dados.</summary>
     public Func<Vec3, WorkPlane, bool>? PlacePoint { get; set; }
 

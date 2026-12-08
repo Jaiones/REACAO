@@ -20,17 +20,29 @@ public readonly record struct CoordinateParse(Vec3? Point, string? ErrorKey)
 /// </list>
 /// Separador: ponto e vírgula ou espaço; decimal com vírgula ou ponto. Sem ponto e vírgula nem espaço, a vírgula separa
 /// (estilo "1.5,2,3").
+/// <para>Cota dinâmica, como no CYPE 3D: com ponto anterior e o cursor na vista, um número só (vírgula é decimal) é o
+/// comprimento na direção do cursor.</para>
 /// </summary>
 public static partial class CoordinateInput
 {
     [GeneratedRegex(@"^\s*(@)?\s*([^<]+)<\s*([^<]+)\s*$")]
     private static partial Regex PolarPattern();
 
-    public static CoordinateParse Parse(string? text, WorkPlane plane, Vec3? previous)
+    public static CoordinateParse Parse(string? text, WorkPlane plane, Vec3? previous, Vec3? toward = null)
     {
         var t = (text ?? "").Trim();
         if (t.Length == 0)
             return new(null, "coord.error.empty");
+
+        if (previous is { } from && toward is { } to && t.IndexOfAny([';', ' ', '\t', '@', '<']) < 0)
+        {
+            if (!TryNumber(t, out var length))
+                return new(null, "coord.error.number");
+            var dir = to - from;
+            if (dir.Length < 1e-9)
+                return new(null, "coord.error.direction");
+            return new(from + dir * (length / dir.Length), null);
+        }
 
         var polar = PolarPattern().Match(t);
         if (polar.Success)
@@ -75,6 +87,23 @@ public static partial class CoordinateInput
         }
 
         return new(rel ? previous!.Value + v : v, null);
+    }
+
+    /// <summary>
+    /// Cota dinâmica do trecho: comprimento e ângulo em graus. No plano de trabalho, o ângulo sai do primeiro eixo para o
+    /// segundo; trecho fora do plano (um pilar numa vista em planta), o ângulo é com o plano (90° na vertical).
+    /// </summary>
+    public static (double Length, double Angle) Measure(Vec3 from, Vec3 to, WorkPlane plane)
+    {
+        var d = to - from;
+        var a = Vec3.Dot(d, plane.AxisA);
+        var b = Vec3.Dot(d, plane.AxisB);
+        var n = Vec3.Dot(d, plane.Normal);
+        var inPlane = Math.Sqrt(a * a + b * b);
+        var angle = Math.Abs(n) > 1e-9 * Math.Max(1, d.Length) && Math.Abs(n) > 0.01 * inPlane
+            ? Math.Atan2(n, inPlane)
+            : Math.Atan2(b, a);
+        return (d.Length, angle * 180 / Math.PI);
     }
 
     private static string[] Split(string t)
