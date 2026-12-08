@@ -18,7 +18,8 @@ public interface IDialogs
     Task ShowErrorAsync(string title, string message);
 
     /// <summary>Escolha de seção no catálogo; nulo se o usuário cancelar.</summary>
-    Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current);
+    /// <param name="composite">Seção composta atual (formato 11): a janela reabre na disposição gravada.</param>
+    Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null);
 }
 
 /// <summary>Seleção de arquivos .reacao. Devolve nulo se o usuário cancelar.</summary>
@@ -41,7 +42,8 @@ public sealed class NullDialogs : IDialogs, IFileDialogs
 
     public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
 
-    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current) => Task.FromResult<Reacao.Core.Model.Section?>(null);
+    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null) =>
+        Task.FromResult<Reacao.Core.Model.Section?>(null);
 
     public Task<string?> PickOpenAsync() => Task.FromResult<string?>(null);
 

@@ -96,6 +96,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Resolução |
 |---|---|
+| Mísula e altura variável por trechos exigiam dividir a viga em várias barras (pedido do consolidador, 08/12, ADR 00192) | `Member.SectionStations`: seções em pontos intermediários da barra, com a variação da seção variável em cada trecho; a rigidez, os momentos de engastamento e a flecha são integrados parando em cada seção. Balanço com mísula no engaste confere com a solução fechada em 10⁻⁹, e a viga com mísulas numa barra só dá o mesmo que em três barras. Sem seções intermediárias, nada muda. Limites: o arquivo ainda não grava (Normas) e não há tela (Interface); sem degrau; recusada em grandes deslocamentos, flambagem lateral, fibras e na ponte OpenSees; massa e rigidez geométrica de uma barra só. |
 | Flambagem, 2ª ordem e modal sem rigidez lateral com o X de tirantes todo frouxo (issue #101, item 2) | Pares de contraventamento (`StructuralModel.BracingPairs`): com as duas barras do par no sentido proibido, ficam ativas com metade da rigidez axial; observação `PARES_COM_MEIA_RIGIDEZ`. Sem par, nada muda. Quadro de pilares biarticulados só com gravidade: P_cr = k·h/2, com k a rigidez lateral de uma diagonal. Falta o formato (Normas) e a tela (Interface). |
 | Laje-objeto sempre malhada com triângulos (issue #98) | No modelo de análise, a placa de quatro cantos sem aberturas sai em quadriláteros: o retângulo, numa grade com linhas por todos os nós que estão dentro dela ou sobre o contorno (pilares, nós das vigas de borda); o quadrilátero convexo qualquer, em malha mapeada. Continua em triângulos a placa com aberturas, com outro número de cantos, não convexa, ou o quadrilátero não retangular com nó do modelo dentro ou sobre os lados (a malha mapeada não passa por pontos dados). Muitos nós próximos dentro do retângulo geram faixas estreitas de elementos. |
 | Tirantes só de tração: mecanismo em direção sem carga, esticador ignorado e peso da barra frouxa perdido (issue #102) | (1) Quando as barras frouxas deixam uma direção sem rigidez, a análise resolve de novo com elas guardando 10⁻⁹ da rigidez: se a direção não recebe carga (X de tirantes sob carga vertical), sai deslocamento nulo e diagonais sem esforço; se a carga passa pela barra frouxa, o erro de mecanismo é o mesmo de antes. Quem já calculava dá resultados idênticos. (2) O critério de barra frouxa desconta o alongamento imposto (esticador, retração, temperatura): o tirante protendido segue ativo enquanto houver tração. (3) A carga sobre a barra frouxa vai para os nós, e o equilíbrio global fecha (antes faltava o peso dela). O exemplo do galpão com as 8 diagonais só de tração calcula em todas as combinações. |
@@ -263,14 +264,27 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Item | Situação |
 | --- | --- |
 | Seção bruta | Retangular, circular, T, L, I e vazadas (caixão e tubo) de cantos vivos; caixão com parede única e torção de Bredt pela linha média, aproximada para parede grossa. Sem armadura, homogeneização nem estádios; inércia fissurada e critérios da NBR 6118 ficam para a etapa C1. |
-| Formas que faltam | Mísulas, seções vazadas, celulares e caixão de concreto. |
+| Formas que faltam | Mísulas (o motor já aceita seções intermediárias na barra, ADR 00192; faltam o formato do arquivo, a tela e as seções do catálogo por cota), seções celulares e caixão de paredes diferentes. |
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
 | Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
+
+## Catálogo: seções compostas
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Parede fina | Prática | Torção, centro de cisalhamento e empenamento das peças que trabalham juntas saem da linha média com cantos vivos (teoria de Vlasov). J das abertas soma o J do catálogo de cada peça (com as concordâncias) e o acréscimo das paredes encostadas; nas fechadas, Bredt pela linha média. Cw = 0 nas seções fechadas. |
+| Alveolares | Prática | `Properties` é a seção no centro do furo; J, Cw e o centro de cisalhamento são os da seção cheia. A flexibilidade de Vierendeel e a verificação dos montantes são da frente de Normas (método próprio, sem item na NBR 8800). |
+| Laje de concreto | Prática | Seção homogeneizada para momento positivo, interação completa, largura efetiva e n dados pelo usuário. Fissuração no negativo, interação parcial e fase construtiva são da frente de Normas (v0.4). |
+| Mísula e altura variável | Prática | O catálogo dá a seção em cada ponto da mísula; a barra de seção variável é do motor (PR #130). |
+| Madeira | Prática | Seção bruta; massa linear com 600 kg/m³ até o catálogo ter as classes da NBR 7190. A eficiência das peças compostas com espaçadores ou pregadas é da frente de Normas. |
+| Presilhas | Prática | Guardadas, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
+| Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção, e o `.reacao` não grava o segundo perfil. Entram quando o formato ganhar o campo. |
+| Alumínio | Sem dados | Não há perfis de alumínio no catálogo. As disposições valem por formato: quando houver séries de alumínio (I, U, L, tubos), elas aparecem sozinhas. |
 
 ## IA (v0.3)
 
 - [ ] Um App por usuário atende o canal: o segundo Reação aberto segue sem assistente, com aviso na barra de status. O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional).
-- [ ] Propostas com sete tipos de operação (nó novo, mover nó, trocar seção, carga nodal, barra e apoio por coordenadas, pórtico plano); um gerador só (pórtico plano); material novo só de aço do catálogo.
+- [ ] Propostas com oito tipos de operação (nó novo, mover nó, trocar seção, carga nodal, barra e apoio por coordenadas, pórtico plano, alterar barras), sem limite de tamanho; a tela de propostas com milhares de itens ainda não foi medida. Material novo só do catálogo: aço e concreto moldado no local (pré-moldado e madeira só se já estiverem no modelo).
 - [ ] Scripts: o cliente Python no Windows (named pipe) não é testado na integração contínua; sem console de scripts dentro do aplicativo nem pacote publicado (ADR 0094). A análise antes de aprovar compara só o maior deslocamento de cada estado; a tela de propostas ainda não a mostra.
 - [ ] Vistas guardadas (formato 9, ADR 0039): a vista 3D da seleção guarda só os elementos escolhidos; os criados depois não entram nela ao reabrir o arquivo.
 - [ ] O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. Propostas recusadas, desatualizadas ou desfeitas antes de salvar não aparecem (ADR 0092).

@@ -16,7 +16,7 @@ public class CoreShapeGuardTests
 
     [Theory]
     [InlineData(typeof(Node), "Id,X,Y,Z")]
-    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,Design,End,EndPoint,Foundation,Id,InertiaVariation,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,Placement,RollAngle,Section,SectionAtEnd,Start,StartPoint,WarpingRestraint")]
+    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,Design,End,EndPoint,Foundation,Id,InertiaVariation,IsPrismatic,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,Placement,RollAngle,Section,SectionAtEnd,SectionStations,Start,StartPoint,WarpingRestraint")]
     [InlineData(typeof(Support), "Axes,Fixes,Node,Springs")]
     [InlineData(typeof(SolidElement), "Faces,Id,IsHexahedron,Material,Nodes,PoissonRatio,Volume")]
     public void Copied_entities_have_known_properties(Type type, string expected) =>
@@ -44,7 +44,7 @@ public class CoreShapeGuardTests
     {
         // Formato 3 (ADR 0046): a seção passa inteira com a barra (registro); eixos e níveis passam pela ponte.
         Assert.Equal("Area,AxisOnLocalY,Bounds,InertiaY,InertiaZ,Name,Profile,ShearAreaY,ShearAreaZ,TorsionConstant,WarpingConstant", Shape(typeof(Section)));
-        Assert.Equal("Catalog,Designation", Shape(typeof(CatalogReference)));
+        Assert.Equal("Arrangement,Catalog,Connection,Data,Designation", Shape(typeof(CatalogReference)));
         Assert.Equal("EndX,EndY,Length,MaxZ,MinZ,Name,StartX,StartY", Shape(typeof(GridAxis)));
         Assert.Equal("Elevation,Name", Shape(typeof(Level)));
     }

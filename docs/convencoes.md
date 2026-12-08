@@ -38,7 +38,7 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 - Seção: A, Iy, Iz (eixos locais principais), J (torção de Saint-Venant), Asy e Asz (áreas de cisalhamento) e Cw (empenamento).
 - Asy = 0 ou Asz = 0 despreza a deformação por cortante naquele plano.
 - O material precisa do módulo transversal G para torção e para cortante. O núcleo não presume coeficiente de Poisson.
-- Seção variável: a barra tem a seção da extremidade inicial e, opcionalmente, outra na final. Área, J e áreas de cisalhamento variam linearmente; a inércia varia com expoente 1 (linear), 2 (parabólica: raiz quadrada linear) ou 3 (cúbica: raiz cúbica linear, como numa seção retangular de altura linear).
+- Seção variável: a barra tem a seção da extremidade inicial e, opcionalmente, outra na final. Área, J e áreas de cisalhamento variam linearmente; a inércia varia com expoente 1 (linear), 2 (parabólica: raiz quadrada linear) ou 3 (cúbica: raiz cúbica linear, como numa seção retangular de altura linear). Seções intermediárias (`SectionStations`, ADR 00192) dividem a barra em trechos com a mesma lei: mísulas nas pontas e altura variável por trechos numa barra só.
 - Massa específica do material em unidade consistente (força·tempo²/comprimento⁴): em kN e m, t/m³. Só a análise modal usa.
 
 ## Ligações das extremidades
@@ -148,6 +148,6 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Restrições: o primeiro nó da lista é a referência; os demais dependem dele. Apoios vão no nó de referência.
 - Flambagem lateral: deslocamento lateral no y local, torção em torno de x; altura da carga positiva no sentido de +z local a partir do centro de cisalhamento; posição das contenções medida ao longo da linha de barras.
 - Cabo de protensão em laje: excentricidade ao longo da normal informada (negativa abaixo do plano médio quando a normal é +Z); a ancoragem ativa é o primeiro nó do caminho.
-- Arquivo `.reacao`: JSON, chaves em inglês como no código, ligação rígida = `null`. Exceções com nomes em português, fixados nas ADRs: o registro do assistente `assistente` (formato 8, ADR 0092) as vistas `vistas` (formato 9, ADR 0039) e as máscaras `mascaras` (formato 10, ADR 0038).
+- Arquivo `.reacao`: JSON, chaves em inglês como no código, ligação rígida = `null`. Exceções com nomes em português, fixados nas ADRs: o registro do assistente `assistente` (formato 8, ADR 0092) as vistas `vistas` (formato 9, ADR 0039) e as máscaras `mascaras` (formato 10, ADR 0038). No formato 11 o `profile` da seção pode ter `arrangement`, `connection` e `data` (seção composta, ADR 0038).
 - Malha de painel: cantos em sequência; i corre do canto 1 ao 2 e j do canto 1 ao 4; a normal dos elementos segue a regra da mão direita na ordem dos cantos.
 - Flambagem e P-Delta com cascas: usam os esforços de membrana do centro de cada elemento.

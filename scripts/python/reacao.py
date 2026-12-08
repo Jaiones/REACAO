@@ -99,11 +99,49 @@ def mover_no(numero, x, y, z):
     return {"tipo": "mover_no", "no": numero, "x": x, "y": y, "z": z}
 
 
-def barra(inicio, fim, secao, material):
-    """Barra entre dois pontos (x, y, z) em m; usa os nós que já existem nos pontos."""
+def _opcionais(op, **campos):
+    op.update({k: v for k, v in campos.items() if v is not None})
+    return op
+
+
+def barra(inicio, fim, secao, material, tipo_barra=None, funcao=None, rotacao=None):
+    """Barra entre dois pontos (x, y, z) em m; usa os nós que já existem nos pontos.
+
+    material: um do modelo, um aço do catálogo (MR250, A572-50...) ou concreto pela classe (C25, C30...).
+    tipo_barra: portico (padrão), trelica, contraventamento (só tração) ou escora (só compressão).
+    funcao: generica, pilar (ou poste), viga, diagonal, terca ou tirante.
+    rotacao: giro do perfil em graus em torno do eixo da barra.
+    """
     (xi, yi, zi), (xf, yf, zf) = inicio, fim
-    return {"tipo": "acrescentar_barra", "xi": xi, "yi": yi, "zi": zi, "xf": xf, "yf": yf, "zf": zf,
-            "secao": secao, "material": material}
+    op = {"tipo": "acrescentar_barra", "xi": xi, "yi": yi, "zi": zi, "xf": xf, "yf": yf, "zf": zf, "material": material}
+    return _opcionais(_secao(op, secao), tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
+
+
+def composta(perfil, disposicao, ligacao=None, dados=None, segundo_perfil=None):
+    """Seção composta montada pelo catálogo; use no lugar da designação em barra() e trocar_secao().
+
+    disposicao: rótulo do catálogo ("Dupla em T", "Com chapas nas mesas") ou nome do código (DoubleTee, FlangePlates).
+    ligacao: "soldada", "presilhas", "chapas contínuas", "união genérica"...; pode faltar se a disposição só tiver uma.
+    dados: dicionário em mm com os nomes do catálogo, por exemplo {"separation": 8, "battenSpacing": 600}.
+    As propriedades (área, inércias, torção) são calculadas pelo catálogo, não pelo script.
+    """
+    return _opcionais({"perfil": perfil, "disposicao": disposicao}, ligacao=ligacao, dados=dados, segundoPerfil=segundo_perfil)
+
+
+def _secao(op, secao):
+    # secao pode ser a designação (texto) ou uma seção composta (dicionário de composta()).
+    if isinstance(secao, dict):
+        op["composta"] = secao
+    elif secao is not None:
+        op["secao"] = secao
+    return op
+
+
+def alterar_barras(barras, secao=None, material=None, tipo_barra=None, funcao=None, rotacao=None):
+    """Altera barras existentes pelo número; só os campos informados mudam (mesmos valores de barra()).
+    secao pode ser a designação ou composta(...)."""
+    op = _secao({"tipo": "alterar_barras", "barras": list(barras)}, secao)
+    return _opcionais(op, material=material, tipoBarra=tipo_barra, funcao=funcao, rotacao=rotacao)
 
 
 def apoio(pontos, tipo="engaste"):
@@ -112,7 +150,8 @@ def apoio(pontos, tipo="engaste"):
 
 
 def trocar_secao(barras, secao):
-    return {"tipo": "trocar_secao", "barras": list(barras), "secao": secao}
+    """secao: designação do catálogo ou do modelo, ou composta(...)."""
+    return _secao({"tipo": "trocar_secao", "barras": list(barras)}, secao)
 
 
 def carga_nodal(caso, nos, fx=0.0, fy=0.0, fz=0.0, mx=0.0, my=0.0, mz=0.0):
@@ -122,7 +161,11 @@ def carga_nodal(caso, nos, fx=0.0, fy=0.0, fz=0.0, mx=0.0, my=0.0, mz=0.0):
 
 
 def portico(vaos, alturas, secao_pilar, secao_viga, material, apoio="engaste", direcao="X", origem=(0.0, 0.0, 0.0)):
-    """Gerador de pórtico plano: vãos e alturas dos pavimentos em m, ao longo de X ou de Y."""
+    """Gerador de pórtico plano: vãos e alturas dos pavimentos em m, ao longo de X ou de Y.
+    secao_pilar e secao_viga: designação ou composta(...)."""
     x, y, z = origem
-    return {"tipo": "gerar_portico", "vaos": list(vaos), "alturas": list(alturas), "secaoPilar": secao_pilar,
-            "secaoViga": secao_viga, "material": material, "apoio": apoio, "direcao": direcao, "x": x, "y": y, "z": z}
+    op = {"tipo": "gerar_portico", "vaos": list(vaos), "alturas": list(alturas), "material": material,
+          "apoio": apoio, "direcao": direcao, "x": x, "y": y, "z": z}
+    for campo, secao in (("Pilar", secao_pilar), ("Viga", secao_viga)):
+        op["composta" + campo if isinstance(secao, dict) else "secao" + campo] = secao
+    return op

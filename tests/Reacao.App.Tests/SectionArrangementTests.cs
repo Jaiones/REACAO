@@ -1,0 +1,110 @@
+using Reacao.App.ViewModels;
+using Reacao.App.ViewModels.Panes;
+using Reacao.Catalogs.Profiles;
+using Reacao.Core.Model;
+using Reacao.Editor.Editing;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+/// <summary>Passo "Disposição" da janela de seção (pedido do consolidador, depois do PR #131 do Catálogo).</summary>
+public sealed class SectionArrangementTests : IDisposable
+{
+    private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    [Fact]
+    public void Only_valid_arrangements_with_drawing_and_the_assembled_properties()
+    {
+        // Na mesma tela do perfil: as disposições já estão lá, começando pela simples.
+        var vm = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
+        Assert.False(vm.IsComposite);
+
+        // As do formato U, sem as que pedem segundo perfil; a primeira é a simples; todas com desenho.
+        var profile = vm.Selected!.Profile;
+        var expected = CompositeSection.OptionsFor(profile.Shape).Where(o => o.Second != SecondProfile.Required).Select(o => o.Arrangement);
+        Assert.Equal(expected, vm.Arrangements.Select(a => a.Option.Arrangement));
+        Assert.Equal(CompositeArrangement.Single, vm.Arrangements[0].Option.Arrangement);
+        Assert.All(vm.Arrangements, a => Assert.True(a.Outline is not null, a.Option.Arrangement + " sem desenho"));
+
+        // Caixão: ligações da disposição, dados dela, seção montada com o dobro da área.
+        var box = vm.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.DoubleBox);
+        vm.SelectArrangement(box);
+        Assert.Equal(box.Option.Connections, vm.Connections.Select(c => c.Value));
+        // Soldada: sem os campos das presilhas nem da chapa contínua; com presilhas, os delas aparecem.
+        Assert.DoesNotContain(vm.DataFields, f => f.Name.StartsWith("Batten", StringComparison.Ordinal));
+        vm.SelectedConnection = vm.Connections.Single(c => c.Value == CompositeConnection.BattenPlates);
+        Assert.Contains(vm.DataFields, f => f.Name == nameof(CompositeData.BattenSpacing));
+        vm.SelectedConnection = vm.Connections[0];
+        Assert.NotNull(vm.Composite);
+        Assert.Equal(2 * profile.Properties.Area, vm.Composite!.Properties.Area, 9);
+        Assert.Contains(vm.CompositeProperties, r => r.Symbol == "A");
+        Assert.NotNull(vm.CompositeOutline);
+        Assert.True(vm.CanAccept);
+        var result = vm.Result!;
+        Assert.Equal(vm.Composite.Name, result.Name);
+        Assert.Equal(vm.Composite.Properties.Area, result.Area, 12);
+
+        // Dado inválido: diz o motivo e bloqueia o OK; corrigido, volta.
+        var sep = vm.DataFields.FirstOrDefault(f => f.Name == nameof(CompositeData.Separation));
+        if (sep is not null)
+        {
+            sep.Text = "-3";
+            Assert.False(vm.CanAccept);
+            Assert.NotEmpty(vm.CompositeError);
+            sep.Text = "0";
+            Assert.True(vm.CanAccept);
+        }
+
+        // Outro U: a disposição escolhida fica; voltando à simples, sai o perfil.
+        var other = vm.Profiles.First(p => p.Profile != profile);
+        vm.Selected = other;
+        Assert.Equal(CompositeArrangement.DoubleBox, vm.SelectedArrangement!.Option.Arrangement);
+        Assert.True(vm.IsComposite);
+        vm.SelectArrangement(vm.Arrangements[0]);
+        Assert.Equal(other.Designation, vm.Result!.Name);
+    }
+
+    [Fact]
+    public async Task Choosing_an_arrangement_in_the_inspector_is_one_undo_step()
+    {
+        var dialogs = new FakeDialogs();
+        _s.Vm.Dialogs = dialogs;
+        await _s.Vm.OpenExampleAsync();
+        var id = _s.Vm.Session.Document.Members.Keys.First();
+        var before = _s.Vm.Session.Document.Members[id].Section;
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: [id]);
+
+        var picker = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
+        picker.SelectArrangement(picker.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.DoubleBox));
+        dialogs.Sections.Enqueue(picker.Result!);
+        var field = Assert.IsType<PickerField>(_s.Vm.Dock.Properties.Fields.Single(f => f.Label == "Seção"));
+        await field.PickCommand.ExecuteAsync(null);
+
+        Assert.Equal(picker.Composite!.Name, _s.Vm.Session.Document.Members[id].Section.Name);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(before, _s.Vm.Session.Document.Members[id].Section);
+    }
+
+    [Fact]
+    public void The_result_carries_the_four_parts_and_reopens_on_the_same_choice()
+    {
+        var vm = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
+        vm.SelectArrangement(vm.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.DoubleBox));
+        vm.SelectedConnection = vm.Connections.Single(c => c.Value == CompositeConnection.BattenPlates);
+        vm.DataFields.Single(f => f.Name == nameof(CompositeData.BattenSpacing)).Text = "550";
+        var reference = vm.Result!.Profile!;
+        Assert.Equal(("U 152 x 12,2", "DoubleBox", "BattenPlates"), (reference.Designation, reference.Arrangement, reference.Connection));
+        Assert.Equal(550, reference.Data![nameof(CompositeData.BattenSpacing)]);
+
+        var again = new SectionPickerViewModel(PtBr, vm.Result.Name);
+        again.OpenComposite(reference);
+        Assert.True(again.IsComposite);
+        Assert.Equal(CompositeArrangement.DoubleBox, again.SelectedArrangement!.Option.Arrangement);
+        Assert.Equal(CompositeConnection.BattenPlates, again.SelectedConnection!.Value);
+        Assert.Equal("550", again.DataFields.Single(f => f.Name == nameof(CompositeData.BattenSpacing)).Text);
+        Assert.Equal(vm.Result, again.Result);
+    }
+}

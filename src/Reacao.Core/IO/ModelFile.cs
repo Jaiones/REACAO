@@ -30,6 +30,11 @@ namespace Reacao.Core.IO;
 /// câmera. Só desenho; o cálculo as ignora. Arquivos anteriores ficam sem vistas e a chave só aparece quando há alguma.
 /// </para>
 /// <para>
+/// Versão 11 (ADR 0038, revisão de 08/12): seção composta. O <c>profile</c> da seção ganha a disposição
+/// (<c>arrangement</c>), a forma de ligação (<c>connection</c>) e os dados adicionais (<c>data</c>, em mm), além do
+/// perfil-base (<c>catalog</c> e <c>designation</c>). Arquivos anteriores ficam com perfis simples.
+/// </para>
+/// <para>
 /// Versão 10 (ADR 0038, revisão de 06/12): máscaras DWG de lançamento (<c>mascaras</c>): caminho do desenho, escala,
 /// base, origem, ligada e camadas escondidas. Só desenho. Arquivos anteriores ficam sem máscaras e a chave só aparece
 /// quando há alguma.
@@ -42,7 +47,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 10;
+    public const int FormatVersion = 11;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -278,6 +283,17 @@ public static class ModelFile
             : new EndConnection(
                 c[0] ?? double.PositiveInfinity, c[1] ?? double.PositiveInfinity, c[2] ?? double.PositiveInfinity,
                 c[3] ?? double.PositiveInfinity, c[4] ?? double.PositiveInfinity, c[5] ?? double.PositiveInfinity);
+
+        // Seção composta (formato 11): disposição e ligação vêm juntas, e os dados são finitos e não negativos.
+        foreach (var s in file.Sections)
+        {
+            if (s.Profile is not { } r)
+                continue;
+            if ((r.Arrangement is null) != (r.Connection is null))
+                throw new InvalidDataException($"Seção \"{s.Name}\": a disposição e a ligação vão juntas no perfil composto.");
+            if (r.Data?.Any(kv => !double.IsFinite(kv.Value) || kv.Value < 0) == true)
+                throw new InvalidDataException($"Seção \"{s.Name}\": dados da disposição inválidos.");
+        }
 
         try
         {

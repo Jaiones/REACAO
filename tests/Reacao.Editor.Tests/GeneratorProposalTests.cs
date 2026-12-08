@@ -34,6 +34,18 @@ public sealed class GeneratorProposalTests
     }
 
     [Fact]
+    public void Portico_marca_pilares_e_vigas_e_nao_tem_limite_de_barras()
+    {
+        // 40 vãos e 20 pavimentos: 41·20 pilares + 40·20 vigas = 1620 barras (antes passava do limite de 1000).
+        var d = Proposal.Create(Empty(), "teste", "", [new PlaneFrameOp(Enumerable.Repeat(1.0, 40).ToList(),
+            Enumerable.Repeat(1.0, 20).ToList(), "W 150 x 13,0", "W 150 x 13,0", "MR250")]).Preview;
+
+        Assert.Equal(41 * 20 + 40 * 20, d.Members.Count);
+        Assert.Equal(41 * 20, d.Members.Values.Count(m => m.Design?.Role == Core.Model.MemberRole.Column));
+        Assert.Equal(40 * 20, d.Members.Values.Count(m => m.Design?.Role == Core.Model.MemberRole.Beam));
+    }
+
+    [Fact]
     public void Portico_ao_longo_de_Y_com_rotula()
     {
         var d = Proposal.Create(Empty(), "teste", "", [Frame("rotula", "Y")]).Preview;
@@ -90,8 +102,6 @@ public sealed class GeneratorProposalTests
         Refused(Empty(), new PlaneFrameOp([5, -1], [3], "W 150 x 13,0", "W 150 x 13,0", "MR250"), "positivos");
         Refused(Empty(), new PlaneFrameOp([5], [3], "W 150 x 13,0", "W 150 x 13,0", "MR250", Direcao: "Z"), "Direção");
         Refused(Empty(), new PlaneFrameOp([5], [3], "W 150 x 13,0", "W 150 x 13,0", "MR250", Apoio: "solto"), "apoio");
-        Refused(Empty(), new PlaneFrameOp(Enumerable.Repeat(1.0, 40).ToList(), Enumerable.Repeat(1.0, 20).ToList(),
-            "W 150 x 13,0", "W 150 x 13,0", "MR250"), "limite");
         Refused(Empty(), new AddMemberOp(0, 0, 0, 0, 0, 3, "W 150 x 13,0", "aço inventado"), "aço inventado");
         Refused(Empty(), new AddMemberOp(1, 1, 1, 1, 1, 1, "W 150 x 13,0", "MR250"), "mesmo ponto");
         Refused(withFrame, new AddMemberOp(1, 2, 0, 1, 2, 3, "W 150 x 13,0", "MR250"), "Já existe");

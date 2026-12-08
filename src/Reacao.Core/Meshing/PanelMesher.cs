@@ -737,7 +737,7 @@ public static class PanelMesher
         var nextId = model.Members.Count == 0 ? 1 : model.Members.Max(m => m.Id) + 1;
         foreach (var m in model.Members.ToList())
         {
-            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || m.WarpingRestraint != WarpingRestraint.None)
+            if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
             {
                 continue;
             }
@@ -807,7 +807,7 @@ public static class PanelMesher
         {
             var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
             var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
-            if (m.Behavior != MemberBehavior.Frame || m.SectionAtEnd is not null || m.WarpingRestraint != WarpingRestraint.None
+            if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None
                 || axis.Length <= divisions * tolerance)
             {
                 continue;

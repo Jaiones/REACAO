@@ -248,6 +248,41 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Dynamic_dimension_takes_the_typed_length_toward_the_cursor()
+    {
+        // Tela de 08/12, item 1: cota junto do cursor; digitar sobre a vista vai para a caixa e o Enter põe o ponto.
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.openExample");
+        Dispatch();
+        var viewport = w.GetVisualDescendants().OfType<Reacao.App.Views.Controls.ModelViewport>().Single();
+        var origin = viewport.TranslatePoint(new Point(0, 0), w)!.Value;
+        var size = viewport.Bounds.Size;
+        vm.Registry.Run("model.member");
+        var top = vm.Session.Document.Nodes.Values.OrderByDescending(n => n.Z).First();
+        vm.CoordinateText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{top.X}; {top.Y}; {top.Z}");
+        vm.SubmitCoordinates();
+        w.MouseMove(origin + new Point(size.Width * 0.75, size.Height * 0.35));
+        Dispatch();
+        Assert.NotNull(vm.Interaction.LastPoint);
+        var cursor = vm.Interaction.CursorPoint!.Value;
+        Capture(w, "cota-dinamica");
+
+        viewport.Focus();
+        w.KeyTextInput("2");
+        w.KeyTextInput(",5");
+        Dispatch();
+        Assert.Equal("2,5", vm.CoordinateText);
+        Capture(w, "cota-dinamica-digitando");
+        w.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+        Dispatch();
+        var from = new Reacao.Editor.Scene.Vec3(top.X, top.Y, top.Z);
+        var placed = vm.Interaction.LastPoint!.Value;
+        Assert.Equal(2.5, (placed - from).Length, 6);
+        Assert.True(Reacao.Editor.Scene.Vec3.Dot((placed - from).Normalized(), (cursor - from).Normalized()) > 0.999);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Tool_options_bind_both_ways_and_loads_are_drawn()
     {
         var (w, vm, _) = Open(new UserSettings());
@@ -708,6 +743,28 @@ public class HeadlessWindowTests
         Dispatch();
         Assert.Contains("U 152 x 12,2", Texts(w));
         Capture(w, "escolha-secao");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Section_picker_arrangement_step_renders()
+    {
+        // Tudo numa tela: formato, séries e perfis em cima; disposição, ligação e dados embaixo; a ficha com a montada.
+        var vm = new ViewModels.SectionPickerViewModel(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "U 152 x 12,2")
+        {
+            Translate = key => Localization.Localizer.Instance.Has(key) ? Localization.Localizer.Instance[key] : null,
+        };
+        var w = new Window { Width = 1080, Height = 720, Content = new Views.SectionPickerView { DataContext = vm } };
+        w.Show();
+        vm.SelectArrangement(vm.Arrangements.Single(a => a.Option.Arrangement == Reacao.Catalogs.Profiles.CompositeArrangement.DoubleBox));
+        Dispatch();
+        var texts = Texts(w);
+        Assert.Contains("Forma de ligação", texts);
+        Assert.Contains("Separação entre as peças", texts);
+        Assert.Contains(vm.CompositeTitle, texts);
+        Assert.Contains("Disposição", texts);
+        Assert.Contains("U 152 x 12,2", texts); // a lista de perfis continua à vista
+        Capture(w, "secao-disposicao");
         w.Close();
     }
 

@@ -202,6 +202,30 @@ public sealed class SelectionWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task Typed_length_goes_toward_the_cursor_like_the_cype_dimension()
+    {
+        await Elevation();
+        _s.Vm.NodeTool();
+        var doc0 = _s.Vm.Session.Document.Nodes.Count;
+        _s.Vm.CoordinateText = "30; 0; 0";
+        _s.Vm.SubmitCoordinates();
+
+        // Cursor para cima do ponto: "0,859" + Enter põe o nó 0,859 m acima.
+        I.CursorPoint = new Reacao.Editor.Scene.Vec3(30, 0, 5);
+        _s.Vm.CoordinateText = "0,859";
+        Assert.Equal("0,859", I.Typed);
+        _s.Vm.SubmitCoordinates();
+        var n = _s.Vm.Session.Document.Nodes.Values.Skip(doc0).Last();
+        Assert.Equal((30.0, 0.0, 0.859), (n.X, n.Y, Math.Round(n.Z, 9)));
+        Assert.Equal("", I.Typed);
+
+        // Só números e separadores vão da vista para a caixa.
+        Assert.True(MainWindowViewModel.IsCoordinateText("3", first: true));
+        Assert.False(MainWindowViewModel.IsCoordinateText("b", first: true));
+        Assert.False(MainWindowViewModel.IsCoordinateText(" ", first: true));
+    }
+
+    [Fact]
     public async Task Status_toggles_drive_snap_and_ortho()
     {
         var (v, f) = await Elevation();

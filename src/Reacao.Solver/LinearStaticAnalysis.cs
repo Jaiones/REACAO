@@ -500,17 +500,22 @@ public static class LinearStaticAnalysis
 
             if (options.Mass is { } formulation && options.MaterialMass && !inactive && m.Material.MassDensity > 0)
             {
-                // Seção variável: massa pela média das áreas das extremidades.
-                var endSection = m.SectionAtEnd ?? m.Section;
-                var area = 0.5 * (m.Section.Area + endSection.Area);
-                var polar = 0.5 * (m.Section.InertiaY + m.Section.InertiaZ + endSection.InertiaY + endSection.InertiaZ);
+                // Seção variável: massa pela média das propriedades ao longo da barra (trapézios entre as seções
+                // dadas; só com as duas extremidades, a média delas).
+                var profile = m.SectionProfile();
+                double Mean(Func<Section, double> f) => profile.Count == 2
+                    ? 0.5 * (f(profile[0].Section) + f(profile[1].Section))
+                    : Enumerable.Range(0, profile.Count - 1).Sum(i =>
+                        0.5 * (f(profile[i].Section) + f(profile[i + 1].Section)) * (profile[i + 1].Position - profile[i].Position)) / m.Length;
+                var area = Mean(x => x.Area);
+                var polar = Mean(x => x.InertiaY + x.InertiaZ);
                 var rho = m.Material.MassDensity;
                 extraLocal = formulation == MassFormulation.Lumped
                     ? MemberMatrices.LumpedMass(stiffness.L, rho * area)
                     : MemberMatrices.ConsistentMass(
                         stiffness.L, rho * area, rho * polar,
-                        options.RotaryInertia ? rho * 0.5 * (m.Section.InertiaY + endSection.InertiaY) : 0,
-                        options.RotaryInertia ? rho * 0.5 * (m.Section.InertiaZ + endSection.InertiaZ) : 0,
+                        options.RotaryInertia ? rho * Mean(x => x.InertiaY) : 0,
+                        options.RotaryInertia ? rho * Mean(x => x.InertiaZ) : 0,
                         stiffness.GAz > 0 ? 12 * stiffness.EIy / (stiffness.GAz * stiffness.L * stiffness.L) : 0,
                         stiffness.GAy > 0 ? 12 * stiffness.EIz / (stiffness.GAy * stiffness.L * stiffness.L) : 0);
                 totalMass += rho * area * stiffness.L;
@@ -2140,9 +2145,14 @@ public static class LinearStaticAnalysis
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
                 var axes = m.LocalAxes();
-                var q1 = ToLocal(axes, new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * m.Section.Area });
-                var q2 = ToLocal(axes, new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area });
-                For(m).AddDistributed(0, m.Length, q1, q2, isMoment: false);
+                // Peso linear entre as seções dadas (uma só carga na barra sem seções intermediárias).
+                var profile = m.SectionProfile();
+                for (var i = 0; i + 1 < profile.Count; i++)
+                {
+                    var q1 = ToLocal(axes, new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i].Section.Area });
+                    var q2 = ToLocal(axes, new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i + 1].Section.Area });
+                    For(m).AddDistributed(profile[i].Position, profile[i + 1].Position, q1, q2, isMoment: false);
+                }
             }
         }
 
@@ -2227,9 +2237,13 @@ public static class LinearStaticAnalysis
         {
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
-                var w1 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * m.Section.Area };
-                var w2 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * (m.SectionAtEnd ?? m.Section).Area };
-                AddLinear(m, m.LocalAxes(), 0, m.Length, w1, w2);
+                var profile = m.SectionProfile();
+                for (var i = 0; i + 1 < profile.Count; i++)
+                {
+                    var w1 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i].Section.Area };
+                    var w2 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i + 1].Section.Area };
+                    AddLinear(m, m.LocalAxes(), profile[i].Position, profile[i + 1].Position, w1, w2);
+                }
             }
         }
 

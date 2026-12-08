@@ -165,6 +165,27 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0014): **fabri
 
 A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o Reação ainda não tem (conferência de 30/11/2026: 50 séries do CYPE comparadas por cotas; onde a série é a mesma, as cotas coincidem).
 
+## Seções compostas
+
+`CompositeSection(perfil, disposição, ligação, dados, segundo perfil)` monta a seção composta (documento "Perfis compostos e disposições" do consolidador, com as disposições do CYPE 3D, do mCalc e do AISC). `CompositeSection.OptionsFor(formato)` lista as disposições válidas para o formato, com as ligações aceitas, os dados adicionais e se aceita ou pede um segundo perfil; a primeira é sempre a simples.
+
+| Formato | Disposições |
+| --- | --- |
+| I e H (mesas paralelas, inclinadas e monossimétrico) | duplo em caixão, duplo em cruz, chapas laterais, chapas nas mesas, meio perfil, U na mesa superior (viga de rolamento), mísula, alveolar castelada, alveolar celular, laje de concreto (seção homogeneizada) |
+| U laminado, U e Ue formados a frio | duplo em caixão (soldada, presilhas, chapas contínuas, genérica), duplo em I |
+| Cantoneira laminada | dupla em T, em U, em Z (estrela), pelos vértices, em caixa; quádrupla em cruz, em caixão e em I |
+| Cantoneira formada a frio | dupla em T, em U, em cruz, pelos vértices, em caixa (a enrijecida: T, U e cruz) |
+| T laminado | dupla pelas mesas, dupla pelas almas |
+| Tubo retangular e circular | duplo e quádruplo |
+| Madeira retangular | dupla e tripla com espaçadores (ou coladas), T, I e caixão (mesas pelo segundo perfil) |
+
+- **Peças diferentes:** nas duplas, a segunda peça pode ser outro perfil do mesmo formato. O caixão fechado pede a mesma altura.
+- **Dados adicionais em milímetros**, como as cotas: separação (e vertical nas quádruplas), chapas, altura do meio perfil, altura da mísula no ponto, furo e altura final das alveolares, laje (largura efetiva, espessura, nervuras e razão modular n = Es/Ec), presilhas e troca de abas.
+- **Propriedades pelo contorno montado:** área, centroide, Ix, Iy, Ixy e eixos principais, raios de giração, módulos elásticos e plásticos. Nas alveolares, `Properties` é a seção no centro do furo e `Gross` a seção cheia no montante de alma.
+- **Torção pela ligação:** peças soldadas, coladas, com chapas contínuas ou com conectores trabalham juntas como uma seção de parede fina pela linha média (`ThinWalledGraph`): células fechadas pela fórmula de Bredt de várias células, centro de cisalhamento pelo fluxo de cisalhamento, Cw pela área setorial (Cw = 0 nas fechadas). Paredes soldadas face a face viram uma parede com a soma das espessuras. Com presilhas, união genérica ou espaçadores, J e Cw somam as peças e o centro de cisalhamento é a média das peças ponderada pelas inércias.
+- **Peça isolada:** `Piece` devolve as propriedades do perfil-base, para a esbeltez entre presilhas.
+- **Madeira:** seções paramétricas `Mad 6x16` (b × h, em cm) e `Mad Ø20`, com 600 kg/m³ na massa linear; chaves `madeira-retangular` e `madeira-circular` no JSON.
+
 ## Seções de concreto paramétricas
 
 Retangular, circular, T, L, I, retangular vazada e circular vazada (ADR 0060), montadas pelas cotas sem série de catálogo: `ConcreteSections.Create(formato, cotas em mm)` ou `LibraryShape.Parametric.Create`, com a lista de cotas e a descrição de cada uma em `Parametric.Dimensions`.

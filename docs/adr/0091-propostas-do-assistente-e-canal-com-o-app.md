@@ -28,7 +28,7 @@ Primeiro conjunto (`Reacao.Editor/Assistant/Proposals.cs`), cada um com o campo 
 ### 2. Validação na chegada
 
 - O App valida a proposta contra o documento aberto, em sequência (uma operação pode usar o nó criado pela anterior). Alvo inexistente, número não finito, seção desconhecida, caso inexistente ou carga nula recusam a proposta inteira, com o motivo, e ela não entra na caixa.
-- Limites: 200 operações por proposta e 1000 alvos por operação.
+- Sem limite de operações nem de alvos (revisão de 08/12/2026, a pedido do João: um galpão treliçado passa de 3000 barras). Os limites antigos, 200 operações e 1000 alvos, impediam o uso real; a proteção que fica é a validação de cada operação e a aprovação na tela.
 
 ### 3. Diferença guardada e proposta desatualizada
 

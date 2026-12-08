@@ -10,44 +10,71 @@ namespace Reacao.Solver;
 internal sealed class MemberStiffness
 {
     private readonly double[] _start;
-    private readonly double[]? _end;
+
+    // Barra de seção variável: posições e rigidezes das seções dadas, do início ao fim (nulo = prismática).
+    private readonly double[]? _x;
+    private readonly double[][]? _r;
     private readonly int _exponent;
 
     public MemberStiffness(double length, double[] start, double[]? end = null, int inertiaExponent = 1)
+        : this(length, start, end is null ? null : new[] { (0.0, start), (length, end) }, inertiaExponent)
+    {
+    }
+
+    /// <summary>Barra com as rigidezes dadas em várias seções (a primeira em 0 e a última em L).</summary>
+    public MemberStiffness(double length, double[] start, IReadOnlyList<(double X, double[] Rigidities)>? stations, int inertiaExponent)
     {
         L = length;
         _start = start;
-        _end = end;
+        _x = stations?.Select(s => s.X).ToArray();
+        _r = stations?.Select(s => s.Rigidities).ToArray();
         _exponent = inertiaExponent;
     }
 
     public double L { get; }
-    public bool IsPrismatic => _end is null;
+
+    public bool IsPrismatic => _x is null;
+
+    /// <summary>Posições das seções intermediárias, onde a lei de variação muda: a integração para nelas.</summary>
+    public IEnumerable<double> Breaks => _x is null ? [] : _x[1..^1];
+
     public double EA => _start[0];
+
     public double EIy => _start[1];
+
     public double EIz => _start[2];
+
     public double GJ => _start[3];
+
     public double GAy => _start[4];
+
     public double GAz => _start[5];
 
     /// <summary>A mesma seção (prismática) com outro comprimento.</summary>
     public MemberStiffness ForLength(double length) => new(length, _start);
 
     /// <summary>
-    /// Rigidezes [EA, EIy, EIz, GJ, GAy, GAz] na seção x. EA, GJ e GA variam linearmente; em EI, a raiz de ordem n
-    /// varia linearmente: I(x) = [I1^(1/n)·(1 − x/L) + I2^(1/n)·(x/L)]^n.
+    /// Rigidezes [EA, EIy, EIz, GJ, GAy, GAz] na seção x. Entre duas seções dadas, EA, GJ e GA variam linearmente;
+    /// em EI, a raiz de ordem n varia linearmente: I(t) = [I1^(1/n)·(1 − t) + I2^(1/n)·t]^n, com t a fração do trecho.
     /// </summary>
     public double[] At(double x)
     {
-        if (_end is null)
+        if (_x is null || _r is null)
         {
             return _start;
         }
 
-        var t = x / L;
-        double Linear(int i) => _start[i] + (_end[i] - _start[i]) * t;
-        double Root(int i) => Math.Pow(
-            Math.Pow(_start[i], 1.0 / _exponent) * (1 - t) + Math.Pow(_end[i], 1.0 / _exponent) * t, _exponent);
+        var i = 0;
+        while (i < _x.Length - 2 && x > _x[i + 1])
+        {
+            i++;
+        }
+
+        double[] a = _r[i], b = _r[i + 1];
+        var t = (x - _x[i]) / (_x[i + 1] - _x[i]);
+        double Linear(int k) => a[k] + (b[k] - a[k]) * t;
+        double Root(int k) => Math.Pow(
+            Math.Pow(a[k], 1.0 / _exponent) * (1 - t) + Math.Pow(b[k], 1.0 / _exponent) * t, _exponent);
         return new[] { Linear(0), Root(1), Root(2), Linear(3), Linear(4), Linear(5) };
     }
 }
@@ -111,9 +138,11 @@ internal static class MemberMatrices
             };
         }
 
-        return m.SectionAtEnd is null
+        return m.IsPrismatic
             ? new MemberStiffness(l, Rigidities(m.Section, WarpingFactor(m, l)))
-            : new MemberStiffness(l, Rigidities(m.Section, 1.0), Rigidities(m.SectionAtEnd, 1.0), (int)m.InertiaVariation);
+            : new MemberStiffness(
+                l, Rigidities(m.Section, 1.0),
+                m.SectionProfile().Select(st => (st.Position, Rigidities(st.Section, 1.0))).ToList(), (int)m.InertiaVariation);
     }
 
     /// <summary>
@@ -251,7 +280,7 @@ internal static class MemberMatrices
             };
         }
 
-        var cuts = loads.Breakpoints.Append(0.0).Append(l)
+        var cuts = loads.Breakpoints.Concat(p.Breaks).Append(0.0).Append(l)
             .Where(x => x >= 0 && x <= l)
             .Distinct()
             .OrderBy(x => x)
@@ -481,7 +510,13 @@ internal static class MemberMatrices
     {
         var l = p.L;
         var flex = new double[6, 6];
-        Integrate(0, l, prismatic: false, (x, w) =>
+        var cuts = p.Breaks.Prepend(0.0).Append(l).ToArray();
+        for (var c = 0; c + 1 < cuts.Length; c++)
+        {
+            Integrate(cuts[c], cuts[c + 1], prismatic: false, Accumulate);
+        }
+
+        void Accumulate(double x, double w)
         {
             var r = p.At(x);
             var arm = l - x;
@@ -508,7 +543,8 @@ internal static class MemberMatrices
             {
                 flex[2, 2] += w / r[5];
             }
-        });
+        }
+
         flex[5, 1] = flex[1, 5];
         flex[4, 2] = flex[2, 4];
 
