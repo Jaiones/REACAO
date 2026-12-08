@@ -103,6 +103,16 @@ public sealed class PickerField(string label, string value, string placeholder, 
     public IAsyncRelayCommand PickCommand { get; } = new AsyncRelayCommand(pick);
 }
 
+/// <summary>Valor com um botão de ação ao lado (declarar ou desfazer o par de contraventamento).</summary>
+public sealed class ActionField(string label, string value, string action, Action run) : InspectorField(label)
+{
+    public string Value { get; } = value;
+
+    public string Action { get; } = action;
+
+    public IRelayCommand RunCommand { get; } = new RelayCommand(run);
+}
+
 /// <summary>Título de um grupo de campos.</summary>
 public sealed class HeaderField(string label) : InspectorField(label);
 

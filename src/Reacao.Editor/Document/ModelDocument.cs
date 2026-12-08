@@ -112,6 +112,12 @@ public sealed record ModelDocument
     /// <summary>Grupos de flecha (formato 7, ADR 0050).</summary>
     public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
 
+    /// <summary>
+    /// Pares de contraventamento (issue #101): ficam no documento para não se perderem ao editar na tela. Par que deixou
+    /// de valer (barra apagada ou que não é mais tirante) não vai para o modelo de análise.
+    /// </summary>
+    public ImmutableList<BracingPair> BracingPairs { get; init; } = ImmutableList<BracingPair>.Empty;
+
     /// <summary>Placas, pelo número (formato 7, ADR 0050). A malha não fica no documento: é gerada no modelo de análise.</summary>
     public ImmutableSortedDictionary<int, Plate> Plates { get; init; } = ImmutableSortedDictionary<int, Plate>.Empty;
 

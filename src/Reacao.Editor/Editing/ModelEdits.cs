@@ -47,6 +47,7 @@ public static class ModelEdits
             return d with
             {
                 Members = d.Members.RemoveRange(set),
+                BracingPairs = d.BracingPairs.RemoveAll(q => set.Contains(q.MemberA) || set.Contains(q.MemberB)),
                 LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(l => MemberOf(l) is { } m && set.Contains(m)) }).ToImmutableList(),
             };
         }, ids.Count);
@@ -93,6 +94,7 @@ public static class ModelEdits
         {
             Nodes = d.Nodes.RemoveRange(nodes),
             Members = d.Members.RemoveRange(members),
+            BracingPairs = d.BracingPairs.RemoveAll(q => members.Contains(q.MemberA) || members.Contains(q.MemberB)),
             Supports = d.Supports.RemoveRange(nodes),
             Shells = d.Shells.RemoveRange(shells),
             Solids = d.Solids.RemoveRange(solids),
