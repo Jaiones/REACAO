@@ -71,20 +71,20 @@ Referências:
 - COOK, R. D.; MALKUS, D. S.; PLESHA, M. E. Concepts and Applications of Finite Element Analysis, 3ª ed. Wiley, 1989, seções 14.1 e 14.2 (rigidez de tensões, eq. 14.2-9).
 - CRISFIELD, M. A. A consistent co-rotational formulation for non-linear, three-dimensional, beam-elements. Computer Methods in Applied Mechanics and Engineering, v. 81, n. 2, 1990, p. 131–150.
 
-## Flambagem linear: rigidez geométrica consistente × só P-Δ da corda
+## Flambagem linear: rigidez geométrica consistente × elemento com P-δ do OpenSees
 
-Identificador: `flambagem` (passo da trilha: `opensees.diferenca.flambagem`). *Linear buckling: consistent geometric stiffness × chord P-Δ only.*
+Identificador: `flambagem` (passo da trilha: `opensees.diferenca.flambagem`). *Linear buckling: consistent geometric stiffness × OpenSees element with P-δ.*
 
 | | |
 | --- | --- |
-| **Reação** | Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ) feita com os esforços do caso de carga em análise linear. |
-| **OpenSees** | Não tem a análise de autovalores de flambagem. A ponte monta duas vezes o modelo, com a transformação Linear e com a PDelta, faz um passo linear com o caso de carga, extrai as matrizes (printA) e o Reação resolve o problema de autovalores com elas: Kg = K(PDelta) − K(Linear). Essa Kg só tem o P-Δ da corda de cada barra. |
-| **Desvio esperado** | Treliça: 10⁻¹³. Pilar em balanço (teste da ponte): 1 elemento, +21,6% × +0,75% da carga de Euler; 8 elementos, +0,32% × 10⁻⁵. |
+| **Reação** | Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ, funções de forma cúbicas) feita com os esforços normais do caso de carga em análise linear. |
+| **OpenSees** | Não tem a análise de autovalores de flambagem. A ponte extrai do OpenSees a rigidez do modelo com a carga vezes 0, +1 e −1 (printA), nas barras contínuas com o dispBeamColumnNL (P-δ dentro da barra, funções de forma cúbicas) e transformação PDelta, e toma Kg = (T(+1) − T(−1))/2; o Reação resolve os autovalores. A parte ímpar cancela os termos quadráticos dos deslocamentos antes da flambagem. Barras com rótula, mola, cortante ou seção variável ficam com o elasticBeamColumn (Kg só da corda). |
+| **Desvio esperado** | Pilar e treliça: 10⁻¹⁰. Pórtico com 4 elementos por barra: 5·10⁻⁴ a 9·10⁻³; com 1 elemento por barra, alguns por cento nos modos superiores. |
 | **Aparece em** | fatores de flambagem |
 
-Treliça (sem flexão): as duas Kg são a mesma e os fatores coincidem. Com barras fletidas, a Kg só da corda despreza o P-δ dentro da barra e superestima a carga crítica quando cada pilar tem um só elemento (balanço com 1 elemento: +21,6% no OpenSees, +0,75% no Reação). A diferença some com o refino: com 8 elementos, +0,32% e 10⁻⁵. É a diferença esperada, não erro; para comparar, divida os pilares em 4 ou mais. A extração das matrizes é densa e vale até 3000 equações.
+Em barra sem flexão antes da flambagem (pilar, treliça) as duas Kg são a mesma: pilar em balanço com 1 elemento, +0,7522% nos dois. Na barra fletida antes da flambagem, o elemento não linear tem ainda um termo de acoplamento axial-flexão proporcional a E·A·v′ dos deslocamentos de 1ª ordem, que também é linear na carga e a flambagem linear do Reação não tem: com uma barra por lado o desvio chega a alguns por cento nos modos superiores; com 4 elementos por barra, 5·10⁻⁴ a 9·10⁻³. Divida as barras fletidas para comparar. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 3000 equações.
 
-*Trusses: identical geometric stiffness and factors. With bending members the chord-only Kg ignores P-δ and overestimates the critical load with one element per column (cantilever, 1 element: +21.6% OpenSees, +0.75% Reação); refining removes it (8 elements: +0.32% and 1e-5).*
+*Members without bending before buckling (columns, trusses): identical geometric stiffness (cantilever, 1 element: +0.7522% in both). Bent members: the OpenSees nonlinear element adds an axial-bending coupling term proportional to E·A·v′, also linear in the load, absent from Reação's linear buckling; a few percent in higher modes with one element per member, 5e-4 to 9e-3 with 4 elements.*
 
 Referências:
 
@@ -99,13 +99,13 @@ Identificador: `massa` (passo da trilha: `opensees.diferenca.massa`). *Member ma
 | | |
 | --- | --- |
 | **Reação** | Massa consistente com as funções de forma da barra (padrão) ou concentrada: metade da massa da barra em cada nó, só nas translações. |
-| **OpenSees** | Massa concentrada por padrão (-mass); consistente com -cMass. A ponte exporta a mesma opção escolhida no Reação. |
-| **Desvio esperado** | Concentrada: nulo. Consistente: nulo nos modos de flexão e axiais e em seção circular; em perfil aberto os modos de torção das barras mudam de lugar (balanço de 4 m do teste da ponte: 1º modo de torção a 75,8 rad/s no Reação, exato 75,3; no OpenSees ele sai da faixa dos primeiros modos). |
+| **OpenSees** | Massa concentrada por padrão (-mass); consistente com -cMass, que usa a constante de torção J no lugar do momento polar na inércia de torção. A ponte exporta a mesma opção escolhida no Reação e, na consistente, põe a diferença da inércia de torção, ρ·(Iy + Iz − A·J/A), num elemento auxiliar em paralelo (rigidez e massa de translação 10⁻¹² das da barra); o trecho rígido vai por nó e rigidLink, porque a massa do OpenSees não acompanha o -jntOffset. |
+| **Desvio esperado** | Nulo (10⁻⁸), na concentrada e na consistente, também nos modos de torção de perfil aberto (balanço de 4 m do teste da ponte: 75,8 rad/s nos dois motores, exato 75,3). |
 | **Aparece em** | períodos, formas dos modos |
 
-A massa consistente acopla translações e rotações e dá frequências por cima; a concentrada dá por baixo. As duas convergem com o refino. Na concentrada os dois motores têm a mesma matriz. Na consistente, as parcelas axial e de flexão são iguais; a inércia de torção da barra não: o Reação usa o momento polar de inércia da seção, ρ·(Iy + Iz), e o OpenSees usa a constante de torção J no lugar dele. Em seção circular (J = Iy + Iz) os dois coincidem; em perfil aberto, em que J é centenas de vezes menor, os modos de torção das barras saem em frequência muito mais alta no OpenSees. A ponte só exporta a massa consistente em barras contínuas, sem rótula, ligação semirrígida, cortante nem trecho rígido.
+A massa consistente acopla translações e rotações e dá frequências por cima; a concentrada dá por baixo. As duas convergem com o refino. Com o elemento auxiliar da torção e o trecho rígido por nó, as matrizes dos dois motores são iguais, também em perfil aberto (em que J é centenas de vezes menor que Iy + Iz e, sem a correção, os modos de torção das barras sairiam em frequência muito mais alta no OpenSees). A massa consistente em barra com rótula, ligação semirrígida, cortante ou seção variável continua bloqueada.
 
-*Consistent mass couples translations and rotations and overestimates frequencies; lumped mass underestimates them; both converge with refinement. Lumped matrices are identical. In the consistent matrix, axial and bending terms are identical, but torsional inertia is not: Reação uses the polar moment of inertia, OpenSees uses the torsion constant J. They match for circular sections and differ for open sections.*
+*Consistent mass couples translations and rotations and overestimates frequencies; lumped mass underestimates them; both converge with refinement. OpenSees uses the torsion constant J for torsional inertia; the bridge adds the difference up to the polar moment in a parallel auxiliary element and models rigid offsets with nodes and rigidLink, so both matrices are identical.*
 
 Referências:
 

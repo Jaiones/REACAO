@@ -67,6 +67,20 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
     /// </summary>
     public double CompressiveFractureEnergy { get; init; }
 
+    /// <summary>
+    /// Fissura girante com esmagamento: a resistência à compressão de cada eixo cai com a tração transversal,
+    /// fc·β com β = 1/(0,8 + 0,34·ε1/ε_c0) ≤ 1, ε1 a maior deformação equivalente de tração dos outros eixos (Vecchio e
+    /// Collins, ACI Journal, 1986, eq. 11). Desligado, nada muda.
+    /// </summary>
+    public bool CompressionSoftening { get; init; }
+
+    /// <summary>
+    /// Fissura girante com esmagamento: a resistência à compressão de cada eixo sobe com a compressão lateral,
+    /// fcc = fc + 4,1·σl, σl a menor das compressões dos outros dois eixos (Richart, Brandtzaeg e Brown, 1928); o pico
+    /// da parábola vai para 2·fcc/E. Desligado, nada muda.
+    /// </summary>
+    public bool Confinement { get; init; }
+
     /// <summary>Fissura distribuída (fixa ou girante).</summary>
     internal bool SmearedCrackModel => FixedCrack || RotatingCrack;
 
@@ -130,6 +144,11 @@ public sealed record SolidPlasticMaterial(double YieldStress, double HardeningMo
         if (FixedCrack && RotatingCrack)
         {
             throw new ArgumentException("Fissura fixa ou girante, não as duas.");
+        }
+
+        if ((CompressionSoftening || Confinement) && !(RotatingCrack && CompressiveFractureEnergy > 0))
+        {
+            throw new ArgumentException("Amolecimento pela tração transversal e confinamento só valem na fissura girante com esmagamento (Gc > 0).");
         }
 
         if (CompressiveFractureEnergy < 0 || (CompressiveFractureEnergy > 0 && !RotatingCrack))

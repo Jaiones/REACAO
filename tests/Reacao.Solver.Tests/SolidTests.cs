@@ -1451,4 +1451,44 @@ public class SolidTests
         Assert.All(mesh.Solids, so => Near(-p, r.Solid(so.Id).Sz, relative: 1e-8));
         _out.WriteLine($"{type}: {mesh.Solids.Count} tetraedros, {model.Nodes.Count} nós");
     }
+
+    /// <summary>
+    /// Amolecimento da compressão pela tração transversal na fissura girante (ν = 0, ponto único): com ε1 de tração
+    /// no eixo x, o pico em z cai para fc·β, β = 1/(0,8 + 0,34·ε1/ε_c0) (Vecchio e Collins, "The Modified Compression
+    /// Field Theory", ACI Journal, 1986, eq. 11), na deformação 2·fc·β/E da parábola. Sem tração, β = 1 (não sobe).
+    /// Confinamento: com compressão lateral σl nos eixos x e y, o pico em z sobe para fcc = fc + 4,1·σl (Richart,
+    /// Brandtzaeg e Brown, 1928), em 2·fcc/E; σl é a tensão da parábola lateral. Desligados, o pico fica em fc.
+    /// </summary>
+    [Fact]
+    public void Fissura_girante_com_amolecimento_por_tracao_e_confinamento()
+    {
+        const double e = 30e6, fc = 30e3, ft = 3e3;
+        var basic = SolidPlasticMaterial.RotatingSmearedCrack(fc, ft, 0.1, 15) with { CharacteristicLength = 0.1 };
+        double Sz(SolidPlasticMaterial law, double ex, double ey, double ez) =>
+            SolidMatrices.ConstitutiveUpdate(new[] { ex, ey, ez, 0, 0, 0 }, new double[16], new double[16], law, e, 0).Stress[2];
+        double Peak(SolidPlasticMaterial law, double ex, double ey, double f)
+        {
+            var strain = 2 * f / e;
+            Assert.True(Sz(law, ex, ey, -0.99 * strain) > Sz(law, ex, ey, -strain));
+            Assert.True(Sz(law, ex, ey, -1.01 * strain) > Sz(law, ex, ey, -strain));
+            return -Sz(law, ex, ey, -strain);
+        }
+
+        var softening = basic with { CompressionSoftening = true };
+        const double tension = 0.002, peakStrain = 2 * fc / e;
+        var beta = 1 / (0.8 + 0.34 * tension / peakStrain);
+        Near(fc * beta, Peak(softening, tension, 0, fc * beta), relative: 1e-12);
+        Near(fc, Peak(softening, 0, 0, fc), relative: 1e-12);
+        Near(fc, Peak(basic, tension, 0, fc), relative: 1e-12);
+
+        var confined = basic with { Confinement = true };
+        var lateral = 0.05 * peakStrain;
+        var r = lateral / peakStrain;
+        var fcc = fc + 4.1 * fc * (2 * r - r * r);
+        Near(fcc, Peak(confined, -lateral, -lateral, fcc), relative: 1e-12);
+        Near(fc, Peak(basic, -lateral, -lateral, fc), relative: 1e-12);
+        _out.WriteLine($"β = {beta:F4} (pico {fc * beta:F0}); fcc = {fcc:F0} com σl = {fc * (2 * r - r * r):F0}");
+
+        Assert.Throws<ArgumentException>(() => (SolidPlasticMaterial.RotatingSmearedCrack(fc, ft, 0.1) with { Confinement = true }).Check());
+    }
 }

@@ -99,12 +99,12 @@ public class ModalBridgeTests : BridgeTestBase
     }
 
     /// <summary>
-    /// Diferença de formulação na massa consistente (catálogo: "massa"): a inércia de torção da barra. Balanço de 4 m
-    /// de perfil aberto (Iy + Iz = 1,6·10⁻⁴ m⁴, J = 6·10⁻⁷ m⁴). O Reação usa o momento polar de inércia, ρ·(Iy + Iz), e o
-    /// 1º modo é o de torção: ω = (π/2L)·√(G·J/(ρ·(Iy + Iz))) = 75,3 rad/s (barra com torção de Saint-Venant; solução
-    /// fechada da barra engastada e livre). O OpenSees 3.8 usa a constante de torção J no lugar do momento polar: a
-    /// inércia de torção sai 267 vezes menor e os modos de torção sobem para fora da faixa. Os modos de flexão são
-    /// iguais nos dois (78,4 e 135,9 rad/s; exatos 78,43 e 135,85). A comparação acusa e explica.
+    /// Inércia de torção na massa consistente. Balanço de 4 m de perfil aberto (Iy + Iz = 1,6·10⁻⁴ m⁴, J = 6·10⁻⁷ m⁴).
+    /// O Reação usa o momento polar de inércia, ρ·(Iy + Iz), e o 1º modo é o de torção: ω = (π/2L)·√(G·J/(ρ·(Iy + Iz)))
+    /// = 75,3 rad/s (barra com torção de Saint-Venant; solução fechada da barra engastada e livre). O OpenSees 3.8 usa a
+    /// constante de torção J no lugar do momento polar; a ponte põe a diferença num elemento auxiliar em paralelo (rigidez
+    /// e massa de translação 10⁻¹² das da barra), e os modos coincidem, os de torção e os de flexão (78,4 e 135,9 rad/s;
+    /// exatos 78,43 e 135,85).
     /// </summary>
     [Fact]
     public async Task Massa_consistente_e_a_inercia_de_torcao_do_perfil_aberto()
@@ -117,16 +117,45 @@ public class ModalBridgeTests : BridgeTestBase
         }
 
         model.AddSupport(Support.Fixed(nodes[0]));
-        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new ModalRequest(3, new ModalOptions { Mass = MassFormulation.Consistent }) }, tolerance: 1e-6);
+        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new ModalRequest(3, new ModalOptions { Mass = MassFormulation.Consistent }) }, tolerance: 1e-8);
         var torsion = Math.PI / (2 * 4.0) * Math.Sqrt(Steel.ShearModulus * Profile.TorsionConstant / (Steel.MassDensity * (Profile.InertiaY + Profile.InertiaZ)));
         double Omega(EngineResults r, int mode) => 2 * Math.PI / r.Modals[0].Modes[mode].Period;
         Output.WriteLine($"torção exata {torsion:F3}; Reação {Omega(reacao, 0):F3}, {Omega(reacao, 1):F3}, {Omega(reacao, 2):F3}; OpenSees {Omega(opensees.Results, 0):F3}, {Omega(opensees.Results, 1):F3}, {Omega(opensees.Results, 2):F3}");
         Assert.InRange(Omega(reacao, 0) / torsion, 1.0, 1.01);
-        Assert.Equal(Omega(reacao, 1), Omega(opensees.Results, 0), 6);
-        Assert.Equal(Omega(reacao, 2), Omega(opensees.Results, 1), 6);
-        Assert.InRange(Omega(opensees.Results, 0), 78.43, 78.44);
-        Assert.False(report.Agrees);
-        Assert.Contains(FormulationCatalog.Mass, report.Explanations);
+        Assert.InRange(Omega(opensees.Results, 1), 78.43, 78.44);
+        Assert.Contains("inércia de torção da massa da barra 1", opensees.Export.Script);
+        Assert.True(report.Agrees, string.Join(" | ", report.LargestDeviations.Take(3).Select(i => $"{i.Location} {i.Reference:G9} × {i.Other:G9}")));
+    }
+
+    /// <summary>
+    /// Massa consistente com trecho rígido: o trecho vai por nó e rigidLink (a massa consistente do OpenSees não acompanha
+    /// o -jntOffset), e os modos coincidem com os do Reação, assim como a estática do mesmo modelo.
+    /// </summary>
+    [Fact]
+    public async Task Massa_consistente_com_trecho_rigido()
+    {
+        var model = new StructuralModel();
+        var n1 = model.AddNode(1, 0, 0, 0);
+        var n2 = model.AddNode(2, 0, 0, 3.5);
+        var n3 = model.AddNode(3, 5, 0.5, 3.5);
+        var n4 = model.AddNode(4, 5, 0.5, 0);
+        model.AddMember(new Member(1, n1, n2, Profile, Steel) { OffsetAtEnd = new Vector3(0, 0, -0.3) });
+        var beam = model.AddMember(new Member(2, n2, n3, Profile, Steel)
+        {
+            RollAngle = 0.2,
+            OffsetAtStart = new Vector3(0.25, 0.02, 0),
+            OffsetAtEnd = new Vector3(-0.2, 0, -0.05),
+        });
+        model.AddMember(new Member(3, n4, n3, Profile, Steel) { OffsetAtEnd = new Vector3(0, 0, -0.25) });
+        model.AddSupport(Support.Fixed(n1));
+        model.AddSupport(Support.Fixed(n4));
+        var load = model.AddLoadCase(new LoadCase("q", includeSelfWeight: true).Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -10)).Add(new NodalLoad(n2, Fx: 12, Fy: -4)));
+        var report = await AssertAgreesAsync(model, new EngineAnalysis[]
+        {
+            new StaticAnalysis(load),
+            new ModalRequest(5, new ModalOptions { Mass = MassFormulation.Consistent, NodalMasses = new[] { new NodalMass(n2, 0.8), new NodalMass(n3, 0.8) } }),
+        }, tolerance: 1e-8);
+        Assert.False(report.IsEmpty);
     }
 
     /// <summary>Treliça plana com massa concentrada das barras e uma massa no nó.</summary>

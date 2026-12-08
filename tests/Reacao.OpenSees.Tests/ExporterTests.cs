@@ -54,8 +54,8 @@ public class ExporterTests
         Assert.Contains("_fixa(30, [1, 1, 1, 1, 0, 1], soltos)", script);
 
         // Viga horizontal: o z local do Reação (0; 0; 1) é o vetor do plano x-z; pilar: (−1; 0; 0).
-        Assert.Contains("ops.geomTransf(transformacao, 2, 0.0, 0.0, 1.0)", script);
-        Assert.Contains("ops.geomTransf(transformacao, 1, -1.0, 0.0, 0.0)", script);
+        Assert.Contains("ops.geomTransf('PDelta' if transformacao == 'PDeltaNL' else transformacao, 2, 0.0, 0.0, 1.0)", script);
+        Assert.Contains("ops.geomTransf('PDelta' if transformacao == 'PDeltaNL' else transformacao, 1, -1.0, 0.0, 0.0)", script);
         Assert.Contains("ops.load(20, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0)", script);
         Assert.Contains("ops.eleLoad('-ele', 2, '-type', '-beamUniform', 0.0, -8.0, 0.0)", script);
         Assert.Contains("\"vento \\\"X\\\"\"", script);
