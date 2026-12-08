@@ -119,8 +119,31 @@ Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fó
 | `Nbr14762.Compression` | N_c,Rd de perfil formado a frio, com barra composta (`ColdFormedBuiltUp`) e MSE (`EffectiveSectionData`) opcionais | NBR 14762:2010, 9.2.2.1, 9.7.2, 9.7.4 e 9.7.5 |
 | `Nbr14762.Distortional` e `.DistortionalExemptionRatio` | Distorcional com N_dist informado; dispensa da Tabela 11 | NBR 14762:2010, 9.7.3 |
 | `Nbr8800Flexure.Resistance` e `.Shear` | M_Rd (FLT, FLM, FLA; alma esbelta pelo Anexo E) e V_Rd de perfil I | NBR 8800:2024, Anexos D e E, 5.4.2 e 5.4.3 |
+| `Nbr8800FlexureShapes` | M_Rd de I monossimétrico, eixo de menor inércia, T, dupla cantoneira, sólidas, tubos e caixões | NBR 8800:2024, Anexo D |
+| `Nbr8800Shear` | V_Rd de tubos, caixões, T, dupla cantoneira, eixo de menor inércia e tubo circular | NBR 8800:2024, 5.4.3.2 a 5.4.3.6 |
+| `Nbr8800Torsion` | T_Rd de tubos, interação com torção e verificação por tensões | NBR 8800:2024, 5.5.2 |
+| `Nbr8800Flexure.Stiffeners` | Enrijecedores transversais | NBR 8800:2024, 5.4.3.1.3 |
+| `Nbr8800Tension.NetArea` | Área líquida por cadeias de furos | NBR 8800:2024, 5.2.4 |
+| `Nbr14762.LocalCoefficient` | k_ℓ da seção completa | NBR 14762:2010, Tabela 9 |
+| `Nbr8800CompositeBeam.CriticalDistortionalMoment`, `.Deflection`, `.CompositeTruss`, `.HollowCoreLimits`, `.PrecastPlankLimits` | M_cr da distorção, flecha, treliça mista, laje alveolar e pré-laje | NBR 8800:2024, L.5.2, L.6.3.1.1.1-d, L.6.5, L.6.7, L.6.8 |
+| `FiniteStrip` (`Reacao.Codes.Stability`) | Curva de assinatura, N_ℓ e N_dist por faixas finitas | NBR 14762:2010, 9.7.3 e C.2 (ADR 0054) |
+| `BuiltUpAnalysis` e `Nbr8800Compression.ResistanceFromNe` | Barra composta com presilhas ou treliçado por análise | NBR 8800:2024, 5.3.6.4 |
+| `WarpingTorsion` | Tensões de empenamento de perfil I (Vlasov) e verificação por tensões | NBR 8800:2024, 5.5.2.3 |
+| `Nbr8800CompositeConnection` | Ligação mista: rigidez, momento resistente, rotação | NBR 8800:2024, Anexo O |
+| `Nbr14762Members` | Tração, flexão (MSE), cortante, interação, I_ef, ligação de dois U e flexão composta | NBR 14762:2010, 9.6, 9.8 e 9.9 |
+| `FiniteStrip.BendingMoments` | M_ℓ e M_dist por faixas finitas | NBR 14762:2010, 9.8.2 e C.2 |
+| `Nbr8800LocalForces` | Forças localizadas em mesas e almas e enrijecedores | NBR 8800:2024, 5.7 |
+| `Nbr8800Tapered` | Barras de seção variável | NBR 8800:2024, Anexo G |
+| `Nbr14762EffectiveWidth` | MLE na flexão de U e Z | NBR 14762:2010, 9.2.2, 9.2.3 e 9.8.2 |
+| `Nbr14762Special` | Shear lag, terças com painel e vigas mistas de perfis formados a frio | NBR 14762:2010, 9.4 e Anexos F e G |
+| `Nbr8800CompositeBeam.ChannelConnector` | Conector em perfil U | NBR 8800:2024, L.8.2.2 |
+| `Nbr8800Fatigue` | Fadiga | NBR 8800:2024, Anexo H |
+| `Nbr8800.TorsionalBracing` | M_br e S_Tb da contenção de torção de vigas | NBR 8800:2024, 4.12.3.6 e 4.12.3.7 |
 | `Nbr8800CompositeBeam.Resistance` | Viga mista: b, Q_Rd, M_Rd plástico ou elástico, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
 | `Nbr8800CompositeBeam.NegativeMoment`, `.DistortionalBuckling`, `.SlabLongitudinalShear`, `.DeckLimits`, `.StudLayout` | Momento negativo, distorção, costura da laje, fôrma de aço e conectores | NBR 8800:2024, L.5.3, L.6.4 a L.6.6, L.8 |
 | `CastellatedBeam.Check` e `.LateralTorsional` | Viga alveolar em uma abertura e FLT pela seção líquida | Método próprio (ADR 0053), NBR 8800:2024, F.2 |
+| `Nbr8800Connections` | Rigidez, soldas (com centro instantâneo), parafusos, atrito, efeito alavanca, furos, pinos, elementos de ligação, rasgamento e pressão de contato | NBR 8800:2024, 6.1.2 a 6.6 |
+| `Nbr8800ColumnBase` | Bases de pilares: casos C1 a T3, placa de cisalhamento e arruelas soldadas | NBR 8800:2024, 6.7 |
+| `Nbr14762Connections` | Soldas, parafusos, rasgamento e parafusos auto-atarraxantes de perfis formados a frio | NBR 14762:2010, Seção 10 |
 
 Unidades: kN e m, como o núcleo. Os comprimentos da NBR 8800:2024 são os destravados (sem K); os da NBR 14762 são os efetivos K·L.

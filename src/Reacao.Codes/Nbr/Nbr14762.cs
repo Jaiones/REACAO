@@ -20,6 +20,22 @@ public enum ColdFormedBuiltUpKind
 /// <param name="LacingSlenderness">Esbeltez das barras do travejamento (só para treliça).</param>
 public sealed record ColdFormedBuiltUp(ColdFormedBuiltUpKind Kind, double Spacing, double ComponentMinRadius, double? LacingSlenderness = null);
 
+/// <summary>Seções da Tabela 9 da NBR 14762 (k_ℓ da seção completa na compressão centrada).</summary>
+public enum LocalBucklingCase
+{
+    /// <summary>Caso a: U simples e Z simples.</summary>
+    PlainChannelOrZ,
+
+    /// <summary>Caso b: U enrijecido, Z enrijecido e cartola.</summary>
+    LippedChannelZOrHat,
+
+    /// <summary>Caso c: seção rack.</summary>
+    Rack,
+
+    /// <summary>Caso d: tubular retangular com solda de costura contínua.</summary>
+    WeldedTube,
+}
+
 /// <summary>
 /// Dados do método da seção efetiva (9.7.2-b): k_ℓ da seção completa (Tabela 9 ou 10, ou análise de estabilidade) e a
 /// largura e a espessura da alma, b_w e t.
@@ -138,6 +154,31 @@ public static class Nbr14762
             builtUpOk = BuiltUp(builtUp, overall, root);
 
         return new ColdFormedCompressionResult(ne, mode, lambda0, chi, aef, resistance, slendernessOk, builtUpOk, root);
+    }
+
+    /// <summary>
+    /// k_ℓ da seção completa pela Tabela 9 (compressão centrada), com η = b_f/b_w entre 0,1 e 1,0, D/b_w entre 0,1 e 0,3
+    /// (casos b e c) e b_s/b_w entre 0,1 e 0,4 (caso c). Fora do intervalo, recusa: use a Tabela 10 ou análise.
+    /// </summary>
+    public static double LocalCoefficient(LocalBucklingCase kind, double flangeOverWeb, double lipOverWeb = 0.2, double stiffenerOverWeb = 0.2)
+    {
+        var n = flangeOverWeb;
+        bool In(double x, double lo, double hi) => x >= lo - 1e-12 && x <= hi + 1e-12;
+        var ok = In(n, 0.1, 1.0) && kind switch
+        {
+            LocalBucklingCase.LippedChannelZOrHat => In(lipOverWeb, 0.1, 0.3),
+            LocalBucklingCase.Rack => In(lipOverWeb, 0.1, 0.3) && In(stiffenerOverWeb, 0.1, 0.4),
+            _ => true,
+        };
+        if (!ok)
+            throw new ArgumentOutOfRangeException(nameof(flangeOverWeb), "Fora dos intervalos da Tabela 9: use a Tabela 10 ou análise de estabilidade.");
+        return kind switch
+        {
+            LocalBucklingCase.PlainChannelOrZ => 4.0 + 3.4 * n + 21.8 * n * n - 174.3 * Math.Pow(n, 3) + 319.9 * Math.Pow(n, 4) - 237.6 * Math.Pow(n, 5) + 63.6 * Math.Pow(n, 6),
+            LocalBucklingCase.LippedChannelZOrHat => 6.8 - 5.8 * n + 9.2 * n * n - 6.0 * Math.Pow(n, 3),
+            LocalBucklingCase.Rack => 6.5 - 3.0 * n + 2.8 * n * n - 1.6 * Math.Pow(n, 3),
+            _ => 6.6 - 5.8 * n + 8.6 * n * n - 5.4 * Math.Pow(n, 3),
+        };
     }
 
     /// <summary>

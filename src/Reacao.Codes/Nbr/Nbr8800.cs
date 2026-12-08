@@ -153,6 +153,41 @@ public static class Nbr8800
     }
 
     /// <summary>
+    /// Contenção de torção de viga (4.12.3.6 e 4.12.3.7): momento M_br = 0,024·M_Sd·L/(n·C_b·L_bb) e rigidez
+    /// S_Tb = S_T/(1 − S_T/S_sec), com S_T = 2,4·γ_r·L·M_Sd²/(n·E·I_y·C_b²) e a rigidez à distorção da alma
+    /// S_sec = 3,3·E/h_o·(1,5·h_o·t_w³/12 + t_st·b_st³/12). Contínua: L/n = 1 e S_sec = 3,3·E·t_w³/(12·h_o), por metro.
+    /// <see cref="BracingDemand.Force"/> leva M_br (kN·m) e <see cref="BracingDemand.Stiffness"/>, S_Tb (kN·m/rad);
+    /// S_Tb infinito quando S_sec ≤ S_T: a contenção não é efetiva sem enrijecer a alma.
+    /// </summary>
+    /// <param name="moment">M_Sd (kN·m).</param>
+    /// <param name="span">L, vão da viga (m); ignorado na contínua.</param>
+    /// <param name="count">n, contenções nodais no vão; ignorado na contínua.</param>
+    /// <param name="cb">C_b.</param>
+    /// <param name="spacing">L_bb (m); pode ser trocado por L_qb.</param>
+    /// <param name="iy">I_y da viga (m⁴).</param>
+    /// <param name="flangeDistance">h_o (m).</param>
+    /// <param name="webThickness">t_w (m).</param>
+    /// <param name="e">E (kN/m²).</param>
+    /// <param name="stiffenerThickness">t_st (m), 0 sem enrijecedor.</param>
+    /// <param name="stiffenerWidth">b_st, de um lado (duas vezes para par de enrijecedores) (m).</param>
+    /// <param name="continuous">Verdadeiro para contenção contínua (4.12.3.7).</param>
+    public static BracingDemand TorsionalBracing(double moment, double span, int count, double cb, double spacing, double iy, double flangeDistance, double webThickness,
+        double e = 200e6, double stiffenerThickness = 0, double stiffenerWidth = 0, bool continuous = false)
+    {
+        Positive(moment, cb, spacing, iy, flangeDistance, webThickness, e);
+        var lOverN = continuous ? 1.0 : span / count;
+        if (!continuous)
+            Positive(span, count);
+        var mbr = 0.024 * moment * lOverN / (cb * spacing);
+        var st = 2.4 * GammaR * lOverN * moment * moment / (e * iy * cb * cb);
+        var sec = continuous
+            ? 3.3 * e * Math.Pow(webThickness, 3) / (12 * flangeDistance)
+            : 3.3 * e / flangeDistance * (1.5 * flangeDistance * Math.Pow(webThickness, 3) / 12 + stiffenerThickness * Math.Pow(stiffenerWidth, 3) / 12);
+        var stb = sec > st ? st / (1 - st / sec) : double.PositiveInfinity;
+        return new(mbr, stb, Ref(continuous ? "4.12.3.7" : "4.12.3.6"));
+    }
+
+    /// <summary>
     /// Diagonal como contenção: força e rigidez levadas à direção travada pelo ângulo, como pede 4.12.1.1 —
     /// força NRd·cos θ e rigidez E·A·cos²θ/L.
     /// </summary>

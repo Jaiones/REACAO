@@ -48,6 +48,67 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
 - Cortante por 5.4.3.1, com k_v de alma sem enrijecedor ou com enrijecedores a a/h.
 - Alma esbelta pelo Anexo E (perfil I soldado duplamente simétrico): escoamento da mesa tracionada, FLT e FLM com k_pg, e o limite de h/tw de E.5.3. Como no Anexo L, o PDF imprime os títulos como E.5 e E.6; o código cita a numeração impressa.
 
+### 4b. Demais seções do Anexo D (`Nbr8800FlexureShapes`)
+
+- **I monossimétrico:** FLT por D.2.8-b, com r_yTc do T comprimido, β1, β2, β3 e C_w próprios, nos limites de D.2.8-i. FLM pela mesa comprimida. FLA com o λ_p em função de h_c/h_p.
+- **Eixo de menor inércia (D.2.8-c e d):** FLM de I, H e U. No U com a alma comprimida, FLA com W_ef de 5.3.4.2 (χ = 1).
+- **Perfil U em relação a x:** pelo próprio `Nbr8800Flexure`, com `ISection.Channel`, que troca C_w e o λ da FLM. Vale para U carregado pelo centro de cisalhamento, como exige a Tabela D.1.
+- **T (D.2.3) e dupla cantoneira em T (D.2.4):** a extremidade livre da alma, comprimida ou tracionada, decide quais estados-limite entram.
+- **Sólidas (D.2.5 e Tabela D.1), tubo circular (D.2.6) e tubo retangular e caixão (D.2.7 e Tabela D.1).**
+- **Teto de 5.4.2.2 (1,5·W·f_y/γ_a1) em todas.** Na seção sólida circular ele governa sobre M_pl, porque Z/W = 1,70.
+- **Contenção de torção de vigas** (4.12.3.6 e 4.12.3.7) em `Nbr8800.TorsionalBracing`. Devolve M_br e S_Tb; S_Tb fica infinito quando a alma sem enrijecedor não tem rigidez à distorção suficiente.
+
+### 4c. Quarta parte: o que ainda faltava
+
+- **Alma esbelta (Anexo E):** também no I monossimétrico e no caixão/tubo retangular (E.6.4, k_c = 4). O núcleo do Anexo E foi generalizado para mesas e módulos diferentes.
+- **Flambagem lateral com M_cr de análise de estabilidade (D.2.8-k):** a FLT usa o procedimento alternativo de D.2.1 (χ_FLT), no I e no monossimétrico.
+- **Cantoneira de abas desiguais com b/t alto:** flexo-torção pela cúbica de 5.3.5.3, com as propriedades principais calculadas pelas chapas e o centro de cisalhamento no encontro das abas.
+- **Cortante em todas as seções de 5.4.3** (`Nbr8800Shear`). Também a verificação dos enrijecedores transversais (5.4.3.1.3).
+- **Torção (5.5.2):** tubos circulares e retangulares, interação com N, M e V, e verificação por tensões de seção qualquer.
+- **Área líquida (5.2.4)** pelas cadeias de furos, com s²/(4g).
+- **NBR 14762:** k_ℓ pela Tabela 9.
+- **Viga mista:**
+  - M_cr da distorção pelo mecanismo U invertido (L.6.5.3 a L.6.5.6), com λ_dist = √(M_Rk⁻/M_cr) e χ_dist = 1 até 0,4;
+  - flecha da biapoiada com I_ef (L.5.2.3);
+  - treliça mista (L.6.3.1.1.1-d e L.5.2.2.2);
+  - laje alveolar (R_g = 0,90 e disposições de L.6.8) e pré-laje (L.6.7);
+  - largura mínima da nervura com mais de um pino (L.6.6.1-c).
+- **O que fica fora, por não caber num cálculo fechado:**
+  - N_dist da NBR 14762, que pede análise de estabilidade;
+  - 5.3.6.4, que também pede análise de estabilidade;
+  - tensões de empenamento de seção aberta com torção;
+  - ligações mistas do Anexo O, que são da frente de ligações.
+
+### 4d. Sexta parte: NBR 14762 além da compressão, forças localizadas e seção variável
+
+- **NBR 14762:**
+  - tração (9.6.2, com os C_t e a área líquida);
+  - flexão pelo MSE (9.8.2.1 a 9.8.2.3), com M_ℓ pela Tabela 12 ou por faixas finitas sob flexão e M_e de 9.8.2.2;
+  - dispensa da distorcional pela Tabela 14;
+  - cortante (9.8.3), interação (9.8.4) e I_ef (9.8.5);
+  - ligação de dois U em I (9.8.6) e flexão composta (9.9).
+- **Faixas finitas:** aceitam tensão variável na seção. A flexão usa tensão 1 na fibra comprimida e M = σ_cr·W_c. O mínimo local bate com a Tabela 12 a menos de 5 %.
+- **NBR 8800, 5.7:** flexão local da mesa, escoamento local da alma, enrugamento, flambagem lateral da alma, instabilidade por par de forças, painel de alma e enrijecedores (5.7.9.4 e 5.7.9.5).
+- **NBR 8800, Anexo G:**
+  - tração e compressão pela seção de menor altura, com N_ex e N_ez de análise racional;
+  - flexão com os parâmetros de esbeltez da maior seção (G.8.2). Como as mesas são constantes, o momento na seção verificada é o da maior seção vezes W_x,verificada/W_x,maior. É a mesma tensão-limite na mesa comprimida; trata-se de uma leitura nossa de G.8, que a norma não detalha.
+
+### 4e. Sétima parte
+
+- **NBR 14762, MLE na flexão:** `Nbr14762EffectiveWidth` para U e Z pela linha média.
+  - Alma pela Tabela 5 sob gradiente.
+  - Mesa comprimida com enrijecedor de borda (9.2.3, I_s/I_a, k e d_s) ou livre (Tabela 6).
+  - Linha neutra efetiva por iteração.
+  - A FLT usa σ = χ_FLT·f_y na fibra comprimida.
+  - Conferência: o MLE fica a menos de 5 % do MSE com a Tabela 12 num U enrijecido típico.
+- **NBR 14762, casos especiais:**
+  - shear lag pela Tabela 7;
+  - terças com painel (Anexo F), com R da Tabela F.1 e as condições geométricas;
+  - vigas mistas de perfis formados a frio (Anexo G da 14762): elástico com a seção homogeneizada da NBR 8800 e a alma com b_ef = b; λ_dist ≤ 0,561 no momento negativo.
+- **NBR 8800:**
+  - conector em perfil U laminado ou formado a frio (L.8.2.2);
+  - fadiga (Anexo H): Tabela H.1 por categoria, C' e C'', parafusos, dispensas de H.6.5 e H.6.6 e o limite de H.6.2.
+
 ### 4a. Tração e flexocompressão (`Nbr8800Tension`, `Nbr8800Combined`)
 
 - Tração (5.2.2): escoamento da seção bruta e ruptura da líquida efetiva. C_t pelos casos de 5.2.5 da 2024 (soldas transversais, seção aberta com o mínimo A_c/A_g, chapa com soldas longitudinais e tubos). Barra redonda rosqueada (5.2.7 com a área efetiva de 0,75·A_b de 6.3.2.2) e chapa ligada por pino (5.2.6.1, sem a pressão de contato, que é de ligações).

@@ -42,6 +42,7 @@ A decisão 1 estava errada: a NBR 8800:2024 (publicada em 02/10/2024, com errata
 - **Tração:** sem mudança de conteúdo (5.2.8.1).
 - **Contenções:** só o caso nodal, de 4.12: pilares em 4.12.2.2 (F = 0,01·NSd e S = 2·(4 − 2/n)·γr·NSd/Lbc) e vigas em 4.12.3.3 (F = 0,02·MSd·Cd/ho e S = 10·γr·MSd·Cd/(Lbb·ho)). `BracingKind` saiu da API.
 - **Diagonal:** 4.12.1.1.
+- **Contenção de torção de vigas** (4.12.3.6 e 4.12.3.7): entrou depois, no mesmo PR (`TorsionalBracing`).
 - **Referências:** passam a citar "ABNT NBR 8800:2024".
 
 ## Consequências
