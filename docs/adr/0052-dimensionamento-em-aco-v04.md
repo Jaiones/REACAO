@@ -48,6 +48,16 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
 - Cortante por 5.4.3.1, com k_v de alma sem enrijecedor ou com enrijecedores a a/h.
 - Alma esbelta pelo Anexo E (perfil I soldado duplamente simétrico): escoamento da mesa tracionada, FLT e FLM com k_pg, e o limite de h/tw de E.5.3. Como no Anexo L, o PDF imprime os títulos como E.5 e E.6; o código cita a numeração impressa.
 
+### 4b. Demais seções do Anexo D (`Nbr8800FlexureShapes`)
+
+- **I monossimétrico:** FLT por D.2.8-b, com r_yTc do T comprimido, β1, β2, β3 e C_w próprios, nos limites de D.2.8-i. FLM pela mesa comprimida. FLA com o λ_p em função de h_c/h_p.
+- **Eixo de menor inércia (D.2.8-c e d):** FLM de I, H e U. No U com a alma comprimida, FLA com W_ef de 5.3.4.2 (χ = 1).
+- **Perfil U em relação a x:** pelo próprio `Nbr8800Flexure`, com `ISection.Channel`, que troca C_w e o λ da FLM. Vale para U carregado pelo centro de cisalhamento, como exige a Tabela D.1.
+- **T (D.2.3) e dupla cantoneira em T (D.2.4):** a extremidade livre da alma, comprimida ou tracionada, decide quais estados-limite entram.
+- **Sólidas (D.2.5 e Tabela D.1), tubo circular (D.2.6) e tubo retangular e caixão (D.2.7 e Tabela D.1).**
+- **Teto de 5.4.2.2 (1,5·W·f_y/γ_a1) em todas.** Na seção sólida circular ele governa sobre M_pl, porque Z/W = 1,70.
+- **Contenção de torção de vigas** (4.12.3.6 e 4.12.3.7) em `Nbr8800.TorsionalBracing`. Devolve M_br e S_Tb; S_Tb fica infinito quando a alma sem enrijecedor não tem rigidez à distorção suficiente.
+
 ### 4a. Tração e flexocompressão (`Nbr8800Tension`, `Nbr8800Combined`)
 
 - Tração (5.2.2): escoamento da seção bruta e ruptura da líquida efetiva. C_t pelos casos de 5.2.5 da 2024 (soldas transversais, seção aberta com o mínimo A_c/A_g, chapa com soldas longitudinais e tubos). Barra redonda rosqueada (5.2.7 com a área efetiva de 0,75·A_b de 6.3.2.2) e chapa ligada por pino (5.2.6.1, sem a pressão de contato, que é de ligações).

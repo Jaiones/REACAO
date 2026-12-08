@@ -18,10 +18,17 @@ namespace Reacao.Codes.Nbr;
 /// <param name="Wx">Módulo de resistência elástico em relação a x.</param>
 /// <param name="Zx">Módulo de resistência plástico em relação a x.</param>
 /// <param name="Welded">Verdadeiro para perfil soldado (FLM com kc).</param>
-public sealed record ISection(double D, double Bf, double Tf, double Tw, double H, double Area, double Ix, double Iy, double J, double Wx, double Zx, bool Welded = false)
+/// <param name="Channel">
+/// Verdadeiro para perfil U fletido em relação a x, carregado pelo centro de cisalhamento (sem torção, Tabela D.1):
+/// muda C_w e o λ da FLM (largura total da mesa).
+/// </param>
+public sealed record ISection(double D, double Bf, double Tf, double Tw, double H, double Area, double Ix, double Iy, double J, double Wx, double Zx, bool Welded = false, bool Channel = false)
 {
-    /// <summary>Constante de empenamento de seção I, Iy·(d − tf)²/4 (D.2.8-a).</summary>
-    public double Cw => Iy * (D - Tf) * (D - Tf) / 4;
+    /// <summary>Constante de empenamento (D.2.8-a): I_y·(d − t_f)²/4 na seção I; a expressão própria no U.</summary>
+    public double Cw => Channel
+        ? Tf * Math.Pow(Bf - 0.5 * Tw, 3) * Math.Pow(D - Tf, 2) / 12
+            * (3 * (Bf - 0.5 * Tw) * Tf + 2 * (D - Tf) * Tw) / (6 * (Bf - 0.5 * Tw) * Tf + (D - Tf) * Tw)
+        : Iy * (D - Tf) * (D - Tf) / 4;
 
     /// <summary>Raio de giração em relação a y.</summary>
     public double Ry => Math.Sqrt(Iy / Area);
@@ -108,6 +115,8 @@ public static class Nbr8800Flexure
         var states = new List<FlexureLimitState>();
         var webLambda = s.H / s.Tw;
         var webLimitR = 5.70 * steel.RootEOverFy;
+        if (webLambda > webLimitR && s.Channel)
+            throw new NotSupportedException("Perfil U de alma esbelta: o Anexo E trata só a seção I duplamente simétrica.");
         if (webLambda > webLimitR)
             return SlenderWeb(s, steel, unbracedLength, cb, moment, stiffenerSpacing, root);
 
@@ -125,7 +134,7 @@ public static class Nbr8800Flexure
         }
 
         {
-            var lambda = s.Bf / (2 * s.Tf);
+            var lambda = s.Channel ? s.Bf / s.Tf : s.Bf / (2 * s.Tf);
             var lp = 0.38 * steel.RootEOverFy;
             double lr, mcr;
             if (s.Welded)
@@ -227,7 +236,7 @@ public static class Nbr8800Flexure
         return new FlexureResult(governing.Resistance, governing.Name, states, root);
     }
 
-    private static FlexureLimitState State(string name, double lambda, double lp, double lr, double mpl, double mr, double mcr,
+    internal static FlexureLimitState State(string name, double lambda, double lp, double lr, double mpl, double mr, double mcr,
         string item, CalcStep root, string title, string formula, params TrailSymbol[] extra)
     {
         double nominal;
