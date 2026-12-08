@@ -63,21 +63,33 @@ public abstract record ProposalOperation
     };
 
     /// <summary>Material pelo nome: um já usado no modelo ou um aço do catálogo.</summary>
-    private protected static Material ResolveMaterial(ModelDocument d, string? name) =>
-        d.MaterialsInUse.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase))
-        ?? SteelGrades.Find(name ?? "")?.ToCoreMaterial()
-        ?? ConcreteFrom(name)
-        ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo (aço como MR250 ou A572-50; concreto como C30).");
+    /// <summary>Nome do material como o usuário vê na diferença: o pré-moldado leva o sufixo, porque o nome é o da classe.</summary>
+    private protected static string Label(Material m) => m.Kind == MaterialKind.PrecastConcrete ? $"{m.Name} pré-moldado" : m.Name;
 
-    /// <summary>Concreto do catálogo pelo nome da classe (C20, C30, C35...), moldado no local.</summary>
+    private protected static Material ResolveMaterial(ModelDocument d, string? name)
+    {
+        // Pelo rótulo, não só pelo nome: "C30" não pode achar o C30 pré-moldado do modelo (os dois se chamam C30).
+        if (d.MaterialsInUse.FirstOrDefault(m => Plain(Label(m)) == Plain(name)) is { } inUse)
+            return inUse;
+        if (ConcreteFrom(name) is { } concrete)
+            return d.MaterialsInUse.FirstOrDefault(m => m == concrete) ?? concrete;
+        return SteelGrades.Find(name ?? "")?.ToCoreMaterial()
+            ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo (aço como MR250 ou A572-50; concreto como C30 ou C30 pré-moldado; madeira só se já estiver no modelo).");
+    }
+
+    /// <summary>
+    /// Concreto do catálogo pela classe (C20, C30...): moldado no local, ou pré-moldado com o sufixo "pré-moldado" ou "pm"
+    /// (C30 pré-moldado). O pré-moldado muda só o tipo do material (ADR 0049), não rigidez, peso nem massa.
+    /// </summary>
     private static Material? ConcreteFrom(string? name)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(name?.Trim() ?? "", @"^[Cc]\s*(\d+(?:[.,]\d+)?)$");
+        var m = System.Text.RegularExpressions.Regex.Match(Plain(name), @"^c\s*(\d+(?:[.,]\d+)?)\s*(pre-?moldado|premoldado|pm)?$");
         if (!m.Success)
             return null;
         try
         {
-            return Concrete.FromFck(double.Parse(m.Groups[1].Value.Replace(',', '.'), CultureInfo.InvariantCulture)).ToCoreMaterial();
+            return Concrete.FromFck(double.Parse(m.Groups[1].Value.Replace(',', '.'), CultureInfo.InvariantCulture))
+                .ToCoreMaterial(precast: m.Groups[2].Success);
         }
         catch (ArgumentException e)
         {
@@ -310,7 +322,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var role = Role(Funcao) ?? MemberRole.Generic;
         var roll = Radians(Rotacao) ?? 0;
         var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
-        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {material.Name}, {Name(kind)}{extra}")];
+        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
@@ -355,7 +367,7 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
             if (section is not null)
                 changes.Add(new($"barra {id}, seção", m.Section.Name, section.Name));
             if (material is not null)
-                changes.Add(new($"barra {id}, material", m.Material.Name, material.Name));
+                changes.Add(new($"barra {id}, material", Label(m.Material), Label(material)));
             if (kind is not null)
                 changes.Add(new($"barra {id}, tipo", Name(MemberKinds.KindOf(m)), Name(kind)));
             if (role is not null)
@@ -447,7 +459,7 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
         var lines = Lines();
         var column = ResolveSection(d, SecaoPilar, CompostaPilar).Name;
         var beam = ResolveSection(d, SecaoViga, CompostaViga).Name;
-        var material = ResolveMaterial(d, Material).Name;
+        var material = Label(ResolveMaterial(d, Material));
         var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
         return lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
                 $"{(l.IsColumn ? column : beam)}, {material}"))

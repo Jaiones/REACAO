@@ -114,4 +114,24 @@ public sealed class MemberPropertiesProposalTests
         Assert.Equal(("trelica", "pilar", 45.0, "C25"), (add.TipoBarra, add.Funcao, add.Rotacao!.Value, add.Material));
         Assert.Equal("viga", Assert.IsType<AlterMembersOp>(request.Operacoes[1]).Funcao);
     }
+
+    [Fact]
+    public void Concreto_pre_moldado_pelo_nome_e_mostrado_na_diferenca()
+    {
+        var p = Proposal.Create(ModelDocument.Empty(), "t", "", [
+            new AddMemberOp(0, 0, 0, 0, 0, 3, "W 150 x 13,0", "C30 pré-moldado"),
+            new AddMemberOp(0, 0, 3, 5, 0, 3, "W 150 x 13,0", "C40 pm"),
+            new AddMemberOp(5, 0, 3, 5, 0, 0, "W 150 x 13,0", "C30"),
+        ]);
+
+        Assert.Contains("C30 pré-moldado", p.Changes[0][0].Depois);
+        var byKind = p.Preview.Members.Values.Select(m => (m.Material.Name, m.Material.Kind)).ToHashSet();
+        Assert.Contains(("C30", MaterialKind.PrecastConcrete), byKind);
+        Assert.Contains(("C40", MaterialKind.PrecastConcrete), byKind);
+        Assert.Contains(("C30", MaterialKind.CastInPlaceConcrete), byKind);
+
+        // Já no modelo, "C30 pré-moldado" acha o material em uso (mesmas propriedades), não monta outro.
+        var again = Proposal.Create(p.Preview, "t", "", [new AddMemberOp(9, 0, 0, 9, 0, 3, "W 150 x 13,0", "C30 pré-moldado")]).Preview;
+        Assert.Equal(2, again.MaterialsInUse.Count(m => m.Name == "C30"));
+    }
 }
