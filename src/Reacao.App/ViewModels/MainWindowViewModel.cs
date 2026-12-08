@@ -789,13 +789,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
     public void RunAnalysis() => Track(RunAnalysisAsync());
 
+    public void RunPDelta() => Track(RunAnalysisAsync(secondOrder: true));
+
+    public void RunModal() => Track(RunModeAnalysisAsync(Reacao.Editor.Results.ResultKind.Mode));
+
+    public void RunBuckling() => Track(RunModeAnalysisAsync(Reacao.Editor.Results.ResultKind.Buckling));
+
     /// <summary>
-    /// Calcula em segundo plano pelo motor escolhido e mostra os resultados. No modo Reação: casos, combinações e
-    /// envoltória pelo motor próprio. No modo OpenSees: o mesmo pedido pela ponte (ADR 0080). No modo Comparação: os
-    /// resultados do Reação nas vistas e a comparação dos dois motores num documento. O documento é o do momento do
-    /// clique; se ele mudar depois, os resultados ficam marcados como desatualizados.
+    /// Modal ou flambagem pelo motor do Reação, com as configurações do projeto. Os modos entram junto dos resultados da
+    /// estática do mesmo documento (calcular de novo troca os modos) e a tela vai para o primeiro deles.
     /// </summary>
-    public async Task RunAnalysisAsync()
+    public async Task RunModeAnalysisAsync(Reacao.Editor.Results.ResultKind kind)
     {
         if (IsRunning)
             return;
@@ -804,15 +808,72 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         _analysisCancel = new CancellationTokenSource();
         var doc = Session.Document;
         var version = Session.History.Version;
-        var progress = new Progress<Reacao.Editor.Results.AnalysisProgress>(p =>
-            StatusBar.Analysis = p.Current.Length == 0 ? _l["status.analysis.done"] : _l.Format("status.analysis.running", p.Done + 1, p.Total, p.Current));
+        StatusBar.Analysis = _l["status.analysis.mode." + kind];
         try
         {
             var token = _analysisCancel.Token;
-            var mode = doc.Analysis.Engine;
+            var set = await Task.Run(() => kind == Reacao.Editor.Results.ResultKind.Mode
+                ? Reacao.Editor.Results.AnalysisRunner.RunModal(doc, version, token)
+                : Reacao.Editor.Results.AnalysisRunner.RunBuckling(doc, version, token), token);
+            var merged = set.HasResults ? LastResults.Append(set) : set;
+            ApplyResults(merged, doc);
+            var first = merged.States.ToList().FindIndex(s => s.Kind == kind);
+            if (first >= 0)
+                ResultsView.SelectState(first);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBar.Analysis = _l["status.analysis.cancelled"];
+        }
+        finally
+        {
+            IsRunning = false;
+            _analysisCancel.Dispose();
+            _analysisCancel = null;
+            Ribbon.RefreshState();
+        }
+    }
+
+    /// <summary>
+    /// Calcula em segundo plano pelo motor escolhido e mostra os resultados. No modo Reação: casos, combinações e
+    /// envoltória pelo motor próprio. No modo OpenSees: o mesmo pedido pela ponte (ADR 0080). No modo Comparação: os
+    /// resultados do Reação nas vistas e a comparação dos dois motores num documento. O documento é o do momento do
+    /// clique; se ele mudar depois, os resultados ficam marcados como desatualizados.
+    /// </summary>
+    /// <param name="secondOrder">Botão P-Delta: combinações em 2ª ordem pelo motor do Reação (a configuração do projeto
+    /// também liga, no Calcular com o motor do Reação).</param>
+    public async Task RunAnalysisAsync(bool secondOrder = false)
+    {
+        if (IsRunning)
+            return;
+        IsRunning = true;
+        Ribbon.RefreshState();
+        _analysisCancel = new CancellationTokenSource();
+        var doc = Session.Document;
+        var version = Session.History.Version;
+        // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
+        // final ("9 estados calculados…") depois do fim: o teste ResultsWorkflowTests falhava de vez em quando na suíte
+        // inteira. Depois do fim, o progresso atrasado é ignorado.
+        var gate = new object();
+        var finished = false;
+        var progress = new Progress<Reacao.Editor.Results.AnalysisProgress>(p =>
+        {
+            lock (gate)
+            {
+                if (!finished)
+                    StatusBar.Analysis = p.Current.Length == 0 ? _l["status.analysis.done"] : _l.Format("status.analysis.running", p.Done + 1, p.Total, p.Current);
+            }
+        });
+        try
+        {
+            var token = _analysisCancel.Token;
+            var mode = secondOrder ? Reacao.Core.Model.AnalysisEngine.Reacao : doc.Analysis.Engine;
             if (mode == Reacao.Core.Model.AnalysisEngine.Reacao)
             {
-                var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress), token);
+                var pDelta = secondOrder || doc.Analysis.PDelta.Enabled;
+                var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress, pDelta), token);
+                lock (gate)
+                    finished = true;
                 ApplyResults(set, doc);
                 return;
             }
