@@ -169,9 +169,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     private void DrawNodes(DrawingContext ctx, Frame f, PickHit? hover, Reacao.Editor.Editing.SelectionSet selection)
     {
         var showAll = !f.Options.ShowProfiles || f.Options.ShowNodeNumbers || _vm!.Interaction.Tool != ViewModels.ToolMode.Select;
-        var brush = Brush("R.Text2", Colors.Gray);
         var hoverBrush = Brush("R.Selection", Colors.DodgerBlue);
-        var bg = Brush("R.Bg0", Colors.Black);
+        var (markPen, markFill) = NodeMark();
         foreach (var n in f.Nodes)
         {
             if (!n.InRange)
@@ -186,7 +185,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             if (isHover || isSelected)
                 ctx.DrawRectangle(hoverBrush, null, rect);
             else
-                ctx.DrawRectangle(bg, new Pen(brush, 1.5), rect);
+                ctx.DrawRectangle(markFill, markPen, rect);
         }
     }
 
@@ -407,32 +406,32 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     /// <summary>Meio lado dos símbolos de nó: quadrado, bolinha e triângulo com o mesmo tamanho visual.</summary>
     private const double JointHalf = 4.5;
 
+    /// <summary>Borda e fundo dos símbolos dos nós, iguais nos três: escuro com borda amarela (azul-escura no tema claro).</summary>
+    private (Pen Pen, IBrush Fill) NodeMark() =>
+        (new Pen(Brush("R.NodeMark", Color.FromRgb(0xF2, 0xB8, 0x4B)), 1.6) { LineJoin = PenLineJoin.Round },
+            Brush("R.NodeMarkFill", Color.FromRgb(0x12, 0x14, 0x18)));
+
     /// <summary>Ligação de cada nó, em cima dele: quadrado engastado, bolinha rotulado, triângulo semirrígido.</summary>
     private void DrawJoints(DrawingContext ctx, Frame f)
     {
         if (f.Joints.Count == 0)
             return;
-        var rigid = new SolidColorBrush(Res("R.Joint.Rigid", Color.FromRgb(0x8A, 0x94, 0xA6)));
-        var pinned = Res("R.Joint.Pinned", Color.FromRgb(0xF2, 0xB8, 0x4B));
-        var semi = Res("R.Joint.Semi", Color.FromRgb(0xB0, 0x7C, 0xF0));
-        var bg = new SolidColorBrush(Res("R.Bg0", Colors.Black));
-        var pinnedPen = new Pen(new SolidColorBrush(pinned), 1.6);
-        var semiPen = new Pen(new SolidColorBrush(semi), 1.6) { LineJoin = PenLineJoin.Round };
+        var (pen, bg) = NodeMark();
         foreach (var j in f.Joints)
         {
             var p = P(j.P);
             switch (j.Kind)
             {
                 case Reacao.Editor.Editing.JointKind.Rigid:
-                    ctx.DrawRectangle(rigid, new Pen(bg, 1), new Rect(p.X - JointHalf, p.Y - JointHalf, 2 * JointHalf, 2 * JointHalf));
+                    ctx.DrawRectangle(bg, pen, new Rect(p.X - JointHalf, p.Y - JointHalf, 2 * JointHalf, 2 * JointHalf));
                     break;
                 case Reacao.Editor.Editing.JointKind.Pinned:
-                    ctx.DrawEllipse(bg, pinnedPen, p, JointHalf + 0.5, JointHalf + 0.5);
+                    ctx.DrawEllipse(bg, pen, p, JointHalf + 0.5, JointHalf + 0.5);
                     break;
                 default:
                     // Triângulo um pouco maior que o quadrado para ter a mesma presença (a área dele é menor).
                     const double t = JointHalf * 1.45;
-                    ctx.DrawGeometry(bg, semiPen, Poly([new(p.X, p.Y - t), new(p.X + t * 0.95, p.Y + t * 0.65), new(p.X - t * 0.95, p.Y + t * 0.65)]));
+                    ctx.DrawGeometry(bg, pen, Poly([new(p.X, p.Y - t), new(p.X + t * 0.95, p.Y + t * 0.65), new(p.X - t * 0.95, p.Y + t * 0.65)]));
                     break;
             }
         }

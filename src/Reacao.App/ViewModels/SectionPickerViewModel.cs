@@ -267,7 +267,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
                     continue;
                 if (!_typed.TryGetValue(name, out var f))
                     _typed[name] = f = new ArrangementDataField(name, Label("composite.data." + name, name), name == nameof(CompositeData.SwapLegs),
-                        DefaultData(Selected.Profile, name));
+                        DefaultData(Selected.Profile, o.Arrangement, name));
                 f.PropertyChanged += DataChanged;
                 DataFields.Add(f);
             }
@@ -308,10 +308,16 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             return;
         }
         // O segundo perfil (peças diferentes) ainda não tem escolha na tela: ficam as disposições de um perfil só.
+        // A que não monta com este perfil (a cruz de um I de mesa larga, por exemplo) fica de fora: tile sem desenho confunde.
         foreach (var o in CompositeSection.OptionsFor(Selected.Profile.Shape).Where(o => o.Second != SecondProfile.Required))
-            Arrangements.Add(new ArrangementTile(o, o.Arrangement == CompositeArrangement.Single
+        {
+            var outline = o.Arrangement == CompositeArrangement.Single
                 ? OutlineOf(Selected.Profile)
-                : OutlineOf(Build(Selected.Profile, o, o.Connections[0], Defaults(Selected.Profile, o)))));
+                : OutlineOf(Build(Selected.Profile, o, o.Connections[0], Defaults(Selected.Profile, o)));
+            if (outline is not null)
+                Arrangements.Add(new ArrangementTile(o, outline));
+        }
+
         OnPropertyChanged(nameof(HasArrangements));
         SelectedArrangement = Arrangements.FirstOrDefault(a => a.Option.Arrangement == keep) ?? Arrangements.FirstOrDefault();
         if (keepConnection is { } kc && Connections.FirstOrDefault(c => c.Value == kc) is { } same)
@@ -403,7 +409,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
         foreach (var name in o.Data)
         {
             var prop = typeof(CompositeData).GetProperty(name)!;
-            var v = DefaultData(p, name);
+            var v = DefaultData(p, o.Arrangement, name);
             prop.SetValue(data, prop.PropertyType == typeof(bool) ? v != 0 : v);
         }
 
@@ -411,7 +417,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     }
 
     /// <summary>Valor inicial de cada dado (mm), para a seção já montar ao escolher a disposição.</summary>
-    private static double DefaultData(CatalogProfile p, string name)
+    private static double DefaultData(CatalogProfile p, CompositeArrangement arrangement, string name)
     {
         var (w, h) = (p.Properties.Width * 1e3, p.Properties.Height * 1e3);
         return name switch
@@ -419,10 +425,12 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             // Cantoneiras abrem para a chapa de ligação; as outras peças ficam encostadas.
             nameof(CompositeData.Separation) or nameof(CompositeData.SeparationY) =>
                 p.Shape is ProfileShape.Angle or ProfileShape.ColdFormedAngle or ProfileShape.ColdFormedLippedAngle ? 8 : 0,
+            // Chapas laterais fecham o caixão: cobrem a altura toda; as outras chapas têm a largura da mesa.
+            nameof(CompositeData.PlateWidth) when arrangement == CompositeArrangement.SidePlates => Math.Round(h),
             nameof(CompositeData.PlateWidth) or nameof(CompositeData.BottomPlateWidth) => Math.Round(Math.Max(w, 50)),
             nameof(CompositeData.PlateThickness) or nameof(CompositeData.BottomPlateThickness) => 8,
             nameof(CompositeData.CutHeight) => Math.Round(h / 2),
-            nameof(CompositeData.HaunchDepth) => Math.Round(h),
+            nameof(CompositeData.HaunchDepth) => Math.Round(h / 2), // entre a mesa e a altura do perfil
             nameof(CompositeData.OpeningHeight) => Math.Round(h / 2),
             nameof(CompositeData.FinalDepth) => Math.Round(h * 1.5),
             nameof(CompositeData.SlabWidth) => 1000,

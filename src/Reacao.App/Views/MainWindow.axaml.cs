@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.App.Services;
@@ -58,6 +59,20 @@ public partial class MainWindow : Window
         if (Vm is not { } vm || !vm.Interaction.IsPointTool || e.Text is not { Length: > 0 } t
             || FocusManager?.GetFocusedElement() is TextBox)
             return;
+        // Com o painel da entrada dinâmica à vista, o número vai para o primeiro campo dele (como no CYPE 3D).
+        var panelField = this.GetVisualDescendants().OfType<Panes.ViewDocumentView>()
+            .FirstOrDefault(v => ReferenceEquals(v.DataContext, vm.ActiveView))?.FirstDynamicField();
+        if (panelField is not null)
+        {
+            if (!ViewModels.MainWindowViewModel.IsCoordinateText(t, panelField.Text is not { Length: > 0 }))
+                return;
+            panelField.Focus();
+            panelField.Text += t;
+            panelField.CaretIndex = panelField.Text!.Length;
+            e.Handled = true;
+            return;
+        }
+
         if (!ViewModels.MainWindowViewModel.IsCoordinateText(t, vm.CoordinateText.Length == 0))
             return;
         vm.CoordinateText += t;

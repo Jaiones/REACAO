@@ -271,7 +271,10 @@ public class HeadlessWindowTests
         w.KeyTextInput("2");
         w.KeyTextInput(",5");
         Dispatch();
-        Assert.Equal("2,5", vm.CoordinateText);
+        // Vai para o painel junto do cursor (comprimento), não para a caixa da barra de status.
+        var dyn = vm.Interaction.DynamicInput!;
+        Assert.Equal("2,5", dyn.Fields[0].Text);
+        Assert.Equal("", vm.CoordinateText);
         Capture(w, "cota-dinamica-digitando");
         w.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
         Dispatch();
@@ -279,6 +282,17 @@ public class HeadlessWindowTests
         var placed = vm.Interaction.LastPoint!.Value;
         Assert.Equal(2.5, (placed - from).Length, 6);
         Assert.True(Reacao.Editor.Scene.Vec3.Dot((placed - from).Normalized(), (cursor - from).Normalized()) > 0.999);
+
+        // Comprimento e ângulo: 2 m a 90° no plano da vista (horizontal no 3D: para +Y).
+        dyn.SelectMode(dyn.Modes.Single(m => m.Mode == Reacao.Editor.Scene.DynamicInputMode.LengthAngle));
+        Dispatch();
+        Capture(w, "entrada-dinamica-angulo");
+        dyn.Fields[0].Text = "2";
+        dyn.Fields[1].Text = "90";
+        Assert.True(dyn.Submit());
+        var next = vm.Interaction.LastPoint!.Value;
+        Assert.Equal(placed.Y + 2, next.Y, 6);
+        Assert.Equal(placed.X, next.X, 6);
         w.Close();
     }
 

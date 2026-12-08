@@ -89,6 +89,27 @@ public sealed class SectionArrangementTests : IDisposable
     }
 
     [Fact]
+    public async Task The_section_button_sets_the_selected_members_in_one_undo_step()
+    {
+        // Tela de 08/12 (noite), item 5: o botão Seção da aba Modelo deixou de ser "em desenvolvimento".
+        var dialogs = new FakeDialogs();
+        _s.Vm.Dialogs = dialogs;
+        await _s.Vm.OpenExampleAsync();
+        var ids = _s.Vm.Session.Document.Members.Keys.Take(3).ToList();
+        var before = ids.Select(i => _s.Vm.Session.Document.Members[i].Section).ToList();
+        Assert.False(_s.Vm.Registry.Get("model.section").IsEnabled);
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
+        Assert.True(_s.Vm.Registry.Get("model.section").IsEnabled);
+
+        var chosen = new SectionPickerViewModel(PtBr, "U 152 x 12,2").Result!;
+        dialogs.Sections.Enqueue(chosen);
+        await _s.Vm.AssignSectionAsync();
+        Assert.All(ids, i => Assert.Equal(chosen, _s.Vm.Session.Document.Members[i].Section));
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(before, ids.Select(i => _s.Vm.Session.Document.Members[i].Section));
+    }
+
+    [Fact]
     public void The_result_carries_the_four_parts_and_reopens_on_the_same_choice()
     {
         var vm = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
@@ -106,5 +127,26 @@ public sealed class SectionArrangementTests : IDisposable
         Assert.Equal(CompositeConnection.BattenPlates, again.SelectedConnection!.Value);
         Assert.Equal("550", again.DataFields.Single(f => f.Name == nameof(CompositeData.BattenSpacing)).Text);
         Assert.Equal(vm.Result, again.Result);
+    }
+
+    [Fact]
+    public void Every_arrangement_of_every_shape_has_a_drawing_and_builds_with_the_defaults()
+    {
+        // Tela de 08/12 (noite), item 3: "Com chapas laterais" e "Com mísula" vinham sem desenho.
+        var missing = new List<string>();
+        foreach (var profile in ProfileCatalogs.All.SelectMany(c => c.Profiles).GroupBy(p => p.Shape).Select(g => g.ElementAt(g.Count() / 2)))
+        {
+            var vm = new SectionPickerViewModel(PtBr, profile.Designation);
+            if (vm.Selected?.Profile != profile)
+                continue;
+            foreach (var tile in vm.Arrangements.ToList())
+            {
+                vm.SelectArrangement(tile);
+                if (tile.Outline is null || vm.Composite is null && tile.Option.Arrangement != CompositeArrangement.Single)
+                    missing.Add($"{profile.Designation} / {tile.Option.Arrangement}: {vm.CompositeError}");
+            }
+        }
+
+        Assert.True(missing.Count == 0, string.Join("\n", missing));
     }
 }

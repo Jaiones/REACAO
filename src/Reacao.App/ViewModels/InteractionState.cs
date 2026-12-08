@@ -92,6 +92,9 @@ public sealed partial class InteractionState : ObservableObject
     /// <summary>Último ponto do cursor numa vista com ferramenta de ponto: dá a direção do comprimento digitado.</summary>
     public Vec3? CursorPoint { get; set; }
 
+    /// <summary>Entrada dinâmica junto do cursor (a janela principal liga; as vistas mostram).</summary>
+    public DynamicInputViewModel? DynamicInput { get; set; }
+
     /// <summary>Texto digitado na caixa de coordenadas, mostrado na cota dinâmica junto do cursor.</summary>
     [ObservableProperty]
     private string _typed = "";

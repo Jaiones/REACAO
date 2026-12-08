@@ -57,10 +57,10 @@ public class RibbonViewModelTests
     public void In_development_commands_explain_why_they_are_disabled()
     {
         using var s = new Shell();
-        var node = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Model).Groups.SelectMany(g => g.Items).Single(b => b.Id == "model.section");
+        var node = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Loads).Groups.SelectMany(g => g.Items).Single(b => b.Id == "loads.thermal");
         Assert.False(node.IsEnabled);
         Assert.Null(node.VersionTag);
-        Assert.Equal("Seção\nEm desenvolvimento para a v0.2.", node.Tooltip);
+        Assert.EndsWith("\nEm desenvolvimento para a v0.2.", node.Tooltip);
     }
 
     [Fact]
