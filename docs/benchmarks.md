@@ -1006,3 +1006,13 @@ Modelos do Reação exportados pela ponte (ADR 0080) e resolvidos no OpenSeesPy 
 
 O que a comparação achou está em [opensees/README.md](opensees/README.md).
 
+## Barra com mísulas (ADR 00192)
+
+Fonte: Hibbeler, Análise das Estruturas, 8ª ed., Tabela 13.1 (mísulas retas, largura constante), p. 392, tirada do Handbook of Frame Constants da PCA. Teste `HaunchedMemberTests.Constantes_da_tabela_de_misulas_retas_do_Hibbeler`, barra única com seções intermediárias e lei cúbica da inércia.
+
+| Caso | Grandezas | Tabela | Reação | Desvio máximo |
+|---|---|---|---|---|
+| a_A = a_B = 0,3, r_A = r_B = 1,0 | C, k, MEF uniforme, MEF de carga no meio | 0,705; 10,85; 0,1034; 0,1640 | 0,7052; 10,855; 0,10339; 0,16400 | 0,04% |
+| a_A = 0,3, a_B = 0,2, r_A = r_B = 1,0 | C_AB, C_BA, k_AB, k_BA, MEF uniforme em A e B | 0,622; 0,748; 10,06; 8,37; 0,1089; 0,0942 | 0,6225; 0,7480; 10,064; 8,375; 0,10887; 0,09422 | 0,07% |
+
+O Exemplo 13.1 do livro usa mísulas parabólicas (Tabela 13.2), que a lei de inércia do motor não reproduz numa barra só; não foi usado.

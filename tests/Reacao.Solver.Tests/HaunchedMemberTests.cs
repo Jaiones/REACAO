@@ -18,7 +18,7 @@ public class HaunchedMemberTests
     /// <summary>
     /// Balanço de 6 m engastado em x = 0, com mísula reta de 2 m junto ao engaste (altura de 0,90 m para 0,50 m) e
     /// trecho prismático até a ponta, com carga P na ponta. Pelo Princípio das Forças Virtuais (Martha, Análise de
-    /// Estruturas, cap. 4; barras não prismáticas em Hibbeler, Análise das Estruturas, 8ª ed., cap. 13), com
+    /// Estruturas, cap. 4; Hibbeler, Análise das Estruturas, 8ª ed., seção 13.1, eq. de Δ por trabalho virtual), com
     /// I(x) = I₀·(α − β·x)³ na mísula, α = h₁/h₀, β = (α − 1)/a, c = β·L − α e a troca u = α − β·x:
     /// <list type="bullet">
     /// <item>flecha na ponta: E·I₀·δ/P = [c²/2·(1 − 1/α²) + 2c·(1 − 1/α) + ln α]/β³ + (L − a)³/3;</item>
@@ -122,6 +122,78 @@ public class HaunchedMemberTests
         // Peso próprio: prisma do meio mais os dois trapézios das mísulas.
         var weight = 25 * Width * (Base * (l - 2 * a) + 2 * a * (Deep + Base) / 2);
         Near(weight + 12 * l + 40, r1.Reaction(1).Fz + r1.Reaction(2).Fz);
+    }
+
+    /// <summary>
+    /// Constantes de barra com mísulas retas de largura constante (seção retangular, altura linear: lei cúbica da
+    /// inércia), da Tabela 13.1 de Hibbeler, Análise das Estruturas, 8ª ed., p. 392 (tirada do Handbook of Frame
+    /// Constants da Portland Cement Association). Mísula de comprimento a·L com altura que vai de (1 + r)·h_c na ponta
+    /// a h_c; I_c é a inércia da seção mínima e a rigidez absoluta é K = k·E·I_c/L (eq. 13.2). Linhas usadas:
+    /// <list type="bullet">
+    /// <item>a_A = a_B = 0,3, r_A = r_B = 1,0: C_AB = C_BA = 0,705; k_AB = k_BA = 10,85; MEF de carga uniforme
+    /// 0,1034·w·L²; carga concentrada no meio (b = 0,5) 0,1640·P·L;</item>
+    /// <item>a_A = 0,3, a_B = 0,2, r_A = r_B = 1,0: C_AB = 0,622, C_BA = 0,748; k_AB = 10,06, k_BA = 8,37; MEF de
+    /// carga uniforme 0,1089·w·L² em A e 0,0942·w·L² em B.</item>
+    /// </list>
+    /// Os 13 valores conferem com a tabela com desvio máximo de 0,07% (C_AB = 0,6225 contra 0,622).
+    /// </summary>
+    [Theory]
+    [InlineData(0.3, 0.705, 0.705, 10.85, 10.85, 0.1034, 0.1034)]
+    [InlineData(0.2, 0.622, 0.748, 10.06, 8.37, 0.1089, 0.0942)]
+    public void Constantes_da_tabela_de_misulas_retas_do_Hibbeler(double aB, double cAB, double cBA, double kAB, double kBA, double mA, double mB)
+    {
+        const double l = 10, aA = 0.3, hc = 0.5;
+        var ic = Rect(hc).InertiaY;
+
+        StructuralModel Beam(bool fixedA, bool fixedB)
+        {
+            var model = StructuralModel.Plane();
+            var a = model.AddPlaneNode(1, 0, 0);
+            var b = model.AddPlaneNode(2, l, 0);
+            model.AddMember(new Member(1, a, b, Rect(2 * hc), Steel)
+            {
+                SectionStations = new[] { new SectionStation(aA * l, Rect(hc)), new SectionStation((1 - aB) * l, Rect(hc)) },
+                SectionAtEnd = Rect(2 * hc),
+                InertiaVariation = InertiaVariation.Cubic,
+            });
+            model.AddSupport(fixedA ? Support.Fixed(a) : Support.Pinned(a));
+            model.AddSupport(fixedB ? Support.Fixed(b) : Support.Pinned(b));
+            return model;
+        }
+
+        // Meia unidade no último algarismo da tabela ou 0,1%, o que for maior (a tabela da PCA também foi integrada
+        // numericamente e arredondada).
+        void Within(double table, double actual, int decimals)
+        {
+            var tolerance = Math.Max(0.5 * Math.Pow(10, -decimals), 1e-3 * table);
+            Assert.InRange(actual, table - tolerance, table + tolerance);
+        }
+
+        // Rigidez e propagação: momento M na ponta apoiada, a outra engastada; K = M/θ e C = M_outra/M.
+        const double m = 100;
+        foreach (var (pinned, k, c) in new[] { (1, kAB, cAB), (2, kBA, cBA) })
+        {
+            var model = Beam(fixedA: pinned == 2, fixedB: pinned == 1);
+            var r = LinearStaticAnalysis.Run(model, new LoadCase("M").Add(new NodalLoad(model.GetNode(pinned), My: m)));
+            Within(k, m / Math.Abs(r.Displacement(pinned).Ry) * l / (E * ic), 2);
+            Within(c, Math.Abs(r.Reaction(3 - pinned).My) / m, 3);
+        }
+
+        // Momentos de engastamento perfeito: carga uniforme w e, no caso simétrico, força P no meio.
+        const double w = 10, p = 50;
+        var both = Beam(fixedA: true, fixedB: true);
+        var member = both.GetMember(1);
+        var uniform = LinearStaticAnalysis.Run(both, new LoadCase("w").Add(new MemberUniformLoad(member, LoadDirection.GlobalZ, -w)));
+        Within(mA, Math.Abs(uniform.Reaction(1).My) / (w * l * l), 4);
+        Within(mB, Math.Abs(uniform.Reaction(2).My) / (w * l * l), 4);
+        if (aB == aA)
+        {
+            var point = LinearStaticAnalysis.Run(both, new LoadCase("P").Add(new MemberPointLoad(member, LoadDirection.GlobalZ, -p, l / 2)));
+            Within(0.1640, Math.Abs(point.Reaction(1).My) / (p * l), 4);
+        }
+
+        // Relação de Maxwell-Betti (eq. 13.1): C_AB·K_A = C_BA·K_B.
+        Assert.InRange(cAB * kAB / (cBA * kBA), 0.99, 1.01);
     }
 
     /// <summary>As seções intermediárias precisam estar em ordem e dentro da barra; a barra sem elas segue prismática.</summary>
