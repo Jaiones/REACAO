@@ -367,6 +367,9 @@ public static partial class OpenSeesExporter
             return body;
         }
 
+        /// <summary>Gauss-Legendre de 3 pontos em [-1, 1].</summary>
+        private static readonly (double Xi, double W)[] GaussLinear = { (-Math.Sqrt(0.6), 5.0 / 9), (0, 8.0 / 9), (Math.Sqrt(0.6), 5.0 / 9) };
+
         /// <summary>Componentes locais (x, y, z) de uma carga de valor unitário na direção dada.</summary>
         private static double[] LocalUnit(double[,] axes, LoadDirection direction, bool projected)
         {
@@ -498,12 +501,27 @@ public static partial class OpenSeesExporter
                     var u = Local(l.Direction, l.Projected);
                     var a = l.StartPosition / length;
                     var b = (l.EndPosition ?? length) / length;
-                    if (l.StartValue == 0 || b <= a)
+                    if (b <= a || l.StartValue == 0 && l.EndValue == 0)
                     {
                         continue;
                     }
 
-                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(u[1] * l.StartValue), D(u[2] * l.StartValue), D(u[0] * l.StartValue), D(a), D(b) }));
+                    if (l.StartValue == l.EndValue)
+                    {
+                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(u[1] * l.StartValue), D(u[2] * l.StartValue), D(u[0] * l.StartValue), D(a), D(b) }));
+                        continue;
+                    }
+
+                    // Carga linearmente variável: o OpenSees 3.8 ignora os valores finais da -beamUniform no espaço. Três
+                    // cargas concentradas nos pontos de Gauss do trecho dão as forças de engastamento exatas da barra
+                    // elástica (carga linear × influência cúbica = grau 4; Gauss de 3 pontos é exato até o grau 5).
+                    var half = (b - a) * length / 2;
+                    foreach (var (xi, w) in GaussLinear)
+                    {
+                        var t = (1 + xi) / 2;
+                        var value = (l.StartValue + (l.EndValue - l.StartValue) * t) * w * half;
+                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamPoint"), D(u[1] * value), D(u[2] * value), D(a + (b - a) * t), D(u[0] * value) }));
+                    }
                 }
 
                 foreach (var l in c.PointLoads.Where(l => ReferenceEquals(l.Member, m) && l.Value != 0))

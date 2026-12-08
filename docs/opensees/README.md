@@ -81,7 +81,8 @@ var secao = CrossCheck.From(comparacao);                           // dados para
 
 No OpenSeesPy 3.8 (por isso bloqueados na exportação):
 
-- carga trapezoidal ou triangular na barra elástica espacial: os valores finais são aceitos e ignorados;
+- carga trapezoidal ou triangular na barra elástica espacial: os valores finais são aceitos e ignorados. Contornado:
+  três cargas concentradas nos pontos de Gauss do trecho;
 - carga concentrada ou parcial em barra elástica com liberação (`-releasey`, `-releasez`): os momentos de
   engastamento não são liberados e os esforços de extremidade saem errados (a carga uniforme sai certa). Contornado:
   a ponta rotulada vai para um nó duplicado ligado por `equalDOF`;

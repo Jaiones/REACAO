@@ -119,7 +119,6 @@ public class ExporterTests
                      "liberação ou ligação semirrígida de força normal, cortante ou torção",
                      "temperatura na barra (caso \"misto\")",
                      "momento concentrado na barra (caso \"misto\")",
-                     "carga trapezoidal ou triangular na barra (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",
                  })
         {

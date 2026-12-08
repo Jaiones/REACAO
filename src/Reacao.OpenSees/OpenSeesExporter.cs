@@ -898,14 +898,9 @@ public static partial class OpenSeesExporter
                     BlockLoad("carga concentrada em barra com deformação por cortante", "A barra de Timoshenko do OpenSees (3.8) só tem carga uniforme na barra inteira; a carga concentrada é ignorada.", EntityRef.Member(l.Member.Id));
                 }
 
-                // Carga trapezoidal ou triangular: o OpenSeesPy 3.8 aceita os valores finais no modelo espacial, mas os
-                // ignora (aplica a carga uniforme do valor inicial). Sem equivalente, portanto.
-                foreach (var l in c.DistributedLoads.Where(l => l.StartValue != l.EndValue))
-                {
-                    BlockLoad("carga trapezoidal ou triangular na barra", "A barra elástica espacial do OpenSees só tem carga uniforme (na barra inteira ou num trecho) e carga concentrada; os valores finais de uma carga variável são ignorados.", EntityRef.Member(l.Member.Id));
-                }
-
-                foreach (var l in c.DistributedLoads.Where(l => l.StartValue == l.EndValue && !IsFullUniform(l)))
+                // A carga trapezoidal ou triangular vai como três cargas concentradas nos pontos de Gauss do trecho
+                // (exato na barra elástica); nos elementos abaixo a concentrada e a parcial não são exatas.
+                foreach (var l in c.DistributedLoads.Where(l => !IsFullUniform(l)))
                 {
                     switch (PlanOf(l.Member))
                     {
@@ -1017,6 +1012,18 @@ public static partial class OpenSeesExporter
             }
 
             var stiff = new HashSet<int>(_model.Shells.SelectMany(s => s.Nodes).Select(n => n.Id));
+            var tiedOnly = new Dictionary<int, bool[]>();
+            bool[] Tied(int node, int[] dofs)
+            {
+                var mask = tiedOnly.TryGetValue(node, out var m) ? m : new bool[6];
+                foreach (var d in dofs)
+                {
+                    mask[d - 1] = true;
+                }
+
+                return mask;
+            }
+
             foreach (var p in _plans)
             {
                 if (p.Member.Behavior == MemberBehavior.Truss)
@@ -1024,12 +1031,21 @@ public static partial class OpenSeesExporter
                     continue;
                 }
 
-                if (!_plane || (p.ReleaseY & 1) == 0)
+                // Ponta em nó duplicado: o nó da estrutura só recebe as rotações ligadas pelo equalDOF.
+                if (p.DetachedStart is { } ds)
+                {
+                    tiedOnly[p.Member.Start.Id] = Tied(p.Member.Start.Id, ds.Dofs);
+                }
+                else if (!_plane || (p.ReleaseY & 1) == 0)
                 {
                     stiff.Add(p.Member.Start.Id);
                 }
 
-                if (!_plane || (p.ReleaseY & 2) == 0)
+                if (p.DetachedEnd is { } de)
+                {
+                    tiedOnly[p.Member.End.Id] = Tied(p.Member.End.Id, de.Dofs);
+                }
+                else if (!_plane || (p.ReleaseY & 2) == 0)
                 {
                     stiff.Add(p.Member.End.Id);
                 }
@@ -1057,6 +1073,7 @@ public static partial class OpenSeesExporter
                 for (var d = 3; d < 6; d++)
                 {
                     var governed = (d == 5 && !_plane && inPlaneRotation.Contains(n.Id))
+                        || (tiedOnly.TryGetValue(n.Id, out var tied) && tied[d])
                         || (equalRotation.TryGetValue(n.Id, out var mask) && mask[d])
                         || (_inclined.ContainsKey(n.Id) && _model.GetSupport(n.Id) is { } s && (s.Fixes[d] || s.Springs[d] > 0));
                     if (!_fixity[n.Id][d] && !governed)
