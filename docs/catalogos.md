@@ -158,7 +158,7 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0014): **fabri
 **Formatos que ainda faltam:**
 
 - Laminado: cantoneira de abas desiguais em série brasileira; trilhos TR25 e TR32 (não constam da NBR 7590:2012).
-- Soldado: caixão, série PS/PSM (o formato `I-monossimetrico` já aceita mesas diferentes), T soldado, chapa.
+- Soldado: caixão, T soldado, chapa. As séries PS e PSM (perfis da NBR 5884 fora das tabelas) entram como seções paramétricas: `PS 400 x 200 x 8 x 12,5` e `PSM 400 x 200 x 12,5 x 150 x 9,5 x 8`, cotas em milímetros.
 - Formado a frio: perfis de steel frame (guia e montante).
 
 **Formatos prontos, ainda sem série:** Z simples (`Z-dobrado`), cantoneira enrijecida (`LE-dobrado`) e cartola de almas inclinadas (`cartola-inclinada`) já são calculados pelo motor; falta só cadastrar as cotas quando houver catálogo (busca na internet em 30/11/2026 não achou tabela de fabricante brasileiro). A cantoneira dobrada de abas desiguais usa o `L-dobrado` (cotas `a` e `b`) e a chapa usa o formato `chata`. `ProfileLibrary.MissingShapes` lista esses formatos.
