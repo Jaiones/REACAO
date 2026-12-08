@@ -44,7 +44,7 @@ public class CoreShapeGuardTests
     {
         // Formato 3 (ADR 0046): a seção passa inteira com a barra (registro); eixos e níveis passam pela ponte.
         Assert.Equal("Area,AxisOnLocalY,Bounds,InertiaY,InertiaZ,Name,Profile,ShearAreaY,ShearAreaZ,TorsionConstant,WarpingConstant", Shape(typeof(Section)));
-        Assert.Equal("Catalog,Designation", Shape(typeof(CatalogReference)));
+        Assert.Equal("Arrangement,Catalog,Connection,Data,Designation", Shape(typeof(CatalogReference)));
         Assert.Equal("EndX,EndY,Length,MaxZ,MinZ,Name,StartX,StartY", Shape(typeof(GridAxis)));
         Assert.Equal("Elevation,Name", Shape(typeof(Level)));
     }

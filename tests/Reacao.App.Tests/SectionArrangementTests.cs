@@ -85,4 +85,25 @@ public sealed class SectionArrangementTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal(before, _s.Vm.Session.Document.Members[id].Section);
     }
+
+    [Fact]
+    public void The_result_carries_the_four_parts_and_reopens_on_the_same_choice()
+    {
+        var vm = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
+        vm.ShowArrangementStepCommand.Execute(null);
+        vm.SelectArrangement(vm.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.DoubleBox));
+        vm.SelectedConnection = vm.Connections.Single(c => c.Value == CompositeConnection.BattenPlates);
+        vm.DataFields.Single(f => f.Name == nameof(CompositeData.BattenSpacing)).Text = "550";
+        var reference = vm.Result!.Profile!;
+        Assert.Equal(("U 152 x 12,2", "DoubleBox", "BattenPlates"), (reference.Designation, reference.Arrangement, reference.Connection));
+        Assert.Equal(550, reference.Data![nameof(CompositeData.BattenSpacing)]);
+
+        var again = new SectionPickerViewModel(PtBr, vm.Result.Name);
+        again.OpenComposite(reference);
+        Assert.True(again.IsArrangementStep);
+        Assert.Equal(CompositeArrangement.DoubleBox, again.SelectedArrangement!.Option.Arrangement);
+        Assert.Equal(CompositeConnection.BattenPlates, again.SelectedConnection!.Value);
+        Assert.Equal("550", again.DataFields.Single(f => f.Name == nameof(CompositeData.BattenSpacing)).Text);
+        Assert.Equal(vm.Result, again.Result);
+    }
 }

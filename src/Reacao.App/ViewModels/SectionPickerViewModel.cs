@@ -222,7 +222,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     private void ShowProfileStep() => IsArrangementStep = false;
 
     [RelayCommand]
-    private void ShowArrangementStep()
+    public void ShowArrangementStep()
     {
         if (Selected is null)
             return;
@@ -439,11 +439,35 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     }
 
     /// <summary>Seção do núcleo do perfil escolhido (nula sem escolha).</summary>
-    /// <remarks>shortcut: a seção composta sai com as propriedades montadas, mas as quatro partes (perfil, disposição,
-    /// ligação, dados) ainda não vão para o arquivo: esperam o formato do consolidador.</remarks>
+    /// <remarks>A composta leva as quatro partes na referência ao catálogo (formato 11).</remarks>
     public Section? Result => IsArrangementStep && Composite is { } c && c.Arrangement != CompositeArrangement.Single
-        ? c.ToCoreSection()
+        ? Reacao.Editor.Catalog.CompositeReferences.ToSection(c)
         : Selected?.Profile.ToCoreSection();
+
+    /// <summary>
+    /// Reabre a janela na composta gravada: perfil-base escolhido, passo 2 aberto, disposição, ligação e dados de volta.
+    /// </summary>
+    public void OpenComposite(CatalogReference reference)
+    {
+        if (Reacao.Editor.Catalog.CompositeReferences.Build(reference) is not { } c)
+            return;
+        if (AllSeries.FirstOrDefault(x => x.Series.Family.Profiles.Contains(c.Profile)) is { } series)
+            GoTo(series);
+        Selected = Profiles.FirstOrDefault(p => p.Profile == c.Profile);
+        if (Selected is null)
+            return;
+        ShowArrangementStep();
+        SelectedArrangement = Arrangements.FirstOrDefault(a => a.Option.Arrangement == c.Arrangement) ?? SelectedArrangement;
+        SelectedConnection = Connections.FirstOrDefault(x => x.Value == c.Connection) ?? SelectedConnection;
+        foreach (var f in DataFields)
+        {
+            var v = typeof(CompositeData).GetProperty(f.Name)!.GetValue(c.Data);
+            if (v is bool b)
+                f.Flag = b;
+            else if (v is double d)
+                f.Text = d.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
+        }
+    }
 
     [RelayCommand]
     public void SelectFabrication(FabricationTab tab)

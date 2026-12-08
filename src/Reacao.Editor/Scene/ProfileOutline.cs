@@ -325,8 +325,10 @@ public sealed class CatalogOutlineSource(Catalog.UserProfileRegistry? registry =
             ProfileOutline? outline = null;
             try
             {
-                var profile = registry is null ? ProfileCatalogs.FindAll(section.Name).FirstOrDefault() : registry.Find(section.Name);
-                if (profile is not null)
+                // Seção composta (formato 11): o contorno montado pelas quatro partes.
+                if (Catalog.CompositeReferences.Build(section.Profile, registry) is { Properties.Contour: { } contour })
+                    outline = ProfileOutline.FromContour(contour);
+                else if ((registry is null ? ProfileCatalogs.FindAll(section.Name).FirstOrDefault() : registry.Find(section.Name)) is { } profile)
                     outline = ProfileOutline.FromCatalog(profile);
                 if (outline is not null && section.AxisOnLocalY == SectionAxis.Y)
                     outline = outline.Lying();

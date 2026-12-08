@@ -10,10 +10,34 @@ public enum SectionAxis
     Y,
 }
 
-/// <summary>Perfil de catálogo de onde a seção saiu.</summary>
+/// <summary>
+/// Perfil de catálogo de onde a seção saiu. Numa seção composta (formato 11), as quatro partes: o perfil-base
+/// (<paramref name="Catalog"/> e <paramref name="Designation"/>), a disposição, a forma de ligação e os dados adicionais,
+/// com os nomes do catálogo (<c>CompositeArrangement</c>, <c>CompositeConnection</c>, <c>CompositeData</c>). As
+/// propriedades continuam gravadas na própria seção; as quatro partes servem para reabrir a escolha e redesenhar.
+/// </summary>
 /// <param name="Catalog">Nome do catálogo (por exemplo "Gerdau").</param>
 /// <param name="Designation">Designação do perfil no catálogo (por exemplo "W 310 x 38,7").</param>
-public sealed record CatalogReference(string Catalog, string Designation);
+public sealed record CatalogReference(string Catalog, string Designation)
+{
+    /// <summary>Disposição (por exemplo "DoubleBox"); nula no perfil simples.</summary>
+    public string? Arrangement { get; init; }
+
+    /// <summary>Forma de ligação entre as peças (por exemplo "Welded"); nula no perfil simples.</summary>
+    public string? Connection { get; init; }
+
+    /// <summary>Dados adicionais da disposição, em mm (só os diferentes de zero; verdadeiro/falso como 1/0).</summary>
+    public IReadOnlyDictionary<string, double>? Data { get; init; }
+
+    // Igualdade pelo conteúdo dos dados (o record compararia o dicionário por referência).
+    public bool Equals(CatalogReference? other) =>
+        other is not null && Catalog == other.Catalog && Designation == other.Designation && Arrangement == other.Arrangement
+        && Connection == other.Connection
+        && (ReferenceEquals(Data, other.Data) || (Data is not null && other.Data is not null && Data.Count == other.Data.Count
+            && Data.All(kv => other.Data.TryGetValue(kv.Key, out var v) && v.Equals(kv.Value))));
+
+    public override int GetHashCode() => HashCode.Combine(Catalog, Designation, Arrangement, Connection, Data?.Count ?? -1);
+}
 
 /// <summary>
 /// Propriedades geométricas da seção, referidas aos eixos locais principais da barra.

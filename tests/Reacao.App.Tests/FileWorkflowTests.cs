@@ -29,7 +29,7 @@ internal sealed class FakeDialogs : IDialogs, IFileDialogs
     /// <summary>Seções que o dublê devolve, em ordem, ao pedir a escolha no catálogo.</summary>
     public Queue<Reacao.Core.Model.Section?> Sections { get; } = new();
 
-    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current) =>
+    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null) =>
         Task.FromResult(Sections.Count > 0 ? Sections.Dequeue() : null);
 
     public Task<string?> PickOpenAsync() => Task.FromResult(OpenPaths.Count > 0 ? OpenPaths.Dequeue() : null);
