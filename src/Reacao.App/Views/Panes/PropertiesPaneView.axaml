@@ -379,6 +379,14 @@
                             HorizontalAlignment="Stretch" Height="26" MinHeight="26" FontSize="12" />
                 </Grid>
               </DataTemplate>
+              <DataTemplate DataType="p:ActionField">
+                <Grid ColumnDefinitions="108,*,Auto" MinHeight="30">
+                  <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Button Grid.Column="2" Content="{Binding Action}" Command="{Binding RunCommand}" FontSize="12" Height="26" Padding="10,0"
+                          Margin="6,0,0,0" />
+                </Grid>
+              </DataTemplate>
               <DataTemplate DataType="p:PickerField">
                 <Grid ColumnDefinitions="108,*,24" MinHeight="30">
                   <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12" VerticalAlignment="Center" />

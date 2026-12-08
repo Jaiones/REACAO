@@ -92,4 +92,34 @@ public static class BracingEdits
         (d.Supports.ContainsKey(p.Id) && d.Supports.ContainsKey(q.Id)) || d.Members.Values.Any(m => (m.Start.Id == p.Id && m.End.Id == q.Id) || (m.Start.Id == q.Id && m.End.Id == p.Id));
 
     private static Vec3 P(Node n) => new(n.X, n.Y, n.Z);
+
+    /// <summary>
+    /// As duas barras podem formar um par de contraventamento: existem, são diferentes, de treliça e de um só sentido (o
+    /// mesmo), e nenhuma está em outro par. As mesmas regras de <c>StructuralModel.AddBracingPair</c>.
+    /// </summary>
+    public static bool IsValidPair(ModelDocument d, int a, int b, bool ignoreOtherPairs = true) =>
+        a != b && d.Members.TryGetValue(a, out var ma) && d.Members.TryGetValue(b, out var mb)
+        && ma.Behavior == MemberBehavior.Truss && mb.Behavior == MemberBehavior.Truss
+        && ma.AxialLimit != AxialLimit.None && ma.AxialLimit == mb.AxialLimit
+        && (ignoreOtherPairs || !d.BracingPairs.Any(q => q.Contains(a) || q.Contains(b)));
+
+    /// <summary>Par da barra que ainda vale, ou nulo.</summary>
+    public static BracingPair? PairOf(ModelDocument d, int member) =>
+        d.BracingPairs.FirstOrDefault(q => q.Contains(member) && IsValidPair(d, q.MemberA, q.MemberB));
+
+    /// <summary>Declara as duas barras como par (issue #101); falha com a chave da mensagem se não podem.</summary>
+    public static EditCommand Pair(int a, int b) =>
+        new("edit.bracingPair", d =>
+        {
+            var pair = new BracingPair(Math.Min(a, b), Math.Max(a, b));
+            if (d.BracingPairs.Contains(pair))
+                return d;
+            if (!IsValidPair(d, a, b, ignoreOtherPairs: false))
+                throw new InvalidOperationException("bracingPair.invalid");
+            return d with { BracingPairs = d.BracingPairs.Add(pair) };
+        });
+
+    /// <summary>Desfaz os pares das barras informadas.</summary>
+    public static EditCommand Unpair(IReadOnlyCollection<int> members) =>
+        new("edit.bracingUnpair", d => d with { BracingPairs = d.BracingPairs.RemoveAll(q => members.Any(q.Contains)) });
 }

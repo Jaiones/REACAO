@@ -1,0 +1,40 @@
+using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Editing;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+/// <summary>Tela para declarar o par de contraventamento (issue #101), nas Propriedades das duas barras.</summary>
+public sealed class BracingPairScreenTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    [Fact]
+    public async Task Two_ties_selected_offer_the_pair_and_one_of_them_offers_to_remove_it()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var ids = _s.Vm.Session.Document.Members.Keys.Take(2).ToList();
+        _s.Vm.Session.History.Execute(MemberKinds.Set(ids, MemberKind.Bracing));
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
+
+        var add = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single();
+        Assert.Equal("Declarar par", add.Action);
+        add.RunCommand.Execute(null);
+        Assert.Single(_s.Vm.Session.Document.BracingPairs);
+
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: [ids[1]]);
+        var remove = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single();
+        Assert.Equal($"barras {ids[0]} e {ids[1]}", remove.Value);
+        remove.RunCommand.Execute(null);
+        Assert.Empty(_s.Vm.Session.Document.BracingPairs);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Single(_s.Vm.Session.Document.BracingPairs);
+
+        // Uma barra de pórtico com um tirante: sem o botão.
+        var frame = _s.Vm.Session.Document.Members.Values.First(m => m.Behavior != Reacao.Core.Model.MemberBehavior.Truss).Id;
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: [frame, ids[0]]);
+        Assert.DoesNotContain(_s.Vm.Dock.Properties.Fields, f => f is ActionField { Action: "Declarar par" });
+    }
+}

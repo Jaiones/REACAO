@@ -565,6 +565,17 @@ public sealed partial class PropertiesPaneViewModel : Tool
             v => Run(MemberKinds.Set(ids, (MemberKind)v)), Many));
         if (kinds.Contains(null))
             Fields.Add(new ReadOnlyField("", _l["memberKind.Other"]));
+
+        // Par de contraventamento (issue #101): as duas diagonais de um X de tirantes ficam com meia rigidez quando as duas
+        // afrouxam, na flambagem, na 2ª ordem e na modal.
+        var paired = ids.Select(id => BracingEdits.PairOf(_document, id)).OfType<BracingPair>().Distinct().ToList();
+        if (paired.Count > 0)
+            Fields.Add(new ActionField(_l["properties.bracingPair"],
+                string.Join("; ", paired.Select(q => string.Format(c, _l["properties.bracingPair.members"], q.MemberA, q.MemberB))),
+                _l["properties.bracingPair.remove"], () => Run(BracingEdits.Unpair(ids))));
+        else if (ids.ToList() is [var pa, var pb] && BracingEdits.IsValidPair(_document, pa, pb, ignoreOtherPairs: false))
+            Fields.Add(new ActionField(_l["properties.bracingPair"], _l["properties.bracingPair.none"],
+                _l["properties.bracingPair.add"], () => Run(BracingEdits.Pair(pa, pb))));
     }
 
     /// <summary>Materiais oferecidos: os em uso e os aços e concretos usuais do catálogo.</summary>
