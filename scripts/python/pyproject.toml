@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reacao"
+version = "0.3.0"
+description = "Cliente Python do Reação: propõe alterações ao modelo aberto no aplicativo, aprovadas na tela (ADR 0094)."
+readme = { text = "Cliente do canal local do Reação. Uso e exemplos em docs/scripts.md do repositório.", content-type = "text/plain" }
+requires-python = ">=3.9"
+license = "AGPL-3.0-or-later"
+dependencies = []
+
+[project.urls]
+Repositorio = "https://github.com/Jaiones/REACAO"
+
+[tool.setuptools]
+# Só o cliente; o exemplo fica no repositório.
+py-modules = ["reacao"]

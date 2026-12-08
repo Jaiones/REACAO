@@ -1262,7 +1262,7 @@
   "underlays.title": "Máscaras DWG",
   "underlays.intro": "O desenho fica por baixo do modelo, nas plantas do nível dele e no 3D, com as cores, os textos, as cotas e o contorno das hachuras; o lançamento prende nas pontas, cruzamentos e linhas dele. Esconda as camadas que atrapalham. Para a escala, meça um elemento do desenho e diga quanto ele tem em metros, como no CYPE 3D: a origem não sai do lugar.",
   "underlays.import": "Importar DWG ou DXF…",
-  "underlays.filter": "Desenhos (DWG, DXF)",
+  "underlays.filter": "Desenhos (DWG, DXF, PDF vetorial)",
   "underlays.empty": "Nenhuma máscara. Importe um DWG ou DXF.",
   "underlays.info": "{0} linhas · {1} textos · {2} camadas · {3}",
   "underlays.unit": "arquivo em {0} m por unidade",
@@ -1386,5 +1386,7 @@
   "composite.data.BattenHeight": "Presilha: altura",
   "composite.data.BattenThickness": "Presilha: espessura",
   "composite.data.BattenSpacing": "Presilha: espaçamento",
-  "composite.data.SwapLegs": "Encostar a outra aba"
+  "composite.data.SwapLegs": "Encostar a outra aba",
+  "assistant.channelServedBy": "Assistente desligado nesta janela: o assistente atende a janela do Reação com {0}.",
+  "assistant.unsavedModel": "o modelo ainda não salvo"
 }

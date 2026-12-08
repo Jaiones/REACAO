@@ -46,6 +46,7 @@ Primeiro conjunto (`Reacao.Editor/Assistant/Proposals.cs`), cada um com o campo 
 - `System.IO.Pipes` com o nome `reacao-assistente-<usuário>`: named pipe no Windows, socket de domínio no Linux e no macOS. `PipeOptions.CurrentUserOnly`: só processos do mesmo usuário conectam.
 - Uma linha JSON por mensagem. Pedidos: `documento` (o modelo aberto, com alterações não salvas, mais a versão e o arquivo), `propor` e `situacao`. O canal não tem pedido que altere o modelo.
 - O App hospeda (`AssistantChannelHost`); um App por usuário. Se o canal já estiver ocupado, o segundo App não escuta e segue normal.
+- **Revisão de 08/12/2026 (limitações da v0.3): continua um canal por usuário, não um por janela.** Com um canal por janela, o cliente de IA teria de escolher a janela, e o usuário teria de dizer qual a cada pedido; com um só, o assistente sempre lê e propõe para o mesmo modelo, e a resposta de leitura diz qual arquivo é. A janela que não atende diz qual atende: o pedido `janela` do canal devolve o arquivo aberto na janela que atende, e a barra de status mostra "o assistente atende a janela do Reação com <arquivo>". Para trocar de janela, basta fechar a que atende e reabrir a outra.
 - Sem `caminho`, as ferramentas de leitura do PR 1 leem o modelo aberto pelo canal.
 
 ### 6. Erros que a IA lê

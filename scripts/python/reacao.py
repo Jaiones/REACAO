@@ -107,7 +107,7 @@ def _opcionais(op, **campos):
 def barra(inicio, fim, secao, material, tipo_barra=None, funcao=None, rotacao=None):
     """Barra entre dois pontos (x, y, z) em m; usa os nós que já existem nos pontos.
 
-    material: um do modelo, um aço do catálogo (MR250, A572-50...) ou concreto pela classe (C25, C30...).
+    material: um do modelo, um aço do catálogo (MR250, A572-50...) ou concreto pela classe (C25, C30...; "C30 pré-moldado" para pré-moldado).
     tipo_barra: portico (padrão), trelica, contraventamento (só tração) ou escora (só compressão).
     funcao: generica, pilar (ou poste), viga, diagonal, terca ou tirante.
     rotacao: giro do perfil em graus em torno do eixo da barra.

@@ -22,8 +22,8 @@ internal static class ServerInstructions
         Pedido por voz: a transcrição costuma errar números e sinais. Antes de propor, repita os valores que entendeu (por exemplo: "12,5 kN para baixo, em −Z, no nó 4, caso G; confirma?") e espere a confirmação.
 
         Planta ou croqui:
-        - Planta em DWG ou DXF: peça para o usuário importar como máscara (aba Arquivo do aplicativo) e conferir a escala e a origem. Leia com reacao_ler_mascara: primeiro o resumo das camadas, depois só as camadas e a região que interessam. Use os pontos como vieram, sem arredondar, e diga de qual camada saíram.
-        - Planta em PDF: o servidor não lê PDF. Se for vetorial, sugira convertê-la para DWG ou DXF num programa de CAD e importar como máscara.
+        - Planta em DWG ou DXF: peça para o usuário importar como máscara (aba Arquivo do aplicativo) e conferir a escala e a origem. Leia com reacao_ler_mascara: primeiro o resumo das camadas, depois só as camadas e a região que interessam. Use os pontos como vieram, sem arredondar, e diga de qual camada saíram. Para pilar ou furo, use o centro e as medidas dos contornos que a ferramenta devolve; não calcule o centro.
+        - Planta em PDF vetorial (exportado do CAD): importe como máscara, como o DWG; as camadas do CAD gravadas no PDF vêm com o mesmo nome, e o resto fica na camada da página. A escala inicial é a do papel: peça para o usuário calibrar a máscara medindo uma cota conhecida antes de você ler os pontos. PDF digitalizado (imagem) não tem linhas: trate como croqui.
         - Croqui, foto ou PDF digitalizado: você pode ler a imagem, mas use só as cotas escritas nela; nunca meça a imagem por proporção. Liste todas as medidas e posições que entendeu e espere a confirmação antes de propor, como num pedido por voz.
 
         Caminho de trabalho: ler o modelo (sem caminho = o aberto no aplicativo) → localizar os números dos elementos → reacao_analisar_proposta, se o efeito interessar → reacao_propor, com a justificativa citando o pedido do usuário → avisar que a aprovação é na tela → reacao_situacao_proposta.

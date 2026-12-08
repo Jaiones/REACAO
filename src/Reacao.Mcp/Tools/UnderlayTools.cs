@@ -20,6 +20,7 @@ public sealed class UnderlayTools
     [McpServerTool(Name = "reacao_ler_mascara", ReadOnly = true, Idempotent = true)]
     [Description("Lê a máscara DWG/DXF do modelo (a planta de fundo). Sem camadas: só o resumo de cada máscara e de cada camada (quantas linhas e textos). " +
         "Com camadas (\"*\" para todas): as linhas e os textos dessas camadas, em metros do modelo (x, y; a cota z é a da máscara), opcionalmente só dentro de uma região. " +
+        "Também devolve os contornos fechados isolados (pilares, furos) com forma, centro e medidas, para lançar pilar no centro sem deduzir. " +
         "Use os pontos em acrescentar_barra, definir_apoio etc.; a proposta continua passando pela aprovação na tela. Diga ao usuário de qual camada vieram os pontos.")]
     public static IReadOnlyList<UnderlayInfo> ReadUnderlay(
         [Description(ReadTools.PathHelp)] string? path = null,
@@ -86,11 +87,98 @@ public sealed class UnderlayTools
             .Select(x => new TextInfo(x.t.Layer, R(x.At.X), R(x.At.Y), x.t.Value))
             .ToList();
 
+        var contours = Contours(u.Drawing.Segments.Where(s => Wanted(s.Layer)))
+            .Select(c => (c, At: u.World(c.Center)))
+            .Where(x => InRegion(x.At))
+            .Select(x => new ContourInfo(x.c.Layer, x.c.Shape, R(x.At.X), R(x.At.Y), R(x.c.Width * u.Scale), R(x.c.Height * u.Scale),
+                x.c.Diameter is { } dm ? R(dm * u.Scale) : null))
+            .ToList();
+
         string? warning = null;
-        if (lines.Count > limit || texts.Count > limit)
-            warning = $"Devolvidas {Math.Min(lines.Count, limit)} de {lines.Count} linhas e {Math.Min(texts.Count, limit)} de {texts.Count} textos. " +
-                "Peça menos camadas ou uma região menor para ver o resto.";
-        return info with { Linhas = lines.Take(limit).ToList(), Textos = texts.Take(limit).ToList(), Aviso = warning };
+        if (lines.Count > limit || texts.Count > limit || contours.Count > limit)
+            warning = $"Devolvidas {Math.Min(lines.Count, limit)} de {lines.Count} linhas, {Math.Min(texts.Count, limit)} de {texts.Count} textos e " +
+                $"{Math.Min(contours.Count, limit)} de {contours.Count} contornos. Peça menos camadas ou uma região menor para ver o resto.";
+        return info with
+        {
+            Linhas = lines.Take(limit).ToList(), Textos = texts.Take(limit).ToList(), Contornos = contours.Take(limit).ToList(), Aviso = warning,
+        };
+    }
+
+    /// <summary>Contorno fechado no desenho: forma, centro (unidades do desenho), largura e altura em X e Y, diâmetro do círculo.</summary>
+    internal readonly record struct Contour(string Layer, string Shape, Vec2 Center, double Width, double Height, double? Diameter);
+
+    /// <summary>
+    /// Laços fechados isolados de cada camada (pilar, furo, círculo): linhas unidas pelas pontas coincidentes, em que cada
+    /// ponto toca exatamente duas linhas. Laço que encosta em outras linhas (cruzamento, parede contínua) fica de fora.
+    /// Centro pelo centroide de área (fórmula do polígono), não pela média dos vértices.
+    /// </summary>
+    internal static IEnumerable<Contour> Contours(IEnumerable<DwgLine> segments)
+    {
+        foreach (var layer in segments.GroupBy(s => s.Layer))
+        {
+            // Pontas iguais vêm da mesma entidade (polilinha, círculo), com os mesmos números: arredondar só tira o ruído.
+            static (double, double) Key(Vec2 p) => (Math.Round(p.X, 6), Math.Round(p.Y, 6));
+            var points = new Dictionary<(double, double), Vec2>();
+            var next = new Dictionary<(double, double), List<(double, double)>>();
+            foreach (var s in layer)
+            {
+                var (a, b) = (Key(s.A), Key(s.B));
+                if (a == b)
+                    continue;
+                points[a] = s.A;
+                points[b] = s.B;
+                (next.TryGetValue(a, out var la) ? la : next[a] = []).Add(b);
+                (next.TryGetValue(b, out var lb) ? lb : next[b] = []).Add(a);
+            }
+
+            var seen = new HashSet<(double, double)>();
+            foreach (var start in next.Keys)
+            {
+                if (!seen.Add(start) || next[start].Count != 2)
+                    continue;
+                var loop = new List<Vec2> { points[start] };
+                var (prev, at) = (start, next[start][0]);
+                var closed = false;
+                while (next[at].Count == 2 && seen.Add(at))
+                {
+                    loop.Add(points[at]);
+                    var to = next[at][0] == prev ? next[at][1] : next[at][0];
+                    (prev, at) = (at, to);
+                    if (at == start)
+                    {
+                        closed = true;
+                        break;
+                    }
+                }
+
+                if (closed && loop.Count >= 3 && Describe(layer.Key, loop) is { } c)
+                    yield return c;
+            }
+        }
+    }
+
+    private static Contour? Describe(string layer, List<Vec2> v)
+    {
+        double area = 0, cx = 0, cy = 0;
+        for (var i = 0; i < v.Count; i++)
+        {
+            var (p, q) = (v[i], v[(i + 1) % v.Count]);
+            var cross = p.X * q.Y - q.X * p.Y;
+            area += cross;
+            cx += (p.X + q.X) * cross;
+            cy += (p.Y + q.Y) * cross;
+        }
+
+        area /= 2;
+        if (Math.Abs(area) < 1e-12)
+            return null;
+        var center = new Vec2(cx / (6 * area), cy / (6 * area));
+        double w = v.Max(p => p.X) - v.Min(p => p.X), h = v.Max(p => p.Y) - v.Min(p => p.Y);
+        var radii = v.Select(p => Math.Sqrt((p.X - center.X) * (p.X - center.X) + (p.Y - center.Y) * (p.Y - center.Y))).ToList();
+        if (v.Count >= 12 && radii.Max() - radii.Min() <= 0.01 * radii.Average())
+            return new Contour(layer, "circulo", center, w, h, 2 * radii.Average());
+        var shape = v.Count == 4 && Math.Abs(Math.Abs(area) - w * h) <= 1e-3 * w * h ? "retangulo" : "poligono";
+        return new Contour(layer, shape, center, w, h, null);
     }
 
     // Retângulo envolvente da linha cruza a região: barato e não perde linha que atravessa a região sem ponta dentro.
@@ -103,7 +191,14 @@ public sealed class UnderlayTools
 
 /// <summary>Uma máscara: arquivo, transformação, camadas e, se pedidas, as linhas e os textos em m do modelo.</summary>
 public sealed record UnderlayInfo(int Mascara, string Arquivo, double Escala, double[] Origem, bool Visivel, IReadOnlyList<LayerInfo> Camadas,
-    IReadOnlyList<SegmentInfo>? Linhas = null, IReadOnlyList<TextInfo>? Textos = null, string? Aviso = null);
+    IReadOnlyList<SegmentInfo>? Linhas = null, IReadOnlyList<TextInfo>? Textos = null, string? Aviso = null,
+    IReadOnlyList<ContourInfo>? Contornos = null);
+
+/// <summary>
+/// Contorno fechado isolado (pilar, furo): forma (retangulo, circulo, poligono), centro em m do modelo, largura e altura
+/// em X e Y (m) e, no círculo, o diâmetro (m). Medidas da planta pela escala da máscara: geometria, não cálculo.
+/// </summary>
+public sealed record ContourInfo(string Camada, string Forma, double X, double Y, double Largura, double Altura, double? Diametro);
 
 /// <summary>Uma camada do desenho e o que ela tem.</summary>
 public sealed record LayerInfo(string Nome, int Linhas, int Textos, bool Oculta);

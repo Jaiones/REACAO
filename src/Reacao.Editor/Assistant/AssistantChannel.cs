@@ -56,7 +56,7 @@ public sealed class AssistantInbox(DocumentSession session)
     }
 }
 
-/// <summary>Pedido do servidor MCP ao App: <c>documento</c>, <c>propor</c> ou <c>situacao</c>.</summary>
+/// <summary>Pedido ao App: <c>documento</c>, <c>propor</c>, <c>situacao</c> ou <c>janela</c> (qual modelo esta janela tem aberto).</summary>
 public sealed record ChannelRequest(string Pedido, string? Cliente = null, string? Justificativa = null,
     IReadOnlyList<ProposalOperation>? Operacoes = null, string? Id = null);
 
@@ -90,6 +90,9 @@ public static class AssistantChannel
                 case "propor":
                     var p = inbox.Submit(request.Cliente ?? "", request.Justificativa ?? "", request.Operacoes ?? []);
                     return new ChannelResponse(true, Id: p.Id, Alteracoes: p.Changes, Situacao: p.Status.ToString());
+                case "janela":
+                    // Leve: quem atende o canal, para a outra janela dizer ao usuário qual modelo o assistente vê.
+                    return new ChannelResponse(true, Versao: session.History.Version, Arquivo: session.FilePath);
                 case "situacao":
                     var found = inbox.Find(request.Id);
                     return found is null

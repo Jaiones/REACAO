@@ -27,7 +27,7 @@ Quem gera geometria não sabe o número dos nós que ainda vão nascer. Por isso
 | `definir_apoio` | pontos [[x, y, z]], apoio (engaste, rotula, livre) |
 | `gerar_portico` | vaos, alturas (m), secaoPilar, secaoViga, material, apoio, direcao (X ou Y), x, y, z |
 
-Material: um já usado no modelo, um aço do catálogo (`SteelGrades`) ou concreto pela classe (`C30`, pelo `Concrete.FromFck`). Seção: uma do modelo ou do catálogo.
+Material: um já usado no modelo, um aço do catálogo (`SteelGrades`) ou concreto pela classe (`C30`, pelo `Concrete.FromFck`; `C30 pré-moldado` ou `C30 pm` para pré-moldado, só o tipo muda, ADR 0049). No modelo, o material é achado pelo rótulo: "C30" não acha o C30 pré-moldado. Madeira só se já estiver no modelo, até o catálogo ter as classes. Seção: uma do modelo ou do catálogo.
 
 Revisão de 08/12/2026 (pedido do João depois do teste com o galpão treliçado): `acrescentar_barra` aceita, opcionais, o **tipo de barra** (portico, trelica, contraventamento, escora, pelo `MemberKinds`), a **função** (generica, pilar ou poste, viga, diagonal, terca, tirante) e a **rotação do perfil em graus** em torno do eixo da barra; e a operação `alterar_barras` muda seção, material, tipo, função e rotação de barras existentes pelo número, só nos campos informados.
 
@@ -54,7 +54,7 @@ Revisão de 08/12/2026 (pedido do consolidador): `trocar_secao`, `acrescentar_ba
 ## Fora desta ADR
 
 - Console de scripts dentro do aplicativo (rodar Python ou C# pela tela).
-- Pacote publicado (PyPI ou NuGet) para a API: só depois de a API estabilizar.
+- Pacote publicado (PyPI ou NuGet) para a API: só depois de a API estabilizar, e com conta do João. Desde 08/12/2026 o cliente Python instala do repositório com pip (`scripts/python/pyproject.toml`) e é testado no Windows na integração contínua.
 - Entrada por croqui ou planta (PDF e DWG): ADR própria.
 
 ## Consequências
