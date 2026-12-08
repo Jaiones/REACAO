@@ -13,7 +13,7 @@ O engenheiro quer automatizar a montagem do modelo: um pórtico pelos vãos e al
 ### 1. Geradores no Editor
 
 - Os geradores ficam em `Reacao.Editor/Editing/GeneratorEdits.cs`, como as demais edições: recebem medidas e devolvem um `EditCommand`. Só geometria e apoios; nenhuma carga, combinação ou dimensionamento.
-- Primeiro gerador: **pórtico plano** com vários vãos e pavimentos, ao longo de X ou de Y, com seção de pilar, seção de viga, material e apoio da base. Usa `DrawEdits.AddMember`, então nós coincidentes se unem ao que já existe. Limite de 1000 barras.
+- Primeiro gerador: **pórtico plano** com vários vãos e pavimentos, ao longo de X ou de Y, com seção de pilar, seção de viga, material e apoio da base. Usa `DrawEdits.AddMember`, então nós coincidentes se unem ao que já existe. Pilares saem com a função pilar e vigas com a função viga. Sem limite de barras (revisão de 08/12/2026; antes, 1000).
 - Novos geradores (treliça, grelha, galpão) entram um a um, com teste por contagem de conta fechada.
 - **Uma regra só para todos (combinado com a Interface, 06/12/2026):** o botão "Geradores" da aba Modelo (planejado para a v0.5) usa estes mesmos `GeneratorEdits`. A Interface faz só a janela e o botão; a geometria, a validação e os limites ficam aqui. Assim tela, IA e scripts geram o mesmo pórtico.
 
@@ -27,7 +27,9 @@ Quem gera geometria não sabe o número dos nós que ainda vão nascer. Por isso
 | `definir_apoio` | pontos [[x, y, z]], apoio (engaste, rotula, livre) |
 | `gerar_portico` | vaos, alturas (m), secaoPilar, secaoViga, material, apoio, direcao (X ou Y), x, y, z |
 
-Material: um já usado no modelo ou um aço do catálogo (`SteelGrades`). Seção: uma do modelo ou do catálogo.
+Material: um já usado no modelo, um aço do catálogo (`SteelGrades`) ou concreto pela classe (`C30`, pelo `Concrete.FromFck`). Seção: uma do modelo ou do catálogo.
+
+Revisão de 08/12/2026 (pedido do João depois do teste com o galpão treliçado): `acrescentar_barra` aceita, opcionais, o **tipo de barra** (portico, trelica, contraventamento, escora, pelo `MemberKinds`), a **função** (generica, pilar ou poste, viga, diagonal, terca, tirante) e a **rotação do perfil em graus** em torno do eixo da barra; e a operação `alterar_barras` muda seção, material, tipo, função e rotação de barras existentes pelo número, só nos campos informados.
 
 ### 3. Python: cliente do canal, só biblioteca padrão
 

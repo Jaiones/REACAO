@@ -10,9 +10,6 @@ namespace Reacao.Editor.Editing;
 /// </summary>
 public static class GeneratorEdits
 {
-    /// <summary>Limite de barras por gerador, contra pedidos grandes demais.</summary>
-    public const int MaxMembers = 1000;
-
     /// <summary>Uma linha de barra gerada: pontas e se é pilar (vertical) ou viga.</summary>
     public readonly record struct Line(Vec3 Start, Vec3 End, bool IsColumn);
 
@@ -27,8 +24,6 @@ public static class GeneratorEdits
         if (spans.Concat(heights).Any(v => !double.IsFinite(v) || v <= DrawEdits.MergeTolerance))
             throw new ArgumentException("Vãos e alturas precisam ser números positivos.");
         var count = (spans.Count + 1) * heights.Count + spans.Count * heights.Count;
-        if (count > MaxMembers)
-            throw new ArgumentException($"O pórtico teria {count} barras; o limite é {MaxMembers}.");
 
         var axes = Cumulative(spans);
         var levels = Cumulative(heights);
@@ -52,7 +47,7 @@ public static class GeneratorEdits
     public static IReadOnlyList<Vec3> PlaneFrameBase(IReadOnlyList<Line> lines) =>
         lines.Where(l => l.IsColumn).Select(l => l.Start).GroupBy(p => (p.X, p.Y)).Select(g => g.MinBy(p => p.Z)).ToList();
 
-    /// <summary>Pórtico plano: barras de <see cref="PlaneFrameLines"/> e o apoio escolhido nos nós da base.</summary>
+    /// <summary>Pórtico plano: barras de <see cref="PlaneFrameLines"/>, marcadas como pilar e viga, e o apoio escolhido nos nós da base.</summary>
     public static EditCommand PlaneFrame(Vec3 origin, IReadOnlyList<double> spans, IReadOnlyList<double> heights, bool alongY,
         Section column, Section beam, Material material, SupportType baseSupport)
     {
@@ -60,7 +55,8 @@ public static class GeneratorEdits
         return new EditCommand("edit.generateFrame", d =>
         {
             foreach (var l in lines)
-                d = DrawEdits.AddMember(l.Start, l.End, l.IsColumn ? column : beam, material).Apply(d);
+                d = DrawEdits.AddMember(l.Start, l.End, l.IsColumn ? column : beam, material,
+                    role: l.IsColumn ? MemberRole.Column : MemberRole.Beam).Apply(d);
             var baseNodes = PlaneFrameBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             return DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
         }, lines.Count);

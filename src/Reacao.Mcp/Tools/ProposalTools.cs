@@ -20,7 +20,9 @@ public sealed class ProposalTools
     [Description("Propõe alterações ao modelo aberto no aplicativo. A proposta aparece na tela como diferença e só entra no modelo se o usuário aprovar. " +
         "Use só dados de entrada vindos do pedido do usuário (geometria, cargas, escolha de seção): nunca resultado de cálculo ou de verificação, que é do solver. " +
         "Operações (campo \"tipo\", sempre o primeiro): acrescentar_no {x,y,z} em m; mover_no {no,x,y,z}; trocar_secao {barras,secao}; " +
-        "acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais; acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material} por coordenadas; " +
+        "acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais; " +
+        "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; " +
+        "alterar_barras {barras, e só o que muda: secao, material, tipoBarra, funcao, rotacao}; material: do modelo, aço do catálogo (MR250) ou concreto pela classe (C30). Sem limite de operações; " +
         "definir_apoio {pontos:[[x,y,z]],apoio: engaste|rotula|livre}; gerar_portico {vaos,alturas,secaoPilar,secaoViga,material,apoio,direcao: X|Y,x,y,z}.")]
     public static ProposalReply Propose(
         McpServer server,

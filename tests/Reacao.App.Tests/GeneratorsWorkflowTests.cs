@@ -64,11 +64,11 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         g.OriginZ = "abc";
         Assert.Equal("Origem: digite três números.", g.Summary);
 
-        // Acima do limite do Editor (1000 barras): sem linhas para gerar.
+        // Sem limite de barras desde 08/12/2026 (pedido do João, ADR 0094): 401·3 pilares + 400·3 vigas.
         g.OriginZ = "0";
         g.SpansText = "400x1";
         g.HeightsText = "3x3";
-        Assert.False(g.CanGenerate);
-        Assert.Empty(g.Lines);
+        Assert.True(g.CanGenerate);
+        Assert.Equal(401 * 3 + 400 * 3, g.Lines.Count);
     }
 }

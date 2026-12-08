@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Serialization;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
@@ -28,6 +29,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(AddMemberOp), "acrescentar_barra")]
 [JsonDerivedType(typeof(SetSupportOp), "definir_apoio")]
 [JsonDerivedType(typeof(PlaneFrameOp), "gerar_portico")]
+[JsonDerivedType(typeof(AlterMembersOp), "alterar_barras")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -56,14 +58,90 @@ public abstract record ProposalOperation
     private protected static Material ResolveMaterial(ModelDocument d, string? name) =>
         d.MaterialsInUse.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase))
         ?? SteelGrades.Find(name ?? "")?.ToCoreMaterial()
-        ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo de aços.");
+        ?? ConcreteFrom(name)
+        ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo (aço como MR250 ou A572-50; concreto como C30).");
+
+    /// <summary>Concreto do catálogo pelo nome da classe (C20, C30, C35...), moldado no local.</summary>
+    private static Material? ConcreteFrom(string? name)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(name?.Trim() ?? "", @"^[Cc]\s*(\d+(?:[.,]\d+)?)$");
+        if (!m.Success)
+            return null;
+        try
+        {
+            return Concrete.FromFck(double.Parse(m.Groups[1].Value.Replace(',', '.'), CultureInfo.InvariantCulture)).ToCoreMaterial();
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException($"Concreto \"{name}\": {e.Message}");
+        }
+    }
+
+    /// <summary>Tipo de barra pelo nome: portico, trelica, contraventamento (só tração) ou escora (só compressão).</summary>
+    private protected static MemberKind? Kind(string? name) => Plain(name) switch
+    {
+        null or "" => null,
+        "portico" => MemberKind.Frame,
+        "trelica" => MemberKind.Truss,
+        "contraventamento" => MemberKind.Bracing,
+        "escora" => MemberKind.Strut,
+        _ => throw new ProposalException($"Tipo de barra \"{name}\" desconhecido: use portico, trelica, contraventamento ou escora."),
+    };
+
+    /// <summary>Função da barra pelo nome: generica, pilar (ou poste), viga, diagonal, terca ou tirante.</summary>
+    private protected static MemberRole? Role(string? name) => Plain(name) switch
+    {
+        null or "" => null,
+        "generica" => MemberRole.Generic,
+        "pilar" or "poste" => MemberRole.Column,
+        "viga" => MemberRole.Beam,
+        "diagonal" => MemberRole.Brace,
+        "terca" => MemberRole.Purlin,
+        "tirante" => MemberRole.Tie,
+        _ => throw new ProposalException($"Função \"{name}\" desconhecida: use generica, pilar, viga, diagonal, terca ou tirante."),
+    };
+
+    private protected static string Name(MemberKind? k) => k switch
+    {
+        MemberKind.Frame => "pórtico",
+        MemberKind.Truss => "treliça",
+        MemberKind.Bracing => "contraventamento",
+        MemberKind.Strut => "escora",
+        _ => "personalizado",
+    };
+
+    private protected static string Name(MemberRole r) => r switch
+    {
+        MemberRole.Column => "pilar",
+        MemberRole.Beam => "viga",
+        MemberRole.Brace => "diagonal",
+        MemberRole.Purlin => "terça",
+        MemberRole.Tie => "tirante",
+        _ => "genérica",
+    };
+
+    /// <summary>Rotação do perfil em graus (como se fala) para radianos (como o núcleo guarda).</summary>
+    private protected static double? Radians(double? degrees)
+    {
+        if (degrees is { } g && !double.IsFinite(g))
+            throw new ProposalException("Rotação do perfil: valor que não é número finito.");
+        return degrees * Math.PI / 180;
+    }
+
+    private protected static string Degrees(double radians) => F(radians * 180 / Math.PI) + "°";
+
+    /// <summary>Aplica a função da barra (hipótese de verificação) mantendo o resto do projeto e a disposição da barra.</summary>
+    private protected static EditCommand SetRole(IReadOnlyCollection<int> ids, MemberRole role) =>
+        new("edit.memberRole", d => MemberDesignEdits.Set(ids.Where(d.Members.ContainsKey).ToDictionary(id => id, id =>
+            ((d.Members[id].Design ?? new MemberDesign()) with { Role = role }, d.Members[id].Placement ?? new SectionPlacement()))).Apply(d));
+
+    private static string Plain(string? s) => new string((s ?? "").Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD)
+        .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
 
     private protected static void NodesExist(ModelDocument d, IReadOnlyList<int> ids)
     {
         if (ids is null || ids.Count == 0)
             throw new ProposalException("A operação precisa de pelo menos um nó.");
-        if (ids.Count > Proposal.MaxTargets)
-            throw new ProposalException($"No máximo {Proposal.MaxTargets} alvos por operação.");
         foreach (var id in ids)
             if (!d.Nodes.ContainsKey(id))
                 throw new ProposalException($"Não existe o nó {id}.");
@@ -103,8 +181,6 @@ public sealed record SetSectionOp(IReadOnlyList<int> Barras, string Secao) : Pro
     {
         if (Barras is null || Barras.Count == 0)
             throw new ProposalException("A troca de seção precisa de pelo menos uma barra.");
-        if (Barras.Count > Proposal.MaxTargets)
-            throw new ProposalException($"No máximo {Proposal.MaxTargets} alvos por operação.");
         foreach (var id in Barras)
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
@@ -137,8 +213,13 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
         ?? throw new ProposalException($"Não existe o caso de carga \"{Caso}\".");
 }
 
-/// <summary>Barra nova entre dois pontos (m); usa os nós que já existem nos pontos e cria os que faltam.</summary>
-public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string Secao, string Material) : ProposalOperation
+/// <summary>
+/// Barra nova entre dois pontos (m); usa os nós que já existem nos pontos e cria os que faltam. Opcionais: tipo de barra
+/// (portico, trelica, contraventamento, escora), função (pilar, viga, diagonal, terca, tirante) e rotação do perfil em
+/// graus em torno do eixo da barra.
+/// </summary>
+public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string Secao, string Material,
+    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -151,11 +232,83 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
             throw new ProposalException($"Já existe barra entre {P(a)} e {P(b)}.");
         var section = ResolveSection(d, Secao);
         var material = ResolveMaterial(d, Material);
-        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {material.Name}")];
+        var kind = Kind(TipoBarra) ?? MemberKind.Frame;
+        var role = Role(Funcao) ?? MemberRole.Generic;
+        var roll = Radians(Rotacao) ?? 0;
+        var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
+        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {material.Name}, {Name(kind)}{extra}")];
     }
 
-    internal override EditCommand ToEdit(ModelDocument d) =>
-        DrawEdits.AddMember(new Vec3(Xi, Yi, Zi), new Vec3(Xf, Yf, Zf), ResolveSection(d, Secao), ResolveMaterial(d, Material));
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var add = DrawEdits.AddMember(new Vec3(Xi, Yi, Zi), new Vec3(Xf, Yf, Zf), ResolveSection(d, Secao), ResolveMaterial(d, Material),
+            Kind(TipoBarra) ?? MemberKind.Frame, Role(Funcao) ?? MemberRole.Generic);
+        var roll = Radians(Rotacao) ?? 0;
+        return roll == 0 ? add : new EditCommand(add.NameKey, doc =>
+        {
+            var id = doc.NextMemberId;
+            return PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(add.Apply(doc));
+        });
+    }
+}
+
+/// <summary>
+/// Altera barras existentes pelo número: seção, material, tipo de barra, função e rotação do perfil (graus). Só os campos
+/// informados mudam.
+/// </summary>
+public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = null, string? Material = null, string? TipoBarra = null,
+    string? Funcao = null, double? Rotacao = null) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        if (Barras is null || Barras.Count == 0)
+            throw new ProposalException("A alteração precisa de pelo menos uma barra.");
+        foreach (var id in Barras)
+            if (!d.Members.ContainsKey(id))
+                throw new ProposalException($"Não existe a barra {id}.");
+        if (Secao is null && Material is null && TipoBarra is null && Funcao is null && Rotacao is null)
+            throw new ProposalException("Diga o que alterar: secao, material, tipoBarra, funcao ou rotacao.");
+        var section = Secao is null ? null : ResolveSection(d, Secao);
+        var material = Material is null ? null : ResolveMaterial(d, Material);
+        var kind = Kind(TipoBarra);
+        var role = Role(Funcao);
+        var roll = Radians(Rotacao);
+
+        var changes = new List<ProposalChange>();
+        foreach (var id in Barras.Distinct())
+        {
+            var m = d.Members[id];
+            if (section is not null)
+                changes.Add(new($"barra {id}, seção", m.Section.Name, section.Name));
+            if (material is not null)
+                changes.Add(new($"barra {id}, material", m.Material.Name, material.Name));
+            if (kind is not null)
+                changes.Add(new($"barra {id}, tipo", Name(MemberKinds.KindOf(m)), Name(kind)));
+            if (role is not null)
+                changes.Add(new($"barra {id}, função", Name(m.Design?.Role ?? MemberRole.Generic), Name(role.Value)));
+            if (roll is not null)
+                changes.Add(new($"barra {id}, rotação do perfil", Degrees(m.RollAngle), Degrees(roll.Value)));
+        }
+
+        return changes;
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var ids = Barras.Distinct().ToList();
+        var kind = Kind(TipoBarra);
+        var (behavior, axial) = kind is { } k ? MemberKinds.Of(k) : default;
+        var props = PropertyEdits.SetMembers(ids, new MemberChanges
+        {
+            Section = Secao is null ? null : ResolveSection(d, Secao),
+            Material = Material is null ? null : ResolveMaterial(d, Material),
+            RollAngle = Radians(Rotacao),
+            Behavior = kind is null ? null : behavior,
+            AxialLimit = kind is null ? null : axial,
+        });
+        var role = Role(Funcao);
+        return role is null ? props : new EditCommand(props.NameKey, doc => SetRole(ids, role.Value).Apply(props.Apply(doc)));
+    }
 }
 
 /// <summary>Apoio nos nós que estão nos pontos (m): <c>engaste</c>, <c>rotula</c> ou <c>livre</c> (tira o apoio).</summary>
@@ -166,8 +319,6 @@ public sealed record SetSupportOp(IReadOnlyList<double[]> Pontos, string Apoio) 
         var type = Type(Apoio);
         if (Pontos is null || Pontos.Count == 0)
             throw new ProposalException("O apoio precisa de pelo menos um ponto.");
-        if (Pontos.Count > Proposal.MaxTargets)
-            throw new ProposalException($"No máximo {Proposal.MaxTargets} alvos por operação.");
         return Nodes(d).Select(n => new ProposalChange($"nó {n.Id}, apoio", Name(d, n.Id), Name(type))).ToList();
     }
 
@@ -268,9 +419,6 @@ public enum ProposalStatus
 /// </summary>
 public sealed class Proposal
 {
-    /// <summary>Limites contra pedidos grandes demais vindos do canal.</summary>
-    public const int MaxOperations = 200, MaxTargets = 1000;
-
     internal Proposal(string id, string client, string justification, IReadOnlyList<ProposalOperation> operations,
         IReadOnlyList<IReadOnlyList<ProposalChange>> changes)
     {
@@ -307,8 +455,6 @@ public sealed class Proposal
     {
         if (operations is null || operations.Count == 0)
             throw new ProposalException("A proposta não tem operações.");
-        if (operations.Count > MaxOperations)
-            throw new ProposalException($"No máximo {MaxOperations} operações por proposta.");
         if (operations.Any(o => o is null))
             throw new ProposalException("Operação vazia na proposta.");
 
