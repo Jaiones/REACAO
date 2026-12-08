@@ -48,7 +48,7 @@ Ler as linhas de um PDF vetorial no servidor (uma biblioteca como a PdfPig, Apac
 
 ### 5. Próximos passos (PR 2 em diante)
 
-- **Contornos fechados com centro e medidas** (pilares e furos): hoje o leitor transforma polilinha fechada e círculo em segmentos, e o assistente teria de deduzir o centro. O leitor passa a guardar o contorno (centro, largura, altura e raio) para o servidor devolver pronto. Mexe em `Reacao.Editor/Underlays`, código da Interface: combinar pelo consolidador.
+- **Contornos fechados com centro e medidas** (pilares e furos), **feito em 08/12/2026**, sem mexer no leitor da Interface: o servidor junta as linhas de cada camada pelas pontas coincidentes e devolve os laços fechados isolados (cada ponto ligado a duas linhas) como retângulo, círculo (vértices equidistantes do centro) ou polígono, com o centro pelo centroide de área e a largura e a altura em X e Y. Laço que encosta em outra linha da mesma camada fica de fora.
 - Mostrar, na diferença da proposta, quando um ponto cai sobre uma linha da máscara (e de qual camada).
 
 ## Regras que não mudam

@@ -20,7 +20,7 @@ namespace Reacao.Mcp.Tests;
 /// </summary>
 public sealed class UnderlayToolsTests
 {
-    private static (string Model, string Drawing) Fixture(bool hideFurniture = true)
+    private static (string Model, string Drawing) Fixture(bool hideFurniture = true, params Entity[] extra)
     {
         var dir = Path.Combine(Path.GetTempPath(), "reacao-mascara-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -39,6 +39,8 @@ public sealed class UnderlayToolsTests
         doc.Entities.Add(pilar);
         doc.Entities.Add(new TextEntity { Value = "P1", InsertPoint = new XYZ(1000, 620, 0), Height = 15, Layer = textos });
         doc.Entities.Add(new Line(new XYZ(200, 200, 0), new XYZ(300, 200, 0)) { Layer = mobilia });
+        foreach (var e in extra)
+            doc.Entities.Add(e);
         DxfWriter.Write(dxf, doc);
 
         var underlay = new ModelUnderlay(dxf, 0.01, [0, 0], [5, 10, 3], true, hideFurniture ? ["MOBILIA"] : null);
@@ -178,5 +180,52 @@ public sealed class UnderlayToolsTests
 
         Assert.Equal("Página 1", Assert.Single(info.Camadas).Nome);
         Assert.Equal(new SegmentInfo("Página 1", 5, 10, 30.4, 10), Assert.Single(info.Linhas!));
+    }
+
+    private static LwPolyline Closed(string layer, params (double X, double Y)[] points)
+    {
+        var p = new LwPolyline { IsClosed = true, Layer = new Layer(layer) };
+        foreach (var (x, y) in points)
+            p.Vertices.Add(new LwPolyline.Vertex(new XY(x, y)));
+        return p;
+    }
+
+    [Fact]
+    public void Contornos_fechados_com_centro_e_medidas_pela_conta_fechada()
+    {
+        // Desenho em cm, escala 0,01, origem (5, 10). Pilar 20 × 20 centrado em (1000, 600) → (15, 16) m.
+        // Círculo Ø 30 centrado em (0, 600) → (5, 16) m. L com vértices (0,0) (300,0) (300,100) (100,100) (100,300) (0,300):
+        // retângulos 300 × 100 (centroide 150; 50) e 100 × 200 (centroide 50; 200) dão centroide (110; 110) → (6,1; 11,1) m.
+        var (model, _) = Fixture(true,
+            new Circle { Center = new XYZ(0, 600, 0), Radius = 15, Layer = new Layer("PILARES") },
+            Closed("FUROS", (0, 0), (300, 0), (300, 100), (100, 100), (100, 300), (0, 300)),
+            Closed("PAREDE", (2000, 0), (2020, 0), (2020, 20), (2000, 20)),
+            new Line(new XYZ(2020, 20, 0), new XYZ(2100, 100, 0)) { Layer = new Layer("PAREDE") });
+
+        var info = Assert.Single(UnderlayTools.ReadUnderlay(model, ["PILARES", "FUROS", "PAREDE", "EIXOS"]));
+
+        var c = info.Contornos!;
+        Assert.Equal(3, c.Count); // os eixos não fecham, e o retângulo da PAREDE encosta numa linha
+        Assert.Equal(new ContourInfo("PILARES", "retangulo", 15, 16, 0.2, 0.2, null), c.Single(x => x.Forma == "retangulo"));
+        var circle = c.Single(x => x.Forma == "circulo");
+        Assert.Equal((5.0, 16.0, 0.3), (circle.X, circle.Y, circle.Diametro!.Value));
+        var l = c.Single(x => x.Camada == "FUROS");
+        Assert.Equal(("poligono", 6.1, 11.1, 3.0, 3.0), (l.Forma, l.X, l.Y, l.Largura, l.Altura));
+    }
+
+    [Fact]
+    public void Contorno_vira_pilar_no_centro_sem_a_ia_calcular()
+    {
+        // O caminho do assistente: pega o centro do contorno e propõe o pilar ali; a cota vem da máscara.
+        var (model, _) = Fixture();
+        var pilar = UnderlayTools.ReadUnderlay(model, ["PILARES"]).Single().Contornos!.Single();
+        var session = new Editor.Session.DocumentSession();
+        session.Open(model);
+
+        var p = Proposal.Create(session.Document, "teste", "pilar no centro do contorno da camada PILARES",
+            [new AddMemberOp(pilar.X, pilar.Y, 3, pilar.X, pilar.Y, 6, "W 150 x 13,0", "MR250", Funcao: "pilar")]);
+
+        var m = Assert.Single(p.Preview.Members.Values);
+        Assert.Equal((15.0, 16.0), (m.Start.X, m.Start.Y));
     }
 }

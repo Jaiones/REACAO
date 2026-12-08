@@ -60,7 +60,7 @@ Ordem definida pela ADR 0090.
 - [x] Limitações da v0.3, grupo 2 (08/12): a análise antes de aprovar compara também esforço normal, cortante, momento e reação, pela amostragem dos diagramas da tela; teste do balanço pela estática
 - [x] Limitações da v0.3, grupo 3 (08/12): cliente Python testado no Windows na integração contínua (job `python-client-windows`, named pipe real) e instalável com pip a partir do repositório (`scripts/python/pyproject.toml`)
 - [x] Limitações da v0.3, grupo 4 (08/12): PDF vetorial como máscara sem conversão manual (`PdfDrawing` com PdfPig, Apache-2.0; traços e palavras, uma camada por página, escala pela calibração); janela de importar aceita `.pdf`; instruções ao cliente atualizadas; 5 testes com PDF gerado na hora
-- [ ] Croqui ou planta, PR 2: contornos fechados (pilares, furos) com centro e medidas no leitor da máscara (Interface, pelo consolidador)
+- [x] Croqui ou planta, PR 2 (08/12): `reacao_ler_mascara` devolve os contornos fechados isolados (retângulo, círculo, polígono) com centro pelo centroide de área e medidas, montados no servidor a partir das linhas do leitor (sem mexer no código da Interface); 2 testes por conta fechada
 - [x] Scripts e geradores (ADR 0094): gerador de pórtico plano no Editor (`GeneratorEdits`), operações por coordenadas `acrescentar_barra`, `definir_apoio` e `gerar_portico`, cliente Python só com biblioteca padrão pelo canal (tudo vira proposta) e script C# de arquivo único do .NET 10 (`docs/scripts.md`; 7 testes do gerador e 1 do Python de ponta a ponta)
 
 ### Entrou na `V0.2.0` depois do fechamento de 03/12 (PRs #66 a #80)
