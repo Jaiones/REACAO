@@ -38,6 +38,37 @@ public static class CriteriaEdits
             return p == d.Analysis.PDelta ? d : d with { Analysis = d.Analysis with { PDelta = p } };
         });
 
+    /// <summary>Número de modos da análise modal (1 a 200).</summary>
+    public static EditCommand SetModalModes(int modes) =>
+        new("edit.setModal", d =>
+        {
+            if (modes is < 1 or > 200)
+                throw new ArgumentOutOfRangeException(nameof(modes), "O número de modos vai de 1 a 200.");
+            return d.Analysis.Modal.Modes == modes ? d : d with { Analysis = d.Analysis with { Modal = d.Analysis.Modal with { Modes = modes } } };
+        });
+
+    /// <summary>
+    /// Flambagem: número de modos e de onde vêm os esforços normais, um caso (pela chave) ou uma combinação (pelo nome);
+    /// os dois nulos = a primeira combinação na hora do cálculo.
+    /// </summary>
+    public static EditCommand SetBuckling(int? modes = null, int? caseKey = null, string? combination = null, bool setSource = false) =>
+        new("edit.setBuckling", d =>
+        {
+            if (modes is < 1 or > 50)
+                throw new ArgumentOutOfRangeException(nameof(modes), "O número de modos de flambagem vai de 1 a 50.");
+            var b = d.Analysis.Buckling with { Modes = modes ?? d.Analysis.Buckling.Modes };
+            var keys = d.AnalysisCases;
+            if (setSource)
+            {
+                b = b with { Combination = caseKey is null ? combination : null };
+                keys = keys with { BucklingCaseKey = caseKey };
+            }
+
+            return b == d.Analysis.Buckling && keys == d.AnalysisCases
+                ? d
+                : d with { Analysis = d.Analysis with { Buckling = b }, AnalysisCases = keys };
+        });
+
     /// <summary>Troca a norma de ações; as opções e trocas de coeficiente da norma anterior não valem mais e saem.</summary>
     public static EditCommand SetCode(string code) => Change("edit.setCode", c =>
     {

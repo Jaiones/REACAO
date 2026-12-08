@@ -176,6 +176,7 @@ public static class ResultSampler
     {
         AnalysisResult r => Of(r.DeflectionAt(memberId, x)),
         CombinedResult r => Of(r.DeflectionAt(memberId, x)),
+        ModeShapeState m => m.At(memberId, x) is var (ux, uy, uz) ? new Vec3(ux, uy, uz) : null,
         _ => null,
     };
 

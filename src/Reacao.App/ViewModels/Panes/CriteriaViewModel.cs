@@ -426,6 +426,32 @@ public sealed partial class CriteriaViewModel : Document
             Run(CriteriaEdits.SetPDelta(tolerance: t));
             return null;
         }));
+
+        // Modal e flambagem: o que os botões da aba Análise usam (formato 7).
+        TextField Count(string label, int value, int max, Func<int, Reacao.Editor.Editing.EditCommand> edit) =>
+            new(label, value.ToString(L.Culture), "", text =>
+            {
+                if (!int.TryParse(text.Trim(), out var n) || n < 1 || n > max)
+                    return L.Format("analysis.count.error", max);
+                Run(edit(n));
+                return null;
+            });
+        AnalysisFields.Add(new HeaderField(L["analysis.modal"]));
+        AnalysisFields.Add(Count(L["analysis.modal.modes"], _document.Analysis.Modal.Modes, 200, CriteriaEdits.SetModalModes));
+        AnalysisFields.Add(new HeaderField(L["analysis.buckling"]));
+        AnalysisFields.Add(Count(L["analysis.buckling.modes"], _document.Analysis.Buckling.Modes, 50, n => CriteriaEdits.SetBuckling(modes: n)));
+        var sources = new List<Choice<object>> { new(L["analysis.buckling.auto"], "") };
+        sources.AddRange(_document.Combinations.Select(c => new Choice<object>(c.Name, "c:" + c.Name)));
+        sources.AddRange(_document.LoadCases.Select(c => new Choice<object>(c.Name, "k:" + c.Key.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        var current = _document.AnalysisCases.BucklingCaseKey is { } bk ? "k:" + bk.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : _document.Analysis.Buckling.Combination is { } bc ? "c:" + bc : "";
+        AnalysisFields.Add(new ChoiceField(L["analysis.buckling.source"], sources, sources.FirstOrDefault(s => (string)s.Value == current)?.Value ?? "",
+            v => Run((string)v switch
+            {
+                ['k', ':', .. var key] => CriteriaEdits.SetBuckling(caseKey: int.Parse(key, System.Globalization.CultureInfo.InvariantCulture), setSource: true),
+                ['c', ':', .. var name] => CriteriaEdits.SetBuckling(combination: name, setSource: true),
+                _ => CriteriaEdits.SetBuckling(setSource: true),
+            })));
     }
 
     private void BuildMaterials()

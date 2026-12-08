@@ -13,11 +13,26 @@ public enum ResultKind
     Case,
     Combination,
     Envelope,
+
+    /// <summary>Modo de vibração (análise modal): só a forma do modo, sem esforços.</summary>
+    Mode,
+
+    /// <summary>Modo de flambagem: o fator de carga crítica e a forma.</summary>
+    Buckling,
 }
+
+/// <summary>Dados de um modo (vibração ou flambagem) para o rótulo na tela.</summary>
+/// <param name="Value">Frequência (Hz) do modo de vibração ou fator λ da flambagem.</param>
+/// <param name="Period">Período (s) do modo de vibração.</param>
+/// <param name="MassRatio">Fração da massa mobilizada em X, Y e Z (modal).</param>
+public sealed record ModeInfo(int Number, double Value, double? Period = null, IReadOnlyList<double>? MassRatio = null);
 
 /// <summary>Um estado mostrado na tela: um caso, uma combinação ou a envoltória das combinações.</summary>
 public sealed record ResultState(string Name, ResultKind Kind, IResultState? State, ResultEnvelope? Envelope = null)
 {
+    /// <summary>Número e valor do modo (modal e flambagem); nulo nos casos e combinações.</summary>
+    public ModeInfo? Mode { get; init; }
+
     public bool IsEnvelope => Kind == ResultKind.Envelope;
 
     /// <summary>
@@ -98,6 +113,55 @@ public sealed class ResultSet
     public bool HasErrors => Messages.Any(m => m.Severity == MessageSeverity.Error);
 
     public bool HasResults => States.Count > 0;
+
+    /// <summary>
+    /// Junta os estados e as mensagens de outro cálculo do mesmo modelo (modal ou flambagem depois da estática), tirando
+    /// os estados do mesmo tipo que o outro traz (calcular a modal de novo troca os modos).
+    /// </summary>
+    public ResultSet Append(ResultSet other)
+    {
+        if (other.Version != Version || Model is null)
+            return other;
+        var kinds = other.States.Select(s => s.Kind).ToHashSet();
+        return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
+            Messages.Concat(other.Messages).ToList(), Engine);
+    }
+}
+
+/// <summary>
+/// Forma de um modo (vibração ou flambagem) como estado de resultados: só deslocamentos, sem esforços nem reações. Dentro
+/// da barra, a deformada é cúbica (Hermite) pelas translações e rotações dos nós.
+/// </summary>
+/// <remarks>shortcut: a barra com extremidade articulada usa a rotação do nó, não a da ponta solta; troque pela forma
+/// do motor quando ele der a deformada do modo dentro da barra.</remarks>
+public sealed class ModeShapeState(IReadOnlyDictionary<int, NodeDisplacement> shape, StructuralModel model) : IResultState
+{
+    private readonly Dictionary<int, Member> _members = model.Members.ToDictionary(m => m.Id);
+
+    public NodeDisplacement Displacement(int nodeId) =>
+        shape.TryGetValue(nodeId, out var d) ? d : new NodeDisplacement(nodeId, 0, 0, 0, 0, 0, 0);
+
+    public SupportReaction Reaction(int nodeId) => new(nodeId, 0, 0, 0, 0, 0, 0);
+
+    public InternalForces InternalForcesAt(int memberId, double x) => new(x, 0, 0, 0, 0, 0, 0);
+
+    public ShellForces Shell(int shellId) => new(shellId, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary>Deslocamento global no ponto a x metros do início da barra (Hermite nas translações e rotações dos nós).</summary>
+    public (double Ux, double Uy, double Uz) At(int memberId, double x)
+    {
+        var m = _members[memberId];
+        var (a, b) = (Displacement(m.Start.Id), Displacement(m.End.Id));
+        double L = m.Length, t = Math.Clamp(x / L, 0, 1);
+        double ex = (m.End.X - m.Start.X) / L, ey = (m.End.Y - m.Start.Y) / L, ez = (m.End.Z - m.Start.Z) / L;
+        // Inclinação da deformada nas pontas: θ × e (rotação pequena aplicada ao eixo da barra).
+        (double X, double Y, double Z) Slope(NodeDisplacement d) => (d.Ry * ez - d.Rz * ey, d.Rz * ex - d.Rx * ez, d.Rx * ey - d.Ry * ex);
+        var (sa, sb) = (Slope(a), Slope(b));
+        double h1 = 2 * t * t * t - 3 * t * t + 1, h2 = t * t * t - 2 * t * t + t, h3 = -2 * t * t * t + 3 * t * t, h4 = t * t * t - t * t;
+        return (h1 * a.Ux + h2 * L * sa.X + h3 * b.Ux + h4 * L * sb.X,
+            h1 * a.Uy + h2 * L * sa.Y + h3 * b.Uy + h4 * L * sb.Y,
+            h1 * a.Uz + h2 * L * sa.Z + h3 * b.Uz + h4 * L * sb.Z);
+    }
 }
 
 /// <summary>
@@ -187,7 +251,12 @@ public static class AnalysisRunner
         return (model, messages, true);
     }
 
-    public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null)
+    /// <param name="secondOrder">
+    /// Combinações com P-Delta (botão P-Delta, ou a configuração ligada): cada combinação é resolvida como caso único
+    /// pelo <c>PDeltaAnalysis</c>, com a tolerância do projeto. Os casos isolados continuam lineares.
+    /// </param>
+    public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
+        bool secondOrder = false)
     {
         var (prepared, messages, canRun) = Prepare(document);
         if (!canRun)
@@ -235,9 +304,17 @@ public static class AnalysisRunner
                 progress?.Report(new AnalysisProgress(done, total, c.Name));
                 try
                 {
+                    if (secondOrder)
+                    {
+                        var r = PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance);
+                        combined.Add((c.Name, r));
+                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
+                        messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
+                            .Select(d => FromDiagnostic(MessageSeverity.Note, d, c.Name)));
+                    }
                     // Barra só de tração (ou base que descola) não se soma: a combinação vira um caso único com as ações
                     // majoradas, como no CYPE 3D com tirantes (lote C de 05/12, ADR 0037).
-                    if (oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case)))
+                    else if (oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case)))
                     {
                         var r = CombinationAnalysis.RunAsSingleCase(model, c);
                         combined.Add((c.Name, r));
@@ -266,6 +343,70 @@ public static class AnalysisRunner
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
         return new ResultSet(version, model, states, messages);
+    }
+
+    /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
+    public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
+    {
+        var (prepared, messages, canRun) = Prepare(document);
+        if (prepared is null || messages.Any(m => m.Severity == MessageSeverity.Error && m.Code != "SEM_CASOS"))
+            return new ResultSet(version, prepared, [], messages);
+        var model = prepared;
+        var s = model.Analysis.Modal;
+        try
+        {
+            var options = new ModalOptions
+            {
+                Mass = s.Mass == ModalMassFormulation.Lumped ? MassFormulation.Lumped : MassFormulation.Consistent,
+                MaterialMass = s.MaterialMass,
+                RotaryInertia = s.RotaryInertia,
+                StiffnessCase = s.StiffnessCase,
+                NodalMasses = s.MassFromLoads.Count == 0 ? [] : MassSource.FromLoads(model, s.MassFromLoads.Select(t => (t.Case, t.Factor)), s.Gravity),
+            };
+            var r = ModalAnalysis.Run(model, s.Modes, cancel, null, options);
+            messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, "Modal")));
+            var states = r.Modes.Select(m => new ResultState($"Modo {m.Number}", ResultKind.Mode, new ModeShapeState(m.Shape, model))
+            {
+                Mode = new ModeInfo(m.Number, m.Frequency, m.Period, m.MassRatio),
+            }).ToList();
+            return new ResultSet(version, model, states, messages);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            messages.Add(FromException(e, "Modal"));
+            return new ResultSet(version, model, [], messages);
+        }
+    }
+
+    /// <summary>
+    /// Flambagem linear com as configurações do projeto: o caso ou a combinação escolhida; sem escolha, a primeira
+    /// combinação (ou o primeiro caso). Um estado por modo, com o fator λ.
+    /// </summary>
+    public static ResultSet RunBuckling(ModelDocument document, long version, CancellationToken cancel = default)
+    {
+        var (prepared, messages, canRun) = Prepare(document);
+        if (!canRun)
+            return new ResultSet(version, prepared, [], messages);
+        var model = prepared!;
+        var s = model.Analysis.Buckling;
+        var combination = s.Combination is { } name ? model.Combinations.FirstOrDefault(c => c.Name == name) : null;
+        var loadCase = s.Case ?? (combination is not null ? LoadCase.FromCombination(combination)
+            : model.Combinations.Count > 0 ? LoadCase.FromCombination(model.Combinations[0]) : model.LoadCases[0]);
+        try
+        {
+            var r = BucklingAnalysis.Run(model, loadCase, cancel, null, s.Modes);
+            messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, loadCase.Name)));
+            var states = r.Modes.Select(m => new ResultState($"Flambagem {m.Number}", ResultKind.Buckling, new ModeShapeState(m.Shape, model))
+            {
+                Mode = new ModeInfo(m.Number, m.Factor),
+            }).ToList();
+            return new ResultSet(version, model, states, messages);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            messages.Add(FromException(e, loadCase.Name));
+            return new ResultSet(version, model, [], messages);
+        }
     }
 
     private static ResultMessage ToMessage(ModelIssue i) => new(
