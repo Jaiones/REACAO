@@ -933,7 +933,7 @@ public sealed class CompositeSection : ISectionShape
             .MinBy(q => (q.X - x) * (q.X - x) + (q.Y - y) * (q.Y - y));
 
     /// <summary>Linha média em metros, no sistema da envolvente da seção (origem no canto inferior esquerdo).</summary>
-    private static IEnumerable<((double X, double Y) A, (double X, double Y) B, double T)> MidLineOf(ISectionShape shape)
+    internal static IEnumerable<((double X, double Y) A, (double X, double Y) B, double T)> MidLineOf(ISectionShape shape)
     {
         if (shape is RectangleSection r)
         {

@@ -47,7 +47,10 @@ internal sealed class ThinWalledGraph
     public (double X, double Y) Nearest(double x, double y) =>
         _nodes.MinBy(n => (n.X - x) * (n.X - x) + (n.Y - y) * (n.Y - y));
 
-    public sealed record Result(double J, double Area, (double X, double Y) ShearCenter, double Cw, int Cells);
+    /// <param name="ShearAreaX">Área efetiva de cisalhamento para força em x: V² / ∫ q²/t ds (energia do fluxo).</param>
+    /// <param name="ShearAreaY">Idem para força em y.</param>
+    public sealed record Result(double J, double Area, (double X, double Y) ShearCenter, double Cw, int Cells,
+        double ShearAreaX = 0, double ShearAreaY = 0);
 
     public Result Solve()
     {
@@ -160,7 +163,7 @@ internal sealed class ThinWalledGraph
 
         // Centro de cisalhamento pelo fluxo de cisalhamento de duas forças unitárias.
         var det = ixx * iyy - ixy * ixy;
-        (double X, double Y) Resultant(double vx, double vy, out double moment)
+        (double X, double Y) Resultant(double vx, double vy, out double moment, out double energy)
         {
             // σ' = a·x + b·y com ∫σ'·x dA = Vx e ∫σ'·y dA = Vy.
             var aa = (ixx * vx - ixy * vy) / det;
@@ -213,6 +216,7 @@ internal sealed class ThinWalledGraph
             }
 
             // Compatibilidade das células: sem giro, ∮ q/t ds = 0 em cada uma.
+            var shift = new double[_edges.Count];
             if (m > 0)
             {
                 var rhs = new double[m];
@@ -222,7 +226,28 @@ internal sealed class ThinWalledGraph
                 var corr = SolveLinear(flex, rhs);
                 for (var k = 0; k < m; k++)
                     foreach (var (e, s) in cycles[k])
+                    {
                         qInt[e] += s * corr[k] * Length(_edges[e].A, _edges[e].B);
+                        shift[e] += s * corr[k];
+                    }
+            }
+
+            // Energia ∫ q²/t ds: q é do 2º grau no trecho; Gauss de 3 pontos integra q² exatamente.
+            energy = 0;
+            ReadOnlySpan<double> gx = [-Math.Sqrt(0.6), 0, Math.Sqrt(0.6)];
+            ReadOnlySpan<double> gw = [5.0 / 9, 8.0 / 9, 5.0 / 9];
+            for (var e = 0; e < _edges.Count; e++)
+            {
+                var (a, b, t) = _edges[e];
+                if (!(t > 0)) continue;
+                var l = Length(a, b);
+                double fa = F(a), fb = F(b);
+                for (var i = 0; i < 3; i++)
+                {
+                    var s = l * (1 + gx[i]) / 2;
+                    var q = qStart[e] + shift[e] - t * (fa * s + (fb - fa) * s * s / (2 * l));
+                    energy += gw[i] * l / 2 * q * q / t;
+                }
             }
 
             double fx = 0, fy = 0;
@@ -240,8 +265,8 @@ internal sealed class ThinWalledGraph
             return (fx, fy);
         }
 
-        var (_, fyY) = Resultant(0, 1, out var momentY);
-        var (fxX, _) = Resultant(1, 0, out var momentX);
+        var (_, fyY) = Resultant(0, 1, out var momentY, out var energyY);
+        var (fxX, _) = Resultant(1, 0, out var momentX, out var energyX);
         var sc = (X: momentY / fyY, Y: -momentX / fxX);
 
         // Empenamento (só seções abertas): área setorial com polo no centro de cisalhamento, normalizada.
@@ -265,7 +290,7 @@ internal sealed class ThinWalledGraph
             }
         }
 
-        return new Result(j, area, sc, cw, m);
+        return new Result(j, area, sc, cw, m, fxX * fxX / energyX, fyY * fyY / energyY);
     }
 
     private int Other(int e, int node) => _edges[e].A == node ? _edges[e].B : _edges[e].A;
