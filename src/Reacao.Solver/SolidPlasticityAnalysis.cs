@@ -271,6 +271,13 @@ public static class SolidPlasticityAnalysis
                 Trial: Enumerable.Range(0, count).Select(_ => new double[kv.Value.StateSize]).ToArray());
         }).ToList();
 
+        // Rigidez elástica de cada elemento (estado virgem), usada como matriz de iteração no último recurso.
+        var elastic = new double[elements.Count][,];
+        double[,] Elastic(int e) => elastic[e] ??= elements[e].Matrices.Plasticity(
+            new double[elements[e].Rows.Length], elements[e].Law,
+            elements[e].Committed.Select(c => new double[c.Length]).ToArray(),
+            elements[e].Committed.Select(c => new double[c.Length]).ToArray()).Tangent;
+
         var q = new double[n];
         var zeros = new double[n];
         var homogeneous = new LoadCase(loadCase.Name);
@@ -285,6 +292,8 @@ public static class SolidPlasticityAnalysis
         var controlRow = control is { } ctl ? NonlinearLinkAnalysis.Row(snapshot, position, ctl.Node, ctl.Component) : null;
         double Controlled(double[] v) => controlRow!.Sum(t => t.Coefficient * v[t.Q]);
         var lambdaState = 0.0;
+        // Depois que a rigidez inicial foi preciso uma vez, ela é tentada primeiro nos passos seguintes.
+        var stiffFirst = false;
         foreach (var destination in path ?? new[] { 1.0 })
         {
             for (var step = 1; step <= steps; step++)
@@ -297,7 +306,7 @@ public static class SolidPlasticityAnalysis
                 Diagnostic? failureDiagnostic = null;
 
                 // Um passo (ou um pedaço dele): Newton até o equilíbrio; se não convergir, volta ao início do pedaço.
-                bool Attempt(double lambdaTarget, double ctlTarget)
+                bool Attempt(double lambdaTarget, double ctlTarget, bool initialStiffness = false)
                 {
                     var qSaved = (double[])q.Clone();
                     var lambdaSaved = lambda;
@@ -313,7 +322,7 @@ public static class SolidPlasticityAnalysis
                     var damping = 1.0;
                     try
                     {
-                        for (var iteration = 1; iteration <= maxIterations; iteration++)
+                        for (var iteration = 1; iteration <= (initialStiffness ? 25 * maxIterations : maxIterations); iteration++)
                         {
                             AnalysisScope.Check();
                             iterations = iteration;
@@ -372,7 +381,7 @@ public static class SolidPlasticityAnalysis
                                 {
                                     for (var j = 0; j < rows.Length; j++)
                                     {
-                                        var value = parts[e].Tangent[i, j];
+                                        var value = initialStiffness ? Elastic(e)[i, j] : parts[e].Tangent[i, j];
                                         if (value == 0)
                                         {
                                             continue;
@@ -482,7 +491,7 @@ public static class SolidPlasticityAnalysis
                             }
 
                             norms.Add(residual.Max(Math.Abs));
-                            if (norms.Count > 6 && norms[^1] > 0.5 * norms[^3])
+                            if (!initialStiffness && norms.Count > 6 && norms[^1] > 0.5 * norms[^3])
                             {
                                 damping = Math.Max(damping / 2, 1.0 / 16);
                             }
@@ -555,6 +564,11 @@ public static class SolidPlasticityAnalysis
                 // oscilar entre as duas rigidezes quando o passo é grande).
                 void Reach(double l0, double l1, double c0, double c1, int depth)
                 {
+                    if (stiffFirst && Attempt(l1, c1, initialStiffness: true))
+                    {
+                        return;
+                    }
+
                     if (Attempt(l1, c1))
                     {
                         return;
@@ -562,6 +576,15 @@ public static class SolidPlasticityAnalysis
 
                     if (depth >= 6)
                     {
+                        // Último recurso: rigidez inicial como matriz de iteração. Passado um pico, a tangente de carga
+                        // dos pontos ainda na parábola e a de descarga dão sinais opostos ao conjunto e o Newton não
+                        // escolhe; com a rigidez elástica cada ponto descarrega ou carrega pela própria lei.
+                        if (!stiffFirst && Attempt(l1, c1, initialStiffness: true))
+                        {
+                            stiffFirst = true;
+                            return;
+                        }
+
                         throw new InvalidOperationException(failure).With(failureDiagnostic ?? new Diagnostic("PLASTICIDADE_NAO_CONVERGIU", failure));
                     }
 

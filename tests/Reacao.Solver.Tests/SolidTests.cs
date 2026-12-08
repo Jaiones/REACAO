@@ -1334,11 +1334,14 @@ public class SolidTests
     /// u = (L − h)·ε_s(σ) + h·ε_c0'·σ/fc' + (2·Gc/fc')·(1 − σ/fc') (faixa de esmagamento, como a de fissuração de
     /// Bažant e Oh, 1983; Feenstra, 1993). Malhas de cubos de 0,1 e 0,05 m conferem com a fórmula, e a diferença
     /// entre elas fica no termo h·(ε_c0' − ε_s) do trecho elástico da faixa.
+    /// Com entalhe raso (5%) o resto da peça está perto do topo da parábola quando a faixa passa do pico, a tangente de
+    /// carga dele é quase nula e o Newton não escolhe a descarga; o passo cai na iteração com a rigidez inicial.
     /// </summary>
     [Theory]
-    [InlineData(0.1)]
-    [InlineData(0.05)]
-    public void Esmagamento_regularizado_na_fissura_girante(double size)
+    [InlineData(0.1, 0.8)]
+    [InlineData(0.05, 0.8)]
+    [InlineData(0.1, 0.95)]
+    public void Esmagamento_regularizado_na_fissura_girante(double size, double notch)
     {
         const double e = 30e6, fc = 30e3, ft = 3e3, gf = 0.1, gc = 15, length = 0.4, side = 0.1;
         var model = new StructuralModel();
@@ -1358,7 +1361,7 @@ public class SolidTests
             lc.Add(new NodalLoad(n, Fx: -wy * wz * size * size));
         }
 
-        var weak = 0.8 * fc;
+        var weak = notch * fc;
         var materials = model.Solids.ToDictionary(so => so, so =>
             SolidPlasticMaterial.RotatingSmearedCrack(so.Nodes.Max(n => n.X) <= size + 1e-9 ? weak : fc, ft, gf, gc));
         var corner = face.First(n => n.Y < 1e-9 && n.Z < 1e-9);
