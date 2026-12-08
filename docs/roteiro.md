@@ -84,7 +84,7 @@ Ordem definida pela ADR 0090.
 - **v0.3** (interface, lotes B e C de 05/12): laje como placa única do formato 7, com a malha só no cálculo (como no CYPE 3D); critérios de contraventamento e tirantes.
 - **v0.3** (interface, aprovado pelo João em 05/12): corte por linha desenhada na planta e vistas com nome no navegador do projeto, guardados no próprio `.reacao` (itens 6 e 8; espera o formato 9, issue #95).
 - **v0.3** (interface): Verificar com a lista oficial `ModelValidator.Checks` do Motor (#70) no lugar da lista da interface (ADR 0027); placa como objeto do formato 7 pela tela (editar o contorno e refazer a malha); grupos de flecha; seleção por janela de panos, apoios e cascas; escolher perfil deitado pela tela.
-- **v0.4** (vem da frente de normas da v0.2): aplicar a redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações. Os multiplicadores por pavimento já saem do `Reacao.Codes`; falta usá-los no dimensionamento.
+- [x] **v0.4** (vem da frente de normas da v0.2): redução de cargas variáveis da NBR 6120 nos esforços de pilares e fundações (`Nbr6120Reduction`: prumadas do modelo e força normal reduzida piso a piso). Falta a tela que pede o uso de cada piso e mostra os esforços reduzidos (issue #137).
 - [x] **v0.4** (ADR 0019, feito na ADR 0052): infraestrutura da trilha de cálculo (`Reacao.Codes.Trail`) e cadastro único de bibliografia (`Data/bibliografia.json`).
 - [x] **v0.4**, Normas (ADR 0052): NBR 8800:2024 — compressão com barra composta (5.3.6: espaçamento das presilhas, ligações e N_e,m), flexo-torção da dupla cantoneira (5.3.5.2), flexão de perfil I (Anexo D) e cortante (5.4.3.1); NBR 14762:2010 — compressão (9.7.2, MLE), limites e barras compostas (9.7.4, 9.7.5, 9.6.3); viga mista biapoiada (Anexo L).
 - [x] **v0.4**, Normas (ADR 0053): viga alveolar (castelada e celular) por método próprio, pela abertura da NBR 8800 (F.2).
@@ -143,7 +143,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 - [x] NBR 6120:2019, seção 6: divisórias sem posição definida, guarda-corpos, coberturas, garagens, impacto em pilares, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução de cargas variáveis (Tabelas 11 a 19, com as regras de aplicação)
 - [x] NBR 6120:2019, anexos normativos: materiais de armazenagem (Tabela A.1), pontes rolantes (Anexo C) e empoçamento progressivo (Anexo D)
 - [x] Permanentes favoráveis por ação (equilíbrio de 5.1.7 e sucção de vento) e CSV com temperatura, alongamento, recalque e cargas em cascas
-- [→ v0.4] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (depende do dimensionamento: os multiplicadores já saem por pavimento)
+- [x] Aplicar a redução de cargas variáveis nos esforços de pilares e fundações (`Nbr6120Reduction`, v0.4)
 - [x] Imperfeições globais como casos de carga, com a inclinação como dado de entrada (ADR 0044)
 - [x] Perfis de critérios por projeto, em três níveis (básico, avançado, especialista), com aviso de desvio da norma (ADR 0045)
 - [x] Importar cargas de tabela (CSV): nodais, em barras (com temperatura e alongamento), recalques e cargas em cascas (ADR 0043)

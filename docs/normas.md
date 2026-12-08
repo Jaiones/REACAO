@@ -48,7 +48,7 @@ var memorial = MemorialBuilder.Build(model);
 | Regras da seção 6: divisórias, guarda-corpos, cobertura, garagem, impacto, empilhadeira, heliponto, pisos, porta-paletes | `Nbr6120.Edition2019.Rules` (`PartitionAllowance`, `BarrierForces`, `RoofLiveLoad`, `GarageCategoryForHeight`, `ColumnImpact`, `ForkliftClasses`, `HelipadWheels`, `IndustrialFloors`, `PalletRackLoad`) |
 | Materiais de armazenagem (Anexo A) | `Nbr6120.Edition2019.SearchStoredMaterials` |
 | Pontes rolantes e empoçamento (Anexos C e D) | `Nbr6120.Edition2019.Rules.Annexes` (`EstimatedCraneSelfWeight`, `CraneVerticalImpact`, `CraneLongitudinalForce`, `CraneTransverseForce`, `CraneJointAction`, `CraneFatigue`, `PondingCheck`) |
-| Redução de cargas variáveis por pavimento (6.12) | `Nbr6120.Edition2019.Rules.ReductionMultipliers` com `FloorUse.From(useLoad)` |
+| Redução de cargas variáveis por pavimento (6.12) | `Nbr6120.Edition2019.Rules.ReductionMultipliers` com `FloorUse.From(useLoad)`; nos pilares e fundações, `Nbr6120Reduction.ColumnStacks` e `.Reduce` |
 | Abrir arquivo antigo e mostrar o que mudou | `ModelFile.Load(path, out migration)` |
 | Importar cargas de planilha | `LoadTableCsv.Import` |
 
