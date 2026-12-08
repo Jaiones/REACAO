@@ -351,9 +351,11 @@ public static partial class OpenSeesExporter
             {
                 if (_slaveDofs.ContainsKey(node.Id))
                 {
+                    // O Reação aceita o nó dependente de duas restrições em graus diferentes; o OpenSees 3.8 (restrições
+                    // por transformação) aplica a primeira e ignora a segunda (medido, sem aviso).
                     Block(
                         "nó dependente de mais de uma restrição",
-                        "O OpenSees (restrições por transformação) aceita uma só restrição por nó dependente.",
+                        "O OpenSees (restrições por transformação) aplica só a primeira restrição do nó dependente e ignora a segunda, sem aviso.",
                         EntityRef.Node(node.Id));
                     return;
                 }
@@ -422,6 +424,7 @@ public static partial class OpenSeesExporter
 
             var masters = _model.EqualConstraints.Select(c => c.Nodes).Concat(_model.Diaphragms.Select(d => d.Nodes)).Concat(_model.RigidBodies.Select(b => b.Nodes))
                 .Where(n => n.Count > 0).Select(n => n[0].Id).ToHashSet();
+            // O verificador do Reação já recusa restrições encadeadas (RESTRICAO_ENCADEADA); fica a guarda.
             foreach (var id in masters.Where(_slaveDofs.ContainsKey).OrderBy(i => i))
             {
                 Block(
