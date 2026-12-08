@@ -134,6 +134,10 @@ Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fó
 | `FiniteStrip.BendingMoments` | M_ℓ e M_dist por faixas finitas | NBR 14762:2010, 9.8.2 e C.2 |
 | `Nbr8800LocalForces` | Forças localizadas em mesas e almas e enrijecedores | NBR 8800:2024, 5.7 |
 | `Nbr8800Tapered` | Barras de seção variável | NBR 8800:2024, Anexo G |
+| `Nbr14762EffectiveWidth` | MLE na flexão de U e Z | NBR 14762:2010, 9.2.2, 9.2.3 e 9.8.2 |
+| `Nbr14762Special` | Shear lag, terças com painel e vigas mistas de perfis formados a frio | NBR 14762:2010, 9.4 e Anexos F e G |
+| `Nbr8800CompositeBeam.ChannelConnector` | Conector em perfil U | NBR 8800:2024, L.8.2.2 |
+| `Nbr8800Fatigue` | Fadiga | NBR 8800:2024, Anexo H |
 | `Nbr8800.TorsionalBracing` | M_br e S_Tb da contenção de torção de vigas | NBR 8800:2024, 4.12.3.6 e 4.12.3.7 |
 | `Nbr8800CompositeBeam.Resistance` | Viga mista: b, Q_Rd, M_Rd plástico ou elástico, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
 | `Nbr8800CompositeBeam.NegativeMoment`, `.DistortionalBuckling`, `.SlabLongitudinalShear`, `.DeckLimits`, `.StudLayout` | Momento negativo, distorção, costura da laje, fôrma de aço e conectores | NBR 8800:2024, L.5.3, L.6.4 a L.6.6, L.8 |

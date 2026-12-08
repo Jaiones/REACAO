@@ -797,6 +797,30 @@ public static class Nbr8800CompositeBeam
         };
     }
 
+    /// <summary>
+    /// Conector em perfil U (L.8.2.2): laminado, Q_Rd = 0,3·(t_fcs + 0,5·t_wcs)·L_cs·√(f_ck·E_c)/γ_cs; formado a frio, com
+    /// t_fcs = t_wcs = t e as recomendações de L.8.2.2.2 (t ≥ 4,75 mm, altura ≥ max(75 mm; 12,5·t), mesa ≥ max(40 mm; 6·t)).
+    /// </summary>
+    public static CalcStep ChannelConnector(double flangeThickness, double webThickness, double length, CompositeSlab slab, bool coldFormed = false, double height = 0.075, double flangeWidth = 0.04)
+    {
+        ArgumentNullException.ThrowIfNull(slab);
+        Nbr8800.Positive(flangeThickness, webThickness, length);
+        var qrd = 0.3 * (flangeThickness + 0.5 * webThickness) * length * Math.Sqrt(slab.Fck * slab.Ec) / StudConnector.GammaCs;
+        var ok = !coldFormed || (flangeThickness >= 0.00475 - 1e-9 && height >= Math.Max(0.075, 12.5 * flangeThickness) - 1e-9 && flangeWidth >= Math.Max(0.04, 6 * flangeThickness) - 1e-9);
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.conectoru",
+            Title = coldFormed ? "Conector em perfil U formado a frio" : "Conector em perfil U laminado",
+            Formula = "Q_Rd = 0,3·(t_fcs + 0,5·t_wcs)·L_cs·√(f_ck·E_c)/γ_cs",
+            Symbols = new[] { S("t_fcs", flangeThickness, "m", "mesa"), S("t_wcs", webThickness, "m", "alma"), S("L_cs", length, "m", "comprimento") },
+            Value = qrd,
+            Unit = "kN",
+            Norm = Nbr8800.Ref(coldFormed ? "L.8.2.2.2" : "L.8.2.2.1"),
+            Verdict = new TrailVerdict(ok, ok ? 0 : double.PositiveInfinity),
+            Comment = ok ? null : "Fora das recomendações de L.8.2.2.2 para U formado a frio.",
+        };
+    }
+
     /// <summary>Linha neutra plástica no perfil (L.6.3.1.1.1-b) e os centros das partes comprimida e tracionada.</summary>
     internal static (double Yp, double Yc, double Yt) PlasticAxis(ISection s, double cad, double fyd, double aaf, double aaw)
     {

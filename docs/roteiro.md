@@ -89,7 +89,8 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #133, quinta parte, ADR 0054): faixas finitas para N_dist e N_ℓ (NBR 14762), barra composta por análise (5.3.6.4), torção com empenamento (Vlasov) e ligações mistas (Anexo O).
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
 - [x] **v0.4**, Normas (PR #133, sexta parte): NBR 14762 além da compressão (9.6, 9.8, 9.9), faixas finitas sob flexão, NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
-- **Depois:** NBR 14762 com MLE na flexão, Anexo F (terças com telha), shear lag (9.4) e vigas mistas de perfis formados a frio; NBR 8800 fadiga (Anexo H) e ligações (frente de ligações).
+- [x] **v0.4**, Normas (PR #133, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
+- **Depois:** ligações (Seção 6 da NBR 8800 e Seção 10 da NBR 14762, frente de ligações) e ligação à interface (issue #137).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

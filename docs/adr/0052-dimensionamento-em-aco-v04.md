@@ -93,6 +93,22 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
   - tração e compressão pela seção de menor altura, com N_ex e N_ez de análise racional;
   - flexão com os parâmetros de esbeltez da maior seção (G.8.2). Como as mesas são constantes, o momento na seção verificada é o da maior seção vezes W_x,verificada/W_x,maior. É a mesma tensão-limite na mesa comprimida; trata-se de uma leitura nossa de G.8, que a norma não detalha.
 
+### 4e. Sétima parte
+
+- **NBR 14762, MLE na flexão:** `Nbr14762EffectiveWidth` para U e Z pela linha média.
+  - Alma pela Tabela 5 sob gradiente.
+  - Mesa comprimida com enrijecedor de borda (9.2.3, I_s/I_a, k e d_s) ou livre (Tabela 6).
+  - Linha neutra efetiva por iteração.
+  - A FLT usa σ = χ_FLT·f_y na fibra comprimida.
+  - Conferência: o MLE fica a menos de 5 % do MSE com a Tabela 12 num U enrijecido típico.
+- **NBR 14762, casos especiais:**
+  - shear lag pela Tabela 7;
+  - terças com painel (Anexo F), com R da Tabela F.1 e as condições geométricas;
+  - vigas mistas de perfis formados a frio (Anexo G da 14762): elástico com a seção homogeneizada da NBR 8800 e a alma com b_ef = b; λ_dist ≤ 0,561 no momento negativo.
+- **NBR 8800:**
+  - conector em perfil U laminado ou formado a frio (L.8.2.2);
+  - fadiga (Anexo H): Tabela H.1 por categoria, C' e C'', parafusos, dispensas de H.6.5 e H.6.6 e o limite de H.6.2.
+
 ### 4a. Tração e flexocompressão (`Nbr8800Tension`, `Nbr8800Combined`)
 
 - Tração (5.2.2): escoamento da seção bruta e ruptura da líquida efetiva. C_t pelos casos de 5.2.5 da 2024 (soldas transversais, seção aberta com o mínimo A_c/A_g, chapa com soldas longitudinais e tubos). Barra redonda rosqueada (5.2.7 com a área efetiva de 0,75·A_b de 6.3.2.2) e chapa ligada por pino (5.2.6.1, sem a pressão de contato, que é de ligações).
