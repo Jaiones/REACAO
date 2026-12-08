@@ -132,6 +132,9 @@ public sealed record TeeSection(double D, double Bf, double Tf, double Tw)
 /// <param name="Tube">Verdadeiro para tubo (λ_r = 1,40 na FLM e larguras planas descontando os cantos).</param>
 public sealed record BoxSection(double B, double H, double Tf, double Tw, bool Tube)
 {
+    /// <summary>Raio externo dos cantos do tubo; nulo = 1,5·t, o usual dos tubos formados.</summary>
+    public double? CornerRadius { get; init; }
+
     /// <summary>Tubo retangular de parede t.</summary>
     public static BoxSection RectangularTube(double b, double h, double t) => new(b, h, t, t, true);
 
@@ -160,11 +163,11 @@ public sealed record BoxSection(double B, double H, double Tf, double Tw, bool T
     /// <summary>Módulo plástico em relação a x.</summary>
     public double Zx => (B * H * H - (B - 2 * Tw) * Math.Pow(H - 2 * Tf, 2)) / 4;
 
-    /// <summary>b da mesa (D.2.8-h): parte plana no tubo (b − 3t, cantos usuais), distância livre entre almas no caixão.</summary>
-    public double FlangeFlat => Tube ? B - 3 * Tf : B - 2 * Tw;
+    /// <summary>b da mesa (D.2.8-h): parte plana no tubo (b − 2·raio externo), distância livre entre almas no caixão.</summary>
+    public double FlangeFlat => Tube ? B - 2 * (CornerRadius ?? 1.5 * Tf) : B - 2 * Tw;
 
     /// <summary>h da alma (D.2.7): parte plana no tubo, distância entre faces internas das mesas no caixão.</summary>
-    public double WebFlat => Tube ? H - 3 * Tw : H - 2 * Tf;
+    public double WebFlat => Tube ? H - 2 * (CornerRadius ?? 1.5 * Tw) : H - 2 * Tf;
 }
 
 /// <summary>
@@ -176,7 +179,14 @@ public sealed record BoxSection(double B, double H, double Tf, double Tw, bool T
 public static class Nbr8800FlexureShapes
 {
     /// <summary>Perfil I monossimétrico fletido em relação a x (Tabela D.1, D.2.8-b, i e j).</summary>
-    public static FlexureResult MonoSymmetricI(MonoISection s, SteelGrade g, double unbracedLength, double cb = 1.0, double? moment = null)
+    /// <param name="s">Perfil.</param>
+    /// <param name="g">Aço.</param>
+    /// <param name="unbracedLength">L_b (m); 0 sem FLT.</param>
+    /// <param name="cb">C_b.</param>
+    /// <param name="moment">M_Sd (kN·m).</param>
+    /// <param name="stiffenerSpacing">a, só para o limite de h/t_w da alma esbelta (E.5.3-b).</param>
+    /// <param name="criticalMoment">M_cr de análise (D.2.8-k): a FLT segue o procedimento alternativo de D.2.1.</param>
+    public static FlexureResult MonoSymmetricI(MonoISection s, SteelGrade g, double unbracedLength, double cb = 1.0, double? moment = null, double? stiffenerSpacing = null, double? criticalMoment = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(g);
@@ -193,9 +203,20 @@ public static class Nbr8800FlexureShapes
         var mr = Math.Min((fy - sr) * s.Wc, fy * s.Wt);
         var wMin = Math.Min(s.Wc, s.Wt);
         var root = Root("Momento fletor resistente de cálculo, perfil I monossimétrico", "Tabela D.1");
+        if (s.Hc / s.Tw > 5.70 * g.RootEOverFy)
+        {
+            if (!s.Welded)
+                throw new NotSupportedException("Alma esbelta: o Anexo E vale só para perfil soldado (E.5.2).");
+            return SlenderWeb(s.H, s.Hc, s.Tw, s.Wc, s.Wt, s.Bfc, s.Tfc, g, unbracedLength, cb, moment, stiffenerSpacing, root);
+        }
+
         var states = new List<FlexureLimitState>();
 
-        if (unbracedLength > 0)
+        if (criticalMoment is { } mcrAnalysis)
+        {
+            states.Add(FltByChi(mpl, mcrAnalysis, root));
+        }
+        else if (unbracedLength > 0)
         {
             var beta1 = Math.Min((fy - sr) * s.Wc, fy * s.Wt) / (e * s.J);
             var beta3 = 0.45 * (s.D - (s.Tfc + s.Tft) / 2) * (2 * alpha - 1);
@@ -215,8 +236,6 @@ public static class Nbr8800FlexureShapes
 
         var lw = s.Hc / s.Tw;
         var lrw = 5.70 * g.RootEOverFy;
-        if (lw > lrw)
-            throw new NotSupportedException($"h_c/t_w = {lw:0.#} acima de 5,70·√(E/fy): alma esbelta de perfil monossimétrico (Anexo E) não implementada.");
         var my = fy * wMin;
         var lpw = Math.Min(lrw, s.Hc / s.Hp * g.RootEOverFy / Math.Pow(0.54 * mpl / my - 0.09, 2));
         states.Add(State("FLA", lw, lpw, lrw, mpl, my, double.NaN, "Tabela D.1", root, "Flambagem local da alma", "λ = h_c/t_w; λ_p = (h_c/h_p)·√(E/f_y)/(0,54·M_pl/M_r − 0,09)² ≤ λ_r"));
@@ -445,7 +464,13 @@ public static class Nbr8800FlexureShapes
     }
 
     /// <summary>Tubo retangular ou caixão duplamente simétrico fletido em relação a x (D.2.7 e Tabela D.1).</summary>
-    public static FlexureResult Box(BoxSection s, SteelGrade g, double unbracedLength, double cb = 1.0, double? moment = null)
+    /// <param name="s">Seção.</param>
+    /// <param name="g">Aço.</param>
+    /// <param name="unbracedLength">L_b (m); 0 sem FLT.</param>
+    /// <param name="cb">C_b.</param>
+    /// <param name="moment">M_Sd (kN·m).</param>
+    /// <param name="stiffenerSpacing">a, só para o limite de h/t_w da alma esbelta (E.5.3-b).</param>
+    public static FlexureResult Box(BoxSection s, SteelGrade g, double unbracedLength, double cb = 1.0, double? moment = null, double? stiffenerSpacing = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         var fy = g.Fy;
@@ -455,9 +480,30 @@ public static class Nbr8800FlexureShapes
         var my = fy * s.W;
         var root = Root(s.Tube ? "Momento fletor resistente de cálculo, tubo retangular" : "Momento fletor resistente de cálculo, seção-caixão", "D.2.7");
         var states = new List<FlexureLimitState>();
+        var lw = s.WebFlat / s.Tw;
+        var lrw = 5.70 * g.RootEOverFy;
+        var slender = lw > lrw;
+        var lf = s.FlangeFlat / s.Tf;
+
+        if (slender)
+        {
+            // Anexo E: escoamento da mesa tracionada (E.6.1) e FLM de caixão (E.6.4); a FLT segue a Tabela D.1.
+            var limit = stiffenerSpacing is { } a && a / s.WebFlat <= 1.5 ? 11.7 * g.RootEOverFy : 0.42 * e / fy;
+            if (lw > Math.Min(260, limit))
+                throw new NotSupportedException($"h/t_w = {lw:0.#} acima do limite de E.5.3-b) ({Math.Min(260, limit):0.#}).");
+            var ar = Math.Min(10, 2 * s.WebFlat * s.Tw / (s.B * s.Tf));
+            var kpg = Math.Min(1.0, 1 - ar / (1200 + 300 * ar) * (lw - 5.70 * g.RootEOverFy));
+            root.Norm = Nbr8800.Ref("E.6.4");
+            states.Add(Custom("Escoamento da mesa tracionada", fy * s.W, "E.6.1", root, "Escoamento da mesa tracionada", "M_Rd = W_xt·f_y/γ_a1"));
+            var mcrE = 0.90 * kpg * e * 4.0 * s.W / (lf * lf);
+            states.Add(Custom("FLM", Math.Min(mcrE, kpg * fy * s.W), "E.6.4", root, "Flambagem local da mesa comprimida (alma esbelta)",
+                "M_Rd = M_cr/γ_a1 ≤ M_y/γ_a1; M_cr = 0,90·k_pg·E·k_c·W_xc/λ², k_c = 4,0; a_r = 2·h_c·t_w/A_fc",
+                S("k_pg", kpg, "", "redução pela alma esbelta"), S("λ", lf, "", "b/t da mesa")));
+        }
 
         // FLM
-        var lf = s.FlangeFlat / s.Tf;
+        if (!slender)
+        {
         var lpf = 1.12 * g.RootEOverFy;
         var lrf = (s.Tube ? 1.40 : 1.49) * g.RootEOverFy;
         double flange;
@@ -486,14 +532,11 @@ public static class Nbr8800FlexureShapes
             S("λ", lf, "", "b/t da mesa"), S("λ_p", lpf, "", "plastificação"), S("λ_r", lrf, "", "início do escoamento")));
 
         // FLA
-        var lw = s.WebFlat / s.Tw;
         var lpw = 2.42 * g.RootEOverFy;
-        var lrw = 5.70 * g.RootEOverFy;
-        if (lw > lrw)
-            throw new NotSupportedException($"h/t_w = {lw:0.#} acima de 5,70·√(E/f_y): alma esbelta (Anexo E) de caixão não implementada.");
         var web = lw <= lpw ? mpl : Math.Min(mpl, mpl - (mpl - my) * (0.305 * lw * Math.Sqrt(fy / e) - 0.738));
         states.Add(Custom("FLA", web, "D.2.7", root, "Flambagem local da alma", "λ = h/t_w; λ_p = 2,42·√(E/f_y); λ_r = 5,70·√(E/f_y); M = M_pl − (M_pl − f_y·W)·(0,305·λ·√(f_y/E) − 0,738) ≤ M_pl",
             S("λ", lw, "", "h/t_w"), S("λ_p", lpw, "", "plastificação"), S("λ_r", lrw, "", "início do escoamento")));
+        }
 
         // FLT (Tabela D.1)
         if (unbracedLength > 0)

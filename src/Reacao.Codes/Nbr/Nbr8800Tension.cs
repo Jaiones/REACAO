@@ -66,6 +66,26 @@ public static class Nbr8800Tension
         return new TensionResult(yield, rupture, root.Value, root);
     }
 
+    /// <summary>Largura do furo para a área líquida (5.2.4.1-a): dimensão do furo mais 2,0 mm, ou a própria se broqueado.</summary>
+    public static double HoleWidth(double holeDimension, bool drilled = false) => drilled ? holeDimension : holeDimension + 0.002;
+
+    /// <summary>
+    /// Área líquida (5.2.4.1-b e c): para cada cadeia de furos, b − n·d_h + Σ s²/(4g); vale a menor largura líquida,
+    /// vezes a espessura. Em cantoneiras, g entre abas é a soma dos gabaritos menos a espessura (5.2.4.1-d).
+    /// </summary>
+    /// <param name="grossWidth">Largura bruta (m); na cantoneira, soma das abas menos a espessura.</param>
+    /// <param name="thickness">Espessura (m).</param>
+    /// <param name="holeWidth">Largura do furo (<see cref="HoleWidth"/>).</param>
+    /// <param name="chains">Cadeias: número de furos e os trechos diagonais (s, g).</param>
+    public static double NetArea(double grossWidth, double thickness, double holeWidth, params (int Holes, (double S, double G)[] Diagonals)[] chains)
+    {
+        Nbr8800.Positive(grossWidth, thickness, holeWidth);
+        if (chains.Length == 0)
+            return grossWidth * thickness;
+        var net = chains.Min(c => grossWidth - c.Holes * holeWidth + c.Diagonals.Sum(d => d.S * d.S / (4 * d.G)));
+        return Math.Min(grossWidth, net) * thickness;
+    }
+
     /// <summary>C_t só com soldas transversais: A_c/A_g (5.2.5-b).</summary>
     public static double CtTransverseWelds(double connectedArea, double grossArea) => Ratio(connectedArea, grossArea);
 

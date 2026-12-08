@@ -84,7 +84,11 @@ public static class Nbr8800Flexure
     /// <param name="cb">Fator Cb.</param>
     /// <param name="moment">MSd (kN·m), para a conclusão na trilha.</param>
     /// <param name="stiffenerSpacing">Distância a entre enrijecedores transversais, só para o limite de h/tw da alma esbelta (E.5.3-b).</param>
-    public static FlexureResult Resistance(ISection s, SteelGrade steel, double unbracedLength, double cb = 1.0, double? moment = null, double? stiffenerSpacing = null)
+    /// <param name="criticalMoment">
+    /// M_cr de análise de estabilidade elástica (D.2.8-k), já com o efeito do diagrama de momentos; com ele, a FLT segue o
+    /// procedimento alternativo de D.2.1 (χ_FLT com λ_LT = √(M_pl/M_cr)).
+    /// </param>
+    public static FlexureResult Resistance(ISection s, SteelGrade steel, double unbracedLength, double cb = 1.0, double? moment = null, double? stiffenerSpacing = null, double? criticalMoment = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(steel);
@@ -120,7 +124,11 @@ public static class Nbr8800Flexure
         if (webLambda > webLimitR)
             return SlenderWeb(s, steel, unbracedLength, cb, moment, stiffenerSpacing, root);
 
-        if (unbracedLength > 0)
+        if (criticalMoment is { } mcrAnalysis)
+        {
+            states.Add(FltByChi(mpl, mcrAnalysis, root));
+        }
+        else if (unbracedLength > 0)
         {
             var lambda = unbracedLength / s.Ry;
             var lp = 1.76 * steel.RootEOverFy;
@@ -168,19 +176,34 @@ public static class Nbr8800Flexure
     /// Viga de alma esbelta (Anexo E, numeração impressa E.5 e E.6): perfil I soldado duplamente simétrico com
     /// h/tw acima de 5,70·√(E/fy). Escoamento da mesa tracionada (E.6.1), FLT (E.6.2-a) e FLM (E.6.3), com k_pg.
     /// </summary>
-    private static FlexureResult SlenderWeb(ISection s, SteelGrade steel, double lb, double cb, double? moment, double? a, CalcStep root)
+    private static FlexureResult SlenderWeb(ISection s, SteelGrade steel, double lb, double cb, double? moment, double? a, CalcStep root) =>
+        SlenderWeb(s.H, s.H, s.Tw, s.Wx, s.Wx, s.Bf, s.Tf, steel, lb, cb, moment, a, root);
+
+    /// <summary>
+    /// Viga I ou H soldada de alma esbelta, com um ou dois eixos de simetria (Anexo E, numeração impressa E.5 e E.6):
+    /// escoamento da mesa tracionada (E.6.1), FLT (E.6.2-a) e FLM (E.6.3), com k_pg. Os limites de α_y de E.5.3-a ficam
+    /// com quem chama.
+    /// </summary>
+    /// <param name="h">Altura da alma entre faces internas das mesas.</param>
+    /// <param name="hc">Duas vezes a distância do centro geométrico à face interna da mesa comprimida.</param>
+    /// <param name="tw">Espessura da alma.</param>
+    /// <param name="wxc">Módulo elástico do lado comprimido.</param>
+    /// <param name="wxt">Módulo elástico do lado tracionado.</param>
+    /// <param name="bfc">Largura da mesa comprimida.</param>
+    /// <param name="tfc">Espessura da mesa comprimida.</param>
+    internal static FlexureResult SlenderWeb(double h, double hc, double tw, double wxc, double wxt, double bfc, double tfc, SteelGrade steel, double lb, double cb, double? moment, double? a, CalcStep root)
     {
         var fy = steel.Fy;
         var e = steel.E;
         var sigmaR = ResidualStressRatio * fy;
-        var lambdaW = s.H / s.Tw;
-        var limit = a is { } spacing && spacing / s.H <= 1.5 ? 11.7 * steel.RootEOverFy : 0.42 * e / fy;
+        var lambdaW = h / tw;
+        var limit = a is { } spacing && spacing / h <= 1.5 ? 11.7 * steel.RootEOverFy : 0.42 * e / fy;
         if (lambdaW > Math.Min(260, limit))
             throw new NotSupportedException($"h/tw = {lambdaW:0.#} acima do limite de E.5.3-b) ({Math.Min(260, limit):0.#}).");
 
-        var afc = s.Bf * s.Tf;
-        var ar = Math.Min(10, s.H * s.Tw / afc);
-        var kpg = Math.Min(1.0, 1 - ar / (1200 + 300 * ar) * (lambdaW - 5.70 * steel.RootEOverFy));
+        var afc = bfc * tfc;
+        var ar = Math.Min(10, hc * tw / afc);
+        var kpg = Math.Min(1.0, 1 - ar / (1200 + 300 * ar) * (hc / tw - 5.70 * steel.RootEOverFy));
         root.Title = "Momento fletor resistente de cálculo, viga de alma esbelta";
         root.Formula = "M_Rd = menor entre escoamento da mesa tracionada, FLT e FLM";
         root.Norm = Nbr8800.Ref("E.6");
@@ -189,15 +212,15 @@ public static class Nbr8800Flexure
             Id = "nbr8800.flexao.kpg",
             Title = "Redução pela alma esbelta",
             Formula = "k_pg = 1 − a_r/(1200 + 300·a_r) · (h_c/t_w − 5,70·√(E/f_y)) ≤ 1, a_r = h_c·t_w/A_fc ≤ 10",
-            Symbols = new[] { S("a_r", ar, "", "alma sobre mesa comprimida"), S("h_c/t_w", lambdaW, "", "esbeltez da alma") },
+            Symbols = new[] { S("a_r", ar, "", "alma sobre mesa comprimida"), S("h_c/t_w", hc / tw, "", "esbeltez da alma comprimida") },
             Value = kpg,
             Norm = Nbr8800.Ref("E.6.2"),
         });
 
-        var my = kpg * fy * s.Wx;
-        var mr = kpg * (fy - sigmaR) * s.Wx;
+        var my = kpg * fy * wxc;
+        var mr = kpg * (fy - sigmaR) * wxc;
         var states = new List<FlexureLimitState>();
-        var tension = s.Wx * fy / Nbr8800.GammaA1;
+        var tension = wxt * fy / Nbr8800.GammaA1;
         root.Add(new CalcStep
         {
             Id = "nbr8800.flexao.mesatracionada",
@@ -211,20 +234,20 @@ public static class Nbr8800Flexure
 
         if (lb > 0)
         {
-            // Mesa comprimida mais 1/3 da alma comprimida (h_c/2 na seção duplamente simétrica).
-            var webPart = s.H / 6;
-            var ryc = Math.Sqrt((s.Tf * Math.Pow(s.Bf, 3) / 12 + webPart * Math.Pow(s.Tw, 3) / 12) / (afc + webPart * s.Tw));
+            // Mesa comprimida mais 1/3 da altura da alma comprimida (h_c/2).
+            var webPart = hc / 6;
+            var ryc = Math.Sqrt((tfc * Math.Pow(bfc, 3) / 12 + webPart * Math.Pow(tw, 3) / 12) / (afc + webPart * tw));
             var lambda = lb / ryc;
-            var mcr = cb * kpg * Math.PI * Math.PI * e * s.Wx / (lambda * lambda);
+            var mcr = cb * kpg * Math.PI * Math.PI * e * wxc / (lambda * lambda);
             states.Add(State("FLT", lambda, 1.10 * steel.RootEOverFy, Math.PI * Math.Sqrt(e * cb / (fy - sigmaR)), my, mr, mcr, "E.6.2", root,
                 "Flambagem lateral com torção (alma esbelta)", "λ = L_b / r_yc; M_y = k_pg·f_y·W_xc; M_cr = C_b·k_pg·π²·E·W_xc/λ²",
                 S("r_yc", ryc, "m", "mesa comprimida mais 1/3 da alma comprimida"), S("C_b", cb, "", "fator de modificação")));
         }
 
         {
-            var kc = Kc(s.H, s.Tw);
-            var lambda = s.Bf / (2 * s.Tf);
-            var mcr = 0.90 * kpg * e * kc * s.Wx / (lambda * lambda);
+            var kc = Kc(h, tw);
+            var lambda = bfc / (2 * tfc);
+            var mcr = 0.90 * kpg * e * kc * wxc / (lambda * lambda);
             states.Add(State("FLM", lambda, 0.38 * steel.RootEOverFy, 0.95 * Math.Sqrt(kc * e / (fy - sigmaR)), my, mr, mcr, "E.6.3", root,
                 "Flambagem local da mesa comprimida (alma esbelta)", "λ = b_f/(2·t_f); M_cr = 0,90·k_pg·E·k_c·W_xc/λ²"));
         }
@@ -234,6 +257,65 @@ public static class Nbr8800Flexure
         root.Title += $": governa {governing.Name}";
         root.Verdict = moment is { } m ? Nbr8800.Verdict(m, governing.Resistance) : null;
         return new FlexureResult(governing.Resistance, governing.Name, states, root);
+    }
+
+    /// <summary>
+    /// FLT pelo procedimento alternativo de D.2.1: M_Rd = χ_FLT·M_pl/γ_a1, λ_LT = √(M_pl/M_cr); χ_FLT = 1 até 0,4,
+    /// 1 − 0,49·(λ_LT − 0,4) até 1,4 e 1/λ_LT² acima.
+    /// </summary>
+    internal static FlexureLimitState FltByChi(double mpl, double mcr, CalcStep root)
+    {
+        Nbr8800.Positive(mcr);
+        var lambda = Math.Sqrt(mpl / mcr);
+        var chi = lambda <= 0.4 ? 1.0 : lambda <= 1.4 ? 1 - 0.49 * (lambda - 0.4) : 1 / (lambda * lambda);
+        var resistance = chi * mpl / Nbr8800.GammaA1;
+        root.Add(new CalcStep
+        {
+            Id = "nbr8800.flexao.flt",
+            Title = "Flambagem lateral com torção, com M_cr de análise (FLT)",
+            Formula = "M_Rd = χ_FLT · M_pl / γ_a1; λ_LT = √(M_pl/M_cr)",
+            Symbols = new[] { S("M_cr", mcr, "kN·m", "análise de estabilidade elástica (D.2.8-k)"), S("λ_LT", lambda, "", "esbeltez"), S("χ_FLT", chi, "", "fator de redução") },
+            Value = resistance,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("D.2.1 e D.2.8-k)"),
+        });
+        return new FlexureLimitState("FLT", lambda, 0.4, 1.4, double.NaN, mcr, resistance, Nbr8800.Ref("D.2.1"));
+    }
+
+    /// <summary>
+    /// Enrijecedores transversais (5.4.3.1.3): b/t de cada elemento até 0,56·√(E/f_y) e momento de inércia em relação ao
+    /// plano médio da alma de pelo menos a·t_w³·j, j = 2,5/(a/h)² − 2 ≥ 0,5. A interrupção junto à mesa (4·t_w a 6·t_w)
+    /// é detalhe de projeto.
+    /// </summary>
+    /// <param name="spacing">a.</param>
+    /// <param name="webHeight">h.</param>
+    /// <param name="webThickness">t_w.</param>
+    /// <param name="stiffenerWidth">Largura de um enrijecedor.</param>
+    /// <param name="stiffenerThickness">Espessura.</param>
+    /// <param name="pair">Verdadeiro para par de enrijecedores, um de cada lado da alma.</param>
+    /// <param name="steel">Aço.</param>
+    public static CalcStep Stiffeners(double spacing, double webHeight, double webThickness, double stiffenerWidth, double stiffenerThickness, bool pair, SteelGrade steel)
+    {
+        Nbr8800.Positive(spacing, webHeight, webThickness, stiffenerWidth, stiffenerThickness);
+        var j = Math.Max(0.5, 2.5 / Math.Pow(spacing / webHeight, 2) - 2);
+        var required = spacing * Math.Pow(webThickness, 3) * j;
+        var inertia = pair
+            ? stiffenerThickness * Math.Pow(2 * stiffenerWidth + webThickness, 3) / 12
+            : stiffenerThickness * Math.Pow(stiffenerWidth, 3) / 12 + stiffenerThickness * stiffenerWidth * Math.Pow((stiffenerWidth + webThickness) / 2, 2);
+        var btOk = stiffenerWidth / stiffenerThickness <= 0.56 * steel.RootEOverFy;
+        var ok = btOk && inertia >= required;
+        return new CalcStep
+        {
+            Id = "nbr8800.enrijecedores",
+            Title = "Enrijecedores transversais da alma",
+            Formula = "b/t ≤ 0,56·√(E/f_y); I_st ≥ a·t_w³·j, j = 2,5/(a/h)² − 2 ≥ 0,5",
+            Symbols = new[] { S("j", j, "", "coeficiente"), S("I_st", inertia, "m⁴", pair ? "par, em relação ao plano médio da alma" : "um enrijecedor, em relação ao plano médio da alma"), S("a·t_w³·j", required, "m⁴", "mínimo") },
+            Value = inertia,
+            Unit = "m⁴",
+            Norm = Nbr8800.Ref("5.4.3.1.3"),
+            Verdict = new TrailVerdict(ok, required / inertia),
+            Comment = btOk ? null : "b/t do enrijecedor acima de 0,56·√(E/f_y).",
+        };
     }
 
     internal static FlexureLimitState State(string name, double lambda, double lp, double lr, double mpl, double mr, double mcr,
@@ -282,27 +364,7 @@ public static class Nbr8800Flexure
     /// <param name="shear">VSd (kN), para a conclusão.</param>
     public static ShearResult Shear(ISection s, SteelGrade steel, double? stiffenerSpacing = null, double? shear = null)
     {
-        var lambda = s.H / s.Tw;
         var kv = stiffenerSpacing is { } a && a / s.H <= 3 ? 5.0 + 5.0 / Math.Pow(a / s.H, 2) : 5.34;
-        var lp = 1.10 * Math.Sqrt(kv * steel.E / steel.Fy);
-        var lr = 1.37 * Math.Sqrt(kv * steel.E / steel.Fy);
-        var aw = s.D * s.Tw;
-        var vpl = 0.60 * aw * steel.Fy;
-        var resistance = lambda <= lp ? vpl / Nbr8800.GammaA1
-            : lambda <= lr ? lp / lambda * vpl / Nbr8800.GammaA1
-            : 1.24 * Math.Pow(lp / lambda, 2) * vpl / Nbr8800.GammaA1;
-        var step = new CalcStep
-        {
-            Id = "nbr8800.cortante",
-            Title = "Força cortante resistente de cálculo",
-            Formula = lambda <= lp ? "V_Rd = V_pl / γ_a1, V_pl = 0,60 · d · t_w · f_y"
-                : lambda <= lr ? "V_Rd = (λ_p/λ) · V_pl / γ_a1" : "V_Rd = 1,24 · (λ_p/λ)² · V_pl / γ_a1",
-            Symbols = new[] { S("λ", lambda, "", "h/t_w"), S("λ_p", lp, "", "1,10·√(k_v·E/f_y)"), S("λ_r", lr, "", "1,37·√(k_v·E/f_y)"), S("k_v", kv, "", "coeficiente de flambagem"), S("V_pl", vpl, "kN", "plastificação da alma") },
-            Value = resistance,
-            Unit = "kN",
-            Norm = Nbr8800.Ref("5.4.3.1"),
-            Verdict = shear is { } v ? Nbr8800.Verdict(v, resistance) : null,
-        };
-        return new ShearResult(resistance, lambda, lp, lr, step);
+        return Nbr8800Shear.Generic(s.H / s.Tw, kv, s.D * s.Tw, steel, "5.4.3.1", "V_pl = 0,60 · d · t_w · f_y", shear);
     }
 }

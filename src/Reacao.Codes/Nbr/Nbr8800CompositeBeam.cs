@@ -14,6 +14,12 @@ public enum SlabKind
 
     /// <summary>Fôrma de aço incorporada com nervuras paralelas ao perfil; o concreto das nervuras é desprezado, a favor da segurança (L.6.6.3).</summary>
     DeckParallel,
+
+    /// <summary>Laje alveolar pré-moldada (L.6.8): t_c é a altura total com o capeamento; R_g = 0,90 (L.8.2.1.2-b).</summary>
+    HollowCore,
+
+    /// <summary>Laje moldada sobre pré-laje (L.6.7): t_c acima da pré-laje e h_F a espessura da pré-laje.</summary>
+    PrecastPlank,
 }
 
 /// <summary>Laje de concreto da viga mista (kN e m).</summary>
@@ -26,7 +32,7 @@ public enum SlabKind
 public sealed record CompositeSlab(double Thickness, double Fck, double Ec, double FormHeight = 0, SlabKind Kind = SlabKind.Solid, double Density = 2400)
 {
     /// <summary>Verdadeiro com fôrma de aço incorporada.</summary>
-    public bool HasDeck => Kind != SlabKind.Solid;
+    public bool HasDeck => Kind is SlabKind.DeckPerpendicular or SlabKind.DeckParallel;
 
     /// <summary>ηc = (40/fck)^(1/3) ≤ 1, com fck em MPa (L.5.3.4).</summary>
     public double EtaC => Math.Min(1.0, Math.Pow(40.0 / (Fck / 1000.0), 1.0 / 3.0));
@@ -56,7 +62,8 @@ public sealed record StudConnector(double Diameter, double Fu, double Rg = 1.0, 
     /// <param name="ribWidthOverHeight">b_F/h_F (paralela).</param>
     public static (double Rg, double Rp) DeckFactors(SlabKind kind, int studsPerRib = 1, double emh = 0.05, double ribWidthOverHeight = 1.5) => kind switch
     {
-        SlabKind.Solid => (1.0, 0.75),
+        SlabKind.Solid or SlabKind.PrecastPlank => (1.0, 0.75),
+        SlabKind.HollowCore => (0.90, 0.75),
         SlabKind.DeckPerpendicular => (studsPerRib <= 1 ? 1.0 : studsPerRib == 2 ? 0.85 : 0.70, emh >= 0.05 - 1e-9 ? 0.75 : 0.60),
         _ => (ribWidthOverHeight >= 1.5 ? 1.0 : 0.85, 0.75),
     };
@@ -360,25 +367,79 @@ public static class Nbr8800CompositeBeam
     /// <param name="beam">Viga.</param>
     /// <param name="ribWidth">b_F, largura média da nervura sobre o perfil (m).</param>
     /// <param name="studHeight">Altura do conector instalado (m).</param>
-    public static CalcStep DeckLimits(CompositeBeam beam, double ribWidth, double studHeight)
+    /// <param name="studsPerRib">Conectores por nervura sobre o perfil: com h_F ≥ 40 mm, b_F cresce 4·d por pino além do primeiro (L.6.6.1-c).</param>
+    public static CalcStep DeckLimits(CompositeBeam beam, double ribWidth, double studHeight, int studsPerRib = 1)
     {
         var slab = beam.Slab;
+        var minRib = 0.05 + (slab.FormHeight >= 0.04 - 1e-9 ? 4 * beam.Stud.Diameter * Math.Max(0, studsPerRib - 1) : 0);
         var checks = new (string Name, bool Ok)[]
         {
             ("h_F ≤ 75 mm", slab.FormHeight <= 0.075 + 1e-9),
-            ("b_F ≥ 50 mm", ribWidth >= 0.05 - 1e-9),
+            ($"b_F ≥ {minRib * 1000:0} mm", ribWidth >= minRib - 1e-9),
             ("d ≤ 19 mm", beam.Stud.Diameter <= 0.019 + 1e-9),
             ("projeção ≥ 40 mm", studHeight - slab.FormHeight >= 0.04 - 1e-9),
             ("cobrimento ≥ 50 mm", slab.Thickness >= 0.05 - 1e-9),
         };
+        return Checklist("nbr8800.mista.forma", "Laje com fôrma de aço incorporada: limites", "L.6.6.1", checks,
+            S("h_F", slab.FormHeight, "m", "altura da nervura"), S("b_F", ribWidth, "m", "largura média da nervura"), S("h_cs", studHeight, "m", "altura do conector"), S("t_c", slab.Thickness, "m", "concreto acima da fôrma"));
+    }
+
+    /// <summary>
+    /// Disposições da laje alveolar pré-moldada (L.6.8): altura até 265 mm e capeamento de 50 mm; apoio mínimo de 60 mm
+    /// ou h/2; garganta mínima (80 mm com h &lt; 200, 100 mm com h ≥ 200, 160 mm com fila dupla); alvéolos preenchidos
+    /// em 650 mm; armadura transversal de 600 mm nos alvéolos; pinos de 19 mm por 125 mm, espaçados de 120 a 300 mm
+    /// ao longo e 80 mm transversalmente, em fila dupla nos perfis compostos.
+    /// </summary>
+    public static CalcStep HollowCoreLimits(double slabHeight, double topping, double bearing, double gap, double filledLength, double transverseBarLength,
+        double studDiameter, double studLength, double longitudinalSpacing, double transverseSpacing, bool doubleRow, bool builtUpBeam = false)
+    {
+        var minGap = doubleRow ? 0.16 : slabHeight < 0.2 ? 0.08 : 0.10;
+        var checks = new (string Name, bool Ok)[]
+        {
+            ("h ≤ 265 mm", slabHeight <= 0.265 + 1e-9),
+            ("capeamento ≥ 50 mm", topping >= 0.05 - 1e-9),
+            ("apoio ≥ max(60 mm; h/2)", bearing >= Math.Max(0.06, slabHeight / 2) - 1e-9),
+            ($"garganta ≥ {minGap * 1000:0} mm", gap >= minGap - 1e-9),
+            ("alvéolos preenchidos ≥ 650 mm", filledLength >= 0.65 - 1e-9),
+            ("armadura transversal ≥ 600 mm nos alvéolos", transverseBarLength >= 0.6 - 1e-9),
+            ("pino de 19 mm", Math.Abs(studDiameter - 0.019) < 1e-6),
+            ("pino ≥ 125 mm", studLength >= 0.125 - 1e-9),
+            ("espaçamento longitudinal de 120 a 300 mm", longitudinalSpacing >= 0.12 - 1e-9 && longitudinalSpacing <= 0.3 + 1e-9),
+            ("espaçamento transversal ≥ 80 mm", !doubleRow || transverseSpacing >= 0.08 - 1e-9),
+            ("fila dupla em perfil composto", !builtUpBeam || doubleRow),
+        };
+        return Checklist("nbr8800.mista.alveolar", "Laje alveolar pré-moldada: disposições", "L.6.8", checks,
+            S("h", slabHeight, "m", "altura da laje alveolar"), S("g", gap, "m", "garganta de concretagem"), S("a", bearing, "m", "apoio da laje"));
+    }
+
+    /// <summary>
+    /// Disposições da pré-laje de concreto (L.6.7): pré-laje de até 75 mm e, com cobrimento lateral de 20 mm, a largura
+    /// da mesa no mínimo igual à espessura da pré-laje mais d + 40 mm, ou 140 mm. A cabeça do pino acima da armadura de
+    /// costura é informada.
+    /// </summary>
+    public static CalcStep PrecastPlankLimits(CompositeBeam beam, bool studHeadAboveRebar)
+    {
+        var plank = beam.Slab.FormHeight;
+        var minWidth = Math.Max(plank + beam.Stud.Diameter + 0.04, 0.14);
+        var checks = new (string Name, bool Ok)[]
+        {
+            ("pré-laje ≤ 75 mm", plank <= 0.075 + 1e-9),
+            ("cabeça do pino acima da armadura de costura", studHeadAboveRebar),
+            ($"largura da mesa ≥ {minWidth * 1000:0} mm", beam.Steel.Bf >= minWidth - 1e-9),
+        };
+        return Checklist("nbr8800.mista.prelaje", "Pré-laje de concreto: disposições", "L.6.7", checks, S("h_F", plank, "m", "espessura da pré-laje"));
+    }
+
+    private static CalcStep Checklist(string id, string title, string item, (string Name, bool Ok)[] checks, params TrailSymbol[] symbols)
+    {
         var failed = checks.Where(c => !c.Ok).Select(c => c.Name).ToArray();
         return new CalcStep
         {
-            Id = "nbr8800.mista.forma",
-            Title = "Laje com fôrma de aço incorporada: limites",
+            Id = id,
+            Title = title,
             Formula = string.Join("; ", checks.Select(c => c.Name)),
-            Symbols = new[] { S("h_F", slab.FormHeight, "m", "altura da nervura"), S("b_F", ribWidth, "m", "largura média da nervura"), S("h_cs", studHeight, "m", "altura do conector"), S("t_c", slab.Thickness, "m", "concreto acima da fôrma") },
-            Norm = Nbr8800.Ref("L.6.6.1"),
+            Symbols = symbols,
+            Norm = Nbr8800.Ref(item),
             Verdict = new TrailVerdict(failed.Length == 0, failed.Length == 0 ? 0 : double.PositiveInfinity),
             Comment = failed.Length == 0 ? null : "Não atende: " + string.Join(", ", failed) + ".",
         };
@@ -412,11 +473,12 @@ public static class Nbr8800CompositeBeam
     /// <param name="rebarHeight">Altura do centro da armadura acima da face superior do perfil (m).</param>
     /// <param name="connectorForce">ΣQ_Rd entre o apoio e o ponto de momento nulo (kN).</param>
     /// <param name="moment">M_Sd⁻ em módulo (kN·m).</param>
-    public static CalcStep NegativeMoment(ISection steel, SteelGrade grade, double rebarArea, double rebarFy, double rebarHeight, double connectorForce, double? moment = null)
+    /// <param name="characteristic">Verdadeiro para o valor característico M_Rk⁻ (todos os γ iguais a 1,00), usado em λ_dist (L.6.5.2).</param>
+    public static CalcStep NegativeMoment(ISection steel, SteelGrade grade, double rebarArea, double rebarFy, double rebarHeight, double connectorForce, double? moment = null, bool characteristic = false)
     {
         Nbr8800.Positive(rebarArea, rebarFy, rebarHeight);
-        var fyd = grade.Fy / Nbr8800.GammaA1;
-        var tds = rebarArea * rebarFy / Nbr8800.GammaS;
+        var fyd = grade.Fy / (characteristic ? 1.0 : Nbr8800.GammaA1);
+        var tds = rebarArea * rebarFy / (characteristic ? 1.0 : Nbr8800.GammaS);
         var aaf = steel.Bf * steel.Tf;
         var aaw = (steel.D - 2 * steel.Tf) * steel.Tw;
         var plates = 2 * aaf + aaw;
@@ -469,7 +531,7 @@ public static class Nbr8800CompositeBeam
         var ho = steel.Ho;
         var lambda = 2.0 * Math.Pow(1 + steel.Tw * ho / (4 * steel.Bf * steel.Tf), 0.5)
             * Math.Pow(Math.Pow(grade.Fy / (grade.E * cdist), 2) * Math.Pow(ho / steel.Tw, 3) * (steel.Tf / steel.Bf), 0.25);
-        var chi = Chi(lambda);
+        var chi = lambda <= 0.4 ? 1.0 : Chi(lambda);
         var resistance = chi * negative.Value;
         return new CalcStep
         {
@@ -482,6 +544,186 @@ public static class Nbr8800CompositeBeam
             Norm = Nbr8800.Ref("L.6.5.2 e L.6.5.7"),
             Verdict = moment is { } m ? Nbr8800.Verdict(m, resistance) : null,
         };
+    }
+
+    /// <summary>
+    /// Momento crítico da flambagem lateral com distorção pelo mecanismo U invertido (L.6.5.3 a L.6.5.6), para duas ou
+    /// mais vigas paralelas ligadas à mesma laje, com a mesa inferior contida nos apoios e t_f/t_w ≤ 3,5:
+    /// M_cr = C_dist·κ_g/h_o·{G·J + E·I_af,y·h_o²/L²·[(nπ)² + (η_b/(nπ))²]}.
+    /// </summary>
+    /// <param name="steel">Perfil.</param>
+    /// <param name="grade">Aço.</param>
+    /// <param name="length">L entre apoios verticais (m).</param>
+    /// <param name="beamSpacing">a, distância entre as vigas (m).</param>
+    /// <param name="slabStiffness">(EI)₂, rigidez à flexão da laje por metro de viga, sem concreto tracionado (kN·m²/m).</param>
+    /// <param name="interior">Verdadeiro para viga interna (α = 3; 4 com quatro ou mais vigas, <paramref name="fourOrMoreBeams"/>); falso para borda (α = 2).</param>
+    /// <param name="rebarArea">Armadura da laje na largura efetiva (m²), para I_x e ȳ de κ_g.</param>
+    /// <param name="rebarHeight">Altura da armadura acima do topo do perfil (m).</param>
+    /// <param name="cdist">C_dist (Tabelas L.1 a L.3).</param>
+    /// <param name="fourOrMoreBeams">Quatro ou mais vigas internas semelhantes: α = 4.</param>
+    public static CalcStep CriticalDistortionalMoment(ISection steel, SteelGrade grade, double length, double beamSpacing, double slabStiffness, bool interior,
+        double rebarArea, double rebarHeight, double cdist, bool fourOrMoreBeams = false)
+    {
+        Nbr8800.Positive(length, beamSpacing, slabStiffness, rebarArea, rebarHeight, cdist);
+        if (steel.Tf / steel.Tw > 3.5)
+            throw new NotSupportedException("t_f/t_w acima de 3,5: o mecanismo U invertido não se aplica (L.6.5.3).");
+        var e = grade.E;
+        var ho = steel.Ho;
+        var alpha = interior ? (fourOrMoreBeams ? 4.0 : 3.0) : 2.0;
+        var k1 = alpha * slabStiffness / beamSpacing;
+        var k2 = e * Math.Pow(steel.Tw, 3) / (4 * ho * (1 - 0.3 * 0.3));
+        var kr = k1 * k2 / (k1 + k2);
+        var iafy = steel.Tf * Math.Pow(steel.Bf, 3) / 12;
+        var etaB = Math.Sqrt(kr * Math.Pow(length, 4) / (e * iafy * ho * ho));
+        var nid = Math.Sqrt(etaB) / Math.PI;
+        var n1 = Math.Max(1, Math.Floor(nid));
+        var n2 = Math.Max(1, Math.Ceiling(nid));
+        var n = nid <= Math.Sqrt(n1 * n2) ? n1 : n2;
+        var yr = steel.D + rebarHeight;
+        var yc = (steel.Area * steel.D / 2 + rebarArea * yr) / (steel.Area + rebarArea);
+        var ybar = yc - steel.D / 2;
+        var ix = steel.Ix + steel.Area * ybar * ybar + rebarArea * Math.Pow(yr - yc, 2);
+        var kg = (0.31 + 0.69 * Math.Pow(0.05, ybar / ho)) * ix / steel.Ix;
+        var mcr = cdist * kg / ho * (grade.G * steel.J + e * iafy * ho * ho / (length * length) * (Math.Pow(n * Math.PI, 2) + Math.Pow(etaB / (n * Math.PI), 2)));
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.mcrdist",
+            Title = "Momento crítico da flambagem lateral com distorção (mecanismo U invertido)",
+            Formula = "M_cr = C_dist·κ_g/h_o·{G·J + E·I_af,y·h_o²/L²·[(nπ)² + (η_b/(nπ))²]}; k_r = k1·k2/(k1 + k2), η_b = √(k_r·L⁴/(E·I_af,y·h_o²))",
+            Symbols = new[] { S("k1", k1, "kN·m/m", "α·(EI)₂/a"), S("k2", k2, "kN·m/m", "E·t_w³/(4·h_o·(1 − ν²))"), S("k_r", kr, "kN·m/m", "rigidez rotacional"), S("η_b", etaB, "", "rigidez do mecanismo U"), S("n", n, "", "semiondas (L.6.5.6)"), S("κ_g", kg, "", "geometria da seção mista"), S("C_dist", cdist, "", "Tabelas L.1 a L.3") },
+            Value = mcr,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("L.6.5.3 a L.6.5.6"),
+        };
+    }
+
+    /// <summary>
+    /// Flambagem lateral com distorção com o M_cr calculado (L.6.5.2): λ_dist = √(M_Rk⁻/M_cr), χ_dist da curva de 5.3.3
+    /// (1,00 com λ_dist ≤ 0,4) e M_dist,Rd⁻ = χ_dist·M_Rd⁻.
+    /// </summary>
+    /// <param name="negative">M_Rd⁻ (<see cref="NegativeMoment"/>).</param>
+    /// <param name="characteristic">M_Rk⁻ (<see cref="NegativeMoment"/> com <c>characteristic</c>).</param>
+    /// <param name="critical">M_cr (<see cref="CriticalDistortionalMoment"/>, ou análise de estabilidade).</param>
+    /// <param name="moment">γ_n·M_Sd⁻ (kN·m).</param>
+    public static CalcStep DistortionalBuckling(CalcStep negative, CalcStep characteristic, CalcStep critical, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(negative);
+        ArgumentNullException.ThrowIfNull(characteristic);
+        ArgumentNullException.ThrowIfNull(critical);
+        var lambda = Math.Sqrt(characteristic.Value / critical.Value);
+        var chi = lambda <= 0.4 ? 1.0 : Chi(lambda);
+        var resistance = chi * negative.Value;
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.distorcional",
+            Title = "Flambagem lateral com distorção (momento negativo)",
+            Formula = "M_dist,Rd⁻ = χ_dist · M_Rd⁻; λ_dist = √(M_Rk⁻/M_cr)",
+            Symbols = new[] { S("M_Rk⁻", characteristic.Value, "kN·m", "característico", characteristic.Id), S("M_cr", critical.Value, "kN·m", "crítico", critical.Id), S("λ_dist", lambda, "", "esbeltez reduzida"), S("χ_dist", chi, "", "curva de 5.3.3") },
+            Value = resistance,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("L.6.5.2"),
+            Verdict = moment is { } m ? Nbr8800.Verdict(m, resistance) : null,
+        };
+    }
+
+    /// <summary>
+    /// Flecha da viga mista biapoiada sob carga uniforme, pela análise elástica com os momentos de inércia efetivos
+    /// (L.5.2.3): δ = 5·L⁴/(384·E)·[w_a/I_a + w_c/I_ef + w_ℓ/I_ef,ℓ], com w_a as cargas antes de o concreto atingir
+    /// 0,75·f_ck (perfil isolado, só na construção não escorada), w_c as de curta duração e w_ℓ as permanentes e quase
+    /// permanentes depois do endurecimento. O limite vem do Anexo C (L/350 para vigas de piso).
+    /// </summary>
+    public static CalcStep Deflection(CompositeBeam beam, CompositeBeamResult r, double constructionLoad, double shortTermLoad, double longTermLoad, double limitRatio = 350)
+    {
+        ArgumentNullException.ThrowIfNull(beam);
+        ArgumentNullException.ThrowIfNull(r);
+        var l = beam.Span;
+        var e = beam.Grade.E;
+        var k = 5 * Math.Pow(l, 4) / (384 * e);
+        var steelPart = beam.Shored ? 0 : constructionLoad / beam.Steel.Ix;
+        var longPart = (beam.Shored ? constructionLoad + longTermLoad : longTermLoad) / r.EffectiveInertiaLongTerm;
+        var delta = k * (steelPart + shortTermLoad / r.EffectiveInertia + longPart);
+        var limit = l / limitRatio;
+        return new CalcStep
+        {
+            Id = "nbr8800.mista.flecha",
+            Title = "Flecha da viga mista biapoiada",
+            Formula = "δ = 5·L⁴/(384·E)·(w_a/I_a + w_c/I_ef + w_ℓ/I_ef,ℓ) ≤ L/" + limitRatio.ToString("0"),
+            Symbols = new[] { S("w_a", constructionLoad, "kN/m", beam.Shored ? "antes de 0,75·f_ck (escorada: entra na seção mista)" : "antes de 0,75·f_ck, perfil isolado"), S("w_c", shortTermLoad, "kN/m", "curta duração"), S("w_ℓ", longTermLoad, "kN/m", "longa duração"), S("I_ef", r.EffectiveInertia, "m⁴", "curta duração"), S("I_ef,ℓ", r.EffectiveInertiaLongTerm, "m⁴", "longa duração") },
+            Value = delta,
+            Unit = "m",
+            Norm = Nbr8800.Ref("L.5.2.3 e Anexo C"),
+            Verdict = Nbr8800.Verdict(delta, limit),
+        };
+    }
+
+    /// <summary>
+    /// Treliça mista biapoiada com interação completa e linha neutra na laje (L.6.3.1.1.1-d e L.5.1.2-i): T_ad = A_bi,g·f_yd,
+    /// a = T_ad/(0,85·η_c·f_cd·b) ≤ t_c, M_Rd = T_ad·d2, com T_ad ≤ A_bi,e·f_ud (ductilidade) e ΣQ_Rd ≥ T_ad. I_ef
+    /// (L.5.2.2.2): 0,85·I_trel antes de 0,75·f_ck e I_tm − 0,15·I_trel depois.
+    /// </summary>
+    /// <param name="slab">Laje.</param>
+    /// <param name="effectiveWidth">b (m).</param>
+    /// <param name="grade">Aço do banzo inferior.</param>
+    /// <param name="bottomChordArea">A_bi,g.</param>
+    /// <param name="bottomChordNetArea">A_bi,e.</param>
+    /// <param name="chordToSlabTop">Do centro do banzo inferior à face superior da laje (m).</param>
+    /// <param name="connectorForce">ΣQ_Rd entre o momento máximo e o apoio (kN).</param>
+    /// <param name="trussInertia">I_trel, das cordas inferior e superior (m⁴).</param>
+    /// <param name="moment">M_Sd (kN·m).</param>
+    public static CalcStep CompositeTruss(CompositeSlab slab, double effectiveWidth, SteelGrade grade, double bottomChordArea, double bottomChordNetArea, double chordToSlabTop,
+        double connectorForce, double trussInertia, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(slab);
+        Nbr8800.Positive(effectiveWidth, bottomChordArea, bottomChordNetArea, chordToSlabTop, trussInertia, grade.Fu);
+        var fyd = grade.Fy / Nbr8800.GammaA1;
+        var fud = grade.Fu / Nbr8800.GammaA2;
+        var fcd = slab.Fck / Nbr8800.GammaC;
+        var tad = bottomChordArea * fyd;
+        var a = tad / (0.85 * slab.EtaC * fcd * effectiveWidth);
+        var d2 = chordToSlabTop - a / 2;
+        var mrd = tad * d2;
+        var problems = new List<string>();
+        if (a > slab.Thickness) problems.Add("linha neutra fora da laje");
+        if (connectorForce < tad) problems.Add("interação parcial (ΣQ_Rd < T_ad)");
+        if (tad > bottomChordNetArea * fud) problems.Add("ruptura da seção líquida do banzo antes do escoamento (T_ad > A_bi,e·f_ud)");
+        var ok = problems.Count == 0 && (moment is not { } m || Math.Abs(m) <= mrd);
+
+        var alphaE = grade.E / slab.Ec;
+        var itm = ChordAndSlabInertia(bottomChordArea, chordToSlabTop, effectiveWidth / alphaE, slab.Thickness);
+        var root = new CalcStep
+        {
+            Id = "nbr8800.mista.trelica",
+            Title = "Treliça mista: momento fletor resistente de cálculo",
+            Formula = "M_Rd = T_ad · d2, T_ad = A_bi,g · f_yd, a = T_ad/(0,85·η_c·f_cd·b), d2 = (banzo à face da laje) − a/2",
+            Symbols = new[] { S("T_ad", tad, "kN", "banzo inferior escoando"), S("a", a, "m", "altura comprimida da laje"), S("d2", d2, "m", "braço de alavanca"), S("ΣQ_Rd", connectorForce, "kN", "conectores") },
+            Value = mrd,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("L.6.3.1.1.1-d)"),
+            Verdict = new TrailVerdict(ok, moment is { } mm ? Math.Abs(mm) / mrd : 0),
+            Comment = problems.Count == 0 ? null : "Não atende: " + string.Join("; ", problems) + ".",
+        };
+        root.Add(new CalcStep
+        {
+            Id = "nbr8800.mista.trelica.ief",
+            Title = "Momento de inércia efetivo da treliça mista",
+            Formula = "I_ef = 0,85·I_trel (antes de 0,75·f_ck); I_ef = I_tm − 0,15·I_trel (depois)",
+            Symbols = new[] { S("I_trel", trussInertia, "m⁴", "cordas inferior e superior"), S("I_tm", itm, "m⁴", "corda inferior e laje homogeneizada"), S("I_ef,antes", 0.85 * trussInertia, "m⁴", "antes do endurecimento") },
+            Value = itm - 0.15 * trussInertia,
+            Unit = "m⁴",
+            Norm = Nbr8800.Ref("L.5.2.2.2"),
+        });
+        return root;
+    }
+
+    // Corda inferior (área concentrada) e laje homogeneizada sem concreto tracionado.
+    private static double ChordAndSlabInertia(double chordArea, double chordToSlabTop, double transformedWidth, double tc)
+    {
+        // x: altura comprimida a partir do topo da laje, com b_c·x²/2 = A·(D − x).
+        var x = (-chordArea + Math.Sqrt(chordArea * chordArea + 2 * transformedWidth * chordArea * chordToSlabTop)) / transformedWidth;
+        var depth = Math.Min(x, tc);
+        var ac = transformedWidth * depth;
+        var na = (ac * depth / 2 + chordArea * chordToSlabTop) / (ac + chordArea); // a partir do topo
+        return transformedWidth * Math.Pow(depth, 3) / 12 + ac * Math.Pow(na - depth / 2, 2) + chordArea * Math.Pow(chordToSlabTop - na, 2);
     }
 
     /// <summary>Superfície de cisalhamento da laje (L.5.3.5, Figura L.2).</summary>

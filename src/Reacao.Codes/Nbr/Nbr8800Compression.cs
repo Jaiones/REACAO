@@ -284,27 +284,26 @@ public static class Nbr8800Compression
         var bt = large / a.Thickness;
         if (bt > 0.71 * steel.RootEOverFy)
         {
-            if (a.VerticalLeg != a.HorizontalLeg)
-                throw new NotSupportedException("Cantoneira de abas desiguais com b/t acima de 0,71·√(E/fy): flexo-torção pela cúbica de 5.3.5.3 com as propriedades principais.");
-            var iv = a.Area * a.MinRadius * a.MinRadius;
-            var iu = a.Ix + a.Iy - iv;
-            var offset = Math.Sqrt(2) * (a.Xc - a.Thickness / 2);
-            var principal = new CompressionSection(a.Area, iu, iv, a.J, 0, SectionSymmetry.MonoX, offset, 0);
-            var neu = Euler(steel.E, iu, length);
+            var (principal, offsetText) = AnglePrincipal(a);
+            var ne1 = Euler(steel.E, principal.Ix, length);
+            var ne2 = Euler(steel.E, principal.Iy, length);
             var nez = Torsional(principal, steel, length);
-            var neuz = FlexuralTorsional(neu, nez, offset, principal.R0);
+            var equal = a.VerticalLeg == a.HorizontalLeg;
+            var neft = equal
+                ? FlexuralTorsional(ne1, nez, principal.X0, principal.R0)
+                : Cubic(ne1, ne2, nez, principal.X0 / principal.R0, principal.Y0 / principal.R0);
             step.Add(new CalcStep
             {
                 Id = "nbr8800.compressao.neuz",
                 Title = "Flexo-torção da cantoneira (b/t acima de 0,71·√(E/fy))",
-                Formula = "N_euz pela expressão de seção monossimétrica, eixo de simetria u",
-                Symbols = new[] { S("N_eu", neu, "kN", "flexão em relação ao eixo de simetria"), S("N_ez", nez, "kN", "torção"), S("e0", offset, "m", "centro de cisalhamento no canto") },
-                Value = neuz,
+                Formula = equal ? "N_euz pela expressão de seção monossimétrica, eixo de simetria u" : "menor raiz da cúbica de 5.3.5.3 nos eixos principais",
+                Symbols = new[] { S("N_eu", ne1, "kN", "flexão em relação ao eixo principal maior"), S("N_ev", ne2, "kN", "flexão em relação ao eixo principal menor"), S("N_ez", nez, "kN", "torção"), S("e0", Math.Sqrt(principal.X0 * principal.X0 + principal.Y0 * principal.Y0), "m", offsetText) },
+                Value = neft,
                 Unit = "kN",
-                Norm = Nbr8800.Ref("5.3.5.4.4 e 5.3.5.2"),
+                Norm = Nbr8800.Ref(equal ? "5.3.5.4.4 e 5.3.5.2" : "5.3.5.4.4 e 5.3.5.3"),
             });
-            if (neuz < ne)
-                (ne, mode) = (neuz, "flexo-torção");
+            if (neft < ne)
+                (ne, mode) = (neft, "flexo-torção");
         }
 
         step.Title += $": governa {mode}";
@@ -318,6 +317,35 @@ public static class Nbr8800Compression
             },
         };
         return Finish(root, section, ne, mode, null, steel, axialForce);
+    }
+
+    /// <summary>
+    /// Propriedades principais da cantoneira pelas chapas (aba vertical em x ∈ [0, t], horizontal em y ∈ [0, t]), com o
+    /// centro de cisalhamento no encontro das linhas médias das abas, em coordenadas principais (X0 no eixo maior u).
+    /// I_x e I_y do resultado são os momentos principais maior e menor.
+    /// </summary>
+    internal static (CompressionSection Section, string OffsetText) AnglePrincipal(BuiltUpSections.Angle a)
+    {
+        var t = a.Thickness;
+        (double A, double X, double Y, double Ix, double Iy)[] parts =
+        {
+            (t * a.VerticalLeg, t / 2, a.VerticalLeg / 2, t * Math.Pow(a.VerticalLeg, 3) / 12, a.VerticalLeg * Math.Pow(t, 3) / 12),
+            ((a.HorizontalLeg - t) * t, t + (a.HorizontalLeg - t) / 2, t / 2, (a.HorizontalLeg - t) * Math.Pow(t, 3) / 12, t * Math.Pow(a.HorizontalLeg - t, 3) / 12),
+        };
+        var area = parts.Sum(p => p.A);
+        var xc = parts.Sum(p => p.A * p.X) / area;
+        var yc = parts.Sum(p => p.A * p.Y) / area;
+        var ix = parts.Sum(p => p.Ix + p.A * Math.Pow(p.Y - yc, 2));
+        var iy = parts.Sum(p => p.Iy + p.A * Math.Pow(p.X - xc, 2));
+        var ixy = parts.Sum(p => p.A * (p.X - xc) * (p.Y - yc));
+        var avg = (ix + iy) / 2;
+        var radius = Math.Sqrt(Math.Pow((ix - iy) / 2, 2) + ixy * ixy);
+        var theta = 0.5 * Math.Atan2(-2 * ixy, ix - iy); // eixo u (maior) a partir de x
+        var (dx, dy) = (t / 2 - xc, t / 2 - yc);
+        var u = dx * Math.Cos(theta) + dy * Math.Sin(theta);
+        var v = -dx * Math.Sin(theta) + dy * Math.Cos(theta);
+        var section = new CompressionSection(a.Area, avg + radius, avg - radius, a.J, 0, a.VerticalLeg == a.HorizontalLeg ? SectionSymmetry.MonoX : SectionSymmetry.None, u, v);
+        return (section, "centro de cisalhamento no encontro das abas, nos eixos principais");
     }
 
     /// <summary>χ em função de λ0 (5.3.3.1).</summary>

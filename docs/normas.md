@@ -120,6 +120,12 @@ Cada verificação devolve um resultado com a trilha (`CalcStep`, ADR 0019): fó
 | `Nbr14762.Distortional` e `.DistortionalExemptionRatio` | Distorcional com N_dist informado; dispensa da Tabela 11 | NBR 14762:2010, 9.7.3 |
 | `Nbr8800Flexure.Resistance` e `.Shear` | M_Rd (FLT, FLM, FLA; alma esbelta pelo Anexo E) e V_Rd de perfil I | NBR 8800:2024, Anexos D e E, 5.4.2 e 5.4.3 |
 | `Nbr8800FlexureShapes` | M_Rd de I monossimétrico, eixo de menor inércia, T, dupla cantoneira, sólidas, tubos e caixões | NBR 8800:2024, Anexo D |
+| `Nbr8800Shear` | V_Rd de tubos, caixões, T, dupla cantoneira, eixo de menor inércia e tubo circular | NBR 8800:2024, 5.4.3.2 a 5.4.3.6 |
+| `Nbr8800Torsion` | T_Rd de tubos, interação com torção e verificação por tensões | NBR 8800:2024, 5.5.2 |
+| `Nbr8800Flexure.Stiffeners` | Enrijecedores transversais | NBR 8800:2024, 5.4.3.1.3 |
+| `Nbr8800Tension.NetArea` | Área líquida por cadeias de furos | NBR 8800:2024, 5.2.4 |
+| `Nbr14762.LocalCoefficient` | k_ℓ da seção completa | NBR 14762:2010, Tabela 9 |
+| `Nbr8800CompositeBeam.CriticalDistortionalMoment`, `.Deflection`, `.CompositeTruss`, `.HollowCoreLimits`, `.PrecastPlankLimits` | M_cr da distorção, flecha, treliça mista, laje alveolar e pré-laje | NBR 8800:2024, L.5.2, L.6.3.1.1.1-d, L.6.5, L.6.7, L.6.8 |
 | `Nbr8800.TorsionalBracing` | M_br e S_Tb da contenção de torção de vigas | NBR 8800:2024, 4.12.3.6 e 4.12.3.7 |
 | `Nbr8800CompositeBeam.Resistance` | Viga mista: b, Q_Rd, M_Rd plástico ou elástico, η_i e mínimo, I_ef | NBR 8800:2024, Anexo L |
 | `Nbr8800CompositeBeam.NegativeMoment`, `.DistortionalBuckling`, `.SlabLongitudinalShear`, `.DeckLimits`, `.StudLayout` | Momento negativo, distorção, costura da laje, fôrma de aço e conectores | NBR 8800:2024, L.5.3, L.6.4 a L.6.6, L.8 |

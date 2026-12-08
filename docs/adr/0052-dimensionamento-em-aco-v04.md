@@ -58,6 +58,27 @@ Edições usadas: **ABNT NBR 8800:2024** (com a errata 1 de 2025) e **ABNT NBR 1
 - **Teto de 5.4.2.2 (1,5·W·f_y/γ_a1) em todas.** Na seção sólida circular ele governa sobre M_pl, porque Z/W = 1,70.
 - **Contenção de torção de vigas** (4.12.3.6 e 4.12.3.7) em `Nbr8800.TorsionalBracing`. Devolve M_br e S_Tb; S_Tb fica infinito quando a alma sem enrijecedor não tem rigidez à distorção suficiente.
 
+### 4c. Quarta parte: o que ainda faltava
+
+- **Alma esbelta (Anexo E):** também no I monossimétrico e no caixão/tubo retangular (E.6.4, k_c = 4). O núcleo do Anexo E foi generalizado para mesas e módulos diferentes.
+- **Flambagem lateral com M_cr de análise de estabilidade (D.2.8-k):** a FLT usa o procedimento alternativo de D.2.1 (χ_FLT), no I e no monossimétrico.
+- **Cantoneira de abas desiguais com b/t alto:** flexo-torção pela cúbica de 5.3.5.3, com as propriedades principais calculadas pelas chapas e o centro de cisalhamento no encontro das abas.
+- **Cortante em todas as seções de 5.4.3** (`Nbr8800Shear`). Também a verificação dos enrijecedores transversais (5.4.3.1.3).
+- **Torção (5.5.2):** tubos circulares e retangulares, interação com N, M e V, e verificação por tensões de seção qualquer.
+- **Área líquida (5.2.4)** pelas cadeias de furos, com s²/(4g).
+- **NBR 14762:** k_ℓ pela Tabela 9.
+- **Viga mista:**
+  - M_cr da distorção pelo mecanismo U invertido (L.6.5.3 a L.6.5.6), com λ_dist = √(M_Rk⁻/M_cr) e χ_dist = 1 até 0,4;
+  - flecha da biapoiada com I_ef (L.5.2.3);
+  - treliça mista (L.6.3.1.1.1-d e L.5.2.2.2);
+  - laje alveolar (R_g = 0,90 e disposições de L.6.8) e pré-laje (L.6.7);
+  - largura mínima da nervura com mais de um pino (L.6.6.1-c).
+- **O que fica fora, por não caber num cálculo fechado:**
+  - N_dist da NBR 14762, que pede análise de estabilidade;
+  - 5.3.6.4, que também pede análise de estabilidade;
+  - tensões de empenamento de seção aberta com torção;
+  - ligações mistas do Anexo O, que são da frente de ligações.
+
 ### 4a. Tração e flexocompressão (`Nbr8800Tension`, `Nbr8800Combined`)
 
 - Tração (5.2.2): escoamento da seção bruta e ruptura da líquida efetiva. C_t pelos casos de 5.2.5 da 2024 (soldas transversais, seção aberta com o mínimo A_c/A_g, chapa com soldas longitudinais e tubos). Barra redonda rosqueada (5.2.7 com a área efetiva de 0,75·A_b de 6.3.2.2) e chapa ligada por pino (5.2.6.1, sem a pressão de contato, que é de ligações).
