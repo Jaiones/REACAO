@@ -1237,7 +1237,7 @@
   "underlays.title": "DWG underlays",
   "underlays.intro": "The drawing sits under the model, in the plans of its level and in 3D, with its colors, texts, dimensions and hatch outlines; drafting snaps to its ends, crossings and lines. Hide the layers in the way. For the scale, measure an element of the drawing and say how long it is in meters, as in CYPE 3D: the origin stays put.",
   "underlays.import": "Import DWG or DXF…",
-  "underlays.filter": "Drawings (DWG, DXF)",
+  "underlays.filter": "Drawings (DWG, DXF, vector PDF)",
   "underlays.empty": "No underlays. Import a DWG or DXF.",
   "underlays.info": "{0} lines · {1} texts · {2} layers · {3}",
   "underlays.unit": "file in {0} m per unit",

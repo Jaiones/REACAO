@@ -12,7 +12,7 @@ O pedido chega pelo cliente de IA, por texto ou pela voz do cliente (ou pelo dit
 
 ## Planta e croqui
 
-Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e origem, e o assistente lê a planta com `reacao_ler_mascara` e propõe por coordenadas sobre ela. PDF vetorial: converta para DWG ou DXF antes. Croqui ou foto: o cliente lê a imagem, usa só as cotas escritas e confirma tudo com você antes de propor (ADR 0095).
+Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e origem, e o assistente lê a planta com `reacao_ler_mascara` e propõe por coordenadas sobre ela. PDF vetorial: importe como máscara também e calibre a escala medindo uma cota conhecida. Croqui ou foto: o cliente lê a imagem, usa só as cotas escritas e confirma tudo com você antes de propor (ADR 0095).
 
 ## Ferramentas
 

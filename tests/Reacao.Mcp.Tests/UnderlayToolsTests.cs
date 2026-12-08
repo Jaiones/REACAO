@@ -159,4 +159,24 @@ public sealed class UnderlayToolsTests
         var member = Assert.Single(p.Preview.Members.Values);
         Assert.Equal((5.0, 10.0, 15.0), (member.Start.X, member.Start.Y, member.End.X));
     }
+
+    [Fact]
+    public void Mascara_em_pdf_vetorial_sai_em_metros_pela_escala_da_planta()
+    {
+        // Linha de 720 pt no papel (10 pol = 0,254 m) numa planta 1:100 = 25,4 m; origem (5, 10, 3) m.
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        builder.AddPage(UglyToad.PdfPig.Content.PageSize.A3).DrawLine(new UglyToad.PdfPig.Core.PdfPoint(0, 0), new UglyToad.PdfPig.Core.PdfPoint(720, 0));
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-pdf-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var pdf = Path.Combine(dir, "planta.pdf");
+        File.WriteAllBytes(pdf, builder.Build());
+        var underlay = new ModelUnderlay(pdf, 100 * Editor.Underlays.PdfDrawing.MetersPerPoint, [0, 0], [5, 10, 3], true, null);
+        var reacao = Path.Combine(dir, "modelo.reacao");
+        ModelFile.Save(ModelBridge.ToModel(UnderlayEdits.Add(underlay).Apply(ModelDocument.Empty())), reacao);
+
+        var info = Assert.Single(UnderlayTools.ReadUnderlay(reacao, ["*"]));
+
+        Assert.Equal("Página 1", Assert.Single(info.Camadas).Nome);
+        Assert.Equal(new SegmentInfo("Página 1", 5, 10, 30.4, 10), Assert.Single(info.Linhas!));
+    }
 }
