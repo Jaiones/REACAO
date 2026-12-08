@@ -287,6 +287,6 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] `CoreAdapters.ToCoreMaterial` preenche o tipo do material (ADR 0049, decisão 1): aço → `Steel`, concreto → `CastInPlaceConcrete` ou, com `precast: true`, `PrecastConcrete`
 - [x] `CoreAdapters.ToCoreSection` preenche `Section.Bounds` (ADR 0050, formato 7) a partir do centroide: em pé, x da seção no y local e y no z local; deitado, giro de 90° (x da seção no z local, y no −y local). Pedido da janela Tipo de barra (ADR 0030)
 - [x] Seção composta (`CompositeSection`): perfil-base + disposição + ligação + dados adicionais, para todas as linhas da tabela "Disposições por família de perfil" do consolidador; propriedades pelo contorno montado, J e Cw pela ligação (caixão fechado por Bredt, demais pela soma das peças), peça isolada e lista de disposições por formato. Testes contra AISC (Exemplos D.6 e E.5) e Maia (UFMG, Tabela 4.1)
-- [ ] Seção composta: Cw do conjunto soldado aberto (U em I, cantoneiras em T) pelo solver setorial; perfis diferentes numa mesma seção; I monossimétrico composto
-- [ ] Áreas de cisalhamento e solver setorial geral (seções ramificadas)
+- [x] Seção composta completa: linha média ramificada e de várias células (`ThinWalledGraph`) para as peças que trabalham juntas; perfis diferentes na mesma seção; I monossimétrico; U de capa, mísula, alveolares, laje homogeneizada, T duplo, cantoneiras pelos vértices e em caixa formadas a frio; madeira (seções paramétricas e peças compostas)
+- [ ] Áreas de cisalhamento
 - [x] Tela de cadastro de perfil do usuário (v0.2, ADR 0022)

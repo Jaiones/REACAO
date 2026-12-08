@@ -98,6 +98,12 @@ public enum ProfileShape
 
     /// <summary>Seção circular vazada (tubo) de concreto. Cotas: d (externo), t (parede).</summary>
     ConcreteHollowCircle,
+
+    /// <summary>Peça de madeira serrada retangular. Cotas: b (largura), h (altura).</summary>
+    TimberRectangle,
+
+    /// <summary>Peça de madeira roliça. Cota: d.</summary>
+    TimberCircle,
 }
 
 /// <summary>
@@ -111,6 +117,13 @@ public sealed class CatalogProfile : ISectionShape
 
     /// <summary>Massa específica do concreto armado, em kg/m³ (ABNT NBR 6118:2023, item 8.2.2).</summary>
     public const double ReinforcedConcreteDensity = 2500.0;
+
+    /// <summary>
+    /// Massa específica aparente de referência da madeira, 600 kg/m³ (classe C30 das coníferas, ABNT NBR 7190; citada
+    /// de memória). shortcut: a massa real depende da espécie e da classe, trocar pela do material quando o catálogo
+    /// tiver as classes de madeira.
+    /// </summary>
+    public const double TimberDensity = 600.0;
 
     private readonly double _slope;
     private readonly double _lipAngle;
@@ -156,7 +169,12 @@ public sealed class CatalogProfile : ISectionShape
     public double MassPerMeter => Properties.Area * Density;
 
     /// <summary>Massa específica usada na massa linear: concreto armado nas seções de concreto, aço nas demais (kg/m³).</summary>
-    public double Density => ConcreteSections.IsConcrete(Shape) ? ReinforcedConcreteDensity : SteelDensity;
+    public double Density => ConcreteSections.Find(Shape)?.Fabrication switch
+    {
+        Fabrication.Concrete => ReinforcedConcreteDensity,
+        Fabrication.Timber => TimberDensity,
+        _ => SteelDensity,
+    };
 
     /// <summary>Cota em milímetros pelo nome.</summary>
     public double this[string dimension] =>
@@ -213,6 +231,8 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.ConcreteI => FlangedConcreteSection.I(M("h"), M("bw"), M("bfs"), M("hfs"), M("bfi"), M("hfi"), Designation),
         ProfileShape.ConcreteHollowRectangle => new RectangularTubeSection(M("b"), M("h"), M("t"), name: Designation),
         ProfileShape.ConcreteHollowCircle => new CircularTubeSection(M("d"), M("t"), Designation),
+        ProfileShape.TimberRectangle => new RectangleSection(M("b"), M("h"), Designation),
+        ProfileShape.TimberCircle => new CircleSection(M("d"), Designation),
         _ => throw new InvalidOperationException($"Formato de perfil sem seção associada: {Shape}."),
     };
 

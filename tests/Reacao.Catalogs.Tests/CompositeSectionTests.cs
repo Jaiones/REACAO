@@ -104,7 +104,7 @@ public class CompositeSectionTests
         Near(2 * u.Area + 2 * width * tp, c.Area, 1e-9);
         Near(2 * u.Ix + 2 * (width * tp * tp * tp / 12 + width * tp * Math.Pow(d / 2 + tp / 2, 2)), c.Ix, 1e-9);
         var am = (width - tw) * (d + tp);
-        Near(4 * am * am / (2 * (d + tp) / tw + 2 * (width - tw) / tp), c.J, 1e-12);
+        Near(4 * am * am / (2 * (d + tp) / tw + 2 * (width - tw) / tp), c.J, 0.01); // + abas abertas, pela linha média
 
         var back = new CompositeSection(upn, CompositeArrangement.DoubleI, CompositeConnection.BattenPlates, new CompositeData { Separation = 10 }).Properties;
         var xc = u.CentroidX + 0.005; // centroide de cada U a partir do meio da chapa de ligação
@@ -137,7 +137,7 @@ public class CompositeSectionTests
         // Chapas laterais fecham o caixão: J de Bredt pela linha média.
         var box = new CompositeSection(w, CompositeArrangement.SidePlates, CompositeConnection.Welded, new CompositeData { PlateThickness = 8 });
         var am = (bf + 0.008) * (d - tf);
-        Near(4 * am * am / (2 * (d - tf) / 0.008 + 2 * (bf + 0.008) / tf), box.Properties.J, 1e-12);
+        Near(4 * am * am / (2 * (d - tf) / 0.008 + 2 * (bf + 0.008) / tf), box.Properties.J, 1e-3); // duas células: alma sem fluxo
         Near(q.Area + 2 * 0.008 * d, box.Properties.Area, 1e-9);
         Assert.True(box.IsClosed);
     }
@@ -154,13 +154,13 @@ public class CompositeSectionTests
         Near(2 * q.Area - tw * tw, cross.Area, 1e-6);
         Near(cross.Ix, cross.Iy, 1e-6);
         Near(cross.CentroidX, cross.ShearCenterX!.Value, 1e-9);
-        Near(2 * q.Cw!.Value, cross.Cw!.Value);
+        Near(2 * q.Cw!.Value, cross.Cw!.Value, 0.01); // linha média: almas pelo centro, cada I empena como sozinho
 
         // Caixão de dois I com as mesas encostadas.
         var box = new CompositeSection(w, CompositeArrangement.DoubleBox, CompositeConnection.Welded).Properties;
         Near(2 * (q.Iy + q.Area * bf * bf / 4), box.Iy, 1e-9);
         var am = bf * (d - tf);
-        Near(4 * am * am / (2 * (d - tf) / tw + 2 * bf / tf), box.J, 1e-12);
+        Near(4 * am * am / (2 * (d - tf) / tw + 2 * bf / tf), box.J, 0.01); // + meias mesas abertas
         Assert.Throws<ArgumentException>(() => new CompositeSection(w, CompositeArrangement.DoubleBox, CompositeConnection.Welded, new CompositeData { Separation = 10 }));
 
         // Meio perfil cortado no meio da altura: metade exata da área, T com o centro de cisalhamento na mesa.
@@ -185,8 +185,10 @@ public class CompositeSectionTests
         double bb = 0.1016, tb = 0.0127;
         Near(2 * lb.Properties.Area, box.Properties.Area, 1e-9);
         Near(bb + tb, box.Properties.Width, 1e-9);
-        Near(4 * Math.Pow(bb * bb, 2) / (4 * bb / tb), box.Properties.J, 1e-12);
-        Assert.Throws<ArgumentException>(() => new CompositeSection(l, CompositeArrangement.DoubleBox, CompositeConnection.Welded));
+        Near(4 * Math.Pow(bb * bb, 2) / (4 * bb / tb), box.Properties.J, 0.02); // cantos da emenda pela linha média
+        // Cantoneira dobrada em caixa: soldada fecha a célula; união genérica soma as peças.
+        Assert.True(new CompositeSection(l, CompositeArrangement.DoubleBox, CompositeConnection.Welded).IsClosed);
+        Assert.False(new CompositeSection(l, CompositeArrangement.DoubleBox, CompositeConnection.Generic).IsClosed);
         Near(0, box.Properties.Cw!.Value, absolute: 0);
 
         // Pelos vértices: simétrica em relação ao centro, eixos principais inclinados.
@@ -234,11 +236,16 @@ public class CompositeSectionTests
         static CompositeArrangement[] Of(ProfileShape s) => CompositeSection.OptionsFor(s).Select(o => o.Arrangement).ToArray();
 
         Assert.Equal([CompositeArrangement.Single, CompositeArrangement.DoubleBox, CompositeArrangement.DoubleCross,
-            CompositeArrangement.SidePlates, CompositeArrangement.FlangePlates, CompositeArrangement.HalfSection], Of(ProfileShape.ParallelFlangeI));
+            CompositeArrangement.SidePlates, CompositeArrangement.FlangePlates, CompositeArrangement.HalfSection, CompositeArrangement.CapChannel,
+            CompositeArrangement.Haunch, CompositeArrangement.Castellated, CompositeArrangement.Cellular, CompositeArrangement.CompositeSlab],
+            Of(ProfileShape.ParallelFlangeI));
+        Assert.Equal(Of(ProfileShape.ParallelFlangeI), Of(ProfileShape.MonosymmetricI));
         Assert.Equal([CompositeArrangement.Single, CompositeArrangement.DoubleBox, CompositeArrangement.DoubleI], Of(ProfileShape.ColdFormedLippedChannel));
-        Assert.Equal(8, Of(ProfileShape.Angle).Length);
-        Assert.Equal([CompositeArrangement.Single, CompositeArrangement.DoubleTee, CompositeArrangement.DoubleChannel, CompositeArrangement.DoubleStar],
-            Of(ProfileShape.ColdFormedAngle));
+        Assert.Equal(9, Of(ProfileShape.Angle).Length);
+        Assert.Equal([CompositeArrangement.Single, CompositeArrangement.DoubleTee, CompositeArrangement.DoubleChannel, CompositeArrangement.DoubleStar,
+            CompositeArrangement.DoubleVertex, CompositeArrangement.DoubleBox], Of(ProfileShape.ColdFormedAngle));
+        Assert.Equal([CompositeArrangement.Single, CompositeArrangement.DoubleTeeFlanges, CompositeArrangement.DoubleTeeStems], Of(ProfileShape.Tee));
+        Assert.Equal(6, Of(ProfileShape.TimberRectangle).Length);
         Assert.Equal([CompositeArrangement.Single, CompositeArrangement.Double, CompositeArrangement.Quadruple], Of(ProfileShape.CircularTube));
         Assert.Equal([CompositeArrangement.Single], Of(ProfileShape.ConcreteRectangle));
         Assert.Contains(CompositeConnection.ContinuousPlates, CompositeSection.OptionsFor(ProfileShape.TaperedFlangeChannel)[1].Connections);
