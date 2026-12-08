@@ -103,6 +103,7 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Deslocamentos e rotações dos nós (eixos globais) | `nodeDisp(nó)` |
 | Reações (eixos globais; força do apoio sobre a estrutura, molas incluídas) | `reactions()` e `nodeReaction(nó)` nos graus fixos do apoio, mais `nodeReaction` do nó de terreno das molas |
 | Esforços nas pontas da barra (eixos locais, convenção do método da rigidez, no fim do trecho rígido) | `eleResponse(tag, 'globalForce')`, levado do nó ao fim do trecho rígido e projetado nos eixos locais da barra indeformada. Em 2ª ordem isso dá a mesma convenção do Reação (força nos eixos da barra indeformada, com o P-Δ). Treliça: `eleResponse(tag, 'axialForce')`. |
+| Esforços ao longo da barra (diagramas) | `AnalysisResult.FromEngine` (motor) com os deslocamentos, reações e esforços nas pontas do OpenSees e as cargas da barra do próprio caso | Mesmas rotinas dos diagramas do Reação: na 1ª ordem coincidem em toda a barra (`DiagramsBridgeTests`, 41 pontos por barra, 5·10⁻⁸ da escala). Na 2ª ordem o diagrama dentro do vão não tem o P-δ (como a transformação P-Delta do OpenSees). |
 | Períodos e formas dos modos | `eigen` (T = 2π/√λ) e `nodeEigenvector(nó, modo)`; a comparação das formas usa o MAC, que não depende de sinal nem de normalização |
 | Fatores de flambagem | Autovalores calculados no Reação com as matrizes K e K + Kg do OpenSees (`printA`) |
 | Versão do motor | `ops.version()`, versão do pacote `openseespy` e do Python (ou do Tcl, no executável), gravadas em todo arquivo de resultados (formato 2) |
