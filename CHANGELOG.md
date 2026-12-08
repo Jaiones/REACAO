@@ -2,9 +2,57 @@
 
 Registro das versões publicadas. O roteiro está em [docs/roteiro.md](docs/roteiro.md).
 
-## Não publicado (v0.3)
+## Não publicado (v0.4)
 
 Nada ainda.
+
+## V0.3.0 — IA no lançamento (08/12/2026)
+
+Terceira versão: o Reação ganha um **assistente de IA** que lê o modelo e **propõe** alterações, e elas só entram no modelo depois da aprovação do usuário na tela. A IA nunca produz número de engenharia: quem calcula é o motor.
+
+> **Aviso técnico.** Ferramenta em desenvolvimento, de caráter educacional. Os resultados devem ser verificados por profissional legalmente habilitado antes de qualquer uso em projeto.
+
+### Assistente de IA (`Reacao.Mcp` e `Reacao.Editor.Assistant`)
+
+- Servidor MCP em processo próprio (ADR 0090), para o Claude Desktop e outros clientes: leitura do modelo, dos casos, das combinações, dos resultados e das mensagens da verificação.
+- Propostas com aprovação (ADRs 0091 e 0092): nós, barras e apoios por coordenadas, cargas, troca de seção (inclusive seção composta), alteração de barras e pórtico plano gerado. Aprovação total ou parcial no painel "Propostas do assistente", como um passo do desfazer marcado como do assistente.
+- Registro do que o assistente alterou gravado no `.reacao` (formato 8), com só as linhas aprovadas.
+- Análise da proposta antes de aprovar: deslocamentos, esforços e reações atuais e propostos.
+- Entrada por texto e voz pelo cliente de IA (ADR 0093), por croqui ou planta lidos da máscara DWG, DXF ou PDF vetorial, com contornos fechados e camadas (ADR 0095), e por scripts em Python pelo mesmo canal, instalável com pip e testado no Windows (ADR 0094).
+
+### Interface
+
+- Máscara DWG, DXF ou PDF de lançamento, com escala, origem e snap (ADR 0038, formato 10).
+- Vistas com nome gravadas no arquivo (formato 9): plantas por nível, elevações e cortes como no Revit e no Eberick, e 3D da seleção.
+- Laje como objeto, com a malha gerada só no cálculo; panos de carga; contraventamento com tirantes e pares de contraventamento (formato 12).
+- Contorno real das seções na tela, perfil deitado e disposição da seção composta na janela de seção.
+- Gerador de pórtico plano, cota e entrada dinâmica, nó no cruzamento, unidades de exibição nas caixas de entrada, mínimo das reações na envoltória e botões de P-Delta, modal e flambagem na aba Análise.
+
+### Catálogo e núcleo
+
+- Seção composta: perfil-base, disposição, ligação e dados adicionais para laminados, soldados e formados a frio, com torção pela linha média de parede fina.
+- Perfis soldados PS e PSM (NBR 5884) e perfis T laminados.
+- Motor: barra de seção variável (mísulas), pares de contraventamento na flambagem e na 2ª ordem, pushover com carga constante, fibras em forças com carga no vão, gerador de tetraedros para sólidos, Cholesky 2,3 vezes mais rápido em modelos 3D grandes, flecha exata depois de carga concentrada.
+- Ponte OpenSees: seção variável, empenamento impedido, Timoshenko e ligação semirrígida com carga concentrada, liberações de força, massa consistente, flambagem com P-δ dentro da barra e diagramas ao longo da barra.
+
+### Adiantado da v0.4 (Normas)
+
+- NBR 8800:2024: compressão com barras compostas e presilhas, flexão e cortante de todas as seções, tração, flexocompressão, torção, forças localizadas, seção variável, viga mista, fadiga e ligações metálicas (ADRs 0052, 0054 e 0055); viga alveolar por método próprio (ADR 0053).
+- NBR 14762: compressão, flexão, distorcional e faixas finitas.
+- NBR 6120: redução de cargas variáveis em pilares e fundações; posições de ponte rolante; γg do peso próprio por material.
+- Infraestrutura da trilha de cálculo e cadastro único de bibliografia (ADR 0019, feita na ADR 0052).
+
+### Decisões
+
+ADRs 0032 a 0039 (interface), 0051 a 0056 (normas e formatos 8 a 12), 0090 a 0095 (IA).
+
+### Validação
+
+1.700 testes automáticos (motor 783, editor 285, interface 200, catálogo 194, normas 161, ponte OpenSees 49, servidor MCP 28), mais 84 que rodam quando o OpenSees está instalado. Testado pelo mantenedor de ponta a ponta: Claude Desktop, servidor MCP e Reação desenhando o modelo proposto.
+
+### Ainda não tem
+
+Aba de verificações por barra na tela (o dimensionamento existe no núcleo, falta ligar à interface), γz e α, apostila do cálculo, vento (v0.5) e instalador. O programa ainda não foi testado em uso real no macOS.
 
 ## V0.2.0 — Interface e cargas (04/12/2026)
 

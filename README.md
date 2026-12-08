@@ -8,9 +8,15 @@ Software aberto de análise estrutural, inspirado no conceito do Autodesk React 
 
 ## Situação
 
-Versão **v0.2 (Interface e cargas)** publicada (`V0.2.0`). Já funciona:
+Versão **v0.3 (IA no lançamento)** publicada (`V0.3.0`). Já funciona:
 
-**Interface (v0.2)**
+**Assistente de IA (v0.3)**
+
+- Servidor MCP (`Reacao.Mcp`) para o Claude Desktop e outros clientes: lê o modelo, os casos, as combinações, os resultados e a verificação.
+- O assistente só propõe: nós, barras, apoios, cargas, seções (inclusive compostas) e pórticos gerados chegam como proposta no painel "Propostas do assistente", e só entram no modelo depois da sua aprovação, como um passo do desfazer. A IA nunca produz número de engenharia: quem calcula é o motor.
+- Texto e voz pelo cliente de IA; croqui ou planta lidos da máscara DWG, DXF ou PDF; análise da proposta antes de aprovar; scripts em Python pelo mesmo canal. Guia em [docs/mcp.md](docs/mcp.md).
+
+**Interface (v0.2 e v0.3)**
 
 - Programa desktop em Avalonia (Windows, Linux e macOS), em PT-BR e EN-US, com faixa de abas pelo fluxo de trabalho, painéis acopláveis, temas claro e escuro e busca de comandos (Ctrl+K).
 - Abrir e salvar `.reacao`, desfazer e refazer, exemplo de galpão embutido.
@@ -99,7 +105,7 @@ Open-source structural analysis software, inspired by the concept of the discont
 
 > **Technical notice.** Reação is an educational tool under development. Results must be checked by a licensed engineer before any use in design. The authors accept no liability for the use of results.
 
-**Status:** v0.2 (Interface and loads) released (`V0.2.0`). Desktop application (Avalonia, PT-BR and EN-US) with 3D view of catalog profiles, plan, elevation and sections, selection and editing tools, undo/redo, tables, analysis with deformed shape, reactions and diagrams by load case, combination or envelope, and model checks pointing at the elements; two analysis engines (Reação and a user-installed OpenSees) with side-by-side comparison; load nature and groups, NBR 8681:2025 load combinations (ULS and SLS), NBR 6120:2019 loads as data with their source, global imperfections, design-criteria profiles and CSV load import. Calculation core (v0.1): single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes; 5,258 profiles (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense and the NBR 6355, 15980, 5884 and 15279 series) stored as shape and dimensions only, with every property computed; structural steels and C20–C90 concretes).
+**Status:** v0.3 (AI-assisted modelling) released (`V0.3.0`): an MCP server lets an AI client read the model and propose changes that enter the model only after the user approves them on screen. Desktop application (Avalonia, PT-BR and EN-US) with 3D view of catalog profiles, plan, elevation and sections, selection and editing tools, undo/redo, tables, analysis with deformed shape, reactions and diagrams by load case, combination or envelope, and model checks pointing at the elements; two analysis engines (Reação and a user-installed OpenSees) with side-by-side comparison; load nature and groups, NBR 8681:2025 load combinations (ULS and SLS), NBR 6120:2019 loads as data with their source, global imperfections, design-criteria profiles and CSV load import. Calculation core (v0.1): single 3D frame/truss model (plane models are the XZ-plane special case), Timoshenko shear deformation, rigid end offsets, force and moment end releases, semi-rigid connections, member-level warping restraint, Winkler elastic foundation, fixed, spring and inclined supports, support settlements, nodal, uniform, trapezoidal, partial, point, moment and self-weight loads, linear static analysis (direct stiffness method), displacements, reactions, N/Vy/Vz/T/My/Mz diagrams, model checks, mechanism detection and global equilibrium check; section and material catalog (parametric shapes; 5,258 profiles (Gerdau, ArcelorMittal, Isoeste, Meincol, Aço Cearense and the NBR 6355, 15980, 5884 and 15279 series) stored as shape and dimensions only, with every property computed; structural steels and C20–C90 concretes).
 
 **Known limitations:** see [docs/limitacoes.md](docs/limitacoes.md) (in Portuguese).
 
