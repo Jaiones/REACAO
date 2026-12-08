@@ -241,14 +241,14 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Pilar em balanço (Euler: Pcr = π²·E·I/(4·L²); Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 2).
-    /// A rigidez geométrica do OpenSees (transformação P-Delta) é só a da corda: com 1 elemento erra +21,6%, com 8
-    /// erra +0,32%; a do Reação é a consistente (com o P-δ): +0,75% com 1 elemento. A comparação acusa e explica pelo
-    /// catálogo ("flambagem"). Conferido em docs/opensees/README.md.
+    /// Na matriz com carga a ponte usa o dispBeamColumnNL, que tem o P-δ dentro da barra com as funções de forma cúbicas:
+    /// a rigidez geométrica consistente, a mesma do Reação. Com 1 elemento os dois erram +0,75%; com 8, 2·10⁻⁶. Antes
+    /// (Kg só da corda, transformação P-Delta) o OpenSees errava +21,6% com 1 elemento.
     /// </summary>
     [Theory]
-    [InlineData(1, 0.216, 0.008)]
-    [InlineData(8, 0.0032, 0.00001)]
-    public async Task Flambagem_de_pilar_em_balanco(int elements, double openSeesError, double reacaoError)
+    [InlineData(1, 0.008)]
+    [InlineData(8, 0.00001)]
+    public async Task Flambagem_de_pilar_em_balanco(int elements, double error)
     {
         const double length = 4.0, e = 2.0e8, inertia = 1e-4;
         var euler = Math.PI * Math.PI * e * inertia / (4 * length * length);
@@ -263,14 +263,38 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
 
         model.AddSupport(Support.Fixed(nodes[0]));
         var load = model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(nodes[^1], Fz: -1)));
-        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load) }, tolerance: 1e-6);
+        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load) }, tolerance: 1e-8);
         var a = reacao.Bucklings[0].Factors[0];
         var b = opensees.Results.Bucklings[0].Factors[0];
         Output.WriteLine($"{elements} elemento(s): Reação {a / euler - 1:P4}, OpenSees {b / euler - 1:P4}");
-        Assert.InRange(b / euler - 1, openSeesError * 0.95, openSeesError * 1.05);
-        Assert.InRange(Math.Abs(a / euler - 1), 0, reacaoError);
-        Assert.False(report.Agrees);
+        Assert.InRange(Math.Abs(a / euler - 1), 0, error);
+        Assert.True(report.Agrees, string.Join(" | ", report.Diagnostics.Select(d => d.Message)));
+    }
+
+    /// <summary>
+    /// Pórtico espacial com barras inclinadas e giro de seção, uma barra por lado. O 1º modo coincide; nos outros sobra o
+    /// termo de acoplamento axial-flexão do elemento não linear (∝ E·A·v′ dos deslocamentos antes da flambagem), que a
+    /// flambagem linear do Reação não tem: diferença de alguns por cento com uma barra por lado, explicada pelo catálogo.
+    /// </summary>
+    [Fact]
+    public async Task Flambagem_de_portico_espacial()
+    {
+        var model = new StructuralModel();
+        var n1 = model.AddNode(1, 0, 0, 0);
+        var n2 = model.AddNode(2, 0.2, 0.1, 4);
+        var n3 = model.AddNode(3, 5, 0.1, 4.4);
+        var n4 = model.AddNode(4, 5, 0, 0);
+        model.AddMember(new Member(1, n1, n2, Profile, Steel));
+        model.AddMember(new Member(2, n2, n3, Profile, Steel) { RollAngle = 0.3 });
+        model.AddMember(new Member(3, n4, n3, Profile, Steel) { RollAngle = -0.2 });
+        model.AddSupport(Support.Fixed(n1));
+        model.AddSupport(Support.Pinned(n4));
+        var load = model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(n2, Fz: -100, Fx: 3)).Add(new NodalLoad(n3, Fz: -100)));
+        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, tolerance: 1e-8);
+        Assert.True(opensees.Export.Supported);
         Assert.Contains(FormulationCatalog.Buckling, report.Explanations);
+        Assert.Equal(reacao.Bucklings[0].Factors[0], opensees.Results.Bucklings[0].Factors[0], reacao.Bucklings[0].Factors[0] * 1e-6);
+        Assert.All(report.Summaries, s => Assert.InRange(s.MaxRelativeDifference, 0, 0.1));
     }
 
     // ----------------------------------------------------------------------------------------------------------------
