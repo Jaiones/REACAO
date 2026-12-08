@@ -175,6 +175,10 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Rodar modelos pelo executável do OpenSees (Tcl), além do OpenSeesPy: script Tcl do mesmo modelo de comandos; testado com executável simulado (Tcl de verdade + OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰; o OpenSees.exe oficial ainda não foi rodado
 - [x] Seletor de motor e tela de comparação na interface (issue #46, feito pela frente de interface no PR #56)
 - [x] 2ª ordem com tirantes (issue #101, item 3): tirante como `Truss` bilinear, peso aos nós; galpão de exemplo com diferença de 2,2·10⁻³ (1,3·10⁻³ com treliça comum), no catálogo ("tirante-segunda-ordem") e em `docs/estudo-opensees.md`. Escora em 2ª ordem, modal e flambagem com barras de um só sentido seguem bloqueadas, à espera dos pares de contraventamento (item 2, Motor)
+- [x] Pendências de exportação (pedido do consolidador, 08/12): carga trapezoidal e triangular (#152); Timoshenko e semirrígida com carga concentrada ou parcial (#160); liberação ou mola de força normal, cortante ou torção e rótula com mola (#166); seção variável e empenamento impedido (#169); diagramas ao longo da barra (#173); massa consistente com trecho rígido e inércia de torção do Reação (#175); flambagem com P-δ dentro da barra (#179)
+- [ ] Ainda bloqueados, com o motivo medido nas limitações: base elástica, tetraedro de 10 nós e hexaedro (#171), nó dependente de duas restrições
+- [ ] Espectro, histórico no tempo e grandes deslocamentos pela ponte (tipo de análise novo em cada um; caminho de grandes deslocamentos já medido no #112)
+- [ ] Teste no Windows com o OpenSeesPy e com o OpenSees.exe (precisa da máquina do João)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
