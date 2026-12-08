@@ -500,6 +500,15 @@ public sealed record FiberFrameOptions
 
     public double Tolerance { get; init; } = 1e-8;
     public int MaxIterations { get; init; } = 60;
+
+    /// <summary>
+    /// Carga constante (gravidade) aplicada antes do carregamento principal, por controle de carga em
+    /// <see cref="Steps"/> passos, e mantida durante ele: o pushover com gravidade fixa e padrão lateral crescente
+    /// (o <c>loadConst</c> do OpenSees). Aceita as mesmas cargas do caso principal. Os passos dessa etapa não entram
+    /// no resultado: o primeiro passo devolvido já tem a carga constante, e o fator de carga mede só o caso principal.
+    /// Nulo = sem carga constante.
+    /// </summary>
+    public LoadCase? ConstantLoad { get; init; }
 }
 
 /// <summary>Estado convergido de um passo da análise com fibras.</summary>
@@ -666,7 +675,8 @@ public static class FiberFrameAnalysis
         StructuralModel model, LoadCase loadCase, IReadOnlyDictionary<Member, FiberSection> sections, FiberFrameOptions? options = null)
     {
         options ??= new FiberFrameOptions();
-        var foreign = Core.Validation.ModelValidator.ValidateLoadCase(model, loadCase);
+        var cases = options.ConstantLoad is { } constantCase ? new[] { constantCase, loadCase } : new[] { loadCase };
+        var foreign = cases.SelectMany(c => Core.Validation.ModelValidator.ValidateLoadCase(model, c)).ToList();
         if (foreign.Count > 0)
         {
             throw new InvalidModelException(foreign);
@@ -674,7 +684,7 @@ public static class FiberFrameAnalysis
 
         var plane = model.Space == ModelSpace.PlaneXZ;
         var (fbPoints, fbWeights) = options.ForceBased ? Lobatto(options.IntegrationPoints) : (Points, Weights);
-        if (options.ForceBased && (loadCase.UniformLoads.Count > 0
+        if (options.ForceBased && (cases.Any(c => c.UniformLoads.Count > 0)
             || sections.Values.Any(sec => sec.ShearLawY is not null || sec.ShearLawZ is not null)))
         {
             throw new NotSupportedException("O elemento formulado em forças aceita só cargas nos nós e cortante elástico.");
@@ -685,8 +695,8 @@ public static class FiberFrameAnalysis
             throw new NotSupportedException("A análise com fibras vale para pórticos (planos ou espaciais), sem cascas, sólidos nem restrições entre nós.");
         }
 
-        if (loadCase.IncludeSelfWeight || loadCase.DistributedLoads.Count + loadCase.PointLoads.Count + loadCase.PointMoments.Count
-            + loadCase.DistributedMoments.Count + loadCase.TemperatureLoads.Count + loadCase.Elongations.Count + loadCase.SupportDisplacements.Count > 0)
+        if (cases.Any(c => c.IncludeSelfWeight || c.DistributedLoads.Count + c.PointLoads.Count + c.PointMoments.Count
+            + c.DistributedMoments.Count + c.TemperatureLoads.Count + c.Elongations.Count + c.SupportDisplacements.Count > 0))
         {
             throw new NotSupportedException("A análise com fibras aceita cargas nos nós e cargas uniformes nas barras.");
         }
@@ -811,65 +821,74 @@ public static class FiberFrameAnalysis
             }
         }
 
-        // Cargas de referência.
-        var reference = new double[size];
-        foreach (var nl in loadCase.NodalLoads)
-        {
-            var a = Dof * nodeIndex[nl.Node.Id];
-            var values = new[] { nl.Fx, nl.Fy, nl.Fz, nl.Mx, nl.My, nl.Mz };
-            for (var c = 0; c < Dof; c++)
-            {
-                reference[a + c] += values[c];
-            }
-        }
-
-        var uniform = loadCase.UniformLoads.ToLookup(l => l.Member);
         var axes = model.Members.ToDictionary(m => m.Id, m => m.LocalAxes());
-        foreach (var e in elements)
+
+        // Cargas de referência (do caso principal e da carga constante).
+        double[] BuildLoad(LoadCase lc)
         {
-            var r = axes[e.Member.Id];
-            var length = (position[e.B] - position[e.A]).Length;
-            foreach (var load in uniform[e.Member])
+            var reference = new double[size];
+            foreach (var nl in lc.NodalLoads)
             {
-                if (load.Projected)
+                var a = Dof * nodeIndex[nl.Node.Id];
+                var values = new[] { nl.Fx, nl.Fy, nl.Fz, nl.Mx, nl.My, nl.Mz };
+                for (var c = 0; c < Dof; c++)
                 {
-                    throw new NotSupportedException("A análise com fibras não aceita carga por comprimento projetado.");
+                    reference[a + c] += values[c];
                 }
-
-                // Carga por comprimento nos eixos locais.
-                var q = new double[3];
-                if (load.Direction is LoadDirection.LocalX or LoadDirection.LocalY or LoadDirection.LocalZ)
-                {
-                    q[load.Direction == LoadDirection.LocalX ? 0 : load.Direction == LoadDirection.LocalY ? 1 : 2] = load.Value;
-                }
-                else
-                {
-                    var g = load.Direction == LoadDirection.GlobalX ? 0 : load.Direction == LoadDirection.GlobalY ? 1 : 2;
-                    for (var i = 0; i < 3; i++)
-                    {
-                        q[i] = r[i, g] * load.Value;
-                    }
-                }
-
-                // Forças nodais consistentes: dw/dx = −θy e dv/dx = +θz.
-                var fl = new double[12];
-                for (var c = 0; c < 3; c++)
-                {
-                    fl[c] = fl[6 + c] = q[c] * length / 2;
-                }
-
-                fl[4] = -q[2] * length * length / 12;
-                fl[10] = q[2] * length * length / 12;
-                fl[5] = q[1] * length * length / 12;
-                fl[11] = -q[1] * length * length / 12;
-                AddToGlobal(reference, fl, r, e.A, e.B);
             }
+
+            var uniform = lc.UniformLoads.ToLookup(l => l.Member);
+            foreach (var e in elements)
+            {
+                var r = axes[e.Member.Id];
+                var length = (position[e.B] - position[e.A]).Length;
+                foreach (var load in uniform[e.Member])
+                {
+                    if (load.Projected)
+                    {
+                        throw new NotSupportedException("A análise com fibras não aceita carga por comprimento projetado.");
+                    }
+
+                    // Carga por comprimento nos eixos locais.
+                    var q = new double[3];
+                    if (load.Direction is LoadDirection.LocalX or LoadDirection.LocalY or LoadDirection.LocalZ)
+                    {
+                        q[load.Direction == LoadDirection.LocalX ? 0 : load.Direction == LoadDirection.LocalY ? 1 : 2] = load.Value;
+                    }
+                    else
+                    {
+                        var g = load.Direction == LoadDirection.GlobalX ? 0 : load.Direction == LoadDirection.GlobalY ? 1 : 2;
+                        for (var i = 0; i < 3; i++)
+                        {
+                            q[i] = r[i, g] * load.Value;
+                        }
+                    }
+
+                    // Forças nodais consistentes: dw/dx = −θy e dv/dx = +θz.
+                    var fl = new double[12];
+                    for (var c = 0; c < 3; c++)
+                    {
+                        fl[c] = fl[6 + c] = q[c] * length / 2;
+                    }
+
+                    fl[4] = -q[2] * length * length / 12;
+                    fl[10] = q[2] * length * length / 12;
+                    fl[5] = q[1] * length * length / 12;
+                    fl[11] = -q[1] * length * length / 12;
+                    AddToGlobal(reference, fl, r, e.A, e.B);
+                }
+            }
+
+            if (plane && Enumerable.Range(0, position.Count).Any(n => reference[Dof * n + 1] != 0 || reference[Dof * n + 3] != 0 || reference[Dof * n + 5] != 0))
+            {
+                throw new NotSupportedException("Carga fora do plano numa análise plana.");
+            }
+
+            return reference;
         }
 
-        if (plane && Enumerable.Range(0, position.Count).Any(n => reference[Dof * n + 1] != 0 || reference[Dof * n + 3] != 0 || reference[Dof * n + 5] != 0))
-        {
-            throw new NotSupportedException("Carga fora do plano numa análise plana.");
-        }
+        var reference = BuildLoad(loadCase);
+        var fixedLoad = options.ConstantLoad is { } constant ? BuildLoad(constant) : new double[size];
 
         var free = Enumerable.Range(0, size).Where(d => !restrained[d]).ToArray();
         var freeIndex = Enumerable.Repeat(-1, size).ToArray();
@@ -1201,6 +1220,8 @@ public static class FiberFrameAnalysis
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
         var loadVector = free.Select(d => reference[d]).ToArray();
         var scale = Math.Max(reference.Max(Math.Abs), double.Epsilon);
+        var fixedScale = fixedLoad.Max(Math.Abs);
+        var applied = new double[size]; // parte já fixa da carga (a constante, depois da primeira etapa)
         var results = new List<FiberStep>();
         var lambda = 0.0;
         var origin = 0.0;
@@ -1241,10 +1262,10 @@ public static class FiberFrameAnalysis
                 }
 
                 inner = internalForces;
-                var residual = free.Select(d => lambda * reference[d] - internalForces[d]).ToArray();
+                var residual = free.Select(d => applied[d] + lambda * reference[d] - internalForces[d]).ToArray();
                 var controlError = control < 0 ? 0.0 : target - u[free[control]];
                 var reaction = Enumerable.Range(0, size).Where(d => restrained[d]).Select(d => Math.Abs(internalForces[d])).DefaultIfEmpty(0).Max();
-                forceScale = Math.Max(forceScale, Math.Max(Math.Abs(lambda) * scale, reaction));
+                forceScale = Math.Max(forceScale, Math.Max(Math.Abs(lambda) * scale + fixedScale, reaction));
                 if (iteration > 1 && residual.DefaultIfEmpty(0).Max(Math.Abs) <= options.Tolerance * forceScale
                     && Math.Abs(controlError) <= 1e-12 * Math.Max(1.0, Math.Abs(target)))
                 {
@@ -1339,6 +1360,22 @@ public static class FiberFrameAnalysis
             Reach(middle, to, depth + 1);
         }
 
+        if (fixedScale > 0)
+        {
+            // Primeira etapa: a carga constante por controle de carga, sem guardar passos; depois ela fica fixa e o
+            // fator de carga volta a zero para o caso principal.
+            var (mainReference, mainControl, mainVector, mainScale) = (reference, control, loadVector, scale);
+            (reference, control, loadVector, scale) = (fixedLoad, -1, free.Select(d => fixedLoad[d]).ToArray(), fixedScale);
+            for (var step = 1; step <= options.Steps; step++)
+            {
+                Reach((double)(step - 1) / options.Steps, (double)step / options.Steps, 0);
+            }
+
+            (reference, control, loadVector, scale) = (mainReference, mainControl, mainVector, mainScale);
+            applied = fixedLoad;
+            lambda = 0;
+        }
+
         foreach (var destination in path)
         {
             for (var step = 1; step <= options.Steps; step++)
@@ -1359,7 +1396,7 @@ public static class FiberFrameAnalysis
                     s =>
                     {
                         var a = Dof * nodeIndex[s.Node.Id];
-                        double R(int c) => s.Fixes[c] ? forcesNow[a + c] - factor * reference[a + c] : -springs[a + c] * u[a + c];
+                        double R(int c) => s.Fixes[c] ? forcesNow[a + c] - factor * reference[a + c] - applied[a + c] : -springs[a + c] * u[a + c];
                         return new SupportReaction(s.Node.Id, R(0), R(1), R(2), R(3), R(4), R(5));
                     });
                 results.Add(new FiberStep(
