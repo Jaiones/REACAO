@@ -204,7 +204,8 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.TaperedFlangeChannel => new TaperedChannelSection(M("d"), M("bf"), M("tw"), MidOutstandThickness(), _slope, M("r1", 0), M("r2", 0), Designation),
         ProfileShape.Tee => new TeeSection(M("d"), M("bf"), M("tw"), M("tf"), Designation),
         ProfileShape.Rail => new RailSection(M("h"), M("b"), M("c"), M("tw"), M("hc"), M("hp"), this["i"],
-            M("rc", 0), M("rp", 0), M("rb", 0), M("ra", 0), M("ya", 0), M("rt", 0), Designation),
+            M("rc", 0), M("rp", 0), M("rb", 0), M("ra", 0), M("ya", 0), M("rt", 0), Designation,
+            Dimensions.TryGetValue("ib", out var ib) ? ib : 0, M("rt2", 0), M("bt", 0)),
         ProfileShape.Angle => Dimensions.ContainsKey("a")
             ? new AngleSection(M("a"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation)
             : new AngleSection(M("b"), M("b"), M("t"), M("r1", 0), M("r2", 0), Designation),

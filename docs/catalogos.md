@@ -57,7 +57,7 @@ Cada linha de `perfis` traz a designação, as cotas em milímetros na ordem de 
 | `I` | I ou H de mesas paralelas | `d`, `bf`, `tw`, `tf` e, opcional, `r` (raio alma-mesa) |
 | `I-monossimetrico` | I soldado monossimétrico | `d`, `bf`, `tw`, `tfs`, `tfi` (mesas de mesma largura) ou `d`, `bfs`, `bfi`, `tw`, `tfs`, `tfi` (s = mesa superior, i = inferior) |
 | `T` | T laminado de cantos vivos | `d` (altura total), `bf`, `tw`, `tf` |
-| `trilho` | Trilho Vignole | `h`, `b` (patim), `c` (boleto), `tw`, `hc` e `hp` (alturas do boleto e do patim no eixo), `i` (inclinação das superfícies de ajuste); opcionais `rc`, `rp`, `rb`, `ra`, `ya`, `rt` |
+| `trilho` | Trilho Vignole | `h`, `b` (patim), `c` (boleto), `tw`, `hc` e `hp` (alturas do boleto e do patim no eixo), `i` (inclinação das superfícies de ajuste); opcionais `rc`, `rp`, `rb`, `ra`, `ya`, `rt`, `ib` (inclinação das laterais do boleto), `rt2` e `bt` (raio secundário do coroamento e largura da faixa central) |
 | `I-inclinado` | I de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
 | `U-inclinado` | U de mesas inclinadas (padrão americano) | `d`, `bf`, `tw`, `tf` (espessura média da mesa); opcionais `r1`, `r2` |
 | `L` | Cantoneira laminada | `b`, `t` (abas iguais) ou `a`, `b`, `t`; opcionais `r1` (raio interno) e `r2` (raio das pontas) |
@@ -190,7 +190,7 @@ A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o 
 
 Retangular, circular, T, L, I, retangular vazada e circular vazada (ADR 0060), montadas pelas cotas sem série de catálogo: `ConcreteSections.Create(formato, cotas em mm)` ou `LibraryShape.Parametric.Create`, com a lista de cotas e a descrição de cada uma em `Parametric.Dimensions`.
 
-- **Seção bruta de cantos vivos:** área, centroide, inércias, produto de inércia (viga L), módulos elásticos e plásticos e contorno, pelas mesmas fórmulas dos perfis. A torção é a soma dos retângulos de Saint-Venant, na decomposição de maior rigidez. Não há armadura, homogeneização nem estádios (etapa C1 da frente de concreto).
+- **Seção bruta de cantos vivos:** área, centroide, inércias, produto de inércia (viga L), módulos elásticos e plásticos e contorno, pelas mesmas fórmulas dos perfis. A torção de T, L e I sai da função de tensão de Prandtl no contorno real (`SaintVenantTorsion`, diferenças finitas com extrapolação de Richardson), que conta as quinas reentrantes; a soma de retângulos fica como estimativa (`TorsionByRectangles`). Não há armadura, homogeneização nem estádios (etapa C1 da frente de concreto).
 - **Massa linear:** concreto armado, 2.500 kg/m³ (ABNT NBR 6118:2023, item 8.2.2).
 - **Designação em centímetros, gerada pelas cotas:** `Ret 20x50` (b × h), `Cir Ø40` (d), `T 20x60 mesa 80x12` (bw × h, mesa bf × hf), `L 20x60 mesa 50x12`, `I 20x100 mesas 60x15 40x20` (bw × h, mesa superior, mesa inferior), `Ret 60x120 vazada 15` (b × h, parede t) e `Cir Ø80 vazada 15` (d, parede t). `ProfileCatalogs.FindAll` reconhece essas designações, e é assim que o documento guarda a seção.
 - **Vazadas:** parede de espessura única e cantos vivos. A torção do caixão é a de Bredt pela linha média da parede (aproximada para parede grossa); a do tubo é exata.
@@ -200,9 +200,9 @@ Retangular, circular, T, L, I, retangular vazada e circular vazada (ADR 0060), m
 
 ## Trilhos da NBR 7590
 
-Os cinco trilhos TR do Anexo A da ABNT NBR 7590:2012 (Figuras A.1 a A.4 e A.7), com a geometria da norma: alturas do boleto e do patim medidas no eixo, superfícies de ajuste da tala inclinadas (1:4; 13° no TR37), concordâncias da alma, raio das faces da alma e raio de coroamento do boleto. Ficaram de fora a inclinação lateral do boleto, os raios secundários da alma e do coroamento (TR57 e TR68) e os raios de 1,59 mm.
+Os cinco trilhos TR do Anexo A da ABNT NBR 7590:2012 (Figuras A.1 a A.4 e A.7), com a geometria da norma: alturas do boleto e do patim medidas no eixo, superfícies de ajuste da tala inclinadas (1:4; 13° no TR37), concordâncias da alma, raio das faces da alma, raio de coroamento do boleto, inclinação lateral do boleto (1:16 no TR50, 1:40 no TR57 e TR68) e raio secundário do coroamento (TR57 e TR68). Ficaram de fora o raio secundário da alma e os raios de 1,59 mm.
 
-Contra as tabelas da norma: o TR37 fecha em 0,4 % (área, inércia e módulos); nos demais a área fica dentro de 1,2 %, a inércia dentro de 1,8 %, os módulos dentro de 2,6 % e o eixo neutro dentro de 0,9 mm. A constante de torção é a soma de três retângulos de Saint-Venant (aproximação). TR25 e TR32 não constam dessa edição da norma.
+Contra as tabelas da norma: o TR37 fecha em 0,4 % (área, inércia e módulos); nos demais a área fica dentro de 1,3 %, a inércia dentro de 1,7 %, os módulos dentro de 2,5 % e o eixo neutro dentro de 1 mm. A constante de torção sai da seção real (função de Prandtl), cerca de 40 % acima da antiga soma de três retângulos. TR25 e TR32 não constam dessa edição da norma.
 
 ## Perfil T e tubos oblongos
 

@@ -11,10 +11,9 @@ namespace Reacao.Catalogs.Sections;
 /// plástico pela linha neutra plástica do contorno.
 /// </para>
 /// <para>
-/// Torção: a seção é decomposta em retângulos e J é a soma das constantes de Saint-Venant de cada um
-/// (<see cref="RectangleSection.TorsionConstant"/>). Das duas decomposições usuais (alma em toda a altura mais os
-/// balanços, ou mesas em toda a largura mais a alma entre elas) vale a de maior rigidez. Sem centro de cisalhamento
-/// nem constante de empenamento, desprezáveis numa seção cheia de concreto.
+/// Torção: J pela função de tensão de Prandtl no contorno real (<see cref="SaintVenantTorsion"/>), que leva em conta
+/// o encontro da mesa com a alma. A soma de retângulos (<see cref="TorsionByRectangles"/>) fica como estimativa de
+/// conferência. Sem centro de cisalhamento nem constante de empenamento, desprezáveis numa seção cheia de concreto.
 /// </para>
 /// </summary>
 public sealed class FlangedConcreteSection : SectionShapeBase
@@ -143,6 +142,7 @@ public sealed class FlangedConcreteSection : SectionShapeBase
             }
         }
 
-        return new Outline().Add(corners.Select(p => new Outline.Corner(p.X, p.Y)).ToArray()).Build(TorsionByRectangles());
+        return new Outline().Add(corners.Select(p => new Outline.Corner(p.X, p.Y)).ToArray())
+            .Build(SaintVenantTorsion.Of([corners]));
     }
 }

@@ -124,21 +124,23 @@ public class ConcreteSectionTests
     }
 
     [Fact]
-    public void Torcao_pela_decomposicao_em_retangulos()
+    public void Torcao_pela_funcao_de_Prandtl_e_por_retangulos()
     {
         static double J(double a, double b) => RectangleSection.TorsionConstant(a, b);
         const double bw = 0.20, h = 0.60, bf = 0.80, hf = 0.10;
         var tee = FlangedConcreteSection.Tee(h, bw, bf, hf);
 
-        // (a) alma em toda a altura + dois balanços; (b) mesa inteira + alma abaixo dela. Vale a maior.
+        // Estimativa por retângulos: (a) alma em toda a altura + dois balanços; (b) mesa inteira + alma abaixo. Vale a maior.
         var webFull = J(bw, h) + 2 * J((bf - bw) / 2, hf);
         var flangeFull = J(bf, hf) + J(bw, h - hf);
-        Near(Math.Max(webFull, flangeFull), tee.Properties.J);
-        Near(webFull, tee.Properties.J); // nesta viga a alma alta domina
+        Near(Math.Max(webFull, flangeFull), tee.TorsionByRectangles());
+        // A função de Prandtl no contorno real fica acima: o encontro da mesa com a alma enrijece (Timoshenko e
+        // Goodier, cap. 10). Nesta viga, cerca de 7 % acima da soma de retângulos.
+        Assert.InRange(tee.Properties.J / webFull, 1.0, 1.15);
 
         // Mesa da largura da alma: a seção é o retângulo bw × h e J volta à série de Saint-Venant.
         var rect = FlangedConcreteSection.Tee(h, bw, bw, hf).Properties;
-        Near(J(bw, h), rect.J, relative: 1e-12);
+        Near(J(bw, h), rect.J, 0.01);
         Near(bw * h, rect.Area);
         Near(bw * h * h * h / 12, rect.Ix);
     }

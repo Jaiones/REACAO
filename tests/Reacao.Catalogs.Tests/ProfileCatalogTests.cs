@@ -353,16 +353,27 @@ public class ProfileCatalogTests
         var p = ProfileCatalogs.Nbr7590.Find(name);
         var q = p.Properties;
 
-        // A seção deixa de fora a inclinação lateral do boleto e os raios secundários da alma e do
-        // coroamento: o TR37 fecha em 0,4 % e os demais em até 2,7 %.
+        // Com a inclinação lateral do boleto (TR50, TR57, TR68) e o raio secundário do coroamento (TR57, TR68);
+        // ficam de fora o raio secundário da alma e os raios de 1,59 mm: o TR37 fecha em 0,4 % e os demais em até 2,5 %.
         Check.Near(a, q.Area * 1e4, relative: 0.013);
         Check.Near(mass, p.MassPerMeter, relative: 0.015);
         Check.Near(ix, q.Ix * 1e8, relative: 0.02);
         Check.Near(neutralAxis, q.CentroidY * 1e3, absolute: 1.0, relative: 0);
-        Check.Near(wHead, q.Ix / (q.Height - q.CentroidY) * 1e6, relative: 0.027);
-        Check.Near(wBase, q.Ix / q.CentroidY * 1e6, relative: 0.027);
+        Check.Near(wHead, q.Ix / (q.Height - q.CentroidY) * 1e6, relative: 0.025);
+        Check.Near(wBase, q.Ix / q.CentroidY * 1e6, relative: 0.025);
+        // Torção pela seção real (função de Prandtl): acima da soma de três retângulos, que subestima o trilho.
+        Assert.InRange(q.J, 1.2 * RailRectanglesJ(p), 1.8 * RailRectanglesJ(p));
         Check.Near(p["h"] * 1e-3, q.Height);
         Check.Near(p["b"] * 1e-3, q.Width);
+    }
+
+    /// <summary>Estimativa antiga: patim, alma e boleto como três retângulos.</summary>
+    private static double RailRectanglesJ(CatalogProfile p)
+    {
+        var r = (RailSection)p.Section;
+        double baseMean = r.BaseHeight - r.Slope * r.B / 4, headMean = r.HeadHeight - r.Slope * r.C / 4;
+        return RectangleSection.TorsionConstant(r.B, baseMean) + RectangleSection.TorsionConstant(r.H - r.HeadHeight - r.BaseHeight, r.Tw)
+            + RectangleSection.TorsionConstant(r.C, headMean);
     }
 
     [Theory]
