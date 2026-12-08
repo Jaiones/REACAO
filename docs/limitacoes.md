@@ -266,5 +266,5 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 - [ ] Vistas guardadas (formato 9, ADR 0039): a vista 3D da seleção guarda só os elementos escolhidos; os criados depois não entram nela ao reabrir o arquivo.
 - [ ] O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. Propostas recusadas, desatualizadas ou desfeitas antes de salvar não aparecem (ADR 0092).
 - [ ] Texto e voz dependem do cliente de IA (ADR 0093): a qualidade da transcrição é a dele, e as regras mandadas ao cliente orientam, mas não garantem; a garantia é a aprovação na tela.
-- [ ] Entrada por croqui ou planta: ainda sem ADR.
+- [ ] Croqui ou planta (ADR 0095): o servidor lê só DWG e DXF que estejam como máscara do modelo; PDF vetorial precisa ser convertido para DWG ou DXF; croqui e foto dependem da leitura do cliente (só cotas escritas, confirmadas). Pilares e círculos chegam como segmentos, sem centro pronto, até o PR 2.
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |

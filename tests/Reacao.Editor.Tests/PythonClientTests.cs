@@ -40,6 +40,8 @@ public sealed class PythonClientTests
         var inbox = new AssistantInbox(session);
         var pipe = "reacao-teste-" + Guid.NewGuid().ToString("N")[..8];
         await using var host = new AssistantChannelHost(inbox, session, pipe);
+        // O Python conecta na hora: espera o canal subir antes de rodar o script.
+        Assert.NotNull(await AssistantChannel.SendAsync(new ChannelRequest("documento"), pipe, 15000, TestContext.Current.CancellationToken));
 
         var start = new ProcessStartInfo(python!, "exemplo_portico.py")
         {

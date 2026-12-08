@@ -118,6 +118,13 @@ public sealed class ReadTools
     /// </summary>
     internal static (ModelDocument Document, string Source) Open(string? path)
     {
+        var (document, source, _) = OpenWithFile(path);
+        return (document, source);
+    }
+
+    /// <summary>Como <see cref="Open"/>, mais o caminho do .reacao (nulo se o modelo aberto ainda não foi salvo).</summary>
+    internal static (ModelDocument Document, string Source, string? File) OpenWithFile(string? path)
+    {
         if (string.IsNullOrWhiteSpace(path))
         {
             // O host MCP não tem contexto de sincronização, então esperar aqui não trava.
@@ -126,7 +133,7 @@ public sealed class ReadTools
             if (!live.Ok || live.Json is null)
                 throw new McpException(live.Erro ?? "O aplicativo não devolveu o modelo.");
             return (ModelBridge.FromModel(ModelFile.FromJson(live.Json)),
-                $"modelo aberto no aplicativo ({live.Arquivo ?? "não salvo"}, versão {live.Versao})");
+                $"modelo aberto no aplicativo ({live.Arquivo ?? "não salvo"}, versão {live.Versao})", live.Arquivo);
         }
 
         if (!Path.IsPathFullyQualified(path))
@@ -146,7 +153,7 @@ public sealed class ReadTools
             throw new McpException($"Não foi possível ler o arquivo: {e.Message}");
         }
 
-        return (session.Document, Path.GetFullPath(path));
+        return (session.Document, Path.GetFullPath(path), Path.GetFullPath(path));
     }
 
     /// <summary>Nome do estado para mostrar: a envoltória não tem nome no núcleo, então recebe "Envoltória".</summary>

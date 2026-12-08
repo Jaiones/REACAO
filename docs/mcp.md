@@ -10,6 +10,10 @@ Lê o modelo (um arquivo `.reacao` salvo ou, sem caminho, o modelo aberto no apl
 
 O pedido chega pelo cliente de IA, por texto ou pela voz do cliente (ou pelo ditado do sistema, Win+H no Windows). O Reação não tem reconhecedor de voz nem modelo de linguagem próprio (ADR 0093). Ao conectar, o servidor manda ao cliente as regras do Reação: não produzir número de engenharia, só propor, perguntar o que faltar, usar m, kN e kN·m com Z para cima e, por voz, repetir os números entendidos antes de propor.
 
+## Planta e croqui
+
+Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e origem, e o assistente lê a planta com `reacao_ler_mascara` e propõe por coordenadas sobre ela. PDF vetorial: converta para DWG ou DXF antes. Croqui ou foto: o cliente lê a imagem, usa só as cotas escritas e confirma tudo com você antes de propor (ADR 0095).
+
 ## Ferramentas
 
 | Ferramenta | Entrada | Devolve |
@@ -23,6 +27,7 @@ O pedido chega pelo cliente de IA, por texto ou pela voz do cliente (ou pelo dit
 | `reacao_propor` | justificativa e operações (`acrescentar_no`, `mover_no`, `trocar_secao`, `acrescentar_carga_nodal`, `acrescentar_barra`, `definir_apoio`, `gerar_portico`) | identificador, situação e a diferença de cada operação; fica pendente até a tela |
 | `reacao_situacao_proposta` | identificador | Pendente, Aplicada, AplicadaEmParte (com os itens), Recusada ou Desatualizada |
 | `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara o maior deslocamento de cada caso, combinação e envoltória; nada é alterado nem proposto |
+| `reacao_ler_mascara` | opcional: caminho, camadas (`*` = visíveis), região [xmin, ymin, xmax, ymax] em m, número da máscara, limite | sem camadas, o resumo de cada máscara e camada; com camadas, linhas e textos em m do modelo, pela escala, base e origem da máscara (ADR 0095) |
 
 Todo resultado diz o arquivo e o motor que o gerou. Os números de `reacao_resultados` são do solver; a IA não calcula nem arredonda nada.
 
