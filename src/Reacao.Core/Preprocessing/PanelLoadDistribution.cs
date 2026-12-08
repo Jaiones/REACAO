@@ -124,6 +124,10 @@ public static class PanelLoadDistribution
 
         // Cada célula vale q·(área exata / número de células): a força total é a do pano.
         var cellForce = cellCount == 0 ? 0 : load.Value * PlaneGeometry.Area(outline) / cellCount;
+        // Normal do pano: a mesma distribuição, decomposta nas três direções globais.
+        var parts = load.Direction == LoadDirection.LocalZ
+            ? new[] { (LoadDirection.GlobalX, normal.X), (LoadDirection.GlobalY, normal.Y), (LoadDirection.GlobalZ, normal.Z) }.Where(c => Math.Abs(c.Item2) > 1e-12).ToArray()
+            : new[] { (load.Direction, 1.0) };
         var loads = new List<MemberDistributedLoad>();
         foreach (var (member, forces) in bins.OrderBy(b => b.Key.Id))
         {
@@ -146,7 +150,10 @@ public static class PanelLoadDistribution
 
                 var w = forces[start] * cellForce / step;
                 var end = k == forces.Length ? (double?)null : k * step;
-                loads.Add(new MemberDistributedLoad(member, load.Direction, w, w, start * step, end));
+                foreach (var (direction, factor) in parts)
+                {
+                    loads.Add(new MemberDistributedLoad(member, direction, w * factor, w * factor, start * step, end));
+                }
             }
         }
 
