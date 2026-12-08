@@ -76,7 +76,7 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Uniforme na barra, local ou global | `eleLoad(…, '-beamUniform', wy, wz, wx)` | Carga projetada: valor × seno do ângulo entre a barra e a carga. As uniformes da barra são somadas. |
 | Uniforme num trecho | `eleLoad(…, '-beamUniform', wy, wz, wx, a/L, b/L)` | Só em barra contínua de Euler-Bernoulli; com rótula, cortante ou ligação semirrígida **bloqueia**. |
 | Concentrada na barra | `eleLoad(…, '-beamPoint', Py, Pz, x/L, Px)` | Idem. |
-| Trapezoidal ou triangular | **Bloqueia** | O OpenSeesPy 3.8 aceita os valores finais na barra espacial e os ignora. |
+| Trapezoidal ou triangular | Três `eleLoad(…, '-beamPoint', …)` nos pontos de Gauss-Legendre do trecho, com o valor da carga no ponto × peso × metade do trecho | O OpenSeesPy 3.8 aceita os valores finais da `-beamUniform` na barra espacial e os ignora. Na barra elástica a troca é exata nas forças de engastamento (carga linear × influência cúbica = grau 4; Gauss de 3 pontos é exato até o grau 5): nós e esforços nas pontas iguais aos do Reação. Barra de Timoshenko e ligação semirrígida **bloqueiam**. |
 | Momento concentrado ou distribuído; temperatura; variação de comprimento imposta | **Bloqueia** | |
 
 ## Análises e massa
