@@ -804,8 +804,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         _analysisCancel = new CancellationTokenSource();
         var doc = Session.Document;
         var version = Session.History.Version;
+        // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
+        // final ("9 estados calculados…") depois do fim: o teste ResultsWorkflowTests falhava de vez em quando na suíte
+        // inteira. Depois do fim, o progresso atrasado é ignorado.
+        var gate = new object();
+        var finished = false;
         var progress = new Progress<Reacao.Editor.Results.AnalysisProgress>(p =>
-            StatusBar.Analysis = p.Current.Length == 0 ? _l["status.analysis.done"] : _l.Format("status.analysis.running", p.Done + 1, p.Total, p.Current));
+        {
+            lock (gate)
+            {
+                if (!finished)
+                    StatusBar.Analysis = p.Current.Length == 0 ? _l["status.analysis.done"] : _l.Format("status.analysis.running", p.Done + 1, p.Total, p.Current);
+            }
+        });
         try
         {
             var token = _analysisCancel.Token;
@@ -813,6 +824,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             if (mode == Reacao.Core.Model.AnalysisEngine.Reacao)
             {
                 var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress), token);
+                lock (gate)
+                    finished = true;
                 ApplyResults(set, doc);
                 return;
             }

@@ -66,4 +66,16 @@ public sealed class BracingPairTests
         var notTie = d0.Members.Values.First(m => m.Behavior != MemberBehavior.Truss).Id;
         Assert.Throws<InvalidOperationException>(() => BracingEdits.Pair(a, notTie).Apply(d0));
     }
+
+    [Fact]
+    public void A_pair_declared_on_screen_is_saved_in_format_12_and_comes_back()
+    {
+        var d = Example();
+        var (a, b) = Ties(d);
+        d = BracingEdits.Pair(a, b).Apply(d);
+        var json = ModelFile.ToJson(ModelBridge.ToModel(d));
+        Assert.Contains("bracingPairs", json);
+        var back = ModelBridge.FromModel(ModelFile.FromJson(json));
+        Assert.NotNull(BracingEdits.PairOf(back, a));
+    }
 }
