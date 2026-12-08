@@ -481,7 +481,8 @@ public sealed record FiberFrameOptions
     /// Gauss–Lobatto. Com amolecimento, a deformação localiza num ponto só (o elemento em deslocamentos espalha a
     /// localização pelo elemento todo). Na flexão de seções planas, porém, o pico depende do comprimento que regulariza
     /// as fibras: para amolecimento use <see cref="HingeLength"/>, com comprimento físico. Um elemento por barra já é
-    /// exato no regime elástico com cargas nos nós. Só cargas nos nós e cortante elástico.
+    /// exato no regime elástico, também com carga uniforme no vão (parcela particular do sistema básico, Neuenhofer e
+    /// Filippou, 1997). Cortante só elástico.
     /// </summary>
     public bool ForceBased { get; init; }
 
@@ -633,6 +634,13 @@ public static class FiberFrameAnalysis
         /// <summary>Pontos do interior elástico (integração de rótula).</summary>
         public bool[] ElasticPoint { get; set; } = Array.Empty<bool>();
 
+        /// <summary>
+        /// Elemento formulado em forças: carga uniforme no vão (qx, qy, qz locais, por comprimento) do caso principal e
+        /// da carga constante.
+        /// </summary>
+        public double[] Span { get; } = new double[3];
+        public double[] SpanConstant { get; } = new double[3];
+
         /// <summary>Forças básicas (N, M1 e M2 nos dois planos) e deformações das seções, tentativa e convergidas.</summary>
         public double[] Q { get; set; } = new double[5];
         public double[] QCommitted { get; set; } = new double[5];
@@ -684,10 +692,11 @@ public static class FiberFrameAnalysis
 
         var plane = model.Space == ModelSpace.PlaneXZ;
         var (fbPoints, fbWeights) = options.ForceBased ? Lobatto(options.IntegrationPoints) : (Points, Weights);
-        if (options.ForceBased && (cases.Any(c => c.UniformLoads.Count > 0)
-            || sections.Values.Any(sec => sec.ShearLawY is not null || sec.ShearLawZ is not null)))
+        if (options.ForceBased && sections.Values.Any(sec => sec.ShearLawY is not null || sec.ShearLawZ is not null))
         {
-            throw new NotSupportedException("O elemento formulado em forças aceita só cargas nos nós e cortante elástico.");
+            // shortcut: no elemento em forças o cortante é elástico (energia complementar V²/GA); a lei de cortante pede
+            // a deformação de cortante na compatibilidade da seção, com V(x) não linear sob carga no vão.
+            throw new NotSupportedException("O elemento formulado em forças aceita só cortante elástico.");
         }
 
         if (model.Shells.Count + model.Solids.Count > 0 || model.HasConstraints)
@@ -824,7 +833,7 @@ public static class FiberFrameAnalysis
         var axes = model.Members.ToDictionary(m => m.Id, m => m.LocalAxes());
 
         // Cargas de referência (do caso principal e da carga constante).
-        double[] BuildLoad(LoadCase lc)
+        double[] BuildLoad(LoadCase lc, bool constant)
         {
             var reference = new double[size];
             foreach (var nl in lc.NodalLoads)
@@ -871,10 +880,23 @@ public static class FiberFrameAnalysis
                         fl[c] = fl[6 + c] = q[c] * length / 2;
                     }
 
-                    fl[4] = -q[2] * length * length / 12;
-                    fl[10] = q[2] * length * length / 12;
-                    fl[5] = q[1] * length * length / 12;
-                    fl[11] = -q[1] * length * length / 12;
+                    if (e.Xi is not null)
+                    {
+                        // Elemento em forças: a carga fica no vão (parcela particular dos esforços da seção) e os nós
+                        // recebem só as reações do sistema básico, a viga biapoiada (Neuenhofer e Filippou, 1997).
+                        var span = constant ? e.SpanConstant : e.Span;
+                        for (var c = 0; c < 3; c++)
+                        {
+                            span[c] += q[c];
+                        }
+                    }
+                    else
+                    {
+                        fl[4] = -q[2] * length * length / 12;
+                        fl[10] = q[2] * length * length / 12;
+                        fl[5] = q[1] * length * length / 12;
+                        fl[11] = -q[1] * length * length / 12;
+                    }
                     AddToGlobal(reference, fl, r, e.A, e.B);
                 }
             }
@@ -887,8 +909,11 @@ public static class FiberFrameAnalysis
             return reference;
         }
 
-        var reference = BuildLoad(loadCase);
-        var fixedLoad = options.ConstantLoad is { } constant ? BuildLoad(constant) : new double[size];
+        var reference = BuildLoad(loadCase, constant: false);
+        var fixedLoad = options.ConstantLoad is { } constantLoad ? BuildLoad(constantLoad, constant: true) : new double[size];
+        var constantStage = false; // na etapa da carga constante o fator de carga multiplica a carga constante
+        var fixedScale = fixedLoad.Max(Math.Abs);
+        var lambda = 0.0;
 
         var free = Enumerable.Range(0, size).Where(d => !restrained[d]).ToArray();
         var freeIndex = Enumerable.Repeat(-1, size).ToArray();
@@ -1018,7 +1043,11 @@ public static class FiberFrameAnalysis
                 var axialSum = 0.0;
                 if (e.Xi is not null)
                 {
-                    axialSum = ForceBasedState(e, local, length, rigidityZ, rigidityY, ea, ei, eiz, start0!, fl, kl, states, lateralState[m.Id]);
+                    // Carga no vão agora: a constante (inteira depois da sua etapa) mais o fator vezes a do caso.
+                    var span = Enumerable.Range(0, 3).Select(c => constantStage
+                        ? lambda * e.SpanConstant[c]
+                        : (fixedScale > 0 ? e.SpanConstant[c] : 0) + lambda * e.Span[c]).ToArray();
+                    axialSum = ForceBasedState(e, local, length, rigidityZ, rigidityY, ea, ei, eiz, start0!, fl, kl, states, lateralState[m.Id], span);
                 }
                 else
                 for (var g = 0; g < 3; g++)
@@ -1220,10 +1249,8 @@ public static class FiberFrameAnalysis
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
         var loadVector = free.Select(d => reference[d]).ToArray();
         var scale = Math.Max(reference.Max(Math.Abs), double.Epsilon);
-        var fixedScale = fixedLoad.Max(Math.Abs);
         var applied = new double[size]; // parte já fixa da carga (a constante, depois da primeira etapa)
         var results = new List<FiberStep>();
-        var lambda = 0.0;
         var origin = 0.0;
         var forceScale = 0.0;
         double[] inner = Array.Empty<double>();
@@ -1366,12 +1393,14 @@ public static class FiberFrameAnalysis
             // fator de carga volta a zero para o caso principal.
             var (mainReference, mainControl, mainVector, mainScale) = (reference, control, loadVector, scale);
             (reference, control, loadVector, scale) = (fixedLoad, -1, free.Select(d => fixedLoad[d]).ToArray(), fixedScale);
+            constantStage = true;
             for (var step = 1; step <= options.Steps; step++)
             {
                 Reach((double)(step - 1) / options.Steps, (double)step / options.Steps, 0);
             }
 
             (reference, control, loadVector, scale) = (mainReference, mainControl, mainVector, mainScale);
+            constantStage = false;
             applied = fixedLoad;
             lambda = 0;
         }
@@ -1421,8 +1450,18 @@ public static class FiberFrameAnalysis
     /// </summary>
     private static double ForceBasedState(
         Element e, double[] local, double length, double rigidityZ, double rigidityY, double ea, double ei, double eiz, double[,] d0,
-        double[] fl, double[,] kl, List<(double X, double N, double M)> states, List<double> lateral)
+        double[] fl, double[,] kl, List<(double X, double N, double M)> states, List<double> lateral, double[] span)
     {
+        // Parcela particular da carga uniforme no sistema básico (viga biapoiada), em s = x/L: N_p = qx·L·(1/2 − s)
+        // (média nula: q0 é o esforço normal médio) e M_p = −q·L²·s·(1 − s)/2 nos dois planos (M = EI·w″, w no
+        // sentido da carga).
+        double[] Particular(double s) => new[]
+        {
+            span[0] * length * (0.5 - s),
+            -span[2] * length * length * s * (1 - s) / 2,
+            -span[1] * length * length * s * (1 - s) / 2,
+        };
+
         // Deformações básicas: v0 = alongamento; v1 = θy1 + (w2 − w1)/L e v2 = −θy2 − (w2 − w1)/L (conjugadas de M em
         // κ = w″, M = (1 − s)·q1 + s·q2); v3 = −θz1 + (v2 − v1)/L e v4 = θz2 − (v2 − v1)/L (χ = v″).
         var a = new double[5, 12];
@@ -1496,7 +1535,8 @@ public static class FiberFrameAnalysis
             for (var g = 0; g < np; g++)
             {
                 var s = (e.Xi[g] + 1) / 2;
-                var target = new[] { q[0], (1 - s) * q[1] + s * q[2], (1 - s) * q[3] + s * q[4] };
+                var particular = Particular(s);
+                var target = new[] { q[0] + particular[0], (1 - s) * q[1] + s * q[2] + particular[1], (1 - s) * q[3] + s * q[4] + particular[2] };
                 var (sr, d) = e.ElasticPoint[g]
                     ? (new[] { ea * strains[g][0], ei * strains[g][1], eiz * strains[g][2] }, new[,] { { ea, 0, 0 }, { 0, ei, 0 }, { 0, 0, eiz } })
                     : e.Points[g].Evaluate(strains[g][0], strains[g][1], strains[g][2], e.Committed[g], e.Trial[g]);
