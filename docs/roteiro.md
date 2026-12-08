@@ -286,7 +286,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Raios de laminação de fábrica para cantoneiras métricas e U e I padrão americano (hoje equivalentes, calibrados pela massa) e J com a contribuição das concordâncias
 - [ ] Trilho: inclinação lateral do boleto e raios secundários (TR57 e TR68); torção pela seção real
 - [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro)
-- [ ] Série PSM e perfis soldados fora das tabelas (o formato `I-monossimetrico` já aceita mesas de larguras diferentes)
+- [x] Perfis soldados fora das tabelas da NBR 5884:2013: séries PS (item 5.1.4) e PSM (item 5.2.2) como seções paramétricas do grupo Soldado (`PS d x bf x tw x tf`, `PSM d x bfs x tfs x bfi x tfi x tw`, em mm). A designação da norma (série, altura e massa, seção 6) não volta às cotas; o catálogo usa as cotas
 - [ ] Cantoneiras de abas desiguais; perfis T laminados (NBR 15980, Tabela A.6)
 - [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
 - [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)

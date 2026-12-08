@@ -18,8 +18,10 @@ public sealed record ParametricShape(string Key, ProfileShape Shape, Fabrication
 }
 
 /// <summary>
-/// Seções paramétricas (ADR 0060): de concreto (retangular, circular, T, L, I e as vazadas) e de madeira (retangular,
-/// <c>Mad 6x16</c>, e roliça, <c>Mad Ø20</c>), montadas pelas cotas, com as
+/// Seções paramétricas (ADR 0060): de concreto (retangular, circular, T, L, I e as vazadas), perfis soldados fora das
+/// tabelas da ABNT NBR 5884:2013 (série PS, item 5.1.4, <c>PS 400 x 200 x 8 x 12,5</c>, e série PSM, item 5.2.2,
+/// <c>PSM 400 x 200 x 12,5 x 150 x 9,5 x 8</c>, cotas em milímetros) e de madeira (retangular, <c>Mad 6x16</c>, e roliça,
+/// <c>Mad Ø20</c>), montadas pelas cotas, com as
 /// propriedades da seção bruta calculadas como as dos perfis de catálogo. Massa linear com o concreto armado
 /// (2.500 kg/m³, ABNT NBR 6118:2023, item 8.2.2). Armadura, homogeneização e estádios ficam para a frente de
 /// concreto (etapa C1).
@@ -59,6 +61,11 @@ public static partial class ConcreteSections
             [new("b", "Largura"), new("h", "Altura"), new("t", "Espessura da parede")]),
         new("concreto-circular-vazada", ProfileShape.ConcreteHollowCircle, Fabrication.Concrete, "Circular vazada",
             [new("d", "Diâmetro externo"), new("t", "Espessura da parede")]),
+        new("soldado-PS", ProfileShape.ParallelFlangeI, Fabrication.Welded, "I soldado (PS)",
+            [new("d", "Altura"), new("bf", "Largura das mesas"), new("tw", "Espessura da alma"), new("tf", "Espessura das mesas")]),
+        new("soldado-PSM", ProfileShape.MonosymmetricI, Fabrication.Welded, "I soldado monossimétrico (PSM)",
+            [new("d", "Altura"), new("bfs", "Largura da mesa superior"), new("tfs", "Espessura da mesa superior"),
+             new("bfi", "Largura da mesa inferior"), new("tfi", "Espessura da mesa inferior"), new("tw", "Espessura da alma")]),
         new("madeira-retangular", ProfileShape.TimberRectangle, Fabrication.Timber, "Retangular",
             [new("b", "Largura"), new("h", "Altura")]),
         new("madeira-circular", ProfileShape.TimberCircle, Fabrication.Timber, "Roliça",
@@ -89,7 +96,8 @@ public static partial class ConcreteSections
             dims[d.Name] = v;
         }
 
-        var profile = new CatalogProfile(Designation(shape, dims), FamilyName, shape, dims, null, 0);
+        var family = parametric.Fabrication == Fabrication.Concrete ? FamilyName : $"{parametric.Label} (paramétrica)";
+        var profile = new CatalogProfile(Designation(shape, dims), family, shape, dims, null, 0);
         _ = profile.Properties; // valida a geometria agora, e não no primeiro uso
         return profile;
     }
@@ -98,6 +106,7 @@ public static partial class ConcreteSections
     public static string Designation(ProfileShape shape, IReadOnlyDictionary<string, double> dimensionsMm)
     {
         string C(string k) => (dimensionsMm[k] / 10).ToString("0.##", PtBr);
+        string M(string k) => dimensionsMm[k].ToString("0.##", PtBr);
         return shape switch
         {
             ProfileShape.ConcreteRectangle => $"Ret {C("b")}x{C("h")}",
@@ -107,6 +116,8 @@ public static partial class ConcreteSections
             ProfileShape.ConcreteI => $"I {C("bw")}x{C("h")} mesas {C("bfs")}x{C("hfs")} {C("bfi")}x{C("hfi")}",
             ProfileShape.ConcreteHollowRectangle => $"Ret {C("b")}x{C("h")} vazada {C("t")}",
             ProfileShape.ConcreteHollowCircle => $"Cir Ø{C("d")} vazada {C("t")}",
+            ProfileShape.ParallelFlangeI => $"PS {M("d")} x {M("bf")} x {M("tw")} x {M("tf")}",
+            ProfileShape.MonosymmetricI => $"PSM {M("d")} x {M("bfs")} x {M("tfs")} x {M("bfi")} x {M("tfi")} x {M("tw")}",
             ProfileShape.TimberRectangle => $"Mad {C("b")}x{C("h")}",
             ProfileShape.TimberCircle => $"Mad Ø{C("d")}",
             _ => throw new ArgumentException($"O formato {shape} não é uma seção de concreto paramétrica.", nameof(shape)),
@@ -127,7 +138,11 @@ public static partial class ConcreteSections
         Dictionary<string, double>? dims = null;
         ProfileShape shape = default;
         Match m;
-        if ((m = TimberRectanglePattern().Match(s)).Success)
+        if ((m = WeldedPattern().Match(s)).Success)
+            (shape, dims) = (ProfileShape.ParallelFlangeI, Mm(m, 0.1, "d", "bf", "tw", "tf"));
+        else if ((m = WeldedMonoPattern().Match(s)).Success)
+            (shape, dims) = (ProfileShape.MonosymmetricI, Mm(m, 0.1, "d", "bfs", "tfs", "bfi", "tfi", "tw"));
+        else if ((m = TimberRectanglePattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.TimberRectangle, Mm(m, "b", "h"));
         else if ((m = TimberCirclePattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.TimberCircle, Mm(m, "d"));
@@ -156,8 +171,17 @@ public static partial class ConcreteSections
         }
     }
 
-    private static Dictionary<string, double> Mm(Match m, params string[] names) =>
-        names.ToDictionary(n => n, n => 10 * double.Parse(m.Groups[n].Value.Replace(',', '.'), CultureInfo.InvariantCulture));
+    private static Dictionary<string, double> Mm(Match m, params string[] names) => Mm(m, 1, names);
+
+    /// <summary>Cotas lidas em centímetros (escala 1) ou em milímetros (escala 0,1), devolvidas em milímetros.</summary>
+    private static Dictionary<string, double> Mm(Match m, double cmScale, params string[] names) =>
+        names.ToDictionary(n => n, n => 10 * cmScale * double.Parse(m.Groups[n].Value.Replace(',', '.'), CultureInfo.InvariantCulture));
+
+    [GeneratedRegex($@"^ps\s+(?<d>{Num})\s*x\s*(?<bf>{Num})\s*x\s*(?<tw>{Num})\s*x\s*(?<tf>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex WeldedPattern();
+
+    [GeneratedRegex($@"^psm\s+(?<d>{Num})\s*x\s*(?<bfs>{Num})\s*x\s*(?<tfs>{Num})\s*x\s*(?<bfi>{Num})\s*x\s*(?<tfi>{Num})\s*x\s*(?<tw>{Num})$", RegexOptions.IgnoreCase)]
+    private static partial Regex WeldedMonoPattern();
 
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
