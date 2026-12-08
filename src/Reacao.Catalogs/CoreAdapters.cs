@@ -45,13 +45,20 @@ public static class CoreAdapters
     /// </summary>
     /// <param name="shape">Seção do catálogo, com cotas em metros.</param>
     /// <param name="axis">Eixo da seção que fica em torno do y local da barra. Padrão: perfil em pé.</param>
-    public static Section ToCoreSection(this ISectionShape shape, BendingAxis axis = BendingAxis.X)
+    /// <param name="shearDeformation">
+    /// Preenche as áreas de cisalhamento (<see cref="ShearAreas"/>), o que liga a viga de Timoshenko no motor. Padrão:
+    /// desligado, como até aqui (viga de Euler-Bernoulli).
+    /// </param>
+    public static Section ToCoreSection(this ISectionShape shape, BendingAxis axis = BendingAxis.X, bool shearDeformation = false)
     {
         ArgumentNullException.ThrowIfNull(shape);
         var p = shape.Properties;
         var (iy, iz) = axis == BendingAxis.X ? (p.Ix, p.Iy) : (p.Iy, p.Ix);
         double left = -p.CentroidX, right = p.Width - p.CentroidX, bottom = -p.CentroidY, top = p.Height - p.CentroidY;
-        return new Section(shape.Name, p.Area, iy, iz, p.J, WarpingConstant: p.Cw ?? 0.0)
+        // y local = x da seção em pé, y da seção deitado (cortante em y local usa a faixa paralela a esse eixo).
+        var (ax, ay) = shearDeformation ? ShearAreas.Of(shape) : (0, 0);
+        var (asy, asz) = axis == BendingAxis.X ? (ax, ay) : (ay, ax);
+        return new Section(shape.Name, p.Area, iy, iz, p.J, asy, asz, WarpingConstant: p.Cw ?? 0.0)
         {
             Bounds = axis == BendingAxis.X
                 ? new SectionBounds(left, right, bottom, top)
