@@ -411,6 +411,21 @@ public sealed partial class CriteriaViewModel : Document
         AnalysisFields.Add(new ChoiceField(L["engines.mode.title"],
             Enum.GetValues<AnalysisEngine>().Select(e => new Choice<object>(L["engines.mode." + e.ToString().ToLowerInvariant()], e)),
             _document.Analysis.Engine, v => Run(CriteriaEdits.SetEngine((AnalysisEngine)v))));
+
+        // P-Delta das combinações (formato 7): o que o arquivo já guarda. Iterações e discretização esperam o formato.
+        var pd = _document.Analysis.PDelta;
+        AnalysisFields.Add(new HeaderField(L["analysis.pdelta"]));
+        AnalysisFields.Add(new ChoiceField(L["analysis.pdelta.enabled"],
+            [new Choice<object>(L["analysis.pdelta.on"], true), new Choice<object>(L["analysis.pdelta.off"], false)],
+            pd.Enabled, v => Run(CriteriaEdits.SetPDelta(enabled: (bool)v))));
+        AnalysisFields.Add(new TextField(L["analysis.pdelta.tolerance"], pd.Tolerance.ToString("0.###E+0", L.Culture), "", text =>
+        {
+            if (!double.TryParse(text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var t) || !(t > 0) || !double.IsFinite(t))
+                return L["analysis.pdelta.tolerance.error"];
+            Run(CriteriaEdits.SetPDelta(tolerance: t));
+            return null;
+        }));
     }
 
     private void BuildMaterials()
