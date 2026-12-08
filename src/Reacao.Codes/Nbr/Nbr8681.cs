@@ -38,11 +38,16 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         public const string Families = "familias";
 
         /// <summary>
-        /// Permanentes favoráveis: <c>sim</c> (todas desfavoráveis ou todas favoráveis, em bloco), <c>por-acao</c> (cada
-        /// ação permanente favorável ou desfavorável de forma independente, para os casos em que parte das permanentes
-        /// estabiliza e parte não, como na perda de equilíbrio de 5.1.7) ou <c>nao</c> (só desfavoráveis).
+        /// Permanentes favoráveis: <c>auto</c> (padrão: por ação quando o modelo tem de 2 a <see cref="AutoPerActionLimit"/>
+        /// ações permanentes independentes, em bloco fora disso), <c>sim</c> (todas desfavoráveis ou todas favoráveis, em
+        /// bloco), <c>por-acao</c> (cada ação permanente favorável ou desfavorável de forma independente, para os casos em
+        /// que parte das permanentes estabiliza e parte não, como na perda de equilíbrio de 5.1.7) ou <c>nao</c> (só
+        /// desfavoráveis).
         /// </summary>
         public const string FavorablePermanent = "permanentes-favoraveis";
+
+        /// <summary>Até quantas ações permanentes independentes o modo <c>auto</c> gera as favoráveis por ação (2ⁿ conjuntos).</summary>
+        public const int AutoPerActionLimit = 4;
 
         /// <summary>Gerar todos os subconjuntos das ações variáveis (variável favorável fica de fora): <c>sim</c> ou <c>nao</c>.</summary>
         public const string Subsets = "subconjuntos";
@@ -94,7 +99,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             new(OptionKeys.Permanent, "Ações permanentes separadas ou agrupadas", new[] { "separadas", "agrupadas" }, "separadas", CriteriaLevel.Advanced),
             new(OptionKeys.Variable, "Ações variáveis separadas ou conjuntas", new[] { "separadas", "conjuntas" }, "separadas", CriteriaLevel.Advanced),
             new(OptionKeys.Families, "Famílias de combinações a gerar", Array.Empty<string>(), "todas", CriteriaLevel.Advanced),
-            new(OptionKeys.FavorablePermanent, "Permanentes favoráveis: em bloco, por ação ou não gerar", new[] { "sim", "por-acao", "nao" }, "sim", CriteriaLevel.Advanced),
+            new(OptionKeys.FavorablePermanent, "Permanentes favoráveis: automático, em bloco, por ação ou não gerar", new[] { "auto", "sim", "por-acao", "nao" }, "auto", CriteriaLevel.Advanced),
             new(OptionKeys.Subsets, "Gerar todos os subconjuntos das ações variáveis", new[] { "sim", "nao" }, "sim", CriteriaLevel.Advanced),
             new(OptionKeys.EffectivePsiSpecial, "ψ0 efetivo nas combinações especiais ou de construção", new[] { "psi0", "psi2" }, "psi0", CriteriaLevel.Advanced),
             new(OptionKeys.EffectivePsiExceptional, "ψ0 efetivo nas combinações excepcionais", new[] { "psi2", "psi0" }, "psi2", CriteriaLevel.Advanced),
@@ -755,7 +760,20 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
             var familiesOption = _resolver.Option(OptionKeys.Families);
             var families = familiesOption == "todas" ? FamilyKeys : familiesOption.Split(',', StringSplitOptions.TrimEntries);
-            var favorable = FavorableSets(permanent, _resolver.Option(OptionKeys.FavorablePermanent));
+            var favorableOption = _resolver.Option(OptionKeys.FavorablePermanent);
+            if (favorableOption == "auto")
+            {
+                // Com mais de uma permanente, uma pode estabilizar e outra não (5.1.7): por ação, enquanto 2ⁿ for pequeno.
+                favorableOption = permanent.Count is >= 2 and <= OptionKeys.AutoPerActionLimit ? "por-acao" : "sim";
+                if (permanent.Count > OptionKeys.AutoPerActionLimit)
+                {
+                    _resolver.Issues.Add(new(CriteriaIssueKind.Note, "PERMANENTES_EM_BLOCO",
+                        $"Há {permanent.Count} ações permanentes independentes: as favoráveis foram geradas em bloco. Para gerá-las por ação, reúna casos em grupos de cargas (até {OptionKeys.AutoPerActionLimit}) ou escolha \"por ação\" nos critérios.",
+                        _code.Ref(_code._data.Regras.EluNormal.Item)));
+                }
+            }
+
+            var favorable = FavorableSets(permanent, favorableOption);
             var full = (1 << normal.Count) - 1;
             var masks = _resolver.Option(OptionKeys.Subsets) == "sim"
                 ? Enumerable.Range(0, full + 1).OrderByDescending(BitCount).ThenBy(m => m).ToList()

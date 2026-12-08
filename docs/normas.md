@@ -61,7 +61,7 @@ var memorial = MemorialBuilder.Build(model);
 | `permanentes` | `separadas`, `agrupadas` | avançado |
 | `variaveis` | `separadas`, `conjuntas` (exige `permanentes = agrupadas`) | avançado |
 | `familias` | `todas`, ou lista de `elu-normal`, `elu-especial`, `elu-excepcional`, `els-quase-permanente`, `els-frequente`, `els-rara` | avançado |
-| `permanentes-favoraveis` | `sim` (em bloco), `por-acao` (cada permanente favorável ou não, para equilíbrio e sucção de vento), `nao` | avançado |
+| `permanentes-favoraveis` | `auto` (padrão: por ação com 2 a 4 permanentes independentes, em bloco acima), `sim` (em bloco), `por-acao` (cada permanente favorável ou não, para equilíbrio e sucção de vento), `nao` | avançado |
 | `subconjuntos` | `sim`, `nao` | avançado |
 | `psi0-efetivo-especial` | `psi0`, `psi2` | avançado |
 | `psi0-efetivo-excepcional` | `psi2`, `psi0` | avançado |
