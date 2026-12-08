@@ -1450,7 +1450,7 @@ public class SolidTests
         Assert.All(mesh.Layers[^1], n => Near(-p * height / e, r.Displacement(n.Id).Uz, relative: 1e-8));
         Assert.All(mesh.Solids, so => Near(-p, r.Solid(so.Id).Sz, relative: 1e-8));
         _out.WriteLine($"{type}: {mesh.Solids.Count} tetraedros, {model.Nodes.Count} nós");
-
+    }
 
     /// <summary>
     /// Amolecimento da compressão pela tração transversal na fissura girante (ν = 0, ponto único): com ε1 de tração
