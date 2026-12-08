@@ -96,6 +96,17 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("node", new[] { I(d.Tag), D(d.X), D(d.Y), D(d.Z) }, $"rótula por nó duplicado no nó {d.Node}"));
             }
 
+            foreach (var p in _plans.Where(p => p.ChainNodes.Length > 0))
+            {
+                var (s0, s1) = (p.Member.Start, p.Member.End);
+                var l = p.Member.Length;
+                for (var k = 0; k < p.ChainNodes.Length; k++)
+                {
+                    var t = p.Chain![k].X1 / l;
+                    body.Add(new Cmd("node", new[] { I(p.ChainNodes[k]), D(s0.X + (s1.X - s0.X) * t), D(s0.Y + (s1.Y - s0.Y) * t), D(s0.Z + (s1.Z - s0.Z) * t) }, k == 0 ? $"nós internos da barra {p.Member.Id} de seção variável" : null));
+                }
+            }
+
             foreach (var (id, ground) in _ground.Where(g => !_solidOnly.Contains(g.Key)).OrderBy(g => g.Value))
             {
                 var n = _model.GetNode(id);
@@ -307,6 +318,34 @@ public static partial class OpenSeesExporter
                     case ElementKind.Timoshenko:
                         body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg }));
                         break;
+                    case ElementKind.ForceBased when p.Chain is { } chain:
+                    {
+                        // Seção variável: cadeia de elementos formulados em forças, cada um com uma seção elástica em
+                        // cada ponto de integração do Reação no seu trecho; a massa vai aos nós da barra (MassBody).
+                        var gs = p.G > 0 ? p.G : e;
+                        for (var k = 0; k < chain.Count; k++)
+                        {
+                            var (element, x0, x1, pts) = chain[k];
+                            var first = section + 1;
+                            foreach (var (_, _, r) in pts)
+                            {
+                                var shearArgs = r[4] > 0 && r[5] > 0 ? new[] { D(r[4] / (gs * r[0] / e)), D(r[5] / (gs * r[0] / e)) } : Array.Empty<Arg>();
+                                body.Add(new Cmd("section", new[] { S("Elastic"), I(++section), D(e), D(r[0] / e), D(r[2] / e), D(r[1] / e), D(gs), D(r[3] / gs) }.Concat(shearArgs).ToArray()));
+                            }
+
+                            var span = x1 - x0;
+                            body.Add(new Cmd("beamIntegration", new[] { S("UserDefined"), I(element), I(pts.Length) }
+                                .Concat(Enumerable.Range(first, pts.Length).Select(I))
+                                .Concat(pts.Select(t => D((t.X - x0) / span)))
+                                .Concat(pts.Select(t => D(t.W / span))).ToArray(), k == 0 ? $"barra {m.Id} de seção variável: {chain.Count} elementos" : null));
+                            var ni = k == 0 ? i : p.ChainNodes[k - 1];
+                            var nj = k == chain.Count - 1 ? j : p.ChainNodes[k];
+                            body.Add(new Cmd("element", new[] { S("forceBeamColumn"), I(element), I(ni), I(nj), I(p.Tag), I(element) }));
+                        }
+
+                        break;
+                    }
+
                     case ElementKind.ForceBased:
                         // Mola de ponta exata: um ponto de integração na ponta só com a flexibilidade da mola (peso 1,
                         // rigidez de seção k·L), mais três pontos de Gauss-Legendre com a seção elástica.
@@ -474,7 +513,7 @@ public static partial class OpenSeesExporter
                             return (t.Id, new[] { h[0], h[1], h[2], 0.0, 0.0, 0.0, h[0], h[1], h[2], 0.0, 0.0, 0.0 });
                         })
                         .Concat(_plans.Where(UsesFixedEndLoads)
-                            .Select(p => (p.Member.Id, F: FixedEndForces(p, p.Member.Material.ElasticModulus, LocalPointLoads(p.Member, c))))
+                            .Select(p => (p.Member.Id, F: FixedEndLocal(p, c)))
                             .Where(t => t.F.Any(v => v != 0)))
                         .ToList();
                     return (x.Index, (IReadOnlyList<(int, double[])>)list);
@@ -484,13 +523,12 @@ public static partial class OpenSeesExporter
         /// <summary>Forças de engastamento das cargas concentradas e em trecho, em eixos globais (12 valores); nulo = sem carga.</summary>
         private double[]? FixedEndGlobal(MemberPlan p, LoadCase c)
         {
-            var points = LocalPointLoads(p.Member, c);
-            if (points.Count == 0)
+            if (p.Chain is null && LocalPointLoads(p.Member, c).Count == 0)
             {
                 return null;
             }
 
-            var local = FixedEndForces(p, p.Member.Material.ElasticModulus, points);
+            var local = FixedEndLocal(p, c);
             var axes = p.Member.LocalAxes();
             var global = new double[12];
             for (var block = 0; block < 4; block++)
@@ -578,7 +616,7 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("load", new[] { I(tag) }.Concat(v.Select((x, d) => D(_plane && d is 1 or 3 or 5 ? 0 : x))).ToArray()));
             }
 
-            foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss))
+            foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss && p.Chain is null))
             {
                 var m = p.Member;
                 var axes = m.LocalAxes();
@@ -715,6 +753,14 @@ public static partial class OpenSeesExporter
 
             if (options.MaterialMass)
             {
+                // Barra de seção variável (cadeia): ρ·Ā·L/2 em cada nó da barra, como no Reação; os nós internos sem massa.
+                foreach (var p in _plans.Where(p => p.Chain is not null && p.MassPerLength > 0))
+                {
+                    var half = p.MassPerLength * p.Member.Length / 2;
+                    Add(p.Member.Start.Id, new[] { half, half, half });
+                    Add(p.Member.End.Id, new[] { half, half, half });
+                }
+
                 // Cascas: massa concentrada do Reação, ρ·t·A dividida igualmente entre os nós, só nas translações.
                 foreach (var s in _shellPlans.Select(p => p.Shell).Where(s => s.Material.MassDensity > 0))
                 {

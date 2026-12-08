@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -84,6 +84,13 @@ public class TclBridgeTests : BridgeTestBase
             {
                 // Forças de engastamento da barra de Timoshenko (concentrada, em trecho e trapezoidal).
                 var (m, l) = MemberLoadsBridgeTests.DeepBeam(space: true);
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l) });
+            }
+
+            case "seção variável":
+            {
+                // Cadeia de elementos formulados em forças e barra em cadeia na tabela de resultados.
+                var (m, l) = TaperedBridgeTests.Frame(hinge: true);
                 return (m, new EngineAnalysis[] { new StaticAnalysis(l) });
             }
 

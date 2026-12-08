@@ -12,7 +12,7 @@ public static partial class OpenSeesExporter
         /// integra por pontos de Gauss). Nelas a ponte leva as forças de engastamento aos nós e as devolve às pontas.
         /// Só sem rigidez geométrica: na 2ª ordem e na flambagem a carga nodal equivalente perde o efeito da carga na barra, e segue bloqueada.
         /// </summary>
-        private bool UsesFixedEndLoads(MemberPlan p) => p.Kind is ElementKind.Timoshenko or ElementKind.ForceBased && !HasGeometricStiffness;
+        private bool UsesFixedEndLoads(MemberPlan p) => (p.Kind is ElementKind.Timoshenko or ElementKind.ForceBased || p.Chain is not null) && !HasGeometricStiffness;
 
         /// <summary>Cargas concentradas da barra num caso, nos eixos locais: as próprias e os pontos de Gauss das distribuídas que não ocupam a barra inteira com valor constante.</summary>
         private static List<(double X, double[] P)> LocalPointLoads(Member m, LoadCase c)
@@ -79,6 +79,204 @@ public static partial class OpenSeesExporter
                 f[10] -= w[3];
             }
 
+            return f;
+        }
+
+        /// <summary>Forças de engastamento locais da barra num caso: as da barra variável ou as das cargas concentradas.</summary>
+        private double[] FixedEndLocal(MemberPlan p, LoadCase c) =>
+            p.Chain is not null ? TaperedFixedEnd(p.Member, c) : FixedEndForces(p, p.Member.Material.ElasticModulus, LocalPointLoads(p.Member, c));
+
+        /// <summary>
+        /// Forças de engastamento da barra de seção variável, pelo método do Reação (MemberMatrices.FixedEndForces): a
+        /// barra em balanço engastada em I, deslocamentos da ponta J pelo Princípio das Forças Virtuais integrados com a
+        /// mesma quadratura (16 subtrechos × Gauss de 5 pontos entre os cortes das cargas e das seções), e a ponta
+        /// fechada com a rigidez da barra (inversa da flexibilidade). Peso próprio linear entre as seções dadas.
+        /// </summary>
+        private static double[] TaperedFixedEnd(Member m, LoadCase c)
+        {
+            var axes = m.LocalAxes();
+            var l = m.Length;
+            var distributed = new List<(double A, double B, double[] V1, double[] V2)>();
+            var points = new List<(double A, double[] V)>();
+            if (c.IncludeSelfWeight)
+            {
+                var profile = m.SectionProfile();
+                var down = LocalUnit(axes, LoadDirection.GlobalZ, false);
+                for (var i = 0; i + 1 < profile.Count; i++)
+                {
+                    var w1 = -c.SelfWeightFactor * m.Material.UnitWeight * profile[i].Section.Area;
+                    var w2 = -c.SelfWeightFactor * m.Material.UnitWeight * profile[i + 1].Section.Area;
+                    distributed.Add((profile[i].Position, profile[i + 1].Position, down.Select(u => u * w1).ToArray(), down.Select(u => u * w2).ToArray()));
+                }
+            }
+
+            foreach (var u in c.UniformLoads.Where(u => ReferenceEquals(u.Member, m)))
+            {
+                var v = LocalUnit(axes, u.Direction, u.Projected).Select(x => x * u.Value).ToArray();
+                distributed.Add((0, l, v, v));
+            }
+
+            foreach (var d in c.DistributedLoads.Where(d => ReferenceEquals(d.Member, m)))
+            {
+                var unit = LocalUnit(axes, d.Direction, d.Projected);
+                distributed.Add((d.StartPosition, d.EndPosition ?? l, unit.Select(x => x * d.StartValue).ToArray(), unit.Select(x => x * d.EndValue).ToArray()));
+            }
+
+            foreach (var p in c.PointLoads.Where(p => ReferenceEquals(p.Member, m)))
+            {
+                points.Add((p.Position, LocalUnit(axes, p.Direction, false).Select(x => x * p.Value).ToArray()));
+            }
+
+            var f = new double[12];
+            if (distributed.Count == 0 && points.Count == 0)
+            {
+                return f;
+            }
+
+            // Resultante das cargas entre 0 e x, com os momentos em relação à seção x (eixos locais).
+            double[] Before(double x, bool inclusive = false)
+            {
+                var r = new double[6];
+                foreach (var (a, b, v1, v2) in distributed.Where(d => x > d.A))
+                {
+                    var d = Math.Min(b, x) - a;
+                    var arm = x - a;
+                    for (var i = 0; i < 3; i++)
+                    {
+                        var k = (v2[i] - v1[i]) / (b - a);
+                        var sum = v1[i] * d + k * d * d / 2;
+                        var first = v1[i] * (arm * d - d * d / 2) + k * (arm * d * d / 2 - d * d * d / 3);
+                        r[i] += sum;
+                        if (i == 2)
+                        {
+                            r[4] += first;
+                        }
+                        else if (i == 1)
+                        {
+                            r[5] -= first;
+                        }
+                    }
+                }
+
+                foreach (var (a, v) in points.Where(p => p.A < x || (p.A == x && inclusive)))
+                {
+                    var arm = x - a;
+                    for (var i = 0; i < 3; i++)
+                    {
+                        r[i] += v[i];
+                    }
+
+                    r[4] += arm * v[2];
+                    r[5] -= arm * v[1];
+                }
+
+                return r;
+            }
+
+            var total = Before(l, inclusive: true);
+            var r0 = new[] { -total[0], -total[1], -total[2], -total[3], -(total[4] - l * total[2]), -(total[5] + l * total[1]) };
+            double[] Section(double x)
+            {
+                var b = Before(x);
+                return new[] { -(r0[0] + b[0]), -(r0[1] + b[1]), -(r0[2] + b[2]), -(r0[3] + b[3]), -(r0[4] + x * r0[2] + b[4]), -(r0[5] - x * r0[1] + b[5]) };
+            }
+
+            var stations = m.SectionProfile().Select(s => s.Position).ToArray();
+            double[] Cuts(IEnumerable<double> extra) => extra.Concat(stations).Append(0.0).Append(l).Where(x => x >= 0 && x <= l).Distinct().OrderBy(x => x).ToArray();
+
+            var tip = new double[6];
+            var cuts = Cuts(distributed.SelectMany(d => new[] { d.A, d.B }).Concat(points.Select(p => p.A)));
+            for (var k = 0; k + 1 < cuts.Length; k++)
+            {
+                foreach (var (x, w) in Quadrature(cuts[k], cuts[k + 1]))
+                {
+                    var s = Section(x);
+                    var r = RigidityAt(m, x);
+                    var arm = l - x;
+                    tip[0] += w * s[0] / r[0];
+                    tip[1] += w * s[5] * arm / r[2];
+                    tip[2] += w * -s[4] * arm / r[1];
+                    tip[4] += w * s[4] / r[1];
+                    tip[5] += w * s[5] / r[2];
+                    if (r[3] > 0)
+                    {
+                        tip[3] += w * s[3] / r[3];
+                    }
+
+                    if (r[4] > 0)
+                    {
+                        tip[1] += w * s[1] / r[4];
+                    }
+
+                    if (r[5] > 0)
+                    {
+                        tip[2] += w * s[2] / r[5];
+                    }
+                }
+            }
+
+            // Flexibilidade da ponta J (cortes só nas seções) e sua inversa por blocos.
+            var flex = new double[6, 6];
+            var sectionCuts = Cuts(Array.Empty<double>());
+            for (var k = 0; k + 1 < sectionCuts.Length; k++)
+            {
+                foreach (var (x, w) in Quadrature(sectionCuts[k], sectionCuts[k + 1]))
+                {
+                    var r = RigidityAt(m, x);
+                    var arm = l - x;
+                    flex[0, 0] += w / r[0];
+                    flex[1, 1] += w * arm * arm / r[2];
+                    flex[1, 5] += w * arm / r[2];
+                    flex[5, 5] += w / r[2];
+                    flex[2, 2] += w * arm * arm / r[1];
+                    flex[2, 4] += -w * arm / r[1];
+                    flex[4, 4] += w / r[1];
+                    if (r[3] > 0)
+                    {
+                        flex[3, 3] += w / r[3];
+                    }
+
+                    if (r[4] > 0)
+                    {
+                        flex[1, 1] += w / r[4];
+                    }
+
+                    if (r[5] > 0)
+                    {
+                        flex[2, 2] += w / r[5];
+                    }
+                }
+            }
+
+            var kjj = new double[6, 6];
+            kjj[0, 0] = 1 / flex[0, 0];
+            kjj[3, 3] = flex[3, 3] > 0 ? 1 / flex[3, 3] : 0.0;
+            void Invert2(int a, int b)
+            {
+                var det = flex[a, a] * flex[b, b] - flex[a, b] * flex[a, b];
+                kjj[a, a] = flex[b, b] / det;
+                kjj[b, b] = flex[a, a] / det;
+                kjj[a, b] = kjj[b, a] = -flex[a, b] / det;
+            }
+
+            Invert2(1, 5);
+            Invert2(2, 4);
+
+            // Ponta J: −K_JJ·d. Ponta I: reações do balanço mais o transporte de J (equilíbrio da barra).
+            for (var i = 0; i < 6; i++)
+            {
+                for (var j = 0; j < 6; j++)
+                {
+                    f[6 + i] -= kjj[i, j] * tip[j];
+                }
+            }
+
+            f[0] = r0[0] - f[6];
+            f[1] = r0[1] - f[7];
+            f[2] = r0[2] - f[8];
+            f[3] = r0[3] - f[9];
+            f[4] = r0[4] - f[10] + l * f[8];
+            f[5] = r0[5] - f[11] - l * f[7];
             return f;
         }
 

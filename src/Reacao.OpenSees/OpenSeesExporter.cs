@@ -139,6 +139,16 @@ public static partial class OpenSeesExporter
         public (int Element, double[] Stiffness)? LinkStart { get; init; }
 
         public (int Element, double[] Stiffness)? LinkEnd { get; init; }
+
+        /// <summary>
+        /// Barra de seção variável: cadeia de elementos formulados em forças (o OpenSeesPy aceita até 10 pontos de
+        /// integração por elemento), cada um com os pontos de integração do Reação no seu trecho (posição e peso
+        /// absolutos, rigidezes [EA, EIy, EIz, GJ, GAy, GAz]). O primeiro elemento tem o número da barra. Nulo = prismática.
+        /// </summary>
+        public IReadOnlyList<(int Element, double X0, double X1, (double X, double W, double[] R)[] Points)>? Chain { get; init; }
+
+        /// <summary>Nós internos da cadeia (um entre cada dois elementos).</summary>
+        public int[] ChainNodes { get; init; } = Array.Empty<int>();
     }
 
     private sealed record ShellPlan(ShellElement Shell, int Tag, int Section);
@@ -454,19 +464,28 @@ public static partial class OpenSeesExporter
         {
             var me = EntityRef.Member(m.Id);
             var blockedBefore = BlockCount;
-            if (!m.IsPrismatic)
+            var tapered = !m.IsPrismatic;
+            if (tapered && m.Behavior == MemberBehavior.Truss)
             {
-                Block("barra de seção variável", "O OpenSees não tem barra elástica de seção variável com as leis de inércia do Reação.", me);
+                Block("barra de treliça de seção variável", "A treliça do OpenSees tem área constante.", me);
+            }
+
+            if (tapered && HasGeometricStiffness)
+            {
+                Block(
+                    "barra de seção variável em 2ª ordem ou flambagem",
+                    "A barra de seção variável vai como cadeia de elementos com as cargas levadas aos nós pelas forças de engastamento, o que só vale na 1ª ordem.",
+                    me);
+            }
+
+            if (tapered && (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero))
+            {
+                Block("barra de seção variável com trecho rígido", "A cadeia de elementos da barra de seção variável ainda não leva o trecho rígido às pontas.", me);
             }
 
             if (m.Foundation is { IsActive: true })
             {
-                Block("base elástica ao longo da barra", "Não há elemento de viga sobre base elástica no OpenSees; molas discretas seriam uma aproximação.", me);
-            }
-
-            if (m.WarpingRestraint != WarpingRestraint.None)
-            {
-                Block("empenamento impedido (torção não uniforme)", "As barras elásticas do OpenSees só têm a torção de Saint-Venant.", me);
+                Block("base elástica ao longo da barra", "O OpenSees não tem barra sobre base elástica de Winkler; molas discretas ao longo da barra seriam uma aproximação que depende da divisão e não coincidiria com a barra exata do Reação.", me);
             }
 
             if (m.AxialLimit != AxialLimit.None && m.Behavior == MemberBehavior.Frame)
@@ -492,10 +511,11 @@ public static partial class OpenSeesExporter
             var a = s.Area * f.Axial;
             var iy = s.InertiaY * f.BendingY;
             var iz = s.InertiaZ * f.BendingZ;
-            var j = s.TorsionConstant * f.Torsion;
+            // Empenamento impedido: no Reação, G·J multiplicado pelo fator da torção de Vlasov (só em barra prismática).
+            var j = s.TorsionConstant * f.Torsion * (tapered ? 1.0 : WarpingFactor(m));
             var asy = s.ShearAreaY * f.ShearY;
             var asz = s.ShearAreaZ * f.ShearZ;
-            var mass = m.Material.MassDensity * s.Area;
+            var mass = m.Material.MassDensity * (tapered ? MeanArea(m) : s.Area);
             var tag = _memberTag[m.Id];
 
             if (m.Behavior == MemberBehavior.Truss)
@@ -568,7 +588,7 @@ public static partial class OpenSeesExporter
 
             // Ligação geral por nó duplicado e zeroLength: força normal, cortante ou torção liberadas ou com mola,
             // rótula e mola na mesma barra, e rótula ou mola na barra de Timoshenko (que não tem liberação).
-            var general = otherThanBending || (hasRelease && hasSpring) || (timoshenko && (hasRelease || hasSpring));
+            var general = otherThanBending || (hasRelease && hasSpring) || ((timoshenko || tapered) && (hasRelease || hasSpring));
             if (general)
             {
                 var translationReleased = new[] { ci[0], ci[1], ci[2], cj[0], cj[1], cj[2] }.Any(k => !double.IsPositiveInfinity(k));
@@ -597,7 +617,7 @@ public static partial class OpenSeesExporter
                 g = g > 0 ? g : e;
                 asy = asz;
             }
-            else if ((hasSpring || timoshenko) && (iy <= 0 || iz <= 0 || j <= 0 || g <= 0))
+            else if ((hasSpring || timoshenko || tapered) && (iy <= 0 || iz <= 0 || j <= 0 || g <= 0))
             {
                 Block(
                     "barra espacial sem Iy, Iz, J ou G com ligação semirrígida ou deformação por cortante",
@@ -617,7 +637,9 @@ public static partial class OpenSeesExporter
 
             static int Code(double start, double end) => (start == 0 ? 1 : 0) + (end == 0 ? 2 : 0);
             double? Spring(double k) => k > 0 && !double.IsPositiveInfinity(k) ? k : null;
-            var plan = general
+            var plan = tapered
+                ? TaperedPlan(new MemberPlan(m, tag, ElementKind.ForceBased) { A = a, Iy = iy, Iz = iz, J = j, G = g, Asy = asy, Asz = asz, MassPerLength = mass })
+                : general
                 ? new MemberPlan(m, tag, timoshenko ? ElementKind.Timoshenko : ElementKind.Elastic) { A = a, Iy = iy, Iz = iz, J = j, G = g, Asy = asy, Asz = asz, MassPerLength = mass }
                 : new MemberPlan(m, tag, hasSpring ? ElementKind.ForceBased : timoshenko ? ElementKind.Timoshenko : ElementKind.Elastic)
                 {
@@ -775,6 +797,116 @@ public static partial class OpenSeesExporter
             var (startNode, startLink) = End(m.Start, ci);
             var (endNode, endLink) = End(m.End, cj);
             return failed ? null : plan with { DetachedStart = startNode, DetachedEnd = endNode, LinkStart = startLink, LinkEnd = endLink };
+        }
+
+        // Gauss-Legendre de 5 pontos em 16 subtrechos de cada trecho entre seções: a quadratura da flexibilidade da barra
+        // de seção variável no Reação (MemberMatrices.Integrate).
+        private static readonly double[] Gauss5Points = { -0.906179845938664, -0.538469310105683, 0.0, 0.538469310105683, 0.906179845938664 };
+        private static readonly double[] Gauss5Weights = { 0.236926885056189, 0.478628670499366, 0.568888888888889, 0.478628670499366, 0.236926885056189 };
+
+        /// <summary>
+        /// Rigidezes [EA, EIy, EIz, GJ, GAy, GAz] da barra de seção variável em x, como no Reação: entre duas seções
+        /// dadas EA, GJ e GA variam linearmente e, em EI, a raiz de ordem n (lei de inércia) varia linearmente.
+        /// </summary>
+        private static double[] RigidityAt(Member m, double x)
+        {
+            var f = m.Modifiers ?? new StiffnessModifiers();
+            var e = m.Material.ElasticModulus;
+            var g = m.Material.ShearModulus;
+            double[] Rigidities(Section s) => new[]
+            {
+                f.Axial * e * s.Area, f.BendingY * e * (s.InertiaY > 0 ? s.InertiaY : 1.0), f.BendingZ * e * (s.InertiaZ > 0 ? s.InertiaZ : 1.0),
+                f.Torsion * g * s.TorsionConstant, g > 0 ? f.ShearY * g * s.ShearAreaY : 0.0, g > 0 ? f.ShearZ * g * s.ShearAreaZ : 0.0,
+            };
+
+            var profile = m.SectionProfile();
+            var i = 0;
+            while (i < profile.Count - 2 && x > profile[i + 1].Position)
+            {
+                i++;
+            }
+
+            var (ra, rb) = (Rigidities(profile[i].Section), Rigidities(profile[i + 1].Section));
+            var t = (x - profile[i].Position) / (profile[i + 1].Position - profile[i].Position);
+            var n = (int)m.InertiaVariation;
+            double Linear(int k) => ra[k] + (rb[k] - ra[k]) * t;
+            double Root(int k) => Math.Pow(Math.Pow(ra[k], 1.0 / n) * (1 - t) + Math.Pow(rb[k], 1.0 / n) * t, n);
+            return new[] { Linear(0), Root(1), Root(2), Linear(3), Linear(4), Linear(5) };
+        }
+
+        /// <summary>Pontos da quadratura do Reação (16 subtrechos × Gauss de 5 pontos) num intervalo: (x, peso).</summary>
+        private static IEnumerable<(double X, double W)> Quadrature(double a, double b)
+        {
+            const int parts = 16;
+            var step = (b - a) / parts;
+            for (var i = 0; i < parts; i++)
+            {
+                var mid = a + (i + 0.5) * step;
+                for (var gp = 0; gp < Gauss5Points.Length; gp++)
+                {
+                    yield return (mid + step / 2 * Gauss5Points[gp], step / 2 * Gauss5Weights[gp]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cadeia da barra de seção variável: cada trecho entre seções dadas vira 8 elementos de 2 subtrechos (10
+        /// pontos), com os pontos de integração do Reação: a flexibilidade da cadeia é a mesma soma.
+        /// </summary>
+        private MemberPlan TaperedPlan(MemberPlan plan)
+        {
+            var m = plan.Member;
+            var chain = new List<(int, double, double, (double, double, double[])[])>();
+            var profile = m.SectionProfile();
+            for (var c = 0; c + 1 < profile.Count; c++)
+            {
+                var (x0, x1) = (profile[c].Position, profile[c + 1].Position);
+                if (x1 <= x0)
+                {
+                    continue;
+                }
+
+                // Os mesmos 80 pontos do Reação, em 8 grupos de 10 (2 subtrechos de 5 pontos cada): o forceBeamColumn
+                // do OpenSeesPy 3.8 aceita no máximo 10 pontos de integração.
+                var all = Quadrature(x0, x1).Select(p => (p.X, p.W, RigidityAt(m, p.X))).ToArray();
+                var step = (x1 - x0) / 16;
+                for (var q = 0; q < 8; q++)
+                {
+                    var (a, b) = (x0 + 2 * q * step, q == 7 ? x1 : x0 + 2 * (q + 1) * step);
+                    chain.Add((chain.Count == 0 ? plan.Tag : _nextElementTag++, a, b, all[(10 * q)..(10 * q + 10)]));
+                }
+            }
+
+            var nodes = Enumerable.Range(0, chain.Count - 1).Select(_ => _nextNodeTag++).ToArray();
+            return plan with { Chain = chain, ChainNodes = nodes };
+        }
+
+        /// <summary>Área média da barra de seção variável (trapézios entre as seções), como na massa do Reação.</summary>
+        private static double MeanArea(Member m)
+        {
+            var p = m.SectionProfile();
+            return p.Count == 2
+                ? 0.5 * (p[0].Section.Area + p[1].Section.Area)
+                : Enumerable.Range(0, p.Count - 1).Sum(i => 0.5 * (p[i].Section.Area + p[i + 1].Section.Area) * (p[i + 1].Position - p[i].Position)) / m.Length;
+        }
+
+        /// <summary>
+        /// Fator que multiplica G·J com o empenamento impedido (torção não uniforme de Vlasov, torque constante), como no
+        /// Reação: λ = √(GJ/ECw); duas pontas impedidas: 1/(1 − tanh(λL/2)/(λL/2)); uma ponta: 1/(1 − tanh(λL)/(λL)).
+        /// </summary>
+        private static double WarpingFactor(Member m)
+        {
+            var cw = m.Section.WarpingConstant;
+            var gj = m.Material.ShearModulus * m.Section.TorsionConstant;
+            if (m.WarpingRestraint == WarpingRestraint.None || cw <= 0 || gj <= 0)
+            {
+                return 1.0;
+            }
+
+            var lambda = Math.Sqrt(gj / (m.Material.ElasticModulus * cw));
+            var a = m.WarpingRestraint == WarpingRestraint.Both ? lambda * m.Length / 2 : lambda * m.Length;
+            var reduction = a < 1e-2 ? a * a / 3 - 2 * Math.Pow(a, 4) / 15 + 17 * Math.Pow(a, 6) / 315 : 1 - Math.Tanh(a) / a;
+            return 1 / reduction;
         }
 
         private void PlanShells()

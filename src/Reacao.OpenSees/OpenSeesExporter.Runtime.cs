@@ -104,8 +104,11 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
             if engaste is not None and axial != 0.0:
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
         else:
-            g = [float(v) for v in ops.eleResponse(t, 'globalForce')]
-            barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(g[6:9], g[9:12], eixos, fim)
+            # Barra em cadeia (seção variável): início do primeiro elemento e fim do último.
+            t1, t2 = t if isinstance(t, tuple) else (t, t)
+            g = [float(v) for v in ops.eleResponse(t1, 'globalForce')]
+            h = [float(v) for v in ops.eleResponse(t2, 'globalForce')]
+            barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(h[6:9], h[9:12], eixos, fim)
             engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
             if engaste is not None:
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
@@ -346,8 +349,11 @@ proc estatica {indice nome segunda_ordem carga soltos} {
                 set v [concat $v [soma6 [list $axial 0.0 0.0 0.0 0.0 0.0] [lrange [dict get $ENGASTAMENTO $indice $b] 6 11]]]
             }
         } else {
-            set g [eleResponse $t globalForce]
-            set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $g 6 8] [lrange $g 9 11] $eixos $fim]]
+            lassign $t t1 t2
+            if {$t2 eq ""} {set t2 $t1}
+            set g [eleResponse $t1 globalForce]
+            set h [eleResponse $t2 globalForce]
+            set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $h 6 8] [lrange $h 9 11] $eixos $fim]]
             if {[dict exists $ENGASTAMENTO $indice $b]} {
                 set e [dict get $ENGASTAMENTO $indice $b]
                 set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]

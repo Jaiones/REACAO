@@ -112,7 +112,7 @@ public class ExporterTests
         foreach (var expected in new[]
                  {
                      "flambagem com cascas ou sólidos (caso \"misto\")",
-                     "barra de seção variável",
+                     "barra de seção variável em 2ª ordem ou flambagem",
                      "base elástica ao longo da barra",
                      "barra de pórtico só de tração ou só de compressão",
                      "barra de um só sentido em análise modal ou de flambagem",
@@ -126,7 +126,7 @@ public class ExporterTests
         }
 
         // Cada bloqueio aponta os elementos e explica o motivo; nada vem sem motivo.
-        var taperedBlock = export.Blocking.Single(d => (string?)d["recurso"] == "barra de seção variável");
+        var taperedBlock = export.Blocking.Single(d => (string?)d["recurso"] == "barra de seção variável em 2ª ordem ou flambagem");
         Assert.Equal(new[] { EntityRef.Member(tapered.Id) }, taperedBlock.Entities);
         Assert.All(export.Blocking.Skip(1), d => Assert.False(string.IsNullOrWhiteSpace((string)d["motivo"]!)));
         Assert.Equal(features.OrderBy(f => f, StringComparer.Ordinal), features);
