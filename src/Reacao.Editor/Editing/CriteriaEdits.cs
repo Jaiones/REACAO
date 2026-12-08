@@ -28,6 +28,16 @@ public static class CriteriaEdits
     public static EditCommand SetEngine(AnalysisEngine engine) =>
         new("edit.setEngine", d => d.Analysis.Engine == engine ? d : d with { Analysis = d.Analysis with { Engine = engine } });
 
+    /// <summary>P-Delta das combinações (formato 7, ADR 0050): ligado ou não e a tolerância do esforço normal entre iterações.</summary>
+    public static EditCommand SetPDelta(bool? enabled = null, double? tolerance = null) =>
+        new("edit.setPDelta", d =>
+        {
+            if (tolerance is { } t && !(t > 0 && double.IsFinite(t)))
+                throw new ArgumentOutOfRangeException(nameof(tolerance), "A tolerância do P-Delta precisa ser maior que zero.");
+            var p = d.Analysis.PDelta with { Enabled = enabled ?? d.Analysis.PDelta.Enabled, Tolerance = tolerance ?? d.Analysis.PDelta.Tolerance };
+            return p == d.Analysis.PDelta ? d : d with { Analysis = d.Analysis with { PDelta = p } };
+        });
+
     /// <summary>Troca a norma de ações; as opções e trocas de coeficiente da norma anterior não valem mais e saem.</summary>
     public static EditCommand SetCode(string code) => Change("edit.setCode", c =>
     {
