@@ -2,7 +2,7 @@
 
 - Situação: proposta (aguarda revisão do João)
 - Data: 2026-12-08
-- Frente: normas (v0.4, PR #133)
+- Frente: normas (v0.4, PR #161, continuação do #133)
 
 ## Contexto
 

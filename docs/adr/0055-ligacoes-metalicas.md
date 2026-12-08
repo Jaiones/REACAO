@@ -2,11 +2,11 @@
 
 - Situação: proposta (aguarda revisão do João)
 - Data: 2026-12-08
-- Frente: normas (v0.4, PR #133), em diálogo com a frente de ligações (v0.8)
+- Frente: normas (v0.4, PR #161, continuação do #133), em diálogo com a frente de ligações (v0.8)
 
 ## Contexto
 
-O roteiro deixa as ligações para a v0.8, que inclui montar a ligação completa e devolver a rigidez ao modelo. As verificações em si, porém, são expressões normativas como as das barras. São elas: a Seção 6 da NBR 8800:2024 e a Seção 10 da NBR 14762:2010. Sem essas verificações, nenhuma ligação pode ser conferida, mesmo à mão pelo usuário. O João pediu que entrassem no PR #133.
+O roteiro deixa as ligações para a v0.8, que inclui montar a ligação completa e devolver a rigidez ao modelo. As verificações em si, porém, são expressões normativas como as das barras. São elas: a Seção 6 da NBR 8800:2024 e a Seção 10 da NBR 14762:2010. Sem essas verificações, nenhuma ligação pode ser conferida, mesmo à mão pelo usuário. O João pediu que entrassem no PR #133; como ele foi mesclado antes, seguem no #161.
 
 ## Decisão
 
