@@ -50,7 +50,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4: punção com aberturas a menos de 8d (19.5.2.6, `Punching.InteriorWithOpenings`) e armaduras mínimas de laje sem protensão (19.3.3.2, Tabela 19.1, `SlabMinimumSteel`)
 - [x] C4: sapata com descolamento nas duas direções (`SpreadFooting.SoilPressureBiaxial`, Newton numa malha); blocos com momento (`PileCap.Reactions` para qualquer arranjo e `DesignWithMoments` com Nd = n·Rmáx)
 - [x] C4: geometria de lajes (13.2.4: espessuras mínimas, γn de balanço, regras da nervurada e espessura de flexão equivalente, `SlabGeometry`) e redistribuição e dutilidade (14.6.4.3, 14.7.3.2 e 14.7.4, `MomentRedistribution`); flecha de laje usa `BeamDeflection` por faixa de 1 m
-- [ ] C4: tipos de laje da ADR 0132 (nervura em T, vigotas, alveolar e protendida pela tabela do fabricante) depois do formato 19
+- [x] C4: tipos de laje pelo SlabSystem (formato 19): geometria e nervura em T da nervurada, vigota protendida e alveolar pela tabela do fabricante (`SlabTypeDesign`)
+- [ ] C4: treliçada e vigota convencional como T com a capa (depois da grelha do Motor); lajes protendidas na Tabela 19.1
 - [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
