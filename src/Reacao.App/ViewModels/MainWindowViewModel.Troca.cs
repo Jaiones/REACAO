@@ -1,0 +1,105 @@
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Interop.Dxf;
+using Reacao.Interop.Ifc;
+
+namespace Reacao.App.ViewModels;
+
+// Importar e exportar o modelo em IFC (ADR 0150), DXF (ADR 0152), ambos do Reacao.Interop, e CSV (ModelCsv, roteiro 6.3).
+public sealed partial class MainWindowViewModel
+{
+    public void ImportModel(string extension) => Track(ImportModelAsync(extension));
+
+    public void ExportModel(string extension) => Track(ExportModelAsync(extension));
+
+    /// <summary>
+    /// Lê o arquivo e abre o modelo como projeto novo, não salvo (o aberto antes pede para salvar). Os avisos da leitura
+    /// vão para a barra de mensagens; erro de leitura abre o diálogo e não troca nada.
+    /// </summary>
+    public async Task ImportModelAsync(string extension, string? path = null)
+    {
+        if (!await ConfirmDiscardAsync())
+            return;
+        path ??= await Files.PickExchangeOpenAsync(extension);
+        if (path is null)
+            return;
+        StructuralModel model;
+        IReadOnlyList<string> warnings;
+        try
+        {
+            var text = await File.ReadAllTextAsync(path);
+            if (extension == "ifc")
+            {
+                var r = IfcImporter.Import(text);
+                (model, warnings) = (r.Model, r.Warnings);
+            }
+            else if (extension == "dxf")
+            {
+                // A camada diz a seção pelo catálogo; o material é um só (A572 grau 50), trocado depois na tela.
+                var r = DxfModel.Import(text, name => ProfileCatalogs.FindAll(name).FirstOrDefault()?.ToCoreSection(),
+                    SteelGrades.A572Grade50.ToCoreMaterial());
+                (model, warnings) = (r.Model, r.Warnings);
+            }
+            else
+            {
+                var r = ModelCsv.Read(text);
+                if (r.Model is null)
+                    throw new InvalidDataException(string.Join(Environment.NewLine,
+                        r.Errors.Take(8).Select(e => _l.Format("exchange.csv.error", e.Line, e.Message))));
+                (model, warnings) = (r.Model, []);
+            }
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or ArgumentException or FormatException)
+        {
+            await Dialogs.ShowErrorAsync(_l["exchange.import.error"], e.Message);
+            return;
+        }
+
+        _refitViews = true;
+        Session.OpenJson(ModelFile.ToJson(model));
+        ExampleName = Path.GetFileNameWithoutExtension(path);
+        RefreshTexts();
+        Message = _l.Format("exchange.imported", model.Nodes.Count, model.Members.Count, warnings.Count) +
+            (warnings.Count > 0 ? " " + string.Join(" ", warnings.Take(3)) : "");
+    }
+
+    /// <summary>Grava o modelo aberto; os avisos (o que o formato não leva) vão para a barra de mensagens.</summary>
+    public async Task ExportModelAsync(string extension, string? path = null)
+    {
+        path ??= await Files.PickExchangeSaveAsync(Session.FileName ?? ExampleName ?? _l["title.untitled"], extension);
+        if (path is null)
+            return;
+        try
+        {
+            var model = ModelBridge.ToModel(Session.Document);
+            IReadOnlyList<string> warnings = [];
+            string text;
+            if (extension == "ifc")
+            {
+                var r = IfcExporter.Export(model, Session.FileName ?? ExampleName ?? "Reação");
+                (text, warnings) = (r.Text, r.Warnings);
+            }
+            else if (extension == "dxf")
+            {
+                text = DxfModel.Export(model);
+            }
+            else
+            {
+                text = ModelCsv.Write(model);
+            }
+
+            await File.WriteAllTextAsync(path, text);
+            Message = _l.Format("exchange.exported", Path.GetFileName(path), warnings.Count) +
+                (warnings.Count > 0 ? " " + string.Join(" ", warnings.Take(3)) : "");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            await Dialogs.ShowErrorAsync(_l["exchange.export.error"], e.Message);
+        }
+    }
+}
