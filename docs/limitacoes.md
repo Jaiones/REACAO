@@ -438,6 +438,7 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 |---|---|---|
 | ξ com ℓ1/h > 0 parcial | Média | As curvas tracejadas e pontilhadas (ℓ1/h > 0) das Figuras 20 a 24 entram só nas Categorias I a IV e de V̄p/(fL) = 0,06 a 0,15. Abaixo de 0,06 e na Categoria V elas se cruzam e se sobrepõem no gráfico escaneado e não foram lidas: vale a curva de ℓ1/h = 0 (maior ξ, a favor da segurança), com um degrau em 0,06. |
 | Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
+| Isopletas (Figura 1) | Prática | Curvas digitalizadas da imagem escaneada da de 2023, com erro de posição da ordem de 0,1° a 0,2° (o contorno ajustou com mediana de 0,07°); as ilhas fechadas perto de Brasília e de São Paulo são elipses aproximadas. A leitura entre isopletas é por distância, não pelo gradiente da norma. O mapa da de 1988 não foi digitalizado. |
 | ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
 | Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana, de uma água (inclinada na direção do lado menor, θ de 5° a 30°) ou de duas águas com cumeeira paralela ao lado maior; direções só múltiplas de 90°, porque a Tabela 6 (paredes) não traz 45°. O pano recebe a média de q(z)·(Ce − Cpi) na sua área: a resultante está certa, mas o pico de uma zona estreita (A1, EG) se dilui num pano grande; divida o pano nas zonas para ver o pico. |
 | Barras e reticulados (Seção 8) | Média | Só os coeficientes: Tabelas 26 a 28, Figuras 12, 14 e 15. Faltam reticulados e torres de barras circulares (Figuras 13, 16 a 18, gráficos em escala log ainda não lidos), fios e cabos (Tabela 29), a repartição nas faces da torre (Tabela 30) e a carga automática de barra isolada pela Tabela 26 (a forma do perfil ainda não é mapeada). As formas simétricas da Tabela 26 só vão de 0° a 90°. |
@@ -466,14 +467,17 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 
 ## Ligações montadas (ADR 0160)
 
-Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificação montada (8.2a) vem depois. Uma limitação por linha.
+Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à cortante (8.2a). Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
 | Gravação no arquivo | Vai no `.reacao` desde o formato 18 (8.1); ainda sem tela para criar ou editar a ligação (8.4) |
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
 | Tipos | Só viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade); emendas e bases ainda não |
-| Verificação montada | Só duas cantoneiras de alma; chapa de cisalhamento e chapa de extremidade ainda não |
+| Verificação montada | Cantoneiras de alma, chapa de cisalhamento e chapa de extremidade, só à cortante; ligação genérica ainda não |
+| Chapa de cisalhamento: solda | A solda no apoio leva só V (a excentricidade fica com os parafusos); sem a regra de ductilidade da espessura da chapa |
+| Chapa de extremidade: momento | Só a cortante, pelos cordões da alma; momento, solda das mesas, tração nos parafusos e efeito alavanca ainda não |
+| Chapa de extremidade: borda lateral | A distância do furo à borda lateral sai da largura da chapa; a `EndDistance` do grupo é ignorada |
 | Cantoneiras: esforços | Só a cortante; força normal na viga ainda não |
 | Cantoneiras: excentricidade | No lado da viga, método elástico (centro instantâneo ainda não); no lado do apoio, cortante dividida igualmente, sem excentricidade |
 | Cantoneiras: rasgamento | Medido na direção da cortante; viga recortada (mesa cortada junto ao apoio) ainda não |
@@ -508,6 +512,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Casos do OpenFOAM só da sessão | O botão que gera os casos com o Cp usa só as direções rodadas desde que a tela abriu (não relê pastas de rodadas antigas) e troca todos os casos de vento gerados, também os das tabelas nas direções não rodadas. |
 | Tela sem progresso por utilitário | A tela do túnel virtual mostra só a direção em andamento; ler os `log.*` da pasta (malha, iteração do solver contra o `endTime`) fica para uma parte 2. |
 | Tela sem escolha de panos nem comparação | Usa os panos gravados nos dados de vento (todos, se a lista estiver vazia); escolher os panos externos e comparar o Cp com as tabelas da NBR 6123 ficam para a parte 2. |
+| Vista do escoamento em 2D | Mostra só as direções rodadas desde que a tela abriu, em planta ou corte, com setas por face do plano (até 1 500 setas) e o Cp em pontos; sem linhas de corrente, sem vista 3D sobre o modelo e sem escala de cores de Cp com valores. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 
@@ -542,6 +547,16 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Z simples Comiaço | Prática | A tabela do fabricante tem uma coluna de enrijecedor (a = 15 mm) e pesos que só fecham com ele; vale o desenho do Z simples (decisão do João), com h e b da tabela e ri = t adotado. A massa calculada não confere com o peso da tabela. |
 | Cantoneira enrijecida e cartola inclinada | Sem dados | Formatos prontos no motor, sem série: não há tabela de fabricante brasileiro (busca em 19/12/2026). Saída: biblioteca do CYPE no PC do João, com a origem marcada. |
 
+## Catálogo: componentes de laje (ADR 0132)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Treliças | Prática | Séries TB (ArcelorMittal, 2013) e TR (Gerdau, TR 08644 a TR 25857), conferidas com o código da designação. A massa é a do fabricante, porque o passo das diagonais e a largura da base não vêm nas tabelas. Não há TR de 30 cm em tabela pública. |
+| Cubetas | Sem dados | Das fôrmas Atex só há modelo e alturas. Entre-eixo, largura da nervura e consumo de concreto estão no catálogo do fabricante. O público (Dados Técnicos 2011) tem o texto embaralhado e não traz 650, 700 e 830: falta o PDF atual na pasta. |
+| Steel deck | Sem dados | Só a largura útil e as espessuras. A altura da nervura vem da designação. A geometria da nervura e as propriedades da chapa (peso, área, inércia) só aparecem em imagens dos catálogos públicos (MBP) ou em cópias fora do ar (Metform): falta o PDF na pasta. Sem elas, a frente Normas não verifica a laje mista. |
+| Alveolares | Prática | Painéis TATU e BPM com altura, largura e peso próprio. Só a TATU publica a inércia. Área de concreto e alvéolos ficam de fora. Os pesos da TATU 12 e 16 diferem entre as páginas da fonte (2,10 e 2,45 contra 2,20 e 2,55 kN/m²): ficaram os da tabela geométrica. |
+| Vigotas e enchimentos | Sem dados | O formato está pronto, mas não há série embutida: o usuário cadastra. |
+
 ## Formato do arquivo (frente Formato)
 
 Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões nas ADRs 0057 e 0058.
@@ -561,7 +576,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 18 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 19 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

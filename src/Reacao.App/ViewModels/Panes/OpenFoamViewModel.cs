@@ -148,6 +148,7 @@ public sealed partial class OpenFoamViewModel : Document
             return;
         Results.Clear();
         _runs.Clear();
+        ClearFlow();
         _ranWith = installation;
         OnPropertyChanged(nameof(CanApply));
         var notes = new List<string>();
@@ -163,6 +164,7 @@ public sealed partial class OpenFoamViewModel : Document
                         cp.StandardDeviation.ToString("0.000", _l.Culture), run.Stable));
                 notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
                 _runs.Add(new OpenFoamWindCases.Direction(c, run, folder));
+                AddFlowDirection(_runs[^1]);
                 OnPropertyChanged(nameof(CanApply));
             }
 

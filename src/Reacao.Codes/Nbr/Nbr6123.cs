@@ -67,6 +67,14 @@ public sealed class Nbr6123
     /// <summary>Menor e maior velocidade básica do mapa de isopletas, em m/s.</summary>
     public (double Min, double Max) BasicSpeedRange => (_data.V0.Min, _data.V0.Max);
 
+    /// <summary>
+    /// V0 (m/s) lido das isopletas da Figura 1 em (longitude, latitude), em graus WGS84; nulo fora do Brasil
+    /// (<see cref="Wind.WindIsopleths"/>). Só a edição de 2023 tem as curvas digitalizadas.
+    /// </summary>
+    public double? BasicSpeedAt(double longitude, double latitude) => Edition == "2023"
+        ? Wind.WindIsopleths.Edition2023.BasicSpeedAt(longitude, latitude)
+        : throw new NotSupportedException($"Isopletas não digitalizadas na {Designation}:{Edition}.");
+
     /// <summary>Classe pela maior dimensão horizontal ou vertical da superfície frontal, em m.</summary>
     public BuildingClass ClassFor(double largestDimension)
     {

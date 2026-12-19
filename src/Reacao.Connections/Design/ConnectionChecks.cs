@@ -82,8 +82,9 @@ public static class ConnectionChecks
             return c switch
             {
                 DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
-                // shortcut: chapa de cisalhamento e chapa de extremidade entram na 8.2a parte 2.
-                _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita (8.2a, parte 2)."),
+                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material.Name, shear), null),
+                EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
+                _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),
             };
         }
         catch (ArgumentException e)

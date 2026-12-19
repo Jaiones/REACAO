@@ -49,6 +49,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4: punção com capitel em pilar interno (19.5.2.5, contornos C1' e C2' por ℓc) e pressão no solo com descolamento numa direção (`SpreadFooting.SoilPressureUniaxial`)
 - [x] C4: punção com aberturas a menos de 8d (19.5.2.6, `Punching.InteriorWithOpenings`) e armaduras mínimas de laje sem protensão (19.3.3.2, Tabela 19.1, `SlabMinimumSteel`)
 - [x] C4: sapata com descolamento nas duas direções (`SpreadFooting.SoilPressureBiaxial`, Newton numa malha); blocos com momento (`PileCap.Reactions` para qualquer arranjo e `DesignWithMoments` com Nd = n·Rmáx)
+- [x] C4: geometria de lajes (13.2.4: espessuras mínimas, γn de balanço, regras da nervurada e espessura de flexão equivalente, `SlabGeometry`) e redistribuição e dutilidade (14.6.4.3, 14.7.3.2 e 14.7.4, `MomentRedistribution`); flecha de laje usa `BeamDeflection` por faixa de 1 m
+- [ ] C4: tipos de laje da ADR 0132 (nervura em T, vigotas, alveolar e protendida pela tabela do fabricante) depois do formato 19
 - [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
@@ -71,7 +73,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.1: gravar a ligação no arquivo (formato 18, PR #356 da frente Formato)
 - [x] 8.2a, parte 1: duas cantoneiras de alma parafusadas (`DoubleAngleDesign`), conferida com Pfeil, 8. ed., problema resolvido 9.10.2
 - [x] Verificação no nível do modelo (`ConnectionChecks.Run`): cortante da combinação última na ponta da barra apoiada, espessuras e aço pelas barras ligadas (para o assistente e a tela)
-- [ ] 8.2a, parte 2: chapa de cisalhamento e chapa de extremidade
+- [x] 8.2a, parte 2: chapa de cisalhamento (`ShearPlateDesign`, grupo excêntrico conferido com Pfeil, 8. ed., problema resolvido 3.5.6) e chapa de extremidade (`EndPlateDesign`, solda da alma conferida com o problema resolvido 4.6.7), ligadas em `ConnectionChecks`
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
@@ -94,6 +96,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
 - [x] F.6 (parte 2): botão "Gerar casos de vento com estes Cp" troca os casos gerados pelos do OpenFOAM nas direções rodadas (F.5), com os avisos de carga menor que a tabela
+- [x] F.6 (parte 3): vista do escoamento na tela do túnel: setas da velocidade coloridas em planta (meia altura) ou corte (linha do vento) e Cp nas faces da edificação em pontos, por direção rodada (`OpenFoamFlowField`, #369)
 - [x] Campos para a janela do vento (`OpenFoamFlowField`): velocidade num plano horizontal e num vertical e Cp nas faces da edificação, nas coordenadas do modelo; falta a janela na tela (Interface A)
 
 ## v0.4 — Aço e estabilidade (em andamento)
@@ -121,6 +124,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 16 (frente Formato, ADR 0240): imperfeição geométrica por desaprumo e casos sísmicos por espectro (sempre por pontos), com migração do 15. Faltam a tela da estabilidade gravar a escolha (Interface B) e o Motor ligar o caso sísmico ao cálculo
 - [x] Formato 17 (frente Formato, ADR 0241): parede como placa de papel próprio (`Plate.Kind`, migração do 16 pela vertical) e cor livre por caso de carga. Faltam a ferramenta Parede (Interface A, 7.1d) e a cor na tela (Interface B)
 - [x] Formato 18 (frente Formato, ADR 0242): ligações de aço no arquivo (`connections` com `type`), registros da ligação movidos para o Core, sem migração de dados (até o 17 abre sem ligações)
+- [x] Formato 19 (frente Formato, ADR 0243): tipo de laje (`Plate.System`) e regiões da laje (maciça, capitel ou ábaco, rebaixo), pelo plano da ADR 0132; placa sem tipo continua maciça. Falta o Motor ligar a análise por tipo
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
@@ -475,3 +479,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 6.4a, Z simples: série Comiaço (24 perfis, `comiaco.json`, origem Brasil), com h e b da tabela do fabricante e ri = t. Cantoneira enrijecida e cartola de almas inclinadas seguem sem tabela brasileira
 - [x] Desenho das seções de concreto em perfil real: retangular, circular, T, L, I, vazadas, caixão celular e as estações da mísula por cota já saem do contorno do catálogo (`ConcreteSections.TryParse` em `FindAll`); teste `ConcreteOutlineTests` e limitação "Desenho em perfil real" encerrada
 - [x] Perfis do usuário com material: campos `material` (aço, alumínio, madeira, concreto) e `classe` (D20 a D60) da família, `CatalogProfile.Material` e `TimberClass`, massa linear pela densidade do material. A janela de cadastro oferece o material e a classe da madeira (Interface A)
+- [x] Componentes de laje (ADR 0132): `Data/lajes.json` e `SlabCatalog` (treliças TB ArcelorMittal e TR Gerdau, cubetas Atex, alveolares TATU e BPM, steel deck MBP e Metform; vigotas e enchimentos pelo usuário) e `CapacityTable` para as tabelas vão × sobrecarga ou momento do fabricante. Faltam as tabelas de geometria do steel deck e das cubetas

@@ -164,10 +164,7 @@ public static class PlateEdits
             foreach (var id in ids.Where(d.Plates.ContainsKey))
             {
                 var old = d.Plates[id];
-                var p = new Plate(id, old.Outline, thickness ?? old.Thickness, material ?? old.Material, meshSize ?? old.MeshSize)
-                {
-                    Name = old.Name, Openings = old.Openings, LocalAxisX = old.LocalAxisX,
-                };
+                var p = old with { Thickness = thickness ?? old.Thickness, Material = material ?? old.Material, MeshSize = meshSize ?? old.MeshSize };
                 if (p.Validate() is { Count: > 0 } errors)
                     throw new InvalidOperationException(errors[0]);
                 plates = plates.SetItem(id, p);

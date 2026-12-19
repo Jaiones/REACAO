@@ -69,6 +69,8 @@ namespace Reacao.Core.IO;
 /// Versão 17 (ADR 0241): papel da placa (<c>plates[].kind</c>, parede) e cor do caso (<c>loadCases[].color</c>).
 /// Versão 18 (ADR 0242): ligações de aço (<c>connections</c>, com o tipo em <c>type</c>). Arquivos anteriores ficam
 /// sem ligações.
+/// Versão 19 (ADR 0243): tipo de laje (<c>plates[].slabSystem</c>) e regiões da laje (<c>plates[].regions</c>).
+/// Placa sem <c>slabSystem</c> é maciça, como antes.
 /// </para>
 /// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
@@ -78,7 +80,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 18;
+    public const int FormatVersion = 19;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -219,6 +221,15 @@ public static class ModelFile
                 MeshSize = x.MeshSize,
                 LocalAxisX = x.LocalAxisX is { } ax ? Full(ax) : null,
                 Kind = x.Kind == PlateKind.Slab ? null : x.Kind,
+                SlabSystem = x.System is { } sys ? new SlabSystemDto
+                {
+                    Type = sys.Type, Direction = sys.Direction is { } dir ? Full(dir) : null, TwoWay = sys.TwoWay ? true : null,
+                    RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
+                    Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ? true : null,
+                } : null,
+                Regions = x.Regions is { Count: > 0 } regions
+                    ? regions.Select(r => new SlabRegionDto { Kind = r.Kind, Outline = r.Outline.Select(Full).ToArray(), Thickness = r.Thickness, Offset = r.Offset }).ToList()
+                    : null,
             }).ToList(),
             LoadPanels = model.LoadPanels.Count == 0 ? null : model.LoadPanels.Select(x => new PanelDto
             {
@@ -475,6 +486,13 @@ public static class ModelFile
                     Openings = x.Openings?.Select(o => (IReadOnlyList<Vector3>)o.Select(Vector).ToList()).ToList(),
                     LocalAxisX = x.LocalAxisX is null ? null : Vector(x.LocalAxisX),
                     Kind = kind,
+                    System = x.SlabSystem is { } sys ? new SlabSystem(sys.Type)
+                    {
+                        Direction = sys.Direction is null ? null : Vector(sys.Direction), TwoWay = sys.TwoWay ?? false,
+                        RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
+                        Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ?? false,
+                    } : null,
+                    Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                 });
             }
 
@@ -942,6 +960,34 @@ public static class ModelFile
 
         /// <summary>Papel da placa (formato 17); nulo = laje.</summary>
         public PlateKind? Kind { get; set; }
+
+        /// <summary>Tipo de laje (formato 19); nulo = maciça.</summary>
+        public SlabSystemDto? SlabSystem { get; set; }
+
+        /// <summary>Regiões da laje (formato 19).</summary>
+        public List<SlabRegionDto>? Regions { get; set; }
+    }
+
+    private sealed class SlabSystemDto
+    {
+        public SlabType Type { get; set; }
+        public double[]? Direction { get; set; }
+        public bool? TwoWay { get; set; }
+        public double? RibSpacing { get; set; }
+        public double? RibWidth { get; set; }
+        public double? TotalHeight { get; set; }
+        public double? Topping { get; set; }
+        public string? Filler { get; set; }
+        public string? Product { get; set; }
+        public bool? Composite { get; set; }
+    }
+
+    private sealed class SlabRegionDto
+    {
+        public SlabRegionKind Kind { get; set; }
+        public double[][] Outline { get; set; } = Array.Empty<double[]>();
+        public double? Thickness { get; set; }
+        public double? Offset { get; set; }
     }
 
     private sealed class PanelDto

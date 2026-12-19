@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:p="using:Reacao.App.ViewModels.Panes"
              xmlns:l="using:Reacao.App.Localization"
+             xmlns:c="using:Reacao.App.Views.Controls"
              x:Class="Reacao.App.Views.Panes.OpenFoamView"
              x:DataType="p:OpenFoamViewModel"
              Background="{DynamicResource R.Bg1}">
@@ -64,6 +65,21 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <TextBlock Text="{Binding Messages}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <StackPanel Spacing="8" IsVisible="{Binding FlowDirection, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{l:Tr openfoam.flow.title}" FontSize="13" FontWeight="SemiBold" />
+        <TextBlock Text="{l:Tr openfoam.flow.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Text="{l:Tr openfoam.flow.direction}" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{Binding FlowDirections}" SelectedItem="{Binding FlowDirection}" MinWidth="90" />
+          <TextBlock Text="{l:Tr openfoam.flow.view}" VerticalAlignment="Center" Margin="12,0,0,0" />
+          <ComboBox ItemsSource="{Binding FlowViews}" SelectedItem="{Binding FlowView}" MinWidth="200" />
+          <TextBlock Text="{Binding FlowLegend}" Classes="text2" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+        <TextBlock Text="{Binding FlowError}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
+        <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="4" Width="760" Height="420" HorizontalAlignment="Left" IsVisible="{Binding HasFlow}">
+          <c:WindFlowView Field="{Binding Flow}" Section="{Binding IsSection}" />
+        </Border>
+      </StackPanel>
       <TextBlock Text="{l:Tr openfoam.trademark}" Classes="text2" FontSize="11" TextWrapping="Wrap" />
     </StackPanel>
   </ScrollViewer>
