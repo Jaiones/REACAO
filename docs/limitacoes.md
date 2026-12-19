@@ -172,9 +172,98 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Mecanismo de colapso na análise com rótulas plásticas | ADR 0012, decisão 63. |
 | Rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko | ADR 0012, decisões 60 e 61. |
 
-## Interface (v0.2, frente de interface)
+## Interface — modelagem (frente Interface A)
 
-Estado da interface; os itens saem daqui conforme o roteiro avança (seção Interface da v0.2).
+O que já funciona fica neste texto; a tabela tem uma limitação por linha.
+
+- **Seleção:** nós, barras e panos de carga (os panos por clique ou pelo painel Projeto).
+- **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
+- **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
+- **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, temperatura uniforme e alongamento; em cascas, a pressão.
+- **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
+- **Seção e material:** a ferramenta Barra oferece as seções em uso, perfis comuns e os do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor.
+- **Lajes:** objeto único (formato 7) com a malha gerada só no cálculo (ADR 0036).
+- **Tipo de barra:** pórtico, treliça, contraventamento e escora prontos; flambagem, flambagem lateral, flecha, "considerar no cálculo" e disposição na janela Tipo de barra (ADR 0030).
+- **Liberações:** janela por grau de liberdade (rígido, livre ou mola).
+- **Apoios:** engaste, rótula, apoio móvel e personalizado por grau de liberdade, com molas, em eixos globais.
+- **Perfis do usuário:** cadastro pela tela de 18 formatos.
+- **Critérios do projeto:** dados gerais no núcleo (formato 4, ADR 0047); critérios da NBR 8681:2025 na tela.
+- **Máscara DWG (ADR 0038):** linhas, arcos, círculos, polilinhas, texto e contorno de hachura, em planta.
+
+| Item | Limitação |
+| --- | --- |
+| Clique nas barras | O clique, a pré-seleção, a janela e a cruzada acham a barra pelo eixo na tela (6 pixels), não pela face do perfil. |
+| Seleção por janela | A janela não pega panos de carga. |
+| Seleção de apoios | Apoios não são selecionáveis. |
+| Seleção de cascas e sólidos | Cascas e sólidos não são selecionáveis; as cascas saem com os nós delas. |
+| Seleção de cargas | Cargas não são selecionáveis na vista. |
+| Seleção no desfazer | A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |
+| Atração a extremidade de excentricidade | Não há atração às pontas das excentricidades das barras. |
+| Atrações tangente, extensão e centro | Não existem. |
+| Ponto mais próximo em perspectiva | Vem da tela e escorrega um pouco na vista em perspectiva. |
+| Plano dos nós criados pelo clique | Ficam no plano da vista; na 3D, no plano horizontal da cota mais baixa do modelo. |
+| Matriz polar e retangular | Só há matriz linear. |
+| Espelhar e giro do perfil | Espelhar não ajusta o ângulo de giro do perfil. |
+| Espelhar e excentricidades | Espelhar não ajusta as excentricidades. |
+| Mover sobre outro nó | Mover não funde um nó que caia sobre outro. |
+| Cópia de cargas de cascas e sólidos | As cópias não levam as cargas de cascas e sólidos. |
+| Cota do medir | A medida não fica desenhada. |
+| Gradiente de temperatura pela tela | Só pela tabela de cargas. |
+| Momento distribuído pela tela | Só pela tabela de cargas. |
+| Cargas em cascas pela tela | Só a pressão. |
+| Desenho de momentos nodais | Não são desenhados na vista (aparecem nas cargas da seleção e nas tabelas). |
+| Desenho de recalques | Não são desenhados na vista. |
+| Desenho de temperatura e alongamento | Não são desenhados na vista. |
+| Prévia da carga em barra | As setas saem sempre para baixo; o sentido aparece só no texto e nos botões de direção. |
+| Posições absolutas da carga em barra | Valem só para as barras em que cabem; as outras são puladas. |
+| Normal do pano pela tela | O núcleo aceita `LoadDirection.LocalZ` (pano inclinado), mas a tela só oferece X, Y e Z globais. |
+| Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
+| Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
+| Perfil de carga desenhado no pano | Usa 25 pontos por barra (o Calcular usa a distribuição completa). |
+| Seção digitada fora do catálogo | Aparece só como linha. |
+| Perfil do usuário sem contorno | Usa o desenho simplificado pelas cotas. |
+| Disposição da seção no desenho | Ponto de inserção e deslocamentos não mudam o desenho do perfil (contorno da seção bruta). |
+| Perfil deitado pela tela | O perfil escolhido pela tela entra sempre em pé. |
+| Editor de seção digitada | Não existe. |
+| Editor de material | Materiais fora da lista (aços e concretos usuais) não têm editor. |
+| Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
+| Vértices e furos da laje | Não se movem vértices nem se abrem furos pela tela (apague e desenhe de novo). |
+| Mover ou copiar lajes | A seleção não move nem copia lajes. |
+| Cascas de arquivos antigos | Aparecem como faces planas. |
+| Desenho de sólidos | Sólidos não são desenhados. |
+| Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
+| Grupos de flecha | Não têm tela. |
+| Lista do Verificar | É a da interface, sobre os códigos do núcleo; ainda não usa a lista oficial do Motor (#70). |
+| Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
+| Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
+| Eixos inclinados | O gerador cria só eixos ortogonais; inclinados só pelo arquivo. |
+| Gerar eixos ou níveis | Troca todos os eixos (ou todos os níveis), com desfazer. |
+| Cota de desenho dos eixos | Os eixos são desenhados na cota da planta ou na mais baixa do modelo. |
+| Opções de verificação na Configuração | Aço e concreto mostram só os materiais do catálogo; as opções chegam com a NBR 8800 (v0.4) e a frente de concreto. |
+| Textos do "?" da Configuração | São da interface até a frente de Normas mandar a ajuda de cada opção com o item da norma. |
+| Material da estrutura | Continua no projeto até a frente de Normas decidir. |
+| Critérios de aço, vento, formados a frio e sismo | Aparecem como previstos, sem campos. |
+| Editor de equações de combinação | As equações são as expressões gerais, sem editor. |
+| Grupos de cargas e imperfeições | Não têm tela. |
+| Apoio inclinado pela tela | Só pelo arquivo. |
+| Molas em direções fixas | São ignoradas. |
+| Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
+| Enrijecedor do Z | Entra sempre a 90°. |
+| Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
+| Materiais dos perfis do usuário | Só aço (7850 kg/m³); madeira, alumínio e concreto esperam os formatos no catálogo. |
+| Excluir perfil do usuário | Não muda os modelos que já o usam. |
+| Máscara DWG em outro computador | O `.reacao` guarda o caminho, não o desenho: o DWG vai junto na pasta do projeto (issue #118). |
+| Texto da máscara | Só o conteúdo, sem fonte, largura nem formatação do texto múltiplo. |
+| Hachura da máscara | Só o contorno, sem padrão nem preenchimento. |
+| Tipo e espessura de linha da máscara | Tracejado e espessura não aparecem. |
+| Elipse e spline na máscara | Ficam de fora, soltas ou no contorno de hachura. |
+| Máscara fora da planta | Não há máscara em elevação ou corte. |
+| Máscaras muito grandes | Centenas de milhares de linhas pesam no zoom afastado. |
+| Símbolo de liberação | A vista mostra só rígida, rotulada ou semirrígida (flexão); normal, cortante e torção não têm símbolo. |
+
+## Interface — resultados e ambiente (frente Interface B)
+
+Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados as deixa uma por linha. A cor de camadas fica aqui (item 5.4i do roadmap); a ligação das diagonais no cruzamento passou para a tabela de modelagem.
 
 | Item | Situação |
 | --- | --- |
@@ -184,41 +273,20 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 | Máximo de diagrama sob carga distribuída parcial | O vértice da parábola entre duas seções da malha de L/20 pode ficar até 0,25 % abaixo (q·L²/3200); `AnalysisResult.Extremes` do motor refina, a tela ainda não usa. |
 | Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). As vistas desenham em Skia, que o Avalonia acelera na placa de vídeo quando pode; o João testa no Windows. |
 | Desenho só em Skia | As vistas usam o pintor (faces ordenadas da mais distante para a mais próxima), sem buffer de profundidade. Basta para modelos de algumas centenas de barras; em modelos grandes ou com faces que se cruzam pode haver sobreposição errada e lentidão. O OpenGL (ADR 0020, decisão 2) entra quando isso pesar. |
-| Perfis na tela | O desenho usa o contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032). Seções digitadas fora do catálogo aparecem só como linha; perfis do usuário sem contorno no catálogo usam o desenho simplificado pelas cotas. O contorno é o da seção bruta: a disposição da seção (ponto de inserção, deslocamentos) ainda não muda o desenho. |
-| Clique nas barras pelo eixo | O clique e a pré-seleção acham a barra pela distância ao eixo na tela (6 pixels), não pela face do perfil; a janela e a cruzada também usam o eixo. |
-| Seleção | Nós, barras e panos de carga (estes por clique ou pelo painel Projeto; a janela não os pega). Apoios, cascas, sólidos e cargas não são selecionáveis: cascas saem com os nós delas. A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |
-| Snap | Atrai a nós, ao meio das barras, aos cruzamentos dos eixos e à grade do plano da vista; o ortogonal vale também em Z. Interseções de barras, perpendicular e extremidades de excentricidade ainda não. Nós criados pelo clique ficam no plano da vista (na 3D, o plano horizontal na cota mais baixa do modelo). |
-| Ferramentas de edição (item 5) | Matriz só linear (sem polar nem retangular). Espelhar não ajusta o ângulo de giro do perfil nem as excentricidades. Mover não funde um nó que caia sobre outro. As cópias levam as cargas nodais e as de barra do mesmo caso, mas não as de cascas e sólidos. Medir mostra o resultado na barra de status; a cota não fica no desenho. |
-| Cargas pela tela | A tela lança carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, temperatura uniforme e alongamento. Faltam o gradiente de temperatura e o momento distribuído (só pela tabela); em cascas, só a pressão. Momentos nodais, recalques, temperatura e alongamento não são desenhados na vista; aparecem nas cargas da seleção e nas tabelas. Nas tabelas, cargas nodais e uniformes em barra são editáveis; as outras aparecem só para leitura e podem ser apagadas. |
-| Seção e material | A ferramenta Barra oferece as seções em uso, alguns perfis comuns e os perfis do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor ("…" ao lado da seção). O perfil escolhido pela tela entra sempre em pé (o desenho já gira o deitado que vier do arquivo). Seções digitadas e materiais fora da lista (aços e concretos usuais) ainda não têm editor. |
 | Tabelas | A edição é célula a célula, sem colar do Excel nem preencher em sequência. As tabelas mostram tudo, sem filtro pelo que está na vista. Os casos não editam ocorrência, grupos nem imperfeições (dados da frente de Normas); as combinações geradas, quando editadas à mão, passam a ser do usuário. |
 | Análise pela interface | Calcular (estática linear: casos, combinações por superposição e envoltória), P-Delta (combinações em 2ª ordem; os casos isolados continuam lineares), Modal e Flambagem têm botão na aba Análise e usam as configurações da aba Configuração. P-Delta, Modal e Flambagem rodam sempre pelo motor do Reação, mesmo com o OpenSees escolhido. Os modos aparecem só como forma (sem esforços), e dentro da barra a forma é cúbica pelas rotações dos nós: a ponta articulada usa a rotação do nó. As massas da modal a partir das cargas e o caso de rigidez valem no cálculo, mas ainda não têm campo na tela. Os casos não lineares (grandes deslocamentos, fibras, etapas) não têm botão. O cálculo pode ser cancelado entre um caso e outro, não no meio de um caso (issue #16). |
 | Resultados na tela | Não há mapas de cascas e sólidos, tabelas de resultados nem exportação (comandos "Mapas", "Tabelas" e "Exportar" da aba Resultados). Os diagramas aparecem em todas as barras de uma vez, com um rótulo por barra no maior valor (≥ 5 % do maior do modelo); a sonda mostra o valor em qualquer ponto, e o deslocamento |u| também na deformada. A deformada pode ser colorida por |u|, mas só nas barras; a escala vai de zero ao maior valor do estado mostrado e não se fixa à mão. As escalas da deformada e dos diagramas são automáticas (a deformada tem ajuste); a envoltória não tem deformada, nem cores, nem sonda de deslocamento. Os resultados não são gravados no `.reacao`. Na barra de resultados, uma combinação do usuário só entra em ELU ou ELS se o nome começar por "ELU" ou "ELS"; senão fica em "Combinações do usuário". |
 | Motores pela interface (issue #46) | O motor oficial é do projeto (formato 5); o caminho do Python fica nas preferências da máquina. Os modos OpenSees e Comparação pedem só a análise estática linear dos casos e das combinações (a combinação vai como um caso com as cargas somadas); modal, P-Delta e flambagem pela ponte esperam os botões dessas análises. O OpenSees roda tudo de uma vez: o andamento mostra só "Calculando no OpenSees" e o cancelamento mata o processo. A tela não mostra a saída do processo nem o script gerado. O executável Tcl só informa a versão (ADR 0080, decisão 14). Testado com o OpenSeesPy 3.8.0 no Linux: o galpão de exemplo coincide nos dois motores (maior diferença relativa 3·10⁻¹³). |
 | Unidades de exibição | Convertem resultados, sondas, extremos, rótulos das cargas e a barra de status, e também as caixas de entrada de coordenadas (barra de status e entrada dinâmica), das coordenadas dos nós no inspetor e das cargas das ferramentas (nodal e em barra, com as posições em metro). As tabelas (cargas, nós) e a carga dos panos (kN/m²) continuam em kN e m: as tabelas entram com o item de tabelas (colar do Excel, preencher, filtrar). É preferência do usuário, não do projeto. |
-| Carga em barra visual | A prévia desenha as setas sempre para baixo (o sentido aparece no texto e nos botões de direção). Gradiente de temperatura e momento distribuído só pela tabela de cargas. Posições absolutas valem só para as barras em que cabem (as outras são puladas). |
+| Cor das camadas | A cor vem de uma paleta de dez; outra cor só pelo arquivo. A cor por camada vale para as barras; nós, apoios e cascas ficam com as cores do tema. |
 | Casos de carga | A cor do caso vem da ordem na lista (dez cores, depois repete). |
-| Panos de carga | A seleção por janela não pega panos (clique ou painel Projeto). Carga em kN/m², sem unidade de exibição. O perfil desenhado nas barras usa 25 pontos por barra (o Calcular usa a distribuição completa). |
-| Lajes | A ferramenta Laje cria a laje como objeto (formato 7) e a malha só existe no cálculo (ADR 0036). O cálculo malha com triângulos mesmo em laje retangular (pedido de quadriláteros à frente do Motor, issue #98). Ainda não há: mover vértices nem abrir furos pela tela (apague e desenhe de novo), mover ou copiar lajes com a seleção, mapa de cores de esforços e deslocamentos na laje. Cascas de arquivos antigos aparecem como faces planas; sólidos não são desenhados. |
-| Tipo de barra e Verificar | Os quatro tipos prontos cobrem pórtico, treliça, contraventamento e escora; pórtico só tração fica pelo inspetor. Flambagem, flambagem lateral, flecha limite, "considerar no cálculo" e disposição ficam na janela Tipo de barra (ADR 0030); os grupos de flecha ainda não têm tela. A lista de verificações do Verificar ainda é a da interface, sobre os códigos do núcleo; o Motor já publicou a oficial (#70), que a tela ainda não usa. |
-| Tirantes e contraventamento (ADR 0037) | Com barra só de tração, cada combinação é resolvida como caso único (mais lenta que somar). O motor ainda acusa mecanismo quando as diagonais afrouxam numa direção sem carga e ignora o esticador ao desligar a barra (issue #102); por isso o exemplo mantém as diagonais antigas. Pano de vento na parede carrega as diagonais no plano dele (issue #101). Esbeltez de tirante e diagonal e contenções do 4.11 ainda não são verificadas (issue #100). A ferramenta não liga as diagonais no cruzamento. |
-| Camadas | A seleção da tela pega nós e barras; cascas entram em camadas só pelo arquivo. A cor vem de uma paleta de dez; outra cor só pelo arquivo. Mostrar e esconder fica gravado no projeto (é dado do formato 6) e conta como edição. A cor por camada vale para as barras; nós, apoios e cascas ficam com as cores do tema. |
-| Eixos e níveis | O gerador cria eixos ortogonais (paralelos a X e a Y); eixos inclinados só pelo arquivo. Gerar na tela de eixos troca todos os eixos; na de níveis, todos os níveis (com desfazer). Os eixos são desenhados na cota da planta ou na mais baixa do modelo. |
-| Configuração | Aço e concreto mostram só os materiais do catálogo e o que está previsto; as opções de verificação chegam com a NBR 8800 (v0.4) e a frente de concreto (vC1). O balão "?" usa textos da interface até a frente de Normas mandar a ajuda de cada opção com o item da norma. A opção "Material da estrutura" continua no projeto até a frente de Normas decidir. |
-| Apoios | A ferramenta tem engaste, rótula, apoio móvel e o personalizado por grau de liberdade, com molas, em eixos globais; apoio inclinado só pelo arquivo. Molas em direções fixas são ignoradas. |
-| Perfis do usuário | O cadastro pela tela cobre 18 formatos; o trilho (13 cotas) e as variantes Z45 e de abas desiguais do Z só por arquivo escrito à mão. O enrijecedor do Z entra a 90°. Os perfis são do usuário e da máquina: o modelo guarda as propriedades da seção, então abre em outra máquina, mas lá a barra fica sem o desenho em perfil real e o perfil não aparece na escolha de seção até o arquivo `perfis-usuario.json` ser copiado. Só aço (densidade 7850 kg/m³ na massa por metro); madeira, alumínio e concreto esperam os formatos deles no catálogo. Excluir um perfil não muda os modelos que já o usam. |
-| Critérios do projeto | Os dados gerais ficam no núcleo (`StructuralModel.Project`, formato 4, ADR 0047); arquivos gravados com o bloco provisório "projeto" da ADR 0021 são migrados na leitura. Só a norma de ações (NBR 8681:2025) tem critérios na tela; aço, vento, formados a frio e sismo aparecem como previstos. As equações são as expressões gerais das combinações, sem editor; os grupos de cargas e as imperfeições ainda não têm tela. |
+| Tirantes e contraventamento (ADR 0037) | Com barra só de tração, cada combinação é resolvida como caso único (mais lenta que somar). O motor ainda acusa mecanismo quando as diagonais afrouxam numa direção sem carga e ignora o esticador ao desligar a barra (issue #102); por isso o exemplo mantém as diagonais antigas. Pano de vento na parede carrega as diagonais no plano dele (issue #101). Esbeltez de tirante e diagonal e contenções do 4.11 ainda não são verificadas (issue #100). |
 | Câmera e abas | A câmera e as abas abertas que não foram salvas voltam ao padrão a cada abertura. As vistas salvas (formato 9, ADR 0039) abrem sozinhas com o arquivo, com plano, câmera e profundidade; as abas do projeto anterior fecham. Ainda não há plano por duas linhas como no CYPE. Planta ou elevação de "todos os planos" não tem profundidade. As marcas dos cortes (planta e 3D) ainda não se arrastam como no Revit: para mover, apague e lance de novo, ou use "Inverter sentido" e a profundidade. |
-| Máscara DWG (ADR 0038) | O `.reacao` guarda o caminho do desenho, não o desenho: levado para outro computador, ponha o DWG na pasta do projeto. Do texto, só o conteúdo (sem fonte, largura nem formatação do texto múltiplo); da hachura, só o contorno (sem padrão nem preenchimento); tipo de linha (tracejado) e espessura não aparecem; elipse e spline (soltas ou no contorno de hachura) ficam de fora. Só em planta (nível); não há máscara em elevação ou corte. Desenhos muito grandes (centenas de milhares de linhas) ainda pesam no zoom afastado, quando tudo cai na tela. |
 | Layout dos painéis não é gravado | Tema, idioma e "Recursos futuros" ficam nas preferências do usuário; a posição dos painéis volta ao padrão a cada abertura. |
 | Atalhos de teclado | Valem Ctrl+K, Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y, Ctrl+Shift+F (enquadrar), P na vista 3D (perspectiva), Ctrl+A, Esc, Delete, F3 (snap), F7 (grade) e F8 (ortogonal). As ferramentas não têm atalho próprio. |
 | Diálogos de arquivo | Abrir e Salvar como usam os seletores do sistema; foram testados só com dublês; falta conferir no Windows, no Linux e no macOS. Sem lista de arquivos recentes nem salvamento automático. |
 | Barra de título própria | A área de título é do Reação e os botões da janela são do sistema; no Linux o resultado depende do gerenciador de janelas. O título que as decorações do Avalonia 12 desenhavam por cima do logotipo no Windows é escondido por estilo (ADR 0033); a janela sem tela não estende a área do cliente, então a correção só é conferida no Windows. |
-| Liberações | Janela por grau de liberdade (rígido, livre ou mola) nas barras selecionadas. A vista mostra o símbolo da ligação só como rígida, rotulada ou semirrígida (flexão); liberações de força normal, cortante ou torção não têm símbolo próprio. A ponte OpenSees bloqueia as liberações que não são de flexão. |
 | Barra de status | Memória em uso do processo inteiro, a cada 2 s. Tema e idioma só na aba Arquivo. |
-| Cargas do pano | Direção global (X, Y ou Z) com o sinal. O núcleo aceita também a normal do pano (`LoadDirection.LocalZ`, sentido da regra da mão direita do contorno), para o pano inclinado; falta a opção na tela. A lista e o "acrescentar" aparecem com um pano selecionado; com vários, só a carga no caso ativo. |
-| Atrações | Nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra e grade. Sem tangente, extensão nem centro; o ponto mais próximo vem da tela e escorrega um pouco em perspectiva. |
-| Barras cortadas pelo plano | Nas vistas de um plano só, a barra que o atravessa aparece com o contorno da seção no corte; sem perfis na tela (botão Perfis), só o nó. Barra paralela ao plano e fora dele continua só como fantasma. |
 
 ## Normas, critérios e cargas (v0.2)
 
