@@ -22,9 +22,13 @@ public class SteelMemberDesignerTests
     {
         public Func<string, double?>? Deflections { get; init; }
 
+        public Func<string, double, SectionForces?>? At { get; init; }
+
         public IReadOnlyList<DesignCombination> Combinations => combinations;
 
         public double? Deflection(int memberId, string combination) => Deflections?.Invoke(combination);
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x) => At?.Invoke(combination, x);
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
             data.TryGetValue((memberId, combination), out var s) ? s : [];
@@ -90,6 +94,36 @@ public class SteelMemberDesignerTests
         // Sem limite na barra nem grupo, não há verificação de flecha.
         var (free, _) = Beam(W460);
         Assert.DoesNotContain(new SteelMemberDesigner().Check(free, forces).Single().Checks, c => c.Id == "nbr8800.flecha.total");
+    }
+
+    /// <summary>
+    /// Viga biapoiada de 6 m com carga uniforme e sem travamento intermediário: M(x) = q·x·(L − x)/2, com M_A = M_C =
+    /// 0,75·M_max e M_B = M_max nos quartos do vão, e Cb = 12,5/(2,5 + 3·0,75 + 4 + 3·0,75) = 12,5/11 (5.4.2.3).
+    /// </summary>
+    [Fact]
+    public void Cb_sai_do_diagrama_do_trecho_destravado()
+    {
+        const double q = 40, l = 6;
+        static SectionForces At(double x) => new(x, 0, 0, q * (l / 2 - x), 0, q * x * (l - x) / 2, 0);
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam });
+        var forces = new Forces(new() { [(1, "ELU")] = [At(0), At(3), At(6)] }, new DesignCombination("ELU", true)) { At = (_, x) => At(x) };
+
+        var flexure = new SteelMemberDesigner().Check(model, forces).Single().Checks.Single(c => c.Id == "nbr8800.flexao.x");
+
+        Assert.Equal(180 / Nbr8800Flexure.Resistance(Codes(W460), A572, 6, 12.5 / 11).Resistance, flexure.Utilization, 9);
+
+        // Travada no meio do vão: trecho de 3 m com M_A, M_B e M_C = 78,75, 135 e 168,75 kN·m e M_max = 180 kN·m,
+        // Cb = 12,5·180/(2,5·180 + 3·78,75 + 4·135 + 3·168,75) = 2250/1732,5.
+        var braced = new FlangeBracing { BracePositions = [3.0] };
+        var (bracedModel, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new() { Top = braced, Bottom = braced } });
+        var half = new SteelMemberDesigner().Check(bracedModel, forces).Single().Checks.Single(c => c.Id == "nbr8800.flexao.x");
+        Assert.Equal(180 / Nbr8800Flexure.Resistance(Codes(W460), A572, 3, 2250 / 1732.5).Resistance, half.Utilization, 9);
+
+        // Sem esforços nos pontos do trecho, Cb = 1.
+        var plain = new Forces(new() { [(1, "ELU")] = [At(0), At(3), At(6)] }, new DesignCombination("ELU", true));
+        var conservative = new SteelMemberDesigner().Check(model, plain).Single().Checks.Single(c => c.Id == "nbr8800.flexao.x");
+        Assert.Equal(180 / Nbr8800Flexure.Resistance(Codes(W460), A572, 6, 1.0).Resistance, conservative.Utilization, 9);
+        Assert.True(conservative.Utilization >= flexure.Utilization);
     }
 
     [Fact]

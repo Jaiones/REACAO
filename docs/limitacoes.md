@@ -361,7 +361,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
 | Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica só I e H de mesas paralelas de catálogo, em pé; as demais seções, o perfil deitado, a seção variável e a NBR 14762 voltam como não verificadas, com o motivo. |
 | Dimensionamento por barra: tração | Prática | A fachada usa a área líquida igual à bruta e C_t = 1, porque a barra ainda não guarda as ligações das pontas. |
-| Dimensionamento por barra: Cb | Prática | Sem Cb informado, a fachada usa Cb = 1, a favor da segurança. O Lb é o maior trecho destravado das duas mesas. |
+| Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
 | Estabilidade global: itens da NBR 8800:2024 | Prática | A classificação cita 4.9.4 e o B2 cita o Anexo D pela numeração da edição de 2008; falta conferir a numeração no texto de 2024. |
@@ -456,8 +456,10 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Dimensionamento lê a barra, não o critério | Prática | A NBR 8800 ainda lê `Member.Design`, não `StructuralModel.EffectiveDesign` (4.2b, Normas). Nos arquivos migrados dá o mesmo, porque a barra guarda o projeto inteiro; numa barra nova que só herda do critério, não. |
 | Critérios só para o aço na migração | Prática | A migração do 13 liga só as barras de aço. Concreto, madeira e material sem tipo ficam sem critério até a frente de Concreto (C1) e as demais definirem os seus. |
 | Opções da norma sem conferência | Prática | As `options` do critério e da barra são gravadas como texto; o formato não confere chave nem valor. Quem confere é a norma que as lê. |
+| Vento e pisos sem tela | Interface | O formato 15 grava os dados do vento, a origem dos casos gerados e o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c) e o gerador de vento é do 5.1c. |
+| Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 e 14 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 15 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

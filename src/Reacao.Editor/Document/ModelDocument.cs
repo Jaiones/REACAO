@@ -28,6 +28,9 @@ public sealed record LoadCaseEntry(int Key, string Name, bool IncludeSelfWeight,
 
     /// <summary>Preenchido quando o caso é uma imperfeição global gerada a partir de outro caso (pela chave).</summary>
     public ImperfectionEntry? Imperfection { get; init; }
+
+    /// <summary>Origem do caso de vento gerado (formato 15, ADR 0059); nulo = caso do usuário.</summary>
+    public WindCaseOrigin? WindOrigin { get; init; }
 }
 
 /// <summary>Vínculo de imperfeição global: caso de origem (pela chave), direção e ângulo.</summary>
@@ -84,6 +87,12 @@ public sealed record ModelDocument
     /// pelo <c>ModelFile</c> desde o formato 4 (ADR 0047).
     /// </summary>
     public ProjectInfo Project { get; init; } = ProjectInfo.Empty;
+
+    /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = sem vento.</summary>
+    public WindSettings? Wind { get; init; }
+
+    /// <summary>Uso de cada piso na redução da NBR 6120 (formato 15, ADR 0059).</summary>
+    public ImmutableList<LoadReductionFloor> LoadReductionFloors { get; init; } = ImmutableList<LoadReductionFloor>.Empty;
 
     /// <summary>
     /// Escolhas de análise do projeto: o motor oficial (formato 5, ADR 0048) e P-Delta, modal e flambagem (formato
