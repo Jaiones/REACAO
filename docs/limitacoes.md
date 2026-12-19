@@ -279,6 +279,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: seções | Média | Só perfil I duplamente simétrico, sem reforço da abertura e sem laje; os dois pedem escolher um método numa ADR nova. |
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
 | Dimensionamento por barra | Prática | O contrato da fachada (`Reacao.Codes.Design`, roteiro 4.1a) existe, mas ainda sem implementação: cada verificação é chamada à parte. |
+| Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
+| Estabilidade global: itens da NBR 8800:2024 | Prática | A classificação cita 4.9.4 e o B2 cita o Anexo D pela numeração da edição de 2008; falta conferir a numeração no texto de 2024. |
 
 ## Ponte OpenSees (v0.2)
 
