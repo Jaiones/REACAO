@@ -1420,23 +1420,48 @@ public static partial class OpenSeesExporter
                     }
                 }
 
+                // Ponta rotulada no espaço: o nó só recebe rigidez nas rotações globais com componente de um eixo local
+                // que não foi liberado (a torção, se houver, e a flexão não liberada).
+                void Released(int nodeId, int bit)
+                {
+                    var mask = tiedOnly.TryGetValue(nodeId, out var existing) ? existing : tiedOnly[nodeId] = new bool[6];
+                    var held = new[] { p.J > 0 && p.G > 0, (p.ReleaseY & bit) == 0, (p.ReleaseZ & bit) == 0 };
+                    for (var k = 0; k < 3; k++)
+                    {
+                        for (var g = 0; g < 3 && held[k]; g++)
+                        {
+                            mask[3 + g] |= Math.Abs(axes[k, g]) > 1e-9;
+                        }
+                    }
+                }
+
+                bool Continuous(int bit) => (p.ReleaseY & bit) == 0 && (_plane || (p.ReleaseZ & bit) == 0);
+
                 // Ponta em nó duplicado: o nó da estrutura só recebe as rotações ligadas pelo equalDOF.
                 if (p.DetachedStart is { } ds)
                 {
                     tiedOnly[p.Member.Start.Id] = Tied(p.Member.Start.Id, ds.Dofs);
                 }
-                else if (!_plane || (p.ReleaseY & 1) == 0)
+                else if (Continuous(1))
                 {
                     stiff.Add(p.Member.Start.Id);
+                }
+                else if (!_plane)
+                {
+                    Released(p.Member.Start.Id, 1);
                 }
 
                 if (p.DetachedEnd is { } de)
                 {
                     tiedOnly[p.Member.End.Id] = Tied(p.Member.End.Id, de.Dofs);
                 }
-                else if (!_plane || (p.ReleaseY & 2) == 0)
+                else if (Continuous(2))
                 {
                     stiff.Add(p.Member.End.Id);
+                }
+                else if (!_plane)
+                {
+                    Released(p.Member.End.Id, 2);
                 }
             }
 
