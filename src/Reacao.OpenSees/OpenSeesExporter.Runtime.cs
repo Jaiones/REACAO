@@ -56,7 +56,7 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
     ops.timeSeries('Linear', 1)
     ops.pattern('Plain', 1, 1)
     carga()
-    ops.constraints('Transformation')
+    ops.constraints(RESTRICOES)
     ops.numberer('RCM')
     ops.system('UmfPack')
     # Newton mesmo na análise linear: o elemento formulado em forças (ligação semirrígida) só leva a carga de barra
@@ -172,7 +172,7 @@ def _grandes(indice, nome, passos, carga, soltos):
     ops.timeSeries('Linear', 1)
     ops.pattern('Plain', 1, 1)
     carga()
-    ops.constraints('Transformation')
+    ops.constraints(RESTRICOES)
     ops.numberer('RCM')
     ops.system('UmfPack')
     ops.test('NormDispIncr', TOLERANCIA, 50)
@@ -401,11 +401,11 @@ proc positivos {valores quantos} {
 }
 
 proc estatica {indice nome segunda_ordem carga soltos} {
-    global NOS APOIOS BARRAS TOLERANCIA ENGASTAMENTO
+    global NOS APOIOS BARRAS TOLERANCIA ENGASTAMENTO RESTRICOES
     modelo [expr {$segunda_ordem ? "PDelta" : "Linear"}] -1 $soltos
     timeSeries Linear 1
     pattern Plain 1 1 [list $carga]
-    constraints Transformation
+    constraints $RESTRICOES
     numberer RCM
     system UmfPack
     test NormDispIncr $TOLERANCIA 50
