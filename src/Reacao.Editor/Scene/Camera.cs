@@ -121,6 +121,56 @@ public sealed class Camera
         return (new Vec2(c.X + Vec3.Dot(v, r) * k, c.Y - Vec3.Dot(v, u) * k), z, true);
     }
 
+    /// <summary>
+    /// Matriz 4×4 da vista OpenGL, em colunas (como o <c>glUniformMatrix4fv</c> lê), que leva o ponto
+    /// <c>p − origin</c> às coordenadas de recorte. Em x e y bate com <see cref="Project"/>; a profundidade cobre
+    /// <paramref name="depthBounds"/> (o que sai dela é recortado).
+    /// </summary>
+    public float[] ViewProjection(double width, double height, Vec3 origin, Bounds3 depthBounds)
+    {
+        var s = Scale(height);
+        var (r, u, f) = (Right, Up, Forward);
+        var center = depthBounds.IsEmpty ? Target : depthBounds.Center;
+        var radius = depthBounds.IsEmpty ? ViewHeight : Math.Max(depthBounds.Size.Length / 2, 1e-3) * 1.05;
+        double[] m;
+        if (Projection == Projection.Orthographic)
+        {
+            var e = origin - Target;
+            double kx = 2 * s / width, ky = 2 * s / height;
+            var zc = Vec3.Dot(center - Target, f);
+            m =
+            [
+                r.X * kx, r.Y * kx, r.Z * kx, Vec3.Dot(e, r) * kx,
+                u.X * ky, u.Y * ky, u.Z * ky, Vec3.Dot(e, u) * ky,
+                f.X / radius, f.Y / radius, f.Z / radius, (Vec3.Dot(e, f) - zc) / radius,
+                0, 0, 0, 1,
+            ];
+        }
+        else
+        {
+            var e = origin - Eye;
+            var dc = Vec3.Dot(center - Eye, f);
+            var near = Math.Max(Distance * 1e-3, dc - radius);
+            var far = Math.Max(dc + radius, near * 2);
+            double kx = 2 * Distance * s / width, ky = 2 * Distance * s / height;
+            double a = (far + near) / (far - near), b = -2 * far * near / (far - near);
+            m =
+            [
+                r.X * kx, r.Y * kx, r.Z * kx, Vec3.Dot(e, r) * kx,
+                u.X * ky, u.Y * ky, u.Z * ky, Vec3.Dot(e, u) * ky,
+                f.X * a, f.Y * a, f.Z * a, Vec3.Dot(e, f) * a + b,
+                f.X, f.Y, f.Z, Vec3.Dot(e, f),
+            ];
+        }
+
+        // Linhas acima; o OpenGL quer colunas.
+        var cols = new float[16];
+        for (var row = 0; row < 4; row++)
+            for (var col = 0; col < 4; col++)
+                cols[col * 4 + row] = (float)m[row * 4 + col];
+        return cols;
+    }
+
     /// <summary>Raio que passa pelo ponto da tela (origem no plano do olho e direção unitária).</summary>
     public (Vec3 Origin, Vec3 Direction) Ray(Vec2 screen, double width, double height)
     {

@@ -11,7 +11,8 @@ namespace Reacao.App.Views.Controls;
 
 /// <summary>
 /// Área de desenho de uma vista. Pinta o quadro da cena (<see cref="FrameBuilder"/>) com as primitivas do Avalonia,
-/// que vão para o Skia (ADR 0020, decisão 2: o Skia é a base e serve aos testes; o OpenGL entra depois).
+/// que vão para o Skia (ADR 0020, decisão 2). Com a vista OpenGL de pé (<see cref="GlSceneView"/>, ADR 0020, decisão 2), os corpos,
+/// a grade, a máscara e as lajes saem de lá, e este controle fica por cima só com símbolos, textos e resultados.
 /// Mouse: roda aproxima no cursor; botão do meio arrasta; botão direito, ou Shift com o do meio, gira (só na 3D);
 /// duplo clique no meio enquadra; clique no cubo muda a orientação.
 /// </summary>
@@ -77,14 +78,16 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var hover = _vm.Hover;
         var selection = _vm.Interaction.Selection;
 
+        // Vista OpenGL por baixo (GlSceneView): grade, máscara, lajes e corpos já vêm de lá, com a profundidade certa.
+        var gpu = _vm.GpuBodies;
         var gridPen = new Pen(Brush("R.Grid", Color.FromArgb(40, 128, 128, 128)), 1);
         var gridMajorPen = new Pen(Brush("R.GridMajor", Color.FromArgb(70, 128, 128, 128)), 1);
-        foreach (var l in f.Grid)
+        foreach (var l in gpu ? [] : f.Grid)
             ctx.DrawLine(l.Kind == LineKind.GridMajor ? gridMajorPen : gridPen, P(l.A), P(l.B));
         DrawGridAxes(ctx, f);
-        DrawUnderlay(ctx, f);
+        DrawUnderlay(ctx, f, lines: !gpu);
         DrawLevels(ctx, f, text: false);
-        DrawPlates(ctx, f);
+        DrawPlates(ctx, f, shapes: !gpu);
 
         var steel = Res("R.Steel", Colors.LightSlateGray);
         var concrete = Res("R.Concrete", Color.FromRgb(0xBD, 0xB8, 0xAE));
@@ -96,7 +99,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var selectedLinePen = new Pen(new SolidColorBrush(hoverColor), 2.2) { LineCap = PenLineCap.Round };
         var shell = Res("R.Shell", Color.FromArgb(90, 61, 139, 253));
 
-        foreach (var b in f.Body)
+        foreach (var b in gpu ? [] : f.Body)
         {
             switch (b)
             {
@@ -361,7 +364,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     }
 
     /// <summary>Máscara DWG: linhas finas e apagadas por baixo do modelo, como o desenho de referência do CYPE.</summary>
-    private void DrawUnderlay(DrawingContext ctx, Frame f)
+    private void DrawUnderlay(DrawingContext ctx, Frame f, bool lines)
     {
         if (f.Underlay.Count == 0 && f.UnderlayTexts.Count == 0)
             return;
@@ -375,7 +378,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             return (c.R > 225 && c.G > 225 && c.B > 225) || (c.R < 30 && c.G < 30 && c.B < 30) ? neutral : c;
         }
 
-        foreach (var u in f.Underlay)
+        foreach (var u in lines ? f.Underlay : [])
         {
             if (!pens.TryGetValue(u.Color, out var pen))
                 pens[u.Color] = pen = new Pen(new SolidColorBrush(Of(u.Color), 0.7), 1);
@@ -642,7 +645,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     /// <summary>Setas das cargas do caso ativo, com o valor (kN ou kN/m).</summary>
     /// <summary>Panos de carga: contorno tracejado, preenchimento leve e o valor do caso ativo no centro.</summary>
     /// <summary>Lajes como um objeto só (como no CYPE 3D): a face, o contorno e "L1 · 12 cm"; a malha só com o botão Malha.</summary>
-    private void DrawPlates(DrawingContext ctx, Frame f)
+    private void DrawPlates(DrawingContext ctx, Frame f, bool shapes)
     {
         if (f.Plates.Count == 0)
             return;
@@ -654,7 +657,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var selPen = new Pen(new SolidColorBrush(sel), 2.2);
         var hoverFill = new SolidColorBrush(Color.FromArgb(70, sel.R, sel.G, sel.B));
         var meshPen = new Pen(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 0.6);
-        foreach (var e in f.PlateMesh)
+        foreach (var e in shapes ? f.PlateMesh : [])
             ctx.DrawGeometry(null, meshPen, Poly(e.Select(P).ToList()));
         var l = Localizer.Instance;
         foreach (var (points, id, load, t) in f.Plates)
@@ -662,7 +665,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var pts = points.Select(P).ToList();
             var selected = _vm!.Interaction.Selection.Plates.Contains(id);
             var hovered = IsHover(_vm.Hover, PickKind.Plate, id);
-            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, Poly(pts));
+            if (shapes)
+                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, Poly(pts));
             var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
             var thickness = (t * 100).ToString("0.#", l.Culture) + " cm";
             var text = load == 0 ? $"L{id} · {thickness}" : $"L{id} · {thickness} · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";

@@ -48,7 +48,10 @@ public static class FrameBuilder
 
             axes.Add((a.P, b.P, m.Id));
             if (options.ShowProfiles && m.Outline is { } outline)
-                AddPrism(body, m, outline, camera, light, Proj);
+            {
+                if (!options.GpuBodies)
+                    AddPrism(body, m, outline, camera, light, Proj);
+            }
             else
                 body.Add(new LinePrim(a.P, b.P, m.TensionOnly ? LineKind.Tie : LineKind.Member, m.Id, (a.D + b.D) / 2));
         }
@@ -702,7 +705,7 @@ public static class FrameBuilder
             var a = camera.Project(p, width, height);
             var b = camera.Project(q, width, height);
             if (a.Visible && b.Visible)
-                lines.Add(new LinePrim(a.Screen, b.Screen, major ? LineKind.GridMajor : LineKind.Grid, 0, (a.Depth + b.Depth) / 2));
+                lines.Add(new LinePrim(a.Screen, b.Screen, major ? LineKind.GridMajor : LineKind.Grid, 0, (a.Depth + b.Depth) / 2) { World = (p, q) });
         }
 
         var major = step * 5;

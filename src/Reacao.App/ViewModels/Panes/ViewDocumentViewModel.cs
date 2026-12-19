@@ -457,6 +457,7 @@ public sealed partial class ViewDocumentViewModel : Document
             Results = Results is { IsActive: true } r ? r.Overlay : null,
             WindMap = Results?.WindMap,
             GridPlane = grid,
+            GpuBodies = GpuBodies,
         };
     }
 
@@ -497,6 +498,8 @@ public sealed partial class ViewDocumentViewModel : Document
         if (_frame is null || _frameDirty || key != _frameKey)
         {
             _frame = FrameBuilder.Build(_scene, Camera, width, height, Options());
+            if (GpuBodies)
+                AttachSurfacePick(_frame, width, height);
             _frameKey = key;
             _frameDirty = false;
         }

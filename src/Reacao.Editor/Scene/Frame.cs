@@ -84,6 +84,12 @@ public sealed record DisplayOptions
 
     /// <summary>Marcas como na planta (linha e faixa); falso = como no 3D (o plano).</summary>
     public bool SectionMarksInPlan { get; init; }
+
+    /// <summary>
+    /// A placa de vídeo desenha os corpos (vista OpenGL, <see cref="SceneMesh"/>): o quadro não monta as faces das
+    /// barras em perfil, a parte mais pesada do pintor.
+    /// </summary>
+    public bool GpuBodies { get; init; }
 }
 
 /// <summary>
@@ -168,7 +174,11 @@ public sealed record FacePrim(Vec2[] Points, double Shade, FaceKind Kind, int Id
 /// <summary>Casca pintada pelo mapa de resultados, com a cor já tirada da escala.</summary>
 public sealed record MapFacePrim(Vec2[] Points, uint Color, int Id, double Depth) : BodyPrim(Depth);
 
-public sealed record LinePrim(Vec2 A, Vec2 B, LineKind Kind, int Id, double Depth) : BodyPrim(Depth);
+public sealed record LinePrim(Vec2 A, Vec2 B, LineKind Kind, int Id, double Depth) : BodyPrim(Depth)
+{
+    /// <summary>Pontas no mundo (linhas da grade), para a vista OpenGL.</summary>
+    public (Vec3 A, Vec3 B)? World { get; init; }
+}
 
 public sealed record NodePrim(Vec2 P, int Id, bool InRange);
 
@@ -313,6 +323,12 @@ public sealed class Frame
 
     /// <summary>Passo da grade em metros (zero sem grade).</summary>
     public double GridStep { get; init; }
+
+    /// <summary>
+    /// Face sob o ponto da tela pela malha 3D (vista OpenGL): a que a placa de vídeo mostra na frente. Nula: as faces do
+    /// pintor respondem.
+    /// </summary>
+    public Func<Vec2, PickHit?>? SurfacePick { get; set; }
 
     /// <summary>
     /// Seleção por retângulo, só o que está dentro da faixa da vista. Janela (<paramref name="crossing"/> falso, arrasto
@@ -482,11 +498,19 @@ public sealed class Frame
         if (bestArrow is not null)
             return new PickHit(PickKind.Load, bestArrow.ElementId, bestArrow.Load);
 
-        // Face do perfil (barras desenhadas com a seção) ou da casca: a da frente, que o pintor desenha por último.
-        for (var i = Body.Count - 1; i >= 0; i--)
+        // Face do perfil ou da casca: pela malha 3D na vista OpenGL; senão a da frente, que o pintor desenha por último.
+        if (SurfacePick is { } surface)
         {
-            if (Body[i] is FacePrim face && Contains(face.Points, p))
-                return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, _ => PickKind.Solid }, face.Id);
+            if (surface(p) is { } hit)
+                return hit;
+        }
+        else
+        {
+            for (var i = Body.Count - 1; i >= 0; i--)
+            {
+                if (Body[i] is FacePrim face && Contains(face.Points, p))
+                    return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, _ => PickKind.Solid }, face.Id);
+            }
         }
 
         // Pano: o menor que contém o ponto (panos sobrepostos, como as águas de um telhado vistas de cima).
