@@ -112,6 +112,23 @@ public static partial class OpenSeesExporter
                 }
             }
 
+            foreach (var p in _plans.Where(p => p.Foundation is not null))
+            {
+                var (s0, s1) = (p.Member.Start, p.Member.End);
+                var fd = p.Foundation!.Value;
+                for (var k = 0; k <= FoundationSegments; k++)
+                {
+                    var t = (double)k / FoundationSegments;
+                    var xyz = new[] { D(s0.X + (s1.X - s0.X) * t), D(s0.Y + (s1.Y - s0.Y) * t), D(s0.Z + (s1.Z - s0.Z) * t) };
+                    if (k > 0 && k < FoundationSegments)
+                    {
+                        body.Add(new Cmd("node", new[] { I(fd.Nodes[k - 1]) }.Concat(xyz).ToArray(), k == 1 ? $"nós internos da barra {p.Member.Id} sobre base elástica" : null));
+                    }
+
+                    body.Add(new Cmd("node", new[] { I(fd.Grounds[k]) }.Concat(xyz).ToArray()));
+                }
+            }
+
             foreach (var (id, ground) in _ground.Where(g => !_solidOnly.Contains(g.Key)).OrderBy(g => g.Value))
             {
                 var n = _model.GetNode(id);
@@ -164,6 +181,11 @@ public static partial class OpenSeesExporter
             foreach (var (id, ground) in _ground.OrderBy(g => g.Value))
             {
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, Ndf(id)).ToArray()));
+            }
+
+            foreach (var ground in _plans.Where(p => p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Grounds))
+            {
+                body.Add(new FixStmt(ground, Enumerable.Repeat(true, 6).ToArray()));
             }
 
             if (_constraints.Count > 0 || _detachedNodes.Count > 0 || _solidTwin.Count > 0 || _offsetNodes.Count > 0)
@@ -305,6 +327,49 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("geomTransf", transf.ToArray()));
                 switch (p.Kind)
                 {
+                    case ElementKind.Elastic when p.Foundation is { } fd:
+                    {
+                        // Barra sobre base elástica: trechos iguais e, em cada nó, a base concentrada (k·h/2 de cada trecho
+                        // vizinho, com a rigidez em degraus do Reação) numa mola nos eixos locais.
+                        var nodes = fd.Nodes.Prepend(i).Append(j).ToArray();
+                        for (var k = 0; k < FoundationSegments; k++)
+                        {
+                            body.Add(new Cmd("element", new[] { S("elasticBeamColumn"), I(fd.Elements[k]), I(nodes[k]), I(nodes[k + 1]), D(p.A), D(e), D(p.G), D(p.J), D(p.Iy), D(p.Iz), I(p.Tag) }, k == 0 ? $"barra {m.Id} sobre base elástica: {FoundationSegments} trechos" : null));
+                        }
+
+                        var orient = new[] { axes[0, 0], axes[0, 1], axes[0, 2], axes[1, 0], axes[1, 1], axes[1, 2] }.Select(v => D(Clean(v)));
+                        var h = m.Length / FoundationSegments;
+                        for (var k = 0; k <= FoundationSegments; k++)
+                        {
+                            var spring = new double[3];
+                            foreach (var segment in new[] { k - 1, k }.Where(x => x >= 0 && x < FoundationSegments))
+                            {
+                                // Rigidez no meio do trecho do superelemento do Reação (32 trechos) que contém este.
+                                var r = m.Foundation!.At((Math.Floor(segment * ReacaoFoundationSegments / (double)FoundationSegments) + 0.5) / ReacaoFoundationSegments);
+                                for (var d = 0; d < 3; d++)
+                                {
+                                    spring[d] += r[d] * h / 2;
+                                }
+                            }
+
+                            var mats = new List<Arg>();
+                            var dirs = new List<Arg>();
+                            for (var d = 0; d < 3; d++)
+                            {
+                                if (spring[d] > 0)
+                                {
+                                    body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(spring[d]) }));
+                                    mats.Add(I(material));
+                                    dirs.Add(I(d + 1));
+                                }
+                            }
+
+                            body.Add(new Cmd("element", new[] { S("zeroLength"), I(fd.Springs[k]), I(fd.Grounds[k]), I(nodes[k]), S("-mat") }.Concat(mats).Append(S("-dir")).Concat(dirs).Append(S("-orient")).Concat(orient).ToArray()));
+                        }
+
+                        break;
+                    }
+
                     case ElementKind.Elastic:
                         var args = new List<Arg> { S("elasticBeamColumn"), I(p.Tag), I(i), I(j), D(p.A), D(e), D(p.G), D(p.J), D(p.Iy), D(p.Iz), I(p.Tag), massArg };
                         var detached = p.DetachedStart is not null || p.DetachedEnd is not null;
@@ -656,10 +721,17 @@ public static partial class OpenSeesExporter
                 var axes = m.LocalAxes();
                 var length = m.Length;
                 double[] Local(LoadDirection direction, bool projected) => LocalUnit(axes, direction, projected);
+                // Elementos da barra com o trecho [x0, x1] de cada um: um só, ou os trechos da barra sobre base elástica.
+                var pieces = p.Foundation is { } fd
+                    ? fd.Elements.Select((tag, k) => (Tag: tag, X0: length * k / fd.Elements.Length, X1: length * (k + 1) / fd.Elements.Length)).ToArray()
+                    : new[] { (Tag: p.Tag, X0: 0.0, X1: length) };
                 var uniform = UniformLocal(m, c);
                 if (uniform.Any(x => x != 0))
                 {
-                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(uniform[1]), D(uniform[2]), D(uniform[0]) }));
+                    foreach (var piece in pieces)
+                    {
+                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamUniform"), D(uniform[1]), D(uniform[2]), D(uniform[0]) }));
+                    }
                 }
 
                 if (UsesFixedEndLoads(p))
@@ -670,35 +742,45 @@ public static partial class OpenSeesExporter
                 foreach (var l in c.DistributedLoads.Where(l => ReferenceEquals(l.Member, m) && !IsFullUniform(l)))
                 {
                     var u = Local(l.Direction, l.Projected);
-                    var a = l.StartPosition / length;
-                    var b = (l.EndPosition ?? length) / length;
-                    if (b <= a || l.StartValue == 0 && l.EndValue == 0)
+                    var lo = l.StartPosition;
+                    var hi = l.EndPosition ?? length;
+                    if (hi <= lo || l.StartValue == 0 && l.EndValue == 0)
                     {
                         continue;
                     }
 
-                    if (l.StartValue == l.EndValue)
+                    double At(double x) => l.StartValue + (l.EndValue - l.StartValue) * (x - lo) / (hi - lo);
+                    foreach (var piece in pieces.Where(q => q.X1 > lo && q.X0 < hi))
                     {
-                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(u[1] * l.StartValue), D(u[2] * l.StartValue), D(u[0] * l.StartValue), D(a), D(b) }));
-                        continue;
-                    }
+                        var span = piece.X1 - piece.X0;
+                        var x0 = Math.Max(lo, piece.X0);
+                        var x1 = Math.Min(hi, piece.X1);
+                        var a = (x0 - piece.X0) / span;
+                        var b = (x1 - piece.X0) / span;
+                        if (l.StartValue == l.EndValue)
+                        {
+                            body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamUniform"), D(u[1] * l.StartValue), D(u[2] * l.StartValue), D(u[0] * l.StartValue), D(a), D(b) }));
+                            continue;
+                        }
 
-                    // Carga linearmente variável: o OpenSees 3.8 ignora os valores finais da -beamUniform no espaço. Três
-                    // cargas concentradas nos pontos de Gauss do trecho dão as forças de engastamento exatas da barra
-                    // elástica (carga linear × influência cúbica = grau 4; Gauss de 3 pontos é exato até o grau 5).
-                    var half = (b - a) * length / 2;
-                    foreach (var (xi, w) in GaussLinear)
-                    {
-                        var t = (1 + xi) / 2;
-                        var value = (l.StartValue + (l.EndValue - l.StartValue) * t) * w * half;
-                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamPoint"), D(u[1] * value), D(u[2] * value), D(a + (b - a) * t), D(u[0] * value) }));
+                        // Carga linearmente variável: o OpenSees 3.8 ignora os valores finais da -beamUniform no espaço. Três
+                        // cargas concentradas nos pontos de Gauss do trecho dão as forças de engastamento exatas da barra
+                        // elástica (carga linear × influência cúbica = grau 4; Gauss de 3 pontos é exato até o grau 5).
+                        var half = (x1 - x0) / 2;
+                        foreach (var (xi, w) in GaussLinear)
+                        {
+                            var t = (1 + xi) / 2;
+                            var value = At(x0 + (x1 - x0) * t) * w * half;
+                            body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamPoint"), D(u[1] * value), D(u[2] * value), D(a + (b - a) * t), D(u[0] * value) }));
+                        }
                     }
                 }
 
                 foreach (var l in c.PointLoads.Where(l => ReferenceEquals(l.Member, m) && l.Value != 0))
                 {
                     var u = Local(l.Direction, false);
-                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamPoint"), D(u[1] * l.Value), D(u[2] * l.Value), D(l.Position / length), D(u[0] * l.Value) }));
+                    var piece = pieces.FirstOrDefault(q => l.Position < q.X1, pieces[^1]);
+                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamPoint"), D(u[1] * l.Value), D(u[2] * l.Value), D((l.Position - piece.X0) / (piece.X1 - piece.X0)), D(u[0] * l.Value) }));
                 }
             }
 
