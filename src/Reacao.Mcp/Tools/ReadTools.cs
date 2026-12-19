@@ -59,7 +59,7 @@ public sealed class ReadTools
     {
         var (document, _) = Open(path);
         var (_, messages, _) = AnalysisRunner.Prepare(document);
-        return messages.Select(ToInfo).ToList();
+        return messages.Select(AssistantReports.Message).ToList();
     }
 
     [McpServerTool(Name = "reacao_resultados", ReadOnly = true, Idempotent = true)]
@@ -174,10 +174,20 @@ public sealed class ReadTools
             .DefaultIfEmpty(0).Max();
     }
 
-    internal static List<MessageInfo> Messages(ResultSet result) => result.Messages.Select(ToInfo).ToList();
+    internal static List<MessageInfo> Messages(ResultSet result) => AssistantReports.Messages(result);
 
-    private static MessageInfo ToInfo(ResultMessage m) =>
-        new(m.Severity.ToString(), m.Code, m.Text, m.Entities.Select(e => e.ToString()).ToList());
+    /// <summary>Relatório do Editor; a recusa dele (barra que não existe) vira erro da ferramenta.</summary>
+    internal static T Report<T>(Func<T> report)
+    {
+        try
+        {
+            return report();
+        }
+        catch (ProposalException e)
+        {
+            throw new McpException(e.Message);
+        }
+    }
 }
 
 // ---- formatos de saída (todos em português, como o restante do Reação) ----
@@ -196,8 +206,6 @@ public sealed record CombinationInfo(string Nome, string Tipo, string? Descricao
 /// <summary>Um termo de combinação: caso e fator.</summary>
 public sealed record CombinationTermInfo(string Caso, double Fator);
 
-/// <summary>Uma mensagem da verificação ou do cálculo, com os elementos citados.</summary>
-public sealed record MessageInfo(string Severidade, string Codigo, string Texto, IReadOnlyList<string> Elementos);
 
 /// <summary>Resumo de um estado de resultado.</summary>
 public sealed record StateSummary(string Nome, string Tipo, double DeslocamentoMaximo);
