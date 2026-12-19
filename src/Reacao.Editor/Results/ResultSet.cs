@@ -194,7 +194,8 @@ public static class AnalysisRunner
             return [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])];
         }
 
-        var issues = ModelValidator.Validate(model);
+        // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
+        var issues = ModelValidator.Validate(model).Concat(model.LoadCases.SelectMany(lc => ModelValidator.ValidateLoadCase(model, lc))).ToList();
         return issues.Count == 0 ? [] : issues.Select(ToMessage).ToList();
     }
 
