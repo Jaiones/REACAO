@@ -46,7 +46,13 @@ public static class LinearStaticAnalysis
             ? Run(model, loadCase)
             : RunOnce(model, loadCase, new SolveOptions { Iterative = true }, out _);
 
-    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase)
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase) => Run(model, loadCase, start: null);
+
+    /// <param name="start">
+    /// Conjunto ativo de partida (barras desligadas, contato da base) de uma análise anterior do mesmo modelo, como a
+    /// combinação anterior: quando ele já é o da solução, basta uma resolução. A solução é a mesma da partida do zero.
+    /// </param>
+    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, ActiveState? start)
     {
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
@@ -59,11 +65,13 @@ public static class LinearStaticAnalysis
         // Barras só de tração ou só de compressão e base elástica que descola: análise não linear por tentativas.
         // Resolve, desliga o que ficou com o esforço ou o contato proibido, religa o que voltaria a trabalhar e repete
         // até o conjunto ativo não mudar.
-        var inactive = new HashSet<int>();
-        IReadOnlyDictionary<int, bool[]>? contact = null;
-        IReadOnlySet<int> liftedShells = new HashSet<int>();
+        var inactive = start?.Inactive.ToHashSet() ?? new HashSet<int>();
+        var contact = start?.FoundationContact;
+        var liftedShells = start?.LiftedShells ?? new HashSet<int>();
+        var solves = 0;
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
+            solves++;
             SolveOptions Options(bool slack) =>
                 new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack };
             AnalysisResult result;
@@ -80,6 +88,7 @@ public static class LinearStaticAnalysis
                 // rigidez residual. Se a carga passar por elas, é mecanismo de verdade (conferido na convergência).
                 mechanism = e;
                 result = RunOnce(model, loadCase, Options(true), out snapshot);
+                solves++;
             }
 
             var next = Forbidden(limited, snapshot);
@@ -116,7 +125,7 @@ public static class LinearStaticAnalysis
                             .Append(("total", model.Shells.Count(sh => sh.FoundationModulus > 0))).ToArray()));
                 }
 
-                return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells));
+                return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells, solves));
             }
 
             inactive = next;
