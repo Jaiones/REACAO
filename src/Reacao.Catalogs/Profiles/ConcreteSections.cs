@@ -119,6 +119,46 @@ public static partial class ConcreteSections
         return Create(from.Shape, from.Dimensions.ToDictionary(d => d.Key, d => d.Value + fraction * (to.Dimensions[d.Key] - d.Value)));
     }
 
+    /// <summary>
+    /// Seções ao longo de uma barra de concreto com mísulas por cota: a seção do vão (<paramref name="span"/>) cresce
+    /// em altura, linearmente, até <paramref name="start"/>.Depth a mais na ponta inicial e <paramref name="end"/>.Depth
+    /// a mais na final (largura e mesas iguais às do vão). Comprimentos ao longo da barra em metros, alturas em
+    /// milímetros, como as cotas. Devolve a seção na posição 0, os pontos de cada mísula (<paramref name="divisions"/>
+    /// trechos, porque a inércia não varia linearmente com a altura), a seção do vão onde a mísula acaba e a seção na
+    /// posição <paramref name="memberLength"/>: o primeiro vai em <c>Member.Section</c>, o último em
+    /// <c>Member.SectionAtEnd</c> e os do meio em <c>Member.SectionStations</c> (ADR 00192).
+    /// </summary>
+    public static IReadOnlyList<(double Position, CatalogProfile Profile)> HaunchStations(CatalogProfile span, double memberLength,
+        (double Length, double Depth) start, (double Length, double Depth) end, int divisions = 4)
+    {
+        ArgumentNullException.ThrowIfNull(span);
+        if (!IsConcrete(span.Shape) || !span.Dimensions.ContainsKey("h"))
+            throw new ArgumentException("A mísula por cota vale para as seções de concreto com altura h (retangular, T, L, I e caixão).", nameof(span));
+        if (!(memberLength > 0) || divisions < 1)
+            throw new ArgumentOutOfRangeException(nameof(memberLength), "Informe o comprimento da barra (positivo) e ao menos um trecho por mísula.");
+        foreach (var (l, d) in new[] { start, end })
+            if (!(l >= 0 && d >= 0) || l > 0 != d > 0)
+                throw new ArgumentException("Cada mísula tem comprimento e altura positivos, ou os dois em zero (sem mísula).");
+        if (start.Length + end.Length > memberLength + 1e-9)
+            throw new ArgumentException("As duas mísulas juntas não cabem no comprimento da barra.");
+
+        CatalogProfile Deeper(double extra) => extra == 0 ? span
+            : Create(span.Shape, span.Dimensions.ToDictionary(k => k.Key, k => k.Key == "h" ? k.Value + extra : k.Value));
+        var result = new List<(double, CatalogProfile)>();
+        void Add(double x, CatalogProfile p)
+        {
+            if (result.Count == 0 || x > result[^1].Item1 + 1e-9) result.Add((x, p));
+        }
+        for (var i = 0; i <= divisions && start.Length > 0; i++)
+            Add(start.Length * i / divisions, Deeper(start.Depth * (1 - (double)i / divisions)));
+        Add(0, span);
+        Add(memberLength - end.Length, span);
+        for (var i = 1; i <= divisions && end.Length > 0; i++)
+            Add(memberLength - end.Length * (1 - (double)i / divisions), Deeper(end.Depth * i / divisions));
+        Add(memberLength, span);
+        return result;
+    }
+
     /// <summary>Designação gerada pelas cotas em milímetros, escrita em centímetros (ex.: "T 20x60 mesa 80x12").</summary>
     public static string Designation(ProfileShape shape, IReadOnlyDictionary<string, double> dimensionsMm)
     {

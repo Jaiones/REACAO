@@ -7,17 +7,95 @@ using Reacao.Editor.Assistant;
 
 namespace Reacao.App.ViewModels.Panes;
 
-/// <summary>Uma operação da proposta: a diferença (alvo, antes, depois) e a caixa de aprovar.</summary>
-public sealed partial class ProposalItem(int index, string label, IReadOnlyList<ProposalChange> changes) : ObservableObject
+/// <summary>Páginas de uma lista longa (issue #143): a tela desenha só a página atual.</summary>
+public sealed partial class Pager<T>(IReadOnlyList<T> all, int size, Localizer l) : ObservableObject
 {
+    public IReadOnlyList<T> All { get; } = all;
+
+    public bool HasPages => All.Count > size;
+
+    private int LastPage => Math.Max(0, (All.Count - 1) / size);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Visible), nameof(Text))]
+    [NotifyCanExecuteChangedFor(nameof(PreviousCommand), nameof(NextCommand))]
+    private int _page;
+
+    public IReadOnlyList<T> Visible => All.Skip(Page * size).Take(size).ToList();
+
+    public string Text => l.Format("assistant.page", Page * size + 1, Math.Min(All.Count, (Page + 1) * size), All.Count);
+
+    [RelayCommand(CanExecute = nameof(CanPrevious))]
+    private void Previous() => Page--;
+
+    private bool CanPrevious() => Page > 0;
+
+    [RelayCommand(CanExecute = nameof(CanNext))]
+    private void Next() => Page++;
+
+    private bool CanNext() => Page < LastPage;
+}
+
+/// <summary>Uma operação da proposta: a diferença (alvo, antes, depois) e a caixa de aprovar.</summary>
+public sealed partial class ProposalItem(int index, string label, IReadOnlyList<ProposalChange> changes, Localizer l) : ObservableObject
+{
+    /// <summary>Linhas de diferença por página (o pórtico gerado chega com milhares).</summary>
+    public const int LinesPerPage = 100;
+
     public int Index { get; } = index;
 
     public string Label { get; } = label;
 
     public IReadOnlyList<ProposalChange> Changes { get; } = changes;
 
+    public Pager<ProposalChange> Lines { get; } = new(changes, LinesPerPage, l);
+
     [ObservableProperty]
     private bool _isChecked = true;
+}
+
+/// <summary>Operações do mesmo tipo numa proposta (issue #143), com a caixa de aprovar o grupo.</summary>
+public sealed partial class ProposalGroup : ObservableObject
+{
+    /// <summary>Acima disto o grupo começa fechado.</summary>
+    public const int OpenLimit = 50;
+
+    public const int ItemsPerPage = 100;
+
+    internal ProposalGroup(string label, IReadOnlyList<ProposalItem> items, Localizer l)
+    {
+        Label = l.Format("assistant.group", label, items.Count);
+        Items = new Pager<ProposalItem>(items, ItemsPerPage, l);
+        _isExpanded = items.Count <= OpenLimit;
+        foreach (var i in items)
+            i.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(ProposalItem.IsChecked))
+                    OnPropertyChanged(nameof(IsChecked));
+            };
+    }
+
+    public string Label { get; }
+
+    public Pager<ProposalItem> Items { get; }
+
+    [ObservableProperty]
+    private bool _isExpanded;
+
+    /// <summary>Todos marcados, nenhum, ou em parte (nulo). Marcar o grupo marca ou desmarca todos.</summary>
+    public bool? IsChecked
+    {
+        get
+        {
+            var n = Items.All.Count(i => i.IsChecked);
+            return n == Items.All.Count ? true : n == 0 ? false : null;
+        }
+        set
+        {
+            foreach (var i in Items.All)
+                i.IsChecked = value ?? false;
+        }
+    }
 }
 
 /// <summary>Cartão de uma proposta pendente (ou que ficou desatualizada ao aprovar).</summary>
@@ -30,7 +108,15 @@ public sealed partial class ProposalCard : ObservableObject
         _owner = owner;
         Proposal = proposal;
         Header = l.Format("assistant.from", proposal.Client);
-        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, l.Format("assistant.item", i + 1), c)).ToList();
+        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, l.Format("assistant.item", i + 1), c, l)).ToList();
+        Groups = Items.GroupBy(i => proposal.Operations[i.Index].GetType().Name)
+            .Select(g => new ProposalGroup(OperationName(l, g.Key), g.ToList(), l)).ToList();
+    }
+
+    private static string OperationName(Localizer l, string type)
+    {
+        var name = l["assistant.op." + type];
+        return name.StartsWith('[') ? type : name;
     }
 
     public Proposal Proposal { get; }
@@ -42,6 +128,9 @@ public sealed partial class ProposalCard : ObservableObject
     public bool HasJustification => Justification.Length > 0;
 
     public IReadOnlyList<ProposalItem> Items { get; }
+
+    /// <summary>Os itens agrupados pelo tipo de operação, na ordem em que cada tipo aparece.</summary>
+    public IReadOnlyList<ProposalGroup> Groups { get; }
 
     /// <summary>O modelo mudou depois da proposta: nada foi aplicado e só resta dispensar.</summary>
     [ObservableProperty]

@@ -168,6 +168,7 @@
   "analysis.pdelta.off": "Não",
   "analysis.pdelta.tolerance": "Tolerância do esforço normal",
   "analysis.pdelta.tolerance.error": "Use um número maior que zero, por exemplo 1E-9.",
+  "analysis.pdelta.maxIterations": "Máximo de iterações",
   "results.bar.colorScale": "Escala de cores",
   "results.bar.colorScale.tip": "Pinta a deformada pelo deslocamento |u| (azul zero, vermelho o máximo), com a legenda.",
   "results.legend.title": "|u|",
