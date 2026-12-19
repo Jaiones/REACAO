@@ -50,7 +50,8 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 
 - [x] 6.1a: ADR 0150, proposta (GeometryGymIFC, MIT; xBIM descartado por ser CDDL, incompatível com a AGPL; esquema IFC4 e mapeamento do modelo analítico)
 - [x] 6.1b: exportar e importar o modelo analítico em IFC4 (`IfcStructuralAnalysisModel`: nós, barras, apoios, ligações das pontas, casos e cargas de nó e de barra), com ida e volta conferida no motor em 10⁻¹⁰ e conversão de unidades na leitura
-- [ ] 6.1c: comandos na tela (Arquivo › Importar/Exportar IFC) e conferência com arquivo de outro programa
+- [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
+- [ ] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2
 
 ## Ponte OpenFOAM (paralela)
 
@@ -61,7 +62,8 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.3: rodar em processo separado (Linux e WSL), com tempo limite e cancelamento, e ler o Cp médio por pano (média das últimas iterações, aviso de instabilidade); rodada real conferida com a OpenCFD v2506
 - [x] F.4, parte 1: prisma 40 × 20 × 6 m contra as Tabelas 6 e 7 da NBR 6123:2023, zona a zona, nas direções 0° e 90° (benchmarks.md)
 - [ ] F.4, parte 2: ensaios de túnel publicados (cubo de Silsoe, base TPU) e estudo de malha
-- [ ] F.5 e F.6: Cp no gerador de casos de vento e tela de comparação com as tabelas
+- [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
+- [ ] F.6: tela (Interface A)
 
 ## v0.4 — Aço e estabilidade (em andamento)
 
@@ -104,6 +106,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] 6.3 (Interop, pela IA): CSV do modelo ida e volta (`ModelCsv`: materiais, seções, nós, barras, apoios e cargas pela tabela do `LoadTableCsv`, que ganhou `Export`) e leitura das tabelas de resultados exportadas (`ResultTableCsv`), em `Reacao.Core/IO/Csv` (ADR 0151)
 - [x] CSV pelo assistente: ferramenta `reacao_csv` (modelo e resultados), proposta `importar_csv` (modelo vazio, aprovada na tela) e `csv()`/`importar_csv()` no cliente Python
 - [x] Laje, parede e cor de caso pelo assistente (formato 17): propostas `acrescentar_placa` (laje ou parede, parede só em plano vertical) e `cor_caso` (#RRGGBB ou automática); `placa()` e `cor_caso()` no cliente Python
+- [x] 6.2 (Interop, pela IA): DXF do modelo ida e volta (`Reacao.Interop/Dxf/DxfModel`): barras como linhas 3D em metros com a seção na camada; na volta, linhas e polilinhas viram barras, pontas a menos de 1 mm se juntam e a unidade vem do desenho (ADR 0152)
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais

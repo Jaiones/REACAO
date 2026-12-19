@@ -268,7 +268,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Deformada com temperatura variando ao longo do eixo | Os nós estão certos; dentro da barra o deslocamento axial é interpolado como se a variação fosse uniforme. A conta é do Motor (`MemberDeflection.At` não soma a deformação livre α·ΔT(x) na integral axial), que a frente de Interface não altera: pedido no issue #156. A tela não muda quando o Motor corrigir. |
 | Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). As vistas desenham em Skia, que o Avalonia acelera na placa de vídeo quando pode; o João testa no Windows. |
 | Desenho só em Skia | As vistas usam o pintor (faces ordenadas da mais distante para a mais próxima), sem buffer de profundidade. Basta para modelos de algumas centenas de barras; em modelos grandes ou com faces que se cruzam pode haver sobreposição errada e lentidão. O OpenGL (ADR 0020, decisão 2) entra quando isso pesar. |
-| Tabelas | A edição é célula a célula, sem colar do Excel nem preencher em sequência. As tabelas mostram tudo, sem filtro pelo que está na vista. Os casos não editam ocorrência, grupos nem imperfeições (dados da frente de Normas); as combinações geradas, quando editadas à mão, passam a ser do usuário. |
+| Tabelas | Colar do Excel (Ctrl+V fora da edição da célula) e Preencher (início e passo nas linhas selecionadas) valem só nas colunas numéricas de nós (X, Y, Z), barras (giro) e cargas nodais e uniformes; nomes e termos dos casos e combinações seguem célula a célula. "Só o que está na vista" filtra nós, barras e cargas pela vista ativa quando a tabela é remontada (marcar de novo depois de trocar de vista). Os casos não editam ocorrência, grupos nem imperfeições (dados da frente de Normas); as combinações geradas, quando editadas à mão, passam a ser do usuário. |
 | Análise pela interface | Calcular (estática linear: casos, combinações por superposição e envoltória), P-Delta (combinações em 2ª ordem; os casos isolados continuam lineares), Modal e Flambagem têm botão na aba Análise e usam as configurações da aba Configuração. P-Delta, Modal e Flambagem rodam sempre pelo motor do Reação, mesmo com o OpenSees escolhido. Os modos aparecem só como forma (sem esforços), e dentro da barra a forma é cúbica pelas rotações dos nós: a ponta articulada usa a rotação do nó. As massas da modal a partir das cargas e o caso de rigidez valem no cálculo, mas ainda não têm campo na tela. Os casos não lineares (grandes deslocamentos, fibras, etapas) não têm botão. O cálculo pode ser cancelado entre um caso e outro, não no meio de um caso (issue #16). |
 | Resultados na tela | O comando "Mapas" (e a lista na barra de resultados) pinta as cascas do modelo de análise (lajes já em malha) por |u| (média dos nós) ou por um esforço por metro nos eixos locais (valor no centro do elemento, sem suavizar entre elementos); a legenda vai do menor ao maior valor do estado, os esforços ficam em kN/m e kN·m/m (sem as unidades de exibição), e a sonda não lê o mapa. Os sólidos entram pelas faces externas, só com |u| ou von Mises (no centro do elemento, em kPa); von Mises só nos resultados de cálculo direto (casos), não nas combinações por superposição. A envoltória ainda não tem mapa. Os diagramas aparecem em todas as barras de uma vez, com um rótulo por barra no maior valor (≥ 5 % do maior do modelo); a sonda mostra o valor em qualquer ponto, e o deslocamento |u| também na deformada. A deformada pode ser colorida por |u|, mas só nas barras; a escala vai de zero ao maior valor do estado mostrado e não se fixa à mão. As escalas da deformada e dos diagramas são automáticas (a deformada tem ajuste); a envoltória não tem deformada, nem cores, nem sonda de deslocamento. Os resultados não são gravados no `.reacao`. Na barra de resultados, uma combinação do usuário só entra em ELU ou ELS se o nome começar por "ELU" ou "ELS"; senão fica em "Combinações do usuário". |
 | Motores pela interface (issue #46) | O motor oficial é do projeto (formato 5); o caminho do Python fica nas preferências da máquina. Os modos OpenSees e Comparação pedem só a análise estática linear dos casos e das combinações (a combinação vai como um caso com as cargas somadas); modal, P-Delta e flambagem pela ponte esperam os botões dessas análises. O OpenSees roda tudo de uma vez: o andamento mostra só "Calculando no OpenSees" e o cancelamento mata o processo. A tela não mostra a saída do processo nem o script gerado. O executável Tcl só informa a versão (ADR 0080, decisão 14). Testado com o OpenSeesPy 3.8.0 no Linux: o galpão de exemplo coincide nos dois motores (maior diferença relativa 3·10⁻¹³). |
@@ -441,12 +441,12 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 
 ## Interop: IFC (ADR 0150)
 
-Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC, MIT). Já feito (6.1b): exportar e ler de volta nós, barras, apoios (travados e de mola), ligações das pontas, casos de carga com peso próprio e as cargas de nó e de barra; a ida e volta dá no motor o mesmo resultado (10⁻¹⁰). Ainda sem tela. Uma limitação por linha.
+Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC, MIT). Já feito (6.1b e conferência da 6.1c): exportar e ler de volta nós, barras, apoios (travados e de mola), ligações das pontas, casos de carga com peso próprio e as cargas de nó e de barra; a ida e volta dá no motor o mesmo resultado (10⁻¹⁰). Ainda sem tela. Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
-| Arquivo de outro programa | Só lido nos testes com arquivos gerados pelo próprio Reação; falta conferir com IFC estrutural de outro programa (Robot, SAP2000, Tekla) |
-| Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação, sem conferência com outro programa |
+| Arquivo de outro programa | Conferido com um só: o exemplo `structural-curve-member` da buildingSMART (IFC 4.3, polegadas), baixado pelo teste porque o repositório de amostras não declara licença. Falta arquivo de Robot, SAP2000 ou Tekla |
+| Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação; no exemplo da buildingSMART a inércia maior cai no plano do pórtico, como esperado |
 | Carga em trecho e concentrada na barra | Em trecho: `IfcStructuralCurveAction` POLYGONAL com dois valores e duas posições; concentrada: DISCRETE com uma posição. Outros programas podem usar a topologia da ação para o trecho, o que a leitura ainda não faz |
 | Gradiente de temperatura | Não vai: o IFC dá a diferença de temperatura entre as faces (ΔT_Y, ΔT_Z), que pede a altura da seção; vai só a parte uniforme, com aviso. Temperatura variável ao longo da barra também só vai a uniforme |
 | Momento distribuído, alongamento imposto e recalque | Não vão; aviso na exportação |
@@ -455,7 +455,8 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Seção variável, trecho rígido, base elástica e modificadores de rigidez | Não vão; a barra vai com a seção inicial, com aviso |
 | Apoio inclinado | Vai nos eixos globais, com aviso |
 | Peso específico do material | Sem propriedade padrão no IFC4: vai em conjunto próprio `Pset_ReacaoMaterial.UnitWeight`; arquivo de outro programa sai com peso específico nulo |
-| Unidades | Lidas pelos prefixos SI de comprimento e de força; unidade fora do SI (polegada, libra) é lida como SI, com aviso |
+| Unidades | Comprimento, força e massa lidos em SI com prefixo ou convertidos (polegada, libra-força, libra); as unidades derivadas declaradas no arquivo são ignoradas e saem dessas três |
+| Constante de torção | Só lida como `TorsionalConstantX`; sem ela a J fica nula, com aviso, e o motor recusa a barra de pórtico até o usuário preencher |
 | Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
 
 ## Ponte OpenFOAM
@@ -477,7 +478,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
 | Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
-| Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
+| Cp do OpenFOAM fora do arquivo | Por decisão (F.5): os casos gerados com o Cp vão ao `.reacao` como cargas, com a origem do formato 15 (direção e Cpi) e a fonte só na descrição do caso; o Cp e a pasta do caso ficam como cache fora do arquivo. Marcar a fonte na origem pediria formato novo. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 
@@ -553,6 +554,9 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | CSV: seção sem catálogo | Prática | A seção volta pelas propriedades e perde a referência ao catálogo, a não ser que quem lê passe a seção pelo nome. |
 | CSV: caso sem carga | Prática | Caso de carga sem nenhuma carga não aparece no CSV; as cargas de casca pontual e de borda, de sólido, de placa e de pano ficam fora e são contadas numa linha de comentário. |
 | CSV: só leitura de modelo novo | Interface | `ModelCsv.Read` monta um modelo novo, e a proposta `importar_csv` do assistente só entra num modelo sem nós nem casos; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface. |
+| DXF do modelo: só o fio | Por decisão | O DXF (6.2, ADR 0152) leva só as barras como linhas, com a seção na camada; apoios, cargas, liberações e propriedades ficam fora. |
+| DXF: arco e material | Prática | Arco de polilinha vira a corda entre os vértices, e todas as barras importadas recebem um material só. |
+| DXF: só modelo novo | Interface | `DxfModel.Import` monta um modelo novo; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface. |
 
 ## Concreto: NBR 6118 (frente de concreto, ADR 0130)
 

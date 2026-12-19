@@ -410,6 +410,15 @@ public sealed partial class ViewDocumentViewModel : Document
         Invalidate();
     }
 
+    /// <summary>Nós e barras que a vista mostra agora: os da cena (camadas e isolamento) dentro da faixa do plano.</summary>
+    public (IReadOnlySet<int> Nodes, IReadOnlySet<int> Members) Shown()
+    {
+        var range = Options().Range;
+        bool In(Vec3 p) => range is null || range.Contains(p);
+        return (_scene.Nodes.Where(n => In(n.Position)).Select(n => n.Id).ToHashSet(),
+            _scene.Members.Where(m => In(m.Start) && In(m.End)).Select(m => m.Id).ToHashSet());
+    }
+
     /// <summary>Opções de desenho desta vista agora (barra de status mais o plano escolhido).</summary>
     public DisplayOptions Options()
     {
