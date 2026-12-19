@@ -80,6 +80,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Propostas `definir_imperfeicao` e `acrescentar_caso_sismico` (IA, formato 16): o assistente propõe o desaprumo do cálculo e o caso sísmico, com o espectro por pontos do usuário ou de outro caso
 - [x] Ferramenta MCP `reacao_modal` (IA): o assistente lê períodos, massas participantes e o cortante na base dos casos sísmicos, pelo mesmo cálculo do botão Modal
 - [x] Cliente Python lê os relatórios das ferramentas novas (`verificacoes`, `quantitativos`, `estabilidade`, `modal`) pelo canal do App, com o exemplo `exemplo_relatorios.py` testado no CI do Windows
+- [x] Proposta `acrescentar_caso_sismico` pela NBR 15421 (IA): o assistente passa ag/g, classe do terreno, categoria e sistema; o espectro sai do `Nbr15421Spectrum`, gravado por pontos com escala I/R e os parâmetros
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais

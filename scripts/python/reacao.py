@@ -269,10 +269,14 @@ def imperfeicao(direcao, razao=333):
 
 
 def caso_sismico(nome, periodos=None, aceleracoes=None, espectro_de=None, fator_x=1.0, fator_y=1.0, fator_z=0.0,
-                 direcoes="srss", amortecimento=0.05):
-    """Caso sísmico por espectro de resposta: pontos (períodos em s, acelerações em m/s²) ou o espectro de outro caso."""
+                 direcoes="srss", amortecimento=0.05, ag_g=None, classe_terreno=None, categoria=1, sistema=None):
+    """Caso sísmico por espectro de resposta. O espectro vem da NBR 15421 (ag_g, classe_terreno A a E, categoria 1 a 3
+    e sistema da Tabela 6, como "portico-aco-usual"; escala I/R), do espectro de outro caso (espectro_de) ou de pontos
+    (períodos em s, acelerações em m/s²)."""
     op = {"tipo": "acrescentar_caso_sismico", "nome": nome, "fatorX": fator_x, "fatorY": fator_y, "fatorZ": fator_z,
           "direcoes": direcoes, "amortecimento": amortecimento}
+    if ag_g is not None:
+        op.update({"agG": ag_g, "classeTerreno": classe_terreno, "categoria": categoria, "sistema": sistema})
     if espectro_de is not None:
         op["espectroDe"] = espectro_de
     if periodos is not None:
