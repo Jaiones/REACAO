@@ -111,6 +111,9 @@ public sealed record AnalysisSettings
     /// </summary>
     public int MemberDivisions { get; init; } = 1;
 
+    /// <summary>Imperfeição geométrica inicial por desaprumo no cálculo (formato 16, ADR 0240); nula = nenhuma.</summary>
+    public SwayImperfection? Imperfection { get; init; }
+
     private static readonly PDeltaSettings DefaultPDelta = new();
     private static readonly ModalSettings DefaultModal = new();
     private static readonly BucklingSettings DefaultBuckling = new();
@@ -127,6 +130,11 @@ public sealed record AnalysisSettings
         if (PDelta.MaxIterations < 1)
         {
             errors.Add("P-Delta: o máximo de iterações precisa ser 1 ou mais.");
+        }
+
+        if (Imperfection is { } imp && (!double.IsFinite(imp.X) || !double.IsFinite(imp.Y) || imp.X == 0 && imp.Y == 0 || !(imp.Ratio > 0)))
+        {
+            errors.Add("Imperfeição geométrica: informe a direção horizontal e uma razão maior que zero.");
         }
 
         if (MemberDivisions < 1)

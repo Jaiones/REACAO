@@ -285,7 +285,7 @@ public static class ProfileCatalogs
             if (catalog.TryFind(designation, out var p)) found.Add(p);
         }
 
-        // Seção de concreto paramétrica: não está em catálogo, a designação traz as cotas (ADR 0060).
+        // Seção de concreto paramétrica: não está em catálogo, a designação traz as cotas (ADR 0240).
         if (found.Count == 0 && ConcreteSections.TryParse(designation, out var concrete))
             found.Add(concrete!);
         return found;

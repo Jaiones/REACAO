@@ -57,6 +57,16 @@ public static class CriteriaEdits
             return d.Analysis.MemberDivisions == divisions ? d : d with { Analysis = d.Analysis with { MemberDivisions = divisions } };
         });
 
+    /// <summary>Imperfeição geométrica inicial por desaprumo no cálculo (formato 16, ADR 0240); nula = nenhuma.</summary>
+    public static EditCommand SetImperfection(SwayImperfection? imperfection) =>
+        new("edit.setImperfection", d =>
+        {
+            var a = d.Analysis with { Imperfection = imperfection };
+            if (a.Validate() is { Count: > 0 } errors)
+                throw new ArgumentException(errors[0], nameof(imperfection));
+            return a == d.Analysis ? d : d with { Analysis = a };
+        });
+
     /// <summary>Número de modos da análise modal (1 a 200).</summary>
     public static EditCommand SetModalModes(int modes) =>
         new("edit.setModal", d =>
