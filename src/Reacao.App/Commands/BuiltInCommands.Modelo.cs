@@ -19,6 +19,7 @@ public static partial class BuiltInCommands
         // O pano é um elemento do modelo (lançado ao lado da laje); as cargas dele ficam nas propriedades do pano.
         Ready(r, "loads.panel", RibbonTab.Model, "surfaces", "panel", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
         Ready(r, "model.wall", RibbonTab.Model, "surfaces", "wall", () => shell.StartTool(ViewModels.ToolMode.Wall));
+        Ready(r, "model.connections", RibbonTab.Model, "modules", "connection", shell.OpenConnections);
         Ready(r, "model.section", RibbonTab.Model, "attributes", "section", shell.AssignSection, canExecute: () => shell.HasMemberSelection);
         Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection);
         r.Register(new AppCommand("model.memberDesign", RibbonTab.Model, "grp.attributes", "cmd.model.memberDesign", "beam", CommandStatus.Ready,
