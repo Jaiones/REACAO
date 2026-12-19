@@ -29,6 +29,9 @@ public sealed record UserSettings
     /// <summary>Python com o OpenSeesPy; vazio procura sozinho (variável REACAO_OPENSEES_PYTHON, python3, python, py).</summary>
     public string? OpenSeesPython { get; init; }
 
+    /// <summary>Pasta do OpenFOAM ou o etc/bashrc dela; vazio procura sozinho (ADR 0230, decisão 9).</summary>
+    public string? OpenFoamPath { get; init; }
+
     /// <summary>Projetos abertos ou salvos por último, o mais recente primeiro (até <see cref="MaxRecentFiles"/>).</summary>
     public IReadOnlyList<string> RecentFiles { get; init; } = [];
 
@@ -41,9 +44,9 @@ public sealed record UserSettings
     public bool Equals(UserSettings? other) =>
         other is not null && Theme == other.Theme && Language == other.Language && ShowFutureFeatures == other.ShowFutureFeatures
         && Units == other.Units && OpenSeesPython == other.OpenSeesPython && RecentFiles.SequenceEqual(other.RecentFiles)
-        && AutoSaveMinutes == other.AutoSaveMinutes;
+        && AutoSaveMinutes == other.AutoSaveMinutes && OpenFoamPath == other.OpenFoamPath;
 
-    public override int GetHashCode() => HashCode.Combine(Theme, Language, ShowFutureFeatures, Units, OpenSeesPython, RecentFiles.Count, AutoSaveMinutes);
+    public override int GetHashCode() => HashCode.Combine(Theme, Language, ShowFutureFeatures, Units, OpenSeesPython, RecentFiles.Count, AutoSaveMinutes, OpenFoamPath);
 }
 
 /// <summary>
