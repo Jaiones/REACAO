@@ -434,6 +434,7 @@ public sealed partial class ViewDocumentViewModel : Document
         };
         return new DisplayOptions
         {
+            DiagramMembers = Interaction.Selection.Members.IsEmpty ? null : Interaction.Selection.Members,
             ShowGrid = Display.ShowGrid,
             ShowProfiles = Display.ShowProfiles,
             ShowSupports = Display.ShowSupports,
