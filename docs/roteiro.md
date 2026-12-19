@@ -38,7 +38,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, torção de seção T ou L: repartição de TSd pelos retângulos na proporção de a³·b (17.5.1.4.2), em `BeamTorsion.Share`
 - [ ] C2: ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
 - [x] C3, 2ª ordem local de pilar retangular: M1d,mín (11.3.3.4.3), γn (Tabela 13.1), αb e λ1 (15.8.2), pilar-padrão com curvatura e com κ aproximados (15.8.3.3.2 e 15.8.3.3.3), até λ = 90, em `Concrete/Columns/ColumnSecondOrder`
-- [ ] C3: flexão composta normal e oblíqua (envoltória resistente), fluência para 90 < λ ≤ 140 (15.8.4)
+- [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
+- [ ] C3: fluência para 90 < λ ≤ 140 (15.8.4); armaduras mínima e máxima e detalhes de pilar (17.3.5.3, 18.4)
 
 ## Ponte OpenFOAM (paralela)
 
@@ -82,6 +83,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Propostas `definir_imperfeicao` e `acrescentar_caso_sismico` (IA, formato 16): o assistente propõe o desaprumo do cálculo e o caso sísmico, com o espectro por pontos do usuário ou de outro caso
 - [x] Ferramenta MCP `reacao_modal` (IA): o assistente lê períodos, massas participantes e o cortante na base dos casos sísmicos, pelo mesmo cálculo do botão Modal
 - [x] Cliente Python lê os relatórios das ferramentas novas (`verificacoes`, `quantitativos`, `estabilidade`, `modal`) pelo canal do App, com o exemplo `exemplo_relatorios.py` testado no CI do Windows
+- [x] Proposta `acrescentar_caso_sismico` pela NBR 15421 (IA): o assistente passa ag/g, classe do terreno, categoria e sistema; o espectro sai do `Nbr15421Spectrum`, gravado por pontos com escala I/R e os parâmetros
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais
@@ -268,6 +270,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Roteiro 7.3c, primeira parte: nó dependente de duas restrições pela ponte (multiplicadores de Lagrange na estática e nos grandes deslocamentos; igual ao Reação). Base elástica em barra pela ponte (molas concentradas em 128 trechos, estática de 1ª ordem; desvio de 10⁻⁵ a 5·10⁻⁴, catalogado). Hexaedro pela ponte como `SSPbrick` (diferença catalogada: deslocamentos e períodos até 10⁻³, reações do engaste até 2%). O tetraedro de 10 nós segue bloqueado: o elemento do OpenSees 3.8 não passa no teste da placa
 - [x] Grandes deslocamentos pela ponte com carga de barra e peso próprio: forças de engastamento aos nós na geometria inicial, como no Reação (galpão com o ELU 02 inteiro e pórtico com rótula)
 - [x] Momentos, temperatura e variação de comprimento imposta em barra pela ponte, na estática de 1ª ordem: forças de engastamento aos nós e de volta às pontas no resultado, com rótula, mola de rotação e cortante (Timoshenko); conferem com o Reação em 10⁻⁹
+- [x] Tirante e escora em 2ª ordem pela ponte com a rigidez geométrica N/L (barra de seção agregada com transformação PDelta; a `corotTruss` foi medida e descartada): a escora deixa de bloquear e o tirante passa a dar a mesma diferença da treliça comum
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
