@@ -393,7 +393,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte: só o esforço normal das barras | `LargeDisplacementRequest` compara deslocamentos, reações e o esforço normal (nas pontas como −N e N); os demais esforços do Reação nessa análise estão nos eixos da barra deformada e não vão à comparação. |
-| Grandes deslocamentos pela ponte com carga de barra ou peso próprio | Bloqueia: o Reação leva a carga de barra aos nós na geometria inicial, e a `eleLoad` do OpenSees acompanha a barra deformada. Levada aos nós pelo usuário, passa. |
+| Grandes deslocamentos pela ponte com carga de barra em barra com nó duplicado, ligação geral ou seção variável | Bloqueia: a carga de barra vai aos nós pelas forças de engastamento na geometria inicial (como no Reação), e nessas barras a ponta está num nó auxiliar. Nas demais barras, peso próprio e cargas de barra passam (galpão do ELU 02 e pórtico com rótula: iguais em 10⁻⁵ e 10⁻⁷). |
 | Grandes deslocamentos pela ponte com casca, sólido, barra de Timoshenko ou apoio inclinado | Bloqueia. |
 | Grandes deslocamentos pela ponte: Newton em passos iguais | O OpenSees usa `LoadControl` com passos fixos; o Reação divide o passo quando não converge e o OpenSees não. Um caso que só fecha com passo menor falha no OpenSees; aumentar os passos resolve. |
 | Espectro de resposta, histórico no tempo e grandes deslocamentos pelo executável Tcl | Bloqueiam: os três só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |

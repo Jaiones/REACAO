@@ -641,8 +641,12 @@ public static partial class OpenSeesExporter
             return global;
         }
 
-        /// <summary>Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix).</summary>
-        private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c)
+        /// <summary>
+        /// Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix). Com
+        /// <paramref name="nodalOnly"/> (grandes deslocamentos), toda carga de barra vai aos nós pelas forças de
+        /// engastamento na geometria inicial, como no Reação, em vez de eleLoad (que acompanharia a barra deformada).
+        /// </summary>
+        private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c, bool nodalOnly = false)
         {
             var body = new List<Stmt>();
             var nodal = new SortedDictionary<int, double[]>();
@@ -665,9 +669,46 @@ public static partial class OpenSeesExporter
                 AddNodal(node, force);
             }
 
+            if (nodalOnly)
+            {
+                foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss))
+                {
+                    var m = p.Member;
+                    var q = UniformLocal(m, c);
+                    var points = LocalPointLoads(m, c);
+                    if (q.Any(x => x != 0))
+                    {
+                        points.AddRange(GaussLinear.Select(g => ((1 + g.Xi) * m.Length / 2, q.Select(v => v * g.W * m.Length / 2).ToArray())));
+                    }
+
+                    if (points.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    // Rótula (liberação do elemento) entra como mola nula na ponta: forças de engastamento da barra rotulada.
+                    double? Hinge(int code, int end, double? k) => (code & end) != 0 ? 0.0 : k;
+                    var hinged = p with { Springs = new[] { Hinge(p.ReleaseY, 1, p.Springs[0]), Hinge(p.ReleaseZ, 1, p.Springs[1]), Hinge(p.ReleaseY, 2, p.Springs[2]), Hinge(p.ReleaseZ, 2, p.Springs[3]) } };
+                    var local = FixedEndForces(hinged, m.Material.ElasticModulus, points);
+                    var axes = m.LocalAxes();
+                    var global = new double[12];
+                    for (var block = 0; block < 4; block++)
+                    {
+                        for (var k = 0; k < 3; k++)
+                        {
+                            global[3 * block + k] = -(local[3 * block] * axes[0, k] + local[3 * block + 1] * axes[1, k] + local[3 * block + 2] * axes[2, k]);
+                        }
+                    }
+
+                    AddNodal(m.Start.Id, global.Take(6).ToArray());
+                    AddNodal(m.End.Id, global.Skip(6).ToArray());
+                }
+            }
+
             // Barra de um só sentido (treliça bilinear): a carga uniforme vai metade para cada nó, como na barra
-            // biarticulada do Reação; as forças de engastamento voltam às pontas no resultado (ENGASTAMENTO).
-            foreach (var p in _plans.Where(p => p.Kind == ElementKind.Truss && p.AxialLimit != AxialLimit.None))
+            // biarticulada do Reação; as forças de engastamento voltam às pontas no resultado (ENGASTAMENTO). Nos
+            // grandes deslocamentos, toda treliça.
+            foreach (var p in _plans.Where(p => p.Kind == ElementKind.Truss && (nodalOnly || p.AxialLimit != AxialLimit.None)))
             {
                 var m = p.Member;
                 var q = UniformLocal(m, c);
@@ -683,7 +724,7 @@ public static partial class OpenSeesExporter
             // Timoshenko e ligação semirrígida: carga concentrada ou em trecho pelas forças de engastamento.
             // A ponta num nó duplicado recebe a carga nele, não no nó do modelo.
             var detachedLoads = new List<(int Tag, double[] Force)>();
-            foreach (var p in _plans.Where(UsesFixedEndLoads))
+            foreach (var p in _plans.Where(p => !nodalOnly && UsesFixedEndLoads(p)))
             {
                 var f = FixedEndGlobal(p, c);
                 if (f is null)
@@ -715,7 +756,7 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("load", new[] { I(tag) }.Concat(v.Select((x, d) => D(_plane && d is 1 or 3 or 5 ? 0 : x))).ToArray()));
             }
 
-            foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss && p.Chain is null))
+            foreach (var p in _plans.Where(p => !nodalOnly && p.Kind != ElementKind.Truss && p.Chain is null))
             {
                 var m = p.Member;
                 var axes = m.LocalAxes();

@@ -1347,17 +1347,19 @@ public static partial class OpenSeesExporter
                     Block("grandes deslocamentos sem passos", "Peça ao menos um passo de carga.");
                 }
 
-                // O Reação leva a carga de barra aos nós na geometria inicial; a eleLoad do OpenSees acompanha a barra
-                // deformada (medido no PR #112).
-                var memberLoads = c.UniformLoads.Select(l => l.Member).Concat(c.DistributedLoads.Select(l => l.Member)).Concat(c.PointLoads.Select(l => l.Member))
-                    .Concat(c.PointMoments.Select(l => l.Member)).Concat(c.DistributedMoments.Select(l => l.Member)).Concat(c.TemperatureLoads.Select(l => l.Member))
-                    .Concat(c.Elongations.Select(l => l.Member)).Select(m => EntityRef.Member(m.Id)).Distinct().ToArray();
-                if (memberLoads.Length > 0 || (c.IncludeSelfWeight && _members.Any(m => m.Material.UnitWeight * m.Section.Area != 0)))
+                // A carga de barra vai aos nós pelas forças de engastamento na geometria inicial, como no Reação (a eleLoad
+                // do OpenSees acompanharia a barra deformada, medido no PR #112). Na barra com nó duplicado ou ligação
+                // geral, a carga iria ao nó auxiliar: bloqueia.
+                bool Loaded(Member m) => (c.IncludeSelfWeight && m.Material.UnitWeight * m.Section.Area != 0)
+                    || c.UniformLoads.Any(l => ReferenceEquals(l.Member, m)) || c.DistributedLoads.Any(l => ReferenceEquals(l.Member, m)) || c.PointLoads.Any(l => ReferenceEquals(l.Member, m));
+                var detached = _plans.Where(p => (p.DetachedStart ?? p.DetachedEnd) is not null || (p.LinkStart ?? p.LinkEnd) is not null || p.Chain is not null)
+                    .Where(p => Loaded(p.Member)).Select(p => EntityRef.Member(p.Member.Id)).ToArray();
+                if (detached.Length > 0)
                 {
                     Block(
-                        $"carga de barra ou peso próprio em grandes deslocamentos (caso \"{c.Name}\")",
-                        "O Reação leva a carga de barra aos nós na geometria inicial, e a carga de elemento do OpenSees acompanha a barra deformada; use cargas nos nós.",
-                        memberLoads);
+                        $"carga de barra em grandes deslocamentos em barra com nó duplicado, ligação geral ou seção variável (caso \"{c.Name}\")",
+                        "A carga de barra vai aos nós pelas forças de engastamento, e nessas barras a ponta está num nó auxiliar.",
+                        detached);
                 }
 
                 if (continuum.Length > 0)
