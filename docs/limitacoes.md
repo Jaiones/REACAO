@@ -26,6 +26,13 @@ as listas de pesquisa, validação e sem dados são do consolidador.
 
 Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
 
+| Item | Situação |
+| --- | --- |
+| Tipos de laje no cálculo: unidirecionais | Nervurada 1D, treliçada, vigotas, alveolar e steel deck ainda são calculadas como maciças com a espessura da placa, com nota (ADR 0132, partes 2 e 3 do Motor) |
+| Tipos de laje no cálculo: rebaixo | O rebaixo ainda não desloca o plano da laje; sai uma nota |
+| Tipos de laje no cálculo: regiões | Região maciça e capitel pegam os elementos pelo centro; a malha não segue o contorno da região |
+| Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
+
 ## Lista de pesquisa — médios
 
 | Item | Limite |

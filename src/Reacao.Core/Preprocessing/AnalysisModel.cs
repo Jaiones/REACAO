@@ -148,7 +148,8 @@ public sealed class AnalysisModel
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
                 .ToList();
             var lastNode = model.Nodes.Count == 0 ? 0 : model.Nodes.Max(n => n.Id);
-            var properties = new PanelProperties(plate.Thickness, plate.Material) { MaterialDirection = plate.LocalAxisX };
+            var (membrane, bending) = SlabThickness(plate, notes);
+            var properties = new PanelProperties(membrane, plate.Material) { BendingThickness = bending, MaterialDirection = plate.LocalAxisX };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
@@ -181,6 +182,7 @@ public sealed class AnalysisModel
                 notes.Add($"Placa {plate.Id}: a malha passa de {PlateShellBlock - 1} nós ou elementos e fica com a numeração da malha.");
             }
 
+            shells = SlabRegions(model, plate, shells, notes);
             plateShells[plate.Id] = shells.Select(s => s.Id).ToList();
             if (plate.Kind == PlateKind.Wall)
             {
@@ -343,6 +345,80 @@ public sealed class AnalysisModel
         {
             notes.Add($"Parede {plate.Id}: {added} nós da malha na base apoiados como os apoios lançados nas pontas.");
         }
+    }
+
+    /// <summary>
+    /// Espessuras de membrana e de flexão da casca pelo tipo de laje (ADR 0132, item 3). Nervurada bidirecional: a de
+    /// membrana (e de peso) é o volume de concreto por área, mesa mais as nervuras das duas direções sem contar o
+    /// cruzamento duas vezes; a de flexão é a da maciça com a inércia da seção T por metro, h_eq = ∛(12·I/s), como
+    /// <c>SlabGeometry.EquivalentBendingThickness</c> no Reacao.Codes. Sem sistema, ou maciça: a espessura da placa.
+    /// </summary>
+    private static (double Membrane, double? Bending) SlabThickness(Plate plate, List<string> notes)
+    {
+        switch (plate.System)
+        {
+            case null or { Type: SlabType.Solid }:
+                return (plate.Thickness, null);
+            case { Type: SlabType.Ribbed, TwoWay: true, RibSpacing: { } s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf }:
+                var web = h - hf;
+                var membrane = hf + web * (2 * bw * s - bw * bw) / (s * s);
+                var (aFlange, aWeb) = (s * hf, bw * web);
+                var y = (aFlange * hf / 2 + aWeb * (hf + web / 2)) / (aFlange + aWeb);
+                var inertia = s * hf * hf * hf / 12 + aFlange * (y - hf / 2) * (y - hf / 2) + bw * web * web * web / 12 + aWeb * Math.Pow(hf + web / 2 - y, 2);
+                return (membrane, Math.Cbrt(12 * inertia / s));
+            default:
+                // shortcut: grelha das unidirecionais, alveolar e steel deck vêm nas próximas partes da ADR 0132.
+                notes.Add($"Placa {plate.Id}: a laje do tipo {plate.System.Type}{(plate.System.TwoWay ? " bidirecional" : "")} ainda é calculada como maciça de {plate.Thickness:0.###} m.");
+                return (plate.Thickness, null);
+        }
+    }
+
+    /// <summary>
+    /// Regiões da laje (ADR 0132): o elemento cujo centro cai numa região maciça ou num capitel fica com a espessura
+    /// dela, cheia na flexão. A região segue a malha (pelo centro do elemento). O rebaixo ainda não desloca o plano.
+    /// </summary>
+    private static IReadOnlyList<ShellElement> SlabRegions(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, List<string> notes)
+    {
+        var regions = plate.Regions ?? Array.Empty<SlabRegion>();
+        if (regions.Any(r => r.Kind == SlabRegionKind.Recess))
+        {
+            notes.Add($"Placa {plate.Id}: o rebaixo ainda não desloca o plano da laje na análise.");
+        }
+
+        var thick = regions.Where(r => r.Kind != SlabRegionKind.Recess && r.Thickness is not null).ToList();
+        if (thick.Count == 0)
+        {
+            return shells;
+        }
+
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var origin = plate.Outline[0];
+        var u = (plate.Outline[1] - origin).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
+        var polygons = thick.Select(r => (Region: r, Polygon: r.Outline.Select(To2D).ToArray())).ToList();
+        var result = new List<ShellElement>(shells.Count);
+        var changed = 0;
+        foreach (var shell in shells)
+        {
+            var c = shell.Nodes.Aggregate(Vector3.Zero, (a, n) => a + new Vector3(n.X, n.Y, n.Z)) * (1.0 / shell.Nodes.Count);
+            var center = To2D(c);
+            // Capitel ganha da região maciça quando as duas cobrem o elemento.
+            var hit = polygons.Where(p => PanelLoadDistribution.Inside(p.Polygon, center))
+                .OrderByDescending(p => p.Region.Kind == SlabRegionKind.Drop).Select(p => p.Region).FirstOrDefault();
+            if (hit is null)
+            {
+                result.Add(shell);
+                continue;
+            }
+
+            model.RemoveShell(shell.Id);
+            result.Add(model.AddShell(shell.WithThickness(hit.Thickness!.Value, null)));
+            changed++;
+        }
+
+        notes.Add($"Placa {plate.Id}: {changed} elementos da malha nas regiões maciças e capitéis, com a espessura da região.");
+        return result;
     }
 
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)
