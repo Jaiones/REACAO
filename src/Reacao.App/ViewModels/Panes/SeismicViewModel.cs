@@ -110,6 +110,59 @@ public sealed partial class SeismicViewModel : Document
     [ObservableProperty]
     private string _error = "";
 
+    /// <summary>Curva do espectro de projeto (com a escala) no quadro do gráfico, de 0 a 4 s.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChart))]
+    private IList<Avalonia.Point> _chart = [];
+
+    public bool HasChart => Chart.Count > 0;
+
+    /// <summary>Pico e escala do espectro do gráfico; vazio quando os dados não formam um espectro.</summary>
+    [ObservableProperty]
+    private string _chartCaption = "";
+
+    public const double ChartWidth = 480, ChartHeight = 160;
+
+    private static readonly HashSet<string> ChartInputs =
+        [nameof(Code), nameof(GroundAcceleration), nameof(Site), nameof(Category), nameof(System), nameof(Points)];
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is { } name && ChartInputs.Contains(name))
+            UpdateChart();
+    }
+
+    /// <summary>Redesenha a curva com os dados da tela, sem mexer na mensagem de erro.</summary>
+    private void UpdateChart()
+    {
+        var error = Error;
+        TabulatedSpectrum? s;
+        try
+        {
+            s = IsNbr ? NbrSpectrum() : UserSpectrum();
+        }
+        catch (ArgumentException)
+        {
+            s = null;
+        }
+
+        Error = error;
+        if (s is null)
+        {
+            Chart = [];
+            ChartCaption = "";
+            return;
+        }
+
+        var periods = Enumerable.Range(0, 201).Select(i => i * 0.02).ToList();
+        var values = periods.Select(s.Acceleration).ToList();
+        var max = values.Max();
+        var top = max > 0 ? max : 1;
+        Chart = periods.Select((t, i) => new Avalonia.Point(t / 4 * ChartWidth, ChartHeight * (1 - values[i] / top))).ToList();
+        ChartCaption = _l.Format("seismic.chart.caption", max.ToString("0.###", _l.Culture), s.Scale.ToString("0.###", _l.Culture));
+    }
+
     /// <summary>Lista os casos sísmicos do modelo.</summary>
     public void Refresh(ModelDocument d)
     {

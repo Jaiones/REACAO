@@ -1,0 +1,5 @@
+{
+  "cases.color": "Colour",
+  "cases.color.hint": "automatic (#RRGGBB to choose)",
+  "cases.color.tip": "Colour of the case arrows and list entry, as #RRGGBB. Empty returns to the colour of its position in the list."
+}

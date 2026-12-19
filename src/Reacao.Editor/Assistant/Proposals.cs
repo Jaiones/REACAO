@@ -39,6 +39,8 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(ImperfectionOp), "definir_imperfeicao")]
 [JsonDerivedType(typeof(SeismicCaseOp), "acrescentar_caso_sismico")]
 [JsonDerivedType(typeof(ImportCsvOp), "importar_csv")]
+[JsonDerivedType(typeof(PlateOp), "acrescentar_placa")]
+[JsonDerivedType(typeof(CaseColorOp), "cor_caso")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>

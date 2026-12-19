@@ -36,6 +36,11 @@ public sealed class SeismicScreenTests : IDisposable
         v.Category = v.Categories.Single(x => x.Value == 2);
         v.System = v.Systems.Single(x => x.Value.Id == "portico-concreto-intermediario");
         v.FactorY = "0,3";
+
+        // Gráfico: 201 pontos de 0 a 4 s; o pico (patamar) toca o topo do quadro.
+        Assert.Equal(201, v.Chart.Count);
+        Assert.Equal(0, v.Chart.Min(p => p.Y), 9);
+        Assert.Equal("Pico 0,981 m/s², já com a escala 0,25.", v.ChartCaption);
         v.SaveCommand.Execute(null);
         Assert.Equal("", v.Error);
 
@@ -86,9 +91,11 @@ public sealed class SeismicScreenTests : IDisposable
         Assert.Null(t.Source);
         Assert.Equal(2.5, t.Acceleration(0.5));
 
+        Assert.True(v.HasChart);
         v.Points = "0; 1\n0; 2";
+        Assert.False(v.HasChart); // períodos não crescem: sem curva
         v.SaveCommand.Execute(null);
-        Assert.NotEmpty(v.Error); // períodos não crescem
+        Assert.NotEmpty(v.Error);
         v.Code = v.Codes[0];
         v.GroundAcceleration = "0,2";
         v.SaveCommand.Execute(null);
