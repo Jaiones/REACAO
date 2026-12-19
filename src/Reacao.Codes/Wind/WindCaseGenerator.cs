@@ -66,6 +66,8 @@ public static class WindCaseGenerator
         var info = selected.Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
         var walls = info.Where(i => Math.Abs(i.Normal.Z) < 0.05).ToList();
         var roofs = info.Except(walls).ToList();
+        if (walls.Count == 0)
+            return IsolatedRoof(model, code, v0, s1, category, buildingClass, s3Group, directions, roofs, center, warnings);
         var eave = walls.Count > 0 ? walls.Max(w => w.Panel.Outline.Max(p => p.Z)) - z0 : height;
 
         // q varia com a cota (S2 em z) nas paredes; o telhado usa q no topo. Cada pano recebe a média de q·(Ce − Cpi) na
@@ -161,6 +163,103 @@ public static class WindCaseGenerator
     }
 
     /// <summary>
+    /// Cobertura isolada (7.2, panos sem paredes): uma água pela Tabela 24 e duas águas simétricas pela Tabela 25, só com o
+    /// vento perpendicular à geratriz. Dois casos por direção (carregamentos 1 e 2), com Cpi zero na origem; o terreno é a
+    /// menor cota dos nós do modelo e q vale no topo. Fora das condições de 7.2.1 a direção fica sem caso, com aviso.
+    /// </summary>
+    private static WindGeneration IsolatedRoof(
+        StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass, int s3Group,
+        IReadOnlyList<double> directions, List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> roofs, Vector3 center, List<string> warnings)
+    {
+        var d = code.Raw.CoberturasIsoladas
+            ?? throw new NotSupportedException($"Coberturas isoladas não cadastradas na {code.Designation}:{code.Edition}.");
+        var points = roofs.SelectMany(r => r.Panel.Outline).ToList();
+        var ground = model.Nodes.Select(n => n.Z).Append(points.Min(p => p.Z)).Min();
+        var (zLow, zTop) = (points.Min(p => p.Z), points.Max(p => p.Z));
+        var free = zLow - ground;
+        var tan = roofs.Max(r => Math.Sqrt(Math.Max(0, 1 - r.Normal.Z * r.Normal.Z)) / Math.Abs(r.Normal.Z));
+        var ups = roofs.Select(r => Up(r.Normal)).ToList();
+        var oneSlope = ups.All(u => (u - ups[0]).Length < 1e-3);
+        var gable = !oneSlope && roofs.All(r => Vector3.Dot(new Vector3(Up(r.Normal).X, Up(r.Normal).Y, 0), r.Center - center) > Tolerance);
+        var size = Math.Max(points.Max(p => p.X) - points.Min(p => p.X), points.Max(p => p.Y) - points.Min(p => p.Y));
+        var cls = buildingClass ?? code.ClassFor(Math.Max(size, zTop - ground));
+        var s3 = code.S3(s3Group).Value;
+        var q = code.DynamicPressure(code.CharacteristicSpeed(v0, s1, code.S2(category, cls, Math.Max(zTop - ground, Tolerance)).Value, s3));
+        warnings.Add($"Cobertura isolada (7.2, sem paredes): q = {q:0.###} kN/m² no topo ({zTop - ground:0.##} m acima do nó mais baixo), categoria {category}, classe {cls}; Cpi não se aplica. Vento paralelo à geratriz (atrito, 7.2.2) não é gerado.");
+        if (!oneSlope && !gable)
+        {
+            warnings.Add("Cobertura isolada sem vento: só uma água ou duas águas simétricas com a cumeeira em cima (Tabelas 24 e 25).");
+            return new WindGeneration([], 0, warnings);
+        }
+        if (gable && ups.Any(u => Math.Abs(u.Z - ups[0].Z) > 1e-3))
+        {
+            warnings.Add("Cobertura isolada sem vento: as duas águas não têm a mesma inclinação (Tabela 25 é para águas simétricas).");
+            return new WindGeneration([], 0, warnings);
+        }
+        var (tgMin, tgMax) = oneSlope ? (0.0, d.UmaAgua.TgMax) : (d.DuasAguas.TgMin, d.DuasAguas.TgMax);
+        if (tan < tgMin - 1e-9 || tan > tgMax + 1e-9)
+        {
+            warnings.Add($"Cobertura isolada sem vento: tg θ = {tan:0.###} fora de {tgMin:0.##} a {tgMax:0.##} (7.2.1).");
+            return new WindGeneration([], 0, warnings);
+        }
+        // eixo da inclinação no plano: para onde a água sobe (uma água) ou a normal horizontal de uma das águas.
+        var slopeAxis = tan < 1e-9 ? Vector3.Zero : Unit(new Vector3(-ups[0].X, -ups[0].Y, 0));
+        var cases = new List<WindCase>();
+        foreach (var direction in directions)
+        {
+            var rad = direction * Math.PI / 180;
+            var w = new Vector3(Math.Round(Math.Cos(rad)), Math.Round(Math.Sin(rad)), 0);
+            if (slopeAxis != Vector3.Zero && Math.Abs(Vector3.Dot(w, slopeAxis)) < 0.5)
+            {
+                warnings.Add($"Vento a {direction:0}°: paralelo à geratriz da cobertura isolada, sem caso (o atrito de 7.2.2 não é gerado).");
+                continue;
+            }
+            var along = points.Select(p => Vector3.Dot(p, w)).ToList();
+            var (start, depth) = (along.Min(), along.Max() - along.Min());
+            if (free < d.AlturaMinima * depth - 1e-9)
+            {
+                warnings.Add($"Vento a {direction:0}°: altura livre {free:0.##} m < {d.AlturaMinima:0.##}·ℓ2 = {d.AlturaMinima * depth:0.##} m; a Tabela {(oneSlope ? "24" : "25")} não vale (7.2.1), sem caso.");
+                continue;
+            }
+            for (var loading = 1; loading <= 2; loading++)
+            {
+                // Coeficiente positivo empurra a face de cima para baixo.
+                Func<LoadPanel, Vector3, Vector3, double>? down = null;
+                if (oneSlope)
+                {
+                    var u = d.UmaAgua;
+                    if (loading == 2 && tan > u.Carregamento2.TgMax + 1e-9) continue;
+                    var steep = loading == 2 && tan > u.Carregamento2.TgQuebra;
+                    var (windward, leeward) = steep
+                        ? (u.Carregamento2.Barlavento[0] * tan + u.Carregamento2.Barlavento[1], u.Carregamento2.Sotavento[0] * tan + u.Carregamento2.Sotavento[1])
+                        : (u.Barlavento, u.Sotavento[0] * tan + u.Sotavento[1]);
+                    // Carregamento 1: vento vindo do lado alto levanta, vindo do lado baixo empurra; o 2 é o contrário.
+                    var fromHigh = Vector3.Dot(w, slopeAxis) <= 0;
+                    var sign = (fromHigh ? -1 : 1) * (loading == 1 ? 1 : -1);
+                    down = (_, _, p) => sign * (windward + (leeward - windward) * (Vector3.Dot(p, w) - start) / depth);
+                }
+                else
+                {
+                    var c = loading == 1 ? d.DuasAguas.Carregamento1 : d.DuasAguas.Carregamento2;
+                    var k = tan <= d.DuasAguas.TgQuebra ? 0 : 1;
+                    var cpb = Math.Min(c.Barlavento[k][0] * tan + c.Barlavento[k][1], c.BarlaventoMax ?? double.PositiveInfinity);
+                    var cps = c.Sotavento[k][0] * tan + c.Sotavento[k][1];
+                    down = (_, normal, _) => Vector3.Dot(Up(normal), w) < 0 ? cpb : cps;
+                }
+                var load = new LoadCase($"Vento {direction:0}° cobertura isolada carregamento {loading}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
+                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².";
+                foreach (var (panel, normal, _) in roofs)
+                {
+                    var pushDown = AreaAverage(panel.Outline, p => q * down(panel, normal, p));
+                    load.Add(new PanelLoad(panel.Id, -pushDown * Math.Sign(Vector3.Dot(normal, Up(normal))), LoadDirection.LocalZ));
+                }
+                cases.Add(new WindCase(load, direction, 0));
+            }
+        }
+        return new WindGeneration(cases, q, warnings);
+    }
+
+    /// <summary>
     /// Média de <paramref name="f"/> na área do pano: leque de triângulos a partir do 1º vértice, cada um dividido em
     /// <see cref="Subdivisions"/>² triângulos menores avaliados no centro.
     /// </summary>
@@ -197,4 +296,43 @@ public static class WindCaseGenerator
 
     // Componente horizontal da normal ao longo do lado maior (zero quando a cumeeira é paralela a ele).
     private static (double Along, double Across) Horizontal(Vector3 n, bool longAlongX) => longAlongX ? (n.X, n.Y) : (n.Y, n.X);
+}
+
+internal sealed class IsolatedRoofData
+{
+    public double AlturaMinima { get; set; }
+    public OneSlopeData UmaAgua { get; set; } = new();
+    public TwoSlopeData DuasAguas { get; set; } = new();
+
+    internal sealed class OneSlopeData
+    {
+        public double TgMax { get; set; }
+        public double Barlavento { get; set; }
+        public List<double> Sotavento { get; set; } = new();
+        public SteepData Carregamento2 { get; set; } = new();
+    }
+
+    internal sealed class SteepData
+    {
+        public double TgQuebra { get; set; }
+        public double TgMax { get; set; }
+        public List<double> Barlavento { get; set; } = new();
+        public List<double> Sotavento { get; set; } = new();
+    }
+
+    internal sealed class TwoSlopeData
+    {
+        public double TgMin { get; set; }
+        public double TgMax { get; set; }
+        public double TgQuebra { get; set; }
+        public LoadingData Carregamento1 { get; set; } = new();
+        public LoadingData Carregamento2 { get; set; } = new();
+    }
+
+    internal sealed class LoadingData
+    {
+        public List<List<double>> Barlavento { get; set; } = new();
+        public double? BarlaventoMax { get; set; }
+        public List<List<double>> Sotavento { get; set; } = new();
+    }
 }
