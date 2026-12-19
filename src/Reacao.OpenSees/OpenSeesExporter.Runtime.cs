@@ -111,10 +111,14 @@ def _coleta(indice):
             if engaste is not None and axial != 0.0:
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
         else:
-            # Barra em cadeia (seção variável): início do primeiro elemento e fim do último.
-            t1, t2 = t if isinstance(t, tuple) else (t, t)
+            # Barra em cadeia (seção variável ou base elástica): início do primeiro elemento e fim do último. Na base
+            # elástica, a mola concentrada no nó da ponta é parte da barra (a base do Reação está no esforço da ponta).
+            t1, t2, m1, m2 = (t + (None, None))[:4] if isinstance(t, tuple) else (t, t, None, None)
             g = [float(v) for v in ops.eleResponse(t1, 'globalForce')]
             h = [float(v) for v in ops.eleResponse(t2, 'globalForce')]
+            if m1 is not None:
+                g = [a + b for a, b in zip(g[0:6], [float(v) for v in ops.eleResponse(m1, 'force')][6:12])] + g[6:12]
+                h = h[0:6] + [a + b for a, b in zip(h[6:12], [float(v) for v in ops.eleResponse(m2, 'force')][6:12])]
             barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(h[6:9], h[9:12], eixos, fim)
             engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
             if engaste is not None:
