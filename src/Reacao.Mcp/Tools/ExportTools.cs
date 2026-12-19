@@ -1,0 +1,90 @@
+using System.ComponentModel;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using Reacao.Core.IO;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
+using Reacao.Interop.Dxf;
+using Reacao.Interop.Ifc;
+
+namespace Reacao.Mcp.Tools;
+
+/// <summary>O que a exportação gravou: os arquivos escritos e o que ficou de fora.</summary>
+public sealed record ExportReport(string Arquivo, string Formato, IReadOnlyList<string> Gravados, IReadOnlyList<string> Avisos);
+
+/// <summary>
+/// Exporta o modelo em IFC (ADR 0150), DXF (ADR 0152) ou CSV (ADR 0151) pelo assistente. Só grava dentro da pasta que o
+/// usuário indicou, com um nome simples, e não substitui arquivo existente sem pedido. O modelo não muda.
+/// </summary>
+[McpServerToolType]
+public sealed class ExportTools
+{
+    [McpServerTool(Name = "reacao_exportar", Idempotent = true, Destructive = false)]
+    [Description("Grava o modelo em IFC4 (modelo analítico), DXF (barras como linhas 3D, seção na camada) ou CSV (o mesmo de reacao_csv; com resultados = true, também um segundo arquivo com os resultados do solver). Só grava na pasta que o usuário indicou nesta conversa: nunca escolha a pasta por conta própria. Não substitui arquivo existente, a não ser com substituir = true a pedido do usuário. Devolva ao usuário os caminhos gravados e os avisos.")]
+    public static ExportReport Export(
+        [Description("ifc, dxf ou csv")] string formato,
+        [Description("Pasta absoluta, já existente, que o usuário indicou para gravar")] string pasta,
+        [Description("Nome do arquivo sem extensão; vazio para o nome do modelo")] string? nome = null,
+        [Description("true só se o usuário pediu para substituir um arquivo existente")] bool substituir = false,
+        [Description("CSV: true para gravar também os resultados calculados pelo solver")] bool resultados = false,
+        [Description(ReadTools.PathHelp)] string? path = null)
+    {
+        var format = (formato ?? "").Trim().ToLowerInvariant();
+        if (format is not ("ifc" or "dxf" or "csv"))
+            throw new McpException($"Formato \"{formato}\" desconhecido: use ifc, dxf ou csv.");
+        if (string.IsNullOrWhiteSpace(pasta) || !Path.IsPathFullyQualified(pasta))
+            throw new McpException("A pasta precisa ser um caminho absoluto indicado pelo usuário.");
+        if (!Directory.Exists(pasta))
+            throw new McpException($"Pasta não encontrada: {pasta}");
+
+        var (document, source, file) = ReadTools.OpenWithFile(path);
+        var name = string.IsNullOrWhiteSpace(nome) ? (file is null ? "modelo" : Path.GetFileNameWithoutExtension(file)) : nome.Trim();
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name is "." or ".." || name.Contains('/') || name.Contains('\\'))
+            throw new McpException($"Nome \"{nome}\" inválido: use só o nome do arquivo, sem pasta.");
+
+        var model = ModelBridge.ToModel(document);
+        var files = new List<(string Path, string Text)>();
+        var warnings = new List<string>();
+        string Target(string suffix) => Path.Combine(Path.GetFullPath(pasta), name + suffix);
+        switch (format)
+        {
+            case "ifc":
+                var ifc = IfcExporter.Export(model, name);
+                files.Add((Target(".ifc"), ifc.Text));
+                warnings.AddRange(ifc.Warnings);
+                break;
+            case "dxf":
+                files.Add((Target(".dxf"), DxfModel.Export(model)));
+                break;
+            default:
+                var csv = AssistantReports.Csv(document, source, resultados);
+                files.Add((Target(".csv"), csv.Modelo));
+                if (resultados)
+                {
+                    if (csv.Resultados is null)
+                        warnings.Add("O cálculo não rodou: os resultados não foram gravados (veja as mensagens da verificação).");
+                    else
+                        files.Add((Target("-resultados.csv"), csv.Resultados));
+                }
+
+                break;
+        }
+
+        if (!substituir && files.FirstOrDefault(f => File.Exists(f.Path)) is { Path: { } existing })
+            throw new McpException($"Já existe {existing}: peça ao usuário outro nome ou a confirmação para substituir.");
+        foreach (var (target, text) in files)
+        {
+            try
+            {
+                // CSV com BOM, como a exportação da tela, para o Excel ler os acentos.
+                File.WriteAllText(target, text, format == "csv" ? new System.Text.UTF8Encoding(true) : new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new McpException($"Não foi possível gravar {target}: {e.Message}");
+            }
+        }
+
+        return new ExportReport(source, format, [.. files.Select(f => f.Path)], warnings);
+    }
+}
