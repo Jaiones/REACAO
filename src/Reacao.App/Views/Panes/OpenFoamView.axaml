@@ -31,9 +31,6 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-
-        <TextBlock Grid.Row="4" Text="{l:Tr openfoam.folder}" VerticalAlignment="Center" />
-        <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding CaseFolder}" />
       </Grid>
       <TextBlock Text="{l:Tr openfoam.notReady}" IsVisible="{Binding !IsReady}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
       <StackPanel Orientation="Horizontal" Spacing="10">

@@ -17,7 +17,7 @@ public sealed partial class MainWindowViewModel
         {
             OpenFoam = new OpenFoamViewModel(_l, () => OpenFoamBridge, _settings.OpenFoamPath,
                 path => Update(_settings with { OpenFoamPath = string.IsNullOrWhiteSpace(path) ? null : path.Trim() }),
-                () => Session.FilePath, edit => Session.History.Execute(edit));
+                edit => Session.History.Execute(edit));
             var vm = OpenFoam;
             ResultsView.WindMap = null;
             vm.PropertyChanged += (_, e) =>
