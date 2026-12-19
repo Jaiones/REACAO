@@ -158,6 +158,7 @@ public static partial class BuiltInCommands
         AnalysisTab(r, shell);
         ResultsTab(r, shell);
         ViewTab(r, shell);
+        Shortcuts(r);
 
         return r;
     }
