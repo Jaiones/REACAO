@@ -186,6 +186,9 @@ public sealed class LoadCase
     /// <summary>Origem do caso de vento gerado (formato 15, ADR 0059); nulo = caso do usuário.</summary>
     public WindCaseOrigin? WindOrigin { get; set; }
 
+    /// <summary>Cor do caso na tela, em <c>#RRGGBB</c> (formato 17, ADR 0241); nula = a cor automática da tela.</summary>
+    public string? Color { get; set; }
+
     /// <summary>
     /// Caso de carga único equivalente a uma combinação: todas as ações dos casos, já multiplicadas pelos
     /// coeficientes. É o que as análises não lineares (2ª ordem, barras de um só sentido, base que descola, grandes
