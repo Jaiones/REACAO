@@ -243,7 +243,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Grupos de cargas e imperfeições | Não têm tela. |
 | Apoio inclinado: só no plano XZ e símbolo sem girar | As Propriedades do apoio inclinam no plano XZ (5.4d), como `Support.AxesInclinedInPlaneXZ`; outras inclinações só pelo arquivo (aparecem com o campo vazio). O símbolo na vista não acompanha a inclinação. |
 | Molas em direções fixas | São ignoradas. |
-| Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
 | Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
 | Excluir perfil do usuário | Não muda os modelos que já o usam. |

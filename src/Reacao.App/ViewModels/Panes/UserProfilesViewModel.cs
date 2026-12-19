@@ -15,9 +15,13 @@ namespace Reacao.App.ViewModels.Panes;
 public sealed record UserProfileRow(UserProfile Profile, string Designation, string Shape, string Detail);
 
 /// <summary>Cota no formulário: nome do catálogo, descrição, texto digitado e se pode ficar em branco.</summary>
-public sealed partial class DimensionInput(UserProfilesViewModel owner, string name, string label, bool optional) : ObservableObject
+public sealed partial class DimensionInput(UserProfilesViewModel owner, string name, string label, bool optional, string unit = "mm")
+    : ObservableObject
 {
     public string Name { get; } = name;
+
+    /// <summary>"mm", ou vazio nas inclinações (tangente).</summary>
+    public string Unit { get; } = unit;
 
     public string Label { get; } = label;
 
@@ -59,7 +63,7 @@ public sealed partial class UserProfilesViewModel : Document
         CanFloat = true;
         Title = l["userProfiles.title"];
         foreach (var s in UserProfiles.Shapes)
-            Shapes.Add(new Choice<UserShape>(ProfileLibrary.Label(s.Shape), s));
+            Shapes.Add(new Choice<UserShape>(ShapeLabel(s), s));
         BuildMaterials();
         L.LanguageChanged += (_, _) =>
         {
@@ -168,6 +172,9 @@ public sealed partial class UserProfilesViewModel : Document
         _filling = false;
     }
 
+    private string ShapeLabel(UserShape s) =>
+        s.IsVariant ? $"{ProfileLibrary.Label(s.Shape)}, {L["userProfiles.variant." + s.Key]}" : ProfileLibrary.Label(s.Shape);
+
     private Choice<string> SelectClass(string? name) =>
         TimberClassChoices.FirstOrDefault(c => string.Equals(c.Value, name, StringComparison.OrdinalIgnoreCase)) ?? TimberClassChoices[0];
 
@@ -175,7 +182,7 @@ public sealed partial class UserProfilesViewModel : Document
 
     private string RowShape(UserProfile p)
     {
-        var shape = ProfileLibrary.Label(UserProfiles.Shape(p.ShapeKey).Shape);
+        var shape = ShapeLabel(UserProfiles.Shape(p.ShapeKey));
         if (p.Material == ProfileMaterial.Steel)
             return shape;
         return $"{shape} · {MaterialLabel(p.Material)}{(p.TimberClass is { } c ? " " + c : "")}";
@@ -370,7 +377,8 @@ public sealed partial class UserProfilesViewModel : Document
         Dimensions.Clear();
         foreach (var d in Shape.Value.Dimensions)
         {
-            var input = new DimensionInput(this, d.Name, L["userProfiles.dim." + d.Name], d.Optional);
+            var own = $"userProfiles.dim.{Shape.Value.Key}.{d.Name}";
+            var input = new DimensionInput(this, d.Name, L[L.Has(own) ? own : "userProfiles.dim." + d.Name], d.Optional, d.Slope ? "" : "mm");
             if (keep && old.TryGetValue(d.Name, out var text))
                 input.Text = text;
             Dimensions.Add(input);

@@ -1,0 +1,22 @@
+{
+  "userProfiles.dim.c": "Largura do boleto",
+  "userProfiles.dim.hc": "Altura do boleto no eixo",
+  "userProfiles.dim.hp": "Altura do patim no eixo",
+  "userProfiles.dim.i": "Inclinação das superfícies de ajuste (tangente)",
+  "userProfiles.dim.rc": "Concordância alma-boleto",
+  "userProfiles.dim.rp": "Concordância alma-patim",
+  "userProfiles.dim.rb": "Raio dos cantos do boleto",
+  "userProfiles.dim.ra": "Raio das faces da alma",
+  "userProfiles.dim.ya": "Altura do centro do raio da alma",
+  "userProfiles.dim.rt": "Raio de coroamento do boleto",
+  "userProfiles.dim.ib": "Inclinação das laterais do boleto (tangente)",
+  "userProfiles.dim.rt2": "Raio secundário do coroamento",
+  "userProfiles.dim.Ds": "Enrijecedor superior",
+  "userProfiles.dim.Di": "Enrijecedor inferior",
+  "userProfiles.dim.trilho.b": "Largura do patim",
+  "userProfiles.dim.trilho.tw": "Espessura mínima da alma",
+  "userProfiles.dim.trilho.bt": "Largura da faixa do raio principal",
+  "userProfiles.variant.Z-dobrado-desigual": "abas desiguais",
+  "userProfiles.variant.ZE-dobrado-desigual": "abas e enrijecedores desiguais",
+  "userProfiles.variant.ZE45-dobrado": "enrijecedor a 45°"
+}
