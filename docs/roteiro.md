@@ -59,7 +59,8 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.3: rodar em processo separado (Linux e WSL), com tempo limite e cancelamento, e ler o Cp médio por pano (média das últimas iterações, aviso de instabilidade); rodada real conferida com a OpenCFD v2506
 - [x] F.4, parte 1: prisma 40 × 20 × 6 m contra as Tabelas 6 e 7 da NBR 6123:2023, zona a zona, nas direções 0° e 90° (benchmarks.md)
 - [ ] F.4, parte 2: ensaios de túnel publicados (cubo de Silsoe, base TPU) e estudo de malha
-- [ ] F.5 e F.6: Cp no gerador de casos de vento e tela de comparação com as tabelas
+- [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
+- [ ] F.6: tela (Interface A)
 
 ## v0.4 — Aço e estabilidade (em andamento)
 

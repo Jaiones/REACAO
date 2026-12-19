@@ -30,6 +30,14 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
 - `OpenFoamRunner.Read`: Cp = média da pressão nas últimas 20% das iterações sobre ½·Vk(h)², com o desvio padrão;
   instável quando as metades da janela diferem mais de 0,02.
 
+## Casos de vento com o Cp (F.5)
+
+`OpenFoamWindCases.Generate(modelo, norma, instalação, direções rodadas, Cpi)` devolve os casos no mesmo formato do
+gerador do 5.1c (`WindGeneration`): em cada pano, q(h)·(Cp − Cpi) na normal, com q(h) = 0,613·Vk(h)² no topo, a origem do
+formato 15 (direção e Cpi) e o nome terminado em "(OpenFOAM)". A descrição do caso guarda a versão do OpenFOAM, Vk(h), q,
+a malha e a pasta do caso. Avisa `CARGA_MENOR_QUE_A_TABELA` em cada pano em que o Cp, em módulo, fica mais de 0,05 abaixo
+do Ce das Tabelas 6 a 8 (quando a forma cabe nelas) e recusa direção com Cp instável.
+
 ## Versões conferidas
 
 | Linha | Versão | Como | Resultado |
