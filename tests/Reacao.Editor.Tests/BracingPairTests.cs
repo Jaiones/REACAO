@@ -10,11 +10,12 @@ namespace Reacao.Editor.Tests;
 /// <summary>Pares de contraventamento na ponte do editor (issue #101): o par criado pela API não se perde ao editar.</summary>
 public sealed class BracingPairTests
 {
-    /// <summary>Galpão de exemplo com as duas primeiras barras viradas tirante (treliça só de tração).</summary>
+    /// <summary>Galpão de exemplo, sem os pares das diagonais dele, com as duas primeiras barras viradas tirante (treliça só de tração).</summary>
     private static ModelDocument Example([CallerFilePath] string here = "")
     {
         var d = ModelBridge.FromModel(ModelFile.FromJson(File.ReadAllText(
             Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "src", "Reacao.App", "Examples", "galpao-20x18.reacao")))));
+        d = d with { BracingPairs = [] };
         return MemberKinds.Set(d.Members.Keys.Take(2).ToList(), MemberKind.Bracing).Apply(d);
     }
 

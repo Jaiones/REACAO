@@ -1,0 +1,15 @@
+{
+  "tip.results.maps": "Colours shells, slabs (already meshed) and the outer faces of solids by the result of the chosen state: displacement |u|, shell forces per metre in local axes or von Mises stress of solids. The menu picks the quantity; the button toggles it.",
+  "results.bar.map": "Shell colour map",
+  "results.map.None": "No map",
+  "results.map.Displacement": "Map: |u|",
+  "results.map.Nx": "Map: Nx",
+  "results.map.Ny": "Map: Ny",
+  "results.map.Nxy": "Map: Nxy",
+  "results.map.Mx": "Map: Mx",
+  "results.map.My": "Map: My",
+  "results.map.Mxy": "Map: Mxy",
+  "results.map.Qx": "Map: Qx",
+  "results.map.Qy": "Map: Qy",
+  "results.map.VonMises": "Map: von Mises"
+}

@@ -309,10 +309,38 @@ public static partial class OpenSeesExporter
                         AxialLimit.CompressionOnly => $"barra {m.Id} só de compressão",
                         _ => null,
                     }));
+                    if (p.AxialLimit == AxialLimit.None)
+                    {
+                        body.Add(new Cmd("element", new[]
+                        {
+                            new Arg("'corotTruss' if transformacao == 'Corotational' else 'Truss'", "[expr {$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}]"), I(p.Tag), I(i), I(j), D(p.A), I(material),
+                            new Arg($"*_massa_trelica(massa, {F(p.MassPerLength)})", $"{{*}}[massa_trelica $massa {F(p.MassPerLength)}]"),
+                        }));
+                        continue;
+                    }
+
+                    // Na 2ª ordem a barra de um só sentido vai como barra de seção agregada (força normal bilinear,
+                    // flexão e torção desprezíveis) com transformação PDelta: ganha a rigidez geométrica N/L que a Truss
+                    // não tem, como no Reação. A corotTruss não serve: é de grandes deslocamentos, e a deformação
+                    // quadrática dela tensiona o tirante muito além da teoria linearizada (catálogo, "tirante-segunda-ordem").
+                    var ea = e * p.A;
+                    var axial = ++material;
+                    body.Add(new Cmd("uniaxialMaterial", p.AxialLimit == AxialLimit.TensionOnly
+                        ? new[] { S("Elastic"), I(axial), D(ea), D(0.0), D(0.0) }
+                        : new[] { S("Elastic"), I(axial), D(0.0), D(0.0), D(ea) }));
+                    var flexure = ++material;
+                    body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(flexure), D(OneSidedFlexure * ea * m.Length * m.Length) }));
+                    body.Add(new Cmd("section", new[] { S("Aggregator"), I(++section), I(axial), S("P"), I(flexure), S("Mz"), I(flexure), S("My"), I(flexure), S("T") }));
+                    body.Add(new Cmd("beamIntegration", new[] { S("Legendre"), I(p.Tag), I(section), I(2) }));
+                    var z = m.LocalAxes();
+                    body.Add(new Cmd("geomTransf", new[] { S("PDelta"), I(p.Tag), D(Clean(z[2, 0])), D(Clean(z[2, 1])), D(Clean(z[2, 2])) }));
+                    var truss = $"{I(p.Tag).Py}, {i}, {j}, {F(p.A)}, {material - 2}, *_massa_trelica(massa, {F(p.MassPerLength)})";
+                    var trussTcl = $"{p.Tag} {i} {j} {F(p.A)} {material - 2} {{*}}[massa_trelica $massa {F(p.MassPerLength)}]";
                     body.Add(new Cmd("element", new[]
                     {
-                        new Arg("'corotTruss' if transformacao == 'Corotational' else 'Truss'", "[expr {$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}]"), I(p.Tag), I(i), I(j), D(p.A), I(material),
-                        new Arg($"*_massa_trelica(massa, {F(p.MassPerLength)})", $"{{*}}[massa_trelica $massa {F(p.MassPerLength)}]"),
+                        new Arg(
+                            $"*(('dispBeamColumn', {p.Tag}, {i}, {j}, {p.Tag}, {p.Tag}) if transformacao in ('PDelta', 'PDeltaNL') else ('corotTruss' if transformacao == 'Corotational' else 'Truss', {truss}))",
+                            $"{{*}}[if {{$transformacao in {{PDelta PDeltaNL}}}} {{list dispBeamColumn {p.Tag} {i} {j} {p.Tag} {p.Tag}}} else {{concat [expr {{$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}}] {trussTcl}]}}]"),
                     }));
                     continue;
                 }
@@ -614,6 +642,9 @@ public static partial class OpenSeesExporter
                         .Concat(_plans.Where(UsesFixedEndLoads)
                             .Select(p => (p.Member.Id, F: FixedEndLocal(p, c)))
                             .Where(t => t.F.Any(v => v != 0)))
+                        .Concat(_plans.Where(p => HasImposedLoads(p.Member, c)).Select(p => (p.Member.Id, ImposedFixedEnd(p, c))))
+                        .GroupBy(t => t.Item1)
+                        .Select(g => (g.Key, g.Select(t => t.Item2).Aggregate((x, y) => x.Zip(y, (u, v) => u + v).ToArray())))
                         .ToList();
                     return (x.Index, (IReadOnlyList<(int, double[])>)list);
                 })
@@ -627,8 +658,13 @@ public static partial class OpenSeesExporter
                 return null;
             }
 
-            var local = FixedEndLocal(p, c);
-            var axes = p.Member.LocalAxes();
+            return ToGlobal(p.Member, FixedEndLocal(p, c));
+        }
+
+        /// <summary>Vetor de 12 valores dos eixos locais da barra para os globais.</summary>
+        private static double[] ToGlobal(Member m, double[] local)
+        {
+            var axes = m.LocalAxes();
             var global = new double[12];
             for (var block = 0; block < 4; block++)
             {
@@ -641,8 +677,12 @@ public static partial class OpenSeesExporter
             return global;
         }
 
-        /// <summary>Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix).</summary>
-        private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c)
+        /// <summary>
+        /// Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix). Com
+        /// <paramref name="nodalOnly"/> (grandes deslocamentos), toda carga de barra vai aos nós pelas forças de
+        /// engastamento na geometria inicial, como no Reação, em vez de eleLoad (que acompanharia a barra deformada).
+        /// </summary>
+        private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c, bool nodalOnly = false)
         {
             var body = new List<Stmt>();
             var nodal = new SortedDictionary<int, double[]>();
@@ -665,9 +705,41 @@ public static partial class OpenSeesExporter
                 AddNodal(node, force);
             }
 
+            if (nodalOnly)
+            {
+                foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss))
+                {
+                    var m = p.Member;
+                    var q = UniformLocal(m, c);
+                    var points = LocalPointLoads(m, c);
+                    if (q.Any(x => x != 0))
+                    {
+                        points.AddRange(GaussLinear.Select(g => ((1 + g.Xi) * m.Length / 2, q.Select(v => v * g.W * m.Length / 2).ToArray())));
+                    }
+
+                    if (points.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var global = ToGlobal(m, FixedEndForces(Hinged(p), m.Material.ElasticModulus, points));
+                    AddNodal(m.Start.Id, global.Take(6).Select(v => -v).ToArray());
+                    AddNodal(m.End.Id, global.Skip(6).Select(v => -v).ToArray());
+                }
+            }
+
+            // Momentos ao longo da barra, temperatura e variação de comprimento: forças de engastamento aos nós.
+            foreach (var p in _plans.Where(p => HasImposedLoads(p.Member, c)))
+            {
+                var global = ToGlobal(p.Member, ImposedFixedEnd(p, c));
+                AddNodal(p.Member.Start.Id, global.Take(6).Select(v => -v).ToArray());
+                AddNodal(p.Member.End.Id, global.Skip(6).Select(v => -v).ToArray());
+            }
+
             // Barra de um só sentido (treliça bilinear): a carga uniforme vai metade para cada nó, como na barra
-            // biarticulada do Reação; as forças de engastamento voltam às pontas no resultado (ENGASTAMENTO).
-            foreach (var p in _plans.Where(p => p.Kind == ElementKind.Truss && p.AxialLimit != AxialLimit.None))
+            // biarticulada do Reação; as forças de engastamento voltam às pontas no resultado (ENGASTAMENTO). Nos
+            // grandes deslocamentos, toda treliça.
+            foreach (var p in _plans.Where(p => p.Kind == ElementKind.Truss && (nodalOnly || p.AxialLimit != AxialLimit.None)))
             {
                 var m = p.Member;
                 var q = UniformLocal(m, c);
@@ -683,7 +755,7 @@ public static partial class OpenSeesExporter
             // Timoshenko e ligação semirrígida: carga concentrada ou em trecho pelas forças de engastamento.
             // A ponta num nó duplicado recebe a carga nele, não no nó do modelo.
             var detachedLoads = new List<(int Tag, double[] Force)>();
-            foreach (var p in _plans.Where(UsesFixedEndLoads))
+            foreach (var p in _plans.Where(p => !nodalOnly && UsesFixedEndLoads(p)))
             {
                 var f = FixedEndGlobal(p, c);
                 if (f is null)
@@ -715,7 +787,7 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("load", new[] { I(tag) }.Concat(v.Select((x, d) => D(_plane && d is 1 or 3 or 5 ? 0 : x))).ToArray()));
             }
 
-            foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss && p.Chain is null))
+            foreach (var p in _plans.Where(p => !nodalOnly && p.Kind != ElementKind.Truss && p.Chain is null))
             {
                 var m = p.Member;
                 var axes = m.LocalAxes();

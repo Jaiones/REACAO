@@ -238,6 +238,72 @@ public sealed class Member
         return profile;
     }
 
+    /// <summary>
+    /// Fator que multiplica G·J/L quando o empenamento está impedido nas extremidades (torção não uniforme de Vlasov,
+    /// torque constante na barra). Com λ = √(GJ/ECw):
+    /// duas pontas impedidas: 1 / (1 − tanh(λL/2)/(λL/2)); uma ponta: 1 / (1 − tanh(λL)/(λL)).
+    /// </summary>
+    public static double WarpingFactor(Member m, double length)
+    {
+        var cw = m.Section.WarpingConstant;
+        var gj = m.Material.ShearModulus * m.Section.TorsionConstant;
+        if (m.WarpingRestraint == WarpingRestraint.None || cw <= 0 || gj <= 0)
+        {
+            return 1.0;
+        }
+
+        var lambda = Math.Sqrt(gj / (m.Material.ElasticModulus * cw));
+        var a = m.WarpingRestraint == WarpingRestraint.Both ? lambda * length / 2 : lambda * length;
+
+        // 1 − tanh(a)/a perde precisão para a pequeno: usa a série a²/3 − 2a⁴/15 + 17a⁶/315.
+        var reduction = a < 1e-2
+            ? a * a / 3 - 2 * Math.Pow(a, 4) / 15 + 17 * Math.Pow(a, 6) / 315
+            : 1 - Math.Tanh(a) / a;
+        return 1 / reduction;
+    }
+
+    /// <summary>
+    /// Seção na posição <paramref name="x"/> da barra deformável: área, torção, empenamento e áreas de cisalhamento
+    /// lineares entre as seções vizinhas do <see cref="SectionProfile"/>, inércias pela <see cref="InertiaVariation"/>
+    /// (I^(1/n) linear), como o solver integra a barra de seção variável.
+    /// </summary>
+    public Section SectionAt(double x)
+    {
+        if (IsPrismatic)
+        {
+            return Section;
+        }
+
+        var profile = SectionProfile();
+        var i = 0;
+        while (i + 2 < profile.Count && x > profile[i + 1].Position)
+        {
+            i++;
+        }
+
+        var (a, b) = (profile[i], profile[i + 1]);
+        var span = b.Position - a.Position;
+        var t = span > 0 ? Math.Clamp((x - a.Position) / span, 0, 1) : 0;
+        if (t == 0)
+        {
+            return a.Section;
+        }
+
+        if (t == 1)
+        {
+            return b.Section;
+        }
+
+        var n = (int)InertiaVariation;
+        double Linear(double u, double v) => u + t * (v - u);
+        double Inertia(double u, double v) => Math.Pow(Linear(Math.Pow(u, 1.0 / n), Math.Pow(v, 1.0 / n)), n);
+        var (sa, sb) = (a.Section, b.Section);
+        return new Section(
+            $"{sa.Name}~{sb.Name}", Linear(sa.Area, sb.Area), Inertia(sa.InertiaY, sb.InertiaY), Inertia(sa.InertiaZ, sb.InertiaZ),
+            Linear(sa.TorsionConstant, sb.TorsionConstant), Linear(sa.ShearAreaY, sb.ShearAreaY), Linear(sa.ShearAreaZ, sb.ShearAreaZ),
+            Linear(sa.WarpingConstant, sb.WarpingConstant)) { AxisOnLocalY = sa.AxisOnLocalY };
+    }
+
     /// <summary>Limite de esforço normal: barra só de tração ou só de compressão.</summary>
     public AxialLimit AxialLimit { get; init; } = AxialLimit.None;
 

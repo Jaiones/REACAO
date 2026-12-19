@@ -49,7 +49,8 @@ public sealed class WindProposalTests
         Assert.Equal("III", d.Wind!.Category);
 
         var windward = wind.Single(c => c.WindOrigin == new WindCaseOrigin(90, -0.3)).Loads.Cast<PanelLoad>().Single(l => l.Panel == 1);
-        Assert.Equal(Q, Math.Abs(windward.Value), 4);
+        // Parede de barlavento (0,7 + 0,3 = 1) com o q médio da parede de 0 a 6 m, já que q varia com a cota (ADR 0120).
+        Assert.Equal(0.40611, Math.Abs(windward.Value), 4);
     }
 
     [Fact]

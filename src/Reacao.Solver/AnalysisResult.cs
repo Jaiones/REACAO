@@ -953,4 +953,4 @@ public sealed class AnalysisResult : IResultState
 /// estado (2ª ordem, vibração, flambagem).
 /// </summary>
 internal sealed record ActiveState(
-    IReadOnlySet<int> Inactive, IReadOnlyDictionary<int, bool[]>? FoundationContact, IReadOnlySet<int> LiftedShells);
+    IReadOnlySet<int> Inactive, IReadOnlyDictionary<int, bool[]>? FoundationContact, IReadOnlySet<int> LiftedShells, int Solves = 0);

@@ -107,7 +107,7 @@ public class UserProfilesTests
         var registry = new UserProfileRegistry();
         var outlines = new CatalogOutlineSource(registry);
         var section = new Section("Meu W 150", 1, 1, 1, 1);
-        Assert.Null(outlines.Find(section));
+        Assert.True(outlines.Find(section)!.IsEquivalent); // ainda não cadastrado: retângulo equivalente
         Assert.Same(ProfileLibrary.Embedded, registry.Library);
 
         registry.Set([W150()]);
@@ -115,10 +115,10 @@ public class UserProfilesTests
         Assert.NotNull(registry.Find("W 150 x 13,0"));
         Assert.Contains(registry.Library.Series(Fabrication.Rolled, ProfileShape.ParallelFlangeI),
             s => s.Catalog.Manufacturer == UserProfiles.Manufacturer);
-        Assert.NotNull(outlines.Find(section)); // o cache é refeito quando a lista muda
+        Assert.False(outlines.Find(section)!.IsEquivalent); // o cache é refeito quando a lista muda
 
         registry.Set([]);
-        Assert.Null(outlines.Find(section));
+        Assert.True(outlines.Find(section)!.IsEquivalent);
     }
 
     [Fact]
@@ -126,5 +126,48 @@ public class UserProfilesTests
     {
         Assert.Equal("d = 148 · bf = 100 · tw = 4,3 · tf = 4,9 · r = 10",
             UserProfiles.Describe(W150(), CultureInfo.GetCultureInfo("pt-BR")));
+    }
+}
+
+// Material dos perfis do usuário: a massa linear sai da densidade do material do catálogo (CatalogProfile.Density,
+// testada em Reacao.Catalogs.Tests/ProfileMaterialTests.cs). Aqui se confere que o cadastro grava e lê material e classe.
+public class UserProfileMaterialTests
+{
+    private static readonly Func<string, IReadOnlyList<CatalogProfile>> NoEmbedded = _ => [];
+
+    private static UserProfile Board(string name, ProfileMaterial m, string? cl = null) =>
+        new(name, "chata", new Dictionary<string, double> { ["b"] = 150, ["t"] = 50 }, m, cl);
+
+    [Fact]
+    public void Material_and_class_survive_the_json_and_set_the_density()
+    {
+        var list = new List<UserProfile>
+        {
+            Board("Aço 150x50", ProfileMaterial.Steel),
+            Board("Tábua D30", ProfileMaterial.Timber, "D30"),
+            Board("Tábua sem classe", ProfileMaterial.Timber),
+            Board("Alu 150x50", ProfileMaterial.Aluminium),
+            Board("Viga 15x5", ProfileMaterial.Concrete),
+        };
+        var json = UserProfiles.ToJson(list);
+        Assert.Contains("\"classe\": \"D30\"", json);
+        var back = UserProfiles.FromJson(json);
+        Assert.Equal(ProfileMaterial.Timber, back.Single(p => p.Designation == "Tábua D30").Material);
+        Assert.Equal("D30", back.Single(p => p.Designation == "Tábua D30").TimberClass);
+        Assert.Null(back.Single(p => p.Designation == "Tábua sem classe").TimberClass);
+
+        var catalog = UserProfiles.ToCatalog(back);
+        Assert.Equal(CatalogProfile.SteelDensity, catalog.Find("Aço 150x50").Density);
+        Assert.Equal(625, catalog.Find("Tábua D30").Density); // D30, NBR 7190-1:2022, densidade a 12 %
+        Assert.Equal(CatalogProfile.TimberDensity, catalog.Find("Tábua sem classe").Density);
+        Assert.Equal(CatalogProfile.AluminiumDensity, catalog.Find("Alu 150x50").Density);
+        Assert.Equal(CatalogProfile.ReinforcedConcreteDensity, catalog.Find("Viga 15x5").Density);
+    }
+
+    [Fact]
+    public void Unknown_timber_class_is_rejected()
+    {
+        var (_, error) = UserProfiles.Build(Board("Tábua", ProfileMaterial.Timber, "D99"), [], NoEmbedded);
+        Assert.Contains("D99", error);
     }
 }

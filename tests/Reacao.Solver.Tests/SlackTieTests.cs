@@ -80,6 +80,38 @@ public class SlackTieTests
     }
 
     /// <summary>
+    /// Combinações com tirantes resolvidas em sequência, cada uma partindo das barras desligadas da anterior: com o
+    /// vento no mesmo sentido basta uma resolução (do zero são três: todas ligadas, desliga, confirma), e com o
+    /// vento invertido o resultado é o mesmo da partida do zero. Diagonal tracionada com N = H·d/b (Hibbeler,
+    /// Estática, 12ª ed., seção 6.2).
+    /// </summary>
+    [Fact]
+    public void Combinacao_parte_das_barras_desligadas_da_anterior()
+    {
+        const double p = 100, h = 10;
+        var model = BracedBay();
+        var g = new LoadCase("G").Add(new NodalLoad(model.GetNode(2), Fz: -p)).Add(new NodalLoad(model.GetNode(3), Fz: -p));
+        var v = new LoadCase("V").Add(new NodalLoad(model.GetNode(2), Fx: h));
+        var elu1 = new LoadCombination("ELU1", new[] { (g, 1.0), (v, 1.4) });
+        var elu2 = new LoadCombination("ELU2", new[] { (g, 1.4), (v, 1.0) });
+        var elu3 = new LoadCombination("ELU3", new[] { (g, 1.0), (v, -1.4) });
+
+        var first = CombinationAnalysis.RunAsSingleCase(model, elu1, previous: null);
+        var cold = CombinationAnalysis.RunAsSingleCase(model, elu2);
+        var warm = CombinationAnalysis.RunAsSingleCase(model, elu2, first);
+        Assert.Equal(1, warm.Active!.Solves);
+        Assert.True(cold.Active!.Solves > 1);
+        Near(h * Math.Sqrt(B * B + H * H) / B, warm.InternalForcesAt(4, 1).N);
+        Near(cold.Displacement(2).Ux, warm.Displacement(2).Ux, relative: 1e-12);
+
+        var reversed = CombinationAnalysis.RunAsSingleCase(model, elu3, warm);
+        var reversedCold = CombinationAnalysis.RunAsSingleCase(model, elu3);
+        Near(1.4 * h * Math.Sqrt(B * B + H * H) / B, reversed.InternalForcesAt(5, 1).N);
+        Assert.Equal(0, reversed.InternalForcesAt(4, 1).N);
+        Near(reversedCold.Displacement(2).Ux, reversed.Displacement(2).Ux, relative: 1e-12);
+    }
+
+    /// <summary>
     /// Sem a diagonal que resistiria (só a que comprime), a carga lateral precisa da barra frouxa: é mecanismo de
     /// verdade, e a análise continua avisando o mecanismo (não devolve o deslocamento enorme da rigidez residual).
     /// </summary>

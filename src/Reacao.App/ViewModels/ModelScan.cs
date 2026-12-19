@@ -3,38 +3,22 @@ using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Core.Diagnostics;
+using Reacao.Core.Validation;
 using Reacao.Editor.Results;
 
 namespace Reacao.App.ViewModels;
 
 /// <summary>
 /// Varredura do Verificar modelo (item 5 da avaliação de 03/12, ADR 0027): roda a verificação do núcleo e diz, para cada
-/// grupo de verificações, o que foi conferido e se passou. Os problemas aparecem como antes (erro e aviso, com os
-/// elementos); o que passou vem com ✓ e a contagem do que foi olhado; o que só a interface sabe (casos vazios,
-/// materiais sem tipo, barras só tração, camadas escondidas) vem como observação.
+/// verificação da lista oficial do Motor (<see cref="ModelValidator.Checks"/>, #70), se passou. Os problemas aparecem
+/// como antes (erro e aviso, com os elementos); o que passou vem com ✓, o título da verificação e a contagem do que foi
+/// olhado; o que só a interface sabe (casos vazios, materiais sem tipo, barras só tração, camadas escondidas) vem como
+/// observação. As verificações da etapa de análise só rodam no cálculo e ficam fora da lista de ✓.
 /// </summary>
-/// <remarks>
-/// A lista dos grupos e das categorias é da interface, montada sobre os códigos atuais do <c>ModelValidator</c>; o
-/// pedido à frente do Motor é uma lista oficial (<c>ModelValidator.Checks</c>). Categoria nova que não estiver aqui
-/// continua aparecendo como problema; só não ganha a linha de ✓.
-/// </remarks>
 public static class ModelScan
 {
-    /// <summary>Grupo de verificações: chave do texto e as categorias do núcleo que ele cobre.</summary>
-    public sealed record Check(string Key, IReadOnlyList<string> Categories);
-
-    public static IReadOnlyList<Check> Checks { get; } =
-    [
-        new("scan.model", ["MODELO_VAZIO", "DOCUMENTO"]),
-        new("scan.nodes", ["NO_INVALIDO", "NOS_COINCIDENTES", "NO_SOLTO"]),
-        new("scan.members", ["BARRA_COMPRIMENTO_NULO", "BARRAS_SOBREPOSTAS", "PROPRIEDADE_INVALIDA"]),
-        new("scan.releases", ["LIBERACAO_NAS_DUAS_PONTAS", "LIBERACOES_INSTAVEIS", "LIGACAO_INVALIDA"]),
-        new("scan.supports", ["SEM_APOIOS", "EIXOS_DE_APOIO_INVALIDOS", "RESTRICAO_INVALIDA"]),
-        new("scan.shells", ["CASCA_INVALIDA", "CASCA_EMPENADA", "FORA_DO_PLANO", "SOLIDO_INVALIDO"]),
-        new("scan.constraints", ["DIAFRAGMA_INVALIDO"]),
-        new("scan.loads", ["CARGA_FORA_DO_MODELO", "CARGA_NAO_FINITA"]),
-        new("scan.combinations", ["COMBINACAO_NAO_SUPORTADA"]),
-    ];
+    /// <summary>Verificações que o Verificar confere sem calcular (etapas do modelo e dos casos de carga).</summary>
+    public static IReadOnlyList<ValidationCheck> Checks { get; } = ModelValidator.Checks.Where(c => c.Stage != ValidationStage.Analysis).ToList();
 
     /// <summary>Mensagens da varredura: problemas primeiro (como a verificação de sempre), depois as observações e os ✓.</summary>
     public static IReadOnlyList<ResultMessage> Run(ModelDocument d, Localizer l)
@@ -42,28 +26,27 @@ public static class ModelScan
         var problems = AnalysisRunner.Verify(d);
         var result = new List<ResultMessage>(problems);
         var failed = problems.Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
-        var c = l.Culture;
-        string N(int n) => n.ToString(c);
+        var english = l.Language.StartsWith("en", StringComparison.Ordinal);
 
         foreach (var check in Checks)
         {
-            if (check.Categories.Any(failed.Contains))
+            if (check.Diagnostics.Any(failed.Contains) || (check.Code == "MODELO_PLANO" && d.Space != ModelSpace.PlaneXZ))
                 continue;
-            var counts = check.Key switch
+            int? count = check.Code switch
             {
-                "scan.model" => [N(d.Nodes.Count), N(d.Members.Count), N(d.Supports.Count), N(d.Shells.Count)],
-                "scan.nodes" => [N(d.Nodes.Count)],
-                "scan.members" => [N(d.Members.Count)],
-                "scan.releases" => [N(d.Members.Values.Count(m => Classification.Of(m.ConnectionAtStart) != JointKind.Rigid
-                    || Classification.Of(m.ConnectionAtEnd) != JointKind.Rigid))],
-                "scan.supports" => [N(d.Supports.Count)],
-                "scan.shells" => [N(d.Shells.Count), N(d.Solids.Count), N(d.Plates.Count)],
-                "scan.constraints" => [N(d.Diaphragms.Count + d.RigidBodies.Count + d.EqualConstraints.Count)],
-                "scan.loads" => [N(d.LoadCases.Sum(x => x.Loads.Count)), N(d.LoadCases.Count)],
-                "scan.combinations" => [N(d.Combinations.Count)],
-                _ => Array.Empty<string>(),
+                "ELEMENTOS" => d.Members.Count + d.Shells.Count + d.Solids.Count,
+                "APOIOS" or "EIXOS_DOS_APOIOS" => d.Supports.Count,
+                "COORDENADAS" or "NOS_COINCIDENTES" or "NOS_SOLTOS" => d.Nodes.Count,
+                "GEOMETRIA_DAS_BARRAS" or "PROPRIEDADES_DAS_BARRAS" or "LIGACOES_DAS_BARRAS" => d.Members.Count,
+                "CASCAS" => d.Shells.Count + d.Plates.Count, // as lajes viram cascas no cálculo
+                "SOLIDOS" => d.Solids.Count,
+                "RESTRICOES" => d.RigidBodies.Count + d.EqualConstraints.Count,
+                "DIAFRAGMAS" => d.Diaphragms.Count,
+                "CARGAS" => d.LoadCases.Sum(x => x.Loads.Count),
+                _ => null,
             };
-            result.Add(new ResultMessage(MessageSeverity.Ok, check.Key, l.Format(check.Key + ".ok", counts), []));
+            var title = english ? check.TitleEn : check.TitlePt;
+            result.Add(new ResultMessage(MessageSeverity.Ok, check.Code, count is { } n ? $"{title} ({n.ToString(l.Culture)})" : title, []));
         }
 
         // O que só a interface confere (observações; não impedem o cálculo).

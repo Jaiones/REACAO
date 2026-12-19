@@ -141,6 +141,12 @@ public sealed class Nbr6123
         return new("S2", At(row.Bm) * At(a.Fr) * Math.Pow(z / 10, At(row.P)), Ref(a.Item, a.Tabela));
     }
 
+    /// <summary>Se a edição traz o Anexo A (S2 por intervalo de tempo).</summary>
+    public bool HasIntervalAnnex => _data.AnexoA is not null;
+
+    /// <summary>Maior dimensão da face frontal a partir da qual o Anexo A (A.2) se aplica, em m.</summary>
+    public double IntervalAnnexMinimum => _data.AnexoA?.Intervalo.DimensaoMinima ?? double.PositiveInfinity;
+
     /// <summary>
     /// Anexo A (A.2): intervalo de tempo t = 7,5·Lt/Vt(h), com Vt(h) = S1·S2(t, h)·V0, por aproximações sucessivas a partir
     /// de 3 s. Lt é a maior entre a altura e a largura da face frontal (Figura A.1 para juntas de dilatação); o anexo vale
@@ -241,6 +247,7 @@ public sealed class Nbr6123
         public DynamicData? Dinamico { get; set; }
         public AnnexAData? AnexoA { get; set; }
         public AnnexBData? AnexoB { get; set; }
+        public Wind.MemberWindData? Barras { get; set; }
     }
 
     internal sealed class AnnexAData

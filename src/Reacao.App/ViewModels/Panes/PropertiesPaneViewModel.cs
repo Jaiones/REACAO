@@ -266,7 +266,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
             ? _selection.Nodes.Count == 1 ? _l.Format("properties.node", _selection.Nodes.Min)
             : _selection.Members.Count == 1 ? _l.Format("properties.member", _selection.Members.Min)
             : _selection.Panels.Count == 1 ? _l.Format("properties.panel", _selection.Panels.Min)
-            : _selection.Supports.Count == 1 ? _l.Format("properties.support", _selection.Supports.Min)
+            : _selection.Supports.Count == 1 ? _l.Format("properties.supportOf", _selection.Supports.Min)
+            : _selection.Shells.Count == 1 ? _l.Format("properties.shell", _selection.Shells.Min)
+            : _selection.Loads.Count == 1 ? _l["properties.load"]
             : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
         // Camada em primeiro (avaliação de 06/12): é o que mais se troca ao organizar o modelo.
@@ -282,6 +284,10 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddPlateFields();
         if (!_selection.Supports.IsEmpty)
             AddSupportFields();
+        if (!_selection.Shells.IsEmpty)
+            AddShellFields();
+        if (!_selection.Loads.IsEmpty)
+            AddLoadFields();
         OnPropertyChanged(nameof(HasMembersSelected));
     }
 
@@ -393,6 +399,28 @@ public sealed partial class PropertiesPaneViewModel : Tool
             Run(DrawEdits.SetSupportAngle(ids, deg));
             return null;
         }));
+    }
+
+    /// <summary>Cascas: espessura e material, só leitura (a casca se edita pelo arquivo ou pelo assistente).</summary>
+    private void AddShellFields()
+    {
+        var shells = _selection.Shells.Select(id => _document.Shells[id]).ToList();
+        if (_selection.Count > shells.Count)
+            Fields.Add(new HeaderField(_l.Format("properties.header.shells", shells.Count)));
+        Fields.Add(new ReadOnlyField(_l["plate.thickness"], Common(shells, x => x.Thickness.ToString("0.###", _l.Culture)) ?? Many));
+        Fields.Add(new ReadOnlyField(_l["plate.material"], Common(shells, x => x.Material.Name) ?? Many));
+    }
+
+    /// <summary>Cargas selecionadas na vista: o caso e o texto de cada uma (só leitura; Delete apaga).</summary>
+    private void AddLoadFields()
+    {
+        if (_selection.Count > _selection.Loads.Count)
+            Fields.Add(new HeaderField(_l.Format("properties.header.loads", _selection.Loads.Count)));
+        foreach (var c in _document.LoadCases)
+        {
+            foreach (var load in c.Loads.Where(_selection.Loads.Contains))
+                Fields.Add(new ReadOnlyField(c.Name, LoadText.Describe(load, _l)));
+        }
     }
 
     private void AddPlateFields()

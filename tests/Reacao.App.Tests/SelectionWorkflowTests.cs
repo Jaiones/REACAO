@@ -67,7 +67,7 @@ public sealed class SelectionWorkflowTests : IDisposable
     {
         var (v, f) = await Elevation();
         I.FilterMembers = false;
-        Assert.Equal(ElementKinds.Nodes | ElementKinds.Panels | ElementKinds.Plates | ElementKinds.Supports, I.Filter); // panos, lajes e apoios ficam no filtro (ADR 0031, 0036; 5.4a)
+        Assert.Equal(ElementKinds.Nodes | ElementKinds.Panels | ElementKinds.Plates | ElementKinds.Supports | ElementKinds.Shells | ElementKinds.Loads, I.Filter); // panos, lajes, apoios, cascas e cargas ficam no filtro (ADR 0031, 0036; 5.4a)
         var (a, b, _) = f.MemberAxes[0];
         v.PointerMoved((a + b) * 0.5, f);
         Assert.Null(v.Hover);

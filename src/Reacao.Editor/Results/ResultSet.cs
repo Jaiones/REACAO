@@ -19,6 +19,9 @@ public enum ResultKind
 
     /// <summary>Modo de flambagem: o fator de carga crítica e a forma.</summary>
     Buckling,
+
+    /// <summary>Caso sísmico por espectro de resposta (7.2c), calculado com a modal: máximos prováveis, sem sinal.</summary>
+    Seismic,
 }
 
 /// <summary>Dados de um modo (vibração ou flambagem) para o rótulo na tela.</summary>
@@ -194,7 +197,8 @@ public static class AnalysisRunner
             return [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])];
         }
 
-        var issues = ModelValidator.Validate(model);
+        // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
+        var issues = ModelValidator.Validate(model).Concat(model.LoadCases.SelectMany(lc => ModelValidator.ValidateLoadCase(model, lc))).ToList();
         return issues.Count == 0 ? [] : issues.Select(ToMessage).ToList();
     }
 
@@ -307,6 +311,7 @@ public static class AnalysisRunner
         // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
+        AnalysisResult? previousSingle = null; // barras desligadas da combinação anterior, ponto de partida da próxima
         if (states.Count == model.LoadCases.Count || oneWay)
         {
             foreach (var c in model.Combinations)
@@ -327,7 +332,8 @@ public static class AnalysisRunner
                     // majoradas, como no CYPE 3D com tirantes (lote C de 05/12, ADR 0037).
                     else if (oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case)))
                     {
-                        var r = CombinationAnalysis.RunAsSingleCase(model, c);
+                        var r = CombinationAnalysis.RunAsSingleCase(model, c, previousSingle);
+                        previousSingle = r;
                         combined.Add((c.Name, r));
                         states.Add(new ResultState(c.Name, ResultKind.Combination, r));
                         messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
@@ -380,6 +386,22 @@ public static class AnalysisRunner
             {
                 Mode = new ModeInfo(m.Number, m.Frequency, m.Period, m.MassRatio),
             }).ToList();
+
+            // Casos sísmicos gravados (7.2c, formato 16): espectro de resposta sobre os modos acima. Cada grandeza é um
+            // máximo provável, sempre positivo.
+            foreach (var sc in model.SeismicCases)
+            {
+                try
+                {
+                    states.Add(new ResultState(sc.Name, ResultKind.Seismic, ResponseSpectrumAnalysis.Run(r, sc)));
+                    messages.Add(new ResultMessage(MessageSeverity.Note, "CASO_SISMICO", $"{sc.Name}: {SeismicNote}", []));
+                }
+                catch (ArgumentException e)
+                {
+                    messages.Add(new ResultMessage(MessageSeverity.Error, "CASO_SISMICO", $"{sc.Name}: {e.Message}", []));
+                }
+            }
+
             return new ResultSet(version, model, states, messages);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -426,6 +448,9 @@ public static class AnalysisRunner
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(severity, d.Code, $"{state}: {d.Message}", d.Entities);
+
+    private const string SeismicNote =
+        "espectro de resposta com os modos calculados (CQC nos modos; direções somadas pela regra do caso). Valores são máximos prováveis, sem sinal.";
 
     private const string OneWayCaseNote =
         "Com barras só de tração o caso sozinho pode não ter solução (diagonais frouxas); valem os resultados das combinações.";

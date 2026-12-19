@@ -53,7 +53,18 @@ public static class FrameBuilder
                 body.Add(new LinePrim(a.P, b.P, m.TensionOnly ? LineKind.Tie : LineKind.Member, m.Id, (a.D + b.D) / 2));
         }
 
-        foreach (var sh in scene.Shells)
+        // Com mapa de resultados, as cascas do modelo de análise (lajes já em malha) tomam o lugar das do documento.
+        var map = options.Results?.Map;
+        foreach (var face in map?.Faces ?? [])
+        {
+            if (!face.Corners.All(InRange))
+                continue;
+            var pts = face.Corners.Select(Proj).ToArray();
+            if (pts.All(p => p.V))
+                body.Add(new MapFacePrim(pts.Select(p => p.P).ToArray(), ColorScale.Of(map!.Fraction(face.Value)), face.ShellId, pts.Average(p => p.D)));
+        }
+
+        foreach (var sh in map is null ? scene.Shells : [])
         {
             if (!sh.Corners.All(InRange))
                 continue;
@@ -229,6 +240,7 @@ public static class FrameBuilder
             DeformedLines = result.Deformed ?? [],
             DeformedTraces = result.Traces ?? [],
             DeformedMax = result.MaxDisplacement,
+            Map = map,
             DiagramFills = result.Fills ?? [],
             DiagramLines = result.Lines ?? [],
             ReactionArrows = result.Arrows ?? [],
@@ -365,7 +377,7 @@ public static class FrameBuilder
                 continue;
             var tail = head.Screen - d * NodalArrowLength;
             if (d.Length > 0)
-                arrows.Add(new ArrowPrim(tail, head.Screen, l.NodeId, true));
+                arrows.Add(new ArrowPrim(tail, head.Screen, l.NodeId, true, l.Source));
             labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
         }
 
@@ -412,7 +424,7 @@ public static class FrameBuilder
                 continue;
             var tail = head.Screen - d * NodalArrowLength;
             if (d.Length > 0)
-                arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
+                arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false, l.Source));
             labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
         }
 
@@ -439,7 +451,7 @@ public static class FrameBuilder
                 // Com sinal: o trecho de sentido contrário ao do maior valor fica do outro lado do eixo.
                 var tail = head.Screen - d * (MemberArrowLength * value * sign / max);
                 if (Math.Abs(value) > 1e-12)
-                    arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
+                    arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false, l.Source));
                 if (previous is { } p)
                     lines.Add((p, tail));
                 previous = tail;

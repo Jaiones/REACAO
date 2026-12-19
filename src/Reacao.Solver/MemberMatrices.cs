@@ -150,24 +150,7 @@ internal static class MemberMatrices
     /// torque constante na barra). Com λ = √(GJ/ECw):
     /// duas pontas impedidas: 1 / (1 − tanh(λL/2)/(λL/2)); uma ponta: 1 / (1 − tanh(λL)/(λL)).
     /// </summary>
-    internal static double WarpingFactor(Member m, double length)
-    {
-        var cw = m.Section.WarpingConstant;
-        var gj = m.Material.ShearModulus * m.Section.TorsionConstant;
-        if (m.WarpingRestraint == WarpingRestraint.None || cw <= 0 || gj <= 0)
-        {
-            return 1.0;
-        }
-
-        var lambda = Math.Sqrt(gj / (m.Material.ElasticModulus * cw));
-        var a = m.WarpingRestraint == WarpingRestraint.Both ? lambda * length / 2 : lambda * length;
-
-        // 1 − tanh(a)/a perde precisão para a pequeno: usa a série a²/3 − 2a⁴/15 + 17a⁶/315.
-        var reduction = a < 1e-2
-            ? a * a / 3 - 2 * Math.Pow(a, 4) / 15 + 17 * Math.Pow(a, 6) / 315
-            : 1 - Math.Tanh(a) / a;
-        return 1 / reduction;
-    }
+    internal static double WarpingFactor(Member m, double length) => Member.WarpingFactor(m, length);
 
     /// <summary>Matriz de rigidez local 12×12, sem liberações.</summary>
     public static double[,] LocalStiffness(MemberStiffness p)

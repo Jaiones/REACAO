@@ -172,14 +172,17 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Deslocamento axial dentro da barra com temperatura variando no eixo (issue #156, roteiro v0.4, item 4.5a) | `DeflectionAt` soma a parte variável da deformação livre, Δε·x·(x − L)/(2L) com Δε = α·(T₁ − T₀), também nas combinações (com o fator); ao dividir a barra, cada trecho recebe a integral da deformação livre no seu comprimento. Teste: barra livre com 5 °C a 45 °C confere u(x) = α·∫ΔT em três pontos e na combinação (Gere e Goodno, 7ª ed., seção 2.5). Os nós e os esforços não mudam. |
 | Laje-objeto com aberturas ou de contorno em L, T e U malhada com triângulos (roteiro v0.7, item 7.1a, ADR 00195) | Contorno e aberturas com todos os lados paralelos ou perpendiculares ao primeiro saem em quadriláteros pelo `PanelMesher.Rectilinear`, com a grade passando pelos vértices e pelos nós do modelo na laje. Testes: quadrado de 8 vértices confere com Navier (0,00406·q·a⁴/D, Timoshenko e Woinowsky-Krieger, tabela 8) em 1%; laje em L com abertura só com quadriláteros, área exata e equilíbrio. Continuam em triângulos a laje com lado inclinado ou curvo e o quadrilátero não retangular com nó do modelo dentro ou sobre os lados. |
 | Momento de 2ª ordem dentro do vão só com a cúbica das pontas (pedido do consolidador, 19/12) | Nos resultados de P-Delta, o termo N·δ ao longo da barra usa a linha elástica da viga-coluna, EI·δ″ − N·δ = M₁ (diferenças finitas em 256 trechos, presa aos deslocamentos das pontas), no lugar da cúbica das funções de forma; os valores nos nós não mudam. Viga-coluna biapoiada a 0,6·Pcr numa barra só: momento em L/8 a L/2 confere com a solução fechada em 10⁻⁴ (antes, 22% abaixo no meio); tirante do SAP2000 1-016 numa barra só dá 11,498 kip·in (Timoshenko e Gere, seção 1.11). Com mais barras, sobra o erro do momento nos nós da rigidez geométrica cúbica (0,7% com duas barras). |
+| Barras de treliça, de seção variável ou com empenamento impedido soltas da malha da placa (pedido do consolidador, 19/12) | O modelo de análise divide também essas barras nos nós da malha: a treliça vira trechos de treliça; a de seção variável leva a cada trecho as seções nas pontas dele (`Member.SectionAt`, mesma lei de inércia) e as intermediárias que caem nele; a de empenamento impedido passa o fator de Vlasov da barra inteira para a torção de cada trecho (mesma rigidez à torção sob torque constante). Balanço sob placa fina: ponta igual à da barra inteira sem placa em 10⁻³. |
+| Deslocamentos do caso sísmico sem a amplificação Cd/I (pedido do consolidador, 19/12) | `SeismicResult.Displacement` multiplica por Cd/I quando o `Source` do espectro traz `SpectrumKeys.Cd` (e `SpectrumKeys.Importance`, 1 se ausente); sem Cd, nada muda. `SeismicResult.Combine` continua com a resposta elástica. |
+| Combinações com tirantes resolvidas do zero, uma por uma (pedido do consolidador, 19/12; os itens 1 e 2 da issue #102 já estavam no #104) | Cada combinação com barra de um só sentido parte das barras desligadas e do contato da base da combinação anterior (`CombinationAnalysis.RunAsSingleCase(model, c, anterior)`, usado pelo `AnalysisRunner`): com o mesmo conjunto ativo basta uma resolução, contra três do zero; se a partida não convergir, resolve do zero. Ainda não se reaproveita a fatoração entre combinações (montagem e fatoração estão juntas no `RunOnce`). |
 
 ## Interface — modelagem (frente Interface A)
 
 O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
-- **Seleção:** nós, barras, panos de carga, lajes e apoios; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
+- **Seleção:** nós, barras, panos de carga, lajes, apoios e cascas; a janela e a cruzada pegam também panos, lajes e cascas, e o clique pega a barra pela face do perfil (5.4a).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, centro (arco ou círculo da máscara, pano, laje), perpendicular e tangente a partir do ponto anterior, ponto mais próximo sobre a barra, prolongamento da barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
-- **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
+- **Edição:** mover (funde o nó que cai sobre outro), copiar, matriz linear, polar e retangular e espelhar (com giro, disposição e excentricidades das barras); lajes, panos e cascas vão junto com as cargas deles, e as cópias levam as cargas nodais e de barra do mesmo caso (5.4b). Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
 - **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
 - **Seção e material:** a ferramenta Barra oferece as seções em uso, perfis comuns e os do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor.
@@ -195,18 +198,14 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | --- | --- |
 | Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
 | Apoio na planta | Apoios são selecionáveis (5.4a): clique no símbolo, janela e cruzada, com filtro próprio, tipo nas Propriedades e Delete que tira só o apoio. Na planta o símbolo fica sobre o nó e o clique pega o nó; ali o apoio se seleciona pela janela (com o filtro de nós desligado, para não levar o nó junto). Apoio com molas aparece como "Personalizado" e se edita pela ferramenta Apoio. |
-| Seleção de cascas e sólidos | Cascas e sólidos não são selecionáveis; as cascas saem com os nós delas. |
-| Seleção de cargas | Cargas não são selecionáveis na vista. |
+| Seleção de cascas e sólidos | Cascas são selecionáveis (5.4a: clique na face, janela e cruzada, Delete que tira só a casca e as cargas dela), com espessura e material só para leitura nas Propriedades e sem filtro próprio. Sólidos não são selecionáveis. |
+| Seleção de cargas | Cargas do caso mostrado são selecionáveis pela seta (5.4a: clique, janela com todas as setas dentro, cruzada), com o texto nas Propriedades e Delete que tira só a carga. As cargas que os panos mandam às barras, as de casca, de laje e os momentos (sem seta na vista) não se selecionam; editar o valor continua pelo inspetor da barra ou do nó. |
 | Seleção no desfazer | A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |
 | Atração a extremidade de excentricidade | Não há atração às pontas das excentricidades das barras. |
 | Centro e tangente só na máscara | O centro (5.4e) pega arcos e círculos da máscara DWG e o centro de panos e lajes (média dos cantos, exata em retângulos); a tangente só existe para arcos e círculos da máscara, no plano horizontal deles. O prolongamento vai até um comprimento da barra além de cada ponta e perde para a grade. Trechos curvos de polilinha (bulge) da máscara não dão centro nem tangente. |
 | Ponto mais próximo em perspectiva | Vem da tela e escorrega um pouco na vista em perspectiva. |
 | Plano dos nós criados pelo clique | Ficam no plano da vista; na 3D, no plano horizontal da cota mais baixa do modelo. |
-| Matriz polar e retangular | Só há matriz linear. |
-| Espelhar e giro do perfil | Espelhar não ajusta o ângulo de giro do perfil. |
-| Espelhar e excentricidades | Espelhar não ajusta as excentricidades. |
-| Mover sobre outro nó | Mover não funde um nó que caia sobre outro. |
-| Cópia de cargas de cascas e sólidos | As cópias não levam as cargas de cascas e sólidos. |
+| Mover e copiar sólidos | Sólidos não são selecionáveis, então não se movem nem se copiam pela seleção (só pelos nós, sem as cargas deles). Um nó de casca, sólido, diafragma ou vínculo que cai sobre outro ao mover não se funde. |
 | Cota do medir | A medida não fica desenhada. |
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
@@ -218,7 +217,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
 | Perfil de carga desenhado no pano | Usa 25 pontos por barra (o Calcular usa a distribuição completa). |
-| Seção digitada fora do catálogo | Aparece só como linha. |
+| Seção digitada fora do catálogo | A designação paramétrica (concreto, PS, PSM, madeira) desenha pela forma; as outras aparecem como o retângulo de mesma área e mesma I_y (h = √(12 I_y / A)), sem marca de que é equivalente na vista. |
 | Perfil do usuário sem contorno | Usa o desenho simplificado pelas cotas. |
 | Disposição da seção no desenho | Ponto de inserção e deslocamentos não mudam o desenho do perfil (contorno da seção bruta). |
 | Perfil deitado pela tela | O perfil escolhido pela tela entra sempre em pé. |
@@ -226,12 +225,11 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Editor de material | Materiais fora da lista (aços e concretos usuais) não têm editor. |
 | Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
 | Vértices e furos da laje | Não se movem vértices nem se abrem furos pela tela (apague e desenhe de novo). |
-| Mover ou copiar lajes | A seleção não move nem copia lajes. |
 | Cascas de arquivos antigos | Aparecem como faces planas. |
 | Desenho de sólidos | Sólidos não são desenhados. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
 | Grupos de flecha | Não têm tela. |
-| Lista do Verificar | É a da interface, sobre os códigos do núcleo; ainda não usa a lista oficial do Motor (#70). |
+| Lista do Verificar | Usa a lista oficial do Motor (`ModelValidator.Checks`, #70), com os títulos dele e a contagem do que foi olhado; o Verificar roda as etapas do modelo e das cargas de cada caso, e as da análise (cargas no plano do modelo plano) só aparecem ao calcular. |
 | Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
 | Eixos inclinados só por rotação do conjunto | O gerador gira todos os eixos de um ângulo em torno do cruzamento das duas origens (5.4d); eixos em ângulos diferentes entre si, ou não paralelos, só pelo arquivo. |
@@ -248,7 +246,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
 | Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
-| Materiais dos perfis do usuário | Só aço (7850 kg/m³); madeira, alumínio e concreto esperam os formatos no catálogo. |
 | Excluir perfil do usuário | Não muda os modelos que já o usam. |
 | Máscara DWG em outro computador | O `.reacao` guarda o caminho, não o desenho: o DWG vai junto na pasta do projeto (issue #118). |
 | Texto da máscara | Só o conteúdo, sem fonte, largura nem formatação do texto múltiplo. |
@@ -273,15 +270,15 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Desenho só em Skia | As vistas usam o pintor (faces ordenadas da mais distante para a mais próxima), sem buffer de profundidade. Basta para modelos de algumas centenas de barras; em modelos grandes ou com faces que se cruzam pode haver sobreposição errada e lentidão. O OpenGL (ADR 0020, decisão 2) entra quando isso pesar. |
 | Tabelas | A edição é célula a célula, sem colar do Excel nem preencher em sequência. As tabelas mostram tudo, sem filtro pelo que está na vista. Os casos não editam ocorrência, grupos nem imperfeições (dados da frente de Normas); as combinações geradas, quando editadas à mão, passam a ser do usuário. |
 | Análise pela interface | Calcular (estática linear: casos, combinações por superposição e envoltória), P-Delta (combinações em 2ª ordem; os casos isolados continuam lineares), Modal e Flambagem têm botão na aba Análise e usam as configurações da aba Configuração. P-Delta, Modal e Flambagem rodam sempre pelo motor do Reação, mesmo com o OpenSees escolhido. Os modos aparecem só como forma (sem esforços), e dentro da barra a forma é cúbica pelas rotações dos nós: a ponta articulada usa a rotação do nó. As massas da modal a partir das cargas e o caso de rigidez valem no cálculo, mas ainda não têm campo na tela. Os casos não lineares (grandes deslocamentos, fibras, etapas) não têm botão. O cálculo pode ser cancelado entre um caso e outro, não no meio de um caso (issue #16). |
-| Resultados na tela | Não há mapas de cascas e sólidos (comando "Mapas" da aba Resultados). Os diagramas aparecem em todas as barras de uma vez, com um rótulo por barra no maior valor (≥ 5 % do maior do modelo); a sonda mostra o valor em qualquer ponto, e o deslocamento |u| também na deformada. A deformada pode ser colorida por |u|, mas só nas barras; a escala vai de zero ao maior valor do estado mostrado e não se fixa à mão. As escalas da deformada e dos diagramas são automáticas (a deformada tem ajuste); a envoltória não tem deformada, nem cores, nem sonda de deslocamento. Os resultados não são gravados no `.reacao`. Na barra de resultados, uma combinação do usuário só entra em ELU ou ELS se o nome começar por "ELU" ou "ELS"; senão fica em "Combinações do usuário". |
+| Resultados na tela | O comando "Mapas" (e a lista na barra de resultados) pinta as cascas do modelo de análise (lajes já em malha) por |u| (média dos nós) ou por um esforço por metro nos eixos locais (valor no centro do elemento, sem suavizar entre elementos); a legenda vai do menor ao maior valor do estado, os esforços ficam em kN/m e kN·m/m (sem as unidades de exibição), e a sonda não lê o mapa. Os sólidos entram pelas faces externas, só com |u| ou von Mises (no centro do elemento, em kPa); von Mises só nos resultados de cálculo direto (casos), não nas combinações por superposição. A envoltória ainda não tem mapa. Os diagramas aparecem em todas as barras de uma vez, com um rótulo por barra no maior valor (≥ 5 % do maior do modelo); a sonda mostra o valor em qualquer ponto, e o deslocamento |u| também na deformada. A deformada pode ser colorida por |u|, mas só nas barras; a escala vai de zero ao maior valor do estado mostrado e não se fixa à mão. As escalas da deformada e dos diagramas são automáticas (a deformada tem ajuste); a envoltória não tem deformada, nem cores, nem sonda de deslocamento. Os resultados não são gravados no `.reacao`. Na barra de resultados, uma combinação do usuário só entra em ELU ou ELS se o nome começar por "ELU" ou "ELS"; senão fica em "Combinações do usuário". |
 | Motores pela interface (issue #46) | O motor oficial é do projeto (formato 5); o caminho do Python fica nas preferências da máquina. Os modos OpenSees e Comparação pedem só a análise estática linear dos casos e das combinações (a combinação vai como um caso com as cargas somadas); modal, P-Delta e flambagem pela ponte esperam os botões dessas análises. O OpenSees roda tudo de uma vez: o andamento mostra só "Calculando no OpenSees" e o cancelamento mata o processo. A tela não mostra a saída do processo nem o script gerado. O executável Tcl só informa a versão (ADR 0080, decisão 14). Testado com o OpenSeesPy 3.8.0 no Linux: o galpão de exemplo coincide nos dois motores (maior diferença relativa 3·10⁻¹³). |
 | Unidades de exibição | Convertem resultados, sondas, extremos, rótulos das cargas e a barra de status, e também as caixas de entrada de coordenadas (barra de status e entrada dinâmica), das coordenadas dos nós no inspetor e das cargas das ferramentas (nodal e em barra, com as posições em metro). As tabelas (cargas, nós) e a carga dos panos (kN/m²) continuam em kN e m: as tabelas entram com o item de tabelas (colar do Excel, preencher, filtrar). É preferência do usuário, não do projeto. |
-| Cor das camadas | A cor vem de uma paleta de dez; outra cor só pelo arquivo. A cor por camada vale para as barras; nós, apoios e cascas ficam com as cores do tema. |
-| Casos de carga | A cor do caso vem da ordem na lista (dez cores, depois repete). |
-| Tirantes e contraventamento (ADR 0037) | Com barra só de tração, cada combinação é resolvida como caso único (mais lenta que somar). O motor ainda acusa mecanismo quando as diagonais afrouxam numa direção sem carga e ignora o esticador ao desligar a barra (issue #102); por isso o exemplo mantém as diagonais antigas. Pano de vento na parede carrega as diagonais no plano dele (issue #101). Esbeltez de tirante e diagonal e contenções do 4.11 ainda não são verificadas (issue #100). |
+| Cor das camadas | Qualquer cor em #RRGGBB, digitada ao lado do nome, ou um dos dez quadrados da paleta; não há seletor de cor visual. A cor por camada vale para as barras; nós, apoios e cascas ficam com as cores do tema. |
+| Casos de carga | A cor do caso vem da ordem na lista (dez cores, depois repete); cor livre por caso pede campo no formato (com a frente Formato). |
+| Tirantes e contraventamento (ADR 0037) | Com barra só de tração, cada combinação é resolvida como caso único (mais lenta que somar). O mecanismo quando as diagonais afrouxam numa direção sem carga e o esticador ao desligar a barra já são tratados pelo motor (issue #102, PR #104); o galpão de exemplo voltou a ter as oito diagonais como tirantes (só tração), em quatro pares de contraventamento. Pano de vento na parede carrega as diagonais no plano dele (issue #101). Esbeltez de tirante e diagonal e contenções do 4.11 ainda não são verificadas (issue #100). |
 | Câmera e abas | A câmera e as abas abertas que não foram salvas voltam ao padrão a cada abertura. As vistas salvas (formato 9, ADR 0039) abrem sozinhas com o arquivo, com plano, câmera e profundidade; as abas do projeto anterior fecham. Ainda não há plano por duas linhas como no CYPE. Planta ou elevação de "todos os planos" não tem profundidade. As marcas dos cortes (planta e 3D) ainda não se arrastam como no Revit: para mover, apague e lance de novo, ou use "Inverter sentido" e a profundidade. |
 | Layout dos painéis não é gravado | Tema, idioma e "Recursos futuros" ficam nas preferências do usuário; a posição dos painéis volta ao padrão a cada abertura. |
-| Atalhos de teclado | Valem Ctrl+K, Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y, Ctrl+Shift+F (enquadrar), P na vista 3D (perspectiva), Ctrl+A, Esc, Delete, F3 (snap), F7 (grade) e F8 (ortogonal). As ferramentas não têm atalho próprio. |
+| Atalhos de teclado | Valem Ctrl+K, Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y, Ctrl+Shift+F (enquadrar), P na vista 3D (perspectiva), Ctrl+A, Esc, Delete, F3 (snap), F7 (grade) e F8 (ortogonal). Ferramentas: N nó, B barra, A apoio, L laje, Shift+P pano, Shift+N carga nodal, Shift+B carga em barra, Shift+L carga em superfície, M mover, C copiar, E espelhar, R arranjo, D medir, X corte; as letras não valem com o cursor num campo de texto. Os atalhos são fixos (não há tela para trocar). |
 | Diálogos de arquivo | Abrir e Salvar como usam os seletores do sistema; foram testados só com dublês; falta conferir no Windows, no Linux e no macOS. Os recentes (até 8) ficam nas preferências da máquina e saem da lista quando o arquivo some. A cópia automática grava a cada 5 min, só com alterações, numa pasta ao lado das preferências: o arquivo do usuário não muda, o intervalo só muda no settings.json e a cópia não é oferecida de volta ao abrir depois de uma queda. |
 | Barra de título própria | A área de título é do Reação e os botões da janela são do sistema; no Linux o resultado depende do gerenciador de janelas. O título que as decorações do Avalonia 12 desenhavam por cima do logotipo no Windows é escondido por estilo (ADR 0033); a janela sem tela não estende a área do cliente, então a correção só é conferida no Windows. |
 | Barra de status | Memória em uso do processo inteiro, a cada 2 s. Tema e idioma só na aba Arquivo. |
@@ -315,7 +312,6 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Pano de carga: barras fora do plano | Prática | Só barras no plano do pano recebem carga. |
 | Placas: nós da malha | Média | Os elementos da placa n ficam com os números n·100 000 + 1 em diante (`AnalysisModel.PlateShellBlock`), mas os nós da malha ainda são numerados na ordem da malha a cada cálculo. |
 | Placas: numeração fora da faixa | Prática | Com casca do usuário numerada a partir de 100 000, ou placa acima de 21 473, a numeração dos elementos volta a ser a da malha, com observação. |
-| Placas: barras sob a placa | Média | Barras de treliça, de seção variável ou com empenamento impedido sob a placa não são divididas e ficam soltas da malha no meio do vão, com observação. |
 | Placas vizinhas | Prática | Só ficam ligadas nó a nó com o mesmo tamanho de malha. |
 | Configurações de análise | Prática | Com o formato 13 (PR #199), o máximo de iterações do P-Delta e as divisões por barra vão ao arquivo, ao cálculo (4.3c, PR #234) e à aba Configuração (PR #249). |
 | Barra dividida | Prática | Os resultados da barra dividida saem por trecho: quem divide (o modelo de análise) precisa mapear de volta para a barra original. |
@@ -373,6 +369,10 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados; a tela de estabilidade global (4.4d, PR #262) os monta a partir do modelo e do resultado, por combinação e direção. |
 | Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`); a tela (4.4d, PR #262) a separa por andar, tomando como pórtico o andar sem diagonal. |
+| Sismo: espectro elástico | Prática | `Nbr15421Spectrum` dá o espectro de 6.3 sem os fatores I/R das forças e C_d/R dos deslocamentos (10.2), que ficam com quem combina as respostas. |
+| Sismo: classe de terreno F | Prática | A classe F volta recusada: a norma pede estudo específico de amplificação no solo. |
+| Sismo: amortecimento diferente de 5% | Prática | O espectro é o de 5%; a correção para outro amortecimento (6.3) não é oferecida. |
+| Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); a zona sai da Tabela 1 e I, R e C_d das Tabelas 4 e 6 vão nos parâmetros do espectro; o mapa da Figura 1, a categoria sísmica (7.3) e o método das forças horizontais equivalentes (9) ainda não estão no código. |
 
 ## Ponte OpenSees
 
@@ -394,7 +394,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte: só o esforço normal das barras | `LargeDisplacementRequest` compara deslocamentos, reações e o esforço normal (nas pontas como −N e N); os demais esforços do Reação nessa análise estão nos eixos da barra deformada e não vão à comparação. |
-| Grandes deslocamentos pela ponte com carga de barra ou peso próprio | Bloqueia: o Reação leva a carga de barra aos nós na geometria inicial, e a `eleLoad` do OpenSees acompanha a barra deformada. Levada aos nós pelo usuário, passa. |
+| Grandes deslocamentos pela ponte com carga de barra em barra com nó duplicado, ligação geral ou seção variável | Bloqueia: a carga de barra vai aos nós pelas forças de engastamento na geometria inicial (como no Reação), e nessas barras a ponta está num nó auxiliar. Nas demais barras, peso próprio e cargas de barra passam (galpão do ELU 02 e pórtico com rótula: iguais em 10⁻⁵ e 10⁻⁷). |
 | Grandes deslocamentos pela ponte com casca, sólido, barra de Timoshenko ou apoio inclinado | Bloqueia. |
 | Grandes deslocamentos pela ponte: Newton em passos iguais | O OpenSees usa `LoadControl` com passos fixos; o Reação divide o passo quando não converge e o OpenSees não. Um caso que só fecha com passo menor falha no OpenSees; aumentar os passos resolve. |
 | Espectro de resposta, histórico no tempo e grandes deslocamentos pelo executável Tcl | Bloqueiam: os três só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
@@ -405,7 +405,8 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Histórico no tempo por superposição modal pela ponte | Não passa: só a integração direta (`RunDirect`). O OpenSees integra os modos por Newmark, e a superposição do Reação é exata entre os pontos; a comparação mostraria o erro de integração. |
 | Histórico no tempo pela ponte compara só os picos | O resultado comparado é o maior valor absoluto no tempo de cada grandeza; as séries completas não vão ao relatório. |
 | Fibras, etapas e cargas móveis pela ponte | Ficam só no Reação. |
-| Momentos, temperatura e variação de comprimento imposta em barra | Bloqueiam. As demais cargas de barra passam (uniforme, projetada, em trecho, trapezoidal, triangular, concentrada e peso próprio). |
+| Momentos, temperatura e variação de comprimento imposta em barra fora da estática de 1ª ordem | Bloqueiam (2ª ordem, flambagem, grandes deslocamentos e histórico no tempo). Na estática de 1ª ordem vão aos nós pelas forças de engastamento e voltam às pontas no resultado; conferem com o Reação em 10⁻⁹. |
+| Momentos, temperatura e variação de comprimento imposta em treliça, barra de um só sentido, seção variável, base elástica, ligação semirrígida com rótula ou nó duplicado | Bloqueiam. |
 | Rótula num eixo só em barra fora dos eixos globais, com carga concentrada ou parcial | Bloqueia. A rótula com carga concentrada ou parcial vai por nó duplicado e `equalDOF` (o OpenSees 3.8 não libera os momentos de engastamento dessas cargas). |
 | Cortante ou ligação semirrígida com carga concentrada ou parcial em 2ª ordem ou flambagem | Bloqueia: a carga nodal equivalente perde o efeito da carga na barra. Na 1ª ordem passa pelas forças de engastamento calculadas pela ponte. |
 | Liberação de translação ou mola de translação com análise modal | Bloqueia: o Reação condensa o grau, e o nó duplicado da ponte levaria massa. |
@@ -416,7 +417,6 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Base elástica em barra pela ponte: molas concentradas | O OpenSees não tem barra sobre base de Winkler; a ponte a leva em 128 trechos com molas nos nós. Difere do Reação de 10⁻⁵ a 5·10⁻⁴ (discretização, explicada na diferença `base-elastica`); os diagramas ao longo da barra não são comparados. |
 | Base elástica em barra pela ponte fora da estática de 1ª ordem ou pelo Tcl | Bloqueia: 2ª ordem, grandes deslocamentos, flambagem, modal, espectro e histórico no tempo não foram medidos com as molas. |
 | Base elástica pela ponte de um lado só, com rigidez negativa, ou em barra com rótula, ligação, cortante, trecho rígido ou seção variável | Bloqueia. |
-| Tirante em 2ª ordem sem a rigidez geométrica própria | Treliça só de tração exportada como `Truss` bilinear; falta ao OpenSees a rigidez geométrica do tirante (catálogo, "tirante-segunda-ordem"; galpão de exemplo: 2,2·10⁻³ contra 1,3·10⁻³ com treliça comum). |
 | Escora (só compressão) em 2ª ordem | Bloqueia: sem a rigidez geométrica que falta ao OpenSees, desestabiliza. |
 | Modal e flambagem com barras de um só sentido | Bloqueiam. |
 | Carga concentrada ou em trecho no tirante; barra de pórtico de um só sentido | Bloqueiam. |
@@ -436,8 +436,8 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 | ξ com ℓ1/h > 0 parcial | Média | As curvas tracejadas e pontilhadas (ℓ1/h > 0) das Figuras 20 a 24 entram só nas Categorias I a IV e de V̄p/(fL) = 0,06 a 0,15. Abaixo de 0,06 e na Categoria V elas se cruzam e se sobrepõem no gráfico escaneado e não foram lidas: vale a curva de ℓ1/h = 0 (maior ξ, a favor da segurança), com um degrau em 0,06. |
 | Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
 | ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
-| Anexo A no gerador | Prática | O S2 por intervalo de tempo (Anexo A) existe em `Nbr6123.S2ForInterval` e `IntervalFor`, mas o gerador de casos ainda usa as classes A, B e C (até 10 s); para edificação com face acima de 80 m, o intervalo maior do anexo reduziria o S2. |
-| Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana ou de duas águas com cumeeira paralela ao lado maior, direções múltiplas de 90°; um q com o S2 no topo e o Ce pela zona do centroide de cada pano. |
+| Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana, de uma água (inclinada na direção do lado menor, θ de 5° a 30°) ou de duas águas com cumeeira paralela ao lado maior; direções só múltiplas de 90°, porque a Tabela 6 (paredes) não traz 45°. O pano recebe a média de q(z)·(Ce − Cpi) na sua área: a resultante está certa, mas o pico de uma zona estreita (A1, EG) se dilui num pano grande; divida o pano nas zonas para ver o pico. |
+| Barras e reticulados (Seção 8) | Média | Só os coeficientes: Tabelas 26 a 28, Figuras 12, 14 e 15. Faltam reticulados e torres de barras circulares (Figuras 13, 16 a 18, gráficos em escala log ainda não lidos), fios e cabos (Tabela 29), a repartição nas faces da torre (Tabela 30) e a aplicação como carga nas barras do modelo. As formas simétricas da Tabela 26 só vão de 0° a 90°. |
 
 ## Ponte OpenFOAM
 
@@ -529,6 +529,10 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |
 | Camada dentro de XObject | Prática | As camadas do CAD gravadas no PDF viram camadas da máscara, e o resto fica na camada da página; uma camada dentro de XObject ainda não é separada. |
 | Contornos que encostam | Prática | Contornos fechados (pilares, furos, círculos) saem com centro e medidas só quando isolados: um contorno que encosta em outra linha da mesma camada fica de fora. |
+| CSV do modelo: só o fio | Por decisão | O CSV (6.3, ADR 0151) leva materiais, seções pelas propriedades, nós, barras (tipo e rotação), apoios com molas e cargas. Ficam fora liberações, excentricidades, mísulas, eixos de apoio, critérios, cascas, placas, panos, combinações e o tipo do material; o .reacao guarda tudo. |
+| CSV: seção sem catálogo | Prática | A seção volta pelas propriedades e perde a referência ao catálogo, a não ser que quem lê passe a seção pelo nome. |
+| CSV: caso sem carga | Prática | Caso de carga sem nenhuma carga não aparece no CSV; as cargas de casca pontual e de borda, de sólido, de placa e de pano ficam fora e são contadas numa linha de comentário. |
+| CSV: só leitura de modelo novo | Interface | `ModelCsv.Read` monta um modelo novo; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface. |
 
 ## Concreto: NBR 6118 (frente de concreto, ADR 0130)
 

@@ -117,8 +117,7 @@ public class ExporterTests
                      "barra de pórtico só de tração ou só de compressão",
                      "barra de um só sentido em análise modal ou de flambagem",
                      "liberação ou mola de força normal ou cortante com análise modal",
-                     "temperatura na barra (caso \"misto\")",
-                     "momento concentrado na barra (caso \"misto\")",
+                     "momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",
                  })
         {
@@ -237,7 +236,8 @@ public class ExporterTests
         var export = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) });
         Assert.True(export.Supported, string.Join(" | ", export.Blocking.Select(d => d.Message)));
         Assert.Contains("ENGASTAMENTO = {0: {'40': [", export.Script);
-        Assert.Contains("'Truss', 40,", export.Script);
+        Assert.Contains("('dispBeamColumn', 40,", export.Script);
+        Assert.Contains("ops.section('Aggregator'", export.Script);
         var tcl = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) }, ScriptLanguage.Tcl);
         Assert.Contains("set ENGASTAMENTO [dict create 0 {40 {", tcl.Script);
 
@@ -246,7 +246,6 @@ public class ExporterTests
 
         var (braced, load) = PendingFeaturesBridgeTests.Braced();
         var struts = OpenSeesExporter.Export(braced, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) });
-        Assert.Contains(struts.Blocking, d => (string?)d["recurso"] == "barra só de compressão em 2ª ordem");
-        Assert.DoesNotContain(struts.Blocking, d => ((string?)d["recurso"] ?? string.Empty).Contains("tração", StringComparison.Ordinal));
+        Assert.True(struts.Supported, string.Join(" | ", struts.Blocking.Select(d => d.Message)));
     }
 }

@@ -149,6 +149,9 @@ public abstract record BodyPrim(double Depth);
 /// <summary>Face plana sombreada (0 = escura, 1 = clara). <see cref="Holes"/> usa a regra par-ímpar.</summary>
 public sealed record FacePrim(Vec2[] Points, double Shade, FaceKind Kind, int Id, double Depth, IReadOnlyList<Vec2[]>? Holes = null) : BodyPrim(Depth);
 
+/// <summary>Casca pintada pelo mapa de resultados, com a cor já tirada da escala.</summary>
+public sealed record MapFacePrim(Vec2[] Points, uint Color, int Id, double Depth) : BodyPrim(Depth);
+
 public sealed record LinePrim(Vec2 A, Vec2 B, LineKind Kind, int Id, double Depth) : BodyPrim(Depth);
 
 public sealed record NodePrim(Vec2 P, int Id, bool InRange);
@@ -171,7 +174,8 @@ public sealed record SupportPrim(Vec2 P, SupportKind Kind, Vec2 Down, int NodeId
 public sealed record LabelPrim(Vec2 P, string Text);
 
 /// <summary>Seta de carga na tela, com a ponta em <see cref="Head"/>; o rótulo vai perto da cauda.</summary>
-public sealed record ArrowPrim(Vec2 Tail, Vec2 Head, int ElementId, bool IsNodal);
+/// <summary>Seta de carga; <see cref="Load"/> é a carga do documento (nula nas que os panos mandam às barras).</summary>
+public sealed record ArrowPrim(Vec2 Tail, Vec2 Head, int ElementId, bool IsNodal, object? Load = null);
 
 /// <summary>Polígono de diagrama (entre o eixo e a curva), com o sinal do trecho para a cor.</summary>
 public sealed record DiagramPrim(Vec2[] Points, bool Positive, int MemberId);
@@ -196,9 +200,16 @@ public enum PickKind
 
     /// <summary>Apoio, pelo número do nó: clique no símbolo (no 3D e nas elevações, abaixo do nó).</summary>
     Support,
+
+    /// <summary>Casca: clique dentro da face, quando não há nó nem barra perto.</summary>
+    Shell,
+
+    /// <summary>Carga do caso mostrado: clique numa seta, quando não há nó, apoio nem barra perto.</summary>
+    Load,
 }
 
-public readonly record struct PickHit(PickKind Kind, int Id);
+/// <summary>Elemento sob o ponto; nas cargas, <see cref="Load"/> é a carga do documento e <see cref="Id"/> o nó ou a barra dela.</summary>
+public readonly record struct PickHit(PickKind Kind, int Id, object? Load = null);
 
 /// <summary>
 /// Um quadro pronto para pintar: grade de fundo, corpo ordenado de trás para a frente, nós, apoios e rótulos,
@@ -262,6 +273,9 @@ public sealed class Frame
     /// <summary>Topo da escala de cores da deformada (m).</summary>
     public double DeformedMax { get; init; }
 
+    /// <summary>Mapa de cores das cascas desenhado (para a legenda); nulo sem mapa.</summary>
+    public Results.ShellMap? Map { get; init; }
+
     public IReadOnlyList<DiagramPrim> DiagramFills { get; init; } = [];
 
     /// <summary>Contorno dos diagramas (a curva dos valores).</summary>
@@ -309,7 +323,18 @@ public sealed class Frame
         var panels = kinds.HasFlag(Editing.ElementKinds.Panels) ? Panels.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
         var plates = kinds.HasFlag(Editing.ElementKinds.Plates) ? Plates.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
         var supports = kinds.HasFlag(Editing.ElementKinds.Supports) ? Supports.Where(x => Inside(x.P)).Select(x => x.NodeId) : [];
-        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports);
+        // Cargas: na janela, todas as setas dentro; na cruzada, basta uma tocar.
+        var loads = kinds.HasFlag(Editing.ElementKinds.Loads)
+            ? Arrows.Where(x => x.Load is not null).GroupBy(x => x.Load!, ReferenceEqualityComparer.Instance)
+                .Where(g => crossing
+                    ? g.Any(x => Inside(x.Tail) || Inside(x.Head) || SegmentHitsRect(x.Tail, x.Head, x0, y0, x1, y1))
+                    : g.All(x => Inside(x.Tail) && Inside(x.Head)))
+                .Select(g => g.Key)
+            : [];
+        var shells = kinds.HasFlag(Editing.ElementKinds.Shells)
+            ? Body.OfType<FacePrim>().Where(f => f.Kind == FaceKind.Shell && Polygon(f.Points)).Select(f => f.Id).Distinct()
+            : [];
+        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports, shells) with { Loads = Editing.SelectionSet.LoadSet(loads) };
     }
 
     /// <summary>O segmento corta o retângulo (recorte de Liang–Barsky).</summary>
@@ -417,11 +442,27 @@ public sealed class Frame
         if (bestMember is { } m)
             return new PickHit(PickKind.Member, m);
 
-        // Face do perfil (barras desenhadas com a seção): a da frente, que o pintor desenha por último.
+        // Seta de carga (a ponta encosta no nó ou na barra, que já responderam acima).
+        ArrowPrim? bestArrow = null;
+        bestD = tolerance;
+        foreach (var a in Arrows)
+        {
+            var d = a.Load is null ? double.MaxValue : Vec2.DistanceToSegment(p, a.Tail, a.Head);
+            if (d <= bestD)
+            {
+                bestD = d;
+                bestArrow = a;
+            }
+        }
+
+        if (bestArrow is not null)
+            return new PickHit(PickKind.Load, bestArrow.ElementId, bestArrow.Load);
+
+        // Face do perfil (barras desenhadas com a seção) ou da casca: a da frente, que o pintor desenha por último.
         for (var i = Body.Count - 1; i >= 0; i--)
         {
-            if (Body[i] is FacePrim { Kind: FaceKind.Member } face && Contains(face.Points, p))
-                return new PickHit(PickKind.Member, face.Id);
+            if (Body[i] is FacePrim face && Contains(face.Points, p))
+                return new PickHit(face.Kind == FaceKind.Member ? PickKind.Member : PickKind.Shell, face.Id);
         }
 
         // Pano: o menor que contém o ponto (panos sobrepostos, como as águas de um telhado vistas de cima).

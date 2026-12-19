@@ -58,9 +58,10 @@ public sealed class MembersMaterialsScanTests : IDisposable
         pane.Toggle(pane.Sections.SelectMany(x => x.Items).First(i => i.Group == "members"));
         var row = pane.Sections.SelectMany(x => x.Items).Single(i => i.Key == "select:kind:Bracing");
         Assert.Equal("Contraventamento (só tração)", row.Label);
-        Assert.Equal("1", row.Count);
+        Assert.Equal("9", row.Count); // as 8 diagonais de tirante do exemplo e a nova
         _s.Vm.ActivateProjectItem(row.Key);
-        Assert.Equal([created.Id], _s.Vm.Interaction.Selection.Members.ToList());
+        Assert.Contains(created.Id, _s.Vm.Interaction.Selection.Members);
+        Assert.Equal(9, _s.Vm.Interaction.Selection.Members.Count);
     }
 
     [Fact]
@@ -88,8 +89,8 @@ public sealed class MembersMaterialsScanTests : IDisposable
         await _s.Vm.OpenExampleAsync();
         _s.Vm.Registry.Run("analysis.verify");
         var rows = _s.Vm.Dock.Messages!.Rows;
-        Assert.Equal(ModelScan.Checks.Count, rows.Count(r => r.IsOk));
-        Assert.Contains(rows, r => r.IsOk && r.Text.StartsWith("Nós (28): sem nós coincidentes", StringComparison.Ordinal));
+        Assert.Equal(ModelScan.Checks.Count - 1, rows.Count(r => r.IsOk)); // a do modelo plano não vale no 3D
+        Assert.Contains(rows, r => r.IsOk && r.Text == "Nós coincidentes (28)"); // título da lista oficial do Motor (#70)
         Assert.Contains(rows, r => r.IsNote && r.Text.Contains("está sem tipo", StringComparison.Ordinal));
         Assert.Contains(rows, r => r.IsNote && r.Text.StartsWith("Mecanismos", StringComparison.Ordinal));
 
@@ -98,9 +99,9 @@ public sealed class MembersMaterialsScanTests : IDisposable
         _s.Vm.Session.History.Execute(ModelEdits.AddNode(500, 500, 500));
         _s.Vm.Session.History.Execute(MemberKinds.Set([d.Members.Keys.First()], MemberKind.Bracing));
         _s.Vm.Registry.Run("analysis.verify");
-        Assert.DoesNotContain(rows, r => r.IsOk && r.Text.StartsWith("Nós", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows, r => r.IsOk && r.Text.StartsWith("Nós sem elemento", StringComparison.Ordinal));
         Assert.Contains(rows, r => (r.IsWarning || r.IsError) && r.HasEntities);
-        Assert.Contains(rows, r => r.IsNote && r.Text.StartsWith("1 barra(s) só tração", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.IsNote && r.Text.StartsWith("9 barra(s) só tração", StringComparison.Ordinal));
         Assert.Contains("ok", _s.Vm.Message);
     }
 }

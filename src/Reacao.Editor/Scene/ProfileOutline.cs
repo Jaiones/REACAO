@@ -15,6 +15,12 @@ public sealed record OutlineLoop(IReadOnlyList<(double U, double V)> Points, boo
 /// </summary>
 public sealed class ProfileOutline
 {
+    /// <summary>
+    /// Retângulo equivalente de uma seção digitada (<see cref="CatalogOutlineSource.EquivalentRectangle"/>), não a
+    /// forma real.
+    /// </summary>
+    public bool IsEquivalent { get; init; }
+
     public ProfileOutline(IReadOnlyList<OutlineLoop> loops)
     {
         if (loops.Count == 0)
@@ -408,6 +414,7 @@ public sealed class CatalogOutlineSource(Catalog.UserProfileRegistry? registry =
                     outline = ProfileOutline.FromCatalog(profile);
                 if (outline is not null && section.AxisOnLocalY == SectionAxis.Y)
                     outline = outline.Lying();
+                outline ??= EquivalentRectangle(section);
             }
             catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidOperationException)
             {
@@ -417,5 +424,20 @@ public sealed class CatalogOutlineSource(Catalog.UserProfileRegistry? registry =
             _cache[key] = outline;
             return outline;
         }
+    }
+
+    /// <summary>
+    /// Retângulo com a mesma área e a mesma inércia em torno do y local (h = √(12 I_y / A), b = A / h), para a seção
+    /// digitada que não é de catálogo nem paramétrica: a barra aparece com um volume da ordem do real em vez de linha.
+    /// Nulo sem área ou inércia.
+    /// </summary>
+    public static ProfileOutline? EquivalentRectangle(Section section)
+    {
+        if (!(section.Area > 0) || !(section.InertiaY > 0) || !double.IsFinite(section.Area) || !double.IsFinite(section.InertiaY))
+            return null;
+        var h = Math.Sqrt(12 * section.InertiaY / section.Area);
+        var b = section.Area / h;
+        return new ProfileOutline([new OutlineLoop([(-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)], false)])
+            { IsEquivalent = true };
     }
 }

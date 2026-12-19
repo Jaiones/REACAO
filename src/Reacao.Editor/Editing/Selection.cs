@@ -19,12 +19,18 @@ public enum ElementKinds
 
     /// <summary>Apoios, pelo número do nó (5.4a).</summary>
     Supports = 16,
-    All = Nodes | Members | Panels | Plates | Supports,
+
+    /// <summary>Cascas (elementos de casca do modelo, 5.4a).</summary>
+    Shells = 32,
+
+    /// <summary>Cargas do caso mostrado (5.4a), pela própria carga do documento.</summary>
+    Loads = 64,
+    All = Nodes | Members | Panels | Plates | Supports | Shells | Loads,
 }
 
 /// <summary>
-/// Conjunto selecionado, imutável. É estado de tela: não entra no <c>.reacao</c> nem no histórico. Cascas, sólidos e
-/// cargas ainda não são selecionáveis.
+/// Conjunto selecionado, imutável. É estado de tela: não entra no <c>.reacao</c> nem no histórico. Sólidos ainda não
+/// são selecionáveis.
 /// </summary>
 public sealed record SelectionSet
 {
@@ -43,13 +49,25 @@ public sealed record SelectionSet
     /// <summary>Apoios selecionados, pelo número do nó (5.4a). O nó em si não fica selecionado.</summary>
     public ImmutableSortedSet<int> Supports { get; init; } = ImmutableSortedSet<int>.Empty;
 
-    public bool IsEmpty => Nodes.IsEmpty && Members.IsEmpty && Panels.IsEmpty && Plates.IsEmpty && Supports.IsEmpty;
+    /// <summary>Cascas selecionadas, pelo número (5.4a).</summary>
+    public ImmutableSortedSet<int> Shells { get; init; } = ImmutableSortedSet<int>.Empty;
 
-    public int Count => Nodes.Count + Members.Count + Panels.Count + Plates.Count + Supports.Count;
+    /// <summary>
+    /// Cargas selecionadas, pela própria carga do documento (comparada por referência: duas cargas iguais no mesmo nó
+    /// são duas). As cargas não têm número; a referência continua valendo enquanto a carga não muda.
+    /// </summary>
+    public ImmutableHashSet<object> Loads { get; init; } = LoadSet([]);
+
+    public static ImmutableHashSet<object> LoadSet(IEnumerable<object> loads) => ImmutableHashSet.CreateRange(ReferenceEqualityComparer.Instance, loads);
+
+    public bool IsEmpty => Nodes.IsEmpty && Members.IsEmpty && Panels.IsEmpty && Plates.IsEmpty && Supports.IsEmpty && Shells.IsEmpty && Loads.IsEmpty;
+
+    public int Count => Nodes.Count + Members.Count + Panels.Count + Plates.Count + Supports.Count + Shells.Count + Loads.Count;
 
     public static SelectionSet Of(IEnumerable<int>? nodes = null, IEnumerable<int>? members = null, IEnumerable<int>? panels = null,
-        IEnumerable<int>? plates = null, IEnumerable<int>? supports = null) => new()
+        IEnumerable<int>? plates = null, IEnumerable<int>? supports = null, IEnumerable<int>? shells = null) => new()
     {
+        Shells = (shells ?? []).ToImmutableSortedSet(),
         Nodes = (nodes ?? []).ToImmutableSortedSet(),
         Members = (members ?? []).ToImmutableSortedSet(),
         Panels = (panels ?? []).ToImmutableSortedSet(),
@@ -64,6 +82,7 @@ public sealed record SelectionSet
         ElementKinds.Panels => Panels.Contains(id),
         ElementKinds.Plates => Plates.Contains(id),
         ElementKinds.Supports => Supports.Contains(id),
+        ElementKinds.Shells => Shells.Contains(id),
         _ => false,
     };
 
@@ -71,14 +90,16 @@ public sealed record SelectionSet
         new()
         {
             Nodes = Nodes.Union(other.Nodes), Members = Members.Union(other.Members), Panels = Panels.Union(other.Panels),
-            Plates = Plates.Union(other.Plates), Supports = Supports.Union(other.Supports),
+            Plates = Plates.Union(other.Plates), Supports = Supports.Union(other.Supports), Shells = Shells.Union(other.Shells),
+            Loads = Loads.Union(other.Loads),
         };
 
     public SelectionSet Except(SelectionSet other) =>
         new()
         {
             Nodes = Nodes.Except(other.Nodes), Members = Members.Except(other.Members), Panels = Panels.Except(other.Panels),
-            Plates = Plates.Except(other.Plates), Supports = Supports.Except(other.Supports),
+            Plates = Plates.Except(other.Plates), Supports = Supports.Except(other.Supports), Shells = Shells.Except(other.Shells),
+            Loads = Loads.Except(other.Loads),
         };
 
     /// <summary>Tira os que estão em <paramref name="other"/> e põe os que não estão (Ctrl + clique).</summary>
@@ -92,6 +113,8 @@ public sealed record SelectionSet
         Panels = kinds.HasFlag(ElementKinds.Panels) ? Panels : ImmutableSortedSet<int>.Empty,
         Plates = kinds.HasFlag(ElementKinds.Plates) ? Plates : ImmutableSortedSet<int>.Empty,
         Supports = kinds.HasFlag(ElementKinds.Supports) ? Supports : ImmutableSortedSet<int>.Empty,
+        Shells = kinds.HasFlag(ElementKinds.Shells) ? Shells : ImmutableSortedSet<int>.Empty,
+        Loads = kinds.HasFlag(ElementKinds.Loads) ? Loads : Loads.Clear(),
     };
 
     /// <summary>Tira o que não existe mais no documento (depois de apagar, desfazer ou abrir outro projeto).</summary>
@@ -102,15 +125,17 @@ public sealed record SelectionSet
         var panels = Panels.Where(document.LoadPanels.ContainsKey).ToImmutableSortedSet();
         var plates = Plates.Where(document.Plates.ContainsKey).ToImmutableSortedSet();
         var supports = Supports.Where(document.Supports.ContainsKey).ToImmutableSortedSet();
+        var shells = Shells.Where(document.Shells.ContainsKey).ToImmutableSortedSet();
+        var loads = Loads.IsEmpty ? Loads : Loads.Intersect(document.LoadCases.SelectMany(c => c.Loads));
         return nodes.Count == Nodes.Count && members.Count == Members.Count && panels.Count == Panels.Count && plates.Count == Plates.Count
-            && supports.Count == Supports.Count
+            && supports.Count == Supports.Count && shells.Count == Shells.Count && loads.Count == Loads.Count
             ? this
-            : new SelectionSet { Nodes = nodes, Members = members, Panels = panels, Plates = plates, Supports = supports };
+            : new SelectionSet { Nodes = nodes, Members = members, Panels = panels, Plates = plates, Supports = supports, Shells = shells, Loads = loads };
     }
 
-    /// <summary>Tudo do documento, respeitando o filtro. Os apoios ficam de fora: vão junto com os nós.</summary>
+    /// <summary>Tudo do documento, respeitando o filtro. Apoios e cargas ficam de fora: vão junto com os nós e as barras.</summary>
     public static SelectionSet All(ModelDocument document, ElementKinds kinds = ElementKinds.All) =>
-        Of(document.Nodes.Keys, document.Members.Keys, document.LoadPanels.Keys, document.Plates.Keys).Filter(kinds);
+        Of(document.Nodes.Keys, document.Members.Keys, document.LoadPanels.Keys, document.Plates.Keys, shells: document.Shells.Keys).Filter(kinds);
 
     /// <summary>O que não está selecionado, respeitando o filtro.</summary>
     public SelectionSet Invert(ModelDocument document, ElementKinds kinds = ElementKinds.All) => All(document, kinds).Except(this);
@@ -122,5 +147,5 @@ public sealed record SelectionSet
         return Of(members: document.Members.Values.Where(m => names.Contains(m.Section.Name)).Select(m => m.Id));
     }
 
-    public override string ToString() => $"{Nodes.Count} nó(s), {Members.Count} barra(s), {Panels.Count} pano(s), {Plates.Count} laje(s), {Supports.Count} apoio(s)";
+    public override string ToString() => $"{Nodes.Count} nó(s), {Members.Count} barra(s), {Panels.Count} pano(s), {Plates.Count} laje(s), {Supports.Count} apoio(s), {Shells.Count} casca(s), {Loads.Count} carga(s)";
 }
