@@ -35,6 +35,19 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }
 
+    public async Task<string?> PickCsvSaveAsync(string suggestedName)
+    {
+        var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = l["cmd.results.export"],
+            SuggestedFileName = suggestedName + ".csv",
+            DefaultExtension = "csv",
+            FileTypeChoices = [new FilePickerFileType(l["results.export.filter"]) { Patterns = ["*.csv"] }],
+            ShowOverwritePrompt = true,
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<string?> PickSaveAsync(string suggestedName)
     {
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

@@ -6,19 +6,19 @@
 
 ## Decisões
 
-1. **Mesmo molde da ADR 0041.** Valores em `src/Reacao.Codes/Data/nbr6123-1988.json`, cada bloco com item e tabela; regras em `Nbr/Nbr6123.cs` (V0, S1, S2, S3, Vk, q) e `Nbr/Nbr6123Coefficients.cs` (Cpe das paredes, Cpi). Unidades: m, m/s e kN/m² (q = 0,613·Vk² sai em N/m² e é dividido por 1000).
-2. **Edição padrão: NBR 6123:2023** (decisão do João em 2026-12-19). Este PR lança a de 1988 com a Errata 1 de 2013, que a literatura de ensino usada cobre; ela fica como alternativa. O identificador traz a edição (`NBR6123:1988`), então a de 2023 entra como outro arquivo de dados (`nbr6123-2023.json`) e passa a ser a padrão quando for cadastrada e conferida contra o texto.
-3. **Dados pendentes.** A norma não estava na pasta Normas quando a frente começou. Os números foram lançados pela literatura de ensino (Blessmann; Pitta) e conferidos entre si, mas a situação é `pendente` e um teste trava isso. Quem gerar caso de vento (5.1c) leva o aviso `DADOS_A_CONFERIR` até a conferência contra o texto.
+1. **Mesmo molde da ADR 0041.** Valores em `src/Reacao.Codes/Data/nbr6123-<edição>.json`, cada bloco com item e tabela; regras em `Nbr/Nbr6123.cs` (V0, S1, S2, S3, Vk, q) e `Nbr/Nbr6123Coefficients.cs` (Cpe das paredes, Cpi). Unidades: m, m/s e kN/m² (q = 0,613·Vk² sai em N/m² e é dividido por 1000).
+2. **Edição padrão: NBR 6123:2023** (decisão do João em 2026-12-19), em `nbr6123-2023.json` e `Nbr6123.Edition2023`. A de 1988 com a Errata 1 de 2013 fica como alternativa (`Edition1988`). O identificador traz a edição, então as duas convivem.
+3. **Situação dos dados.** A de 2023 foi lançada e conferida contra o texto (situação `conferida`) no que está cadastrado: limites do mapa (Figura 1), S1 (5.2), S2 (Tabelas 1 e 2, conferidas pela Tabela 3), S3 (Tabela 4), q (4.2), paredes (Tabela 6 com as Notas 2 e 3) e Cpi pelo método simplificado (6.3.2.1 e 6.3.2.2). A de 1988 foi lançada pela literatura de ensino (Blessmann; Pitta), sem o texto, e fica `pendente`. Um teste trava as duas situações.
+   Diferenças notadas entre as edições no que foi lançado: o S3 mudou de grupos e valores (2023: 1,11; 1,06; 1,00; 0,95; 0,83, com residências no grupo 3); as tabelas foram renumeradas (S2 nas Tabelas 1 a 3, S3 na 4, paredes na 6); o S2 da categoria V é constante até 10 m; Cpi ganhou a tabela de abertura dominante em zona de alta sucção e o caso de edificação estanque. Os parâmetros de S2, S1 e a Tabela de paredes não mudaram.
 4. **V0 não tem lista por cidade.** O mapa de isopletas é lido pelo projetista; o Reação só recusa V0 fora de 30 a 50 m/s. Uma lista de cidades seria leitura nossa do mapa, não dado da norma.
-5. **S2 limitado à altura gradiente**: acima de z_g a função recusa em vez de extrapolar.
+5. **S2 limitado à altura gradiente**: acima de z_g a função recusa em vez de extrapolar. Abaixo de 5 m (10 m na categoria V, na de 2023) usa o valor dessa altura, como a Tabela 3.
 6. **S1 em talude e morro** só no topo (ponto B), com as interpolações em θ entre 3° e 6° e entre 17° e 45°. Pontos intermediários entre A, B e C ficam para quem chama.
-7. **Tabela 4 (paredes)** com interpolação linear entre a/b = 3/2 e 2. Fora de h/b ≤ 6 ou a/b ≤ 4 a função recusa.
+7. **Paredes (Tabela 6 da de 2023)** com interpolação linear entre a/b = 3/2 e 2 (Nota 2) e as zonas A3 e B3 da Nota 3. Fora de h/b ≤ 6 ou a/b ≤ 4 a função recusa.
 8. **Cpi devolve uma lista**: quando a norma pede o mais nocivo entre dois valores, o gerador de casos (5.1c) cria um caso para cada.
 
 ## Fica para depois
 
-- Cadastrar e conferir a NBR 6123:2023 (precisa do PDF na pasta Normas) e torná-la a padrão.
-
-- Telhados (Tabela 5 em diante), coberturas isoladas e Ce em pórticos de galpão.
-- Conferir item, tabela e valor de tudo contra a norma, e então passar a `conferida`.
+- Conferir a de 1988 contra o texto, se ela continuar como alternativa.
+- Fator 0,92·S3 para vedações (Nota da Tabela 4), mudança de rugosidade (5.5) e Anexos A e B.
+- Telhados (Tabelas 7 a 12 da de 2023), coberturas isoladas e Ce em pórticos de galpão.
 - Geração dos casos sobre os panos (5.1c) e vento dinâmico (5.1f).

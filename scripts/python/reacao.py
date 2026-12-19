@@ -169,3 +169,14 @@ def portico(vaos, alturas, secao_pilar, secao_viga, material, apoio="engaste", d
     for campo, secao in (("Pilar", secao_pilar), ("Viga", secao_viga)):
         op["composta" + campo if isinstance(secao, dict) else "secao" + campo] = secao
     return op
+
+
+def galpao(vao, modulos, altura_pilar, altura_cumeeira, tercas, secao_pilar, secao_viga, secao_terca,
+           secao_contraventamento, material, apoio="engaste", origem=(0.0, 0.0, 0.0)):
+    """Gerador de galpão de duas águas: vão ao longo de X e módulos ao longo de Y, em m; tercas = trechos por água.
+    Contraventamento em X na cobertura e nas paredes laterais dos módulos das pontas."""
+    x, y, z = origem
+    return {"tipo": "gerar_galpao", "vao": vao, "modulos": list(modulos), "alturaPilar": altura_pilar,
+            "alturaCumeeira": altura_cumeeira, "tercas": tercas, "secaoPilar": secao_pilar, "secaoViga": secao_viga,
+            "secaoTerca": secao_terca, "secaoContraventamento": secao_contraventamento, "material": material,
+            "apoio": apoio, "x": x, "y": y, "z": z}

@@ -36,6 +36,7 @@ public sealed class StructuralModel
     private readonly List<Layer> _layers = new();
     private readonly Dictionary<(LayerTarget, int), string> _layerOf = new();
     private readonly List<DeflectionGroup> _deflectionGroups = new();
+    private readonly List<DesignCriterion> _designCriteria = new();
     private readonly List<AssistantEntry> _assistantLog = new();
     private readonly List<ModelView> _views = new();
     private readonly List<ModelUnderlay> _underlays = new();
@@ -327,6 +328,88 @@ public sealed class StructuralModel
 
     /// <summary>Grupo de flecha da barra, ou nulo.</summary>
     public DeflectionGroup? DeflectionGroupOf(int memberId) => _deflectionGroups.FirstOrDefault(g => g.Members.Contains(memberId));
+
+    /// <summary>Critérios de projeto por material e tipo de barra, na ordem de entrada (formato 14, ADR 0058).</summary>
+    public IReadOnlyList<DesignCriterion> DesignCriteria => _designCriteria;
+
+    /// <summary>Acrescenta ou troca (pelo nome, sem diferenciar maiúsculas) um critério de projeto.</summary>
+    public DesignCriterion SetDesignCriterion(DesignCriterion criterion)
+    {
+        ArgumentNullException.ThrowIfNull(criterion);
+        if (criterion.Validate() is { Count: > 0 } errors)
+        {
+            throw new ArgumentException(errors[0], nameof(criterion));
+        }
+
+        var index = _designCriteria.FindIndex(c => string.Equals(c.Name, criterion.Name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            _designCriteria.Add(criterion);
+            return criterion;
+        }
+
+        _designCriteria[index] = criterion with { Name = _designCriteria[index].Name };
+        return _designCriteria[index];
+    }
+
+    /// <summary>Critério de projeto pelo nome (sem diferenciar maiúsculas), ou nulo.</summary>
+    public DesignCriterion? FindDesignCriterion(string name) =>
+        _designCriteria.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Retira o critério com o nome dado; devolve falso se não existir. Recusa o critério que ainda tem barras ligadas:
+    /// elas perderiam os valores herdados.
+    /// </summary>
+    public bool RemoveDesignCriterion(string name)
+    {
+        if (FindDesignCriterion(name) is not { } c)
+        {
+            return false;
+        }
+
+        if (Members.FirstOrDefault(m => m.Criterion is { } l && string.Equals(l.Name, c.Name, StringComparison.OrdinalIgnoreCase)) is { } used)
+        {
+            throw new InvalidOperationException($"O critério \"{c.Name}\" ainda é usado pela barra {used.Id}.");
+        }
+
+        return _designCriteria.Remove(c);
+    }
+
+    /// <summary>
+    /// Projeto que vale para a barra: o do critério ligado, com os campos próprios da barra por cima; sem critério (ou
+    /// com um critério que não existe), o <see cref="Member.Design"/> da barra.
+    /// </summary>
+    public MemberDesign EffectiveDesign(Member member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var own = member.Design ?? MemberDesign.Default;
+        return member.Criterion is { } link && FindDesignCriterion(link.Name) is { } c
+            ? c.Design.Override(own, link.Own ?? Array.Empty<string>())
+            : own;
+    }
+
+    /// <summary>Opções da norma que valem para a barra: as do critério, com as da própria barra por cima.</summary>
+    public IReadOnlyDictionary<string, string> EffectiveDesignOptions(Member member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var options = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (member.Criterion is not { } link)
+        {
+            return options;
+        }
+
+        foreach (var kv in FindDesignCriterion(link.Name)?.Options ?? new Dictionary<string, string>())
+        {
+            options[kv.Key] = kv.Value;
+        }
+
+        foreach (var kv in link.Options ?? new Dictionary<string, string>())
+        {
+            options[kv.Key] = kv.Value;
+        }
+
+        return options;
+    }
 
     private readonly List<BracingPair> _bracingPairs = new();
 

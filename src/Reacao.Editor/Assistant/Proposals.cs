@@ -29,6 +29,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(AddMemberOp), "acrescentar_barra")]
 [JsonDerivedType(typeof(SetSupportOp), "definir_apoio")]
 [JsonDerivedType(typeof(PlaneFrameOp), "gerar_portico")]
+[JsonDerivedType(typeof(ShedOp), "gerar_galpao")]
 [JsonDerivedType(typeof(AlterMembersOp), "alterar_barras")]
 public abstract record ProposalOperation
 {
@@ -489,6 +490,61 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
         "Y" => true,
         _ => throw new ProposalException($"Direção \"{Direcao}\" desconhecida: use X ou Y."),
     };
+}
+
+/// <summary>
+/// Gerador de galpão de duas águas (roteiro 5.2b): pórticos transversais ao longo de X com o vão dado, um em cada ponta
+/// dos módulos ao longo de Y; terças em cada divisão das águas e contraventamento em X (tirantes) na cobertura e nas
+/// paredes laterais dos módulos das pontas. Só geometria, seções e apoios.
+/// </summary>
+public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double AlturaPilar, double AlturaCumeeira, int Tercas,
+    string SecaoPilar, string SecaoViga, string SecaoTerca, string SecaoContraventamento, string Material, string Apoio = "engaste",
+    double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+{
+    private static readonly string[] Names = ["pilar", "viga", "terça", "tirante"];
+
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        Finite("Origem do galpão", X, Y, Z);
+        var lines = Lines();
+        var sections = Sections(d).Select(s => s.Name).ToArray();
+        var material = Label(ResolveMaterial(d, Material));
+        var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
+        return lines.Select(l => new ProposalChange($"{Names[Index(l.Role)]} novo {P(l.Start)} → {P(l.End)} m", "—",
+                $"{sections[Index(l.Role)]}, {material}"))
+            .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .ToList();
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var s = Sections(d);
+        return GeneratorEdits.Shed(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas, s[0], s[1], s[2], s[3],
+            ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
+    }
+
+    private Section[] Sections(ModelDocument d) =>
+        [ResolveSection(d, SecaoPilar), ResolveSection(d, SecaoViga), ResolveSection(d, SecaoTerca), ResolveSection(d, SecaoContraventamento)];
+
+    private static int Index(MemberRole role) => role switch
+    {
+        MemberRole.Column => 0,
+        MemberRole.Beam => 1,
+        MemberRole.Purlin => 2,
+        _ => 3,
+    };
+
+    private IReadOnlyList<GeneratorEdits.ShedLine> Lines()
+    {
+        try
+        {
+            return GeneratorEdits.ShedLines(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas);
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
 }
 
 /// <summary>Situação de uma proposta na caixa do App.</summary>

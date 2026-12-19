@@ -22,6 +22,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
 | `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS, VS e VSM | 508 |
 | `abnt-nbr-15279.json` | ABNT NBR 15279 (cancelada): perfis eletrossoldados CE, CVE e VE | 41 |
+| `aisc-cantoneiras.json` | Cantoneiras laminadas de abas desiguais da série americana (AISC, ASTM A6/A6M), origem "EUA" | 76 |
 
 ## Formato do arquivo
 
@@ -218,6 +219,14 @@ O catálogo `europa-en.json` traz o campo `"origem": "Europa"`, e a biblioteca m
 - **Onde tf é medido:** no IPN a norma mede tf a um quarto da largura da mesa e no UPN até 300 mm, no meio da largura da mesa. O campo `tfMedidoEm` da família (`quarto-da-mesa`, `meio-da-mesa` ou `meio-do-balanco`) informa isso, e o Reação converte para a espessura no meio do balanço.
 - **Correções sobre a biblioteca de origem:** raio de 15 perfis (HL 1100 A, B e M: 20 mm; UB 610: 12,7 mm; UB 686 x 254: 15,2 mm), refeito pela área tabelada; PFC 180 x 90 x 26 com tf = 12,5 mm (lá 12), que fecha área e inércias.
 - **Fora:** séries J e HLZ, cujas cotas não fecham com as propriedades tabeladas; perfil T (ainda sem formato).
+
+## Cantoneiras de abas desiguais americanas (origem "EUA")
+
+Decisão do João em 19/12/2026 (4.6a): nenhum fabricante brasileiro publica cantoneira laminada de abas desiguais, e a NBR 15980 só padroniza abas iguais; além da europeia, entra a série americana.
+
+- **Fonte:** AISC Shapes Database v16.0 (Steel Construction Manual, 16ª ed., Tabela 1-7), lida da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas: abas, espessura e o raio da raiz r1 = kdes − t. A AISC não publica o raio das pontas: r2 = 0.
+- **Conferência:** área dentro de 0,5 % nas bitolas grandes e até 3 % nas pequenas (tabela arredondada a três algarismos); A, Ix, Iy, rz, tg α e centroide dentro de 2 % em quatro bitolas no teste.
+- **Designação:** a da AISC em polegadas, `L 8 x 6 x 1`, `L 6 x 4 x 1/2`.
 
 ## Complemento com a biblioteca do CYPE 3D
 

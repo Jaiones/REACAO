@@ -31,6 +31,9 @@ public interface IFileDialogs
 
     /// <summary>Escolhe um desenho DWG ou DXF para a máscara de lançamento.</summary>
     Task<string?> PickDrawingAsync() => Task.FromResult<string?>(null);
+
+    /// <summary>Escolhe onde gravar uma planilha CSV (exportação dos resultados).</summary>
+    Task<string?> PickCsvSaveAsync(string suggestedName) => Task.FromResult<string?>(null);
 }
 
 /// <summary>Sem tela: não salva, não escolhe arquivo, ignora erros. Usada quando nada for informado.</summary>

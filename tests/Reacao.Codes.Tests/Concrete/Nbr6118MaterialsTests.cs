@@ -11,8 +11,8 @@ namespace Reacao.Codes.Tests.Concrete;
 public class Nbr6118MaterialsTests
 {
     [Fact]
-    public void DataStaysPendingUntilCheckedAgainstTheText() =>
-        Assert.Equal("pendente", Nbr6118.DataStatus);
+    public void DataCheckedAgainstThe2023Text() =>
+        Assert.Equal("conferida", Nbr6118.DataStatus);
 
     [Theory]
     [InlineData(ExposureClass.I, 20, 0.65)]
@@ -44,7 +44,7 @@ public class Nbr6118MaterialsTests
     [Fact]
     public void RigorousControlAndBarDiameterAdjustCover()
     {
-        // Item 7.4.7.4: Δc de 10 para 5 mm. Viga CAA II: 30 → 25 mm.
+        // Item 7.4.7.4: Δc de 10 para 5 mm (em 2023, só para estruturas pela NBR 9062). Viga CAA II: 30 → 25 mm.
         Assert.Equal(0.025, Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn, ExposureClass.II, rigorousControl: true), 9);
         // Item 7.4.7.5: cobrimento não menor que a barra. Laje CAA I (20 mm) com barra de 25 mm.
         Assert.Equal(0.025, Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab, ExposureClass.I, barDiameterMm: 25), 9);
@@ -80,6 +80,8 @@ public class Nbr6118MaterialsTests
         Assert.Equal(2.0, c.N);
         Assert.Equal(0.8, c.Lambda);
         Assert.Equal(0.85, c.AlphaC);
+        Assert.Equal(0.85 * c.Fcd, c.RectangleStress(), 6);
+        Assert.Equal(0.9 * 0.85 * c.Fcd, c.RectangleStress(widthDecreasesTowardCompressedEdge: true), 6);
         // Metade de εc2 na parábola de grau 2: 0,85·fcd·(1 − 0,5²) = 0,6375·fcd.
         Assert.Equal(0.6375 * c.Fcd, c.Stress(0.001), 6);
         Assert.Equal(0.85 * c.Fcd, c.Stress(0.003), 6);
@@ -96,7 +98,9 @@ public class Nbr6118MaterialsTests
         // ηc = (40/60)^(1/3) = 0,87358; λ = 0,8 − 10/400 = 0,775.
         Assert.Equal(0.87358, c.EtaC, 5);
         Assert.Equal(0.775, c.Lambda, 9);
-        Assert.Equal(0.85 * 0.87358, c.AlphaC, 5);
+        // αc = 0,85·(1 − 10/200) = 0,8075; tensão do retângulo αc·ηc·fcd (17.2.2, alínea e).
+        Assert.Equal(0.8075, c.AlphaC, 9);
+        Assert.Equal(0.8075 * 0.87358 * c.Fcd, c.RectangleStress(), 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => c.Stress(0.003));
     }
 

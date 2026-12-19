@@ -169,6 +169,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Flambagem com pressão de fluido | Rigidez de carga da pressão seguidora (ADR 0012, decisão 64). |
 | Mecanismo de colapso na análise com rótulas plásticas | ADR 0012, decisão 63. |
 | Rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko | ADR 0012, decisões 60 e 61. |
+| Deslocamento axial dentro da barra com temperatura variando no eixo (issue #156, roteiro v0.4, item 4.5a) | `DeflectionAt` soma a parte variável da deformação livre, Δε·x·(x − L)/(2L) com Δε = α·(T₁ − T₀), também nas combinações (com o fator); ao dividir a barra, cada trecho recebe a integral da deformação livre no seu comprimento. Teste: barra livre com 5 °C a 45 °C confere u(x) = α·∫ΔT em três pontos e na combinação (Gere e Goodno, 7ª ed., seção 2.5). Os nós e os esforços não mudam. |
 
 ## Interface — modelagem (frente Interface A)
 
@@ -273,7 +274,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Desenho só em Skia | As vistas usam o pintor (faces ordenadas da mais distante para a mais próxima), sem buffer de profundidade. Basta para modelos de algumas centenas de barras; em modelos grandes ou com faces que se cruzam pode haver sobreposição errada e lentidão. O OpenGL (ADR 0020, decisão 2) entra quando isso pesar. |
 | Tabelas | A edição é célula a célula, sem colar do Excel nem preencher em sequência. As tabelas mostram tudo, sem filtro pelo que está na vista. Os casos não editam ocorrência, grupos nem imperfeições (dados da frente de Normas); as combinações geradas, quando editadas à mão, passam a ser do usuário. |
 | Análise pela interface | Calcular (estática linear: casos, combinações por superposição e envoltória), P-Delta (combinações em 2ª ordem; os casos isolados continuam lineares), Modal e Flambagem têm botão na aba Análise e usam as configurações da aba Configuração. P-Delta, Modal e Flambagem rodam sempre pelo motor do Reação, mesmo com o OpenSees escolhido. Os modos aparecem só como forma (sem esforços), e dentro da barra a forma é cúbica pelas rotações dos nós: a ponta articulada usa a rotação do nó. As massas da modal a partir das cargas e o caso de rigidez valem no cálculo, mas ainda não têm campo na tela. Os casos não lineares (grandes deslocamentos, fibras, etapas) não têm botão. O cálculo pode ser cancelado entre um caso e outro, não no meio de um caso (issue #16). |
-| Resultados na tela | Não há mapas de cascas e sólidos, tabelas de resultados nem exportação (comandos "Mapas", "Tabelas" e "Exportar" da aba Resultados). Os diagramas aparecem em todas as barras de uma vez, com um rótulo por barra no maior valor (≥ 5 % do maior do modelo); a sonda mostra o valor em qualquer ponto, e o deslocamento |u| também na deformada. A deformada pode ser colorida por |u|, mas só nas barras; a escala vai de zero ao maior valor do estado mostrado e não se fixa à mão. As escalas da deformada e dos diagramas são automáticas (a deformada tem ajuste); a envoltória não tem deformada, nem cores, nem sonda de deslocamento. Os resultados não são gravados no `.reacao`. Na barra de resultados, uma combinação do usuário só entra em ELU ou ELS se o nome começar por "ELU" ou "ELS"; senão fica em "Combinações do usuário". |
+| Resultados na tela | Não há mapas de cascas e sólidos (comando "Mapas" da aba Resultados). Os diagramas aparecem em todas as barras de uma vez, com um rótulo por barra no maior valor (≥ 5 % do maior do modelo); a sonda mostra o valor em qualquer ponto, e o deslocamento |u| também na deformada. A deformada pode ser colorida por |u|, mas só nas barras; a escala vai de zero ao maior valor do estado mostrado e não se fixa à mão. As escalas da deformada e dos diagramas são automáticas (a deformada tem ajuste); a envoltória não tem deformada, nem cores, nem sonda de deslocamento. Os resultados não são gravados no `.reacao`. Na barra de resultados, uma combinação do usuário só entra em ELU ou ELS se o nome começar por "ELU" ou "ELS"; senão fica em "Combinações do usuário". |
 | Motores pela interface (issue #46) | O motor oficial é do projeto (formato 5); o caminho do Python fica nas preferências da máquina. Os modos OpenSees e Comparação pedem só a análise estática linear dos casos e das combinações (a combinação vai como um caso com as cargas somadas); modal, P-Delta e flambagem pela ponte esperam os botões dessas análises. O OpenSees roda tudo de uma vez: o andamento mostra só "Calculando no OpenSees" e o cancelamento mata o processo. A tela não mostra a saída do processo nem o script gerado. O executável Tcl só informa a versão (ADR 0080, decisão 14). Testado com o OpenSeesPy 3.8.0 no Linux: o galpão de exemplo coincide nos dois motores (maior diferença relativa 3·10⁻¹³). |
 | Unidades de exibição | Convertem resultados, sondas, extremos, rótulos das cargas e a barra de status, e também as caixas de entrada de coordenadas (barra de status e entrada dinâmica), das coordenadas dos nós no inspetor e das cargas das ferramentas (nodal e em barra, com as posições em metro). As tabelas (cargas, nós) e a carga dos panos (kN/m²) continuam em kN e m: as tabelas entram com o item de tabelas (colar do Excel, preencher, filtrar). É preferência do usuário, não do projeto. |
 | Cor das camadas | A cor vem de uma paleta de dez; outra cor só pelo arquivo. A cor por camada vale para as barras; nós, apoios e cascas ficam com as cores do tema. |
@@ -285,6 +286,8 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Diálogos de arquivo | Abrir e Salvar como usam os seletores do sistema; foram testados só com dublês; falta conferir no Windows, no Linux e no macOS. Sem lista de arquivos recentes nem salvamento automático. |
 | Barra de título própria | A área de título é do Reação e os botões da janela são do sistema; no Linux o resultado depende do gerenciador de janelas. O título que as decorações do Avalonia 12 desenhavam por cima do logotipo no Windows é escondido por estilo (ADR 0033); a janela sem tela não estende a área do cliente, então a correção só é conferida no Windows. |
 | Barra de status | Memória em uso do processo inteiro, a cada 2 s. Tema e idioma só na aba Arquivo. |
+| Tabelas e exportação de resultados | As tabelas mostram o estado da barra de resultados, nas unidades do núcleo (sem as unidades de exibição), sem filtro pelo que está na vista nem ordenação por valor. O CSV traz deslocamentos dos nós, reações e esforços nas seções dos diagramas (L/20 e mudanças de carga) de cada caso e combinação, nas unidades do núcleo; a envoltória, os modos e as cascas e sólidos ficam fora. |
+| Redução de cargas da NBR 6120 na tela | Só consulta: a força normal reduzida não entra nas combinações nem no dimensionamento. O uso de cada piso é digitado na tela e não é gravado no `.reacao` (precisa de campo no formato). Prumadas só de barras de pórtico verticais; a força normal é a do topo de cada trecho no caso escolhido, pela edição 2019. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -440,7 +443,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 ## Formato do arquivo (frente Formato)
 
-Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões na ADR 0057.
+Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões nas ADRs 0057 e 0058.
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
@@ -448,8 +451,12 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
+| Critérios sem tela | Interface | O formato 14 grava os critérios e a ligação de cada barra, mas a tela de critérios e a janela da barra com "do critério" e "só nesta barra" são do 4.2c. |
+| Dimensionamento lê a barra, não o critério | Prática | A NBR 8800 ainda lê `Member.Design`, não `StructuralModel.EffectiveDesign` (4.2b, Normas). Nos arquivos migrados dá o mesmo, porque a barra guarda o projeto inteiro; numa barra nova que só herda do critério, não. |
+| Critérios só para o aço na migração | Prática | A migração do 13 liga só as barras de aço. Concreto, madeira e material sem tipo ficam sem critério até a frente de Concreto (C1) e as demais definirem os seus. |
+| Opções da norma sem conferência | Prática | As `options` do critério e da barra são gravadas como texto; o formato não confere chave nem valor. Quem confere é a norma que as lê. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa o formato 13 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 e 14 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

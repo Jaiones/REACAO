@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(16, ProfileCatalogs.All.Count);
+        Assert.Equal(17, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -30,7 +30,8 @@ public class ProfileCatalogTests
         Assert.Equal(5, ProfileCatalogs.Nbr7590.Profiles.Count);
         Assert.Equal(70, ProfileCatalogs.CypeComplement.Profiles.Count);
         Assert.Equal(981, ProfileCatalogs.European.Profiles.Count);
-        Assert.Equal(5258, ProfileCatalogs.All.Sum(c => c.Profiles.Count));
+        Assert.Equal(76, ProfileCatalogs.AiscAngles.Profiles.Count);
+        Assert.Equal(5334, ProfileCatalogs.All.Sum(c => c.Profiles.Count));
         Assert.Contains("11/2018", ProfileCatalogs.Gerdau.Source);
     }
 
@@ -514,6 +515,7 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.European ? "europa-en"
         : c == ProfileCatalogs.GerdauBarsAndShapes ? "gerdau-barras-perfis"
         : c == ProfileCatalogs.Nbr7590 ? "abnt-nbr-7590"
+        : c == ProfileCatalogs.AiscAngles ? "aisc-cantoneiras"
         : "isoeste";
 
     private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>
