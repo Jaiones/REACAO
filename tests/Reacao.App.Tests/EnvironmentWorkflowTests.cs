@@ -1,0 +1,70 @@
+using Reacao.Core.IO;
+using Reacao.Editor.Editing;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+/// <summary>Ambiente da máquina (5.4h): arquivos recentes e cópia automática.</summary>
+public sealed class EnvironmentWorkflowTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("reacao-app-env-").FullName;
+    private readonly Shell _shell = new();
+    private readonly FakeDialogs _d = new();
+
+    public EnvironmentWorkflowTests()
+    {
+        _shell.Vm.Dialogs = _d;
+        _shell.Vm.Files = _d;
+    }
+
+    public void Dispose()
+    {
+        _shell.Dispose();
+        Directory.Delete(_dir, recursive: true);
+    }
+
+    private async Task<string> SaveExampleAs(string name)
+    {
+        await _shell.Vm.OpenExampleAsync();
+        var path = Path.Combine(_dir, name);
+        _d.SavePaths.Enqueue(path);
+        Assert.True(await _shell.Vm.SaveProjectAsync(saveAs: true));
+        return path;
+    }
+
+    [Fact]
+    public async Task Saved_project_goes_to_the_top_of_recents_and_persists()
+    {
+        var a = await SaveExampleAs("a.reacao");
+        var b = await SaveExampleAs("b.reacao");
+        await SaveExampleAs("a.reacao");
+        Assert.Equal([a, b], _shell.Vm.RecentFiles);
+        Assert.Equal([a, b], _shell.Store.Load().RecentFiles);
+    }
+
+    [Fact]
+    public async Task Missing_recent_is_dropped_after_the_open_error()
+    {
+        var a = await SaveExampleAs("a.reacao");
+        File.Delete(a);
+        _shell.Vm.OpenRecent(a);
+        await _shell.Vm.LastOperation;
+        Assert.Single(_d.Errors);
+        Assert.Empty(_shell.Vm.RecentFiles);
+    }
+
+    [Fact]
+    public async Task Autosave_writes_a_copy_only_when_dirty_and_keeps_the_dirty_state()
+    {
+        var a = await SaveExampleAs("a.reacao");
+        Assert.Null(_shell.Vm.AutoSave());
+
+        _shell.Vm.Session.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 0.5));
+        var copy = _shell.Vm.AutoSave();
+        Assert.NotNull(copy);
+        Assert.StartsWith(_shell.Vm.AutoSaveFolder, copy);
+        Assert.Equal(47, ModelFile.Load(copy).Members.Count);
+        Assert.True(_shell.Vm.IsDirty);
+        Assert.NotEqual(File.ReadAllText(a), File.ReadAllText(copy)); // o arquivo do usuário fica como estava
+    }
+}
