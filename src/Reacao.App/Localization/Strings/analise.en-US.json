@@ -157,6 +157,8 @@
   "analysis.pending": "The P-Delta iteration limit and member discretisation already exist in the solver but not in the file format (requested from the core, which this front does not change). Modal masses from loads and the stiffness case are kept in the file and used, but have no field here yet.",
   "analysis.modal": "Modal analysis",
   "analysis.modal.modes": "Number of modes",
+  "analysis.divisions": "Members in the analysis",
+  "analysis.divisions.count": "Divisions per member (P-Delta, buckling and modal)",
   "analysis.buckling": "Linear buckling",
   "analysis.buckling.modes": "Number of modes",
   "analysis.buckling.source": "Axial forces from",

@@ -206,6 +206,7 @@
   "support.title.presets": "Presets",
   "support.title.custom": "Degrees of freedom (D = displacement, G = rotation)",
   "edit.setModal": "change modal analysis",
+  "edit.setMemberDivisions": "change divisions per member",
   "edit.setBuckling": "change buckling",
   "edit.setPDelta": "change P-Delta",
   "steel.title": "Steel structures",
