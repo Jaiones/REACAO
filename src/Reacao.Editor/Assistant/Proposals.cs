@@ -107,8 +107,10 @@ public abstract record ProposalOperation
             return inUse;
         if (ConcreteFrom(name) is { } concrete)
             return d.MaterialsInUse.FirstOrDefault(m => m == concrete) ?? concrete;
+        if (TimberFrom(name) is { } timber)
+            return d.MaterialsInUse.FirstOrDefault(m => m == timber) ?? timber;
         return SteelGrades.Find(name ?? "")?.ToCoreMaterial()
-            ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo (aço como MR250 ou A572-50; concreto como C30 ou C30 pré-moldado; madeira só se já estiver no modelo).");
+            ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo (aço como MR250 ou A572-50; concreto como C30 ou C30 pré-moldado; madeira como D30 G=750 MPa).");
     }
 
     /// <summary>
@@ -128,6 +130,30 @@ public abstract record ProposalOperation
         catch (ArgumentException e)
         {
             throw new ProposalException($"Concreto \"{name}\": {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Madeira pela classe da NBR 7190-1:2022 (D20 a D60) e o G dado pelo engenheiro ("D30 G=750 MPa"; GPa também vale): o
+    /// catálogo não presume relação entre E e G, então a classe sozinha é recusada com o formato pedido.
+    /// </summary>
+    private static Material? TimberFrom(string? name)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(Plain(name), @"^(d\s*\d+)\s*(?:,?\s*g\s*=?\s*(\d+(?:[.,]\d+)?)\s*(mpa|gpa)?)?$");
+        if (!m.Success)
+            return null;
+        var timber = TimberClasses.Find(m.Groups[1].Value.Replace(" ", ""))
+            ?? throw new ProposalException($"Madeira \"{name}\": classes do catálogo {string.Join(", ", TimberClasses.All.Select(c => c.Name))} (NBR 7190-1:2022).");
+        if (!m.Groups[2].Success)
+            throw new ProposalException($"Madeira {timber.Name}: informe o G dado pelo engenheiro, como \"{timber.Name} G=750 MPa\"; o Reação não presume G.");
+        var g = double.Parse(m.Groups[2].Value.Replace(',', '.'), CultureInfo.InvariantCulture) * (m.Groups[3].Value == "gpa" ? 1e6 : 1e3);
+        try
+        {
+            return timber.ToCoreMaterial(g);
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException($"Madeira \"{name}\": {e.Message}");
         }
     }
 

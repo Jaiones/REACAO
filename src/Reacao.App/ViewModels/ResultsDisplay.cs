@@ -139,7 +139,7 @@ public sealed partial class ResultsDisplay : ObservableObject
         var kinds = document.Combinations.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First().Kind);
         _groupOf = set.States.Select(s => s.Kind switch
         {
-            ResultKind.Case => ResultGroup.Cases,
+            ResultKind.Case or ResultKind.Seismic => ResultGroup.Cases,
             ResultKind.Envelope => ResultGroup.Envelope,
             ResultKind.Mode => ResultGroup.Modes,
             ResultKind.Buckling => ResultGroup.Buckling,

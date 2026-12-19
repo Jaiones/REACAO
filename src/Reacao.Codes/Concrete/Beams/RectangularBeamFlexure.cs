@@ -48,9 +48,14 @@ public static class RectangularBeamFlexure
         var (asReq, asComp, x) = Solve(bw, d, dCompression, md, concrete, fyd, xLimit);
         var asMin = MinimumSteel(bw, h, d, concrete, fyd);
         var As = Math.Max(asReq, asMin);
+        return new BeamFlexureResult(As, asComp, asReq, asMin, x, xLimit, DomainOf(x, d, concrete, fyd), As + asComp > 0.04 * bw * h);
+    }
+
+    /// <summary>Domínio pela deformação do aço tracionado com o concreto em εcu (Figura 17.1).</summary>
+    internal static StrainDomain DomainOf(double x, double d, ConcreteDesignParameters concrete, double fyd)
+    {
         var eps = concrete.EpsCu * (d - x) / x;
-        var domain = x <= 0 || eps >= 0.010 ? StrainDomain.Two : eps >= fyd / Es ? StrainDomain.Three : StrainDomain.Four;
-        return new BeamFlexureResult(As, asComp, asReq, asMin, x, xLimit, domain, As + asComp > 0.04 * bw * h);
+        return x <= 0 || eps >= 0.010 ? StrainDomain.Two : eps >= fyd / Es ? StrainDomain.Three : StrainDomain.Four;
     }
 
     /// <summary>

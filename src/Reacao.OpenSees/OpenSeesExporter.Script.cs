@@ -112,6 +112,23 @@ public static partial class OpenSeesExporter
                 }
             }
 
+            foreach (var p in _plans.Where(p => p.Foundation is not null))
+            {
+                var (s0, s1) = (p.Member.Start, p.Member.End);
+                var fd = p.Foundation!.Value;
+                for (var k = 0; k <= FoundationSegments; k++)
+                {
+                    var t = (double)k / FoundationSegments;
+                    var xyz = new[] { D(s0.X + (s1.X - s0.X) * t), D(s0.Y + (s1.Y - s0.Y) * t), D(s0.Z + (s1.Z - s0.Z) * t) };
+                    if (k > 0 && k < FoundationSegments)
+                    {
+                        body.Add(new Cmd("node", new[] { I(fd.Nodes[k - 1]) }.Concat(xyz).ToArray(), k == 1 ? $"nós internos da barra {p.Member.Id} sobre base elástica" : null));
+                    }
+
+                    body.Add(new Cmd("node", new[] { I(fd.Grounds[k]) }.Concat(xyz).ToArray()));
+                }
+            }
+
             foreach (var (id, ground) in _ground.Where(g => !_solidOnly.Contains(g.Key)).OrderBy(g => g.Value))
             {
                 var n = _model.GetNode(id);
@@ -164,6 +181,11 @@ public static partial class OpenSeesExporter
             foreach (var (id, ground) in _ground.OrderBy(g => g.Value))
             {
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, Ndf(id)).ToArray()));
+            }
+
+            foreach (var ground in _plans.Where(p => p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Grounds))
+            {
+                body.Add(new FixStmt(ground, Enumerable.Repeat(true, 6).ToArray()));
             }
 
             if (_constraints.Count > 0 || _detachedNodes.Count > 0 || _solidTwin.Count > 0 || _offsetNodes.Count > 0)
@@ -305,6 +327,49 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("geomTransf", transf.ToArray()));
                 switch (p.Kind)
                 {
+                    case ElementKind.Elastic when p.Foundation is { } fd:
+                    {
+                        // Barra sobre base elástica: trechos iguais e, em cada nó, a base concentrada (k·h/2 de cada trecho
+                        // vizinho, com a rigidez em degraus do Reação) numa mola nos eixos locais.
+                        var nodes = fd.Nodes.Prepend(i).Append(j).ToArray();
+                        for (var k = 0; k < FoundationSegments; k++)
+                        {
+                            body.Add(new Cmd("element", new[] { S("elasticBeamColumn"), I(fd.Elements[k]), I(nodes[k]), I(nodes[k + 1]), D(p.A), D(e), D(p.G), D(p.J), D(p.Iy), D(p.Iz), I(p.Tag) }, k == 0 ? $"barra {m.Id} sobre base elástica: {FoundationSegments} trechos" : null));
+                        }
+
+                        var orient = new[] { axes[0, 0], axes[0, 1], axes[0, 2], axes[1, 0], axes[1, 1], axes[1, 2] }.Select(v => D(Clean(v)));
+                        var h = m.Length / FoundationSegments;
+                        for (var k = 0; k <= FoundationSegments; k++)
+                        {
+                            var spring = new double[3];
+                            foreach (var segment in new[] { k - 1, k }.Where(x => x >= 0 && x < FoundationSegments))
+                            {
+                                // Rigidez no meio do trecho do superelemento do Reação (32 trechos) que contém este.
+                                var r = m.Foundation!.At((Math.Floor(segment * ReacaoFoundationSegments / (double)FoundationSegments) + 0.5) / ReacaoFoundationSegments);
+                                for (var d = 0; d < 3; d++)
+                                {
+                                    spring[d] += r[d] * h / 2;
+                                }
+                            }
+
+                            var mats = new List<Arg>();
+                            var dirs = new List<Arg>();
+                            for (var d = 0; d < 3; d++)
+                            {
+                                if (spring[d] > 0)
+                                {
+                                    body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(spring[d]) }));
+                                    mats.Add(I(material));
+                                    dirs.Add(I(d + 1));
+                                }
+                            }
+
+                            body.Add(new Cmd("element", new[] { S("zeroLength"), I(fd.Springs[k]), I(fd.Grounds[k]), I(nodes[k]), S("-mat") }.Concat(mats).Append(S("-dir")).Concat(dirs).Append(S("-orient")).Concat(orient).ToArray()));
+                        }
+
+                        break;
+                    }
+
                     case ElementKind.Elastic:
                         var args = new List<Arg> { S("elasticBeamColumn"), I(p.Tag), I(i), I(j), D(p.A), D(e), D(p.G), D(p.J), D(p.Iy), D(p.Iz), I(p.Tag), massArg };
                         var detached = p.DetachedStart is not null || p.DetachedEnd is not null;
@@ -462,7 +527,7 @@ public static partial class OpenSeesExporter
 
             if (_solidPlans.Count > 0)
             {
-                body.Add(new Remark("Sólidos: tetraedros de 4 nós com material elástico isotrópico (massa levada aos nós)"));
+                body.Add(new Remark("Sólidos: tetraedros de 4 nós e hexaedros (SSPbrick) com material elástico isotrópico (massa levada aos nós)"));
                 foreach (var ((e, nu), tag) in _solidMaterials.OrderBy(s => s.Value))
                 {
                     body.Add(new Cmd("nDMaterial", new[] { S("ElasticIsotropic"), I(tag), D(e), D(nu), D(0.0) }));
@@ -471,7 +536,7 @@ public static partial class OpenSeesExporter
                 foreach (var s in _solidPlans)
                 {
                     var nodes = s.Solid.Nodes.Select(n => I(_solidTwin.TryGetValue(n.Id, out var twin) ? twin : _nodeTag[n.Id]));
-                    body.Add(new Cmd("element", new[] { S("FourNodeTetrahedron"), I(s.Tag) }.Concat(nodes).Append(I(s.Material)).ToArray(), $"sólido {s.Solid.Id}"));
+                    body.Add(new Cmd("element", new[] { S(s.Solid.IsHexahedron ? "SSPbrick" : "FourNodeTetrahedron"), I(s.Tag) }.Concat(nodes).Append(I(s.Material)).ToArray(), $"sólido {s.Solid.Id}"));
                 }
             }
 
@@ -576,8 +641,12 @@ public static partial class OpenSeesExporter
             return global;
         }
 
-        /// <summary>Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix).</summary>
-        private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c)
+        /// <summary>
+        /// Corpo da função de um caso de carga e os graus com deslocamento imposto (que não recebem fix). Com
+        /// <paramref name="nodalOnly"/> (grandes deslocamentos), toda carga de barra vai aos nós pelas forças de
+        /// engastamento na geometria inicial, como no Reação, em vez de eleLoad (que acompanharia a barra deformada).
+        /// </summary>
+        private (List<Stmt> Body, List<(int Tag, int Dof)> Released) LoadBody(LoadCase c, bool nodalOnly = false)
         {
             var body = new List<Stmt>();
             var nodal = new SortedDictionary<int, double[]>();
@@ -600,9 +669,46 @@ public static partial class OpenSeesExporter
                 AddNodal(node, force);
             }
 
+            if (nodalOnly)
+            {
+                foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss))
+                {
+                    var m = p.Member;
+                    var q = UniformLocal(m, c);
+                    var points = LocalPointLoads(m, c);
+                    if (q.Any(x => x != 0))
+                    {
+                        points.AddRange(GaussLinear.Select(g => ((1 + g.Xi) * m.Length / 2, q.Select(v => v * g.W * m.Length / 2).ToArray())));
+                    }
+
+                    if (points.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    // Rótula (liberação do elemento) entra como mola nula na ponta: forças de engastamento da barra rotulada.
+                    double? Hinge(int code, int end, double? k) => (code & end) != 0 ? 0.0 : k;
+                    var hinged = p with { Springs = new[] { Hinge(p.ReleaseY, 1, p.Springs[0]), Hinge(p.ReleaseZ, 1, p.Springs[1]), Hinge(p.ReleaseY, 2, p.Springs[2]), Hinge(p.ReleaseZ, 2, p.Springs[3]) } };
+                    var local = FixedEndForces(hinged, m.Material.ElasticModulus, points);
+                    var axes = m.LocalAxes();
+                    var global = new double[12];
+                    for (var block = 0; block < 4; block++)
+                    {
+                        for (var k = 0; k < 3; k++)
+                        {
+                            global[3 * block + k] = -(local[3 * block] * axes[0, k] + local[3 * block + 1] * axes[1, k] + local[3 * block + 2] * axes[2, k]);
+                        }
+                    }
+
+                    AddNodal(m.Start.Id, global.Take(6).ToArray());
+                    AddNodal(m.End.Id, global.Skip(6).ToArray());
+                }
+            }
+
             // Barra de um só sentido (treliça bilinear): a carga uniforme vai metade para cada nó, como na barra
-            // biarticulada do Reação; as forças de engastamento voltam às pontas no resultado (ENGASTAMENTO).
-            foreach (var p in _plans.Where(p => p.Kind == ElementKind.Truss && p.AxialLimit != AxialLimit.None))
+            // biarticulada do Reação; as forças de engastamento voltam às pontas no resultado (ENGASTAMENTO). Nos
+            // grandes deslocamentos, toda treliça.
+            foreach (var p in _plans.Where(p => p.Kind == ElementKind.Truss && (nodalOnly || p.AxialLimit != AxialLimit.None)))
             {
                 var m = p.Member;
                 var q = UniformLocal(m, c);
@@ -618,7 +724,7 @@ public static partial class OpenSeesExporter
             // Timoshenko e ligação semirrígida: carga concentrada ou em trecho pelas forças de engastamento.
             // A ponta num nó duplicado recebe a carga nele, não no nó do modelo.
             var detachedLoads = new List<(int Tag, double[] Force)>();
-            foreach (var p in _plans.Where(UsesFixedEndLoads))
+            foreach (var p in _plans.Where(p => !nodalOnly && UsesFixedEndLoads(p)))
             {
                 var f = FixedEndGlobal(p, c);
                 if (f is null)
@@ -650,16 +756,23 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("load", new[] { I(tag) }.Concat(v.Select((x, d) => D(_plane && d is 1 or 3 or 5 ? 0 : x))).ToArray()));
             }
 
-            foreach (var p in _plans.Where(p => p.Kind != ElementKind.Truss && p.Chain is null))
+            foreach (var p in _plans.Where(p => !nodalOnly && p.Kind != ElementKind.Truss && p.Chain is null))
             {
                 var m = p.Member;
                 var axes = m.LocalAxes();
                 var length = m.Length;
                 double[] Local(LoadDirection direction, bool projected) => LocalUnit(axes, direction, projected);
+                // Elementos da barra com o trecho [x0, x1] de cada um: um só, ou os trechos da barra sobre base elástica.
+                var pieces = p.Foundation is { } fd
+                    ? fd.Elements.Select((tag, k) => (Tag: tag, X0: length * k / fd.Elements.Length, X1: length * (k + 1) / fd.Elements.Length)).ToArray()
+                    : new[] { (Tag: p.Tag, X0: 0.0, X1: length) };
                 var uniform = UniformLocal(m, c);
                 if (uniform.Any(x => x != 0))
                 {
-                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(uniform[1]), D(uniform[2]), D(uniform[0]) }));
+                    foreach (var piece in pieces)
+                    {
+                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamUniform"), D(uniform[1]), D(uniform[2]), D(uniform[0]) }));
+                    }
                 }
 
                 if (UsesFixedEndLoads(p))
@@ -670,35 +783,45 @@ public static partial class OpenSeesExporter
                 foreach (var l in c.DistributedLoads.Where(l => ReferenceEquals(l.Member, m) && !IsFullUniform(l)))
                 {
                     var u = Local(l.Direction, l.Projected);
-                    var a = l.StartPosition / length;
-                    var b = (l.EndPosition ?? length) / length;
-                    if (b <= a || l.StartValue == 0 && l.EndValue == 0)
+                    var lo = l.StartPosition;
+                    var hi = l.EndPosition ?? length;
+                    if (hi <= lo || l.StartValue == 0 && l.EndValue == 0)
                     {
                         continue;
                     }
 
-                    if (l.StartValue == l.EndValue)
+                    double At(double x) => l.StartValue + (l.EndValue - l.StartValue) * (x - lo) / (hi - lo);
+                    foreach (var piece in pieces.Where(q => q.X1 > lo && q.X0 < hi))
                     {
-                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamUniform"), D(u[1] * l.StartValue), D(u[2] * l.StartValue), D(u[0] * l.StartValue), D(a), D(b) }));
-                        continue;
-                    }
+                        var span = piece.X1 - piece.X0;
+                        var x0 = Math.Max(lo, piece.X0);
+                        var x1 = Math.Min(hi, piece.X1);
+                        var a = (x0 - piece.X0) / span;
+                        var b = (x1 - piece.X0) / span;
+                        if (l.StartValue == l.EndValue)
+                        {
+                            body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamUniform"), D(u[1] * l.StartValue), D(u[2] * l.StartValue), D(u[0] * l.StartValue), D(a), D(b) }));
+                            continue;
+                        }
 
-                    // Carga linearmente variável: o OpenSees 3.8 ignora os valores finais da -beamUniform no espaço. Três
-                    // cargas concentradas nos pontos de Gauss do trecho dão as forças de engastamento exatas da barra
-                    // elástica (carga linear × influência cúbica = grau 4; Gauss de 3 pontos é exato até o grau 5).
-                    var half = (b - a) * length / 2;
-                    foreach (var (xi, w) in GaussLinear)
-                    {
-                        var t = (1 + xi) / 2;
-                        var value = (l.StartValue + (l.EndValue - l.StartValue) * t) * w * half;
-                        body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamPoint"), D(u[1] * value), D(u[2] * value), D(a + (b - a) * t), D(u[0] * value) }));
+                        // Carga linearmente variável: o OpenSees 3.8 ignora os valores finais da -beamUniform no espaço. Três
+                        // cargas concentradas nos pontos de Gauss do trecho dão as forças de engastamento exatas da barra
+                        // elástica (carga linear × influência cúbica = grau 4; Gauss de 3 pontos é exato até o grau 5).
+                        var half = (x1 - x0) / 2;
+                        foreach (var (xi, w) in GaussLinear)
+                        {
+                            var t = (1 + xi) / 2;
+                            var value = At(x0 + (x1 - x0) * t) * w * half;
+                            body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamPoint"), D(u[1] * value), D(u[2] * value), D(a + (b - a) * t), D(u[0] * value) }));
+                        }
                     }
                 }
 
                 foreach (var l in c.PointLoads.Where(l => ReferenceEquals(l.Member, m) && l.Value != 0))
                 {
                     var u = Local(l.Direction, false);
-                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(p.Tag), S("-type"), S("-beamPoint"), D(u[1] * l.Value), D(u[2] * l.Value), D(l.Position / length), D(u[0] * l.Value) }));
+                    var piece = pieces.FirstOrDefault(q => l.Position < q.X1, pieces[^1]);
+                    body.Add(new Cmd("eleLoad", new[] { S("-ele"), I(piece.Tag), S("-type"), S("-beamPoint"), D(u[1] * l.Value), D(u[2] * l.Value), D((l.Position - piece.X0) / (piece.X1 - piece.X0)), D(u[0] * l.Value) }));
                 }
             }
 
@@ -812,7 +935,7 @@ public static partial class OpenSeesExporter
                 // Sólidos: massa concentrada do Reação (diagonal da consistente escalada, HRZ).
                 foreach (var s in _solidPlans.Select(p => p.Solid).Where(s => s.Material.MassDensity > 0))
                 {
-                    var shares = SolidShares(s);
+                    var shares = SolidShares(s, lumped: true);
                     for (var k = 0; k < s.Nodes.Count; k++)
                     {
                         var m = s.Material.MassDensity * shares[k];
@@ -1024,21 +1147,72 @@ public static partial class OpenSeesExporter
         }
 
         /// <summary>
-        /// Volume de cada nó do tetraedro linear: V/4, tanto na força de volume (∫Nᵢ dV) quanto na massa concentrada (a
-        /// diagonal da massa consistente escalada para somar V, HRZ, que no tetraedro linear também dá V/4).
+        /// Volume de cada nó, como no Reação: ∫Nᵢ dV na força de volume e, com <paramref name="lumped"/>, a diagonal da
+        /// massa consistente escalada para somar V (HRZ). No tetraedro linear as duas dão V/4; no hexaedro, Gauss 2 × 2 × 2
+        /// com as funções trilineares.
         /// </summary>
-        private static double[] SolidShares(SolidElement s)
+        private static double[] SolidShares(SolidElement s, bool lumped = false)
         {
-            return Enumerable.Repeat(Math.Abs(SolidVolume(s)) / 4, 4).ToArray();
+            if (!s.IsHexahedron)
+            {
+                return Enumerable.Repeat(Math.Abs(SolidVolume(s)) / 4, 4).ToArray();
+            }
+
+            var shares = new double[8];
+            var volume = 0.0;
+            foreach (var (n, dv) in HexaPoints(s))
+            {
+                volume += dv;
+                for (var i = 0; i < 8; i++)
+                {
+                    shares[i] += (lumped ? n[i] * n[i] : n[i]) * dv;
+                }
+            }
+
+            var sum = shares.Sum();
+            return lumped ? shares.Select(x => volume * x / sum).ToArray() : shares;
         }
     }
 
-    /// <summary>Volume do tetraedro pelos quatro cantos (os sólidos exportados são tetraedros de arestas retas).</summary>
+    /// <summary>
+    /// Pontos de Gauss 2 × 2 × 2 do hexaedro trilinear: funções de forma Nᵢ e dV = det J (peso 1), na ordem de nós do
+    /// Reação (face −ζ: −−, +−, ++, −+; depois a face +ζ).
+    /// </summary>
+    private static IEnumerable<(double[] N, double DV)> HexaPoints(SolidElement s)
+    {
+        double[] hx = { -1, 1, 1, -1, -1, 1, 1, -1 };
+        double[] hy = { -1, -1, 1, 1, -1, -1, 1, 1 };
+        double[] hz = { -1, -1, -1, -1, 1, 1, 1, 1 };
+        var g = 1 / Math.Sqrt(3);
+        foreach (var (a, b, c) in from a in new[] { -g, g } from b in new[] { -g, g } from c in new[] { -g, g } select (a, b, c))
+        {
+            var n = new double[8];
+            var j = new double[3, 3];
+            for (var i = 0; i < 8; i++)
+            {
+                n[i] = (1 + hx[i] * a) * (1 + hy[i] * b) * (1 + hz[i] * c) / 8;
+                var d = new[] { hx[i] * (1 + hy[i] * b) * (1 + hz[i] * c) / 8, hy[i] * (1 + hx[i] * a) * (1 + hz[i] * c) / 8, hz[i] * (1 + hx[i] * a) * (1 + hy[i] * b) / 8 };
+                var p = new[] { s.Nodes[i].X, s.Nodes[i].Y, s.Nodes[i].Z };
+                for (var r = 0; r < 3; r++)
+                {
+                    for (var q = 0; q < 3; q++)
+                    {
+                        j[r, q] += d[r] * p[q];
+                    }
+                }
+            }
+
+            var det = j[0, 0] * (j[1, 1] * j[2, 2] - j[1, 2] * j[2, 1]) - j[0, 1] * (j[1, 0] * j[2, 2] - j[1, 2] * j[2, 0]) + j[0, 2] * (j[1, 0] * j[2, 1] - j[1, 1] * j[2, 0]);
+            yield return (n, det);
+        }
+    }
+
+    /// <summary>Volume do sólido: tetraedro pelos quatro cantos (arestas retas), hexaedro por Gauss 2 × 2 × 2.</summary>
     private static double SolidVolume(SolidElement s)
     {
         if (s.IsHexahedron)
         {
-            return 0;
+            return HexaPoints(s).Sum(x => x.DV);
         }
 
         var p = s.Nodes;

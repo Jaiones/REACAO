@@ -26,7 +26,7 @@ public static partial class OpenSeesExporter
                         loads[i] = LoadBody(b.LoadCase);
                         break;
                     case LargeDisplacementRequest ld:
-                        loads[i] = LoadBody(ld.LoadCase);
+                        loads[i] = LoadBody(ld.LoadCase, nodalOnly: true);
                         break;
                     case TimeHistoryRequest th:
                         masses[i] = MassBody(th.Options ?? new ModalOptions(), membersAtNodes: true);
@@ -100,11 +100,11 @@ public static partial class OpenSeesExporter
             Line("}");
             Line("# Barras: número do Reação -> (identificador, tipo, eixos locais x, y, z do Reação, trecho rígido inicial, final).");
             Line("BARRAS = {");
-            foreach (var (id, tag, truss, axes, start, end, last) in MemberTable())
+            foreach (var (id, tag, truss, axes, start, end, last, springs) in MemberTable())
             {
                 Line(truss
                     ? $"    {id}: ({tag}, 'trelica', None, None, None),"
-                    : $"    {id}: ({(last == tag ? $"{tag}" : $"({tag}, {last})")}, 'portico', [{string.Join(", ", axes!.Select(r => $"[{string.Join(", ", r.Select(F))}]"))}], [{string.Join(", ", start!.Select(F))}], [{string.Join(", ", end!.Select(F))}]),");
+                    : $"    {id}: ({(springs is { } sp ? $"({tag}, {last}, {sp[0]}, {sp[^1]})" : last == tag ? $"{tag}" : $"({tag}, {last})")}, 'portico', [{string.Join(", ", axes!.Select(r => $"[{string.Join(", ", r.Select(F))}]"))}], [{string.Join(", ", start!.Select(F))}], [{string.Join(", ", end!.Select(F))}]),");
             }
 
             Line("}");
@@ -234,7 +234,7 @@ public static partial class OpenSeesExporter
 
             Line("# Barras: número do Reação -> {identificador, tipo, eixos locais x, y, z do Reação, trecho rígido inicial, final}.");
             Line("set BARRAS [dict create]");
-            foreach (var (id, tag, truss, axes, start, end, last) in MemberTable())
+            foreach (var (id, tag, truss, axes, start, end, last, springs) in MemberTable())
             {
                 Line(truss
                     ? $"dict set BARRAS {id} {{{tag} trelica {{}} {{}} {{}}}}"
@@ -344,13 +344,13 @@ public static partial class OpenSeesExporter
             }
         }
 
-        private IEnumerable<(int Id, int Tag, bool Truss, double[][]? Axes, double[]? Start, double[]? End, int Last)> MemberTable()
+        private IEnumerable<(int Id, int Tag, bool Truss, double[][]? Axes, double[]? Start, double[]? End, int Last, int[]? Springs)> MemberTable()
         {
             foreach (var p in _plans)
             {
                 if (p.Kind == ElementKind.Truss)
                 {
-                    yield return (p.Member.Id, p.Tag, true, null, null, null, p.Tag);
+                    yield return (p.Member.Id, p.Tag, true, null, null, null, p.Tag, null);
                     continue;
                 }
 
@@ -359,7 +359,7 @@ public static partial class OpenSeesExporter
                 // Com o trecho rígido por nó (massa consistente), o elemento já está no fim do trecho.
                 var a = p.OffsetStart is null ? p.Member.OffsetAtStart : Vector3.Zero;
                 var b = p.OffsetEnd is null ? p.Member.OffsetAtEnd : Vector3.Zero;
-                yield return (p.Member.Id, p.Tag, false, axes, new[] { a.X, a.Y, a.Z }, new[] { b.X, b.Y, b.Z }, p.Chain?[^1].Element ?? p.Tag);
+                yield return (p.Member.Id, p.Tag, false, axes, new[] { a.X, a.Y, a.Z }, new[] { b.X, b.Y, b.Z }, p.Chain?[^1].Element ?? p.Foundation?.Elements[^1] ?? p.Tag, p.Foundation?.Springs);
             }
         }
 

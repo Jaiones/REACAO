@@ -19,6 +19,9 @@ public enum ResultKind
 
     /// <summary>Modo de flambagem: o fator de carga crítica e a forma.</summary>
     Buckling,
+
+    /// <summary>Caso sísmico por espectro de resposta (7.2c), calculado com a modal: máximos prováveis, sem sinal.</summary>
+    Seismic,
 }
 
 /// <summary>Dados de um modo (vibração ou flambagem) para o rótulo na tela.</summary>
@@ -100,7 +103,7 @@ public sealed class ResultSet
     public EngineInfo Engine { get; }
 
     /// <summary>Direção do desaprumo h/333 com que se calculou (imperfeição geométrica inicial); nula sem ela.</summary>
-    public (double X, double Y)? Sway { get; init; }
+    public SwayImperfection? Sway { get; init; }
 
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
@@ -258,20 +261,18 @@ public static class AnalysisRunner
     /// Combinações com P-Delta (botão P-Delta, ou a configuração ligada): cada combinação é resolvida como caso único
     /// pelo <c>PDeltaAnalysis</c>, com a tolerância do projeto. Os casos isolados continuam lineares.
     /// </param>
-    /// <param name="sway">
-    /// Imperfeição geométrica inicial (4.4b, 4.4d): direção horizontal do desaprumo h/333 aplicado aos nós antes de
-    /// calcular casos e combinações; nula sem imperfeição.
-    /// </param>
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
-        bool secondOrder = false, (double X, double Y)? sway = null)
+        bool secondOrder = false)
     {
         var (prepared, messages, canRun) = Prepare(document);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
-        if (sway is var (sx, sy))
+        // Imperfeição geométrica inicial do projeto (formato 16): desaprumo aplicado aos nós antes de casos e combinações.
+        var sway = model.Analysis.Imperfection;
+        if (sway is not null)
         {
-            model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sx, sy);
+            model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sway.X, sway.Y, sway.Ratio);
             if (PiecesOf(prepared!) is { } pieces)
                 Pieces.AddOrUpdate(model, pieces);
         }
@@ -382,6 +383,22 @@ public static class AnalysisRunner
             {
                 Mode = new ModeInfo(m.Number, m.Frequency, m.Period, m.MassRatio),
             }).ToList();
+
+            // Casos sísmicos gravados (7.2c, formato 16): espectro de resposta sobre os modos acima. Cada grandeza é um
+            // máximo provável, sempre positivo.
+            foreach (var sc in model.SeismicCases)
+            {
+                try
+                {
+                    states.Add(new ResultState(sc.Name, ResultKind.Seismic, ResponseSpectrumAnalysis.Run(r, sc)));
+                    messages.Add(new ResultMessage(MessageSeverity.Note, "CASO_SISMICO", $"{sc.Name}: {SeismicNote}", []));
+                }
+                catch (ArgumentException e)
+                {
+                    messages.Add(new ResultMessage(MessageSeverity.Error, "CASO_SISMICO", $"{sc.Name}: {e.Message}", []));
+                }
+            }
+
             return new ResultSet(version, model, states, messages);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -428,6 +445,9 @@ public static class AnalysisRunner
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(severity, d.Code, $"{state}: {d.Message}", d.Entities);
+
+    private const string SeismicNote =
+        "espectro de resposta com os modos calculados (CQC nos modos; direções somadas pela regra do caso). Valores são máximos prováveis, sem sinal.";
 
     private const string OneWayCaseNote =
         "Com barras só de tração o caso sozinho pode não ter solução (diagonais frouxas); valem os resultados das combinações.";

@@ -85,6 +85,24 @@ public static partial class ReferenceGenerator
             ? new GridAxis(Name(style, i, first, prefix), p, from, p, to)
             : new GridAxis(Name(style, i, first, prefix), from, p, to, p)).ToList();
 
+    /// <summary>
+    /// Gira os eixos de <paramref name="degrees"/> (anti-horário visto de +Z) em torno de (<paramref name="cx"/>,
+    /// <paramref name="cy"/>): eixos inclinados pela tela (5.4d).
+    /// </summary>
+    public static IReadOnlyList<GridAxis> Rotate(IReadOnlyList<GridAxis> axes, double degrees, double cx, double cy)
+    {
+        if (degrees == 0)
+            return axes;
+        var (c, s) = (Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
+        (double X, double Y) R(double x, double y) => (cx + c * (x - cx) - s * (y - cy), cy + s * (x - cx) + c * (y - cy));
+        return axes.Select(a =>
+        {
+            var (x1, y1) = R(a.StartX, a.StartY);
+            var (x2, y2) = R(a.EndX, a.EndY);
+            return a with { StartX = x1, StartY = y1, EndX = x2, EndY = y2 };
+        }).ToList();
+    }
+
     /// <summary>Níveis nas cotas dadas. O primeiro pode ter um nome próprio ("Térreo").</summary>
     public static IReadOnlyList<Level> Levels(IReadOnlyList<double> elevations, NamingStyle style, string first, string prefix = "",
         string? groundName = null) =>

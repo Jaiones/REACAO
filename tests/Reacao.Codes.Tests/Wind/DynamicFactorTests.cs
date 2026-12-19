@@ -85,4 +85,45 @@ public class DynamicFactorTests
         Assert.InRange(Wind.SecondModeCorrection(25, 0.15), 1.26, 1.32);
         Assert.True(Wind.SecondModeCorrection(25, 0.10) < Wind.SecondModeCorrection(50, 0.10));
     }
+
+    /// <summary>
+    /// Curvas de ℓ1/h &gt; 0 (tracejada e pontilhada), lidas nas figuras: Fig. 20a h = 25 m em 0,15 → 3,15 (ℓ1/h = 0,5) e
+    /// 3,02 (ℓ1/h ≥ 1); Fig. 22a h = 200 m em 0,15 → 3,94 (0,1) e 3,45 (≥ 0,4). Entre os nós interpola em ℓ1/h.
+    /// </summary>
+    [Fact]
+    public void ReducedCurvesMatchFigureReadings()
+    {
+        Assert.InRange(Wind.DynamicFactor(TerrainCategory.I, 0.01, 25, 0.15, 0.5), 3.10, 3.20);
+        Assert.InRange(Wind.DynamicFactor(TerrainCategory.I, 0.01, 25, 0.15, 1.0), 2.97, 3.07);
+        Assert.Equal(Wind.DynamicFactor(TerrainCategory.I, 0.01, 25, 0.15, 1.0), Wind.DynamicFactor(TerrainCategory.I, 0.01, 25, 0.15, 3.0), 9);
+        Assert.InRange(Wind.DynamicFactor(TerrainCategory.III, 0.01, 200, 0.15, 0.1), 3.89, 3.99);
+        Assert.InRange(Wind.DynamicFactor(TerrainCategory.III, 0.01, 200, 0.15, 0.4), 3.40, 3.50);
+        var a = Wind.DynamicFactor(TerrainCategory.I, 0.01, 25, 0.10, 0.5);
+        var b = Wind.DynamicFactor(TerrainCategory.I, 0.01, 25, 0.10, 1.0);
+        Assert.Equal((a + b) / 2, Wind.DynamicFactor(TerrainCategory.I, 0.01, 25, 0.10, 0.75), 9);
+    }
+
+    /// <summary>
+    /// ξ nunca cresce com ℓ1/h (Categorias I a IV, de 0,06 a 0,15); abaixo de 0,06 e na Categoria V vale a curva de
+    /// ℓ1/h = 0, a favor da segurança.
+    /// </summary>
+    [Fact]
+    public void ReducedCurvesNeverExceedTheSolidOne()
+    {
+        foreach (var cat in Categories.Take(4))
+            foreach (var zeta in new[] { 0.01, 0.02 })
+                foreach (var h in Heights)
+                    for (var x = 0.06; x <= 0.15 + 1e-9; x += 0.01)
+                    {
+                        var prev = Wind.DynamicFactor(cat, zeta, h, x);
+                        foreach (var l in new[] { 0.1, 0.2, 0.4, 0.6, 1.0 })
+                        {
+                            var v = Wind.DynamicFactor(cat, zeta, h, x, l);
+                            Assert.True(v <= prev + 1e-9, $"{cat} ζ={zeta} h={h} x={x:0.00} ℓ1/h={l}");
+                            prev = v;
+                        }
+                    }
+        Assert.Equal(Wind.DynamicFactor(TerrainCategory.II, 0.01, 50, 0.05), Wind.DynamicFactor(TerrainCategory.II, 0.01, 50, 0.05, 0.8), 9);
+        Assert.Equal(Wind.DynamicFactor(TerrainCategory.V, 0.01, 50, 0.10), Wind.DynamicFactor(TerrainCategory.V, 0.01, 50, 0.10, 0.8), 9);
+    }
 }

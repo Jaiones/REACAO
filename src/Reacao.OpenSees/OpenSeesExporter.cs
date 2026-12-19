@@ -81,13 +81,13 @@ public static partial class OpenSeesExporter
             return new ExportResult(null, errors.Select(e => e.Diagnostic).ToArray(), Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
 
-        if (language == ScriptLanguage.Tcl && analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest or LargeDisplacementRequest))
+        if (language == ScriptLanguage.Tcl && (analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest or LargeDisplacementRequest) || model.Members.Any(m => m.Foundation is { IsActive: true })))
         {
             // shortcut: o espectro só tem o caminho do Python; no Tcl, quando houver executável para testar (roteiro 10.4).
             var blocked = new[]
             {
                 BridgeDiagnostics.Create(BridgeDiagnostics.ModeBlocked, ("quantidade", 1)),
-                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta, histórico no tempo ou grandes deslocamentos pelo executável Tcl"), ("motivo", "Essas análises pela ponte só rodam pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
+                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta, histórico no tempo, grandes deslocamentos ou base elástica pelo executável Tcl"), ("motivo", "Essas análises pela ponte só rodam pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
             };
             return new ExportResult(null, blocked, Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
@@ -174,7 +174,26 @@ public static partial class OpenSeesExporter
         /// ρ·A·J/A, o Reação ρ·(Iy + Iz). Rigidez e massa de translação 10⁻¹² das da barra. Nulo = sem elemento.
         /// </summary>
         public (int Tag, double E, double G, double J, double I, double Mass)? TorsionMass { get; init; }
+
+        /// <summary>
+        /// Barra sobre base elástica: <see cref="FoundationSegments"/> elementos iguais (o primeiro com o número da barra),
+        /// os nós entre eles e, em cada um dos N + 1 nós, uma mola <c>zeroLength</c> nos eixos locais ligada a um nó de
+        /// terreno, com a rigidez da base concentrada (k·h/2 de cada trecho vizinho). Nulo = sem base.
+        /// </summary>
+        public (int[] Elements, int[] Nodes, int[] Grounds, int[] Springs)? Foundation { get; init; }
     }
+
+    /// <summary>
+    /// Trechos da barra sobre base elástica no OpenSees. Molas concentradas convergem para a base contínua com h²: com
+    /// 128 trechos, o desvio para a barra do Reação (base consistente, exata em 10⁻⁴) fica na ordem de 10⁻⁴.
+    /// </summary>
+    private const int FoundationSegments = 128;
+
+    /// <summary>
+    /// Trechos do superelemento de base elástica do Reação (FoundationElement.Segments, interno ao Solver): a base
+    /// variável é constante em cada um, com o valor do meio. FoundationSegments é múltiplo deste.
+    /// </summary>
+    private const int ReacaoFoundationSegments = 32;
 
     private sealed record ShellPlan(ShellElement Shell, int Tag, int Section);
 
@@ -526,9 +545,24 @@ public static partial class OpenSeesExporter
                 Block("barra de seção variável com trecho rígido", "A cadeia de elementos da barra de seção variável ainda não leva o trecho rígido às pontas.", me);
             }
 
-            if (m.Foundation is { IsActive: true })
+            if (m.Foundation is { IsActive: true } foundation)
             {
-                Block("base elástica ao longo da barra", "O OpenSees não tem barra sobre base elástica de Winkler; molas discretas ao longo da barra seriam uma aproximação que depende da divisão e não coincidiria com a barra exata do Reação.", me);
+                // Sem elemento de Winkler no OpenSees, a base vai por molas concentradas em trechos curtos da barra: só a
+                // estática de 1ª ordem, onde a diferença é a da discretização (FormulationCatalog.Foundation).
+                if (_analyses.Any(x => x is not StaticAnalysis { SecondOrder: false }))
+                {
+                    Block("base elástica fora da estática de 1ª ordem", "A base elástica vai por molas concentradas em trechos da barra; a ponte a leva só à estática linear.", me);
+                }
+
+                if (foundation.Contact != FoundationContact.Both || foundation.HasNegative)
+                {
+                    Block("base elástica de um lado só ou com rigidez negativa", "A ponte exporta só a base que age nos dois sentidos, com rigidez positiva.", me);
+                }
+
+                if (m.Behavior == MemberBehavior.Truss || tapered || !m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
+                {
+                    Block("base elástica em treliça, barra de seção variável ou com trecho rígido", "A barra sobre base elástica vai em trechos de elementos elásticos prismáticos, entre os nós do modelo.", me);
+                }
             }
 
             if (m.AxialLimit != AxialLimit.None && m.Behavior == MemberBehavior.Frame)
@@ -694,6 +728,25 @@ public static partial class OpenSeesExporter
             if (ConsistentMass && plan.Kind == ElementKind.Elastic && !general && mass > 0)
             {
                 plan = ConsistentMassPlan(plan);
+            }
+
+            if (m.Foundation is { IsActive: true })
+            {
+                if (plan.Kind != ElementKind.Elastic || general || hasRelease)
+                {
+                    Block("base elástica em barra com rótula, ligação ou deformação por cortante", "A barra sobre base elástica vai em trechos de elementos elásticos contínuos.", me);
+                    return;
+                }
+
+                var n = FoundationSegments;
+                plan = plan with
+                {
+                    Foundation = (
+                        Enumerable.Range(0, n).Select(k => k == 0 ? tag : _nextElementTag++).ToArray(),
+                        Enumerable.Range(0, n - 1).Select(_ => _nextNodeTag++).ToArray(),
+                        Enumerable.Range(0, n + 1).Select(_ => _nextNodeTag++).ToArray(),
+                        Enumerable.Range(0, n + 1).Select(_ => _nextElementTag++).ToArray()),
+                };
             }
 
             if (general)
@@ -1062,15 +1115,6 @@ public static partial class OpenSeesExporter
             foreach (var s in _model.Solids.OrderBy(s => s.Id))
             {
                 var me = EntityRef.Solid(s.Id);
-                if (s.IsHexahedron)
-                {
-                    Block(
-                        "sólido hexaédrico",
-                        "O hexaedro do Reação tem modos incompatíveis (Wilson e Taylor); os hexaedros do OpenSees (stdBrick, bbarBrick, SSPbrick) têm outras formulações. A ponte exporta os tetraedros.",
-                        me);
-                    continue;
-                }
-
                 if (s.Nodes.Count == 10)
                 {
                     Block(
@@ -1197,6 +1241,12 @@ public static partial class OpenSeesExporter
                     BlockLoad("carga no lado de casca", "A exportação dessa carga ainda não foi implementada.", c.ShellEdgeLoads.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
                 }
 
+                var hexaFaces = c.SolidFaceLoads.Select(l => l.Solid).Concat(c.SolidPressures.Select(l => l.Solid)).Where(s => s.IsHexahedron).Select(s => EntityRef.Solid(s.Id)).Distinct().ToArray();
+                if (hexaFaces.Length > 0)
+                {
+                    BlockLoad("carga de face em hexaedro", "A ponte leva aos nós só as cargas de face dos tetraedros de 4 nós (área/3 em cada canto).", hexaFaces);
+                }
+
                 if (c.SolidTemperatures.Count > 0)
                 {
                     BlockLoad("temperatura em sólido", "O material elástico de sólido do OpenSees não tem carga de temperatura.", c.SolidTemperatures.Select(l => EntityRef.Solid(l.Solid.Id)).ToArray());
@@ -1297,17 +1347,19 @@ public static partial class OpenSeesExporter
                     Block("grandes deslocamentos sem passos", "Peça ao menos um passo de carga.");
                 }
 
-                // O Reação leva a carga de barra aos nós na geometria inicial; a eleLoad do OpenSees acompanha a barra
-                // deformada (medido no PR #112).
-                var memberLoads = c.UniformLoads.Select(l => l.Member).Concat(c.DistributedLoads.Select(l => l.Member)).Concat(c.PointLoads.Select(l => l.Member))
-                    .Concat(c.PointMoments.Select(l => l.Member)).Concat(c.DistributedMoments.Select(l => l.Member)).Concat(c.TemperatureLoads.Select(l => l.Member))
-                    .Concat(c.Elongations.Select(l => l.Member)).Select(m => EntityRef.Member(m.Id)).Distinct().ToArray();
-                if (memberLoads.Length > 0 || (c.IncludeSelfWeight && _members.Any(m => m.Material.UnitWeight * m.Section.Area != 0)))
+                // A carga de barra vai aos nós pelas forças de engastamento na geometria inicial, como no Reação (a eleLoad
+                // do OpenSees acompanharia a barra deformada, medido no PR #112). Na barra com nó duplicado ou ligação
+                // geral, a carga iria ao nó auxiliar: bloqueia.
+                bool Loaded(Member m) => (c.IncludeSelfWeight && m.Material.UnitWeight * m.Section.Area != 0)
+                    || c.UniformLoads.Any(l => ReferenceEquals(l.Member, m)) || c.DistributedLoads.Any(l => ReferenceEquals(l.Member, m)) || c.PointLoads.Any(l => ReferenceEquals(l.Member, m));
+                var detached = _plans.Where(p => (p.DetachedStart ?? p.DetachedEnd) is not null || (p.LinkStart ?? p.LinkEnd) is not null || p.Chain is not null)
+                    .Where(p => Loaded(p.Member)).Select(p => EntityRef.Member(p.Member.Id)).ToArray();
+                if (detached.Length > 0)
                 {
                     Block(
-                        $"carga de barra ou peso próprio em grandes deslocamentos (caso \"{c.Name}\")",
-                        "O Reação leva a carga de barra aos nós na geometria inicial, e a carga de elemento do OpenSees acompanha a barra deformada; use cargas nos nós.",
-                        memberLoads);
+                        $"carga de barra em grandes deslocamentos em barra com nó duplicado, ligação geral ou seção variável (caso \"{c.Name}\")",
+                        "A carga de barra vai aos nós pelas forças de engastamento, e nessas barras a ponta está num nó auxiliar.",
+                        detached);
                 }
 
                 if (continuum.Length > 0)
