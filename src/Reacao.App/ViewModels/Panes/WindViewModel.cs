@@ -143,6 +143,7 @@ public sealed partial class WindViewModel : Document
         Cpi = string.Join("; ", w.Cpi.Select(x => x.ToString("0.0#", c)));
         foreach (var row in Directions)
             row.IsChecked = w.Directions.Any(a => Math.Abs(a - row.Angle) < 1e-9);
+        SyncChoices();
     }
 
     private static Nbr6123 Code(string? edition) => edition == "NBR6123:1988" ? Nbr6123.Edition1988 : Nbr6123.Edition2023;

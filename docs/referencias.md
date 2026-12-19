@@ -214,3 +214,5 @@ GRUPO AÇO CEARENSE, *Catálogo de Produtos 2026* (digital): perfis U, cantoneir
 FAM Construções Metálicas, *Perfis Soldados* (folder v16, 2015): conferência das séries CS, CVS, VS e VSM da NBR 5884.
 
 Edições conferidas no catálogo de seções e materiais: NBR 6118:2023, NBR 8800:2024, NBR 6355:2012, NBR 15980:2011, NBR 5884:2013 (e 2005), NBR 7007:2022 (e 2002) e NBR 7590:2012. Das normas só entram no repositório as cotas das séries padronizadas e uma amostra de valores para conferência, nunca o texto.
+
+Natural Earth, *Admin 1 – States, Provinces* 1:50m (naturalearthdata.com, domínio público): contorno dos estados no mapa da tela de vento (`src/Reacao.App/Assets/Mapas/brasil-estados.json`, simplificado).
