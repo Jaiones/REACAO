@@ -1,0 +1,61 @@
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+// Aba Arquivo: importar e exportar o modelo em IFC, DXF e CSV (ida e volta pelo galpão de exemplo).
+public sealed class ModelExchangeTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("reacao-app-exchange-").FullName;
+    private readonly Shell _s = new();
+    private readonly FakeDialogs _d = new();
+
+    public ModelExchangeTests()
+    {
+        _s.Vm.Dialogs = _d;
+        _s.Vm.Files = _d;
+    }
+
+    public void Dispose()
+    {
+        _s.Dispose();
+        Directory.Delete(_dir, recursive: true);
+    }
+
+    [Theory]
+    [InlineData("csv")]
+    [InlineData("ifc")]
+    [InlineData("dxf")]
+    public async Task Export_then_import_opens_the_same_frame_as_a_new_project(string extension)
+    {
+        await _s.Vm.OpenExampleAsync();
+        var members = _s.Vm.Session.Document.Members.Count;
+        var cases = _s.Vm.Session.Document.LoadCases.Count;
+        var path = Path.Combine(_dir, "galpao." + extension);
+        Assert.True(_s.Vm.Registry.Get("file.export" + char.ToUpperInvariant(extension[0]) + extension[1..]).IsEnabled);
+
+        await _s.Vm.ExportModelAsync(extension, path);
+        Assert.StartsWith("Gravado galpao." + extension, _s.Vm.Message);
+
+        _d.Answers.Enqueue(Reacao.App.Services.SaveChoice.Discard);
+        await _s.Vm.ImportModelAsync(extension, path);
+        Assert.Empty(_d.Errors);
+        Assert.Null(_s.Vm.Session.FilePath);
+        Assert.Equal(members, _s.Vm.Session.Document.Members.Count);
+        Assert.StartsWith($"Importado: {_s.Vm.Session.Document.Nodes.Count} nós e {members} barras", _s.Vm.Message);
+        if (extension == "csv")
+            Assert.Equal(cases, _s.Vm.Session.Document.LoadCases.Count); // o CSV leva as cargas
+    }
+
+    [Fact]
+    public async Task Broken_csv_shows_the_lines_and_keeps_the_project()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var before = _s.Vm.Session.Document;
+        var path = Path.Combine(_dir, "ruim.csv");
+        await File.WriteAllTextAsync(path, "isto não é o CSV do Reação", TestContext.Current.CancellationToken);
+        await _s.Vm.ImportModelAsync("csv", path); // projeto não mudou: não pergunta se salva
+        Assert.Single(_d.Errors);
+        Assert.Contains("Linha 1", _d.Errors[0].Message);
+        Assert.Same(before, _s.Vm.Session.Document);
+    }
+}

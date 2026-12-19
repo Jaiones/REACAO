@@ -31,5 +31,8 @@
   "openfoam.error.notReady": "The project lacks load panels or wind data.",
   "openfoam.error.folder": "Enter the case folder (or save the project first).",
   "openfoam.error.directions": "Tick at least one direction.",
-  "openfoam.trademark": "OPENFOAM® is a registered trademark of OpenCFD Limited. Reação is not approved or endorsed by OpenCFD Limited."
+  "openfoam.trademark": "OPENFOAM® is a registered trademark of OpenCFD Limited. Reação is not approved or endorsed by OpenCFD Limited.",
+  "openfoam.apply": "Build wind cases with these Cp",
+  "openfoam.apply.tip": "Replaces the generated wind cases with cases using the OpenFOAM Cp in the directions run, with the wind assistant's Cpi. Warns about panels with less load than the NBR 6123 table.",
+  "openfoam.applied": "{0} wind case(s) built with the OpenFOAM Cp. Check the warnings below."
 }

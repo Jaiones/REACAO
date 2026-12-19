@@ -65,6 +65,72 @@ public sealed class RectangularColumnSection
         return (n, mx, my);
     }
 
+    /// <summary>
+    /// Momento Mx (flexão no plano YZ, face +Y comprimida) para a normal <paramref name="n"/> e a curvatura
+    /// <paramref name="curvature"/> (1/m), com o pico do concreto em <paramref name="peakOverFcd"/>·fcd e o aço em fyd:
+    /// a relação momento-curvatura de 15.3.1, com 1,10 nas deformações. Null se a borda passa de εcu antes de
+    /// equilibrar a normal.
+    /// </summary>
+    public double? MomentAtCurvature(double n, double curvature, double peakOverFcd = 1.10)
+    {
+        var (ecu, scale) = (_concrete.EpsCu, peakOverFcd / (0.85 * _concrete.EtaC));
+        (double N, double M) At(double e0)
+        {
+            double sn = 0, sm = 0;
+            foreach (var (_, fy, a) in _fibers)
+            {
+                var f = scale * _concrete.Stress(Math.Min(e0 + curvature * fy, ecu)) * a;
+                (sn, sm) = (sn + f, sm + f * fy);
+            }
+
+            foreach (var r in _bars)
+            {
+                var f = Math.Clamp(Es * (e0 + curvature * r.Y), -_fyd, _fyd) * r.Area;
+                (sn, sm) = (sn + f, sm + f * r.Y);
+            }
+
+            return (sn, sm);
+        }
+
+        var (lo, hi) = (-0.05, ecu - curvature * _h / 2);
+        if (hi <= lo || At(hi).N < n || At(lo).N > n) return null;
+        for (var i = 0; i < 80; i++)
+        {
+            var mid = (lo + hi) / 2;
+            if (At(mid).N < n) lo = mid; else hi = mid;
+        }
+
+        return At((lo + hi) / 2).M;
+    }
+
+    /// <summary>
+    /// Rigidez secante (EI)sec da reta AB da Figura 15.1 (15.3.1): na curva com 1,10·fcd e N = Nd/γf3, o ponto B tem
+    /// M = MRd/γf3, com MRd o resistente de cálculo sob Nd (17.2.2). kN·m². Null se a curva não chega a B.
+    /// </summary>
+    public double? SecantStiffness(double nd, double gammaF3 = 1.1)
+    {
+        if (Resistance(nd, Math.PI / 2) is not { } r || r.Mx <= 0) return null;
+        var (n, target) = (nd / gammaF3, r.Mx / gammaF3);
+        double lo = 0, hi = 2 * _concrete.EpsCu / _h;
+        if ((MomentAtCurvature(n, hi) ?? 0) < target)
+        {
+            // Procura a maior curvatura que ainda equilibra a normal.
+            for (var i = 0; i < 60 && MomentAtCurvature(n, hi) is null; i++) hi *= 0.9;
+            if ((MomentAtCurvature(n, hi) ?? 0) < target) return null;
+        }
+
+        for (var i = 0; i < 60; i++)
+        {
+            var mid = (lo + hi) / 2;
+            if ((MomentAtCurvature(n, mid) ?? double.PositiveInfinity) < target) lo = mid; else hi = mid;
+        }
+
+        return target / ((lo + hi) / 2);
+    }
+
+    /// <summary>Altura da seção, em Y, m.</summary>
+    public double Height => _h;
+
     /// <summary>Compressão centrada máxima (encurtamento uniforme εc2).</summary>
     public double MaxCompression => Resultant(Math.PI / 2, 1e4 * _h).N;
 

@@ -23,6 +23,8 @@ public sealed class OpenFoamScreenTests : IDisposable
     {
         public List<double> Ran { get; } = [];
 
+        public bool AllStable { get; init; }
+
         public Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default) =>
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
@@ -31,7 +33,7 @@ public sealed class OpenFoamScreenTests : IDisposable
         {
             Ran.Add(foamCase.Direction);
             var cps = foamCase.Panels.Select(p => new PanelPressureCoefficient(p, foamCase.Direction, p == 1 ? 0.77 : -0.4, 0.01)).ToList();
-            return Task.FromResult(new OpenFoamRun(cps, foamCase.Direction == 0, ["média"]));
+            return Task.FromResult(new OpenFoamRun(cps, AllStable || foamCase.Direction == 0, ["média"]));
         }
     }
 
@@ -87,5 +89,33 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_dir, "dir_000", "system", "blockMeshDict")));
         Assert.False(Directory.Exists(Path.Combine(_dir, "dir_090")));
         Assert.Contains("Vk(h", f.Messages);
+    }
+
+    [Fact]
+    public async Task Stable_runs_become_wind_cases_and_an_unstable_one_is_refused()
+    {
+        var bridge = new FakeBridge();
+        _s.Vm.OpenFoamBridge = bridge;
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        Assert.False(f.CanApply);
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.True(f.CanApply);
+        f.ApplyCommand.Execute(null);
+        Assert.Contains("variando", f.Error); // 90° instável: nada muda
+        Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.WindOrigin is not null);
+
+        _s.Vm.OpenFoamBridge = new FakeBridge { AllStable = true };
+        await f.RunCommand.ExecuteAsync(null);
+        f.ApplyCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var wind = _s.Vm.Session.Document.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        Assert.Equal(2, wind.Count); // 0° e 90°, um Cpi
+        Assert.All(wind, c => Assert.Contains("OpenFOAM", c.Description));
+        Assert.Contains(f.Messages.Split(Environment.NewLine), m => m.StartsWith("OPENFOAM", StringComparison.Ordinal));
+        _s.Vm.Session.History.Undo();
+        Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.WindOrigin is not null);
     }
 }

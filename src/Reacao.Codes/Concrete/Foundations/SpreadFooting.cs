@@ -5,7 +5,7 @@ namespace Reacao.Codes.Concrete.Foundations;
 /// tensões no solo com distribuição plana (sapata rígida), tirantes do modelo de bielas em cada direção (22.6.3 com
 /// 22.3) e compressão diagonal junto ao pilar pelo τRd2 de 19.5.3.1 (22.6.2.2 b). Unidades kN e m.
 /// shortcut: sapata flexível (punção pela 19.5 e flexão de placa) fica com <see cref="Slabs.Punching"/> e com a análise
-/// em casca; sapatas associadas e de divisa não.
+/// em casca; descolamento só numa direção; sapatas associadas e de divisa não.
 /// </summary>
 public static class SpreadFooting
 {
@@ -24,6 +24,21 @@ public static class SpreadFooting
         if (ea / a + eb / b > 1.0 / 6 + 1e-12) return null;
         var mean = n / (a * b);
         return (mean * (1 + 6 * ea / a + 6 * eb / b), mean * (1 - 6 * ea / a - 6 * eb / b));
+    }
+
+    /// <summary>
+    /// Flexão numa direção com descolamento (e = M/N &gt; a/6): diagrama triangular no trecho comprimido, de comprimento
+    /// 3·(a/2 − e), com σmáx = 2·N/(3·b·(a/2 − e)). Dentro do núcleo, o diagrama trapezoidal de
+    /// <see cref="SoilPressure"/> com a sapata toda em contato. Null se e ≥ a/2 (resultante fora da base).
+    /// Contato mínimo (por exemplo 2/3 da base) é critério de projeto geotécnico e fica com quem chama.
+    /// </summary>
+    public static (double Max, double ContactLength)? SoilPressureUniaxial(double n, double m, double a, double b)
+    {
+        if (!(n > 0 && a > 0 && b > 0)) throw new ArgumentException("Exige N, a e b maiores que zero.");
+        var e = Math.Abs(m) / n;
+        if (e >= a / 2) return null;
+        if (e <= a / 6) return (n / (a * b) * (1 + 6 * e / a), a);
+        return (2 * n / (3 * b * (a / 2 - e)), 3 * (a / 2 - e));
     }
 
     /// <summary>

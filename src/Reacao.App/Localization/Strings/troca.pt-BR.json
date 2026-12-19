@@ -1,0 +1,22 @@
+{
+  "cmd.file.exportIfc": "Exportar IFC",
+  "cmd.file.exportCsv": "Exportar CSV",
+  "tip.file.importIfc": "Abre um IFC (barras e apoios do modelo analítico) como projeto novo, não salvo.",
+  "tip.file.importCsv": "Abre um CSV do Reação (nós, barras, apoios e cargas) como projeto novo, não salvo.",
+  "tip.file.exportIfc": "Grava o modelo em IFC para outros programas (o que o IFC não leva aparece nos avisos).",
+  "tip.file.exportCsv": "Grava nós, barras, apoios e cargas num CSV para planilha (ponto e vírgula, decimal com vírgula).",
+  "exchange.import.ifc": "Importar IFC",
+  "exchange.import.csv": "Importar CSV",
+  "exchange.export.ifc": "Exportar IFC",
+  "exchange.export.csv": "Exportar CSV",
+  "exchange.import.error": "Não foi possível importar",
+  "exchange.export.error": "Não foi possível exportar",
+  "exchange.csv.error": "Linha {0}: {1}",
+  "exchange.imported": "Importado: {0} nós e {1} barras, {2} aviso(s).",
+  "exchange.exported": "Gravado {0}, {1} aviso(s).",
+  "cmd.file.exportDxf": "Exportar DXF",
+  "tip.file.importDxf": "Abre o fio de um DXF (linhas viram barras; a camada diz a seção do catálogo; material A572-50) como projeto novo, não salvo.",
+  "tip.file.exportDxf": "Grava o fio do modelo em DXF, uma camada por seção (sem apoios nem cargas).",
+  "exchange.import.dxf": "Importar DXF",
+  "exchange.export.dxf": "Exportar DXF"
+}

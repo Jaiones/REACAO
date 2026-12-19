@@ -1,0 +1,9 @@
+{
+  "plate.kind": "Role",
+  "plate.kind.Slab": "Slab",
+  "plate.kind.Wall": "Wall",
+  "plate.corner": "Corner {0}",
+  "plate.corner.format": "Type x; y; z separated by semicolons.",
+  "edit.plateOutline": "Plate outline",
+  "edit.plateKind": "Plate role"
+}
