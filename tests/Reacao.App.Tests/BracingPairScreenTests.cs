@@ -22,15 +22,17 @@ public sealed class BracingPairScreenTests : IDisposable
         var add = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single();
         Assert.Equal("Declarar par", add.Action);
         add.RunCommand.Execute(null);
-        Assert.Single(_s.Vm.Session.Document.BracingPairs);
+        Assert.Contains(_s.Vm.Session.Document.BracingPairs, p => p.Contains(ids[0]) && p.Contains(ids[1])); // além dos 4 pares do exemplo
 
         _s.Vm.Interaction.Selection = SelectionSet.Of(members: [ids[1]]);
         var remove = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single();
         Assert.Equal($"barras {ids[0]} e {ids[1]}", remove.Value);
+        bool NewPair() => _s.Vm.Session.Document.BracingPairs.Any(p => p.Contains(ids[0]) && p.Contains(ids[1]));
         remove.RunCommand.Execute(null);
-        Assert.Empty(_s.Vm.Session.Document.BracingPairs);
+        Assert.False(NewPair());
+        Assert.Equal(4, _s.Vm.Session.Document.BracingPairs.Count); // os do exemplo ficam
         _s.Vm.Registry.Run("edit.undo");
-        Assert.Single(_s.Vm.Session.Document.BracingPairs);
+        Assert.True(NewPair());
 
         // Uma barra de pórtico com um tirante: sem o botão.
         var frame = _s.Vm.Session.Document.Members.Values.First(m => m.Behavior != Reacao.Core.Model.MemberBehavior.Truss).Id;
