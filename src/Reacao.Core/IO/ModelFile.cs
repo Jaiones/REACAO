@@ -75,6 +75,8 @@ namespace Reacao.Core.IO;
 /// <c>op</c> = plate, bolts, weld ou cut.
 /// Versão 21 (ADR 0245): <c>inertiaPerMeter</c>, <c>selfWeight</c> e <c>stripWidth</c> no <c>slabSystem</c> (alveolar e
 /// steel deck), opcionais.
+/// Versão 22 (ADR 0246): resultados do túnel virtual por direção (<c>windTunnel</c>), com os campos da janela do
+/// escoamento em listas planas de números numa linha só.
 /// </para>
 /// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
@@ -84,7 +86,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 21;
+    public const int FormatVersion = 22;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -201,6 +203,7 @@ public static class ModelFile
             Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
+            WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
             Connections = model.Connections
                 .Where(c => model.Nodes.Any(n => n.Id == c.Node) && model.Members.Any(m => m.Id == c.SupportingMember) && model.Members.Any(m => m.Id == c.SupportedMember))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
@@ -697,6 +700,15 @@ public static class ModelFile
                 model.SeismicCases = seismic.Select(c => c.ToCase()).ToList();
             }
 
+            if (file.WindTunnel is { } tunnel)
+            {
+                model.WindTunnel = tunnel.Select(t => t.ToDirection()).ToList();
+                if (model.WindTunnel.SelectMany(t => t.Validate()).FirstOrDefault() is { } tunnelError)
+                    throw new InvalidDataException(tunnelError);
+                if (model.WindTunnel.GroupBy(t => t.Direction).FirstOrDefault(g => g.Count() > 1) is { } twiceDirection)
+                    throw new InvalidDataException($"Túnel virtual: direção {twiceDirection.Key:0.##}° repetida.");
+            }
+
             if (file.Connections is { } links)
             {
                 if (links.GroupBy(c => c.Id).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -913,6 +925,9 @@ public static class ModelFile
 
         /// <summary>Casos sísmicos por espectro (formato 16).</summary>
         public List<SeismicDto>? SeismicCases { get; set; }
+
+        /// <summary>Resultados do túnel virtual (formato 22).</summary>
+        public List<TunnelDto>? WindTunnel { get; set; }
 
         /// <summary>Ligações de aço (formato 18).</summary>
         public List<ConnectionDto>? Connections { get; set; }
@@ -1287,6 +1302,74 @@ public static class ModelFile
                 throw new InvalidDataException(e.Message, e);
             }
         }
+    }
+
+    /// <summary>Direção do túnel virtual no arquivo (formato 22): pontos, velocidades e Cp em listas planas.</summary>
+    private sealed class TunnelDto
+    {
+        public double Direction { get; set; }
+        public string Version { get; set; } = string.Empty;
+        public double ReferenceSpeed { get; set; }
+        public WindTunnelMesh Mesh { get; set; } = new(0, 0, 0, 0, 0);
+        public List<WindTunnelPanel> Panels { get; set; } = new();
+        public bool? Stable { get; set; }
+        public List<string>? Messages { get; set; }
+        public PlaneDto? Horizontal { get; set; }
+        public PlaneDto? Vertical { get; set; }
+        public SurfaceDto? Building { get; set; }
+
+        public static TunnelDto From(WindTunnelDirection t) => new()
+        {
+            Direction = t.Direction, Version = t.Version, ReferenceSpeed = t.ReferenceSpeed, Mesh = t.Mesh, Panels = t.Panels.ToList(),
+            Stable = t.Stable ? null : false, Messages = t.Messages is { Count: > 0 } m ? m.ToList() : null,
+            Horizontal = PlaneDto.From(t.Horizontal), Vertical = PlaneDto.From(t.Vertical),
+            Building = t.Building is { } b ? new SurfaceDto { Points = Flat(b.Points), Cp = b.Cp.ToArray() } : null,
+        };
+
+        public WindTunnelDirection ToDirection() => new(Direction, Version, ReferenceSpeed, Mesh, Panels)
+        {
+            Stable = Stable ?? true, Messages = Messages, Horizontal = Horizontal?.ToPlane(), Vertical = Vertical?.ToPlane(),
+            Building = Building is { } b ? new WindTunnelSurface(Points(b.Points), b.Cp) : null,
+        };
+
+        internal static double[] Flat(IReadOnlyList<Vector3> v) => v.SelectMany(p => new[] { p.X, p.Y, p.Z }).ToArray();
+
+        internal static List<Vector3> Points(double[] v) => v.Length % 3 == 0
+            ? Enumerable.Range(0, v.Length / 3).Select(i => new Vector3(v[3 * i], v[3 * i + 1], v[3 * i + 2])).ToList()
+            : throw new InvalidDataException("Túnel virtual: lista de pontos que não é múltipla de 3.");
+    }
+
+    private sealed class PlaneDto
+    {
+        [JsonConverter(typeof(CompactNumbers))]
+        public double[] Points { get; set; } = Array.Empty<double>();
+
+        [JsonConverter(typeof(CompactNumbers))]
+        public double[] Velocities { get; set; } = Array.Empty<double>();
+
+        public static PlaneDto? From(WindTunnelPlane? p) =>
+            p is null ? null : new() { Points = TunnelDto.Flat(p.Points), Velocities = TunnelDto.Flat(p.Velocities) };
+
+        public WindTunnelPlane ToPlane() => new(TunnelDto.Points(Points), TunnelDto.Points(Velocities));
+    }
+
+    private sealed class SurfaceDto
+    {
+        [JsonConverter(typeof(CompactNumbers))]
+        public double[] Points { get; set; } = Array.Empty<double>();
+
+        [JsonConverter(typeof(CompactNumbers))]
+        public double[] Cp { get; set; } = Array.Empty<double>();
+    }
+
+    /// <summary>Lista de números numa linha só: os campos do túnel têm milhares de valores e o arquivo é indentado.</summary>
+    private sealed class CompactNumbers : JsonConverter<double[]>
+    {
+        public override double[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            JsonSerializer.Deserialize<double[]>(ref reader) ?? Array.Empty<double>();
+
+        public override void Write(Utf8JsonWriter writer, double[] value, JsonSerializerOptions options) =>
+            writer.WriteRawValue("[" + string.Join(",", value.Select(x => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture))) + "]");
     }
 
     /// <summary>Operação da ligação genérica no arquivo (formato 20): <c>op</c> diz quais campos vêm.</summary>

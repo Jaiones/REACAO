@@ -72,6 +72,9 @@ public sealed class StructuralModel
     /// <summary>Ligações de aço entre barras (formato 18, ADR 0242), na ordem de entrada.</summary>
     public IReadOnlyList<SteelConnection> Connections { get; set; } = Array.Empty<SteelConnection>();
 
+    /// <summary>Resultados do túnel virtual por direção (formato 22, ADR 0246), na ordem de entrada.</summary>
+    public IReadOnlyList<WindTunnelDirection> WindTunnel { get; set; } = Array.Empty<WindTunnelDirection>();
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 
