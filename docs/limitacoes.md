@@ -477,7 +477,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
 | Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
-| Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
+| Cp do OpenFOAM fora do arquivo | Por decisão (F.5): os casos gerados com o Cp vão ao `.reacao` como cargas, com a origem do formato 15 (direção e Cpi) e a fonte só na descrição do caso; o Cp e a pasta do caso ficam como cache fora do arquivo. Marcar a fonte na origem pediria formato novo. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 
