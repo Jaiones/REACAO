@@ -1,0 +1,22 @@
+{
+  "cmd.file.exportIfc": "Export IFC",
+  "cmd.file.exportCsv": "Export CSV",
+  "tip.file.importIfc": "Opens an IFC (members and supports of the analytical model) as a new, unsaved project.",
+  "tip.file.importCsv": "Opens a Reação CSV (nodes, members, supports and loads) as a new, unsaved project.",
+  "tip.file.exportIfc": "Writes the model as IFC for other programs (what IFC does not carry shows in the warnings).",
+  "tip.file.exportCsv": "Writes nodes, members, supports and loads as a spreadsheet CSV (semicolons, decimal comma).",
+  "exchange.import.ifc": "Import IFC",
+  "exchange.import.csv": "Import CSV",
+  "exchange.export.ifc": "Export IFC",
+  "exchange.export.csv": "Export CSV",
+  "exchange.import.error": "Could not import",
+  "exchange.export.error": "Could not export",
+  "exchange.csv.error": "Line {0}: {1}",
+  "exchange.imported": "Imported: {0} nodes and {1} members, {2} warning(s).",
+  "exchange.exported": "Saved {0}, {1} warning(s).",
+  "cmd.file.exportDxf": "Export DXF",
+  "tip.file.importDxf": "Opens the wireframe of a DXF (lines become members; the layer gives the catalog section; A572-50 material) as a new, unsaved project.",
+  "tip.file.exportDxf": "Writes the model wireframe as DXF, one layer per section (no supports or loads).",
+  "exchange.import.dxf": "Import DXF",
+  "exchange.export.dxf": "Export DXF"
+}
