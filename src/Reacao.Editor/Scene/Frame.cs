@@ -110,7 +110,13 @@ public sealed record UnderlayText(Vec3 At, double Height, double Rotation, strin
 public sealed record UnderlayGeometry(IReadOnlyList<UnderlayLine> Lines, IReadOnlyList<UnderlayText> Texts)
 {
     public static UnderlayGeometry Empty { get; } = new([], []);
+
+    /// <summary>Arcos e círculos da máscara no modelo (horizontais), para os snaps de centro e tangente (5.4e).</summary>
+    public IReadOnlyList<UnderlayCircle> Circles { get; init; } = [];
 }
+
+/// <summary>Arco ou círculo da máscara no modelo: centro e raio (m), no plano horizontal do centro.</summary>
+public sealed record UnderlayCircle(Vec3 Center, double Radius);
 
 /// <summary>Trecho da máscara DWG: na tela e no modelo, com a cor.</summary>
 public sealed record UnderlayPrim(Vec2 A, Vec2 B, Vec3 WA, Vec3 WB, uint Color = 0x8A94A6);

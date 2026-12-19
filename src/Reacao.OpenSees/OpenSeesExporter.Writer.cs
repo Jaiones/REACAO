@@ -114,6 +114,7 @@ public static partial class OpenSeesExporter
             Line($"ENGASTAMENTO = {{{string.Join(", ", FixedEndTable().Select(x => $"{x.Index}: {{{string.Join(", ", x.Members.Select(b => $"'{b.Member}': [{string.Join(", ", b.Forces.Select(F))}]"))}}}"))}}}");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
+            Line(_lagrange ? "RESTRICOES = 'Lagrange'" : "RESTRICOES = 'Transformation'");
             Line();
             w.Append(PythonRuntime);
             Line();
@@ -246,6 +247,7 @@ public static partial class OpenSeesExporter
             Line($"set ENGASTAMENTO [dict create {string.Join(" ", FixedEndTable().Select(x => $"{x.Index} {{{string.Join(" ", x.Members.Select(b => $"{b.Member} {{{string.Join(" ", b.Forces.Select(F))}}}"))}}}"))}]");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
+            Line(_lagrange ? "set RESTRICOES Lagrange" : "set RESTRICOES Transformation");
             Line();
             w.Append(TclRuntime);
             Line();

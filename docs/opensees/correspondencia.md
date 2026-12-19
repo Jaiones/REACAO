@@ -33,7 +33,7 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Igualdade de graus de liberdade | `equalDOF(referência, dependente, graus)` | |
 | Diafragma rígido | Espacial: `rigidDiaphragm(3, referência, dependentes…)`; plano: `equalDOF` em Ux | |
 | Corpo rígido | `rigidLink('beam', referência, dependente)` | Pequenos deslocamentos. |
-| Nó dependente de duas restrições (em graus diferentes) | **Bloqueia** | O tratamento `Transformation` do OpenSees 3.8 aplica a primeira e ignora a segunda, sem aviso (medido com dois `equalDOF` em graus diferentes). Restrições encadeadas não chegam à ponte: o verificador do Reação as recusa. |
+| Nó dependente de duas restrições (em graus diferentes) | As restrições de sempre, com `constraints('Lagrange')` no lugar de `Transformation` (variável `RESTRICOES` do script) | O tratamento `Transformation` do OpenSees 3.8 aplica a primeira e ignora a segunda, sem aviso (medido com dois `equalDOF` em graus diferentes); com multiplicadores de Lagrange as duas valem, exatas. Estática linear e grandes deslocamentos: iguais ao Reação em 10⁻⁹ (`UnblockedBridgeTests`). Modal, espectro, histórico no tempo e flambagem **bloqueiam** (o `eigen` e a extração de matrizes não aceitam Lagrange); as duas restrições no mesmo grau **bloqueiam**. Restrições encadeadas não chegam à ponte: o verificador do Reação as recusa. |
 | Rotação de nó sem rigidez | `fix` nas rotações do nó só com treliças; no plano, do nó em que todas as barras chegam rotuladas; no espaço, nas rotações globais sem componente de nenhum eixo local não liberado das barras que chegam rotuladas (barras nos eixos globais) | O Reação trava sozinho; o script trava os mesmos casos e avisa (`OPENSEES_ROTACOES_TRAVADAS`). Outros casos (direção inclinada) fazem a análise do OpenSees falhar com `OPENSEES_ANALISE_FALHOU`. |
 
 ## Barras
@@ -86,7 +86,7 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 
 | Reação | OpenSees | Observações |
 | --- | --- | --- |
-| Estática linear | `constraints('Transformation')`, `numberer('RCM')`, `system('UmfPack')`, `test('NormDispIncr', 10⁻¹² × tamanho do modelo, 50)`, `algorithm('Newton')`, `integrator('LoadControl', 1)`, `analysis('Static')`, `analyze(1)` | Newton mesmo no caso linear: o elemento formulado em forças só equilibra a carga de barra na segunda iteração. |
+| Estática linear | `constraints('Transformation')` (`'Lagrange'` com nó dependente de duas restrições), `numberer('RCM')`, `system('UmfPack')`, `test('NormDispIncr', 10⁻¹² × tamanho do modelo, 50)`, `algorithm('Newton')`, `integrator('LoadControl', 1)`, `analysis('Static')`, `analyze(1)` | Newton mesmo no caso linear: o elemento formulado em forças só equilibra a carga de barra na segunda iteração. |
 | 2ª ordem (P-Delta) | O mesmo, com `geomTransf('PDelta', …)` | Só o P-Δ da corda: ver "segunda-ordem" em [diferencas-de-formulacao.md](diferencas-de-formulacao.md). |
 | Modal | `eigen(n)`; se não entregar n autovalores positivos, `eigen('-fullGenLapack', n)` com o aviso `OPENSEES_AUTOVALORES_SOLVER_COMPLETO` | |
 | Massa no nó | `ops.mass(nó, mx, my, mz, Ix, Iy, Iz)` | Somadas por nó. |
