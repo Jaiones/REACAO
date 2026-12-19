@@ -154,6 +154,36 @@ public static class PlateEdits
             return plates == d.Plates ? d : d with { Plates = plates };
         }, ids.Count);
 
+    /// <summary>
+    /// Troca o contorno da placa (7.1d): os cantos em sequência, no mesmo plano. Devolve o problema da validação da placa
+    /// (aberturas fora do contorno, parede fora do plano vertical...) em vez de editar.
+    /// </summary>
+    public static string? OutlineProblem(ModelDocument d, int plateId, IReadOnlyList<Vec3> outline) =>
+        d.Plates.TryGetValue(plateId, out var p)
+            ? (p with { Outline = outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList() }).Validate().FirstOrDefault()
+            : null;
+
+    /// <summary>Troca o contorno da placa (uma edição); contorno que não passa na validação não muda nada.</summary>
+    public static EditCommand SetOutline(int plateId, IReadOnlyList<Vec3> outline) =>
+        new("edit.plateOutline", d => OutlineProblem(d, plateId, outline) is null && d.Plates.TryGetValue(plateId, out var p)
+            ? d with { Plates = d.Plates.SetItem(plateId, p with { Outline = outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList() }) }
+            : d, plateId);
+
+    /// <summary>Troca o papel (laje ou parede) das placas; parede fora de plano vertical não muda.</summary>
+    public static EditCommand SetKind(IReadOnlyCollection<int> ids, PlateKind kind) =>
+        new("edit.plateKind", d =>
+        {
+            var plates = d.Plates;
+            foreach (var id in ids.Where(d.Plates.ContainsKey))
+            {
+                var p = d.Plates[id] with { Kind = kind };
+                if (p.Kind != d.Plates[id].Kind && p.Validate().Count == 0)
+                    plates = plates.SetItem(id, p);
+            }
+
+            return plates == d.Plates ? d : d with { Plates = plates };
+        }, ids.Count);
+
     /// <summary>Carga por área na laje (kN/m²) no caso, numa direção (eixos globais ou o z local da laje), somada às que houver.</summary>
     public static EditCommand AddPlatePressure(int plateId, int caseKey, double value, ShellLoadDirection direction = ShellLoadDirection.GlobalZ) =>
         new("edit.addPlatePressure", d =>
