@@ -1,0 +1,19 @@
+{
+  "tip.design.steel": "Checks the steel members per NBR 8800 for the computed ultimate combinations: utilization, governing check, member color and calculation trail.",
+  "checks.title": "Member checks",
+  "checks.running": "Checking members…",
+  "checks.noCombinations": "Run with at least one ultimate combination (ULS) to check the members.",
+  "checks.summary": "{0} pass, {1} fail, {2} not checked. Colors: green up to 90 %, yellow up to 100 %, red above, grey not checked.",
+  "checks.col.member": "Member",
+  "checks.col.section": "Section",
+  "checks.col.code": "Code",
+  "checks.col.utilization": "Utilization",
+  "checks.col.governing": "Governing",
+  "checks.col.combination": "Combination",
+  "checks.col.status": "Status",
+  "checks.status.Ok": "passes",
+  "checks.status.Fails": "fails",
+  "checks.status.NotChecked": "not checked",
+  "checks.trail": "Calculation trail",
+  "checks.clearColors": "Normal colors"
+}

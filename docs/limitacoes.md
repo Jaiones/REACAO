@@ -286,6 +286,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Barra de status | Memória em uso do processo inteiro, a cada 2 s. Tema e idioma só na aba Arquivo. |
 | Tabelas e exportação de resultados | As tabelas mostram o estado da barra de resultados, nas unidades do núcleo (sem as unidades de exibição), sem filtro pelo que está na vista nem ordenação por valor. O CSV traz deslocamentos dos nós, reações e esforços nas seções dos diagramas (L/20 e mudanças de carga) de cada caso e combinação, nas unidades do núcleo; a envoltória, os modos e as cascas e sólidos ficam fora. |
 | Redução de cargas da NBR 6120 na tela | Só consulta: a força normal reduzida não entra nas combinações nem no dimensionamento. O uso de cada piso é digitado na tela e não é gravado no `.reacao` (precisa de campo no formato). Prumadas só de barras de pórtico verticais; a força normal é a do topo de cada trecho no caso escolhido, pela edição 2019. |
+| Verificações por barra na tela (4.1b) | Verifica as combinações últimas calculadas pela fachada de Normas (hoje NBR 8800 em perfis I e H de catálogo; o resto volta "não verificada" com o motivo). A flecha (ELS) ainda não: a ponte não passa os deslocamentos à fachada. A verificação roda ao abrir o painel; depois de calcular de novo, é preciso reabrir. As cores ficam até "Cores normais". A trilha é mostrada como texto. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -361,8 +362,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
 | Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica só I e H de mesas paralelas de catálogo, em pé; as demais seções, o perfil deitado, a seção variável e a NBR 14762 voltam como não verificadas, com o motivo. |
 | Dimensionamento por barra: tração | Prática | A fachada usa a área líquida igual à bruta e C_t = 1, porque a barra ainda não guarda as ligações das pontas. |
-| Dimensionamento por barra: Cb | Prática | Sem Cb informado, a fachada usa Cb = 1, a favor da segurança. O Lb é o maior trecho destravado das duas mesas. |
-| Dimensionamento por barra: flechas | Prática | A fachada ainda não verifica as flechas das combinações de serviço. |
+| Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
+| Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
 | Estabilidade global: itens da NBR 8800:2024 | Prática | A classificação cita 4.9.4 e o B2 cita o Anexo D pela numeração da edição de 2008; falta conferir a numeração no texto de 2024. |
 
@@ -385,9 +386,13 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte | Fica só no Reação (roteiro 7.3b). Caminho já medido: coincide com o OpenSees todo corrotacional (`Corotational` e `corotTruss`) quando as cargas de barra vão aos nós como no Reação; teste `Galpao_com_tirantes_em_grandes_deslocamentos` (PR #112). |
-| Espectro de resposta pelo executável Tcl | Bloqueia: o espectro pela ponte só tem o caminho do OpenSeesPy (pelo Python passa, igual ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
-| Espectro de resposta com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
-| Histórico no tempo pela ponte | Fica só no Reação (roteiro 7.3a): o integrador e o amortecimento (Newmark, Rayleigh × modal) têm de ser os mesmos do Reação para a comparação ter sentido. |
+| Espectro de resposta e histórico no tempo pelo executável Tcl | Bloqueiam: os dois só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
+| Espectro de resposta ou histórico no tempo com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
+| Histórico no tempo pela ponte com massa consistente das barras | Bloqueia: o esforço de extremidade do OpenSees inclui a inércia da massa consistente do elemento, e o do Reação é K·u. Com massa concentrada passa (a massa vai aos nós), igual ao Reação em 10⁻¹³. |
+| Histórico no tempo pela ponte com excitação diferente de zero em t = 0 | Bloqueia (degrau de carga, carga constante sem função, aceleração da base que não parte de zero ou função que começa depois de t = 0): o Newmark do OpenSees parte de aceleração nula, e o Reação calcula a aceleração inicial da força em t = 0. |
+| Histórico no tempo pela ponte com recalque, trecho rígido com massa ou apoio inclinado | Bloqueia. |
+| Histórico no tempo por superposição modal pela ponte | Não passa: só a integração direta (`RunDirect`). O OpenSees integra os modos por Newmark, e a superposição do Reação é exata entre os pontos; a comparação mostraria o erro de integração. |
+| Histórico no tempo pela ponte compara só os picos | O resultado comparado é o maior valor absoluto no tempo de cada grandeza; as séries completas não vão ao relatório. |
 | Fibras, etapas e cargas móveis pela ponte | Ficam só no Reação. |
 | Momentos, temperatura e variação de comprimento imposta em barra | Bloqueiam. As demais cargas de barra passam (uniforme, projetada, em trecho, trapezoidal, triangular, concentrada e peso próprio). |
 | Rótula num eixo só em barra fora dos eixos globais, com carga concentrada ou parcial | Bloqueia. A rótula com carga concentrada ou parcial vai por nó duplicado e `equalDOF` (o OpenSees 3.8 não libera os momentos de engastamento dessas cargas). |
@@ -415,7 +420,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Item | Situação |
 | --- | --- |
 | Seção bruta | Retangular, circular, T, L, I e vazadas (caixão e tubo) de cantos vivos; caixão com parede única e torção de Bredt pela linha média, aproximada para parede grossa. Sem armadura, homogeneização nem estádios; inércia fissurada e critérios da NBR 6118 ficam para a etapa C1. |
-| Formas que faltam | Seções celulares e caixão de paredes diferentes. |
+| Caixão celular | Células iguais e almas de espessura única, verticais e igualmente espaçadas; sem balanços de laje, mísulas internas nem almas inclinadas. Torção por Bredt na linha média, aproximada para parede grossa. |
 | Mísula por cota | Só a altura cresce, linear, com largura e mesas do vão; mísula de largura (em planta) e circular ficam de fora. A tela da mísula é da Interface (4.6c). |
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
 | Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
@@ -456,8 +461,10 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Dimensionamento lê a barra, não o critério | Prática | A NBR 8800 ainda lê `Member.Design`, não `StructuralModel.EffectiveDesign` (4.2b, Normas). Nos arquivos migrados dá o mesmo, porque a barra guarda o projeto inteiro; numa barra nova que só herda do critério, não. |
 | Critérios só para o aço na migração | Prática | A migração do 13 liga só as barras de aço. Concreto, madeira e material sem tipo ficam sem critério até a frente de Concreto (C1) e as demais definirem os seus. |
 | Opções da norma sem conferência | Prática | As `options` do critério e da barra são gravadas como texto; o formato não confere chave nem valor. Quem confere é a norma que as lê. |
+| Vento e pisos sem tela | Interface | O formato 15 grava os dados do vento, a origem dos casos gerados e o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c) e o gerador de vento é do 5.1c. |
+| Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 e 14 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 15 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

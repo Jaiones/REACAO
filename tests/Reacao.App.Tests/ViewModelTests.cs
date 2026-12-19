@@ -33,11 +33,11 @@ public class RibbonViewModelTests
     {
         using var s = new Shell();
         s.Vm.Ribbon.Select(RibbonTab.Results);
-        var steel = s.Vm.Ribbon.SelectedTab!.Groups.SelectMany(g => g.Items).Single(b => b.Id == "design.steel");
+        var steel = s.Vm.Ribbon.SelectedTab!.Groups.SelectMany(g => g.Items).Single(b => b.Id == "design.coldFormed");
         Assert.True(steel.IsPlanned);
-        Assert.Equal("v0.4", steel.VersionTag);
+        Assert.Equal("v0.6", steel.VersionTag);
         Assert.False(steel.RunCommand.CanExecute(null));
-        Assert.Contains("v0.4", steel.Tooltip);
+        Assert.Contains("v0.6", steel.Tooltip);
     }
 
     [Fact]
@@ -48,7 +48,8 @@ public class RibbonViewModelTests
         Assert.True(s.Vm.Registry.Run("app.futureFeatures"));
         var all = s.Vm.Ribbon.Tabs.SelectMany(t => t.Groups).SelectMany(g => g.Items).ToList();
         Assert.DoesNotContain(all, b => b.IsPlanned);
-        Assert.DoesNotContain(s.Vm.Ribbon.Tabs.SelectMany(t => t.Groups), g => g.Key == "grp.design");
+        // No grupo Dimensionamento só fica o que está pronto (aço NBR 8800, desde a 4.1b).
+        Assert.Equal(["design.steel"], s.Vm.Ribbon.Tabs.SelectMany(t => t.Groups).Single(g => g.Key == "grp.design").Items.Select(b => b.Id));
         Assert.Equal(RibbonTab.Results, s.Vm.Ribbon.SelectedTab!.Tab);   // a aba escolhida se mantém
         Assert.False(s.Store.Load().ShowFutureFeatures);
     }

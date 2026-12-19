@@ -28,7 +28,9 @@ public sealed class ProposalTools
         "as propriedades da composta saem do catálogo, nunca calcule; se a disposição ou o dado estiver errado, a resposta lista as opções; material: do modelo, aço do catálogo (MR250) ou concreto pela classe (C30, ou C30 pré-moldado). Sem limite de operações; " +
         "definir_apoio {pontos:[[x,y,z]],apoio: engaste|rotula|livre}; gerar_portico {vaos,alturas,secaoPilar,secaoViga,material,apoio,direcao: X|Y,x,y,z}; " +
         "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas; " +
-        "gerar_trelica {modelo: pratt|howe|warren, vao, paineis (par; na warren cada painel é meio módulo), alturaApoio, alturaMeio (igual: banzos paralelos; maior: banzo curvo; alturaApoio 0: triangular), secaoBanzo, secaoDiagonal, material, direcao: X|Y, x,y,z}: barras rotuladas, rótula fixa no início e móvel no fim.")]
+        "gerar_trelica {modelo: pratt|howe|warren, vao, paineis (par; na warren cada painel é meio módulo), alturaApoio, alturaMeio (igual: banzos paralelos; maior: banzo curvo; alturaApoio 0: triangular), secaoBanzo, secaoDiagonal, material, direcao: X|Y, x,y,z}: barras rotuladas, rótula fixa no início e móvel no fim; " +
+        "gerar_portico_espacial {vaosX, vaosY, alturas, secaoPilar, secaoViga, material, apoio, x,y,z}: pilares em cada cruzamento de eixos e vigas nas duas direções em cada nível; " +
+        "gerar_grelha {vaosX, vaosY, secaoViga, material, apoio (padrão rotula, em todo o contorno), x,y,z}: vigas nas duas direções no nível z.")]
     public static ProposalReply Propose(
         McpServer server,
         [Description("O pedido do usuário de onde vêm os valores, mostrado na tela junto da diferença")] string justificativa,

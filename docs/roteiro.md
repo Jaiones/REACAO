@@ -28,6 +28,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C1, parte 1 (ADR 0130): agressividade, classe mínima, água/cimento e cobrimento nominal (Tabelas 6.1, 7.1 e 7.2), γc e γs (Tabela 12.1) e parâmetros do diagrama parábola-retângulo e do retângulo equivalente com o ηc de 2023, em `Reacao.Codes/Concrete`; conferidos com o texto da NBR 6118:2023 na parte 2 (o αc do retângulo acima de C50 foi corrigido)
 - [x] C1, parte 2: campos de concreto nos critérios por tipo de barra (`ConcreteCriteriaFields`, sobre o contrato do 4.2b): agressividade, cobrimento, controle rigoroso, comprimento equivalente no pilar e flechas da Tabela 13.3 na viga; mostrar na tela fica com a Interface
 - [x] C1, parte 3: leitura das opções `concrete.*` do critério do formato 14 (`ConcreteCriteria.For(modelo, barra)`), com o cobrimento efetivo da barra
+- [x] C2, flexão: viga retangular com armadura simples e dupla, limites de x/d (14.6.4.3), domínio, armadura mínima pelo momento mínimo (17.3.5.2.1, confere com a Tabela 17.3) e máxima de 4 % (`Concrete/Beams/RectangularBeamFlexure`)
+- [x] C2, força cortante: modelo I (17.4.2.2) com VRd2, Vc, estribos inclinados, fywd ≤ 435 MPa e taxa mínima (`Concrete/Beams/BeamShear`)
+- [ ] C2: seção T, modelo II, torção, fissuração e flecha; trilha de cálculo
 
 ## v0.4 — Aço e estabilidade (em andamento)
 
@@ -43,13 +46,16 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
+- [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
 - [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` e primeira parte da NBR 8800 (`SteelMemberDesigner`, I e H de mesas paralelas, ADR 0200); faltam as demais seções, as flechas e a NBR 14762
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
 - [x] Gerador de galpão de duas águas (5.2b, IA, da v0.5 adiantado): pórticos, terças e contraventamento em X nos módulos das pontas, pela proposta `gerar_galpao` e por `galpao()` no Python; a tela é o 5.2e (Interface)
 - [x] Formato 14 (frente Formato, ADR 0058): critérios de projeto por material e tipo de barra; a barra herda do critério e guarda só os ajustes, com as chaves do contrato 4.2b; migração do 13 sem mudar o projeto de nenhuma barra. Faltam a tela (4.2c) e a norma ler o projeto herdado (4.2b)
+- [x] Formato 15 (frente Formato, ADR 0059): dados do vento da NBR 6123, origem dos casos de vento gerados e uso de cada piso na redução da NBR 6120, com migração do 14. Faltam o gerador (5.1c, Vento) e a tela da redução gravar os usos (4.1c, Interface B)
 - [x] Gerador de treliça plana (5.2c, IA, da v0.5 adiantado): Pratt, Howe e Warren, de banzos paralelos, curvo (parábola) ou triangular, biapoiada, pela proposta `gerar_trelica` e por `trelica()` no Python; a tela é o 5.2e (Interface)
+- [x] Gerador de pórtico espacial de vários andares e de grelha (5.2d, IA, da v0.5 adiantado), pelas propostas `gerar_portico_espacial` e `gerar_grelha` e por `portico_espacial()` e `grelha()` no Python; a tela é o 5.2e (Interface)
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
@@ -222,7 +228,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Roteiro 4.5c (issue #101, 2ª ordem com tirantes): já entregue nos PRs #108 e #112; nada novo na ponte
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
 - [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
-- [ ] Roteiro 7.3a, histórico no tempo pela ponte
+- [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta o caminho Tcl e a superposição modal
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
@@ -341,7 +347,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)
 - [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1
 - [x] Seções de concreto com mísula: `ConcreteSections.Interpolate` dá a seção em qualquer ponto entre duas seções do mesmo formato, para `Member.SectionStations` (ADR 00192). O formato do arquivo é com Normas e a tela com a Interface
-- [ ] Seções de concreto: caixão celular ou de paredes diferentes
+- [x] Seções de concreto: caixão celular ou de paredes diferentes (`CellularBoxSection`, formato `concreto-caixao`, designação `Caixão 300x180 lajes 25 20 almas 30 células 2`): lajes superior e inferior e almas com espessuras próprias, n células iguais; torção por Bredt de várias células na linha média
 - [x] 4.6b: seções de concreto por cota nas mísulas. `ConcreteSections.HaunchStations` dá, pela seção do vão, o comprimento e a altura a mais de cada mísula, as seções e posições para `Member.Section`, `SectionStations` e `SectionAtEnd` (ADR 00192), com pontos dentro da mísula porque a inércia não varia linearmente com a altura. A tela é o 4.6c, da Interface (o caixão celular segue na linha própria)
 - [x] `CoreAdapters.ToCoreMaterial` preenche o tipo do material (ADR 0049, decisão 1): aço → `Steel`, concreto → `CastInPlaceConcrete` ou, com `precast: true`, `PrecastConcrete`
 - [x] `CoreAdapters.ToCoreSection` preenche `Section.Bounds` (ADR 0050, formato 7) a partir do centroide: em pé, x da seção no y local e y no z local; deitado, giro de 90° (x da seção no z local, y no −y local). Pedido da janela Tipo de barra (ADR 0030)

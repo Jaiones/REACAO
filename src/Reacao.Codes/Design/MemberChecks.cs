@@ -61,6 +61,13 @@ public interface IDesignForces
     /// grupo de flecha); nula quando a fonte não tem deslocamentos.
     /// </summary>
     double? Deflection(int memberId, string combination) => null;
+
+    /// <summary>
+    /// Esforços da barra na combinação numa posição qualquer (m, a partir do nó inicial), para os pontos a um quarto,
+    /// meio e três quartos de cada trecho destravado no Cb; nulo quando a fonte só tem as seções de
+    /// <see cref="Stations"/> (aí o Cb fica 1).
+    /// </summary>
+    SectionForces? ForcesAt(int memberId, string combination, double x) => null;
 }
 
 /// <summary>

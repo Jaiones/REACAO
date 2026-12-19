@@ -61,6 +61,9 @@ public static partial class ConcreteSections
             [new("b", "Largura"), new("h", "Altura"), new("t", "Espessura da parede")]),
         new("concreto-circular-vazada", ProfileShape.ConcreteHollowCircle, Fabrication.Concrete, "Circular vazada",
             [new("d", "Diâmetro externo"), new("t", "Espessura da parede")]),
+        new("concreto-caixao", ProfileShape.ConcreteCellularBox, Fabrication.Concrete, "Caixão celular",
+            [new("b", "Largura"), new("h", "Altura"), new("ts", "Espessura da laje superior"), new("ti", "Espessura da laje inferior"),
+             new("tw", "Espessura das almas"), new("n", "Número de células")]),
         new("soldado-PS", ProfileShape.ParallelFlangeI, Fabrication.Welded, "I soldado (PS)",
             [new("d", "Altura"), new("bf", "Largura das mesas"), new("tw", "Espessura da alma"), new("tf", "Espessura das mesas")]),
         new("soldado-PSM", ProfileShape.MonosymmetricI, Fabrication.Welded, "I soldado monossimétrico (PSM)",
@@ -173,6 +176,7 @@ public static partial class ConcreteSections
             ProfileShape.ConcreteI => $"I {C("bw")}x{C("h")} mesas {C("bfs")}x{C("hfs")} {C("bfi")}x{C("hfi")}",
             ProfileShape.ConcreteHollowRectangle => $"Ret {C("b")}x{C("h")} vazada {C("t")}",
             ProfileShape.ConcreteHollowCircle => $"Cir Ø{C("d")} vazada {C("t")}",
+            ProfileShape.ConcreteCellularBox => $"Caixão {C("b")}x{C("h")} lajes {C("ts")} {C("ti")} almas {C("tw")} células {dimensionsMm["n"]:0}",
             ProfileShape.ParallelFlangeI => $"PS {M("d")} x {M("bf")} x {M("tw")} x {M("tf")}",
             ProfileShape.MonosymmetricI => $"PSM {M("d")} x {M("bfs")} x {M("tfs")} x {M("bfi")} x {M("tfi")} x {M("tw")}",
             ProfileShape.TimberRectangle => $"Mad {C("b")}x{C("h")}",
@@ -203,6 +207,11 @@ public static partial class ConcreteSections
             (shape, dims) = (ProfileShape.TimberRectangle, Mm(m, "b", "h"));
         else if ((m = TimberCirclePattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.TimberCircle, Mm(m, "d"));
+        else if ((m = CellularBoxPattern().Match(s)).Success)
+        {
+            (shape, dims) = (ProfileShape.ConcreteCellularBox, Mm(m, "b", "h", "ts", "ti", "tw"));
+            dims["n"] = int.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
+        }
         else if ((m = HollowRectanglePattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.ConcreteHollowRectangle, Mm(m, "b", "h", "t"));
         else if ((m = HollowCirclePattern().Match(s)).Success)
@@ -255,6 +264,9 @@ public static partial class ConcreteSections
 
     [GeneratedRegex($@"^ret\s+(?<b>{Num})\s*x\s*(?<h>{Num})\s+vazada\s+(?<t>{Num})$", RegexOptions.IgnoreCase)]
     private static partial Regex HollowRectanglePattern();
+
+    [GeneratedRegex($@"^caix[ãa]o\s+(?<b>{Num})\s*x\s*(?<h>{Num})\s+lajes\s+(?<ts>{Num})\s+(?<ti>{Num})\s+almas\s+(?<tw>{Num})\s+c[ée]lulas\s+(?<n>\d+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex CellularBoxPattern();
 
     [GeneratedRegex($@"^cir\s+[ØøΦφ]?\s*(?<d>{Num})\s+vazada\s+(?<t>{Num})$", RegexOptions.IgnoreCase)]
     private static partial Regex HollowCirclePattern();

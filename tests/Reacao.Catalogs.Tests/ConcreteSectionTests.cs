@@ -15,6 +15,10 @@ public class ConcreteSectionTests
     private static Dictionary<string, double> Mm(params (string Name, double Cm)[] dims) =>
         dims.ToDictionary(d => d.Name, d => d.Cm * 10);
 
+    /// <summary>Cotas do caixão celular em centímetros e o número de células.</summary>
+    private static Dictionary<string, double> Box(double b, double h, double ts, double ti, double tw, double n) =>
+        new(Mm(("b", b), ("h", h), ("ts", ts), ("ti", ti), ("tw", tw))) { ["n"] = n };
+
     [Fact]
     public void Retangular_pelas_formulas_do_retangulo()
     {
@@ -183,6 +187,41 @@ public class ConcreteSectionTests
     }
 
     [Fact]
+    public void Caixao_celular_e_de_paredes_diferentes()
+    {
+        // Uma célula de paredes iguais: o mesmo caixão de parede única (Ret 60x120 vazada 15).
+        var single = ConcreteSections.Create(ProfileShape.ConcreteCellularBox, Box(60, 120, 15, 15, 15, 1));
+        var tube = ConcreteSections.Create(ProfileShape.ConcreteHollowRectangle, Mm(("b", 60), ("h", 120), ("t", 15))).Properties;
+        Assert.Equal("Caixão 60x120 lajes 15 15 almas 15 células 1", single.Designation);
+        Near(tube.Area, single.Properties.Area);
+        Near(tube.Ix, single.Properties.Ix);
+        Near(tube.Iy, single.Properties.Iy);
+        Near(tube.J, single.Properties.J);
+
+        // Paredes diferentes, uma célula. Bredt (Timoshenko e Goodier, cap. 10): J = 4·Am² / Σ(s/t), na linha média.
+        // Área e Ix pelos retângulos e eixos paralelos (Gere, cap. 12).
+        double b = 3, h = 1.8, ts = 0.25, ti = 0.20, tw = 0.30;
+        var p = ConcreteSections.Create(ProfileShape.ConcreteCellularBox, Box(300, 180, 25, 20, 30, 1)).Properties;
+        double bm = b - tw, hm = h - ts / 2 - ti / 2;
+        Near(4 * Math.Pow(bm * hm, 2) / (bm / ts + bm / ti + 2 * hm / tw), p.J, 1e-9);
+        double hc = h - ts - ti, bc = b - 2 * tw;
+        Near(b * h - bc * hc, p.Area, 1e-12);
+        var yc = (b * h * h / 2 - bc * hc * (ti + hc / 2)) / p.Area;
+        Near(yc, p.CentroidY, 1e-12);
+        Near(b * h * h * h / 12 + b * h * Math.Pow(h / 2 - yc, 2) - bc * hc * hc * hc / 12 - bc * hc * Math.Pow(ti + hc / 2 - yc, 2), p.Ix, 1e-12);
+        Assert.Equal(0, p.Cw);
+
+        // Duas células simétricas de paredes iguais: a alma do meio não leva fluxo (simetria), J é o do contorno externo.
+        var two = ConcreteSections.Create(ProfileShape.ConcreteCellularBox, Box(300, 180, 20, 20, 20, 2)).Properties;
+        double bm2 = 2.8, hm2 = 1.6;
+        Near(4 * Math.Pow(bm2 * hm2, 2) / (2 * (bm2 + hm2) / 0.2), two.J, 1e-9);
+        Assert.True(ProfileCatalogs.FindAll("Caixão 300x180 lajes 20 20 almas 20 células 2").Single().Properties.Area is var a2 && Math.Abs(a2 - two.Area) < 1e-12);
+
+        Assert.Throws<ArgumentException>(() => ConcreteSections.Create(ProfileShape.ConcreteCellularBox, Box(300, 180, 20, 20, 20, 1.5)));
+        Assert.Throws<ArgumentException>(() => ConcreteSections.Create(ProfileShape.ConcreteCellularBox, Box(60, 180, 20, 20, 20, 3)));
+    }
+
+    [Fact]
     public void Secoes_vazadas_caixao_e_tubo()
     {
         // Caixão 60 × 120 cm, parede 15 cm: retângulo externo menos o vão de 30 × 90 cm.
@@ -267,7 +306,7 @@ public class ConcreteSectionTests
         var concrete = ProfileLibrary.Embedded.Group(Fabrication.Concrete);
 
         Assert.Equal("Concreto", concrete.Label);
-        Assert.Equal(new[] { "Retangular", "Circular", "T", "L", "I", "Retangular vazada", "Circular vazada" }, concrete.Shapes.Select(s => s.Label));
+        Assert.Equal(new[] { "Retangular", "Circular", "T", "L", "I", "Retangular vazada", "Circular vazada", "Caixão celular" }, concrete.Shapes.Select(s => s.Label));
         Assert.All(concrete.Shapes, s =>
         {
             Assert.Empty(s.Series);

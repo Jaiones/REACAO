@@ -53,6 +53,17 @@ public record ModalRequest(int Modes, ModalOptions? Options = null) : EngineAnal
 }
 
 /// <summary>
+/// Histórico no tempo por integração direta (<see cref="TimeHistoryAnalysis.RunDirect(StructuralModel, TimeHistoryOptions, ModalOptions?)"/>:
+/// Newmark com aceleração média constante e amortecimento de Rayleigh). A massa vem de <see cref="ModalRequest.Options"/>
+/// (o número de modos não é usado). O resultado é o maior valor absoluto no tempo de cada deslocamento, reação e
+/// esforço nas pontas, no formato de <see cref="EngineStaticResult"/>.
+/// </summary>
+public sealed record TimeHistoryRequest(TimeHistoryOptions History, ModalOptions? Options = null) : ModalRequest(1, Options)
+{
+    public override string Name => "Histórico no tempo";
+}
+
+/// <summary>
 /// Espectro de resposta sobre a modal (<see cref="ResponseSpectrumAnalysis"/>): os modos pedidos, o espectro de
 /// pseudoaceleração, a direção do movimento da base, a combinação modal e o amortecimento (usado na CQC). O resultado
 /// é a resposta combinada (valores positivos) de deslocamentos, reações e esforços nas pontas, no formato de
@@ -139,6 +150,9 @@ public static class ReacaoEngine
                             r.EndForces.ToDictionary(e => e.MemberId)));
                         diagnostics.AddRange(r.Diagnostics);
                         break;
+                    case TimeHistoryRequest th:
+                        statics.Add(Peaks(model, th.Name, TimeHistoryAnalysis.RunDirect(model, th.History, th.Options)));
+                        break;
                     case SpectrumRequest sr:
                         var spectrumModes = ModalAnalysis.Run(model, sr.Modes, sr.Options);
                         var spectrum = ResponseSpectrumAnalysis.Run(spectrumModes, sr.Spectrum, sr.Direction, sr.Combination, sr.Damping);
@@ -172,5 +186,33 @@ public static class ReacaoEngine
         }
 
         return new EngineResults(EngineInfo.Reacao, statics, modals, bucklings, diagnostics);
+    }
+
+    /// <summary>Maior valor absoluto no tempo de cada deslocamento, reação e esforço nas pontas.</summary>
+    private static EngineStaticResult Peaks(StructuralModel model, string name, TimeHistoryResult history)
+    {
+        var ends = new Dictionary<AnalysisResult, Dictionary<int, MemberEndForces>>(ReferenceEqualityComparer.Instance);
+        MemberEndForces End(AnalysisResult r, int id) => (ends.TryGetValue(r, out var t) ? t : ends[r] = r.EndForces.ToDictionary(e => e.MemberId))[id];
+        double[] Peak(params Func<AnalysisResult, double>[] quantities) => quantities.Select(history.PeakAbsolute).ToArray();
+        return new EngineStaticResult(
+            name,
+            model.Nodes.ToDictionary(n => n.Id, n =>
+            {
+                var v = Peak(r => r.Displacement(n.Id).Ux, r => r.Displacement(n.Id).Uy, r => r.Displacement(n.Id).Uz, r => r.Displacement(n.Id).Rx, r => r.Displacement(n.Id).Ry, r => r.Displacement(n.Id).Rz);
+                return new NodeDisplacement(n.Id, v[0], v[1], v[2], v[3], v[4], v[5]);
+            }),
+            model.Supports.ToDictionary(s => s.Node.Id, s =>
+            {
+                var id = s.Node.Id;
+                var v = Peak(r => r.Reaction(id).Fx, r => r.Reaction(id).Fy, r => r.Reaction(id).Fz, r => r.Reaction(id).Mx, r => r.Reaction(id).My, r => r.Reaction(id).Mz);
+                return new SupportReaction(id, v[0], v[1], v[2], v[3], v[4], v[5]);
+            }),
+            model.Members.ToDictionary(m => m.Id, m =>
+            {
+                var v = Peak(
+                    r => End(r, m.Id).FxI, r => End(r, m.Id).FyI, r => End(r, m.Id).FzI, r => End(r, m.Id).MxI, r => End(r, m.Id).MyI, r => End(r, m.Id).MzI,
+                    r => End(r, m.Id).FxJ, r => End(r, m.Id).FyJ, r => End(r, m.Id).FzJ, r => End(r, m.Id).MxJ, r => End(r, m.Id).MyJ, r => End(r, m.Id).MzJ);
+                return new MemberEndForces(m.Id, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+            }));
     }
 }

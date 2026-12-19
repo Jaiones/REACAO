@@ -190,3 +190,17 @@ def trelica(modelo, vao, paineis, altura_apoio, altura_meio, secao_banzo, secao_
     return {"tipo": "gerar_trelica", "modelo": modelo, "vao": vao, "paineis": paineis, "alturaApoio": altura_apoio,
             "alturaMeio": altura_meio, "secaoBanzo": secao_banzo, "secaoDiagonal": secao_diagonal, "material": material,
             "direcao": direcao, "x": x, "y": y, "z": z}
+
+
+def portico_espacial(vaos_x, vaos_y, alturas, secao_pilar, secao_viga, material, apoio="engaste", origem=(0.0, 0.0, 0.0)):
+    """Gerador de pórtico espacial: vãos ao longo de X e de Y e alturas dos pavimentos, em m."""
+    x, y, z = origem
+    return {"tipo": "gerar_portico_espacial", "vaosX": list(vaos_x), "vaosY": list(vaos_y), "alturas": list(alturas),
+            "secaoPilar": secao_pilar, "secaoViga": secao_viga, "material": material, "apoio": apoio, "x": x, "y": y, "z": z}
+
+
+def grelha(vaos_x, vaos_y, secao_viga, material, apoio="rotula", origem=(0.0, 0.0, 0.0)):
+    """Gerador de grelha horizontal: vãos ao longo de X e de Y em m, no nível da origem; apoio em todo o contorno."""
+    x, y, z = origem
+    return {"tipo": "gerar_grelha", "vaosX": list(vaos_x), "vaosY": list(vaos_y), "secaoViga": secao_viga,
+            "material": material, "apoio": apoio, "x": x, "y": y, "z": z}

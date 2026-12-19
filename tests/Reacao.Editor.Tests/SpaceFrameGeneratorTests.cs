@@ -1,0 +1,63 @@
+using Reacao.Core.Model;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
+using Reacao.Editor.Session;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+/// <summary>
+/// Geradores de pórtico espacial e de grelha (roteiro 5.2d). Contagens pela conta fechada, com nx vãos em X, ny em Y e p
+/// pavimentos: (nx + 1)(ny + 1)·p pilares, p·[nx(ny + 1) + ny(nx + 1)] vigas, (nx + 1)(ny + 1)(p + 1) nós e
+/// (nx + 1)(ny + 1) apoios; a grelha tem as vigas de um nível, (nx + 1)(ny + 1) nós e 2(nx + ny) apoios no contorno.
+/// </summary>
+public sealed class SpaceFrameGeneratorTests
+{
+    private const string Profile = "W 150 x 13,0";
+
+    private static int Count(ModelDocument d, MemberRole role) => d.Members.Values.Count(m => m.Design?.Role == role);
+
+    [Fact]
+    public void Portico_espacial_tem_as_contagens_da_conta_fechada_e_as_cotas_certas()
+    {
+        var d = Proposal.Create(ModelDocument.Empty(), "teste", "", [
+            new SpaceFrameOp([5, 4], [6, 6, 6], [3.5, 3], Profile, Profile, "MR250", X: 1, Y: 2)]).Preview;
+        int nx = 2, ny = 3, p = 2;
+
+        Assert.Equal((nx + 1) * (ny + 1) * p, Count(d, MemberRole.Column));
+        Assert.Equal(p * (nx * (ny + 1) + ny * (nx + 1)), Count(d, MemberRole.Beam));
+        Assert.Equal((nx + 1) * (ny + 1) * (p + 1), d.Nodes.Count);
+        Assert.Equal((nx + 1) * (ny + 1), d.Supports.Count);
+        Assert.All(d.Supports.Keys, id => Assert.Equal(0, d.Nodes[id].Z));
+        Assert.Equal([1.0, 6.0, 10.0], d.Nodes.Values.Select(n => n.X).Distinct().Order());
+        Assert.Equal([2.0, 8.0, 14.0, 20.0], d.Nodes.Values.Select(n => n.Y).Distinct().Order());
+        Assert.Equal([0.0, 3.5, 6.5], d.Nodes.Values.Select(n => Math.Round(n.Z, 9)).Distinct().Order());
+    }
+
+    [Fact]
+    public void Grelha_tem_as_contagens_da_conta_fechada_e_apoio_so_no_contorno()
+    {
+        var d = Proposal.Create(ModelDocument.Empty(), "teste", "", [new GridOp([2, 2, 2], [3, 3], Profile, "MR250", Z: 4)]).Preview;
+        int nx = 3, ny = 2;
+
+        Assert.Equal(nx * (ny + 1) + ny * (nx + 1), Count(d, MemberRole.Beam));
+        Assert.Equal((nx + 1) * (ny + 1), d.Nodes.Count);
+        Assert.All(d.Nodes.Values, n => Assert.Equal(4, n.Z));
+        Assert.Equal(2 * (nx + ny), d.Supports.Count);
+        Assert.All(d.Supports.Values, s => Assert.Equal([true, true, true, false, false, false], s.Fixes));
+        // Os nós de dentro (x = 2 ou 4 e y = 3) ficam livres.
+        Assert.DoesNotContain(d.Supports.Keys, id => d.Nodes[id].Y == 3 && d.Nodes[id].X is 2 or 4);
+    }
+
+    [Fact]
+    public void Recusa_vao_negativo_e_aplica_num_passo()
+    {
+        Assert.Throws<ProposalException>(() => Proposal.Create(ModelDocument.Empty(), "teste", "", [new GridOp([2, -1], [3], Profile, "MR250")]));
+
+        var s = new DocumentSession();
+        Assert.True(Proposal.Create(s.Document, "script", "pórtico", [new SpaceFrameOp([5], [5], [3], Profile, Profile, "MR250")]).Apply(s.History, [0]));
+        Assert.Equal(4 + 4, s.Document.Members.Count);
+        Assert.True(s.History.Undo());
+        Assert.Empty(s.Document.Members);
+    }
+}
