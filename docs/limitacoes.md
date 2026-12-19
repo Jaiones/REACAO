@@ -316,7 +316,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Placas: numeração fora da faixa | Prática | Com casca do usuário numerada a partir de 100 000, ou placa acima de 21 473, a numeração dos elementos volta a ser a da malha, com observação. |
 | Placas: barras sob a placa | Média | Barras de treliça, de seção variável ou com empenamento impedido sob a placa não são divididas e ficam soltas da malha no meio do vão, com observação. |
 | Placas vizinhas | Prática | Só ficam ligadas nó a nó com o mesmo tamanho de malha. |
-| Configurações de análise | Prática | Com o formato 13 (PR #199), o máximo de iterações do P-Delta vai ao arquivo e ao cálculo, e as divisões por barra são só gravadas: ligá-las no modelo de análise (`PanelMesher.SubdivideMembers`) fica com o Motor, e a tela com a Interface. |
+| Configurações de análise | Prática | Com o formato 13 (PR #199), o máximo de iterações do P-Delta e as divisões por barra vão ao arquivo, ao cálculo (4.3c, PR #234) e à aba Configuração (PR #249). |
 | Barra dividida | Prática | Os resultados da barra dividida saem por trecho: quem divide (o modelo de análise) precisa mapear de volta para a barra original. |
 | Flambagem por combinação | Prática | Usa o caso único equivalente da combinação. |
 | Disposição da seção: raios | Prática | O catálogo preenche `Section.Bounds` pelo retângulo envolvente do contorno, sem raios de laminação ou de dobra. |
@@ -472,7 +472,6 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
-| Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
 | Critérios na tela só para o aço | Interface | A tela de critérios (4.2c) lista, duplica e exclui os critérios de aço na Configuração (aba Aço), e a janela Tipo de barra liga a barra a um critério, volta ao critério, grava o ajuste da barra no critério ou duplica. Concreto e madeira ficam sem lista até as frentes deles; material sem tipo (como os dos exemplos) não entra no "ligar pelo tipo". |
