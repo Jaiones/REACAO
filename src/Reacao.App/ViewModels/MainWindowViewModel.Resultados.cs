@@ -1,3 +1,4 @@
+using Reacao.App.ViewModels.Panes;
 using Reacao.Editor.Results;
 
 namespace Reacao.App.ViewModels;
@@ -6,6 +7,32 @@ namespace Reacao.App.ViewModels;
 public sealed partial class MainWindowViewModel
 {
     public void ExportResults() => Track(ExportResultsAsync());
+
+    /// <summary>Tabelas de resultados (documento criado ao abrir; acompanha a troca de estado).</summary>
+    public ResultTablesViewModel? ResultTables { get; private set; }
+
+    public void OpenResultTables()
+    {
+        if (!HasResults)
+            return;
+        // Fechado pelo usuário, o documento sai do grupo: recria em vez de reabrir um que o Dock já descartou.
+        if (ResultTables?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(ResultTables))
+        {
+            if (ResultTables is null)
+                ResultsView.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(ResultsDisplay.SelectedState))
+                        RefreshResultTables();
+                };
+            ResultTables = new ResultTablesViewModel(_l);
+        }
+
+        RefreshResultTables();
+        Dock.AddDocument(ResultTables);
+    }
+
+    private void RefreshResultTables() =>
+        ResultTables?.Show(ResultsView.Scene, ResultsView.Current, ResultsView.SelectedState?.Label ?? "");
 
     /// <summary>Pergunta onde gravar e grava o CSV dos resultados (casos e combinações) do último cálculo.</summary>
     public async Task ExportResultsAsync()

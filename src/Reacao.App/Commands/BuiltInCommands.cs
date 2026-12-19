@@ -77,6 +77,9 @@ public partial interface IShellActions
     /// <summary>Grava os resultados dos casos e combinações numa planilha CSV.</summary>
     void ExportResults() { }
 
+    /// <summary>Abre as tabelas de resultados do estado mostrado.</summary>
+    void OpenResultTables() { }
+
     /// <summary>Abre os critérios do projeto na seção pedida.</summary>
     void OpenCriteria(ViewModels.Panes.CriteriaSection section);
 
