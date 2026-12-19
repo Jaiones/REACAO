@@ -306,7 +306,7 @@ public static class AnalysisRunner
                 {
                     if (secondOrder)
                     {
-                        var r = PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance);
+                        var r = PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations);
                         combined.Add((c.Name, r));
                         states.Add(new ResultState(c.Name, ResultKind.Combination, r));
                         messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")

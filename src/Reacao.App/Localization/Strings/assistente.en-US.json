@@ -38,5 +38,15 @@
   "gen.preview": "Elevation sketch",
   "gen.done": "Frame generated: {0} members. Undo with Ctrl+Z.",
   "assistant.channelServedBy": "Assistant off in this window: it serves the Reação window with {0}.",
-  "assistant.unsavedModel": "the unsaved model"
+  "assistant.unsavedModel": "the unsaved model",
+  "assistant.group": "{0} ({1})",
+  "assistant.page": "{0}–{1} of {2}",
+  "assistant.op.AddNodeOp": "New nodes",
+  "assistant.op.SetNodeOp": "Moved nodes",
+  "assistant.op.SetSectionOp": "Section changes",
+  "assistant.op.AddNodalLoadOp": "Nodal loads",
+  "assistant.op.AddMemberOp": "New members",
+  "assistant.op.AlterMembersOp": "Changed members",
+  "assistant.op.SetSupportOp": "Supports",
+  "assistant.op.PlaneFrameOp": "Generated frames"
 }
