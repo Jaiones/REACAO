@@ -52,4 +52,22 @@ public class DetailingTests
         Assert.Equal(26 * BarSchedule.LinearMass(0.016), s[1].Mass, 9);
         Assert.Equal(marks.Sum(m => m.Mass) / 0.5, BarSchedule.Rate(marks, 0.5), 9);
     }
+
+    [Fact]
+    public void LapLengthsFollowTables93And94()
+    {
+        Assert.Equal(1.2, Laps.Alpha0t(20));
+        Assert.Equal(1.6, Laps.Alpha0t(30));
+        Assert.Equal(2.0, Laps.Alpha0t(100));
+        Assert.Equal(100, Laps.MaxSplicedPercent(ribbed: true));
+        Assert.Equal(25, Laps.MaxSplicedPercent(ribbed: false, diameter: 0.020));
+
+        // φ 16, C25, todas as barras emendadas (α0t = 2,0), As,calc = As,ef: ℓ0t = 2·ℓb = 2·0,6027 = 1,205 m.
+        var lb = Anchorage.Basic(0.016, C25);
+        Assert.Equal(2 * lb, Laps.Tension(0.016, C25, 100, 1e-3, 1e-3), 12);
+        // Distância livre de 10 cm > 4φ: soma-se ao traspasse (9.5.2.2.2).
+        Assert.Equal(2 * lb + 0.10, Laps.Tension(0.016, C25, 100, 1e-3, 1e-3, clearDistance: 0.10), 12);
+        // Comprimido com As,calc pequeno: vale ℓ0c,mín = 0,6·ℓb.
+        Assert.Equal(0.6 * lb, Laps.Compression(0.016, C25, 1e-5, 1e-3), 12);
+    }
 }
