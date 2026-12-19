@@ -56,7 +56,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); faltam as demais seções e o perfil deitado
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); faltam as demais seções (U, cantoneiras, T, compostas) e o I deitado
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
