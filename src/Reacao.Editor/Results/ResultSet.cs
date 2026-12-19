@@ -19,6 +19,9 @@ public enum ResultKind
 
     /// <summary>Modo de flambagem: o fator de carga crítica e a forma.</summary>
     Buckling,
+
+    /// <summary>Caso sísmico por espectro de resposta (7.2c), calculado com a modal: máximos prováveis, sem sinal.</summary>
+    Seismic,
 }
 
 /// <summary>Dados de um modo (vibração ou flambagem) para o rótulo na tela.</summary>
@@ -382,6 +385,22 @@ public static class AnalysisRunner
             {
                 Mode = new ModeInfo(m.Number, m.Frequency, m.Period, m.MassRatio),
             }).ToList();
+
+            // Casos sísmicos gravados (7.2c, formato 16): espectro de resposta sobre os modos acima. Cada grandeza é um
+            // máximo provável, sempre positivo.
+            foreach (var sc in model.SeismicCases)
+            {
+                try
+                {
+                    states.Add(new ResultState(sc.Name, ResultKind.Seismic, ResponseSpectrumAnalysis.Run(r, sc)));
+                    messages.Add(new ResultMessage(MessageSeverity.Note, "CASO_SISMICO", $"{sc.Name}: {SeismicNote}", []));
+                }
+                catch (ArgumentException e)
+                {
+                    messages.Add(new ResultMessage(MessageSeverity.Error, "CASO_SISMICO", $"{sc.Name}: {e.Message}", []));
+                }
+            }
+
             return new ResultSet(version, model, states, messages);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -428,6 +447,9 @@ public static class AnalysisRunner
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(severity, d.Code, $"{state}: {d.Message}", d.Entities);
+
+    private const string SeismicNote =
+        "espectro de resposta com os modos calculados (CQC nos modos; direções somadas pela regra do caso). Valores são máximos prováveis, sem sinal.";
 
     private const string OneWayCaseNote =
         "Com barras só de tração o caso sozinho pode não ter solução (diagonais frouxas); valem os resultados das combinações.";

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Reacao.Core.IO;
+using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
 using Reacao.Solver;
@@ -60,6 +61,34 @@ public sealed class OtherAnalysesTests
         Assert.NotNull(ResultSampler.DisplacementAt(set.States[0], m, d.Members[m].Length / 2));
 
         // Junta com a estática do mesmo modelo; calcular de novo troca os modos.
+        var stat = AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken);
+        var both = stat.Append(set).Append(set);
+        Assert.Equal(stat.States.Count + set.States.Count, both.States.Count);
+    }
+
+    /// <summary>
+    /// Caso sísmico gravado (7.2c): a análise modal também o calcula, com o espectro sobre os modos. O espectro de
+    /// projeto é linear na resposta: o dobro da escala dá o dobro dos deslocamentos (Chopra, Dynamics of Structures,
+    /// 4ª ed., seção 13.7).
+    /// </summary>
+    [Fact]
+    public void Modal_calculates_the_saved_seismic_cases()
+    {
+        var d = Example();
+        SeismicCase Case(string name, double scale) => new(name, new TabulatedSpectrum([0, 0.5, 2], [2, 2, 0.5], scale)) { FactorY = 0 };
+        d = d with { SeismicCases = [Case("Sismo X", 1), Case("Sismo 2X", 2)] };
+        var set = AnalysisRunner.RunModal(d, 1, TestContext.Current.CancellationToken);
+        Assert.False(set.HasErrors, string.Join("; ", set.Messages.Select(m => m.Text)));
+        Assert.Equal(d.Analysis.Modal.Modes + 2, set.States.Count);
+        var one = set.States.Single(s => s.Name == "Sismo X");
+        var two = set.States.Single(s => s.Name == "Sismo 2X");
+        Assert.Equal(ResultKind.Seismic, one.Kind);
+        Assert.True(MaxU(one, d) > 0);
+        Assert.Equal(2 * MaxU(one, d), MaxU(two, d), 9);
+        var m = d.Members.Keys.First();
+        Assert.True(two.State!.InternalForcesAt(m, 0).My >= 0);
+
+        // Calcular a modal de novo depois da estática não apaga os casos estáticos.
         var stat = AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken);
         var both = stat.Append(set).Append(set);
         Assert.Equal(stat.States.Count + set.States.Count, both.States.Count);
