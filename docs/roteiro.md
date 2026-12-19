@@ -93,6 +93,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Ferramenta MCP `reacao_modal` (IA): o assistente lê períodos, massas participantes e o cortante na base dos casos sísmicos, pelo mesmo cálculo do botão Modal
 - [x] Cliente Python lê os relatórios das ferramentas novas (`verificacoes`, `quantitativos`, `estabilidade`, `modal`) pelo canal do App, com o exemplo `exemplo_relatorios.py` testado no CI do Windows
 - [x] Proposta `acrescentar_caso_sismico` pela NBR 15421 (IA): o assistente passa ag/g, classe do terreno, categoria e sistema; o espectro sai do `Nbr15421Spectrum`, gravado por pontos com escala I/R e os parâmetros
+- [x] 6.3 (Interop, pela IA): CSV do modelo ida e volta (`ModelCsv`: materiais, seções, nós, barras, apoios e cargas pela tabela do `LoadTableCsv`, que ganhou `Export`) e leitura das tabelas de resultados exportadas (`ResultTableCsv`), em `Reacao.Core/IO/Csv` (ADR 0151)
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais
@@ -178,6 +179,7 @@ Ordem definida pela ADR 0090.
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
 - [x] **v0.7**, Motor (pedido do consolidador): P-δ dentro do vão nos esforços de 2ª ordem, pela linha elástica da viga-coluna em cada barra.
 - [x] **v0.7**, Motor (pedido do consolidador, issue #102 item 3): combinações com tirantes partem das barras desligadas da combinação anterior (uma resolução quando o conjunto ativo se repete).
+- [x] **v0.7**, Motor (pedido do consolidador): barras de treliça, de seção variável e com empenamento impedido sob a placa divididas nos nós da malha.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).
 - [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC; falta o `Nbr15421Spectrum` (Normas) e gravar o caso no arquivo (Formato).
 - [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta o `Nbr15421Spectrum` (Normas), e a tela de criar o caso sísmico (Interface).
