@@ -45,13 +45,6 @@ public static partial class GeneratorEdits
         Section column, Section beam, Material material, SupportType baseSupport)
     {
         var lines = PlaneFrameLines(origin, spans, heights, alongY);
-        return new EditCommand("edit.generateFrame", d =>
-        {
-            foreach (var l in lines)
-                d = DrawEdits.AddMember(l.Start, l.End, l.IsColumn ? column : beam, material,
-                    role: l.IsColumn ? MemberRole.Column : MemberRole.Beam).Apply(d);
-            var baseNodes = PlaneFrameBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
-            return DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
-        }, lines.Count);
+        return Build("edit.generateFrame", lines, PlaneFrameBase(lines), column, beam, material, baseSupport);
     }
 }
