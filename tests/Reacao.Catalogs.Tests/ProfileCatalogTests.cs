@@ -15,7 +15,7 @@ public class ProfileCatalogTests
     [Fact]
     public void Catalogos_embutidos_e_quantidade_de_perfis()
     {
-        Assert.Equal(18, ProfileCatalogs.All.Count);
+        Assert.Equal(19, ProfileCatalogs.All.Count);
         Assert.Equal(107, ProfileCatalogs.Gerdau.Profiles.Count);
         Assert.Equal(99, ProfileCatalogs.Gerdau.Family("W").Profiles.Count);
         Assert.Equal(8, ProfileCatalogs.Gerdau.Family("hp").Profiles.Count);
@@ -32,7 +32,8 @@ public class ProfileCatalogTests
         Assert.Equal(981, ProfileCatalogs.European.Profiles.Count);
         Assert.Equal(76, ProfileCatalogs.AiscAngles.Profiles.Count);
         Assert.Equal(530, ProfileCatalogs.Aluminum.Profiles.Count);
-        Assert.Equal(5864, ProfileCatalogs.All.Sum(c => c.Profiles.Count));
+        Assert.Equal(24, ProfileCatalogs.Comiaco.Profiles.Count);
+        Assert.Equal(5888, ProfileCatalogs.All.Sum(c => c.Profiles.Count));
         Assert.Contains("11/2018", ProfileCatalogs.Gerdau.Source);
     }
 
@@ -454,7 +455,7 @@ public class ProfileCatalogTests
             Near(cf.DevelopedLength * Math.Pow(cf.T, 3) / 3, p.Properties.J);
             count++;
         }
-        Assert.Equal(48 + 52 + 317 + 140 + 470 + 37 + 35 + 23 + 25 + 7, count);
+        Assert.Equal(48 + 52 + 317 + 140 + 470 + 37 + 35 + 23 + 25 + 7 + 24, count);
     }
 
     [Fact]
@@ -518,7 +519,21 @@ public class ProfileCatalogTests
         : c == ProfileCatalogs.Nbr7590 ? "abnt-nbr-7590"
         : c == ProfileCatalogs.AiscAngles ? "aisc-cantoneiras"
         : c == ProfileCatalogs.Aluminum ? "aluminio-aa"
+        : c == ProfileCatalogs.Comiaco ? "comiaco"
         : "isoeste";
+
+    [Theory]
+    [InlineData("Z 100 x 50 x 1,52", 100, 50, 1.52)]
+    [InlineData("Z 350 x 90 x 3,00", 350, 90, 3.00)]
+    public void Comiaco_Z_simples_area_pela_linha_media(string designation, double h, double b, double t)
+    {
+        // Solução fechada: trechos retos da linha média mais os dois cantos de raio médio rm = ri + t/2 (ri = t).
+        var p = ProfileCatalogs.Comiaco.Find(designation)!;
+        Assert.Equal(ProfileShape.ColdFormedZ, p.Shape);
+        var rm = 1.5 * t;
+        var area = t * ((h - 4 * t) + 2 * (b - 2 * t) + Math.PI * rm);
+        Near(area * 1e-6, p.Properties.Area, relative: 1e-3);
+    }
 
     private static void Rel(double expected, double actual, double tol, CatalogProfile p, string what) =>
         Assert.True(Math.Abs(actual / expected - 1) <= tol,

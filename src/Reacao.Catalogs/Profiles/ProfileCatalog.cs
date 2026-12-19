@@ -198,6 +198,7 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> SpiralLazy = new(() => ProfileCatalog.LoadEmbedded("arcelormittal-tubos-helicoidais.json"));
     private static readonly Lazy<ProfileCatalog> IsoesteLazy = new(() => ProfileCatalog.LoadEmbedded("isoeste.json"));
     private static readonly Lazy<ProfileCatalog> MeincolLazy = new(() => ProfileCatalog.LoadEmbedded("meincol.json"));
+    private static readonly Lazy<ProfileCatalog> ComiacoLazy = new(() => ProfileCatalog.LoadEmbedded("comiaco.json"));
     private static readonly Lazy<ProfileCatalog> AcoCearenseLazy = new(() => ProfileCatalog.LoadEmbedded("aco-cearense.json"));
     private static readonly Lazy<ProfileCatalog> CypeComplementLazy = new(() => ProfileCatalog.LoadEmbedded("cype-complemento.json"));
     private static readonly Lazy<ProfileCatalog> EuropeanLazy = new(() => ProfileCatalog.LoadEmbedded("europa-en.json"));
@@ -230,6 +231,9 @@ public static class ProfileCatalogs
 
     /// <summary>voestalpine Meincol (Metsec): terças Z e C enrijecidas formadas a frio.</summary>
     public static ProfileCatalog Meincol => MeincolLazy.Value;
+
+    /// <summary>Comiaço: Z simples formado a frio (cotas h e b da tabela do fabricante).</summary>
+    public static ProfileCatalog Comiaco => ComiacoLazy.Value;
 
     /// <summary>Grupo Aço Cearense (Sinobras): U e U enrijecido formados a frio, cantoneiras, barras, tubos e metalons.</summary>
     public static ProfileCatalog AcoCearense => AcoCearenseLazy.Value;
@@ -273,7 +277,7 @@ public static class ProfileCatalogs
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, GerdauBarsAndShapes, Nbr6355, Nbr15980, Nbr5884, Nbr15279, Nbr7590, CypeComplement, European, AiscAngles, Aluminum,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, GerdauBarsAndShapes, Nbr6355, Nbr15980, Nbr5884, Nbr15279, Nbr7590, CypeComplement, European, AiscAngles, Aluminum, Comiaco,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>

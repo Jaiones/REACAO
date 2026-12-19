@@ -51,7 +51,7 @@ public class ProfileLibraryTests
         Assert.Empty(library.MissingShapes(Fabrication.Rolled));
         // Formatos que o motor já calcula e ainda não têm série cadastrada.
         Assert.Equal(
-            new[] { ProfileShape.ColdFormedZ, ProfileShape.ColdFormedLippedAngle, ProfileShape.ColdFormedTrapezoidalHat },
+            new[] { ProfileShape.ColdFormedLippedAngle, ProfileShape.ColdFormedTrapezoidalHat },
             library.MissingShapes(Fabrication.ColdFormed));
     }
 
