@@ -504,6 +504,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Casos do OpenFOAM só da sessão | O botão que gera os casos com o Cp usa só as direções rodadas desde que a tela abriu (não relê pastas de rodadas antigas) e troca todos os casos de vento gerados, também os das tabelas nas direções não rodadas. |
 | Tela sem progresso por utilitário | A tela do túnel virtual mostra só a direção em andamento; ler os `log.*` da pasta (malha, iteração do solver contra o `endTime`) fica para uma parte 2. |
 | Tela sem escolha de panos nem comparação | Usa os panos gravados nos dados de vento (todos, se a lista estiver vazia); escolher os panos externos e comparar o Cp com as tabelas da NBR 6123 ficam para a parte 2. |
+| Vista do escoamento em 2D | Mostra só as direções rodadas desde que a tela abriu, em planta ou corte, com setas por face do plano (até 1 500 setas) e o Cp em pontos; sem linhas de corrente, sem vista 3D sobre o modelo e sem escala de cores de Cp com valores. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 

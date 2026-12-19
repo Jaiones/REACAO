@@ -1,0 +1,10 @@
+{
+  "openfoam.flow.title": "Como o vento age na edificação",
+  "openfoam.flow.intro": "Setas da velocidade do vento no túnel virtual, coloridas do azul (lento) ao vermelho (rápido), e o Cp nas faces da edificação em pontos: vermelho é pressão, azul é sucção. Escolha a direção rodada e a vista.",
+  "openfoam.flow.direction": "Direção",
+  "openfoam.flow.view": "Vista",
+  "openfoam.flow.plan": "Planta, a meia altura",
+  "openfoam.flow.section": "Corte na linha do vento",
+  "openfoam.flow.legend": "Velocidade de 0 a {0} m/s",
+  "openfoam.flow.missing": "Esta rodada não gravou os campos do escoamento. Rode de novo para ver o vento."
+}

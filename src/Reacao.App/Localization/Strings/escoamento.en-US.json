@@ -1,0 +1,10 @@
+{
+  "openfoam.flow.title": "How the wind acts on the building",
+  "openfoam.flow.intro": "Wind velocity arrows in the virtual tunnel, coloured from blue (slow) to red (fast), and the Cp on the building faces as dots: red is pressure, blue is suction. Pick the direction run and the view.",
+  "openfoam.flow.direction": "Direction",
+  "openfoam.flow.view": "View",
+  "openfoam.flow.plan": "Plan, at mid height",
+  "openfoam.flow.section": "Section along the wind",
+  "openfoam.flow.legend": "Speed from 0 to {0} m/s",
+  "openfoam.flow.missing": "This run did not save the flow fields. Run it again to see the wind."
+}
