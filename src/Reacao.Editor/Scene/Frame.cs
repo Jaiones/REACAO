@@ -196,6 +196,9 @@ public enum PickKind
 
     /// <summary>Apoio, pelo número do nó: clique no símbolo (no 3D e nas elevações, abaixo do nó).</summary>
     Support,
+
+    /// <summary>Casca: clique dentro da face, quando não há nó nem barra perto.</summary>
+    Shell,
 }
 
 public readonly record struct PickHit(PickKind Kind, int Id);
@@ -309,7 +312,10 @@ public sealed class Frame
         var panels = kinds.HasFlag(Editing.ElementKinds.Panels) ? Panels.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
         var plates = kinds.HasFlag(Editing.ElementKinds.Plates) ? Plates.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
         var supports = kinds.HasFlag(Editing.ElementKinds.Supports) ? Supports.Where(x => Inside(x.P)).Select(x => x.NodeId) : [];
-        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports);
+        var shells = kinds.HasFlag(Editing.ElementKinds.Shells)
+            ? Body.OfType<FacePrim>().Where(f => f.Kind == FaceKind.Shell && Polygon(f.Points)).Select(f => f.Id).Distinct()
+            : [];
+        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports, shells);
     }
 
     /// <summary>O segmento corta o retângulo (recorte de Liang–Barsky).</summary>
@@ -417,11 +423,11 @@ public sealed class Frame
         if (bestMember is { } m)
             return new PickHit(PickKind.Member, m);
 
-        // Face do perfil (barras desenhadas com a seção): a da frente, que o pintor desenha por último.
+        // Face do perfil (barras desenhadas com a seção) ou da casca: a da frente, que o pintor desenha por último.
         for (var i = Body.Count - 1; i >= 0; i--)
         {
-            if (Body[i] is FacePrim { Kind: FaceKind.Member } face && Contains(face.Points, p))
-                return new PickHit(PickKind.Member, face.Id);
+            if (Body[i] is FacePrim face && Contains(face.Points, p))
+                return new PickHit(face.Kind == FaceKind.Member ? PickKind.Member : PickKind.Shell, face.Id);
         }
 
         // Pano: o menor que contém o ponto (panos sobrepostos, como as águas de um telhado vistas de cima).

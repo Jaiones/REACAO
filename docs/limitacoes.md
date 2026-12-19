@@ -195,7 +195,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | --- | --- |
 | Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
 | Apoio na planta | Apoios são selecionáveis (5.4a): clique no símbolo, janela e cruzada, com filtro próprio, tipo nas Propriedades e Delete que tira só o apoio. Na planta o símbolo fica sobre o nó e o clique pega o nó; ali o apoio se seleciona pela janela (com o filtro de nós desligado, para não levar o nó junto). Apoio com molas aparece como "Personalizado" e se edita pela ferramenta Apoio. |
-| Seleção de cascas e sólidos | Cascas e sólidos não são selecionáveis; as cascas saem com os nós delas. |
+| Seleção de cascas e sólidos | Cascas são selecionáveis (5.4a: clique na face, janela e cruzada, Delete que tira só a casca e as cargas dela), com espessura e material só para leitura nas Propriedades e sem filtro próprio. Sólidos não são selecionáveis. |
 | Seleção de cargas | Cargas não são selecionáveis na vista. |
 | Seleção no desfazer | A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |
 | Atração a extremidade de excentricidade | Não há atração às pontas das excentricidades das barras. |
