@@ -4,7 +4,7 @@ namespace Reacao.Codes.Tests.Stability;
 
 /// <summary>
 /// Estabilidade global (roteiro 4.4a): γz e α da NBR 6118:2023 (15.5.2, 15.5.3, 15.7.2) e B2 da NBR 8800:2024
-/// (4.9.4, Anexo D). Valores calculados à mão pelas expressões dos itens citados; o pilar em balanço confere com a
+/// (4.10.4, C.2.3). Valores calculados à mão pelas expressões dos itens citados; o pilar em balanço confere com a
 /// solução fechada u = H·h³/(3·EI) (Timoshenko e Gere, Theory of Elastic Stability, 2. ed., 1961, 1.2).
 /// </summary>
 public class GlobalStabilityTests
@@ -65,22 +65,27 @@ public class GlobalStabilityTests
     }
 
     /// <summary>
-    /// Andar de 3 m, Δh = 5 mm, ΣN = 3000 kN, ΣH = 60 kN, só pórticos (R_s = 0,85):
-    /// termo = (1/0,85)·(0,005/3)·50 = 0,098039; B2 = 1,10870 → média deslocabilidade.
-    /// Sem pórticos rígidos (R_s = 1): termo = 0,083333; B2 = 1,09091 → pequena.
+    /// Andar de 3 m, Δh = 5 mm, ΣN_Sd = 3000 kN, ΣH_Sd = 60 kN, toda a carga nos pilares de pórticos rígidos
+    /// (ΣN_pr = ΣN_Sd, R_s = 1 − 0,15 = 0,85; NBR 8800:2024, C.2.3): termo = (1/0,85)·(0,005/3)·50 = 0,098039;
+    /// B2 = 1,10870 → média deslocabilidade (limites 1,10 e 1,40, 4.10.4). Com as imperfeições iniciais no modelo, os
+    /// limites passam a 1,13 e 1,55 (4.10.4.5) e o mesmo andar é de pequena deslocabilidade. Sem pórticos (R_s = 1):
+    /// B2 = 1/(1 − 0,083333) = 1,09091 → pequena. Metade da carga nos pórticos: R_s = 0,925.
     /// </summary>
     [Fact]
     public void B2_e_classificacao()
     {
-        var medium = GlobalStability.Sway([new(3, 0.005, 3000, 60, true), new(3, 0.002, 2000, 40, true)]);
+        var medium = GlobalStability.Sway([new(3, 0.005, 3000, 60, 3000), new(3, 0.002, 2000, 40, 2000)]);
         Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50 / 0.85), medium.Ratio, 12);
         Assert.Equal(SwayClass.Medium, medium.Class);
         Assert.Equal(2, medium.B2.Count);
+        Assert.Equal(SwayClass.Small, GlobalStability.Sway([new(3, 0.005, 3000, 60, 3000)], withInitialImperfections: true).Class);
 
-        var small = GlobalStability.Sway([new(3, 0.005, 3000, 60, false)]);
+        var small = GlobalStability.Sway([new(3, 0.005, 3000, 60)]);
         Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50), small.Ratio, 12);
         Assert.Equal(SwayClass.Small, small.Class);
 
-        Assert.Equal(SwayClass.Large, GlobalStability.Sway([new(3, 0.02, 3000, 60, false)]).Class);
+        Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50 / 0.925), GlobalStability.Sway([new(3, 0.005, 3000, 60, 1500)]).Ratio, 12);
+        Assert.Equal(SwayClass.Large, GlobalStability.Sway([new(3, 0.02, 3000, 60)]).Class);
+        Assert.Throws<ArgumentException>(() => GlobalStability.Sway([new(3, 0.005, 3000, 60, 4000)]));
     }
 }
