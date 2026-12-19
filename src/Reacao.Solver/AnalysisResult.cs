@@ -953,4 +953,8 @@ public sealed class AnalysisResult : IResultState
 /// estado (2ª ordem, vibração, flambagem).
 /// </summary>
 internal sealed record ActiveState(
-    IReadOnlySet<int> Inactive, IReadOnlyDictionary<int, bool[]>? FoundationContact, IReadOnlySet<int> LiftedShells, int Solves = 0);
+    IReadOnlySet<int> Inactive, IReadOnlyDictionary<int, bool[]>? FoundationContact, IReadOnlySet<int> LiftedShells, int Solves = 0)
+{
+    /// <summary>Fatoração da última matriz, para a próxima análise do mesmo modelo.</summary>
+    public LinearStaticAnalysis.FactorCache? Factors { get; init; }
+}
