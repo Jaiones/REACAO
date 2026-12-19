@@ -56,3 +56,42 @@ public class BeamShearTests
         Assert.Equal(ca50 * 434.7826 / 435, ca60, 9);
     }
 }
+
+/// <summary>Modelo II e decalagem aℓ (ABNT NBR 6118:2023, 17.4.2.3 e 17.4.2.2 c), resolvidos à mão.</summary>
+public class BeamShearModelIITests
+{
+    private static readonly ConcreteDesignParameters C25 = new(25);
+
+    [Fact]
+    public void At45DegreesCrushingMatchesModelI() =>
+        Assert.Equal(BeamShear.ModelI(0.20, 0.45, 150, C25).VRd2, BeamShear.ModelII(0.20, 0.45, 150, C25, 45).VRd2, 9);
+
+    [Fact]
+    public void VcDecreasesLinearlyWithShear()
+    {
+        // Vc1 = 69,25·(390,54 − 150)/(390,54 − 69,25) = 51,85 kN; Asw/s = (150 − 51,85)/(0,9·0,45·434 783) = 5,57 cm²/m.
+        var r = BeamShear.ModelII(0.20, 0.45, 150, C25, 45);
+        Assert.Equal(51.85, r.Vc, 2);
+        Assert.Equal(5.574e-4, r.AswPerS, 6);
+        Assert.Equal(69.25, BeamShear.ModelII(0.20, 0.45, 50, C25, 45).Vc, 2);
+    }
+
+    [Fact]
+    public void At30DegreesStrutIsWeakerAndStirrupsLighter()
+    {
+        var r30 = BeamShear.ModelII(0.20, 0.45, 150, C25, 30);
+        // VRd2 = 0,54·0,9·17 857·0,20·0,45·sen²30°·cotg 30° = 338,2 kN.
+        Assert.Equal(338.2, r30.VRd2, 1);
+        Assert.True(r30.AswPerS < BeamShear.ModelII(0.20, 0.45, 150, C25, 45).AswPerS);
+        Assert.Throws<ArgumentOutOfRangeException>(() => BeamShear.ModelII(0.20, 0.45, 150, C25, 25));
+    }
+
+    [Fact]
+    public void TensionChordShift()
+    {
+        // Modelo I, estribo a 90°: aℓ = 0,45·150/(2·(150 − 69,25)) = 0,418 m.
+        Assert.Equal(0.418, BeamShear.Shift(0.45, 150, 69.25), 3);
+        Assert.Equal(0.45, BeamShear.Shift(0.45, 60, 69.25), 9);           // VSd ≤ Vc: aℓ = d
+        Assert.Equal(0.2 * 0.45, BeamShear.Shift(0.45, 1e9, 1, alphaDeg: 45), 6);     // estribo a 45°: mínimo 0,2·d
+    }
+}
