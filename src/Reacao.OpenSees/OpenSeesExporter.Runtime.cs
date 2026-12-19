@@ -104,8 +104,17 @@ def _coleta(indice):
     barras = {}
     for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
         if tipo == 'trelica':
-            axial = float(ops.eleResponse(t, 'axialForce')[0])
-            barras[str(b)] = [-axial, 0.0, 0.0, 0.0, 0.0, 0.0, axial, 0.0, 0.0, 0.0, 0.0, 0.0]
+            resposta = ops.eleResponse(t, 'axialForce')
+            if resposta:
+                axial = float(resposta[0])
+                barras[str(b)] = [-axial, 0.0, 0.0, 0.0, 0.0, 0.0, axial, 0.0, 0.0, 0.0, 0.0, 0.0]
+            else:
+                # Na 2ª ordem a barra de um só sentido é dispBeamColumn: forças das pontas com a cortante do P-Δ, como
+                # no Reação; os momentos (da flexão desprezível) ficam nulos.
+                g = [float(v) for v in ops.eleResponse(t, 'globalForce')]
+                barras[str(b)] = (_ponta(g[0:3], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0]
+                                  + _ponta(g[6:9], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0])
+                axial = barras[str(b)][6]
             engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
             # Barra frouxa (esforço nulo): como no Reação, a carga dela foi aos nós e a barra fica sem esforço.
             if engaste is not None and axial != 0.0:
@@ -451,11 +460,19 @@ proc estatica {indice nome segunda_ordem carga soltos} {
     dict for {b info} $BARRAS {
         lassign $info t tipo eixos inicio fim
         if {$tipo eq "trelica"} {
-            set axial [lindex [eleResponse $t axialForce] 0]
-            set v [list [expr {-$axial}] 0.0 0.0 0.0 0.0 0.0 $axial 0.0 0.0 0.0 0.0 0.0]
+            set resposta [eleResponse $t axialForce]
+            if {[llength $resposta] > 0} {
+                set axial [lindex $resposta 0]
+                set v [list [expr {-$axial}] 0.0 0.0 0.0 0.0 0.0 $axial 0.0 0.0 0.0 0.0 0.0]
+            } else {
+                # Na 2ª ordem a barra de um só sentido é dispBeamColumn: forças das pontas com a cortante do P-Δ.
+                set g [eleResponse $t globalForce]
+                set v [concat [lrange [ponta [lrange $g 0 2] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0} [lrange [ponta [lrange $g 6 8] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0}]
+                set axial [lindex $v 6]
+            }
             if {$axial != 0.0 && [dict exists $ENGASTAMENTO $indice $b]} {
-                set v [soma6 [lrange $v 0 5] [lrange [dict get $ENGASTAMENTO $indice $b] 0 5]]
-                set v [concat $v [soma6 [list $axial 0.0 0.0 0.0 0.0 0.0] [lrange [dict get $ENGASTAMENTO $indice $b] 6 11]]]
+                set e [dict get $ENGASTAMENTO $indice $b]
+                set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
             }
         } else {
             lassign $t t1 t2

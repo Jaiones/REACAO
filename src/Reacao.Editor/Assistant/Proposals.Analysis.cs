@@ -1,3 +1,4 @@
+using Reacao.Codes.Seismic;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
@@ -46,18 +47,24 @@ public sealed record ImperfectionOp(string Direcao, double Razao = 333) : Propos
 }
 
 /// <summary>
-/// Acrescenta um caso sísmico por espectro de resposta (formato 16, ADR 0240). A proposta só descreve o caso: o espectro
-/// é o de outro caso sísmico do modelo (<c>EspectroDe</c>) ou os pontos que o usuário informou (<c>Periodos</c> em s e
-/// <c>Aceleracoes</c> em m/s²); quem calcula é o motor.
+/// Acrescenta um caso sísmico por espectro de resposta (formato 16, ADR 0240). A proposta só descreve o caso; o espectro
+/// vem de uma de três fontes: a NBR 15421 pelos dados do usuário (<c>AgG</c>, <c>ClasseTerreno</c>, <c>Categoria</c> de
+/// utilização e <c>Sistema</c> da Tabela 6), montada pelo <see cref="Nbr15421Spectrum"/> e gravada por pontos com escala
+/// I/R e os parâmetros da norma; o espectro de outro caso sísmico do modelo (<c>EspectroDe</c>); ou os pontos que o usuário
+/// informou (<c>Periodos</c> em s e <c>Aceleracoes</c> em m/s²). Quem calcula a aceleração é a norma e o motor.
 /// </summary>
 public sealed record SeismicCaseOp(string Nome, string? EspectroDe = null, IReadOnlyList<double>? Periodos = null,
     IReadOnlyList<double>? Aceleracoes = null, double FatorX = 1, double FatorY = 1, double FatorZ = 0, string Direcoes = "srss",
-    double Amortecimento = 0.05) : ProposalOperation
+    double Amortecimento = 0.05, double? AgG = null, string? ClasseTerreno = null, int Categoria = 1, string? Sistema = null)
+    : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         var c = Case(d);
-        var spectrum = EspectroDe is null
+        var spectrum = AgG is not null && c.Spectrum is TabulatedSpectrum { Source: { } p }
+            ? $"NBR 15421: zona {p[Nbr15421Spectrum.Keys.Zone]}, ag/g {p[Nbr15421Spectrum.Keys.GroundAcceleration]}, classe {p[Nbr15421Spectrum.Keys.SiteClass]}, " +
+              $"I {p[Nbr15421Spectrum.Keys.Importance]}, R {p[Nbr15421Spectrum.Keys.ResponseModification]}, Cd {p[Nbr15421Spectrum.Keys.DisplacementAmplification]} (escala I/R)"
+            : EspectroDe is null
             ? $"{(c.Spectrum is TabulatedSpectrum t ? t.Periods.Count : 0)} pontos informados"
             : $"o mesmo do caso {EspectroDe}";
         return [new ProposalChange($"caso sísmico {c.Name}", "—",
@@ -101,23 +108,45 @@ public sealed record SeismicCaseOp(string Nome, string? EspectroDe = null, IRead
 
     private IDesignSpectrum Spectrum(ModelDocument d)
     {
+        if (new object?[] { AgG, EspectroDe, Periodos ?? Aceleracoes }.Count(x => x is not null) > 1)
+            throw new ProposalException("Caso sísmico: informe o espectro de um jeito só: pela NBR 15421, por outro caso ou por pontos.");
+        if (AgG is { } ag)
+            return Nbr15421(ag);
         if (EspectroDe is not null)
         {
-            if (Periodos is not null || Aceleracoes is not null)
-                throw new ProposalException("Caso sísmico: informe o espectro por outro caso ou por pontos, não os dois.");
             return d.SeismicCases.FirstOrDefault(s => s.Name == EspectroDe.Trim())?.Spectrum
                 ?? throw new ProposalException($"Não há caso sísmico \"{EspectroDe}\" de onde tirar o espectro.");
         }
 
-        // shortcut: sem o espectro da NBR 15421 no Reação (a norma não está na pasta), o espectro vem por pontos do usuário.
         if (Periodos is null || Aceleracoes is null)
             throw new ProposalException(
-                "Caso sísmico: informe o espectro, por outro caso sísmico do modelo ou pelos pontos (períodos em s e acelerações em m/s²) que o usuário der. O espectro da NBR 15421 ainda não está no Reação.");
+                "Caso sísmico: informe o espectro, pela NBR 15421 (ag/g, classe do terreno, categoria e sistema), por outro caso sísmico do modelo ou pelos pontos (períodos em s e acelerações em m/s²) que o usuário der.");
         try
         {
             return new TabulatedSpectrum(Periodos, Aceleracoes);
         }
         catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
+
+    /// <summary>Espectro da NBR 15421 por pontos, com escala I/R e os parâmetros da norma (o mesmo caminho da tela).</summary>
+    private TabulatedSpectrum Nbr15421(double ag)
+    {
+        if (!Enum.TryParse<SiteClass>(ClasseTerreno?.Trim(), ignoreCase: true, out var site) || !Enum.IsDefined(site))
+            throw new ProposalException($"Classe do terreno \"{ClasseTerreno}\" desconhecida: use A, B, C, D ou E (NBR 15421, 6.2).");
+        if (string.IsNullOrWhiteSpace(Sistema))
+            throw new ProposalException("Caso sísmico pela NBR 15421: informe o sistema sismo-resistente da Tabela 6 (dele saem R e Cd). Sistemas: " +
+                string.Join(", ", SeismicSystem.All.Select(x => x.Id)) + ".");
+        try
+        {
+            var system = SeismicSystem.Find(Sistema.Trim());
+            var spectrum = new Nbr15421Spectrum(ag, site) { Importance = Nbr15421Spectrum.ImportanceFactor(Categoria), System = system };
+            var points = TabulatedSpectrum.From(spectrum);
+            return new TabulatedSpectrum(points.Periods, points.Accelerations, spectrum.Importance / system.R) { Source = points.Source };
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException)
         {
             throw new ProposalException(e.Message);
         }

@@ -34,13 +34,13 @@ public sealed class Nbr15421Spectrum : IDesignSpectrum, ISpectrumParameters
         public const string Vertical = "vertical";
 
         /// <summary>Fator de importância I (7.2, Tabela 4).</summary>
-        public const string Importance = "I";
+        public const string Importance = SpectrumKeys.Importance;
 
         /// <summary>Coeficiente de modificação de resposta R (8.2, Tabela 6).</summary>
         public const string ResponseModification = "R";
 
         /// <summary>Coeficiente de amplificação de deslocamentos C_d (8.2, Tabela 6).</summary>
-        public const string DisplacementAmplification = "Cd";
+        public const string DisplacementAmplification = SpectrumKeys.Cd;
     }
 
     /// <summary>Gravidade usada para passar a_g/g para m/s² (a mesma das análises do Reação).</summary>
