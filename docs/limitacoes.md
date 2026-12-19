@@ -205,6 +205,7 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 | Cargas do pano | Direção global (X, Y ou Z) com o sinal. O núcleo aceita também a normal do pano (`LoadDirection.LocalZ`, sentido da regra da mão direita do contorno), para o pano inclinado; falta a opção na tela. A lista e o "acrescentar" aparecem com um pano selecionado; com vários, só a carga no caso ativo. |
 | Atrações | Nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra e grade. Sem tangente, extensão nem centro; o ponto mais próximo vem da tela e escorrega um pouco em perspectiva. |
 | Barras cortadas pelo plano | Nas vistas de um plano só, a barra que o atravessa aparece com o contorno da seção no corte; sem perfis na tela (botão Perfis), só o nó. Barra paralela ao plano e fora dele continua só como fantasma. |
+| Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -307,5 +308,3 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |
 | Camada dentro de XObject | Prática | As camadas do CAD gravadas no PDF viram camadas da máscara, e o resto fica na camada da página; uma camada dentro de XObject ainda não é separada. |
 | Contornos que encostam | Prática | Contornos fechados (pilares, furos, círculos) saem com centro e medidas só quando isolados: um contorno que encosta em outra linha da mesma camada fica de fora. |
-
-| Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
