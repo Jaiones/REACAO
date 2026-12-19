@@ -225,6 +225,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
 - [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
 - [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta o caminho Tcl e a superposição modal
+- [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
