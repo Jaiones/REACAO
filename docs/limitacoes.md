@@ -30,18 +30,16 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Limite |
 |---|---|
-| Fibras em forças: cortante só elástico | A lei de cortante pediria a deformação de cortante na compatibilidade da seção, com V(x) não linear sob carga no vão (formulação nova). |
-| Fibras em forças: só deslocamentos pequenos | A análise de grandes deslocamentos continua com o elemento formulado em deslocamentos. |
-| Fibras em forças: rótula física | Exige um elemento por barra. |
-| Fibras em forças: cargas no vão | Só a uniforme, como no elemento em deslocamentos. |
-| Solver linear em modelos 3D grandes (estudo com o OpenSees, gap 3) | Cholesky em perfil com Cuthill–McKee: 1,4 a 2,1 vezes mais lento que o UMFPACK nas grelhas 3D; 89 s em 86 700 gl. Proposta: Cholesky esparso supernodal com AMD ou dissecção aninhada (ADR com número combinado com o consolidador). |
-| Tolerância abaixo do arredondamento (estudo com o OpenSees, gap 4) | Em grandes deslocamentos com malha fina e tolerância 10⁻¹² o resíduo estaciona e a mensagem manda aumentar os passos; deveria apontar a tolerância. |
+| Elemento de fibras em forças: cortante só elástico | A lei de cortante pediria a deformação de cortante na compatibilidade da seção, com V(x) não linear sob carga no vão (formulação nova, fica para o roteiro). |
+| Elemento de fibras em forças: só deslocamentos pequenos | A análise de grandes deslocamentos continua com o elemento de fibras em deslocamentos. |
+| Elemento de fibras em forças: rótula física | A rótula física (`HingeLength`) exige um elemento por barra. |
+| Elemento de fibras em forças: cargas no vão | Só a carga uniforme, como no elemento em deslocamentos. |
 
 ## Lista de pesquisa — pesados
 
 | Item | Limite |
 |---|---|
-| Sólidos de forma totalmente livre | A malha automática faz blocos de seis faces e, desde a ADR 00193, tetraedros por extrusão de um contorno plano. Falta superfície fechada qualquer (recuperação de contorno e pontos de Steiner). |
+| Sólidos de superfície fechada livre | A malha automática faz blocos de seis faces e extrusões de contorno plano em tetraedros (`SolidMesher.Extrusion`); falta o sólido limitado por uma superfície fechada qualquer, que exige refazer o contorno com pontos extras. |
 | Sólidos por revolução ou varredura | Caminho curvo ainda não gera malha (ADR 00193, item 5). |
 
 ## Inerentes à formulação (não são defeitos)
@@ -65,7 +63,6 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
   quadrilátero, lineares no triângulo).
 - Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
 - X de tirantes só de tração com as duas diagonais frouxas (só carga vertical): a 1ª ordem resolve, mas a 2ª ordem, a flambagem e a modal acusam perda de rigidez na direção do contraventamento, a menos que as duas diagonais sejam declaradas como par de contraventamento (`StructuralModel.AddBracingPair`): aí ficam ativas com metade da rigidez axial quando as duas comprimem, e aparecem com uma compressão pequena. Os pares se declaram na tela (Propriedades de duas barras tirante) e são gravados no arquivo (formato 12).
-- X de tirantes só de tração com as duas diagonais frouxas (só carga vertical): a 1ª ordem resolve, mas a 2ª ordem, a flambagem e a modal acusam perda de rigidez na direção do contraventamento, a menos que as duas diagonais sejam declaradas como par de contraventamento (`StructuralModel.AddBracingPair`): aí ficam ativas com metade da rigidez axial quando as duas comprimem, e aparecem com uma compressão pequena. Os pares são gravados no arquivo (formato 12), mas ainda não têm tela.
 - A barra de um só sentido frouxa aparece com esforços nulos; a carga sobre ela (peso próprio) vai para os nós das pontas.
 - Elementos de casca planos: em superfície curva a malha precisa acompanhar a curvatura (Farshad: 24 elementos em 90°
   para erro abaixo de 1% nos esforços de anel).
@@ -108,6 +105,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Resolução |
 |---|---|
+| Rotação travada com massa ou rigidez geométrica na modal e na flambagem (roteiro v0.4, item 4.4c) | A trava automática das rotações sem rigidez já valia nas duas análises, mas a inércia de rotação do nó (ou a rigidez geométrica) continuava na direção travada e virava modo espúrio com a rigidez fictícia da trava (0,50 Hz num nó só com treliças e inércia de 0,1). Agora essas parcelas saem da direção travada (M' = P·M·P), como o momento ignorado da estática, com os avisos `MASSA_ROTACAO_TRAVADA` e `GEOMETRICA_ROTACAO_TRAVADA`. Teste: nó com massa preso por três treliças ortogonais confere ωn = √(EA/(L·m)) (Chopra, 4ª ed., seção 2.1) nos três modos, sem modo extra. Modelos sem inércia em rotação travada não mudam. |
 | Elemento de fibras em forças só com cargas nos nós | Carga uniforme no vão (também na carga constante do pushover): os esforços da seção são b(x)·q mais a parcela particular da viga biapoiada, e os nós recebem só as reações dela (Neuenhofer e Filippou, 1997). Exato no regime elástico com um elemento por barra (viga biengastada e balanço em 10⁻⁹); a viga biengastada de aço elastoplástico colapsa em 16·Mp/L² (1%). O cortante além do elástico continua de fora (ver Pendências). |
 | Pushover sem carga constante (estudo com o OpenSees, gap 2) | `FiberFrameOptions.ConstantLoad` e `PushoverOptions.ConstantLoad`: a gravidade é aplicada antes e mantida enquanto o padrão lateral cresce, como o `loadConst` do OpenSees; o fator de carga mede só o padrão. Nas fibras a carga constante é uma etapa por controle de carga (pode plastificar); nas rótulas é a resposta elástica inicial, e a análise recusa (`PUSHOVER_CARGA_CONSTANTE_PLASTIFICA`) se ela já passar do escoamento de alguma rótula. Pilar em balanço com compressão fixa P = 0,5·Np: colapso lateral 0,75·Mp0/L pelas fibras (em forças, 0,02%) e M0·(1 − P/Ny)/L pelas rótulas. |
 | Tolerância abaixo do arredondamento nos grandes deslocamentos (estudo com o OpenSees, gap 4) | O Newton guarda o menor resíduo alcançado. Quando nem dividindo o passo a análise fecha, e o resíduo parou abaixo de 10⁻⁸ da escala das forças mas acima da tolerância, a mensagem passa a ser `GRANDES_TOLERANCIA_ABAIXO_DO_ARREDONDAMENTO`, com o resíduo alcançado e uma tolerância sugerida (a potência de 10 acima de dez vezes o resíduo), em vez de mandar aumentar os passos; vale também na construção em etapas. Análises que convergiam não mudam (o critério de parada é o mesmo; a mensagem só troca onde a análise já ia desistir). O piso de arredondamento fixo (10⁻¹⁵·EA) segue sem acompanhar o refinamento da malha: mudá-lo alteraria a convergência de análises que hoje passam. |
@@ -445,7 +443,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | Divisões por barra sem efeito no cálculo | Prática | O formato 13 grava `analysis.memberDivisions`, mas o modelo de análise ainda não divide as barras: falta o Motor mapear os resultados dos trechos de volta para a barra original. |
-| Iterações do P-Delta e divisões sem tela | Interface | Os dois campos só mudam pelo arquivo ou por `CriteriaEdits.SetPDelta`; a aba Configuração é o 4.3b. |
+| Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
@@ -456,7 +454,6 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | Seleção pela diferença | Interface | O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional). |
-| Propostas com milhares de itens | Interface | Agrupar por tipo e paginar fica com a tela (issue #143). O Editor aplica 3000 operações num passo, em poucos segundos; não há limite de tamanho. |
 | Madeira nova | Sem dados | A proposta só usa madeira que já esteja no modelo: o catálogo ainda não tem classes de madeira (frente do Catálogo). Aço e concreto, moldado no local ou pré-moldado ("C30 pré-moldado"), entram pelo catálogo. |
 | Console de scripts | Prática | Não há console de scripts dentro do aplicativo; os scripts rodam fora, pelo cliente Python. |
 | Pacotes publicados | Sem dados | O cliente Python instala do repositório com pip. Publicar no PyPI (e a API em C# no NuGet) depende de conta e token do João e de a API estabilizar (ADR 0094; roteiro 10.5). |
