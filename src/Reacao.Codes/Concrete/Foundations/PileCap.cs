@@ -21,6 +21,7 @@ public sealed record PileCapResult(double TanTheta, double TieForce, double TieS
 /// 22.3): bielas do ponto a c do centro do pilar até o topo de cada estaca, na altura útil d. Componente radial por
 /// estaca H = (Nd/n)·(r − c)/d; tirantes nos lados do polígono, T = H/(2·sen(π/n)) (com duas estacas, T = H). É o
 /// modelo de J. Blévot e R. Frémy (Annales de l'ITBTP, n. 230, 1967), com os limites de biela e nó da NBR.
+/// Com momentos no pilar, <see cref="DesignWithMoments"/>; reações de qualquer arranjo em <see cref="Reactions"/>.
 /// </summary>
 public static class PileCap
 {
@@ -49,5 +50,39 @@ public static class PileCap
             nd / (columnArea * sin2), nd / (piles * pileArea * sin2),
             StrutAndTie.StrutStrength(StrutNode.Ccc, concrete),
             StrutAndTie.StrutStrength(piles == 2 ? StrutNode.Cct : StrutNode.Ctt, concrete));
+    }
+
+    /// <summary>
+    /// Reações das estacas de bloco rígido (estacas iguais e verticais): Ri = N/n + Mx·yi/Σy² + My·xi/Σx², com a origem
+    /// no centroide das estacas. Mx gira em torno de x e comprime o lado +y; My gira em torno de y e comprime o lado +x.
+    /// Reação negativa é estaca tracionada.
+    /// </summary>
+    public static double[] Reactions(IReadOnlyList<(double X, double Y)> piles, double n, double mx = 0, double my = 0)
+    {
+        if (piles.Count < 1) throw new ArgumentException("Informe as estacas.");
+        var (cx, cy) = (piles.Average(p => p.X), piles.Average(p => p.Y));
+        var sxx = piles.Sum(p => (p.X - cx) * (p.X - cx));
+        var syy = piles.Sum(p => (p.Y - cy) * (p.Y - cy));
+        if ((mx != 0 && syy == 0) || (my != 0 && sxx == 0))
+            throw new ArgumentException("As estacas em linha não resistem a momento nessa direção.");
+        return piles.Select(p => n / piles.Count
+            + (mx == 0 ? 0 : mx * (p.Y - cy) / syy) + (my == 0 ? 0 : my * (p.X - cx) / sxx)).ToArray();
+    }
+
+    /// <summary>
+    /// Bloco em polígono regular com momentos no pilar: reações por <see cref="Reactions"/> e bielas e tirantes de
+    /// <see cref="Design"/> com Nd = n·Rmáx, isto é, todas as estacas tomadas como a mais carregada (prática usual com
+    /// Blévot, a favor da segurança).
+    /// </summary>
+    /// <param name="startAngle">Ângulo da primeira estaca a partir de +x, rad; as demais seguem a cada 2π/n. Quatro estacas com lados paralelos aos eixos: π/4.</param>
+    public static (PileCapResult Cap, double[] Reactions) DesignWithMoments(int piles, double radius, double columnOffset,
+        double nd, double mxd, double myd, double d, double columnArea, double pileArea, ConcreteDesignParameters concrete,
+        double startAngle = 0, double fyk = 500_000)
+    {
+        if (piles < 2) throw new ArgumentOutOfRangeException(nameof(piles), piles, "O modelo exige duas estacas ou mais.");
+        var positions = Enumerable.Range(0, piles).Select(i => startAngle + 2 * Math.PI * i / piles)
+            .Select(t => (radius * Math.Cos(t), radius * Math.Sin(t))).ToArray();
+        var reactions = Reactions(positions, Math.Abs(nd), mxd, myd);
+        return (Design(piles, radius, columnOffset, piles * reactions.Max(), d, columnArea, pileArea, concrete, fyk), reactions);
     }
 }
