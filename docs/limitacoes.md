@@ -527,6 +527,10 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |
 | Camada dentro de XObject | Prática | As camadas do CAD gravadas no PDF viram camadas da máscara, e o resto fica na camada da página; uma camada dentro de XObject ainda não é separada. |
 | Contornos que encostam | Prática | Contornos fechados (pilares, furos, círculos) saem com centro e medidas só quando isolados: um contorno que encosta em outra linha da mesma camada fica de fora. |
+| CSV do modelo: só o fio | Por decisão | O CSV (6.3, ADR 0151) leva materiais, seções pelas propriedades, nós, barras (tipo e rotação), apoios com molas e cargas. Ficam fora liberações, excentricidades, mísulas, eixos de apoio, critérios, cascas, placas, panos, combinações e o tipo do material; o .reacao guarda tudo. |
+| CSV: seção sem catálogo | Prática | A seção volta pelas propriedades e perde a referência ao catálogo, a não ser que quem lê passe a seção pelo nome. |
+| CSV: caso sem carga | Prática | Caso de carga sem nenhuma carga não aparece no CSV; as cargas de casca pontual e de borda, de sólido, de placa e de pano ficam fora e são contadas numa linha de comentário. |
+| CSV: só leitura de modelo novo | Interface | `ModelCsv.Read` monta um modelo novo; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface. |
 
 ## Concreto: NBR 6118 (frente de concreto, ADR 0130)
 
