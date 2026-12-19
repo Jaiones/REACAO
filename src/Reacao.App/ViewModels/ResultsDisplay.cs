@@ -62,6 +62,17 @@ public sealed partial class ResultsDisplay : ObservableObject
 
     public ObservableCollection<Choice<DiagramQuantity>> Quantities { get; } = [];
 
+    /// <summary>Grandezas do mapa de cores das cascas (7.1c).</summary>
+    public ObservableCollection<Choice<ShellMapQuantity>> MapQuantities { get; } = [];
+
+    [ObservableProperty]
+    private Choice<ShellMapQuantity>? _map;
+
+    partial void OnMapChanged(Choice<ShellMapQuantity>? value) => Rebuild();
+
+    /// <summary>Escolhe o mapa pela grandeza (comando Mapas da aba Resultados).</summary>
+    public void SetMap(ShellMapQuantity q) => Map = MapQuantities.First(c => c.Value == q);
+
     [ObservableProperty]
     private Choice<int>? _selectedState;
 
@@ -207,6 +218,11 @@ public sealed partial class ResultsDisplay : ObservableObject
             Quantities.Add(new Choice<DiagramQuantity>(_l["results.quantity." + q], q));
         _building = true;
         Quantity = Quantities.First(c => c.Value == keep);
+        var keepMap = Map?.Value ?? ShellMapQuantity.None;
+        MapQuantities.Clear();
+        foreach (var q in Enum.GetValues<ShellMapQuantity>())
+            MapQuantities.Add(new Choice<ShellMapQuantity>(_l["results.map." + q], q));
+        Map = MapQuantities.First(c => c.Value == keepMap);
         _building = false;
     }
 
@@ -223,7 +239,10 @@ public sealed partial class ResultsDisplay : ObservableObject
 
         var deformed = ShowDeformed && !state.IsEnvelope;
         DeformedScale = deformed ? ResultSampler.AutoDeformedScale(Scene, state) * Amplify : 0;
-        Overlay = ResultSampler.Build(Scene, state, DeformedScale, Quantity?.Value ?? DiagramQuantity.None, ShowReactions);
+        Overlay = ResultSampler.Build(Scene, state, DeformedScale, Quantity?.Value ?? DiagramQuantity.None, ShowReactions) with
+        {
+            Map = ShellMaps.Build(Set.Model, state, Map?.Value ?? ShellMapQuantity.None),
+        };
     }
 
     /// <summary>Unidades de exibição (sonda e extremos).</summary>

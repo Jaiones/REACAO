@@ -149,6 +149,9 @@ public abstract record BodyPrim(double Depth);
 /// <summary>Face plana sombreada (0 = escura, 1 = clara). <see cref="Holes"/> usa a regra par-ímpar.</summary>
 public sealed record FacePrim(Vec2[] Points, double Shade, FaceKind Kind, int Id, double Depth, IReadOnlyList<Vec2[]>? Holes = null) : BodyPrim(Depth);
 
+/// <summary>Casca pintada pelo mapa de resultados, com a cor já tirada da escala.</summary>
+public sealed record MapFacePrim(Vec2[] Points, uint Color, int Id, double Depth) : BodyPrim(Depth);
+
 public sealed record LinePrim(Vec2 A, Vec2 B, LineKind Kind, int Id, double Depth) : BodyPrim(Depth);
 
 public sealed record NodePrim(Vec2 P, int Id, bool InRange);
@@ -261,6 +264,9 @@ public sealed class Frame
 
     /// <summary>Topo da escala de cores da deformada (m).</summary>
     public double DeformedMax { get; init; }
+
+    /// <summary>Mapa de cores das cascas desenhado (para a legenda); nulo sem mapa.</summary>
+    public Results.ShellMap? Map { get; init; }
 
     public IReadOnlyList<DiagramPrim> DiagramFills { get; init; } = [];
 
