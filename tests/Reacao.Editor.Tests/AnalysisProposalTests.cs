@@ -1,3 +1,4 @@
+using Reacao.Codes.Seismic;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
@@ -70,8 +71,8 @@ public sealed class AnalysisProposalTests
         var spectrum = Assert.IsType<TabulatedSpectrum>(s.Document.SeismicCases.Single().Spectrum);
         Assert.Equal(1.25 / 3.5, spectrum.Scale, 12);
         Assert.Equal(2.5 * 0.10 * 9.80665 * 1.25 / 3.5, spectrum.Acceleration(0.2), 9);
-        Assert.Equal("3", spectrum.Source![SpectrumParameterKeys.DisplacementAmplification]);
-        Assert.Equal("B", spectrum.Source[SpectrumParameterKeys.SiteClass]);
+        Assert.Equal("3", spectrum.Source![Nbr15421Spectrum.Keys.DisplacementAmplification]);
+        Assert.Equal("B", spectrum.Source[Nbr15421Spectrum.Keys.SiteClass]);
     }
 
     [Fact]
