@@ -195,3 +195,83 @@ public class OneWaySlabGridTests
         Assert.Contains(built.Notes, n => n.Contains("paralelos ou perpendiculares"));
     }
 }
+
+/// <summary>Alveolar e steel deck como faixas biapoiadas (ADR 0132, item 3, parte 3; formato 21).</summary>
+public class StripSlabTests
+{
+    private const double L = 6, Ev = 30e6, Gamma = 25, Q = 5, Im = 8e-4, Weight = 2.8, Topping = 0.05;
+    private static readonly Material Concrete = new("concreto", Ev, Gamma, Ev / 2.4);
+
+    private static (StructuralModel Model, AnalysisModel Built) Build(double width, ShellLoadDirection direction = ShellLoadDirection.GlobalZ)
+    {
+        var model = new StructuralModel();
+        var outline = new[] { new Vector3(0, 0, 0), new Vector3(L, 0, 0), new Vector3(L, width, 0), new Vector3(0, width, 0) };
+        model.SetPlate(new Plate(1, outline, 0.2, Concrete, 0.5)
+        {
+            System = new SlabSystem(SlabType.HollowCore)
+            {
+                Direction = new Vector3(1, 0, 0), Product = "LP 20", InertiaPerMeter = Im, SelfWeight = Weight, Topping = Topping,
+            },
+        });
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, direction));
+        model.AddLoadCase(new LoadCase("G", includeSelfWeight: true));
+        var built = AnalysisModel.Build(model);
+        foreach (var n in built.Model.Nodes)
+            built.Model.AddSupport(new Support(n, new[] { n.X < 1e-9, true, true, true, false, false }));
+        return (model, built);
+    }
+
+    /// <summary>
+    /// Alveolar de 6 m de vão por 2,4 m, em faixas de 0,40 m: seis faixas biapoiadas, sem casca. A flecha no meio é a da
+    /// viga biapoiada com a inércia por metro, w = 5·q·L⁴/(384·E·I) (Hibbeler, Resistência dos Materiais, 7ª ed.,
+    /// apêndice C), mais a parcela de cortante q·L²/(8·G·A_s), com A_s = 5/6 da faixa retangular equivalente (Timoshenko
+    /// e Gere, Mecânica dos Sólidos, vol. 1, seção 9.11); o peso é o do catálogo mais a capa (2,8 + 25·0,05 kN/m²) e a soma das reações fecha com q·área.
+    /// </summary>
+    [Fact]
+    public void Alveolar_vira_faixas_biapoiadas_com_inercia_e_peso_do_catalogo()
+    {
+        var (_, built) = Build(2.4);
+        var a = built.Model;
+        Assert.Equal(6, built.PlateRibs[1].Count);
+        Assert.Empty(a.Shells);
+        Assert.All(built.PlateRibs[1], id => Assert.Equal(0, a.GetMember(id).ConnectionAtStart.My));
+
+        var q = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
+        Near(Q * L * 2.4, a.Nodes.Sum(n => q.Reaction(n.Id).Fz), relative: 1e-9);
+        var strip = a.GetMember(built.PlateRibs[1][0]);
+        var mid = q.DeflectionAt(strip.Id, L / 2);
+        var ends = (q.Displacement(strip.Start.Id).Uz + q.Displacement(strip.End.Id).Uz) / 2;
+        const double w = 0.4;
+        var h = Math.Cbrt(12 * Im);
+        var shear = Q * w * L * L / (8 * Concrete.ShearModulus * w * h * 5 / 6);
+        Near(5 * Q * Math.Pow(L, 4) / (384 * Ev * Im) + shear, -(mid.Uz - ends), relative: 1e-6);
+
+        var g = LinearStaticAnalysis.Run(a, a.LoadCases[1]);
+        Near((Weight + Gamma * Topping) * L * 2.4, a.Nodes.Sum(n => g.Reaction(n.Id).Fz), relative: 1e-9);
+    }
+
+    /// <summary>Largura que não é múltipla da faixa (2,2 m): cinco faixas, a última leva até o contorno, e a carga fecha.</summary>
+    [Fact]
+    public void Ultima_faixa_leva_ate_o_contorno()
+    {
+        var (_, built) = Build(2.2, ShellLoadDirection.LocalZ);
+        var a = built.Model;
+        Assert.Equal(5, built.PlateRibs[1].Count);
+        var q = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
+        Near(Q * L * 2.2, Math.Abs(a.Nodes.Sum(n => q.Reaction(n.Id).Fz)), relative: 1e-9);
+    }
+
+    /// <summary>Sem a inércia por metro, a laje fica maciça e a nota diz o que faltou.</summary>
+    [Fact]
+    public void Sem_inercia_fica_macica_com_nota()
+    {
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, new[] { new Vector3(0, 0, 0), new Vector3(L, 0, 0), new Vector3(L, 2, 0), new Vector3(0, 2, 0) }, 0.2, Concrete, 0.5)
+        {
+            System = new SlabSystem(SlabType.SteelDeck) { Direction = new Vector3(1, 0, 0), Product = "MF-75", Topping = 0.08 },
+        });
+        var built = AnalysisModel.Build(model);
+        Assert.NotEmpty(built.Model.Shells);
+        Assert.Contains(built.Notes, n => n.Contains("inércia por metro") && n.Contains("peso") && n.Contains("maciça"));
+    }
+}
