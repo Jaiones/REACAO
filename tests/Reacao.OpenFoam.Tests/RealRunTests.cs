@@ -18,7 +18,8 @@ public class RealRunTests
         var installation = OpenFoamLocator.Locate(bashrc)!;
         var foamCase = OpenFoamCaseBuilder.Build(OpenFoamCaseTests.Shed(), Reacao.Codes.Nbr.Nbr6123.Edition2023, 30, 1,
             Reacao.Codes.Nbr.TerrainCategory.III, null, 3, 0, installation.Line, MeshLevel.Coarse, iterations: 300);
-        var dir = Path.Combine(Path.GetTempPath(), "reacao-of-rodada-" + Guid.NewGuid().ToString("N"));
+        // Espaço de propósito: o OpenFOAM recusa esse caminho e a ponte roda numa pasta de trabalho (log do João, 19/12).
+        var dir = Path.Combine(Path.GetTempPath(), "Ambiente de Trabalho " + Guid.NewGuid().ToString("N"));
         try
         {
             var run = await OpenFoamRunner.RunAsync(installation, foamCase, dir, TimeSpan.FromMinutes(20), TestContext.Current.CancellationToken);
