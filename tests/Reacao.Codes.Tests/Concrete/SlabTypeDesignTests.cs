@@ -1,0 +1,35 @@
+using Reacao.Catalogs.Slabs;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Slabs;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>Verificações por tipo de laje (ADR 0132) a partir do SlabSystem, conferidas contra as funções de base.</summary>
+public class SlabTypeDesignTests
+{
+    private static readonly SlabSystem Ribbed = new(SlabType.Ribbed)
+    {
+        Direction = new Vector3(1, 0, 0), RibSpacing = 0.60, RibWidth = 0.10, TotalHeight = 0.25, Topping = 0.05,
+    };
+
+    [Fact]
+    public void RibbedUsesTheTeeOfTheSystem()
+    {
+        Assert.Equal(SlabGeometry.Ribbed(0.60, 0.10, 0.05), SlabTypeDesign.Geometry(Ribbed));
+        var c = new ConcreteDesignParameters(30);
+        var direct = TeeBeamFlexure.Design(0.60, 0.05, 0.10, 0.25, 0.22, 0.03, 15, c);
+        Assert.Equal(direct.As, SlabTypeDesign.RibFlexure(Ribbed, 0.22, 15, c).As, 12);
+        Assert.Throws<ArgumentException>(() => SlabTypeDesign.Geometry(new SlabSystem(SlabType.Solid)));
+    }
+
+    [Fact]
+    public void ManufacturerTableGivesTheUtilization()
+    {
+        // Sobrecarga 5 / 4 / 2 kN/m² em 3 / 4 / 5 m: em 4,5 m vale 3; demanda 1,5 dá 50 %; fora da tabela, nulo.
+        var table = new CapacityTable("VP-12", "sobrecarga", [3, 4, 5], [5, 4, 2], "teste");
+        Assert.Equal(0.5, SlabTypeDesign.TableUtilization(table, 4.5, 1.5)!.Value, 12);
+        Assert.Null(SlabTypeDesign.TableUtilization(table, 5.5, 1.0));
+    }
+}
