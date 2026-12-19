@@ -1,0 +1,6 @@
+{
+  "results.group.Seismic": "Casos sísmicos",
+  "results.state.seismic": "{0} — máximos da combinação modal, u × Cd/I = {1}",
+  "results.bar.animate": "Animar",
+  "results.bar.animate.tip": "Faz a deformada do modo oscilar na tela."
+}
