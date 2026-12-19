@@ -24,4 +24,4 @@ máscara de lançamento (ADR 0038), e o projeto `Reacao.Interop` (ADR 0150) conc
 ## Consequências
 
 - A importação monta um modelo novo; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface.
-- Arcos de polilinha viram a corda entre os vértices (avisado), porque barra é reta.
+- Arcos de polilinha e ARC no plano XY viram barras retas de até 15° com os nós sobre a circunferência (revisão de 19/12), porque barra é reta; arco em outro plano é pulado, com aviso.

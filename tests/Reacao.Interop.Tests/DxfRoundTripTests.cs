@@ -97,4 +97,37 @@ public sealed class DxfRoundTripTests
         Assert.Contains(read.Warnings, w => w.Contains("cotas"));
         Assert.Contains(read.Warnings, w => w.Contains("repetidas"));
     }
+
+    /// <summary>
+    /// Arco de polilinha (bulge = tan(θ/4); bulge 1 é meia volta no sentido anti-horário) e ARC viram barras retas de até
+    /// 15° com os nós sobre a circunferência: meia volta dá 12 barras, um quarto de volta dá 6.
+    /// </summary>
+    [Fact]
+    public void Arcos_viram_barras_retas_sobre_a_circunferencia()
+    {
+        var doc = new CadDocument();
+        doc.Header.InsUnits = UnitsType.Meters;
+        var layer = new ACadSharp.Tables.Layer(Beam.Name);
+        doc.Layers.Add(layer);
+        var lw = new LwPolyline { Layer = layer };
+        lw.Vertices.Add(new LwPolyline.Vertex(new XY(0, 0)) { Bulge = 1 });
+        lw.Vertices.Add(new LwPolyline.Vertex(new XY(10, 0)));
+        doc.Entities.Add(lw);
+        doc.Entities.Add(new Arc { Center = new XYZ(20, 0, 3), Radius = 2, StartAngle = 0, EndAngle = Math.PI / 2, Layer = layer });
+        using var stream = new MemoryStream();
+        using (var w = new DxfWriter(stream, doc, false))
+            w.Write();
+
+        var read = DxfModel.Import(System.Text.Encoding.UTF8.GetString(stream.ToArray()), Find, Steel);
+
+        Assert.Equal(18, read.Model.Members.Count);
+        Assert.Empty(read.Warnings);
+        var semi = read.Model.Nodes.Where(n => n.Z == 0).ToList();
+        Assert.Equal(13, semi.Count);
+        Assert.All(semi, n => Assert.Equal(5, Math.Sqrt((n.X - 5) * (n.X - 5) + n.Y * n.Y), 9));
+        Assert.Contains(semi, n => Math.Abs(n.X - 5) < 1e-9 && Math.Abs(n.Y + 5) < 1e-9); // anti-horário de (0, 0) a (10, 0) passa por baixo
+        var quarter = read.Model.Nodes.Where(n => n.Z == 3).ToList();
+        Assert.Equal(7, quarter.Count);
+        Assert.Contains(quarter, n => Math.Abs(n.X - 20) < 1e-9 && Math.Abs(n.Y - 2) < 1e-9);
+    }
 }
