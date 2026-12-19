@@ -25,6 +25,9 @@ public static partial class OpenSeesExporter
                     case BucklingRequest b:
                         loads[i] = LoadBody(b.LoadCase);
                         break;
+                    case LargeDisplacementRequest ld:
+                        loads[i] = LoadBody(ld.LoadCase);
+                        break;
                     case TimeHistoryRequest th:
                         masses[i] = MassBody(th.Options ?? new ModalOptions(), membersAtNodes: true);
                         if (th.History.Load is { } historyLoad)
@@ -148,6 +151,9 @@ public static partial class OpenSeesExporter
                 {
                     case StaticAnalysis s:
                         Line($"    lambda: _estatica({i}, {Text(s.Name)}, {Py(s.SecondOrder)}, carga_{i}, RECALQUES_{i}),");
+                        break;
+                    case LargeDisplacementRequest ld:
+                        Line($"    lambda: _grandes({i}, {Text(ld.Name)}, {ld.Steps}, carga_{i}, RECALQUES_{i}),");
                         break;
                     case TimeHistoryRequest th:
                     {
@@ -307,6 +313,7 @@ public static partial class OpenSeesExporter
         private static string CaseName(EngineAnalysis analysis) => analysis switch
         {
             TimeHistoryRequest t when t.History.Load is { } l => l.Name,
+            LargeDisplacementRequest l => l.LoadCase.Name,
             StaticAnalysis s => s.LoadCase.Name,
             BucklingRequest b => b.LoadCase.Name,
             _ => analysis.Name,

@@ -81,13 +81,13 @@ public static partial class OpenSeesExporter
             return new ExportResult(null, errors.Select(e => e.Diagnostic).ToArray(), Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
 
-        if (language == ScriptLanguage.Tcl && analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest))
+        if (language == ScriptLanguage.Tcl && analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest or LargeDisplacementRequest))
         {
             // shortcut: o espectro só tem o caminho do Python; no Tcl, quando houver executável para testar (roteiro 10.4).
             var blocked = new[]
             {
                 BridgeDiagnostics.Create(BridgeDiagnostics.ModeBlocked, ("quantidade", 1)),
-                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta ou histórico no tempo pelo executável Tcl"), ("motivo", "O espectro e o histórico no tempo pela ponte só rodam pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
+                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta, histórico no tempo ou grandes deslocamentos pelo executável Tcl"), ("motivo", "Essas análises pela ponte só rodam pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
             };
             return new ExportResult(null, blocked, Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
@@ -230,7 +230,8 @@ public static partial class OpenSeesExporter
         /// <summary>Casos de carga com análise estática ou de flambagem: os que vão ao script.</summary>
         private IEnumerable<LoadCase> LoadedCases =>
             StaticCases.Concat(_analyses.OfType<BucklingRequest>().Select(b => b.LoadCase))
-                .Concat(_analyses.OfType<TimeHistoryRequest>().Select(t => t.History.Load).OfType<LoadCase>()).Distinct();
+                .Concat(_analyses.OfType<TimeHistoryRequest>().Select(t => t.History.Load).OfType<LoadCase>())
+                .Concat(_analyses.OfType<LargeDisplacementRequest>().Select(l => l.LoadCase)).Distinct();
 
         private bool HasBuckling => _analyses.OfType<BucklingRequest>().Any();
 
@@ -1270,6 +1271,39 @@ public static partial class OpenSeesExporter
                 Block("barra só de compressão em 2ª ordem", "A barra de um só sentido vai como treliça bilinear sem rigidez geométrica (Truss); na escora, a rigidez geométrica que falta desestabiliza. O tirante passa (catálogo, \"tirante-segunda-ordem\").", struts);
             }
 
+            foreach (var ld in _analyses.OfType<LargeDisplacementRequest>())
+            {
+                var c = ld.LoadCase;
+                if (ld.Steps < 1)
+                {
+                    Block("grandes deslocamentos sem passos", "Peça ao menos um passo de carga.");
+                }
+
+                // O Reação leva a carga de barra aos nós na geometria inicial; a eleLoad do OpenSees acompanha a barra
+                // deformada (medido no PR #112).
+                var memberLoads = c.UniformLoads.Select(l => l.Member).Concat(c.DistributedLoads.Select(l => l.Member)).Concat(c.PointLoads.Select(l => l.Member))
+                    .Concat(c.PointMoments.Select(l => l.Member)).Concat(c.DistributedMoments.Select(l => l.Member)).Concat(c.TemperatureLoads.Select(l => l.Member))
+                    .Concat(c.Elongations.Select(l => l.Member)).Select(m => EntityRef.Member(m.Id)).Distinct().ToArray();
+                if (memberLoads.Length > 0 || (c.IncludeSelfWeight && _members.Any(m => m.Material.UnitWeight * m.Section.Area != 0)))
+                {
+                    Block(
+                        $"carga de barra ou peso próprio em grandes deslocamentos (caso \"{c.Name}\")",
+                        "O Reação leva a carga de barra aos nós na geometria inicial, e a carga de elemento do OpenSees acompanha a barra deformada; use cargas nos nós.",
+                        memberLoads);
+                }
+
+                if (continuum.Length > 0)
+                {
+                    Block("grandes deslocamentos com cascas ou sólidos", "A ponte exporta a análise corrotacional só de barras.", continuum);
+                }
+
+                var shear = _plans.Where(p => p.Kind == ElementKind.Timoshenko).Select(p => EntityRef.Member(p.Member.Id)).ToArray();
+                if (shear.Length > 0)
+                {
+                    Block("deformação por cortante em grandes deslocamentos", "A barra de Timoshenko exportada não foi conferida com a transformação corrotacional.", shear);
+                }
+            }
+
             foreach (var th in _analyses.OfType<TimeHistoryRequest>())
             {
                 var h = th.History;
@@ -1312,10 +1346,10 @@ public static partial class OpenSeesExporter
                 }
             }
 
-            if (_inclined.Count > 0 && _analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest))
+            if (_inclined.Count > 0 && _analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest or LargeDisplacementRequest))
             {
                 Block(
-                    "apoio inclinado no espectro de resposta ou no histórico no tempo",
+                    "apoio inclinado no espectro de resposta, no histórico no tempo ou em grandes deslocamentos",
                     "A reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte.",
                     _inclined.Keys.OrderBy(i => i).Select(EntityRef.Node).ToArray());
             }
