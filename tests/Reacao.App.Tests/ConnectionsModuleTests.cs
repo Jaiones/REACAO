@@ -63,7 +63,11 @@ public sealed class ConnectionsModuleTests : IDisposable
         var made = Assert.IsType<DoubleAngleConnection>(Only());
         Assert.Equal((1, 1, 1, 2, SupportFace.ColumnFlange), (made.Id, made.Node, made.SupportingMember, made.SupportedMember, made.Face));
         Assert.Equal(1, c.Selected!.Id);
-        Assert.Contains(c.Fields, f => f.Key == "beamBolts.rows" && f.Text == "3");
+        // Sugestão pela viga de catálogo, a mesma da frente Ligações.
+        var suggested = ConnectionDefaults.DoubleAngle(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), 1, 1, 1, 2);
+        Assert.Equal(suggested.BeamBolts, made.BeamBolts);
+        Assert.Equal(suggested.Angles, made.Angles);
+        Assert.Contains(c.Fields, f => f.Key == "beamBolts.rows" && f.Text == suggested.BeamBolts.Rows.ToString());
 
         c.CreateCommand.Execute(null); // mesma viga no mesmo nó
         Assert.Contains("já tem ligação", c.Error);
