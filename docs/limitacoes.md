@@ -429,7 +429,7 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 
 | Item | Tipo | Limite |
 |---|---|---|
-| ξ só com ℓ1/h = 0 | Média | As Figuras 20 a 24 foram digitalizadas só nas curvas contínuas (ℓ1/h = 0), que dão o maior ξ de cada altura: o resultado fica a favor da segurança. As curvas tracejadas e pontilhadas (ℓ1/h > 0) se cruzam e se sobrepõem no gráfico e a leitura automática não foi confiável; quem quiser o ξ reduzido informa o valor. |
+| ξ com ℓ1/h > 0 parcial | Média | As curvas tracejadas e pontilhadas (ℓ1/h > 0) das Figuras 20 a 24 entram só nas Categorias I a IV e de V̄p/(fL) = 0,06 a 0,15. Abaixo de 0,06 e na Categoria V elas se cruzam e se sobrepõem no gráfico escaneado e não foram lidas: vale a curva de ℓ1/h = 0 (maior ξ, a favor da segurança), com um degrau em 0,06. |
 | Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
 | ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
 | Anexo A no gerador | Prática | O S2 por intervalo de tempo (Anexo A) existe em `Nbr6123.S2ForInterval` e `IntervalFor`, mas o gerador de casos ainda usa as classes A, B e C (até 10 s); para edificação com face acima de 80 m, o intervalo maior do anexo reduziria o S2. |

@@ -21,7 +21,7 @@ public sealed record DynamicWindForces(IReadOnlyList<double> Mean, IReadOnlyList
 /// <summary>
 /// Vento dinâmico na direção do vento, Seção 9 da ABNT NBR 6123:2023 (5.1f do roteiro, ADR 0120): velocidade de projeto,
 /// modelo contínuo simplificado (9.3) e modelo discreto (9.4) com a forma modal que a análise modal do Reação devolve.
-/// O fator dinâmico ξ vem das Figuras 20 a 24 digitalizadas (<see cref="DynamicFactor"/>, curvas de ℓ1/h = 0) e o C2 da
+/// O fator dinâmico ξ vem das Figuras 20 a 24 digitalizadas (<see cref="DynamicFactor"/>) e o C2 da
 /// Figura 25 (<see cref="SecondModeCorrection"/>); quem tiver o ξ reduzido de ℓ1/h &gt; 0 pode passá-lo direto.
 /// Unidades: m, m/s, kN e kN/m².
 /// </summary>
@@ -106,19 +106,36 @@ public sealed class DynamicWind
     }
 
     /// <summary>
-    /// Fator dinâmico ξ das Figuras 20 a 24 (9.4.3) para ℓ1/h = 0, que é o maior ξ de cada altura (a favor da segurança
-    /// para qualquer ℓ1). Interpola linearmente em V̄p/(fL), na altura h (25, 50, 100 e 200 m) e em ζ (1 % e 2 %); com
-    /// ζ acima de 2 % usa a curva de 2 % (ξ cai com ζ). Fora das figuras (h &lt; 25 m, ζ &lt; 1 %, V̄p/(fL) fora de
-    /// 0,01 a 0,15) recusa: o projetista informa ξ. Para o 2º modo, ξ2 = ξ2*·C2 com ξ2* lido na frequência f2.
+    /// Fator dinâmico ξ das Figuras 20 a 24 (9.4.3). Interpola linearmente em V̄p/(fL), em ℓ1/h, na altura h (25, 50, 100
+    /// e 200 m) e em ζ (1 % e 2 %); com ζ acima de 2 % usa a curva de 2 % (ξ cai com ζ). Com ℓ1/h = 0 (padrão) dá o maior
+    /// ξ de cada altura, a favor da segurança. As curvas de ℓ1/h &gt; 0 só foram lidas nas Categorias I a IV e a partir de
+    /// V̄p/(fL) = 0,06; fora disso vale a de ℓ1/h = 0. A curva pontilhada vale para ℓ1/h igual ou acima do seu valor. Fora
+    /// das figuras (h &lt; 25 m, ζ &lt; 1 %, V̄p/(fL) fora de 0,01 a 0,15) recusa: o projetista informa ξ. Para o 2º modo,
+    /// ξ2 = ξ2*·C2 com ξ2* lido na frequência f2.
     /// </summary>
-    public double DynamicFactor(TerrainCategory category, double zeta, double height, double reducedSpeed)
+    public double DynamicFactor(TerrainCategory category, double zeta, double height, double reducedSpeed, double l1OverH = 0)
     {
         var f = Factor;
         if (!(zeta >= f.Paineis.Min(p => p.Zeta) - 1e-12))
             throw new ArgumentOutOfRangeException(nameof(zeta), $"{f.Figuras}: ζ abaixo de 1 % fica fora dos gráficos; informe ξ.");
+        if (!(l1OverH >= 0)) throw new ArgumentOutOfRangeException(nameof(l1OverH), "ℓ1/h não pode ser negativo.");
+        CheckX(f.VpSobreFL, reducedSpeed, f.Figuras);
         var cat = category.ToString();
         var panels = f.Paineis.Where(p => p.Categoria == cat).OrderBy(p => p.Zeta).ToList();
-        double At(Nbr6123.DynamicFactorPanel p) => InterpolateCurves(p.Curvas.Select(c => (c.H, (IReadOnlyList<double>)c.Xi)).ToList(), f.VpSobreFL, height, reducedSpeed, f.Figuras);
+        var reduced = f.Reduzidas;
+        var xsReduced = reduced is null ? null : f.VpSobreFL.Where(x => x >= reduced.VpInicio - 1e-9).ToList();
+        double At(Nbr6123.DynamicFactorPanel p)
+        {
+            var r = l1OverH > 0 && reduced is not null && reducedSpeed >= reduced.VpInicio - 1e-12
+                ? reduced.Paineis.SingleOrDefault(q => q.Categoria == p.Categoria && q.Zeta == p.Zeta) : null;
+            return AcrossHeight(p.Curvas.Select(c =>
+            {
+                var xi = AlongX(f.VpSobreFL, c.Xi, reducedSpeed);
+                if (r is null) return (c.H, xi);
+                var knots = r.Curvas.Where(k => k.H == c.H).OrderBy(k => k.L1h).Select(k => (k.L1h, AlongX(xsReduced!, k.Xi, reducedSpeed))).Prepend((0.0, xi)).ToList();
+                return (c.H, AlongKnots(knots, l1OverH));
+            }).ToList(), height, f.Figuras);
+        }
         var lo = panels.LastOrDefault(p => p.Zeta <= zeta + 1e-12) ?? panels[0];
         var hi = panels.FirstOrDefault(p => p.Zeta >= zeta - 1e-12) ?? panels[^1];
         if (lo == hi) return At(lo);
@@ -137,22 +154,34 @@ public sealed class DynamicWind
 
     private static double InterpolateCurves(IReadOnlyList<(double H, IReadOnlyList<double> Y)> curves, IReadOnlyList<double> xs, double height, double x, string source)
     {
+        CheckX(xs, x, source);
+        return AcrossHeight(curves.Select(c => (c.H, AlongX(xs, c.Y, x))).ToList(), height, source);
+    }
+
+    private static void CheckX(IReadOnlyList<double> xs, double x, string source)
+    {
         if (!(x >= xs[0] - 1e-12 && x <= xs[^1] + 1e-12))
             throw new ArgumentOutOfRangeException(nameof(x), $"{source}: V̄p/(fL) = {x:0.###} fora de {xs[0]} a {xs[^1]}; informe o valor.");
-        var hs = curves.OrderBy(c => c.H).ToList();
+    }
+
+    private static double AlongX(IReadOnlyList<double> xs, IReadOnlyList<double> y, double x) => AlongKnots(xs.Zip(y).ToList(), x);
+
+    /// <summary>Interpolação linear por trechos; fora dos nós repete a ponta.</summary>
+    private static double AlongKnots(IReadOnlyList<(double X, double Y)> k, double x)
+    {
+        if (x <= k[0].X) return k[0].Y;
+        if (x >= k[^1].X) return k[^1].Y;
+        var i = 0;
+        while (x > k[i + 1].X) i++;
+        return k[i].Y + (x - k[i].X) / (k[i + 1].X - k[i].X) * (k[i + 1].Y - k[i].Y);
+    }
+
+    private static double AcrossHeight(IReadOnlyList<(double H, double V)> values, double height, string source)
+    {
+        var hs = values.OrderBy(c => c.H).ToList();
         if (!(height >= hs[0].H - 1e-9 && height <= hs[^1].H + 1e-9))
             throw new ArgumentOutOfRangeException(nameof(height), $"{source}: h = {height:0.#} m fora de {hs[0].H} a {hs[^1].H} m; informe o valor.");
-        double Along(IReadOnlyList<double> y)
-        {
-            var i = 0;
-            while (i < xs.Count - 2 && x > xs[i + 1]) i++;
-            return y[i] + (x - xs[i]) / (xs[i + 1] - xs[i]) * (y[i + 1] - y[i]);
-        }
-        var j = 0;
-        while (j < hs.Count - 2 && height > hs[j + 1].H) j++;
-        var a = Along(hs[j].Y);
-        var b = Along(hs[j + 1].Y);
-        return a + (height - hs[j].H) / (hs[j + 1].H - hs[j].H) * (b - a);
+        return AlongKnots(hs, height);
     }
 
     /// <summary>Combinação dos modos pela raiz quadrada da soma dos quadrados (9.4.4), termo a termo.</summary>
