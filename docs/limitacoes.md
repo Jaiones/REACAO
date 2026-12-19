@@ -368,7 +368,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
-| Estabilidade global: itens da NBR 8800:2024 | Prática | A classificação cita 4.9.4 e o B2 cita o Anexo D pela numeração da edição de 2008; falta conferir a numeração no texto de 2024. |
+| Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`), que o chamador informa; separar essa parcela a partir do modelo fica com a tela (4.4d). |
 
 ## Ponte OpenSees
 
