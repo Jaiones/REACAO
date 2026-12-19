@@ -46,7 +46,7 @@ public class ProfileLibraryTests
         // Madeira só com as seções paramétricas (retangular e roliça), sem séries de catálogo.
         Assert.All(library.Group(Fabrication.Timber).Shapes, x => Assert.Empty(x.Series));
         Assert.Equal(2, library.Group(Fabrication.Timber).Shapes.Count);
-        Assert.Empty(library.Group(Fabrication.Aluminium).Shapes);
+        Assert.Equal(5, library.Group(Fabrication.Aluminium).Shapes.Count); // cantoneira, I, U e tubos da Aluminum Association
         Assert.Empty(library.Series(Fabrication.Concrete, ProfileShape.ParallelFlangeI));
         Assert.Empty(library.MissingShapes(Fabrication.Rolled));
         // Formatos que o motor já calcula e ainda não têm série cadastrada.

@@ -125,14 +125,20 @@ public sealed class CatalogProfile : ISectionShape
     /// </summary>
     public const double TimberDensity = 600.0;
 
+    /// <summary>Massa específica do alumínio, 2700 kg/m³ (Aluminum Design Manual, valor nominal das ligas estruturais).</summary>
+    public const double AluminiumDensity = 2700.0;
+
     private readonly double _slope;
     private readonly double _lipAngle;
     private readonly double _flangeGauge;
+    private readonly Fabrication? _fabrication;
     private ISectionShape? _section;
 
     internal CatalogProfile(string designation, string family, ProfileShape shape,
-        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope, double lipAngle = 90, double flangeGauge = 0)
+        IReadOnlyDictionary<string, double> dimensions, string? alias, double slope, double lipAngle = 90, double flangeGauge = 0,
+        Fabrication? fabrication = null)
     {
+        _fabrication = fabrication;
         Designation = designation;
         Family = family;
         Shape = shape;
@@ -168,9 +174,10 @@ public sealed class CatalogProfile : ISectionShape
     /// <summary>Massa linear calculada, em kg/m: área vezes a massa específica (<see cref="Density"/>).</summary>
     public double MassPerMeter => Properties.Area * Density;
 
-    /// <summary>Massa específica usada na massa linear: concreto armado nas seções de concreto, aço nas demais (kg/m³).</summary>
-    public double Density => ConcreteSections.Find(Shape)?.Fabrication switch
+    /// <summary>Massa específica usada na massa linear: concreto armado, madeira ou alumínio pela fabricação, aço nas demais (kg/m³).</summary>
+    public double Density => (_fabrication ?? ConcreteSections.Find(Shape)?.Fabrication) switch
     {
+        Fabrication.Aluminium => AluminiumDensity,
         Fabrication.Concrete => ReinforcedConcreteDensity,
         Fabrication.Timber => TimberDensity,
         _ => SteelDensity,

@@ -22,6 +22,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
 | `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS, VS e VSM | 508 |
 | `abnt-nbr-15279.json` | ABNT NBR 15279 (cancelada): perfis eletrossoldados CE, CVE e VE | 41 |
+| `aluminio-aa.json` | Alumínio da Aluminum Association: cantoneiras, I e U de mesas paralelas, tubos retangulares e redondos; origem "EUA", designação com "Al" | 530 |
 | `aisc-cantoneiras.json` | Cantoneiras laminadas de abas desiguais da série americana (AISC, ASTM A6/A6M), origem "EUA" | 76 |
 
 ## Formato do arquivo
@@ -154,7 +155,7 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0014): **fabri
 
 **Concreto:** os cinco formatos (retangular, circular, T, L e I) são paramétricos: aparecem na biblioteca sem série e se montam pelas cotas (ver "Seções de concreto paramétricas").
 
-**Madeira, alumínio e genérico:** ainda sem séries.
+**Madeira e genérico:** ainda sem séries. **Alumínio:** séries da Aluminum Association em `aluminio-aa.json` (ver abaixo).
 
 **Formatos que ainda faltam:**
 
@@ -227,6 +228,15 @@ Decisão do João em 19/12/2026 (4.6a): nenhum fabricante brasileiro publica can
 - **Fonte:** AISC Shapes Database v16.0 (Steel Construction Manual, 16ª ed., Tabela 1-7), lida da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas: abas, espessura e o raio da raiz r1 = kdes − t. A AISC não publica o raio das pontas: r2 = 0.
 - **Conferência:** área dentro de 0,5 % nas bitolas grandes e até 3 % nas pequenas (tabela arredondada a três algarismos); A, Ix, Iy, rz, tg α e centroide dentro de 2 % em quatro bitolas no teste.
 - **Designação:** a da AISC em polegadas, `L 8 x 6 x 1`, `L 6 x 4 x 1/2`.
+
+## Alumínio da Aluminum Association (origem "EUA")
+
+Decisão do João em 19/12/2026 (4.6d): sem tabela de fabricante brasileiro, entram as séries da Aluminum Association.
+
+- **Fonte:** tabelas de perfis do Aluminum Design Manual (Parte VI), lidas da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas; cantoneiras com r1 e r2 da tabela (r2 limitado a t em duas bitolas finas), I com o raio da raiz, U de mesas paralelas como `U-inclinado` com inclinação zero, tubos retangulares de cantos vivos.
+- **Fora:** perfis I e U das séries American Standard, Wide Flange e Army-Navy (mesas inclinadas com cotas que a base não traz completas).
+- **Massa:** 2700 kg/m³ pela fabricação da família (`CatalogProfile.Density`).
+- **Conferência:** os 530 perfis contra a tabela: área dentro de 1 % e inércias dentro de 3,5 % (os tubos pequenos têm inércias arredondadas a dois algarismos).
 
 ## Complemento com a biblioteca do CYPE 3D
 
