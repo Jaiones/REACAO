@@ -14,13 +14,21 @@ public sealed record DxfImportResult(StructuralModel Model, IReadOnlyList<string
 /// <summary>
 /// O fio do modelo em DXF, ida e volta (roteiro 6.2, ADR 0152). Exporta cada barra como LINE 3D em metros, numa camada
 /// com o nome da seção (com " (trelica)" no fim para barra de treliça). Importa LINE, LWPOLYLINE e POLYLINE 3D como
-/// barras, juntando pontas a menos de 1 mm num nó; a camada diz a seção, pelo <c>sections</c> de quem lê (o catálogo, por
+/// barras, e ARC e arcos de polilinha no plano XY como barras retas de até 15° cada, juntando pontas a menos de 1 mm num nó; a camada diz a seção, pelo <c>sections</c> de quem lê (o catálogo, por
 /// exemplo). Apoios, cargas e propriedades não vão no DXF: o fio é só geometria e camada.
 /// </summary>
 public static class DxfModel
 {
     private const string TrussSuffix = " (trelica)";
     private const double Tolerance = 1e-3;
+
+    /// <summary>Pontos de um arco no plano z = cte, de <paramref name="start"/> varrendo <paramref name="sweep"/> (rad), em trechos de até 15°.</summary>
+    private static List<XYZ> ArcPoints(double cx, double cy, double radius, double start, double sweep, double z)
+    {
+        var n = Math.Max(1, (int)Math.Ceiling(Math.Abs(sweep) / (Math.PI / 12) - 1e-9));
+        return [.. Enumerable.Range(0, n + 1).Select(k => start + sweep * k / n)
+            .Select(t => new XYZ(cx + radius * Math.Cos(t), cy + radius * Math.Sin(t), z))];
+    }
 
     public static string Export(StructuralModel model)
     {
@@ -81,15 +89,48 @@ public static class DxfModel
                     segments.Add((l.StartPoint, l.EndPoint, layer));
                     break;
                 case LwPolyline p:
-                    var lw = p.Vertices.Select(v => new XYZ(v.Location.X, v.Location.Y, p.Elevation)).ToList();
-                    Chain(lw, p.IsClosed, layer);
-                    if (p.Vertices.Any(v => Math.Abs(v.Bulge) > 1e-9))
-                        warnings.Add($"Polilinha com arco na camada \"{layer}\": os arcos viraram retas entre os vértices.");
+                    var lw = new List<XYZ>();
+                    var count = p.Vertices.Count;
+                    for (var i = 0; i < count; i++)
+                    {
+                        var (v, next) = (p.Vertices[i], p.Vertices[(i + 1) % count]);
+                        lw.Add(new XYZ(v.Location.X, v.Location.Y, p.Elevation));
+                        if (Math.Abs(v.Bulge) > 1e-9 && (i + 1 < count || p.IsClosed))
+                            lw.AddRange(Bulge(v.Location, next.Location, v.Bulge, p.Elevation));
+                    }
+
+                    if (p.IsClosed && count > 2)
+                        lw.Add(lw[0]);
+                    Chain(lw, false, layer);
+                    if (Math.Abs(p.Normal.Z - 1) > 1e-9 && p.Vertices.Any(v => Math.Abs(v.Bulge) > 1e-9))
+                        warnings.Add($"Polilinha fora do plano XY na camada \"{layer}\": arcos lidos como se estivessem no plano XY.");
+                    break;
+                case Arc a when Math.Abs(a.Normal.Z - 1) <= 1e-9:
+                    var sweep = a.EndAngle - a.StartAngle;
+                    if (sweep <= 0)
+                        sweep += 2 * Math.PI;
+                    Chain(ArcPoints(a.Center.X, a.Center.Y, a.Radius, a.StartAngle, sweep, a.Center.Z), false, layer);
+                    break;
+                case Arc:
+                    warnings.Add($"Arco fora do plano XY na camada \"{layer}\": pulado.");
                     break;
                 case Polyline3D p:
                     Chain(p.Vertices.Select(v => v.Location).ToList(), p.IsClosed, layer);
                     break;
             }
+        }
+
+        // Arco de polilinha: bulge = tan(θ/4), θ positivo no sentido anti-horário; a corda vai de a a b.
+        static IEnumerable<XYZ> Bulge(XY a, XY b, double bulge, double z)
+        {
+            var theta = 4 * Math.Atan(bulge);
+            var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+            var chord = Math.Sqrt(dx * dx + dy * dy);
+            var radius = chord / (2 * Math.Sin(Math.Abs(theta) / 2));
+            var toCenter = chord / 2 / Math.Tan(theta / 2); // distância do meio da corda ao centro, à esquerda se positiva
+            var (cx, cy) = ((a.X + b.X) / 2 - dy / chord * toCenter, (a.Y + b.Y) / 2 + dx / chord * toCenter);
+            var points = ArcPoints(cx, cy, radius, Math.Atan2(a.Y - cy, a.X - cx), theta, z);
+            return points.Skip(1).Take(points.Count - 2); // as pontas são os próprios vértices
         }
 
         void Chain(List<XYZ> points, bool closed, string layer)
