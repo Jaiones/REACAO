@@ -1,6 +1,6 @@
 {
   "program": "Rea\u00E7\u00E3o",
-  "format": 18,
+  "format": 20,
   "space": "Space",
   "materials": [
     {
@@ -40,7 +40,18 @@
       "torsionConstant": 9.157135802512282E-08,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 8.439724034955065E-08
+      "warpingConstant": 8.439724034955065E-08,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "Gerdau \u2014 Perfis estruturais W e HP",
+        "designation": "W 360 x 32,9"
+      },
+      "bounds": {
+        "yMin": -0.0635,
+        "yMax": 0.0635,
+        "zMin": -0.17450000000000018,
+        "zMax": 0.17449999999999985
+      }
     },
     {
       "name": "W 410 x 46,1",
@@ -50,7 +61,18 @@
       "torsionConstant": 2.006922044204554E-07,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 1.971938605615402E-07
+      "warpingConstant": 1.971938605615402E-07,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "Gerdau \u2014 Perfis estruturais W e HP",
+        "designation": "W 410 x 46,1"
+      },
+      "bounds": {
+        "yMin": -0.07,
+        "yMax": 0.07,
+        "zMin": -0.20149999999999987,
+        "zMax": 0.20150000000000015
+      }
     },
     {
       "name": "U 152 x 12,2",
@@ -60,7 +82,18 @@
       "torsionConstant": 2.9270132999950474E-08,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 1.2556819582620853E-09
+      "warpingConstant": 1.2556819582620853E-09,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "ABNT NBR 15980:2011 \u2014 Perfis laminados U e I (padr\u00E3o americano)",
+        "designation": "U 152 x 12,2"
+      },
+      "bounds": {
+        "yMin": -0.012936642135922197,
+        "yMax": 0.03583335786407781,
+        "zMin": -0.07620000000000002,
+        "zMax": 0.07619999999999999
+      }
     },
     {
       "name": "L 50,80 x 4,76",
@@ -70,7 +103,18 @@
       "torsionConstant": 3.4814036812799986E-09,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 6.801781998089754E-13
+      "warpingConstant": 6.801781998089754E-13,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "ArcelorMittal \u2014 Perfis laminados",
+        "designation": "L 50,80 x 4,76"
+      },
+      "bounds": {
+        "yMin": -0.014130886633415487,
+        "yMax": 0.03666911336658451,
+        "zMin": -0.014130886633415496,
+        "zMax": 0.0366691133665845
+      }
     },
     {
       "name": "Ret 25x25",
