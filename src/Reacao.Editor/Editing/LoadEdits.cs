@@ -71,7 +71,7 @@ public static class LoadEdits
             var i = d.LoadCases.FindIndex(c => c.Key == key);
             if (i < 0)
                 return d;
-            var copy = d.LoadCases[i] with { Key = d.NextLoadCaseKey, Name = name };
+            var copy = d.LoadCases[i] with { Key = d.NextLoadCaseKey, Name = name, WindOrigin = null }; // a cópia é do usuário: o gerador de vento não a troca
             return d with { LoadCases = d.LoadCases.Insert(i + 1, copy), NextLoadCaseKey = d.NextLoadCaseKey + 1 };
         }, name);
 

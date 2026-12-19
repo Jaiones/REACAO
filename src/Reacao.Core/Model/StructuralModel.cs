@@ -66,6 +66,12 @@ public sealed class StructuralModel
     /// <summary>Grupos de cargas: casos que formam uma única ação nas combinações.</summary>
     public IReadOnlyList<LoadGroup> LoadGroups => _loadGroups;
 
+    /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
+    public WindSettings? Wind { get; set; }
+
+    /// <summary>Uso de cada piso na redução das cargas da NBR 6120, pela cota (formato 15, ADR 0059).</summary>
+    public IReadOnlyList<LoadReductionFloor> LoadReductionFloors { get; set; } = Array.Empty<LoadReductionFloor>();
+
     /// <summary>Critérios de projeto (norma de ações, nível do perfil, opções e desvios); nulo = sem norma escolhida.</summary>
     public ProjectCriteria? Criteria { get; set; }
 

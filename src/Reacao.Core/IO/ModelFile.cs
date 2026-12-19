@@ -56,6 +56,11 @@ namespace Reacao.Core.IO;
 /// herdar do critério do seu tipo, com tudo o que tinha de diferente como ajuste próprio: o projeto da barra não muda.
 /// </para>
 /// <para>
+/// Versão 15 (ADR 0059): dados do vento pela NBR 6123 (<c>wind</c>), origem de cada caso de vento gerado
+/// (<c>windOrigin</c>: direção e Cpi) e uso de cada piso na redução da NBR 6120 (<c>loadReductionFloors</c>: cota, uso e
+/// redutível). Arquivos anteriores ficam sem vento e com os pisos no uso padrão da tela.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -63,7 +68,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 14;
+    public const int FormatVersion = 15;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -178,6 +183,8 @@ public static class ModelFile
                 Description = model.Project.Description,
             },
             Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
+            Wind = model.Wind,
+            LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
             BracingPairs = model.BracingPairs.Count == 0 ? null : model.BracingPairs.Select(p => new[] { p.MemberA, p.MemberB }).ToList(),
             DesignCriteria = model.DesignCriteria.Count == 0
@@ -238,6 +245,7 @@ public static class ModelFile
                 Imperfection = lc.Imperfection is { } imp
                     ? new ImperfectionDto(IndexOfCase(model, imp.Source, lc.Name), imp.Direction, imp.Angle)
                     : null,
+                WindOrigin = lc.WindOrigin,
                 NodalLoads = lc.NodalLoads.Select(l => new NodalDto(l.Node.Id, new[] { l.Fx, l.Fy, l.Fz, l.Mx, l.My, l.Mz })).ToList(),
                 UniformLoads = lc.UniformLoads.Select(l => new UniformDto(l.Member.Id, l.Direction, l.Value, l.Projected)).ToList(),
                 DistributedLoads = lc.DistributedLoads
@@ -473,6 +481,7 @@ public static class ModelFile
                     Occurrence = c.Occurrence,
                     GammaClass = c.GammaClass,
                     PsiClass = c.PsiClass,
+                    WindOrigin = c.WindOrigin,
                 };
                 foreach (var l in c.NodalLoads)
                 {
@@ -630,6 +639,22 @@ public static class ModelFile
                 {
                     throw new InvalidDataException(errors[0]);
                 }
+            }
+
+            if (file.Wind is { } wind)
+            {
+                if (wind.Validate() is { Count: > 0 } windErrors)
+                    throw new InvalidDataException(windErrors[0]);
+                model.Wind = wind;
+            }
+
+            if (file.LoadReductionFloors is { } floors)
+            {
+                if (floors.FirstOrDefault(f => !double.IsFinite(f.Elevation) || string.IsNullOrWhiteSpace(f.Use)) is { } bad)
+                    throw new InvalidDataException($"Redução de cargas: o piso na cota {bad.Elevation} precisa de cota e uso.");
+                if (floors.GroupBy(f => Math.Round(f.Elevation, 3)).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                    throw new InvalidDataException($"Redução de cargas: a cota {twice.Key} aparece duas vezes.");
+                model.LoadReductionFloors = floors;
             }
 
             foreach (var p in file.BracingPairs ?? new())
@@ -806,6 +831,12 @@ public static class ModelFile
         public ProjectDto? Project { get; set; }
 
         public AnalysisDto? Analysis { get; set; }
+
+        /// <summary>Vento pela NBR 6123 (formato 15).</summary>
+        public WindSettings? Wind { get; set; }
+
+        /// <summary>Uso de cada piso na redução da NBR 6120 (formato 15).</summary>
+        public List<LoadReductionFloor>? LoadReductionFloors { get; set; }
 
         /// <summary>Bloco provisório da interface (ADR 0021), só lido; nunca gravado.</summary>
         public LegacyProjectDto? Projeto { get; set; }
@@ -1205,6 +1236,9 @@ public static class ModelFile
         public string? GammaClass { get; set; }
         public string? PsiClass { get; set; }
         public ImperfectionDto? Imperfection { get; set; }
+
+        /// <summary>Origem do caso de vento gerado (formato 15).</summary>
+        public WindCaseOrigin? WindOrigin { get; set; }
         public List<NodalDto> NodalLoads { get; set; } = new();
         public List<UniformDto> UniformLoads { get; set; } = new();
         public List<DistributedDto> DistributedLoads { get; set; } = new();
