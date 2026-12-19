@@ -141,4 +141,89 @@ public class Nbr6123Tests
         Assert.Equal(new[] { -0.2, 0.0 }, c.InternalPressure(Permeability.Sealed));
         Assert.Throws<NotSupportedException>(() => Nbr6123.Edition1988.Coefficients.InternalPressure(Permeability.Sealed));
     }
+
+    /// <summary>
+    /// Tabela 7 (p. 21), h/b ≤ 1/2, θ = 10°: 90° EFI −1,2 e GHJ −0,4; 0° EG −0,8 e FH −0,6; médios −1,4 / −1,4 / −1,2.
+    /// θ = 12,5° (meio de 10° e 15°): EFI (−1,2 − 1,0)/2 = −1,1; médio hachurado −1,4, tracejado −1,3; listrado não existe
+    /// nas duas linhas. Nota 3, a/b = 3: IJ = −0,2.
+    /// </summary>
+    [Fact]
+    public void TwoSlopeRoof()
+    {
+        var r = Code.Coefficients.TwoSlopeRoof(5, 12, 36, 10);
+        Assert.Equal(-1.2, r.Ce["90:EFI"]);
+        Assert.Equal(-0.6, r.Ce["0:FH"]);
+        Assert.Equal(-0.2, r.Ce["0:IJ"]);
+        Assert.Equal(-1.2, r.LocalMean["pontilhado"]);
+        Assert.Equal("Tabela 7", r.Source.Table);
+        var m = Code.Coefficients.TwoSlopeRoof(5, 12, 12, 12.5);
+        Assert.Equal(-1.1, m.Ce["90:EFI"], 6);
+        Assert.Equal(-1.3, m.LocalMean["tracejado"], 6);
+        Assert.False(m.LocalMean.ContainsKey("listrado"));
+        Assert.Equal(-0.6, m.Ce["0:IJ"], 6);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Code.Coefficients.TwoSlopeRoof(5, 12, 12, 65));
+    }
+
+    /// <summary>Tabela 7, 3/2 &lt; h/b ≤ 6, θ = 40°: EFI −0,2, GHJ −0,5, EG −0,8, FH −0,7; médio hachurado −1,0.</summary>
+    [Fact]
+    public void TwoSlopeRoofTallBuilding()
+    {
+        var r = Code.Coefficients.TwoSlopeRoof(20, 10, 20, 40);
+        Assert.Equal(new[] { -0.2, -0.5, -0.8, -0.7 }, new[] { r.Ce["90:EFI"], r.Ce["90:GHJ"], r.Ce["0:EG"], r.Ce["0:FH"] });
+        Assert.Equal(-1.0, r.LocalMean["hachurado"]);
+    }
+
+    /// <summary>
+    /// Tabela 8 (p. 22), θ = 15°: 90° H e I −0,9, L e J −0,5; −90° H e I −0,3; médio H2 −0,9. h/b ≥ 2 e θ &lt; 5° ficam fora.
+    /// </summary>
+    [Fact]
+    public void OneSlopeRoof()
+    {
+        var r = Code.Coefficients.OneSlopeRoof(4, 10, 20, 15);
+        Assert.Equal(-0.9, r.Ce["90:HI"]);
+        Assert.Equal(-0.5, r.Ce["90:LJ"]);
+        Assert.Equal(-0.3, r.Ce["-90:HI"]);
+        Assert.Equal(-0.9, r.LocalMean["H2"]);
+        Assert.Equal(-0.2, r.Ce["0:IJ"]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Code.Coefficients.OneSlopeRoof(20, 10, 20, 15));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Code.Coefficients.OneSlopeRoof(4, 10, 20, 2));
+    }
+
+    /// <summary>Tabela 9 (p. 23): a/b = 2, h'p/h = 0,15 → EF −0,8, GH −0,5, EG −0,5, FH +0,2.</summary>
+    [Fact]
+    public void CentralGutterRoof()
+    {
+        var r = Code.Coefficients.CentralGutterRoof(2, 0.15);
+        Assert.Equal(new[] { -0.8, -0.5, -0.5, 0.2 }, new[] { r.Ce["90:EF"], r.Ce["90:GH"], r.Ce["0:EG"], r.Ce["0:FH"] });
+        Assert.Equal(-0.7, Code.Coefficients.CentralGutterRoof(1, 0.03).Ce["0:EG"]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Code.Coefficients.CentralGutterRoof(1, 0.08));
+    }
+
+    /// <summary>
+    /// Tabelas 10 a 12 (p. 24–26): simétrico θ = 10° a*: −1,1; θ = 15° interpola 10° e 20° → (−1,1 − 0,7)/2 = −0,9;
+    /// α = 90° b1 −0,8; assimétrico 180° n* −0,6; água vertical 30° 0° a* +0,7 e 90° b1 −0,9; médios −1,5 e −2,0.
+    /// </summary>
+    [Fact]
+    public void MultiSpanRoofs()
+    {
+        var c = Code.Coefficients;
+        Assert.Equal(-1.1, c.MultiSpan(MultiSpanRoof.Symmetric, 10, 0).Ce["a*"]);
+        Assert.Equal(-0.9, c.MultiSpan(MultiSpanRoof.Symmetric, 15, 0).Ce["a*"], 6);
+        Assert.Equal(-0.8, c.MultiSpan(MultiSpanRoof.Symmetric, 30, 90).Ce["b1"]);
+        Assert.Equal(-0.6, c.MultiSpan(MultiSpanRoof.Asymmetric, 60, 180).Ce["n*"]);
+        Assert.Equal(0.7, c.MultiSpan(MultiSpanRoof.VerticalFace, 30, 0).Ce["a*"]);
+        Assert.Equal(-0.9, c.MultiSpan(MultiSpanRoof.VerticalFace, 30, 90).Ce["b1"]);
+        Assert.Equal(-2.0, c.MultiSpan(MultiSpanRoof.Symmetric, 5, 0).LocalMean["tracejado"]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => c.MultiSpan(MultiSpanRoof.Symmetric, 10, 180));
+        Assert.Throws<ArgumentOutOfRangeException>(() => c.MultiSpan(MultiSpanRoof.Asymmetric, 45, 0));
+    }
+
+    /// <summary>Tabela 4, Nota: vedações com 0,92·S3 → grupo 3: 0,92; grupo 1: 0,92·1,11 = 1,0212. Na de 1988 não há a nota.</summary>
+    [Fact]
+    public void S3ForCladding()
+    {
+        Assert.Equal(0.92, Code.S3Cladding(3).Value, 6);
+        Assert.Equal(1.0212, Code.S3Cladding(1).Value, 6);
+        Assert.Equal(1.0, Nbr6123.Edition1988.S3Cladding(2).Value);
+    }
 }

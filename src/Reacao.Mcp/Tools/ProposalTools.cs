@@ -27,7 +27,8 @@ public sealed class ProposalTools
         "seção composta em trocar_secao, acrescentar_barra e alterar_barras (em vez de secao, composta) e em gerar_portico (compostaPilar e compostaViga, em vez de secaoPilar e secaoViga): {perfil, disposicao (nome do catálogo ou do código, ex. \"Dupla em T\" ou DoubleTee), ligacao (ex. soldada, presilhas), dados em mm (ex. separation), segundoPerfil}; " +
         "as propriedades da composta saem do catálogo, nunca calcule; se a disposição ou o dado estiver errado, a resposta lista as opções; material: do modelo, aço do catálogo (MR250) ou concreto pela classe (C30, ou C30 pré-moldado). Sem limite de operações; " +
         "definir_apoio {pontos:[[x,y,z]],apoio: engaste|rotula|livre}; gerar_portico {vaos,alturas,secaoPilar,secaoViga,material,apoio,direcao: X|Y,x,y,z}; " +
-        "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas.")]
+        "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas; " +
+        "gerar_trelica {modelo: pratt|howe|warren, vao, paineis (par; na warren cada painel é meio módulo), alturaApoio, alturaMeio (igual: banzos paralelos; maior: banzo curvo; alturaApoio 0: triangular), secaoBanzo, secaoDiagonal, material, direcao: X|Y, x,y,z}: barras rotuladas, rótula fixa no início e móvel no fim.")]
     public static ProposalReply Propose(
         McpServer server,
         [Description("O pedido do usuário de onde vêm os valores, mostrado na tela junto da diferença")] string justificativa,

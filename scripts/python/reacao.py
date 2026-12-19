@@ -180,3 +180,13 @@ def galpao(vao, modulos, altura_pilar, altura_cumeeira, tercas, secao_pilar, sec
             "alturaCumeeira": altura_cumeeira, "tercas": tercas, "secaoPilar": secao_pilar, "secaoViga": secao_viga,
             "secaoTerca": secao_terca, "secaoContraventamento": secao_contraventamento, "material": material,
             "apoio": apoio, "x": x, "y": y, "z": z}
+
+
+def trelica(modelo, vao, paineis, altura_apoio, altura_meio, secao_banzo, secao_diagonal, material, direcao="X",
+            origem=(0.0, 0.0, 0.0)):
+    """Gerador de treliça plana: modelo pratt, howe ou warren; vão em m em painéis iguais (número par).
+    Alturas iguais: banzos paralelos; a do meio maior: banzo curvo; altura_apoio 0: triangular."""
+    x, y, z = origem
+    return {"tipo": "gerar_trelica", "modelo": modelo, "vao": vao, "paineis": paineis, "alturaApoio": altura_apoio,
+            "alturaMeio": altura_meio, "secaoBanzo": secao_banzo, "secaoDiagonal": secao_diagonal, "material": material,
+            "direcao": direcao, "x": x, "y": y, "z": z}

@@ -1,0 +1,118 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
+using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
+
+namespace Reacao.Codes.Tests.Design;
+
+/// <summary>
+/// Fachada de dimensionamento pela NBR 8800:2024 (roteiro 4.1a). A fachada só escolhe a envoltória e chama as funções
+/// da norma, que têm testes próprios (SteelDesignTests e seguintes); aqui se confere que o pior caso é o certo e que o
+/// aproveitamento é o da função chamada direto. Esforços da viga biapoiada: M = qL²/8 no meio e V = qL/2 nas pontas
+/// (solução fechada, Martha, Análise de Estruturas, 2. ed., 2017, cap. 3).
+/// </summary>
+public class SteelMemberDesignerTests
+{
+    private static readonly CatalogProfile W460 = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p : throw new InvalidOperationException();
+
+    private sealed class Forces(Dictionary<(int, string), SectionForces[]> data, params DesignCombination[] combinations) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => combinations;
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            data.TryGetValue((memberId, combination), out var s) ? s : [];
+    }
+
+    private static (StructuralModel Model, Member Member) Beam(CatalogProfile profile, MemberDesign? design = null, Material? material = null)
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 6, 0, 0);
+        var m = model.AddMember(new Member(1, a, b, profile.ToCoreSection(), material ?? SteelGrades.A572Grade50.ToCoreMaterial()) { Design = design });
+        return (model, m);
+    }
+
+    private static Reacao.Codes.Nbr.ISection Codes(CatalogProfile profile)
+    {
+        var s = (Reacao.Catalogs.Sections.ISection)profile.Section;
+        var q = profile.Properties;
+        return new(s.D, s.Bf, s.Tf, s.Tw, s.D - 2 * s.Tf - 2 * s.R, q.Area, q.Ix, q.Iy, q.J, q.Wx, q.Zx);
+    }
+
+    private static readonly CodeSteel A572 = new(345e3, 450e3, 200e6, 77e6);
+
+    [Fact]
+    public void Viga_biapoiada_governa_a_flexao_no_meio_da_combinacao_maior()
+    {
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new() { Top = new() { UnbracedLength = 1.5 }, Bottom = new() { UnbracedLength = 1.5 } } });
+        SectionForces[] Span(double q) => [new(0, 0, 0, q * 3, 0, 0, 0), new(3, 0, 0, 0, 0, q * 36 / 8, 0), new(6, 0, 0, -q * 3, 0, 0, 0)];
+        var forces = new Forces(new() { [(1, "ELU1")] = Span(20), [(1, "ELU2")] = Span(40), [(1, "ELS")] = Span(100) },
+            new("ELU1", true), new("ELU2", true), new("ELS", false));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var flexure = r.Checks.Single(c => c.Id == "nbr8800.flexao.x");
+        Assert.Equal("ELU2", flexure.Combination);
+        Assert.Equal(3, flexure.X);
+        Assert.Equal(180 / Nbr8800Flexure.Resistance(Codes(W460), A572, 1.5).Resistance, flexure.Utilization, 9);
+        var shear = r.Checks.Single(c => c.Id == "nbr8800.cortante.alma");
+        Assert.Equal(120 / Nbr8800Flexure.Shear(Codes(W460), A572).Resistance, shear.Utilization, 9);
+        Assert.DoesNotContain(r.Checks, c => c.Id is "nbr8800.compressao" or "nbr8800.tracao" or "nbr8800.interacao");
+        Assert.Equal(flexure, r.Governing);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+    }
+
+    [Fact]
+    public void Pilar_com_compressao_e_momento_verifica_a_interacao()
+    {
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Column });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -300, 0, 0, 0, 0, 0), new(6, -300, 0, 25, 0, 150, 10)] }, new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var nc = Nbr8800Compression.Resistance(
+            new CompressionSection(W460.Properties.Area, W460.Properties.Ix, W460.Properties.Iy, W460.Properties.J, Codes(W460).Cw)
+            {
+                Elements = [new PlateElement("mesa", 0.152 / 2, 0.0108, PlateGroup.AL4, 4), new PlateElement("alma", Codes(W460).H, 0.0076, PlateGroup.AA2)],
+            },
+            new UnbracedLengths(6, 6, 6), A572).Resistance;
+        Assert.Equal(300 / nc, r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
+        var mx = Nbr8800Flexure.Resistance(Codes(W460), A572, 6).Resistance;
+        var my = Nbr8800FlexureShapes.MinorAxis(Codes(W460), A572).Resistance;
+        var expected = Nbr8800Combined.Interaction(-300, nc, 150, mx, 10, my).Value;
+        var interaction = r.Checks.Single(c => c.Id == "nbr8800.interacao");
+        Assert.Equal(expected, interaction.Utilization, 9);
+        Assert.Equal(6, interaction.X);
+        Assert.Contains(r.Checks, c => c.Id == "nbr8800.esbeltez");
+    }
+
+    [Fact]
+    public void Barras_fora_do_alcance_voltam_nao_verificadas_com_motivo()
+    {
+        var forces = new Forces(new(), new DesignCombination("ELU", true));
+        var excluded = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, new MemberDesign { ExcludeFromDesign = true }).Model, forces));
+        Assert.Equal(CheckStatus.NotChecked, excluded.Status);
+        Assert.Equal("FORA_DO_DIMENSIONAMENTO", excluded.Notes.Single().Id);
+
+        var concrete = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, material: new Material("C30", 30e6) { Kind = MaterialKind.CastInPlaceConcrete }).Model, forces));
+        Assert.Equal("MATERIAL_NAO_ACO", concrete.Notes.Single().Id);
+
+        var coldFormed = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Fabrication == Fabrication.ColdFormed).Profiles[0];
+        var cf = Assert.Single(new SteelMemberDesigner().Check(Beam(coldFormed).Model, forces));
+        Assert.Equal(SteelDesignCode.Nbr14762, cf.Code);
+        Assert.Equal("NBR14762_PENDENTE", cf.Notes.Single().Id);
+
+        // Critério do tipo de barra (formato 14): a barra sem ajuste próprio herda "fora do dimensionamento".
+        var (withCriterion, member) = Beam(W460);
+        withCriterion.SetDesignCriterion(new DesignCriterion("Fora", MaterialKind.Steel, new MemberDesign { ExcludeFromDesign = true }));
+        var linked = new Member(2, member.Start, member.End, member.Section, member.Material) { Criterion = new CriterionLink("Fora") };
+        withCriterion.AddMember(linked);
+        Assert.Equal("FORA_DO_DIMENSIONAMENTO", new SteelMemberDesigner().Check(withCriterion, forces, [2]).Single().Notes.Single().Id);
+
+        var noForces = Assert.Single(new SteelMemberDesigner().Check(Beam(W460).Model, forces));
+        Assert.Equal("SEM_ESFORCOS", noForces.Notes.Single().Id);
+    }
+}
