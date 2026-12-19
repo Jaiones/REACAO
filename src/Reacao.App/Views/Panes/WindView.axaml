@@ -1,0 +1,68 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.WindView"
+             x:DataType="p:WindViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer>
+    <StackPanel Margin="16,12" Spacing="10" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr wind.title}" FontSize="17" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr wind.intro}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+      <Grid ColumnDefinitions="220,380,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+        <TextBlock Text="{l:Tr wind.edition}" VerticalAlignment="Center" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding Editions}" SelectedItem="{Binding Edition}" HorizontalAlignment="Stretch" />
+
+        <TextBlock Grid.Row="1" Text="{l:Tr wind.v0}" VerticalAlignment="Center" />
+        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding V0}" />
+        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding V0Hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="2" Text="{l:Tr wind.s1}" VerticalAlignment="Center" />
+        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding S1}" />
+        <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr wind.s1.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="3" Text="{l:Tr wind.category}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" HorizontalAlignment="Stretch" />
+
+        <TextBlock Grid.Row="4" Text="{l:Tr wind.class}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding Classes}" SelectedItem="{Binding BuildingClass}" HorizontalAlignment="Stretch" />
+
+        <TextBlock Grid.Row="5" Text="{l:Tr wind.s3}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding S3Groups}" SelectedItem="{Binding S3Group}" HorizontalAlignment="Stretch" />
+
+        <TextBlock Grid.Row="6" Text="{l:Tr wind.cpi}" VerticalAlignment="Center" />
+        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Cpi}" />
+        <TextBlock Grid.Row="6" Grid.Column="2" Text="{l:Tr wind.cpi.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="7" Text="{l:Tr wind.directions}" VerticalAlignment="Center" />
+        <ItemsControl Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" ItemsSource="{Binding Directions}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:WindDirectionRow">
+              <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Grid>
+      <TextBlock Text="{l:Tr wind.panels.none}" IsVisible="{Binding !HasPanels}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Content="{l:Tr wind.generate}" Command="{Binding GenerateCommand}" Classes="accent" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+      </StackPanel>
+      <TextBlock Text="{Binding Summary}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <TextBlock Text="{l:Tr wind.cases}" FontSize="13" FontWeight="SemiBold" />
+      <ItemsControl ItemsSource="{Binding Cases}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:WindCaseRow">
+            <StackPanel Margin="0,2">
+              <TextBlock Text="{Binding Name}" FontSize="12.5" />
+              <TextBlock Text="{Binding Description}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -252,6 +252,7 @@
   "status.joints": "Ligações",
   "cmd.loads.manager": "Casos",
   "tip.loads.manager": "Gerenciador de casos de carga: cria casos já com a natureza, mostra a cor de cada um e explica o que cada natureza significa.",
+  "tip.loads.wind": "Dados do vento da NBR 6123 e geração dos casos sobre os panos de carga.",
   "help.option.estrutura": "Define o γ do peso próprio quando o caso não diz a classe: estrutura metálica, pré-moldada ou de madeira, ou moldada no local (NBR 8681, tabela dos γ das ações permanentes). Muda o coeficiente que multiplica o peso próprio nas combinações últimas. Em modelos mistos (aço e concreto), escolha a classe em cada caso de carga; a frente de Normas estuda tirar a escolha do projeto e usar o material de cada barra.",
   "help.option.uso": "Classe de ψ0, ψ1 e ψ2 usada nas cargas de uso que não têm classe própria (residencial, comercial, garagens...). Muda o quanto a carga entra quando não é a principal e nas combinações de serviço.",
   "help.option.permanentes": "Separadas: cada ação permanente recebe o seu γ. Agrupadas: todas usam um γ único (a norma permite quando o peso próprio passa de uma parte das permanentes). Agrupar reduz o número de combinações.",

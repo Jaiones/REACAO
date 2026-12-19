@@ -1,0 +1,59 @@
+using System.Collections.Immutable;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+
+namespace Reacao.Editor.Editing;
+
+/// <summary>
+/// Edições do vento (5.1d): os dados da NBR 6123 do projeto (formato 15, ADR 0059) e os casos gerados pelo
+/// <c>WindCaseGenerator</c> (5.1c, no Reacao.Codes; quem chama gera e passa os casos aqui).
+/// </summary>
+public static class WindEdits
+{
+    /// <summary>Troca os dados de vento do projeto (nulo = sem vento). Os casos já gerados ficam.</summary>
+    public static EditCommand Set(WindSettings? wind) =>
+        new("edit.setWind", d => Equals(d.Wind, wind) ? d : d with { Wind = wind });
+
+    /// <summary>
+    /// Grava os dados e põe os casos gerados no lugar dos de antes, num passo do desfazer. Caso gerado com a mesma
+    /// direção e Cpi guarda a chave (as combinações que o usam continuam valendo); gerado antes que não sai agora é
+    /// apagado com as referências; caso do usuário (sem origem) nunca muda.
+    /// </summary>
+    public static EditCommand ApplyGenerated(WindSettings wind, IReadOnlyList<LoadCase> generated) =>
+        new("edit.generateWind", d =>
+        {
+            d = d with { Wind = wind };
+            var used = new HashSet<int>();
+            foreach (var lc in generated)
+            {
+                var origin = lc.WindOrigin ?? throw new ArgumentException("Caso gerado sem origem de vento.", nameof(generated));
+                var i = d.LoadCases.FindIndex(c => c.WindOrigin == origin && !used.Contains(c.Key));
+                if (i >= 0)
+                {
+                    var old = d.LoadCases[i];
+                    used.Add(old.Key);
+                    d = d with
+                    {
+                        LoadCases = d.LoadCases.SetItem(i, old with
+                        {
+                            Name = lc.Name, Nature = lc.Nature, Description = lc.Description, Loads = ModelBridge.LoadsOf(lc),
+                        }),
+                    };
+                }
+                else
+                {
+                    used.Add(d.NextLoadCaseKey);
+                    d = d with
+                    {
+                        LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, lc.Name, lc.IncludeSelfWeight, lc.SelfWeightFactor,
+                            ModelBridge.LoadsOf(lc)) { Nature = lc.Nature, Description = lc.Description, WindOrigin = origin }),
+                        NextLoadCaseKey = d.NextLoadCaseKey + 1,
+                    };
+                }
+            }
+
+            foreach (var stale in d.LoadCases.Where(c => c.WindOrigin is not null && !used.Contains(c.Key)).Select(c => c.Key).ToList())
+                d = PropertyEdits.DeleteLoadCase(stale).Apply(d);
+            return d;
+        }, generated.Count);
+}

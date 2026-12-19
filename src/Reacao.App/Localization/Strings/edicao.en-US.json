@@ -206,6 +206,8 @@
   "support.title.presets": "Presets",
   "support.title.custom": "Degrees of freedom (D = displacement, G = rotation)",
   "edit.setModal": "change modal analysis",
+  "edit.setWind": "change wind data",
+  "edit.generateWind": "generate {0} wind case(s)",
   "edit.setMemberDivisions": "change divisions per member",
   "edit.setBuckling": "change buckling",
   "edit.setPDelta": "change P-Delta",

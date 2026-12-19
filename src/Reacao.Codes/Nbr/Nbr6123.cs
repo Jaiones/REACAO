@@ -152,7 +152,9 @@ public sealed class Nbr6123
     /// <summary>q = 0,613·Vk², em kN/m² (Vk em m/s).</summary>
     public double DynamicPressure(double vk) => _data.PressaoDinamica.Constante * vk * vk / 1000;
 
-    private NormReference Ref(string item, string? table) => new(_data.Norma, _data.Edicao, item, table);
+    internal Data Raw => _data;
+
+    internal NormReference Ref(string item, string? table) => new(_data.Norma, _data.Edicao, item, table);
 
     private static double Lerp(double x, double x0, double y0, double x1, double y1) => y0 + (y1 - y0) * (x - x0) / (x1 - x0);
 
@@ -177,6 +179,62 @@ public sealed class Nbr6123
         public WallData Paredes { get; set; } = new();
         public InternalData PressaoInterna { get; set; } = new();
         public RoofData? Telhados { get; set; }
+        public DynamicData? Dinamico { get; set; }
+    }
+
+    internal sealed class DynamicData
+    {
+        public string Item { get; set; } = string.Empty;
+        public FactorData VelocidadeProjeto { get; set; } = new();
+        public LimitsData Limites { get; set; } = new();
+        public double AlturaReferencia { get; set; }
+        public RoughnessData Rugosidade { get; set; } = new();
+        public TypesData TiposDeEdificacao { get; set; } = new();
+        public FactorData Transversal { get; set; } = new();
+    }
+
+    internal sealed class FactorData
+    {
+        public string Item { get; set; } = string.Empty;
+        public double Fator { get; set; }
+    }
+
+    internal sealed class LimitsData
+    {
+        public string Item { get; set; } = string.Empty;
+        public double FrequenciaMinima { get; set; }
+        public double AlturaMaxima { get; set; }
+        public double PeriodoSemEfeito { get; set; }
+    }
+
+    internal sealed class RoughnessData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public List<RoughnessRow> Categorias { get; set; } = new();
+    }
+
+    internal sealed class RoughnessRow
+    {
+        public string Categoria { get; set; } = string.Empty;
+        public double P { get; set; }
+        public double Bm { get; set; }
+    }
+
+    internal sealed class TypesData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public List<TypeRow> Tipos { get; set; } = new();
+    }
+
+    internal sealed class TypeRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Descricao { get; set; } = string.Empty;
+        public double? Gama { get; set; }
+        public double Zeta { get; set; }
+        public double[]? T1 { get; set; }
     }
 
     internal sealed class RoofData

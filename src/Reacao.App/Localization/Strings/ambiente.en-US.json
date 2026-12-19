@@ -1,0 +1,5 @@
+{
+  "cmd.file.recent": "Recent",
+  "tip.file.recent": "Reopens the last project; the arrow lists the projects last opened or saved.",
+  "environment.autosaved": "Automatic copy saved to {0}"
+}

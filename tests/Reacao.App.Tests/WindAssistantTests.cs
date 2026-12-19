@@ -1,0 +1,132 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using Reacao.App.Localization;
+using Reacao.App.Settings;
+using Reacao.App.ViewModels;
+using Reacao.App.Views;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+// 5.1d: assistente de vento na tela. Mesmo galpão do teste do gerador (Reacao.Codes, WindCaseGeneratorTests: 40 × 20 m,
+// beiral a 6 m, cumeeira a 8 m; NBR 6123:2023, V0 = 30 m/s, S1 = 1, categoria III, grupo 3 → q = 0,446745 kN/m²).
+public sealed class WindAssistantTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    internal static string Shed()
+    {
+        var model = new StructuralModel();
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(40, 0, 0), P(40, 0, 6), P(0, 0, 6)]));
+        model.SetLoadPanel(new LoadPanel(2, [P(0, 20, 0), P(0, 20, 6), P(40, 20, 6), P(40, 20, 0)]));
+        model.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 6), P(0, 10, 8), P(0, 20, 6), P(0, 20, 0)]));
+        model.SetLoadPanel(new LoadPanel(4, [P(40, 0, 0), P(40, 20, 0), P(40, 20, 6), P(40, 10, 8), P(40, 0, 6)]));
+        model.SetLoadPanel(new LoadPanel(5, [P(0, 0, 6), P(40, 0, 6), P(40, 10, 8), P(0, 10, 8)]));
+        model.SetLoadPanel(new LoadPanel(6, [P(0, 10, 8), P(40, 10, 8), P(40, 20, 6), P(0, 20, 6)]));
+        model.AddLoadCase(new LoadCase("G"));
+        return ModelFile.ToJson(model);
+    }
+
+    [Fact]
+    public void Generates_the_cases_saves_the_data_and_regenerates_in_place()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        Assert.True(w.HasPanels);
+
+        w.GenerateCommand.Execute(null);
+        Assert.NotEmpty(w.Error); // sem V0
+        w.V0 = "30";
+        w.Category = w.Categories.Single(c => c.Value == "III");
+        w.S3Group = w.S3Groups.Single(g => g.Value == 3);
+        w.Cpi = "0,2; -0,3";
+        w.GenerateCommand.Execute(null);
+        Assert.Equal("", w.Error);
+        Assert.Contains("q = 0,447", w.Summary);
+
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] }, d.Wind);
+        Assert.Equal(9, d.LoadCases.Count);
+        Assert.Equal(8, w.Cases.Count);
+        var at0 = d.LoadCases.Single(c => c.WindOrigin == new WindCaseOrigin(0, 0.2));
+        Assert.Equal(6, at0.Loads.Count);
+
+        // Uma combinação do usuário com o caso a 0°: regerar só a 0° e 90° mantém a chave e a combinação.
+        _s.Vm.Session.History.Execute(PropertyEdits.AddCombination("C1", [new CombinationTerm(at0.Key, 1.4)]));
+        foreach (var row in w.Directions.Where(r => r.Angle >= 180))
+            row.IsChecked = false;
+        w.GenerateCommand.Execute(null);
+        d = _s.Vm.Session.Document;
+        Assert.Equal(5, d.LoadCases.Count);
+        Assert.Equal(at0.Key, d.LoadCases.Single(c => c.WindOrigin == new WindCaseOrigin(0, 0.2)).Key);
+        Assert.Equal(at0.Key, d.Combinations.Single().Terms.Single().CaseKey);
+        Assert.Equal("G", d.LoadCases[0].Name);
+
+        // Gravado no arquivo e de volta.
+        var back = ModelFile.FromJson(ModelFile.ToJson(ModelBridge.ToModel(d)));
+        Assert.Equal(new double[] { 0, 90 }, back.Wind!.Directions);
+        Assert.Equal(4, back.LoadCases.Count(c => c.WindOrigin is not null));
+
+        // Desfazer volta às 4 direções, e a tela relê os dados.
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(9, _s.Vm.Session.Document.LoadCases.Count);
+        Assert.All(w.Directions, r => Assert.True(r.IsChecked));
+    }
+
+    [Fact]
+    public void Model_without_panels_is_refused()
+    {
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(new StructuralModel()));
+        _s.Vm.Registry.Run("loads.wind");
+        var w = _s.Vm.Wind!;
+        Assert.False(w.HasPanels);
+        w.V0 = "30";
+        w.GenerateCommand.Execute(null);
+        Assert.NotEmpty(w.Error);
+        Assert.Null(_s.Vm.Session.Document.Wind);
+    }
+}
+
+/// <summary>A tela do assistente de vento desenha os campos e a lista dos casos (captura com REACAO_SCREENSHOTS).</summary>
+public class WindViewTests
+{
+    [AvaloniaFact]
+    public void Wind_view_shows_fields_and_generated_cases()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
+        var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(Path.Combine(dir, "settings.json")), (App)Application.Current!);
+        var window = new MainWindow { DataContext = vm, Width = 1600, Height = 940 };
+        window.Show();
+        vm.Session.OpenJson(WindAssistantTests.Shed());
+        vm.Registry.Run("loads.wind");
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+        var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(shots) && window.CaptureRenderedFrame() is { } frame)
+        {
+            Directory.CreateDirectory(shots);
+            frame.Save(Path.Combine(shots, "vento.png"), new PngBitmapEncoderOptions());
+        }
+
+        var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
+        Assert.Contains("Velocidade básica V0 (m/s)", texts);
+        Assert.Contains(texts, t => t.StartsWith("Vento 270° Cpi"));
+
+        window.Close();
+    }
+}

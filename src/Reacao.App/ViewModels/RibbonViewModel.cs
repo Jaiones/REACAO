@@ -23,11 +23,15 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
         Command = command;
         Label = l[command.LabelKey];
         RunCommand = new RelayCommand(() => _registry.Run(Command.Id), () => Command.IsEnabled);
-        MenuItems = command.Menu.Select(m => new RibbonMenuItem(l[m.LabelKey], new RelayCommand(m.Run, () => Command.IsEnabled), m.Icon)).ToList();
+        MenuItems = BuildMenu();
     }
 
+    private IReadOnlyList<RibbonMenuItem> BuildMenu() => Command.DynamicMenu is { } dynamic
+        ? dynamic().Select(m => new RibbonMenuItem(m.Label, new RelayCommand(m.Run), null)).ToList()
+        : Command.Menu.Select(m => new RibbonMenuItem(_l[m.LabelKey], new RelayCommand(m.Run, () => Command.IsEnabled), m.Icon)).ToList();
+
     /// <summary>Itens do menu ▾ (vazio para os botões comuns).</summary>
-    public IReadOnlyList<RibbonMenuItem> MenuItems { get; }
+    public IReadOnlyList<RibbonMenuItem> MenuItems { get; private set; }
 
     public bool HasMenu => MenuItems.Count > 0;
 
@@ -53,6 +57,14 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
     /// <summary>Reavalia a condição de uso e a dica (depois de uma edição, abrir ou salvar).</summary>
     public void Refresh()
     {
+        if (Command.DynamicMenu is not null)
+        {
+            MenuItems = BuildMenu();
+            OnPropertyChanged(nameof(MenuItems));
+            OnPropertyChanged(nameof(HasMenu));
+            OnPropertyChanged(nameof(HasArrow));
+        }
+
         RunCommand.NotifyCanExecuteChanged();
         foreach (var m in MenuItems)
             m.Run.NotifyCanExecuteChanged();

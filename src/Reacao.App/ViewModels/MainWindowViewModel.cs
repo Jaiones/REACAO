@@ -299,6 +299,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         // A máscara vem do arquivo (formato 10): aparece mesmo sem o painel aberto.
         Display.Underlay = d.Underlays.Count == 0 ? Reacao.Editor.Scene.UnderlayGeometry.Empty : UnderlayLibrary.Geometry(d);
         MemberDesign?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
+        Wind?.Refresh(d);
         Releases?.Refresh(d, Interaction?.Selection ?? SelectionSet.Empty);
         _engines?.Sync(d.Analysis.Engine);
         if (ResultsView is not null)

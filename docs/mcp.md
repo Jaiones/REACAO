@@ -28,6 +28,7 @@ Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e orig
 | `reacao_situacao_proposta` | identificador | Pendente, Aplicada, AplicadaEmParte (com os itens), Recusada ou Desatualizada |
 | `reacao_analisar_proposta` | operações (formato de `reacao_propor`) e, opcional, o caminho | o solver calcula o modelo atual e o proposto numa cópia e compara, em cada caso, combinação e envoltória, o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio; nada é alterado nem proposto |
 | `reacao_ler_mascara` | opcional: caminho, camadas (`*` = visíveis), região [xmin, ymin, xmax, ymax] em m, número da máscara, limite | sem camadas, o resumo de cada máscara e camada; com camadas, linhas, textos e contornos fechados isolados (pilares, furos: forma, centro e medidas) em m do modelo, pela escala, base e origem da máscara (ADR 0095) |
+| `reacao_verificacoes` | opcional: caminho e o número de uma barra | o solver calcula o modelo e a norma do Reação (NBR 8800 ou NBR 14762, pela fachada do roteiro 4.1a) verifica cada barra de aço nas combinações últimas, com os mesmos esforços da aba de verificações: aproveitamento, situação (atende, não atende, não verificada), verificação que governa com item da norma e combinação, e notas. Com a barra: todas as verificações dela, com a trilha de cálculo. A IA só repete esses números |
 
 Todo resultado diz o arquivo e o motor que o gerou. Os números de `reacao_resultados` são do solver; a IA não calcula nem arredonda nada.
 

@@ -70,6 +70,9 @@
     <DataTemplate DataType="panes:MemberChecksViewModel">
       <views:MemberChecksView />
     </DataTemplate>
+    <DataTemplate DataType="panes:WindViewModel">
+      <views:WindView />
+    </DataTemplate>
     <DataTemplate DataType="panes:LoadReductionViewModel">
       <views:LoadReductionView />
     </DataTemplate>

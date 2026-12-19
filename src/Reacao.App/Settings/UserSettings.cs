@@ -28,6 +28,22 @@ public sealed record UserSettings
 
     /// <summary>Python com o OpenSeesPy; vazio procura sozinho (variável REACAO_OPENSEES_PYTHON, python3, python, py).</summary>
     public string? OpenSeesPython { get; init; }
+
+    /// <summary>Projetos abertos ou salvos por último, o mais recente primeiro (até <see cref="MaxRecentFiles"/>).</summary>
+    public IReadOnlyList<string> RecentFiles { get; init; } = [];
+
+    /// <summary>Intervalo da cópia automática do projeto com alterações (minutos); 0 desliga.</summary>
+    public int AutoSaveMinutes { get; init; } = 5;
+
+    public const int MaxRecentFiles = 8;
+
+    // A lista de recentes compara pelo conteúdo, para o registro continuar valendo como valor.
+    public bool Equals(UserSettings? other) =>
+        other is not null && Theme == other.Theme && Language == other.Language && ShowFutureFeatures == other.ShowFutureFeatures
+        && Units == other.Units && OpenSeesPython == other.OpenSeesPython && RecentFiles.SequenceEqual(other.RecentFiles)
+        && AutoSaveMinutes == other.AutoSaveMinutes;
+
+    public override int GetHashCode() => HashCode.Combine(Theme, Language, ShowFutureFeatures, Units, OpenSeesPython, RecentFiles.Count, AutoSaveMinutes);
 }
 
 /// <summary>
