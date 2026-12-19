@@ -171,3 +171,50 @@ public class UserProfileMaterialTests
         Assert.Contains("D99", error);
     }
 }
+
+// Trilho e variantes do Z no cadastro: o perfil cadastrado pelas cotas dá o mesmo que a linha do catálogo embutido.
+public class UserProfileRailAndZTests
+{
+    private static readonly Func<string, IReadOnlyList<CatalogProfile>> NoEmbedded = _ => [];
+
+    [Fact]
+    public void Rail_registered_by_dimensions_matches_the_nbr_7590_tr37()
+    {
+        // Cotas da linha TR37 de abnt-nbr-7590.json (ABNT NBR 7590:2012, Anexo A); i = 0,2309 é a tangente de 13°.
+        var dims = new Dictionary<string, double>
+        {
+            ["h"] = 122.24, ["b"] = 122.24, ["c"] = 62.72, ["tw"] = 13.49, ["hc"] = 36.12, ["hp"] = 21.43, ["i"] = 0.2309,
+            ["rc"] = 6.35, ["rp"] = 6.35, ["rb"] = 7.94, ["ra"] = 304.8, ["ya"] = 53.78, ["rt"] = 304.8,
+        };
+        var (profile, error) = UserProfiles.Build(new UserProfile("Meu TR37", "trilho", dims), [], NoEmbedded);
+        Assert.Null(error);
+        var reference = ProfileCatalogs.Nbr7590.Find("TR37").Properties;
+        Assert.Equal(reference.Area, profile!.Properties.Area, 12);
+        Assert.Equal(reference.Ix, profile.Properties.Ix, 15);
+    }
+
+    [Fact]
+    public void Z45_and_unequal_z_survive_the_json_and_match_the_catalog()
+    {
+        var z45 = new UserProfile("Meu Z45", "ZE45-dobrado",
+            new Dictionary<string, double> { ["bw"] = 100, ["bf"] = 50, ["D"] = 17, ["t"] = 1.2, ["ri"] = 1.2 });
+        var unequal = new UserProfile("Z desigual", "Z-dobrado-desigual",
+            new Dictionary<string, double> { ["bw"] = 200, ["bfs"] = 75, ["bfi"] = 70, ["t"] = 2, ["ri"] = 2 });
+        var lipped = new UserProfile("Ze desigual", "ZE-dobrado-desigual",
+            new Dictionary<string, double> { ["bw"] = 200, ["bfs"] = 75, ["bfi"] = 70, ["Ds"] = 20, ["Di"] = 18, ["t"] = 2, ["ri"] = 2 });
+
+        var json = UserProfiles.ToJson([z45, unequal, lipped]);
+        Assert.Contains("\"anguloEnrijecedor\": 45", json);
+        var back = UserProfiles.FromJson(json);
+        Assert.Equal("ZE45-dobrado", back.Single(p => p.Designation == "Meu Z45").ShapeKey);
+        Assert.Equal("Z-dobrado-desigual", back.Single(p => p.Designation == "Z desigual").ShapeKey);
+        Assert.Equal("ZE-dobrado-desigual", back.Single(p => p.Designation == "Ze desigual").ShapeKey);
+
+        // Mesma linha "Z45 100 x 50 x 17 x 1,20" da NBR 6355:2012, Tabela A.5.
+        var catalog = UserProfiles.ToCatalog(back);
+        var reference = ProfileCatalogs.Nbr6355.Find("Z45 100 x 50 x 17 x 1,20").Properties;
+        Assert.Equal(reference.Area, catalog.Find("Meu Z45").Properties.Area, 12);
+        Assert.Equal(reference.Ix, catalog.Find("Meu Z45").Properties.Ix, 15);
+        Assert.True(catalog.Find("Ze desigual").Properties.Area > catalog.Find("Z desigual").Properties.Area);
+    }
+}

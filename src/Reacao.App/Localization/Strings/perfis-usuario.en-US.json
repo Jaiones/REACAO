@@ -1,0 +1,22 @@
+{
+  "userProfiles.dim.c": "Head width",
+  "userProfiles.dim.hc": "Head height at the axis",
+  "userProfiles.dim.hp": "Foot height at the axis",
+  "userProfiles.dim.i": "Fishing surface slope (tangent)",
+  "userProfiles.dim.rc": "Web-to-head fillet",
+  "userProfiles.dim.rp": "Web-to-foot fillet",
+  "userProfiles.dim.rb": "Head corner radius",
+  "userProfiles.dim.ra": "Web face radius",
+  "userProfiles.dim.ya": "Height of the web radius centre",
+  "userProfiles.dim.rt": "Head crown radius",
+  "userProfiles.dim.ib": "Head side slope (tangent)",
+  "userProfiles.dim.rt2": "Secondary crown radius",
+  "userProfiles.dim.Ds": "Top lip",
+  "userProfiles.dim.Di": "Bottom lip",
+  "userProfiles.dim.trilho.b": "Foot width",
+  "userProfiles.dim.trilho.tw": "Minimum web thickness",
+  "userProfiles.dim.trilho.bt": "Width of the main crown radius band",
+  "userProfiles.variant.Z-dobrado-desigual": "unequal flanges",
+  "userProfiles.variant.ZE-dobrado-desigual": "unequal flanges and lips",
+  "userProfiles.variant.ZE45-dobrado": "45° lips"
+}
