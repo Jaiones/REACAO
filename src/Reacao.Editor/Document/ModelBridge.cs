@@ -34,6 +34,7 @@ public static class ModelBridge
                 PsiClass = lc.PsiClass,
                 Description = lc.Description,
                 WindOrigin = lc.WindOrigin,
+                Color = lc.Color,
                 Imperfection = lc.Imperfection is { } imp
                     ? new ImperfectionEntry(keys[imp.Source], imp.Direction, imp.Angle)
                     : null,
@@ -144,6 +145,7 @@ public static class ModelBridge
                 PsiClass = entry.PsiClass,
                 Description = entry.Description,
                 WindOrigin = entry.WindOrigin,
+                Color = entry.Color,
             };
             foreach (var load in entry.Loads)
             {

@@ -243,7 +243,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Grupos de cargas e imperfeições | Não têm tela. |
 | Apoio inclinado: só no plano XZ e símbolo sem girar | As Propriedades do apoio inclinam no plano XZ (5.4d), como `Support.AxesInclinedInPlaneXZ`; outras inclinações só pelo arquivo (aparecem com o campo vazio). O símbolo na vista não acompanha a inclinação. |
 | Molas em direções fixas | São ignoradas. |
-| Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
 | Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
 | Excluir perfil do usuário | Não muda os modelos que já o usam. |
@@ -439,6 +438,25 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 | Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana, de uma água (inclinada na direção do lado menor, θ de 5° a 30°) ou de duas águas com cumeeira paralela ao lado maior; direções só múltiplas de 90°, porque a Tabela 6 (paredes) não traz 45°. O pano recebe a média de q(z)·(Ce − Cpi) na sua área: a resultante está certa, mas o pico de uma zona estreita (A1, EG) se dilui num pano grande; divida o pano nas zonas para ver o pico. |
 | Barras e reticulados (Seção 8) | Média | Só os coeficientes: Tabelas 26 a 28, Figuras 12, 14 e 15. Faltam reticulados e torres de barras circulares (Figuras 13, 16 a 18, gráficos em escala log ainda não lidos), fios e cabos (Tabela 29), a repartição nas faces da torre (Tabela 30) e a aplicação como carga nas barras do modelo. As formas simétricas da Tabela 26 só vão de 0° a 90°. |
 
+## Interop: IFC (ADR 0150)
+
+Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC, MIT). Já feito (6.1b): exportar e ler de volta nós, barras, apoios (travados e de mola), ligações das pontas, casos de carga com peso próprio e as cargas de nó e de barra; a ida e volta dá no motor o mesmo resultado (10⁻¹⁰). Ainda sem tela. Uma limitação por linha.
+
+| Item | Situação |
+| --- | --- |
+| Arquivo de outro programa | Só lido nos testes com arquivos gerados pelo próprio Reação; falta conferir com IFC estrutural de outro programa (Robot, SAP2000, Tekla) |
+| Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação, sem conferência com outro programa |
+| Carga em trecho e concentrada na barra | Em trecho: `IfcStructuralCurveAction` POLYGONAL com dois valores e duas posições; concentrada: DISCRETE com uma posição. Outros programas podem usar a topologia da ação para o trecho, o que a leitura ainda não faz |
+| Gradiente de temperatura | Não vai: o IFC dá a diferença de temperatura entre as faces (ΔT_Y, ΔT_Z), que pede a altura da seção; vai só a parte uniforme, com aviso. Temperatura variável ao longo da barra também só vai a uniforme |
+| Momento distribuído, alongamento imposto e recalque | Não vão; aviso na exportação |
+| Combinações | Não vão (só os casos); aviso na exportação |
+| Cascas, sólidos, diafragmas e restrições entre nós | Não vão; aviso na exportação |
+| Seção variável, trecho rígido, base elástica e modificadores de rigidez | Não vão; a barra vai com a seção inicial, com aviso |
+| Apoio inclinado | Vai nos eixos globais, com aviso |
+| Peso específico do material | Sem propriedade padrão no IFC4: vai em conjunto próprio `Pset_ReacaoMaterial.UnitWeight`; arquivo de outro programa sai com peso específico nulo |
+| Unidades | Lidas pelos prefixos SI de comprimento e de força; unidade fora do SI (polegada, libra) é lida como SI, com aviso |
+| Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
+
 ## Ponte OpenFOAM
 
 Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Já feito (F.3): rodar em processo separado (Linux e WSL) e ler o Cp médio de cada pano pela média das últimas 20% das iterações, com aviso quando ainda varia. Uma limitação por linha.
@@ -456,6 +474,8 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
 | Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
+| Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
+| Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
 | Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
 | Tela sem progresso por utilitário | A tela do túnel virtual mostra só a direção em andamento; ler os `log.*` da pasta (malha, iteração do solver contra o `endTime`) fica para uma parte 2. |
 | Tela sem escolha de panos nem comparação | Usa os panos gravados nos dados de vento (todos, se a lista estiver vazia); escolher os panos externos e comparar o Cp com as tabelas da NBR 6123 ficam para a parte 2, junto com a F.5. |
@@ -508,10 +528,11 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Pisos sem tela gravada | Interface | O formato 15 grava o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c). |
 | Assistente de vento: panos, V0 e avisos | Interface | O assistente de vento (5.1d, aba Cargas › Vento NBR 6123) grava os dados e gera os casos sobre todos os panos do modelo; escolher só alguns panos (`wind.panels`) ainda é pelo arquivo. V0 é digitado (sem lista de cidades) e os avisos do gerador saem só em português. |
 | Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
+| Parede e cor gravadas, sem tela | Interface | O formato 17 grava a parede (placa vertical) e a cor do caso, mas a ferramenta Parede (7.1d) e a escolha da cor na tela ainda não existem. |
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 16 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 17 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

@@ -25,6 +25,9 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// </summary>
     public Vector3? LocalAxisX { get; init; }
 
+    /// <summary>Laje (o padrão) ou parede (formato 17, ADR 0241). A parede fica num plano vertical.</summary>
+    public PlateKind Kind { get; init; }
+
     /// <summary>Confere a geometria e os valores; devolve os problemas (vazio quando a placa está certa).</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -39,9 +42,28 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
             errors.Add($"Placa {Id}: o tamanho da malha precisa ser maior que zero.");
         }
 
-        errors.AddRange(PlaneGeometry.Check(Outline, Openings, $"Placa {Id}"));
+        var geometry = PlaneGeometry.Check(Outline, Openings, $"Placa {Id}");
+        errors.AddRange(geometry);
+        if (Kind == PlateKind.Wall && geometry.Count == 0 && !IsVertical(Outline))
+        {
+            errors.Add($"Parede {Id}: o contorno precisa estar num plano vertical.");
+        }
+
         return errors;
     }
+
+    /// <summary>Verdadeiro quando o plano do contorno é vertical (normal sem componente Z, tolerância de 0,1%).</summary>
+    public static bool IsVertical(IReadOnlyList<Vector3> outline) => Math.Abs(PlaneGeometry.Normal(outline).Z) < 1e-3;
+}
+
+/// <summary>Papel da placa no modelo (formato 17, ADR 0241). O cálculo trata as duas igualmente, como casca.</summary>
+public enum PlateKind
+{
+    /// <summary>Laje, radier ou placa qualquer.</summary>
+    Slab,
+
+    /// <summary>Parede: placa num plano vertical.</summary>
+    Wall,
 }
 
 /// <summary>
