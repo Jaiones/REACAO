@@ -113,6 +113,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 18 (frente Formato, ADR 0242): ligações de aço no arquivo (`connections` com `type`), registros da ligação movidos para o Core, sem migração de dados (até o 17 abre sem ligações)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
+- [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
 - [x] Assistente de vento na tela (5.1d, Interface A): aba Cargas › Vento NBR 6123 com edição, V0, S1, categoria, classe, grupo do S3, Cpi e direções; gerar grava os dados e troca os casos gerados antes num passo do desfazer, guardando a chave do caso de mesma direção e Cpi (as combinações continuam valendo)
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma

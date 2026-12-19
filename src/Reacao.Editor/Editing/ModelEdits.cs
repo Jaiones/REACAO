@@ -72,6 +72,8 @@ public static class ModelEdits
                 next = DrawEdits.SetSupports(selection.Supports, SupportType.None).Apply(next);
             if (!selection.Shells.IsEmpty)
                 next = DeleteShells(next, selection.Shells);
+            if (!selection.Solids.IsEmpty)
+                next = DeleteSolids(next, selection.Solids);
             if (!selection.Loads.IsEmpty)
                 next = next with { LoadCases = next.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(selection.Loads.Contains) }).ToImmutableList() };
             return next;
@@ -87,6 +89,19 @@ public static class ModelEdits
         {
             Shells = d.Shells.RemoveRange(set),
             LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(l => ShellOf(l) is { } sh && set.Contains(sh)) }).ToImmutableList(),
+        };
+    }
+
+    /// <summary>Apaga os sólidos e as cargas nas faces deles; os nós ficam.</summary>
+    internal static ModelDocument DeleteSolids(ModelDocument d, IEnumerable<int> ids)
+    {
+        var set = ids.Where(d.Solids.ContainsKey).ToHashSet();
+        if (set.Count == 0)
+            return d;
+        return d with
+        {
+            Solids = d.Solids.RemoveRange(set),
+            LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(l => SolidOf(l) is { } so && set.Contains(so)) }).ToImmutableList(),
         };
     }
 
