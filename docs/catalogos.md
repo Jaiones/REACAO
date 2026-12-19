@@ -283,7 +283,7 @@ Perfis eletrossoldados (solda por alta frequência). A norma consta como cancela
 
 | Lista | Campos | Embutidos |
 | --- | --- | --- |
-| `trelicas` | `designacao`, `altura`, `banzoSuperior`, `diagonal`, `banzoInferior` (diâmetros), `massa` (kg/m, do fabricante) | 12 TB da ArcelorMittal (Belgo, 2013) |
+| `trelicas` | `designacao`, `altura`, `banzoSuperior`, `diagonal`, `banzoInferior` (diâmetros), `massa` (kg/m, do fabricante) | 12 TB da ArcelorMittal (Belgo, 2013) e 10 TR da Gerdau (TR 08644 a TR 25857) |
 | `vigotas` | `designacao`, `largura`, `altura` (sapata), `barras`, `diametro` | nenhum: o usuário cadastra |
 | `enchimentos` | `designacao`, `material` (`EPS`, `ceramico` ou `concreto`), `altura`, `largura`, `comprimento` | nenhum: o usuário cadastra |
 | `cubetas` | `designacao`, `bidirecional`, `alturas`; opcionais `entreEixo` e `larguraNervura` | 8 fôrmas Atex (modelo e alturas) |

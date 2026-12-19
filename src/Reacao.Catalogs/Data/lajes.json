@@ -121,6 +121,106 @@
    "massa": 2.168,
    "fabricante": "ArcelorMittal",
    "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TR 08644",
+   "altura": 80,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 4.2,
+   "massa": 0.735,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 8 L"
+  },
+  {
+   "designacao": "TR 08645",
+   "altura": 80,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 0.821,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 8 M"
+  },
+  {
+   "designacao": "TR 12645",
+   "altura": 120,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 0.886,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 12 M"
+  },
+  {
+   "designacao": "TR 12646",
+   "altura": 120,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 6,
+   "massa": 1.016,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 12 R"
+  },
+  {
+   "designacao": "TR 16745",
+   "altura": 160,
+   "banzoSuperior": 7,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 1.032,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 16 L"
+  },
+  {
+   "designacao": "TR 16746",
+   "altura": 160,
+   "banzoSuperior": 7,
+   "diagonal": 4.2,
+   "banzoInferior": 6,
+   "massa": 1.168,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 16 R"
+  },
+  {
+   "designacao": "TR 20745",
+   "altura": 200,
+   "banzoSuperior": 7,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 1.111,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 20 L"
+  },
+  {
+   "designacao": "TR 20756",
+   "altura": 200,
+   "banzoSuperior": 7,
+   "diagonal": 5,
+   "banzoInferior": 6,
+   "massa": 1.446,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 20 R; diagonal de 5 mm pelo código da designação e pela TB 20R da ArcelorMittal (a página lista 4,2 mm)"
+  },
+  {
+   "designacao": "TR 25856",
+   "altura": 250,
+   "banzoSuperior": 8,
+   "diagonal": 5,
+   "banzoInferior": 6,
+   "massa": 1.686,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 25 L"
+  },
+  {
+   "designacao": "TR 25857",
+   "altura": 250,
+   "banzoSuperior": 8,
+   "diagonal": 5,
+   "banzoInferior": 7,
+   "massa": 1.855,
+   "fabricante": "Gerdau",
+   "fonte": "Gerdau, tabela de treliças (designações TR e TG) na página do representante Dufer (dufer.com.br/produtos/construcao-civil/trelica-gerdau/), consultada em 19/12/2026; conferida com cavicon.com.br/produtos/trelica; equivale à TG 25 R"
   }
  ],
  "vigotas": [],

@@ -13,7 +13,7 @@ public class SlabCatalogTests
     public void Catalogo_embutido_com_fonte_em_cada_item()
     {
         var c = SlabCatalog.Embedded;
-        Assert.Equal(12, c.LatticeGirders.Count);
+        Assert.Equal(22, c.LatticeGirders.Count);
         Assert.Equal(8, c.RibForms.Count);
         Assert.Equal(12, c.HollowCorePanels.Count);
         Assert.Equal(4, c.SteelDecks.Count);
@@ -32,6 +32,23 @@ public class SlabCatalogTests
         // BPM LAB 20: 276 kg/m² × 9,80665 = 2,707 kN/m².
         Assert.Equal(2.707, Assert.IsType<HollowCorePanel>(c.Find("BPM LAB 20")).SelfWeight, 3);
         Assert.Null(c.Find("TB 99"));
+    }
+
+    [Fact]
+    public void Treliças_TR_conferem_com_o_codigo_da_designacao()
+    {
+        // TR hh s d i: altura em cm e os diâmetros dos banzos e da diagonal em mm (4 = 4,2 mm), como na NBR 14862.
+        static double D(char c) => c == '4' ? 4.2 : c - '0';
+        var tr = SlabCatalog.Embedded.LatticeGirders.Where(t => t.Designation.StartsWith("TR ")).ToList();
+        Assert.Equal(10, tr.Count);
+        Assert.All(tr, t =>
+        {
+            var code = t.Designation[3..];
+            Assert.Equal(int.Parse(code[..2]) * 10, t.Height);
+            Assert.Equal(D(code[2]), t.TopChord);
+            Assert.Equal(D(code[3]), t.Diagonal);
+            Assert.Equal(D(code[4]), t.BottomChord);
+        });
     }
 
     [Theory]

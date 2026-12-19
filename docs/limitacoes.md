@@ -542,9 +542,9 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
-| Treliças | Sem dados | Só a série TB da ArcelorMittal (Belgo, 2013) tem diâmetros publicados. A massa é a do fabricante, porque o passo das diagonais e a largura da base não vêm no catálogo. A série TR (NBR 14862) não foi achada em tabela pública. |
-| Cubetas | Sem dados | Das fôrmas Atex só há modelo e alturas. Entre-eixo, largura da nervura e consumo de concreto estão no catálogo do fabricante, que não foi lido: falta o PDF na pasta. |
-| Steel deck | Sem dados | Só a largura útil e as espessuras. A altura da nervura vem da designação. A geometria da nervura e as propriedades da chapa (peso, área, inércia) estão em imagens do catálogo: falta o PDF na pasta. Sem elas, a frente Normas não verifica a laje mista. |
+| Treliças | Prática | Séries TB (ArcelorMittal, 2013) e TR (Gerdau, TR 08644 a TR 25857), conferidas com o código da designação. A massa é a do fabricante, porque o passo das diagonais e a largura da base não vêm nas tabelas. Não há TR de 30 cm em tabela pública. |
+| Cubetas | Sem dados | Das fôrmas Atex só há modelo e alturas. Entre-eixo, largura da nervura e consumo de concreto estão no catálogo do fabricante. O público (Dados Técnicos 2011) tem o texto embaralhado e não traz 650, 700 e 830: falta o PDF atual na pasta. |
+| Steel deck | Sem dados | Só a largura útil e as espessuras. A altura da nervura vem da designação. A geometria da nervura e as propriedades da chapa (peso, área, inércia) só aparecem em imagens dos catálogos públicos (MBP) ou em cópias fora do ar (Metform): falta o PDF na pasta. Sem elas, a frente Normas não verifica a laje mista. |
 | Alveolares | Prática | Painéis TATU e BPM com altura, largura e peso próprio. Só a TATU publica a inércia. Área de concreto e alvéolos ficam de fora. Os pesos da TATU 12 e 16 diferem entre as páginas da fonte (2,10 e 2,45 contra 2,20 e 2,55 kN/m²): ficaram os da tabela geométrica. |
 | Vigotas e enchimentos | Sem dados | O formato está pronto, mas não há série embutida: o usuário cadastra. |
 
