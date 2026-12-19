@@ -1,0 +1,172 @@
+using System.Globalization;
+using Reacao.OpenSees;
+using Reacao.Editor.Results;
+using Reacao.Editor.Catalog;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Controls;
+using Reacao.App.Commands;
+using Reacao.App.Docking;
+using Reacao.App.Localization;
+using Reacao.App.Services;
+using Reacao.App.Settings;
+using Reacao.App.Themes;
+using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Session;
+
+namespace Reacao.App.ViewModels;
+
+// Seleção, ferramentas e coordenadas. Parte da MainWindowViewModel.cs: cada área num arquivo, para frentes em paralelo não mexerem no mesmo trecho.
+public sealed partial class MainWindowViewModel
+{
+    // Seleção e ferramentas
+
+    public bool HasSelection => !Interaction.Selection.IsEmpty;
+
+    public bool HasMemberSelection => !Interaction.Selection.Members.IsEmpty;
+
+    public void SelectTool() => Interaction.Tool = ToolMode.Select;
+
+    public void SelectAll() => Interaction.Selection = SelectionSet.All(Session.Document, Interaction.Filter);
+
+    public void InvertSelection() => Interaction.Selection = Interaction.Selection.Invert(Session.Document, Interaction.Filter);
+
+    public void SelectSameSection() => Interaction.Selection = Interaction.Selection.SameSection(Session.Document);
+
+    public void Escape()
+    {
+        if (Interaction.Tool != ToolMode.Select)
+        {
+            Tools.Escape();
+            return;
+        }
+
+        // Fora de ferramenta, Esc sai de tudo: limpa a seleção e tira deformada, diagrama e reações da vista.
+        Interaction.Selection = SelectionSet.Empty;
+        ResultsView.ShowDeformed = false;
+        ResultsView.ShowReactions = false;
+        ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
+    }
+
+    public void DeleteSelection()
+    {
+        if (Interaction.Selection.IsEmpty)
+            return;
+        Session.History.Execute(ModelEdits.DeleteSelection(Interaction.Selection));
+        Interaction.Selection = SelectionSet.Empty;
+    }
+
+    /// <summary>Executor das ferramentas de desenho e edição (pontos e cliques das vistas).</summary>
+    public ToolRunner Tools { get; }
+
+    public void NodeTool() => StartTool(ToolMode.Node);
+
+    /// <summary>Liga uma ferramenta; as de carga também ligam a exibição das cargas.</summary>
+    public void StartTool(ToolMode tool)
+    {
+        // O corte se desenha na planta: fora dela, vai para uma planta aberta ou abre uma.
+        if (tool == ToolMode.ViewSection && ActiveView?.Kind != ViewKind.Plan)
+        {
+            if (_views.FirstOrDefault(v => v.Kind == ViewKind.Plan && v.CustomPlane is null) is { } plan)
+            {
+                Dock.ActivateView(plan);
+                ActiveView = plan;
+            }
+            else
+                OpenView(ViewKind.Plan);
+        }
+
+        if (!Tools.Start(tool))
+            return;
+        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad)
+        {
+            var t = StatusBar.Toggles.First(t => t.Key == "status.loads");
+            if (!t.IsOn)
+                t.IsOn = true;
+        }
+    }
+
+    /// <summary>Caso de carga ativo (chave no documento), ou nulo sem casos.</summary>
+    public int? ActiveCaseKey => Dock.Project.SelectedCase?.Value;
+
+    /// <summary>Cor do caso ativo (setas e janela de carga) e o texto do caso nas opções da ferramenta.</summary>
+    private void SyncCaseColor()
+    {
+        var d = Session.Document;
+        var i = ActiveCaseKey is { } k ? d.LoadCases.FindIndex(c => c.Key == k) : -1;
+        Display.ActiveCaseColor = i >= 0 ? CasePalette.Of(i) : null;
+        Dock.Properties.SetActiveCase(i >= 0 ? d.LoadCases[i].Name : null, i >= 0 ? CasePalette.Of(i) : null);
+    }
+
+    /// <summary>Enter na caixa de coordenadas: entrega o ponto à ferramenta; sem ferramenta, só confere o ponto.</summary>
+    public void SubmitCoordinates()
+    {
+        var view = ActiveView ?? _views.FirstOrDefault();
+        if (view is null)
+            return;
+        var parse = Reacao.Editor.Scene.CoordinateInput.Parse(CoordinateText, view.WorkPlane, Interaction.LastPoint,
+            Interaction.IsPointTool ? Interaction.CursorPoint : null, Units.MetersPerUnit);
+        if (!parse.Ok)
+        {
+            Message = _l[parse.ErrorKey!];
+            return;
+        }
+
+        CoordinateText = "";
+        if (Interaction.IsPointTool)
+        {
+            Tools.Point(parse.Point!.Value, view.WorkPlane);
+        }
+        else
+        {
+            Interaction.LastPoint = parse.Point;
+            Message = view.FormatPoint(parse.Point!.Value);
+        }
+    }
+
+    private void OnInteractionChanged(string? property)
+    {
+        if (property is nameof(InteractionState.Selection))
+        {
+            Dock.Properties.Show(Interaction.Selection, Session.Document);
+            Layers?.SelectionChanged();
+            MemberDesign?.Refresh(Session.Document, Interaction.Selection);
+            Releases?.Refresh(Session.Document, Interaction.Selection);
+            Ribbon.RefreshState();
+        }
+
+        if (property is nameof(InteractionState.Tool))
+        {
+            OnPropertyChanged(nameof(ShowCoordinateBox));
+            if (Interaction.Tool == ToolMode.Select)
+                Message = "";
+        }
+    }
+
+    private void SyncDisplay()
+    {
+        bool On(string key) => StatusBar.Toggles.First(t => t.Key == key).IsOn;
+        if (Interaction is not null)
+        {
+            Interaction.Snap = On("status.snap");
+            Interaction.Ortho = On("status.ortho");
+            Interaction.Grid = On("status.grid");
+        }
+
+        if (Tools is not null)
+            Tools.Options.NodeAtCrossings = On("status.crossNodes");
+
+        OnPropertyChanged(nameof(ShowCoordinateBox));
+        Display.ShowGrid = On("status.grid");
+        Display.ShowProfiles = On("status.profiles");
+        Display.ShowSupports = On("status.supports");
+        Display.ShowNodeNumbers = On("status.nodeNumbers");
+        Display.ShowJoints = On("status.joints");
+        Display.ShowLoads = On("status.loads");
+        Display.ShowLayerColors = On("status.layerColors");
+        Display.ShowPlateMesh = On("status.plateMesh");
+        Display.ShowUnderlay = On("status.underlay");
+    }
+}

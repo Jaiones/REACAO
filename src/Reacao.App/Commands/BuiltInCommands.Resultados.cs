@@ -1,0 +1,21 @@
+namespace Reacao.App.Commands;
+
+// Comandos da aba Resultados. Cada aba num arquivo, para frentes em paralelo não mexerem no mesmo trecho.
+public static partial class BuiltInCommands
+{
+    private static void ResultsTab(CommandRegistry r, IShellActions shell)
+    {
+        // Resultados
+        Ready(r, "results.deformed", RibbonTab.Results, "resultType", "deformed", shell.ToggleDeformed, canExecute: () => shell.HasResults);
+        Ready(r, "results.reactions", RibbonTab.Results, "resultType", "reactions", shell.ToggleReactions, canExecute: () => shell.HasResults);
+        Ready(r, "results.diagrams", RibbonTab.Results, "resultType", "diagrams", shell.ToggleDiagrams, canExecute: () => shell.HasResults);
+        Dev(r, "results.maps", RibbonTab.Results, "resultType", "maps");
+        Ready(r, "results.probe", RibbonTab.Results, "tools", "probe", shell.ToggleProbe, canExecute: () => shell.HasResults);
+        Dev(r, "results.tables", RibbonTab.Results, "tools", "table");
+        Dev(r, "results.export", RibbonTab.Results, "tools", "export");
+        Ready(r, "results.extremes", RibbonTab.Results, "tools", "extremes", shell.ShowExtremes, canExecute: () => shell.HasResults);
+        Plan(r, "design.steel", RibbonTab.Results, "design", "verify", "0.4");
+        Plan(r, "design.coldFormed", RibbonTab.Results, "design", "coldFormed", "0.6");
+        Plan(r, "design.connections", RibbonTab.Results, "design", "connection", "0.8");
+    }
+}
