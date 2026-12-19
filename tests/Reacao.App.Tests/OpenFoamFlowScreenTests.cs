@@ -101,6 +101,47 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
         Assert.Equal(_s.L["openfoam.flow.missing"], f.FlowError);
     }
 
+    // Pedido do João: nada de pasta para o usuário; o resultado vai para o arquivo (formato 22) e volta ao abrir.
+    [Fact]
+    public async Task Run_is_stored_in_the_project_file_and_the_work_folder_is_deleted()
+    {
+        _s.Vm.OpenFoamBridge = new FlowBridge();
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        await f.RunCommand.ExecuteAsync(null);
+
+        Assert.False(Directory.Exists(_dir));
+        var tunnel = _s.Vm.Session.Document.WindTunnel;
+        Assert.Equal(new[] { 0.0, 90 }, tunnel.Select(t => t.Direction));
+        Assert.Equal("OpenCfd v2506", tunnel[0].Version);
+        Assert.NotNull(tunnel[0].Horizontal);
+        Assert.Null(tunnel[1].Horizontal); // o dublê só escreve campos a 0°
+
+        var path = Path.Combine(Path.GetTempPath(), "reacao-tunel-" + Guid.NewGuid().ToString("N") + ".reacao");
+        try
+        {
+            _s.Vm.Session.Save(path);
+            using var other = new Shell();
+            other.Vm.Session.OpenJson(File.ReadAllText(path));
+            other.Vm.OpenOpenFoam();
+            var g = other.Vm.OpenFoam!;
+            Assert.Equal(f.Results.Select(r => (r.Panel, r.Direction, r.Cp)), g.Results.Select(r => (r.Panel, r.Direction, r.Cp)));
+            Assert.Equal(new[] { "0°", "90°" }, g.FlowDirections.Select(d => d.Label));
+            Assert.True(g.HasFlow);
+            Assert.Equal(2, g.Flow!.Building.Cp.Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        _s.Vm.Session.History.Undo(); // cada direção é um passo
+        Assert.Equal(new[] { 0.0 }, _s.Vm.Session.Document.WindTunnel.Select(t => t.Direction));
+        Assert.Equal(new[] { "0°" }, f.FlowDirections.Select(d => d.Label));
+    }
+
     [AvaloniaFact]
     public void Flow_view_draws_the_arrows()
     {

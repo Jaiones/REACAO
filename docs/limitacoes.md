@@ -270,6 +270,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
 | Barra cruzando laje ou parede na vista 3D | As faces laterais da barra vão em trechos de cerca de 40 pixels (no máximo 32), cada um ordenado pela própria profundidade, e a barra de concreto tem cor própria. Uma laje que passa pelo meio da viga ainda cobre a metade de cima da viga de trás (o pintor não corta faces que se cruzam). |
 | Vista 3D da ligação simples | As barras aparecem como eixos (sem o perfil) e os parafusos e soldas não são desenhados; só as chapas têm volume. Sem zoom nem deslocamento: a vista sempre enquadra tudo. |
+| Túnel virtual guardado no arquivo | O botão "Gerar casos de vento com estes Cp" só vale depois de rodar na sessão: ao reabrir o projeto, a tabela e o escoamento voltam, mas para virar casos de carga é preciso rodar de novo. A tela não tem como apagar uma direção guardada. |
 
 ## Interface — resultados e ambiente (frente Interface B)
 

@@ -32,5 +32,6 @@
   "openfoam.trademark": "OPENFOAM® é marca registrada da OpenCFD Limited. O Reação não é aprovado nem endossado pela OpenCFD Limited.",
   "openfoam.apply": "Gerar casos de vento com estes Cp",
   "openfoam.apply.tip": "Troca os casos de vento gerados pelos casos com o Cp do OpenFOAM nas direções rodadas, com os Cpi do assistente de vento. Avisa os panos com carga menor que a tabela da NBR 6123.",
-  "openfoam.applied": "{0} caso(s) de vento gerado(s) com o Cp do OpenFOAM. Confira os avisos abaixo."
+  "openfoam.applied": "{0} caso(s) de vento gerado(s) com o Cp do OpenFOAM. Confira os avisos abaixo.",
+  "edit.windTunnel": "guardar o resultado do túnel virtual"
 }

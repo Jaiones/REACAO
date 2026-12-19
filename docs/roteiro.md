@@ -102,7 +102,8 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
 - [x] F.6 (parte 2): botão "Gerar casos de vento com estes Cp" troca os casos gerados pelos do OpenFOAM nas direções rodadas (F.5), com os avisos de carga menor que a tabela
 - [x] F.6 (parte 3): vista do escoamento na tela do túnel: setas da velocidade coloridas em planta (meia altura) ou corte (linha do vento) e Cp nas faces da edificação em pontos, por direção rodada (`OpenFoamFlowField`, #369)
-- [x] F.6 (parte 4): a tela do túnel não pede mais pasta: os casos são gerados numa pasta temporária interna (`%TEMP%/Reacao/OpenFoam/<id>`), apagada a cada nova rodada; o arquivo `.reacao` não guarda casos do OpenFOAM
+- [x] F.6 (parte 4): a tela do túnel não pede mais pasta: os casos são gerados numa pasta temporária interna (`%TEMP%/Reacao/OpenFoam/<id>`), apagada no fim de cada rodada
+- [x] F.6 (parte 5): cada direção rodada vai para o arquivo (formato 22, `WindEdits.SetTunnel`, um passo do desfazer por direção) com Cp, σ e os campos reduzidos (`OpenFoamWindTunnel.ToDirection`); a tabela e a vista do escoamento leem do documento e voltam ao abrir o projeto
 - [x] Campos para a janela do vento (`OpenFoamFlowField`): velocidade num plano horizontal e num vertical e Cp nas faces da edificação, nas coordenadas do modelo; falta a janela na tela (Interface A)
 
 ## v0.4 — Aço e estabilidade (em andamento)
