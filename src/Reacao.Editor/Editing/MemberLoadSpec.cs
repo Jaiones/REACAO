@@ -22,6 +22,15 @@ public enum MemberLoadType
 
     /// <summary>Alongamento imposto (falta de ajuste, encurtamento de tirante), em mm na tela; positivo alonga.</summary>
     Elongation,
+
+    /// <summary>Momento distribuído (kN·m/m) num trecho, com variação linear, em torno do eixo escolhido.</summary>
+    DistributedMoment,
+
+    /// <summary>
+    /// Diferença de temperatura entre as faces da seção (°C), na direção local y ou z: o sentido diz qual face é a
+    /// mais quente. Vira o gradiente ΔT/h do núcleo, com h a altura da seção nessa direção.
+    /// </summary>
+    TemperatureGradient,
 }
 
 /// <summary>Eixos em que a direção da carga é dada.</summary>
@@ -70,12 +79,12 @@ public sealed record MemberLoadSpec
     /// <summary>Problema da descrição (posições fora da barra, trecho invertido), ou nulo.</summary>
     public string? Check(double length)
     {
-        if (Type is MemberLoadType.Point or MemberLoadType.Moment or MemberLoadType.Trapezoidal)
+        if (Type is MemberLoadType.Point or MemberLoadType.Moment or MemberLoadType.Trapezoidal or MemberLoadType.DistributedMoment)
         {
             var a = Position(Start, length);
             if (a < -1e-9 || a > length + 1e-9)
                 return "A posição precisa ficar dentro da barra.";
-            if (Type == MemberLoadType.Trapezoidal && End is { } e)
+            if (Type is MemberLoadType.Trapezoidal or MemberLoadType.DistributedMoment && End is { } e)
             {
                 var b = Position(e, length);
                 if (b > length + 1e-9 || b <= a)
@@ -100,8 +109,25 @@ public sealed record MemberLoadSpec
             MemberLoadType.Point => new MemberPointLoad(m, Direction, s * Value, Position(Start, length)),
             MemberLoadType.Moment => new MemberPointMoment(m, Direction, s * Value, Position(Start, length)),
             MemberLoadType.Elongation => new MemberElongation(m, s * Value / 1000.0), // mm → m
+            MemberLoadType.DistributedMoment => new MemberDistributedMoment(m, Direction, s * Value, s * EndValue, Position(Start, length),
+                End is { } e2 ? Position(e2, length) : null),
+            MemberLoadType.TemperatureGradient => Axis == 1
+                ? new MemberTemperatureLoad(m, 0, GradientY: s * Value / Depth(m.Section, 1))
+                : new MemberTemperatureLoad(m, 0, GradientZ: s * Value / Depth(m.Section, 2)),
             _ => new MemberTemperatureLoad(m, s * Value),
         };
+    }
+
+    /// <summary>
+    /// Altura da seção na direção local y (1) ou z (2): pelo retângulo envolvente quando a seção o tem; senão a do
+    /// retângulo de mesma área e inércia, √(12·I/A), exata para a seção retangular.
+    /// </summary>
+    public static double Depth(Section section, int axis)
+    {
+        if (section.Bounds is { } b)
+            return axis == 1 ? b.YMax - b.YMin : b.ZMax - b.ZMin;
+        var inertia = axis == 1 ? section.InertiaZ : section.InertiaY;
+        return Math.Sqrt(12 * inertia / section.Area);
     }
 
     private double Position(double v, double length) => RelativePositions ? v * length : v;

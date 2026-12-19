@@ -47,9 +47,26 @@ public sealed record StaticAnalysis(LoadCase LoadCase, bool SecondOrder = false)
 }
 
 /// <summary>Análise modal: número de modos e as opções de massa do <see cref="ModalAnalysis"/>.</summary>
-public sealed record ModalRequest(int Modes, ModalOptions? Options = null) : EngineAnalysis
+public record ModalRequest(int Modes, ModalOptions? Options = null) : EngineAnalysis
 {
     public override string Name => "Modal";
+}
+
+/// <summary>
+/// Espectro de resposta sobre a modal (<see cref="ResponseSpectrumAnalysis"/>): os modos pedidos, o espectro de
+/// pseudoaceleração, a direção do movimento da base, a combinação modal e o amortecimento (usado na CQC). O resultado
+/// é a resposta combinada (valores positivos) de deslocamentos, reações e esforços nas pontas, no formato de
+/// <see cref="EngineStaticResult"/>.
+/// </summary>
+public sealed record SpectrumRequest(
+    int Modes,
+    ResponseSpectrum Spectrum,
+    GroundDirection Direction,
+    ModalCombination Combination = ModalCombination.Cqc,
+    double Damping = 0.05,
+    ModalOptions? Options = null) : ModalRequest(Modes, Options)
+{
+    public override string Name => $"Espectro {Direction}";
 }
 
 /// <summary>Flambagem linear de um caso de carga.</summary>
@@ -121,6 +138,18 @@ public static class ReacaoEngine
                             r.Reactions.ToDictionary(x => x.NodeId),
                             r.EndForces.ToDictionary(e => e.MemberId)));
                         diagnostics.AddRange(r.Diagnostics);
+                        break;
+                    case SpectrumRequest sr:
+                        var spectrumModes = ModalAnalysis.Run(model, sr.Modes, sr.Options);
+                        var spectrum = ResponseSpectrumAnalysis.Run(spectrumModes, sr.Spectrum, sr.Direction, sr.Combination, sr.Damping);
+                        statics.Add(SpectrumCombination.Combine(
+                            sr,
+                            spectrum.ModalResponses.Select(r => (
+                                (IReadOnlyDictionary<int, NodeDisplacement>)r.Displacements.ToDictionary(d => d.NodeId),
+                                (IReadOnlyDictionary<int, SupportReaction>)r.Reactions.ToDictionary(x => x.NodeId),
+                                (IReadOnlyDictionary<int, MemberEndForces>)r.EndForces.ToDictionary(e => e.MemberId))).ToArray(),
+                            spectrumModes.Modes.Select(v => v.AngularFrequency).ToArray()));
+                        diagnostics.AddRange(spectrumModes.Diagnostics);
                         break;
                     case ModalRequest m:
                         var modal = ModalAnalysis.Run(model, m.Modes, m.Options);

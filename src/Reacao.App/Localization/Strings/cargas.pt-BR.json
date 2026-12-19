@@ -37,6 +37,8 @@
   "load.type.point": "Força concentrada",
   "load.type.moment": "Momento concentrado",
   "load.type.temperature": "Variação de temperatura",
+  "load.type.distributedmoment": "Momento distribuído",
+  "load.type.temperaturegradient": "Diferença de temperatura entre faces",
   "cases.title": "Casos de carga",
   "cases.new.title": "Novo caso",
   "cases.delete": "Excluir caso",

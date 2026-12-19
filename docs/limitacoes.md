@@ -178,7 +178,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 - **Seleção:** nós, barras e panos de carga (os panos por clique ou pelo painel Projeto).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
 - **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
-- **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, temperatura uniforme e alongamento; em cascas, a pressão.
+- **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
 - **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
 - **Seção e material:** a ferramenta Barra oferece as seções em uso, perfis comuns e os do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor.
 - **Lajes:** objeto único (formato 7) com a malha gerada só no cálculo (ADR 0036).
@@ -207,15 +207,13 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Mover sobre outro nó | Mover não funde um nó que caia sobre outro. |
 | Cópia de cargas de cascas e sólidos | As cópias não levam as cargas de cascas e sólidos. |
 | Cota do medir | A medida não fica desenhada. |
-| Gradiente de temperatura pela tela | Só pela tabela de cargas. |
-| Momento distribuído pela tela | Só pela tabela de cargas. |
+| Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
+| Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
 | Cargas em cascas pela tela | Só a pressão. |
 | Desenho de momentos nodais | Não são desenhados na vista (aparecem nas cargas da seleção e nas tabelas). |
 | Desenho de recalques | Não são desenhados na vista. |
 | Desenho de temperatura e alongamento | Não são desenhados na vista. |
-| Prévia da carga em barra | As setas saem sempre para baixo; o sentido aparece só no texto e nos botões de direção. |
 | Posições absolutas da carga em barra | Valem só para as barras em que cabem; as outras são puladas. |
-| Normal do pano pela tela | O núcleo aceita `LoadDirection.LocalZ` (pano inclinado), mas a tela só oferece X, Y e Z globais. |
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
 | Perfil de carga desenhado no pano | Usa 25 pontos por barra (o Calcular usa a distribuição completa). |
@@ -384,7 +382,8 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte | Fica só no Reação (roteiro 7.3b). Caminho já medido: coincide com o OpenSees todo corrotacional (`Corotational` e `corotTruss`) quando as cargas de barra vão aos nós como no Reação; teste `Galpao_com_tirantes_em_grandes_deslocamentos` (PR #112). |
-| Espectro de resposta pela ponte | Fica só no Reação (roteiro 7.3a): o OpenSees 3.8 tem `responseSpectrumAnalysis`, mas a combinação modal (CQC/SRSS) e o espectro da NBR 15421 teriam de ser levados ao script. |
+| Espectro de resposta pelo executável Tcl | Bloqueia: o espectro pela ponte só tem o caminho do OpenSeesPy (pelo Python passa, igual ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
+| Espectro de resposta com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
 | Histórico no tempo pela ponte | Fica só no Reação (roteiro 7.3a): o integrador e o amortecimento (Newmark, Rayleigh × modal) têm de ser os mesmos do Reação para a comparação ter sentido. |
 | Fibras, etapas e cargas móveis pela ponte | Ficam só no Reação. |
 | Momentos, temperatura e variação de comprimento imposta em barra | Bloqueiam. As demais cargas de barra passam (uniforme, projetada, em trecho, trapezoidal, triangular, concentrada e peso próprio). |
@@ -403,6 +402,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Apoio inclinado por penalidade | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |
 | Nó dependente de duas restrições em graus diferentes | Bloqueia: o OpenSees 3.8 (restrições por transformação) aplica a primeira e ignora a segunda, sem aviso (medido). A restrição encadeada nem chega à ponte: o verificador do Reação a recusa (`RESTRICAO_ENCADEADA`). |
 | Direção inclinada sem rigidez | O script trava as rotações do nó só com treliças e, no plano, as do nó em que todas as barras chegam rotuladas. Direção inclinada sem rigidez, que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
+| Rotações sem rigidez no modelo espacial | O script não trava as rotações de nó do espaço em que todas as barras chegam rotuladas (por exemplo, apoio articulado com uma só barra rotulada na ponta), que o Reação trava. Na modal o OpenSees dá modos espúrios (formas com MAC 0,3 a 0,4 no pórtico `MemberLoadsBridgeTests.Frame`), e a comparação acusa a diferença. Achado em 19/12/2026, ao testar o espectro; correção pendente.
 | Diagramas na comparação em 2ª ordem | Os diagramas dos dois motores saem dos esforços nas pontas de cada um com as cargas da barra (`AnalysisResult.FromEngine`): nenhum dos dois tem o P-δ dentro do vão. A tela de comparação ainda não pede os diagramas (falta passar o modelo ao comparador e os textos das duas grandezas novas; Interface). |
 | OpenSees.exe oficial (Tcl) não rodado | Os modelos rodam pelo Tcl; testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰. Precisa da máquina do João no Windows (`REACAO_OPENSEES_TCL` apontando o OpenSees.exe e `dotnet test --filter "FullyQualifiedName~Tcl"`). |
 | Ponte não testada no Windows nem no macOS | Testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`. Precisa da máquina do João (`dotnet test --filter "Category=OpenSees"` com o OpenSeesPy instalado; roteiro 10.4). |
@@ -437,7 +437,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Presilhas | Prática | Guardadas, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
 | Solda descontínua | Prática | O cordão (trecho, espaçamento e perna) é guardado, mas não entra nas propriedades: as peças trabalham separadas na torção, como na união genérica. Comprimento mínimo, espaçamento máximo e resistência do cordão são da frente de Normas. |
 | Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção. O formato 13 (PR #199) passa a gravar o segundo perfil no `.reacao`; falta a janela oferecê-las. |
-| Alumínio | Sem dados | Não há perfis de alumínio no catálogo, e a pasta de catálogos não tem tabela de fabricante de alumínio (pedido ao João em 08/12). As disposições valem por formato: quando houver séries de alumínio (I, U, L, tubos), elas aparecem sozinhas. |
+| Alumínio | Prática | Séries da Aluminum Association (EUA): não há tabela de fabricante brasileiro na pasta. As disposições compostas valem por formato e já aparecem para as séries de alumínio; ligas, resistências e a verificação do alumínio não existem no catálogo nem em Normas. |
 
 ## Formato do arquivo (frente Formato)
 
