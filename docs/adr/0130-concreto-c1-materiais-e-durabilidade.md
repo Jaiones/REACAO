@@ -15,7 +15,7 @@ A frente de concreto foi aberta em 19/12/2026 (roadmap das versões, etapa C1). 
 3. **`ConcreteDesignParameters`**: fcd, εc2, εcu, n, ηc, λ, αc, a tensão do diagrama parábola-retângulo (pico 0,85·ηc·fcd, item 8.2.10.1) e a do retângulo equivalente (αc·ηc·fcd, ou 0,9 disso quando a largura diminui para a borda comprimida, item 17.2.2 e). Em 2023 o αc continua o de 2014 (0,85 até C50; 0,85·[1 − (fck − 50)/200] acima) e o ηc entra multiplicando.
 4. **Dados `conferida`** contra o texto da NBR 6118:2023 em 19/12/2026 (Tabelas 6.1, 7.1, 7.2, 12.1 e 13.3; itens 7.4.7.4 a 7.4.7.6, 8.2.10.1 e 17.2.2). Um teste trava essa situação.
 5. **Controle rigoroso (Δc = 5 mm):** em 2023 o item 7.4.7.4 o restringe às estruturas projetadas pela NBR 9062. O campo do critério avisa isso; o cálculo não bloqueia.
-6. **Campos de concreto nos critérios por tipo de barra** (`ConcreteCriteriaFields`, contrato do 4.2b): agressividade, cobrimento, controle rigoroso, comprimento equivalente (pilar) e flechas da Tabela 13.3 (viga, L/250 total). Gravar no arquivo é da frente Formato; mostrar na tela, da Interface.
+6. **Campos de concreto nos critérios por tipo de barra** (`ConcreteCriteriaFields`, contrato do 4.2b): agressividade, cobrimento, controle rigoroso, comprimento equivalente (pilar) e flechas da Tabela 13.3 (viga, L/250 total). Ficam nas `options` do critério e da barra (formato 14, ADR 0058), com números em cultura invariante; `ConcreteCriteria` lê o critério efetivo da barra e recusa valor inválido citando a chave. Mostrar na tela é da Interface.
 
 ## Não lançado nesta etapa
 
