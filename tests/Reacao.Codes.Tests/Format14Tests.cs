@@ -128,4 +128,13 @@ public class Format14Tests
             LateralBuckling = new LateralBuckling { Top = new FlangeBracing { BracePositions = [1.5] } },
         })));
     }
+
+    [Fact]
+    public void CriteriaKeysOfTheCodesAreFieldsOfTheFile()
+    {
+        // Contrato 4.2b (Normas): toda chave de campo de critério precisa poder ser ajuste próprio da barra.
+        var keys = typeof(Reacao.Codes.Design.CriteriaKeys).GetFields().Select(f => (string)f.GetRawConstantValue()!).ToList();
+        Assert.NotEmpty(keys);
+        Assert.All(keys, k => Assert.Contains(k, MemberDesign.Fields));
+    }
 }
