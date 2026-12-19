@@ -1,4 +1,6 @@
+using System.Globalization;
 using Reacao.Core.Diagnostics;
+using Reacao.Core.Model;
 using Reacao.Solver;
 
 namespace Reacao.OpenSees;
@@ -32,6 +34,12 @@ public enum ComparedQuantity
 
     /// <summary>Fatores de flambagem.</summary>
     BucklingFactor,
+
+    /// <summary>Forças ao longo das barras (N, Vy, Vz), nos pontos do diagrama.</summary>
+    DiagramForce,
+
+    /// <summary>Momentos ao longo das barras (T, My, Mz), nos pontos do diagrama.</summary>
+    DiagramMoment,
 }
 
 /// <summary>Opções da comparação.</summary>
@@ -54,6 +62,12 @@ public sealed record ComparisonOptions
     /// combinação das formas é modo, e elas não são comparadas uma a uma.
     /// </summary>
     public double RepeatedPeriodTolerance { get; init; } = 1e-6;
+
+    /// <summary>
+    /// Divisões de cada barra nos diagramas comparados (pontos = divisões + 1). Só vale quando o modelo e as análises
+    /// são passados ao comparador; zero desliga. Padrão 10.
+    /// </summary>
+    public int DiagramDivisions { get; init; } = 10;
 
     public double ToleranceFor(ComparedQuantity quantity) => Tolerances.TryGetValue(quantity, out var t) ? t : RelativeTolerance;
 }
@@ -143,12 +157,16 @@ public static class EngineComparer
 {
     private static readonly string[] Dofs = { "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" };
     private static readonly string[] Forces = { "Fx", "Fy", "Fz", "Mx", "My", "Mz" };
+    private static readonly string[] Sections = { "N", "Vy", "Vz", "T", "My", "Mz" };
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
     public static ComparisonReport Compare(
         EngineResults reference,
         EngineResults other,
         ComparisonOptions? options = null,
-        IReadOnlyList<FormulationDifference>? explanations = null)
+        IReadOnlyList<FormulationDifference>? explanations = null,
+        StructuralModel? model = null,
+        IReadOnlyList<EngineAnalysis>? analyses = null)
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(other);
@@ -178,6 +196,45 @@ public static class EngineComparer
             }
         }
 
+        // Os dois diagramas saem da mesma rotina do motor (AnalysisResult.FromEngine), com os esforços nas pontas de cada
+        // motor e as cargas da barra do caso: num caso de 2ª ordem nenhum dos dois tem o P-δ dentro do vão.
+        var loads = (analyses ?? Array.Empty<EngineAnalysis>()).OfType<StaticAnalysis>()
+            .GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First().LoadCase);
+
+        void Diagrams(EngineStaticResult a, EngineStaticResult b, LoadCase load)
+        {
+            AnalysisResult ra, rb;
+            try
+            {
+                ra = AnalysisResult.FromEngine(model!, load, a.Displacements, a.Reactions, a.EndForces);
+                rb = AnalysisResult.FromEngine(model!, load, b.Displacements, b.Reactions, b.EndForces);
+            }
+            catch (NotSupportedException)
+            {
+                // Cascas, sólidos ou base elástica: o motor não monta o diagrama de outro motor; ficam só as pontas.
+                return;
+            }
+            catch (ArgumentException ex)
+            {
+                Missing(a.Analysis, "diagramas ao longo das barras: " + ex.Message);
+                return;
+            }
+
+            foreach (var m in model!.Members.OrderBy(m => m.Id))
+            {
+                var (p, q) = (ra.Diagram(m.Id, options.DiagramDivisions), rb.Diagram(m.Id, options.DiagramDivisions));
+                for (var i = 0; i < p.Count; i++)
+                {
+                    var (u, v) = (Values(p[i]), Values(q[i]));
+                    var x = p[i].X.ToString("0.###", PtBr);
+                    for (var d = 0; d < 6; d++)
+                    {
+                        raw.Add((d < 3 ? ComparedQuantity.DiagramForce : ComparedQuantity.DiagramMoment, a.Analysis, EntityRef.Member(m.Id), $"{Sections[d]} em x = {x} m", u[d], v[d]));
+                    }
+                }
+            }
+        }
+
         foreach (var (a, b) in Pair(reference.Statics, other.Statics, r => r.Analysis, reference.Engine, other.Engine, Missing))
         {
             Entities(a.Analysis, "nós", a.Displacements, b.Displacements, (id, x, y) =>
@@ -204,6 +261,11 @@ public static class EngineComparer
                     raw.Add((d % 6 < 3 ? ComparedQuantity.EndForce : ComparedQuantity.EndMoment, a.Analysis, EntityRef.Member(id), Forces[d % 6] + (d < 6 ? "I" : "J"), u[d], v[d]));
                 }
             });
+
+            if (model is not null && options.DiagramDivisions > 0 && loads.TryGetValue(a.Analysis, out var load))
+            {
+                Diagrams(a, b, load);
+            }
         }
 
         foreach (var (a, b) in Pair(reference.Modals, other.Modals, r => r.Analysis, reference.Engine, other.Engine, Missing))
@@ -245,12 +307,25 @@ public static class EngineComparer
             }
         }
 
+        var diagramPeak = raw.Where(r => r.Quantity is ComparedQuantity.DiagramForce or ComparedQuantity.DiagramMoment)
+            .GroupBy(r => r.Analysis).ToDictionary(g => g.Key, g => g.Max(r => Math.Max(Math.Abs(r.A), Math.Abs(r.B))));
         var items = new List<ComparisonItem>();
         var summaries = new List<QuantitySummary>();
         foreach (var group in raw.GroupBy(r => (r.Analysis, r.Quantity)))
         {
             // A forma do modo compara 1 − MAC, que já é adimensional: escala 1.
             var scale = group.Key.Quantity == ComparedQuantity.ModeShape ? 1.0 : group.Max(r => Math.Max(Math.Abs(r.A), Math.Abs(r.B)));
+            if (group.Key.Quantity is ComparedQuantity.DiagramForce or ComparedQuantity.DiagramMoment)
+            {
+                // Momentos nulos (treliça com cargas nodais) saem como ruído de 10⁻¹⁷ diferente em cada motor: grandeza
+                // abaixo de 10⁻⁹ do maior esforço dos diagramas da análise é nula, e a escala passa a ser esse esforço.
+                var peak = diagramPeak.GetValueOrDefault(group.Key.Analysis);
+                if (scale < 1e-9 * peak)
+                {
+                    scale = peak;
+                }
+            }
+
             var tolerance = options.ToleranceFor(group.Key.Quantity);
             var groupItems = group.Select(r => new ComparisonItem(r.Quantity, r.Analysis, r.Entity, r.Component, r.A, r.B, scale, tolerance)).ToArray();
             items.AddRange(groupItems);
@@ -299,6 +374,8 @@ public static class EngineComparer
         ComparedQuantity.Period => "Períodos",
         ComparedQuantity.ModeShape => "Formas dos modos",
         ComparedQuantity.BucklingFactor => "Fatores de flambagem",
+        ComparedQuantity.DiagramForce => "Forças ao longo das barras",
+        ComparedQuantity.DiagramMoment => "Momentos ao longo das barras",
         _ => quantity.ToString(),
     };
 
@@ -344,6 +421,8 @@ public static class EngineComparer
     }
 
     private static double[] Values(NodeDisplacement d) => new[] { d.Ux, d.Uy, d.Uz, d.Rx, d.Ry, d.Rz };
+
+    private static double[] Values(InternalForces f) => new[] { f.N, f.Vy, f.Vz, f.T, f.My, f.Mz };
 
     private static double[] Values(MemberEndForces f) => new[] { f.FxI, f.FyI, f.FzI, f.MxI, f.MyI, f.MzI, f.FxJ, f.FyJ, f.FzJ, f.MxJ, f.MyJ, f.MzJ };
 

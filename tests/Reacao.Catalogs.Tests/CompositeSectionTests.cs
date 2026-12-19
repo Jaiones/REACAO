@@ -66,6 +66,45 @@ public class CompositeSectionTests
     }
 
     [Fact]
+    public void U_enrijecido_em_caixao_com_solda_descontinua_Maia_tabela_4_1()
+    {
+        // Mesmo Cx 250 × 85 × 25 × 2,25 da Tabela 4.1 (Maia): A, Ix e Iy não dependem da ligação. Com a solda
+        // descontínua não há fluxo de cisalhamento contínuo na junta, então a célula não fecha: J e Cw somam as peças.
+        var weld = new CompositeData { WeldLength = 50, WeldSpacing = 300, WeldLeg = 3 };
+        var c = new CompositeSection(P("Ue 250 x 85 x 25 x 2,25"), CompositeArrangement.DoubleBox, CompositeConnection.IntermittentWeld, weld);
+        var q = c.Properties;
+        const double cm4 = 1e-8;
+        Near(20.48e-4, q.Area, 0.01);
+        Near(1947.19 * cm4, q.Ix, 0.01);
+        Near(951.94 * cm4, q.Iy, 0.01);
+        Near(2 * c.Piece.J, q.J);
+        Near(2 * c.Piece.Cw!.Value, q.Cw!.Value);
+        Assert.False(c.IsClosed);
+        Assert.False(c.ActsTogether);
+        Assert.True(new CompositeSection(c.Profile, CompositeArrangement.DoubleBox, CompositeConnection.Welded).ActsTogether);
+        Assert.Equal("soldada descontínua", CompositeSection.ConnectionLabel(c.Connection));
+
+        // Dados do cordão: obrigatórios, e o espaçamento centro a centro não fica abaixo do trecho.
+        Assert.Throws<ArgumentException>(() => new CompositeSection(c.Profile, CompositeArrangement.DoubleBox, CompositeConnection.IntermittentWeld));
+        Assert.Throws<ArgumentException>(() => new CompositeSection(c.Profile, CompositeArrangement.DoubleBox, CompositeConnection.IntermittentWeld,
+            weld with { WeldSpacing = 40 }));
+        Assert.Throws<ArgumentException>(() => new CompositeSection(c.Profile, CompositeArrangement.DoubleBox, CompositeConnection.IntermittentWeld,
+            weld with { Separation = 10 })); // soldado direto: peças encostadas
+    }
+
+    [Fact]
+    public void Solda_descontinua_oferecida_onde_ha_solda_continua_e_pecas_separadas()
+    {
+        foreach (var shape in Enum.GetValues<ProfileShape>())
+            foreach (var o in CompositeSection.OptionsFor(shape))
+            {
+                var both = o.Connections.Contains(CompositeConnection.Welded) && o.Connections.Contains(CompositeConnection.Generic);
+                Assert.Equal(both, o.Connections.Contains(CompositeConnection.IntermittentWeld));
+                Assert.Equal(both, o.Data.Contains(nameof(CompositeData.WeldLeg)));
+            }
+    }
+
+    [Fact]
     public void U_enrijecido_em_caixao_soldado_Maia_tabela_4_1()
     {
         // Cx 250 × 85 × 25 × 2,25 (dois Ue encostados pelos enrijecedores): A = 20,48 cm², Ix = 1947,19 cm⁴,

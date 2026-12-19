@@ -53,7 +53,7 @@ public static class OpenSeesBridge
     {
         var opensees = await RunAsync(model, analyses, installation, options, cancellationToken).ConfigureAwait(false);
         var reacao = ReacaoEngine.Run(model, analyses);
-        var report = EngineComparer.Compare(reacao, opensees.Results, comparison, FormulationCatalog.Applicable(model, analyses));
+        var report = EngineComparer.Compare(reacao, opensees.Results, comparison, FormulationCatalog.Applicable(model, analyses), model, analyses);
         return (report, reacao, opensees);
     }
 }

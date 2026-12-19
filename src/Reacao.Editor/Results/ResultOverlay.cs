@@ -295,13 +295,15 @@ public static class ResultSampler
             // para o desenho não virar uma nuvem de números; a sonda dá o valor em qualquer ponto.
             var labels = new List<(Vec3, double)>();
             var top = Enumerable.Range(0, xs.Length).OrderByDescending(i => Math.Abs(max[i])).First();
-            if (Math.Abs(max[top]) >= peak * 0.05)
-                labels.Add((upper[top], max[top]));
+            var (xTop, vTop) = Refine(state, m.Id, q, xs, max, top, upper: true, (v, best) => Math.Abs(v) > Math.Abs(best));
+            if (Math.Abs(vTop) >= peak * 0.05)
+                labels.Add((m.Start + axis * xTop + dir * (vTop * scale), vTop));
             if (state.IsEnvelope)
             {
                 var low = Enumerable.Range(0, xs.Length).OrderBy(i => min[i]).First();
-                if (min[low] < 0 && Math.Abs(min[low]) >= peak * 0.05)
-                    labels.Add((lower![low], min[low]));
+                var (xLow, vLow) = Refine(state, m.Id, q, xs, min, low, upper: false, (v, best) => v < best);
+                if (vLow < 0 && Math.Abs(vLow) >= peak * 0.05)
+                    labels.Add((m.Start + axis * xLow + dir * (vLow * scale), vLow));
             }
 
             shapes.Add(new DiagramShape(m.Id, baseLine, upper, lower, labels) { Values = max, LowerValues = state.IsEnvelope ? min : null });
@@ -337,6 +339,32 @@ public static class ResultSampler
         return list;
     }
 
+    /// <summary>
+    /// Pico entre seções da malha: vértice da parábola pelas seções vizinhas de <paramref name="i"/>, lido de novo no
+    /// motor e aceito só se for melhor que a seção. Sob carga distribuída parcial o vértice cai, em geral, fora da malha
+    /// (até q·L²/3200 abaixo); vale para caso, combinação e envoltória, como <c>AnalysisResult.Extremes</c> do motor.
+    /// </summary>
+    private static (double X, double Value) Refine(ResultState state, int memberId, DiagramQuantity q, double[] xs, double[] ys, int i,
+        bool upper, Func<double, double, bool> better)
+    {
+        var best = (X: xs[i], Value: ys[i]);
+        if (i == 0 || i == xs.Length - 1)
+            return best;
+        double x0 = xs[i - 1], x1 = xs[i], x2 = xs[i + 1], y0 = ys[i - 1], y1 = ys[i], y2 = ys[i + 1];
+        var denominator = (x0 - x1) * (x0 - x2) * (x1 - x2);
+        if (denominator == 0)
+            return best;
+        var a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / denominator;
+        var b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / denominator;
+        if (a == 0)
+            return best;
+        var vertex = -b / (2 * a);
+        if (vertex <= x0 || vertex >= x2 || ForcesAt(state, memberId, vertex) is not { } f)
+            return best;
+        var v = Value(upper ? f.Max : f.Min, q);
+        return better(v, best.Value) ? (vertex, v) : best;
+    }
+
     /// <summary>Máximo e mínimo do esforço no modelo, com a barra e a posição (para a ferramenta Extremos).</summary>
     public static (Extreme Max, Extreme Min)? Extremes(SceneModel scene, ResultState state, DiagramQuantity q)
     {
@@ -344,13 +372,12 @@ public static class ResultSampler
         foreach (var (m, xs, hi, lo) in Sample(scene, state, q))
         {
             var axis = (m.End - m.Start).Normalized();
-            for (var i = 0; i < xs.Length; i++)
-            {
-                if (max is null || hi[i] > max.Value.Value)
-                    max = new Extreme(hi[i], m.Id, xs[i], m.Start + axis * xs[i]);
-                if (min is null || lo[i] < min.Value.Value)
-                    min = new Extreme(lo[i], m.Id, xs[i], m.Start + axis * xs[i]);
-            }
+            var (xHi, vHi) = Refine(state, m.Id, q, xs, hi, Array.IndexOf(hi, hi.Max()), upper: true, (v, best) => v > best);
+            var (xLo, vLo) = Refine(state, m.Id, q, xs, lo, Array.IndexOf(lo, lo.Min()), upper: false, (v, best) => v < best);
+            if (max is null || vHi > max.Value.Value)
+                max = new Extreme(vHi, m.Id, xHi, m.Start + axis * xHi);
+            if (min is null || vLo < min.Value.Value)
+                min = new Extreme(vLo, m.Id, xLo, m.Start + axis * xLo);
         }
 
         return max is null ? null : (max.Value, min!.Value);
