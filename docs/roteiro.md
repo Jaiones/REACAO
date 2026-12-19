@@ -33,7 +33,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, flecha: momento de fissuração (17.3.1), rigidez equivalente de Branson com estádio II (17.3.2.1.1) e flecha diferida αf com ξ(t) da Tabela 17.1 (17.3.2.1.2), em `Concrete/Beams/BeamDeflection`
 - [x] C2, força cortante: modelo II (17.4.2.3) com Vc1 interpolado e decalagem aℓ dos dois modelos
 - [x] C2, torção: seção retangular cheia com seção vazada equivalente, TRd2, estribos, barras longitudinais, taxas mínimas e interação com a cortante (17.5.1 e 17.7.2), em `Concrete/Beams/BeamTorsion`
-- [ ] C2: seção T (flexão e torção), abertura de fissuras e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
+- [x] C2, flexão de viga T: mesa comprimida com bloco na mesa (retângulo bf) ou na alma (mesa + alma retangular), armadura mínima pelo W0 da seção T (17.3.5.2.1), em `Concrete/Beams/TeeBeamFlexure`
+- [ ] C2: torção da seção T, abertura de fissuras e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
 
 ## Ponte OpenFOAM (paralela)
 
@@ -72,6 +73,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Gerador de treliça plana (5.2c, IA, da v0.5 adiantado): Pratt, Howe e Warren, de banzos paralelos, curvo (parábola) ou triangular, biapoiada, pela proposta `gerar_trelica` e por `trelica()` no Python; a tela é o 5.2e (Interface)
 - [x] Gerador de pórtico espacial de vários andares e de grelha (5.2d, IA, da v0.5 adiantado), pelas propostas `gerar_portico_espacial` e `gerar_grelha` e por `portico_espacial()` e `grelha()` no Python; a tela é o 5.2e (Interface)
 - [x] Ferramenta MCP `reacao_verificacoes` (4.1d, IA): o assistente lê o aproveitamento, a verificação que governa e a trilha de cada barra, com os mesmos esforços da aba de verificações (4.1b)
+- [x] Ferramenta MCP `reacao_estabilidade` (IA): o assistente lê γz, α e B2 de cada combinação última e direção, com a trilha, pelo mesmo cálculo da aba Estabilidade global (4.4d)
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais
@@ -157,7 +159,9 @@ Ordem definida pela ADR 0090.
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
 - [x] **v0.7**, Motor (pedido do consolidador): P-δ dentro do vão nos esforços de 2ª ordem, pela linha elástica da viga-coluna em cada barra.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).
-- [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC; o `Nbr15421Spectrum` (Normas, 6.3 e Tabela 3 da NBR 15421:2006) está em `Reacao.Codes.Seismic`; falta gravar o caso no arquivo (Formato).
+- [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC.
+- [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta a tela de criar o caso sísmico (Interface).
+- [x] **v0.7**, Normas (7.2c): `Nbr15421Spectrum` em `Reacao.Codes.Seismic`, espectro de projeto de 6.3 e Tabela 3 da NBR 15421:2006.
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 
@@ -386,4 +390,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 4.6d, madeira: classes D20 a D60 das folhosas da NBR 7190-1:2022 (`TimberClasses`, fc0k, fv0k, E0,med e densidade a 12 %) e `ToCoreMaterial` com G informado pelo usuário. As coníferas esperam a norma na pasta
 - [x] 6.4a, Z simples: série Comiaço (24 perfis, `comiaco.json`, origem Brasil), com h e b da tabela do fabricante e ri = t. Cantoneira enrijecida e cartola de almas inclinadas seguem sem tabela brasileira
 - [x] Desenho das seções de concreto em perfil real: retangular, circular, T, L, I, vazadas, caixão celular e as estações da mísula por cota já saem do contorno do catálogo (`ConcreteSections.TryParse` em `FindAll`); teste `ConcreteOutlineTests` e limitação "Desenho em perfil real" encerrada
-- [x] Perfis do usuário com material: campos `material` (aço, alumínio, madeira, concreto) e `classe` (D20 a D60) da família, `CatalogProfile.Material` e `TimberClass`, massa linear pela densidade do material. A janela de cadastro é da Interface A
+- [x] Perfis do usuário com material: campos `material` (aço, alumínio, madeira, concreto) e `classe` (D20 a D60) da família, `CatalogProfile.Material` e `TimberClass`, massa linear pela densidade do material. A janela de cadastro oferece o material e a classe da madeira (Interface A)
