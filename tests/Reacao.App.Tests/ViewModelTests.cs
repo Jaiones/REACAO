@@ -49,7 +49,7 @@ public class RibbonViewModelTests
         var all = s.Vm.Ribbon.Tabs.SelectMany(t => t.Groups).SelectMany(g => g.Items).ToList();
         Assert.DoesNotContain(all, b => b.IsPlanned);
         // No grupo Dimensionamento só fica o que está pronto (aço NBR 8800, desde a 4.1b).
-        Assert.Equal(["design.steel"], s.Vm.Ribbon.Tabs.SelectMany(t => t.Groups).Single(g => g.Key == "grp.design").Items.Select(b => b.Id));
+        Assert.Equal(["design.steel", "design.concrete"], s.Vm.Ribbon.Tabs.SelectMany(t => t.Groups).Single(g => g.Key == "grp.design").Items.Select(b => b.Id));
         Assert.Equal(RibbonTab.Results, s.Vm.Ribbon.SelectedTab!.Tab);   // a aba escolhida se mantém
         Assert.False(s.Store.Load().ShowFutureFeatures);
     }

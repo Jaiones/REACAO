@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
@@ -26,17 +27,29 @@ public sealed partial class MemberChecksViewModel : Document
 
     private readonly Localizer _l;
     private readonly IMemberDesigner _designer;
+    private readonly Func<Member, bool> _include;
 
-    public MemberChecksViewModel(Localizer l, IMemberDesigner? designer = null)
+    /// <summary>
+    /// Sem verificador, a tela do aço (NBR 8800), que deixa de fora as barras de concreto; a do concreto passa
+    /// <see cref="Concrete"/>.
+    /// </summary>
+    public MemberChecksViewModel(Localizer l, IMemberDesigner? designer = null, Func<Member, bool>? include = null,
+        string titleKey = "checks.title", string id = "MemberChecks")
     {
         _l = l;
         _designer = designer ?? new SteelMemberDesigner();
-        Id = "MemberChecks";
+        // A tabela padrão é a do aço (NBR 8800/14762): concreto e madeira ficam com as normas deles.
+        _include = include ?? (m => m.Material.Kind != MaterialKind.Timber && !ConcreteMemberDesigner.IsConcrete(m.Material));
+        Id = id;
         CanClose = true;
         CanFloat = true;
-        Title = l["checks.title"];
-        l.LanguageChanged += (_, _) => Title = _l["checks.title"];
+        Title = l[titleKey];
+        l.LanguageChanged += (_, _) => Title = _l[titleKey];
     }
+
+    /// <summary>Tela do concreto (NBR 6118): só as barras de concreto.</summary>
+    public static MemberChecksViewModel Concrete(Localizer l) =>
+        new(l, new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), "checks.title.concrete", "ConcreteChecks");
 
     public ObservableCollection<MemberCheckRow> Rows { get; } = [];
 
@@ -58,7 +71,7 @@ public sealed partial class MemberChecksViewModel : Document
     private IReadOnlyDictionary<int, uint>? _colors;
 
     /// <summary>Seleciona a barra nas vistas.</summary>
-    public Action<int>? SelectMember { get; init; }
+    public Action<int>? SelectMember { get; set; }
 
     partial void OnSelectedChanged(MemberCheckRow? value)
     {
@@ -86,10 +99,15 @@ public sealed partial class MemberChecksViewModel : Document
                 return;
             }
 
-            // A tabela é a do aço (NBR 8800/14762): concreto e madeira ficam com as normas deles.
-            var steel = model.Members.Where(m => m.Material.Kind is not (MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete or MaterialKind.Timber))
-                .Select(m => m.Id).ToHashSet();
-            var results = await Task.Run(() => _designer.Check(model, forces, steel));
+            var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
+            if (ids.Count == 0)
+            {
+                Message = _l["checks.noMembers"];
+                Colors = null;
+                return;
+            }
+
+            var results = await Task.Run(() => _designer.Check(model, forces, ids));
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));

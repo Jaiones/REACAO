@@ -1,0 +1,6 @@
+{
+  "cmd.design.concrete": "Concreto NBR 6118",
+  "tip.design.concrete": "Verifica as vigas e os pilares de concreto armado pela NBR 6118 nas combinações últimas calculadas: armadura de flexão, cortante, flexo-compressão com 2ª ordem, aproveitamento, cor da barra e trilha de cálculo.",
+  "checks.title.concrete": "Verificações de concreto",
+  "checks.noMembers": "Nenhuma barra deste material no modelo."
+}

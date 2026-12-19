@@ -49,29 +49,37 @@ public sealed partial class MainWindowViewModel
 
     public void OpenMemberChecks() => Track(OpenMemberChecksAsync());
 
-    public async Task OpenMemberChecksAsync()
+    public Task OpenMemberChecksAsync() => OpenChecksAsync(MemberChecks, () => MemberChecks = new MemberChecksViewModel(_l));
+
+    /// <summary>Verificações das barras de concreto (NBR 6118), separadas das do aço.</summary>
+    public MemberChecksViewModel? ConcreteChecks { get; private set; }
+
+    public void OpenConcreteChecks() => Track(OpenConcreteChecksAsync());
+
+    public Task OpenConcreteChecksAsync() => OpenChecksAsync(ConcreteChecks, () => ConcreteChecks = MemberChecksViewModel.Concrete(_l));
+
+    private async Task OpenChecksAsync(MemberChecksViewModel? current, Func<MemberChecksViewModel> create)
     {
         if (!HasResults)
             return;
-        if (MemberChecks?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(MemberChecks))
+        var checks = current;
+        if (checks?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(checks))
         {
-            MemberChecks = new MemberChecksViewModel(_l)
+            checks = create();
+            checks.SelectMember = id =>
             {
-                SelectMember = id =>
-                {
-                    Interaction.Tool = ToolMode.Select;
-                    Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [id]);
-                },
+                Interaction.Tool = ToolMode.Select;
+                Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [id]);
             };
-            MemberChecks.PropertyChanged += (_, e) =>
+            checks.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(MemberChecksViewModel.Colors))
-                    Display.MemberColorOverride = MemberChecks?.Colors;
+                    Display.MemberColorOverride = checks.Colors;
             };
         }
 
-        Dock.AddDocument(MemberChecks);
-        await MemberChecks.RunAsync(ResultsView.Set);
+        Dock.AddDocument(checks);
+        await checks.RunAsync(ResultsView.Set);
     }
 
     private void RefreshResultTables() =>
