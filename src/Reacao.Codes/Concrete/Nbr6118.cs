@@ -17,8 +17,7 @@ public enum DesignSituation { Normal, SpecialOrConstruction, Exceptional, Servic
 /// <summary>
 /// Critérios de durabilidade e ponderação da ABNT NBR 6118:2023: classe mínima e relação água/cimento (Tabela 7.1),
 /// cobrimento nominal (Tabela 7.2) e γc e γs (Tabela 12.1). Valores no arquivo <c>nbr6118-2023.json</c>, com item e
-/// tabela de origem (ADR 0041). Situação dos dados em <see cref="DataStatus"/>; enquanto for <c>pendente</c>, quem
-/// usa deve levar o aviso <c>DADOS_A_CONFERIR</c>.
+/// tabela de origem (ADR 0041). Situação dos dados em <see cref="DataStatus"/>.
 /// </summary>
 public static class Nbr6118
 {
@@ -39,8 +38,8 @@ public static class Nbr6118
     public static double MaxWaterCementRatio(ConcreteKind kind, ExposureClass exposure) => Quality(kind).AcMax[(int)exposure];
 
     /// <summary>
-    /// Cobrimento nominal em metros (Tabela 7.2, que já soma Δc = 10 mm). Com controle rigoroso de execução
-    /// (item 7.4.7.4) usa-se Δc = 5 mm. O resultado nunca fica abaixo do diâmetro da barra nem do diâmetro
+    /// Cobrimento nominal em metros (Tabela 7.2, que já soma Δc = 10 mm). Com controle rigoroso de execução usa-se
+    /// Δc = 5 mm; na edição de 2023 isso vale só para estruturas projetadas pela NBR 9062 (item 7.4.7.4). O resultado nunca fica abaixo do diâmetro da barra nem do diâmetro
     /// equivalente do feixe (item 7.4.7.5).
     /// </summary>
     /// <param name="barDiameterMm">Maior diâmetro de barra ou feixe, em mm (0 para ignorar).</param>

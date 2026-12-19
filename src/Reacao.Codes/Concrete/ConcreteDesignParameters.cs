@@ -5,8 +5,8 @@ namespace Reacao.Codes.Concrete;
 /// (1 MPa = 1000 kN/m²), como no resto do núcleo; deformações adimensionais (0,0035 = 3,5 ‰).
 /// <para>
 /// Diagrama parábola-retângulo (item 8.2.10.1): σc = 0,85·ηc·fcd·[1 − (1 − εc/εc2)ⁿ] até εc2 e constante até εcu.
-/// ηc = 1 até C40 e (40/fck)^(1/3) acima (novo em 2023). Retângulo equivalente (item 17.2.2): altura λ·x e tensão
-/// αc·fcd, com αc = 0,85·ηc. Ver ADR 0130 sobre o que falta conferir no texto.
+/// ηc = 1 até C40 e (40/fck)^(1/3) acima (novo em 2023). Retângulo equivalente (item 17.2.2, alínea e): altura λ·x e
+/// tensão αc·ηc·fcd, ou 0,9·αc·ηc·fcd quando a largura diminui em direção à borda comprimida. Conferido no texto de 2023.
 /// </para>
 /// </summary>
 public sealed record ConcreteDesignParameters
@@ -47,8 +47,15 @@ public sealed record ConcreteDesignParameters
     /// <summary>Altura relativa do retângulo λ: 0,8 até C50; 0,8 − (fck − 50)/400 acima (item 17.2.2).</summary>
     public double Lambda => FckMPa <= 50 ? 0.8 : 0.8 - (FckMPa - 50) / 400;
 
-    /// <summary>Fator da tensão do retângulo αc = 0,85·ηc (item 17.2.2, com o ηc de 2023).</summary>
-    public double AlphaC => 0.85 * EtaC;
+    /// <summary>αc do retângulo: 0,85 até C50; 0,85·[1 − (fck − 50)/200] acima (item 17.2.2, alínea e). Não inclui ηc.</summary>
+    public double AlphaC => FckMPa <= 50 ? 0.85 : 0.85 * (1 - (FckMPa - 50) / 200);
+
+    /// <summary>
+    /// Tensão constante do retângulo equivalente: αc·ηc·fcd, ou 0,9 disso quando a largura da seção, medida paralela à
+    /// linha neutra, diminui da linha neutra para a borda comprimida (item 17.2.2, alínea e).
+    /// </summary>
+    public double RectangleStress(bool widthDecreasesTowardCompressedEdge = false) =>
+        (widthDecreasesTowardCompressedEdge ? 0.9 : 1.0) * AlphaC * EtaC * Fcd;
 
     /// <summary>Tensão de compressão de cálculo no diagrama parábola-retângulo para a deformação <paramref name="strain"/> (encurtamento positivo).</summary>
     public double Stress(double strain)

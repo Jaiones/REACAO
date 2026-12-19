@@ -206,6 +206,24 @@ public class ResultsTests
     }
 
     [Fact]
+    public void Envelope_reaction_of_one_sign_writes_the_minimum_under_the_arrow()
+    {
+        // Envoltória de C1 = G + Q e C2 = G: os apoios só comprimem, de 1,5·qL/2 = 45 kN a 0,5·qL/2 = 15 kN
+        // (reação qL/2 da viga biapoiada). Uma seta por apoio, com os dois valores escritos.
+        var doc = SimpleBeam();
+        var set = AnalysisRunner.Run(doc, 1, cancel: TestContext.Current.CancellationToken);
+        var scene = SceneModel.Build(doc);
+        var overlay = ResultSampler.Build(scene, set.States[^1], 0, DiagramQuantity.None, reactions: true);
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(scene.Bounds, 800, 600);
+        var frame = FrameBuilder.Build(scene, cam, 800, 600, new DisplayOptions { Results = overlay });
+        Assert.Equal(2, frame.ReactionArrows.Count);
+        Assert.Equal(2, frame.ResultLabels.Count(l => Math.Abs(l.Value - 1.5 * Q * L / 2) < 1e-6));
+        Assert.Equal(2, frame.ResultLabels.Count(l => Math.Abs(l.Value - 0.5 * Q * L / 2) < 1e-6));
+    }
+
+    [Fact]
     public void Frame_projects_results_with_colors_by_sign()
     {
         var doc = SimpleBeam();

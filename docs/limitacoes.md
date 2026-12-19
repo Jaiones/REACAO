@@ -169,6 +169,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Flambagem com pressão de fluido | Rigidez de carga da pressão seguidora (ADR 0012, decisão 64). |
 | Mecanismo de colapso na análise com rótulas plásticas | ADR 0012, decisão 63. |
 | Rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko | ADR 0012, decisões 60 e 61. |
+| Deslocamento axial dentro da barra com temperatura variando no eixo (issue #156, roteiro v0.4, item 4.5a) | `DeflectionAt` soma a parte variável da deformação livre, Δε·x·(x − L)/(2L) com Δε = α·(T₁ − T₀), também nas combinações (com o fator); ao dividir a barra, cada trecho recebe a integral da deformação livre no seu comprimento. Teste: barra livre com 5 °C a 45 °C confere u(x) = α·∫ΔT em três pontos e na combinação (Gere e Goodno, 7ª ed., seção 2.5). Os nós e os esforços não mudam. |
 
 ## Interface — modelagem (frente Interface A)
 
@@ -267,7 +268,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Item | Situação |
 | --- | --- |
 | Modelo de análise no Calcular (ADR 0031) | O Calcular e a ponte OpenSees passam pelo `AnalysisModel` (panos, disposição considerada, placas-objeto). Barras divididas só no cálculo, pela malha das lajes, mostram os resultados lidos pelos trechos (ADR 0036). As cargas nocionais da frente de Normas ainda usam o modelo do usuário. |
-| Reações na envoltória | A seta mostra só o máximo de cada componente; o mínimo (arrancamento, por exemplo) fica na sonda do nó em cada combinação. |
+| Reações na envoltória | Cada componente de força mostra o máximo e o mínimo (duas setas quando o sinal troca, senão uma seta com os dois valores); os momentos de reação não são desenhados, nem na envoltória nem num estado só. |
 | Deformada com temperatura variando ao longo do eixo | Os nós estão certos; dentro da barra o deslocamento axial é interpolado como se a variação fosse uniforme. A conta é do Motor (`MemberDeflection.At` não soma a deformação livre α·ΔT(x) na integral axial), que a frente de Interface não altera: pedido no issue #156. A tela não muda quando o Motor corrigir. |
 | Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). As vistas desenham em Skia, que o Avalonia acelera na placa de vídeo quando pode; o João testa no Windows. |
 | Desenho só em Skia | As vistas usam o pintor (faces ordenadas da mais distante para a mais próxima), sem buffer de profundidade. Basta para modelos de algumas centenas de barras; em modelos grandes ou com faces que se cruzam pode haver sobreposição errada e lentidão. O OpenGL (ADR 0020, decisão 2) entra quando isso pesar. |
@@ -438,7 +439,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 ## Formato do arquivo (frente Formato)
 
-Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões na ADR 0057.
+Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões nas ADRs 0057 e 0058.
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
@@ -446,8 +447,12 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
+| Critérios sem tela | Interface | O formato 14 grava os critérios e a ligação de cada barra, mas a tela de critérios e a janela da barra com "do critério" e "só nesta barra" são do 4.2c. |
+| Dimensionamento lê a barra, não o critério | Prática | A NBR 8800 ainda lê `Member.Design`, não `StructuralModel.EffectiveDesign` (4.2b, Normas). Nos arquivos migrados dá o mesmo, porque a barra guarda o projeto inteiro; numa barra nova que só herda do critério, não. |
+| Critérios só para o aço na migração | Prática | A migração do 13 liga só as barras de aço. Concreto, madeira e material sem tipo ficam sem critério até a frente de Concreto (C1) e as demais definirem os seus. |
+| Opções da norma sem conferência | Prática | As `options` do critério e da barra são gravadas como texto; o formato não confere chave nem valor. Quem confere é a norma que as lê. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa o formato 13 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 e 14 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

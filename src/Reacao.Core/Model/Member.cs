@@ -254,6 +254,12 @@ public sealed class Member
     public MemberDesign? Design { get; init; }
 
     /// <summary>
+    /// Critério de projeto de que a barra herda (formato 14, ADR 0058); nulo = a barra guarda tudo em <see cref="Design"/>.
+    /// Os valores que valem para a norma saem de <see cref="StructuralModel.EffectiveDesign"/>.
+    /// </summary>
+    public CriterionLink? Criterion { get; init; }
+
+    /// <summary>
     /// Disposição da seção (ponto de inserção e deslocamentos); nulo = centroide sobre a linha entre os nós. Só muda
     /// a análise quando <see cref="SectionPlacement.AffectsAnalysis"/>, pelo modelo de análise (ADR 0050).
     /// </summary>

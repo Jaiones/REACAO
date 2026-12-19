@@ -306,13 +306,14 @@ public static class FrameBuilder
             var head = camera.Project(r.At, width, height);
             if (!head.Visible)
                 continue;
-            // Na envoltória, cada componente mostra o maior positivo e o menor negativo: as duas setas quando o sinal troca
-            // (compressão e arrancamento no mesmo apoio).
+            // Na envoltória, as duas setas quando o sinal troca (compressão e arrancamento no mesmo apoio); com o mesmo
+            // sinal, uma seta no maior valor e o menor escrito embaixo dela.
             var components = r.MinForce is not { } lo
-                ? new[] { (Vec3.UnitX, r.Force.X), (Vec3.UnitY, r.Force.Y), (Vec3.UnitZ, r.Force.Z) }
+                ? new[] { (Vec3.UnitX, r.Force.X, (double?)null), (Vec3.UnitY, r.Force.Y, null), (Vec3.UnitZ, r.Force.Z, null) }
                 : new[] { (Vec3.UnitX, r.Force.X, lo.X), (Vec3.UnitY, r.Force.Y, lo.Y), (Vec3.UnitZ, r.Force.Z, lo.Z) }
-                    .SelectMany(c => new[] { (c.Item1, Math.Max(c.Item2, 0)), (c.Item1, Math.Min(c.Item3, 0)) }).ToArray();
-            foreach (var (axis, value) in components)
+                    .SelectMany(c => c.Item2 > 0 && c.Item3 < 0 ? new[] { (c.Item1, c.Item2, (double?)null), (c.Item1, c.Item3, null) }
+                        : c.Item2 >= 0 ? [(c.Item1, c.Item2, c.Item3)] : [(c.Item1, c.Item3, c.Item2)]).ToArray();
+            foreach (var (axis, value, other) in components)
             {
                 if (Math.Abs(value) < Math.Max(max * 1e-3, 1e-9))
                     continue;
@@ -325,6 +326,8 @@ public static class FrameBuilder
                 var tail = head.Screen - u * NodalArrowLength;
                 arrows.Add(new ArrowPrim(tail, head.Screen, r.NodeId, true));
                 labels.Add(new ResultLabelPrim(tail - u * 8, value, "kN"));
+                if (other is { } v && Math.Abs(v - value) >= Math.Max(max * 1e-3, 1e-9))
+                    labels.Add(new ResultLabelPrim(tail - u * 8 + new Vec2(0, 14), v, "kN"));
             }
         }
 

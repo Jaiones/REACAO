@@ -14,11 +14,15 @@ namespace Reacao.Editor.Document;
 /// </summary>
 public static class CoreCopy
 {
-    /// <summary>Cópia de uma barra, com nós, seção ou material trocados se informados.</summary>
+    /// <summary>
+    /// Cópia de uma barra, com nós, seção ou material trocados se informados; <paramref name="sectionProfile"/> troca a
+    /// seção final e as intermediárias (nulas = barra prismática).
+    /// </summary>
     public static Member With(this Member m, Node? start = null, Node? end = null, Section? section = null,
         Material? material = null, MemberBehavior? behavior = null, int? id = null, double? rollAngle = null,
         EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null, AxialLimit? axialLimit = null,
-        MemberDesign? design = null, SectionPlacement? placement = null) =>
+        MemberDesign? design = null, SectionPlacement? placement = null,
+        (Section? AtEnd, IReadOnlyList<SectionStation>? Stations)? sectionProfile = null) =>
         new(id ?? m.Id, start ?? m.Start, end ?? m.End, section ?? m.Section, material ?? m.Material, behavior ?? m.Behavior)
         {
             RollAngle = rollAngle ?? m.RollAngle,
@@ -27,13 +31,14 @@ public static class CoreCopy
             OffsetAtStart = m.OffsetAtStart,
             OffsetAtEnd = m.OffsetAtEnd,
             WarpingRestraint = m.WarpingRestraint,
-            SectionAtEnd = m.SectionAtEnd,
-            SectionStations = m.SectionStations,
+            SectionAtEnd = sectionProfile is { } sp ? sp.AtEnd : m.SectionAtEnd,
+            SectionStations = sectionProfile is { } sq ? sq.Stations : m.SectionStations,
             InertiaVariation = m.InertiaVariation,
             AxialLimit = axialLimit ?? m.AxialLimit,
             Modifiers = m.Modifiers,
             Foundation = m.Foundation,
             Design = design ?? m.Design,
+            Criterion = m.Criterion,
             Placement = placement ?? m.Placement,
         };
 

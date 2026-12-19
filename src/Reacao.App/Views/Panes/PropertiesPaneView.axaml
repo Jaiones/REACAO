@@ -281,8 +281,24 @@
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsArrayTool}" Spacing="6">
+          <TextBlock Text="{l:Tr tool.option.arrayKind}" Classes="mute" FontSize="11" />
+          <ComboBox SelectedIndex="{Binding Tools.Options.ArrayKind}" HorizontalAlignment="Stretch" FontSize="12">
+            <ComboBoxItem Content="{l:Tr tool.option.arrayKind.linear}" />
+            <ComboBoxItem Content="{l:Tr tool.option.arrayKind.polar}" />
+            <ComboBoxItem Content="{l:Tr tool.option.arrayKind.rectangular}" />
+          </ComboBox>
           <TextBlock Text="{l:Tr tool.option.count}" Classes="mute" FontSize="11" />
           <NumericUpDown Value="{Binding Tools.Options.ArrayCount}" Minimum="1" Maximum="200" Increment="1" FormatString="0" FontSize="12" />
+          <StackPanel IsVisible="{Binding Tools.Options.IsPolarArray}" Spacing="6">
+            <TextBlock Text="{l:Tr tool.option.arrayAngle}" Classes="mute" FontSize="11" />
+            <NumericUpDown Value="{Binding Tools.Options.ArrayAngle}" Minimum="-360" Maximum="360" Increment="15" FormatString="0.##" FontSize="12" />
+          </StackPanel>
+          <StackPanel IsVisible="{Binding Tools.Options.IsRectangularArray}" Spacing="6">
+            <TextBlock Text="{l:Tr tool.option.arrayRows}" Classes="mute" FontSize="11" />
+            <NumericUpDown Value="{Binding Tools.Options.ArrayRows}" Minimum="1" Maximum="200" Increment="1" FormatString="0" FontSize="12" />
+            <TextBlock Text="{l:Tr tool.option.arrayRowSpacing}" Classes="mute" FontSize="11" />
+            <NumericUpDown Value="{Binding Tools.Options.ArrayRowSpacing}" Minimum="0.01" Maximum="1000" Increment="0.5" FormatString="0.###" FontSize="12" />
+          </StackPanel>
         </StackPanel>
       </StackPanel>
     </Border>
