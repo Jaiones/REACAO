@@ -12,6 +12,8 @@ namespace Reacao.App.ViewModels;
 public enum ResultGroup
 {
     Cases,
+    /// <summary>Casos sísmicos (espectro de resposta): máximos da combinação modal, deslocamentos já × Cd/I (7.2d).</summary>
+    Seismic,
     Ultimate,
     Service,
     User,
@@ -110,7 +112,47 @@ public sealed partial class ResultsDisplay : ObservableObject
 
     public ResultState? Current => SelectedState is { } c && c.Value >= 0 && c.Value < Set.States.Count ? Set.States[c.Value] : null;
 
-    partial void OnSelectedStateChanged(Choice<int>? value) => Rebuild();
+    partial void OnSelectedStateChanged(Choice<int>? value)
+    {
+        OnPropertyChanged(nameof(IsMode));
+        Rebuild();
+    }
+
+    /// <summary>O estado escolhido é um modo de vibração ou de flambagem (pode ser animado).</summary>
+    public bool IsMode => Current?.Kind is ResultKind.Mode or ResultKind.Buckling;
+
+    /// <summary>Anima o modo: a deformada oscila em sen(2πt/<see cref="AnimationPeriod"/>).</summary>
+    [ObservableProperty]
+    private bool _animate;
+
+    /// <summary>Duração de um ciclo da animação na tela (s), sem relação com o período do modo.</summary>
+    public const double AnimationPeriod = 1.6;
+
+    private double _time, _wave = 1;
+    private Avalonia.Threading.DispatcherTimer? _timer;
+
+    partial void OnAnimateChanged(bool value)
+    {
+        _time = 0;
+        _wave = 1;
+        if (value && _timer is null && Avalonia.Application.Current is not null)
+            _timer = new Avalonia.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(40), Avalonia.Threading.DispatcherPriority.Render, (_, _) => Step(0.04));
+        if (value)
+            _timer?.Start();
+        else
+            _timer?.Stop();
+        Rebuild();
+    }
+
+    /// <summary>Avança a animação <paramref name="seconds"/> e redesenha (chamado pelo relógio da tela).</summary>
+    public void Step(double seconds)
+    {
+        if (!Animate || !IsMode)
+            return;
+        _time += seconds;
+        _wave = Math.Sin(2 * Math.PI * _time / AnimationPeriod);
+        Rebuild();
+    }
 
     partial void OnSelectedGroupChanged(Choice<ResultGroup>? value)
     {
@@ -150,7 +192,8 @@ public sealed partial class ResultsDisplay : ObservableObject
         var kinds = document.Combinations.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First().Kind);
         _groupOf = set.States.Select(s => s.Kind switch
         {
-            ResultKind.Case or ResultKind.Seismic => ResultGroup.Cases,
+            ResultKind.Case => ResultGroup.Cases,
+            ResultKind.Seismic => ResultGroup.Seismic,
             ResultKind.Envelope => ResultGroup.Envelope,
             ResultKind.Mode => ResultGroup.Modes,
             ResultKind.Buckling => ResultGroup.Buckling,
@@ -207,6 +250,8 @@ public sealed partial class ResultsDisplay : ObservableObject
         { Kind: ResultKind.Mode, Mode: { } m } => _l.Format("results.state.mode", m.Number, m.Value.ToString("0.###", _l.Culture),
             (m.Period ?? 0).ToString("0.###", _l.Culture), ((m.MassRatio?.Max() ?? 0) * 100).ToString("0", _l.Culture)),
         { Kind: ResultKind.Buckling, Mode: { } m } => _l.Format("results.state.buckling", m.Number, m.Value.ToString("0.###", _l.Culture)),
+        { Kind: ResultKind.Seismic, State: Reacao.Solver.SeismicResult r } => _l.Format("results.state.seismic", s.Name,
+            r.DisplacementFactor.ToString("0.###", _l.Culture)),
         _ => s.Name,
     };
 
@@ -239,7 +284,8 @@ public sealed partial class ResultsDisplay : ObservableObject
 
         var deformed = ShowDeformed && !state.IsEnvelope;
         DeformedScale = deformed ? ResultSampler.AutoDeformedScale(Scene, state) * Amplify : 0;
-        Overlay = ResultSampler.Build(Scene, state, DeformedScale, Quantity?.Value ?? DiagramQuantity.None, ShowReactions) with
+        var scale = Animate && IsMode ? DeformedScale * _wave : DeformedScale;
+        Overlay = ResultSampler.Build(Scene, state, scale, Quantity?.Value ?? DiagramQuantity.None, ShowReactions) with
         {
             Map = ShellMaps.Build(Set.Model, state, Map?.Value ?? ShellMapQuantity.None),
         };
