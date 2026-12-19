@@ -76,4 +76,26 @@ public class SteelMemberDesignerTubeTests
         Assert.DoesNotContain(r.Notes, n => n.Id == "EIXO_PRESUMIDO");
         Assert.Equal(CheckStatus.Ok, r.Status);
     }
+
+    /// <summary>
+    /// Perfil I deitado: M_y flete o perfil em torno do eixo de menor inércia (D.2.8-c) e o cortante V_z vai para as
+    /// mesas (5.4.3.5); M_z flete em torno do de maior inércia com L_b = L e C_b = 1.
+    /// </summary>
+    [Fact]
+    public void Perfil_I_deitado_troca_os_eixos()
+    {
+        var profile = ProfileCatalogs.Gerdau.TryFind("W 200 x 15,0", out var w) ? w : throw new InvalidOperationException();
+        var i = (Reacao.Catalogs.Sections.ISection)profile.Section;
+        var q = profile.Properties;
+        var s = new Reacao.Codes.Nbr.ISection(i.D, i.Bf, i.Tf, i.Tw, i.D - 2 * i.Tf - 2 * i.R, q.Area, q.Ix, q.Iy, q.J, q.Wx, q.Zx);
+        SectionForces[] stations = [new(0, 0, 1, 4, 0, 0, 0), new(2, 0, 0, 0, 0, 4, 2), new(4, 0, -1, -4, 0, 0, 0)];
+
+        var r = Check(profile, SectionAxis.Y, stations);
+
+        Assert.Contains(r.Notes, n => n.Id == "PERFIL_DEITADO_LB");
+        Assert.Equal(4 / Nbr8800FlexureShapes.MinorAxis(s, A572).Resistance, r.Checks.Single(c => c.Id == "nbr8800.flexao.x").Utilization, 9);
+        Assert.Equal(2 / Nbr8800Flexure.Resistance(s, A572, 4).Resistance, r.Checks.Single(c => c.Id == "nbr8800.flexao.y").Utilization, 9);
+        Assert.Equal(4 / Nbr8800Shear.MinorAxis(s, A572).Resistance, r.Checks.Single(c => c.Id == "nbr8800.cortante.mesas").Utilization, 9);
+        Assert.Equal(1 / Nbr8800Flexure.Shear(s, A572).Resistance, r.Checks.Single(c => c.Id == "nbr8800.cortante.alma").Utilization, 9);
+    }
 }

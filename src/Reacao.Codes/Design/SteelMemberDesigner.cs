@@ -13,7 +13,7 @@ namespace Reacao.Codes.Design;
 
 /// <summary>
 /// Fachada de dimensionamento pela NBR 8800:2024 (roteiro 4.1a, ADR 0200). Primeira parte: perfis I e H de mesas
-/// paralelas, laminados ou soldados, de catálogo, em pé (eixo x do perfil no y local); tubos circulares e retangulares,
+/// paralelas, laminados ou soldados, de catálogo, em pé (eixo x do perfil no y local) ou deitados; tubos circulares e retangulares,
 /// em pé ou deitados. Verifica esbeltez (5.2.8 e
 /// 5.3.4), tração (5.2), compressão (5.3), flexão nos dois eixos (5.4.2 e Anexo D), cortante nos dois eixos (5.4.3) e
 /// a interação (5.5.1.2), no pior caso entre as combinações últimas e as seções que a fonte de esforços dá. As demais
@@ -70,9 +70,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         try
         {
             if (Build(profile, family, steel, lying, m.Length) is not { } built)
-                return lying && profile.Shape == ProfileShape.ParallelFlangeI
-                    ? Refuse(m, SteelDesignCode.Nbr8800, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.")
-                    : Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas e tubos circulares e retangulares simples por enquanto.");
+                return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas e tubos circulares e retangulares simples por enquanto.");
             cap = built;
         }
         catch (NotSupportedException e)
@@ -86,6 +84,8 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var notes = new List<CriteriaIssue>();
         if (m.Section.AxisOnLocalY is null && profile.Shape != ProfileShape.CircularTube)
             notes.Add(new(CriteriaIssueKind.Note, "EIXO_PRESUMIDO", "Disposição da seção não informada: considerado o perfil em pé (eixo x no y local)."));
+        if (lying && profile.Shape == ProfileShape.ParallelFlangeI)
+            notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", "Perfil deitado: flexão em torno do eixo de maior inércia (M_z) com L_b igual ao comprimento da barra e C_b = 1."));
         if (tube && family.Fabrication == Fabrication.ColdFormed)
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
         var p = profile.Properties;
@@ -235,11 +235,11 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var p = profile.Properties;
         switch (profile.Section)
         {
-            case CatalogI shape when profile.Shape == ProfileShape.ParallelFlangeI && !lying:
+            case CatalogI shape when profile.Shape == ProfileShape.ParallelFlangeI:
             {
                 var welded = family.Fabrication == Fabrication.Welded;
                 var s = new ISection(shape.D, shape.Bf, shape.Tf, shape.Tw, shape.D - 2 * shape.Tf - 2 * shape.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, welded);
-                var compression = new CompressionSection(p.Area, p.Ix, p.Iy, p.J, s.Cw)
+                var compression = new CompressionSection(p.Area, lying ? p.Iy : p.Ix, lying ? p.Ix : p.Iy, p.J, s.Cw)
                 {
                     Elements = new[]
                     {
@@ -247,6 +247,17 @@ public sealed class SteelMemberDesigner : IMemberDesigner
                         new PlateElement("alma", s.H, shape.Tw, PlateGroup.AA2),
                     },
                 };
+                if (lying)
+                {
+                    // Deitado: M_y flete o perfil em torno do eixo de menor inércia e M_z em torno do de maior inércia, com
+                    // L_b igual ao comprimento da barra e C_b = 1 (os travamentos das mesas se referem ao perfil em pé).
+                    return new(compression,
+                        (_, _, m) => Nbr8800FlexureShapes.MinorAxis(s, steel, moment: m),
+                        m => Nbr8800Flexure.Resistance(s, steel, length, 1.0, m),
+                        new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(s, steel, v)),
+                        new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Flexure.Shear(s, steel, shear: v)));
+                }
+
                 return new(compression,
                     (lb, cb, m) => Nbr8800Flexure.Resistance(s, steel, lb, cb, m),
                     m => Nbr8800FlexureShapes.MinorAxis(s, steel, moment: m),
