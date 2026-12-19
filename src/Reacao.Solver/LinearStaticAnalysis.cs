@@ -46,13 +46,13 @@ public static class LinearStaticAnalysis
             ? Run(model, loadCase)
             : RunOnce(model, loadCase, new SolveOptions { Iterative = true }, out _);
 
-    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase) => Run(model, loadCase, start: null);
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase) => Run(model, loadCase, factors: null);
 
-    /// <param name="start">
-    /// Conjunto ativo de partida (barras desligadas, contato da base) de uma análise anterior do mesmo modelo, como a
-    /// combinação anterior: quando ele já é o da solução, basta uma resolução. A solução é a mesma da partida do zero.
+    /// <param name="factors">
+    /// Fatorações de uma análise anterior do mesmo modelo (a combinação anterior), reaproveitadas quando a matriz
+    /// reduzida se repete, como com o mesmo conjunto de barras desligadas; nulo = começa um conjunto novo.
     /// </param>
-    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, ActiveState? start)
+    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors)
     {
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
@@ -65,15 +65,18 @@ public static class LinearStaticAnalysis
         // Barras só de tração ou só de compressão e base elástica que descola: análise não linear por tentativas.
         // Resolve, desliga o que ficou com o esforço ou o contato proibido, religa o que voltaria a trabalhar e repete
         // até o conjunto ativo não mudar.
-        var inactive = start?.Inactive.ToHashSet() ?? new HashSet<int>();
-        var contact = start?.FoundationContact;
-        var liftedShells = start?.LiftedShells ?? new HashSet<int>();
+        var inactive = new HashSet<int>();
+        IReadOnlyDictionary<int, bool[]>? contact = null;
+        IReadOnlySet<int> liftedShells = new HashSet<int>();
         var solves = 0;
+        // Fatoração reaproveitada quando a matriz reduzida se repete (a mesma de outra tentativa ou da combinação
+        // anterior): conferida termo a termo, então só vale quando é a mesma.
+        factors ??= new FactorCache();
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
             solves++;
             SolveOptions Options(bool slack) =>
-                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack };
+                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors };
             AnalysisResult result;
             Snapshot snapshot;
             MechanismException? mechanism = null;
@@ -125,7 +128,7 @@ public static class LinearStaticAnalysis
                             .Append(("total", model.Shells.Count(sh => sh.FoundationModulus > 0))).ToArray()));
                 }
 
-                return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells, solves));
+                return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells, solves) { Factors = factors });
             }
 
             inactive = next;
@@ -190,6 +193,105 @@ public static class LinearStaticAnalysis
         return result;
     }
 
+    /// <summary>
+    /// Fatorações das últimas matrizes reduzidas (uma por conjunto de barras desligadas, até <see cref="Capacity"/>),
+    /// para reaproveitar quando a matriz se repete; a matriz é conferida termo a termo.
+    /// </summary>
+    internal sealed class FactorCache
+    {
+        private const int Capacity = 8;
+        private readonly LinkedList<(SparseMatrix Matrix, long Print, Cholesky Factor)> _entries = new();
+
+        /// <summary>Quantas vezes uma fatoração foi reaproveitada.</summary>
+        public int Hits { get; private set; }
+
+        /// <summary>Procura pela impressão da matriz (uma passada) e confere termo a termo só a que bate.</summary>
+        public Cholesky? Find(SparseMatrix matrix)
+        {
+            var print = matrix.Fingerprint();
+            for (var node = _entries.First; node is not null; node = node.Next)
+            {
+                if (node.Value.Print == print && node.Value.Matrix.SameAs(matrix))
+                {
+                    _entries.Remove(node);
+                    _entries.AddFirst(node);
+                    Hits++;
+                    return node.Value.Factor;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Quantas fatorações foram feitas e guardadas.</summary>
+        public int Factored { get; private set; }
+
+        public void Keep(SparseMatrix matrix, Cholesky factor)
+        {
+            Factored++;
+            _entries.AddFirst((matrix, matrix.Fingerprint(), factor));
+            if (_entries.Count > Capacity)
+            {
+                _entries.RemoveLast();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Matrizes da barra que não dependem das cargas nem do estado da análise, guardadas por barra (a barra, os nós, a
+    /// seção e o material não mudam depois de criados): rigidez local, ligações condensadas, transformação e rigidez
+    /// global. O engastamento e a recuperação condensados são lineares no engastamento perfeito: F = A·f, r0 = C·f.
+    /// </summary>
+    internal sealed class MemberCache
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Member, MemberCache> Table = new();
+
+        private MemberCache(Member m)
+        {
+            Stiffness = MemberMatrices.Stiffness(m);
+            Local = MemberMatrices.LocalStiffness(Stiffness);
+            var n = MemberMatrices.Size;
+            (Connected, _, Recover, var r0) = MemberMatrices.ApplyConnections(m, Stiffness.GJ, (double[,])Local.Clone(), new double[n]);
+            LoadMap = new double[n, n];
+            Recover0Map = r0 is null ? null : new double[n, n];
+            for (var j = 0; j < n; j++)
+            {
+                var unit = new double[n];
+                unit[j] = 1;
+                var (_, f, _, r) = MemberMatrices.ApplyConnections(m, Stiffness.GJ, (double[,])Local.Clone(), unit);
+                for (var i = 0; i < n; i++)
+                {
+                    LoadMap[i, j] = f[i];
+                    if (Recover0Map is not null)
+                    {
+                        Recover0Map[i, j] = r![i];
+                    }
+                }
+            }
+
+            NodeToLocal = MemberMatrices.NodeToLocal(m);
+            Global = MemberMatrices.ToGlobal(NodeToLocal, Connected);
+        }
+
+        public static MemberCache Of(Member m) => Table.GetValue(m, x => new MemberCache(x));
+
+        public MemberStiffness Stiffness { get; }
+
+        public double[,] Local { get; }
+
+        public double[,] Connected { get; }
+
+        public double[,]? Recover { get; }
+
+        public double[,] LoadMap { get; }
+
+        public double[,]? Recover0Map { get; }
+
+        public double[,] NodeToLocal { get; }
+
+        public double[,] Global { get; }
+    }
+
     /// <summary>Opções de uma resolução do sistema.</summary>
     internal sealed class SolveOptions
     {
@@ -204,6 +306,9 @@ public static class LinearStaticAnalysis
 
         /// <summary>As barras de um só sentido desligadas guardam a fração <see cref="SlackStiffnessRatio"/> da rigidez.</summary>
         public bool SlackStiffness { get; init; }
+
+        /// <summary>Fatoração da última matriz reduzida, para reaproveitar quando a próxima for igual; nulo = não guarda.</summary>
+        public FactorCache? Factors { get; init; }
 
         /// <summary>Cascas e sólidos fora da estrutura (construção em etapas): não recebem o peso próprio.</summary>
         public IReadOnlySet<int>? ShellsWithoutSelfWeight { get; init; }
@@ -436,7 +541,8 @@ public static class LinearStaticAnalysis
         var memberData = new Dictionary<int, ElementData>();
         foreach (var m in model.Members)
         {
-            var stiffness = MemberMatrices.Stiffness(m);
+            var cache = MemberCache.Of(m);
+            var stiffness = cache.Stiffness;
             memberLoads.TryGetValue(m.Id, out var loads);
             var slackOneWay = m.AxialLimit != AxialLimit.None && off.Contains(m.Id);
             if (slackOneWay && loads is not null)
@@ -470,7 +576,7 @@ public static class LinearStaticAnalysis
                     loads.Elongation /= 2;
                 }
 
-                kl = MemberMatrices.LocalStiffness(stiffness);
+                kl = half ? (double[,])cache.Local.Clone() : cache.Local;
                 fef = loads is not null
                     ? MemberMatrices.FixedEndForces(stiffness, kl, loads)
                     : new double[MemberMatrices.Size];
@@ -534,7 +640,12 @@ public static class LinearStaticAnalysis
                 totalMass += rho * area * stiffness.L;
             }
 
-            var (kc, fc, recover, recover0) = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced);
+            // Caso comum (sem base, sem meia rigidez, sem rigidez geométrica, ligações do modelo): as matrizes que não
+            // dependem das cargas vêm da barra guardada; o engastamento condensado é linear no perfeito.
+            var plain = ReferenceEquals(kl, cache.Local) && replaced is null;
+            var (kc, fc, recover, recover0) = plain
+                ? (cache.Connected, MemberMatrices.Multiply(cache.LoadMap, fef), cache.Recover, cache.Recover0Map is null ? null : MemberMatrices.Multiply(cache.Recover0Map, fef))
+                : MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced);
             if (kLinear is not null)
             {
                 var difference = new double[MemberMatrices.Size, MemberMatrices.Size];
@@ -570,8 +681,8 @@ public static class LinearStaticAnalysis
                 foundation = null;
             }
 
-            var b = MemberMatrices.NodeToLocal(m);
-            var kg = MemberMatrices.ToGlobal(b, kc);
+            var b = cache.NodeToLocal;
+            var kg = ReferenceEquals(kc, cache.Connected) ? cache.Global : MemberMatrices.ToGlobal(b, kc);
             var feg = MemberMatrices.TransposeMultiply(b, fc);
 
             var start = DofPerNode * index[m.Start.Id];
@@ -1312,11 +1423,17 @@ public static class LinearStaticAnalysis
                 }
                 else
                 {
-                    var chol = Cholesky.TryFactor(kq, out var failed);
+                    var chol = options.Factors?.Find(kq);
                     if (chol is null)
                     {
-                        var dof = independent[failed];
-                        throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                        chol = Cholesky.TryFactor(kq, out var failed);
+                        if (chol is null)
+                        {
+                            var dof = independent[failed];
+                            throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                        }
+
+                        options.Factors?.Keep(kq, chol);
                     }
 
                     uq = chol.Solve(fq);
@@ -2426,3 +2543,4 @@ public static class LinearStaticAnalysis
         public Resultant ToResultant() => new(_r[0], _r[1], _r[2], _r[3], _r[4], _r[5]);
     }
 }
+

@@ -80,13 +80,13 @@ public class SlackTieTests
     }
 
     /// <summary>
-    /// Combinações com tirantes resolvidas em sequência, cada uma partindo das barras desligadas da anterior: com o
-    /// vento no mesmo sentido basta uma resolução (do zero são três: todas ligadas, desliga, confirma), e com o
-    /// vento invertido o resultado é o mesmo da partida do zero. Diagonal tracionada com N = H·d/b (Hibbeler,
-    /// Estática, 12ª ed., seção 6.2).
+    /// Combinações com tirantes resolvidas em sequência, cada uma reaproveitando as fatorações da anterior: com o
+    /// vento no mesmo sentido o conjunto de barras desligadas se repete e nenhuma matriz é fatorada de novo; o
+    /// resultado é o mesmo da resolução sozinha. Diagonal tracionada com N = H·d/b (Hibbeler, Estática, 12ª ed.,
+    /// seção 6.2).
     /// </summary>
     [Fact]
-    public void Combinacao_parte_das_barras_desligadas_da_anterior()
+    public void Combinacao_reaproveita_as_fatoracoes_da_anterior()
     {
         const double p = 100, h = 10;
         var model = BracedBay();
@@ -97,18 +97,19 @@ public class SlackTieTests
         var elu3 = new LoadCombination("ELU3", new[] { (g, 1.0), (v, -1.4) });
 
         var first = CombinationAnalysis.RunAsSingleCase(model, elu1, previous: null);
-        var cold = CombinationAnalysis.RunAsSingleCase(model, elu2);
-        var warm = CombinationAnalysis.RunAsSingleCase(model, elu2, first);
-        Assert.Equal(1, warm.Active!.Solves);
-        Assert.True(cold.Active!.Solves > 1);
-        Near(h * Math.Sqrt(B * B + H * H) / B, warm.InternalForcesAt(4, 1).N);
-        Near(cold.Displacement(2).Ux, warm.Displacement(2).Ux, relative: 1e-12);
+        var (reused, factored) = (first.Active!.Factors!.Hits, first.Active.Factors.Factored);
+        var alone = CombinationAnalysis.RunAsSingleCase(model, elu2);
+        var chained = CombinationAnalysis.RunAsSingleCase(model, elu2, first);
+        Assert.Equal(factored, chained.Active!.Factors!.Factored);
+        Assert.True(chained.Active.Factors.Hits > reused);
+        Near(h * Math.Sqrt(B * B + H * H) / B, chained.InternalForcesAt(4, 1).N);
+        Near(alone.Displacement(2).Ux, chained.Displacement(2).Ux, relative: 1e-12);
 
-        var reversed = CombinationAnalysis.RunAsSingleCase(model, elu3, warm);
-        var reversedCold = CombinationAnalysis.RunAsSingleCase(model, elu3);
+        var reversed = CombinationAnalysis.RunAsSingleCase(model, elu3, chained);
+        var reversedAlone = CombinationAnalysis.RunAsSingleCase(model, elu3);
         Near(1.4 * h * Math.Sqrt(B * B + H * H) / B, reversed.InternalForcesAt(5, 1).N);
         Assert.Equal(0, reversed.InternalForcesAt(4, 1).N);
-        Near(reversedCold.Displacement(2).Ux, reversed.Displacement(2).Ux, relative: 1e-12);
+        Near(reversedAlone.Displacement(2).Ux, reversed.Displacement(2).Ux, relative: 1e-12);
     }
 
     /// <summary>

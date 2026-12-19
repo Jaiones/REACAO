@@ -1,0 +1,4 @@
+{
+  "picker.lying": "Lying",
+  "picker.lying.tip": "The section's y axis (minor inertia of an I shape) goes to the member's local y: the member bends about the weak axis."
+}

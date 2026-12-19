@@ -1,0 +1,8231 @@
+{
+  "program": "Rea\u00E7\u00E3o",
+  "format": 18,
+  "space": "Space",
+  "materials": [
+    {
+      "name": "ASTM A572 Grau 50",
+      "elasticModulus": 200000000,
+      "unitWeight": 76.9822025,
+      "shearModulus": 77000000,
+      "thermalExpansion": 1.2E-05,
+      "massDensity": 7.8500000000000005,
+      "kind": "Steel"
+    },
+    {
+      "name": "ASTM A36",
+      "elasticModulus": 200000000,
+      "unitWeight": 76.9822025,
+      "shearModulus": 77000000,
+      "thermalExpansion": 1.2E-05,
+      "massDensity": 7.8500000000000005,
+      "kind": "Steel"
+    },
+    {
+      "name": "C30",
+      "elasticModulus": 26838405.317753144,
+      "unitWeight": 25,
+      "shearModulus": 11182668.882397143,
+      "thermalExpansion": 1E-05,
+      "massDensity": 2.5492905324448207,
+      "kind": "CastInPlaceConcrete"
+    }
+  ],
+  "sections": [
+    {
+      "name": "W 360 x 32,9",
+      "area": 0.004208210657883068,
+      "inertiaY": 8.357675235242163E-05,
+      "inertiaZ": 2.911749469215415E-06,
+      "torsionConstant": 9.157135802512282E-08,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 8.439724034955065E-08
+    },
+    {
+      "name": "W 410 x 46,1",
+      "area": 0.005923810657883067,
+      "inertiaY": 0.00015689483880223286,
+      "inertiaZ": 5.138359873098889E-06,
+      "torsionConstant": 2.006922044204554E-07,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 1.971938605615402E-07
+    },
+    {
+      "name": "U 152 x 12,2",
+      "area": 0.0015491237961908029,
+      "inertiaY": 5.45431351351456E-06,
+      "inertiaZ": 2.856044860074199E-07,
+      "torsionConstant": 2.9270132999950474E-08,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 1.2556819582620853E-09
+    },
+    {
+      "name": "L 50,80 x 4,76",
+      "area": 0.00046621614499676246,
+      "inertiaY": 1.1038443587548781E-07,
+      "inertiaZ": 1.1038443587548813E-07,
+      "torsionConstant": 3.4814036812799986E-09,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 6.801781998089754E-13
+    },
+    {
+      "name": "Ret 25x25",
+      "area": 0.0625,
+      "inertiaY": 0.0003255208333333333,
+      "inertiaZ": 0.0003255208333333333,
+      "torsionConstant": 0.0005491289656894049,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 0,
+      "axisOnLocalY": "X",
+      "bounds": {
+        "yMin": -0.125,
+        "yMax": 0.125,
+        "zMin": -0.125,
+        "zMax": 0.125
+      }
+    },
+    {
+      "name": "Ret 20x50",
+      "area": 0.1,
+      "inertiaY": 0.0020833333333333333,
+      "inertiaZ": 0.00033333333333333343,
+      "torsionConstant": 0.0009974602992508796,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 0,
+      "axisOnLocalY": "X",
+      "bounds": {
+        "yMin": -0.1,
+        "yMax": 0.1,
+        "zMin": -0.25,
+        "zMax": 0.25
+      }
+    },
+    {
+      "name": "Ret 20x40",
+      "area": 0.08000000000000002,
+      "inertiaY": 0.001066666666666667,
+      "inertiaZ": 0.00026666666666666673,
+      "torsionConstant": 0.0007317813672007607,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 0,
+      "axisOnLocalY": "X",
+      "bounds": {
+        "yMin": -0.1,
+        "yMax": 0.1,
+        "zMin": -0.2,
+        "zMax": 0.2
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": 2,
+      "x": 0,
+      "y": 0,
+      "z": 6
+    },
+    {
+      "id": 3,
+      "x": 5,
+      "y": 0,
+      "z": 6.9
+    },
+    {
+      "id": 4,
+      "x": 10,
+      "y": 0,
+      "z": 7.8
+    },
+    {
+      "id": 5,
+      "x": 15,
+      "y": 0,
+      "z": 6.9
+    },
+    {
+      "id": 6,
+      "x": 20,
+      "y": 0,
+      "z": 6
+    },
+    {
+      "id": 7,
+      "x": 20,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": 8,
+      "x": 0,
+      "y": 6,
+      "z": 0
+    },
+    {
+      "id": 9,
+      "x": 0,
+      "y": 6,
+      "z": 6
+    },
+    {
+      "id": 10,
+      "x": 5,
+      "y": 6,
+      "z": 6.9
+    },
+    {
+      "id": 11,
+      "x": 10,
+      "y": 6,
+      "z": 7.8
+    },
+    {
+      "id": 12,
+      "x": 15,
+      "y": 6,
+      "z": 6.9
+    },
+    {
+      "id": 13,
+      "x": 20,
+      "y": 6,
+      "z": 6
+    },
+    {
+      "id": 14,
+      "x": 20,
+      "y": 6,
+      "z": 0
+    },
+    {
+      "id": 15,
+      "x": 0,
+      "y": 12,
+      "z": 0
+    },
+    {
+      "id": 16,
+      "x": 0,
+      "y": 12,
+      "z": 6
+    },
+    {
+      "id": 17,
+      "x": 5,
+      "y": 12,
+      "z": 6.9
+    },
+    {
+      "id": 18,
+      "x": 10,
+      "y": 12,
+      "z": 7.8
+    },
+    {
+      "id": 19,
+      "x": 15,
+      "y": 12,
+      "z": 6.9
+    },
+    {
+      "id": 20,
+      "x": 20,
+      "y": 12,
+      "z": 6
+    },
+    {
+      "id": 21,
+      "x": 20,
+      "y": 12,
+      "z": 0
+    },
+    {
+      "id": 22,
+      "x": 0,
+      "y": 18,
+      "z": 0
+    },
+    {
+      "id": 23,
+      "x": 0,
+      "y": 18,
+      "z": 6
+    },
+    {
+      "id": 24,
+      "x": 5,
+      "y": 18,
+      "z": 6.9
+    },
+    {
+      "id": 25,
+      "x": 10,
+      "y": 18,
+      "z": 7.8
+    },
+    {
+      "id": 26,
+      "x": 15,
+      "y": 18,
+      "z": 6.9
+    },
+    {
+      "id": 27,
+      "x": 20,
+      "y": 18,
+      "z": 6
+    },
+    {
+      "id": 28,
+      "x": 20,
+      "y": 18,
+      "z": 0
+    },
+    {
+      "id": 29,
+      "x": 2,
+      "y": 13,
+      "z": 0
+    },
+    {
+      "id": 30,
+      "x": 2,
+      "y": 13,
+      "z": 3
+    },
+    {
+      "id": 31,
+      "x": 2,
+      "y": 17,
+      "z": 0
+    },
+    {
+      "id": 32,
+      "x": 2,
+      "y": 17,
+      "z": 3
+    },
+    {
+      "id": 33,
+      "x": 6,
+      "y": 13,
+      "z": 0
+    },
+    {
+      "id": 34,
+      "x": 6,
+      "y": 13,
+      "z": 3
+    },
+    {
+      "id": 35,
+      "x": 6,
+      "y": 17,
+      "z": 0
+    },
+    {
+      "id": 36,
+      "x": 6,
+      "y": 17,
+      "z": 3
+    },
+    {
+      "id": 37,
+      "x": 10,
+      "y": 13,
+      "z": 0
+    },
+    {
+      "id": 38,
+      "x": 10,
+      "y": 13,
+      "z": 3
+    },
+    {
+      "id": 39,
+      "x": 10,
+      "y": 17,
+      "z": 0
+    },
+    {
+      "id": 40,
+      "x": 10,
+      "y": 17,
+      "z": 3
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 2,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 2,
+      "start": 7,
+      "end": 6,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 3,
+      "start": 2,
+      "end": 3,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 4,
+      "start": 3,
+      "end": 4,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 5,
+      "start": 4,
+      "end": 5,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 6,
+      "start": 5,
+      "end": 6,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 7,
+      "start": 8,
+      "end": 9,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 8,
+      "start": 14,
+      "end": 13,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 9,
+      "start": 9,
+      "end": 10,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 10,
+      "start": 10,
+      "end": 11,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 11,
+      "start": 11,
+      "end": 12,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 12,
+      "start": 12,
+      "end": 13,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 13,
+      "start": 15,
+      "end": 16,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 14,
+      "start": 21,
+      "end": 20,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 15,
+      "start": 16,
+      "end": 17,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 16,
+      "start": 17,
+      "end": 18,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 17,
+      "start": 18,
+      "end": 19,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 18,
+      "start": 19,
+      "end": 20,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 19,
+      "start": 22,
+      "end": 23,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 20,
+      "start": 28,
+      "end": 27,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "A\u00E7o, pilar"
+      }
+    },
+    {
+      "id": 21,
+      "start": 23,
+      "end": 24,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 22,
+      "start": 24,
+      "end": 25,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 23,
+      "start": 25,
+      "end": 26,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 24,
+      "start": 26,
+      "end": 27,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 25,
+      "start": 2,
+      "end": 9,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 26,
+      "start": 9,
+      "end": 16,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 27,
+      "start": 16,
+      "end": 23,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 28,
+      "start": 3,
+      "end": 10,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 29,
+      "start": 10,
+      "end": 17,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 30,
+      "start": 17,
+      "end": 24,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 31,
+      "start": 4,
+      "end": 11,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 32,
+      "start": 11,
+      "end": 18,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 33,
+      "start": 18,
+      "end": 25,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 34,
+      "start": 5,
+      "end": 12,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 35,
+      "start": 12,
+      "end": 19,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 36,
+      "start": 19,
+      "end": 26,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 37,
+      "start": 6,
+      "end": 13,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 38,
+      "start": 13,
+      "end": 20,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 39,
+      "start": 20,
+      "end": 27,
+      "section": 2,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "connectionAtStart": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "connectionAtEnd": [
+        null,
+        null,
+        null,
+        null,
+        0,
+        0
+      ],
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "A\u00E7o, viga"
+      }
+    },
+    {
+      "id": 40,
+      "start": 1,
+      "end": 9,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 41,
+      "start": 8,
+      "end": 2,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 42,
+      "start": 15,
+      "end": 23,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 43,
+      "start": 22,
+      "end": 16,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 44,
+      "start": 7,
+      "end": 13,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 45,
+      "start": 14,
+      "end": 6,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 46,
+      "start": 21,
+      "end": 27,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 47,
+      "start": 28,
+      "end": 20,
+      "section": 3,
+      "material": 1,
+      "behavior": "Truss",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "TensionOnly",
+      "design": {
+        "role": "Tie"
+      },
+      "criterion": {
+        "name": "A\u00E7o, tirante"
+      }
+    },
+    {
+      "id": 48,
+      "start": 29,
+      "end": 30,
+      "section": 4,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "Concreto, pilar"
+      }
+    },
+    {
+      "id": 49,
+      "start": 31,
+      "end": 32,
+      "section": 4,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "Concreto, pilar"
+      }
+    },
+    {
+      "id": 50,
+      "start": 33,
+      "end": 34,
+      "section": 4,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "Concreto, pilar"
+      }
+    },
+    {
+      "id": 51,
+      "start": 35,
+      "end": 36,
+      "section": 4,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "Concreto, pilar"
+      }
+    },
+    {
+      "id": 52,
+      "start": 37,
+      "end": 38,
+      "section": 4,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "Concreto, pilar"
+      }
+    },
+    {
+      "id": 53,
+      "start": 39,
+      "end": 40,
+      "section": 4,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      },
+      "criterion": {
+        "name": "Concreto, pilar"
+      }
+    },
+    {
+      "id": 54,
+      "start": 30,
+      "end": 34,
+      "section": 5,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    },
+    {
+      "id": 55,
+      "start": 34,
+      "end": 38,
+      "section": 5,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    },
+    {
+      "id": 56,
+      "start": 32,
+      "end": 36,
+      "section": 5,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    },
+    {
+      "id": 57,
+      "start": 36,
+      "end": 40,
+      "section": 5,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    },
+    {
+      "id": 58,
+      "start": 30,
+      "end": 32,
+      "section": 5,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    },
+    {
+      "id": 59,
+      "start": 34,
+      "end": 36,
+      "section": 5,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    },
+    {
+      "id": 60,
+      "start": 38,
+      "end": 40,
+      "section": 5,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    },
+    {
+      "id": 61,
+      "start": 31,
+      "end": 35,
+      "section": 6,
+      "material": 2,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      },
+      "criterion": {
+        "name": "Concreto, viga"
+      }
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 7,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 8,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 14,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 15,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 21,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 22,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 28,
+      "fixes": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "node": 29,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 31,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 33,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 35,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 37,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 39,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "shells": [],
+  "solids": [],
+  "diaphragms": [],
+  "rigidBodies": [],
+  "equalConstraints": [],
+  "combinations": [
+    {
+      "name": "ELU-N 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 5",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 6",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 7",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 8",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 9",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 10",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 11",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 12",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 13",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 14",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 15",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 16",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 17",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 18",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 19",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 20",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 21",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 22",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 23",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 24",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 25",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELU-N 26",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELU-N 27",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 28",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 29",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 30",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 31",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 32",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 33",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 34",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 35",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 36",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 37",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 38",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 39",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 40",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 41",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 42",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 43",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 44",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 45",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 46",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 47",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 48",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 49",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 50",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 51",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 52",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 53",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 54",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 55",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 56",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 57",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 58",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 59",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura"
+    },
+    {
+      "name": "ELU-N 60",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELU-N 61",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 62",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 63",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 64",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 65",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 66",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 67",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 68",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 69",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente"
+    },
+    {
+      "name": "ELU-N 70",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 71",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 72",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 73",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 74",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 75",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 76",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 77",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 78",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 79",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 80",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 81",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 82",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 83",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 84",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 85",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 86",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 87",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 88",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 89",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 90",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 91",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 92",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 93",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 94",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELU-N 95",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELU-N 96",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 97",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 98",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 99",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 100",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 101",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 102",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 103",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 104",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 105",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 106",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 107",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 108",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 109",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 110",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 111",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 sobrecarga de cobertura \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 112",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 113",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 4,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 114",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 5,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 115",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 6,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 116",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 7,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 117",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 8,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 118",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 9,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 119",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 10,
+          "factor": 0.84
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,84\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 120",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 121",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 122",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 123",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 124",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 125",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 126",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 127",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 128",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 sobrecarga de cobertura"
+    },
+    {
+      "name": "ELU-N 129",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELU-N 130",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 131",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 4,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 132",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 5,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 133",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 6,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 134",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 7,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 135",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 8,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 136",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 9,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELU-N 137",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 10,
+          "factor": 1.4
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,4\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELU-N 138",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente"
+    },
+    {
+      "name": "ELS-QP 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-QP 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura"
+    },
+    {
+      "name": "ELS-QP 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-QP 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente"
+    },
+    {
+      "name": "ELS-F 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-F 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-F 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 5",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 6",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 7",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 8",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 9",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 10",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 11",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura"
+    },
+    {
+      "name": "ELS-F 12",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 13",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 14",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 15",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 16",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 17",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 18",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 19",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 20",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-F 21",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 22",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 23",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 24",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 25",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 26",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 27",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 28",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 29",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 30",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 31",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 32",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 33",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 34",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-F 35",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-F 36",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 5",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 6",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 7",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 8",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 9",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 10",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 11",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 12",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 13",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 14",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 15",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 16",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 17",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 18",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 4,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 19",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 5,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 20",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 6,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 21",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 7,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 22",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 8,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 23",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 9,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 24",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 10,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 25",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-R 26",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-R 27",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 28",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 29",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 30",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 31",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 32",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 33",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 34",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 35",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 36",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 4,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 37",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 5,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 38",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 6,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 39",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 7,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 40",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 8,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 41",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 9,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 42",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 10,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 sobrecarga de cobertura \u002B 1\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 43",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 44",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 4,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 45",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 5,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 46",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 6,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 47",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 7,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 48",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 8,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 49",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 9,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 50",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 10,
+          "factor": 0.3
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 0,3\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 51",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 52",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 4,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 53",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 5,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 54",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 6,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 55",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 7,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 56",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 8,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 57",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 9,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 58",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 10,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q2 \u2014 sobrecarga do mezanino \u002B 1\u00B7Vento 270\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 59",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 sobrecarga de cobertura"
+    },
+    {
+      "name": "ELS-R 60",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q2 \u2014 sobrecarga do mezanino"
+    },
+    {
+      "name": "ELS-R 61",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 0\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 62",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 4,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 0\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 63",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 5,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 90\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 64",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 6,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 90\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 65",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 7,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 180\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 66",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 8,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 180\u00B0 Cpi -0.3"
+    },
+    {
+      "name": "ELS-R 67",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 9,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 270\u00B0 Cpi \u002B0.2"
+    },
+    {
+      "name": "ELS-R 68",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 10,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento 270\u00B0 Cpi -0.3"
+    }
+  ],
+  "loadCases": [
+    {
+      "name": "G \u2014 permanente",
+      "includeSelfWeight": true,
+      "selfWeightFactor": 1,
+      "nature": "Permanent",
+      "occurrence": "Normal",
+      "color": "#7A7A7A",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 3,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 4,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 5,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 6,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 9,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 10,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 11,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 12,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 15,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 16,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 17,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 18,
+          "direction": "GlobalZ",
+          "value": -0.8999999999999999,
+          "projected": true
+        },
+        {
+          "member": 21,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 22,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 23,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        },
+        {
+          "member": 24,
+          "direction": "GlobalZ",
+          "value": -0.44999999999999996,
+          "projected": true
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "platePressures": [
+        {
+          "plate": 1,
+          "value": -1.5,
+          "direction": "GlobalZ"
+        }
+      ]
+    },
+    {
+      "name": "Q \u2014 sobrecarga de cobertura",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Variable",
+      "occurrence": "Normal",
+      "color": "#2E86DE",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 3,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 4,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 5,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 6,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 9,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 10,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 11,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 12,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 15,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 16,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 17,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 18,
+          "direction": "GlobalZ",
+          "value": -1.5,
+          "projected": true
+        },
+        {
+          "member": 21,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 22,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 23,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        },
+        {
+          "member": 24,
+          "direction": "GlobalZ",
+          "value": -0.75,
+          "projected": true
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": []
+    },
+    {
+      "name": "Q2 \u2014 sobrecarga do mezanino",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Variable",
+      "occurrence": "Normal",
+      "color": "#E67E22",
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "platePressures": [
+        {
+          "plate": 1,
+          "value": -5,
+          "direction": "GlobalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 0\u00B0 Cpi \u002B0.2",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 0\u00B0, Cpi = 0.2, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 0,
+        "cpi": 0.2
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": 0.37019593612913443,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": 0.37019593612913376,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": -0.23917273203050818,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": 0.2870072784366098,
+          "direction": "LocalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 0\u00B0 Cpi -0.3",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 0\u00B0, Cpi = -0.3, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 0,
+        "cpi": -0.3
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": 0.12936623913598055,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": 0.1293662391359807,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": -0.47834546406101636,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": 0.04783454640610195,
+          "direction": "LocalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 90\u00B0 Cpi \u002B0.2",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 90\u00B0, Cpi = 0.2, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 90,
+        "cpi": 0.2
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": -0.24082969699315368,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": 0.2889956363917851,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": 0.38267637124881626,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": 0.3826763712488145,
+          "direction": "LocalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 90\u00B0 Cpi -0.3",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 90\u00B0, Cpi = -0.3, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 90,
+        "cpi": -0.3
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": -0.48165939398630736,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": 0.048165939398630626,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": 0.14350363921830608,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": 0.143503639218306,
+          "direction": "LocalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 180\u00B0 Cpi \u002B0.2",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 180\u00B0, Cpi = 0.2, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 180,
+        "cpi": 0.2
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": 0.37044233551346223,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": 0.37044233551346145,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": 0.2870072784366097,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": -0.23917273203050837,
+          "direction": "LocalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 180\u00B0 Cpi -0.3",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 180\u00B0, Cpi = -0.3, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 180,
+        "cpi": -0.3
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": 0.1296126385203063,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": 0.12961263852030647,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": 0.04783454640610212,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": -0.47834546406101675,
+          "direction": "LocalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 270\u00B0 Cpi \u002B0.2",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 270\u00B0, Cpi = 0.2, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 270,
+        "cpi": 0.2
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": 0.2889956363917838,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": -0.24082969699315512,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": 0.3826763712488135,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": 0.3826763712488141,
+          "direction": "LocalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento 270\u00B0 Cpi -0.3",
+      "description": "ABNT NBR 6123:2023, gerado pelo Rea\u00E7\u00E3o: vento a 270\u00B0, Cpi = -0.3, q no topo = 0.521 kN/m\u00B2.",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Wind",
+      "occurrence": "Normal",
+      "windOrigin": {
+        "direction": 270,
+        "cpi": -0.3
+      },
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": 0.04816593939863103,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 2,
+          "value": -0.48165939398631025,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 3,
+          "value": 0.143503639218306,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 4,
+          "value": 0.14350363921830592,
+          "direction": "LocalZ"
+        }
+      ]
+    }
+  ],
+  "loadGroups": [
+    {
+      "name": "Vento",
+      "relation": "Alternative",
+      "cases": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ]
+    }
+  ],
+  "project": {
+    "work": "Galp\u00E3o 20 \u00D7 18 m com mezanino (exemplo)",
+    "client": "",
+    "location": "Bel\u00E9m-PA",
+    "engineer": "",
+    "registration": "",
+    "revision": "",
+    "date": "",
+    "description": "Exemplo do Rea\u00E7\u00E3o: p\u00F3rticos de a\u00E7o com tirantes, mezanino de concreto (laje, vigas, pilares e parede), vento NBR 6123, sismo NBR 15421 e crit\u00E9rios por tipo de barra."
+  },
+  "analysis": {
+    "modal": {
+      "modes": 6,
+      "mass": "Consistent",
+      "materialMass": true,
+      "rotaryInertia": false,
+      "massFromLoads": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.3
+        }
+      ],
+      "gravity": 9.80665
+    },
+    "imperfection": {
+      "x": 1,
+      "y": 0,
+      "ratio": 333
+    }
+  },
+  "seismicCases": [
+    {
+      "name": "Sismo",
+      "spectrum": {
+        "periods": [
+          0,
+          0.02,
+          0.04,
+          0.06,
+          0.08,
+          0.1,
+          0.12,
+          0.14,
+          0.16,
+          0.18,
+          0.2,
+          0.22,
+          0.24,
+          0.26,
+          0.28,
+          0.3,
+          0.32,
+          0.34,
+          0.36,
+          0.38,
+          0.4,
+          0.42,
+          0.44,
+          0.46,
+          0.48,
+          0.5,
+          0.52,
+          0.54,
+          0.56,
+          0.58,
+          0.6,
+          0.62,
+          0.64,
+          0.66,
+          0.68,
+          0.7000000000000001,
+          0.72,
+          0.74,
+          0.76,
+          0.78,
+          0.8,
+          0.8200000000000001,
+          0.84,
+          0.86,
+          0.88,
+          0.9,
+          0.92,
+          0.9400000000000001,
+          0.96,
+          0.98,
+          1,
+          1.02,
+          1.04,
+          1.06,
+          1.08,
+          1.1,
+          1.12,
+          1.1400000000000001,
+          1.16,
+          1.18,
+          1.2,
+          1.22,
+          1.24,
+          1.26,
+          1.28,
+          1.3,
+          1.32,
+          1.34,
+          1.36,
+          1.3800000000000001,
+          1.4000000000000001,
+          1.42,
+          1.44,
+          1.46,
+          1.48,
+          1.5,
+          1.52,
+          1.54,
+          1.56,
+          1.58,
+          1.6,
+          1.62,
+          1.6400000000000001,
+          1.6600000000000001,
+          1.68,
+          1.7,
+          1.72,
+          1.74,
+          1.76,
+          1.78,
+          1.8,
+          1.82,
+          1.84,
+          1.86,
+          1.8800000000000001,
+          1.9000000000000001,
+          1.92,
+          1.94,
+          1.96,
+          1.98,
+          2,
+          2.02,
+          2.04,
+          2.06,
+          2.08,
+          2.1,
+          2.12,
+          2.14,
+          2.16,
+          2.18,
+          2.2,
+          2.22,
+          2.24,
+          2.2600000000000002,
+          2.2800000000000002,
+          2.3000000000000003,
+          2.32,
+          2.34,
+          2.36,
+          2.38,
+          2.4,
+          2.42,
+          2.44,
+          2.46,
+          2.48,
+          2.5,
+          2.52,
+          2.54,
+          2.56,
+          2.58,
+          2.6,
+          2.62,
+          2.64,
+          2.66,
+          2.68,
+          2.7,
+          2.72,
+          2.74,
+          2.7600000000000002,
+          2.7800000000000002,
+          2.8000000000000003,
+          2.82,
+          2.84,
+          2.86,
+          2.88,
+          2.9,
+          2.92,
+          2.94,
+          2.96,
+          2.98,
+          3,
+          3.02,
+          3.04,
+          3.06,
+          3.08,
+          3.1,
+          3.12,
+          3.14,
+          3.16,
+          3.18,
+          3.2,
+          3.22,
+          3.24,
+          3.2600000000000002,
+          3.2800000000000002,
+          3.3000000000000003,
+          3.3200000000000003,
+          3.34,
+          3.36,
+          3.38,
+          3.4,
+          3.42,
+          3.44,
+          3.46,
+          3.48,
+          3.5,
+          3.52,
+          3.54,
+          3.56,
+          3.58,
+          3.6,
+          3.62,
+          3.64,
+          3.66,
+          3.68,
+          3.7,
+          3.72,
+          3.74,
+          3.7600000000000002,
+          3.7800000000000002,
+          3.8000000000000003,
+          3.8200000000000003,
+          3.84,
+          3.86,
+          3.88,
+          3.9,
+          3.92,
+          3.94,
+          3.96,
+          3.98,
+          4
+        ],
+        "accelerations": [
+          1.5690640000000002,
+          1.9613300000000002,
+          2.3535960000000005,
+          2.7458620000000002,
+          3.1381280000000005,
+          3.5303940000000007,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.9226600000000005,
+          3.796122580645161,
+          3.677493749999999,
+          3.5660545454545445,
+          3.4611705882352934,
+          3.3622799999999993,
+          3.2688833333333327,
+          3.1805351351351345,
+          3.0968368421052626,
+          3.0174307692307685,
+          2.9419949999999995,
+          2.8702390243902434,
+          2.8018999999999994,
+          2.7367395348837205,
+          2.6745409090909087,
+          2.6151066666666662,
+          2.5582565217391298,
+          2.503825531914893,
+          2.4516625,
+          2.4016285714285712,
+          2.3535959999999996,
+          2.307447058823529,
+          2.2630730769230762,
+          2.22037358490566,
+          2.179255555555555,
+          2.1396327272727267,
+          2.1014249999999994,
+          2.0645578947368417,
+          2.0289620689655172,
+          1.994572881355932,
+          1.9613299999999998,
+          1.9291770491803275,
+          1.8980612903225804,
+          1.867933333333333,
+          1.8387468749999996,
+          1.8104584615384611,
+          1.7830272727272722,
+          1.7564149253731338,
+          1.7305852941176467,
+          1.7055043478260865,
+          1.6811399999999996,
+          1.6574619718309858,
+          1.6344416666666663,
+          1.6120520547945203,
+          1.5902675675675673,
+          1.5690639999999998,
+          1.5484184210526313,
+          1.5283090909090906,
+          1.5087153846153842,
+          1.489617721518987,
+          1.4709974999999997,
+          1.4528370370370367,
+          1.4351195121951217,
+          1.4178289156626502,
+          1.4009499999999997,
+          1.3844682352941173,
+          1.3683697674418602,
+          1.3526413793103447,
+          1.3372704545454543,
+          1.3222449438202244,
+          1.3075533333333331,
+          1.2931846153846152,
+          1.2791282608695649,
+          1.2653741935483869,
+          1.2519127659574465,
+          1.2387347368421049,
+          1.22583125,
+          1.2131938144329895,
+          1.2008142857142856,
+          1.1886848484848482,
+          1.1767979999999998,
+          1.165146534653465,
+          1.1537235294117645,
+          1.142522330097087,
+          1.1315365384615381,
+          1.1207599999999998,
+          1.11018679245283,
+          1.0998112149532708,
+          1.0896277777777774,
+          1.0796311926605502,
+          1.0698163636363633,
+          1.060178378378378,
+          1.0507124999999997,
+          1.0414141592920352,
+          1.0322789473684209,
+          1.0233026086956518,
+          1.0144810344827586,
+          1.0058102564102562,
+          0.997286440677966,
+          0.9889058823529411,
+          0.9806649999999999,
+          0.9725603305785122,
+          0.9645885245901638,
+          0.9567463414634145,
+          0.9490306451612902,
+          0.9414383999999998,
+          0.9339666666666665,
+          0.9266125984251967,
+          0.9193734374999998,
+          0.9122465116279068,
+          0.9052292307692306,
+          0.8983190839694655,
+          0.8915136363636361,
+          0.8848105263157893,
+          0.8782074626865669,
+          0.871702222222222,
+          0.8652926470588234,
+          0.8589766423357662,
+          0.8527521739130433,
+          0.8466172661870501,
+          0.8405699999999998,
+          0.8346085106382978,
+          0.8287309859154929,
+          0.8229356643356642,
+          0.8172208333333332,
+          0.8115848275862068,
+          0.8060260273972601,
+          0.800542857142857,
+          0.7951337837837836,
+          0.7897973154362414,
+          0.7845319999999999,
+          0.7793364238410595,
+          0.7742092105263156,
+          0.769149019607843,
+          0.7641545454545453,
+          0.7592245161290321,
+          0.7543576923076921,
+          0.7495528662420381,
+          0.7448088607594935,
+          0.7401245283018866,
+          0.7354987499999999,
+          0.7309304347826086,
+          0.7264185185185184,
+          0.7219619631901839,
+          0.7175597560975608,
+          0.7132109090909089,
+          0.7089144578313251,
+          0.7046694610778442,
+          0.7004749999999998,
+          0.6963301775147928,
+          0.6922341176470587,
+          0.6881859649122806,
+          0.6841848837209301,
+          0.6802300578034681,
+          0.6763206896551723,
+          0.6724559999999998,
+          0.6686352272727272,
+          0.6648576271186439,
+          0.6611224719101122,
+          0.6574290502793295,
+          0.6537766666666666,
+          0.6501646408839777,
+          0.6465923076923076,
+          0.6430590163934424,
+          0.6395641304347824,
+          0.6361070270270269,
+          0.6326870967741934,
+          0.6293037433155079,
+          0.6259563829787232,
+          0.6226444444444443,
+          0.6193673684210524,
+          0.6161246073298428,
+          0.612915625,
+          0.6097398963730569,
+          0.6065969072164947,
+          0.6034861538461538,
+          0.6004071428571428,
+          0.5973593908629441,
+          0.5943424242424241,
+          0.5913557788944722,
+          0.5883989999999999
+        ],
+        "scale": 0.25,
+        "source": {
+          "Cd": "4.5",
+          "I": "1.25",
+          "R": "5",
+          "ag/g": "0.1",
+          "classe": "D",
+          "norma": "ABNT NBR 15421:2006",
+          "vertical": "n\u00E3o",
+          "zona": "2"
+        }
+      }
+    }
+  ],
+  "connections": [
+    {
+      "type": "endPlate",
+      "id": 1,
+      "node": 2,
+      "supportingMember": 1,
+      "supportedMember": 3,
+      "face": "ColumnFlange",
+      "plate": {
+        "thickness": 0.0125,
+        "width": 0.18,
+        "height": 0.45,
+        "steel": "ASTM A36"
+      },
+      "bolts": {
+        "diameter": 0.019,
+        "grade": "ASTM A325",
+        "rows": 3,
+        "columns": 2,
+        "pitch": 0.15,
+        "gauge": 0.1,
+        "edgeDistance": 0.04,
+        "endDistance": 0.04
+      },
+      "flangeWeld": {
+        "leg": 0.008,
+        "length": 0.18,
+        "electrodeStrength": 485000
+      },
+      "webWeld": {
+        "leg": 0.008,
+        "length": 0.35,
+        "electrodeStrength": 485000
+      }
+    }
+  ],
+  "wind": {
+    "edition": "NBR6123:2023",
+    "v0": 30,
+    "s1": 1,
+    "category": "III",
+    "s3Group": 2,
+    "cpi": [
+      0.2,
+      -0.3
+    ],
+    "directions": [
+      0,
+      90,
+      180,
+      270
+    ]
+  },
+  "gridAxes": [
+    {
+      "name": "1",
+      "startX": 0,
+      "startY": -2,
+      "endX": 0,
+      "endY": 20
+    },
+    {
+      "name": "2",
+      "startX": 20,
+      "startY": -2,
+      "endX": 20,
+      "endY": 20
+    },
+    {
+      "name": "A",
+      "startX": -2,
+      "startY": 0,
+      "endX": 22,
+      "endY": 0
+    },
+    {
+      "name": "B",
+      "startX": -2,
+      "startY": 6,
+      "endX": 22,
+      "endY": 6
+    },
+    {
+      "name": "C",
+      "startX": -2,
+      "startY": 12,
+      "endX": 22,
+      "endY": 12
+    },
+    {
+      "name": "D",
+      "startX": -2,
+      "startY": 18,
+      "endX": 22,
+      "endY": 18
+    }
+  ],
+  "levels": [
+    {
+      "name": "T\u00E9rreo",
+      "elevation": 0
+    },
+    {
+      "name": "Mezanino",
+      "elevation": 3
+    },
+    {
+      "name": "Beiral",
+      "elevation": 6
+    }
+  ],
+  "designCriteria": [
+    {
+      "name": "A\u00E7o, pilar",
+      "material": "Steel",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "name": "A\u00E7o, viga",
+      "material": "Steel",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "name": "A\u00E7o, tirante",
+      "material": "Steel",
+      "design": {
+        "role": "Tie"
+      }
+    },
+    {
+      "name": "Concreto, pilar",
+      "material": "CastInPlaceConcrete",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "name": "Concreto, viga",
+      "material": "CastInPlaceConcrete",
+      "design": {
+        "role": "Beam"
+      }
+    }
+  ],
+  "bracingPairs": [
+    [
+      40,
+      41
+    ],
+    [
+      42,
+      43
+    ],
+    [
+      44,
+      45
+    ],
+    [
+      46,
+      47
+    ]
+  ],
+  "plates": [
+    {
+      "id": 1,
+      "name": "Laje do mezanino",
+      "outline": [
+        [
+          2,
+          13,
+          3
+        ],
+        [
+          10,
+          13,
+          3
+        ],
+        [
+          10,
+          17,
+          3
+        ],
+        [
+          2,
+          17,
+          3
+        ]
+      ],
+      "thickness": 0.12,
+      "material": 2,
+      "meshSize": 1
+    },
+    {
+      "id": 2,
+      "name": "Parede do mezanino",
+      "outline": [
+        [
+          2,
+          17,
+          0
+        ],
+        [
+          6,
+          17,
+          0
+        ],
+        [
+          6,
+          17,
+          3
+        ],
+        [
+          2,
+          17,
+          3
+        ]
+      ],
+      "thickness": 0.15,
+      "material": 2,
+      "meshSize": 1,
+      "kind": "Wall"
+    }
+  ],
+  "loadPanels": [
+    {
+      "id": 1,
+      "name": "Oit\u00E3o sul",
+      "outline": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          0,
+          0
+        ],
+        [
+          20,
+          0,
+          6
+        ],
+        [
+          10,
+          0,
+          7.8
+        ],
+        [
+          0,
+          0,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 2,
+      "name": "Oit\u00E3o norte",
+      "outline": [
+        [
+          0,
+          18,
+          0
+        ],
+        [
+          0,
+          18,
+          6
+        ],
+        [
+          10,
+          18,
+          7.8
+        ],
+        [
+          20,
+          18,
+          6
+        ],
+        [
+          20,
+          18,
+          0
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 3,
+      "name": "Fachada oeste",
+      "outline": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          0,
+          18,
+          6
+        ],
+        [
+          0,
+          18,
+          0
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 4,
+      "name": "Fachada leste",
+      "outline": [
+        [
+          20,
+          0,
+          0
+        ],
+        [
+          20,
+          18,
+          0
+        ],
+        [
+          20,
+          18,
+          6
+        ],
+        [
+          20,
+          0,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 5,
+      "name": "Cobertura oeste",
+      "outline": [
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          10,
+          0,
+          7.8
+        ],
+        [
+          10,
+          18,
+          7.8
+        ],
+        [
+          0,
+          18,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 6,
+      "name": "Cobertura leste",
+      "outline": [
+        [
+          10,
+          0,
+          7.8
+        ],
+        [
+          20,
+          0,
+          6
+        ],
+        [
+          20,
+          18,
+          6
+        ],
+        [
+          10,
+          18,
+          7.8
+        ]
+      ],
+      "distribution": "TwoWay"
+    }
+  ]
+}
