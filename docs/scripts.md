@@ -35,6 +35,8 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `portico_espacial(vaos_x, vaos_y, alturas, secao_pilar, secao_viga, material, apoio, origem)` | gerador de pórtico espacial de vários andares |
 | `grelha(vaos_x, vaos_y, secao_viga, material, apoio, origem)` | gerador de grelha horizontal, com o apoio em todo o contorno |
 | `vento(v0, cpi, s1, categoria, classe, grupo_s3, direcoes, panos, edicao)` | casos de vento da NBR 6123 sobre os panos de carga, um por direção e Cpi; grava os dados do vento no modelo |
+| `imperfeicao(direcao, razao)` | imperfeição geométrica por desaprumo h/razão do cálculo (+X, -X, +Y, -Y ou nenhuma) |
+| `caso_sismico(nome, periodos, aceleracoes, espectro_de, fator_x, fator_y, fator_z, direcoes, amortecimento)` | caso sísmico por espectro de resposta, com os pontos que o usuário der ou o espectro de outro caso |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado") ou madeira com o G do engenheiro ("D30 G=750 MPa"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |

@@ -48,5 +48,6 @@
   "assistant.op.AddMemberOp": "Barras novas",
   "assistant.op.AlterMembersOp": "Barras alteradas",
   "assistant.op.SetSupportOp": "Apoios",
-  "assistant.op.PlaneFrameOp": "Pórticos gerados"
+  "assistant.op.PlaneFrameOp": "Pórticos gerados",
+  "edit.addSeismicCase": "acrescentar caso sísmico {0}"
 }
