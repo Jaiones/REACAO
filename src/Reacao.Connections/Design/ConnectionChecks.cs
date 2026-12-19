@@ -67,12 +67,12 @@ public static class ConnectionChecks
             return (null, $"Ligação {c.Id}: barra {(beam is null ? c.SupportedMember : c.SupportingMember)} fora do modelo.");
         }
 
-        if (Thickness(beam, "tw") is not { } tw)
+        if (Dimension(beam, "tw") is not { } tw)
         {
             return (null, $"Ligação {c.Id}: a barra {beam.Id} não tem perfil I de catálogo (falta a espessura da alma).");
         }
 
-        if (Thickness(support, c.Face == SupportFace.ColumnFlange ? "tf" : "tw") is not { } ts)
+        if (Dimension(support, c.Face == SupportFace.ColumnFlange ? "tf" : "tw") is not { } ts)
         {
             return (null, $"Ligação {c.Id}: a barra {support.Id} não tem perfil I de catálogo.");
         }
@@ -93,8 +93,8 @@ public static class ConnectionChecks
         }
     }
 
-    /// <summary>Espessura (m) da alma ("tw") ou da mesa ("tf") do perfil I de catálogo da barra.</summary>
-    private static double? Thickness(Member m, string name)
+    /// <summary>Dimensão (m) do perfil I de catálogo da barra, pelo nome do catálogo ("d", "tw", "tf"...).</summary>
+    internal static double? Dimension(Member m, string name)
     {
         if (m.Section.Profile is not { } reference
             || ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog

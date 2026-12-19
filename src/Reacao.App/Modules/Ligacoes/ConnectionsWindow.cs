@@ -1,0 +1,34 @@
+using Avalonia.Controls;
+using Reacao.App.Localization;
+
+namespace Reacao.App.Modules.Ligacoes;
+
+/// <summary>Janela própria do módulo de Ligações (ADR 0100): uma só; abrir de novo traz a aberta para a frente.</summary>
+public static class ConnectionsWindow
+{
+    private static Window? _open;
+
+    public static Window Show(Window owner, ConnectionsViewModel vm)
+    {
+        if (_open is { } w)
+        {
+            w.Activate();
+            return w;
+        }
+
+        var window = new Window
+        {
+            Title = Localizer.Instance["connections.title"],
+            Width = 1100,
+            Height = 720,
+            MinWidth = 800,
+            MinHeight = 480,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new ConnectionsView { DataContext = vm },
+        };
+        window.Closed += (_, _) => _open = null;
+        _open = window;
+        window.Show(owner);
+        return window;
+    }
+}

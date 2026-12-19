@@ -7,6 +7,13 @@ namespace Reacao.Codes.Wind;
 public sealed record WindCase(LoadCase Case, double Direction, double Cpi);
 
 /// <summary>Resultado da geração: casos, maior pressão dinâmica no topo entre as direções (kN/m²) e avisos para o memorial.</summary>
+/// <summary>
+/// Edificação vizinha alta (6.4): <paramref name="Side"/> é a direção horizontal, a partir da edificação em estudo, em que
+/// ela está (±X ou ±Y), <paramref name="Gap"/> o afastamento s entre as faces confrontantes (m) e
+/// <paramref name="Height"/> a altura do topo dela acima da base da edificação em estudo (m).
+/// </summary>
+public sealed record WindNeighbor(Vector3 Side, double Gap, double Height);
+
 public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings);
 
 /// <summary>
@@ -39,7 +46,8 @@ public static class WindCaseGenerator
 
     public static WindGeneration Generate(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
-        int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null)
+        int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null,
+        IReadOnlyList<WindNeighbor>? neighbors = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
@@ -54,18 +62,31 @@ public static class WindCaseGenerator
         var warnings = new List<string>();
         if (code.Status != DataStatus.Reviewed) warnings.Add($"DADOS_A_CONFERIR: os dados da {code.Designation}:{code.Edition} ainda não foram conferidos.");
 
+        var info = selected.Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
+        var walls = info.Where(i => Math.Abs(i.Normal.Z) < 0.05).ToList();
+        var roofs = info.Except(walls).ToList();
+
+        // Planta pelas paredes: o que o telhado passa além delas é beiral (Nota 1 da Tabela 7).
         var points = selected.SelectMany(p => p.Outline).ToList();
-        var (x0, x1, y0, y1) = (points.Min(p => p.X), points.Max(p => p.X), points.Min(p => p.Y), points.Max(p => p.Y));
+        var plan = walls.Count > 0 ? walls.SelectMany(w => w.Panel.Outline).ToList() : points;
+        var (x0, x1, y0, y1) = (plan.Min(p => p.X), plan.Max(p => p.X), plan.Min(p => p.Y), plan.Max(p => p.Y));
         var (z0, zTop) = (points.Min(p => p.Z), points.Max(p => p.Z));
         var center = new Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + zTop) / 2);
         var (lx, ly, height) = (x1 - x0, y1 - y0, zTop - z0);
         if (lx <= Tolerance || ly <= Tolerance || height <= Tolerance) throw new ArgumentException("Os panos não formam um volume.", nameof(panels));
         var longAlongX = lx >= ly;
         var (a, b) = longAlongX ? (lx, ly) : (ly, lx);
-
-        var info = selected.Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
-        var walls = info.Where(i => Math.Abs(i.Normal.Z) < 0.05).ToList();
-        var roofs = info.Except(walls).ToList();
+        (Vector3 Point, Vector3 Outward)? Overhang(Vector3 p)
+        {
+            var (ex, ey) = (p.X < x0 ? p.X - x0 : p.X > x1 ? p.X - x1 : 0, p.Y < y0 ? p.Y - y0 : p.Y > y1 ? p.Y - y1 : 0);
+            if (Math.Abs(ex) < 1e-3 && Math.Abs(ey) < 1e-3) return null;
+            var under = new Vector3(Math.Clamp(p.X, x0, x1), Math.Clamp(p.Y, y0, y1), p.Z);
+            return Math.Abs(ex) >= Math.Abs(ey) ? (under, new Vector3(Math.Sign(ex), 0, 0)) : (under, new Vector3(0, Math.Sign(ey), 0));
+        }
+        if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
+            warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
+        if (walls.Count == 0 && neighbors is { Count: > 0 })
+            warnings.Add("Vizinhança ignorada: a cobertura isolada (7.2) não tem fator de vizinhança na norma.");
         if (walls.Count == 0)
             return IsolatedRoof(model, code, v0, s1, category, buildingClass, s3Group, directions, roofs, center, warnings);
         var eave = walls.Count > 0 ? walls.Max(w => w.Panel.Outline.Max(p => p.Z)) - z0 : height;
@@ -95,6 +116,31 @@ public static class WindCaseGenerator
         else if (roofs.Count > 0 && ridgeOk)
             roofCe = code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
 
+        // Vizinhança (6.4.4): fv nas paredes confrontantes (faces paralelas ao vento, voltadas para o vizinho) e na
+        // cobertura, até a altura do topo do vizinho, quando o vento corre paralelo ao vão entre as duas.
+        var near = new List<(Vector3 Side, double Height, double Wall, double Roof)>();
+        foreach (var n in neighbors ?? [])
+        {
+            var side = Unit(new Vector3(Math.Round(n.Side.X), Math.Round(n.Side.Y), 0));
+            if (n.Side.Length < Tolerance || Math.Abs(side.X) + Math.Abs(side.Y) != 1)
+                throw new ArgumentException("O lado do vizinho deve ser ±X ou ±Y.", nameof(neighbors));
+            var fw = code.NeighborFactor(false, n.Gap, a, b).Value;
+            var fr = code.NeighborFactor(true, n.Gap, a, b).Value;
+            near.Add((side, n.Height, fw, fr));
+            warnings.Add($"Vizinho a {(side.X > 0 ? "+X" : side.X < 0 ? "−X" : side.Y > 0 ? "+Y" : "−Y")}, s = {n.Gap:0.##} m, topo a {n.Height:0.##} m: fv = {fw:0.###} nas paredes confrontantes e {fr:0.###} na cobertura (6.4.4, valores indicativos para duas edificações altas).");
+        }
+        double Fv(bool wall, Vector3 outward, Vector3 wind, Vector3 point)
+        {
+            var f = 1.0;
+            foreach (var (side, h, fw, fr) in near)
+            {
+                if (Math.Abs(Vector3.Dot(side, wind)) > 0.5 || point.Z - z0 > h + Tolerance) continue;
+                if (!wall) f = Math.Max(f, fr);
+                else if (Vector3.Dot(outward, side) > 0.5) f = Math.Max(f, fw);
+            }
+            return f;
+        }
+
         var cases = new List<WindCase>();
         var qMax = 0.0;
         foreach (var direction in directions)
@@ -118,6 +164,14 @@ public static class WindCaseGenerator
             double Q(double z) => QAt(s2, z);
             var qTop = Q(zTop);
             qMax = Math.Max(qMax, qTop);
+            double WallCe(Vector3 point, double facing)
+            {
+                var s = Vector3.Dot(point, w) - start;
+                return alpha0
+                    ? facing < -0.5 ? wallCe.C0 : facing > 0.5 ? wallCe.D0 : s <= x ? wallCe.A1B1 : s <= a / 2 ? wallCe.A2B2 : wallCe.A3B3 ?? wallCe.A2B2
+                    : facing < -0.5 ? wallCe.A90 : facing > 0.5 ? wallCe.B90 : s <= Math.Min(2 * eave, b / 2) ? wallCe.C1D1 : wallCe.C2D2;
+            }
+
             foreach (var c in cpi)
             {
                 var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
@@ -131,10 +185,7 @@ public static class WindCaseGenerator
                     double CeAt(Vector3 point)
                     {
                         var s = Vector3.Dot(point, w) - start;
-                        if (isWall)
-                            return alpha0
-                                ? facing < -0.5 ? wallCe.C0 : facing > 0.5 ? wallCe.D0 : s <= x ? wallCe.A1B1 : s <= a / 2 ? wallCe.A2B2 : wallCe.A3B3 ?? wallCe.A2B2
-                                : facing < -0.5 ? wallCe.A90 : facing > 0.5 ? wallCe.B90 : s <= Math.Min(2 * eave, b / 2) ? wallCe.C1D1 : wallCe.C2D2;
+                        if (isWall) return WallCe(point, facing);
                         if (oneSlope)
                         {
                             // Tabela 8: H e I na metade do beiral alto; α = 90° quando o vento vem do lado alto.
@@ -151,7 +202,13 @@ public static class WindCaseGenerator
                     }
 
                     // Ce − Cpi positivo empurra para dentro (contra a normal externa).
-                    var inward = AreaAverage(panel.Outline, p => (isWall ? Q(p.Z) : qTop) * (CeAt(p) - c));
+                    var inward = AreaAverage(panel.Outline, p =>
+                    {
+                        var ce = CeAt(p) * Fv(isWall, outward, w, p);
+                        if (isWall) return Q(p.Z) * (ce - c);
+                        // Beiral: embaixo age o Ce da parede abaixo dele, não o Cpi.
+                        return qTop * (ce - (Overhang(p) is { } u ? WallCe(u.Point, Vector3.Dot(u.Outward, w)) : c));
+                    });
                     load.Add(new PanelLoad(panel.Id, -inward * Math.Sign(Vector3.Dot(normal, outward)), LoadDirection.LocalZ));
                 }
 

@@ -14,9 +14,19 @@ public sealed partial class MainWindowViewModel
     public void OpenOpenFoam()
     {
         if (OpenFoam?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(OpenFoam))
+        {
             OpenFoam = new OpenFoamViewModel(_l, () => OpenFoamBridge, _settings.OpenFoamPath,
                 path => Update(_settings with { OpenFoamPath = string.IsNullOrWhiteSpace(path) ? null : path.Trim() }),
                 () => Session.FilePath, edit => Session.History.Execute(edit));
+            var vm = OpenFoam;
+            ResultsView.WindMap = null;
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(OpenFoamViewModel.CpMap))
+                    ResultsView.WindMap = vm.CpMap;
+            };
+        }
+
         OpenFoam.Refresh(Session.Document);
         Dock.AddDocument(OpenFoam);
     }

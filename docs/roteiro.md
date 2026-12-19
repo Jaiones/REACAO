@@ -74,13 +74,16 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.2a, parte 1: duas cantoneiras de alma parafusadas (`DoubleAngleDesign`), conferida com Pfeil, 8. ed., problema resolvido 9.10.2
 - [x] Verificação no nível do modelo (`ConnectionChecks.Run`): cortante da combinação última na ponta da barra apoiada, espessuras e aço pelas barras ligadas (para o assistente e a tela)
 - [x] 8.2a, parte 2: chapa de cisalhamento (`ShearPlateDesign`, grupo excêntrico conferido com Pfeil, 8. ed., problema resolvido 3.5.6) e chapa de extremidade (`EndPlateDesign`, solda da alma conferida com o problema resolvido 4.6.7), ligadas em `ConnectionChecks`
+- [x] Valores iniciais por tipo (`ConnectionDefaults`), para a janela de Ligações propor a ligação a partir da viga
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
-- [ ] 8.3, parte 2: S_i de cada tipo de ligação (`ConnectionStiffness.Initial`, método dos componentes) e chamada na análise da tela
+- [x] 8.3, parte 2a: `ConnectionStiffness.Initial` (método dos componentes da EN 1993-1-8, 6.3) para a chapa de extremidade rente na mesa do pilar; cantoneiras, chapa de cisalhamento e chapa baixa voltam como rótula
+- [ ] 8.3, parte 2b: chamada na análise da tela (Motor)
 - [x] 8.5, parte 1: `GenericConnection` com operações (chapa poligonal, parafusos, solda, corte), aplicar e desfazer, e `ConnectionGeometry.Plates` (chapas como prismas em coordenadas globais, para a vista 3D)
 - [ ] 8.5, parte 2: modelo genérico de peças e operações (chapas, enrijecedores, parafusos, chumbadores, soldas, cortes), com os modelos prontos gerando as operações (formato novo)
-- [ ] 8.4: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
+- [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
+- [ ] 8.4 parte 2: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)

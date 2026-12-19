@@ -35,6 +35,9 @@ public sealed record WorkPlane(Vec3 Origin, Vec3 AxisA, Vec3 AxisB)
 /// <summary>O que entra no desenho (estado só de tela).</summary>
 public sealed record DisplayOptions
 {
+    /// <summary>Mapa de Cp do túnel virtual sobre os panos (<see cref="Results.WindCpMap"/>); vale quando não há mapa de resultados.</summary>
+    public Results.ShellMap? WindMap { get; init; }
+
     /// <summary>Barras cujos diagramas aparecem; nulo, todas (com seleção, só as selecionadas).</summary>
     public IReadOnlySet<int>? DiagramMembers { get; init; }
 

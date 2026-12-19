@@ -54,7 +54,7 @@ public static class FrameBuilder
         }
 
         // Com mapa de resultados, as cascas do modelo de análise (lajes já em malha) tomam o lugar das do documento.
-        var map = options.Results?.Map;
+        var map = options.Results?.Map ?? options.WindMap;
         foreach (var face in map?.Faces ?? [])
         {
             if (!face.Corners.All(InRange))
