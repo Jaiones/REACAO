@@ -481,6 +481,8 @@ Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificaç�
 | Ligação genérica no arquivo | `GenericConnection` só em memória: gravar um modelo com ela é recusado até o formato novo (frente Formato) |
 | Ligação genérica: operações | Só chapa poligonal, parafusos, solda de filete e corte reto; enrijecedor, chumbador, recorte de mesa e furo ainda não; sem verificação nem modelos prontos gerando operações |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
+| Rigidez no modelo: grau | A mola da ligação entra só na flexão do eixo forte da barra apoiada; o eixo fraco, a torção e as forças ficam como o usuário deixou |
+| Rigidez no modelo: valor | Usa a mesma S_i (rigidez a 2/3 do momento resistente, 6.1.2) em todas as combinações, sem iterar com o esforço da ligação |
 
 ## Ponte OpenFOAM
 

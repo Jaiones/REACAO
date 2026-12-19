@@ -560,6 +560,29 @@ public sealed class StructuralModel
         return member;
     }
 
+    /// <summary>
+    /// Troca a barra de mesmo número pela dada, que tem de ir entre os mesmos nós; as cargas dos casos passam para a nova.
+    /// </summary>
+    public Member ReplaceMember(Member member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var old = _members[member.Id];
+        if (old.Start.Id != member.Start.Id || old.End.Id != member.End.Id)
+        {
+            throw new ArgumentException($"A barra {member.Id} nova não liga os mesmos nós.", nameof(member));
+        }
+
+        EnsureNodeBelongs(member.Start);
+        EnsureNodeBelongs(member.End);
+        _members[member.Id] = member;
+        foreach (var c in _loadCases)
+        {
+            c.ReplaceMember(old, new[] { (member, 0.0, 1.0) });
+        }
+
+        return member;
+    }
+
     /// <summary>Retira uma barra do modelo (usado ao dividir barras nos nós de uma malha).</summary>
     public bool RemoveMember(int id) => _members.Remove(id);
 
