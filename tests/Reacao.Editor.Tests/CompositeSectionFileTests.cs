@@ -88,4 +88,38 @@ public sealed class CompositeSectionFileTests
         h.Undo();
         Assert.Equal(d0.Members[id].Section, h.Current.Members[id].Section);
     }
+
+    [Fact]
+    public void Second_profile_goes_to_the_file_and_rebuilds_the_section()
+    {
+        // Formato 13 (ADR 0057): caixão de dois U diferentes; o segundo perfil volta pela designação.
+        var u12 = ProfileCatalogs.FindAll("U 152 x 12,2").First();
+        var u15 = ProfileCatalogs.FindAll("U 152 x 15,6").First();
+        var data = new CompositeData { Separation = 20, BattenWidth = 100, BattenHeight = 150, BattenThickness = 8, BattenSpacing = 600 };
+        var mixed = new CompositeSection(u12, CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates, data, u15);
+        var d = ModelBridge.FromModel(ModelFile.FromJson(File.ReadAllText(Example())));
+        var id = d.Members.Keys.First();
+        d = PropertyEdits.SetMembers([id], new MemberChanges { Section = CompositeReferences.ToSection(mixed) }).Apply(d);
+
+        var json = ModelFile.ToJson(ModelBridge.ToModel(d));
+        Assert.Contains("\"second\": \"U 152 x 15,6\"", json);
+        var back = ModelBridge.FromModel(ModelFile.FromJson(json));
+        var section = back.Members[id].Section;
+        Assert.Equal("U 152 x 15,6", section.Profile!.Second);
+        Assert.Equal(json, ModelFile.ToJson(ModelBridge.ToModel(back)));
+
+        var rebuilt = CompositeReferences.Build(section.Profile)!;
+        Assert.Equal(u15, rebuilt.Second);
+        Assert.Equal(section.Area, rebuilt.Properties.Area, 12);
+        Assert.True(section.Area > CompositeReferences.ToSection(Box()).Area); // a 2ª peça é mais pesada
+
+        // Segundo perfil que sumiu dos catálogos: não reabre a composta (seria outra seção).
+        Assert.Null(CompositeReferences.Build(section.Profile with { Second = "U inexistente" }));
+        // Segundo perfil sem disposição composta: arquivo recusado.
+        var simple = JsonNode.Parse(json)!.AsObject();
+        var profile = simple["sections"]!.AsArray().Select(x => x!["profile"]).First(x => x?["second"] is not null)!.AsObject();
+        profile.Remove("arrangement");
+        profile.Remove("connection");
+        Assert.Contains("segundo perfil", Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(simple.ToJsonString())).Message);
+    }
 }

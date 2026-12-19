@@ -372,6 +372,19 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção, e o `.reacao` não grava o segundo perfil. Entram quando o formato ganhar o campo. |
 | Alumínio | Sem dados | Não há perfis de alumínio no catálogo, e a pasta de catálogos não tem tabela de fabricante de alumínio (pedido ao João em 08/12). As disposições valem por formato: quando houver séries de alumínio (I, U, L, tubos), elas aparecem sozinhas. |
 
+## Formato do arquivo (frente Formato)
+
+Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões na ADR 0057.
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Divisões por barra sem efeito no cálculo | Prática | O formato 13 grava `analysis.memberDivisions`, mas o modelo de análise ainda não divide as barras: falta o Motor mapear os resultados dos trechos de volta para a barra original. |
+| Iterações do P-Delta e divisões sem tela | Interface | Os dois campos só mudam pelo arquivo ou por `CriteriaEdits.SetPDelta`; a aba Configuração é o 4.3b. |
+| Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
+| Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
+| Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa o formato 13 ("versão mais nova"); não há gravação no formato anterior. |
+
 ## IA/MCP
 
 | Limitação | Peso | Detalhe |

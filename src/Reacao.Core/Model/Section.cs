@@ -29,14 +29,17 @@ public sealed record CatalogReference(string Catalog, string Designation)
     /// <summary>Dados adicionais da disposição, em mm (só os diferentes de zero; verdadeiro/falso como 1/0).</summary>
     public IReadOnlyDictionary<string, double>? Data { get; init; }
 
+    /// <summary>Designação do segundo perfil (peças diferentes, U de capa, mesas de madeira; formato 13); nula quando todas as peças são o perfil-base.</summary>
+    public string? Second { get; init; }
+
     // Igualdade pelo conteúdo dos dados (o record compararia o dicionário por referência).
     public bool Equals(CatalogReference? other) =>
         other is not null && Catalog == other.Catalog && Designation == other.Designation && Arrangement == other.Arrangement
-        && Connection == other.Connection
+        && Connection == other.Connection && Second == other.Second
         && (ReferenceEquals(Data, other.Data) || (Data is not null && other.Data is not null && Data.Count == other.Data.Count
             && Data.All(kv => other.Data.TryGetValue(kv.Key, out var v) && v.Equals(kv.Value))));
 
-    public override int GetHashCode() => HashCode.Combine(Catalog, Designation, Arrangement, Connection, Data?.Count ?? -1);
+    public override int GetHashCode() => HashCode.Combine(Catalog, Designation, Arrangement, Connection, Second, Data?.Count ?? -1);
 }
 
 /// <summary>
