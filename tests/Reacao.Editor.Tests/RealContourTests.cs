@@ -75,8 +75,21 @@ public sealed class RealContourTests
     }
 
     [Fact]
-    public void Sections_without_catalog_stay_without_outline()
+    public void Sections_without_catalog_get_the_equivalent_rectangle()
     {
-        Assert.Null(Source.Find(new Section("Digitada", 0.01, 1e-5, 1e-5, 1e-6)));
+        // Mesma área e mesma I_y: h = √(12 · 1e-5 / 0,01) = 0,1095 m e b = 0,01 / h = 0,0913 m.
+        var outline = Source.Find(new Section("Digitada", 0.01, 1e-5, 1e-5, 1e-6));
+        Assert.NotNull(outline);
+        Assert.True(outline.IsEquivalent);
+        var pts = outline.Loops.Single().Points;
+        var h = pts.Max(p => p.V) - pts.Min(p => p.V);
+        var b = pts.Max(p => p.U) - pts.Min(p => p.U);
+        Assert.Equal(Math.Sqrt(0.012), h, 12);
+        Assert.Equal(0.01, b * h, 12);
+        Assert.Equal(1e-5, b * h * h * h / 12, 15);
+        Assert.Null(Source.Find(new Section("Sem área", 0, 1e-5, 1e-5, 1e-6)));
+        // Designação paramétrica (ADR 0240): desenha pela forma, não pelo retângulo equivalente.
+        Assert.False(Source.Find(new Section("T 20x60 mesa 80x12", 0.01, 1e-5, 1e-5, 1e-6))!.IsEquivalent);
+        Assert.False(Source.Find(new Section("PS 400 x 200 x 8 x 12,5", 0.01, 1e-5, 1e-5, 1e-6))!.IsEquivalent);
     }
 }

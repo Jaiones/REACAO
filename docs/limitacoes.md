@@ -215,7 +215,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
 | Perfil de carga desenhado no pano | Usa 25 pontos por barra (o Calcular usa a distribuição completa). |
-| Seção digitada fora do catálogo | Aparece só como linha. |
+| Seção digitada fora do catálogo | A designação paramétrica (concreto, PS, PSM, madeira) desenha pela forma; as outras aparecem como o retângulo de mesma área e mesma I_y (h = √(12 I_y / A)), sem marca de que é equivalente na vista. |
 | Perfil do usuário sem contorno | Usa o desenho simplificado pelas cotas. |
 | Disposição da seção no desenho | Ponto de inserção e deslocamentos não mudam o desenho do perfil (contorno da seção bruta). |
 | Perfil deitado pela tela | O perfil escolhido pela tela entra sempre em pé. |

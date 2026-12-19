@@ -107,7 +107,7 @@ public class UserProfilesTests
         var registry = new UserProfileRegistry();
         var outlines = new CatalogOutlineSource(registry);
         var section = new Section("Meu W 150", 1, 1, 1, 1);
-        Assert.Null(outlines.Find(section));
+        Assert.True(outlines.Find(section)!.IsEquivalent); // ainda não cadastrado: retângulo equivalente
         Assert.Same(ProfileLibrary.Embedded, registry.Library);
 
         registry.Set([W150()]);
@@ -115,10 +115,10 @@ public class UserProfilesTests
         Assert.NotNull(registry.Find("W 150 x 13,0"));
         Assert.Contains(registry.Library.Series(Fabrication.Rolled, ProfileShape.ParallelFlangeI),
             s => s.Catalog.Manufacturer == UserProfiles.Manufacturer);
-        Assert.NotNull(outlines.Find(section)); // o cache é refeito quando a lista muda
+        Assert.False(outlines.Find(section)!.IsEquivalent); // o cache é refeito quando a lista muda
 
         registry.Set([]);
-        Assert.Null(outlines.Find(section));
+        Assert.True(outlines.Find(section)!.IsEquivalent);
     }
 
     [Fact]
