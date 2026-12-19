@@ -9,12 +9,18 @@ public sealed partial class MainWindowViewModel
     public GlobalStabilityViewModel? GlobalStability { get; private set; }
 
     /// <summary>
-    /// Imperfeição geométrica do próximo cálculo pelo motor do Reação (opção de <see cref="GlobalStabilityViewModel.Imperfections"/>).
-    /// Fica na sessão: o formato do arquivo ainda não tem o campo.
+    /// Imperfeição geométrica do cálculo pelo motor do Reação (opção de <see cref="GlobalStabilityViewModel.Imperfections"/>),
+    /// gravada no projeto (formato 16) com desfazer.
     /// </summary>
-    public int Imperfection { get; set; }
-
-    private (double X, double Y)? Sway => GlobalStabilityViewModel.SwayOf(Imperfection);
+    public int Imperfection
+    {
+        get => GlobalStabilityViewModel.OptionOf(Session.Document.Analysis.Imperfection);
+        set
+        {
+            if (value != Imperfection)
+                Session.History.Execute(Reacao.Editor.Editing.CriteriaEdits.SetImperfection(GlobalStabilityViewModel.SwayOf(value)));
+        }
+    }
 
     public void OpenGlobalStability()
     {

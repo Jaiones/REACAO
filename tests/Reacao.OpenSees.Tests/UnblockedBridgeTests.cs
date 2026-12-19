@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Reacao.Core.Model;
 using Reacao.OpenSees;
 using Xunit;
@@ -51,6 +52,54 @@ public class UnblockedBridgeTests : BridgeTestBase
         Assert.NotEqual(0, reacao.Statics[0].Displacements[4].Uz);
         Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Analysis} {s.Quantity} {s.MaxRelativeDifference:E2}")));
     }
+
+    /// <summary>
+    /// Viga de 10 m sobre base de Winkler (βL = 5) em dois trechos de barra,, presa só em X numa ponta, com carga concentrada,
+    /// peso próprio e carga linear em trecho, base axial num trecho e crescente no outro. O OpenSees leva a base
+    /// em molas concentradas em 128 trechos; o desvio é o da discretização (Hetényi, Beams on Elastic Foundation).
+    /// </summary>
+    [Fact]
+    public async Task Base_elastica()
+    {
+        var model = StructuralModel.Plane();
+        var steel = PendingFeaturesBridgeTests.Steel;
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, 6, 0);
+        var c = model.AddPlaneNode(3, 10, 0);
+        var section = Section.Plane("viga", 0.01, 1e-4);
+        var left = model.AddMember(new Member(1, a, b, section, steel) { Foundation = new ElasticFoundation(Kz: 5000, Kx: 800) });
+        var right = model.AddMember(new Member(2, b, c, section, steel) { Foundation = new ElasticFoundation(Kz: 5000, KzEnd: 9000) });
+        model.AddSupport(Support.RollerX(a));
+        var load = model.AddLoadCase(new LoadCase("P", includeSelfWeight: true)
+            .Add(new NodalLoad(b, Fx: 20, Fz: -100))
+            .Add(new MemberPointLoad(left, LoadDirection.GlobalZ, -40, 2.3))
+            .Add(new MemberDistributedLoad(right, LoadDirection.GlobalZ, -10, -30, 0.7, 3.1)));
+        var (report, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, tolerance: 1e-3);
+        Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        Assert.Contains(FormulationCatalog.Foundation, report.Explanations);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+    }
+
+    /// <summary>Estaca inclinada no espaço, girada em torno do eixo, com a base crescendo com a profundidade nas três direções.</summary>
+    [Fact]
+    public async Task Base_elastica_em_estaca_inclinada()
+    {
+        var model = new StructuralModel();
+        var top = model.AddNode(1, 0, 0, 0);
+        var tip = model.AddNode(2, 2, 1, -12);
+        var pile = model.AddMember(new Member(1, top, tip, new Section("estaca", 0.07, 4e-4, 3e-4, 6e-4), PendingFeaturesBridgeTests.Steel)
+        {
+            RollAngle = 0.4,
+            Foundation = new ElasticFoundation(Ky: 2000, Kz: 3000, Kx: 500, KyEnd: 12000, KzEnd: 15000, KxEnd: 4000),
+        });
+        model.AddSupport(new Support(top, new[] { false, false, false, false, false, true }));
+        var load = model.AddLoadCase(new LoadCase("H")
+            .Add(new NodalLoad(top, Fx: 60, Fy: -25, Fz: -300, My: 15))
+            .Add(new MemberDistributedLoad(pile, LoadDirection.GlobalX, 8, 0, 0, 4)));
+        var (report, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, tolerance: 1e-3);
+        Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+    }
 }
 
 /// <summary>Recursos desbloqueados no roteiro 7.3c: exportação e bloqueios, sem o OpenSees.</summary>
@@ -63,6 +112,32 @@ public class UnblockedExportTests
         Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new ModalRequest(2) }).Supported);
         Assert.Contains("set RESTRICOES Lagrange", OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) }, ScriptLanguage.Tcl).Script);
         Assert.Contains("RESTRICOES = 'Transformation'", OpenSeesExporter.Export(SpectrumBridgeTests.PlaneFrame(), new EngineAnalysis[] { new ModalRequest(1) }).Script);
+    }
+
+    [Fact]
+    public void Base_elastica_so_na_estatica_linear()
+    {
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, 8, 0);
+        var beam = model.AddMember(new Member(1, a, b, Section.Plane("v", 0.01, 1e-4), PendingFeaturesBridgeTests.Steel) { Foundation = new ElasticFoundation(Kz: 4000) });
+        model.AddSupport(Support.RollerX(a));
+        var load = model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(b, Fz: -10)));
+        var python = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) });
+        Assert.True(python.Supported, string.Join(" | ", python.Blocking.Select(d => d.Message)));
+        Assert.Contains("barra 1 sobre base elástica: 128 trechos", python.Script);
+        Assert.Equal(129, Regex.Matches(python.Script!, @"ops\.element\('zeroLength'").Count);
+        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) }, ScriptLanguage.Tcl).Supported);
+        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }).Supported);
+        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new ModalRequest(2) }).Supported);
+
+        var lifted = StructuralModel.Plane();
+        var c = lifted.AddPlaneNode(1, 0, 0);
+        var d = lifted.AddPlaneNode(2, 8, 0);
+        lifted.AddMember(new Member(1, c, d, Section.Plane("v", 0.01, 1e-4), PendingFeaturesBridgeTests.Steel) { Foundation = new ElasticFoundation(Kz: 4000) { Contact = FoundationContact.BelowOnly } });
+        lifted.AddSupport(Support.RollerX(c));
+        var down = lifted.AddLoadCase(new LoadCase("P").Add(new NodalLoad(d, Fz: -10)));
+        Assert.False(OpenSeesExporter.Export(lifted, new EngineAnalysis[] { new StaticAnalysis(down) }).Supported);
     }
 
 }
