@@ -72,6 +72,8 @@ public static class ModelEdits
                 next = DrawEdits.SetSupports(selection.Supports, SupportType.None).Apply(next);
             if (!selection.Shells.IsEmpty)
                 next = DeleteShells(next, selection.Shells);
+            if (!selection.Loads.IsEmpty)
+                next = next with { LoadCases = next.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(selection.Loads.Contains) }).ToImmutableList() };
             return next;
         }, selection.Count);
 

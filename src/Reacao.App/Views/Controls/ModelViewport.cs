@@ -682,11 +682,16 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var thin = new Pen(brush, 1);
         foreach (var (a, b) in f.LoadLines)
             ctx.DrawLine(thin, P(a), P(b));
+        var selection = _vm.Interaction.Selection.Loads;
+        var hover = _vm.Hover is { Kind: PickKind.Load, Load: { } hl } ? hl : null;
+        var selectedBrush = new SolidColorBrush(Res("R.Selection", Colors.DodgerBlue));
+        var selectedPen = new Pen(selectedBrush, 2.2) { LineCap = PenLineCap.Round };
         foreach (var arrow in f.Arrows)
         {
             var head = P(arrow.Head);
             var tail = P(arrow.Tail);
-            ctx.DrawLine(pen, tail, head);
+            var picked = arrow.Load is { } al && (selection.Contains(al) || ReferenceEquals(al, hover));
+            ctx.DrawLine(picked ? selectedPen : pen, tail, head);
             var d = head - tail;
             var len = Math.Sqrt(d.X * d.X + d.Y * d.Y);
             if (len < 1)
@@ -694,7 +699,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var u = d / len;
             var n = new Vector(-u.Y, u.X);
             var size = arrow.IsNodal ? 8 : 5.5;
-            ctx.DrawGeometry(brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
+            ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
         }
 
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);

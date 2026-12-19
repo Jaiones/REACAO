@@ -52,4 +52,21 @@ public sealed class SupportSelectionTests : IDisposable
         Assert.Empty(_s.Vm.Session.Document.Shells);
         Assert.Equal(4, _s.Vm.Session.Document.Nodes.Count);
     }
+
+    [Fact]
+    public async Task Selected_load_shows_its_case_and_text_and_delete_removes_only_it()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var d = _s.Vm.Session.Document;
+        var c = d.LoadCases.First(x => x.Loads.Count > 1);
+        var load = c.Loads[0];
+        _s.Vm.Interaction.Apply(SelectionSet.Empty with { Loads = SelectionSet.LoadSet([load]) }, Reacao.App.ViewModels.SelectionModifier.Replace);
+        Assert.Equal("Carga", _s.Vm.Dock.Properties.SelectionTitle);
+        Assert.Contains(_s.Vm.Dock.Properties.Fields.OfType<ReadOnlyField>(), f => f.Label == c.Name);
+
+        Assert.True(_s.Vm.Registry.Run("edit.delete"));
+        var after = _s.Vm.Session.Document.LoadCases.Single(x => x.Key == c.Key);
+        Assert.Equal(c.Loads.Count - 1, after.Loads.Count);
+        Assert.DoesNotContain(after.Loads, l => ReferenceEquals(l, load));
+    }
 }
