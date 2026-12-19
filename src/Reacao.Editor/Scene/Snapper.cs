@@ -23,6 +23,15 @@ public enum SnapKind
 
     /// <summary>Ponto da barra mais perto do cursor (projeção sobre a linha, o "próximo" do AutoCAD).</summary>
     Nearest,
+
+    /// <summary>Centro de arco ou círculo da máscara DWG, ou centro de um pano ou laje (5.4e).</summary>
+    Center,
+
+    /// <summary>Ponto de tangência, a partir do ponto anterior, num arco ou círculo da máscara DWG (5.4e).</summary>
+    Tangent,
+
+    /// <summary>Prolongamento do eixo de uma barra além das pontas, até um comprimento dela (5.4e).</summary>
+    Extension,
 }
 
 /// <summary>Ponto resolvido para uma ferramenta: no mundo, na tela e o que o atraiu.</summary>
@@ -43,8 +52,9 @@ public sealed record SnapOptions
 
 /// <summary>
 /// Resolve o ponto do cursor para as ferramentas de desenho, com as atrações do AutoCAD (avaliação de 05/12, item 3).
-/// Prioridade: nó, cruzamento de eixos, interseção de barras, meio de barra, perpendicular a partir do ponto anterior,
-/// ponto mais próximo sobre a barra e grade; sem atração, o ponto do plano de trabalho. O ortogonal prende o ponto às direções do plano a partir do ponto anterior, como no
+/// Prioridade: nó, cruzamento de eixos, meio de barra, centro (arco ou círculo da máscara, pano, laje), ponta da máscara,
+/// interseção de barras, perpendicular e tangente a partir do ponto anterior, ponto mais próximo sobre a barra, linha da
+/// máscara, grade e prolongamento da barra; sem atração, o ponto do plano de trabalho. O ortogonal prende o ponto às direções do plano a partir do ponto anterior, como no
 /// AutoCAD: a atração a nós e meios vence o ortogonal; a grade não.
 /// </summary>
 public static class Snapper
@@ -91,6 +101,9 @@ public static class Snapper
 
             if (best is not null)
                 return best;
+
+            if (Center(cursor, frame, scene, camera, options.Tolerance) is { } center)
+                return center;
 
             // Máscara DWG: ponta de linha antes do resto, como o "ponto final" do AutoCAD.
             if (UnderlayEndpoint(cursor, frame, options.Tolerance) is { } end)
@@ -141,6 +154,9 @@ public static class Snapper
                 }
             }
 
+            if (previous is { } from2 && Tangent(cursor, frame, camera, from2, options.Tolerance) is { } tangent)
+                return tangent;
+
             if (near.Count > 0)
             {
                 var n = near.MinBy(x => (x.A + (x.B - x.A) * x.T - cursor).Length);
@@ -173,7 +189,99 @@ public static class Snapper
                 return new SnapResult(g, s, SnapKind.Grid);
         }
 
+        // Prolongamento depois da grade: um ponto da grade sobre a reta da barra continua valendo.
+        if (options.Snap && Extension(cursor, frame, scene, camera, options.Tolerance) is { } extension)
+            return extension;
+
         return new SnapResult(free, camera.Project(free, w, h).Screen, SnapKind.Free);
+    }
+
+    /// <summary>Centro mais perto do cursor: arcos e círculos da máscara e o centro (média dos cantos) de panos e lajes.</summary>
+    private static SnapResult? Center(Vec2 cursor, Frame frame, SceneModel scene, Camera camera, double tolerance)
+    {
+        // shortcut: média dos cantos, exata em retângulos e polígonos regulares; trocar pelo centroide da área se aparecer pano irregular.
+        static Vec3 Mean(IReadOnlyList<Vec3> pts) => pts.Aggregate(Vec3.Zero, (s, p) => s + p) * (1.0 / pts.Count);
+        var visiblePanels = frame.Panels.Select(p => p.Id).ToHashSet();
+        var visiblePlates = frame.Plates.Select(p => p.Id).ToHashSet();
+        var candidates = frame.Options.Underlay.Circles.Select(c => c.Center)
+            .Concat(scene.Panels.Where(p => visiblePanels.Contains(p.Id) && p.Corners.Count > 0).Select(p => Mean(p.Corners)))
+            .Concat(scene.Plates.Where(p => visiblePlates.Contains(p.Id) && p.Corners.Count > 0).Select(p => Mean(p.Corners)));
+        SnapResult? best = null;
+        var bestD = tolerance;
+        foreach (var c in candidates)
+        {
+            var (s, _, visible) = camera.Project(c, frame.Width, frame.Height);
+            var d = (s - cursor).Length;
+            if (visible && d <= bestD)
+            {
+                bestD = d;
+                best = new SnapResult(c, s, SnapKind.Center);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Tangência a partir de <paramref name="from"/> num arco ou círculo da máscara: o ponto anterior vai ao plano do
+    /// círculo, e cada círculo dá dois pontos (C + r·(cos(φ ± α), sen(φ ± α)), com cos α = r/d); vale o mais perto do cursor.
+    /// </summary>
+    private static SnapResult? Tangent(Vec2 cursor, Frame frame, Camera camera, Vec3 from, double tolerance)
+    {
+        SnapResult? best = null;
+        var bestD = tolerance;
+        foreach (var c in frame.Options.Underlay.Circles)
+        {
+            var dx = from.X - c.Center.X;
+            var dy = from.Y - c.Center.Y;
+            var dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist <= c.Radius * (1 + 1e-9))
+                continue;
+            var phi = Math.Atan2(dy, dx);
+            var alpha = Math.Acos(c.Radius / dist);
+            foreach (var a in new[] { phi + alpha, phi - alpha })
+            {
+                var t = new Vec3(c.Center.X + c.Radius * Math.Cos(a), c.Center.Y + c.Radius * Math.Sin(a), c.Center.Z);
+                var (s, _, visible) = camera.Project(t, frame.Width, frame.Height);
+                var d = (s - cursor).Length;
+                if (visible && d <= bestD)
+                {
+                    bestD = d;
+                    best = new SnapResult(t, s, SnapKind.Tangent);
+                }
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Prolongamento do eixo de uma barra na tela, além de uma das pontas e até um comprimento dela.</summary>
+    private static SnapResult? Extension(Vec2 cursor, Frame frame, SceneModel scene, Camera camera, double tolerance)
+    {
+        SnapResult? best = null;
+        var bestD = tolerance;
+        foreach (var (a, b, id) in frame.MemberAxes)
+        {
+            var ab = b - a;
+            var len2 = Vec2.Dot(ab, ab);
+            if (len2 < 1e-9 || scene.Member(id) is not { } m)
+                continue;
+            var t = Vec2.Dot(cursor - a, ab) / len2;
+            if (t is >= 0 and <= 1 || t < -1 || t > 2)
+                continue;
+            var d = (a + ab * t - cursor).Length;
+            if (d > bestD)
+                continue;
+            // shortcut: o parâmetro vem da tela, como no "próximo"; em perspectiva escorrega um pouco ao longo da reta.
+            var p = m.Start + (m.End - m.Start) * t;
+            var (s, _, visible) = camera.Project(p, frame.Width, frame.Height);
+            if (!visible)
+                continue;
+            bestD = d;
+            best = new SnapResult(p, s, SnapKind.Extension, id);
+        }
+
+        return best;
     }
 
     private static SnapResult? UnderlayEndpoint(Vec2 cursor, Frame frame, double tolerance)

@@ -245,7 +245,10 @@ public sealed class UnderlayLibrary
     {
         var parts = Of(d).Where(x => x.Underlay.Visible).Select(x => x.Underlay.Geometry()).ToList();
         return parts.Count == 0 ? UnderlayGeometry.Empty
-            : new UnderlayGeometry(parts.SelectMany(p => p.Lines).ToList(), parts.SelectMany(p => p.Texts).ToList());
+            : new UnderlayGeometry(parts.SelectMany(p => p.Lines).ToList(), parts.SelectMany(p => p.Texts).ToList())
+            {
+                Circles = parts.SelectMany(p => p.Circles).ToList(),
+            };
     }
 }
 

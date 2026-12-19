@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Ponte com o OpenFOAM (ADR 0230): localiza a instalação do usuário, gera o caso de vento e, na F.3, roda em
+       processo separado e lê as pressões. Nada do OpenFOAM entra aqui: nem código, nem binário, nem dicionário copiado
+       dos tutoriais. OPENFOAM® é marca registrada da OpenCFD Limited; este projeto não é aprovado nem endossado por ela.
+       Sem dependência de interface. -->
+  <PropertyGroup>
+    <RootNamespace>Reacao.OpenFoam</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+    <ProjectReference Include="..\Reacao.Codes\Reacao.Codes.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacao.OpenFoam.Tests" />
+  </ItemGroup>
+
+</Project>
