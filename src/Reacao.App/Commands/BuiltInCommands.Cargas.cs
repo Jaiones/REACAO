@@ -1,0 +1,20 @@
+namespace Reacao.App.Commands;
+
+// Comandos da aba Cargas. Cada aba num arquivo, para frentes em paralelo não mexerem no mesmo trecho.
+public static partial class BuiltInCommands
+{
+    private static void LoadsTab(CommandRegistry r, IShellActions shell)
+    {
+        // Cargas: lançamento primeiro, depois casos e combinações.
+        Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
+        Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
+        Ready(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface", () => shell.StartTool(ViewModels.ToolMode.ShellLoad));
+        Dev(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal");
+        Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
+        Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
+        Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
+        Plan(r, "loads.wind", RibbonTab.Loads, "generate", "wind", "0.5");
+        Plan(r, "loads.seismic", RibbonTab.Loads, "generate", "seismic", "0.7");
+        Plan(r, "loads.windTunnel", RibbonTab.Loads, "generate", "tunnel", "0.9");
+    }
+}

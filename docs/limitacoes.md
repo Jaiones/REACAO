@@ -17,6 +17,11 @@ O escopo do motor está congelado na v0.1 (ADR 0016). Os itens abertos ficam em 
   (pesados). Não afetam o dimensionamento pela NBR 6118 e pela NBR 8800 e não têm prazo; um item só passa a pendência
   por erro, por necessidade de um módulo do roteiro ou de um projeto real (ADR 0016, decisão 1).
 
+**Uma limitação por linha (combinado em 19/12/2026).** Cada linha das tabelas é um problema só, que some inteiro
+quando for resolvido. Uma linha que junta vários problemas é dividida, e o que já funciona vai para o texto da seção,
+não para a tabela. Funcionalidade nova é item do `roteiro.md`, não limitação. Cada frente mexe só na própria tabela;
+as listas de pesquisa, validação e sem dados são do consolidador.
+
 ## Pendências
 
 Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Resolvidas recentemente").
@@ -25,7 +30,10 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Limite |
 |---|---|
-| Elemento de fibras em forças restrito | Cortante só elástico: a lei de cortante pediria a deformação de cortante na compatibilidade da seção, com V(x) não linear sob carga no vão (formulação nova, fica para o roteiro). Vale na análise de fibras com deslocamentos pequenos (a de grandes deslocamentos continua com o elemento em deslocamentos). A rótula física exige um elemento por barra. Cargas no vão: só a uniforme, como no elemento em deslocamentos. |
+| Fibras em forças: cortante só elástico | A lei de cortante pediria a deformação de cortante na compatibilidade da seção, com V(x) não linear sob carga no vão (formulação nova). |
+| Fibras em forças: só deslocamentos pequenos | A análise de grandes deslocamentos continua com o elemento formulado em deslocamentos. |
+| Fibras em forças: rótula física | Exige um elemento por barra. |
+| Fibras em forças: cargas no vão | Só a uniforme, como no elemento em deslocamentos. |
 | Solver linear em modelos 3D grandes (estudo com o OpenSees, gap 3) | Cholesky em perfil com Cuthill–McKee: 1,4 a 2,1 vezes mais lento que o UMFPACK nas grelhas 3D; 89 s em 86 700 gl. Proposta: Cholesky esparso supernodal com AMD ou dissecção aninhada (ADR com número combinado com o consolidador). |
 | Tolerância abaixo do arredondamento (estudo com o OpenSees, gap 4) | Em grandes deslocamentos com malha fina e tolerância 10⁻¹² o resíduo estaciona e a mensagem manda aumentar os passos; deveria apontar a tolerância. |
 
@@ -33,7 +41,8 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Limite |
 |---|---|
-| Sólidos de forma qualquer | A malha automática só faz blocos de seis faces (falta gerador de tetraedros; TetGen com licença a confirmar). |
+| Sólidos de forma totalmente livre | A malha automática faz blocos de seis faces e, desde a ADR 00193, tetraedros por extrusão de um contorno plano. Falta superfície fechada qualquer (recuperação de contorno e pontos de Steiner). |
+| Sólidos por revolução ou varredura | Caminho curvo ainda não gera malha (ADR 00193, item 5). |
 
 ## Inerentes à formulação (não são defeitos)
 
@@ -63,11 +72,12 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 ## Sem dados para resolver
 
-- SAP2000: exemplos 2-011 e 2-016 e exemplos 19 e 20 do manual antigo (as fichas não trazem geometria, vínculos e
-  carregamento suficientes).
+- SAP2000: exemplos 2-011 e 2-016 (as fichas não trazem geometria, vínculos e carregamento suficientes).
+- SAP2000: exemplos 19 e 20 do manual antigo (mesmo motivo).
 - AFNOR: casos cujo enunciado original não está no acervo (lista em [benchmarks.md](benchmarks.md)).
 - Pfeil, problema 7.6.5 (o pórtico não tem geometria nem cargas no texto).
-- Farshad, casos (3) a (5) do exemplo 12.7 e os problemas só de projeto ou dedução.
+- Farshad, casos (3) a (5) do exemplo 12.7.
+- Farshad, problemas só de projeto ou dedução.
 
 ## Pendências de validação
 
@@ -78,15 +88,19 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
   estruturais ficaram de fora por figura ilegível ou dado faltando. A resolução comentada não é oficial e pode ter
   erros.
 - **McKenzie:** os problemas propostos de cada capítulo (com solução no livro).
-- **Martha:** exemplo 10.7 (envoltória de trem-tipo) e apêndice B.
+- **Martha:** exemplo 10.7 (envoltória de trem-tipo).
+- **Martha:** apêndice B.
 - **Guia da GRAITEC:** 5 casos sem dados no texto.
-- **Pórticos SMF do OpenSees:** só a parte elástica (78 modos de 10 pórticos, ver benchmarks.md). Pushover e análise no
-  tempo exigem a mola IMK com degradação (Ibarra–Medina–Krawinkler) e a do painel, que o motor não tem (escopo
-  congelado).
-- **Gu e Huang (A Practical Guide to OpenSees):** seções 4.3 e 4.4 (fibras com Concrete01 sob sismo) não entram: o
-  motor não faz análise no tempo com fibras e não tem a lei Concrete01 (Kent–Park sem tração). Ver benchmarks.md.
-- **FM-2D (Elkady):** os modelos saem de um gerador em MATLAB (ou do aplicativo web); falta exportar os .tcl dos
-  exemplos CBF, EBF e de concreto para comparar como nos SMF.
+- **Pórticos SMF do OpenSees:** só a parte elástica foi comparada (78 modos de 10 pórticos, ver benchmarks.md).
+- **Pórticos SMF do OpenSees, pushover e tempo:** exigem a mola IMK com degradação (Ibarra–Medina–Krawinkler), que o
+  motor não tem (escopo congelado).
+- **Pórticos SMF do OpenSees, painel:** exigem a mola do painel de alma, que o motor não tem (escopo congelado).
+- **Gu e Huang (A Practical Guide to OpenSees), seções 4.3 e 4.4, tempo:** o motor não faz análise no tempo com
+  fibras. Ver benchmarks.md.
+- **Gu e Huang, seções 4.3 e 4.4, material:** o motor não tem a lei Concrete01 (Kent–Park sem tração).
+- **FM-2D (Elkady), CBF:** falta exportar o .tcl do gerador em MATLAB (ou do aplicativo web) para comparar como nos SMF.
+- **FM-2D (Elkady), EBF:** idem.
+- **FM-2D (Elkady), concreto:** idem.
 - **Ziemian e Ziemian (2021):** pórticos de aço para 2ª ordem; só o Frame 13 está completo no artigo, os demais
   dependem dos dados do Mendeley.
 

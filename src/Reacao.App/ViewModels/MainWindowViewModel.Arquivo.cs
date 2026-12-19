@@ -1,0 +1,136 @@
+using System.Globalization;
+using Reacao.OpenSees;
+using Reacao.Editor.Results;
+using Reacao.Editor.Catalog;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Controls;
+using Reacao.App.Commands;
+using Reacao.App.Docking;
+using Reacao.App.Localization;
+using Reacao.App.Services;
+using Reacao.App.Settings;
+using Reacao.App.Themes;
+using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Session;
+
+namespace Reacao.App.ViewModels;
+
+// Arquivo, desfazer e refazer. Parte da MainWindowViewModel.cs: cada área num arquivo, para frentes em paralelo não mexerem no mesmo trecho.
+public sealed partial class MainWindowViewModel
+{
+    // Arquivo
+
+    public void NewProject() => Track(NewProjectAsync());
+
+    public void OpenProject() => Track(OpenProjectAsync());
+
+    public void OpenExample() => Track(OpenExampleAsync());
+
+    public void SaveProject() => Track(SaveProjectAsync(saveAs: false));
+
+    public void SaveProjectAs() => Track(SaveProjectAsync(saveAs: true));
+
+    public async Task NewProjectAsync()
+    {
+        if (!await ConfirmDiscardAsync())
+            return;
+        ExampleName = null;
+        _refitViews = true;
+        Session.New();
+    }
+
+    /// <summary>Abre um arquivo; sem caminho, pergunta qual.</summary>
+    public async Task OpenProjectAsync(string? path = null)
+    {
+        if (!await ConfirmDiscardAsync())
+            return;
+        path ??= await Files.PickOpenAsync();
+        if (path is null)
+            return;
+        try
+        {
+            _refitViews = true;
+            Session.Open(path);
+            ExampleName = null;
+            RefreshTexts();
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], e.Message);
+        }
+    }
+
+    /// <summary>Abre o galpão de exemplo embutido, como projeto ainda não salvo.</summary>
+    public async Task OpenExampleAsync()
+    {
+        if (!await ConfirmDiscardAsync())
+            return;
+        ExampleName = _l["example.galpao"];
+        _refitViews = true;
+        Session.OpenJson(Examples.Read("galpao-20x18.reacao"));
+    }
+
+    /// <summary>Salva; devolve falso se o usuário cancelou ou se a gravação falhou.</summary>
+    public async Task<bool> SaveProjectAsync(bool saveAs)
+    {
+        string? path = null;
+        if (saveAs || Session.FilePath is null)
+        {
+            path = await Files.PickSaveAsync(Session.FileName ?? ExampleName ?? _l["title.untitled"]);
+            if (path is null)
+                return false;
+        }
+
+        try
+        {
+            Session.Save(path);
+            ExampleName = null;
+            RefreshTexts();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await Dialogs.ShowErrorAsync(_l["dialog.saveError.title"], e.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Antes de trocar ou fechar o projeto: se há alterações, pergunta se salva. Devolve falso se o usuário cancelou.
+    /// </summary>
+    public async Task<bool> ConfirmDiscardAsync()
+    {
+        if (!Session.IsDirty)
+            return true;
+        return await Dialogs.AskSaveChangesAsync(ProjectName) switch
+        {
+            SaveChoice.Save => await SaveProjectAsync(saveAs: false),
+            SaveChoice.Discard => true,
+            _ => false,
+        };
+    }
+
+    // Desfazer e refazer
+
+    public void Undo() => Session.History.Undo();
+
+    public void Redo() => Session.History.Redo();
+
+    public bool CanUndo => Session.History.CanUndo;
+
+    public bool CanRedo => Session.History.CanRedo;
+
+    public string? UndoDetail => Session.History.UndoCommand is { } c ? _l.Format("undo.detail", Describe(c)) : null;
+
+    public string? RedoDetail => Session.History.RedoCommand is { } c ? _l.Format("redo.detail", Describe(c)) : null;
+
+    /// <summary>Nome traduzido de uma edição, com os argumentos.</summary>
+    public string Describe(EditCommand command)
+    {
+        var name = _l.Format(command.NameKey, command.Args);
+        return command.Actor.IsAssistant ? _l.Format("undo.byAssistant", name, command.Actor.Client) : name;
+    }
+}
