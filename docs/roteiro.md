@@ -62,7 +62,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 
 - [x] Projeto `Reacao.Connections` e modelo da ligação em memória (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade; chapas, cantoneiras, parafusos e soldas), ADR 0160
 - [ ] 8.1: gravar a ligação no arquivo (formato 18, com a frente Formato)
-- [ ] 8.2a: verificação viga-pilar montada (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade), com exemplo de livro
+- [x] 8.2a, parte 1: duas cantoneiras de alma parafusadas (`DoubleAngleDesign`), conferida com Pfeil, 8. ed., problema resolvido 9.10.2
+- [ ] 8.2a, parte 2: chapa de cisalhamento e chapa de extremidade
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [ ] 8.3: rigidez da ligação de volta ao modelo

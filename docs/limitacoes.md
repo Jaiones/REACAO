@@ -468,7 +468,11 @@ Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificaç�
 | Gravação no arquivo | A ligação ainda não vai para o `.reacao` (8.1, formato 18) |
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
 | Tipos | Só viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade); emendas e bases ainda não |
-| Verificação montada | Ainda não: o modelo descreve a ligação, mas nada a confere (8.2a) |
+| Verificação montada | Só duas cantoneiras de alma; chapa de cisalhamento e chapa de extremidade ainda não |
+| Cantoneiras: esforços | Só a cortante; força normal na viga ainda não |
+| Cantoneiras: excentricidade | No lado da viga, método elástico (centro instantâneo ainda não); no lado do apoio, cortante dividida igualmente, sem excentricidade |
+| Cantoneiras: rasgamento | Medido na direção da cortante; viga recortada (mesa cortada junto ao apoio) ainda não |
+| Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 
 ## Ponte OpenFOAM
 
