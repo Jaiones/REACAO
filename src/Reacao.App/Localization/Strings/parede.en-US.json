@@ -1,6 +1,5 @@
 {
   "tip.model.wall": "Wall: click the base line in plan; it rises to the tool height as a vertical plate. Walls chain until Esc.",
-  "edit.addWall": "Create wall",
   "wall.note": "Click the start and end of the base. The wall rises from the first point's level and the next one starts at this one's end; Esc stops.",
   "wall.height": "Height (m)",
   "wall.error.length": "The wall base needs a length in plan.",
