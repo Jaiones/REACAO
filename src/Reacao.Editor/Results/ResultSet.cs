@@ -100,7 +100,7 @@ public sealed class ResultSet
     public EngineInfo Engine { get; }
 
     /// <summary>Direção do desaprumo h/333 com que se calculou (imperfeição geométrica inicial); nula sem ela.</summary>
-    public (double X, double Y)? Sway { get; init; }
+    public SwayImperfection? Sway { get; init; }
 
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
@@ -258,20 +258,18 @@ public static class AnalysisRunner
     /// Combinações com P-Delta (botão P-Delta, ou a configuração ligada): cada combinação é resolvida como caso único
     /// pelo <c>PDeltaAnalysis</c>, com a tolerância do projeto. Os casos isolados continuam lineares.
     /// </param>
-    /// <param name="sway">
-    /// Imperfeição geométrica inicial (4.4b, 4.4d): direção horizontal do desaprumo h/333 aplicado aos nós antes de
-    /// calcular casos e combinações; nula sem imperfeição.
-    /// </param>
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
-        bool secondOrder = false, (double X, double Y)? sway = null)
+        bool secondOrder = false)
     {
         var (prepared, messages, canRun) = Prepare(document);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
-        if (sway is var (sx, sy))
+        // Imperfeição geométrica inicial do projeto (formato 16): desaprumo aplicado aos nós antes de casos e combinações.
+        var sway = model.Analysis.Imperfection;
+        if (sway is not null)
         {
-            model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sx, sy);
+            model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sway.X, sway.Y, sway.Ratio);
             if (PiecesOf(prepared!) is { } pieces)
                 Pieces.AddOrUpdate(model, pieces);
         }
