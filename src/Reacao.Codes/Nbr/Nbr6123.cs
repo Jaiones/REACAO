@@ -210,6 +210,25 @@ public sealed class Nbr6123
         return _data.S3.FatorVedacoes is { } f ? s3 with { Symbol = "0,92·S3", Value = f * s3.Value } : s3;
     }
 
+    /// <summary>
+    /// Fator de vizinhança fv de 6.4.4 entre duas edificações altas afastadas de s: nas paredes confrontantes (faces
+    /// paralelas ao vento) 1,3 até s/d* = 1 e 1,0 de 3 em diante; na cobertura 1,3 até 0,5 e 1,0 de 3 em diante, com
+    /// interpolação linear. d* é o menor entre o lado menor b e a semidiagonal ½·√(a² + b²).
+    /// </summary>
+    public WindFactor NeighborFactor(bool roof, double gap, double a, double b)
+    {
+        var v = _data.Vizinhanca ?? throw new NotSupportedException($"Efeito de vizinhança não cadastrado na {Designation}:{Edition}.");
+        Positive(a, nameof(a));
+        Positive(b, nameof(b));
+        if (!(gap >= 0)) throw new ArgumentOutOfRangeException(nameof(gap), "O afastamento não pode ser negativo.");
+        var dStar = Math.Min(Math.Min(a, b), 0.5 * Math.Sqrt(a * a + b * b));
+        var c = roof ? v.Cobertura : v.Paredes;
+        var r = gap / dStar;
+        var f = r <= c.SSobreD[0] ? c.Fv[0] : r >= c.SSobreD[1] ? c.Fv[1]
+            : c.Fv[0] + (c.Fv[1] - c.Fv[0]) * (r - c.SSobreD[0]) / (c.SSobreD[1] - c.SSobreD[0]);
+        return new WindFactor("fv", f, Ref(v.Item, null));
+    }
+
     /// <summary>Descrição curta (redação própria) de cada grupo de S3.</summary>
     public IReadOnlyList<(int Group, double S3, string Description)> S3Groups =>
         _data.S3.Grupos.Select(g => (g.Grupo, g.S3, g.Descricao)).ToList();
@@ -255,6 +274,7 @@ public sealed class Nbr6123
         public DynamicData? Dinamico { get; set; }
         public AnnexAData? AnexoA { get; set; }
         public AnnexBData? AnexoB { get; set; }
+        public NeighborData? Vizinhanca { get; set; }
         public Wind.MemberWindData? Barras { get; set; }
         public Wind.IsolatedRoofData? CoberturasIsoladas { get; set; }
     }
@@ -281,6 +301,19 @@ public sealed class Nbr6123
         public string Item { get; set; } = string.Empty;
         public double Fator { get; set; }
         public double DimensaoMinima { get; set; }
+    }
+
+    internal sealed class NeighborData
+    {
+        public string Item { get; set; } = string.Empty;
+        public NeighborCurve Paredes { get; set; } = new();
+        public NeighborCurve Cobertura { get; set; } = new();
+    }
+
+    internal sealed class NeighborCurve
+    {
+        public List<double> SSobreD { get; set; } = new();
+        public List<double> Fv { get; set; } = new();
     }
 
     internal sealed class AnnexBData

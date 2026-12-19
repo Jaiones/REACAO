@@ -93,8 +93,8 @@ public static class ConnectionChecks
         }
     }
 
-    /// <summary>Espessura (m) da alma ("tw") ou da mesa ("tf") do perfil I de catálogo da barra.</summary>
-    private static double? Thickness(Member m, string name)
+    /// <summary>Dimensão (m) do perfil I de catálogo da barra, pelo nome do catálogo ("d", "tw", "tf"...).</summary>
+    internal static double? Thickness(Member m, string name)
     {
         if (m.Section.Profile is not { } reference
             || ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
