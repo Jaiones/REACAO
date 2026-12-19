@@ -40,14 +40,14 @@ public class AssistantProposalsTests
     /// <summary>Espera uma tarefa rodando a fila da tela (o canal posta nela).</summary>
     private static T Pump<T>(Task<T> task)
     {
-        var limit = DateTime.UtcNow.AddSeconds(30);
+        var limit = DateTime.UtcNow.AddSeconds(120); // a proposta de 3000 barras leva perto de 30 s no runner do CI
         while (!task.IsCompleted && DateTime.UtcNow < limit)
         {
             Dispatch();
             Thread.Sleep(5);
         }
 
-        Assert.True(task.IsCompleted, "A tarefa não terminou em 30 s.");
+        Assert.True(task.IsCompleted, "A tarefa não terminou em 120 s.");
         var result = task.GetAwaiter().GetResult();
         Dispatch();
         return result;

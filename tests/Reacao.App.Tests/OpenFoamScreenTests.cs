@@ -118,4 +118,19 @@ public sealed class OpenFoamScreenTests : IDisposable
         _s.Vm.Session.History.Undo();
         Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.WindOrigin is not null);
     }
+
+    [Fact]
+    public async Task Works_in_an_internal_temporary_folder_cleaned_at_each_run()
+    {
+        _s.Vm.OpenFoamBridge = new FakeBridge();
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        Assert.StartsWith(Path.Combine(Path.GetTempPath(), "Reacao", "OpenFoam"), f.CaseFolder); // sem pasta para o usuário escolher
+        var old = Path.Combine(f.CaseFolder, "dir_999");
+        Directory.CreateDirectory(old);
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Equal("", f.Error);
+        Assert.False(Directory.Exists(old));
+    }
 }

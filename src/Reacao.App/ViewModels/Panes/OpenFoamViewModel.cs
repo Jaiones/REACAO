@@ -26,7 +26,6 @@ public sealed partial class OpenFoamViewModel : Document
     private readonly Localizer _l;
     private readonly Func<IOpenFoamService> _service;
     private readonly Action<string?> _persistPath;
-    private readonly Func<string?> _projectFile;
     private readonly Action<EditCommand> _edit;
     private readonly List<OpenFoamWindCases.Direction> _runs = [];
     private OpenFoamInstallation? _ranWith;
@@ -34,16 +33,14 @@ public sealed partial class OpenFoamViewModel : Document
 
     /// <param name="path">Caminho das configurações (pasta da instalação ou etc/bashrc); vazio procura sozinho.</param>
     /// <param name="persistPath">Grava o caminho nas preferências (é da máquina, não do projeto).</param>
-    /// <param name="projectFile">Arquivo do projeto aberto, para a pasta dos casos; nulo antes de salvar.</param>
     /// <param name="edit">Aplica uma edição no documento (com desfazer).</param>
-    public OpenFoamViewModel(Localizer l, Func<IOpenFoamService> service, string? path, Action<string?> persistPath, Func<string?> projectFile,
+    public OpenFoamViewModel(Localizer l, Func<IOpenFoamService> service, string? path, Action<string?> persistPath,
         Action<EditCommand> edit)
     {
         _edit = edit;
         _l = l;
         _service = service;
         _persistPath = persistPath;
-        _projectFile = projectFile;
         _path = path ?? "";
         Id = "OpenFoam";
         CanClose = true;
@@ -71,9 +68,12 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private Choice<MeshLevel> _mesh;
 
-    /// <summary>Pasta onde cada direção vira a subpasta dir_&lt;graus&gt;.</summary>
+    /// <summary>
+    /// Pasta de trabalho interna, na pasta temporária do sistema, onde cada direção vira a subpasta dir_&lt;graus&gt;. O
+    /// usuário não escolhe pasta: o que importa (Cp e casos de vento) vai para o documento. Cada rodada apaga a anterior.
+    /// </summary>
     [ObservableProperty]
-    private string _caseFolder = "";
+    private string _caseFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Reacao", "OpenFoam", Guid.NewGuid().ToString("N"));
 
     [ObservableProperty]
     private string _status = "";
@@ -103,9 +103,6 @@ public sealed partial class OpenFoamViewModel : Document
             foreach (var a in d.Wind?.Directions is { Count: > 0 } w ? w : [0.0, 90, 180, 270])
                 Directions.Add(new WindDirectionRow(a));
         }
-
-        if (CaseFolder.Length == 0 && _projectFile() is { } file)
-            CaseFolder = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(file) ?? "", System.IO.Path.GetFileNameWithoutExtension(file) + ".openfoam");
     }
 
     [RelayCommand]
@@ -149,6 +146,15 @@ public sealed partial class OpenFoamViewModel : Document
         Results.Clear();
         _runs.Clear();
         ClearFlow();
+        try
+        {
+            if (System.IO.Directory.Exists(CaseFolder))
+                System.IO.Directory.Delete(CaseFolder, recursive: true); // a rodada anterior não serve mais
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // pasta presa (arquivo aberto): os casos novos sobrescrevem os antigos
+        }
         _ranWith = installation;
         OnPropertyChanged(nameof(CanApply));
         var notes = new List<string>();
@@ -222,8 +228,6 @@ public sealed partial class OpenFoamViewModel : Document
         Error = "";
         if (!IsReady)
             return Fail(_l["openfoam.error.notReady"]);
-        if (string.IsNullOrWhiteSpace(CaseFolder))
-            return Fail(_l["openfoam.error.folder"]);
         var directions = Directions.Where(r => r.IsChecked).Select(r => r.Angle).ToList();
         if (directions.Count == 0)
             return Fail(_l["openfoam.error.directions"]);
