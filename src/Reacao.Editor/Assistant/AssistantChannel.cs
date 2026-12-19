@@ -98,7 +98,7 @@ public static class AssistantChannel
                     return found is null
                         ? new ChannelResponse(false, "Proposta desconhecida.")
                         : new ChannelResponse(true, Id: found.Id, Situacao: found.Status.ToString(), Aplicadas: found.Applied);
-                case "verificacoes" or "quantitativos" or "estabilidade" or "modal" or "csv":
+                case "verificacoes" or "quantitativos" or "estabilidade" or "modal" or "csv" or "ligacoes":
                     // Os mesmos relatórios das ferramentas MCP, sobre o modelo aberto (com as alterações não salvas).
                     var (doc, source) = (session.Document, $"modelo aberto no aplicativo ({session.FilePath ?? "não salvo"}, versão {session.History.Version})");
                     object report = request.Pedido switch
@@ -107,6 +107,7 @@ public static class AssistantChannel
                         "quantitativos" => AssistantReports.Quantities(doc, source),
                         "estabilidade" => AssistantReports.Stability(doc, source),
                         "csv" => AssistantReports.Csv(doc, source, request.Resultados),
+                        "ligacoes" => AssistantReports.Connections(doc, source),
                         _ => AssistantReports.Modal(doc, source),
                     };
                     return new ChannelResponse(true, Json: JsonSerializer.Serialize(report, report.GetType(), Json));

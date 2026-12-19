@@ -465,7 +465,11 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     /// <remarks>A composta leva as quatro partes na referência ao catálogo (formato 11).</remarks>
     public Section? Result => IsComposite && Composite is { } c
         ? Reacao.Editor.Catalog.CompositeReferences.ToSection(c)
-        : Selected?.Profile.ToCoreSection();
+        : Selected?.Profile.ToCoreSection(Lying ? BendingAxis.Y : BendingAxis.X);
+
+    /// <summary>Perfil deitado (ADR 0032 e 0046): o eixo y da seção vai para o y local. Não vale para a composta.</summary>
+    [ObservableProperty]
+    private bool _lying;
 
     /// <summary>
     /// Reabre a janela na composta gravada: perfil-base escolhido e disposição, ligação e dados de volta.

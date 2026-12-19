@@ -57,4 +57,28 @@ public class ColumnMomentCurvatureTests
         Assert.Equal(200 * 0.021 + 2, withCreep.M1dA, 9);
         Assert.Throws<ArgumentOutOfRangeException>(() => ColumnSecondOrder.DesignWithDiagram(s, 9.0, 200, 0, 0, 0.01));
     }
+
+    [Fact]
+    public void GeneralMethodAgreesWithTheCoupledStandardColumnAndAppliesGammaN1()
+    {
+        // λ = 100 (ℓe = 5,77 m), Nd = 200 kN, M1 = 6 kN·m nas duas pontas, ecc = 1 cm: o método geral (15.8.3.2) e o
+        // pilar-padrão acoplado (15.8.3.3.4) são o mesmo modelo de seção, então ficam próximos (±25 %).
+        var s = Section();
+        var le = 100 * 0.20 / Math.Sqrt(12);
+        var general = ColumnSecondOrder.GeneralMethod(s, le, 200, 6, 6, 0.01);
+        var coupled = ColumnSecondOrder.DesignWithDiagram(s, le, 200, 6, 6, 0.01, alphaBIsOne: true);
+        Assert.Equal(8.0, general.M1dA, 9);
+        Assert.InRange(general.MdTotal / coupled.MdTotal, 0.75, 1.25);
+        Assert.True(general.MdTotal > general.M1dA);
+
+        // γn1 = 1 + (λ − 140)/140 (15.8.1): 1,25 em λ = 175.
+        Assert.Equal(1.25, ColumnSecondOrder.GammaN1(175), 12);
+        Assert.Equal(1.0, ColumnSecondOrder.GammaN1(120), 12);
+        var slender = ColumnSecondOrder.GeneralMethod(s, 160 * 0.20 / Math.Sqrt(12), 100, 3, 3, 0.01);
+        Assert.True(slender.MdTotal > slender.M1dA);
+
+        // Carga alta demais para λ = 160: perde estabilidade.
+        Assert.Throws<InvalidOperationException>(() => ColumnSecondOrder.GeneralMethod(s, 160 * 0.20 / Math.Sqrt(12), 900, 3, 3, 0.01));
+        Assert.Throws<ArgumentException>(() => ColumnSecondOrder.GeneralMethod(s, le, 200, 6, 6));
+    }
 }

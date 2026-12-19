@@ -45,6 +45,8 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `importar_csv(texto)` | proposta de trazer um modelo em CSV (o formato de `csv()`) para um modelo vazio |
 | `placa(contorno, espessura, material, malha, elemento)` | laje ou parede (`elemento="parede"`, num plano vertical) pelo contorno |
 | `cor_caso(caso, cor)` | cor do caso de carga em `#RRGGBB`; `None` volta à automática |
+| `ligacao(ligacao, no, apoio, apoiada, face, **pecas)` | ligação de aço (chapa de cisalhamento, cantoneiras ou chapa de extremidade) com as peças em m |
+| `ligacoes()` | as ligações de aço do modelo aberto, com as peças em mm |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado") ou madeira com o G do engenheiro ("D30 G=750 MPa"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |

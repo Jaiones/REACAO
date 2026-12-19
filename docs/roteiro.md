@@ -41,14 +41,15 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
 - [x] C3, detalhamento: armadura longitudinal mínima e máxima (17.3.5.3), diâmetros e espaçamentos de barras e estribos (18.4.2 e 18.4.3), em `Concrete/Columns/ColumnDetailing`; excentricidade de fluência ecc (15.8.4) em `ColumnSecondOrder.CreepEccentricity`
 - [x] C3: pilar-padrão acoplado a diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4): rigidez secante no ponto MRd/γf3 (Figura 15.1, `RectangularColumnSection.SecantStiffness`) e `ColumnSecondOrder.DesignWithDiagram`, com fluência obrigatória
-- [ ] C3: método geral acima de λ = 140; pilares-parede (15.9)
+- [x] C3: método geral (15.8.3.2, `ColumnSecondOrder.GeneralMethod`: flecha integrada com a relação momento-curvatura real, γn1 acima de λ = 140) e pilares-parede (15.9: ℓe da Figura 15.4, λi e faixas verticais, `WallColumn`)
 - [x] C4, punção em pilar interno: τSd nos contornos C e C' com momento transferido (K da Tabela 19.2), τRd2, τRd1 e τRd3 com ke ≤ 2 (edição 2023), fywd de conectores e estribos, armadura de punção por contorno e contra colapso progressivo (19.5), em `Concrete/Slabs/Punching`
 - [x] C4, punção em pilares de borda e de canto: perímetro reduzido u*, excentricidade e* e MSd* (19.5.2.3 e 19.5.2.4), Wp pela integral de 19.5.2.2, em `Punching.Edge` e `Punching.Corner`
 - [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
 - [x] C4, fundações: parâmetros de bielas e tirantes (22.3), sapata isolada rígida ou flexível (22.6.1), tensões no solo com distribuição plana, tirante por bielas e compressão junto ao pilar (22.6.2.2), bloco rígido sobre n estacas em polígono regular com tirantes nos lados e tensões nas bielas no pilar e na estaca (22.7, modelo de Blévot), em `Concrete/Foundations`
 - [x] C4: punção com capitel em pilar interno (19.5.2.5, contornos C1' e C2' por ℓc) e pressão no solo com descolamento numa direção (`SpreadFooting.SoilPressureUniaxial`)
 - [x] C4: punção com aberturas a menos de 8d (19.5.2.6, `Punching.InteriorWithOpenings`) e armaduras mínimas de laje sem protensão (19.3.3.2, Tabela 19.1, `SlabMinimumSteel`)
-- [ ] C4: sapatas com descolamento nas duas direções, associadas e de divisa; blocos com momento e estacas fora de polígono regular
+- [x] C4: sapata com descolamento nas duas direções (`SpreadFooting.SoilPressureBiaxial`, Newton numa malha); blocos com momento (`PileCap.Reactions` para qualquer arranjo e `DesignWithMoments` com Nd = n·Rmáx)
+- [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
@@ -64,16 +65,19 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 
 ## Ligações (v0.8, paralela)
 
-Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055).
+Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055). Desde 19/12 é um módulo auxiliar em janela própria, no jeito do CYPE Connect: ligação genérica por peças e operações, cálculo pelos componentes da NBR 8800 e por elementos finitos (ADR 0160, revisão).
 
 - [x] Projeto `Reacao.Connections` e modelo da ligação em memória (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade; chapas, cantoneiras, parafusos e soldas), ADR 0160
 - [x] 8.1: gravar a ligação no arquivo (formato 18, PR #356 da frente Formato)
 - [x] 8.2a, parte 1: duas cantoneiras de alma parafusadas (`DoubleAngleDesign`), conferida com Pfeil, 8. ed., problema resolvido 9.10.2
+- [x] Verificação no nível do modelo (`ConnectionChecks.Run`): cortante da combinação última na ponta da barra apoiada, espessuras e aço pelas barras ligadas (para o assistente e a tela)
 - [ ] 8.2a, parte 2: chapa de cisalhamento e chapa de extremidade
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [ ] 8.3: rigidez da ligação de volta ao modelo
-- [ ] 8.4: tela da ligação com desenho 3D esquemático
+- [ ] 8.5: modelo genérico de peças e operações (chapas, enrijecedores, parafusos, chumbadores, soldas, cortes), com os modelos prontos gerando as operações (formato novo)
+- [ ] 8.4: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
+- [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)
 
@@ -135,6 +139,8 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Laje, parede e cor de caso pelo assistente (formato 17): propostas `acrescentar_placa` (laje ou parede, parede só em plano vertical) e `cor_caso` (#RRGGBB ou automática); `placa()` e `cor_caso()` no cliente Python
 - [x] 6.2 (Interop, pela IA): DXF do modelo ida e volta (`Reacao.Interop/Dxf/DxfModel`): barras como linhas 3D em metros com a seção na camada; na volta, linhas e polilinhas viram barras, pontas a menos de 1 mm se juntam e a unidade vem do desenho (ADR 0152)
 - [x] 10.3 (validação pública, pela IA): pacote `tests/Reacao.Benchmarks` com 10 casos de livro, AFNOR e SAP2000 rodados no Reação e no OpenSees (quando instalado), tabela "referência × motor × diferença" em `docs/validacao-publica.md`; roda no CI
+- [x] Ligações pelo assistente (formato 18): proposta `acrescentar_ligacao` (chapa de cisalhamento, cantoneiras duplas, chapa de extremidade), leitura `reacao_ligacoes` e `ligacao()`/`ligacoes()` no cliente Python
+- [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais
@@ -219,7 +225,8 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
 - [x] **v0.7**, Motor (pedido do consolidador): P-δ dentro do vão nos esforços de 2ª ordem, pela linha elástica da viga-coluna em cada barra.
-- [x] **v0.7**, Motor (pedido do consolidador, issue #102 item 3): combinações com tirantes partem das barras desligadas da combinação anterior (uma resolução quando o conjunto ativo se repete).
+- [x] **v0.7**, Motor (pedido do consolidador, issue #102 item 3): combinações com tirantes reaproveitam as fatorações da anterior (por conjunto de barras desligadas) e as matrizes de cada barra ficam guardadas entre resoluções.
+- [x] **v0.7**, Motor (7.1b, parede no cálculo): malha da parede no plano vertical (quadriláteros, aberturas, ligação às barras) e base apoiada entre os apoios lançados.
 - [x] **v0.7**, Motor (pedido do consolidador): numeração estável dos nós da malha das placas (n·100 000 + 1 em diante).
 - [x] **v0.7**, Motor (pedido do consolidador): barras de treliça, de seção variável e com empenamento impedido sob a placa divididas nos nós da malha.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).

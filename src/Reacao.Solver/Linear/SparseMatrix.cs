@@ -35,6 +35,49 @@ internal sealed class SparseMatrix
     /// <summary>Coeficientes guardados da linha (coluna, valor).</summary>
     public IReadOnlyDictionary<int, double> Row(int i) => _rows[i];
 
+    /// <summary>Impressão da matriz (independe da ordem de inserção): matrizes iguais têm a mesma.</summary>
+    public long Fingerprint()
+    {
+        var print = (long)Size;
+        for (var i = 0; i < Size; i++)
+        {
+            foreach (var (j, v) in _rows[i])
+            {
+                print += HashCode.Combine(i, j, v);
+            }
+        }
+
+        return print;
+    }
+
+    /// <summary>Mesma ordem e os mesmos coeficientes, termo a termo.</summary>
+    public bool SameAs(SparseMatrix other)
+    {
+        if (other.Size != Size)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < Size; i++)
+        {
+            var (a, b) = (_rows[i], other._rows[i]);
+            if (a.Count != b.Count)
+            {
+                return false;
+            }
+
+            foreach (var (j, v) in a)
+            {
+                if (!b.TryGetValue(j, out var w) || v != w)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Produto da matriz por um vetor.</summary>
     public double[] Multiply(double[] x)
     {

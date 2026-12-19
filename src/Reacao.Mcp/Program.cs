@@ -19,6 +19,8 @@ builder.Services
     .WithTools<QuantityTools>()
     .WithTools<StabilityTools>()
     .WithTools<ModalTools>()
-    .WithTools<CsvTools>();
+    .WithTools<CsvTools>()
+    .WithTools<ConnectionTools>()
+    .WithTools<ExportTools>();
 
 await builder.Build().RunAsync();

@@ -27,7 +27,7 @@ public sealed record ColumnMoment(double Lambda, double Lambda1, double AlphaB, 
 /// 15.8.3.3.3), válidos até λ = 90. Para flexão composta oblíqua, chame nas duas direções (15.8.3.3.5).
 /// Coeficiente γn de pilares finos (Tabela 13.1) à parte, em <see cref="GammaN"/>. Unidades kN e m.
 /// Até λ = 140 com fluência, pelo diagrama M, N, 1/r da seção, em <see cref="DesignWithDiagram"/>.
-/// shortcut: λ &gt; 140 (método geral, 15.8.3.2) recusado.
+/// Acima de λ = 140, o método geral em <see cref="GeneralMethod"/>.
 /// </summary>
 public static class ColumnSecondOrder
 {
@@ -142,6 +142,92 @@ public static class ColumnSecondOrder
         var amplifier = 1 - nd * le * le / (10 * ei);
         if (amplifier <= 0) throw new InvalidOperationException("Nd·ℓe²/10 ≥ (EI)sec: o pilar perde estabilidade.");
         return new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, Math.Max(alphaB * m1dA / amplifier, m1dA), true);
+    }
+
+    /// <summary>γn1 = 1 + (λ − 140)/140 ≥ 1, que majora os efeitos locais de 2ª ordem acima de λ = 140 (15.8.1).</summary>
+    public static double GammaN1(double lambda) => Math.Max(1 + (lambda - 140) / 140, 1);
+
+    /// <summary>
+    /// Método geral (15.8.3.2), obrigatório acima de λ = 140: pilar biapoiado de comprimento ℓe discretizado em
+    /// <paramref name="segments"/> trechos, curvatura de cada seção pela relação momento-curvatura real (15.3.1, 1,10·fcd e
+    /// Nd/γf3) e flecha integrada sem aproximação geométrica, até M(x) = M1(x) + N·y(x) convergir. O efeito de 2ª ordem
+    /// sai majorado por γn1 (15.8.1). M1 é linear entre as extremidades, ou M1d,mín constante se maior; com λ &gt; 90 a
+    /// fluência entra como Nd·ecc constante (15.8.4). A seção trabalha em Mx, como em <see cref="DesignWithDiagram"/>.
+    /// shortcut: seção simétrica em relação ao eixo de flexão (curvatura negativa espelha a positiva) e λ ≤ 200 sem a
+    /// exceção de 15.8.1 para N &lt; 0,10·fcd·Ac.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A flecha não converge ou o momento passa do máximo da curva: instabilidade.</exception>
+    public static ColumnMoment GeneralMethod(RectangularColumnSection section, double le, double nd, double m1dTop,
+        double m1dBottom, double? creepEccentricity = null, double gammaF3 = 1.1, int segments = 40)
+    {
+        var h = section.Height;
+        nd = Math.Abs(nd);
+        if (!(le > 0 && nd > 0 && segments >= 4)) throw new ArgumentException("Exige ℓe e força normal de compressão maiores que zero.");
+        var lambda = le * Math.Sqrt(12) / h;
+        if (lambda > 200) throw new ArgumentOutOfRangeException(nameof(le), lambda, "λ > 200 (15.8.1).");
+        if (lambda > 90 && creepEccentricity is null)
+            throw new ArgumentException("λ > 90: a fluência é obrigatória (15.8.4); informe ecc.", nameof(creepEccentricity));
+
+        var mMin = MinimumMoment(nd, h);
+        var top = Math.Abs(m1dTop) >= Math.Abs(m1dBottom);
+        var sign = (top ? m1dTop : m1dBottom) < 0 ? -1.0 : 1.0;
+        var (mt, mb) = (sign * m1dTop, sign * m1dBottom);  // o maior fica positivo
+        if (Math.Max(Math.Abs(mt), Math.Abs(mb)) < mMin) (mt, mb) = (mMin, mMin);
+        var creep = nd * (creepEccentricity ?? 0);
+        var m1dA = Math.Max(Math.Abs(mt), Math.Abs(mb)) + creep;
+
+        // Curva com Nd/γf3 e M/γf3 (15.3.1), tabelada uma vez no trecho crescente; κ(M) por interpolação, com o sinal.
+        var n = nd / gammaF3;
+        var kappaMax = 2 * 0.0035 / h;
+        const int steps = 400;
+        var curve = new List<(double K, double M)> { (0, 0) };
+        for (var i = 1; i <= steps; i++)
+        {
+            var k = kappaMax * i / steps;
+            if (section.MomentAtCurvature(n, k) is not { } mk || mk <= curve[^1].M) break;
+            curve.Add((k, mk));
+        }
+
+        double Kappa(double m)
+        {
+            var target = Math.Abs(m) / gammaF3;
+            if (target > curve[^1].M)
+                throw new InvalidOperationException("O momento passa do máximo da relação momento-curvatura: instabilidade.");
+            var i = 1;
+            while (curve[i].M < target) i++;
+            var (a, b) = (curve[i - 1], curve[i]);
+            return Math.Sign(m) * (a.K + (b.K - a.K) * (target - a.M) / (b.M - a.M));
+        }
+
+        var dx = le / segments;
+        var x = Enumerable.Range(0, segments + 1).Select(i => i * dx).ToArray();
+        var m1 = x.Select(xi => mb + (mt - mb) * xi / le + creep).ToArray();
+        var y = new double[segments + 1];
+        for (var iteration = 0; iteration < 200; iteration++)
+        {
+            var kappa = Enumerable.Range(0, segments + 1).Select(i => Kappa(m1[i] + nd * y[i])).ToArray();
+            // y(x) = ∫ G(x, s)·κ(s) ds, G da viga biapoiada, pelos trapézios.
+            var next = new double[segments + 1];
+            for (var i = 1; i < segments; i++)
+                for (var j = 0; j <= segments; j++)
+                {
+                    var g = x[j] <= x[i] ? x[j] * (le - x[i]) / le : x[i] * (le - x[j]) / le;
+                    next[i] += (j == 0 || j == segments ? 0.5 : 1) * dx * g * kappa[j];
+                }
+
+            var change = Enumerable.Range(0, segments + 1).Max(i => Math.Abs(next[i] - y[i]));
+            y = next;
+            if (change < 1e-7 * le)
+            {
+                var mMax = Enumerable.Range(0, segments + 1).Max(i => Math.Abs(m1[i] + nd * y[i]));
+                var mTot = m1dA + GammaN1(lambda) * Math.Max(mMax - m1dA, 0);
+                return new ColumnMoment(lambda, 0, 1, mMin, m1dA, mTot, true);
+            }
+
+            if (y.Any(double.IsNaN) || y.Max(Math.Abs) > le) break;
+        }
+
+        throw new InvalidOperationException("A flecha não converge: o pilar perde estabilidade.");
     }
 
     // M1d,mín, αb, M1d,A (com o acréscimo de fluência Nd·ecc somado a e1) e λ1 (11.3.3.4.3, 15.8.2 e 15.8.4).
