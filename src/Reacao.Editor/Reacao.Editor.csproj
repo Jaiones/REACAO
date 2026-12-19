@@ -13,6 +13,7 @@
     <ProjectReference Include="..\Reacao.Solver\Reacao.Solver.csproj" />
     <ProjectReference Include="..\Reacao.OpenSees\Reacao.OpenSees.csproj" />
     <ProjectReference Include="..\Reacao.Codes\Reacao.Codes.csproj" />
+    <ProjectReference Include="..\Reacao.Connections\Reacao.Connections.csproj" />
   </ItemGroup>
 
   <ItemGroup>

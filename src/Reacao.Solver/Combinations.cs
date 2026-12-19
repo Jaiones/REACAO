@@ -36,27 +36,12 @@ public static class CombinationAnalysis
         LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination));
 
     /// <summary>
-    /// Como o anterior, partindo das barras desligadas e do contato da base de <paramref name="previous"/> (a
-    /// combinação anterior do mesmo modelo): combinações parecidas param na primeira resolução. Se a partida não
-    /// convergir, resolve do zero; o resultado é o mesmo.
+    /// Como o anterior, reaproveitando as fatorações de <paramref name="previous"/> (a combinação anterior do mesmo
+    /// modelo, sem mudanças entre as duas): a resolução com um conjunto de barras desligadas já visto não fatora de novo.
+    /// O resultado é o mesmo.
     /// </summary>
-    public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, AnalysisResult? previous)
-    {
-        var loadCase = LoadCase.FromCombination(combination);
-        if (previous?.Active is not { } start)
-        {
-            return LinearStaticAnalysis.Run(model, loadCase);
-        }
-
-        try
-        {
-            return LinearStaticAnalysis.Run(model, loadCase, start);
-        }
-        catch (Exception e) when (e is MechanismException || e.GetDiagnostic().Code == "CONJUNTO_ATIVO_OSCILANDO")
-        {
-            return LinearStaticAnalysis.Run(model, loadCase);
-        }
-    }
+    public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, AnalysisResult? previous) =>
+        LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), previous?.Active?.Factors);
 
     /// <summary>Combinação resolvida em 2ª ordem (P-Delta) como um caso único com as ações já majoradas.</summary>
     public static AnalysisResult RunSecondOrder(

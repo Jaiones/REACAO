@@ -140,6 +140,11 @@ def csv(resultados=False):
     return r["modelo"], r.get("resultados")
 
 
+def ligacoes():
+    """As ligações de aço do modelo: tipo, nó, barras, face, chapa ou cantoneiras, parafusos e soldas (mm)."""
+    return _relatorio("ligacoes")["ligacoes"]
+
+
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
 
 def no(x, y, z):
@@ -306,3 +311,14 @@ def placa(contorno, espessura, material, malha=0.5, elemento="laje"):
 def cor_caso(caso, cor=None):
     """Cor do caso de carga na tela, em #RRGGBB; None volta à cor automática."""
     return {"tipo": "cor_caso", "caso": caso, "cor": cor}
+
+
+def ligacao(ligacao, no, apoio, apoiada, face="mesa", **pecas):
+    """Ligação de aço no nó entre a barra que apoia e a apoiada: ligacao = "chapa_cisalhamento", "cantoneiras" ou
+    "chapa_extremidade"; face = "mesa", "alma" ou "viga". As peças vão por nome, em m (f_w da solda em MPa):
+    chapa={espessura, largura, altura, aco}, cantoneiras={abaViga, abaApoio, espessura, comprimento, aco},
+    parafusos e parafusosApoio={diametro, material, linhas, colunas, espacamento, gabarito, borda, extremidade},
+    solda, soldaMesas e soldaAlma={perna, comprimento, fw}."""
+    op = {"tipo": "acrescentar_ligacao", "ligacao": ligacao, "no": no, "apoio": apoio, "apoiada": apoiada, "face": face}
+    op.update(pecas)
+    return op

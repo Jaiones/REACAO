@@ -26,6 +26,15 @@ public class RealRunTests
             Assert.InRange(cp[3], 0.5, 1.0);
             Assert.True(cp[4] < 0, $"Cp a sotavento = {cp[4]}");
             Assert.True(cp[5] < 0 && cp[6] < 0, "Cobertura deveria estar em sucção.");
+
+            // Janela do vento: a montante o vento sopra em +X; no oitão a barlavento (x = 0) a maior parte das faces tem Cp > 0.
+            var field = OpenFoamFlowField.Read(foamCase, dir);
+            var upstream = field.Horizontal.Points.Select((p, i) => (p, v: field.Horizontal.Velocities[i])).Where(t => t.p.X < -20).ToList();
+            Assert.NotEmpty(upstream);
+            Assert.All(upstream, t => Assert.True(t.v.X > 10 && Math.Abs(t.v.Y) < 0.3 * t.v.X));
+            Assert.NotEmpty(field.Vertical.Points);
+            var windward = field.Building.Points.Select((p, i) => (p, cp: field.Building.Cp[i])).Where(t => Math.Abs(t.p.X) < 0.01).ToList();
+            Assert.True(windward.Count(t => t.cp > 0) > 0.8 * windward.Count);
         }
         finally
         {
