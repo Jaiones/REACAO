@@ -94,7 +94,104 @@ public class SlabTypeAnalysisTests
 
         var built = AnalysisModel.Build(model);
         Assert.All(built.Model.Shells, s => Assert.Equal(0.12, s.Thickness));
-        Assert.Contains(built.Notes, n => n.Contains("PrecastJoist") && n.Contains("maciça"));
+        Assert.Contains(built.Notes, n => n.Contains("PrecastJoist") && n.Contains("maciça") && n.Contains("entre-eixo"));
         Assert.Contains(built.Notes, n => n.Contains("rebaixo"));
+    }
+}
+
+/// <summary>Lajes unidirecionais como grelha de nervuras T mais a capa em casca (ADR 0132, item 3, parte 2).</summary>
+public class OneWaySlabGridTests
+{
+    private const double L = 4, B = 6, Ev = 30e6, Nu = 0.2, Q = 5;
+    private const double S = 0.6, Bw = 0.1, H = 0.30, Hf = 0.05;
+    private static readonly Material Concrete = new("concreto", Ev, 0, Ev / (2 * (1 + Nu)));
+    private static readonly Vector3[] Rectangle = { new(0, 0, 0), new(L, 0, 0), new(L, B, 0), new(0, B, 0) };
+
+    private static SlabSystem Ribbed(Vector3? direction = null) =>
+        new(SlabType.Ribbed) { Direction = direction ?? new Vector3(1, 0, 0), RibSpacing = S, RibWidth = Bw, TotalHeight = H, Topping = Hf };
+
+    /// <summary>
+    /// Nervurada 1D de 4 × 6 m com nervuras em X, apoiada só nos lados x = 0 e x = 4: dez nervuras (y = 0,3 a 5,7),
+    /// concreto da grelha mais a capa igual a A·hf + 10·L·bw·(h − hf), soma das reações igual a q·A e flecha no meio
+    /// como a da viga biapoiada de seção T com a faixa de um entre-eixo, w = 5·q·s·L⁴/(384·E·I_T), I_T = 4,4328·10⁻⁴ m⁴
+    /// (seção do teste da nervurada bidirecional), em 2% (a capa ainda flete na transversal).
+    /// </summary>
+    [Fact]
+    public void Nervurada_unidirecional_vira_grelha_e_flete_como_viga_T()
+    {
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, Rectangle, 0.30, Concrete, 0.25) { System = Ribbed() });
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+
+        var built = AnalysisModel.Build(model);
+        var analysis = built.Model;
+        Assert.Equal(10, built.PlateRibs[1].Count);
+        Assert.All(analysis.Shells, s => Assert.Equal(Hf, s.Thickness));
+        double ShellArea(ShellElement s)
+        {
+            var p = s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToArray();
+            return Vector3.Cross(p[2] - p[0], p[3] - p[1]).Length / 2;
+        }
+
+        var volume = analysis.Shells.Sum(s => ShellArea(s) * s.Thickness) + analysis.Members.Sum(m => m.Length * m.Section.Area);
+        Near(L * B * Hf + 10 * L * Bw * (H - Hf), volume, relative: 1e-9);
+
+        var supported = analysis.Nodes.Where(n => n.X < 1e-9 || n.X > L - 1e-9).ToList();
+        foreach (var n in supported)
+        {
+            var corner = n.X < 1e-9 && n.Y < 1e-9;
+            analysis.AddSupport(new Support(n, new[] { n.X < 1e-9, corner, true, false, false, corner }));
+        }
+
+        var r = LinearStaticAnalysis.Run(analysis, analysis.LoadCases[0]);
+        Near(Q * L * B, supported.Sum(n => r.Reaction(n.Id).Fz), relative: 1e-9);
+        var mid = analysis.Nodes.Single(n => Math.Abs(n.X - L / 2) < 1e-9 && Math.Abs(n.Y - 2.7) < 1e-9);
+        var expected = 5 * Q * S * Math.Pow(L, 4) / (384 * Ev * 4.43276515e-4);
+        Near(expected, -r.Displacement(mid.Id).Uz, relative: 0.02);
+    }
+
+    /// <summary>Abertura de 1 × 1 m: as nervuras que a cruzam param nela (duas por nervura cortada).</summary>
+    [Fact]
+    public void Nervuras_param_na_abertura()
+    {
+        var model = new StructuralModel();
+        var hole = new[] { new Vector3(1.5, 2.5, 0), new Vector3(2.5, 2.5, 0), new Vector3(2.5, 3.5, 0), new Vector3(1.5, 3.5, 0) };
+        model.SetPlate(new Plate(1, Rectangle, 0.30, Concrete, 0.25) { System = Ribbed(), Openings = new[] { hole } });
+
+        var built = AnalysisModel.Build(model);
+        // As nervuras em y = 2,7, 3,3 cruzam a abertura (y de 2,5 a 3,5): 8 inteiras + 2 × 2 trechos.
+        Assert.Equal(12, built.PlateRibs[1].Count);
+    }
+
+    /// <summary>Treliçada 2D: nervuras nas duas direções; sem o entre-eixo, maciça com nota que diz o campo.</summary>
+    [Fact]
+    public void Trelicada_2D_e_falta_de_dado()
+    {
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, Rectangle, 0.20, Concrete, 0.25)
+        {
+            System = Ribbed() with { Type = SlabType.Lattice, TwoWay = true, Product = "TR 8644" },
+        });
+        model.SetPlate(new Plate(2, Rectangle.Select(p => p + new Vector3(10, 0, 0)).ToArray(), 0.20, Concrete, 0.5)
+        {
+            System = new SlabSystem(SlabType.PrecastJoist) { Direction = new Vector3(1, 0, 0), Topping = 0.04, Product = "VT" },
+        });
+
+        var built = AnalysisModel.Build(model);
+        Assert.Equal(10 + 7, built.PlateRibs[1].Count); // 10 em X (y = 0,3…5,7) e 7 em Y (x = 0,3…3,9)
+        Assert.False(built.PlateRibs.ContainsKey(2));
+        Assert.Contains(built.Notes, n => n.StartsWith("Placa 2") && n.Contains("entre-eixo") && n.Contains("maciça"));
+    }
+
+    /// <summary>Direção oblíqua ao contorno: maciça, com nota.</summary>
+    [Fact]
+    public void Direcao_obliqua_fica_macica()
+    {
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, Rectangle, 0.30, Concrete, 0.5) { System = Ribbed(new Vector3(1, 1, 0)) });
+        var built = AnalysisModel.Build(model);
+        Assert.Empty(built.PlateRibs);
+        Assert.All(built.Model.Shells, s => Assert.Equal(0.30, s.Thickness));
+        Assert.Contains(built.Notes, n => n.Contains("paralelos ou perpendiculares"));
     }
 }
