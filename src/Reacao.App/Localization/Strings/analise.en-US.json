@@ -168,6 +168,7 @@
   "analysis.pdelta.off": "No",
   "analysis.pdelta.tolerance": "Axial force tolerance",
   "analysis.pdelta.tolerance.error": "Use a number greater than zero, for example 1E-9.",
+  "analysis.pdelta.maxIterations": "Maximum iterations",
   "results.bar.colorScale": "Colour scale",
   "results.bar.colorScale.tip": "Colours the deformed shape by displacement |u| (blue zero, red maximum), with a legend.",
   "results.legend.title": "|u|",

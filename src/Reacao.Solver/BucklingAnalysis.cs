@@ -92,6 +92,13 @@ public static class BucklingAnalysis
             out var snapshot);
 
         var notes = linear.Diagnostics.ToList();
+        if (snapshot.LockedExtra)
+        {
+            notes.Add(new Diagnostic(
+                "GEOMETRICA_ROTACAO_TRAVADA",
+                "A rigidez geométrica nas rotações travadas (nós só com barras rotuladas ou de treliça) foi desprezada: nenhuma barra dá rigidez a essa rotação."));
+        }
+
         var result = new List<BucklingMode>();
         var n = snapshot.Independent.Length;
         if (snapshot.Extra is null || n == 0)

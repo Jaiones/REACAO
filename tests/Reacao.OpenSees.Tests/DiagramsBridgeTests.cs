@@ -52,4 +52,21 @@ public class DiagramsBridgeTests : BridgeTestBase
             }
         }
     }
+
+    /// <summary>O modo Comparação já põe os diagramas no relatório (roteiro 6.7): forças e momentos ao longo das barras.</summary>
+    [Fact]
+    public async Task Comparacao_inclui_os_diagramas()
+    {
+        var (model, load) = MemberLoadsBridgeTests.Frame();
+        var (report, _, run) = await OpenSeesBridge.CompareAsync(
+            model, new EngineAnalysis[] { new StaticAnalysis(load) }, OpenSeesAvailability.Require(),
+            new ComparisonOptions { RelativeTolerance = 5e-8 }, cancellationToken: Token);
+        Assert.True(run.Export.Supported, string.Join(" | ", run.Export.Blocking.Select(d => d.Message)));
+        foreach (var q in new[] { ComparedQuantity.DiagramForce, ComparedQuantity.DiagramMoment })
+        {
+            var s = report.Summaries.Single(x => x.Quantity == q);
+            Assert.Equal(model.Members.Count * 11 * 3, s.Count);
+            Assert.True(s.Agrees, $"{EngineComparer.QuantityName(q)}: {s.MaxRelativeDifference:G3} em {s.Worst?.Location}");
+        }
+    }
 }

@@ -160,6 +160,29 @@ public class ConcreteSectionTests
     }
 
     [Fact]
+    public void Misulas_por_cota_ao_longo_da_barra()
+    {
+        // Viga 20 × 40 de 6 m, mísula de 1 m com +40 cm no início e de 0,5 m com +20 cm no fim, 2 trechos cada.
+        // Alturas lineares na mísula; inércia do retângulo b·h³/12 (Gere, apêndice D) em cada ponto.
+        var span = ConcreteSections.Create(ProfileShape.ConcreteRectangle, Mm(("b", 20), ("h", 40)));
+        var s = ConcreteSections.HaunchStations(span, 6, (1, 400), (0.5, 200), divisions: 2);
+        Assert.Equal([0, 0.5, 1, 5.5, 5.75, 6], s.Select(p => p.Position));
+        Assert.Equal(["Ret 20x80", "Ret 20x60", "Ret 20x40", "Ret 20x40", "Ret 20x50", "Ret 20x60"], s.Select(p => p.Profile.Designation));
+        Near(0.2 * Math.Pow(0.6, 3) / 12, s[1].Profile.Properties.Ix);
+
+        // T: só a altura cresce, a mesa fica.
+        var tee = ConcreteSections.Create(ProfileShape.ConcreteTee, Mm(("bw", 20), ("h", 60), ("bf", 80), ("hf", 12)));
+        Assert.Equal("T 20x90 mesa 80x12", ConcreteSections.HaunchStations(tee, 5, (1, 300), (0, 0))[0].Profile.Designation);
+
+        // Sem mísula: só as pontas. Erros: mísulas maiores que a barra, comprimento sem altura, seção sem h.
+        Assert.Equal(2, ConcreteSections.HaunchStations(span, 6, (0, 0), (0, 0)).Count);
+        Assert.Equal([0, 0.5, 1, 1.5, 2], ConcreteSections.HaunchStations(span, 2, (1, 100), (1, 100), divisions: 2).Select(p => p.Position)); // mísulas se encontram no meio
+        Assert.Throws<ArgumentException>(() => ConcreteSections.HaunchStations(span, 1.5, (1, 100), (1, 100)));
+        Assert.Throws<ArgumentException>(() => ConcreteSections.HaunchStations(span, 6, (1, 0), (0, 0)));
+        Assert.Throws<ArgumentException>(() => ConcreteSections.HaunchStations(ProfileCatalogs.FindAll("Cir Ø40").Single(), 6, (1, 100), (0, 0)));
+    }
+
+    [Fact]
     public void Secoes_vazadas_caixao_e_tubo()
     {
         // Caixão 60 × 120 cm, parede 15 cm: retângulo externo menos o vão de 30 × 90 cm.

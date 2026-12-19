@@ -412,7 +412,8 @@ public sealed partial class CriteriaViewModel : Document
             Enum.GetValues<AnalysisEngine>().Select(e => new Choice<object>(L["engines.mode." + e.ToString().ToLowerInvariant()], e)),
             _document.Analysis.Engine, v => Run(CriteriaEdits.SetEngine((AnalysisEngine)v))));
 
-        // P-Delta das combinações (formato 7): o que o arquivo já guarda. Iterações e discretização esperam o formato.
+        // P-Delta das combinações (formato 7; máximo de iterações no formato 13). As divisões por barra (formato 13) ficam
+        // fora da tela até o Motor entregar a 4.3c.
         var pd = _document.Analysis.PDelta;
         AnalysisFields.Add(new HeaderField(L["analysis.pdelta"]));
         AnalysisFields.Add(new ChoiceField(L["analysis.pdelta.enabled"],
@@ -424,6 +425,13 @@ public sealed partial class CriteriaViewModel : Document
                     System.Globalization.CultureInfo.InvariantCulture, out var t) || !(t > 0) || !double.IsFinite(t))
                 return L["analysis.pdelta.tolerance.error"];
             Run(CriteriaEdits.SetPDelta(tolerance: t));
+            return null;
+        }));
+        AnalysisFields.Add(new TextField(L["analysis.pdelta.maxIterations"], pd.MaxIterations.ToString(L.Culture), "", text =>
+        {
+            if (!int.TryParse(text.Trim(), out var n) || n < 1 || n > 1000)
+                return L.Format("analysis.count.error", 1000);
+            Run(CriteriaEdits.SetPDelta(maxIterations: n));
             return null;
         }));
 

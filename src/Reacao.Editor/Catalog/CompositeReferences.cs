@@ -27,6 +27,7 @@ public static class CompositeReferences
                 Arrangement = c.Arrangement.ToString(),
                 Connection = c.Connection.ToString(),
                 Data = DataOf(c.Data),
+                Second = c.Second?.Designation,
             },
         };
     }
@@ -58,20 +59,19 @@ public static class CompositeReferences
         return data;
     }
 
-    /// <summary>Reabre a composta gravada; nulo se a seção não é composta ou o perfil-base sumiu dos catálogos.</summary>
-    /// <remarks>shortcut: o segundo perfil (peças diferentes) não é gravado nem escolhido na tela; acrescentar quando
-    /// a tela tiver a escolha do segundo perfil.</remarks>
+    /// <summary>Reabre a composta gravada; nulo se a seção não é composta ou o perfil-base (ou o segundo perfil) sumiu dos catálogos.</summary>
     public static CompositeSection? Build(CatalogReference? reference, UserProfileRegistry? registry = null)
     {
         if (reference is not { Arrangement: { } a, Connection: { } c }
             || !Enum.TryParse<CompositeArrangement>(a, out var arrangement) || !Enum.TryParse<CompositeConnection>(c, out var connection))
             return null;
         var profile = registry?.Find(reference.Designation) ?? ProfileCatalogs.FindAll(reference.Designation).FirstOrDefault();
-        if (profile is null)
+        var second = reference.Second is { } d ? registry?.Find(d) ?? ProfileCatalogs.FindAll(d).FirstOrDefault() : null;
+        if (profile is null || (reference.Second is not null && second is null))
             return null;
         try
         {
-            return new CompositeSection(profile, arrangement, connection, DataFrom(reference.Data));
+            return new CompositeSection(profile, arrangement, connection, DataFrom(reference.Data), second);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {

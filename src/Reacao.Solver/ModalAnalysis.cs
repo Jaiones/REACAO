@@ -134,6 +134,12 @@ public static class ModalAnalysis
         }
 
         LinearStaticAnalysis.RunOnce(model, new LoadCase("modal"), StiffnessState.Options(state, options), out var snapshot);
+        if (snapshot.LockedExtra)
+        {
+            notes.Add(new Diagnostic(
+                "MASSA_ROTACAO_TRAVADA",
+                "A inércia de rotação em nós cujas rotações foram travadas (nós só com barras rotuladas ou de treliça) foi desprezada: nenhuma barra dá rigidez a essa rotação."));
+        }
 
         if (snapshot.TotalMass <= 0)
         {
