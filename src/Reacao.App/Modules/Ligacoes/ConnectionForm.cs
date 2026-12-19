@@ -1,4 +1,5 @@
 using System.Globalization;
+using Reacao.Connections.Design;
 using Reacao.Core.Model;
 
 namespace Reacao.App.Modules.Ligacoes;
@@ -9,31 +10,18 @@ namespace Reacao.App.Modules.Ligacoes;
 /// </summary>
 internal static class ConnectionForm
 {
-    private const string Steel = "ASTM A36";
-    private const string Bolt = "ASTM F3125 A325";
-
     /// <summary>Valor dos campos de marcar (chave terminada em <c>.threads</c>).</summary>
     public const string Yes = "1", No = "0";
 
     public static bool IsFlag(string key) => key.EndsWith(".threads", StringComparison.Ordinal);
 
-    /// <summary>
-    /// Valores iniciais fixos de cada tipo, só para começar (o usuário ajusta).
-    /// shortcut: valores fixos; trocar por Reacao.Connections.Design.ConnectionDefaults (frente Ligações) quando entrar.
-    /// </summary>
-    public static SteelConnection Initial(string kind, int id, int node, int supporting, int supported, SupportFace face)
+    /// <summary>Valores iniciais do tipo, sugeridos pela viga de catálogo (<see cref="ConnectionDefaults"/>).</summary>
+    public static SteelConnection Initial(StructuralModel model, string kind, int id, int node, int supporting, int supported, SupportFace face) => kind switch
     {
-        var bolts = new BoltGroup(0.019, Bolt, 3, 1, 0.075, 0, 0.04, 0.04);
-        var weld = new FilletWeld(0.006, 0.23, 485_000);
-        return kind switch
-        {
-            "doubleAngle" => new DoubleAngleConnection(id, node, supporting, supported, face, new AngleCleat(0.076, 0.076, 0.008, 0.23, Steel),
-                bolts with { EndDistance = 0.035 }, bolts with { Gauge = 0.14, EndDistance = 0.035 }),
-            "endPlate" => new EndPlateConnection(id, node, supporting, supported, face, new ConnectionPlate(0.016, 0.2, 0.3, Steel),
-                new BoltGroup(0.016, Bolt, 2, 2, 0.15, 0.1, 0.04, 0.04), weld with { Length = 0.18 }, weld),
-            _ => new ShearPlateConnection(id, node, supporting, supported, face, new ConnectionPlate(0.0095, 0.1, 0.23, Steel), bolts, weld),
-        };
-    }
+        "doubleAngle" => ConnectionDefaults.DoubleAngle(model, id, node, supporting, supported, face),
+        "endPlate" => ConnectionDefaults.EndPlate(model, id, node, supporting, supported, face),
+        _ => ConnectionDefaults.ShearPlate(model, id, node, supporting, supported, face),
+    };
 
     public static IEnumerable<(string Key, string Value)> Flatten(SteelConnection c, CultureInfo culture)
     {
