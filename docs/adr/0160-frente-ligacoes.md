@@ -53,9 +53,12 @@ Decisões que mudam ou se somam às de cima:
 
 7. **Módulo auxiliar em janela própria.** "Ligações" abre numa janela separada do aplicativo, a partir de um nó ou
    de uma seleção de barras. A janela tem vista 3D, a lista de peças e operações, as configurações da ligação (norma,
-   coeficientes, limites) e as abas Modelo, Cálculo e Memorial. Fecha sem mexer no resto do modelo. A interface fica
-   num projeto de tela próprio (`Reacao.Connections.App`), que a frente Interface A faz com esta frente. O cálculo
-   continua no `Reacao.Connections`, sem interface.
+   coeficientes, limites) e as abas Modelo, Cálculo e Memorial. Fecha sem mexer no resto do modelo. A janela fica
+   em `src/Reacao.App/Modules/Ligacoes/`, no molde dos módulos auxiliares que a Interface A define numa ADR da faixa
+   0100–0109. A Interface A faz a janela, os comandos e a vista 3D (`ModelViewport`/`FrameBuilder`). Esta frente faz o
+   modelo de operações e a API que a janela chama: gerar as peças como polígonos 3D em metros, com o número da peça,
+   aplicar e desfazer operações, e verificar. O cálculo continua no `Reacao.Connections`, sem interface. Textos em
+   `Strings/ligacoes.*.json`.
 8. **Ligação genérica por peças e operações.** O modelo passa a descrever a ligação como os trechos das barras que
    chegam ao nó, mais uma lista ordenada de operações:
    - peças: chapa (contorno poligonal), enrijecedor e cantoneira;
