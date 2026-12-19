@@ -65,7 +65,7 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 
 ## Ligações (v0.8, paralela)
 
-Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055).
+Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055). Desde 19/12 é um módulo auxiliar em janela própria, no jeito do CYPE Connect: ligação genérica por peças e operações, cálculo pelos componentes da NBR 8800 e por elementos finitos (ADR 0160, revisão).
 
 - [x] Projeto `Reacao.Connections` e modelo da ligação em memória (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade; chapas, cantoneiras, parafusos e soldas), ADR 0160
 - [x] 8.1: gravar a ligação no arquivo (formato 18, PR #356 da frente Formato)
@@ -75,7 +75,9 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [ ] 8.3: rigidez da ligação de volta ao modelo
-- [ ] 8.4: tela da ligação com desenho 3D esquemático
+- [ ] 8.5: modelo genérico de peças e operações (chapas, enrijecedores, parafusos, chumbadores, soldas, cortes), com os modelos prontos gerando as operações (formato novo)
+- [ ] 8.4: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
+- [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)
 
