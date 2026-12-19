@@ -28,10 +28,12 @@ public sealed class AnalysisModel
         StructuralModel model,
         IReadOnlyDictionary<int, IReadOnlyList<int>> plateShells,
         IReadOnlyDictionary<int, IReadOnlyList<MemberPiece>> memberPieces,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> plateRibs,
         IReadOnlyList<string> notes)
     {
         Model = model;
         PlateShells = plateShells;
+        PlateRibs = plateRibs;
         MemberPieces = memberPieces;
         Notes = notes;
     }
@@ -41,6 +43,12 @@ public sealed class AnalysisModel
 
     /// <summary>Elementos de casca gerados para cada placa, pelo número da placa.</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<int>> PlateShells { get; }
+
+    /// <summary>
+    /// Nervuras e vigotas geradas para cada laje unidirecional (ADR 0132), pelo número da placa: números das barras antes
+    /// da divisão nos nós da malha (os trechos estão em <see cref="MemberPieces"/>).
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> PlateRibs { get; }
 
     /// <summary>
     /// Barras do modelo de análise que vieram de cada barra dividida: número da barra original → trechos, do início
@@ -71,10 +79,11 @@ public sealed class AnalysisModel
         DistributePanels(copy, panelResolution, tolerance, notes);
         ApplyPlacements(copy);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
+        var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
         var pieces = new Dictionary<int, IReadOnlyList<MemberPiece>>();
         if (copy.Plates.Count > 0)
         {
-            MeshPlates(copy, plateShells, tolerance, notes);
+            MeshPlates(copy, plateShells, plateRibs, tolerance, notes);
             SplitMembers(copy, pieces, tolerance, notes);
         }
 
@@ -85,7 +94,7 @@ public sealed class AnalysisModel
             c.ClearAreaLoads();
         }
 
-        return new AnalysisModel(copy, plateShells, pieces, notes);
+        return new AnalysisModel(copy, plateShells, pieces, plateRibs, notes);
     }
 
     private static void DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> notes)
@@ -128,7 +137,8 @@ public sealed class AnalysisModel
     /// <summary>Elementos reservados a cada placa: a placa n fica com os números n·<see cref="PlateShellBlock"/> + 1 em diante.</summary>
     public const int PlateShellBlock = 100_000;
 
-    private static void MeshPlates(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, double tolerance, List<string> notes)
+    private static void MeshPlates(
+        StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, Dictionary<int, IReadOnlyList<int>> plateRibs, double tolerance, List<string> notes)
     {
         // Numeração estável: cada placa tem a sua faixa, que não depende das outras placas nem da ordem de malha.
         var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Nodes.All(n => n.Id < PlateShellBlock)
@@ -140,6 +150,12 @@ public sealed class AnalysisModel
 
         foreach (var plate in model.Plates.OrderBy(p => p.Id))
         {
+            var ribs = Ribs(model, plate, tolerance, notes);
+            if (ribs is not null)
+            {
+                plateRibs[plate.Id] = ribs;
+            }
+
             var normal = PlaneGeometry.Normal(plate.Outline);
             var origin = plate.Outline[0];
             var polygon = plate.Outline;
@@ -148,7 +164,7 @@ public sealed class AnalysisModel
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
                 .ToList();
             var lastNode = model.Nodes.Count == 0 ? 0 : model.Nodes.Max(n => n.Id);
-            var (membrane, bending) = SlabThickness(plate, notes);
+            var (membrane, bending) = ribs is not null ? (plate.System!.Topping!.Value, (double?)null) : SlabThickness(plate, notes);
             var properties = new PanelProperties(membrane, plate.Material) { BendingThickness = bending, MaterialDirection = plate.LocalAxisX };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
@@ -156,7 +172,7 @@ public sealed class AnalysisModel
             // Nós novos desta placa (na ordem da malha), com a mesma faixa dos elementos: os de outras placas e os do
             // usuário que a malha reaproveita ficam como estão.
             var fresh = model.Nodes.Where(n => n.Id > lastNode).OrderBy(n => n.Id).ToList();
-            if (stable && shells.Count < PlateShellBlock && fresh.Count < PlateShellBlock)
+            if (stable && shells.Count < PlateShellBlock && fresh.Count < RibBlock)
             {
                 foreach (var s in shells)
                 {
@@ -179,7 +195,7 @@ public sealed class AnalysisModel
             }
             else if (stable)
             {
-                notes.Add($"Placa {plate.Id}: a malha passa de {PlateShellBlock - 1} nós ou elementos e fica com a numeração da malha.");
+                notes.Add($"Placa {plate.Id}: a malha passa de {RibBlock - 1} nós ou de {PlateShellBlock - 1} elementos e fica com a numeração da malha.");
             }
 
             shells = SlabRegions(model, plate, shells, notes);
@@ -367,10 +383,125 @@ public sealed class AnalysisModel
                 var inertia = s * hf * hf * hf / 12 + aFlange * (y - hf / 2) * (y - hf / 2) + bw * web * web * web / 12 + aWeb * Math.Pow(hf + web / 2 - y, 2);
                 return (membrane, Math.Cbrt(12 * inertia / s));
             default:
-                // shortcut: grelha das unidirecionais, alveolar e steel deck vêm nas próximas partes da ADR 0132.
-                notes.Add($"Placa {plate.Id}: a laje do tipo {plate.System.Type}{(plate.System.TwoWay ? " bidirecional" : "")} ainda é calculada como maciça de {plate.Thickness:0.###} m.");
-                return (plate.Thickness, null);
+                return (plate.Thickness, null); // a nota sai em Ribs
+
         }
+    }
+
+    /// <summary>Primeiro número das barras e nós das nervuras de cada placa, dentro da faixa dela.</summary>
+    private const int RibBlock = PlateShellBlock / 2;
+
+    /// <summary>
+    /// Nervuras e vigotas da laje unidirecional (ADR 0132, item 3): uma barra T no eixo de cada nervura, na direção
+    /// principal (e na transversal, na treliçada 2D), a cada entre-eixo, com a primeira a meio entre-eixo do contorno.
+    /// A capa vira casca fina de espessura igual à mesa. A barra fica no plano da casca com a inércia da seção T menos a
+    /// da mesa, que a casca já tem (a flexão soma I_T), e com a área só da alma (a casca leva a mesa no esforço normal).
+    /// As nervuras param nas aberturas, nas regiões maciças e nos capitéis. Os nós das pontas ficam no contorno, e a
+    /// malha passa por eles; a divisão das barras nos nós da malha liga a grelha à casca. Nulo quando a placa não é
+    /// unidirecional ou falta dado, com nota.
+    /// </summary>
+    private static IReadOnlyList<int>? Ribs(StructuralModel model, Plate plate, double tolerance, List<string> notes)
+    {
+        if (plate.System is not { } sys || !(sys.IsOneWay || (sys.Type == SlabType.Lattice && sys.TwoWay)))
+        {
+            return null;
+        }
+
+        var name = sys.Type + (sys.TwoWay ? " 2D" : "");
+        if (sys.Type is SlabType.HollowCore or SlabType.SteelDeck)
+        {
+            // shortcut: faixas do alveolar e do steel deck vêm na parte 3 da ADR 0132.
+            notes.Add($"Placa {plate.Id}: a laje {name} ainda é calculada como maciça de {plate.Thickness:0.###} m.");
+            return null;
+        }
+
+        var missing = new[] { ("entre-eixo", sys.RibSpacing), ("largura da nervura", sys.RibWidth), ("altura total", sys.TotalHeight), ("capa", sys.Topping) }
+            .Where(f => !(f.Item2 > 0)).Select(f => f.Item1).ToList();
+        if (missing.Count > 0)
+        {
+            notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; falta {string.Join(", ", missing)} da nervura.");
+            return null;
+        }
+
+        var (s, bw, h, hf) = (sys.RibSpacing!.Value, sys.RibWidth!.Value, sys.TotalHeight!.Value, sys.Topping!.Value);
+        if (!(bw < s && hf < h))
+        {
+            notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; a nervura precisa ser mais estreita que o entre-eixo e a capa mais fina que a altura total.");
+            return null;
+        }
+
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var direction = sys.Direction ?? (plate.Outline[1] - plate.Outline[0]);
+        var d = (direction - normal * Vector3.Dot(direction, normal)).Normalized();
+        var holes = (plate.Openings ?? Array.Empty<IReadOnlyList<Vector3>>())
+            .Concat((plate.Regions ?? Array.Empty<SlabRegion>()).Where(r => r.Kind != SlabRegionKind.Recess).Select(r => r.Outline)).ToList();
+        var polygons = new[] { plate.Outline }.Concat(holes).ToList();
+        bool Aligned(Vector3 a, Vector3 b, Vector3 axis) => Math.Abs(Vector3.Dot((b - a).Normalized(), axis)) is var c && (c < 1e-9 || c > 1 - 1e-9);
+        if (!polygons.All(p => Enumerable.Range(0, p.Count).All(i => Aligned(p[i], p[(i + 1) % p.Count], d))))
+        {
+            notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; a grelha pede contorno, aberturas e regiões com lados paralelos ou perpendiculares à direção das nervuras.");
+            return null;
+        }
+
+        var web = h - hf;
+        var (aF, aW) = (s * hf, bw * web);
+        var y = (aF * hf / 2 + aW * (hf + web / 2)) / (aF + aW);
+        var inertiaT = s * hf * hf * hf / 12 + aF * (y - hf / 2) * (y - hf / 2) + bw * web * web * web / 12 + aW * Math.Pow(hf + web / 2 - y, 2);
+        var (a, b) = (Math.Max(web, bw), Math.Min(web, bw));
+        var torsion = a * b * b * b * (1.0 / 3 - 0.21 * b / a * (1 - Math.Pow(b / a, 4) / 12)); // retângulo da alma (Roark, tabela 10.7, caso 4)
+        var section = new Section($"nervura {bw:0.###}×{h:0.###}", aW, inertiaT - s * hf * hf * hf / 12, web * bw * bw * bw / 12, torsion, aW * 5 / 6, aW * 5 / 6);
+
+        var origin = plate.Outline[0];
+        var ids = new List<int>();
+        var nextNode = plate.Id * PlateShellBlock + RibBlock;
+        var nextMember = model.Members.Any(m => m.Id >= nextNode) ? model.Members.Max(m => m.Id) + 1 : nextNode;
+        foreach (var along in sys.TwoWay ? new[] { d, Vector3.Cross(normal, d) } : new[] { d })
+        {
+            var across = Vector3.Cross(normal, along);
+            double U(Vector3 p) => Vector3.Dot(p - origin, along);
+            double V(Vector3 p) => Vector3.Dot(p - origin, across);
+            var vs = plate.Outline.Select(V).ToList();
+            for (var c = vs.Min() + s / 2; c < vs.Max() - tolerance; c += s)
+            {
+                // Cruzamentos da linha da nervura com os lados (regra semiaberta, para o vértice contar uma vez).
+                var cuts = new List<double>();
+                foreach (var p in polygons)
+                {
+                    for (var i = 0; i < p.Count; i++)
+                    {
+                        var (pa, pb) = (p[i], p[(i + 1) % p.Count]);
+                        var (va, vb) = (V(pa), V(pb));
+                        if ((va <= c && c < vb) || (vb <= c && c < va))
+                        {
+                            cuts.Add(U(pa) + (U(pb) - U(pa)) * (c - va) / (vb - va));
+                        }
+                    }
+                }
+
+                cuts.Sort();
+                for (var k = 0; k + 1 < cuts.Count; k++)
+                {
+                    var (u0, u1) = (cuts[k], cuts[k + 1]);
+                    var mid = origin + along * ((u0 + u1) / 2) + across * c;
+                    if (u1 - u0 <= tolerance || !InsidePlate(plate, mid, tolerance) || holes.Any(r => InsidePlate(plate with { Outline = r, Openings = null }, mid, tolerance)))
+                    {
+                        continue;
+                    }
+
+                    Node At(double u)
+                    {
+                        var p = origin + along * u + across * c;
+                        return model.Nodes.FirstOrDefault(n => (new Vector3(n.X, n.Y, n.Z) - p).Length <= tolerance) ?? model.AddNode(nextNode++, p.X, p.Y, p.Z);
+                    }
+
+                    var rib = model.AddMember(new Member(nextMember++, At(u0), At(u1), section, plate.Material));
+                    ids.Add(rib.Id);
+                }
+            }
+        }
+
+        notes.Add($"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {s:0.###} m) e capa de {hf:0.###} m em casca.");
+        return ids;
     }
 
     /// <summary>
