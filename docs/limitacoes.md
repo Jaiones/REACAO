@@ -560,6 +560,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Vista da seleção | Prática | Vistas guardadas (formato 9, ADR 0039): a vista 3D da seleção guarda só os elementos escolhidos; os criados depois não entram nela ao reabrir o arquivo. |
 | Registro como texto | Prática | O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. |
 | Registro sem recusadas | Por decisão | Propostas recusadas, desatualizadas ou desfeitas antes de salvar ficam fora do arquivo (ADR 0092, revisão de 08/12): o registro mostra o que mudou no modelo salvo, e o arquivo pode ser compartilhado; elas ficam no registro da sessão. |
+| Validação pública parcial | Prática | O pacote `tests/Reacao.Benchmarks` (roteiro 10.3) cobre 10 casos estáticos, modais e de flambagem de barras; os demais casos de `docs/benchmarks.md` (cascas, sólidos, não linear) seguem só nos testes do motor, e a linha do OpenSees só aparece onde ele está instalado. |
 | Texto e voz | Inerente | Dependem do cliente de IA (ADR 0093): a transcrição é a dele, e as regras mandadas ao cliente orientam, mas não garantem; a garantia é a aprovação na tela. |
 | Croqui e foto | Inerente | Quem lê é o cliente de IA (ADR 0095), só com cotas escritas e confirmadas; o servidor lê só desenhos que estejam como máscara do modelo (DWG, DXF e PDF vetorial). |
 | Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |

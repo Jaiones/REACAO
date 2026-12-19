@@ -19,6 +19,8 @@ jobs:
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
       - run: dotnet test --no-build -c Release --verbosity normal
+      # Validação pública (roteiro 10.3): falha se algum caso de referência sair da tolerância.
+      - run: dotnet run --project tests/Reacao.Benchmarks --no-build -c Release -- --sem-opensees
 
   # Cliente Python no Windows (named pipe), ADR 0094: roda o exemplo contra o canal real do App de teste.
   # REACAO_EXIGIR_PYTHON faz o teste falhar, e não ser pulado, se o Python não estiver no caminho.
