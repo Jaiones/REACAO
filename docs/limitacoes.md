@@ -437,7 +437,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Presilhas | Prática | Guardadas, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
 | Solda descontínua | Prática | O cordão (trecho, espaçamento e perna) é guardado, mas não entra nas propriedades: as peças trabalham separadas na torção, como na união genérica. Comprimento mínimo, espaçamento máximo e resistência do cordão são da frente de Normas. |
 | Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção. O formato 13 (PR #199) passa a gravar o segundo perfil no `.reacao`; falta a janela oferecê-las. |
-| Alumínio | Sem dados | Não há perfis de alumínio no catálogo, e a pasta de catálogos não tem tabela de fabricante de alumínio (pedido ao João em 08/12). As disposições valem por formato: quando houver séries de alumínio (I, U, L, tubos), elas aparecem sozinhas. |
+| Alumínio | Prática | Séries da Aluminum Association (EUA): não há tabela de fabricante brasileiro na pasta. As disposições compostas valem por formato e já aparecem para as séries de alumínio; ligas, resistências e a verificação do alumínio não existem no catálogo nem em Normas. |
 
 ## Formato do arquivo (frente Formato)
 
