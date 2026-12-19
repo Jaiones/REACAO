@@ -74,6 +74,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Ferramenta MCP `reacao_verificacoes` (4.1d, IA): o assistente lê o aproveitamento, a verificação que governa e a trilha de cada barra, com os mesmos esforços da aba de verificações (4.1b)
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
+- [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
@@ -154,6 +155,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #161, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
+- [x] **v0.7**, Motor (pedido do consolidador): P-δ dentro do vão nos esforços de 2ª ordem, pela linha elástica da viga-coluna em cada barra.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).
 - [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC; falta o `Nbr15421Spectrum` (Normas) e gravar o caso no arquivo (Formato).
 
@@ -250,7 +252,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
 - [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta o caminho Tcl e a superposição modal
 - [x] Roteiro 7.3b, grandes deslocamentos: `LargeDisplacementRequest` pela ponte (Corotational e corotTruss, Newton em passos iguais; compara deslocamentos, reações e esforço normal); balanço plano igual em 10⁻⁸ e galpão com tirantes em 10⁻⁶ (tolerância do Newton). Cargas só nos nós; falta o caminho Tcl
-- [x] Roteiro 7.3c, primeira parte: nó dependente de duas restrições pela ponte (multiplicadores de Lagrange na estática e nos grandes deslocamentos; igual ao Reação). Base elástica, tetraedro de 10 nós e hexaedro seguem bloqueados
+- [x] Roteiro 7.3c, primeira parte: nó dependente de duas restrições pela ponte (multiplicadores de Lagrange na estática e nos grandes deslocamentos; igual ao Reação). Base elástica em barra pela ponte (molas concentradas em 128 trechos, estática de 1ª ordem; desvio de 10⁻⁵ a 5·10⁻⁴, catalogado). Hexaedro pela ponte como `SSPbrick` (diferença catalogada: deslocamentos e períodos até 10⁻³, reações do engaste até 2%). O tetraedro de 10 nós segue bloqueado: o elemento do OpenSees 3.8 não passa no teste da placa
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
@@ -383,4 +385,5 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 4.6d, alumínio: 530 perfis da Aluminum Association (cantoneiras, I, U e tubos; `aluminio-aa.json`, origem "EUA"), conferidos contra a tabela; massa linear com 2700 kg/m³. Ligas e verificação do alumínio ficam em aberto
 - [x] 4.6d, madeira: classes D20 a D60 das folhosas da NBR 7190-1:2022 (`TimberClasses`, fc0k, fv0k, E0,med e densidade a 12 %) e `ToCoreMaterial` com G informado pelo usuário. As coníferas esperam a norma na pasta
 - [x] 6.4a, Z simples: série Comiaço (24 perfis, `comiaco.json`, origem Brasil), com h e b da tabela do fabricante e ri = t. Cantoneira enrijecida e cartola de almas inclinadas seguem sem tabela brasileira
+- [x] Desenho das seções de concreto em perfil real: retangular, circular, T, L, I, vazadas, caixão celular e as estações da mísula por cota já saem do contorno do catálogo (`ConcreteSections.TryParse` em `FindAll`); teste `ConcreteOutlineTests` e limitação "Desenho em perfil real" encerrada
 - [x] Perfis do usuário com material: campos `material` (aço, alumínio, madeira, concreto) e `classe` (D20 a D60) da família, `CatalogProfile.Material` e `TimberClass`, massa linear pela densidade do material. A janela de cadastro é da Interface A

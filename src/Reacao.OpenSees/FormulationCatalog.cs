@@ -81,6 +81,9 @@ public static class FormulationCatalog
     private static readonly BookReference DvorkinBathe = new("dvorkin-bathe-1984", "DVORKIN, E. N.; BATHE, K.-J.", "A continuum mechanics based four-node shell element for general non-linear analysis", null, "Engineering Computations, v. 1, n. 1", 1984, null, "77–88", true);
     private static readonly BookReference Spacone = new("spacone-1996", "SPACONE, E.; FILIPPOU, F. C.; TAUCER, F. F.", "Fibre beam–column model for non-linear analysis of R/C frames: Part I. Formulation", null, "Earthquake Engineering and Structural Dynamics, v. 25, n. 7", 1996, null, "711–725", true);
     private static readonly BookReference Neuenhofer = new("neuenhofer-filippou-1997", "NEUENHOFER, A.; FILIPPOU, F. C.", "Evaluation of nonlinear frame finite-element models", null, "Journal of Structural Engineering (ASCE), v. 123, n. 7", 1997, null, "958–966", true);
+    private static readonly BookReference Hetenyi = new("hetenyi-1946", "HETÉNYI, M.", "Beams on Elastic Foundation", null, "University of Michigan Press", 1946, "cap. II (viga de comprimento infinito) e cap. III (viga de comprimento finito)", null, false);
+    private static readonly BookReference WilsonTaylor = new("wilson-1973", "WILSON, E. L.; TAYLOR, R. L.; DOHERTY, W. P.; GHABOUSSI, J.", "Incompatible displacement models", null, "Numerical and Computer Methods in Structural Mechanics, Academic Press", 1973, null, "43–57", false);
+    private static readonly BookReference McGann = new("mcgann-2015", "McGANN, C. R.; ARDUINO, P.; MACKENZIE-HELNWEIN, P.", "A stabilized single-point finite element formulation for three-dimensional dynamic analysis of saturated soils", null, "Computers and Geotechnics, v. 66", 2015, null, "126–141", false);
     private static readonly BookReference ScottFenves = new("scott-fenves-2006", "SCOTT, M. H.; FENVES, G. L.", "Plastic hinge integration methods for force-based beam–column elements", null, "Journal of Structural Engineering (ASCE), v. 132, n. 2", 2006, null, "244–252", true);
 
     /// <summary>Deformação por cortante: Timoshenko × Euler-Bernoulli.</summary>
@@ -200,8 +203,34 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Translation, ComparedQuantity.Period, ComparedQuantity.ModeShape },
         new[] { Cook9 });
 
+    /// <summary>Base elástica de Winkler: matriz consistente × molas concentradas.</summary>
+    public static FormulationDifference Foundation { get; } = new(
+        "base-elastica",
+        "Base elástica: matriz consistente × molas concentradas",
+        "Elastic foundation: consistent matrix × lumped springs",
+        "A barra sobre base de Winkler é um superelemento de 32 trechos, cada um com a matriz consistente da base (funções de forma cúbicas na flexão, lineares no eixo), condensado nas pontas; confere com as soluções de Hetényi em 10⁻⁴.",
+        "O OpenSees não tem barra sobre base elástica. A ponte divide a barra em 128 elementos elásticos iguais e põe em cada nó uma mola zeroLength nos eixos locais com a base concentrada (k·h/2 de cada trecho vizinho; base variável em degraus, como nos 32 trechos do Reação). A mola do nó da ponta conta no esforço da ponta da barra.",
+        "As molas concentradas convergem para a base contínua com o quadrado do trecho (h²); a matriz consistente também, mais depressa. Com 128 trechos, deslocamentos, reações e esforços nas pontas diferem de 10⁻⁵ a 5·10⁻⁴ da escala de cada grandeza (mais na estaca de solo rígido); a diferença é da discretização, não erro de um dos motores. Só a estática de 1ª ordem e a base que age nos dois sentidos passam pela ponte.",
+        "Lumped springs converge to the continuous foundation with h²; the consistent matrix converges faster. With 128 segments, displacements, reactions and end forces differ by 1e-5 to 5e-4 of each quantity's scale.",
+        "Com 128 trechos: viga com βL = 5 até 10⁻⁴; estaca inclinada com base crescente até 5·10⁻⁴ (testes da ponte).",
+        new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.EndForce, ComparedQuantity.EndMoment },
+        new[] { Hetenyi });
+
+    /// <summary>Hexaedros: modos incompatíveis × SSPbrick.</summary>
+    public static FormulationDifference Hexahedron { get; } = new(
+        "hexaedro",
+        "Hexaedros: modos incompatíveis × um ponto estabilizado (SSPbrick)",
+        "Hexahedra: incompatible modes × stabilized single point (SSPbrick)",
+        "Hexaedro de 8 nós com modos incompatíveis (Wilson, Taylor, Doherty e Ghaboussi, com a correção de Taylor, Beresford e Wilson), Gauss 2 × 2 × 2; massa concentrada HRZ.",
+        "A ponte exporta o SSPbrick: um ponto de integração com estabilização de modos espúrios baseada em deformação assumida, que imita a resposta à flexão dos modos incompatíveis. Massa e peso próprio vão aos nós com as parcelas do Reação. Dos hexaedros do OpenSees 3.8 é o mais próximo; stdBrick e bbarBrick travam na flexão (16% a 22% num balanço).",
+        "Os dois elementos passam no teste da placa e convergem para a mesma solução, mas não são iguais elemento a elemento. Num balanço de 8 × 2 × 3 blocos, os deslocamentos diferem em 7·10⁻⁴ e a divisão da reação entre os nós do engaste até 2%, com a mesma resultante, como nas cascas. A diferença é de formulação, não erro.",
+        "Both elements pass the patch test and converge to the same solution but differ element by element. On an 8 × 2 × 3 cantilever displacements differ by 7e-4 and the split of the reaction among clamped nodes by up to 2%, with the same resultant.",
+        "Balanço de 8 × 2 × 3 hexaedros: deslocamentos e períodos até 10⁻³; reações nodais no engaste até 2% (resultante igual).",
+        new[] { ComparedQuantity.Translation, ComparedQuantity.ReactionForce, ComparedQuantity.Period, ComparedQuantity.ModeShape },
+        new[] { WilsonTaylor, McGann });
+
     /// <summary>Todas as diferenças catalogadas.</summary>
-    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, TensionTie, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints };
+    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, TensionTie, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints, Foundation, Hexahedron };
 
     /// <summary>
     /// As diferenças que se aplicam a este modelo e a estas análises: são as explicações possíveis de um desvio (e, sem
@@ -251,6 +280,16 @@ public static class FormulationCatalog
         if (model.HasConstraints)
         {
             list.Add(Constraints);
+        }
+
+        if (model.Members.Any(m => m.Foundation is { IsActive: true }))
+        {
+            list.Add(Foundation);
+        }
+
+        if (model.Solids.Any(s => s.IsHexahedron))
+        {
+            list.Add(Hexahedron);
         }
 
         return list;
