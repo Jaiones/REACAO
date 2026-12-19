@@ -141,7 +141,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         if (_loading || value is null || Current is not { } c || KindOf(c) == value.Value)
             return;
-        Execute(() => ConnectionEdits.Replace(ConnectionForm.Initial(value.Value, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)));
+        Execute(() => ConnectionEdits.Replace(ConnectionForm.Initial(ModelBridge.ToModel(_document), value.Value, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)));
     }
 
     partial void OnFaceChanged(Choice<SupportFace>? value)
@@ -212,7 +212,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var face = vertical ? SupportFace.ColumnFlange : SupportFace.GirderWeb;
         var id = ConnectionEdits.NextId(_document);
         var kind = face == SupportFace.GirderWeb && NewKind?.Value == "endPlate" ? "shearPlate" : NewKind?.Value ?? "shearPlate";
-        if (Execute(() => ConnectionEdits.Add(ConnectionForm.Initial(kind, id, p.Node, p.Supporting, p.Supported, face))))
+        if (Execute(() => ConnectionEdits.Add(ConnectionForm.Initial(ModelBridge.ToModel(_document), kind, id, p.Node, p.Supporting, p.Supported, face))))
             Selected = Rows.FirstOrDefault(r => r.Id == id);
     }
 
