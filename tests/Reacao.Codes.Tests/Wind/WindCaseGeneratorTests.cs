@@ -154,4 +154,31 @@ public class WindCaseGeneratorTests
         Assert.DoesNotContain(forced.Warnings, w => w.Contains("Anexo A"));
         Assert.True(Math.Abs(forced.Cases[0].Case.PanelLoads.Single(l => l.Panel == 1).Value) > Math.Abs(windward.Value));
     }
+
+    /// <summary>
+    /// Telhado de uma água (Tabela 8): galpão de 40 × 20 m, beiral alto a 8 m em y = 0 e baixo a 6 m em y = 20
+    /// (θ = atan(2/20) = 5,71°). Vento a 90° (+Y) vem do lado alto (α = 90°) e a 270° do lado baixo (α = −90°); o pano
+    /// único cruza as metades H/I (alta) e L/J (baixa), então recebe a média dos dois Ce. A 180° (−X, α = 0°) as faixas
+    /// são b/2 = 10 m, de 10 m a a/2 = 20 m e o resto (I e J pela Nota 1).
+    /// </summary>
+    [Fact]
+    public void OneSlopeRoofUsesTable8()
+    {
+        var model = new StructuralModel();
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(40, 0, 0), P(40, 0, 8), P(0, 0, 8)]));
+        model.SetLoadPanel(new LoadPanel(2, [P(0, 20, 0), P(0, 20, 6), P(40, 20, 6), P(40, 20, 0)]));
+        model.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 8), P(0, 20, 6), P(0, 20, 0)]));
+        model.SetLoadPanel(new LoadPanel(4, [P(40, 0, 0), P(40, 20, 0), P(40, 20, 6), P(40, 0, 8)]));
+        model.SetLoadPanel(new LoadPanel(5, [P(0, 0, 8), P(40, 0, 8), P(40, 20, 6), P(0, 20, 6)]));
+        var g = WindCaseGenerator.Generate(model, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0], [90, 180, 270]);
+        var ce = Nbr6123.Edition2023.Coefficients.OneSlopeRoof(8, 20, 40, Math.Atan(0.1) * 180 / Math.PI).Ce;
+        var center = new Vector3(20, 10, 4);
+        var q = g.DynamicPressure;
+        double Roof(double dir) => Outward(model, g.Cases.Single(c => c.Direction == dir).Case, 5, center);
+        Assert.Equal(-(ce["90:HI"] + ce["90:LJ"]) / 2 * q, Roof(90), 3);
+        Assert.Equal(-(ce["-90:HI"] + ce["-90:LJ"]) / 2 * q, Roof(270), 3);
+        Assert.Equal(-(10 * ce["0:HL-ate-b/2"] + 10 * ce["0:HL-de-b/2-a-a/2"] + 20 * ce["0:IJ"]) / 40 * q, Roof(180), 3);
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("Telhado sem vento"));
+    }
 }
