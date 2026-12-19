@@ -66,4 +66,18 @@ public class BeamTorsionTests
         Assert.Equal(0.903, BeamTorsion.StrutUtilization(150, v.VRd2, 15, t.TRd2), 3);
         Assert.False(BeamTorsion.Design(0.20, 0.50, 0.04, 40, C25).CrushingOk);
     }
+
+    [Fact]
+    public void TeeSectionSharesTorqueByStiffness()
+    {
+        // 17.5.1.4.2: bf = 80, hf = 10, bw = 20, h = 50 cm. Alma 0,2³·0,5 = 4,0e-3; cada aba 0,1³·0,3 = 3,0e-4;
+        // Σ = 4,6e-3. TSd = 20 kN·m: alma 17,391 e abas 1,304 cada.
+        var rects = BeamTorsion.TeeRectangles(0.80, 0.10, 0.20, 0.50);
+        var shares = BeamTorsion.Share(20, rects);
+        Assert.Equal(3, shares.Length);
+        Assert.Equal(17.391, shares[0], 3);
+        Assert.Equal(1.304, shares[1], 3);
+        Assert.Equal(20, shares.Sum(), 9);
+        Assert.Equal([20.0], BeamTorsion.Share(20, BeamTorsion.TeeRectangles(0.20, 0.10, 0.20, 0.50)));
+    }
 }

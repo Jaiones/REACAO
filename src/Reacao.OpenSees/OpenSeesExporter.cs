@@ -1206,24 +1206,26 @@ public static partial class OpenSeesExporter
             foreach (var c in LoadedCases)
             {
                 void BlockLoad(string feature, string reason, params EntityRef[] entities) => Block($"{feature} (caso \"{c.Name}\")", reason, entities);
-                if (c.PointMoments.Count > 0)
+                // Momentos ao longo da barra, temperatura e variação de comprimento: o OpenSees não tem essas cargas no
+                // elemento; vão aos nós pelas forças de engastamento e voltam às pontas no resultado (ImposedFixedEnd),
+                // o que só vale na estática de 1ª ordem.
+                var imposed = _members.Where(m => HasImposedLoads(m, c)).ToArray();
+                if (imposed.Length > 0)
                 {
-                    BlockLoad("momento concentrado na barra", "O OpenSees não tem carga de momento ao longo do elemento.", c.PointMoments.Select(l => EntityRef.Member(l.Member.Id)).ToArray());
-                }
+                    var firstOrderOnly = !HasGeometricStiffness
+                        && !_analyses.OfType<LargeDisplacementRequest>().Any(a => ReferenceEquals(a.LoadCase, c))
+                        && !_analyses.OfType<TimeHistoryRequest>().Any(t => ReferenceEquals(t.History.Load, c));
+                    if (!firstOrderOnly)
+                    {
+                        BlockLoad("momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem", "Essas cargas vão aos nós pelas forças de engastamento, que voltam às pontas só no resultado da estática de 1ª ordem.", imposed.Select(m => EntityRef.Member(m.Id)).ToArray());
+                    }
 
-                if (c.DistributedMoments.Count > 0)
-                {
-                    BlockLoad("momento distribuído na barra", "O OpenSees não tem carga de momento ao longo do elemento.", c.DistributedMoments.Select(l => EntityRef.Member(l.Member.Id)).ToArray());
-                }
-
-                if (c.TemperatureLoads.Count > 0)
-                {
-                    BlockLoad("temperatura na barra", "As barras elásticas do OpenSees não têm carga de temperatura equivalente.", c.TemperatureLoads.Select(l => EntityRef.Member(l.Member.Id)).ToArray());
-                }
-
-                if (c.Elongations.Count > 0)
-                {
-                    BlockLoad("variação de comprimento imposta", "As barras elásticas do OpenSees não têm deformação inicial equivalente.", c.Elongations.Select(l => EntityRef.Member(l.Member.Id)).ToArray());
+                    var unsupported = imposed.Where(m => PlanOf(m) is not { } p || p.Kind == ElementKind.Truss || m.Behavior == MemberBehavior.Truss || m.AxialLimit != AxialLimit.None
+                        || p.Chain is not null || p.Foundation is not null || (p.DetachedStart ?? p.DetachedEnd) is not null || (p.LinkStart ?? p.LinkEnd) is not null || p.OffsetStart is not null || p.OffsetEnd is not null).ToArray();
+                    if (unsupported.Length > 0)
+                    {
+                        BlockLoad("momento, temperatura ou variação de comprimento em treliça, barra de um só sentido, de seção variável, sobre base elástica ou com nó duplicado", "A ponte leva essas cargas pelas forças de engastamento só nas barras de pórtico contínuas entre os nós do modelo.", unsupported.Select(m => EntityRef.Member(m.Id)).ToArray());
+                    }
                 }
 
                 if (c.ShellTemperatures.Count > 0)

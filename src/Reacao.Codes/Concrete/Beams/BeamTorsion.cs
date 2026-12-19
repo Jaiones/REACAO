@@ -13,7 +13,7 @@ public sealed record BeamTorsionResult(double He, double Ae, double Ue, double T
 /// <summary>
 /// Torção uniforme em viga retangular cheia pela ABNT NBR 6118:2023 (17.5.1): seção vazada equivalente (17.5.1.4.1),
 /// TRd2 (17.5.1.5), estribos e barras longitudinais (17.5.1.6), taxas mínimas (17.5.1.2) e a interação com a força
-/// cortante (17.7.2.2). Unidades kN e m. shortcut: só seção retangular cheia; T, L e vazadas entram com a seção T.
+/// cortante (17.7.2.2). Unidades kN e m. Seções T e L como composição de retângulos (17.5.1.4.2). shortcut: seções vazadas (17.5.1.4.3) ainda não.
 /// </summary>
 public static class BeamTorsion
 {
@@ -55,6 +55,30 @@ public static class BeamTorsion
         var fctm = concrete.Fctm;
         var rhoMin = 0.2 * fctm / Math.Min(fywk, 500_000);
         return new BeamTorsionResult(he, ae, ue, tRd2, Math.Max(a90, rhoMin * bw), Math.Max(asl, rhoMin * he * ue), tsd <= tRd2);
+    }
+
+    /// <summary>
+    /// Seção composta de retângulos (17.5.1.4.2): TSd repartido pela rigidez, TSdi = TSd·ai³·bi/Σa³·b, com ai o lado menor
+    /// e bi o maior; cada retângulo é dimensionado isolado por <see cref="Design"/>.
+    /// </summary>
+    public static double[] Share(double tsd, params (double Width, double Height)[] rectangles)
+    {
+        if (rectangles.Length == 0 || rectangles.Any(r => !(r.Width > 0 && r.Height > 0)))
+            throw new ArgumentException("Exige ao menos um retângulo com lados positivos.");
+        var k = rectangles.Select(r => Math.Pow(Math.Min(r.Width, r.Height), 3) * Math.Max(r.Width, r.Height)).ToArray();
+        var sum = k.Sum();
+        return k.Select(ki => tsd * ki / sum).ToArray();
+    }
+
+    /// <summary>
+    /// Retângulos de uma viga T para <see cref="Share"/>: a alma bw × h e as duas abas (bf − bw)/2 × hf. Para L, passe a
+    /// aba única direto a Share.
+    /// </summary>
+    public static (double Width, double Height)[] TeeRectangles(double bf, double hf, double bw, double h)
+    {
+        if (!(bf >= bw && bw > 0 && hf > 0 && hf < h)) throw new ArgumentException("Exige bf ≥ bw > 0 e 0 < hf < h.");
+        var wing = (bf - bw) / 2;
+        return wing > 0 ? [(bw, h), (wing, hf), (wing, hf)] : [(bw, h)];
     }
 
     /// <summary>Compressão diagonal com cortante e torção juntas: VSd/VRd2 + TSd/TRd2 ≤ 1 (17.7.2.2), com o mesmo θ.</summary>

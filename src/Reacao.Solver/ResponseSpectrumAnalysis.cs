@@ -304,10 +304,10 @@ public sealed class SeismicResult : IResultState
         Sum(Directions.Select(d => d.Result.Combine(quantity)).ToArray());
 
     /// <summary>
-    /// Fator dos deslocamentos: Cd/I quando o espectro informa Cd (<see cref="SpectrumKeys"/>), senão 1. Os esforços e
+    /// Fator dos deslocamentos: Cd/I quando o espectro informa Cd (<see cref="SpectrumParameterKeys"/>), senão 1. Os esforços e
     /// as reações não mudam.
     /// </summary>
-    public double DisplacementFactor => SpectrumKeys.DisplacementFactor(Case.Spectrum);
+    public double DisplacementFactor => SpectrumParameterKeys.DisplacementFactor(Case.Spectrum);
 
     public NodeDisplacement Displacement(int nodeId)
     {
