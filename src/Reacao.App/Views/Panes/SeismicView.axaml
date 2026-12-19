@@ -1,0 +1,76 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.SeismicView"
+             x:DataType="p:SeismicViewModel"
+             x:Name="Root"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer>
+    <StackPanel Margin="16,12" Spacing="10" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr seismic.title}" FontSize="17" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr seismic.intro}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+      <Grid ColumnDefinitions="220,420,*" RowDefinitions="Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+        <TextBlock Text="{l:Tr seismic.name}" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" Text="{Binding Name}" />
+        <TextBlock Grid.Row="1" Text="{l:Tr seismic.code}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Codes}" SelectedItem="{Binding Code}" HorizontalAlignment="Stretch" />
+      </Grid>
+      <Grid ColumnDefinitions="220,420,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10" IsVisible="{Binding IsNbr}">
+        <TextBlock Text="{l:Tr seismic.ag}" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" Text="{Binding GroundAcceleration}" />
+        <TextBlock Grid.Column="2" Text="{Binding ZoneHint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Text="{l:Tr seismic.site}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Sites}" SelectedItem="{Binding Site}" HorizontalAlignment="Stretch" />
+        <TextBlock Grid.Row="2" Text="{l:Tr seismic.category}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" HorizontalAlignment="Stretch" />
+        <TextBlock Grid.Row="3" Text="{l:Tr seismic.system}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" ItemsSource="{Binding Systems}" SelectedItem="{Binding System}" HorizontalAlignment="Stretch" />
+      </Grid>
+      <Grid ColumnDefinitions="220,420,*" IsVisible="{Binding !IsNbr}" ColumnSpacing="10">
+        <TextBlock Text="{l:Tr seismic.points}" VerticalAlignment="Top" Margin="0,6,0,0" />
+        <TextBox Grid.Column="1" Text="{Binding Points}" AcceptsReturn="True" MinHeight="120" />
+        <TextBlock Grid.Column="2" Text="{l:Tr seismic.points.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      </Grid>
+      <Grid ColumnDefinitions="220,420,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+        <TextBlock Text="{l:Tr seismic.factors}" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <TextBlock Text="X" VerticalAlignment="Center" />
+          <TextBox Text="{Binding FactorX}" Width="70" />
+          <TextBlock Text="Y" VerticalAlignment="Center" />
+          <TextBox Text="{Binding FactorY}" Width="70" />
+          <TextBlock Text="Z" VerticalAlignment="Center" />
+          <TextBox Text="{Binding FactorZ}" Width="70" />
+        </StackPanel>
+        <TextBlock Grid.Column="2" Text="{l:Tr seismic.factors.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Text="{l:Tr seismic.directions}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding DirectionRules}" SelectedItem="{Binding DirectionRule}" HorizontalAlignment="Stretch" />
+        <TextBlock Grid.Row="2" Text="{l:Tr seismic.damping}" VerticalAlignment="Center" />
+        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Damping}" />
+      </Grid>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Content="{l:Tr seismic.save}" Command="{Binding SaveCommand}" Classes="accent" />
+        <Button Content="{l:Tr seismic.new}" Command="{Binding ClearCommand}" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+      </StackPanel>
+      <TextBlock Text="{l:Tr seismic.cases}" FontSize="13" FontWeight="SemiBold" />
+      <ItemsControl ItemsSource="{Binding Cases}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:SeismicCaseRow">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,2">
+              <StackPanel>
+                <TextBlock Text="{Binding Name}" FontSize="12.5" />
+                <TextBlock Text="{Binding Description}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="{l:Tr seismic.edit}" VerticalAlignment="Center"
+                      Command="{Binding #Root.((p:SeismicViewModel)DataContext).EditCommand}" CommandParameter="{Binding}" />
+              <Button Grid.Column="2" Content="{l:Tr seismic.remove}" VerticalAlignment="Center"
+                      Command="{Binding #Root.((p:SeismicViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="{l:Tr seismic.cases.none}" IsVisible="{Binding !Cases.Count}" Classes="text2" FontSize="12" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

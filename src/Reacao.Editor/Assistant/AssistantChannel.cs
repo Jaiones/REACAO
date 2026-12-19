@@ -58,7 +58,7 @@ public sealed class AssistantInbox(DocumentSession session)
 
 /// <summary>Pedido ao App: <c>documento</c>, <c>propor</c>, <c>situacao</c> ou <c>janela</c> (qual modelo esta janela tem aberto).</summary>
 public sealed record ChannelRequest(string Pedido, string? Cliente = null, string? Justificativa = null,
-    IReadOnlyList<ProposalOperation>? Operacoes = null, string? Id = null, int? Barra = null);
+    IReadOnlyList<ProposalOperation>? Operacoes = null, string? Id = null, int? Barra = null, bool Resultados = false);
 
 /// <summary>Resposta do App. Só os campos do pedido feito vêm preenchidos.</summary>
 public sealed record ChannelResponse(bool Ok, string? Erro = null, string? Json = null, long? Versao = null, string? Arquivo = null,
@@ -98,7 +98,7 @@ public static class AssistantChannel
                     return found is null
                         ? new ChannelResponse(false, "Proposta desconhecida.")
                         : new ChannelResponse(true, Id: found.Id, Situacao: found.Status.ToString(), Aplicadas: found.Applied);
-                case "verificacoes" or "quantitativos" or "estabilidade" or "modal":
+                case "verificacoes" or "quantitativos" or "estabilidade" or "modal" or "csv":
                     // Os mesmos relatórios das ferramentas MCP, sobre o modelo aberto (com as alterações não salvas).
                     var (doc, source) = (session.Document, $"modelo aberto no aplicativo ({session.FilePath ?? "não salvo"}, versão {session.History.Version})");
                     object report = request.Pedido switch
@@ -106,6 +106,7 @@ public static class AssistantChannel
                         "verificacoes" => AssistantReports.Checks(doc, source, request.Barra),
                         "quantitativos" => AssistantReports.Quantities(doc, source),
                         "estabilidade" => AssistantReports.Stability(doc, source),
+                        "csv" => AssistantReports.Csv(doc, source, request.Resultados),
                         _ => AssistantReports.Modal(doc, source),
                     };
                     return new ChannelResponse(true, Json: JsonSerializer.Serialize(report, report.GetType(), Json));
