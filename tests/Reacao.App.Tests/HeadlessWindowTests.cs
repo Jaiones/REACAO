@@ -948,7 +948,7 @@ public class HeadlessWindowTests
         // ficam na aba Vista (avaliação de 06/12).
         vm.Ribbon.Select(Commands.RibbonTab.Model);
         var groups = vm.Ribbon.SelectedTab!.Groups.Select(g => g.Key).ToList();
-        Assert.Equal(["grp.organize", "grp.draw", "grp.surfaces", "grp.attributes", "grp.selection", "grp.edit", "grp.assistant"], groups);
+        Assert.Equal(["grp.organize", "grp.draw", "grp.surfaces", "grp.attributes", "grp.selection", "grp.edit", "grp.assistant", "grp.modules"], groups);
         // Aba Vista: níveis e eixos na frente; os tipos de vista só pela Nova vista (avaliação de 06/12, item 6).
         var view = vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.View);
         Assert.Equal(["grp.references", "grp.views", "grp.layout", "grp.navigate"], view.Groups.Select(g => g.Key).Take(4));
