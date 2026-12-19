@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+
+namespace Reacao.OpenFoam;
+
+/// <summary>
+/// Cp médio de um pano numa direção de vento (ADR 0230, decisão 3): média, nas últimas iterações, da pressão média do
+/// patch do pano sobre ½·Vk(h)², com a pressão de referência na saída do domínio (p = 0).
+/// </summary>
+/// <param name="StandardDeviation">Desvio padrão do Cp nas iterações usadas: mostra quanto a esteira oscila.</param>
+public sealed record PanelPressureCoefficient(int Panel, double Direction, double Cp, double StandardDeviation);
+
+/// <summary>Resultado de uma direção: Cp por pano, se o Cp se estabilizou e as mensagens para o memorial.</summary>
+/// <param name="Stable">Média do Cp na primeira e na segunda metade da janela diferem até <see cref="OpenFoamRunner.StabilityTolerance"/> em todos os panos.</param>
+public sealed record OpenFoamRun(IReadOnlyList<PanelPressureCoefficient> Coefficients, bool Stable, IReadOnlyList<string> Messages);
+
+/// <summary>
+/// Roda o caso num processo separado (ADR 0230, decisão 10): <c>blockMesh</c>, <c>snappyHexMesh -overwrite</c>,
+/// <c>checkMesh</c> e o solver, cada um com o seu <c>log.&lt;utilitário&gt;</c> na pasta do caso, com tempo limite e
+/// cancelamento que matam a árvore de processos. Depois lê o Cp de cada pano (decisão 11).
+/// </summary>
+public static class OpenFoamRunner
+{
+    /// <summary>Tempo limite padrão por direção.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(2);
+
+    /// <summary>Fração final das iterações usada na média do Cp.</summary>
+    public const double AveragingWindow = 0.2;
+
+    /// <summary>Diferença máxima de Cp entre as metades da janela para o resultado contar como estável.</summary>
+    public const double StabilityTolerance = 0.02;
+
+    /// <summary>Grava o caso em <paramref name="directory"/>, roda e lê os Cp.</summary>
+    public static async Task<OpenFoamRun> RunAsync(
+        OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(installation);
+        ArgumentNullException.ThrowIfNull(foamCase);
+        foamCase.WriteTo(directory);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout ?? DefaultTimeout);
+        foreach (var step in new[] { "blockMesh", "snappyHexMesh -overwrite", "checkMesh", foamCase.Solver })
+        {
+            var (file, args) = Command(installation, directory, step);
+            int code;
+            try
+            {
+                code = await RunProcessAsync(file, args, limit.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"O OpenFOAM passou do tempo limite em {step} (pasta {directory}).");
+            }
+
+            var utility = step.Split(' ')[0];
+            if (code != 0)
+                throw new InvalidOperationException($"{utility} falhou (código {code}). Veja {Path.Combine(directory, "log." + utility)}.");
+        }
+
+        return Read(foamCase, directory);
+    }
+
+    /// <summary>Lê o Cp de cada pano da saída do function object <c>surfaceFieldValue</c> gravada pelo caso.</summary>
+    public static OpenFoamRun Read(OpenFoamCase foamCase, string directory)
+    {
+        var q = 0.5 * foamCase.Inlet.ReferenceSpeed * foamCase.Inlet.ReferenceSpeed;
+        var list = new List<PanelPressureCoefficient>();
+        var messages = new List<string>();
+        var stable = true;
+        foreach (var panel in foamCase.Panels)
+        {
+            var file = Path.Combine(directory, "postProcessing", OpenFoamCase.PatchName(panel), "0", "surfaceFieldValue.dat");
+            if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
+            var series = ParseSeries(File.ReadLines(file)).Select(p => p / q).ToList();
+            if (series.Count < 10) throw new InvalidOperationException($"Poucas iterações gravadas para o pano {panel} ({series.Count}).");
+            var window = series.Skip(series.Count - Math.Max(10, (int)(series.Count * AveragingWindow))).ToList();
+            var mean = window.Average();
+            var sd = Math.Sqrt(window.Sum(c => (c - mean) * (c - mean)) / window.Count);
+            var half = window.Count / 2;
+            var drift = Math.Abs(window.Take(half).Average() - window.Skip(half).Average());
+            if (drift > StabilityTolerance)
+            {
+                stable = false;
+                messages.Add($"Pano {panel}: Cp ainda variando ({drift:0.###} entre as metades das últimas {window.Count} iterações).");
+            }
+
+            list.Add(new PanelPressureCoefficient(panel, foamCase.Direction, mean, sd));
+        }
+
+        messages.Add($"Cp pela média das últimas {AveragingWindow:P0} das iterações, com ½·Vk(h)² = {q:0.##} m²/s² (Vk(h) = {foamCase.Inlet.ReferenceSpeed:0.###} m/s).");
+        return new OpenFoamRun(list, stable, messages);
+    }
+
+    // Colunas: tempo (iteração) e a pressão cinemática média do patch; linhas com # são cabeçalho.
+    internal static IEnumerable<double> ParseSeries(IEnumerable<string> lines) =>
+        lines.Where(l => l.Length > 0 && !l.StartsWith('#'))
+            .Select(l => l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Where(c => c.Length >= 2)
+            .Select(c => double.Parse(c[1], CultureInfo.InvariantCulture));
+
+    /// <summary>Linha de comando de um utilitário, com o ambiente da instalação carregado.</summary>
+    internal static (string File, string[] Args) Command(OpenFoamInstallation installation, string directory, string step)
+    {
+        var log = "log." + step.Split(' ')[0];
+        return installation.Host switch
+        {
+            OpenFoamHost.Native => ("bash", ["-c", $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; cd {Quote(directory)} && {step} > {log} 2>&1"]),
+            // A pasta do caso fica no Windows; o wslpath a traduz dentro da distribuição.
+            OpenFoamHost.Wsl => ("wsl.exe", ["-d", installation.Distro ?? throw new InvalidOperationException("Distribuição do WSL não informada."),
+                "--", "bash", "-c", $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; cd \"$(wslpath -a {Quote(directory)})\" && {step} > {log} 2>&1"]),
+            _ => throw new NotSupportedException("O blueCFD-Core ainda não roda pela ponte; use o WSL ou rode o Allrun do caso."),
+        };
+    }
+
+    private static string Quote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+
+    private static async Task<int> RunProcessAsync(string file, string[] args, CancellationToken token)
+    {
+        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) info.ArgumentList.Add(a);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException($"Não consegui iniciar {file}.");
+        var drain = Task.WhenAll(process.StandardOutput.ReadToEndAsync(token), process.StandardError.ReadToEndAsync(token));
+        try
+        {
+            await process.WaitForExitAsync(token).ConfigureAwait(false);
+            await drain.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw;
+        }
+
+        return process.ExitCode;
+    }
+
+    /// <summary>
+    /// Procura instalações dentro das distribuições do WSL (só no Windows): <c>wsl.exe -l -q</c> e, em cada uma, os
+    /// <c>etc/bashrc</c> dos pacotes da OpenCFD e da Foundation, com a versão lida pelo <c>grep</c>.
+    /// </summary>
+    public static async Task<IReadOnlyList<OpenFoamInstallation>> LocateWslAsync(CancellationToken cancellationToken = default)
+    {
+        if (!OperatingSystem.IsWindows()) return [];
+        var found = new List<OpenFoamInstallation>();
+        foreach (var distro in ParseWslList(await CaptureAsync("wsl.exe", ["-l", "-q"], Encoding.Unicode, cancellationToken).ConfigureAwait(false)))
+        {
+            var output = await CaptureAsync("wsl.exe",
+                ["-d", distro, "--", "bash", "-c", "grep -H '^ *export WM_PROJECT_VERSION=' /usr/lib/openfoam/openfoam*/etc/bashrc /opt/openfoam*/etc/bashrc 2>/dev/null"],
+                Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+            found.AddRange(ParseWslBashrcs(distro, output));
+        }
+
+        return found;
+    }
+
+    // O wsl.exe escreve a lista em UTF-16 e pode trazer NUL e espaços; linhas vazias ficam de fora.
+    internal static IEnumerable<string> ParseWslList(string output) =>
+        output.Replace("\0", "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0);
+
+    // Linhas "caminho/etc/bashrc:export WM_PROJECT_VERSION=v2606".
+    internal static IEnumerable<OpenFoamInstallation> ParseWslBashrcs(string distro, string output)
+    {
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colon = line.IndexOf(":", StringComparison.Ordinal);
+            if (colon < 0) continue;
+            var version = line[(line.IndexOf('=', colon) + 1)..].Trim('\'', '"', ' ', ';');
+            var openCfd = version.StartsWith('v');
+            yield return new OpenFoamInstallation(line[..colon], openCfd ? OpenFoamLine.OpenCfd : OpenFoamLine.Foundation, version, OpenFoamHost.Wsl) { Distro = distro };
+        }
+    }
+
+    private static async Task<string> CaptureAsync(string file, string[] args, Encoding encoding, CancellationToken token)
+    {
+        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, StandardOutputEncoding = encoding };
+        foreach (var a in args) info.ArgumentList.Add(a);
+        try
+        {
+            using var process = Process.Start(info);
+            if (process is null) return "";
+            var text = await process.StandardOutput.ReadToEndAsync(token).ConfigureAwait(false);
+            await process.WaitForExitAsync(token).ConfigureAwait(false);
+            return text;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return ""; // sem WSL na máquina
+        }
+    }
+}
