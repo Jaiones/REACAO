@@ -8,7 +8,8 @@
              x:DataType="p:ViewDocumentViewModel"
              Background="{DynamicResource R.Canvas}">
   <Panel>
-    <!-- Desenho do modelo (ADR 0020, decisão 2: Skia primeiro) -->
+    <!-- Corpos em OpenGL, com profundidade por pixel (ADR 0020, decisão 2); símbolos, textos e resultados no Skia, por cima -->
+    <c:GlSceneView />
     <c:ModelViewport x:Name="Viewport" />
 
     <!-- Barra da vista: plano, nome, guardar/apagar e, no corte, profundidade e sentido (avaliação de 06/12, item 1) -->
