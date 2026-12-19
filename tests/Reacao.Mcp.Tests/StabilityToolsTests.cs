@@ -84,4 +84,17 @@ public sealed class StabilityToolsTests
         Assert.Empty(report.Linhas);
         Assert.NotNull(report.Aviso);
     }
+
+    [Fact]
+    public void Imperfeicao_gravada_no_modelo_entra_no_calculo_e_no_relatorio()
+    {
+        var m = Frame();
+        m.Analysis = m.Analysis with { Imperfection = new SwayImperfection(1, 0) };
+
+        var report = StabilityTools.Stability(Save(m));
+
+        Assert.Equal("desaprumo h/333 na direção (1; 0)", report.Imperfeicao);
+        // O desaprumo aumenta o deslocamento do topo, e com ele o γz.
+        Assert.True(report.Linhas.Single().GammaZ > StabilityTools.Stability(Save(Frame())).Linhas.Single().GammaZ);
+    }
 }

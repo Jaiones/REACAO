@@ -20,9 +20,7 @@ public sealed class StabilityTools
     public static StabilityReport Stability([Description(ReadTools.PathHelp)] string? path = null)
     {
         var (document, source) = ReadTools.Open(path);
-        var imperfection = document.Analysis.Imperfection;
-        // shortcut: o motor aplica sempre h/333; a razão gravada no modelo ainda não chega ao AnalysisRunner.
-        var result = AnalysisRunner.Run(document, version: 0, sway: imperfection is { } i ? (i.X, i.Y) : null);
+        var result = AnalysisRunner.Run(document, version: 0);
         if (result.Model is not { } model)
             return new StabilityReport(source, [], ReadTools.Messages(result), null, "O modelo não foi calculado: veja as mensagens.");
 
@@ -38,7 +36,7 @@ public sealed class StabilityTools
             }
         }
 
-        var imperfectionText = withImperfection ? $"desaprumo h/333 na direção ({result.Sway!.Value.X:0.###}; {result.Sway.Value.Y:0.###})" : null;
+        var imperfectionText = result.Sway is { } i ? $"desaprumo h/{i.Ratio:0.###} na direção ({i.X:0.###}; {i.Y:0.###})" : null;
         var warning = rows.Count > 0 ? null
             : StoreyBuilder.Levels(model).Levels.Count == 0 ? "O modelo não tem pavimentos (barras ou cascas horizontais acima da base)."
             : "Nenhuma combinação última tem força horizontal nos pavimentos.";
