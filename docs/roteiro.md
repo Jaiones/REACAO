@@ -37,6 +37,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, fissuração: abertura wk (17.3.3.2) com σs no estádio II (αe = 15), η1 da Tabela 8.2, limites do ELS-W (Tabela 13.4) e dispensa pela Tabela 17.2, em `Concrete/Beams/BeamCracking`
 - [x] C2, torção de seção T ou L: repartição de TSd pelos retângulos na proporção de a³·b (17.5.1.4.2), em `BeamTorsion.Share`
 - [ ] C2: ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
+- [x] C3, 2ª ordem local de pilar retangular: M1d,mín (11.3.3.4.3), γn (Tabela 13.1), αb e λ1 (15.8.2), pilar-padrão com curvatura e com κ aproximados (15.8.3.3.2 e 15.8.3.3.3), até λ = 90, em `Concrete/Columns/ColumnSecondOrder`
+- [ ] C3: flexão composta normal e oblíqua (envoltória resistente), fluência para 90 < λ ≤ 140 (15.8.4)
 
 ## Ponte OpenFOAM (paralela)
 
