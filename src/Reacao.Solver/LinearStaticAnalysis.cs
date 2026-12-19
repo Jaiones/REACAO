@@ -436,6 +436,7 @@ public static class LinearStaticAnalysis
                 // deformação imposta (esticador, temperatura) deixa de agir.
                 loads = loads.Slice(0, stiffness.L, stiffness.L, includeEnd: true);
                 loads.Elongation = 0;
+                loads.FreeStrainVariation = 0;
                 loads.FreeCurvatureXY = 0;
                 loads.FreeCurvatureXZ = 0;
             }
@@ -2222,6 +2223,7 @@ public static class LinearStaticAnalysis
             var alpha = tl.Member.Material.ThermalExpansion;
             var l = For(tl.Member);
             l.Elongation += alpha * (tl.Uniform + (tl.UniformAtEnd ?? tl.Uniform)) / 2 * tl.Member.Length;
+            l.FreeStrainVariation += alpha * ((tl.UniformAtEnd ?? tl.Uniform) - tl.Uniform);
             l.FreeCurvatureXY -= alpha * tl.GradientY;
             l.FreeCurvatureXZ -= alpha * tl.GradientZ;
         }

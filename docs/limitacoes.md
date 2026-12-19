@@ -169,6 +169,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Flambagem com pressão de fluido | Rigidez de carga da pressão seguidora (ADR 0012, decisão 64). |
 | Mecanismo de colapso na análise com rótulas plásticas | ADR 0012, decisão 63. |
 | Rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko | ADR 0012, decisões 60 e 61. |
+| Deslocamento axial dentro da barra com temperatura variando no eixo (issue #156, roteiro v0.4, item 4.5a) | `DeflectionAt` soma a parte variável da deformação livre, Δε·x·(x − L)/(2L) com Δε = α·(T₁ − T₀), também nas combinações (com o fator); ao dividir a barra, cada trecho recebe a integral da deformação livre no seu comprimento. Teste: barra livre com 5 °C a 45 °C confere u(x) = α·∫ΔT em três pontos e na combinação (Gere e Goodno, 7ª ed., seção 2.5). Os nós e os esforços não mudam. |
 
 ## Interface — modelagem (frente Interface A)
 
@@ -267,7 +268,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Item | Situação |
 | --- | --- |
 | Modelo de análise no Calcular (ADR 0031) | O Calcular e a ponte OpenSees passam pelo `AnalysisModel` (panos, disposição considerada, placas-objeto). Barras divididas só no cálculo, pela malha das lajes, mostram os resultados lidos pelos trechos (ADR 0036). As cargas nocionais da frente de Normas ainda usam o modelo do usuário. |
-| Reações na envoltória | A seta mostra só o máximo de cada componente; o mínimo (arrancamento, por exemplo) fica na sonda do nó em cada combinação. |
+| Reações na envoltória | Cada componente de força mostra o máximo e o mínimo (duas setas quando o sinal troca, senão uma seta com os dois valores); os momentos de reação não são desenhados, nem na envoltória nem num estado só. |
 | Deformada com temperatura variando ao longo do eixo | Os nós estão certos; dentro da barra o deslocamento axial é interpolado como se a variação fosse uniforme. A conta é do Motor (`MemberDeflection.At` não soma a deformação livre α·ΔT(x) na integral axial), que a frente de Interface não altera: pedido no issue #156. A tela não muda quando o Motor corrigir. |
 | Windows e macOS sem teste | A janela foi testada no Linux, em headless (Skia) e numa tela virtual (X11). As vistas desenham em Skia, que o Avalonia acelera na placa de vídeo quando pode; o João testa no Windows. |
 | Desenho só em Skia | As vistas usam o pintor (faces ordenadas da mais distante para a mais próxima), sem buffer de profundidade. Basta para modelos de algumas centenas de barras; em modelos grandes ou com faces que se cruzam pode haver sobreposição errada e lentidão. O OpenGL (ADR 0020, decisão 2) entra quando isso pesar. |

@@ -34,8 +34,10 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 
 ### Falta
 
+- [x] Motor: deslocamento axial dentro da barra com temperatura variando no eixo (item 4.5a, issue #156)
 - [ ] Ligar o dimensionamento à interface: aba de verificações por barra (issue #137, Interface)
 - [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3)
+- [x] Motor: imperfeição geométrica inicial como cópia do modelo, por desaprumo (h/333) ou pela forma do modo de flambagem (item 4.4b, ADR 00194); falta ligar na tela (4.4d)
 - [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
 - [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
@@ -328,7 +330,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Séries para os formatos já prontos e sem dados: Z simples, cantoneira enrijecida e cartola de almas inclinadas (faltam tabelas de fabricante brasileiro). Em 08/12 a pasta só tem tabelas da biblioteca do CYPE de origem argentina (Z, prontuário IAS) ou genéricas (ômega com enrijecedor, cantoneira dobrada de abas desiguais): pedido ao João pelo consolidador
 - [x] Perfis T laminados: série Gerdau com as bitolas da NBR 15980:2011, Tabela A.6, conferida contra a tabela da Gerdau (A, Ix e centroide). Cantoneiras de abas desiguais: a NBR 15980 só padroniza abas iguais (Tabela A.1) e nenhum catálogo brasileiro da pasta traz abas desiguais laminadas; fica a série europeia (EN 10056-1) que já está no catálogo
 - [x] Perfis soldados fora das tabelas da NBR 5884:2013: séries PS (item 5.1.4) e PSM (item 5.2.2) como seções paramétricas do grupo Soldado (`PS d x bf x tw x tf`, `PSM d x bfs x tfs x bfi x tfi x tw`, em mm). A designação da norma (série, altura e massa, seção 6) não volta às cotas; o catálogo usa as cotas
-- [ ] Cantoneiras de abas desiguais (os perfis T laminados já entraram)
+- [x] 4.6a, cantoneiras de abas desiguais: nenhum fabricante brasileiro publica a série laminada e a NBR 15980 só padroniza abas iguais. Por decisão do João (19/12), além da europeia (EN 10056-1) entra a americana: 76 bitolas da AISC (`aisc-cantoneiras.json`, origem "EUA"), conferidas contra a Tabela 1-7 do Manual da AISC, 16ª ed.
 - [x] Seções de concreto paramétricas (retangular, circular, T, L e I) na biblioteca, no grupo Concreto, montadas pelas cotas, com designação que volta às cotas (ADR 0060; 18 casos de teste novos). Pedido da interface para a nova escolha de seção
 - [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)
 - [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1

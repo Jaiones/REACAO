@@ -146,6 +146,32 @@ public sealed class ToolWorkflowTests : IDisposable
         T.Point(new Vec3(0, 2, 0), Front);
         Assert.Equal(members + 1 + 3, _s.Vm.Session.Document.Members.Count);
         Assert.Equal("Desfazer: matriz de 3 cópia(s)", _s.Vm.UndoDetail);
+
+        // Matriz retangular (5.4b): 3 cópias no vetor clicado (y) e 1 na perpendicular do plano frontal, a 4 m.
+        members = _s.Vm.Session.Document.Members.Count;
+        I.Selection = SelectionSet.Of(members: [m.Id]);
+        T.Options.ArrayCount = 2;
+        T.Options.ArrayKind = 2;
+        T.Options.ArrayRows = 1;
+        T.Options.ArrayRowSpacing = 4;
+        _s.Vm.Registry.Run("edit.array");
+        T.Point(new Vec3(0, 0, 0), Front);
+        T.Point(new Vec3(0, 0, 10), Front);
+        Assert.Equal(members + 5, _s.Vm.Session.Document.Members.Count);
+        Assert.Equal("Desfazer: matriz retangular de 5 cópia(s)", _s.Vm.UndoDetail);
+
+        // Matriz polar: um clique no centro, eixo normal ao plano frontal (Y).
+        members = _s.Vm.Session.Document.Members.Count;
+        I.Selection = SelectionSet.Of(members: [m.Id]);
+        T.Options.ArrayKind = 1;
+        T.Options.ArrayCount = 3;
+        T.Options.ArrayAngle = 90;
+        _s.Vm.Registry.Run("edit.array");
+        Assert.Equal("Matriz polar: centro do giro (eixo normal ao plano da vista)", I.Prompt);
+        T.Point(new Vec3(-20, 0, 0), Front);
+        Assert.Equal(members + 3, _s.Vm.Session.Document.Members.Count);
+        Assert.Equal("Desfazer: matriz polar de 3 cópia(s)", _s.Vm.UndoDetail);
+        Assert.Equal(ToolMode.Select, I.Tool);
     }
 
     [Fact]
