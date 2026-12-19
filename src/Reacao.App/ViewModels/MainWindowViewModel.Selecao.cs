@@ -96,8 +96,8 @@ public sealed partial class MainWindowViewModel
     {
         var d = Session.Document;
         var i = ActiveCaseKey is { } k ? d.LoadCases.FindIndex(c => c.Key == k) : -1;
-        Display.ActiveCaseColor = i >= 0 ? CasePalette.Of(i) : null;
-        Dock.Properties.SetActiveCase(i >= 0 ? d.LoadCases[i].Name : null, i >= 0 ? CasePalette.Of(i) : null);
+        Display.ActiveCaseColor = i >= 0 ? CasePalette.Of(d.LoadCases[i], i) : null;
+        Dock.Properties.SetActiveCase(i >= 0 ? d.LoadCases[i].Name : null, i >= 0 ? CasePalette.Of(d.LoadCases[i], i) : null);
     }
 
     /// <summary>Enter na caixa de coordenadas: entrega o ponto à ferramenta; sem ferramenta, só confere o ponto.</summary>

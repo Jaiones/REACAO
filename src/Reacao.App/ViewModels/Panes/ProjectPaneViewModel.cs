@@ -249,7 +249,7 @@ public sealed partial class ProjectPaneViewModel : Tool
 
     /// <summary>Seções e materiais em uso (com quantas barras) e casos (com quantas cargas), para as linhas filhas.</summary>
     public void SetDetails(IReadOnlyList<(string Name, int Count)> sections, IReadOnlyList<(string Name, int Count)> materials,
-        IReadOnlyList<(int Key, string Name, int Loads)> cases)
+        IReadOnlyList<(int Key, string Name, int Loads, string Swatch)> cases)
     {
         _sectionDetails = sections;
         _materialDetails = materials;
@@ -284,7 +284,7 @@ public sealed partial class ProjectPaneViewModel : Tool
 
     private IReadOnlyList<(string Name, int Count)> _sectionDetails = [];
     private IReadOnlyList<(string Name, int Count)> _materialDetails = [];
-    private IReadOnlyList<(int Key, string Name, int Loads)> _caseDetails = [];
+    private IReadOnlyList<(int Key, string Name, int Loads, string Swatch)> _caseDetails = [];
 
     /// <summary>Clique numa linha do inspetor, com a chave da linha.</summary>
     public event EventHandler<string>? ItemActivated;
@@ -350,7 +350,7 @@ public sealed partial class ProjectPaneViewModel : Tool
             "project.segment.loads" => [("project.section.loads",
                 [
                     .. Group("project.item.loadCases", "loadCase", N(s0.LoadCases), "tables:cases", "cases",
-                        _caseDetails.Select(x => (x.Name, x.Loads, "case:" + N(x.Key))).ToList(), "loadMember"),
+                        _caseDetails.Select(x => (x.Name, x.Loads, "case:" + N(x.Key))).ToList(), "loadMember", _caseDetails.Select(x => x.Swatch).ToList()),
                     Item("project.item.combinations", "combination", N(s0.Combinations), "tables:combinations"),
                 ])],
             _ => [],
@@ -383,7 +383,7 @@ public sealed partial class ProjectPaneViewModel : Tool
         {
             yield return new ProjectItemViewModel(c.Label, childIcon, c.Count < 0 ? "" : c.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, c.Key)
             {
-                Swatch = group == "cases" ? Reacao.Editor.Editing.CasePalette.Hex(i) : swatches is not null && i < swatches.Count ? swatches[i] : null,
+                Swatch = swatches is not null && i < swatches.Count ? swatches[i] : null,
             };
             i++;
         }
