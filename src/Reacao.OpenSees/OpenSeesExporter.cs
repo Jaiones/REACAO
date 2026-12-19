@@ -81,13 +81,13 @@ public static partial class OpenSeesExporter
             return new ExportResult(null, errors.Select(e => e.Diagnostic).ToArray(), Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
 
-        if (language == ScriptLanguage.Tcl && analyses.OfType<SpectrumRequest>().Any())
+        if (language == ScriptLanguage.Tcl && analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest))
         {
             // shortcut: o espectro só tem o caminho do Python; no Tcl, quando houver executável para testar (roteiro 10.4).
             var blocked = new[]
             {
                 BridgeDiagnostics.Create(BridgeDiagnostics.ModeBlocked, ("quantidade", 1)),
-                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta pelo executável Tcl"), ("motivo", "O espectro pela ponte só roda pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
+                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta ou histórico no tempo pelo executável Tcl"), ("motivo", "O espectro e o histórico no tempo pela ponte só rodam pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
             };
             return new ExportResult(null, blocked, Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
@@ -229,7 +229,8 @@ public static partial class OpenSeesExporter
 
         /// <summary>Casos de carga com análise estática ou de flambagem: os que vão ao script.</summary>
         private IEnumerable<LoadCase> LoadedCases =>
-            StaticCases.Concat(_analyses.OfType<BucklingRequest>().Select(b => b.LoadCase)).Distinct();
+            StaticCases.Concat(_analyses.OfType<BucklingRequest>().Select(b => b.LoadCase))
+                .Concat(_analyses.OfType<TimeHistoryRequest>().Select(t => t.History.Load).OfType<LoadCase>()).Distinct();
 
         private bool HasBuckling => _analyses.OfType<BucklingRequest>().Any();
 
@@ -1269,10 +1270,52 @@ public static partial class OpenSeesExporter
                 Block("barra só de compressão em 2ª ordem", "A barra de um só sentido vai como treliça bilinear sem rigidez geométrica (Truss); na escora, a rigidez geométrica que falta desestabiliza. O tirante passa (catálogo, \"tirante-segunda-ordem\").", struts);
             }
 
-            if (_inclined.Count > 0 && _analyses.Any(a => a is SpectrumRequest))
+            foreach (var th in _analyses.OfType<TimeHistoryRequest>())
+            {
+                var h = th.History;
+                var steps = Math.Round(h.Duration / h.TimeStep);
+                if (!(h.TimeStep > 0) || !(h.Duration > 0) || steps < 1 || Math.Abs(steps * h.TimeStep - h.Duration) > 1e-9 * h.Duration)
+                {
+                    Block("histórico no tempo sem passo ou duração válidos", "Passo e duração positivos, com a duração múltipla inteira do passo (como no Reação).");
+                }
+
+                // O Newmark do OpenSees parte de aceleração nula; o Reação calcula a aceleração inicial de F(0). Só
+                // coincidem com a excitação nula em t = 0.
+                var force0 = (h.GroundAcceleration?.At(0) ?? 0) != 0 || (h.Load is not null && (h.LoadFunction?.At(0) ?? 1.0) != 0);
+                var late = (h.GroundAcceleration?.Times[0] ?? 0) > 0 || (h.LoadFunction?.Times[0] ?? 0) > 0;
+                if (force0 || late)
+                {
+                    Block(
+                        "histórico no tempo com excitação diferente de zero em t = 0 ou que começa depois de t = 0",
+                        "O Newmark do OpenSees parte de aceleração nula e a série do OpenSees não tem o degrau do Reação no primeiro ponto; comece as funções em t = 0 com valor 0.");
+                }
+
+                var o = th.Options ?? new ModalOptions();
+                var massive = _plans.Where(p => p.MassPerLength > 0).ToArray();
+                if (o.MaterialMass && o.Mass == MassFormulation.Consistent && massive.Length > 0)
+                {
+                    Block(
+                        "massa consistente das barras no histórico no tempo",
+                        "O esforço de extremidade do OpenSees inclui a inércia da massa consistente do elemento, e o do Reação é K·u; use a massa concentrada.",
+                        massive.Select(p => EntityRef.Member(p.Member.Id)).ToArray());
+                }
+
+                var offset = massive.Where(p => !p.Member.OffsetAtStart.IsZero || !p.Member.OffsetAtEnd.IsZero).Select(p => EntityRef.Member(p.Member.Id)).ToArray();
+                if (o.MaterialMass && offset.Length > 0)
+                {
+                    Block("massa de barra com trecho rígido no histórico no tempo", "A massa da barra vai aos nós do modelo; com trecho rígido o Reação a põe no fim do trecho.", offset);
+                }
+
+                if (h.Load is { SupportDisplacements.Count: > 0 })
+                {
+                    Block("recalque de apoio no histórico no tempo", "O deslocamento imposto variando no tempo não foi exportado.");
+                }
+            }
+
+            if (_inclined.Count > 0 && _analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest))
             {
                 Block(
-                    "apoio inclinado no espectro de resposta",
+                    "apoio inclinado no espectro de resposta ou no histórico no tempo",
                     "A reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte.",
                     _inclined.Keys.OrderBy(i => i).Select(EntityRef.Node).ToArray());
             }

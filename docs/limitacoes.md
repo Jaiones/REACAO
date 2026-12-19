@@ -385,9 +385,13 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte | Fica só no Reação (roteiro 7.3b). Caminho já medido: coincide com o OpenSees todo corrotacional (`Corotational` e `corotTruss`) quando as cargas de barra vão aos nós como no Reação; teste `Galpao_com_tirantes_em_grandes_deslocamentos` (PR #112). |
-| Espectro de resposta pelo executável Tcl | Bloqueia: o espectro pela ponte só tem o caminho do OpenSeesPy (pelo Python passa, igual ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
-| Espectro de resposta com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
-| Histórico no tempo pela ponte | Fica só no Reação (roteiro 7.3a): o integrador e o amortecimento (Newmark, Rayleigh × modal) têm de ser os mesmos do Reação para a comparação ter sentido. |
+| Espectro de resposta e histórico no tempo pelo executável Tcl | Bloqueiam: os dois só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
+| Espectro de resposta ou histórico no tempo com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
+| Histórico no tempo pela ponte com massa consistente das barras | Bloqueia: o esforço de extremidade do OpenSees inclui a inércia da massa consistente do elemento, e o do Reação é K·u. Com massa concentrada passa (a massa vai aos nós), igual ao Reação em 10⁻¹³. |
+| Histórico no tempo pela ponte com excitação diferente de zero em t = 0 | Bloqueia (degrau de carga, carga constante sem função, aceleração da base que não parte de zero ou função que começa depois de t = 0): o Newmark do OpenSees parte de aceleração nula, e o Reação calcula a aceleração inicial da força em t = 0. |
+| Histórico no tempo pela ponte com recalque, trecho rígido com massa ou apoio inclinado | Bloqueia. |
+| Histórico no tempo por superposição modal pela ponte | Não passa: só a integração direta (`RunDirect`). O OpenSees integra os modos por Newmark, e a superposição do Reação é exata entre os pontos; a comparação mostraria o erro de integração. |
+| Histórico no tempo pela ponte compara só os picos | O resultado comparado é o maior valor absoluto no tempo de cada grandeza; as séries completas não vão ao relatório. |
 | Fibras, etapas e cargas móveis pela ponte | Ficam só no Reação. |
 | Momentos, temperatura e variação de comprimento imposta em barra | Bloqueiam. As demais cargas de barra passam (uniforme, projetada, em trecho, trapezoidal, triangular, concentrada e peso próprio). |
 | Rótula num eixo só em barra fora dos eixos globais, com carga concentrada ou parcial | Bloqueia. A rótula com carga concentrada ou parcial vai por nó duplicado e `equalDOF` (o OpenSees 3.8 não libera os momentos de engastamento dessas cargas). |

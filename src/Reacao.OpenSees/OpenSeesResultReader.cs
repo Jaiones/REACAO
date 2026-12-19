@@ -64,7 +64,7 @@ public static class OpenSeesResultReader
 
                 switch (analysis)
                 {
-                    case StaticAnalysis:
+                    case StaticAnalysis or TimeHistoryRequest:
                         statics.Add(new EngineStaticResult(
                             analysis.Name,
                             Table(entry.GetProperty("nos"), 6, (id, v) => new NodeDisplacement(id, v[0], v[1], v[2], v[3], v[4], v[5])),
