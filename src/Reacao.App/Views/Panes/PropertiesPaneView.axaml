@@ -158,6 +158,26 @@
                   HorizontalContentAlignment="Center" ToolTip.Tip="{l:Tr plate.finish.tip}" />
         </StackPanel>
 
+        <!-- Parede: espessura, altura, malha e material; dois cliques por parede, encadeadas -->
+        <StackPanel IsVisible="{Binding IsWallTool}" Spacing="6">
+          <TextBlock Text="{l:Tr wall.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+            <TextBlock Text="{l:Tr plate.thickness}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.WallThickness}" Increment="0.01" Minimum="0.01" FormatString="0.###" FontSize="12" />
+            <TextBlock Grid.Row="1" Text="{l:Tr wall.height}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Tools.Options.WallHeight}" Increment="0.1" Minimum="0.1" FormatString="0.##" FontSize="12" />
+            <TextBlock Grid.Row="2" Text="{l:Tr plate.meshSize}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Tools.Options.MeshSize}" Increment="0.1" Minimum="0.05" FormatString="0.##" FontSize="12" />
+            <TextBlock Grid.Row="3" Text="{l:Tr plate.material}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Tools.Options.PlateMaterials}" SelectedItem="{Binding Tools.Options.PlateMaterial}"
+                      HorizontalAlignment="Stretch" FontSize="12">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Material"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+        </StackPanel>
+
         <!-- Pano de carga: contorno por cliques, distribuição e carga no caso ativo; lista dos panos -->
         <StackPanel IsVisible="{Binding IsPanelTool}" Spacing="6">
           <TextBlock Text="{l:Tr panel.note}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
