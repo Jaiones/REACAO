@@ -154,4 +154,9 @@ public static class CasePalette
     public static uint Of(int index) => Colors[((index % Colors.Length) + Colors.Length) % Colors.Length];
 
     public static string Hex(int index) => "#" + Of(index).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Cor do caso: a livre (formato 17, <c>#RRGGBB</c>) ou, sem ela, a da posição na lista.</summary>
+    public static uint Of(Document.LoadCaseEntry c, int index) => LayerEdits.IsColor(c.Color) ? LayerEdits.Argb(c.Color!) : Of(index);
+
+    public static string Hex(Document.LoadCaseEntry c, int index) => "#" + Of(c, index).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
 }

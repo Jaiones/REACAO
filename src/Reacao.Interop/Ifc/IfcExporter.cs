@@ -1,0 +1,283 @@
+using System.Globalization;
+using GeometryGym.Ifc;
+using Reacao.Core.Model;
+
+namespace Reacao.Interop.Ifc;
+
+/// <summary>Resultado de uma exportação IFC: o arquivo (texto STEP) e o que ficou de fora.</summary>
+public sealed record IfcExportResult(string Text, IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// Exporta o modelo analítico para IFC4 (ADR 0150): nós como <c>IfcStructuralPointConnection</c>, barras como
+/// <c>IfcStructuralCurveMember</c> (com o z local do Reação como <c>Axis</c>), apoios e ligações das pontas por
+/// <c>IfcBoundaryNodeCondition</c>, casos de carga por <c>IfcStructuralLoadCase</c>. O arquivo vai em unidades SI
+/// (N, m, Pa, kg), como a GeometryGym declara; o núcleo trabalha em kN e m. O que não tem equivalente vai para a lista
+/// de avisos e não entra no arquivo.
+/// </summary>
+public static class IfcExporter
+{
+    /// <summary>kN → N, kN/m² → Pa, t/m³ → kg/m³, kN/m → N/m, kN·m → N·m.</summary>
+    internal const double Kilo = 1000.0;
+
+    public static IfcExportResult Export(StructuralModel model, string name = "Reação")
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var warnings = new List<string>();
+        var db = new DatabaseIfc(GeometryGym.Ifc.ModelView.Ifc4NotAssigned);
+        var building = new IfcBuilding(db, name);
+        _ = new IfcProject(building, name, IfcUnitAssignment.Length.Metre);
+        var analysis = new IfcStructuralAnalysisModel(
+            building,
+            name,
+            model.Space == ModelSpace.PlaneXZ ? IfcAnalysisModelTypeEnum.IN_PLANE_LOADING_2D : IfcAnalysisModelTypeEnum.LOADING_3D);
+
+        var nodes = new Dictionary<int, IfcStructuralPointConnection>();
+        foreach (var n in model.Nodes.OrderBy(n => n.Id))
+        {
+            nodes[n.Id] = new IfcStructuralPointConnection(analysis, new IfcVertexPoint(new IfcCartesianPoint(db, n.X, n.Y, n.Z)))
+            {
+                Name = n.Id.ToString(CultureInfo.InvariantCulture),
+            };
+        }
+
+        foreach (var s in model.Supports)
+        {
+            if (s.Axes is not null)
+            {
+                warnings.Add($"Apoio inclinado no nó {s.Node.Id}: exportado nos eixos globais.");
+            }
+
+            nodes[s.Node.Id].AppliedCondition = Condition(db, $"apoio {s.Node.Id}", s.Fixes.Select((f, i) => f ? double.PositiveInfinity : s.Springs[i]).ToArray());
+        }
+
+        var usages = new Dictionary<(Section, Material), IfcMaterialProfileSetUsage>();
+        var materials = new Dictionary<Material, IfcMaterial>();
+        var members = new Dictionary<int, IfcStructuralCurveMember>();
+        foreach (var m in model.Members.OrderBy(m => m.Id))
+        {
+            Warn(m, warnings);
+            if (!usages.TryGetValue((m.Section, m.Material), out var usage))
+            {
+                if (!materials.TryGetValue(m.Material, out var material))
+                {
+                    materials[m.Material] = material = Material(db, m.Material);
+                }
+
+                var profile = Profile(db, m.Section);
+                usages[(m.Section, m.Material)] = usage = new IfcMaterialProfileSetUsage(new IfcMaterialProfileSet(m.Section.Name, new IfcMaterialProfile(m.Section.Name, material, profile)));
+            }
+
+            var axes = m.LocalAxes();
+            var z = new IfcDirection(db, axes[2, 0], axes[2, 1], axes[2, 2]);
+            var start = new IfcStructuralCurveMember.ExtremityAttributes();
+            var end = new IfcStructuralCurveMember.ExtremityAttributes();
+            if (m.ConnectionAtStart != EndConnection.Rigid)
+            {
+                start.BoundaryCondition = Condition(db, $"início da barra {m.Id}", m.ConnectionAtStart.Stiffnesses);
+            }
+
+            if (m.ConnectionAtEnd != EndConnection.Rigid)
+            {
+                end.BoundaryCondition = Condition(db, $"fim da barra {m.Id}", m.ConnectionAtEnd.Stiffnesses);
+            }
+
+            var member = new IfcStructuralCurveMember(analysis, nodes[m.Start.Id], start, nodes[m.End.Id], end, usage, z, m.Id)
+            {
+                PredefinedType = (m.Behavior, m.AxialLimit) switch
+                {
+                    (_, AxialLimit.TensionOnly) => IfcStructuralCurveMemberTypeEnum.TENSION_MEMBER,
+                    (_, AxialLimit.CompressionOnly) => IfcStructuralCurveMemberTypeEnum.COMPRESSION_MEMBER,
+                    (MemberBehavior.Truss, _) => IfcStructuralCurveMemberTypeEnum.PIN_JOINED_MEMBER,
+                    _ => IfcStructuralCurveMemberTypeEnum.RIGID_JOINED_MEMBER,
+                },
+            };
+            members[m.Id] = member;
+        }
+
+        foreach (var c in model.LoadCases)
+        {
+            ExportCase(db, analysis, c, nodes, members, warnings);
+        }
+
+        if (model.Combinations.Count > 0)
+        {
+            warnings.Add($"{model.Combinations.Count} combinação(ões) de carga: não exportadas (só os casos).");
+        }
+
+        if (model.Shells.Count > 0 || model.Solids.Count > 0)
+        {
+            warnings.Add("Cascas e sólidos: não exportados (só nós, barras, apoios e cargas de barra e de nó).");
+        }
+
+        if (model.Diaphragms.Count > 0 || model.EqualConstraints.Count > 0 || model.RigidBodies.Count > 0)
+        {
+            warnings.Add("Diafragmas e restrições entre nós: não exportados.");
+        }
+
+        return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
+    }
+
+    private static void Warn(Member m, List<string> warnings)
+    {
+        if (!m.IsPrismatic)
+        {
+            warnings.Add($"Barra {m.Id}: seção variável exportada com a seção inicial.");
+        }
+
+        if (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
+        {
+            warnings.Add($"Barra {m.Id}: trecho rígido não exportado.");
+        }
+
+        if (m.Foundation is { IsActive: true })
+        {
+            warnings.Add($"Barra {m.Id}: base elástica não exportada.");
+        }
+
+        if (m.Modifiers is not null)
+        {
+            warnings.Add($"Barra {m.Id}: modificadores de rigidez não exportados.");
+        }
+    }
+
+    private static void ExportCase(
+        DatabaseIfc db,
+        IfcStructuralAnalysisModel analysis,
+        LoadCase c,
+        Dictionary<int, IfcStructuralPointConnection> nodes,
+        Dictionary<int, IfcStructuralCurveMember> members,
+        List<string> warnings)
+    {
+        var lc = new IfcStructuralLoadCase(analysis, c.Name)
+        {
+            ActionType = c.Nature switch
+            {
+                LoadNature.Permanent => IfcActionTypeEnum.PERMANENT_G,
+                LoadNature.Exceptional or LoadNature.Seismic => IfcActionTypeEnum.EXTRAORDINARY_A,
+                LoadNature.Unspecified => IfcActionTypeEnum.NOTDEFINED,
+                _ => IfcActionTypeEnum.VARIABLE_Q,
+            },
+            Purpose = c.Nature.ToString(),
+        };
+        if (c.IncludeSelfWeight)
+        {
+            lc.SelfWeightCoefficients = Tuple.Create(0.0, 0.0, -c.SelfWeightFactor);
+        }
+
+        foreach (var l in c.NodalLoads)
+        {
+            var f = new IfcStructuralLoadSingleForce(db, l.Fx * Kilo, l.Fy * Kilo, l.Fz * Kilo) { MomentX = l.Mx * Kilo, MomentY = l.My * Kilo, MomentZ = l.Mz * Kilo };
+            _ = new IfcStructuralPointAction(lc, nodes[l.Node.Id], f, true);
+        }
+
+        foreach (var l in c.UniformLoads)
+        {
+            var (v, global) = Vector(l.Direction, l.Value * Kilo);
+            _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], new IfcStructuralLoadLinearForce(db, v[0], v[1], v[2], 0, 0, 0), global, l.Projected, IfcStructuralCurveActivityTypeEnum.CONST);
+        }
+
+        foreach (var l in c.DistributedLoads)
+        {
+            var (a, b) = (Vector(l.Direction, l.StartValue * Kilo), Vector(l.Direction, l.EndValue * Kilo));
+            var configuration = new IfcStructuralLoadConfiguration(
+                new IfcStructuralLoadLinearForce(db, a.V[0], a.V[1], a.V[2], 0, 0, 0),
+                l.StartPosition,
+                new IfcStructuralLoadLinearForce(db, b.V[0], b.V[1], b.V[2], 0, 0, 0),
+                l.EndPosition ?? l.Member.Length);
+            _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], configuration, a.Global, l.Projected, IfcStructuralCurveActivityTypeEnum.POLYGONAL);
+        }
+
+        foreach (var l in c.PointLoads)
+        {
+            var (v, global) = Vector(l.Direction, l.Value * Kilo);
+            _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], new IfcStructuralLoadSingleForce(db, v[0], v[1], v[2]), l.Position, global);
+        }
+
+        foreach (var l in c.PointMoments)
+        {
+            var (v, global) = Vector(l.Direction, l.Value * Kilo);
+            var f = new IfcStructuralLoadSingleForce(db, 0, 0, 0) { MomentX = v[0], MomentY = v[1], MomentZ = v[2] };
+            _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], f, l.Position, global);
+        }
+
+        foreach (var l in c.TemperatureLoads)
+        {
+            if (l.GradientY != 0 || l.GradientZ != 0 || (l.UniformAtEnd ?? l.Uniform) != l.Uniform)
+            {
+                // O IFC dá a diferença de temperatura entre as faces (ΔT_Y, ΔT_Z), que pede a altura da seção; o Reação
+                // guarda o gradiente por metro.
+                warnings.Add($"Temperatura na barra {l.Member.Id} (caso \"{c.Name}\"): só a parte uniforme foi exportada.");
+            }
+
+            _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], new IfcStructuralLoadTemperature(db, l.Uniform, 0, 0), false, false, IfcStructuralCurveActivityTypeEnum.CONST);
+        }
+
+        var others = c.DistributedMoments.Count + c.Elongations.Count + c.SupportDisplacements.Count + c.ShellPressures.Count + c.ShellTemperatures.Count
+            + c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
+            + c.PlatePressures.Count + c.PanelLoads.Count;
+        if (others > 0)
+        {
+            warnings.Add($"Caso \"{c.Name}\": {others} carga(s) sem equivalente exportado (momento distribuído, alongamento imposto, recalque, cargas de casca, sólido, placa ou pano).");
+        }
+    }
+
+    /// <summary>Componentes da carga numa direção e se ela é global (true) ou local (false).</summary>
+    private static (double[] V, bool Global) Vector(LoadDirection d, double value) => d switch
+    {
+        LoadDirection.LocalX => (new[] { value, 0, 0 }, false),
+        LoadDirection.LocalY => (new[] { 0, value, 0 }, false),
+        LoadDirection.LocalZ => (new[] { 0, 0, value }, false),
+        LoadDirection.GlobalX => (new[] { value, 0, 0 }, true),
+        LoadDirection.GlobalY => (new[] { 0, value, 0 }, true),
+        _ => (new[] { 0, 0, value }, true),
+    };
+
+    /// <summary>Condição de nó: infinito = travado, 0 = livre, outro valor = mola (kN/m e kN·m/rad → N/m e N·m/rad).</summary>
+    private static IfcBoundaryNodeCondition Condition(DatabaseIfc db, string name, IReadOnlyList<double> k)
+    {
+        IfcTranslationalStiffnessSelect T(double v) => double.IsPositiveInfinity(v) ? new(true) : v == 0 ? new(false) : new(v * Kilo);
+        IfcRotationalStiffnessSelect R(double v) => double.IsPositiveInfinity(v) ? new(true) : v == 0 ? new(false) : new(v * Kilo);
+        return new IfcBoundaryNodeCondition(db, name, T(k[0]), T(k[1]), T(k[2]), R(k[3]), R(k[4]), R(k[5]));
+    }
+
+    private static IfcMaterial Material(DatabaseIfc db, Material m)
+    {
+        var material = new IfcMaterial(db, m.Name);
+        var mechanical = new IfcMaterialProperties("Pset_MaterialMechanical", material);
+        mechanical.AddProperty(new IfcPropertySingleValue(db, "YoungModulus", new IfcModulusOfElasticityMeasure(m.ElasticModulus * Kilo)));
+        if (m.ShearModulus > 0)
+        {
+            mechanical.AddProperty(new IfcPropertySingleValue(db, "ShearModulus", new IfcModulusOfElasticityMeasure(m.ShearModulus * Kilo)));
+        }
+
+        mechanical.AddProperty(new IfcPropertySingleValue(db, "ThermalExpansionCoefficient", new IfcThermalExpansionCoefficientMeasure(m.ThermalExpansion)));
+        var common = new IfcMaterialProperties("Pset_MaterialCommon", material);
+        common.AddProperty(new IfcPropertySingleValue(db, "MassDensity", new IfcMassDensityMeasure(m.MassDensity * Kilo)));
+
+        // O peso específico não tem propriedade padrão no IFC4 (o Reação o guarda à parte da massa).
+        var own = new IfcMaterialProperties(IfcNames.MaterialSet, material);
+        own.AddProperty(new IfcPropertySingleValue(db, IfcNames.UnitWeight, new IfcReal(m.UnitWeight * Kilo)));
+        return material;
+    }
+
+    private static IfcProfileDef Profile(DatabaseIfc db, Section s)
+    {
+        var profile = new IfcProfileDef(db, s.Name) { ProfileType = IfcProfileTypeEnum.AREA };
+        var properties = new IfcProfileProperties(profile) { Name = "Pset_ProfileMechanical" };
+        properties.AddProperty(new IfcPropertySingleValue(db, "CrossSectionArea", new IfcAreaMeasure(s.Area)));
+        properties.AddProperty(new IfcPropertySingleValue(db, "MomentOfInertiaY", new IfcMomentOfInertiaMeasure(s.InertiaY)));
+        properties.AddProperty(new IfcPropertySingleValue(db, "MomentOfInertiaZ", new IfcMomentOfInertiaMeasure(s.InertiaZ)));
+        properties.AddProperty(new IfcPropertySingleValue(db, "TorsionalConstantX", new IfcMomentOfInertiaMeasure(s.TorsionConstant)));
+        properties.AddProperty(new IfcPropertySingleValue(db, "ShearAreaY", new IfcAreaMeasure(s.ShearAreaY)));
+        properties.AddProperty(new IfcPropertySingleValue(db, "ShearAreaZ", new IfcAreaMeasure(s.ShearAreaZ)));
+        properties.AddProperty(new IfcPropertySingleValue(db, "WarpingConstant", new IfcWarpingConstantMeasure(s.WarpingConstant)));
+        return profile;
+    }
+}
+
+/// <summary>Nomes do conjunto de propriedades próprio do Reação no IFC.</summary>
+internal static class IfcNames
+{
+    public const string MaterialSet = "Pset_ReacaoMaterial";
+    public const string UnitWeight = "UnitWeight";
+}

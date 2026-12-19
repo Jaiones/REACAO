@@ -167,6 +167,14 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private double _meshSize = 0.5;
 
+    /// <summary>Espessura da parede (m), separada da laje.</summary>
+    [ObservableProperty]
+    private double _wallThickness = 0.15;
+
+    /// <summary>Altura da parede (m), da cota do primeiro ponto da base para cima.</summary>
+    [ObservableProperty]
+    private double _wallHeight = 3.0;
+
     public ObservableCollection<Material> PlateMaterials { get; } = [];
 
     /// <summary>Materiais de laje: concretos em uso e os usuais do catálogo (já com o tipo "moldado no local").</summary>
@@ -722,7 +730,7 @@ public sealed partial class ToolRunner : ObservableObject
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
     public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
@@ -755,7 +763,7 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -841,6 +849,9 @@ public sealed partial class ToolRunner : ObservableObject
                 Message = _l.Format("tool.plate.corner", _outline.Count);
                 RefreshPrompt();
                 return true;
+
+            case ToolMode.Wall:
+                return Step == 0 ? Begin(p) : PlaceWall(p);
 
             case ToolMode.Member:
                 if (Step == 0)
@@ -1064,6 +1075,29 @@ public sealed partial class ToolRunner : ObservableObject
         _i.Outline = [];
         _i.LastPoint = null;
         Step = 0;
+        RefreshPrompt();
+        return true;
+    }
+
+    /// <summary>Parede do ponto anterior até <paramref name="p"/>; a próxima começa em <paramref name="p"/> (Esc encerra).</summary>
+    private bool PlaceWall(Vec3 p)
+    {
+        if (Options.Material is null || _first is not { } a)
+            return false;
+        var spec = new PlateSpec(Options.WallThickness, Options.PlateMaterial ?? Options.Material, Options.MeshSize);
+        if (PlateEdits.WallProblem(a, p, Options.WallHeight, spec) is { } problem)
+        {
+            Message = _l[problem];
+            return false;
+        }
+
+        PlateReport? report = null;
+        _session.History.Execute(PlateEdits.AddWall(a, p, Options.WallHeight, spec, r => report = r));
+        if (report is { } r)
+            Message = _l.Format(r.Connected ? "tool.wall.created" : "tool.wall.createdLoose", _session.Document.Plates.Keys.Max(), r.Shells);
+        // A base seguinte sai do fim desta, na mesma cota.
+        _first = new Vec3(p.X, p.Y, a.Z);
+        _i.LastPoint = _first;
         RefreshPrompt();
         return true;
     }

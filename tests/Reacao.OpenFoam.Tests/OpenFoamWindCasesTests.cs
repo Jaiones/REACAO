@@ -1,0 +1,82 @@
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Wind;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.OpenFoam.Tests;
+
+/// <summary>
+/// Casos de vento com o Cp do OpenFOAM (F.5, ADR 0230). Conferência por construção: com Cp igual ao Ce das Tabelas 6
+/// e 7 da NBR 6123:2023 em cada pano do prisma da F.4, os casos saem iguais aos do gerador do 5.1c.
+/// </summary>
+public class OpenFoamWindCasesTests
+{
+    private static readonly OpenFoamInstallation Installation = new("/usr/lib/openfoam/openfoam2506/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native);
+
+    private static StructuralModel Model()
+    {
+        var m = Nbr6123BenchmarkTests.Prism();
+        m.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] };
+        return m;
+    }
+
+    private static OpenFoamWindCases.Direction Run(StructuralModel m, double direction, Func<int, double> cp, bool stable = true)
+    {
+        var c = OpenFoamCaseBuilder.Build(m, direction, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+        var coefficients = c.Panels.Select(p => new PanelPressureCoefficient(p, direction, cp(p), 0.01)).ToList();
+        return new(c, new OpenFoamRun(coefficients, stable, stable ? [] : ["Pano 1: Cp ainda variando (0.03 entre as metades das últimas 200 iterações)."]), "/tmp/caso");
+    }
+
+    /// <summary>
+    /// Com Cp = Ce da tabela, cada pano recebe −q(h)·(Ce − Cpi)·σ, com q(h) = 0,613·Vk(h)² (NBR 6123:2023, 4.2) no topo
+    /// e σ o sinal da normal do pano contra a externa, o mesmo do gerador do 5.1c (que usa q pela cota nas paredes).
+    /// </summary>
+    [Fact]
+    public void Cp_equal_to_table_gives_q_top_times_Ce_minus_Cpi()
+    {
+        var m = Model();
+        var ce0 = Nbr6123BenchmarkTests.NormCe(m, 0);
+        var ce90 = Nbr6123BenchmarkTests.NormCe(m, 90);
+        var g = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => ce0[p]), Run(m, 90, p => ce90[p])], [0.2, -0.3]);
+        var table = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.2, -0.3], [0, 90]);
+
+        Assert.Equal(table.DynamicPressure, g.DynamicPressure, 12);
+        Assert.Equal(4, g.Cases.Count);
+        foreach (var (mine, theirs) in g.Cases.Zip(table.Cases))
+        {
+            Assert.Equal((theirs.Direction, theirs.Cpi), (mine.Direction, mine.Cpi));
+            Assert.Equal(theirs.Case.WindOrigin, mine.Case.WindOrigin);
+            Assert.Equal(LoadNature.Wind, mine.Case.Nature);
+            Assert.EndsWith("(OpenFOAM)", mine.Case.Name);
+            Assert.Contains("OpenFOAM v2506", mine.Case.Description);
+            var ce = mine.Direction == 0 ? ce0 : ce90;
+            foreach (var l in theirs.Case.PanelLoads)
+            {
+                var value = mine.Case.PanelLoads.Single(x => x.Panel == l.Panel).Value;
+                var sigma = -Math.Sign(l.Value) * Math.Sign(ce[l.Panel] - mine.Cpi);
+                Assert.Equal(-g.DynamicPressure * (ce[l.Panel] - mine.Cpi) * sigma, value, 9);
+            }
+        }
+
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("CARGA_MENOR", StringComparison.Ordinal));
+    }
+
+    /// <summary>Pano 7 (barlavento a 0°, Ce = +0,7) com Cp = +0,5: carga menor que a tabela, com aviso (ADR 0230, decisão 4).</summary>
+    [Fact]
+    public void Warns_when_CFD_load_is_below_the_table()
+    {
+        var m = Model();
+        var ce = Nbr6123BenchmarkTests.NormCe(m, 0);
+        var g = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => p == 7 ? 0.5 : ce[p])], [0.0]);
+        Assert.Single(g.Warnings, w => w.StartsWith("CARGA_MENOR_QUE_A_TABELA: vento 0°, pano 7:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Refuses_unstable_results()
+    {
+        var m = Model();
+        var e = Assert.Throws<InvalidOperationException>(() =>
+            OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, _ => -0.5, stable: false)], [0.0]));
+        Assert.Contains("0°: Pano 1", e.Message);
+    }
+}

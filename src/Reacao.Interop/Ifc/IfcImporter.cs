@@ -1,0 +1,417 @@
+using System.Globalization;
+using GeometryGym.Ifc;
+using Reacao.Core.Model;
+
+namespace Reacao.Interop.Ifc;
+
+/// <summary>Resultado de uma importação IFC: o modelo e o que não pôde ser lido.</summary>
+public sealed record IfcImportResult(StructuralModel Model, IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// Lê o modelo analítico de um arquivo IFC (ADR 0150), o inverso do <see cref="IfcExporter"/>: o primeiro
+/// <c>IfcStructuralAnalysisModel</c> do arquivo, com nós, barras, apoios, ligações das pontas e casos de carga.
+/// Converte as unidades declaradas no arquivo (SI com prefixo ou convertidas, como polegada e libra-força) para kN e m.
+/// </summary>
+public static class IfcImporter
+{
+    public static IfcImportResult Import(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        using var reader = new StringReader(text);
+        var db = new DatabaseIfc(reader);
+        var warnings = new List<string>();
+        var analysis = db.OfType<IfcStructuralAnalysisModel>().FirstOrDefault()
+            ?? throw new InvalidDataException("O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
+        if (db.OfType<IfcStructuralAnalysisModel>().Count() > 1)
+        {
+            warnings.Add("O arquivo tem mais de um modelo analítico; só o primeiro foi lido.");
+        }
+
+        var (length, force, mass) = Units(db, warnings);
+        var model = new StructuralModel(analysis.PredefinedType == IfcAnalysisModelTypeEnum.IN_PLANE_LOADING_2D ? ModelSpace.PlaneXZ : ModelSpace.Space);
+        var items = analysis.IsGroupedBy.SelectMany(r => r.RelatedObjects).ToList();
+
+        // Nós.
+        var nodes = new Dictionary<IfcStructuralPointConnection, Node>();
+        var used = new HashSet<int>();
+        var next = 1;
+        int Id(string? name)
+        {
+            if (int.TryParse(name, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0 && used.Add(id))
+            {
+                return id;
+            }
+
+            while (!used.Add(next))
+            {
+                next++;
+            }
+
+            return next;
+        }
+
+        foreach (var c in items.OfType<IfcStructuralPointConnection>())
+        {
+            var p = Point(c.Vertex) ?? throw new InvalidDataException($"Nó \"{c.Name}\" sem coordenadas.");
+            var node = model.AddNode(Id(c.Name), p[0] * length, p[1] * length, p[2] * length);
+            nodes[c] = node;
+            if (c.AppliedCondition is IfcBoundaryNodeCondition condition)
+            {
+                var k = Stiffnesses(condition, force, length);
+                var fixes = k.Select(double.IsPositiveInfinity).ToArray();
+                model.AddSupport(new Support(node, fixes, k.Select(v => double.IsPositiveInfinity(v) ? 0 : v).ToArray()));
+            }
+            else if (c.AppliedCondition is not null)
+            {
+                warnings.Add($"Nó {node.Id}: condição de apoio de tipo {c.AppliedCondition.GetType().Name} não lida.");
+            }
+        }
+
+        Node NodeAt(IfcVertex? vertex)
+        {
+            var hit = nodes.FirstOrDefault(n => ReferenceEquals(n.Key.Vertex, vertex));
+            if (hit.Value is not null)
+            {
+                return hit.Value;
+            }
+
+            var p = Point(vertex) ?? throw new InvalidDataException("Ponta de barra sem coordenadas.");
+            var (x, y, z) = (p[0] * length, p[1] * length, p[2] * length);
+            return model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Y - y) + Math.Abs(n.Z - z) < 1e-6)
+                ?? model.AddNode(Id(null), x, y, z);
+        }
+
+        // Barras.
+        used.Clear();
+        next = 1;
+        var members = new Dictionary<IfcStructuralCurveMember, Member>();
+        var sections = new Dictionary<IfcProfileDef, Section>();
+        var materials = new Dictionary<IfcMaterial, Material>();
+        foreach (var c in items.OfType<IfcStructuralCurveMember>())
+        {
+            var edge = c.Representation?.Representations.SelectMany(r => r.Items).OfType<IfcEdge>().FirstOrDefault()
+                ?? throw new InvalidDataException($"Barra \"{c.Name}\" sem aresta (IfcEdge).");
+            var start = NodeAt(edge.EdgeStart);
+            var end = NodeAt(edge.EdgeEnd);
+            var (section, material) = SectionAndMaterial(c, sections, materials, length, force, mass, warnings);
+            var id = Id(c.Name);
+            var behavior = c.PredefinedType is IfcStructuralCurveMemberTypeEnum.PIN_JOINED_MEMBER or IfcStructuralCurveMemberTypeEnum.TENSION_MEMBER
+                or IfcStructuralCurveMemberTypeEnum.COMPRESSION_MEMBER or IfcStructuralCurveMemberTypeEnum.CABLE
+                ? MemberBehavior.Truss
+                : MemberBehavior.Frame;
+            var limit = c.PredefinedType switch
+            {
+                IfcStructuralCurveMemberTypeEnum.TENSION_MEMBER or IfcStructuralCurveMemberTypeEnum.CABLE => AxialLimit.TensionOnly,
+                IfcStructuralCurveMemberTypeEnum.COMPRESSION_MEMBER => AxialLimit.CompressionOnly,
+                _ => AxialLimit.None,
+            };
+            EndConnection Connection(Node node)
+            {
+                var rel = c.ConnectedBy.FirstOrDefault(r => r.RelatedStructuralConnection is IfcStructuralPointConnection p && nodes.TryGetValue(p, out var n) && ReferenceEquals(n, node));
+                if (rel?.AppliedCondition is not IfcBoundaryNodeCondition condition)
+                {
+                    return EndConnection.Rigid;
+                }
+
+                var k = Stiffnesses(condition, force, length);
+                return new EndConnection(k[0], k[1], k[2], k[3], k[4], k[5]);
+            }
+
+            var roll = model.Space == ModelSpace.PlaneXZ || c.Axis is null ? 0.0 : Roll(start, end, section, material, c.Axis);
+            members[c] = model.AddMember(new Member(id, start, end, section, material, behavior)
+            {
+                RollAngle = roll,
+                AxialLimit = limit,
+                ConnectionAtStart = Connection(start),
+                ConnectionAtEnd = Connection(end),
+            });
+        }
+
+        if (items.OfType<IfcStructuralSurfaceMember>().Any())
+        {
+            warnings.Add("Membros de superfície (IfcStructuralSurfaceMember): não lidos.");
+        }
+
+        foreach (var lc in analysis.LoadedBy.OfType<IfcStructuralLoadCase>())
+        {
+            ImportCase(model, lc, nodes, members, length, force, warnings);
+        }
+
+        var groups = analysis.LoadedBy.Count(g => g is not IfcStructuralLoadCase);
+        if (groups > 0)
+        {
+            warnings.Add($"{groups} grupo(s) de carga que não são casos (combinações): não lidos.");
+        }
+
+        return new IfcImportResult(model, warnings);
+    }
+
+    private static void ImportCase(
+        StructuralModel model,
+        IfcStructuralLoadCase lc,
+        Dictionary<IfcStructuralPointConnection, Node> nodes,
+        Dictionary<IfcStructuralCurveMember, Member> members,
+        double length,
+        double force,
+        List<string> warnings)
+    {
+        var weight = lc.SelfWeightCoefficients;
+        var selfWeight = weight is not null && (weight.Item1 != 0 || weight.Item2 != 0 || weight.Item3 != 0);
+        if (selfWeight && (weight!.Item1 != 0 || weight.Item2 != 0 || weight.Item3 > 0))
+        {
+            warnings.Add($"Caso \"{lc.Name}\": peso próprio fora da vertical para baixo; lido só o componente vertical.");
+        }
+
+        var c = new LoadCase(lc.Name ?? "caso", selfWeight) { SelfWeightFactor = selfWeight ? -weight!.Item3 : 1.0 };
+        c.Nature = Enum.TryParse<LoadNature>(lc.Purpose, out var nature) ? nature : lc.ActionType switch
+        {
+            IfcActionTypeEnum.PERMANENT_G => LoadNature.Permanent,
+            IfcActionTypeEnum.VARIABLE_Q => LoadNature.Variable,
+            IfcActionTypeEnum.EXTRAORDINARY_A => LoadNature.Exceptional,
+            _ => LoadNature.Unspecified,
+        };
+        model.AddLoadCase(c);
+
+        foreach (var action in lc.IsGroupedBy.SelectMany(r => r.RelatedObjects).OfType<IfcStructuralAction>())
+        {
+            var target = action.AssignedToStructuralItem?.RelatingElement;
+            var global = action.GlobalOrLocal != IfcGlobalOrLocalEnum.LOCAL_COORDS;
+            if (target is IfcStructuralPointConnection point && nodes.TryGetValue(point, out var node) && action.AppliedLoad is IfcStructuralLoadSingleForce f)
+            {
+                c.Add(new NodalLoad(node, f.ForceX * force, f.ForceY * force, f.ForceZ * force, Moment(f.MomentX) * force * length, Moment(f.MomentY) * force * length, Moment(f.MomentZ) * force * length));
+            }
+            else if (target is IfcStructuralCurveMember curve && members.TryGetValue(curve, out var member) && action is IfcStructuralCurveAction ca)
+            {
+                CurveLoad(c, member, ca, global, length, force, warnings);
+            }
+            else
+            {
+                warnings.Add($"Caso \"{c.Name}\": ação {action.GetType().Name} com carga {action.AppliedLoad?.GetType().Name} não lida.");
+            }
+        }
+    }
+
+    private static void CurveLoad(LoadCase c, Member member, IfcStructuralCurveAction action, bool global, double length, double force, List<string> warnings)
+    {
+        var projected = action.ProjectedOrTrue == IfcProjectedOrTrueLengthEnum.PROJECTED_LENGTH;
+        var linear = force / length;
+        switch (action.AppliedLoad)
+        {
+            case IfcStructuralLoadLinearForce q when action.PredefinedType == IfcStructuralCurveActivityTypeEnum.CONST:
+                foreach (var (d, v) in Components(global, q.LinearForceX, q.LinearForceY, q.LinearForceZ))
+                {
+                    c.Add(new MemberUniformLoad(member, d, v * linear, projected && global));
+                }
+
+                Unread(q.LinearMomentX, q.LinearMomentY, q.LinearMomentZ, "momento distribuído", c, member, warnings);
+                break;
+            case IfcStructuralLoadTemperature t:
+                c.Add(new MemberTemperatureLoad(member, t.DeltaT_Constant));
+                Unread(t.DeltaT_Y, t.DeltaT_Z, 0, "diferença de temperatura entre faces", c, member, warnings);
+                break;
+            case IfcStructuralLoadConfiguration { Values.Count: 2 } cfg
+                when action.PredefinedType is IfcStructuralCurveActivityTypeEnum.POLYGONAL or IfcStructuralCurveActivityTypeEnum.LINEAR
+                    && cfg.Values[0] is IfcStructuralLoadLinearForce a && cfg.Values[1] is IfcStructuralLoadLinearForce b:
+                var (x0, x1) = cfg.Locations.Count == 2 ? (cfg.Locations[0][0] * length, cfg.Locations[1][0] * length) : (0.0, member.Length);
+                var start = Components(global, a.LinearForceX, a.LinearForceY, a.LinearForceZ).ToDictionary(p => p.Direction, p => p.Value);
+                var end = Components(global, b.LinearForceX, b.LinearForceY, b.LinearForceZ).ToDictionary(p => p.Direction, p => p.Value);
+                foreach (var d in start.Keys.Union(end.Keys))
+                {
+                    c.Add(new MemberDistributedLoad(member, d, start.GetValueOrDefault(d) * linear, end.GetValueOrDefault(d) * linear, x0, x1, projected && global));
+                }
+
+                break;
+            case IfcStructuralLoadConfiguration { Values.Count: 1 } cfg
+                when action.PredefinedType == IfcStructuralCurveActivityTypeEnum.DISCRETE && cfg.Values[0] is IfcStructuralLoadSingleForce p && cfg.Locations.Count == 1:
+                var x = cfg.Locations[0][0] * length;
+                foreach (var (d, v) in Components(global, p.ForceX, p.ForceY, p.ForceZ))
+                {
+                    c.Add(new MemberPointLoad(member, d, v * force, x));
+                }
+
+                foreach (var (d, v) in Components(global, Moment(p.MomentX), Moment(p.MomentY), Moment(p.MomentZ)))
+                {
+                    c.Add(new MemberPointMoment(member, d, v * force * length, x));
+                }
+
+                break;
+            default:
+                warnings.Add($"Caso \"{c.Name}\", barra {member.Id}: carga {action.AppliedLoad?.GetType().Name} ({action.PredefinedType}) não lida.");
+                break;
+        }
+    }
+
+    private static void Unread(double a, double b, double d, string what, LoadCase c, Member member, List<string> warnings)
+    {
+        if (Moment(a) != 0 || Moment(b) != 0 || Moment(d) != 0)
+        {
+            warnings.Add($"Caso \"{c.Name}\", barra {member.Id}: {what} não lido.");
+        }
+    }
+
+    /// <summary>A GeometryGym devolve NaN para atributo opcional ausente.</summary>
+    private static double Moment(double v) => double.IsNaN(v) ? 0 : v;
+
+    private static IEnumerable<(LoadDirection Direction, double Value)> Components(bool global, double x, double y, double z)
+    {
+        var values = new[] { Moment(x), Moment(y), Moment(z) };
+        var directions = global
+            ? new[] { LoadDirection.GlobalX, LoadDirection.GlobalY, LoadDirection.GlobalZ }
+            : new[] { LoadDirection.LocalX, LoadDirection.LocalY, LoadDirection.LocalZ };
+        for (var i = 0; i < 3; i++)
+        {
+            if (values[i] != 0)
+            {
+                yield return (directions[i], values[i]);
+            }
+        }
+    }
+
+    /// <summary>Ângulo de giro do Reação que leva o z local da barra ao <c>Axis</c> do arquivo.</summary>
+    private static double Roll(Node start, Node end, Section section, Material material, IfcDirection axis)
+    {
+        var a = new[] { axis.DirectionRatioX, axis.DirectionRatioY, Moment(axis.DirectionRatioZ) };
+        var plain = new Member(0, start, end, section, material).LocalAxes();
+        double Dot(int row) => plain[row, 0] * a[0] + plain[row, 1] * a[1] + plain[row, 2] * a[2];
+        foreach (var sign in new[] { 1.0, -1.0 })
+        {
+            var roll = sign * Math.Atan2(Dot(1), Dot(2));
+            var z = new Member(0, start, end, section, material) { RollAngle = roll }.LocalAxes();
+            var norm = Math.Sqrt(a.Sum(v => v * v));
+            if (Math.Abs(z[2, 0] * a[0] + z[2, 1] * a[1] + z[2, 2] * a[2] - norm) < 1e-9 * Math.Max(1, norm))
+            {
+                return Math.Abs(roll) < 1e-15 ? 0 : roll;
+            }
+        }
+
+        return 0;
+    }
+
+    private static (Section, Material) SectionAndMaterial(
+        IfcStructuralCurveMember c,
+        Dictionary<IfcProfileDef, Section> sections,
+        Dictionary<IfcMaterial, Material> materials,
+        double length,
+        double force,
+        double mass,
+        List<string> warnings)
+    {
+        var mp = c.MaterialSelect switch
+        {
+            IfcMaterialProfileSetUsage u => u.ForProfileSet.MaterialProfiles.FirstOrDefault(),
+            IfcMaterialProfileSet s => s.MaterialProfiles.FirstOrDefault(),
+            IfcMaterialProfile p => p,
+            _ => null,
+        };
+        if (mp?.Profile is null || mp.Material is null)
+        {
+            throw new InvalidDataException($"Barra \"{c.Name}\" sem perfil e material (IfcMaterialProfile).");
+        }
+
+        if (!sections.TryGetValue(mp.Profile, out var section))
+        {
+            var p = Properties(mp.Profile.HasProperties.SelectMany(x => x.Properties.Values));
+            double L(string name, int power) => p.GetValueOrDefault(name) * Math.Pow(length, power);
+            if (!p.ContainsKey("CrossSectionArea"))
+            {
+                warnings.Add($"Perfil \"{mp.Profile.ProfileName}\" sem Pset_ProfileMechanical: área e inércias nulas.");
+            }
+            else if (!p.ContainsKey("TorsionalConstantX"))
+            {
+                warnings.Add($"Perfil \"{mp.Profile.ProfileName}\" sem constante de torção (TorsionalConstantX): J nula, a preencher antes de calcular pórtico.");
+            }
+
+            sections[mp.Profile] = section = new Section(
+                mp.Profile.ProfileName ?? mp.Name ?? "perfil",
+                L("CrossSectionArea", 2),
+                L("MomentOfInertiaY", 4),
+                L("MomentOfInertiaZ", 4),
+                L("TorsionalConstantX", 4),
+                L("ShearAreaY", 2),
+                L("ShearAreaZ", 2),
+                L("WarpingConstant", 6));
+        }
+
+        if (!materials.TryGetValue(mp.Material, out var material))
+        {
+            var p = Properties(mp.Material.HasProperties.SelectMany(x => x.Properties.Values));
+            var stress = force / (length * length);
+            materials[mp.Material] = material = new Material(
+                mp.Material.Name ?? "material",
+                p.GetValueOrDefault("YoungModulus") * stress,
+                p.GetValueOrDefault(IfcNames.UnitWeight) * force / Math.Pow(length, 3),
+                p.GetValueOrDefault("ShearModulus") * stress,
+                p.GetValueOrDefault("ThermalExpansionCoefficient"),
+                p.GetValueOrDefault("MassDensity") * mass / IfcExporter.Kilo / Math.Pow(length, 3));
+        }
+
+        return (section, material);
+    }
+
+    private static Dictionary<string, double> Properties(IEnumerable<IfcProperty> properties)
+    {
+        var values = new Dictionary<string, double>();
+        foreach (var p in properties.OfType<IfcPropertySingleValue>())
+        {
+            if (p.NominalValue?.Value is IConvertible v)
+            {
+                values[p.Name] = v.ToDouble(CultureInfo.InvariantCulture);
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>Rigidezes (kN/m, kN·m/rad): travado = infinito, livre = 0.</summary>
+    private static double[] Stiffnesses(IfcBoundaryNodeCondition c, double force, double length)
+    {
+        double T(IfcTranslationalStiffnessSelect? s) => s is null ? 0 : s.Rigid ? double.PositiveInfinity : (s.Stiffness?.Measure ?? 0) * force / length;
+        double R(IfcRotationalStiffnessSelect? s) => s is null ? 0 : s.Rigid ? double.PositiveInfinity : (s.Stiffness?.Measure ?? 0) * force * length;
+        return new[] { T(c.TranslationalStiffnessX), T(c.TranslationalStiffnessY), T(c.TranslationalStiffnessZ), R(c.RotationalStiffnessX), R(c.RotationalStiffnessY), R(c.RotationalStiffnessZ) };
+    }
+
+    private static double[]? Point(IfcVertex? vertex) =>
+        vertex is IfcVertexPoint { VertexGeometry: IfcCartesianPoint p } ? new[] { p.CoordinateX, p.CoordinateY, double.IsNaN(p.CoordinateZ) ? 0 : p.CoordinateZ } : null;
+
+    /// <summary>
+    /// Fatores do arquivo para m, kN e kg, pelas unidades de comprimento, força e massa do projeto: SI com prefixo ou
+    /// convertidas (polegada, libra-força...). As unidades derivadas (pressão, inércia...) saem dessas três.
+    /// </summary>
+    private static (double Length, double Force, double Mass) Units(DatabaseIfc db, List<string> warnings)
+    {
+        var units = db.Project?.UnitsInContext?.Units.OfType<IfcNamedUnit>().ToList() ?? new List<IfcNamedUnit>();
+        double Scale(IfcUnitEnum type, string name)
+        {
+            var unit = units.FirstOrDefault(u => u.UnitType == type);
+            var factor = unit is null ? 1 : Factor(unit);
+            if (double.IsNaN(factor))
+            {
+                warnings.Add($"Unidade de {name} não reconhecida ({unit!.GetType().Name}): lida como SI.");
+                return 1;
+            }
+
+            return factor;
+        }
+
+        // A unidade SI de massa é o grama com prefixo KILO.
+        var mass = units.Any(u => u.UnitType == IfcUnitEnum.MASSUNIT) ? Scale(IfcUnitEnum.MASSUNIT, "massa") / IfcExporter.Kilo : 1;
+        return (Scale(IfcUnitEnum.LENGTHUNIT, "comprimento"), Scale(IfcUnitEnum.FORCEUNIT, "força") / IfcExporter.Kilo, mass);
+    }
+
+    /// <summary>Quantas unidades SI sem prefixo cabem na unidade, ou NaN se não der para saber.</summary>
+    private static double Factor(IfcUnit? unit) => unit switch
+    {
+        IfcSIUnit si => si.Prefix switch
+        {
+            IfcSIPrefix.MEGA => 1e6,
+            IfcSIPrefix.KILO => 1e3,
+            IfcSIPrefix.DECI => 1e-1,
+            IfcSIPrefix.CENTI => 1e-2,
+            IfcSIPrefix.MILLI => 1e-3,
+            _ => 1,
+        },
+        IfcConversionBasedUnit { ConversionFactor: { ValueComponent.Value: IConvertible v } f } =>
+            v.ToDouble(CultureInfo.InvariantCulture) * Factor(f.UnitComponent),
+        _ => double.NaN,
+    };
+}

@@ -216,6 +216,19 @@ public sealed class CaseRow : TableRow
         }
     }
 
+    /// <summary>Cor livre do caso em #RRGGBB (formato 17); vazia volta à automática. Texto que não é cor não muda nada.</summary>
+    public string Color
+    {
+        get => _c.Color ?? "";
+        set
+        {
+            var v = value?.Trim().ToUpperInvariant() ?? "";
+            if (v.Length > 0 && !LayerEdits.IsColor(v) || v == (_c.Color ?? ""))
+                return;
+            Commit(PropertyEdits.UpdateLoadCase(Key, c => c with { Color = v.Length == 0 ? null : v }));
+        }
+    }
+
     public int LoadCount => _c.Loads.Count;
 }
 
@@ -364,6 +377,8 @@ public sealed partial class TablesViewModel : Document
             var co = document.Combinations[i];
             Combinations.Add(new CombinationRow(this, i, co, PropertyEdits.FormatTerms(co.Terms, document.LoadCases, c), L["combination.kind." + co.Kind]));
         }
+
+        ApplyViewFilter();
     }
 
     private string SupportText(Support s) => Reacao.Editor.Scene.SceneModel.KindOf(s) switch
