@@ -50,5 +50,14 @@ public sealed class FullExampleTests : IDisposable
         Assert.Contains(_s.Vm.LastResults.States, s => s.Kind == ResultKind.Seismic);
         Assert.Contains(_s.Vm.LastResults.States, s => s.Kind == ResultKind.Mode);
         Assert.DoesNotContain(_s.Vm.LastResults.Messages, m => m.Severity == MessageSeverity.Error);
+
+        // Verificação de aço (NBR 8800) de ponta a ponta: só as barras de aço, todas com perfil de catálogo.
+        Assert.True(_s.Vm.Registry.Run("design.steel"));
+        await _s.Vm.LastOperation;
+        var rows = _s.Vm.MemberChecks!.Rows;
+        Assert.Equal(d.Members.Values.Count(m => m.Material.Kind == MaterialKind.Steel), rows.Count);
+        // Os perfis I/H (pilares e vigas W) verificam de fato; U laminado e cantoneira ainda não estão na fachada.
+        Assert.All(rows.Where(r => r.Section.StartsWith('W')), r => Assert.NotEqual(Reacao.Codes.Design.CheckStatus.NotChecked, r.Result.Status));
+        Assert.DoesNotContain(rows, r => r.Result.Notes.Any(n => n.Id == "SECAO_SEM_CATALOGO"));
     }
 }

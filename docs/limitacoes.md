@@ -28,7 +28,9 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Situação |
 | --- | --- |
-| Tipos de laje no cálculo: unidirecionais | Nervurada 1D, treliçada, vigotas, alveolar e steel deck ainda são calculadas como maciças com a espessura da placa, com nota (ADR 0132, partes 2 e 3 do Motor) |
+| Tipos de laje no cálculo: alveolar e steel deck | Ainda são calculadas como maciças com a espessura da placa, com nota (ADR 0132, parte 3 do Motor) |
+| Tipos de laje no cálculo: grelha | A grelha das unidirecionais pede contorno, aberturas e regiões com lados paralelos ou perpendiculares às nervuras; senão a laje fica maciça, com nota. Treliçada e vigotas precisam do entre-eixo, da nervura e da altura total no `SlabSystem` (a tela copia do catálogo) |
+| Tipos de laje no cálculo: tamanho da grelha | As linhas das nervuras entram na grade da malha: numa laje de 30 × 30 m com malha de 0,5 m, 6 161 nós, 6 000 cascas e 3 000 barras contra 3 721 nós da maciça; resolve em 1,7 s contra 1,1 s (Release, máquina de 4 núcleos) |
 | Tipos de laje no cálculo: rebaixo | O rebaixo ainda não desloca o plano da laje; sai uma nota |
 | Tipos de laje no cálculo: regiões | Região maciça e capitel pegam os elementos pelo centro; a malha não segue o contorno da região |
 | Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
