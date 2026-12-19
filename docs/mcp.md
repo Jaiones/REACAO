@@ -34,6 +34,7 @@ Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e orig
 | `reacao_modal` | opcional: caminho | o solver roda a análise modal com as opções do modelo: período, frequência e fração da massa em X, Y e Z de cada modo, e as somas; para cada caso sísmico gravado, o cortante na base em X e Y e a reação vertical (máximos prováveis). A IA só repete esses números |
 | `reacao_csv` | opcional: caminho e `resultados` | o modelo em CSV para planilha (ADR 0151): materiais, seções, nós, barras, apoios e cargas; com `resultados`, também deslocamentos, reações e esforços calculados pelo solver. Para trazer um CSV ao modelo, o assistente propõe `importar_csv` |
 | `reacao_ligacoes` | opcional: caminho | as ligações de aço do modelo (formato 18, ADR 0242): tipo, nó, barras ligadas, face, chapa ou cantoneiras, parafusos e soldas, em mm; a verificação ainda não sai por aqui |
+| `reacao_exportar` | `formato` (ifc, dxf ou csv), `pasta` absoluta indicada pelo usuário; opcionais `nome`, `substituir`, `resultados` e caminho | grava o modelo em IFC4 (ADR 0150), DXF (ADR 0152) ou CSV (ADR 0151, com os resultados num segundo arquivo) só na pasta indicada; não substitui arquivo existente sem `substituir`; devolve os caminhos gravados e os avisos |
 
 Todo resultado diz o arquivo e o motor que o gerou. Os números de `reacao_resultados` são do solver; a IA não calcula nem arredonda nada.
 
