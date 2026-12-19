@@ -26,7 +26,7 @@ public static partial class OpenSeesExporter
                         loads[i] = LoadBody(b.LoadCase);
                         break;
                     case LargeDisplacementRequest ld:
-                        loads[i] = LoadBody(ld.LoadCase);
+                        loads[i] = LoadBody(ld.LoadCase, nodalOnly: true);
                         break;
                     case TimeHistoryRequest th:
                         masses[i] = MassBody(th.Options ?? new ModalOptions(), membersAtNodes: true);

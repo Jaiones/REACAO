@@ -48,5 +48,6 @@
   "assistant.op.AddMemberOp": "New members",
   "assistant.op.AlterMembersOp": "Changed members",
   "assistant.op.SetSupportOp": "Supports",
-  "assistant.op.PlaneFrameOp": "Generated frames"
+  "assistant.op.PlaneFrameOp": "Generated frames",
+  "edit.addSeismicCase": "add seismic case {0}"
 }

@@ -112,7 +112,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 case FacePrim face:
                     // Cor da camada da barra (ADR 0026), senão a do tema.
                     var body = face.Kind == FaceKind.Member && f.MemberColors.TryGetValue(face.Id, out var fc) ? Color.FromUInt32(fc) : steel;
-                    var baseColor = face.Kind == FaceKind.Shell ? shell
+                    var baseColor = face.Kind == FaceKind.Shell
+                        ? selection.Shells.Contains(face.Id) ? Mix(shell, hoverColor, 0.8)
+                        : IsHover(hover, PickKind.Shell, face.Id) ? Mix(shell, hoverColor, 0.55) : shell
                         : selection.Members.Contains(face.Id) ? Mix(body, hoverColor, IsHover(hover, PickKind.Member, face.Id) ? 0.95 : 0.8)
                         : IsHover(hover, PickKind.Member, face.Id) ? Mix(body, hoverColor, 0.55) : body;
                     ctx.DrawGeometry(FaceBrush(Shade(baseColor, 0.45 + 0.55 * Math.Round(face.Shade * 48) / 48)), edge, _faceGeometry.GetValue(face, Polygon));
