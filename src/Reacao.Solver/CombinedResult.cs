@@ -91,6 +91,9 @@ public sealed class CombinedResult : IResultState
     }
 
     /// <inheritdoc/>
+    /// <inheritdoc/>
+    public double? MemberLength(int memberId) => _parts.Count == 0 ? null : _parts[0].Result.MemberLength(memberId);
+
     public IEnumerable<double> LoadBreakpoints(int memberId) => _parts.SelectMany(p => p.Result.LoadBreakpoints(memberId));
 
     /// <summary>Esforços no centro de um elemento de casca (eixos locais dele).</summary>
