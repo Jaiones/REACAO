@@ -20,7 +20,15 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
   - RANS permanente k-ω SST (`simpleFoam` na OpenCFD, `foamRun -solver incompressibleFluid` na Foundation);
   - `Allrun` com `blockMesh`, `snappyHexMesh -overwrite`, `checkMesh` e o solver.
 
-Rodar e ler as pressões é a F.3.
+## Rodar e ler o Cp (F.3)
+
+- `OpenFoamRunner.RunAsync(instalação, caso, pasta)`: grava o caso e roda `blockMesh`, `snappyHexMesh -overwrite`,
+  `checkMesh` e o solver, cada um com o seu `log.<utilitário>`; tempo limite padrão de 2 h por direção e cancelamento
+  que mata a árvore de processos. No Windows, pelo WSL (`wsl.exe -d <distro>`, pasta traduzida por `wslpath`);
+  `OpenFoamRunner.LocateWslAsync` acha as instalações dentro das distribuições.
+- O caso grava a pressão média de cada pano a cada iteração (`postProcessing/pano_<n>/0/surfaceFieldValue.dat`).
+- `OpenFoamRunner.Read`: Cp = média da pressão nas últimas 20% das iterações sobre ½·Vk(h)², com o desvio padrão;
+  instável quando as metades da janela diferem mais de 0,02.
 
 ## Versões conferidas
 
@@ -39,6 +47,6 @@ A ADR 0230 pede Foundation ≥ 12; a 12 e a 13 não têm imagem pública no Dock
 
 ```bash
 dotnet test tests/Reacao.OpenFoam.Tests                       # sem OpenFOAM: a malha real é pulada
-REACAO_OPENFOAM=/usr/lib/openfoam/openfoam2606/etc/bashrc dotnet test tests/Reacao.OpenFoam.Tests
+REACAO_OPENFOAM=/usr/lib/openfoam/openfoam2606/etc/bashrc dotnet test tests/Reacao.OpenFoam.Tests   # malha e rodada completa (~4 min)
 REACAO_OPENFOAM_DOCKER="opencfd/openfoam-run:2506|/usr/lib/openfoam/openfoam2506/etc/bashrc" dotnet test tests/Reacao.OpenFoam.Tests
 ```

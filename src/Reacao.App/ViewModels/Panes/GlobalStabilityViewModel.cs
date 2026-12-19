@@ -40,13 +40,21 @@ public sealed partial class GlobalStabilityViewModel : Document
     public static readonly string[] Imperfections = ["none", "xPos", "xNeg", "yPos", "yNeg"];
 
     /// <summary>Direção horizontal do desaprumo de cada opção (nula na primeira).</summary>
-    public static (double X, double Y)? SwayOf(int option) => option switch
+    public static Reacao.Core.Model.SwayImperfection? SwayOf(int option) => option switch
     {
-        1 => (1, 0),
-        2 => (-1, 0),
-        3 => (0, 1),
-        4 => (0, -1),
+        1 => new(1, 0),
+        2 => new(-1, 0),
+        3 => new(0, 1),
+        4 => new(0, -1),
         _ => null,
+    };
+
+    /// <summary>Opção da imperfeição gravada; outra direção ou razão (escrita no arquivo) mostra a mais próxima pelo sinal.</summary>
+    public static int OptionOf(Reacao.Core.Model.SwayImperfection? sway) => sway switch
+    {
+        null => 0,
+        _ when Math.Abs(sway.X) >= Math.Abs(sway.Y) => sway.X > 0 ? 1 : 2,
+        _ => sway.Y > 0 ? 3 : 4,
     };
 
     public IReadOnlyList<string> ImperfectionOptions { get; }

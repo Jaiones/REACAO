@@ -1,0 +1,103 @@
+using Xunit;
+
+namespace Reacao.OpenFoam.Tests;
+
+/// <summary>Execução e leitura das pressões (F.3, ADR 0230, decisões 10 e 11).</summary>
+public class OpenFoamRunnerTests
+{
+    private static string Dat(params double[] p) =>
+        "# Surface field value\n# Time    areaAverage(pano_1) of p\n" + string.Join("\n", p.Select((v, i) => $"{i + 1}\t{v.ToString(System.Globalization.CultureInfo.InvariantCulture)}")) + "\n";
+
+    private static string Write(OpenFoamCase c, Func<int, string> content)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-of-ler-" + Guid.NewGuid().ToString("N"));
+        foreach (var panel in c.Panels)
+        {
+            var d = Path.Combine(dir, "postProcessing", OpenFoamCase.PatchName(panel), "0");
+            Directory.CreateDirectory(d);
+            File.WriteAllText(Path.Combine(d, "surfaceFieldValue.dat"), content(panel));
+        }
+
+        return dir;
+    }
+
+    /// <summary>
+    /// Pressão cinemática constante p = 0,7·½·Vk(h)² em 100 iterações dá Cp = 0,7 sem desvio (definição do Cp da
+    /// ADR 0230, decisão 3).
+    /// </summary>
+    [Fact]
+    public void Cp_is_mean_pressure_over_half_V_squared()
+    {
+        var c = OpenFoamCaseTests.Build(0);
+        var q = 0.5 * c.Inlet.ReferenceSpeed * c.Inlet.ReferenceSpeed;
+        var dir = Write(c, panel => Dat(Enumerable.Repeat(0.7 * q * panel, 100).ToArray()));
+        try
+        {
+            var run = OpenFoamRunner.Read(c, dir);
+            Assert.True(run.Stable);
+            Assert.Equal(6, run.Coefficients.Count);
+            Assert.All(run.Coefficients, k => Assert.Equal(0.7 * k.Panel, k.Cp, 12));
+            Assert.All(run.Coefficients, k => Assert.Equal(0, k.StandardDeviation, 12));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>
+    /// Janela de 20 das 100 iterações: Cp de 0 a 1 nas 80 primeiras e oscilando ±0,1 em torno de 0,5 nas 20 últimas dá
+    /// média 0,5 e desvio 0,1; se a média ainda sobe (rampa na janela), o resultado sai instável.
+    /// </summary>
+    [Fact]
+    public void Window_average_and_stability()
+    {
+        var c = OpenFoamCaseTests.Build(0);
+        var q = 0.5 * c.Inlet.ReferenceSpeed * c.Inlet.ReferenceSpeed;
+        var oscillating = Enumerable.Range(0, 100).Select(i => q * (i < 80 ? i / 80.0 : 0.5 + (i % 2 == 0 ? 0.1 : -0.1))).ToArray();
+        var dir = Write(c, _ => Dat(oscillating));
+        var ramp = Write(c, _ => Dat(Enumerable.Range(0, 100).Select(i => q * i / 100.0).ToArray()));
+        try
+        {
+            var run = OpenFoamRunner.Read(c, dir);
+            Assert.True(run.Stable);
+            Assert.All(run.Coefficients, k => Assert.Equal(0.5, k.Cp, 12));
+            Assert.All(run.Coefficients, k => Assert.Equal(0.1, k.StandardDeviation, 12));
+            var drifting = OpenFoamRunner.Read(c, ramp);
+            Assert.False(drifting.Stable);
+            Assert.Contains(drifting.Messages, m => m.StartsWith("Pano 1:"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+            Directory.Delete(ramp, true);
+        }
+    }
+
+    [Fact]
+    public void Commands_for_native_and_WSL()
+    {
+        var native = new OpenFoamInstallation("/opt/openfoam12/etc/bashrc", OpenFoamLine.Foundation, "12", OpenFoamHost.Native);
+        var (file, args) = OpenFoamRunner.Command(native, "/tmp/caso d'água", "snappyHexMesh -overwrite");
+        Assert.Equal("bash", file);
+        Assert.Equal("source '/opt/openfoam12/etc/bashrc' >/dev/null 2>&1; cd '/tmp/caso d'\\''água' && snappyHexMesh -overwrite > log.snappyHexMesh 2>&1", args[1]);
+
+        var wsl = native with { Host = OpenFoamHost.Wsl, Distro = "Ubuntu-24.04" };
+        (file, args) = OpenFoamRunner.Command(wsl, @"C:\Temp\caso", "foamRun");
+        Assert.Equal("wsl.exe", file);
+        Assert.Equal(["-d", "Ubuntu-24.04", "--", "bash", "-c"], args[..5]);
+        Assert.Contains("cd \"$(wslpath -a 'C:\\Temp\\caso')\" && foamRun > log.foamRun", args[5]);
+        Assert.Throws<NotSupportedException>(() => OpenFoamRunner.Command(native with { Host = OpenFoamHost.BlueCfd }, "x", "blockMesh"));
+    }
+
+    [Fact]
+    public void Parses_WSL_listing()
+    {
+        Assert.Equal(["Ubuntu-24.04", "Debian"], OpenFoamRunner.ParseWslList("U\0b\0u\0n\0t\0u\0-\02\04\0.\00\04\0\r\0\n\0Debian\r\n\r\n").ToArray());
+        var found = OpenFoamRunner.ParseWslBashrcs("Ubuntu",
+            "/usr/lib/openfoam/openfoam2606/etc/bashrc:export WM_PROJECT_VERSION=v2606\n/opt/openfoam12/etc/bashrc:export WM_PROJECT_VERSION=12\n").ToList();
+        Assert.Equal(2, found.Count);
+        Assert.Equal((OpenFoamLine.OpenCfd, "v2606", "Ubuntu", OpenFoamHost.Wsl), (found[0].Line, found[0].Version, found[0].Distro, found[0].Host));
+        Assert.Equal(("/opt/openfoam12/etc/bashrc", OpenFoamLine.Foundation), (found[1].Bashrc, found[1].Line));
+    }
+}
