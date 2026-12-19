@@ -1115,15 +1115,6 @@ public static partial class OpenSeesExporter
             foreach (var s in _model.Solids.OrderBy(s => s.Id))
             {
                 var me = EntityRef.Solid(s.Id);
-                if (s.IsHexahedron)
-                {
-                    Block(
-                        "sólido hexaédrico",
-                        "O hexaedro do Reação tem modos incompatíveis (Wilson e Taylor); os hexaedros do OpenSees (stdBrick, bbarBrick, SSPbrick) têm outras formulações. A ponte exporta os tetraedros.",
-                        me);
-                    continue;
-                }
-
                 if (s.Nodes.Count == 10)
                 {
                     Block(
@@ -1248,6 +1239,12 @@ public static partial class OpenSeesExporter
                 if (c.ShellEdgeLoads.Count > 0)
                 {
                     BlockLoad("carga no lado de casca", "A exportação dessa carga ainda não foi implementada.", c.ShellEdgeLoads.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
+                }
+
+                var hexaFaces = c.SolidFaceLoads.Select(l => l.Solid).Concat(c.SolidPressures.Select(l => l.Solid)).Where(s => s.IsHexahedron).Select(s => EntityRef.Solid(s.Id)).Distinct().ToArray();
+                if (hexaFaces.Length > 0)
+                {
+                    BlockLoad("carga de face em hexaedro", "A ponte leva aos nós só as cargas de face dos tetraedros de 4 nós (área/3 em cada canto).", hexaFaces);
                 }
 
                 if (c.SolidTemperatures.Count > 0)

@@ -527,7 +527,7 @@ public static partial class OpenSeesExporter
 
             if (_solidPlans.Count > 0)
             {
-                body.Add(new Remark("Sólidos: tetraedros de 4 nós com material elástico isotrópico (massa levada aos nós)"));
+                body.Add(new Remark("Sólidos: tetraedros de 4 nós e hexaedros (SSPbrick) com material elástico isotrópico (massa levada aos nós)"));
                 foreach (var ((e, nu), tag) in _solidMaterials.OrderBy(s => s.Value))
                 {
                     body.Add(new Cmd("nDMaterial", new[] { S("ElasticIsotropic"), I(tag), D(e), D(nu), D(0.0) }));
@@ -536,7 +536,7 @@ public static partial class OpenSeesExporter
                 foreach (var s in _solidPlans)
                 {
                     var nodes = s.Solid.Nodes.Select(n => I(_solidTwin.TryGetValue(n.Id, out var twin) ? twin : _nodeTag[n.Id]));
-                    body.Add(new Cmd("element", new[] { S("FourNodeTetrahedron"), I(s.Tag) }.Concat(nodes).Append(I(s.Material)).ToArray(), $"sólido {s.Solid.Id}"));
+                    body.Add(new Cmd("element", new[] { S(s.Solid.IsHexahedron ? "SSPbrick" : "FourNodeTetrahedron"), I(s.Tag) }.Concat(nodes).Append(I(s.Material)).ToArray(), $"sólido {s.Solid.Id}"));
                 }
             }
 
@@ -894,7 +894,7 @@ public static partial class OpenSeesExporter
                 // Sólidos: massa concentrada do Reação (diagonal da consistente escalada, HRZ).
                 foreach (var s in _solidPlans.Select(p => p.Solid).Where(s => s.Material.MassDensity > 0))
                 {
-                    var shares = SolidShares(s);
+                    var shares = SolidShares(s, lumped: true);
                     for (var k = 0; k < s.Nodes.Count; k++)
                     {
                         var m = s.Material.MassDensity * shares[k];
@@ -1106,21 +1106,72 @@ public static partial class OpenSeesExporter
         }
 
         /// <summary>
-        /// Volume de cada nó do tetraedro linear: V/4, tanto na força de volume (∫Nᵢ dV) quanto na massa concentrada (a
-        /// diagonal da massa consistente escalada para somar V, HRZ, que no tetraedro linear também dá V/4).
+        /// Volume de cada nó, como no Reação: ∫Nᵢ dV na força de volume e, com <paramref name="lumped"/>, a diagonal da
+        /// massa consistente escalada para somar V (HRZ). No tetraedro linear as duas dão V/4; no hexaedro, Gauss 2 × 2 × 2
+        /// com as funções trilineares.
         /// </summary>
-        private static double[] SolidShares(SolidElement s)
+        private static double[] SolidShares(SolidElement s, bool lumped = false)
         {
-            return Enumerable.Repeat(Math.Abs(SolidVolume(s)) / 4, 4).ToArray();
+            if (!s.IsHexahedron)
+            {
+                return Enumerable.Repeat(Math.Abs(SolidVolume(s)) / 4, 4).ToArray();
+            }
+
+            var shares = new double[8];
+            var volume = 0.0;
+            foreach (var (n, dv) in HexaPoints(s))
+            {
+                volume += dv;
+                for (var i = 0; i < 8; i++)
+                {
+                    shares[i] += (lumped ? n[i] * n[i] : n[i]) * dv;
+                }
+            }
+
+            var sum = shares.Sum();
+            return lumped ? shares.Select(x => volume * x / sum).ToArray() : shares;
         }
     }
 
-    /// <summary>Volume do tetraedro pelos quatro cantos (os sólidos exportados são tetraedros de arestas retas).</summary>
+    /// <summary>
+    /// Pontos de Gauss 2 × 2 × 2 do hexaedro trilinear: funções de forma Nᵢ e dV = det J (peso 1), na ordem de nós do
+    /// Reação (face −ζ: −−, +−, ++, −+; depois a face +ζ).
+    /// </summary>
+    private static IEnumerable<(double[] N, double DV)> HexaPoints(SolidElement s)
+    {
+        double[] hx = { -1, 1, 1, -1, -1, 1, 1, -1 };
+        double[] hy = { -1, -1, 1, 1, -1, -1, 1, 1 };
+        double[] hz = { -1, -1, -1, -1, 1, 1, 1, 1 };
+        var g = 1 / Math.Sqrt(3);
+        foreach (var (a, b, c) in from a in new[] { -g, g } from b in new[] { -g, g } from c in new[] { -g, g } select (a, b, c))
+        {
+            var n = new double[8];
+            var j = new double[3, 3];
+            for (var i = 0; i < 8; i++)
+            {
+                n[i] = (1 + hx[i] * a) * (1 + hy[i] * b) * (1 + hz[i] * c) / 8;
+                var d = new[] { hx[i] * (1 + hy[i] * b) * (1 + hz[i] * c) / 8, hy[i] * (1 + hx[i] * a) * (1 + hz[i] * c) / 8, hz[i] * (1 + hx[i] * a) * (1 + hy[i] * b) / 8 };
+                var p = new[] { s.Nodes[i].X, s.Nodes[i].Y, s.Nodes[i].Z };
+                for (var r = 0; r < 3; r++)
+                {
+                    for (var q = 0; q < 3; q++)
+                    {
+                        j[r, q] += d[r] * p[q];
+                    }
+                }
+            }
+
+            var det = j[0, 0] * (j[1, 1] * j[2, 2] - j[1, 2] * j[2, 1]) - j[0, 1] * (j[1, 0] * j[2, 2] - j[1, 2] * j[2, 0]) + j[0, 2] * (j[1, 0] * j[2, 1] - j[1, 1] * j[2, 0]);
+            yield return (n, det);
+        }
+    }
+
+    /// <summary>Volume do sólido: tetraedro pelos quatro cantos (arestas retas), hexaedro por Gauss 2 × 2 × 2.</summary>
     private static double SolidVolume(SolidElement s)
     {
         if (s.IsHexahedron)
         {
-            return 0;
+            return HexaPoints(s).Sum(x => x.DV);
         }
 
         var p = s.Nodes;
