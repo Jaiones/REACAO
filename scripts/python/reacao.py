@@ -12,6 +12,7 @@ Uso:
 Unidades m, kN e kN·m; eixos com Z para cima (docs/convencoes.md).
 """
 
+import errno
 import getpass
 import json
 import os
@@ -41,14 +42,15 @@ def _ler_linha(ler):
 
 def _uma_vez(mensagem, nome):
     if sys.platform == "win32":
-        # Entre um pedido e outro o App recria o pipe (ou ele está ocupado, erro 231): espera um pouco antes de desistir.
+        # Entre um pedido e outro o App recria o pipe, ou ele está ocupado (ERROR_PIPE_BUSY, 231, que o open() do Python
+        # devolve como errno 22): espera um pouco antes de desistir.
         limite = time.monotonic() + 2
         while True:
             try:
                 f = open("\\\\.\\pipe\\" + nome, "r+b", buffering=0)
                 break
             except OSError as e:
-                if not (isinstance(e, FileNotFoundError) or getattr(e, "winerror", None) == 231):
+                if not (isinstance(e, FileNotFoundError) or e.errno == errno.EINVAL or getattr(e, "winerror", None) == 231):
                     raise
                 if time.monotonic() > limite:
                     raise ErroReacao("O aplicativo Reação não está aberto.") from None
