@@ -165,6 +165,11 @@ public sealed class AnalysisModel
             }
 
             plateShells[plate.Id] = shells.Select(s => s.Id).ToList();
+            if (plate.Kind == PlateKind.Wall)
+            {
+                SupportWallBase(model, plate, tolerance, notes);
+            }
+
             foreach (var c in model.LoadCases)
             {
                 foreach (var load in c.PlatePressures.Where(l => l.Plate == plate.Id))
@@ -269,6 +274,58 @@ public sealed class AnalysisModel
                 && (InsidePlate(plate, p, tolerance) || OnSides(o, p, tolerance) || openings.Any(h => OnSides(h, p, tolerance))))
             .ToList();
         return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance).Shells;
+    }
+
+    /// <summary>
+    /// Parede apoiada na base (formato 17, ADR 0241): nos lados horizontais mais baixos do contorno, os nós da malha
+    /// entre dois nós apoiados vizinhos com as mesmas restrições (sem molas nem eixos inclinados) recebem essas
+    /// restrições, como a parede sobre a fundação entre os apoios lançados. Sem dois apoios assim, nada muda.
+    /// </summary>
+    private static void SupportWallBase(StructuralModel model, Plate plate, double tolerance, List<string> notes)
+    {
+        var o = plate.Outline;
+        var bottom = o.Min(p => p.Z);
+        var supports = model.Supports.ToDictionary(s => s.Node.Id);
+        static bool Simple(Support s) => s.Axes is null && s.Springs.All(k => k == 0);
+        var added = 0;
+        for (var i = 0; i < o.Count; i++)
+        {
+            var (a, b) = (o[i], o[(i + 1) % o.Count]);
+            if (Math.Abs(a.Z - bottom) > tolerance || Math.Abs(b.Z - bottom) > tolerance)
+            {
+                continue;
+            }
+
+            var ab = b - a;
+            var length = ab.Length;
+            var line = model.Nodes
+                .Select(n => (Node: n, T: Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - a, ab) / (length * length)))
+                .Where(x => x.T >= -tolerance / length && x.T <= 1 + tolerance / length
+                    && (a + ab * x.T - new Vector3(x.Node.X, x.Node.Y, x.Node.Z)).Length <= tolerance)
+                .OrderBy(x => x.T)
+                .ToList();
+            var held = line.Select((x, k) => (k, Support: supports.GetValueOrDefault(x.Node.Id))).Where(x => x.Support is not null).ToList();
+            for (var j = 0; j + 1 < held.Count; j++)
+            {
+                var (left, right) = (held[j].Support!, held[j + 1].Support!);
+                if (!Simple(left) || !Simple(right) || !left.Fixes.SequenceEqual(right.Fixes))
+                {
+                    continue;
+                }
+
+                for (var k = held[j].k + 1; k < held[j + 1].k; k++)
+                {
+                    var support = model.AddSupport(new Support(line[k].Node, left.Fixes));
+                    supports[support.Node.Id] = support;
+                    added++;
+                }
+            }
+        }
+
+        if (added > 0)
+        {
+            notes.Add($"Parede {plate.Id}: {added} nós da malha na base apoiados como os apoios lançados nas pontas.");
+        }
     }
 
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)
