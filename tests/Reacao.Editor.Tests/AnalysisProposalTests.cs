@@ -53,6 +53,27 @@ public sealed class AnalysisProposalTests
         Assert.Equal(["E1", "E2"], saved.SeismicCases.Select(c => c.Name));
     }
 
+    /// <summary>
+    /// Espectro da NBR 15421 pelos dados do usuário. a_g = 0,10·g e classe B (C_a = C_v = 1): no patamar, entre 0,08 s e
+    /// 0,4 s, S_a = 2,5·a_g (ABNT NBR 15421:2006, 6.3 e Tabela 3). Categoria II dá I = 1,25 (Tabela 4) e pórtico de aço
+    /// usual dá R = 3,5 e C_d = 3 (Tabela 6); o caso gravado leva a escala I/R e os parâmetros.
+    /// </summary>
+    [Fact]
+    public void Caso_sismico_pela_NBR_15421_grava_escala_I_sobre_R_e_os_parametros()
+    {
+        var s = Session();
+        var op = new SeismicCaseOp("Sismo", AgG: 0.10, ClasseTerreno: "b", Categoria: 2, Sistema: "portico-aco-usual", FatorY: 0.3);
+        var change = Assert.Single(Proposal.Create(s.Document, "t", "", [op]).Changes.Single());
+        Assert.Contains("zona 2", change.Depois);
+        Assert.True(Proposal.Create(s.Document, "t", "", [op]).Apply(s.History, [0]));
+
+        var spectrum = Assert.IsType<TabulatedSpectrum>(s.Document.SeismicCases.Single().Spectrum);
+        Assert.Equal(1.25 / 3.5, spectrum.Scale, 12);
+        Assert.Equal(2.5 * 0.10 * 9.80665 * 1.25 / 3.5, spectrum.Acceleration(0.2), 9);
+        Assert.Equal("3", spectrum.Source![SpectrumParameterKeys.DisplacementAmplification]);
+        Assert.Equal("B", spectrum.Source[SpectrumParameterKeys.SiteClass]);
+    }
+
     [Fact]
     public void Recusa_sem_espectro_nome_repetido_e_valores_fora_da_faixa()
     {
@@ -67,6 +88,11 @@ public sealed class AnalysisProposalTests
             new SeismicCaseOp("E", Periodos: [0, 1], Aceleracoes: [1, 1], FatorX: 0, FatorY: 0),
             new SeismicCaseOp("E", Periodos: [0, 1], Aceleracoes: [1, 1], Amortecimento: 1),
             new SeismicCaseOp("E", Periodos: [0, 1], Aceleracoes: [1, 1], Direcoes: "cqc"),
+            new SeismicCaseOp("E", AgG: 0.1, ClasseTerreno: "B"),
+            new SeismicCaseOp("E", AgG: 0.1, ClasseTerreno: "F", Sistema: "portico-aco-usual"),
+            new SeismicCaseOp("E", AgG: 0.2, ClasseTerreno: "B", Sistema: "portico-aco-usual"),
+            new SeismicCaseOp("E", AgG: 0.1, ClasseTerreno: "B", Sistema: "portico-aco-usual", Categoria: 4),
+            new SeismicCaseOp("E", AgG: 0.1, ClasseTerreno: "B", Sistema: "portico-aco-usual", Periodos: [0, 1], Aceleracoes: [1, 1]),
         })
             Assert.Throws<ProposalException>(() => Proposal.Create(d, "t", "", [op]));
     }
