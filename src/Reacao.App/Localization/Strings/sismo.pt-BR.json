@@ -43,5 +43,8 @@
   "seismic.error.ag": "a_g/g fica entre 0 e 0,15 (6.1, Tabela 1).",
   "seismic.error.points": "Escreva um ponto por linha: período; aceleração.",
   "edit.setSeismicCase": "gravar caso sísmico {0}",
-  "edit.removeSeismicCase": "apagar caso sísmico {0}"
+  "edit.removeSeismicCase": "apagar caso sísmico {0}",
+  "seismic.chart": "Espectro de projeto",
+  "seismic.chart.axes": "Eixo horizontal: período de 0 a 4 s. Eixo vertical: aceleração, de 0 ao pico.",
+  "seismic.chart.caption": "Pico {0} m/s², já com a escala {1}."
 }
