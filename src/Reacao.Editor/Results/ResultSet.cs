@@ -48,7 +48,8 @@ public sealed record ResultState(string Name, ResultKind Kind, IResultState? Sta
     public (int Member, double X) Locate(int memberId, double x)
     {
         if (!Pieces.TryGetValue(memberId, out var spans))
-            return (memberId, x);
+            // Com imperfeição geométrica a barra calculada é um pouco mais curta ou mais longa que a do documento.
+            return (memberId, State?.MemberLength(memberId) is { } length ? Math.Min(x, length) : x);
         var span = spans.FirstOrDefault(p => x <= p.To + 1e-9) ?? spans[^1];
         return (span.Member, Math.Clamp(x - span.From, 0, span.To - span.From));
     }

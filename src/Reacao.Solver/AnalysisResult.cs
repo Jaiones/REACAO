@@ -649,6 +649,9 @@ public sealed class AnalysisResult : IResultState
 
     public SupportReaction Reaction(int nodeId) => _reactions[nodeId];
 
+    /// <inheritdoc/>
+    public double? MemberLength(int memberId) => _model.GetMember(memberId).Length;
+
     /// <summary>
     /// Reação por unidade de comprimento ao longo de uma linha de nós apoiados (borda de laje sobre parede ou viga
     /// rígida): a reação de cada nó dividida pelo seu comprimento de influência, que é a metade da distância a cada

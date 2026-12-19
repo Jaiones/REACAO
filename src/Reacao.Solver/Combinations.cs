@@ -15,6 +15,12 @@ public interface IResultState
 
     /// <summary>Posições (m) da barra em que o carregamento muda: cargas concentradas e pontas de trecho carregado.</summary>
     IEnumerable<double> LoadBreakpoints(int memberId) => [];
+
+    /// <summary>
+    /// Comprimento deformável da barra no modelo calculado; nulo quando o estado não sabe. Pode diferir um pouco do
+    /// comprimento no documento (imperfeição geométrica desloca os nós).
+    /// </summary>
+    double? MemberLength(int memberId) => null;
 }
 
 /// <summary>
