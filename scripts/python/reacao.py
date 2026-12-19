@@ -12,11 +12,13 @@ Uso:
 Unidades m, kN e kN·m; eixos com Z para cima (docs/convencoes.md).
 """
 
+import errno
 import getpass
 import json
 import os
 import socket
 import sys
+import time
 
 
 class ErroReacao(Exception):
@@ -40,20 +42,37 @@ def _ler_linha(ler):
 
 def _uma_vez(mensagem, nome):
     if sys.platform == "win32":
-        try:
-            f = open("\\\\.\\pipe\\" + nome, "r+b", buffering=0)
-        except FileNotFoundError:
-            raise ErroReacao("O aplicativo Reação não está aberto.") from None
+        # Entre um pedido e outro o App recria o pipe, ou ele está ocupado (ERROR_PIPE_BUSY, 231, que o open() do Python
+        # devolve como errno 22): espera um pouco antes de desistir.
+        limite = time.monotonic() + 2
+        while True:
+            try:
+                f = open("\\\\.\\pipe\\" + nome, "r+b", buffering=0)
+                break
+            except OSError as e:
+                if not (isinstance(e, FileNotFoundError) or e.errno == errno.EINVAL or getattr(e, "winerror", None) == 231):
+                    raise
+                if time.monotonic() > limite:
+                    raise ErroReacao("O aplicativo Reação não está aberto.") from None
+                time.sleep(0.05)
         with f:
             f.write(mensagem)
             return _ler_linha(f.read)
     # No Linux e no macOS o .NET implementa o pipe como socket de domínio em $TMPDIR/CoreFxPipe_<nome>.
     caminho = os.path.join(os.environ.get("TMPDIR", "/tmp"), "CoreFxPipe_" + nome)
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    # Idem no socket do Linux e do macOS.
+    limite = time.monotonic() + 2
+    while True:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             s.connect(caminho)
+            break
         except (FileNotFoundError, ConnectionRefusedError):
-            raise ErroReacao("O aplicativo Reação não está aberto.") from None
+            s.close()
+            if time.monotonic() > limite:
+                raise ErroReacao("O aplicativo Reação não está aberto.") from None
+            time.sleep(0.05)
+    with s:
         s.sendall(mensagem)
         return _ler_linha(s.recv)
 
@@ -87,6 +106,32 @@ def propor(justificativa, operacoes, cliente=None):
 def situacao(identificador):
     """Pendente, Aplicada, AplicadaEmParte, Recusada ou Desatualizada."""
     return _enviar({"pedido": "situacao", "id": identificador})["situacao"]
+
+
+# ---- relatórios de leitura (os mesmos das ferramentas MCP; os números vêm do solver, da norma ou do catálogo) ----
+
+def _relatorio(pedido, **campos):
+    return json.loads(_enviar(dict(pedido=pedido, **{k: v for k, v in campos.items() if v is not None}))["json"])
+
+
+def verificacoes(barra=None):
+    """Verificações das barras de aço nas combinações últimas; com o número de uma barra, todas as dela e a trilha."""
+    return _relatorio("verificacoes", barra=barra)
+
+
+def quantitativos():
+    """Quantitativos das barras por seção e material, com os totais, calculados pelo catálogo."""
+    return _relatorio("quantitativos")
+
+
+def estabilidade():
+    """γz, α e B2 de cada combinação última e direção, com a classificação e a trilha."""
+    return _relatorio("estabilidade")
+
+
+def modal():
+    """Períodos e massas participantes dos modos e o cortante na base de cada caso sísmico."""
+    return _relatorio("modal")
 
 
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----

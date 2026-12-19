@@ -37,6 +37,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, fissuração: abertura wk (17.3.3.2) com σs no estádio II (αe = 15), η1 da Tabela 8.2, limites do ELS-W (Tabela 13.4) e dispensa pela Tabela 17.2, em `Concrete/Beams/BeamCracking`
 - [x] C2, torção de seção T ou L: repartição de TSd pelos retângulos na proporção de a³·b (17.5.1.4.2), em `BeamTorsion.Share`
 - [ ] C2: ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
+- [x] C3, 2ª ordem local de pilar retangular: M1d,mín (11.3.3.4.3), γn (Tabela 13.1), αb e λ1 (15.8.2), pilar-padrão com curvatura e com κ aproximados (15.8.3.3.2 e 15.8.3.3.3), até λ = 90, em `Concrete/Columns/ColumnSecondOrder`
+- [ ] C3: flexão composta normal e oblíqua (envoltória resistente), fluência para 90 < λ ≤ 140 (15.8.4)
 
 ## Ponte OpenFOAM (paralela)
 
@@ -79,6 +81,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Ferramenta MCP `reacao_estabilidade` (IA): o assistente lê γz, α e B2 de cada combinação última e direção, com a trilha, pelo mesmo cálculo da aba Estabilidade global (4.4d)
 - [x] Propostas `definir_imperfeicao` e `acrescentar_caso_sismico` (IA, formato 16): o assistente propõe o desaprumo do cálculo e o caso sísmico, com o espectro por pontos do usuário ou de outro caso
 - [x] Ferramenta MCP `reacao_modal` (IA): o assistente lê períodos, massas participantes e o cortante na base dos casos sísmicos, pelo mesmo cálculo do botão Modal
+- [x] Cliente Python lê os relatórios das ferramentas novas (`verificacoes`, `quantitativos`, `estabilidade`, `modal`) pelo canal do App, com o exemplo `exemplo_relatorios.py` testado no CI do Windows
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais
