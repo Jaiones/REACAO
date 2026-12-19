@@ -247,6 +247,7 @@ public sealed class Nbr6123
         public DynamicData? Dinamico { get; set; }
         public AnnexAData? AnexoA { get; set; }
         public AnnexBData? AnexoB { get; set; }
+        public Wind.MemberWindData? Barras { get; set; }
     }
 
     internal sealed class AnnexAData
