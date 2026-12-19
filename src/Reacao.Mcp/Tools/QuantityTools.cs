@@ -1,3 +1,4 @@
+using Reacao.Editor.Assistant;
 using System.ComponentModel;
 using Reacao.Catalogs.Quantities;
 using Reacao.Editor.Document;
@@ -17,22 +18,6 @@ public sealed class QuantityTools
     public static QuantityReport Quantities([Description(ReadTools.PathHelp)] string? path = null)
     {
         var (document, source) = ReadTools.Open(path);
-        var lines = Catalogs.Quantities.Quantities.Of(ModelBridge.ToModel(document).Members);
-        var rows = lines.Select(l => new QuantityInfo(l.Section, l.Material, l.Count, l.Length, l.Volume, l.ConcreteVolume, l.Weight, l.Mass,
-            l.PaintArea)).ToList();
-        var total = new QuantityTotal(rows.Sum(r => r.Barras), rows.Sum(r => r.Comprimento), rows.Sum(r => r.VolumeConcreto),
-            rows.Sum(r => r.Peso), rows.Sum(r => r.Massa), rows.Sum(r => r.Pintura ?? 0), rows.Count(r => r.Pintura is null));
-        return new QuantityReport(source, rows, total);
+        return ReadTools.Report(() => AssistantReports.Quantities(document, source));
     }
 }
-
-/// <summary>Quantitativos: de que arquivo vieram, uma linha por seção e material e os totais.</summary>
-public sealed record QuantityReport(string Arquivo, IReadOnlyList<QuantityInfo> Linhas, QuantityTotal Total);
-
-/// <summary>Uma seção num material: barras, comprimento (m), volume e volume de concreto (m³), peso (kN), massa (kg), pintura (m²).</summary>
-public sealed record QuantityInfo(string Secao, string Material, int Barras, double Comprimento, double Volume, double VolumeConcreto,
-    double Peso, double Massa, double? Pintura);
-
-/// <summary>Totais; a pintura soma só as linhas que a têm, e <c>LinhasSemPintura</c> diz quantas ficaram de fora.</summary>
-public sealed record QuantityTotal(int Barras, double Comprimento, double VolumeConcreto, double Peso, double Massa, double Pintura,
-    int LinhasSemPintura);

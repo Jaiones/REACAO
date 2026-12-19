@@ -22,13 +22,17 @@ pid, alteracoes = reacao.propor(
 print(reacao.situacao(pid))   # Pendente, até você aprovar na tela
 ```
 
-Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do assistente" com a diferença e só entra no modelo se você aprovar. Exemplo completo: `scripts/python/exemplo_portico.py`.
+Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do assistente" com a diferença e só entra no modelo se você aprovar. Exemplo completo: `scripts/python/exemplo_portico.py`. Os relatórios de leitura (dicionários com os nomes das ferramentas MCP, como `total`, `linhas` e `modos`) não mudam nada no modelo; exemplo: `scripts/python/exemplo_relatorios.py`.
 
 | Função | O que faz |
 | --- | --- |
 | `documento()` | o modelo aberto (com alterações não salvas), como o dicionário do `.reacao` |
 | `propor(justificativa, operacoes)` | manda a proposta; devolve o identificador e a diferença |
 | `situacao(id)` | Pendente, Aplicada, AplicadaEmParte, Recusada ou Desatualizada |
+| `verificacoes(barra)` | relatório de verificação das barras de aço (o mesmo de `reacao_verificacoes`); com a barra, todas as dela e a trilha. Só leitura |
+| `quantitativos()` | quantitativos das barras por seção e material, com os totais (o mesmo de `reacao_quantitativos`). Só leitura |
+| `estabilidade()` | γz, α e B2 por combinação última e direção (o mesmo de `reacao_estabilidade`). Só leitura |
+| `modal()` | períodos, massas participantes e cortante na base dos casos sísmicos (o mesmo de `reacao_modal`). Só leitura |
 | `portico(vaos, alturas, secao_pilar, secao_viga, material, apoio, direcao, origem)` | gerador de pórtico plano |
 | `galpao(vao, modulos, altura_pilar, altura_cumeeira, tercas, secao_pilar, secao_viga, secao_terca, secao_contraventamento, material, apoio, origem)` | gerador de galpão de duas águas: pórticos ao longo de X, módulos ao longo de Y, terças e contraventamento em X nos módulos das pontas |
 | `trelica(modelo, vao, paineis, altura_apoio, altura_meio, secao_banzo, secao_diagonal, material, direcao, origem)` | gerador de treliça plana Pratt, Howe ou Warren, de banzos paralelos, curvo ou triangular, biapoiada |
