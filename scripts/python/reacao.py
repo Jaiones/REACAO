@@ -216,3 +216,22 @@ def vento(v0, cpi, s1=1.0, categoria="II", classe=None, grupo_s3=2, direcoes=(0,
     if panos is not None:
         op["panos"] = list(panos)
     return op
+
+
+def imperfeicao(direcao, razao=333):
+    """Imperfeição geométrica por desaprumo h/razao no cálculo: direcao "+X", "-X", "+Y", "-Y" ou "nenhuma"."""
+    return {"tipo": "definir_imperfeicao", "direcao": direcao, "razao": razao}
+
+
+def caso_sismico(nome, periodos=None, aceleracoes=None, espectro_de=None, fator_x=1.0, fator_y=1.0, fator_z=0.0,
+                 direcoes="srss", amortecimento=0.05):
+    """Caso sísmico por espectro de resposta: pontos (períodos em s, acelerações em m/s²) ou o espectro de outro caso."""
+    op = {"tipo": "acrescentar_caso_sismico", "nome": nome, "fatorX": fator_x, "fatorY": fator_y, "fatorZ": fator_z,
+          "direcoes": direcoes, "amortecimento": amortecimento}
+    if espectro_de is not None:
+        op["espectroDe"] = espectro_de
+    if periodos is not None:
+        op["periodos"] = list(periodos)
+    if aceleracoes is not None:
+        op["aceleracoes"] = list(aceleracoes)
+    return op
