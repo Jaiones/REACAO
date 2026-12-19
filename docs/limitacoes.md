@@ -441,12 +441,12 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 
 ## Interop: IFC (ADR 0150)
 
-Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC, MIT). Já feito (6.1b): exportar e ler de volta nós, barras, apoios (travados e de mola), ligações das pontas, casos de carga com peso próprio e as cargas de nó e de barra; a ida e volta dá no motor o mesmo resultado (10⁻¹⁰). Ainda sem tela. Uma limitação por linha.
+Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC, MIT). Já feito (6.1b e conferência da 6.1c): exportar e ler de volta nós, barras, apoios (travados e de mola), ligações das pontas, casos de carga com peso próprio e as cargas de nó e de barra; a ida e volta dá no motor o mesmo resultado (10⁻¹⁰). Ainda sem tela. Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
-| Arquivo de outro programa | Só lido nos testes com arquivos gerados pelo próprio Reação; falta conferir com IFC estrutural de outro programa (Robot, SAP2000, Tekla) |
-| Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação, sem conferência com outro programa |
+| Arquivo de outro programa | Conferido com um só: o exemplo `structural-curve-member` da buildingSMART (IFC 4.3, polegadas), baixado pelo teste porque o repositório de amostras não declara licença. Falta arquivo de Robot, SAP2000 ou Tekla |
+| Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação; no exemplo da buildingSMART a inércia maior cai no plano do pórtico, como esperado |
 | Carga em trecho e concentrada na barra | Em trecho: `IfcStructuralCurveAction` POLYGONAL com dois valores e duas posições; concentrada: DISCRETE com uma posição. Outros programas podem usar a topologia da ação para o trecho, o que a leitura ainda não faz |
 | Gradiente de temperatura | Não vai: o IFC dá a diferença de temperatura entre as faces (ΔT_Y, ΔT_Z), que pede a altura da seção; vai só a parte uniforme, com aviso. Temperatura variável ao longo da barra também só vai a uniforme |
 | Momento distribuído, alongamento imposto e recalque | Não vão; aviso na exportação |
@@ -455,7 +455,8 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Seção variável, trecho rígido, base elástica e modificadores de rigidez | Não vão; a barra vai com a seção inicial, com aviso |
 | Apoio inclinado | Vai nos eixos globais, com aviso |
 | Peso específico do material | Sem propriedade padrão no IFC4: vai em conjunto próprio `Pset_ReacaoMaterial.UnitWeight`; arquivo de outro programa sai com peso específico nulo |
-| Unidades | Lidas pelos prefixos SI de comprimento e de força; unidade fora do SI (polegada, libra) é lida como SI, com aviso |
+| Unidades | Comprimento, força e massa lidos em SI com prefixo ou convertidos (polegada, libra-força, libra); as unidades derivadas declaradas no arquivo são ignoradas e saem dessas três |
+| Constante de torção | Só lida como `TorsionalConstantX`; sem ela a J fica nula, com aviso, e o motor recusa a barra de pórtico até o usuário preencher |
 | Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
 
 ## Ponte OpenFOAM
