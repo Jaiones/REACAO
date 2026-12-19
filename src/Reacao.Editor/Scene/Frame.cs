@@ -291,7 +291,15 @@ public sealed class Frame
                     : Inside(m.A) && Inside(m.B))
                 .Select(m => m.Id)
             : [];
-        return Editing.SelectionSet.Of(nodes, members);
+        // Panos e lajes: na janela, o contorno inteiro dentro; na cruzada, basta tocar (canto dentro, lado cortando o
+        // retângulo ou o retângulo dentro do contorno).
+        bool Polygon(Vec2[] poly) => crossing
+            ? poly.Any(Inside) || poly.Select((q, i) => SegmentHitsRect(q, poly[(i + 1) % poly.Length], x0, y0, x1, y1)).Any(h => h)
+                || Contains(poly, new Vec2((x0 + x1) / 2, (y0 + y1) / 2))
+            : poly.All(Inside);
+        var panels = kinds.HasFlag(Editing.ElementKinds.Panels) ? Panels.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
+        var plates = kinds.HasFlag(Editing.ElementKinds.Plates) ? Plates.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
+        return Editing.SelectionSet.Of(nodes, members, panels, plates);
     }
 
     /// <summary>O segmento corta o retângulo (recorte de Liang–Barsky).</summary>
@@ -379,6 +387,13 @@ public sealed class Frame
 
         if (bestMember is { } m)
             return new PickHit(PickKind.Member, m);
+
+        // Face do perfil (barras desenhadas com a seção): a da frente, que o pintor desenha por último.
+        for (var i = Body.Count - 1; i >= 0; i--)
+        {
+            if (Body[i] is FacePrim { Kind: FaceKind.Member } face && Contains(face.Points, p))
+                return new PickHit(PickKind.Member, face.Id);
+        }
 
         // Pano: o menor que contém o ponto (panos sobrepostos, como as águas de um telhado vistas de cima).
         var panel = Panels.Where(x => Contains(x.Points, p)).OrderBy(x => Math.Abs(Area(x.Points))).FirstOrDefault();
