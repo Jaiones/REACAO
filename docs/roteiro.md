@@ -41,6 +41,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
 - [x] C3, detalhamento: armadura longitudinal mínima e máxima (17.3.5.3), diâmetros e espaçamentos de barras e estribos (18.4.2 e 18.4.3), em `Concrete/Columns/ColumnDetailing`; excentricidade de fluência ecc (15.8.4) em `ColumnSecondOrder.CreepEccentricity`
 - [ ] C3: pilar-padrão com diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4) e método geral acima de 140; pilares-parede (15.9)
+- [x] C4, punção em pilar interno: τSd nos contornos C e C' com momento transferido (K da Tabela 19.2), τRd2, τRd1 e τRd3 com ke ≤ 2 (edição 2023), fywd de conectores e estribos, armadura de punção por contorno e contra colapso progressivo (19.5), em `Concrete/Slabs/Punching`
+- [ ] C4: punção em pilares de borda e de canto, capitel e aberturas; armadura de laje pelos esforços de casca; sapatas, blocos e estacas
 
 ## Interop: IFC (v0.6, paralela)
 
