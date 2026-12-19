@@ -104,7 +104,8 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
 - [x] F.6 (parte 2): botão "Gerar casos de vento com estes Cp" troca os casos gerados pelos do OpenFOAM nas direções rodadas (F.5), com os avisos de carga menor que a tabela
 - [x] F.6 (parte 3): vista do escoamento na tela do túnel: setas da velocidade coloridas em planta (meia altura) ou corte (linha do vento) e Cp nas faces da edificação em pontos, por direção rodada (`OpenFoamFlowField`, #369)
-- [x] F.6 (parte 4): a tela do túnel não pede mais pasta: os casos são gerados numa pasta temporária interna (`%TEMP%/Reacao/OpenFoam/<id>`), apagada a cada nova rodada; o arquivo `.reacao` não guarda casos do OpenFOAM
+- [x] F.6 (parte 4): a tela do túnel não pede mais pasta: os casos são gerados numa pasta temporária interna (`%TEMP%/Reacao/OpenFoam/<id>`), apagada no fim de cada rodada
+- [x] F.6 (parte 5): cada direção rodada vai para o arquivo (formato 22, `WindEdits.SetTunnel`, um passo do desfazer por direção) com Cp, σ e os campos reduzidos (`OpenFoamWindTunnel.ToDirection`); a tabela e a vista do escoamento leem do documento e voltam ao abrir o projeto; "Gerar casos de vento" sai do Cp guardado, sem rodar de novo
 - [x] Campos para a janela do vento (`OpenFoamFlowField`): velocidade num plano horizontal e num vertical e Cp nas faces da edificação, nas coordenadas do modelo; falta a janela na tela (Interface A)
 
 ## v0.4 — Aço e estabilidade (em andamento)
@@ -164,6 +165,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Ligações pelo assistente (formato 18): proposta `acrescentar_ligacao` (chapa de cisalhamento, cantoneiras duplas, chapa de extremidade), leitura `reacao_ligacoes` e `ligacao()`/`ligacoes()` no cliente Python
 - [x] Verificação das ligações no `reacao_ligacoes`: combinação última que governa, V_Sd, aproveitamento e trilha, pelo `ConnectionChecks` do `Reacao.Connections`
 - [x] DXF: ARC e arcos de polilinha entram como barras retas de até 15° sobre a circunferência (antes viravam a corda)
+- [x] Tipo de laje pelo assistente (formato 19): proposta `tipo_laje` com o catálogo de lajes (cubeta dá entre-eixo e nervura; painel alveolar dá peso e inércia) e `tipo_laje()` no cliente Python
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo

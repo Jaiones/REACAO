@@ -52,5 +52,6 @@
   "edit.addSeismicCase": "acrescentar caso sísmico {0}",
   "edit.importCsv": "importar modelo de CSV ({0} barras)",
   "edit.setCaseColor": "cor do caso {0}",
-  "edit.addConnection": "acrescentar ligação {0} no nó {1}"
+  "edit.addConnection": "acrescentar ligação {0} no nó {1}",
+  "edit.setSlabSystem": "tipo da laje {0}"
 }
