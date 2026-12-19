@@ -218,7 +218,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
         else
         {
-            DrawLegend(ctx, map.Quantity + " (" + Reacao.Editor.Results.ShellMaps.Unit(map.Quantity) + ")", map.Min, map.Max, v => v.ToString("0.##", l.Culture));
+            var unit = Reacao.Editor.Results.ShellMaps.Unit(map.Quantity);
+            DrawLegend(ctx, unit == "" ? map.Quantity.ToString() : map.Quantity + " (" + unit + ")", map.Min, map.Max, v => v.ToString("0.##", l.Culture));
         }
     }
 

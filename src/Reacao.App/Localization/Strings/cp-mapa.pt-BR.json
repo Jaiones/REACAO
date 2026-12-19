@@ -1,0 +1,6 @@
+{
+  "openfoam.flow.streamlines": "Linhas de corrente",
+  "openfoam.flow.cpOnModel": "Cp no modelo",
+  "openfoam.flow.cpOnModel.tip": "Pinta o Cp desta direção sobre os panos de carga nas vistas do modelo (vermelho, pressão; azul, sucção).",
+  "results.map.Cp": "Mapa: Cp"
+}

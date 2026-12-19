@@ -74,10 +74,12 @@
           <TextBlock Text="{l:Tr openfoam.flow.view}" VerticalAlignment="Center" Margin="12,0,0,0" />
           <ComboBox ItemsSource="{Binding FlowViews}" SelectedItem="{Binding FlowView}" MinWidth="200" />
           <TextBlock Text="{Binding FlowLegend}" Classes="text2" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
+          <CheckBox IsChecked="{Binding ShowStreamlines}" Content="{l:Tr openfoam.flow.streamlines}" Margin="12,0,0,0" />
+          <CheckBox IsChecked="{Binding ShowCpOnModel}" Content="{l:Tr openfoam.flow.cpOnModel}" ToolTip.Tip="{l:Tr openfoam.flow.cpOnModel.tip}" />
         </StackPanel>
         <TextBlock Text="{Binding FlowError}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
         <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" CornerRadius="4" Width="760" Height="420" HorizontalAlignment="Left" IsVisible="{Binding HasFlow}">
-          <c:WindFlowView Field="{Binding Flow}" Section="{Binding IsSection}" />
+          <c:WindFlowView Field="{Binding Flow}" Section="{Binding IsSection}" Streamlines="{Binding ShowStreamlines}" />
         </Border>
       </StackPanel>
       <TextBlock Text="{l:Tr openfoam.trademark}" Classes="text2" FontSize="11" TextWrapping="Wrap" />

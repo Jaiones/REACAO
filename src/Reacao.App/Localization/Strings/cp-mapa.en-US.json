@@ -1,0 +1,6 @@
+{
+  "openfoam.flow.streamlines": "Streamlines",
+  "openfoam.flow.cpOnModel": "Cp on the model",
+  "openfoam.flow.cpOnModel.tip": "Paints this direction's Cp over the load panels in the model views (red, pressure; blue, suction).",
+  "results.map.Cp": "Map: Cp"
+}

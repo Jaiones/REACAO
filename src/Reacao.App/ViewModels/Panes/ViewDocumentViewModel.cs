@@ -100,7 +100,7 @@ public sealed partial class ViewDocumentViewModel : Document
         if (results is not null)
             results.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName is nameof(ResultsDisplay.Overlay))
+                if (e.PropertyName is nameof(ResultsDisplay.Overlay) or nameof(ResultsDisplay.WindMap))
                     Invalidate();
                 if (e.PropertyName is nameof(ResultsDisplay.IsActive))
                 {
@@ -455,6 +455,7 @@ public sealed partial class ViewDocumentViewModel : Document
             Range = CustomPlane is { } cp ? CutRange(cp.Normal, Vec3.Dot(cp.Origin, cp.Normal))
                 : plane is { } v ? CutRange(normal, v) : null,
             Results = Results is { IsActive: true } r ? r.Overlay : null,
+            WindMap = Results?.WindMap,
             GridPlane = grid,
         };
     }

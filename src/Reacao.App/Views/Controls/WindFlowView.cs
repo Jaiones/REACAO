@@ -20,7 +20,16 @@ public sealed class WindFlowView : Control
 
     public static readonly StyledProperty<bool> SectionProperty = AvaloniaProperty.Register<WindFlowView, bool>(nameof(Section));
 
-    static WindFlowView() => AffectsRender<WindFlowView>(FieldProperty, SectionProperty);
+    public static readonly StyledProperty<bool> StreamlinesProperty = AvaloniaProperty.Register<WindFlowView, bool>(nameof(Streamlines));
+
+    /// <summary>Desenha as linhas de corrente do corte (<see cref="Controls.Streamlines"/>) por baixo das setas.</summary>
+    public bool Streamlines
+    {
+        get => GetValue(StreamlinesProperty);
+        set => SetValue(StreamlinesProperty, value);
+    }
+
+    static WindFlowView() => AffectsRender<WindFlowView>(FieldProperty, SectionProperty, StreamlinesProperty);
 
     public FlowField? Field
     {
@@ -56,6 +65,15 @@ public sealed class WindFlowView : Control
         Point S(double x, double y) => new(x0 + (x - minX) * scale, Bounds.Height - y0 - (y - minY) * scale);
 
         var vmax = Math.Max(MaxSpeed(plane), 1e-9);
+        if (Streamlines)
+        {
+            var pen = new Pen(new SolidColorBrush(Color.FromArgb(150, 0x9A, 0xA4, 0xB2)), 1);
+            var vel = plane.Velocities.Select(v => Section ? (Vector3.Dot(v, along), v.Z) : (v.X, v.Y)).ToList();
+            foreach (var line in Controls.Streamlines.Trace(plane.Points.Select(P).ToList(), vel))
+                for (var i = 0; i + 1 < line.Count; i++)
+                    c.DrawLine(pen, S(line[i].X, line[i].Y), S(line[i + 1].X, line[i + 1].Y));
+        }
+
         var n = plane.Points.Count;
         var step = Math.Max(1, n / MaxArrows);
         // Seta mais longa ≈ espaçamento médio entre as setas desenhadas.
