@@ -299,7 +299,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Iterações do P-Delta e divisões sem tela | Interface | Os dois campos só mudam pelo arquivo ou por `CriteriaEdits.SetPDelta`; a aba Configuração é o 4.3b. |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
-| Critérios por tipo de barra | Decisão | A lista de critérios e o ajuste por barra esperam a aprovação do João da proposta `docs/interface/criterios-por-tipo.md`. Sem ela, vão para o formato 14. |
+| Critérios por tipo de barra | Decisão | A lista de critérios e o ajuste por barra esperam a aprovação do João da proposta `docs/interface/criterios-por-tipo.md`; aprovados, vão no formato 14. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
 | Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa o formato 13 ("versão mais nova"); não há gravação no formato anterior. |
 
