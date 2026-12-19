@@ -94,6 +94,9 @@ public sealed record ModelDocument
     /// <summary>Casos sísmicos por espectro de resposta (formato 16, ADR 0240).</summary>
     public ImmutableList<SeismicCase> SeismicCases { get; init; } = ImmutableList<SeismicCase>.Empty;
 
+    /// <summary>Ligações de aço (formato 18, ADR 0242).</summary>
+    public ImmutableList<SteelConnection> Connections { get; init; } = ImmutableList<SteelConnection>.Empty;
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = sem vento.</summary>
     public WindSettings? Wind { get; init; }
 

@@ -69,6 +69,9 @@ public sealed class StructuralModel
     /// <summary>Casos sísmicos por espectro de resposta (formato 16, ADR 0240), na ordem de entrada.</summary>
     public IReadOnlyList<SeismicCase> SeismicCases { get; set; } = Array.Empty<SeismicCase>();
 
+    /// <summary>Ligações de aço entre barras (formato 18, ADR 0242), na ordem de entrada.</summary>
+    public IReadOnlyList<SteelConnection> Connections { get; set; } = Array.Empty<SteelConnection>();
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 

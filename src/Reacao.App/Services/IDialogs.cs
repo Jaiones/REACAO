@@ -34,6 +34,12 @@ public interface IFileDialogs
 
     /// <summary>Escolhe onde gravar uma planilha CSV (exportação dos resultados).</summary>
     Task<string?> PickCsvSaveAsync(string suggestedName) => Task.FromResult<string?>(null);
+
+    /// <summary>Escolhe um arquivo de troca (extensão sem ponto: ifc, dxf, csv) para importar.</summary>
+    Task<string?> PickExchangeOpenAsync(string extension) => Task.FromResult<string?>(null);
+
+    /// <summary>Escolhe onde gravar um arquivo de troca (extensão sem ponto: ifc, dxf, csv).</summary>
+    Task<string?> PickExchangeSaveAsync(string suggestedName, string extension) => Task.FromResult<string?>(null);
 }
 
 /// <summary>Sem tela: não salva, não escolhe arquivo, ignora erros. Usada quando nada for informado.</summary>

@@ -48,6 +48,30 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         return file?.TryGetLocalPath();
     }
 
+    public async Task<string?> PickExchangeOpenAsync(string extension)
+    {
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = l["exchange.import." + extension],
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType(extension.ToUpperInvariant()) { Patterns = ["*." + extension, "*." + extension.ToUpperInvariant()] }],
+        });
+        return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
+    public async Task<string?> PickExchangeSaveAsync(string suggestedName, string extension)
+    {
+        var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = l["exchange.export." + extension],
+            SuggestedFileName = suggestedName + "." + extension,
+            DefaultExtension = extension,
+            FileTypeChoices = [new FilePickerFileType(extension.ToUpperInvariant()) { Patterns = ["*." + extension] }],
+            ShowOverwritePrompt = true,
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<string?> PickSaveAsync(string suggestedName)
     {
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
