@@ -68,6 +68,13 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
     retorno = ops.analyze(1)
     if retorno != 0:
         raise RuntimeError('analyze devolveu %d (sistema singular ou sem convergência)' % retorno)
+    nos, reacoes, barras = _coleta(indice)
+    return {'indice': indice, 'nome': nome, 'tipo': 'estatica', 'segunda_ordem': segunda_ordem, 'ok': True,
+            'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
+
+
+def _coleta(indice):
+    # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação.
     ops.reactions()
     nos = {str(n): _vetor6(ops.nodeDisp(t)) for n, (t, ndf) in NOS.items()}
     if not all(_finito(v) for v in nos.values()):
@@ -112,8 +119,7 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
             engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
             if engaste is not None:
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
-    return {'indice': indice, 'nome': nome, 'tipo': 'estatica', 'segunda_ordem': segunda_ordem, 'ok': True,
-            'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
+    return nos, reacoes, barras
 
 
 def _modal(indice, nome, modos, massas):
@@ -136,6 +142,27 @@ def _modal(indice, nome, modos, massas):
         raise RuntimeError('forma de modo não finita (estrutura instável ou sem massa suficiente)')
     return {'indice': indice, 'nome': nome, 'tipo': 'modal', 'ok': True,
             'autovalores': [float(v) for v in autovalores], 'modos': formas, 'avisos': avisos}
+
+
+def _espectro(indice, nome, modos, massas, periodos, aceleracoes, escala, direcao):
+    # Resposta máxima de cada modo pelo responseSpectrumAnalysis do OpenSees (φ·Γ·Sa/ω², com Γ do próprio OpenSees);
+    # a combinação modal é feita no Reação, com as mesmas regras para os dois motores.
+    resultado = _modal(indice, nome, modos, massas)
+    ops.modalProperties()
+    ops.timeSeries('Path', 1, '-time', *periodos, '-values', *aceleracoes, '-factor', escala, '-useLast')
+    ops.system('UmfPack')
+    ops.algorithm('Linear')
+    ops.integrator('LoadControl', 0.0)
+    ops.analysis('Static')
+    respostas = []
+    for k in range(modos):
+        ops.responseSpectrumAnalysis(1, direcao, '-mode', k + 1)
+        nos, reacoes, barras = _coleta(indice)
+        if not all(_finito(v) for v in nos.values()):
+            raise RuntimeError('resposta não finita no modo %d' % (k + 1))
+        respostas.append({'nos': nos, 'reacoes': reacoes, 'barras': barras})
+    return {'indice': indice, 'nome': nome, 'tipo': 'espectro', 'ok': True,
+            'autovalores': resultado['autovalores'], 'respostas': respostas, 'avisos': resultado['avisos']}
 
 
 def _matriz(transformacao, carga, soltos, fator=1.0):
