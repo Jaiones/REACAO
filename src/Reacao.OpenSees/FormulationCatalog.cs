@@ -193,7 +193,7 @@ public static class FormulationCatalog
         "Restrições entre nós: eliminação exata × molas de penalidade",
         "Constraints between nodes: exact elimination × penalty springs",
         "Diafragma, igualdade de graus de liberdade e corpo rígido por eliminação dos graus dependentes (exata).",
-        "A ponte usa equalDOF, rigidDiaphragm e rigidLink com o tratamento Transformation, também exato, que aceita uma restrição por nó dependente e não aceita restrições encadeadas. Muitos modelos publicados ligam nós por molas elásticas muito rígidas (penalidade).",
+        "A ponte usa equalDOF, rigidDiaphragm e rigidLink com o tratamento Transformation, também exato, que aceita uma restrição por nó dependente e não aceita restrições encadeadas; com um nó dependente de duas restrições (graus diferentes), as análises estáticas vão com multiplicadores de Lagrange, também exatos. Muitos modelos publicados ligam nós por molas elásticas muito rígidas (penalidade).",
         "A eliminação e a transformação impõem a restrição exatamente. A penalidade troca a restrição por uma mola rígida: sobra uma flexibilidade pequena e a matriz fica mal condicionada se a mola for rígida demais. Ao comparar o Reação com um modelo do OpenSees feito à mão com molas de 10⁹, espera-se desvio pequeno, que some quando a mola é enrijecida.",
         "Elimination and transformation enforce the constraint exactly. Penalty replaces it with a stiff spring, leaving a small flexibility. Published OpenSees models with 1e9 springs differ slightly from an exact constraint.",
         "Pela ponte: nulo. Contra os pórticos SMF originais (molas de 10⁹): até 0,02% nos quatro primeiros períodos e 0,05% nos demais (docs/benchmarks.md).",

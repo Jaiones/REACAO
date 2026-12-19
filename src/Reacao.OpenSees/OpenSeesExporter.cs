@@ -200,6 +200,9 @@ public static partial class OpenSeesExporter
         private readonly Dictionary<int, int> _groundElement = new();
         private readonly Dictionary<int, double[,]> _inclined = new();
         private readonly Dictionary<int, bool[]> _slaveDofs = new();
+
+        /// <summary>Algum nó depende de duas restrições: as análises estáticas vão com multiplicadores de Lagrange.</summary>
+        private bool _lagrange;
         private readonly List<Stmt> _constraints = new();
         private readonly HashSet<int> _trussAsBeam = new();
 
@@ -379,14 +382,21 @@ public static partial class OpenSeesExporter
         {
             void Slave(Node node, bool[] dofs)
             {
-                if (_slaveDofs.ContainsKey(node.Id))
+                if (_slaveDofs.TryGetValue(node.Id, out var previous))
                 {
-                    // O Reação aceita o nó dependente de duas restrições em graus diferentes; o OpenSees 3.8 (restrições
-                    // por transformação) aplica a primeira e ignora a segunda (medido, sem aviso).
-                    Block(
-                        "nó dependente de mais de uma restrição",
-                        "O OpenSees (restrições por transformação) aplica só a primeira restrição do nó dependente e ignora a segunda, sem aviso.",
-                        EntityRef.Node(node.Id));
+                    // O OpenSees 3.8 com restrições por transformação aplica a primeira e ignora a segunda (medido, sem
+                    // aviso); com multiplicadores de Lagrange as duas valem, desde que em graus diferentes.
+                    if (previous.Zip(dofs).Any(p => p.First && p.Second))
+                    {
+                        Block(
+                            "nó dependente de duas restrições no mesmo grau",
+                            "Duas restrições prendem o mesmo grau do nó dependente a nós diferentes.",
+                            EntityRef.Node(node.Id));
+                        return;
+                    }
+
+                    _lagrange = true;
+                    _slaveDofs[node.Id] = previous.Zip(dofs, (a, b) => a || b).ToArray();
                     return;
                 }
 
@@ -1238,6 +1248,14 @@ public static partial class OpenSeesExporter
             if (_analyses.Count == 0)
             {
                 Block("nenhuma análise pedida", "Informe ao menos uma análise.");
+            }
+
+            if (_lagrange && _analyses.Any(a => a is not (StaticAnalysis or LargeDisplacementRequest)))
+            {
+                Block(
+                    "nó dependente de duas restrições em análise modal, dinâmica ou de flambagem",
+                    "As duas restrições do nó só valem com multiplicadores de Lagrange, que o eigen e a extração de matrizes do OpenSees não aceitam; a ponte as leva só às análises estáticas.",
+                    _slaveDofs.Keys.Order().Select(EntityRef.Node).ToArray());
             }
 
             var oneSided = _members.Where(m => m.AxialLimit != AxialLimit.None).Select(m => EntityRef.Member(m.Id)).ToArray();
