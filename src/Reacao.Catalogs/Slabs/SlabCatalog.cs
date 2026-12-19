@@ -43,18 +43,32 @@ public sealed record FillerBlock(
     [property: JsonPropertyName("fabricante")] string Manufacturer,
     [property: JsonPropertyName("fonte")] string Source);
 
-/// <summary>
-/// Fôrma (cubeta) de laje nervurada. Alturas em mm. Entre-eixo, largura da nervura e consumo de concreto ficam nulos
-/// quando o fabricante não os publica fora do catálogo próprio.
-/// </summary>
+/// <summary>Uma altura de cubeta: altura e larguras da nervura em mm, vazio da fôrma em m³ por m² de laje.</summary>
+public sealed record RibFormHeight(
+    [property: JsonPropertyName("altura")] double Height,
+    [property: JsonPropertyName("nervuraInferior")] double RibBottom,
+    [property: JsonPropertyName("nervuraSuperior")] double RibTop,
+    [property: JsonPropertyName("vazio")] double Void)
+{
+    /// <summary>Largura média da nervura, em mm.</summary>
+    public double RibMean => (RibBottom + RibTop) / 2;
+
+    /// <summary>Consumo de concreto da laje com capa (mm), em m³/m²: altura total menos o vazio das fôrmas.</summary>
+    public double ConcreteVolume(double topping) => (Height + topping) * 1e-3 - Void;
+}
+
+/// <summary>Fôrma (cubeta) de laje nervurada: entre-eixo das nervuras em mm e as alturas disponíveis.</summary>
 public sealed record RibForm(
     [property: JsonPropertyName("designacao")] string Designation,
     [property: JsonPropertyName("bidirecional")] bool Bidirectional,
-    [property: JsonPropertyName("alturas")] IReadOnlyList<double> Heights,
+    [property: JsonPropertyName("entreEixo")] double RibSpacing,
+    [property: JsonPropertyName("alturas")] IReadOnlyList<RibFormHeight> Heights,
     [property: JsonPropertyName("fabricante")] string Manufacturer,
-    [property: JsonPropertyName("fonte")] string Source,
-    [property: JsonPropertyName("entreEixo")] double? RibSpacing = null,
-    [property: JsonPropertyName("larguraNervura")] double? RibWidth = null);
+    [property: JsonPropertyName("fonte")] string Source)
+{
+    /// <summary>Dados da altura pedida (mm); nulo se a fôrma não tem essa altura.</summary>
+    public RibFormHeight? At(double height) => Heights.FirstOrDefault(h => Math.Abs(h.Height - height) < 0.5);
+}
 
 /// <summary>Painel de laje alveolar. Altura e largura em mm, peso próprio sem capa em kN/m², inércia em cm⁴/m (se publicada).</summary>
 public sealed record HollowCorePanel(
@@ -73,7 +87,20 @@ public sealed record SteelDeck(
     [property: JsonPropertyName("larguraUtil")] double CoverWidth,
     [property: JsonPropertyName("espessuras")] IReadOnlyList<double> Thicknesses,
     [property: JsonPropertyName("fabricante")] string Manufacturer,
-    [property: JsonPropertyName("fonte")] string Source);
+    [property: JsonPropertyName("fonte")] string Source,
+    [property: JsonPropertyName("passo")] double? Pitch = null,
+    [property: JsonPropertyName("larguraSuperior")] double? TopWidth = null,
+    [property: JsonPropertyName("larguraInferior")] double? RibBaseWidth = null,
+    [property: JsonPropertyName("massas")] IReadOnlyList<double>? Masses = null)
+{
+    /// <summary>
+    /// Comprimento desenvolvido da chapa por metro de largura (linha média, cantos vivos, sem mossas nem a aba de
+    /// encaixe), pela nervura trapezoidal: mesa superior, duas almas e a mesa inferior em cada passo. Nulo sem a geometria.
+    /// </summary>
+    public double? DevelopedPerMeter => Pitch is { } p && TopWidth is { } top && RibBaseWidth is { } baseW
+        ? (top + (p - baseW) + 2 * Math.Sqrt(Math.Pow((baseW - top) / 2, 2) + RibHeight * RibHeight)) / p
+        : null;
+}
 
 /// <summary>
 /// Catálogo de componentes de laje (ADR 0132): treliças, vigotas, enchimentos, cubetas, painéis alveolares e steel deck.
@@ -110,9 +137,27 @@ public sealed class SlabCatalog
             if (b.Material is not ("EPS" or "ceramico" or "concreto"))
                 throw new InvalidDataException($"{b.Designation}: material de enchimento desconhecido \"{b.Material}\" (EPS, ceramico ou concreto).");
         }
-        foreach (var f in c.RibForms) Positive(f.Designation, [.. f.Heights, f.RibSpacing ?? 1, f.RibWidth ?? 1, f.Heights.Count]);
+        foreach (var f in c.RibForms)
+        {
+            Positive(f.Designation, f.RibSpacing, f.Heights.Count);
+            foreach (var h in f.Heights)
+            {
+                Positive(f.Designation, h.Height, h.RibBottom, h.RibTop, h.Void);
+                if (h.RibBottom >= f.RibSpacing || h.RibTop >= f.RibSpacing || h.Void >= h.Height * 1e-3)
+                    throw new InvalidDataException($"{f.Designation}: nervura maior que o entre-eixo ou vazio maior que a fôrma.");
+            }
+        }
         foreach (var p in c.HollowCorePanels) Positive(p.Designation, p.Height, p.Width, p.SelfWeight, p.Inertia ?? 1);
-        foreach (var d in c.SteelDecks) Positive(d.Designation, [d.RibHeight, d.CoverWidth, .. d.Thicknesses, d.Thicknesses.Count]);
+        foreach (var d in c.SteelDecks)
+        {
+            Positive(d.Designation, [d.RibHeight, d.CoverWidth, .. d.Thicknesses, d.Thicknesses.Count, .. d.Masses ?? []]);
+            if (d.Masses is { } m && m.Count != d.Thicknesses.Count)
+                throw new InvalidDataException($"{d.Designation}: uma massa para cada espessura.");
+            if (d.DevelopedPerMeter is null && (d.Pitch ?? d.TopWidth ?? d.RibBaseWidth) is not null)
+                throw new InvalidDataException($"{d.Designation}: informe passo, larguraSuperior e larguraInferior juntos.");
+            if (d.Pitch is { } p && !(d.TopWidth > 0 && d.TopWidth < d.RibBaseWidth && d.RibBaseWidth < p))
+                throw new InvalidDataException($"{d.Designation}: a nervura precisa de mesa superior menor que a base e base menor que o passo.");
+        }
         var repeated = c.Designations.GroupBy(x => x, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (repeated is not null)
             throw new InvalidDataException($"Designação repetida no catálogo de lajes: \"{repeated.Key}\".");
