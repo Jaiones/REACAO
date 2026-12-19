@@ -42,7 +42,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` (`IMemberDesigner`, `IDesignForces`, `MemberCheckResult`); falta a implementação para a NBR 8800 e a NBR 14762
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` e primeira parte da NBR 8800 (`SteelMemberDesigner`, I e H de mesas paralelas, ADR 0200); faltam as demais seções, as flechas e a NBR 14762
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
