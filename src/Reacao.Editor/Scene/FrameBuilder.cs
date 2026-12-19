@@ -559,6 +559,9 @@ public static class FrameBuilder
         Vec3 Offset((double U, double V) q) => m.LocalY * q.U + m.LocalZ * q.V;
         var axis = (m.End - m.Start).Normalized();
         var loops = Pixels(m, outline, proj) < SmallProfilePixels ? outline.BoxLoops : outline.DrawLoops;
+        var a = proj(m.Start);
+        var b = proj(m.End);
+        var segments = a.V && b.V ? Math.Clamp((int)Math.Ceiling((b.P - a.P).Length / SegmentPixels), 1, MaxSegments) : 1;
 
         foreach (var loop in loops)
         {
@@ -578,16 +581,31 @@ public static class FrameBuilder
                 var w3 = m.End + Offset(q0);
                 if (!FacesEye(normal, (w0 + w2) * 0.5, camera))
                     continue;
-                var s = new[] { proj(w0), proj(w1), proj(w2), proj(w3) };
-                if (s.Any(x => !x.V))
-                    continue;
-                body.Add(new FacePrim(s.Select(x => x.P).ToArray(), Shade(normal, light), FaceKind.Member, m.Id, s.Average(x => x.D)));
+                // Face longa em trechos: o pintor ordena cada trecho pela própria profundidade, e a barra não some atrás
+                // da malha da laje ou da parede que passa por ela.
+                for (var k = 0; k < segments; k++)
+                {
+                    double t0 = (double)k / segments, t1 = (double)(k + 1) / segments;
+                    var s = new[] { proj(w0 + (w3 - w0) * t0), proj(w1 + (w2 - w1) * t0), proj(w1 + (w2 - w1) * t1), proj(w0 + (w3 - w0) * t1) };
+                    if (s.Any(x => !x.V))
+                        continue;
+                    body.Add(new FacePrim(s.Select(x => x.P).ToArray(), Shade(normal, light), FaceKind.Member, m.Id, s.Average(x => x.D))
+                    {
+                        Edges = segments == 1 ? null : [k == 0, true, k == segments - 1, true],
+                        Concrete = m.Concrete,
+                    });
+                }
             }
         }
 
         AddCap(body, loops, m, m.Start, -axis, camera, light, proj, Offset);
         AddCap(body, loops, m, m.End, axis, camera, light, proj, Offset);
     }
+
+    /// <summary>Comprimento na tela (pixels) de cada trecho das faces laterais da barra, e o máximo de trechos.</summary>
+    private const double SegmentPixels = 40;
+
+    private const int MaxSegments = 32;
 
     /// <summary>Abaixo disto (maior lado da seção na tela, em pixels) a barra é desenhada como caixa.</summary>
     private const double SmallProfilePixels = 7;
@@ -630,7 +648,7 @@ public static class FrameBuilder
 
         if (outer.Count < 3)
             return;
-        body.Add(new FacePrim(outer.ToArray(), Shade(normal, light), FaceKind.Member, m.Id, depth / count, holes.Count > 0 ? holes : null));
+        body.Add(new FacePrim(outer.ToArray(), Shade(normal, light), FaceKind.Member, m.Id, depth / count, holes.Count > 0 ? holes : null) { Concrete = m.Concrete });
     }
 
     /// <summary>Passo "redondo" (1, 2 ou 5 × 10ⁿ metros) que dá no máximo <paramref name="maxLines"/> linhas.</summary>

@@ -156,7 +156,14 @@ public enum FaceKind
 public abstract record BodyPrim(double Depth);
 
 /// <summary>Face plana sombreada (0 = escura, 1 = clara). <see cref="Holes"/> usa a regra par-ímpar.</summary>
-public sealed record FacePrim(Vec2[] Points, double Shade, FaceKind Kind, int Id, double Depth, IReadOnlyList<Vec2[]>? Holes = null) : BodyPrim(Depth);
+public sealed record FacePrim(Vec2[] Points, double Shade, FaceKind Kind, int Id, double Depth, IReadOnlyList<Vec2[]>? Holes = null) : BodyPrim(Depth)
+{
+    /// <summary>Lados com aresta desenhada (lado i vai do ponto i ao i+1); nulo desenha todos. Os trechos de uma face longa só mostram as arestas de fora.</summary>
+    public bool[]? Edges { get; init; }
+
+    /// <summary>Face de barra de concreto (cor própria na vista).</summary>
+    public bool Concrete { get; init; }
+}
 
 /// <summary>Casca pintada pelo mapa de resultados, com a cor já tirada da escala.</summary>
 public sealed record MapFacePrim(Vec2[] Points, uint Color, int Id, double Depth) : BodyPrim(Depth);

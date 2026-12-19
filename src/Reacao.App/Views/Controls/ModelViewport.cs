@@ -87,6 +87,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawPlates(ctx, f);
 
         var steel = Res("R.Steel", Colors.LightSlateGray);
+        var concrete = Res("R.Concrete", Color.FromRgb(0xBD, 0xB8, 0xAE));
         var hoverColor = Res("R.Selection", Colors.DodgerBlue);
         var edge = new Pen(new SolidColorBrush(Res("R.SteelEdge", Colors.Black)), 0.7) { LineJoin = PenLineJoin.Round };
         var ghostPen = new Pen(Brush("R.Ghost", Color.FromArgb(70, 128, 128, 128)), 1);
@@ -111,7 +112,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     break;
                 case FacePrim face:
                     // Cor da camada da barra (ADR 0026), senão a do tema.
-                    var body = face.Kind == FaceKind.Member && f.MemberColors.TryGetValue(face.Id, out var fc) ? Color.FromUInt32(fc) : steel;
+                    var body = face.Kind == FaceKind.Member && f.MemberColors.TryGetValue(face.Id, out var fc) ? Color.FromUInt32(fc)
+                        : face.Concrete ? concrete : steel;
                     var baseColor = face.Kind == FaceKind.Shell
                         ? selection.Shells.Contains(face.Id) ? Mix(shell, hoverColor, 0.8)
                         : IsHover(hover, PickKind.Shell, face.Id) ? Mix(shell, hoverColor, 0.55) : shell
@@ -120,7 +122,18 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                         : IsHover(hover, PickKind.Solid, face.Id) ? Mix(shell, hoverColor, 0.55) : shell
                         : selection.Members.Contains(face.Id) ? Mix(body, hoverColor, IsHover(hover, PickKind.Member, face.Id) ? 0.95 : 0.8)
                         : IsHover(hover, PickKind.Member, face.Id) ? Mix(body, hoverColor, 0.55) : body;
-                    ctx.DrawGeometry(FaceBrush(Shade(baseColor, 0.45 + 0.55 * Math.Round(face.Shade * 48) / 48)), edge, _faceGeometry.GetValue(face, Polygon));
+                    var faceBrush = FaceBrush(Shade(baseColor, 0.45 + 0.55 * Math.Round(face.Shade * 48) / 48));
+                    if (face.Edges is not { } sides)
+                    {
+                        ctx.DrawGeometry(faceBrush, edge, _faceGeometry.GetValue(face, Polygon));
+                        break;
+                    }
+
+                    // Trecho de face longa: contorno na cor da face para não abrir fresta entre trechos; aresta só nos lados de fora.
+                    ctx.DrawGeometry(faceBrush, SeamPen(faceBrush), _faceGeometry.GetValue(face, Polygon));
+                    for (var i = 0; i < sides.Length; i++)
+                        if (sides[i])
+                            ctx.DrawLine(edge, P(face.Points[i]), P(face.Points[(i + 1) % face.Points.Length]));
                     break;
                 case MapFacePrim mp:
                     ctx.DrawGeometry(FaceBrush(Color.FromUInt32(mp.Color)), edge, Poly(mp.Points.Select(P).ToArray()));
@@ -146,6 +159,15 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     }
 
     private readonly Dictionary<uint, Pen> _layerPens = [];
+
+    private readonly Dictionary<IBrush, Pen> _seamPens = [];
+
+    private Pen SeamPen(IBrush brush)
+    {
+        if (!_seamPens.TryGetValue(brush, out var pen))
+            _seamPens[brush] = pen = new Pen(brush, 0.8) { LineJoin = PenLineJoin.Round };
+        return pen;
+    }
 
     // Geometria de cada face guardada enquanto o quadro vive (o quadro só se refaz quando o desenho muda) e pincéis
     // reaproveitados por cor: menos alocação por quadro nas treliças com muitas barras.
