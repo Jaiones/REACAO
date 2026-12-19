@@ -62,6 +62,18 @@ public sealed record SlabSystem(SlabType Type)
     /// <summary>Steel deck colaborante (verdadeiro) ou só fôrma perdida (falso).</summary>
     public bool Composite { get; init; }
 
+    /// <summary>Inércia por metro (m⁴/m) do painel alveolar ou da chapa com o concreto, copiada do catálogo (formato 21).</summary>
+    public double? InertiaPerMeter { get; init; }
+
+    /// <summary>Peso (kN/m²) do painel ou da chapa com o concreto, sem a capa, copiado do catálogo (formato 21).</summary>
+    public double? SelfWeight { get; init; }
+
+    /// <summary>Largura da faixa de cálculo (m) da alveolar e do steel deck; nula = <see cref="DefaultStripWidth"/>.</summary>
+    public double? StripWidth { get; init; }
+
+    /// <summary>Largura de faixa padrão (m), a do CYPECAD (ADR 0132).</summary>
+    public const double DefaultStripWidth = 0.40;
+
     /// <summary>Verdadeiro nos tipos que trabalham numa direção só e precisam de <see cref="Direction"/>.</summary>
     public bool IsOneWay => Type switch
     {
@@ -103,6 +115,12 @@ public sealed record SlabSystem(SlabType Type)
             case SlabType.HollowCore when Topping is { } t && !(t >= 0):
                 errors.Add($"{what}: a capa não pode ser negativa.");
                 break;
+        }
+
+        foreach (var (value, name) in new[] { (InertiaPerMeter, "a inércia por metro"), (SelfWeight, "o peso"), (StripWidth, "a largura da faixa") })
+        {
+            if (value is not null)
+                Positive(value, name);
         }
 
         if (Type is SlabType.Lattice or SlabType.PrecastJoist or SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck

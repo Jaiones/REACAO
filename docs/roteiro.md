@@ -82,7 +82,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.3, parte 2a: `ConnectionStiffness.Initial` (método dos componentes da EN 1993-1-8, 6.3) para a chapa de extremidade rente na mesa do pilar; cantoneiras, chapa de cisalhamento e chapa baixa voltam como rótula
 - [ ] 8.3, parte 2b: chamada na análise da tela (Motor)
 - [x] 8.5, parte 1: `GenericConnection` com operações (chapa poligonal, parafusos, solda, corte), aplicar e desfazer, e `ConnectionGeometry.Plates` (chapas como prismas em coordenadas globais, para a vista 3D)
-- [ ] 8.5, parte 2: modelo genérico de peças e operações (chapas, enrijecedores, parafusos, chumbadores, soldas, cortes), com os modelos prontos gerando as operações (formato novo)
+- [x] 8.5, parte 2a: genérica no arquivo (formato 20, ADR 0244) e modelos prontos gerando as operações (`ConnectionTemplates.ToGeneric`)
+- [ ] 8.5, parte 2b: enrijecedores, chumbadores, recortes e furos (formato novo) e verificação da genérica
 - [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
 - [ ] 8.4 parte 2: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
@@ -130,6 +131,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 18 (frente Formato, ADR 0242): ligações de aço no arquivo (`connections` com `type`), registros da ligação movidos para o Core, sem migração de dados (até o 17 abre sem ligações)
 - [x] Formato 19 (frente Formato, ADR 0243): tipo de laje (`Plate.System`) e regiões da laje (maciça, capitel ou ábaco, rebaixo), pelo plano da ADR 0132; placa sem tipo continua maciça. Falta o Motor ligar a análise por tipo
 - [x] Formato 20 (frente Formato, ADR 0244): ligação genérica por operações (chapa, parafusos, solda, corte) no arquivo, tipos movidos para o Core
+- [x] Formato 21 (frente Formato, ADR 0245): inércia por metro, peso e largura da faixa da alveolar e do steel deck no `SlabSystem`, para o cálculo por faixas do Motor
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces

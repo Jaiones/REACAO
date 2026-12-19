@@ -28,7 +28,11 @@ public class Format19Tests
         });
         m.SetPlate(new Plate(2, [.. Floor.Select(p => p with { Z = 6 })], 0.12, Concrete, 0.5)
         {
-            System = new SlabSystem(SlabType.SteelDeck) { Direction = new(1, 0, 0), Topping = 0.08, Product = "MF-75 0,80", Composite = true },
+            System = new SlabSystem(SlabType.SteelDeck)
+            {
+                Direction = new(1, 0, 0), Topping = 0.08, Product = "MF-75 0,80", Composite = true,
+                InertiaPerMeter = 1.2e-5, SelfWeight = 2.1, StripWidth = 0.4, // formato 21
+            },
         });
         m.SetPlate(new Plate(3, [.. Floor.Select(p => p with { Z = 9 })], 0.12, Concrete, 0.5));
         return m;
@@ -68,6 +72,7 @@ public class Format19Tests
     [InlineData("\"thickness\": 0.4", "\"thickness\": 0", "espessura maior que zero")]
     [InlineData("\"offset\": -0.05", "\"offset\": 0", "deslocamento do rebaixo")]
     [InlineData("\"product\": \"MF-75 0,80\",", "", "falta o nome")]
+    [InlineData("\"selfWeight\": 2.1", "\"selfWeight\": -2.1", "o peso maior que zero")]
     public void BadValuesAreRefused(string from, string to, string message)
     {
         var json = ModelFile.ToJson(Model());

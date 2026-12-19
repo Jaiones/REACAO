@@ -492,8 +492,8 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Cantoneiras: rasgamento | Medido na direção da cortante; viga recortada (mesa cortada junto ao apoio) ainda não |
 | Dados das barras ligadas | Espessuras só de perfil I de catálogo (alma da viga; mesa ou alma do apoio); seção digitada recusa, com motivo |
 | Janela de Ligações (8.4, parte 1) | Módulo em janela própria (ADR 0100): lista, nova ligação em duas barras selecionadas num nó, medidas, tipo, apoio e papéis com desfazer, e verificação com V_Sd digitado. Valores iniciais sugeridos pela viga de catálogo (`ConnectionDefaults`), sem vista 3D das peças, sem operações da ligação genérica e sem esforços das combinações na janela. |
-| Ligação genérica no arquivo | `GenericConnection` só em memória: gravar um modelo com ela é recusado até o formato novo (frente Formato) |
-| Ligação genérica: operações | Só chapa poligonal, parafusos, solda de filete e corte reto; enrijecedor, chumbador, recorte de mesa e furo ainda não; sem verificação nem modelos prontos gerando operações |
+| Ligação genérica: operações | Só chapa poligonal, parafusos, solda de filete e corte reto; enrijecedor, chumbador, recorte de mesa e furo ainda não; sem verificação |
+| Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras e chapa de extremidade geram as operações supondo a viga em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 | Rigidez da ligação: tipos | S_j,ini só da chapa de extremidade rente, na mesa do pilar, com duas colunas de parafusos; alma do pilar, viga-viga, chapa estendida e ligação genérica ainda não |
 | Rigidez da ligação: linhas | Só a linha de parafusos de cima tracionada; grupo suposto centrado na altura da chapa (o modelo não guarda a posição) |
@@ -590,7 +590,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 20 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 21 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 
