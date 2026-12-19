@@ -38,5 +38,15 @@
   "gen.preview": "Esboço em elevação",
   "gen.done": "Pórtico gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
   "assistant.channelServedBy": "Assistente desligado nesta janela: o assistente atende a janela do Reação com {0}.",
-  "assistant.unsavedModel": "o modelo ainda não salvo"
+  "assistant.unsavedModel": "o modelo ainda não salvo",
+  "assistant.group": "{0} ({1})",
+  "assistant.page": "{0}–{1} de {2}",
+  "assistant.op.AddNodeOp": "Nós novos",
+  "assistant.op.SetNodeOp": "Nós movidos",
+  "assistant.op.SetSectionOp": "Trocas de seção",
+  "assistant.op.AddNodalLoadOp": "Cargas nodais",
+  "assistant.op.AddMemberOp": "Barras novas",
+  "assistant.op.AlterMembersOp": "Barras alteradas",
+  "assistant.op.SetSupportOp": "Apoios",
+  "assistant.op.PlaneFrameOp": "Pórticos gerados"
 }
