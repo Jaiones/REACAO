@@ -9,7 +9,8 @@ public static partial class BuiltInCommands
         Ready(r, "results.deformed", RibbonTab.Results, "resultType", "deformed", shell.ToggleDeformed, canExecute: () => shell.HasResults);
         Ready(r, "results.reactions", RibbonTab.Results, "resultType", "reactions", shell.ToggleReactions, canExecute: () => shell.HasResults);
         Ready(r, "results.diagrams", RibbonTab.Results, "resultType", "diagrams", shell.ToggleDiagrams, canExecute: () => shell.HasResults);
-        Dev(r, "results.maps", RibbonTab.Results, "resultType", "maps");
+        Ready(r, "results.maps", RibbonTab.Results, "resultType", "maps", () => shell.ShowShellMap(null), canExecute: () => shell.HasResults);
+        r.Replace(r.Get("results.maps") with { DynamicMenu = shell.ShellMapMenu });
         Ready(r, "results.probe", RibbonTab.Results, "tools", "probe", shell.ToggleProbe, canExecute: () => shell.HasResults);
         Ready(r, "results.tables", RibbonTab.Results, "tools", "table", shell.OpenResultTables, canExecute: () => shell.HasResults);
         Ready(r, "results.export", RibbonTab.Results, "tools", "export", shell.ExportResults, canExecute: () => shell.HasResults);

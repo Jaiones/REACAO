@@ -1,0 +1,14 @@
+{
+  "tip.results.maps": "Pinta as cascas e as lajes (já em malha) pelo resultado do estado escolhido: deslocamento |u| ou esforços por metro nos eixos locais. O menu escolhe a grandeza; o botão liga e desliga.",
+  "results.bar.map": "Mapa de cores das cascas",
+  "results.map.None": "Sem mapa",
+  "results.map.Displacement": "Mapa: |u|",
+  "results.map.Nx": "Mapa: Nx",
+  "results.map.Ny": "Mapa: Ny",
+  "results.map.Nxy": "Mapa: Nxy",
+  "results.map.Mx": "Mapa: Mx",
+  "results.map.My": "Mapa: My",
+  "results.map.Mxy": "Mapa: Mxy",
+  "results.map.Qx": "Mapa: Qx",
+  "results.map.Qy": "Mapa: Qy"
+}

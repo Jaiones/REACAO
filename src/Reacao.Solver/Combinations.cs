@@ -35,6 +35,29 @@ public static class CombinationAnalysis
     public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination) =>
         LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination));
 
+    /// <summary>
+    /// Como o anterior, partindo das barras desligadas e do contato da base de <paramref name="previous"/> (a
+    /// combinação anterior do mesmo modelo): combinações parecidas param na primeira resolução. Se a partida não
+    /// convergir, resolve do zero; o resultado é o mesmo.
+    /// </summary>
+    public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, AnalysisResult? previous)
+    {
+        var loadCase = LoadCase.FromCombination(combination);
+        if (previous?.Active is not { } start)
+        {
+            return LinearStaticAnalysis.Run(model, loadCase);
+        }
+
+        try
+        {
+            return LinearStaticAnalysis.Run(model, loadCase, start);
+        }
+        catch (Exception e) when (e is MechanismException || e.GetDiagnostic().Code == "CONJUNTO_ATIVO_OSCILANDO")
+        {
+            return LinearStaticAnalysis.Run(model, loadCase);
+        }
+    }
+
     /// <summary>Combinação resolvida em 2ª ordem (P-Delta) como um caso único com as ações já majoradas.</summary>
     public static AnalysisResult RunSecondOrder(
         StructuralModel model, LoadCombination combination, double tolerance = 1e-9, int maxIterations = PDeltaAnalysis.DefaultMaxIterations) =>

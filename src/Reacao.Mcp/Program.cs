@@ -17,6 +17,7 @@ builder.Services
     .WithTools<UnderlayTools>()
     .WithTools<DesignTools>()
     .WithTools<QuantityTools>()
-    .WithTools<StabilityTools>();
+    .WithTools<StabilityTools>()
+    .WithTools<ModalTools>();
 
 await builder.Build().RunAsync();

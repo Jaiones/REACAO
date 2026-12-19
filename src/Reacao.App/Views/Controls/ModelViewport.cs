@@ -119,6 +119,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                         : IsHover(hover, PickKind.Member, face.Id) ? Mix(body, hoverColor, 0.55) : body;
                     ctx.DrawGeometry(FaceBrush(Shade(baseColor, 0.45 + 0.55 * Math.Round(face.Shade * 48) / 48)), edge, _faceGeometry.GetValue(face, Polygon));
                     break;
+                case MapFacePrim mp:
+                    ctx.DrawGeometry(FaceBrush(Color.FromUInt32(mp.Color)), edge, Poly(mp.Points.Select(P).ToArray()));
+                    break;
             }
         }
 
@@ -197,6 +200,28 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var units = _vm!.Display.Units;
         var q = Reacao.Editor.Scene.Quantity.Displacement;
         var l = Localizer.Instance;
+        DrawLegend(ctx, l["results.legend.title"] + " (" + units.Unit(q) + ")", 0, max, v => units.Convert(v, q).ToString("0.##", l.Culture));
+    }
+
+    /// <summary>Legenda do mapa das cascas (7.1c): a grandeza e a faixa de valores do estado.</summary>
+    private void DrawMapLegend(DrawingContext ctx, Reacao.Editor.Results.ShellMap map)
+    {
+        var l = Localizer.Instance;
+        var units = _vm!.Display.Units;
+        if (map.Quantity == Reacao.Editor.Results.ShellMapQuantity.Displacement)
+        {
+            var q = Reacao.Editor.Scene.Quantity.Displacement;
+            DrawLegend(ctx, l["results.map.Displacement"] + " (" + units.Unit(q) + ")", map.Min, map.Max, v => units.Convert(v, q).ToString("0.##", l.Culture));
+        }
+        else
+        {
+            DrawLegend(ctx, map.Quantity + " (" + Reacao.Editor.Results.ShellMaps.Unit(map.Quantity) + ")", map.Min, map.Max, v => v.ToString("0.##", l.Culture));
+        }
+    }
+
+    private void DrawLegend(DrawingContext ctx, string titleText, double min, double max, Func<double, string> format)
+    {
+        var l = Localizer.Instance;
         var text = Brush("R.Text", Colors.White);
         var mute = Brush("R.Text2", Colors.Gray);
         const double w = 14, h = 150;
@@ -204,8 +229,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var y = 150.0; // abaixo do cubo de vistas, longe da barra de resultados (embaixo)
         var bg = new SolidColorBrush(Res("R.Bg2", Color.FromRgb(0x20, 0x24, 0x2C)), 0.88);
         ctx.DrawRectangle(bg, null, new RoundedRect(new Rect(x - 10, y - 30, 92, h + 44), 6));
-        var title = new FormattedText(l["results.legend.title"] + " (" + units.Unit(q) + ")", l.Culture, FlowDirection.LeftToRight,
-            Typeface.Default, 10.5, text);
+        var title = new FormattedText(titleText, l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10.5, text);
         ctx.DrawText(title, new Point(x - 4, y - 24));
         const int steps = 40;
         for (var i = 0; i < steps; i++)
@@ -215,11 +239,12 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 new Rect(x, y + h * i / steps, w, h / steps + 0.6));
         }
 
-        foreach (var v in Reacao.Editor.Scene.ColorScale.Ticks(max))
+        for (var k = 0; k <= 4; k++)
         {
-            var ty = y + h * (1 - v / max);
+            var v = min + (max - min) * k / 4;
+            var ty = y + h * (1 - k / 4.0);
             ctx.DrawLine(new Pen(mute, 1), new Point(x + w, ty), new Point(x + w + 4, ty));
-            var ft = new FormattedText(units.Convert(v, q).ToString("0.##", l.Culture), l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, text);
+            var ft = new FormattedText(format(v), l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, text);
             ctx.DrawText(ft, new Point(x + w + 7, ty - ft.Height / 2));
         }
     }
@@ -510,6 +535,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     /// <summary>Diagramas (azul positivo, vermelho negativo), deformada e reações, com os valores.</summary>
     private void DrawResults(DrawingContext ctx, Frame f)
     {
+        if (f.Map is { } map)
+            DrawMapLegend(ctx, map);
         if (f.DiagramFills.Count == 0 && f.DeformedLines.Count == 0 && f.ReactionArrows.Count == 0)
             return;
         var pos = Res("R.DiagramPos", Color.FromArgb(90, 61, 139, 253));
@@ -540,7 +567,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 }
             }
 
-            DrawColorLegend(ctx, f.DeformedMax);
+            if (f.Map is null)
+                DrawColorLegend(ctx, f.DeformedMax);
         }
         else
         {
@@ -682,11 +710,16 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var thin = new Pen(brush, 1);
         foreach (var (a, b) in f.LoadLines)
             ctx.DrawLine(thin, P(a), P(b));
+        var selection = _vm.Interaction.Selection.Loads;
+        var hover = _vm.Hover is { Kind: PickKind.Load, Load: { } hl } ? hl : null;
+        var selectedBrush = new SolidColorBrush(Res("R.Selection", Colors.DodgerBlue));
+        var selectedPen = new Pen(selectedBrush, 2.2) { LineCap = PenLineCap.Round };
         foreach (var arrow in f.Arrows)
         {
             var head = P(arrow.Head);
             var tail = P(arrow.Tail);
-            ctx.DrawLine(pen, tail, head);
+            var picked = arrow.Load is { } al && (selection.Contains(al) || ReferenceEquals(al, hover));
+            ctx.DrawLine(picked ? selectedPen : pen, tail, head);
             var d = head - tail;
             var len = Math.Sqrt(d.X * d.X + d.Y * d.Y);
             if (len < 1)
@@ -694,7 +727,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var u = d / len;
             var n = new Vector(-u.Y, u.X);
             var size = arrow.IsNodal ? 8 : 5.5;
-            ctx.DrawGeometry(brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
+            ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
         }
 
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);

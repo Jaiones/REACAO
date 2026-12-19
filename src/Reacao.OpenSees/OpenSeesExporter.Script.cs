@@ -614,6 +614,9 @@ public static partial class OpenSeesExporter
                         .Concat(_plans.Where(UsesFixedEndLoads)
                             .Select(p => (p.Member.Id, F: FixedEndLocal(p, c)))
                             .Where(t => t.F.Any(v => v != 0)))
+                        .Concat(_plans.Where(p => HasImposedLoads(p.Member, c)).Select(p => (p.Member.Id, ImposedFixedEnd(p, c))))
+                        .GroupBy(t => t.Item1)
+                        .Select(g => (g.Key, g.Select(t => t.Item2).Aggregate((x, y) => x.Zip(y, (u, v) => u + v).ToArray())))
                         .ToList();
                     return (x.Index, (IReadOnlyList<(int, double[])>)list);
                 })
@@ -627,8 +630,13 @@ public static partial class OpenSeesExporter
                 return null;
             }
 
-            var local = FixedEndLocal(p, c);
-            var axes = p.Member.LocalAxes();
+            return ToGlobal(p.Member, FixedEndLocal(p, c));
+        }
+
+        /// <summary>Vetor de 12 valores dos eixos locais da barra para os globais.</summary>
+        private static double[] ToGlobal(Member m, double[] local)
+        {
+            var axes = m.LocalAxes();
             var global = new double[12];
             for (var block = 0; block < 4; block++)
             {
@@ -686,23 +694,18 @@ public static partial class OpenSeesExporter
                         continue;
                     }
 
-                    // Rótula (liberação do elemento) entra como mola nula na ponta: forças de engastamento da barra rotulada.
-                    double? Hinge(int code, int end, double? k) => (code & end) != 0 ? 0.0 : k;
-                    var hinged = p with { Springs = new[] { Hinge(p.ReleaseY, 1, p.Springs[0]), Hinge(p.ReleaseZ, 1, p.Springs[1]), Hinge(p.ReleaseY, 2, p.Springs[2]), Hinge(p.ReleaseZ, 2, p.Springs[3]) } };
-                    var local = FixedEndForces(hinged, m.Material.ElasticModulus, points);
-                    var axes = m.LocalAxes();
-                    var global = new double[12];
-                    for (var block = 0; block < 4; block++)
-                    {
-                        for (var k = 0; k < 3; k++)
-                        {
-                            global[3 * block + k] = -(local[3 * block] * axes[0, k] + local[3 * block + 1] * axes[1, k] + local[3 * block + 2] * axes[2, k]);
-                        }
-                    }
-
-                    AddNodal(m.Start.Id, global.Take(6).ToArray());
-                    AddNodal(m.End.Id, global.Skip(6).ToArray());
+                    var global = ToGlobal(m, FixedEndForces(Hinged(p), m.Material.ElasticModulus, points));
+                    AddNodal(m.Start.Id, global.Take(6).Select(v => -v).ToArray());
+                    AddNodal(m.End.Id, global.Skip(6).Select(v => -v).ToArray());
                 }
+            }
+
+            // Momentos ao longo da barra, temperatura e variação de comprimento: forças de engastamento aos nós.
+            foreach (var p in _plans.Where(p => HasImposedLoads(p.Member, c)))
+            {
+                var global = ToGlobal(p.Member, ImposedFixedEnd(p, c));
+                AddNodal(p.Member.Start.Id, global.Take(6).Select(v => -v).ToArray());
+                AddNodal(p.Member.End.Id, global.Skip(6).Select(v => -v).ToArray());
             }
 
             // Barra de um só sentido (treliça bilinear): a carga uniforme vai metade para cada nó, como na barra

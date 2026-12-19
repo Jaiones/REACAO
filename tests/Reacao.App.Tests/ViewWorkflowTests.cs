@@ -81,7 +81,7 @@ public sealed class ViewWorkflowTests : IDisposable
         Assert.False(_s.Vm.Display.ShowProfiles);
         var frame = v.BuildFrame(1000, 700);
         Assert.Empty(frame.Body.OfType<FacePrim>());
-        Assert.Equal(47, frame.Body.OfType<LinePrim>().Count(l => l.Kind == LineKind.Member));
+        Assert.Equal(47, frame.Body.OfType<LinePrim>().Count(l => l.Kind is LineKind.Member or LineKind.Tie)); // 8 diagonais de tirante
 
         _s.Vm.ToggleStatusCommand.Execute("status.supports");
         Assert.Empty(v.BuildFrame(1000, 700).Supports);

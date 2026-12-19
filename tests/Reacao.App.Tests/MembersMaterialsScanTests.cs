@@ -58,9 +58,10 @@ public sealed class MembersMaterialsScanTests : IDisposable
         pane.Toggle(pane.Sections.SelectMany(x => x.Items).First(i => i.Group == "members"));
         var row = pane.Sections.SelectMany(x => x.Items).Single(i => i.Key == "select:kind:Bracing");
         Assert.Equal("Contraventamento (só tração)", row.Label);
-        Assert.Equal("1", row.Count);
+        Assert.Equal("9", row.Count); // as 8 diagonais de tirante do exemplo e a nova
         _s.Vm.ActivateProjectItem(row.Key);
-        Assert.Equal([created.Id], _s.Vm.Interaction.Selection.Members.ToList());
+        Assert.Contains(created.Id, _s.Vm.Interaction.Selection.Members);
+        Assert.Equal(9, _s.Vm.Interaction.Selection.Members.Count);
     }
 
     [Fact]
@@ -100,7 +101,7 @@ public sealed class MembersMaterialsScanTests : IDisposable
         _s.Vm.Registry.Run("analysis.verify");
         Assert.DoesNotContain(rows, r => r.IsOk && r.Text.StartsWith("Nós sem elemento", StringComparison.Ordinal));
         Assert.Contains(rows, r => (r.IsWarning || r.IsError) && r.HasEntities);
-        Assert.Contains(rows, r => r.IsNote && r.Text.StartsWith("1 barra(s) só tração", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.IsNote && r.Text.StartsWith("9 barra(s) só tração", StringComparison.Ordinal));
         Assert.Contains("ok", _s.Vm.Message);
     }
 }

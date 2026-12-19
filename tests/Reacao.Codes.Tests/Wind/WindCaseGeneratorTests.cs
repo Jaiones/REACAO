@@ -122,4 +122,63 @@ public class WindCaseGeneratorTests
         model.Wind = model.Wind with { Edition = "NBR6123:1960" };
         Assert.Throws<InvalidOperationException>(() => WindCaseGenerator.Generate(model));
     }
+
+    /// <summary>
+    /// Anexo A (A.2) no gerador: caixa de 100 × 30 m em planta e 20 m de altura, categoria II, V0 = 40 m/s. Vento a 90°
+    /// (+Y) bate na face de 100 m &gt; 80 m e usa t = 7,5·Lt/Vt(h) com S2 do Anexo A; vento a 0° bate na face de 30 m e
+    /// fica com a classe C (maior dimensão 100 m &gt; 50 m), que é t = 10 s. A face larga dá t &gt; 10 s e portanto q menor.
+    /// </summary>
+    [Fact]
+    public void WideFaceUsesAnnexAInterval()
+    {
+        var model = new StructuralModel();
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(100, 0, 0), P(100, 0, 20), P(0, 0, 20)]));
+        model.SetLoadPanel(new LoadPanel(2, [P(0, 30, 0), P(0, 30, 20), P(100, 30, 20), P(100, 30, 0)]));
+        model.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 20), P(0, 30, 20), P(0, 30, 0)]));
+        model.SetLoadPanel(new LoadPanel(4, [P(100, 0, 0), P(100, 30, 0), P(100, 30, 20), P(100, 0, 20)]));
+        var code = Nbr6123.Edition2023;
+        var g = WindCaseGenerator.Generate(model, code, 40, 1, TerrainCategory.II, null, 3, [0.0], [0, 90]);
+        var (t, s2) = code.IntervalFor(TerrainCategory.II, 20, 100, 40, 1);
+        Assert.InRange(t, 10.5, 60);
+        Assert.Contains(g.Warnings, w => w.Contains("Vento a 90°") && w.Contains("Anexo A"));
+        Assert.DoesNotContain(g.Warnings, w => w.Contains("Vento a 0°"));
+
+        // Barlavento a 90° é a parede y = 0 (Ce = +0,7): média de q(z) com o S2 do anexo, conferida contra a soma em faixas.
+        double QAnnex(double z) => 0.613 * Math.Pow(40 * code.S2ForInterval(TerrainCategory.II, t, z).Value, 2) / 1000;
+        var mean = Enumerable.Range(0, 2000).Average(k => QAnnex((k + 0.5) * 20 / 2000));
+        var windward = g.Cases.Single(c => c.Direction == 90).Case.PanelLoads.Single(l => l.Panel == 1);
+        Assert.Equal(0.7 * mean, Math.Abs(windward.Value), 3);
+        // Classe C imposta por quem chama desliga o anexo.
+        var forced = WindCaseGenerator.Generate(model, code, 40, 1, TerrainCategory.II, BuildingClass.C, 3, [0.0], [90]);
+        Assert.DoesNotContain(forced.Warnings, w => w.Contains("Anexo A"));
+        Assert.True(Math.Abs(forced.Cases[0].Case.PanelLoads.Single(l => l.Panel == 1).Value) > Math.Abs(windward.Value));
+    }
+
+    /// <summary>
+    /// Telhado de uma água (Tabela 8): galpão de 40 × 20 m, beiral alto a 8 m em y = 0 e baixo a 6 m em y = 20
+    /// (θ = atan(2/20) = 5,71°). Vento a 90° (+Y) vem do lado alto (α = 90°) e a 270° do lado baixo (α = −90°); o pano
+    /// único cruza as metades H/I (alta) e L/J (baixa), então recebe a média dos dois Ce. A 180° (−X, α = 0°) as faixas
+    /// são b/2 = 10 m, de 10 m a a/2 = 20 m e o resto (I e J pela Nota 1).
+    /// </summary>
+    [Fact]
+    public void OneSlopeRoofUsesTable8()
+    {
+        var model = new StructuralModel();
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(40, 0, 0), P(40, 0, 8), P(0, 0, 8)]));
+        model.SetLoadPanel(new LoadPanel(2, [P(0, 20, 0), P(0, 20, 6), P(40, 20, 6), P(40, 20, 0)]));
+        model.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 8), P(0, 20, 6), P(0, 20, 0)]));
+        model.SetLoadPanel(new LoadPanel(4, [P(40, 0, 0), P(40, 20, 0), P(40, 20, 6), P(40, 0, 8)]));
+        model.SetLoadPanel(new LoadPanel(5, [P(0, 0, 8), P(40, 0, 8), P(40, 20, 6), P(0, 20, 6)]));
+        var g = WindCaseGenerator.Generate(model, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0], [90, 180, 270]);
+        var ce = Nbr6123.Edition2023.Coefficients.OneSlopeRoof(8, 20, 40, Math.Atan(0.1) * 180 / Math.PI).Ce;
+        var center = new Vector3(20, 10, 4);
+        var q = g.DynamicPressure;
+        double Roof(double dir) => Outward(model, g.Cases.Single(c => c.Direction == dir).Case, 5, center);
+        Assert.Equal(-(ce["90:HI"] + ce["90:LJ"]) / 2 * q, Roof(90), 3);
+        Assert.Equal(-(ce["-90:HI"] + ce["-90:LJ"]) / 2 * q, Roof(270), 3);
+        Assert.Equal(-(10 * ce["0:HL-ate-b/2"] + 10 * ce["0:HL-de-b/2-a-a/2"] + 20 * ce["0:IJ"]) / 40 * q, Roof(180), 3);
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("Telhado sem vento"));
+    }
 }

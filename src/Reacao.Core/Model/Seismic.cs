@@ -120,6 +120,37 @@ public interface ISpectrumParameters
 }
 
 /// <summary>
+/// Chaves fixas de <see cref="ISpectrumParameters.Parameters"/>, para o Motor e o arquivo lerem os parâmetros sem
+/// depender de quem gerou o espectro. Números gravados com ponto decimal (cultura invariante).
+/// </summary>
+public static class SpectrumParameterKeys
+{
+    /// <summary>Norma e edição, por exemplo "ABNT NBR 15421:2006".</summary>
+    public const string Code = "norma";
+
+    /// <summary>Zona sísmica (NBR 15421, 6.1, Tabela 1), de 0 a 4.</summary>
+    public const string Zone = "zona";
+
+    /// <summary>a_g/g, aceleração sísmica horizontal característica (NBR 15421, 6.1).</summary>
+    public const string GroundAcceleration = "ag/g";
+
+    /// <summary>Classe do terreno (NBR 15421, 6.2, Tabela 2), de A a E.</summary>
+    public const string SiteClass = "classe";
+
+    /// <summary>"sim" para o espectro vertical (50% do horizontal, NBR 15421, 6.3).</summary>
+    public const string Vertical = "vertical";
+
+    /// <summary>Fator de importância de utilização I (NBR 15421, 7.2, Tabela 4).</summary>
+    public const string Importance = "I";
+
+    /// <summary>Coeficiente de modificação de resposta R (NBR 15421, 8.2, Tabela 6).</summary>
+    public const string ResponseModification = "R";
+
+    /// <summary>Coeficiente de amplificação de deslocamentos C_d (NBR 15421, 8.2, Tabela 6).</summary>
+    public const string DisplacementAmplification = "Cd";
+}
+
+/// <summary>
 /// Imperfeição geométrica inicial por desaprumo (formato 16, ADR 0240; <c>GeometricImperfection.Sway</c>): direção
 /// horizontal (X, Y) e razão h/n (333 da NBR 8800).
 /// </summary>

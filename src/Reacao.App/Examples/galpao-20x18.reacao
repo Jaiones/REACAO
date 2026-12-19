@@ -951,7 +951,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     },
     {
       "id": 41,
@@ -963,7 +963,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     },
     {
       "id": 42,
@@ -975,7 +975,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     },
     {
       "id": 43,
@@ -987,7 +987,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     },
     {
       "id": 44,
@@ -999,7 +999,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     },
     {
       "id": 45,
@@ -1011,7 +1011,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     },
     {
       "id": 46,
@@ -1023,7 +1023,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     },
     {
       "id": 47,
@@ -1035,7 +1035,7 @@
       "rollAngle": 0,
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "TensionOnly"
     }
   ],
   "supports": [
@@ -1649,5 +1649,23 @@
       "solidPressures": []
     }
   ],
-  "loadGroups": []
+  "loadGroups": [],
+  "bracingPairs": [
+    [
+      40,
+      41
+    ],
+    [
+      42,
+      43
+    ],
+    [
+      44,
+      45
+    ],
+    [
+      46,
+      47
+    ]
+  ]
 }

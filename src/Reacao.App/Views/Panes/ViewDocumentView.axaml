@@ -60,6 +60,8 @@
                   Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.state}" />
         <ComboBox ItemsSource="{Binding Results.Quantities}" SelectedItem="{Binding Results.Quantity}" MinWidth="150"
                   Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.quantity}" />
+        <ComboBox ItemsSource="{Binding Results.MapQuantities}" SelectedItem="{Binding Results.Map}" MinWidth="120"
+                  Height="28" FontSize="12" ToolTip.Tip="{l:Tr results.bar.map}" />
         <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ShowDeformed}" Content="{l:Tr cmd.results.deformed}" FontSize="12" />
         <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ColorScale}" Content="{l:Tr results.bar.colorScale}" FontSize="12"
                       IsEnabled="{Binding Results.ShowDeformed}" ToolTip.Tip="{l:Tr results.bar.colorScale.tip}" />
