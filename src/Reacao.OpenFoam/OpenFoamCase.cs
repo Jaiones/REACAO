@@ -129,7 +129,7 @@ public static class OpenFoamCaseBuilder
             ["constant/triSurface/edificacao.stl"] = Stl(outlines),
             ["system/blockMeshDict"] = BlockMesh(domain),
             ["system/snappyHexMeshDict"] = SnappyHexMesh(domain, outlines.Select(o => o.Id), bx0, bx1, by0, by1, line),
-            ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 1000, MeshLevel.Medium => 1500, _ => 2000 }, outlines.Select(o => o.Id)),
+            ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 1000, MeshLevel.Medium => 1500, _ => 2000 }, outlines.Select(o => o.Id), h),
             ["system/fvSchemes"] = FvSchemes(),
             ["system/fvSolution"] = FvSolution(),
             ["constant/boundaryData/inlet/points"] = InletPoints(domain, inlet),
@@ -351,7 +351,7 @@ public static class OpenFoamCaseBuilder
     }
 
     // Pressão média de cada pano a cada iteração (postProcessing/pano_<n>/0/surfaceFieldValue.dat), lida pela F.3.
-    private static string ControlDict(OpenFoamLine line, int end, IEnumerable<int> panels)
+    private static string ControlDict(OpenFoamLine line, int end, IEnumerable<int> panels, double h)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(end, 10);
         var application = line == OpenFoamLine.OpenCfd ? "application simpleFoam;" : "application foamRun;\n\nsolver incompressibleFluid;";
@@ -360,6 +360,23 @@ public static class OpenFoamCaseBuilder
             : "libs (\"libfieldFunctionObjects.so\"); select patch; patch";
         var functions = string.Join("\n", panels.Select(id =>
             $"    {OpenFoamCase.PatchName(id)} {{ type surfaceFieldValue; {select} {OpenFoamCase.PatchName(id)}; operation areaAverage; fields (p); writeFields false; writeControl timeStep; writeInterval 1; log false; }}"));
+        // Campos para a janela do vento (OpenFoamFlowField): U num plano horizontal a meia altura e num vertical na
+        // linha do vento, e p nas faces da edificação, no último passo.
+        var (cut, plane) = line == OpenFoamLine.OpenCfd ? ("cuttingPlane", "") : ("cutPlane", " planeType pointAndNormal;");
+        var libs = line == OpenFoamLine.OpenCfd ? "libs (sampling);" : "libs (\"libsampling.so\");";
+        functions += $$"""
+
+                visualizacao
+                {
+                    type surfaces; {{libs}} writeControl writeTime; surfaceFormat raw; fields (U p); interpolationScheme cellPoint;
+                    surfaces
+                    (
+                        {{OpenFoamFlowField.HorizontalPlane}} { type {{cut}};{{plane}} point (0 0 {{F(h / 2)}}); normal (0 0 1); interpolate false; }
+                        {{OpenFoamFlowField.VerticalPlane}} { type {{cut}};{{plane}} point (0 0 0); normal (0 1 0); interpolate false; }
+                        {{OpenFoamFlowField.Building}} { type patch; patches ("pano_.*"); interpolate false; }
+                    );
+                }
+            """;
         return Header("dictionary", "controlDict", "system") + $$"""
             {{application}}
 
