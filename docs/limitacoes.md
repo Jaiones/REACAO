@@ -247,7 +247,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
 | Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
-| Materiais dos perfis do usuário | Só aço (7850 kg/m³); madeira, alumínio e concreto esperam os formatos no catálogo. |
 | Excluir perfil do usuário | Não muda os modelos que já o usam. |
 | Máscara DWG em outro computador | O `.reacao` guarda o caminho, não o desenho: o DWG vai junto na pasta do projeto (issue #118). |
 | Texto da máscara | Só o conteúdo, sem fonte, largura nem formatação do texto múltiplo. |

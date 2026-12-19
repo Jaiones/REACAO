@@ -47,6 +47,16 @@
                        PlaceholderText="{l:Tr userProfiles.designation.hint}" Height="28" MinHeight="28" FontSize="12.5"
                        Padding="8,2" VerticalContentAlignment="Center" />
             </Grid>
+            <Grid ColumnDefinitions="150,*" MinHeight="34">
+              <TextBlock Text="{l:Tr userProfiles.material}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" x:Name="MaterialBox" ItemsSource="{Binding Materials}" SelectedItem="{Binding Material}"
+                        HorizontalAlignment="Stretch" Height="28" MinHeight="28" FontSize="12.5" />
+            </Grid>
+            <Grid ColumnDefinitions="150,*" MinHeight="34" IsVisible="{Binding IsTimber}">
+              <TextBlock Text="{l:Tr userProfiles.timberClass}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" x:Name="TimberClassBox" ItemsSource="{Binding TimberClassChoices}" SelectedItem="{Binding TimberClass}"
+                        HorizontalAlignment="Stretch" Height="28" MinHeight="28" FontSize="12.5" />
+            </Grid>
             <TextBlock Text="{l:Tr userProfiles.dimensions}" FontSize="13" FontWeight="SemiBold" Margin="0,10,0,2" />
             <ItemsControl ItemsSource="{Binding Dimensions}">
               <ItemsControl.ItemTemplate>

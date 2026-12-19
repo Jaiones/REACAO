@@ -33,8 +33,12 @@ public sealed record UserShape(string Key, ProfileShape Shape, IReadOnlyList<Sha
     }
 }
 
-/// <summary>Perfil cadastrado pelo usuário: designação, formato (chave do catálogo) e cotas em milímetros.</summary>
-public sealed record UserProfile(string Designation, string ShapeKey, IReadOnlyDictionary<string, double> Dimensions);
+/// <summary>
+/// Perfil cadastrado pelo usuário: designação, formato (chave do catálogo), cotas em milímetros, material (dá a massa
+/// linear) e, na madeira, a classe (D20 a D60; nula usa 600 kg/m³).
+/// </summary>
+public sealed record UserProfile(string Designation, string ShapeKey, IReadOnlyDictionary<string, double> Dimensions,
+    ProfileMaterial Material = ProfileMaterial.Steel, string? TimberClass = null);
 
 /// <summary>
 /// Perfis do usuário, guardados num catálogo JSON no mesmo formato dos embutidos (<c>docs/catalogos.md</c>): uma família
@@ -128,11 +132,11 @@ public static class UserProfiles
     {
         var list = profiles.ToList();
         var families = new JsonArray();
+        // Uma família por formato e material (o catálogo guarda material e classe na família).
         foreach (var shape in Shapes)
+        foreach (var group in list.Where(p => p.ShapeKey == shape.Key).GroupBy(p => (p.Material, Class: ClassOf(p))))
         {
-            var rows = list.Where(p => p.ShapeKey == shape.Key).ToList();
-            if (rows.Count == 0)
-                continue;
+            var rows = group.ToList();
             // Cotas opcionais entram na família só se algum perfil as usa; quem não usa grava 0 (o mesmo que omitir).
             var names = shape.Dimensions.Where(d => !d.Optional || rows.Any(r => r.Dimensions.ContainsKey(d.Name))).Select(d => d.Name).ToList();
             var perfis = new JsonArray();
@@ -144,14 +148,19 @@ public static class UserProfiles
                 perfis.Add(row);
             }
 
-            families.Add(new JsonObject
+            var family = new JsonObject
             {
-                ["familia"] = FamilyName(shape),
+                ["familia"] = FamilyName(shape, group.Key.Material, group.Key.Class),
                 ["descricao"] = "Perfis cadastrados pelo usuário",
                 ["formato"] = shape.Key,
-                ["cotas"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray()),
-                ["perfis"] = perfis,
-            });
+            };
+            if (group.Key.Material != ProfileMaterial.Steel)
+                family["material"] = MaterialKey(group.Key.Material);
+            if (group.Key.Class is { } cl)
+                family["classe"] = cl;
+            family["cotas"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray());
+            family["perfis"] = perfis;
+            families.Add(family);
         }
 
         var root = new JsonObject
@@ -178,7 +187,7 @@ public static class UserProfiles
             {
                 var dims = p.Dimensions.Where(kv => !(kv.Value == 0 && IsOptional(key, kv.Key)))
                     .ToDictionary(kv => kv.Key, kv => kv.Value);
-                result.Add(new UserProfile(p.Designation, key, dims));
+                result.Add(new UserProfile(p.Designation, key, dims, p.Material, p.TimberClass?.Name));
             }
         }
 
@@ -209,7 +218,21 @@ public static class UserProfiles
     private static bool IsOptional(string key, string name) =>
         Shapes.First(s => s.Key == key).Dimensions.Any(d => d.Name == name && d.Optional);
 
-    private static string FamilyName(UserShape shape) => shape.Key;
+    /// <summary>Chave do material no campo <c>material</c> do catálogo.</summary>
+    public static string MaterialKey(ProfileMaterial m) => m switch
+    {
+        ProfileMaterial.Aluminium => "aluminio",
+        ProfileMaterial.Timber => "madeira",
+        ProfileMaterial.Concrete => "concreto",
+        _ => "aco",
+    };
+
+    // A classe só vale na madeira; em branco fica nula.
+    private static string? ClassOf(UserProfile p) =>
+        p.Material == ProfileMaterial.Timber && !string.IsNullOrWhiteSpace(p.TimberClass) ? p.TimberClass.Trim() : null;
+
+    private static string FamilyName(UserShape shape, ProfileMaterial material, string? timberClass) =>
+        material == ProfileMaterial.Steel ? shape.Key : $"{shape.Key} {MaterialKey(material)}{(timberClass is null ? "" : " " + timberClass)}";
 
     private static ProfileCatalog Load(string json)
     {
