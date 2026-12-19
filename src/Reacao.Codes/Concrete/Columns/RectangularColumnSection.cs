@@ -1,0 +1,124 @@
+namespace Reacao.Codes.Concrete.Columns;
+
+/// <summary>Barra longitudinal na seção: posição a partir do centro, m, e área, m².</summary>
+public sealed record ReinforcingBar(double X, double Y, double Area);
+
+/// <summary>
+/// Seção retangular de concreto armado no ELU sob flexão composta normal e oblíqua pela ABNT NBR 6118:2023 (17.2.2):
+/// seções planas, concreto no diagrama parábola-retângulo (8.2.10.1) integrado por fibras, aço elastoplástico com
+/// Es = 210 GPa e fyd (8.3.6), deformações-limite pelos domínios (εcu no concreto, 10 ‰ na barra mais tracionada e εc2 no
+/// ponto a (1 − εc2/εcu)·h da borda no domínio 5). Eixos: X na largura b, Y na altura h, origem no centro.
+/// Compressão positiva; Mx = Σσ·A·y (positivo comprime a face +Y) e My = Σσ·A·x (positivo comprime a face +X).
+/// Unidades kN e m. shortcut: não desconta o concreto no lugar das barras (erro desprezível nas taxas usuais).
+/// </summary>
+public sealed class RectangularColumnSection
+{
+    private const double Es = 210e6;
+    private const double SteelLimit = 0.010;
+    private readonly (double X, double Y, double A)[] _fibers;
+    private readonly IReadOnlyList<ReinforcingBar> _bars;
+    private readonly ConcreteDesignParameters _concrete;
+    private readonly double _b, _h, _fyd;
+
+    /// <param name="fibers">Divisões da seção em cada direção para integrar o concreto.</param>
+    public RectangularColumnSection(double b, double h, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
+        double fyk = 500_000, DesignSituation situation = DesignSituation.Normal, int fibers = 40)
+    {
+        if (!(b > 0 && h > 0)) throw new ArgumentException("Exige b e h maiores que zero.");
+        if (bars.Count == 0 || bars.Any(r => !(r.Area > 0 && Math.Abs(r.X) < b / 2 && Math.Abs(r.Y) < h / 2)))
+            throw new ArgumentException("Exige ao menos uma barra, com área positiva e dentro da seção.", nameof(bars));
+        (_b, _h, _bars, _concrete) = (b, h, bars, concrete);
+        _fyd = Nbr6118.Fyd(fyk, situation);
+        var (dx, dy) = (b / fibers, h / fibers);
+        _fibers = new (double, double, double)[fibers * fibers];
+        for (var i = 0; i < fibers; i++)
+            for (var j = 0; j < fibers; j++)
+                _fibers[i * fibers + j] = (-b / 2 + (i + 0.5) * dx, -h / 2 + (j + 0.5) * dy, dx * dy);
+    }
+
+    /// <summary>Esforços resistentes com a face comprimida na direção θ (rad, a partir de +X) e linha neutra a x da borda.</summary>
+    public (double N, double Mx, double My) Resultant(double theta, double x)
+    {
+        var (ux, uy) = (Math.Cos(theta), Math.Sin(theta));
+        var half = Math.Abs(ux) * _b / 2 + Math.Abs(uy) * _h / 2;  // t da quina mais comprimida; a oposta é −half
+        var depth = 2 * half;
+        var d = half - _bars.Min(r => r.X * ux + r.Y * uy);
+        var (ecu, ec2) = (_concrete.EpsCu, _concrete.EpsC2);
+        var k = ecu / x;
+        if (d > x) k = Math.Min(k, SteelLimit / (d - x));
+        if (x > depth) k = Math.Min(k, ec2 / (x - (1 - ec2 / ecu) * depth));
+        var t0 = half - x;
+
+        double n = 0, mx = 0, my = 0;
+        foreach (var (fx, fy, a) in _fibers)
+        {
+            var f = _concrete.Stress(Math.Min(k * (fx * ux + fy * uy - t0), ecu)) * a;
+            (n, mx, my) = (n + f, mx + f * fy, my + f * fx);
+        }
+
+        foreach (var r in _bars)
+        {
+            var f = Math.Clamp(Es * k * (r.X * ux + r.Y * uy - t0), -_fyd, _fyd) * r.Area;
+            (n, mx, my) = (n + f, mx + f * r.Y, my + f * r.X);
+        }
+
+        return (n, mx, my);
+    }
+
+    /// <summary>Compressão centrada máxima (encurtamento uniforme εc2).</summary>
+    public double MaxCompression => Resultant(Math.PI / 2, 1e4 * _h).N;
+
+    /// <summary>Tração máxima, todas as barras em fyd.</summary>
+    public double MaxTension => -_fyd * _bars.Sum(r => r.Area);
+
+    /// <summary>
+    /// Momentos resistentes (Mx, My) sob a normal <paramref name="nd"/> com a face comprimida na direção θ; null se nd
+    /// passa da compressão ou da tração máximas.
+    /// </summary>
+    public (double Mx, double My)? Resistance(double nd, double theta)
+    {
+        var (lo, hi) = (1e-6 * _h, 1e4 * (_b + _h));
+        if (nd > Resultant(theta, hi).N || nd < Resultant(theta, lo).N) return null;
+        for (var i = 0; i < 80; i++)
+        {
+            var mid = Math.Sqrt(lo * hi);  // bissecção geométrica: x varre várias ordens de grandeza
+            if (Resultant(theta, mid).N < nd) lo = mid; else hi = mid;
+        }
+
+        var (_, mx, my) = Resultant(theta, Math.Sqrt(lo * hi));
+        return (mx, my);
+    }
+
+    /// <summary>
+    /// Aproveitamento sob (Nd, Mxd, Myd): |Md| dividido pelo momento resistente na mesma direção, lido na envoltória de
+    /// <paramref name="directions"/> pontos sob Nd (15.8.3.3.5 e 17.2.2). Sem momento, Nd/NRd. ≤ 1 atende; infinito se
+    /// Nd passa da capacidade axial.
+    /// </summary>
+    public double Utilization(double nd, double mxd, double myd, int directions = 72)
+    {
+        var m = Math.Sqrt(mxd * mxd + myd * myd);
+        if (m < 1e-9)
+            return nd >= 0 ? nd / MaxCompression : nd / MaxTension;
+        var points = new List<(double Mx, double My)>();
+        for (var i = 0; i < directions; i++)
+            if (Resistance(nd, 2 * Math.PI * i / directions) is { } p)
+                points.Add(p);
+        if (points.Count < 3) return double.PositiveInfinity;
+
+        // Raio da origem na direção da solicitação cortando a envoltória (convexa).
+        var (ex, ey) = (mxd / m, myd / m);
+        var reach = 0.0;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var (p, q) = (points[i], points[(i + 1) % points.Count]);
+            var (sx, sy) = (q.Mx - p.Mx, q.My - p.My);
+            var det = ex * -sy + sx * ey;
+            if (Math.Abs(det) < 1e-15) continue;
+            var t = (p.Mx * -sy + sx * p.My) / det;
+            var s = (ex * p.My - ey * p.Mx) / det;
+            if (t > 0 && s >= -1e-9 && s <= 1 + 1e-9) reach = Math.Max(reach, t);
+        }
+
+        return reach > 0 ? m / reach : double.PositiveInfinity;
+    }
+}

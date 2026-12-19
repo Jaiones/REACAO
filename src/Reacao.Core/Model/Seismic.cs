@@ -120,34 +120,27 @@ public interface ISpectrumParameters
 }
 
 /// <summary>
-/// Chaves fixas de <see cref="ISpectrumParameters.Parameters"/>, para o Motor e o arquivo lerem os parâmetros sem
-/// depender de quem gerou o espectro. Números gravados com ponto decimal (cultura invariante).
+/// Chaves de <see cref="ISpectrumParameters.Parameters"/> que o motor lê (valores em cultura invariante). As demais
+/// chaves são de quem gera o espectro (por exemplo <c>Nbr15421Spectrum.Keys</c>, no Codes), que usa estas mesmas.
 /// </summary>
-public static class SpectrumParameterKeys
+public static class SpectrumKeys
 {
-    /// <summary>Norma e edição, por exemplo "ABNT NBR 15421:2006".</summary>
-    public const string Code = "norma";
+    /// <summary>Coeficiente de amplificação de deslocamentos C_d.</summary>
+    public const string Cd = "Cd";
 
-    /// <summary>Zona sísmica (NBR 15421, 6.1, Tabela 1), de 0 a 4.</summary>
-    public const string Zone = "zona";
-
-    /// <summary>a_g/g, aceleração sísmica horizontal característica (NBR 15421, 6.1).</summary>
-    public const string GroundAcceleration = "ag/g";
-
-    /// <summary>Classe do terreno (NBR 15421, 6.2, Tabela 2), de A a E.</summary>
-    public const string SiteClass = "classe";
-
-    /// <summary>"sim" para o espectro vertical (50% do horizontal, NBR 15421, 6.3).</summary>
-    public const string Vertical = "vertical";
-
-    /// <summary>Fator de importância de utilização I (NBR 15421, 7.2, Tabela 4).</summary>
+    /// <summary>Fator de importância de utilização I (1 quando ausente).</summary>
     public const string Importance = "I";
 
-    /// <summary>Coeficiente de modificação de resposta R (NBR 15421, 8.2, Tabela 6).</summary>
-    public const string ResponseModification = "R";
-
-    /// <summary>Coeficiente de amplificação de deslocamentos C_d (NBR 15421, 8.2, Tabela 6).</summary>
-    public const string DisplacementAmplification = "Cd";
+    /// <summary>Cd/I do espectro (deslocamentos elásticos amplificados, NBR 15421), ou 1 quando ele não informa Cd; as forças já saem com a escala I/R.</summary>
+    public static double DisplacementFactor(IDesignSpectrum spectrum)
+    {
+        var source = (spectrum as ISpectrumParameters)?.Parameters;
+        double Read(string key, double fallback) => source is not null && source.TryGetValue(key, out var text)
+            && double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            && double.IsFinite(v) && v > 0 ? v : fallback;
+        var cd = Read(Cd, 0);
+        return cd > 0 ? cd / Read(Importance, 1) : 1;
+    }
 }
 
 /// <summary>
