@@ -247,7 +247,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Placas: numeração fora da faixa | Prática | Com casca do usuário numerada a partir de 100 000, ou placa acima de 21 473, a numeração dos elementos volta a ser a da malha, com observação. |
 | Placas: barras sob a placa | Média | Barras de treliça, de seção variável ou com empenamento impedido sob a placa não são divididas e ficam soltas da malha no meio do vão, com observação. |
 | Placas vizinhas | Prática | Só ficam ligadas nó a nó com o mesmo tamanho de malha. |
-| Configurações de análise | Prática | O máximo de iterações do P-Delta e a discretização das barras (`PanelMesher.SubdivideMembers`) existem no motor, mas não estão no formato nem na tela. |
+| Configurações de análise | Prática | Com o formato 13 (PR #199), o máximo de iterações do P-Delta vai ao arquivo e ao cálculo, e as divisões por barra são só gravadas: ligá-las no modelo de análise (`PanelMesher.SubdivideMembers`) fica com o Motor, e a tela com a Interface. |
 | Barra dividida | Prática | Os resultados da barra dividida saem por trecho: quem divide (o modelo de análise) precisa mapear de volta para a barra original. |
 | Flambagem por combinação | Prática | Usa o caso único equivalente da combinação. |
 | Disposição da seção: raios | Prática | O catálogo preenche `Section.Bounds` pelo retângulo envolvente do contorno, sem raios de laminação ou de dobra. |
