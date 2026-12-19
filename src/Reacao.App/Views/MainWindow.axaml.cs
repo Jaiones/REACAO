@@ -53,7 +53,14 @@ public partial class MainWindow : Window
         foreach (var c in vm.Registry.All.Where(c => c.Gesture is not null && c.IsAvailable))
         {
             var id = c.Id;
-            KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(c.Gesture!), Command = new RelayCommand(() => vm.Registry.Run(id)) });
+            var gesture = KeyGesture.Parse(c.Gesture!);
+            // Atalho sem Ctrl nem Alt (letra das ferramentas) não vale enquanto se digita num campo.
+            var plain = (gesture.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
+            KeyBindings.Add(new KeyBinding
+            {
+                Gesture = gesture,
+                Command = new RelayCommand(() => vm.Registry.Run(id), () => !plain || FocusManager?.GetFocusedElement() is not TextBox),
+            });
         }
     }
 
