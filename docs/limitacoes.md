@@ -473,6 +473,7 @@ Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificaç�
 | Cantoneiras: esforços | Só a cortante; força normal na viga ainda não |
 | Cantoneiras: excentricidade | No lado da viga, método elástico (centro instantâneo ainda não); no lado do apoio, cortante dividida igualmente, sem excentricidade |
 | Cantoneiras: rasgamento | Medido na direção da cortante; viga recortada (mesa cortada junto ao apoio) ainda não |
+| Dados das barras ligadas | Espessuras só de perfil I de catálogo (alma da viga; mesa ou alma do apoio); seção digitada recusa, com motivo |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 
 ## Ponte OpenFOAM
