@@ -1,9 +1,7 @@
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 
-using Reacao.Editor.Results;
-
-namespace Reacao.App.ViewModels.Panes;
+namespace Reacao.Editor.Results;
 
 /// <summary>
 /// Esforços das combinações calculadas para o dimensionamento (roteiro 4.1b): a ponte entre o resultado do motor e a

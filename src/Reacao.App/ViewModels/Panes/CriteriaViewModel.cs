@@ -337,6 +337,7 @@ public sealed partial class CriteriaViewModel : Document
             BuildUnits();
             BuildAnalysis();
             BuildMaterials();
+            BuildDesignCriteria();
         }
         finally
         {
@@ -412,8 +413,7 @@ public sealed partial class CriteriaViewModel : Document
             Enum.GetValues<AnalysisEngine>().Select(e => new Choice<object>(L["engines.mode." + e.ToString().ToLowerInvariant()], e)),
             _document.Analysis.Engine, v => Run(CriteriaEdits.SetEngine((AnalysisEngine)v))));
 
-        // P-Delta das combinações (formato 7; máximo de iterações no formato 13). As divisões por barra (formato 13) ficam
-        // fora da tela até o Motor entregar a 4.3c.
+        // P-Delta das combinações (formato 7; máximo de iterações no formato 13).
         var pd = _document.Analysis.PDelta;
         AnalysisFields.Add(new HeaderField(L["analysis.pdelta"]));
         AnalysisFields.Add(new ChoiceField(L["analysis.pdelta.enabled"],
@@ -448,6 +448,10 @@ public sealed partial class CriteriaViewModel : Document
         AnalysisFields.Add(Count(L["analysis.modal.modes"], _document.Analysis.Modal.Modes, 200, CriteriaEdits.SetModalModes));
         AnalysisFields.Add(new HeaderField(L["analysis.buckling"]));
         AnalysisFields.Add(Count(L["analysis.buckling.modes"], _document.Analysis.Buckling.Modes, 50, n => CriteriaEdits.SetBuckling(modes: n)));
+
+        // Divisões por barra (formato 13, 4.3c): valem para o P-Delta, a flambagem e a modal.
+        AnalysisFields.Add(new HeaderField(L["analysis.divisions"]));
+        AnalysisFields.Add(Count(L["analysis.divisions.count"], _document.Analysis.MemberDivisions, 100, CriteriaEdits.SetMemberDivisions));
         var sources = new List<Choice<object>> { new(L["analysis.buckling.auto"], "") };
         sources.AddRange(_document.Combinations.Select(c => new Choice<object>(c.Name, "c:" + c.Name)));
         sources.AddRange(_document.LoadCases.Select(c => new Choice<object>(c.Name, "k:" + c.Key.ToString(System.Globalization.CultureInfo.InvariantCulture))));

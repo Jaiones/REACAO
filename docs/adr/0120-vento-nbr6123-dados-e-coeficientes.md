@@ -17,9 +17,11 @@
 8. **Cpi devolve uma lista**: quando a norma pede o mais nocivo entre dois valores, o gerador de casos (5.1c) cria um caso para cada.
 9. **Telhados (Tabelas 7 a 12 da de 2023)**: Ce por zona com chave `α:zona` e Cpe médio pela legenda da figura (hachurado, tracejado, listrado, pontilhado). Entre linhas de inclinação θ a função interpola linearmente, como se faz com as demais tabelas da norma; fora da faixa de θ da tabela, recusa. As zonas I e J a 0° seguem as Notas das Tabelas 7 e 8. Os Cpe médios da Tabela 9 vêm em figura e não foram lançados.
 10. **Vedações**: `S3Cladding` aplica 0,92·S3 (Nota da Tabela 4 da de 2023).
+11. **Casos de vento sobre os panos (5.1c)** em `Codes/Wind/WindCaseGenerator`: lê os dados do formato 15 (`StructuralModel.Wind`, ADR 0059) ou parâmetros diretos e devolve um caso por direção e por Cpi, com natureza vento e `WindOrigin` preenchido; não mexe no modelo. Vale para planta retangular alinhada a X e Y, paredes verticais e telhado plano ou de duas águas com cumeeira paralela ao lado maior (Tabelas 6 e 7); outra cumeeira gera aviso e deixa o telhado sem vento. Só direções múltiplas de 90°. Cada pano recebe q·(Ce − Cpi) uniforme na normal, pela zona onde fica o seu centro; um q só, com S2 no topo (a favor da segurança).
+12. **Vento dinâmico (5.1f, Seção 9)** em `Codes/Wind/DynamicWind`: velocidade de projeto (9.2), campo de aplicação (9.1), Tabelas 31 e 32, modelo contínuo (9.3.2), modelo discreto (9.4.3) com a forma modal que a análise modal devolve, combinação pela raiz da soma dos quadrados (9.4.4) e transversal Y = X/3 (9.5). O `Reacao.Codes` não depende do solver: quem chama passa, para cada coordenada, z, área, massa, Ca e a amplitude do modo. O fator dinâmico ξ (Figuras 20 a 24) e o C2 (Figura 25) são lidos nos gráficos e entram como dado; digitalizar os gráficos fica para depois.
 
 ## Fica para depois
 
 - Conferir a de 1988 contra o texto, se ela continuar como alternativa.
 - Mudança de rugosidade (5.5), Anexos A e B, coberturas isoladas (Seção 7) e Cpe médios da Tabela 9.
-- Geração dos casos sobre os panos (5.1c) e vento dinâmico (5.1f).
+- Digitalizar os gráficos do fator dinâmico (Figuras 20 a 25) e o desprendimento de vórtices (Seção 10); S2 por faixa de altura e divisão do pano nas zonas de Ce no gerador; telhado de uma água e múltiplos no gerador.

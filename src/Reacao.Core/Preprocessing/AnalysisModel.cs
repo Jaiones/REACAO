@@ -148,6 +148,7 @@ public sealed class AnalysisModel
                 .ToList();
             var properties = new PanelProperties(plate.Thickness, plate.Material) { MaterialDirection = plate.LocalAxisX };
             var shells = QuadMesh(model, plate, properties, tolerance)
+                ?? OrthogonalMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
             if (stable && shells.Count < PlateShellBlock)
             {
@@ -228,6 +229,46 @@ public sealed class AnalysisModel
         return inPlate.All(p => o.Any(c => (c - p).Length <= tolerance))
             ? PanelMesher.QuadrilateralBySize(model, o[0], o[1], o[2], o[3], plate.MeshSize, properties, tolerance: tolerance).Shells
             : null;
+    }
+
+    /// <summary>
+    /// Malha de quadriláteros da placa de contorno ortogonal (em L, T, U, com reentrâncias) e aberturas retangulares,
+    /// todos os lados paralelos ou perpendiculares ao primeiro (<see cref="PanelMesher.Rectilinear"/>, ADR 00195). A
+    /// grade passa pelos vértices e pelos nós do modelo dentro da placa ou sobre os lados. Nulo quando há lado
+    /// inclinado: fica a malha de triângulos.
+    /// </summary>
+    private static IReadOnlyList<ShellElement>? OrthogonalMesh(StructuralModel model, Plate plate, PanelProperties properties, double tolerance)
+    {
+        var o = plate.Outline;
+        var openings = plate.Openings ?? Array.Empty<IReadOnlyList<Vector3>>();
+        var u = (o[1] - o[0]).Normalized();
+        var normal = PlaneGeometry.Normal(o);
+        var v = Vector3.Cross(normal, u);
+        bool Orthogonal(IReadOnlyList<Vector3> polygon) => Enumerable.Range(0, polygon.Count).All(i =>
+        {
+            var side = polygon[(i + 1) % polygon.Count] - polygon[i];
+            return Math.Abs(Vector3.Dot(side, u)) <= tolerance || Math.Abs(Vector3.Dot(side, v)) <= tolerance;
+        });
+
+        if (o.Count < 4 || !Orthogonal(o) || !openings.All(Orthogonal))
+        {
+            return null;
+        }
+
+        static bool OnSides(IReadOnlyList<Vector3> polygon, Vector3 p, double tolerance) => Enumerable.Range(0, polygon.Count).Any(i =>
+        {
+            var (a, b) = (polygon[i], polygon[(i + 1) % polygon.Count]);
+            var ab = b - a;
+            var t = Math.Clamp(Vector3.Dot(p - a, ab) / Vector3.Dot(ab, ab), 0, 1);
+            return (a + ab * t - p).Length <= tolerance;
+        });
+
+        var through = model.Nodes
+            .Select(n => new Vector3(n.X, n.Y, n.Z))
+            .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance
+                && (InsidePlate(plate, p, tolerance) || OnSides(o, p, tolerance) || openings.Any(h => OnSides(h, p, tolerance))))
+            .ToList();
+        return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance).Shells;
     }
 
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)

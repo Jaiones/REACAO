@@ -1,0 +1,103 @@
+using Reacao.Codes.Nbr;
+
+namespace Reacao.Codes.Wind;
+
+/// <summary>Tipo de edificação da Tabela 31: expoente γ do 1º modo, amortecimento ζ e período T1 aproximado (s).</summary>
+public sealed record DynamicBuildingType(string Id, string Description, double? Gamma, double Zeta, Func<double, double>? Period, NormReference Source);
+
+/// <summary>
+/// Coordenada do modelo discreto (9.4.1, Figura 19): altura z (m), área de influência A (m²), massa m (t ou kg, a
+/// unidade cancela), coeficiente de arrasto Ca e amplitude x da forma modal na direção do vento.
+/// </summary>
+public sealed record DynamicWindNode(double Z, double Area, double Mass, double Ca, double Amplitude);
+
+/// <summary>Forças do vento dinâmico por coordenada (kN): média, flutuante (amplitude máxima) e total.</summary>
+public sealed record DynamicWindForces(IReadOnlyList<double> Mean, IReadOnlyList<double> Fluctuating, IReadOnlyList<double> Total, double ReferencePressure)
+{
+    /// <summary>Forças transversais ao vento, Y = X/3 (9.5), sem o desprendimento de vórtices.</summary>
+    public IReadOnlyList<double> Transverse => Total.Select(x => x / 3).ToList();
+}
+
+/// <summary>
+/// Vento dinâmico na direção do vento, Seção 9 da ABNT NBR 6123:2023 (5.1f do roteiro, ADR 0120): velocidade de projeto,
+/// modelo contínuo simplificado (9.3) e modelo discreto (9.4) com a forma modal que a análise modal do Reação devolve.
+/// O fator dinâmico ξ sai dos gráficos das Figuras 20 a 24 (e o C2 da Figura 25 para o 2º modo) e entra como dado.
+/// Unidades: m, m/s, kN e kN/m².
+/// </summary>
+public sealed class DynamicWind
+{
+    private readonly Nbr6123 _code;
+    private readonly Nbr6123.DynamicData _d;
+
+    public DynamicWind(Nbr6123 code)
+    {
+        _code = code ?? throw new ArgumentNullException(nameof(code));
+        _d = code.Raw.Dinamico ?? throw new NotSupportedException($"Vento dinâmico não cadastrado na {code.Designation}:{code.Edition}.");
+    }
+
+    /// <summary>Tipos de edificação da Tabela 31.</summary>
+    public IReadOnlyList<DynamicBuildingType> BuildingTypes => _d.TiposDeEdificacao.Tipos.Select(t => new DynamicBuildingType(
+        t.Id, t.Descricao, t.Gama, t.Zeta,
+        t.T1 is { } c ? h => c[0] + c[1] * Math.Pow(h, c[2]) : null,
+        _code.Ref(_d.TiposDeEdificacao.Item, _d.TiposDeEdificacao.Tabela))).ToList();
+
+    /// <summary>Velocidade de projeto V̄p = 0,69·V0·S1·S3 (9.2), em m/s.</summary>
+    public double DesignSpeed(double v0, double s1, double s3) => _d.VelocidadeProjeto.Fator * v0 * s1 * s3;
+
+    /// <summary>Pressão de referência q̄0 = 0,613·V̄p² (9.3.2), em kN/m².</summary>
+    public double ReferencePressure(double designSpeed) => _code.Raw.PressaoDinamica.Constante * designSpeed * designSpeed / 1000;
+
+    /// <summary>Expoente p e parâmetro bm da Tabela 32.</summary>
+    public (double P, double Bm) Roughness(TerrainCategory category)
+    {
+        var r = _d.Rugosidade.Categorias.Single(c => c.Categoria == category.ToString());
+        return (r.P, r.Bm);
+    }
+
+    /// <summary>
+    /// Confere o campo de aplicação de 9.1: recusa f1 &lt; 0,2 Hz e altura &gt; 200 m; devolve falso quando T1 ≤ 1 s
+    /// (a resposta flutuante é pequena e o S2 já a cobre).
+    /// </summary>
+    public bool IsRequired(double height, double f1)
+    {
+        if (!(f1 > 0) || !(height > 0)) throw new ArgumentOutOfRangeException(nameof(f1), "Altura e frequência devem ser positivas.");
+        if (f1 < _d.Limites.FrequenciaMinima) throw new ArgumentOutOfRangeException(nameof(f1), $"9.1: não se aplica com f1 < {_d.Limites.FrequenciaMinima} Hz.");
+        if (height > _d.Limites.AlturaMaxima) throw new ArgumentOutOfRangeException(nameof(height), $"9.1: não se aplica com altura acima de {_d.Limites.AlturaMaxima} m.");
+        return 1 / f1 > _d.Limites.PeriodoSemEfeito;
+    }
+
+    /// <summary>
+    /// Modelo contínuo simplificado (9.3.2): q(z) = q̄0·bm²·[(z/zr)^2p + (h/zr)^p·(z/h)^γ·(1 + 2γ)/(1 + γ + p)·ξ], em kN/m².
+    /// A força por unidade de altura é q(z)·ℓ1·Ca.
+    /// </summary>
+    public double ContinuousPressure(double z, double height, double q0, TerrainCategory category, double gamma, double xi)
+    {
+        var (p, bm) = Roughness(category);
+        var zr = _d.AlturaReferencia;
+        return q0 * bm * bm * (Math.Pow(z / zr, 2 * p) + Math.Pow(height / zr, p) * Math.Pow(z / height, gamma) * (1 + 2 * gamma) / (1 + gamma + p) * xi);
+    }
+
+    /// <summary>
+    /// Modelo discreto (9.4.3) para um modo: X̄i = q̄0·bm²·Cai·Ai·(zi/zr)^2p; X̂i = FH·ψi·xi, com
+    /// FH = q̄0·bm²·A0·Σβi·xi / Σψi·xi² · ξ e βi = Cai·(Ai/A0)·(zi/zr)^p. A0 e m0 se cancelam. Para o 2º modo, passe
+    /// ξ = ξ2*·C2 e use só a parcela flutuante; combine os modos com <see cref="Srss"/>.
+    /// </summary>
+    public DynamicWindForces Discrete(IReadOnlyList<DynamicWindNode> nodes, double q0, TerrainCategory category, double xi)
+    {
+        if (nodes is null || nodes.Count == 0) throw new ArgumentException("Informe as coordenadas do modelo discreto.", nameof(nodes));
+        if (nodes.Any(n => !(n.Z > 0) || !(n.Area >= 0) || !(n.Mass >= 0))) throw new ArgumentException("Cada coordenada precisa de z > 0, área e massa ≥ 0.", nameof(nodes));
+        var (p, bm) = Roughness(category);
+        var zr = _d.AlturaReferencia;
+        var mean = nodes.Select(n => q0 * bm * bm * n.Ca * n.Area * Math.Pow(n.Z / zr, 2 * p)).ToList();
+        var sumBetaX = nodes.Sum(n => n.Ca * n.Area * Math.Pow(n.Z / zr, p) * n.Amplitude);
+        var sumPsiX2 = nodes.Sum(n => n.Mass * n.Amplitude * n.Amplitude);
+        if (!(sumPsiX2 > 0)) throw new ArgumentException("A forma modal e as massas não podem ser todas nulas.", nameof(nodes));
+        var fh = q0 * bm * bm * sumBetaX / sumPsiX2 * xi;
+        var fluct = nodes.Select(n => fh * n.Mass * n.Amplitude).ToList();
+        return new(mean, fluct, mean.Zip(fluct, (a, b) => a + b).ToList(), q0);
+    }
+
+    /// <summary>Combinação dos modos pela raiz quadrada da soma dos quadrados (9.4.4), termo a termo.</summary>
+    public static IReadOnlyList<double> Srss(IReadOnlyList<double> mode1, IReadOnlyList<double> mode2) =>
+        mode1.Zip(mode2, (a, b) => Math.Sqrt(a * a + b * b)).ToList();
+}

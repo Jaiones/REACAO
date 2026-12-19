@@ -4,7 +4,7 @@ using Xunit;
 namespace Reacao.App.Tests;
 
 /// <summary>Aba Configuração › Análise: P-Delta das combinações, a tolerância (formato 7) e o máximo de
-/// iterações (formato 13, roadmap 4.3b), gravados no arquivo.</summary>
+/// iterações (formato 13, roadmap 4.3b) e as divisões por barra (4.3c), gravados no arquivo.</summary>
 public sealed class PDeltaSettingsTests : IDisposable
 {
     private readonly Shell _s = new();
@@ -41,12 +41,25 @@ public sealed class PDeltaSettingsTests : IDisposable
         iter.Text = "20";
         iter.CommitCommand.Execute(null);
         Assert.Equal(20, _s.Vm.Session.Document.Analysis.PDelta.MaxIterations);
-        Assert.DoesNotContain(criteria.AnalysisFields, f => f.Label.Contains("ivisões"));
+
+        // Divisões por barra (4.3c): 1 a 100, gravadas no arquivo.
+        var div = criteria.AnalysisFields.OfType<TextField>().Single(f => f.Label.StartsWith("Divisões por barra"));
+        Assert.Equal("1", div.Text);
+        div.Text = "101";
+        div.CommitCommand.Execute(null);
+        Assert.NotEmpty(div.Error);
+        div = criteria.AnalysisFields.OfType<TextField>().Single(f => f.Label.StartsWith("Divisões por barra"));
+        div.Text = "4";
+        div.CommitCommand.Execute(null);
+        Assert.Equal(4, _s.Vm.Session.Document.Analysis.MemberDivisions);
 
         var json = Reacao.Core.IO.ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document));
         var back = Reacao.Core.IO.ModelFile.FromJson(json).Analysis.PDelta;
         Assert.Equal((true, 1e-6, 20), (back.Enabled, back.Tolerance, back.MaxIterations));
+        Assert.Equal(4, Reacao.Core.IO.ModelFile.FromJson(json).Analysis.MemberDivisions);
 
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(1, _s.Vm.Session.Document.Analysis.MemberDivisions);
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal(50, _s.Vm.Session.Document.Analysis.PDelta.MaxIterations);
         _s.Vm.Registry.Run("edit.undo");

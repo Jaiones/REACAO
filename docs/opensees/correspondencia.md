@@ -34,7 +34,7 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Diafragma rígido | Espacial: `rigidDiaphragm(3, referência, dependentes…)`; plano: `equalDOF` em Ux | |
 | Corpo rígido | `rigidLink('beam', referência, dependente)` | Pequenos deslocamentos. |
 | Nó dependente de duas restrições (em graus diferentes) | **Bloqueia** | O tratamento `Transformation` do OpenSees 3.8 aplica a primeira e ignora a segunda, sem aviso (medido com dois `equalDOF` em graus diferentes). Restrições encadeadas não chegam à ponte: o verificador do Reação as recusa. |
-| Rotação de nó sem rigidez | `fix` nas rotações do nó só com treliças e, no plano, do nó em que todas as barras chegam rotuladas | O Reação trava sozinho; o script trava os mesmos casos e avisa (`OPENSEES_ROTACOES_TRAVADAS`). Outros casos (direção inclinada) fazem a análise do OpenSees falhar com `OPENSEES_ANALISE_FALHOU`. |
+| Rotação de nó sem rigidez | `fix` nas rotações do nó só com treliças; no plano, do nó em que todas as barras chegam rotuladas; no espaço, nas rotações globais sem componente de nenhum eixo local não liberado das barras que chegam rotuladas (barras nos eixos globais) | O Reação trava sozinho; o script trava os mesmos casos e avisa (`OPENSEES_ROTACOES_TRAVADAS`). Outros casos (direção inclinada) fazem a análise do OpenSees falhar com `OPENSEES_ANALISE_FALHOU`. |
 
 ## Barras
 
