@@ -112,6 +112,12 @@ public sealed partial class ReferencesViewModel : Document
 
     partial void OnGroundNameChanged(string value) => UpdatePreview();
 
+    /// <summary>Ângulo dos eixos (graus, anti-horário visto de +Z), em torno do cruzamento das duas origens (5.4d).</summary>
+    [ObservableProperty]
+    private double _angle;
+
+    partial void OnAngleChanged(double value) => UpdatePreview();
+
     public ObservableCollection<ReferenceRow> PreviewAxes { get; } = [];
 
     public ObservableCollection<ReferenceRow> PreviewLevels { get; } = [];
@@ -167,14 +173,17 @@ public sealed partial class ReferencesViewModel : Document
         if (error is not null)
             return null;
 
-        // Extensão: o retângulo dos eixos e do modelo, mais 1 m.
-        var xs = x.Concat(_document.Nodes.Values.Select(n => n.X)).DefaultIfEmpty(0).ToList();
-        var ys = y.Concat(_document.Nodes.Values.Select(n => n.Y)).DefaultIfEmpty(0).ToList();
+        // Extensão: o retângulo dos eixos e do modelo (nos eixos girados), mais 1 m.
+        var (cx, cy) = (AxesX.Origin, AxesY.Origin);
+        var local = ReferenceGenerator.Rotate(_document.Nodes.Values.Select(n => new GridAxis("", n.X, n.Y, n.X, n.Y)).ToList(), -Angle, cx, cy);
+        var xs = x.Concat(local.Select(n => n.StartX)).DefaultIfEmpty(0).ToList();
+        var ys = y.Concat(local.Select(n => n.StartY)).DefaultIfEmpty(0).ToList();
         double x0 = xs.Min() - 1, x1 = xs.Max() + 1, y0 = ys.Min() - 1, y1 = ys.Max() + 1;
         if (AxesX.Enabled)
             axes.AddRange(ReferenceGenerator.Axes(true, x, y0, y1, AxesX.Style!.Value, AxesX.First, AxesX.Prefix));
         if (AxesY.Enabled)
             axes.AddRange(ReferenceGenerator.Axes(false, y, x0, x1, AxesY.Style!.Value, AxesY.First, AxesY.Prefix));
+        axes = ReferenceGenerator.Rotate(axes, Angle, cx, cy).ToList();
         levels.AddRange(_document.Levels);
 
         if (ReferenceGenerator.Duplicate(axes.Select(a => a.Name)) is { } dup)

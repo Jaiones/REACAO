@@ -233,7 +233,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Lista do Verificar | É a da interface, sobre os códigos do núcleo; ainda não usa a lista oficial do Motor (#70). |
 | Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
-| Eixos inclinados | O gerador cria só eixos ortogonais; inclinados só pelo arquivo. |
+| Eixos inclinados só por rotação do conjunto | O gerador gira todos os eixos de um ângulo em torno do cruzamento das duas origens (5.4d); eixos em ângulos diferentes entre si, ou não paralelos, só pelo arquivo. |
 | Gerar eixos ou níveis | Troca todos os eixos (ou todos os níveis), com desfazer. |
 | Cota de desenho dos eixos | Os eixos são desenhados na cota da planta ou na mais baixa do modelo. |
 | Opções de verificação na Configuração | Aço e concreto mostram só os materiais do catálogo; as opções chegam com a NBR 8800 (v0.4) e a frente de concreto. |
@@ -242,7 +242,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Critérios de aço, vento, formados a frio e sismo | Aparecem como previstos, sem campos. |
 | Editor de equações de combinação | As equações são as expressões gerais, sem editor. |
 | Grupos de cargas e imperfeições | Não têm tela. |
-| Apoio inclinado pela tela | Só pelo arquivo. |
+| Apoio inclinado: só no plano XZ e símbolo sem girar | As Propriedades do apoio inclinam no plano XZ (5.4d), como `Support.AxesInclinedInPlaneXZ`; outras inclinações só pelo arquivo (aparecem com o campo vazio). O símbolo na vista não acompanha a inclinação. |
 | Molas em direções fixas | São ignoradas. |
 | Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
