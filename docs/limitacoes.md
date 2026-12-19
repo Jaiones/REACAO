@@ -404,3 +404,13 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |
 | Camada dentro de XObject | Prática | As camadas do CAD gravadas no PDF viram camadas da máscara, e o resto fica na camada da página; uma camada dentro de XObject ainda não é separada. |
 | Contornos que encostam | Prática | Contornos fechados (pilares, furos, círculos) saem com centro e medidas só quando isolados: um contorno que encosta em outra linha da mesma camada fica de fora. |
+
+## Concreto: NBR 6118 (frente de concreto, ADR 0130)
+
+Já feito (C1, parte 1): agressividade, classe mínima, água/cimento, cobrimento nominal, γc e γs e o diagrama de cálculo do concreto em `Reacao.Codes/Concrete`, sem ligação com a tela nem com o arquivo.
+
+| Item | Situação |
+| --- | --- |
+| Dados não conferidos com o texto | A NBR 6118:2023 não estava na pasta; o arquivo `nbr6118-2023.json` está `pendente` (Tabelas 6.1, 7.1, 7.2 e 12.1 lançadas pela edição de 2014). |
+| Retângulo equivalente de 2023 | αc = 0,85·ηc e λ = 0,8 − (fck − 50)/400 acima de C50 tirados de resumo de terceiros; conferir no item 17.2.2 de 2023. |
+| Nota da Tabela 7.2 | O cobrimento menor nas faces superiores com revestimento seco não foi lançado. |
