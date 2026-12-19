@@ -37,8 +37,8 @@ public static class ConnectionDefaults
     {
         var bolts = Bolts(model, supportedMember, 2, 0.100);
         var beam = model.Members.FirstOrDefault(m => m.Id == supportedMember);
-        var depth = (beam is null ? null : ConnectionChecks.Thickness(beam, "d")) ?? 0.300;
-        var flange = (beam is null ? null : ConnectionChecks.Thickness(beam, "bf")) ?? 0.150;
+        var depth = (beam is null ? null : ConnectionChecks.Dimension(beam, "d")) ?? 0.300;
+        var flange = (beam is null ? null : ConnectionChecks.Dimension(beam, "bf")) ?? 0.150;
         return new(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, Math.Max(flange + 0.020, 0.180), depth, Steel), bolts,
             Weld with { Length = flange }, Weld with { Length = Height(bolts) });
     }
@@ -47,8 +47,8 @@ public static class ConnectionDefaults
     {
         ArgumentNullException.ThrowIfNull(model);
         var beam = model.Members.FirstOrDefault(m => m.Id == supportedMember);
-        var depth = beam is null ? null : ConnectionChecks.Thickness(beam, "d");
-        var flange = beam is null ? null : ConnectionChecks.Thickness(beam, "tf");
+        var depth = beam is null ? null : ConnectionChecks.Dimension(beam, "d");
+        var flange = beam is null ? null : ConnectionChecks.Dimension(beam, "tf");
         var web = (depth ?? 0.300) - 2 * (flange ?? 0.010);
         var rows = Math.Clamp((int)Math.Floor((0.6 * web - 2 * Edge) / Pitch) + 1, 2, 10);
         return new BoltGroup(Bolt, Grade, rows, columns, Pitch, gauge, Edge, Edge, ThreadsInShearPlane: true);
