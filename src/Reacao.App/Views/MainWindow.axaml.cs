@@ -47,6 +47,8 @@ public partial class MainWindow : Window
         var dialogs = new WindowDialogs(this, Localizer.Instance);
         vm.Dialogs = dialogs;
         vm.Files = dialogs;
+        vm.ConnectionsRequested -= ShowConnections;
+        vm.ConnectionsRequested += ShowConnections;
         // F3 liga e desliga o snap, F8 o ortogonal, F7 a grade (como no AutoCAD).
         foreach (var (key, toggle) in new[] { ("F3", "status.snap"), ("F8", "status.ortho"), ("F7", "status.grid") })
             KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(key), Command = new RelayCommand(() => vm.StatusBar.Toggle(toggle)) });
@@ -131,6 +133,9 @@ public partial class MainWindow : Window
     public IRelayCommand FocusSearchCommand { get; }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
+
+    // Módulo auxiliar de Ligações (ADR 0100): janela própria, dona desta.
+    private void ShowConnections(Modules.Ligacoes.ConnectionsViewModel c) => Modules.Ligacoes.ConnectionsWindow.Show(this, c);
 
     private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
     {

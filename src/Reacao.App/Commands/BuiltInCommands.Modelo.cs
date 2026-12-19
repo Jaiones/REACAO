@@ -51,5 +51,7 @@ public static partial class BuiltInCommands
         // Material e biblioteca (com os perfis do usuário) ficam na aba Configuração.
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
         Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
+        // Módulos auxiliares em janela própria (ADR 0100).
+        Ready(r, "model.connections", RibbonTab.Model, "modules", "connection", shell.OpenConnections);
     }
 }

@@ -1,0 +1,177 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using Reacao.App.Localization;
+using Reacao.App.Modules.Ligacoes;
+using Reacao.App.Settings;
+using Reacao.App.ViewModels;
+using Reacao.App.Views;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Connections.Design;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Reacao.Editor.Editing;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+// 8.4, parte 1: módulo de Ligações em janela própria (ADR 0100). Pórtico do problema 9.10.2 de Pfeil (8. ed.), como em
+// ConnectionChecksTests: viga VS 450 × 51 (barra 2) apoiada na mesa do pilar CS 300 × 62 (barra 1), no nó 1.
+public sealed class ConnectionsModuleTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    internal static string Frame()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var n1 = model.AddNode(1, 0, 0, 3);
+        var n2 = model.AddNode(2, 6, 0, 3);
+        var n3 = model.AddNode(3, 0, 0, 0);
+        model.AddMember(new Member(1, n3, n1, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, n1, n2, Profile("VS 450 x 51"), steel));
+        return ModelFile.ToJson(model);
+    }
+
+    private ConnectionsViewModel Open(params int[] members)
+    {
+        _s.Vm.Session.OpenJson(Frame());
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [.. members] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        return _s.Vm.Connections!;
+    }
+
+    private SteelConnection Only() => Assert.Single(_s.Vm.Session.Document.Connections);
+
+    [Fact]
+    public void Creates_on_the_selected_beam_and_column_with_the_column_as_support()
+    {
+        var c = Open(2, 1);
+        Assert.Contains("barra 2 apoiada na barra 1, no nó 1", c.SelectionHint);
+        c.NewKind = c.Kinds.Single(k => k.Value == "doubleAngle");
+        c.CreateCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var made = Assert.IsType<DoubleAngleConnection>(Only());
+        Assert.Equal((1, 1, 1, 2, SupportFace.ColumnFlange), (made.Id, made.Node, made.SupportingMember, made.SupportedMember, made.Face));
+        Assert.Equal(1, c.Selected!.Id);
+        Assert.Contains(c.Fields, f => f.Key == "beamBolts.rows" && f.Text == "3");
+
+        c.CreateCommand.Execute(null); // mesma viga no mesmo nó
+        Assert.Contains("já tem ligação", c.Error);
+        Assert.Single(_s.Vm.Session.Document.Connections);
+        _s.Vm.Session.History.Undo();
+        Assert.Empty(_s.Vm.Session.Document.Connections);
+    }
+
+    [Fact]
+    public void Without_two_members_at_a_node_explains_what_to_select()
+    {
+        var c = Open(2);
+        Assert.Equal(_s.L["connections.selection.none"], c.SelectionHint);
+        c.CreateCommand.Execute(null);
+        Assert.Equal(_s.L["connections.selection.none"], c.Error);
+        Assert.Empty(_s.Vm.Session.Document.Connections);
+    }
+
+    [Fact]
+    public void Edits_sizes_type_face_and_roles_each_with_undo()
+    {
+        var c = Open(1, 2);
+        c.NewKind = c.Kinds.Single(k => k.Value == "doubleAngle");
+        c.CreateCommand.Execute(null);
+
+        c.Fields.Single(f => f.Key == "beamBolts.rows").Text = "2";
+        c.Fields.Single(f => f.Key == "beamBolts.threads").Checked = false;
+        c.Fields.Single(f => f.Key == "angles.t").Text = "6,35";
+        c.ApplyCommand.Execute(null);
+        var a = Assert.IsType<DoubleAngleConnection>(Only());
+        Assert.Equal(2, a.BeamBolts.Rows);
+        Assert.False(a.BeamBolts.ThreadsInShearPlane);
+        Assert.True(a.SupportBolts.ThreadsInShearPlane);
+        Assert.Equal(0.00635, a.Angles.Thickness, 1e-12);
+
+        c.Fields.Single(f => f.Key == "angles.t").Text = "x";
+        c.ApplyCommand.Execute(null);
+        Assert.Contains("angles.t", c.Error);
+        Assert.Same(a, Only());
+
+        c.Face = c.Faces.Single(f => f.Value == SupportFace.ColumnWeb);
+        Assert.Equal(SupportFace.ColumnWeb, Only().Face);
+
+        c.Kind = c.Kinds.Single(k => k.Value == "shearPlate");
+        Assert.IsType<ShearPlateConnection>(Only());
+        Assert.Contains(c.Fields, f => f.Key == "plate.t");
+
+        c.SwapCommand.Execute(null);
+        Assert.Equal((2, 1), (Only().SupportingMember, Only().SupportedMember));
+
+        _s.Vm.Session.History.Undo();
+        _s.Vm.Session.History.Undo();
+        Assert.IsType<DoubleAngleConnection>(Only());
+        c.DeleteCommand.Execute(null);
+        Assert.Empty(_s.Vm.Session.Document.Connections);
+        Assert.Null(c.Selected);
+    }
+
+    [Fact]
+    public void Checks_with_the_typed_shear_like_the_direct_call()
+    {
+        var c = Open(1, 2);
+        c.NewKind = c.Kinds.Single(k => k.Value == "doubleAngle");
+        c.CreateCommand.Execute(null);
+        c.Shear = "-1";
+        c.CheckCommand.Execute(null);
+        Assert.Equal(_s.L["connections.error.shear"], c.Error);
+
+        c.Shear = "210";
+        c.CheckCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        // VS 450 × 51: t_w = 6,3 mm; CS 300 × 62: t_f = 9,5 mm (ABNT NBR 5884:2013, Tabelas B.1 e B.3).
+        var direct = DoubleAngleDesign.Check((DoubleAngleConnection)Only(), 0.0063, "MR250", 0.0095, "MR250", 210);
+        Assert.Contains(direct.ToText().Split('\n')[0], c.CheckResult);
+        Assert.StartsWith(direct.Verdict!.Ok ? "Atende" : "Não atende", c.CheckResult);
+    }
+}
+
+public class ConnectionsWindowTests
+{
+    [AvaloniaFact]
+    public void Module_opens_in_its_own_window_once()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
+        var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(Path.Combine(dir, "settings.json")), (App)Application.Current!);
+        var main = new MainWindow { DataContext = vm, Width = 1600, Height = 940 };
+        main.Show();
+        vm.Session.OpenJson(ConnectionsModuleTests.Frame());
+        vm.Interaction.Selection = SelectionSet.Empty with { Members = [1, 2] };
+        vm.Registry.Run("model.connections");
+        vm.Connections!.CreateCommand.Execute(null);
+        vm.Registry.Run("model.connections"); // a mesma janela
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var module = main.OwnedWindows.Single();
+        Assert.Equal("Ligações de aço", module.Title);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(shots) && module.CaptureRenderedFrame() is { } frame)
+        {
+            Directory.CreateDirectory(shots);
+            frame.Save(Path.Combine(shots, "ligacoes.png"), new PngBitmapEncoderOptions());
+        }
+
+        var texts = module.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
+        Assert.Contains(texts, t => t.StartsWith("Ligação 1 · nó 1"));
+        Assert.Contains("Chapa · espessura (mm)", texts);
+        module.Close();
+        main.Close();
+    }
+}
