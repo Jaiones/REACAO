@@ -693,6 +693,7 @@ public sealed partial class ViewDocumentViewModel : Document
             { Kind: PickKind.Panel } h => SelectionSet.Of(panels: [h.Id]),
             { Kind: PickKind.Plate } h => SelectionSet.Of(plates: [h.Id]),
             { Kind: PickKind.Support } h => SelectionSet.Of(supports: [h.Id]),
+            { Kind: PickKind.Shell } h => SelectionSet.Of(shells: [h.Id]),
             _ => SelectionSet.Empty,
         };
         if (Interaction.Tool != ToolMode.Select)
@@ -770,6 +771,10 @@ public sealed partial class ViewDocumentViewModel : Document
                 : "";
         if (h.Kind == PickKind.Support)
             return _l.Format("hover.support", h.Id);
+        if (h.Kind == PickKind.Shell)
+            return _document.Shells.TryGetValue(h.Id, out var shell)
+                ? _l.Format("hover.shell", h.Id, (shell.Thickness * 100).ToString("0.#", _l.Culture), shell.Material.Name)
+                : "";
         if (h.Kind == PickKind.Panel)
             return _document.LoadPanels.TryGetValue(h.Id, out var panel)
                 ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
@@ -795,6 +800,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Member => _document.Members.ContainsKey(h.Id),
         PickKind.Plate => _document.Plates.ContainsKey(h.Id),
         PickKind.Support => _document.Supports.ContainsKey(h.Id),
+        PickKind.Shell => _document.Shells.ContainsKey(h.Id),
         _ => _document.LoadPanels.ContainsKey(h.Id),
     };
 
@@ -804,6 +810,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Member => ElementKinds.Members,
         PickKind.Plate => ElementKinds.Plates,
         PickKind.Support => ElementKinds.Supports,
+        PickKind.Shell => ElementKinds.Shells,
         _ => ElementKinds.Panels,
     };
 

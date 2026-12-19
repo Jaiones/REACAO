@@ -70,8 +70,23 @@ public static class ModelEdits
                 next = PlateEdits.DeletePlates(selection.Plates).Apply(next);
             if (!selection.Supports.IsEmpty)
                 next = DrawEdits.SetSupports(selection.Supports, SupportType.None).Apply(next);
+            if (!selection.Shells.IsEmpty)
+                next = DeleteShells(next, selection.Shells);
             return next;
         }, selection.Count);
+
+    /// <summary>Apaga as cascas e as cargas delas; os nós ficam.</summary>
+    internal static ModelDocument DeleteShells(ModelDocument d, IEnumerable<int> ids)
+    {
+        var set = ids.Where(d.Shells.ContainsKey).ToHashSet();
+        if (set.Count == 0)
+            return d;
+        return d with
+        {
+            Shells = d.Shells.RemoveRange(set),
+            LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(l => ShellOf(l) is { } sh && set.Contains(sh)) }).ToImmutableList(),
+        };
+    }
 
     internal static ModelDocument DeleteCore(ModelDocument d, IEnumerable<int> nodeIds, IEnumerable<int> memberIds)
     {

@@ -149,6 +149,7 @@
   "plane.frameX": "Corte X = {0} m",
   "hover.node": "Nó {0} · {1}",
   "hover.support": "Apoio do nó {0}",
+  "hover.shell": "Casca {0} · {1} cm · {2}",
   "hover.member": "Barra {0} · {1} · L = {2} m",
   "tip.view.3d": "Abre uma nova vista 3D. Gire com o botão direito (ou Shift + botão do meio) e use o cubo para as vistas-padrão.",
   "tip.view.plan": "Abre uma planta, vista de cima, com escolha do nível.",
