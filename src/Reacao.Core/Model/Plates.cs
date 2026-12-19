@@ -28,6 +28,12 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// <summary>Laje (o padrão) ou parede (formato 17, ADR 0241). A parede fica num plano vertical.</summary>
     public PlateKind Kind { get; init; }
 
+    /// <summary>Sistema da laje (formato 19, ADR 0243); nulo = maciça. Só na laje.</summary>
+    public SlabSystem? System { get; init; }
+
+    /// <summary>Regiões dentro da laje: maciça, capitel ou ábaco e rebaixo (formato 19). Só na laje.</summary>
+    public IReadOnlyList<SlabRegion>? Regions { get; init; }
+
     /// <summary>Confere a geometria e os valores; devolve os problemas (vazio quando a placa está certa).</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -49,7 +55,45 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
             errors.Add($"Parede {Id}: o contorno precisa estar num plano vertical.");
         }
 
+        if (Kind != PlateKind.Slab && (System is not null || Regions is { Count: > 0 }))
+        {
+            errors.Add($"Placa {Id}: tipo de laje e regiões só valem na laje.");
+        }
+
+        if (geometry.Count == 0)
+        {
+            errors.AddRange(SlabErrors());
+        }
+
         return errors;
+    }
+
+    private IEnumerable<string> SlabErrors()
+    {
+        var normal = PlaneGeometry.Normal(Outline);
+        var size = Outline.Max(p => (p - Outline[0]).Length);
+        bool InPlane(Vector3 p) => Math.Abs(Vector3.Dot(p - Outline[0], normal)) <= 1e-6 * Math.Max(size, 1);
+
+        if (System is { } system)
+        {
+            foreach (var e in system.Validate($"Laje {Id}"))
+                yield return e;
+            if (system.Direction is { } d && d.Length > 0 && Math.Abs(Vector3.Dot(d.Normalized(), normal)) > 1e-3)
+                yield return $"Laje {Id}: a direção principal precisa estar no plano da laje.";
+        }
+
+        // shortcut: não confere se a região cabe dentro do contorno da laje; conferir quando a tela desenhar regiões.
+        var i = 0;
+        foreach (var r in Regions ?? Array.Empty<SlabRegion>())
+        {
+            var what = $"Laje {Id}, região {++i}";
+            foreach (var e in PlaneGeometry.Check(r.Outline, null, what))
+                yield return e;
+            if (!r.Outline.All(InPlane))
+                yield return $"{what}: o contorno precisa estar no plano da laje.";
+            if (r.Kind == SlabRegionKind.Recess ? r.Offset is not { } o || o == 0 || !double.IsFinite(o) : !(r.Thickness > 0) || double.IsInfinity(r.Thickness!.Value))
+                yield return r.Kind == SlabRegionKind.Recess ? $"{what}: informe o deslocamento do rebaixo." : $"{what}: informe a espessura maior que zero.";
+        }
     }
 
     /// <summary>Verdadeiro quando o plano do contorno é vertical (normal sem componente Z, tolerância de 0,1%).</summary>
