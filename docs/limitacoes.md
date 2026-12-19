@@ -466,7 +466,7 @@ Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificaç�
 
 | Item | Situação |
 | --- | --- |
-| Gravação no arquivo | A ligação ainda não vai para o `.reacao` (8.1, formato 18) |
+| Gravação no arquivo | Vai no `.reacao` desde o formato 18 (8.1); ainda sem tela para criar ou editar a ligação (8.4) |
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
 | Tipos | Só viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade); emendas e bases ainda não |
 | Verificação montada | Só duas cantoneiras de alma; chapa de cisalhamento e chapa de extremidade ainda não |
