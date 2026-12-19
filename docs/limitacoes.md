@@ -362,7 +362,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica só I e H de mesas paralelas de catálogo, em pé; as demais seções, o perfil deitado, a seção variável e a NBR 14762 voltam como não verificadas, com o motivo. |
 | Dimensionamento por barra: tração | Prática | A fachada usa a área líquida igual à bruta e C_t = 1, porque a barra ainda não guarda as ligações das pontas. |
 | Dimensionamento por barra: Cb | Prática | Sem Cb informado, a fachada usa Cb = 1, a favor da segurança. O Lb é o maior trecho destravado das duas mesas. |
-| Dimensionamento por barra: flechas | Prática | A fachada ainda não verifica as flechas das combinações de serviço. |
+| Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
 | Estabilidade global: itens da NBR 8800:2024 | Prática | A classificação cita 4.9.4 e o B2 cita o Anexo D pela numeração da edição de 2008; falta conferir a numeração no texto de 2024. |
 
