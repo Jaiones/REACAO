@@ -236,7 +236,8 @@ public class ExporterTests
         var export = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) });
         Assert.True(export.Supported, string.Join(" | ", export.Blocking.Select(d => d.Message)));
         Assert.Contains("ENGASTAMENTO = {0: {'40': [", export.Script);
-        Assert.Contains("'Truss', 40,", export.Script);
+        Assert.Contains("('dispBeamColumn', 40,", export.Script);
+        Assert.Contains("ops.section('Aggregator'", export.Script);
         var tcl = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) }, ScriptLanguage.Tcl);
         Assert.Contains("set ENGASTAMENTO [dict create 0 {40 {", tcl.Script);
 
@@ -245,7 +246,6 @@ public class ExporterTests
 
         var (braced, load) = PendingFeaturesBridgeTests.Braced();
         var struts = OpenSeesExporter.Export(braced, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) });
-        Assert.Contains(struts.Blocking, d => (string?)d["recurso"] == "barra só de compressão em 2ª ordem");
-        Assert.DoesNotContain(struts.Blocking, d => ((string?)d["recurso"] ?? string.Empty).Contains("tração", StringComparison.Ordinal));
+        Assert.True(struts.Supported, string.Join(" | ", struts.Blocking.Select(d => d.Message)));
     }
 }

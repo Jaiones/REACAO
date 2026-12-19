@@ -421,7 +421,6 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Base elástica em barra pela ponte: molas concentradas | O OpenSees não tem barra sobre base de Winkler; a ponte a leva em 128 trechos com molas nos nós. Difere do Reação de 10⁻⁵ a 5·10⁻⁴ (discretização, explicada na diferença `base-elastica`); os diagramas ao longo da barra não são comparados. |
 | Base elástica em barra pela ponte fora da estática de 1ª ordem ou pelo Tcl | Bloqueia: 2ª ordem, grandes deslocamentos, flambagem, modal, espectro e histórico no tempo não foram medidos com as molas. |
 | Base elástica pela ponte de um lado só, com rigidez negativa, ou em barra com rótula, ligação, cortante, trecho rígido ou seção variável | Bloqueia. |
-| Tirante em 2ª ordem sem a rigidez geométrica própria | Treliça só de tração exportada como `Truss` bilinear; falta ao OpenSees a rigidez geométrica do tirante (catálogo, "tirante-segunda-ordem"; galpão de exemplo: 2,2·10⁻³ contra 1,3·10⁻³ com treliça comum). |
 | Escora (só compressão) em 2ª ordem | Bloqueia: sem a rigidez geométrica que falta ao OpenSees, desestabiliza. |
 | Modal e flambagem com barras de um só sentido | Bloqueiam. |
 | Carga concentrada ou em trecho no tirante; barra de pórtico de um só sentido | Bloqueiam. |
