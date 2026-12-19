@@ -141,10 +141,17 @@ public sealed partial class InteractionState : ObservableObject
         set => SetFilter(ElementKinds.Members, value);
     }
 
+    public bool FilterSupports
+    {
+        get => Filter.HasFlag(ElementKinds.Supports);
+        set => SetFilter(ElementKinds.Supports, value);
+    }
+
     partial void OnFilterChanged(ElementKinds value)
     {
         OnPropertyChanged(nameof(FilterNodes));
         OnPropertyChanged(nameof(FilterMembers));
+        OnPropertyChanged(nameof(FilterSupports));
     }
 
     partial void OnToolChanged(ToolMode value)

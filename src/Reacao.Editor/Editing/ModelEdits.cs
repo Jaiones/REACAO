@@ -68,6 +68,8 @@ public static class ModelEdits
                 next = PanelEdits.Delete(id).Apply(next);
             if (!selection.Plates.IsEmpty)
                 next = PlateEdits.DeletePlates(selection.Plates).Apply(next);
+            if (!selection.Supports.IsEmpty)
+                next = DrawEdits.SetSupports(selection.Supports, SupportType.None).Apply(next);
             return next;
         }, selection.Count);
 
