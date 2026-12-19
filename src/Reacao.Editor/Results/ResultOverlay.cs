@@ -234,26 +234,33 @@ public static class ResultSampler
         };
     }
 
+    /// <summary>
+    /// Seções lidas na barra (m): as igualmente espaçadas e as de mudança do carregamento (antes e logo depois), onde
+    /// caem o pico do momento sob carga concentrada e o salto do cortante.
+    /// </summary>
+    public static double[] Stations(ResultState state, SceneMember m)
+    {
+        var length = (m.End - m.Start).Length;
+        var stations = new SortedSet<double>(Enumerable.Range(0, Divisions + 1).Select(i => length * i / Divisions));
+        foreach (var b in state.LoadBreakpoints(m.Id))
+        {
+            if (b > 0 && b < length)
+            {
+                stations.Add(b);
+                stations.Add(Math.Min(length, b + 1e-9 * length));
+            }
+        }
+
+        return stations.ToArray();
+    }
+
     /// <summary>Amostra o esforço de todas as barras: (barra, posições, máximos, mínimos).</summary>
     public static IReadOnlyList<(SceneMember Member, double[] X, double[] Max, double[] Min)> Sample(SceneModel scene, ResultState state, DiagramQuantity q)
     {
         var list = new List<(SceneMember, double[], double[], double[])>();
         foreach (var m in scene.Members)
         {
-            var length = (m.End - m.Start).Length;
-            // Além das seções igualmente espaçadas, as de mudança do carregamento (antes e logo depois): o pico do
-            // momento sob carga concentrada e o salto do cortante não caem, em geral, numa seção da malha.
-            var stations = new SortedSet<double>(Enumerable.Range(0, Divisions + 1).Select(i => length * i / Divisions));
-            foreach (var b in state.LoadBreakpoints(m.Id))
-            {
-                if (b > 0 && b < length)
-                {
-                    stations.Add(b);
-                    stations.Add(Math.Min(length, b + 1e-9 * length));
-                }
-            }
-
-            var xs = stations.ToArray();
+            var xs = Stations(state, m);
             var max = new double[xs.Length];
             var min = new double[xs.Length];
             var ok = true;
