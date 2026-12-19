@@ -24,3 +24,9 @@ Os textos completos das licenças estão nos pacotes publicados no NuGet (<https
 | Pacote (NuGet) | Versão | Licença | Uso |
 | --- | --- | --- | --- |
 | `PdfPig` | 0.1.16 | Apache-2.0 | Leitura dos traços e das palavras de PDF vetorial como máscara |
+
+## IFC (`Reacao.Interop`, ADR 0150)
+
+| Pacote (NuGet) | Versão | Licença | Uso |
+| --- | --- | --- | --- |
+| `GeometryGymIFC_Core` | 26.11.30 | MIT | Leitura e escrita de IFC (modelo analítico) (<https://github.com/GeometryGym/GeometryGymIFC>) |

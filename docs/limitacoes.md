@@ -285,6 +285,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Redução de cargas da NBR 6120 na tela | Só consulta: a força normal reduzida não entra nas combinações nem no dimensionamento. O uso de cada piso é digitado na tela e não é gravado no `.reacao` (precisa de campo no formato). Prumadas só de barras de pórtico verticais; a força normal é a do topo de cada trecho no caso escolhido, pela edição 2019. |
 | Verificações por barra na tela (4.1b) | Verifica as combinações últimas calculadas pela fachada de Normas (hoje NBR 8800 em perfis I e H de catálogo; o resto volta "não verificada" com o motivo). O Cb usa os momentos em qualquer ponto do cálculo. A flecha das combinações de serviço é a maior distância à reta entre as pontas da barra, ou do grupo de flecha quando o grupo forma uma cadeia, amostrada em L/20 de cada barra; um grupo que não forma cadeia mede só a barra. A verificação roda ao abrir o painel; depois de calcular de novo, é preciso reabrir. As cores ficam até "Cores normais". A trilha é mostrada como texto. |
 | Estabilidade global na tela (4.4d) | Pavimentos são as cotas das barras horizontais e das lajes planas acima da base; cada andar é cortado nos nós do pavimento de baixo, de modo que uma diagonal que atravessa um pavimento sem nó nele fica fora do corte. α usa a carga de cálculo da combinação (não a característica) e o pilar equivalente com a força e o deslocamento do topo da combinação (a NBR 6118 pede carga horizontal uniforme); o sistema de contraventamento do α1 é sempre o misto. O R_s do B2 considera pórtico todo andar sem diagonal nascendo no pavimento de baixo. Só resultados do motor do Reação. A imperfeição geométrica (desaprumo, uma direção para todos os casos e combinações) é gravada no projeto (formato 16); a aba escolhe só h/333 em ±X ou ±Y (outra direção ou razão, só pelo arquivo, aparece pela opção mais próxima), a escolha na aba não acompanha o desfazer até reabrir a aba, e não há imperfeição pela forma do modo de flambagem na tela. |
+| Sismo na tela (7.2d) | O comando "Sismo NBR 15421" grava casos por espectro de resposta: pela NBR 15421:2006 (a_g/g digitado, classe A a E, categoria I a III e um sistema da Tabela 6) o espectro é amostrado de 0 a 4 s a cada 0,02 s, sem os períodos de canto, com escala I/R; ou pontos do usuário, com escala 1. Não há espectro vertical próprio (usar o fator Z), nem gráfico do espectro, nem escolha de I, R ou C_d fora das tabelas. O amortecimento da tela só entra na CQC; o espectro continua o de 5 %. Os casos são calculados com a análise modal e aparecem como estados da barra de resultados. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -438,6 +439,25 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 | Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana, de uma água (inclinada na direção do lado menor, θ de 5° a 30°) ou de duas águas com cumeeira paralela ao lado maior; direções só múltiplas de 90°, porque a Tabela 6 (paredes) não traz 45°. O pano recebe a média de q(z)·(Ce − Cpi) na sua área: a resultante está certa, mas o pico de uma zona estreita (A1, EG) se dilui num pano grande; divida o pano nas zonas para ver o pico. |
 | Barras e reticulados (Seção 8) | Média | Só os coeficientes: Tabelas 26 a 28, Figuras 12, 14 e 15. Faltam reticulados e torres de barras circulares (Figuras 13, 16 a 18, gráficos em escala log ainda não lidos), fios e cabos (Tabela 29), a repartição nas faces da torre (Tabela 30) e a aplicação como carga nas barras do modelo. As formas simétricas da Tabela 26 só vão de 0° a 90°. |
 
+## Interop: IFC (ADR 0150)
+
+Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC, MIT). Já feito (6.1b): exportar e ler de volta nós, barras, apoios (travados e de mola), ligações das pontas, casos de carga com peso próprio e as cargas de nó e de barra; a ida e volta dá no motor o mesmo resultado (10⁻¹⁰). Ainda sem tela. Uma limitação por linha.
+
+| Item | Situação |
+| --- | --- |
+| Arquivo de outro programa | Só lido nos testes com arquivos gerados pelo próprio Reação; falta conferir com IFC estrutural de outro programa (Robot, SAP2000, Tekla) |
+| Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação, sem conferência com outro programa |
+| Carga em trecho e concentrada na barra | Em trecho: `IfcStructuralCurveAction` POLYGONAL com dois valores e duas posições; concentrada: DISCRETE com uma posição. Outros programas podem usar a topologia da ação para o trecho, o que a leitura ainda não faz |
+| Gradiente de temperatura | Não vai: o IFC dá a diferença de temperatura entre as faces (ΔT_Y, ΔT_Z), que pede a altura da seção; vai só a parte uniforme, com aviso. Temperatura variável ao longo da barra também só vai a uniforme |
+| Momento distribuído, alongamento imposto e recalque | Não vão; aviso na exportação |
+| Combinações | Não vão (só os casos); aviso na exportação |
+| Cascas, sólidos, diafragmas e restrições entre nós | Não vão; aviso na exportação |
+| Seção variável, trecho rígido, base elástica e modificadores de rigidez | Não vão; a barra vai com a seção inicial, com aviso |
+| Apoio inclinado | Vai nos eixos globais, com aviso |
+| Peso específico do material | Sem propriedade padrão no IFC4: vai em conjunto próprio `Pset_ReacaoMaterial.UnitWeight`; arquivo de outro programa sai com peso específico nulo |
+| Unidades | Lidas pelos prefixos SI de comprimento e de força; unidade fora do SI (polegada, libra) é lida como SI, com aviso |
+| Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
+
 ## Ponte OpenFOAM
 
 Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Já feito (F.3): rodar em processo separado (Linux e WSL) e ler o Cp médio de cada pano pela média das últimas 20% das iterações, com aviso quando ainda varia. Uma limitação por linha.
@@ -455,6 +475,8 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
 | Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
+| Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
+| Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
 | Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
 
 ## Catálogo: seções de concreto (ADR 0060)
