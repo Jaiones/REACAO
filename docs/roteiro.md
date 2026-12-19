@@ -30,7 +30,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C1, parte 3: leitura das opções `concrete.*` do critério do formato 14 (`ConcreteCriteria.For(modelo, barra)`), com o cobrimento efetivo da barra
 - [x] C2, flexão: viga retangular com armadura simples e dupla, limites de x/d (14.6.4.3), domínio, armadura mínima pelo momento mínimo (17.3.5.2.1, confere com a Tabela 17.3) e máxima de 4 % (`Concrete/Beams/RectangularBeamFlexure`)
 - [x] C2, força cortante: modelo I (17.4.2.2) com VRd2, Vc, estribos inclinados, fywd ≤ 435 MPa e taxa mínima (`Concrete/Beams/BeamShear`)
-- [ ] C2: seção T, modelo II, torção, fissuração e flecha; trilha de cálculo
+- [x] C2, flecha: momento de fissuração (17.3.1), rigidez equivalente de Branson com estádio II (17.3.2.1.1) e flecha diferida αf com ξ(t) da Tabela 17.1 (17.3.2.1.2), em `Concrete/Beams/BeamDeflection`
+- [ ] C2: seção T, modelo II, torção, abertura de fissuras e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
 
 ## v0.4 — Aço e estabilidade (em andamento)
 
