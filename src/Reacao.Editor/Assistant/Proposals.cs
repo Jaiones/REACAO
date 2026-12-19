@@ -29,6 +29,8 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(AddMemberOp), "acrescentar_barra")]
 [JsonDerivedType(typeof(SetSupportOp), "definir_apoio")]
 [JsonDerivedType(typeof(PlaneFrameOp), "gerar_portico")]
+[JsonDerivedType(typeof(ShedOp), "gerar_galpao")]
+[JsonDerivedType(typeof(TrussOp), "gerar_trelica")]
 [JsonDerivedType(typeof(AlterMembersOp), "alterar_barras")]
 public abstract record ProposalOperation
 {
@@ -45,6 +47,13 @@ public abstract record ProposalOperation
         if (values.Any(v => !double.IsFinite(v)))
             throw new ProposalException($"{what}: valor que não é número finito.");
     }
+
+    private protected static bool AlongY(string? direcao) => direcao?.Trim().ToUpperInvariant() switch
+    {
+        "X" => false,
+        "Y" => true,
+        _ => throw new ProposalException($"Direção \"{direcao}\" desconhecida: use X ou Y."),
+    };
 
     private protected static string P(Vec3 p) => $"({F(p.X)}; {F(p.Y)}; {F(p.Z)})";
 
@@ -483,12 +492,112 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
         }
     }
 
-    private bool AlongY() => Direcao?.Trim().ToUpperInvariant() switch
+    private bool AlongY() => AlongY(Direcao);
+}
+
+/// <summary>
+/// Gerador de galpão de duas águas (roteiro 5.2b): pórticos transversais ao longo de X com o vão dado, um em cada ponta
+/// dos módulos ao longo de Y; terças em cada divisão das águas e contraventamento em X (tirantes) na cobertura e nas
+/// paredes laterais dos módulos das pontas. Só geometria, seções e apoios.
+/// </summary>
+public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double AlturaPilar, double AlturaCumeeira, int Tercas,
+    string SecaoPilar, string SecaoViga, string SecaoTerca, string SecaoContraventamento, string Material, string Apoio = "engaste",
+    double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+{
+    private static readonly string[] Names = ["pilar", "viga", "terça", "tirante"];
+
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
-        "X" => false,
-        "Y" => true,
-        _ => throw new ProposalException($"Direção \"{Direcao}\" desconhecida: use X ou Y."),
+        Finite("Origem do galpão", X, Y, Z);
+        var lines = Lines();
+        var sections = Sections(d).Select(s => s.Name).ToArray();
+        var material = Label(ResolveMaterial(d, Material));
+        var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
+        return lines.Select(l => new ProposalChange($"{Names[Index(l.Role)]} novo {P(l.Start)} → {P(l.End)} m", "—",
+                $"{sections[Index(l.Role)]}, {material}"))
+            .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .ToList();
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var s = Sections(d);
+        return GeneratorEdits.Shed(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas, s[0], s[1], s[2], s[3],
+            ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
+    }
+
+    private Section[] Sections(ModelDocument d) =>
+        [ResolveSection(d, SecaoPilar), ResolveSection(d, SecaoViga), ResolveSection(d, SecaoTerca), ResolveSection(d, SecaoContraventamento)];
+
+    private static int Index(MemberRole role) => role switch
+    {
+        MemberRole.Column => 0,
+        MemberRole.Beam => 1,
+        MemberRole.Purlin => 2,
+        _ => 3,
     };
+
+    private IReadOnlyList<GeneratorEdits.ShedLine> Lines()
+    {
+        try
+        {
+            return GeneratorEdits.ShedLines(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas);
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
+}
+
+/// <summary>
+/// Gerador de treliça plana (roteiro 5.2c): modelo Pratt, Howe ou Warren, vão em painéis iguais (número par), altura nos
+/// apoios e no meio (iguais: banzos paralelos; a do meio maior: banzo curvo; a dos apoios nula: triangular). Barras
+/// rotuladas, biapoiada (rótula fixa no início e móvel no fim). Só geometria, seções e apoios.
+/// </summary>
+public sealed record TrussOp(string Modelo, double Vao, int Paineis, double AlturaApoio, double AlturaMeio, string SecaoBanzo,
+    string SecaoDiagonal, string Material, string Direcao = "X", double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        Finite("Origem da treliça", X, Y, Z);
+        var lines = Lines();
+        var chord = ResolveSection(d, SecaoBanzo).Name;
+        var web = ResolveSection(d, SecaoDiagonal).Name;
+        var material = Label(ResolveMaterial(d, Material));
+        var (first, last) = GeneratorEdits.TrussSupports(Origin, Vao, AlongY(Direcao));
+        return lines.Select(l => new ProposalChange($"{(l.Role == MemberRole.Beam ? "banzo" : "diagonal ou montante")} novo {P(l.Start)} → {P(l.End)} m",
+                "—", $"{(l.Role == MemberRole.Beam ? chord : web)}, {material}"))
+            .Append(new ProposalChange($"base {P(first)} m, apoio", "—", "rótula"))
+            .Append(new ProposalChange($"base {P(last)} m, apoio", "—", "rótula móvel ao longo do vão"))
+            .ToList();
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d) =>
+        GeneratorEdits.Truss(Origin, Pattern(), Vao, Paineis, AlturaApoio, AlturaMeio, AlongY(Direcao), ResolveSection(d, SecaoBanzo),
+            ResolveSection(d, SecaoDiagonal), ResolveMaterial(d, Material));
+
+    private Vec3 Origin => new(X, Y, Z);
+
+    private TrussPattern Pattern() => Modelo?.Trim().ToLowerInvariant() switch
+    {
+        "pratt" => TrussPattern.Pratt,
+        "howe" => TrussPattern.Howe,
+        "warren" => TrussPattern.Warren,
+        _ => throw new ProposalException($"Modelo de treliça \"{Modelo}\" desconhecido: use pratt, howe ou warren."),
+    };
+
+    private IReadOnlyList<GeneratorEdits.TrussLine> Lines()
+    {
+        try
+        {
+            return GeneratorEdits.TrussLines(Origin, Pattern(), Vao, Paineis, AlturaApoio, AlturaMeio, AlongY(Direcao));
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
 }
 
 /// <summary>Situação de uma proposta na caixa do App.</summary>

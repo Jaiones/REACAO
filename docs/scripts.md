@@ -30,6 +30,8 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `propor(justificativa, operacoes)` | manda a proposta; devolve o identificador e a diferença |
 | `situacao(id)` | Pendente, Aplicada, AplicadaEmParte, Recusada ou Desatualizada |
 | `portico(vaos, alturas, secao_pilar, secao_viga, material, apoio, direcao, origem)` | gerador de pórtico plano |
+| `galpao(vao, modulos, altura_pilar, altura_cumeeira, tercas, secao_pilar, secao_viga, secao_terca, secao_contraventamento, material, apoio, origem)` | gerador de galpão de duas águas: pórticos ao longo de X, módulos ao longo de Y, terças e contraventamento em X nos módulos das pontas |
+| `trelica(modelo, vao, paineis, altura_apoio, altura_meio, secao_banzo, secao_diagonal, material, direcao, origem)` | gerador de treliça plana Pratt, Howe ou Warren, de banzos paralelos, curvo ou triangular, biapoiada |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |

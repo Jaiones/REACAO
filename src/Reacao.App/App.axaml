@@ -67,6 +67,12 @@
     <DataTemplate DataType="panes:EnginesViewModel">
       <views:EnginesView />
     </DataTemplate>
+    <DataTemplate DataType="panes:LoadReductionViewModel">
+      <views:LoadReductionView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:ResultTablesViewModel">
+      <views:ResultTablesView />
+    </DataTemplate>
     <DataTemplate DataType="panes:ComparisonViewModel">
       <views:ComparisonView />
     </DataTemplate>

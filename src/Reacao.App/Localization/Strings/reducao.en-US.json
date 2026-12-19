@@ -1,0 +1,21 @@
+{
+  "cmd.results.loadReduction": "NBR 6120 reduction",
+  "tip.results.loadReduction": "Live load reduction on columns by number of floors (NBR 6120:2019, 6.12 and Table 19). Read only.",
+  "reduction.title": "Load reduction (NBR 6120)",
+  "reduction.case": "Live load case",
+  "reduction.floors": "Floor uses",
+  "reduction.col.elevation": "Elevation (m)",
+  "reduction.col.use": "Use",
+  "reduction.col.reducible": "Reducible",
+  "reduction.col.member": "Segment",
+  "reduction.col.position": "Column line (x; y)",
+  "reduction.col.floor": "Floor (m)",
+  "reduction.col.axial": "Case N (kN)",
+  "reduction.col.alpha": "αₙ",
+  "reduction.col.reduced": "Reduced N (kN)",
+  "reduction.use.roof": "roof",
+  "reduction.use.default": "reducible use",
+  "reduction.noColumns": "No vertical columns in the model.",
+  "reduction.noCase": "Choose the computed live load case.",
+  "reduction.summary": "{0} column lines, case {1}. Floors with the same use count together; non-reducible ones keep αₙ = 1. The reduction does not enter the combinations."
+}

@@ -110,6 +110,9 @@ public sealed partial class ProfileCatalog
                     var other => throw new InvalidDataException($"Posição de tf desconhecida: \"{other}\"."),
                 }
                 : 0.0;
+            var fabrication = f.TryGetProperty("fabricacao", out var fab)
+                ? ProfileLibrary.ParseFabrication(fab.GetString()!)
+                : ProfileLibrary.DefaultFabrication(shape);
             var profiles = new List<CatalogProfile>();
             foreach (var row in f.GetProperty("perfis").EnumerateArray())
             {
@@ -120,16 +123,14 @@ public sealed partial class ProfileCatalog
                 var dims = new Dictionary<string, double>(names.Length);
                 for (var i = 0; i < names.Length; i++) dims[names[i]] = row[i + 1].GetDouble();
                 var alias = n > names.Length + 1 ? row[names.Length + 1].GetString() : null;
-                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope, lipAngle, flangeGauge));
+                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope, lipAngle, flangeGauge, fabrication));
             }
 
             families.Add(new ProfileFamily(
                 familyName,
                 f.TryGetProperty("descricao", out var d) ? d.GetString()! : familyName,
                 shape,
-                f.TryGetProperty("fabricacao", out var fab)
-                    ? ProfileLibrary.ParseFabrication(fab.GetString()!)
-                    : ProfileLibrary.DefaultFabrication(shape),
+                fabrication,
                 f.TryGetProperty("norma", out var st) ? st.GetString()! : "",
                 f.TryGetProperty("observacao", out var o) ? o.GetString() : null,
                 names,
@@ -199,6 +200,8 @@ public static class ProfileCatalogs
     private static readonly Lazy<ProfileCatalog> AcoCearenseLazy = new(() => ProfileCatalog.LoadEmbedded("aco-cearense.json"));
     private static readonly Lazy<ProfileCatalog> CypeComplementLazy = new(() => ProfileCatalog.LoadEmbedded("cype-complemento.json"));
     private static readonly Lazy<ProfileCatalog> EuropeanLazy = new(() => ProfileCatalog.LoadEmbedded("europa-en.json"));
+    private static readonly Lazy<ProfileCatalog> AluminumLazy = new(() => ProfileCatalog.LoadEmbedded("aluminio-aa.json"));
+    private static readonly Lazy<ProfileCatalog> AiscAnglesLazy = new(() => ProfileCatalog.LoadEmbedded("aisc-cantoneiras.json"));
     private static readonly Lazy<ProfileCatalog> GerdauBarsLazy = new(() => ProfileCatalog.LoadEmbedded("gerdau-barras-perfis.json"));
     private static readonly Lazy<ProfileCatalog> Nbr7590Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-7590.json"));
     private static readonly Lazy<ProfileCatalog> Nbr6355Lazy = new(() => ProfileCatalog.LoadEmbedded("abnt-nbr-6355.json"));
@@ -260,10 +263,16 @@ public static class ProfileCatalogs
     /// </summary>
     public static ProfileCatalog European => EuropeanLazy.Value;
 
+    /// <summary>Cantoneiras laminadas de abas desiguais da série americana (AISC, ASTM A6/A6M). Origem "EUA".</summary>
+    public static ProfileCatalog AiscAngles => AiscAnglesLazy.Value;
+
+    /// <summary>Perfis de alumínio da Aluminum Association: cantoneiras, I, U e tubos. Origem "EUA"; designações com "Al".</summary>
+    public static ProfileCatalog Aluminum => AluminumLazy.Value;
+
     /// <summary>Todos os catálogos embutidos.</summary>
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
-        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, GerdauBarsAndShapes, Nbr6355, Nbr15980, Nbr5884, Nbr15279, Nbr7590, CypeComplement, European,
+        Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, GerdauBarsAndShapes, Nbr6355, Nbr15980, Nbr5884, Nbr15279, Nbr7590, CypeComplement, European, AiscAngles, Aluminum,
     };
 
     /// <summary>Procura a designação em todos os catálogos e devolve todos os perfis que casam.</summary>

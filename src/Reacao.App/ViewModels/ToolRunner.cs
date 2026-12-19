@@ -271,7 +271,7 @@ public sealed partial class ToolOptions : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoadSpec), nameof(IsDistributed), nameof(IsTrapezoidal), nameof(HasPosition), nameof(HasDirection),
-        nameof(ValueUnit), nameof(CanProject), nameof(HasPositionOrRange))]
+        nameof(ValueUnit), nameof(CanProject), nameof(HasPositionOrRange), nameof(ShowAxes))]
     private MemberLoadType _loadType = MemberLoadType.Uniform;
 
     [ObservableProperty]
@@ -321,18 +321,22 @@ public sealed partial class ToolOptions : ObservableObject
         Value = Math.Abs(ValueQuantityOrNull is { } q ? Units.ToBase(LoadValue, q) : LoadValue),
         EndValue = Math.Abs(ValueQuantityOrNull is { } q2 ? Units.ToBase(LoadEndValue, q2) : LoadEndValue),
         Start = RelativePositions ? LoadStart : Units.ToBase(LoadStart, Quantity.Length),
-        End = LoadType == MemberLoadType.Trapezoidal ? (RelativePositions ? LoadEnd : Units.ToBase(LoadEnd, Quantity.Length)) : null,
+        End = IsTrapezoidal ? (RelativePositions ? LoadEnd : Units.ToBase(LoadEnd, Quantity.Length)) : null,
         RelativePositions = RelativePositions,
         Projected = Projected,
     };
 
     public bool IsDistributed => LoadType is MemberLoadType.Uniform or MemberLoadType.Trapezoidal;
 
-    public bool IsTrapezoidal => LoadType == MemberLoadType.Trapezoidal;
+    /// <summary>Carga com valor final e trecho: trapezoidal e momento distribuído.</summary>
+    public bool IsTrapezoidal => LoadType is MemberLoadType.Trapezoidal or MemberLoadType.DistributedMoment;
 
     public bool HasPosition => LoadType is MemberLoadType.Point or MemberLoadType.Moment;
 
     public bool HasDirection => LoadType is not (MemberLoadType.Temperature or MemberLoadType.Elongation);
+
+    /// <summary>Globais ou locais: o gradiente de temperatura é sempre local (y ou z).</summary>
+    public bool ShowAxes => HasDirection && LoadType != MemberLoadType.TemperatureGradient;
 
     public bool HasPositionOrRange => HasPosition || IsTrapezoidal;
 
@@ -344,8 +348,9 @@ public sealed partial class ToolOptions : ObservableObject
 
     public string ValueUnit => LoadType switch
     {
-        MemberLoadType.Temperature => "°C",
+        MemberLoadType.Temperature or MemberLoadType.TemperatureGradient => "°C",
         MemberLoadType.Elongation => "mm",
+        MemberLoadType.DistributedMoment => "kN·m/m", // shortcut: sem unidade de exibição, como a temperatura
         _ => Units.Unit(ValueQuantity),
     };
 
@@ -354,7 +359,8 @@ public sealed partial class ToolOptions : ObservableObject
     {
         MemberLoadType.Point => Quantity.Force,
         MemberLoadType.Moment => Quantity.Moment,
-        MemberLoadType.Temperature or MemberLoadType.Elongation => null,
+        MemberLoadType.Temperature or MemberLoadType.Elongation or MemberLoadType.TemperatureGradient
+            or MemberLoadType.DistributedMoment => null,
         _ => Quantity.ForcePerLength,
     };
 
@@ -483,6 +489,13 @@ public sealed partial class ToolOptions : ObservableObject
         {
             case MemberLoadType t:
                 LoadType = t;
+                if (t == MemberLoadType.TemperatureGradient)
+                {
+                    LoadAxes = LoadAxes.Local;
+                    if (LoadAxis == 0)
+                        LoadAxis = 2;
+                }
+
                 break;
             case (int axis, int sign):
                 SetDirection(axis, sign);
@@ -514,7 +527,7 @@ public sealed partial class ToolOptions : ObservableObject
             t.IsSelected = Equals(t.Value, LoadType);
         DirectionTiles.Clear();
         var names = AxisNames;
-        foreach (var axis in new[] { 0, 1, 2 })
+        foreach (var axis in LoadType == MemberLoadType.TemperatureGradient ? new[] { 1, 2 } : [0, 1, 2])
         foreach (var sign in new[] { 1, -1 })
         {
             DirectionTiles.Add(new LoadTile((sign > 0 ? "+" : "−") + names[axis], (axis, sign))
@@ -538,6 +551,27 @@ public sealed partial class ToolOptions : ObservableObject
 
     [ObservableProperty]
     private int _arrayCount = 3;
+
+    /// <summary>Tipo da matriz (5.4b): 0 linear, 1 polar, 2 retangular.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPolarArray), nameof(IsRectangularArray))]
+    private int _arrayKind;
+
+    public bool IsPolarArray => ArrayKind == 1;
+
+    public bool IsRectangularArray => ArrayKind == 2;
+
+    /// <summary>Ângulo entre cópias da matriz polar (graus), em torno da normal do plano da vista.</summary>
+    [ObservableProperty]
+    private double _arrayAngle = 90;
+
+    /// <summary>Cópias na segunda direção da matriz retangular (perpendicular ao vetor clicado, no plano da vista).</summary>
+    [ObservableProperty]
+    private int _arrayRows = 1;
+
+    /// <summary>Espaçamento na segunda direção da matriz retangular (m).</summary>
+    [ObservableProperty]
+    private double _arrayRowSpacing = 5;
 
     partial void OnArrayCountChanged(int value)
     {
@@ -667,6 +701,14 @@ public sealed partial class ToolRunner : ObservableObject
         _i.Confirm = Enter;
         _i.PickElements = Pick;
         _l.LanguageChanged += (_, _) => RefreshPrompt();
+        Options.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ToolOptions.ArrayKind) && _i.Tool == ToolMode.Array)
+            {
+                Finish();
+                RefreshPrompt();
+            }
+        };
     }
 
     public ToolOptions Options { get; }
@@ -865,6 +907,19 @@ public sealed partial class ToolRunner : ObservableObject
 
                 return FinishViewPlane(p);
 
+            case ToolMode.Array when Options.IsPolarArray:
+            {
+                // Um clique só: o centro; o eixo é a normal do plano da vista.
+                var doc = _session.Document;
+                var picked = _i.Selection;
+                var done = _session.History.Execute(DrawEdits.PolarArray(picked, p, plane.Normal, Options.ArrayAngle * Math.PI / 180, Options.ArrayCount));
+                if (done)
+                    _i.Selection = Added(doc, _session.Document);
+                Message = _l.Format("tool.done.polarArray", picked.Count, Options.ArrayAngle.ToString("0.##", _l.Culture));
+                Finish();
+                return done;
+            }
+
             case ToolMode.Move or ToolMode.Copy or ToolMode.Array:
                 if (Step == 0)
                     return Begin(p);
@@ -875,6 +930,8 @@ public sealed partial class ToolRunner : ObservableObject
                 {
                     ToolMode.Move => DrawEdits.Move(selection, delta),
                     ToolMode.Copy => DrawEdits.Copy(selection, delta),
+                    _ when Options.IsRectangularArray => DrawEdits.RectangularArray(selection, delta, Options.ArrayCount + 1,
+                        Vec3.Cross(plane.Normal, delta).Normalized() * Options.ArrayRowSpacing, Options.ArrayRows + 1),
                     _ => DrawEdits.Array(selection, delta, Options.ArrayCount),
                 };
                 var changed = _session.History.Execute(edit);
@@ -1113,6 +1170,7 @@ public sealed partial class ToolRunner : ObservableObject
     public void RefreshPrompt()
     {
         var t = _i.Tool;
-        _i.Prompt = t == ToolMode.Select ? "" : _l[$"tool.{t.ToString().ToLowerInvariant()}.prompt{(IsPointTool(t) && t != ToolMode.Node ? Step.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}"];
+        _i.Prompt = t == ToolMode.Select ? "" : t == ToolMode.Array && Options.IsPolarArray ? _l["tool.array.polar.prompt"]
+            : _l[$"tool.{t.ToString().ToLowerInvariant()}.prompt{(IsPointTool(t) && t != ToolMode.Node ? Step.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}"];
     }
 }

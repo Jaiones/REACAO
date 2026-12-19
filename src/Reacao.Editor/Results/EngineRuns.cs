@@ -102,7 +102,10 @@ public static class EngineRunner
         var own = ReacaoEngine.Run(model!, analyses);
         var bridge = await run(model!, analyses, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        var comparison = new EngineComparison(reacao, own, bridge, FormulationCatalog.Applicable(model!, analyses), language);
+        var comparison = new EngineComparison(reacao, own, bridge, FormulationCatalog.Applicable(model!, analyses), language)
+        {
+            Model = model, Analyses = analyses,
+        };
         comparison.Recompare(options ?? new ComparisonOptions());
         return comparison;
     }
@@ -147,6 +150,11 @@ public sealed class EngineComparison(
 
     public IReadOnlyList<FormulationDifference> Explanations { get; } = explanations;
 
+    /// <summary>Modelo e análises comparados: com eles o comparador inclui os diagramas ao longo das barras.</summary>
+    public StructuralModel? Model { get; init; }
+
+    public IReadOnlyList<EngineAnalysis>? Analyses { get; init; }
+
     /// <summary>Relatório com as opções em uso; nulo quando a comparação não chegou a rodar.</summary>
     public ComparisonReport? Report { get; private set; }
 
@@ -175,7 +183,7 @@ public sealed class EngineComparison(
     {
         if (ReacaoResults is null || OpenSees is null)
             return null;
-        Report = EngineComparer.Compare(ReacaoResults, OpenSees.Results, options, Explanations);
+        Report = EngineComparer.Compare(ReacaoResults, OpenSees.Results, options, Explanations, Model, Analyses);
         return Report;
     }
 }

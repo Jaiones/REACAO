@@ -636,12 +636,16 @@ public sealed class AnalysisResult : IResultState
         var m = _model.GetMember(memberId);
         var (xy, xz) = FreeCurvature(memberId);
         return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
-            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId));
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId));
     }
 
     /// <summary>Curvaturas livres da barra (gradiente de temperatura) nos planos x–y e x–z.</summary>
     internal (double XY, double XZ) FreeCurvature(int memberId) =>
         _loads.TryGetValue(memberId, out var loads) ? (loads.FreeCurvatureXY, loads.FreeCurvatureXZ) : (0, 0);
+
+    /// <summary>Variação da deformação livre ao longo da barra (temperatura que varia no eixo).</summary>
+    internal double FreeStrainVariation(int memberId) =>
+        _loads.TryGetValue(memberId, out var loads) ? loads.FreeStrainVariation : 0;
 
     public SupportReaction Reaction(int nodeId) => _reactions[nodeId];
 

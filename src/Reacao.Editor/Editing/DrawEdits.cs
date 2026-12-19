@@ -40,7 +40,7 @@ public enum SupportType
 /// Edições das ferramentas de desenho e de edição (roteiro v0.2, item 5): barras, apoios, cargas, mover, copiar,
 /// espelhar e matriz. Cada uma é um único passo do desfazer.
 /// </summary>
-public static class DrawEdits
+public static partial class DrawEdits
 {
     /// <summary>Distância abaixo da qual dois pontos são o mesmo nó (0,1 mm).</summary>
     public const double MergeTolerance = 1e-4;
@@ -231,7 +231,10 @@ public static class DrawEdits
             .Concat(selection.Members.Where(d.Members.ContainsKey).SelectMany(id => new[] { d.Members[id].Start.Id, d.Members[id].End.Id }))
             .ToImmutableSortedSet();
 
-    /// <summary>Move a seleção (os nós dela e as pontas das barras) por um vetor.</summary>
+    /// <summary>
+    /// Move a seleção (os nós dela e as pontas das barras) por um vetor. Um nó movido que cai sobre outro que ficou
+    /// parado se funde nele (<see cref="MergeMovedNodes"/>).
+    /// </summary>
     public static EditCommand Move(SelectionSet selection, Vec3 delta) =>
         new("edit.move", d =>
         {
@@ -245,7 +248,7 @@ public static class DrawEdits
                 nodes = nodes.SetItem(id, new Node(id, Round(n.X + delta.X), Round(n.Y + delta.Y), Round(n.Z + delta.Z)));
             }
 
-            return d with { Nodes = nodes };
+            return MergeMovedNodes(d with { Nodes = nodes }, ids);
         }, selection.Count);
 
     /// <summary>Copia a seleção uma vez, deslocada pelo vetor.</summary>
@@ -304,7 +307,7 @@ public static class DrawEdits
                 if (a.Id == b.Id || result.Members.Values.Any(x => (x.Start.Id == a.Id && x.End.Id == b.Id) || (x.Start.Id == b.Id && x.End.Id == a.Id)))
                     continue;
                 var nid = result.NextMemberId;
-                var copy = m.With(start: a, end: b, id: nid);
+                var copy = Oriented(m, m.With(start: a, end: b, id: nid), v => transform(v, k) - transform(Vec3.Zero, k));
                 result = result with { Members = result.Members.Add(nid, copy) };
                 memberMap[id] = copy;
             }

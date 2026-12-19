@@ -169,3 +169,24 @@ def portico(vaos, alturas, secao_pilar, secao_viga, material, apoio="engaste", d
     for campo, secao in (("Pilar", secao_pilar), ("Viga", secao_viga)):
         op["composta" + campo if isinstance(secao, dict) else "secao" + campo] = secao
     return op
+
+
+def galpao(vao, modulos, altura_pilar, altura_cumeeira, tercas, secao_pilar, secao_viga, secao_terca,
+           secao_contraventamento, material, apoio="engaste", origem=(0.0, 0.0, 0.0)):
+    """Gerador de galpão de duas águas: vão ao longo de X e módulos ao longo de Y, em m; tercas = trechos por água.
+    Contraventamento em X na cobertura e nas paredes laterais dos módulos das pontas."""
+    x, y, z = origem
+    return {"tipo": "gerar_galpao", "vao": vao, "modulos": list(modulos), "alturaPilar": altura_pilar,
+            "alturaCumeeira": altura_cumeeira, "tercas": tercas, "secaoPilar": secao_pilar, "secaoViga": secao_viga,
+            "secaoTerca": secao_terca, "secaoContraventamento": secao_contraventamento, "material": material,
+            "apoio": apoio, "x": x, "y": y, "z": z}
+
+
+def trelica(modelo, vao, paineis, altura_apoio, altura_meio, secao_banzo, secao_diagonal, material, direcao="X",
+            origem=(0.0, 0.0, 0.0)):
+    """Gerador de treliça plana: modelo pratt, howe ou warren; vão em m em painéis iguais (número par).
+    Alturas iguais: banzos paralelos; a do meio maior: banzo curvo; altura_apoio 0: triangular."""
+    x, y, z = origem
+    return {"tipo": "gerar_trelica", "modelo": modelo, "vao": vao, "paineis": paineis, "alturaApoio": altura_apoio,
+            "alturaMeio": altura_meio, "secaoBanzo": secao_banzo, "secaoDiagonal": secao_diagonal, "material": material,
+            "direcao": direcao, "x": x, "y": y, "z": z}

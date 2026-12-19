@@ -16,13 +16,13 @@ namespace Reacao.Editor.Tests;
 
 public class ResultsTests
 {
-    private const double L = 6, Q = 10;
+    internal const double L = 6, Q = 10;
 
     /// <summary>Seção sem área de cisalhamento (viga de Euler-Bernoulli, como na fórmula da flecha).</summary>
     private static readonly Section Beam = new("Viga", 4.2e-3, 6.57e-5, 7.27e-6, 1.3e-7);
 
     /// <summary>Viga biapoiada de 6 m em X com 10 kN/m para baixo (caso Q) e o mesmo pela metade (caso G).</summary>
-    private static ModelDocument SimpleBeam()
+    internal static ModelDocument SimpleBeam()
     {
         var m = new StructuralModel();
         m.AddNode(1, 0, 0, 0);
@@ -203,6 +203,24 @@ public class ResultsTests
         var frame = FrameBuilder.Build(scene, cam, 800, 600, new DisplayOptions { Results = overlay });
         Assert.Equal(4, frame.ReactionArrows.Count); // para cima e para baixo em cada apoio
         Assert.Contains(frame.ResultLabels, l => l.Value < 0 && l.Unit == "kN");
+    }
+
+    [Fact]
+    public void Envelope_reaction_of_one_sign_writes_the_minimum_under_the_arrow()
+    {
+        // Envoltória de C1 = G + Q e C2 = G: os apoios só comprimem, de 1,5·qL/2 = 45 kN a 0,5·qL/2 = 15 kN
+        // (reação qL/2 da viga biapoiada). Uma seta por apoio, com os dois valores escritos.
+        var doc = SimpleBeam();
+        var set = AnalysisRunner.Run(doc, 1, cancel: TestContext.Current.CancellationToken);
+        var scene = SceneModel.Build(doc);
+        var overlay = ResultSampler.Build(scene, set.States[^1], 0, DiagramQuantity.None, reactions: true);
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(scene.Bounds, 800, 600);
+        var frame = FrameBuilder.Build(scene, cam, 800, 600, new DisplayOptions { Results = overlay });
+        Assert.Equal(2, frame.ReactionArrows.Count);
+        Assert.Equal(2, frame.ResultLabels.Count(l => Math.Abs(l.Value - 1.5 * Q * L / 2) < 1e-6));
+        Assert.Equal(2, frame.ResultLabels.Count(l => Math.Abs(l.Value - 0.5 * Q * L / 2) < 1e-6));
     }
 
     [Fact]

@@ -38,6 +38,7 @@ public static class CoreCopy
             Modifiers = m.Modifiers,
             Foundation = m.Foundation,
             Design = design ?? m.Design,
+            Criterion = m.Criterion,
             Placement = placement ?? m.Placement,
         };
 

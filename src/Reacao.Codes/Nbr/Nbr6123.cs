@@ -29,6 +29,7 @@ public sealed record WindFactor(string Symbol, double Value, NormReference Sourc
 public sealed class Nbr6123
 {
     private static readonly Lazy<Nbr6123> Lazy1988 = new(() => new Nbr6123(EmbeddedData.Read<Data>("nbr6123-1988.json")));
+    private static readonly Lazy<Nbr6123> Lazy2023 = new(() => new Nbr6123(EmbeddedData.Read<Data>("nbr6123-2023.json")));
 
     private readonly Data _data;
 
@@ -39,7 +40,10 @@ public sealed class Nbr6123
         Coefficients = new Nbr6123Coefficients(data, Ref);
     }
 
-    /// <summary>Edição de 1988 (com a Errata 1 de 2013).</summary>
+    /// <summary>Edição de 2023, a padrão do Reação (decisão do João, ADR 0120).</summary>
+    public static Nbr6123 Edition2023 => Lazy2023.Value;
+
+    /// <summary>Edição de 1988 (com a Errata 1 de 2013), mantida como alternativa; dados não conferidos.</summary>
     public static Nbr6123 Edition1988 => Lazy1988.Value;
 
     /// <summary>Identificador estável (<c>NBR6123:1988</c>).</summary>
@@ -100,12 +104,16 @@ public sealed class Nbr6123
         return new("S1", Math.Max(1, value), Ref(s.Item, null));
     }
 
-    /// <summary>S2 = b·Fr·(z/10)^p à altura <paramref name="z"/> (m), limitada à altura gradiente da categoria.</summary>
+    /// <summary>
+    /// S2 = b·Fr·(z/10)^p à altura <paramref name="z"/> (m), limitada à altura gradiente da categoria. Abaixo da altura
+    /// mínima da tabela da edição (5 m; 10 m na categoria V, na de 2023) usa o valor dessa altura.
+    /// </summary>
     public WindFactor S2(TerrainCategory category, BuildingClass buildingClass, double z)
     {
         Positive(z, nameof(z));
         var row = _data.S2.Categorias.Single(c => c.Categoria == category.ToString());
         if (z > row.Zg) throw new ArgumentOutOfRangeException(nameof(z), $"Acima da altura gradiente ({row.Zg} m) da categoria {category}.");
+        z = Math.Max(z, category == TerrainCategory.V ? Math.Max(_data.S2.AlturaMinimaCategoriaV, _data.S2.AlturaMinima) : _data.S2.AlturaMinima);
         var i = (int)buildingClass;
         var fr = _data.S2.Classes[i].Fr;
         return new("S2", row.B[i] * fr * Math.Pow(z / 10, row.P[i]), Ref(_data.S2.Item, _data.S2.Tabela));
@@ -117,6 +125,16 @@ public sealed class Nbr6123
         var row = _data.S3.Grupos.SingleOrDefault(g => g.Grupo == group)
             ?? throw new ArgumentOutOfRangeException(nameof(group), "O grupo vai de 1 a 5.");
         return new("S3", row.S3, Ref(_data.S3.Item, _data.S3.Tabela));
+    }
+
+    /// <summary>
+    /// S3 reduzido para o projeto de vedações (telhas, vidros, painéis): 0,92·S3, como a Nota da Tabela 4 da edição de 2023
+    /// permite. Nas edições sem essa nota devolve o próprio S3.
+    /// </summary>
+    public WindFactor S3Cladding(int group)
+    {
+        var s3 = S3(group);
+        return _data.S3.FatorVedacoes is { } f ? s3 with { Symbol = "0,92·S3", Value = f * s3.Value } : s3;
     }
 
     /// <summary>Descrição curta (redação própria) de cada grupo de S3.</summary>
@@ -158,6 +176,40 @@ public sealed class Nbr6123
         public QData PressaoDinamica { get; set; } = new();
         public WallData Paredes { get; set; } = new();
         public InternalData PressaoInterna { get; set; } = new();
+        public RoofData? Telhados { get; set; }
+    }
+
+    internal sealed class RoofData
+    {
+        public string Item { get; set; } = string.Empty;
+        public RoofTable DuasAguas { get; set; } = new();
+        public RoofTable UmaAgua { get; set; } = new();
+        public RoofTable CalhaCentral { get; set; } = new();
+        public RoofTable MultiplosSimetricos { get; set; } = new();
+        public RoofTable MultiplosAssimetricos { get; set; } = new();
+        public RoofTable MultiplosAguaVertical { get; set; } = new();
+    }
+
+    internal sealed class RoofTable
+    {
+        public string Tabela { get; set; } = string.Empty;
+        public double? HbMax { get; set; }
+        public double? IjAlongado { get; set; }
+        public Dictionary<string, double>? Medio { get; set; }
+        public string? Observacao { get; set; }
+        public List<RoofRow> Linhas { get; set; } = new();
+    }
+
+    internal sealed class RoofRow
+    {
+        public double? HbMax { get; set; }
+        public double? Theta { get; set; }
+        public double? Alpha { get; set; }
+        public double? Ab { get; set; }
+        public double? HpMax { get; set; }
+        public bool ThetaAte { get; set; }
+        public Dictionary<string, double> Ce { get; set; } = new();
+        public Dictionary<string, double>? Medio { get; set; }
     }
 
     internal sealed class RangeData
@@ -185,6 +237,8 @@ public sealed class Nbr6123
         public string Tabela { get; set; } = string.Empty;
         public List<ClassRow> Classes { get; set; } = new();
         public List<CategoryRow> Categorias { get; set; } = new();
+        public double AlturaMinima { get; set; }
+        public double AlturaMinimaCategoriaV { get; set; }
     }
 
     internal sealed class ClassRow
@@ -208,6 +262,7 @@ public sealed class Nbr6123
         public string Item { get; set; } = string.Empty;
         public string Tabela { get; set; } = string.Empty;
         public List<S3Row> Grupos { get; set; } = new();
+        public double? FatorVedacoes { get; set; }
     }
 
     internal sealed class S3Row
@@ -228,6 +283,7 @@ public sealed class Nbr6123
         public string Item { get; set; } = string.Empty;
         public string Tabela { get; set; } = string.Empty;
         public List<WallRow> Linhas { get; set; } = new();
+        public double? A3b3Alongado { get; set; }
     }
 
     internal sealed class WallRow
@@ -245,6 +301,8 @@ public sealed class Nbr6123
         public OppositeFaces DuasFacesOpostas { get; set; } = new();
         public double[] QuatroFaces { get; set; } = [];
         public List<RatioRow> AberturaDominanteBarlavento { get; set; } = new();
+        public List<RatioRow> AberturaDominanteAltaSuccao { get; set; } = new();
+        public double[] Estanque { get; set; } = [];
     }
 
     internal sealed class OppositeFaces
