@@ -44,19 +44,16 @@ public class Nbr6123BenchmarkTests
         return m;
     }
 
-    /// <summary>Ce de cada pano pela norma (pressão externa, positiva empurrando para dentro), via gerador do 5.1c.</summary>
+    /// <summary>
+    /// Ce de cada pano pela norma (pressão externa, positiva empurrando para dentro), via gerador do 5.1c. O gerador põe
+    /// q(z)·(Ce − Cpi) médio no pano, com q pela cota; rodando com Cpi = 0 e Cpi = 1, Ce = −L(0)/(L(1) − L(0)) sai sem
+    /// depender do q do pano.
+    /// </summary>
     internal static Dictionary<int, double> NormCe(StructuralModel m, double direction)
     {
-        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0], [direction]);
-        var center = new Vector3(20, 10, 3);
-        return g.Cases[0].Case.PanelLoads.ToDictionary(l => l.Panel, l =>
-        {
-            var p = m.FindLoadPanel(l.Panel)!;
-            var n = PlaneGeometry.Normal(p.Outline);
-            var c = p.Outline.Aggregate(Vector3.Zero, (s, v) => s + v) * (1.0 / p.Outline.Count);
-            var outward = Math.Abs(n.Z) > 0.5 ? (n.Z >= 0 ? n : n * -1) : (Vector3.Dot(n, c - center) >= 0 ? n : n * -1);
-            return -l.Value * Vector3.Dot(n, outward) / g.DynamicPressure;
-        });
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0, 1.0], [direction]);
+        var at1 = g.Cases[1].Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
+        return g.Cases[0].Case.PanelLoads.ToDictionary(l => l.Panel, l => -l.Value / (at1[l.Panel] - l.Value));
     }
 
     /// <summary>Zonas a barlavento de cada direção: o oitão x = 0 (panos 7 e 9) a 0° e a parede y = 0 (1, 3, 5) a 90°.</summary>
