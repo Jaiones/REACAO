@@ -17,6 +17,10 @@ Obrigado pelo interesse! O Reação é um projeto pessoal aberto ao público. Pa
 3. Rode `dotnet build` e `dotnet test` antes de abrir o *pull request*; a integração contínua repete os dois.
 4. Descreva no *pull request* o que mudou, como foi validado e quais fontes foram usadas.
 
+### Textos da interface
+
+Os textos ficam em `src/Reacao.App/Localization/Strings/<area>.<idioma>.json` (geral, edicao, cargas, configuracao, analise, dimensionamento, assistente). Recurso novo com muitos textos ganha um arquivo de área próprio (por exemplo `vento.pt-BR.json` e `vento.en-US.json`), para que frentes em paralelo não mexam no mesmo arquivo. Cada chave fica em um arquivo só: chave repetida impede o programa de abrir.
+
 ## Frentes de trabalho
 
 O projeto é dividido em frentes, cada uma com um responsável que revisa as contribuições dela. A frente de **concreto armado (NBR 6118)** é desenvolvida em paralelo e procura colaboradores; veja o roteiro em [docs/roteiro.md](docs/roteiro.md).
