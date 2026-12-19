@@ -75,6 +75,17 @@ public static class FrameBuilder
             body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Shell, sh.Id, pts.Average(p => p.D)));
         }
 
+        foreach (var sf in map is null ? scene.SolidFaces : [])
+        {
+            if (!sf.Corners.All(InRange))
+                continue;
+            var pts = sf.Corners.Select(Proj).ToArray();
+            if (pts.Any(p => !p.V))
+                continue;
+            var n = Vec3.Cross(sf.Corners[1] - sf.Corners[0], sf.Corners[2] - sf.Corners[0]).Normalized();
+            body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Solid, sf.SolidId, pts.Average(p => p.D)));
+        }
+
         // Pintor: o mais distante primeiro; os fantasmas (profundidade máxima) vão para o fundo.
         body.Sort((x, y) => y.Depth.CompareTo(x.Depth));
 

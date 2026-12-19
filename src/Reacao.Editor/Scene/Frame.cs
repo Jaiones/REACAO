@@ -141,6 +141,9 @@ public enum FaceKind
 {
     Member,
     Shell,
+
+    /// <summary>Face externa de um sólido.</summary>
+    Solid,
 }
 
 /// <summary>Primitiva do corpo do desenho, ordenada pela profundidade (pintor: de trás para a frente).</summary>
@@ -206,6 +209,9 @@ public enum PickKind
 
     /// <summary>Carga do caso mostrado: clique numa seta, quando não há nó, apoio nem barra perto.</summary>
     Load,
+
+    /// <summary>Sólido: clique numa face externa, quando não há nó nem barra perto.</summary>
+    Solid,
 }
 
 /// <summary>Elemento sob o ponto; nas cargas, <see cref="Load"/> é a carga do documento e <see cref="Id"/> o nó ou a barra dela.</summary>
@@ -334,7 +340,12 @@ public sealed class Frame
         var shells = kinds.HasFlag(Editing.ElementKinds.Shells)
             ? Body.OfType<FacePrim>().Where(f => f.Kind == FaceKind.Shell && Polygon(f.Points)).Select(f => f.Id).Distinct()
             : [];
-        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports, shells) with { Loads = Editing.SelectionSet.LoadSet(loads) };
+        // Sólido: na janela, todas as faces visíveis dentro; na cruzada, basta uma.
+        var solids = kinds.HasFlag(Editing.ElementKinds.Solids)
+            ? Body.OfType<FacePrim>().Where(f => f.Kind == FaceKind.Solid).GroupBy(f => f.Id)
+                .Where(g => crossing ? g.Any(f => Polygon(f.Points)) : g.All(f => Polygon(f.Points))).Select(g => g.Key)
+            : [];
+        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports, shells, solids) with { Loads = Editing.SelectionSet.LoadSet(loads) };
     }
 
     /// <summary>O segmento corta o retângulo (recorte de Liang–Barsky).</summary>
@@ -462,7 +473,7 @@ public sealed class Frame
         for (var i = Body.Count - 1; i >= 0; i--)
         {
             if (Body[i] is FacePrim face && Contains(face.Points, p))
-                return new PickHit(face.Kind == FaceKind.Member ? PickKind.Member : PickKind.Shell, face.Id);
+                return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, _ => PickKind.Solid }, face.Id);
         }
 
         // Pano: o menor que contém o ponto (panos sobrepostos, como as águas de um telhado vistas de cima).
