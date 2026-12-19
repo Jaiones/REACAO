@@ -42,7 +42,8 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.1: ADR 0230, proposta (licença GPL-3.0 com processo externo, arquitetura, localizar a instalação: Linux, WSL ou blueCFD-Core no Windows)
 - [x] F.2: projeto `Reacao.OpenFoam` com o localizador e o gerador do caso (STL por pano, domínio COST 732/AIJ, blockMesh e snappyHexMesh, entrada Vk(z) da NBR 6123, k-ω SST), malha conferida na OpenCFD v2506 e na Foundation 11
 - [x] F.3: rodar em processo separado (Linux e WSL), com tempo limite e cancelamento, e ler o Cp médio por pano (média das últimas iterações, aviso de instabilidade); rodada real conferida com a OpenCFD v2506
-- [ ] F.4: projeto `Reacao.OpenFoam` (gerar o caso com o perfil S2 da NBR 6123, rodar, ler Cp por pano) e validação contra a NBR 6123:2023 e ensaios publicados
+- [x] F.4, parte 1: prisma 40 × 20 × 6 m contra as Tabelas 6 e 7 da NBR 6123:2023, zona a zona, nas direções 0° e 90° (benchmarks.md)
+- [ ] F.4, parte 2: ensaios de túnel publicados (cubo de Silsoe, base TPU) e estudo de malha
 - [ ] F.5 e F.6: Cp no gerador de casos de vento e tela de comparação com as tabelas
 
 ## v0.4 — Aço e estabilidade (em andamento)
