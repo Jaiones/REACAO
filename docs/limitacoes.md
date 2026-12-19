@@ -409,7 +409,8 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Histórico no tempo por superposição modal pela ponte | Não passa: só a integração direta (`RunDirect`). O OpenSees integra os modos por Newmark, e a superposição do Reação é exata entre os pontos; a comparação mostraria o erro de integração. |
 | Histórico no tempo pela ponte compara só os picos | O resultado comparado é o maior valor absoluto no tempo de cada grandeza; as séries completas não vão ao relatório. |
 | Fibras, etapas e cargas móveis pela ponte | Ficam só no Reação. |
-| Momentos, temperatura e variação de comprimento imposta em barra | Bloqueiam. As demais cargas de barra passam (uniforme, projetada, em trecho, trapezoidal, triangular, concentrada e peso próprio). |
+| Momentos, temperatura e variação de comprimento imposta em barra fora da estática de 1ª ordem | Bloqueiam (2ª ordem, flambagem, grandes deslocamentos e histórico no tempo). Na estática de 1ª ordem vão aos nós pelas forças de engastamento e voltam às pontas no resultado; conferem com o Reação em 10⁻⁹. |
+| Momentos, temperatura e variação de comprimento imposta em treliça, barra de um só sentido, seção variável, base elástica, ligação semirrígida com rótula ou nó duplicado | Bloqueiam. |
 | Rótula num eixo só em barra fora dos eixos globais, com carga concentrada ou parcial | Bloqueia. A rótula com carga concentrada ou parcial vai por nó duplicado e `equalDOF` (o OpenSees 3.8 não libera os momentos de engastamento dessas cargas). |
 | Cortante ou ligação semirrígida com carga concentrada ou parcial em 2ª ordem ou flambagem | Bloqueia: a carga nodal equivalente perde o efeito da carga na barra. Na 1ª ordem passa pelas forças de engastamento calculadas pela ponte. |
 | Liberação de translação ou mola de translação com análise modal | Bloqueia: o Reação condensa o grau, e o nó duplicado da ponte levaria massa. |

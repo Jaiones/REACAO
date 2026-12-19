@@ -82,6 +82,99 @@ public static partial class OpenSeesExporter
             return f;
         }
 
+        /// <summary>A barra com a rótula do elemento (ReleaseY, ReleaseZ) como mola nula na ponta, para as forças de engastamento.</summary>
+        private static MemberPlan Hinged(MemberPlan p)
+        {
+            double? Hinge(int code, int end, double? k) => (code & end) != 0 ? 0.0 : k;
+            return p with { Springs = new[] { Hinge(p.ReleaseY, 1, p.Springs[0]), Hinge(p.ReleaseZ, 1, p.Springs[1]), Hinge(p.ReleaseY, 2, p.Springs[2]), Hinge(p.ReleaseZ, 2, p.Springs[3]) } };
+        }
+
+        /// <summary>Barra com momento, temperatura ou variação de comprimento imposta no caso.</summary>
+        private static bool HasImposedLoads(Member m, LoadCase c) =>
+            c.PointMoments.Any(l => ReferenceEquals(l.Member, m)) || c.DistributedMoments.Any(l => ReferenceEquals(l.Member, m))
+            || c.TemperatureLoads.Any(l => ReferenceEquals(l.Member, m)) || c.Elongations.Any(l => ReferenceEquals(l.Member, m));
+
+        /// <summary>
+        /// Forças de engastamento locais (12 valores) dos momentos ao longo da barra, da temperatura e da variação de
+        /// comprimento imposta, como no Reação (LocalLoadSet): alongamento livre α·T̄·L + ΔL, curvaturas livres −α·g;
+        /// rótulas e molas de flexão pela barra rotulada. O OpenSees não tem essas cargas no elemento: vão aos nós e as
+        /// forças voltam às pontas no resultado (ENGASTAMENTO).
+        /// </summary>
+        private static double[] ImposedFixedEnd(MemberPlan p, LoadCase c)
+        {
+            var m = p.Member;
+            var length = m.Length;
+            var e = m.Material.ElasticModulus;
+            var axes = m.LocalAxes();
+            var (xy, xz) = Planes(Hinged(p), e);
+            var f = new double[12];
+            void Bending(double[] v, double[] w)
+            {
+                f[1] += v[0];
+                f[5] += v[1];
+                f[7] += v[2];
+                f[11] += v[3];
+                f[2] += w[0];
+                f[4] -= w[1];
+                f[8] += w[2];
+                f[10] -= w[3];
+            }
+
+            void Moment(double a, double[] moment)
+            {
+                f[3] += -moment[0] * (length - a) / length;
+                f[9] += -moment[0] * a / length;
+                // Mz gira de x para y (+v); My gira de z para x, contra +w.
+                Bending(xy.Couple(a, moment[2]), xz.Couple(a, -moment[1]));
+            }
+
+            foreach (var l in c.PointMoments.Where(l => ReferenceEquals(l.Member, m)))
+            {
+                Moment(l.Position, LocalUnit(axes, l.Direction, false).Select(u => u * l.Value).ToArray());
+            }
+
+            foreach (var l in c.DistributedMoments.Where(l => ReferenceEquals(l.Member, m)))
+            {
+                var a = l.StartPosition;
+                var b = l.EndPosition ?? length;
+                var u = LocalUnit(axes, l.Direction, false);
+                foreach (var (xi, w) in GaussLinear)
+                {
+                    var t = (1 + xi) / 2;
+                    var value = (l.StartValue + (l.EndValue - l.StartValue) * t) * w * (b - a) / 2;
+                    Moment(a + (b - a) * t, u.Select(x => x * value).ToArray());
+                }
+            }
+
+            var alpha = m.Material.ThermalExpansion;
+            var elongation = c.TemperatureLoads.Where(l => ReferenceEquals(l.Member, m)).Sum(l => alpha * (l.Uniform + (l.UniformAtEnd ?? l.Uniform)) / 2 * length)
+                + c.Elongations.Where(l => ReferenceEquals(l.Member, m)).Sum(l => l.Value);
+            var n = e * p.A * elongation / length;
+            f[0] += n;
+            f[6] -= n;
+
+            var kxy = -alpha * c.TemperatureLoads.Where(l => ReferenceEquals(l.Member, m)).Sum(l => l.GradientY);
+            var kxz = -alpha * c.TemperatureLoads.Where(l => ReferenceEquals(l.Member, m)).Sum(l => l.GradientZ);
+            if (kxy != 0 || kxz != 0)
+            {
+                // Curvatura livre impedida: momento constante E·I·κ, devolvido pelas rótulas e molas.
+                var mz = e * p.Iz * kxy;
+                var my = e * p.Iy * kxz;
+                Bending(xy.Released(new[] { 0, mz, 0, -mz }), xz.Released(new[] { 0, my, 0, -my }));
+            }
+
+            return f;
+        }
+
+        /// <summary>Os dois planos de flexão da barra (x–y com Mz, x–z com My), com cortante e molas das pontas.</summary>
+        private static (Plane XY, Plane XZ) Planes(MemberPlan p, double e)
+        {
+            var length = p.Member.Length;
+            var timoshenko = p.Kind == ElementKind.Timoshenko;
+            double Phi(double inertia, double shearArea) => timoshenko && shearArea > 0 && p.G > 0 ? 12 * e * inertia / (p.G * shearArea * length * length) : 0;
+            return (new Plane(length, e * p.Iz, Phi(p.Iz, p.Asy), p.Springs[1], p.Springs[3]), new Plane(length, e * p.Iy, Phi(p.Iy, p.Asz), p.Springs[0], p.Springs[2]));
+        }
+
         /// <summary>Forças de engastamento locais da barra num caso: as da barra variável ou as das cargas concentradas.</summary>
         private double[] FixedEndLocal(MemberPlan p, LoadCase c) =>
             p.Chain is not null ? TaperedFixedEnd(p.Member, c) : FixedEndForces(p, p.Member.Material.ElasticModulus, LocalPointLoads(p.Member, c));
@@ -290,6 +383,7 @@ public static partial class OpenSeesExporter
         {
             private readonly double _l;
             private readonly double _phi;
+            private readonly double _ei;
             private readonly double[,] _k = new double[4, 4];
             private readonly int[] _free;
             private readonly double[,] _inverse;
@@ -298,6 +392,7 @@ public static partial class OpenSeesExporter
             {
                 _l = length;
                 _phi = phi;
+                _ei = ei;
                 var l = length;
                 var c = ei / ((1 + phi) * l * l * l);
                 double[,] k =
@@ -351,13 +446,44 @@ public static partial class OpenSeesExporter
                 var ma = -load * a * b * (b + _phi * l / 2) / den;
                 var mb = load * a * b * (a + _phi * l / 2) / den;
                 var vb = -(load * a + ma + mb) / l;
-                var f = new[] { -load - vb, ma, vb, mb };
+                return Released(new[] { -load - vb, ma, vb, mb });
+            }
+
+            /// <summary>
+            /// Forças de engastamento de um binário <paramref name="moment"/> (sentido de +θ) em x = a. Não é a derivada
+            /// das forças da carga P: o par de forças deformaria a barra por cortante entre os dois pontos, e o binário
+            /// não. Pelo balanço preso em A, como no Reação: só o trecho [0, a] flete (θ = M·a/EI, v = M·a·(L − a/2)/EI
+            /// na ponta B), sem cortante; a ponta B é fechada pela rigidez da barra.
+            /// </summary>
+            public double[] Couple(double a, double moment)
+            {
+                if (moment == 0)
+                {
+                    return new double[4];
+                }
+
+                var tip = new[] { moment * a * (_l - a / 2) / _ei, moment * a / _ei };
+                var f = new[] { 0.0, -moment, 0.0, 0.0 };
+                for (var i = 0; i < 2; i++)
+                {
+                    for (var j = 0; j < 2; j++)
+                    {
+                        f[i] -= _k[i, 2 + j] * tip[j];
+                        f[2 + i] -= _k[2 + i, 2 + j] * tip[j];
+                    }
+                }
+
+                return Released(f);
+            }
+
+            /// <summary>Rotações internas soltas pelas molas e o que elas devolvem às quatro forças.</summary>
+            public double[] Released(double[] f)
+            {
                 if (_free.Length == 0)
                 {
                     return f;
                 }
 
-                // Rotações internas soltas pelas molas e o que elas devolvem às quatro forças.
                 var theta = new double[_free.Length];
                 for (var i = 0; i < _free.Length; i++)
                 {
