@@ -6,8 +6,8 @@ using Reacao.OpenFoam;
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>
-/// Vista do escoamento do túnel virtual: escolhe uma direção rodada nesta sessão e mostra o plano horizontal (planta) ou
-/// o vertical (corte) lidos por <see cref="OpenFoamFlowField.Read"/>, com o Cp nas faces da edificação.
+/// Vista do escoamento do túnel virtual: escolhe uma direção guardada no documento (formato 22) e mostra o plano
+/// horizontal (planta) ou o vertical (corte), com o Cp nas faces da edificação.
 /// </summary>
 public sealed partial class OpenFoamViewModel
 {
@@ -39,36 +39,33 @@ public sealed partial class OpenFoamViewModel
     public string FlowLegend => Flow is not { } f ? ""
         : _l.Format("openfoam.flow.legend", WindFlowView.MaxSpeed(IsSection ? f.Vertical : f.Horizontal).ToString("0.0", _l.Culture));
 
-    /// <summary>Chamado a cada direção rodada; a primeira já aparece.</summary>
-    private void AddFlowDirection(OpenFoamWindCases.Direction run)
+    /// <summary>Uma escolha por direção guardada, mantendo a que estava aberta; a primeira já aparece.</summary>
+    private void ShowFlowDirections()
     {
-        FlowView ??= FlowViews[0];
-        FlowDirections.Add(new Choice<int>(Angle(run.Case.Direction), _runs.Count - 1));
-        FlowDirection ??= FlowDirections[0];
-    }
-
-    private void ClearFlow()
-    {
+        var keep = FlowDirection?.Label;
         FlowDirections.Clear();
         FlowDirection = null;
         Flow = null;
         FlowError = "";
+        for (var i = 0; i < _document.WindTunnel.Count; i++)
+            FlowDirections.Add(new Choice<int>(Angle(_document.WindTunnel[i].Direction), i));
+        if (FlowDirections.Count == 0)
+            return;
+        FlowView ??= FlowViews[0];
+        FlowDirection = FlowDirections.FirstOrDefault(d => d.Label == keep) ?? FlowDirections[0];
     }
 
     partial void OnFlowDirectionChanged(Choice<int>? value)
     {
         FlowError = "";
         Flow = null;
-        if (value is null || value.Value >= _runs.Count)
+        if (value is null || value.Value >= _document.WindTunnel.Count)
             return;
-        var run = _runs[value.Value];
-        try
-        {
-            Flow = OpenFoamFlowField.Read(run.Case, run.CaseDirectory);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or KeyNotFoundException or InvalidOperationException)
-        {
-            FlowError = e is DirectoryNotFoundException ? _l["openfoam.flow.missing"] : e.Message;
-        }
+        var t = _document.WindTunnel[value.Value];
+        if (t is { Horizontal: { } h, Vertical: { } v, Building: { } b })
+            Flow = new FlowField(t.Direction, new FlowPlane(OpenFoamFlowField.HorizontalPlane, h.Points, h.Velocities),
+                new FlowPlane(OpenFoamFlowField.VerticalPlane, v.Points, v.Velocities), new SurfacePressure(b.Points, b.Cp));
+        else
+            FlowError = _l["openfoam.flow.missing"];
     }
 }

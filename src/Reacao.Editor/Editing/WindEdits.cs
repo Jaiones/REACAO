@@ -15,6 +15,17 @@ public static class WindEdits
         new("edit.setWind", d => Equals(d.Wind, wind) ? d : d with { Wind = wind });
 
     /// <summary>
+    /// Guarda no documento o resultado do túnel virtual (formato 22): cada direção recebida entra no lugar da que tinha
+    /// a mesma direção; as outras ficam.
+    /// </summary>
+    public static EditCommand SetTunnel(IReadOnlyList<WindTunnelDirection> directions) =>
+        new("edit.windTunnel", d =>
+        {
+            var kept = d.WindTunnel.RemoveAll(t => directions.Any(n => n.Direction == t.Direction));
+            return d with { WindTunnel = kept.AddRange(directions).Sort((a, b) => a.Direction.CompareTo(b.Direction)) };
+        }, directions.Count);
+
+    /// <summary>
     /// Grava os dados e põe os casos gerados no lugar dos de antes, num passo do desfazer. Caso gerado com a mesma
     /// direção e Cpi guarda a chave (as combinações que o usam continuam valendo); gerado antes que não sai agora é
     /// apagado com as referências; caso do usuário (sem origem) nunca muda.
