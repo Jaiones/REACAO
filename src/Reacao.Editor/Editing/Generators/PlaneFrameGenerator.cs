@@ -4,15 +4,8 @@ using Reacao.Editor.Scene;
 
 namespace Reacao.Editor.Editing;
 
-/// <summary>
-/// Geradores paramétricos (ADR 0094): montam geometria a partir de poucas medidas. Só geometria e apoios: nenhuma
-/// carga nem dimensionamento. Reaproveitam <see cref="DrawEdits.AddMember"/>, então nós coincidentes são unidos.
-/// </summary>
-public static class GeneratorEdits
+public static partial class GeneratorEdits
 {
-    /// <summary>Uma linha de barra gerada: pontas e se é pilar (vertical) ou viga.</summary>
-    public readonly record struct Line(Vec3 Start, Vec3 End, bool IsColumn);
-
     /// <summary>
     /// Linhas de um pórtico plano com vários vãos e pavimentos, no plano vertical que passa pela origem, ao longo de X
     /// (ou de Y). Pilares em cada eixo e pavimento; vigas em cada nível acima da base. Medidas em m.
@@ -60,13 +53,5 @@ public static class GeneratorEdits
             var baseNodes = PlaneFrameBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             return DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
         }, lines.Count);
-    }
-
-    private static List<double> Cumulative(IReadOnlyList<double> lengths)
-    {
-        var result = new List<double>(lengths.Count + 1) { 0 };
-        foreach (var v in lengths)
-            result.Add(result[^1] + v);
-        return result;
     }
 }
