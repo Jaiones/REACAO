@@ -112,6 +112,9 @@ public class EngineRunsTests
         Assert.True(same.Reacao.HasResults);
         Assert.Equal(EngineInfo.ReacaoName, same.Report.Reference.Name);
         Assert.Equal(EngineInfo.OpenSeesName, same.Report.Other.Name);
+        // Com o modelo e as análises passados ao comparador (6.7), os diagramas ao longo das barras entram no quadro.
+        Assert.Contains(same.Report.Summaries, s => s.Quantity == ComparedQuantity.DiagramMoment && s.Count > 0 && s.Agrees);
+        Assert.Contains(same.Report.Summaries, s => s.Quantity == ComparedQuantity.DiagramForce && s.Count > 0);
 
         // 1 % nos deslocamentos: fora da tolerância padrão (10⁻⁶ da escala), dentro de 2 %.
         var off = await EngineRunner.CompareAsync(Frame(), 1, Fake(1.01), cancellationToken: TestContext.Current.CancellationToken);
