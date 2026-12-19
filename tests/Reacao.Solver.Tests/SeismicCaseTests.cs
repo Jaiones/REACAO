@@ -97,7 +97,7 @@ public class SeismicCaseTests
         model.AddMember(new Member(1, node, end, SpaceSection, Steel3D, MemberBehavior.Truss));
         var modal = ModalAnalysis.Run(model, 1, new ModalOptions { NodalMasses = new[] { new NodalMass(node, 1.0) } });
         var plain = new TabulatedSpectrum([0, 4], [3, 3]);
-        var norm = plain with { Source = new Dictionary<string, string> { [SpectrumParameterKeys.DisplacementAmplification] = "4", [SpectrumParameterKeys.Importance] = "1.25" } };
+        var norm = plain with { Source = new Dictionary<string, string> { [SpectrumKeys.Cd] = "4", [SpectrumKeys.Importance] = "1.25" } };
 
         var elastic = ResponseSpectrumAnalysis.Run(modal, new SeismicCase("X", plain) { FactorY = 0 });
         var amplified = ResponseSpectrumAnalysis.Run(modal, new SeismicCase("X", norm) { FactorY = 0 });
