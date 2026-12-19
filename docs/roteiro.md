@@ -36,6 +36,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
 - [ ] Estabilidade global: γz e α; imperfeições geométricas
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
+- [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
