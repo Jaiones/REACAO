@@ -58,5 +58,7 @@
   "connections.check.hint": "Type the shear at the beam end. The check by the model combinations appears in the results.",
   "connections.check.ok": "OK: maximum utilization {0}.",
   "connections.check.fail": "Fails: maximum utilization {0}.",
-  "connections.error.shear": "Enter the shear in kN, zero or positive."
+  "connections.error.shear": "Enter the shear in kN, zero or positive.",
+  "connections.tab.view3d": "3D view",
+  "connections.view3d.hint": "Connection plates at the node and the start of each member. Drag to rotate."
 }
