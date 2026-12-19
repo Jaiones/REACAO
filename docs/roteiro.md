@@ -40,12 +40,17 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C3, 2ª ordem local de pilar retangular: M1d,mín (11.3.3.4.3), γn (Tabela 13.1), αb e λ1 (15.8.2), pilar-padrão com curvatura e com κ aproximados (15.8.3.3.2 e 15.8.3.3.3), até λ = 90, em `Concrete/Columns/ColumnSecondOrder`
 - [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
 - [x] C3, detalhamento: armadura longitudinal mínima e máxima (17.3.5.3), diâmetros e espaçamentos de barras e estribos (18.4.2 e 18.4.3), em `Concrete/Columns/ColumnDetailing`; excentricidade de fluência ecc (15.8.4) em `ColumnSecondOrder.CreepEccentricity`
-- [ ] C3: pilar-padrão com diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4) e método geral acima de 140; pilares-parede (15.9)
+- [x] C3: pilar-padrão acoplado a diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4): rigidez secante no ponto MRd/γf3 (Figura 15.1, `RectangularColumnSection.SecantStiffness`) e `ColumnSecondOrder.DesignWithDiagram`, com fluência obrigatória
+- [ ] C3: método geral acima de λ = 140; pilares-parede (15.9)
 - [x] C4, punção em pilar interno: τSd nos contornos C e C' com momento transferido (K da Tabela 19.2), τRd2, τRd1 e τRd3 com ke ≤ 2 (edição 2023), fywd de conectores e estribos, armadura de punção por contorno e contra colapso progressivo (19.5), em `Concrete/Slabs/Punching`
 - [x] C4, punção em pilares de borda e de canto: perímetro reduzido u*, excentricidade e* e MSd* (19.5.2.3 e 19.5.2.4), Wp pela integral de 19.5.2.2, em `Punching.Edge` e `Punching.Corner`
 - [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
 - [x] C4, fundações: parâmetros de bielas e tirantes (22.3), sapata isolada rígida ou flexível (22.6.1), tensões no solo com distribuição plana, tirante por bielas e compressão junto ao pilar (22.6.2.2), bloco rígido sobre n estacas em polígono regular com tirantes nos lados e tensões nas bielas no pilar e na estaca (22.7, modelo de Blévot), em `Concrete/Foundations`
-- [ ] C4: punção com capitel e aberturas (19.5.2.5 e 19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas com descolamento, associadas e de divisa; blocos com momento e estacas fora de polígono regular
+- [x] C4: punção com capitel em pilar interno (19.5.2.5, contornos C1' e C2' por ℓc) e pressão no solo com descolamento numa direção (`SpreadFooting.SoilPressureUniaxial`)
+- [ ] C4: punção com aberturas (19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas com descolamento nas duas direções, associadas e de divisa; blocos com momento e estacas fora de polígono regular
+- [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
+- [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
+- [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
 
 ## Interop: IFC (v0.6, paralela)
 
@@ -79,6 +84,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [ ] F.4, parte 2: ensaios de túnel publicados (cubo de Silsoe, base TPU) e estudo de malha
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
+- [x] F.6 (parte 2): botão "Gerar casos de vento com estes Cp" troca os casos gerados pelos do OpenFOAM nas direções rodadas (F.5), com os avisos de carga menor que a tabela
 
 ## v0.4 — Aço e estabilidade (em andamento)
 
@@ -105,6 +111,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 16 (frente Formato, ADR 0240): imperfeição geométrica por desaprumo e casos sísmicos por espectro (sempre por pontos), com migração do 15. Faltam a tela da estabilidade gravar a escolha (Interface B) e o Motor ligar o caso sísmico ao cálculo
 - [x] Formato 17 (frente Formato, ADR 0241): parede como placa de papel próprio (`Plate.Kind`, migração do 16 pela vertical) e cor livre por caso de carga. Faltam a ferramenta Parede (Interface A, 7.1d) e a cor na tela (Interface B)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
+- [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
 - [x] Assistente de vento na tela (5.1d, Interface A): aba Cargas › Vento NBR 6123 com edição, V0, S1, categoria, classe, grupo do S3, Cpi e direções; gerar grava os dados e troca os casos gerados antes num passo do desfazer, guardando a chave do caso de mesma direção e Cpi (as combinações continuam valendo)
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60

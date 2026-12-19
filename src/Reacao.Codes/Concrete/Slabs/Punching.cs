@@ -21,7 +21,8 @@ public sealed record PunchingResult(double TauSdC, double TauRd2, double TauSdC1
 /// τRd2, τRd1 e τRd3 (19.5.3.1 a 19.5.3.3, com ke ≤ 2 da edição 2023), fywd dos conectores e estribos (19.5.3.3 com
 /// 19.4.2) e a armadura contra colapso progressivo (19.5.4). Unidades kN e m.
 /// Pilares de borda e de canto em <see cref="Edge"/> e <see cref="Corner"/>.
-/// shortcut: capitéis (19.5.2.5) e aberturas a menos de 8d (19.5.2.6) ainda não.
+/// Capitel em <see cref="InteriorWithCapital"/>.
+/// shortcut: aberturas a menos de 8d (19.5.2.6) ainda não.
 /// </summary>
 public static partial class Punching
 {

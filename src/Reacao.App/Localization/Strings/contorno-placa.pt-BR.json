@@ -1,0 +1,9 @@
+{
+  "plate.kind": "Papel",
+  "plate.kind.Slab": "Laje",
+  "plate.kind.Wall": "Parede",
+  "plate.corner": "Canto {0}",
+  "plate.corner.format": "Digite x; y; z separados por ponto e vírgula.",
+  "edit.plateOutline": "Contorno da placa",
+  "edit.plateKind": "Papel da placa"
+}
