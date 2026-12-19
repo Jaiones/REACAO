@@ -219,6 +219,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
     [ObservableProperty]
     private string _filterMembersLabel = "";
 
+    [ObservableProperty]
+    private string _filterSupportsLabel = "";
+
 
     /// <summary>Abre a janela Tipo de barra (flambagem, flecha, disposição) para as barras selecionadas.</summary>
     public Action? OpenMemberDesign { get; set; }
@@ -263,6 +266,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             ? _selection.Nodes.Count == 1 ? _l.Format("properties.node", _selection.Nodes.Min)
             : _selection.Members.Count == 1 ? _l.Format("properties.member", _selection.Members.Min)
             : _selection.Panels.Count == 1 ? _l.Format("properties.panel", _selection.Panels.Min)
+            : _selection.Supports.Count == 1 ? _l.Format("properties.support", _selection.Supports.Min)
             : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
         // Camada em primeiro (avaliação de 06/12): é o que mais se troca ao organizar o modelo.
@@ -276,6 +280,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddPanelFields();
         if (!_selection.Plates.IsEmpty)
             AddPlateFields();
+        if (!_selection.Supports.IsEmpty)
+            AddSupportFields();
         OnPropertyChanged(nameof(HasMembersSelected));
     }
 
@@ -362,6 +368,22 @@ public sealed partial class PropertiesPaneViewModel : Tool
     }
 
     /// <summary>Lajes (ADR 0036): espessura, tamanho da malha, material e, com uma só, as cargas por área.</summary>
+    /// <summary>Apoios selecionados (5.4a): o tipo, entre os prontos; apoio com molas ou fora da lista aparece como "Personalizado".</summary>
+    private void AddSupportFields()
+    {
+        var ids = _selection.Supports;
+        if (_selection.Count > ids.Count)
+            Fields.Add(new HeaderField(_l.Format("properties.header.supports", ids.Count)));
+        object TypeOf(Reacao.Core.Model.Support s) =>
+            s.Springs.Any(v => v > 0) ? "custom"
+            : (object?)SupportPresets.All.FirstOrDefault(p => p.Fixes.SequenceEqual(s.Fixes))?.Type ?? "custom";
+        var types = ids.Select(id => TypeOf(_document.Supports[id])).Distinct().ToList();
+        var choices = SupportPresets.All.Select(p => new Choice<object>(_l["support." + p.Type.ToString().ToLowerInvariant()], p.Type))
+            .Append(new Choice<object>(_l["support.custom"], "custom")).ToList();
+        Fields.Add(new ChoiceField(_l["properties.support.type"], choices, types.Count == 1 ? types[0] : null,
+            v => { if (v is SupportType t) Run(DrawEdits.SetSupports(ids, t)); }, Many));
+    }
+
     private void AddPlateFields()
     {
         var ids = _selection.Plates;
@@ -648,6 +670,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         FilterTitle = _l["properties.filter"];
         FilterNodesLabel = _l["properties.filter.nodes"];
         FilterMembersLabel = _l["properties.filter.members"];
+        FilterSupportsLabel = _l["properties.filter.supports"];
         RefreshTool();
         Show(_selection, _document);
     }

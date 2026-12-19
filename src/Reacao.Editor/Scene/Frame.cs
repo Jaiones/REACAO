@@ -193,6 +193,9 @@ public enum PickKind
 
     /// <summary>Laje: clique dentro do contorno, quando não há nó, barra nem pano perto.</summary>
     Plate,
+
+    /// <summary>Apoio, pelo número do nó: clique no símbolo (no 3D e nas elevações, abaixo do nó).</summary>
+    Support,
 }
 
 public readonly record struct PickHit(PickKind Kind, int Id);
@@ -305,7 +308,8 @@ public sealed class Frame
             : poly.All(Inside);
         var panels = kinds.HasFlag(Editing.ElementKinds.Panels) ? Panels.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
         var plates = kinds.HasFlag(Editing.ElementKinds.Plates) ? Plates.Where(x => Polygon(x.Points)).Select(x => x.Id) : [];
-        return Editing.SelectionSet.Of(nodes, members, panels, plates);
+        var supports = kinds.HasFlag(Editing.ElementKinds.Supports) ? Supports.Where(x => Inside(x.P)).Select(x => x.NodeId) : [];
+        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports);
     }
 
     /// <summary>O segmento corta o retângulo (recorte de Liang–Barsky).</summary>
@@ -360,6 +364,9 @@ public sealed class Frame
         return null;
     }
 
+    /// <summary>Distância do nó ao meio do símbolo do apoio, em pixels (o desenho tem 13,5 px de altura).</summary>
+    public const double SupportSymbolOffset = 9;
+
     public PickHit? Pick(Vec2 p, double tolerance = 6)
     {
         NodePrim? bestNode = null;
@@ -378,6 +385,22 @@ public sealed class Frame
 
         if (bestNode is not null)
             return new PickHit(PickKind.Node, bestNode.Id);
+
+        // Apoio: o meio do símbolo fica 9 px abaixo do nó, no sentido de −Z na tela (na planta, no próprio nó).
+        SupportPrim? bestSupport = null;
+        bestD = SupportSymbolOffset;
+        foreach (var s in Supports)
+        {
+            var d = (s.P + s.Down * SupportSymbolOffset - p).Length;
+            if (d <= bestD)
+            {
+                bestD = d;
+                bestSupport = s;
+            }
+        }
+
+        if (bestSupport is not null)
+            return new PickHit(PickKind.Support, bestSupport.NodeId);
 
         int? bestMember = null;
         bestD = tolerance;

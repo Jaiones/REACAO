@@ -191,6 +191,47 @@ public sealed class Nbr6123
         public RoughnessData Rugosidade { get; set; } = new();
         public TypesData TiposDeEdificacao { get; set; } = new();
         public FactorData Transversal { get; set; } = new();
+        public DynamicFactorData? FatorDinamico { get; set; }
+        public C2Data? C2 { get; set; }
+    }
+
+    internal sealed class DynamicFactorData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Figuras { get; set; } = string.Empty;
+        public double ComprimentoL { get; set; }
+        public string Conferencia { get; set; } = string.Empty;
+        public List<double> VpSobreFL { get; set; } = new();
+        public List<DynamicFactorPanel> Paineis { get; set; } = new();
+    }
+
+    internal sealed class DynamicFactorPanel
+    {
+        public string Figura { get; set; } = string.Empty;
+        public string Categoria { get; set; } = string.Empty;
+        public double Zeta { get; set; }
+        public List<DynamicFactorCurve> Curvas { get; set; } = new();
+    }
+
+    internal sealed class DynamicFactorCurve
+    {
+        public double H { get; set; }
+        public List<double> Xi { get; set; } = new();
+    }
+
+    internal sealed class C2Data
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Figura { get; set; } = string.Empty;
+        public string Conferencia { get; set; } = string.Empty;
+        public List<double> VpSobreFL { get; set; } = new();
+        public List<C2Curve> Curvas { get; set; } = new();
+    }
+
+    internal sealed class C2Curve
+    {
+        public double H { get; set; }
+        public List<double> C2 { get; set; } = new();
     }
 
     internal sealed class FactorData

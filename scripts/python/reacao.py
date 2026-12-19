@@ -204,3 +204,15 @@ def grelha(vaos_x, vaos_y, secao_viga, material, apoio="rotula", origem=(0.0, 0.
     x, y, z = origem
     return {"tipo": "gerar_grelha", "vaosX": list(vaos_x), "vaosY": list(vaos_y), "secaoViga": secao_viga,
             "material": material, "apoio": apoio, "x": x, "y": y, "z": z}
+
+
+def vento(v0, cpi, s1=1.0, categoria="II", classe=None, grupo_s3=2, direcoes=(0, 90, 180, 270), panos=None,
+          edicao="NBR6123:2023"):
+    """Casos de vento da NBR 6123 sobre os panos de carga: um caso por direção e Cpi. A pressão sai do gerador do Reação."""
+    op = {"tipo": "gerar_vento", "v0": v0, "cpi": list(cpi), "s1": s1, "categoria": categoria, "grupoS3": grupo_s3,
+          "direcoes": list(direcoes), "edicao": edicao}
+    if classe is not None:
+        op["classe"] = classe
+    if panos is not None:
+        op["panos"] = list(panos)
+    return op
