@@ -6,7 +6,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
 | v0.2 | Interface e cargas | Janela, vistas, cargas, combinações NBR 8681, ponte OpenSees (o memorial virou a apostila da ADR 0019) — **concluída** |
-| v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento — **em andamento** |
+| v0.3 | IA no lançamento | Servidor MCP, texto, voz e croqui, scripts; validada no lançamento — **concluída** (`V0.3.0`) |
 | v0.4 | Aço e estabilidade | Trilha de cálculo (ADR 0019), NBR 8800, γz, tipo de barra (o motor P-Delta já está no núcleo, ADR 0005) |
 | v0.5 | Vento e organização | NBR 6123, layers, geradores, quantitativos |
 | v0.6 | Formatos e desempenho | IFC, DXF, CSV, formados a frio, solver iterativo |
@@ -25,7 +25,19 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
-## v0.3 — IA no lançamento (em andamento)
+## v0.4 — Aço e estabilidade (em andamento)
+
+Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já entrou durante a v0.3, pela frente de Normas (lista em "Pendências levadas para as próximas fases", itens **v0.4**).
+
+### Falta
+
+- [ ] Ligar o dimensionamento à interface: aba de verificações por barra (issue #137, Interface)
+- [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3)
+- [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
+- [ ] Estabilidade global: γz e α; imperfeições geométricas
+- [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
+
+## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
 Começa depois da tag `V0.2.0` (04/12/2026, commit `942c0c7`, que já inclui os PRs #66 a #80). Frente nova de IA, com ADRs 0090 a 0099 (ADR 0015). Regra fixa: a IA nunca produz número de engenharia; toda ação do assistente é proposta e só entra no modelo depois da aprovação do usuário.
 
@@ -46,7 +58,7 @@ Ordem definida pela ADR 0090.
 - [x] Disposição na janela de seção (ADR 0038, revisão de 08/12): disposições válidas para o perfil em ícones com o contorno montado, ligação, dados de cada disposição e propriedades calculadas à vista; as quatro partes gravadas no `.reacao` (formato 11), reabertas na janela e desenhadas no 3D; um passo do desfazer
 - [x] Tela de 08/12 (ADR 0038): cota dinâmica com comprimento digitado na direção do cursor; 3D leve nas treliças (quadro guardado, concordâncias simplificadas, barra pequena como caixa); símbolos de nó do mesmo tamanho; janela de seção numa tela só (disposição, ligação e dados embaixo)
 - [x] Tela de 08/12 (noite): símbolos de nó num padrão (escuro com borda amarela; azul-escura no tema claro); entrada dinâmica em painel com comprimento, comprimento e ângulo, deslocamento e coordenadas; disposições sem desenho corrigidas; botão Seção pronto; solda descontínua pedida ao Catálogo (#140)
-- [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação)
+- [→ v0.4] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação)
 - [x] Corte como no Revit e no Eberick (ADR 0038, revisão de 06/12): lançado na planta com três cliques (linha, lado e profundidade); marca na planta (linha, cabeças, nome, faixa) e no 3D (plano transparente); clique na marca abre o corte; inverter sentido
 - [x] Tela das vistas guardadas (#95, parte 2): corte, plano e 3D da seleção viram vista guardada; bloco "Vista ativa" nas Propriedades (salvar com nome, renomear, apagar); Projeto › Vistas salvas reabre com plano e câmera (ADR 0039)
 - [x] Vistas com nome gravadas no `.reacao`, formato 9: lista `vistas` (nome, tipo, plano, linha de corte com profundidade, pontos, elementos, câmera), migração do 8 com lista vazia, validação de nome, tipo e números; edição com desfazer no Editor (ADR 0039, issue #95)
