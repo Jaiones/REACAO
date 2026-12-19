@@ -548,6 +548,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
                 Run(PropertyEdits.SetMembers(ids, new MemberChanges { Section = chosen }));
         }));
 
+        AddHaunchFields(ids, members);
+
         var materials = MaterialChoices(_document);
         var material = Common(members, m => m.Material.Name);
         Fields.Add(new ChoiceField(_l["properties.material"], materials.Select(m => new Choice<object>(m.Name, m.Name)), material,
@@ -581,6 +583,42 @@ public sealed partial class PropertiesPaneViewModel : Tool
         else if (ids.ToList() is [var pa, var pb] && BracingEdits.IsValidPair(_document, pa, pb, ignoreOtherPairs: false))
             Fields.Add(new ActionField(_l["properties.bracingPair"], _l["properties.bracingPair.none"],
                 _l["properties.bracingPair.add"], () => Run(BracingEdits.Pair(pa, pb))));
+    }
+
+    /// <summary>Mísulas por cota (4.6c), só quando todas as barras são de concreto com altura h do catálogo.</summary>
+    private void AddHaunchFields(IReadOnlyCollection<int> ids, IReadOnlyList<Member> members)
+    {
+        var read = members.Select(HaunchEdits.Read).ToList();
+        if (read.Count == 0 || read.Any(r => r is null))
+            return;
+        var haunches = read.Select(r => r!.Value).ToList();
+        var c = _l.Culture;
+        TextField Field(string key, Func<(Reacao.Catalogs.Profiles.CatalogProfile Span, Haunch Start, Haunch End), double> get, string unit, double scale,
+            Func<double, EditCommand> edit) =>
+            new(_l[key], Common(haunches, h => (get(h) / scale).ToString("0.###", c)) ?? "", Many, text =>
+            {
+                if (Number(text, out var v) is { } error)
+                    return error;
+                if (v < 0)
+                    return _l["properties.haunch.negative"];
+                var command = edit(v * scale);
+                try
+                {
+                    command.Apply(_document);
+                }
+                catch (ArgumentException)
+                {
+                    return _l["properties.haunch.tooLong"];
+                }
+
+                Run(command);
+                return null;
+            }, unit);
+
+        Fields.Add(Field("properties.haunch.startLength", h => h.Start.Length, "m", 1, v => HaunchEdits.Set(ids, startLength: v)));
+        Fields.Add(Field("properties.haunch.startDepth", h => h.Start.Depth, "cm", 10, v => HaunchEdits.Set(ids, startDepth: v)));
+        Fields.Add(Field("properties.haunch.endLength", h => h.End.Length, "m", 1, v => HaunchEdits.Set(ids, endLength: v)));
+        Fields.Add(Field("properties.haunch.endDepth", h => h.End.Depth, "cm", 10, v => HaunchEdits.Set(ids, endDepth: v)));
     }
 
     /// <summary>Materiais oferecidos: os em uso e os aços e concretos usuais do catálogo.</summary>

@@ -1,0 +1,294 @@
+using System.Globalization;
+using Reacao.OpenSees;
+using Reacao.Editor.Results;
+using Reacao.Editor.Catalog;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Controls;
+using Reacao.App.Commands;
+using Reacao.App.Docking;
+using Reacao.App.Localization;
+using Reacao.App.Services;
+using Reacao.App.Settings;
+using Reacao.App.Themes;
+using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Session;
+
+namespace Reacao.App.ViewModels;
+
+// Análise, resultados e comparação dos motores. Parte da MainWindowViewModel.cs: cada área num arquivo, para frentes em paralelo não mexerem no mesmo trecho.
+public sealed partial class MainWindowViewModel
+{
+    // Análise e resultados (roteiro v0.2, item 7)
+
+    /// <summary>Resultados na tela (estado, deformada, reações, diagramas), comuns às vistas.</summary>
+    public ResultsDisplay ResultsView { get; }
+
+    /// <summary>Resultados do último cálculo.</summary>
+    public Reacao.Editor.Results.ResultSet LastResults { get; private set; } = Reacao.Editor.Results.ResultSet.Empty;
+
+    /// <summary>Cálculo em andamento.</summary>
+    [ObservableProperty]
+    private bool _isRunning;
+
+    private CancellationTokenSource? _analysisCancel;
+
+    public bool CanRunAnalysis => !IsRunning;
+
+    public string EngineLabel => _l.Format("engines.current", _l["engines.mode." + Session.Document.Analysis.Engine.ToString().ToLowerInvariant()]);
+
+    public void RunAnalysis() => Track(RunAnalysisAsync());
+
+    public void RunPDelta() => Track(RunAnalysisAsync(secondOrder: true));
+
+    public void RunModal() => Track(RunModeAnalysisAsync(Reacao.Editor.Results.ResultKind.Mode));
+
+    public void RunBuckling() => Track(RunModeAnalysisAsync(Reacao.Editor.Results.ResultKind.Buckling));
+
+    /// <summary>
+    /// Modal ou flambagem pelo motor do Reação, com as configurações do projeto. Os modos entram junto dos resultados da
+    /// estática do mesmo documento (calcular de novo troca os modos) e a tela vai para o primeiro deles.
+    /// </summary>
+    public async Task RunModeAnalysisAsync(Reacao.Editor.Results.ResultKind kind)
+    {
+        if (IsRunning)
+            return;
+        IsRunning = true;
+        Ribbon.RefreshState();
+        _analysisCancel = new CancellationTokenSource();
+        var doc = Session.Document;
+        var version = Session.History.Version;
+        StatusBar.Analysis = _l["status.analysis.mode." + kind];
+        try
+        {
+            var token = _analysisCancel.Token;
+            var set = await Task.Run(() => kind == Reacao.Editor.Results.ResultKind.Mode
+                ? Reacao.Editor.Results.AnalysisRunner.RunModal(doc, version, token)
+                : Reacao.Editor.Results.AnalysisRunner.RunBuckling(doc, version, token), token);
+            var merged = set.HasResults ? LastResults.Append(set) : set;
+            ApplyResults(merged, doc);
+            var first = merged.States.ToList().FindIndex(s => s.Kind == kind);
+            if (first >= 0)
+                ResultsView.SelectState(first);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBar.Analysis = _l["status.analysis.cancelled"];
+        }
+        finally
+        {
+            IsRunning = false;
+            _analysisCancel.Dispose();
+            _analysisCancel = null;
+            Ribbon.RefreshState();
+        }
+    }
+
+    /// <summary>
+    /// Calcula em segundo plano pelo motor escolhido e mostra os resultados. No modo Reação: casos, combinações e
+    /// envoltória pelo motor próprio. No modo OpenSees: o mesmo pedido pela ponte (ADR 0080). No modo Comparação: os
+    /// resultados do Reação nas vistas e a comparação dos dois motores num documento. O documento é o do momento do
+    /// clique; se ele mudar depois, os resultados ficam marcados como desatualizados.
+    /// </summary>
+    /// <param name="secondOrder">Botão P-Delta: combinações em 2ª ordem pelo motor do Reação (a configuração do projeto
+    /// também liga, no Calcular com o motor do Reação).</param>
+    public async Task RunAnalysisAsync(bool secondOrder = false)
+    {
+        if (IsRunning)
+            return;
+        IsRunning = true;
+        Ribbon.RefreshState();
+        _analysisCancel = new CancellationTokenSource();
+        var doc = Session.Document;
+        var version = Session.History.Version;
+        // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
+        // final ("9 estados calculados…") depois do fim: o teste ResultsWorkflowTests falhava de vez em quando na suíte
+        // inteira. Depois do fim, o progresso atrasado é ignorado.
+        var gate = new object();
+        var finished = false;
+        var progress = new Progress<Reacao.Editor.Results.AnalysisProgress>(p =>
+        {
+            lock (gate)
+            {
+                if (!finished)
+                    StatusBar.Analysis = p.Current.Length == 0 ? _l["status.analysis.done"] : _l.Format("status.analysis.running", p.Done + 1, p.Total, p.Current);
+            }
+        });
+        try
+        {
+            var token = _analysisCancel.Token;
+            var mode = secondOrder ? Reacao.Core.Model.AnalysisEngine.Reacao : doc.Analysis.Engine;
+            if (mode == Reacao.Core.Model.AnalysisEngine.Reacao)
+            {
+                var pDelta = secondOrder || doc.Analysis.PDelta.Enabled;
+                var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress, pDelta), token);
+                lock (gate)
+                    finished = true;
+                ApplyResults(set, doc);
+                return;
+            }
+
+            StatusBar.Analysis = _l["status.analysis.locating"];
+            var installation = await Engines.EnsureAsync();
+            if (installation is null)
+            {
+                Message = _l["analysis.opensees.missing"];
+                StatusBar.Analysis = _l["status.analysis.noOpenSees"];
+                OpenEngines();
+                return;
+            }
+
+            OpenSeesRun run = (model, analyses, ct) => OpenSees.RunAsync(model, analyses, installation, ct);
+            StatusBar.Analysis = _l.Format("status.analysis.engine", installation.Engine.ToString());
+            if (mode == Reacao.Core.Model.AnalysisEngine.OpenSees)
+            {
+                var set = await Task.Run(() => EngineRunner.RunOpenSeesAsync(doc, version, run, _l.Language, token), token);
+                ApplyResults(set, doc);
+            }
+            else
+            {
+                var comparison = await Task.Run(() => EngineRunner.CompareAsync(doc, version, run, _l.Language, cancellationToken: token), token);
+                ApplyComparison(comparison, doc);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBar.Analysis = _l["status.analysis.cancelled"];
+        }
+        finally
+        {
+            IsRunning = false;
+            _analysisCancel.Dispose();
+            _analysisCancel = null;
+            Ribbon.RefreshState();
+        }
+    }
+
+    /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>
+    public ComparisonViewModel? Comparison { get; private set; }
+
+    private EngineComparison? _lastComparison;
+
+    public bool HasComparison => _lastComparison is not null;
+
+    public void OpenComparison()
+    {
+        if (_lastComparison is null)
+            return;
+        Comparison ??= new ComparisonViewModel(_l)
+        {
+            SelectEntities = SelectEntities,
+            Recompared = c => Dock.Messages!.Show(c.Messages),
+        };
+        if (Comparison.Comparison != _lastComparison)
+            Comparison.Show(_lastComparison);
+        Dock.AddDocument(Comparison);
+    }
+
+    private void ApplyComparison(EngineComparison comparison, Reacao.Editor.Document.ModelDocument doc)
+    {
+        ApplyResults(comparison.Reacao, doc);
+        Dock.Messages!.Show(comparison.Messages);
+        if (comparison.Report is null)
+            return;
+        _lastComparison = comparison;
+        Comparison?.Show(comparison);
+        OpenComparison();
+        Message = comparison.Blocked ? _l["comparison.message.blocked"]
+            : comparison.Report.Agrees ? _l.Format("comparison.message.agrees", comparison.Report.Other.ToString())
+            : _l.Format("comparison.message.differs", comparison.Report.Summaries.Sum(s => s.OutOfTolerance));
+        Ribbon.RefreshState();
+    }
+
+    /// <summary>Cálculo no mesmo fio (para os testes e para modelos pequenos).</summary>
+    public void RunAnalysisNow()
+    {
+        var doc = Session.Document;
+        ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
+    }
+
+    public void CancelAnalysis() => _analysisCancel?.Cancel();
+
+    private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
+    {
+        LastResults = set;
+        Dock.Messages!.Show(set.Messages);
+        ResultsView.SetResults(set, doc);
+        if (set.HasResults && ResultsView.Quantity?.Value == Reacao.Editor.Results.DiagramQuantity.None && !ResultsView.ShowDeformed)
+            ResultsView.ShowDeformed = true;
+        UpdateResultsState();
+        var errors = set.Messages.Count(m => m.Severity == Reacao.Editor.Results.MessageSeverity.Error);
+        StatusBar.Analysis = set.HasResults
+            ? _l.Format("status.analysis.states", set.States.Count, set.Engine.Name + " " + set.Engine.Version.Split('+')[0])
+            : _l.Format("status.analysis.failed", errors);
+        Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
+        if (set.HasResults)
+            Ribbon.Select(RibbonTab.Results);
+        Ribbon.RefreshState();
+    }
+
+    /// <summary>Só a verificação do modelo; as mensagens vão para o painel.</summary>
+    public void VerifyModel()
+    {
+        var messages = ModelScan.Run(Session.Document, _l);
+        Dock.Messages!.Show(messages);
+        var (ok, errors, warnings) = ModelScan.Summary(messages);
+        Message = errors + warnings == 0 ? _l.Format("verify.scan.ok", ok) : _l.Format("verify.scan.issues", ok, errors, warnings);
+    }
+
+    /// <summary>Resultados valem se foram calculados para a versão atual do documento.</summary>
+    private void UpdateResultsState()
+    {
+        if (!LastResults.HasResults)
+        {
+            Results = ResultsState.None;
+            ResultsView.Hide();
+            return;
+        }
+
+        var current = LastResults.Version == Session.History.Version;
+        Results = current ? ResultsState.Available : ResultsState.Outdated;
+        if (current && !ResultsView.IsActive)
+            ResultsView.IsActive = true;
+        else if (!current)
+            ResultsView.Hide();
+    }
+
+    public void ToggleDeformed() => ResultsView.ShowDeformed = !ResultsView.ShowDeformed;
+
+    public void ToggleReactions() => ResultsView.ShowReactions = !ResultsView.ShowReactions;
+
+    public void ToggleDiagrams() => ResultsView.SetQuantity(ResultsView.Quantity?.Value is null or Reacao.Editor.Results.DiagramQuantity.None
+        ? Reacao.Editor.Results.DiagramQuantity.My
+        : Reacao.Editor.Results.DiagramQuantity.None);
+
+    public void ToggleProbe()
+    {
+        ResultsView.Probe = !ResultsView.Probe;
+        Message = _l[ResultsView.Probe ? "results.probe.on" : "results.probe.off"];
+    }
+
+    public void ShowExtremes()
+    {
+        if (ResultsView.Extremes() is not { } e)
+            return;
+        Message = e.Text;
+        Interaction.Tool = ToolMode.Select;
+        Interaction.Selection = SelectionSet.Of(members: new[] { e.MaxMember, e.MinMember }.Distinct());
+    }
+
+    public bool HasResults => ResultsView.IsActive;
+
+    /// <summary>Seleciona os elementos citados por uma mensagem.</summary>
+    public void SelectEntities(IReadOnlyList<Reacao.Core.Diagnostics.EntityRef> entities)
+    {
+        var d = Session.Document;
+        var nodes = entities.Where(e => e.Kind is Reacao.Core.Diagnostics.EntityKind.Node or Reacao.Core.Diagnostics.EntityKind.Support)
+            .Select(e => e.Number).Where(d.Nodes.ContainsKey);
+        var members = entities.Where(e => e.Kind == Reacao.Core.Diagnostics.EntityKind.Member).Select(e => e.Number).Where(d.Members.ContainsKey);
+        Interaction.Tool = ToolMode.Select;
+        Interaction.Selection = SelectionSet.Of(nodes, members);
+    }
+}

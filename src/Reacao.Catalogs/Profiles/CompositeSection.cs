@@ -105,7 +105,7 @@ public enum CompositeConnection
     /// <summary>Chapas contínuas fechando o caixão.</summary>
     ContinuousPlates,
 
-    /// <summary>União genérica: parafusos, solda descontínua, pregos ou espaçadores, sem trabalho conjunto na torção.</summary>
+    /// <summary>União genérica: parafusos, pregos ou espaçadores, sem trabalho conjunto na torção.</summary>
     Generic,
 
     /// <summary>Colada (madeira): as peças trabalham juntas.</summary>
@@ -113,6 +113,13 @@ public enum CompositeConnection
 
     /// <summary>Conectores de cisalhamento (viga mista).</summary>
     ShearConnectors,
+
+    /// <summary>
+    /// Soldada descontínua: trechos de filete com os dados do cordão (<see cref="CompositeData.WeldLength"/>,
+    /// <see cref="CompositeData.WeldSpacing"/>, <see cref="CompositeData.WeldLeg"/>). Entre os trechos não há fluxo de
+    /// cisalhamento contínuo, então as peças trabalham separadas na torção e no empenamento, como na união genérica.
+    /// </summary>
+    IntermittentWeld,
 }
 
 /// <summary>
@@ -168,6 +175,13 @@ public sealed record CompositeData
     public double BattenThickness { get; init; }
 
     public double BattenSpacing { get; init; }
+
+    /// <summary>Solda descontínua: comprimento de cada trecho, espaçamento entre os trechos (centro a centro) e perna do filete. Não entram nas propriedades da seção.</summary>
+    public double WeldLength { get; init; }
+
+    public double WeldSpacing { get; init; }
+
+    public double WeldLeg { get; init; }
 
     /// <summary>Cantoneira com a outra aba encostada (troca a aba vertical pela horizontal).</summary>
     public bool SwapLegs { get; init; }
@@ -263,6 +277,12 @@ public sealed class CompositeSection : ISectionShape
     /// <summary>Propriedades de uma peça isolada (o perfil-base), que a norma usa para a esbeltez entre presilhas.</summary>
     public SectionProperties Piece => Arrangement == CompositeArrangement.HalfSection ? Properties : Profile.Properties;
 
+    /// <summary>
+    /// Indica se as peças trabalham juntas na torção e no empenamento. Falso com presilhas, união genérica e solda
+    /// descontínua: aí J e Cw somam as peças.
+    /// </summary>
+    public bool ActsTogether => Connection is not (CompositeConnection.BattenPlates or CompositeConnection.Generic or CompositeConnection.IntermittentWeld);
+
     /// <summary>Indica se a seção tem célula fechada (J de Bredt, Cw = 0).</summary>
     public bool IsClosed { get; private set; }
 
@@ -271,9 +291,10 @@ public sealed class CompositeSection : ISectionShape
     {
         const CompositeConnection W = CompositeConnection.Welded, B = CompositeConnection.BattenPlates,
             C = CompositeConnection.ContinuousPlates, G = CompositeConnection.Generic, N = CompositeConnection.None,
-            L = CompositeConnection.Glued;
+            L = CompositeConnection.Glued, I = CompositeConnection.IntermittentWeld;
         const SecondProfile Opt2 = SecondProfile.Optional, Req2 = SecondProfile.Required;
         string[] battens = [nameof(CompositeData.BattenWidth), nameof(CompositeData.BattenHeight), nameof(CompositeData.BattenThickness), nameof(CompositeData.BattenSpacing)];
+        string[] welds = [nameof(CompositeData.WeldLength), nameof(CompositeData.WeldSpacing), nameof(CompositeData.WeldLeg)];
         string[] sep = [nameof(CompositeData.Separation)];
         string[] sep2 = [nameof(CompositeData.Separation), nameof(CompositeData.SeparationY)];
         string[] legs = [nameof(CompositeData.SwapLegs)];
@@ -286,7 +307,7 @@ public sealed class CompositeSection : ISectionShape
             ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI or ProfileShape.MonosymmetricI =>
             [
                 single,
-                O(CompositeArrangement.DoubleBox, "Duplo em caixão", [W, B, G], Opt2, sep, battens),
+                O(CompositeArrangement.DoubleBox, "Duplo em caixão", [W, I, B, G], Opt2, sep, welds, battens),
                 O(CompositeArrangement.DoubleCross, "Duplo em cruz", [W], Opt2),
                 O(CompositeArrangement.SidePlates, "Com chapas laterais", [W], SecondProfile.None, [nameof(CompositeData.PlateWidth), nameof(CompositeData.PlateThickness)]),
                 O(CompositeArrangement.FlangePlates, "Com chapas nas mesas", [W], SecondProfile.None,
@@ -302,16 +323,16 @@ public sealed class CompositeSection : ISectionShape
             ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel =>
             [
                 single,
-                O(CompositeArrangement.DoubleBox, "Duplo em caixão", [W, B, C, G], Opt2, sep, [nameof(CompositeData.PlateThickness)], battens),
-                O(CompositeArrangement.DoubleI, "Duplo em I", [W, B, G], Opt2, sep, battens),
+                O(CompositeArrangement.DoubleBox, "Duplo em caixão", [W, I, B, C, G], Opt2, sep, welds, [nameof(CompositeData.PlateThickness)], battens),
+                O(CompositeArrangement.DoubleI, "Duplo em I", [W, I, B, G], Opt2, sep, welds, battens),
             ],
             ProfileShape.Angle =>
             [
                 single,
-                O(CompositeArrangement.DoubleTee, "Dupla em T", [W, B, G], Opt2, sep, legs, battens),
-                O(CompositeArrangement.DoubleChannel, "Dupla em U", [W, G], Opt2, sep, legs),
-                O(CompositeArrangement.DoubleStar, "Dupla em Z (estrela)", [W, B, G], Opt2, sep, legs, battens),
-                O(CompositeArrangement.DoubleVertex, "Dupla pelos vértices", [W, B, G], Opt2, sep, legs, battens),
+                O(CompositeArrangement.DoubleTee, "Dupla em T", [W, I, B, G], Opt2, sep, legs, welds, battens),
+                O(CompositeArrangement.DoubleChannel, "Dupla em U", [W, I, G], Opt2, sep, legs, welds),
+                O(CompositeArrangement.DoubleStar, "Dupla em Z (estrela)", [W, I, B, G], Opt2, sep, legs, welds, battens),
+                O(CompositeArrangement.DoubleVertex, "Dupla pelos vértices", [W, I, B, G], Opt2, sep, legs, welds, battens),
                 O(CompositeArrangement.DoubleBox, "Dupla em caixa", [W], SecondProfile.None, legs),
                 O(CompositeArrangement.QuadrupleCross, "Quádrupla em cruz", [G, B], SecondProfile.None, sep2, battens),
                 O(CompositeArrangement.QuadrupleBox, "Quádrupla em caixão", [G, B], SecondProfile.None, sep2, battens),
@@ -320,24 +341,24 @@ public sealed class CompositeSection : ISectionShape
             ProfileShape.ColdFormedAngle =>
             [
                 single,
-                O(CompositeArrangement.DoubleTee, "Dupla em T", [W, G], Opt2, sep, legs),
-                O(CompositeArrangement.DoubleChannel, "Dupla em U", [W, G], Opt2, sep, legs),
-                O(CompositeArrangement.DoubleStar, "Dupla em cruz", [W, G], Opt2, sep, legs),
-                O(CompositeArrangement.DoubleVertex, "Dupla pelos vértices", [W, G], Opt2, sep, legs),
-                O(CompositeArrangement.DoubleBox, "Dupla em caixa", [W, G], SecondProfile.None, legs),
+                O(CompositeArrangement.DoubleTee, "Dupla em T", [W, I, G], Opt2, sep, legs, welds),
+                O(CompositeArrangement.DoubleChannel, "Dupla em U", [W, I, G], Opt2, sep, legs, welds),
+                O(CompositeArrangement.DoubleStar, "Dupla em cruz", [W, I, G], Opt2, sep, legs, welds),
+                O(CompositeArrangement.DoubleVertex, "Dupla pelos vértices", [W, I, G], Opt2, sep, legs, welds),
+                O(CompositeArrangement.DoubleBox, "Dupla em caixa", [W, I, G], SecondProfile.None, legs, welds),
             ],
             ProfileShape.ColdFormedLippedAngle =>
             [
                 single,
-                O(CompositeArrangement.DoubleTee, "Dupla em T", [W, G], Opt2, sep, legs),
-                O(CompositeArrangement.DoubleChannel, "Dupla em U", [W, G], Opt2, sep, legs),
-                O(CompositeArrangement.DoubleStar, "Dupla em cruz", [W, G], Opt2, sep, legs),
+                O(CompositeArrangement.DoubleTee, "Dupla em T", [W, I, G], Opt2, sep, legs, welds),
+                O(CompositeArrangement.DoubleChannel, "Dupla em U", [W, I, G], Opt2, sep, legs, welds),
+                O(CompositeArrangement.DoubleStar, "Dupla em cruz", [W, I, G], Opt2, sep, legs, welds),
             ],
             ProfileShape.Tee =>
             [
                 single,
-                O(CompositeArrangement.DoubleTeeFlanges, "Dupla pelas mesas", [W, B, G], Opt2, sep, battens),
-                O(CompositeArrangement.DoubleTeeStems, "Dupla pelas almas", [W, B, G], Opt2, sep, battens),
+                O(CompositeArrangement.DoubleTeeFlanges, "Dupla pelas mesas", [W, I, B, G], Opt2, sep, welds, battens),
+                O(CompositeArrangement.DoubleTeeStems, "Dupla pelas almas", [W, I, B, G], Opt2, sep, welds, battens),
             ],
             ProfileShape.RectangularTube or ProfileShape.CircularTube =>
             [
@@ -366,6 +387,7 @@ public sealed class CompositeSection : ISectionShape
         CompositeConnection.Generic => "união genérica",
         CompositeConnection.Glued => "colada",
         CompositeConnection.ShearConnectors => "conectores de cisalhamento",
+        CompositeConnection.IntermittentWeld => "soldada descontínua",
         _ => "sem ligação",
     };
 
@@ -501,13 +523,20 @@ public sealed class CompositeSection : ISectionShape
         var together = Connection is CompositeConnection.Welded or CompositeConnection.Glued or CompositeConnection.ContinuousPlates
             or CompositeConnection.ShearConnectors;
         var a = new Assembly { Together = together };
+        if (Connection == CompositeConnection.IntermittentWeld)
+        {
+            var length = Positive(nameof(CompositeData.WeldLength), Data.WeldLength);
+            Require(Positive(nameof(CompositeData.WeldSpacing), Data.WeldSpacing) >= length,
+                "O espaçamento dos trechos de solda (centro a centro) não pode ser menor que o comprimento do trecho.");
+            Positive(nameof(CompositeData.WeldLeg), Data.WeldLeg);
+        }
 
         switch (Arrangement)
         {
             // ---------------- I e H
             case CompositeArrangement.DoubleBox when IsI(s):
             {
-                Require(!together || g == 0, "Caixão soldado contínuo pede as mesas encostadas (separação zero).");
+                Require(!together && Connection != CompositeConnection.IntermittentWeld || g == 0, "Caixão soldado pede as mesas encostadas (separação zero).");
                 Require(!together || SameHeight(s, s2), "Os dois perfis precisam ter a mesma altura para fechar o caixão.");
                 var p1 = Add(a, Place(s, Mat.Identity, right: -g / 2));
                 var p2 = Add(a, Place(s2, Mat.Identity, left: g / 2));
@@ -662,7 +691,7 @@ public sealed class CompositeSection : ISectionShape
             // ---------------- U
             case CompositeArrangement.DoubleBox when IsChannel(s):
             {
-                Require(Connection != CompositeConnection.Welded || g == 0, "Caixão soldado contínuo pede as peças encostadas (separação zero).");
+                Require(Connection is not (CompositeConnection.Welded or CompositeConnection.IntermittentWeld) || g == 0, "Caixão soldado pede as peças encostadas (separação zero).");
                 Require(!together || SameHeight(s, s2), "Os dois perfis precisam ter a mesma altura para fechar o caixão.");
                 var p1 = Add(a, Place(s, Mat.Identity, right: -g / 2));
                 var p2 = Add(a, Place(s2, Mat.MirrorX, left: g / 2));

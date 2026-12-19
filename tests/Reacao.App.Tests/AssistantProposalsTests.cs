@@ -199,4 +199,50 @@ public class AssistantProposalsTests
             Pump(first.StopAssistantChannelAsync());
         }
     }
+
+    [AvaloniaFact]
+    public void Large_proposal_is_grouped_by_operation_and_paged_and_approves_in_one_step()
+    {
+        // Issue #143: treliça de 1000 painéis (3000 barras, como no MemberPropertiesProposalTests) e dois nós soltos.
+        var (window, vm) = Open();
+        var ops = new List<ProposalOperation>();
+        for (var i = 0; i < 1000; i++)
+        {
+            double x0 = i * 0.5, x1 = x0 + 0.5;
+            ops.Add(new AddMemberOp(x0, 0, 0, x1, 0, 0, "W 150 x 13,0", "MR250", "trelica"));
+            ops.Add(new AddMemberOp(x0, 0, 1, x1, 0, 1, "W 150 x 13,0", "MR250", "trelica"));
+            ops.Add(new AddMemberOp(x0, 0, 0, x1, 0, 1, "W 150 x 13,0", "MR250", "trelica"));
+        }
+
+        var p = Submit(vm, [.. ops, new AddNodeOp(0, 5, 0), new AddNodeOp(1, 5, 0)]);
+        var card = Card(vm, p);
+
+        Assert.Equal(2, card.Groups.Count);
+        var members = card.Groups[0];
+        var nodes = card.Groups[1];
+        Assert.Equal("Barras novas (3000)", members.Label);
+        Assert.Equal("Nós novos (2)", nodes.Label);
+        Assert.False(members.IsExpanded);
+        Assert.True(nodes.IsExpanded);
+        Assert.Equal(100, members.Items.Visible.Count);
+        Assert.Equal("1–100 de 3000", members.Items.Text);
+        members.Items.NextCommand.Execute(null);
+        Assert.Equal(100, members.Items.Visible[0].Index);
+        Assert.True(members.Items.PreviousCommand.CanExecute(null));
+
+        // Desmarcar um item deixa o grupo em parte; o grupo desmarcado tira todos da aprovação.
+        members.Items.All[5].IsChecked = false;
+        Assert.Null(members.IsChecked);
+        members.IsChecked = false;
+        Assert.All(members.Items.All, i => Assert.False(i.IsChecked));
+        Assert.Contains("Nós novos (2)", Texts(window));
+        Capture(window, "assistente-agrupadas");
+
+        members.IsChecked = true;
+        card.ApproveCommand.Execute(null);
+        Dispatch();
+        Assert.Equal(3000, vm.Session.Document.Members.Count);
+        vm.Undo();
+        Assert.Empty(vm.Session.Document.Members);
+    }
 }

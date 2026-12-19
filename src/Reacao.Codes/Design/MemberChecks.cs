@@ -1,0 +1,127 @@
+using Reacao.Codes.Trail;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Design;
+
+/// <summary>Norma de dimensionamento usada numa barra.</summary>
+public enum SteelDesignCode
+{
+    /// <summary>ABNT NBR 8800:2024, perfis laminados e soldados.</summary>
+    Nbr8800,
+
+    /// <summary>ABNT NBR 14762:2010, perfis formados a frio.</summary>
+    Nbr14762,
+}
+
+/// <summary>Situação de uma barra ou de uma verificação depois do dimensionamento.</summary>
+public enum CheckStatus
+{
+    /// <summary>Todas as verificações atendem (aproveitamento até 1).</summary>
+    Ok,
+
+    /// <summary>Alguma verificação não atende (aproveitamento acima de 1).</summary>
+    Fails,
+
+    /// <summary>
+    /// Não verificada: barra fora do dimensionamento (<see cref="MemberDesign.ExcludeFromDesign"/>), seção ou material
+    /// que a norma não cobre, ou caso que a função da norma recusa. O motivo vai em <see cref="MemberCheckResult.Notes"/>.
+    /// </summary>
+    NotChecked,
+}
+
+/// <summary>
+/// Esforços internos numa seção da barra, em kN e m, com a convenção do núcleo (<c>docs/convencoes.md</c>):
+/// N positivo = tração; My positivo traciona a face −z local; Mz positivo traciona a face −y local.
+/// </summary>
+/// <param name="X">Posição ao longo da barra a partir do nó inicial (m).</param>
+public sealed record SectionForces(double X, double N, double Vy, double Vz, double T, double My, double Mz);
+
+/// <summary>Combinação de que vêm os esforços.</summary>
+/// <param name="Name">Nome da combinação, como no modelo.</param>
+/// <param name="Ultimate">Verdadeiro para estado-limite último; falso para serviço (flechas).</param>
+public sealed record DesignCombination(string Name, bool Ultimate);
+
+/// <summary>
+/// Esforços solicitantes vindos da análise. A interface monta esta fonte a partir do resultado do motor (já com os
+/// efeitos de segunda ordem quando o motor os calcula); a norma não depende do motor.
+/// </summary>
+public interface IDesignForces
+{
+    /// <summary>Combinações disponíveis.</summary>
+    IReadOnlyList<DesignCombination> Combinations { get; }
+
+    /// <summary>
+    /// Esforços da barra na combinação, nas seções que o motor escolheu (pontas, meio e onde o carregamento muda),
+    /// ordenados por <see cref="SectionForces.X"/>.
+    /// </summary>
+    IReadOnlyList<SectionForces> Stations(int memberId, string combination);
+
+    /// <summary>
+    /// Flecha da barra (m) na combinação de serviço, medida em relação à reta entre as pontas (ou entre as pontas do
+    /// grupo de flecha); nula quando a fonte não tem deslocamentos.
+    /// </summary>
+    double? Deflection(int memberId, string combination) => null;
+}
+
+/// <summary>
+/// Uma verificação de uma barra: o pior caso entre as combinações e seções, com a trilha de cálculo (ADR 0019).
+/// </summary>
+/// <param name="Id">Identificador estável, para a interface filtrar e traduzir (por exemplo <c>nbr8800.compressao</c>).</param>
+/// <param name="Title">Título curto em PT-BR (por exemplo "Compressão").</param>
+/// <param name="Reference">Item da norma.</param>
+/// <param name="Combination">Combinação que governa.</param>
+/// <param name="X">Seção que governa (m, a partir do nó inicial).</param>
+/// <param name="Utilization">Aproveitamento: solicitante sobre resistente (atende até 1).</param>
+/// <param name="Trail">Trilha de cálculo da seção que governa.</param>
+public sealed record MemberCheck(
+    string Id,
+    string Title,
+    NormReference Reference,
+    string Combination,
+    double X,
+    double Utilization,
+    CalcStep Trail)
+{
+    /// <summary>Atende quando o aproveitamento não passa de 1.</summary>
+    public bool Ok => Utilization <= 1.0;
+}
+
+/// <summary>Resultado do dimensionamento de uma barra.</summary>
+/// <param name="MemberId">Número da barra.</param>
+/// <param name="Code">Norma usada; nula quando a barra não foi verificada por nenhuma.</param>
+/// <param name="Checks">Verificações feitas, na ordem da norma.</param>
+/// <param name="Notes">Avisos, hipóteses e motivos de recusa, com o item da norma quando há.</param>
+public sealed record MemberCheckResult(
+    int MemberId,
+    SteelDesignCode? Code,
+    IReadOnlyList<MemberCheck> Checks,
+    IReadOnlyList<CriteriaIssue> Notes)
+{
+    /// <summary>Verificação de maior aproveitamento; nula quando não há verificações.</summary>
+    public MemberCheck? Governing => Checks.MaxBy(c => c.Utilization);
+
+    /// <summary>Maior aproveitamento (0 quando não há verificações), para colorir a barra.</summary>
+    public double Utilization => Governing?.Utilization ?? 0.0;
+
+    /// <summary>Situação: não verificada sem verificações ou com erro nas notas; senão pelo maior aproveitamento.</summary>
+    public CheckStatus Status =>
+        Checks.Count == 0 || Notes.Any(n => n.Kind == CriteriaIssueKind.Error) ? CheckStatus.NotChecked
+        : Utilization <= 1.0 ? CheckStatus.Ok
+        : CheckStatus.Fails;
+}
+
+/// <summary>
+/// Fachada única do dimensionamento de barras (roteiro 4.1a): dado o modelo, as propriedades de projeto de cada barra
+/// (<see cref="Member.Design"/>) e os esforços da análise, devolve as verificações de cada barra pela NBR 8800 ou pela
+/// NBR 14762, com aproveitamento e trilha. A norma de cada barra sai do perfil (laminado/soldado ou formado a frio).
+/// Algumas contas (faixas finitas) levam segundos por seção: a interface chama em segundo plano.
+/// </summary>
+public interface IMemberDesigner
+{
+    /// <summary>Verifica as barras pedidas (todas quando <paramref name="memberIds"/> é nulo).</summary>
+    IReadOnlyList<MemberCheckResult> Check(
+        StructuralModel model,
+        IDesignForces forces,
+        IReadOnlyCollection<int>? memberIds = null,
+        CancellationToken cancellationToken = default);
+}
