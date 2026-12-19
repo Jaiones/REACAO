@@ -365,7 +365,7 @@ public static class FrameBuilder
                 continue;
             var tail = head.Screen - d * NodalArrowLength;
             if (d.Length > 0)
-                arrows.Add(new ArrowPrim(tail, head.Screen, l.NodeId, true));
+                arrows.Add(new ArrowPrim(tail, head.Screen, l.NodeId, true, l.Source));
             labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
         }
 
@@ -412,7 +412,7 @@ public static class FrameBuilder
                 continue;
             var tail = head.Screen - d * NodalArrowLength;
             if (d.Length > 0)
-                arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
+                arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false, l.Source));
             labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
         }
 
@@ -439,7 +439,7 @@ public static class FrameBuilder
                 // Com sinal: o trecho de sentido contrário ao do maior valor fica do outro lado do eixo.
                 var tail = head.Screen - d * (MemberArrowLength * value * sign / max);
                 if (Math.Abs(value) > 1e-12)
-                    arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false));
+                    arrows.Add(new ArrowPrim(tail, head.Screen, l.MemberId, false, l.Source));
                 if (previous is { } p)
                     lines.Add((p, tail));
                 previous = tail;

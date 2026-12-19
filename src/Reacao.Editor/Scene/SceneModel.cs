@@ -30,16 +30,16 @@ public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start,
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
 /// <summary>Carga nodal do caso mostrado: força resultante em kN (eixos globais).</summary>
-public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force);
+public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Source = null);
 
 /// <summary>
 /// Carga distribuída numa barra do caso mostrado, entre os pontos <see cref="A"/> e <see cref="B"/> do eixo, com
 /// direção unitária e valores (kN/m) nas duas pontas, no sentido da direção.
 /// </summary>
-public sealed record SceneMemberLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, double StartValue, double EndValue);
+public sealed record SceneMemberLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, double StartValue, double EndValue, object? Source = null);
 
 /// <summary>Força concentrada numa barra do caso mostrado: ponto de aplicação e força (kN, eixos globais).</summary>
-public sealed record ScenePointLoad(int MemberId, Vec3 At, Vec3 Force);
+public sealed record ScenePointLoad(int MemberId, Vec3 At, Vec3 Force, object? Source = null);
 
 /// <summary>
 /// Carga que os panos do caso mostrado mandam para uma barra: valores (kN/m, no sentido de <see cref="Direction"/>)
@@ -232,22 +232,22 @@ public sealed class SceneModel
                     case NodalLoad l when document.Nodes.TryGetValue(l.Node.Id, out var n) && !Hidden(LayerTarget.Node, n.Id):
                         var f = new Vec3(l.Fx, l.Fy, l.Fz);
                         if (f.Length > 0)
-                            nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), f));
+                            nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), f, load));
                         break;
                     case MemberUniformLoad l when byId.TryGetValue(l.Member.Id, out var m):
-                        distributed.Add(new SceneMemberLoad(m.Id, m.Start, m.End, DirectionOf(m, l.Direction), l.Value, l.Value));
+                        distributed.Add(new SceneMemberLoad(m.Id, m.Start, m.End, DirectionOf(m, l.Direction), l.Value, l.Value, load));
                         break;
                     case MemberDistributedLoad l when byId.TryGetValue(l.Member.Id, out var m):
                         var length = (m.End - m.Start).Length;
                         var axis = (m.End - m.Start).Normalized();
                         var s0 = Math.Clamp(l.StartPosition, 0, length);
                         var s1 = Math.Clamp(l.EndPosition ?? length, 0, length);
-                        distributed.Add(new SceneMemberLoad(m.Id, m.Start + axis * s0, m.Start + axis * s1, DirectionOf(m, l.Direction), l.StartValue, l.EndValue));
+                        distributed.Add(new SceneMemberLoad(m.Id, m.Start + axis * s0, m.Start + axis * s1, DirectionOf(m, l.Direction), l.StartValue, l.EndValue, load));
                         break;
                     case MemberPointLoad l when byId.TryGetValue(l.Member.Id, out var m) && l.Value != 0:
                         var len = (m.End - m.Start).Length;
                         var at = m.Start + (m.End - m.Start).Normalized() * Math.Clamp(l.Position, 0, len);
-                        points.Add(new ScenePointLoad(m.Id, at, DirectionOf(m, l.Direction) * l.Value));
+                        points.Add(new ScenePointLoad(m.Id, at, DirectionOf(m, l.Direction) * l.Value, load));
                         break;
                 }
             }

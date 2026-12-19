@@ -694,6 +694,7 @@ public sealed partial class ViewDocumentViewModel : Document
             { Kind: PickKind.Plate } h => SelectionSet.Of(plates: [h.Id]),
             { Kind: PickKind.Support } h => SelectionSet.Of(supports: [h.Id]),
             { Kind: PickKind.Shell } h => SelectionSet.Of(shells: [h.Id]),
+            { Kind: PickKind.Load, Load: { } load } => SelectionSet.Empty with { Loads = SelectionSet.LoadSet([load]) },
             _ => SelectionSet.Empty,
         };
         if (Interaction.Tool != ToolMode.Select)
@@ -771,6 +772,8 @@ public sealed partial class ViewDocumentViewModel : Document
                 : "";
         if (h.Kind == PickKind.Support)
             return _l.Format("hover.support", h.Id);
+        if (h.Kind == PickKind.Load)
+            return h.Load is { } load ? LoadText.Describe(load, _l) : "";
         if (h.Kind == PickKind.Shell)
             return _document.Shells.TryGetValue(h.Id, out var shell)
                 ? _l.Format("hover.shell", h.Id, (shell.Thickness * 100).ToString("0.#", _l.Culture), shell.Material.Name)
@@ -801,6 +804,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Plate => _document.Plates.ContainsKey(h.Id),
         PickKind.Support => _document.Supports.ContainsKey(h.Id),
         PickKind.Shell => _document.Shells.ContainsKey(h.Id),
+        PickKind.Load => h.Load is { } load && _document.LoadCases.Any(c => c.Loads.Contains(load, ReferenceEqualityComparer.Instance)),
         _ => _document.LoadPanels.ContainsKey(h.Id),
     };
 
@@ -811,6 +815,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Plate => ElementKinds.Plates,
         PickKind.Support => ElementKinds.Supports,
         PickKind.Shell => ElementKinds.Shells,
+        PickKind.Load => ElementKinds.Loads,
         _ => ElementKinds.Panels,
     };
 
