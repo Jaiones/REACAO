@@ -56,9 +56,11 @@ public sealed partial class MainWindowViewModel
             Session.Open(path);
             ExampleName = null;
             RefreshTexts();
+            RememberRecent(path);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
+            ForgetRecent(path);
             await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], e.Message);
         }
     }
@@ -89,6 +91,7 @@ public sealed partial class MainWindowViewModel
             Session.Save(path);
             ExampleName = null;
             RefreshTexts();
+            RememberRecent(Session.FilePath!);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)

@@ -66,6 +66,9 @@ public sealed record AppCommand(
     /// <summary>Itens do menu do botão (seta ▾): chave do texto, ação e ícone.</summary>
     public IReadOnlyList<MenuEntry> Menu { get; init; } = [];
 
+    /// <summary>Menu montado na hora (arquivos recentes): texto pronto e ação. Refeito a cada atualização da faixa.</summary>
+    public Func<IReadOnlyList<(string Label, Action Run)>>? DynamicMenu { get; init; }
+
     /// <summary>O botão grande também abre o menu, em vez de executar (Nova vista).</summary>
     public bool MenuOnly { get; init; }
 

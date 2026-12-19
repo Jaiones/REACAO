@@ -99,6 +99,18 @@ public class ModalBridgeTests : BridgeTestBase
     }
 
     /// <summary>
+    /// Nó do espaço em que só chega uma barra rotulada (apoio articulado na ponta rotulada): as duas rotações de flexão
+    /// não têm rigidez, e o script as trava como o Reação. Antes o OpenSees dava modos espúrios (1 − MAC de 0,3 a 0,4).
+    /// </summary>
+    [Fact]
+    public async Task Rotacoes_sem_rigidez_no_espaco_travadas()
+    {
+        var (model, load) = MemberLoadsBridgeTests.Frame();
+        var report = await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), new ModalRequest(4, new ModalOptions { Mass = MassFormulation.Lumped }) }, tolerance: 1e-8);
+        Assert.Contains(report.Diagnostics, d => d.Code == BridgeDiagnostics.RotationsLocked);
+    }
+
+    /// <summary>
     /// Inércia de torção na massa consistente. Balanço de 4 m de perfil aberto (Iy + Iz = 1,6·10⁻⁴ m⁴, J = 6·10⁻⁷ m⁴).
     /// O Reação usa o momento polar de inércia, ρ·(Iy + Iz), e o 1º modo é o de torção: ω = (π/2L)·√(G·J/(ρ·(Iy + Iz)))
     /// = 75,3 rad/s (barra com torção de Saint-Venant; solução fechada da barra engastada e livre). O OpenSees 3.8 usa a

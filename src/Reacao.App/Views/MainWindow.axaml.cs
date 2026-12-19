@@ -23,7 +23,7 @@ public partial class MainWindow : Window
         // Memória em uso na barra de status, a cada 2 s.
         _memoryTimer = new Avalonia.Threading.DispatcherTimer(TimeSpan.FromSeconds(2), Avalonia.Threading.DispatcherPriority.Background,
             (_, _) => Vm?.StatusBar.UpdateMemory(Environment.WorkingSet));
-        Closed += (_, _) => _memoryTimer.Stop();
+        Closed += (_, _) => { _memoryTimer.Stop(); _autoSaveTimer?.Stop(); };
         Closing += OnClosing;
     }
 
@@ -31,12 +31,19 @@ public partial class MainWindow : Window
 
     private readonly Avalonia.Threading.DispatcherTimer _memoryTimer;
 
+    private Avalonia.Threading.DispatcherTimer? _autoSaveTimer;
+
     /// <summary>Liga os diálogos de verdade e os atalhos do registro de comandos.</summary>
     private void Attach()
     {
         if (Vm is not { } vm)
             return;
         vm.StatusBar.UpdateMemory(Environment.WorkingSet);
+        // Cópia automática (5.4h): zero minutos desliga.
+        _autoSaveTimer?.Stop();
+        _autoSaveTimer = vm.AutoSaveMinutes > 0
+            ? new Avalonia.Threading.DispatcherTimer(TimeSpan.FromMinutes(vm.AutoSaveMinutes), Avalonia.Threading.DispatcherPriority.Background, (_, _) => vm.AutoSave())
+            : null;
         var dialogs = new WindowDialogs(this, Localizer.Instance);
         vm.Dialogs = dialogs;
         vm.Files = dialogs;

@@ -32,6 +32,14 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, força cortante: modelo I (17.4.2.2) com VRd2, Vc, estribos inclinados, fywd ≤ 435 MPa e taxa mínima (`Concrete/Beams/BeamShear`)
 - [ ] C2: seção T, modelo II, torção, fissuração e flecha; trilha de cálculo
 
+## Ponte OpenFOAM (paralela)
+
+CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em processo separado (F.1 a F.6 do roadmap do consolidador). Saída: Cp médio por pano para o gerador de casos de vento (5.1c).
+
+- [x] F.1: ADR 0230, proposta (licença GPL-3.0 com processo externo, arquitetura, localizar a instalação: Linux, WSL ou blueCFD-Core no Windows)
+- [ ] F.2 a F.4: projeto `Reacao.OpenFoam` (gerar o caso com o perfil S2 da NBR 6123, rodar, ler Cp por pano) e validação contra a NBR 6123:2023 e ensaios publicados
+- [ ] F.5 e F.6: Cp no gerador de casos de vento e tela de comparação com as tabelas
+
 ## v0.4 — Aço e estabilidade (em andamento)
 
 Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já entrou durante a v0.3, pela frente de Normas (lista em "Pendências levadas para as próximas fases", itens **v0.4**).
@@ -47,7 +55,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` e primeira parte da NBR 8800 (`SteelMemberDesigner`, I e H de mesas paralelas, ADR 0200); faltam as demais seções, as flechas e a NBR 14762
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); faltam as demais seções e o perfil deitado
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
@@ -230,6 +238,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
 - [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
 - [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta o caminho Tcl e a superposição modal
+- [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 

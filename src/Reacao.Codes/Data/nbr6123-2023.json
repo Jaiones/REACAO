@@ -4,7 +4,7 @@
   "edicao": "2023",
   "titulo": "Forças devidas ao vento em edificações",
   "conferencia": "conferida",
-  "fonte": "ABNT NBR 6123:2023 (segunda edição, 20/12/2023) lançada e conferida contra o texto em 2026-12-19: limites da Figura 1, 5.2 (S1), Tabelas 1 e 2 (S2) com a conferência pela Tabela 3, Tabela 4 (S3), 4.2 (q), Tabela 6 com a Nota 3 (paredes), Tabelas 7 a 12 (telhados; sem os Cpe médios da Tabela 9, dados em figura), a Nota da Tabela 4 (0,92·S3 nas vedações) e 6.3.2.1 e 6.3.2.2 (Cpi pelo método simplificado). Fora deste cadastro: V0 por cidade (o projetista lê o mapa), mudança de rugosidade (5.5), Anexos A e B, Cpi pelo método detalhado (6.3.3), vizinhança (6.4) e as Seções 7 a 11. Descrições são redação própria.",
+  "fonte": "ABNT NBR 6123:2023 (segunda edição, 20/12/2023) lançada e conferida contra o texto em 2026-12-19: limites da Figura 1, 5.2 (S1), Tabelas 1 e 2 (S2) com a conferência pela Tabela 3, Tabela 4 (S3), 4.2 (q), Tabela 6 com a Nota 3 (paredes), Tabelas 7 a 12 (telhados; sem os Cpe médios da Tabela 9, dados em figura), a Nota da Tabela 4 (0,92·S3 nas vedações) e 6.3.2.1 e 6.3.2.2 (Cpi pelo método simplificado). Fora deste cadastro: V0 por cidade (o projetista lê o mapa), mudança de rugosidade (5.5), Anexos A e B, Cpi pelo método detalhado (6.3.3), vizinhança (6.4) e as Seções 7, 8, 10 e 11. Da Seção 9 (dinâmico) estão 9.1 a 9.5 e as Tabelas 31 e 32; os gráficos do fator dinâmico (Figuras 20 a 25) não. Descrições são redação própria.",
   "unidades": {
     "v0": "m/s",
     "zg": "m"
@@ -1143,5 +1143,127 @@
       },
       "observacao": "θ = 30°: Ce = −0,3 na água m* junto ao trecho d* (α = 0°) e −0,5 na água n* junto ao trecho x* (α = 180°)."
     }
+  },
+  "dinamico": {
+    "item": "9",
+    "velocidadeProjeto": {
+      "item": "9.2",
+      "fator": 0.69
+    },
+    "limites": {
+      "item": "9.1",
+      "frequenciaMinima": 0.2,
+      "alturaMaxima": 200,
+      "periodoSemEfeito": 1.0
+    },
+    "alturaReferencia": 10,
+    "rugosidade": {
+      "item": "9.3.2",
+      "tabela": "Tabela 32",
+      "categorias": [
+        {
+          "categoria": "I",
+          "p": 0.095,
+          "bm": 1.23
+        },
+        {
+          "categoria": "II",
+          "p": 0.15,
+          "bm": 1.0
+        },
+        {
+          "categoria": "III",
+          "p": 0.185,
+          "bm": 0.86
+        },
+        {
+          "categoria": "IV",
+          "p": 0.23,
+          "bm": 0.71
+        },
+        {
+          "categoria": "V",
+          "p": 0.31,
+          "bm": 0.5
+        }
+      ]
+    },
+    "tiposDeEdificacao": {
+      "item": "9.3.1",
+      "tabela": "Tabela 31",
+      "tipos": [
+        {
+          "id": "concreto-aporticado",
+          "descricao": "Edifício de concreto aporticado, sem cortinas",
+          "gama": 1.2,
+          "zeta": 0.02,
+          "t1": [
+            0.05,
+            0.015,
+            1
+          ]
+        },
+        {
+          "id": "concreto-com-cortinas",
+          "descricao": "Edifício de concreto com cortinas para forças horizontais",
+          "gama": 1.6,
+          "zeta": 0.015,
+          "t1": [
+            0.05,
+            0.012,
+            1
+          ]
+        },
+        {
+          "id": "torre-concreto-variavel",
+          "descricao": "Torre ou chaminé de concreto de seção variável",
+          "gama": 2.7,
+          "zeta": 0.015,
+          "t1": [
+            0,
+            0.02,
+            1
+          ]
+        },
+        {
+          "id": "torre-concreto-uniforme",
+          "descricao": "Torre, mastro ou chaminé de concreto de seção uniforme",
+          "gama": 1.7,
+          "zeta": 0.01,
+          "t1": [
+            0,
+            0.015,
+            1
+          ]
+        },
+        {
+          "id": "edificio-aco-soldado",
+          "descricao": "Edifício de estrutura de aço soldada",
+          "gama": 1.2,
+          "zeta": 0.01,
+          "t1": [
+            -0.4,
+            0.29,
+            0.5
+          ]
+        },
+        {
+          "id": "torre-aco-uniforme",
+          "descricao": "Torre ou chaminé de aço de seção uniforme",
+          "gama": 1.7,
+          "zeta": 0.008
+        },
+        {
+          "id": "madeira",
+          "descricao": "Estrutura de madeira",
+          "zeta": 0.03
+        }
+      ]
+    },
+    "transversal": {
+      "item": "9.5",
+      "fator": 0.3333333333333333
+    },
+    "observacao": "O fator dinâmico ξ (Figuras 20 a 24) e o coeficiente C2 (Figura 25) são lidos nos gráficos pelo projetista e entram como dado; os gráficos não foram digitalizados."
   }
 }

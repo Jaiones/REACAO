@@ -282,7 +282,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Câmera e abas | A câmera e as abas abertas que não foram salvas voltam ao padrão a cada abertura. As vistas salvas (formato 9, ADR 0039) abrem sozinhas com o arquivo, com plano, câmera e profundidade; as abas do projeto anterior fecham. Ainda não há plano por duas linhas como no CYPE. Planta ou elevação de "todos os planos" não tem profundidade. As marcas dos cortes (planta e 3D) ainda não se arrastam como no Revit: para mover, apague e lance de novo, ou use "Inverter sentido" e a profundidade. |
 | Layout dos painéis não é gravado | Tema, idioma e "Recursos futuros" ficam nas preferências do usuário; a posição dos painéis volta ao padrão a cada abertura. |
 | Atalhos de teclado | Valem Ctrl+K, Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y, Ctrl+Shift+F (enquadrar), P na vista 3D (perspectiva), Ctrl+A, Esc, Delete, F3 (snap), F7 (grade) e F8 (ortogonal). As ferramentas não têm atalho próprio. |
-| Diálogos de arquivo | Abrir e Salvar como usam os seletores do sistema; foram testados só com dublês; falta conferir no Windows, no Linux e no macOS. Sem lista de arquivos recentes nem salvamento automático. |
+| Diálogos de arquivo | Abrir e Salvar como usam os seletores do sistema; foram testados só com dublês; falta conferir no Windows, no Linux e no macOS. Os recentes (até 8) ficam nas preferências da máquina e saem da lista quando o arquivo some. A cópia automática grava a cada 5 min, só com alterações, numa pasta ao lado das preferências: o arquivo do usuário não muda, o intervalo só muda no settings.json e a cópia não é oferecida de volta ao abrir depois de uma queda. |
 | Barra de título própria | A área de título é do Reação e os botões da janela são do sistema; no Linux o resultado depende do gerenciador de janelas. O título que as decorações do Avalonia 12 desenhavam por cima do logotipo no Windows é escondido por estilo (ADR 0033); a janela sem tela não estende a área do cliente, então a correção só é conferida no Windows. |
 | Barra de status | Memória em uso do processo inteiro, a cada 2 s. Tema e idioma só na aba Arquivo. |
 | Tabelas e exportação de resultados | As tabelas mostram o estado da barra de resultados, nas unidades do núcleo (sem as unidades de exibição), sem filtro pelo que está na vista nem ordenação por valor. O CSV traz deslocamentos dos nós, reações e esforços nas seções dos diagramas (L/20 e mudanças de carga) de cada caso e combinação, nas unidades do núcleo; a envoltória, os modos e as cascas e sólidos ficam fora. |
@@ -361,7 +361,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: conferência | Média | Método próprio (ADR 0053), sem exemplo publicado para conferir: os exemplos do AISC, do SCI e do Eurocode usam métodos próprios. |
 | Viga alveolar: seções | Média | Só perfil I duplamente simétrico, sem reforço da abertura e sem laje; os dois pedem escolher um método numa ADR nova. |
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
-| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica só I e H de mesas paralelas de catálogo, em pé; as demais seções, o perfil deitado, a seção variável e a NBR 14762 voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica I e H de mesas paralelas pela NBR 8800 e o U enrijecido pela NBR 14762, de catálogo e em pé; as demais seções, o perfil deitado e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: U enrijecido no eixo y | Prática | Flexão em torno do eixo de menor inércia e cortante nas mesas do U enrijecido não são verificados: a barra volta como não verificada quando há esses esforços. |
+| Dimensionamento por barra: k_ℓ do U enrijecido | Prática | k_ℓ das Tabelas 9 e 12 com as cotas nominais do catálogo; N_dist e M_dist pelas faixas finitas da linha média, com meias ondas de 0,02 a 3 m. |
 | Dimensionamento por barra: tração | Prática | A fachada usa a área líquida igual à bruta e C_t = 1, porque a barra ainda não guarda as ligações das pontas. |
 | Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
@@ -410,11 +412,22 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Carga concentrada ou em trecho no tirante; barra de pórtico de um só sentido | Bloqueiam. |
 | Apoio inclinado por penalidade | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |
 | Nó dependente de duas restrições em graus diferentes | Bloqueia: o OpenSees 3.8 (restrições por transformação) aplica a primeira e ignora a segunda, sem aviso (medido). A restrição encadeada nem chega à ponte: o verificador do Reação a recusa (`RESTRICAO_ENCADEADA`). |
-| Direção inclinada sem rigidez | O script trava as rotações do nó só com treliças e, no plano, as do nó em que todas as barras chegam rotuladas. Direção inclinada sem rigidez, que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
-| Rotações sem rigidez no modelo espacial | O script não trava as rotações de nó do espaço em que todas as barras chegam rotuladas (por exemplo, apoio articulado com uma só barra rotulada na ponta), que o Reação trava. Na modal o OpenSees dá modos espúrios (formas com MAC 0,3 a 0,4 no pórtico `MemberLoadsBridgeTests.Frame`), e a comparação acusa a diferença. Achado em 19/12/2026, ao testar o espectro; correção pendente.
+| Direção inclinada sem rigidez | O script trava as rotações globais sem rigidez do nó: só com treliças; no plano, nó em que todas as barras chegam rotuladas; no espaço, nó em que as barras rotuladas só dão rigidez às rotações dos eixos locais não liberados (barra nos eixos globais). Direção inclinada sem rigidez (barra rotulada fora dos eixos globais), que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
 | Diagramas na comparação em 2ª ordem | Os diagramas dos dois motores saem dos esforços nas pontas de cada um com as cargas da barra (`AnalysisResult.FromEngine`): nenhum dos dois tem o P-δ dentro do vão. A tela de comparação ainda não pede os diagramas (falta passar o modelo ao comparador e os textos das duas grandezas novas; Interface). |
 | OpenSees.exe oficial (Tcl) não rodado | Os modelos rodam pelo Tcl; testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰. Precisa da máquina do João no Windows (`REACAO_OPENSEES_TCL` apontando o OpenSees.exe e `dotnet test --filter "FullyQualifiedName~Tcl"`). |
 | Ponte não testada no Windows nem no macOS | Testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`. Precisa da máquina do João (`dotnet test --filter "Category=OpenSees"` com o OpenSeesPy instalado; roteiro 10.4). |
+
+## Ponte OpenFOAM
+
+Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Na F.1 só a decisão existe; nada do código está feito. Uma limitação por linha.
+
+| Item | Situação |
+| --- | --- |
+| Só Cp médio | RANS permanente (k-ω SST): sem pico de pressão nem LES. Tende a subestimar a sucção nas zonas de separação (beirais, cantos, cobertura); por isso a ponte avisa quando der carga menor que a tabela da NBR 6123. |
+| macOS | Sem suporte: as duas linhas do OpenFOAM só oferecem Docker no Mac. Bloqueia com diagnóstico. |
+| blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
+| Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
+| Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 
@@ -455,7 +468,6 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | Divisões por barra sem efeito no cálculo | Prática | O formato 13 grava `analysis.memberDivisions`, mas o modelo de análise ainda não divide as barras: falta o Motor mapear os resultados dos trechos de volta para a barra original. |
-| Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
 | Critérios na tela só para o aço | Interface | A tela de critérios (4.2c) lista, duplica e exclui os critérios de aço na Configuração (aba Aço), e a janela Tipo de barra liga a barra a um critério, volta ao critério, grava o ajuste da barra no critério ou duplica. Concreto e madeira ficam sem lista até as frentes deles; material sem tipo (como os dos exemplos) não entra no "ligar pelo tipo". |
