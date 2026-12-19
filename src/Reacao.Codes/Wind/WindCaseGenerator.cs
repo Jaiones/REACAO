@@ -19,6 +19,24 @@ public static class WindCaseGenerator
 {
     private const double Tolerance = 1e-6;
 
+    /// <summary>Gera os casos com os dados de vento gravados no modelo (<see cref="StructuralModel.Wind"/>, formato 15).</summary>
+    public static WindGeneration Generate(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var w = model.Wind ?? throw new InvalidOperationException("O modelo não tem dados de vento.");
+        var errors = w.Validate();
+        if (errors.Count > 0) throw new InvalidOperationException(string.Join(" ", errors));
+        var code = w.Edition switch
+        {
+            "NBR6123:2023" => Nbr6123.Edition2023,
+            "NBR6123:1988" => Nbr6123.Edition1988,
+            _ => throw new InvalidOperationException($"Edição \"{w.Edition}\" da NBR 6123 não cadastrada."),
+        };
+        return Generate(
+            model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
+            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels);
+    }
+
     public static WindGeneration Generate(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
         int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null)
@@ -76,7 +94,7 @@ public static class WindCaseGenerator
             var x = Math.Min(Math.Max(b / 3, a / 4), 2 * eave);
             foreach (var c in cpi)
             {
-                var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}") { Nature = LoadNature.Wind };
+                var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
                 load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q = {q:0.###} kN/m².";
                 foreach (var (panel, normal, centroid) in info)
                 {

@@ -99,4 +99,18 @@ public class WindCaseGeneratorTests
         var g = WindCaseGenerator.Generate(Shed(), Nbr6123.Edition1988, 30, 1, TerrainCategory.III, null, 2, [0.0], panels: [1, 2, 3, 4]);
         Assert.StartsWith("DADOS_A_CONFERIR", g.Warnings[0]);
     }
+
+    /// <summary>Formato 15: os dados gravados no modelo dão os mesmos casos, cada um com a origem (direção e Cpi).</summary>
+    [Fact]
+    public void FromModelSettings()
+    {
+        var model = Shed();
+        model.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3], Directions = [0, 90] };
+        var g = WindCaseGenerator.Generate(model);
+        Assert.Equal(Q, g.DynamicPressure, 4);
+        Assert.Equal(4, g.Cases.Count);
+        Assert.Equal(new WindCaseOrigin(90, -0.3), g.Cases[3].Case.WindOrigin);
+        model.Wind = model.Wind with { Edition = "NBR6123:1960" };
+        Assert.Throws<InvalidOperationException>(() => WindCaseGenerator.Generate(model));
+    }
 }
