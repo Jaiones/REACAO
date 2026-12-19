@@ -486,6 +486,10 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica no arquivo | `GenericConnection` só em memória: gravar um modelo com ela é recusado até o formato novo (frente Formato) |
 | Ligação genérica: operações | Só chapa poligonal, parafusos, solda de filete e corte reto; enrijecedor, chumbador, recorte de mesa e furo ainda não; sem verificação nem modelos prontos gerando operações |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
+| Rigidez da ligação: tipos | S_j,ini só da chapa de extremidade rente, na mesa do pilar, com duas colunas de parafusos; alma do pilar, viga-viga, chapa estendida e ligação genérica ainda não |
+| Rigidez da ligação: linhas | Só a linha de parafusos de cima tracionada; grupo suposto centrado na altura da chapa (o modelo não guarda a posição) |
+| Rigidez da ligação: chapa | Comprimento efetivo da chapa pelo padrão da linha interna (sem o α da Figura 6.11 da EN 1993-1-8), a favor de rigidez menor |
+| Rigidez da ligação: parafusos | L_b com arruelas de 4 mm e meia cabeça mais porca ≈ 0,75·d; A_s = 0,75·A_b |
 | Rigidez no modelo: grau | A mola da ligação entra só na flexão do eixo forte da barra apoiada; o eixo fraco, a torção e as forças ficam como o usuário deixou |
 | Rigidez no modelo: valor | Usa a mesma S_i (rigidez a 2/3 do momento resistente, 6.1.2) em todas as combinações, sem iterar com o esforço da ligação |
 
