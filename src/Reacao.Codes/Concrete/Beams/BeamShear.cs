@@ -64,7 +64,7 @@ public static class BeamShear
         var cotSum = 1 / Math.Tan(alpha) + 1 / Math.Tan(theta);
 
         var vRd2 = 0.54 * (1 - fck / 250) * concrete.Fcd * bw * d * Math.Pow(Math.Sin(theta), 2) * cotSum;
-        var fctm = 1000 * (fck <= 50 ? 0.3 * Math.Pow(fck, 2.0 / 3) : 2.12 * Math.Log(1 + 0.1 * (fck + 8)));
+        var fctm = concrete.Fctm;
         var vc0 = 0.6 * (0.7 * fctm / concrete.GammaC) * bw * d;
         var vc = constantVc || vsd <= vc0 ? vc0 : vsd >= vRd2 ? 0 : vc0 * (vRd2 - vsd) / (vRd2 - vc0);
         var fywd = Math.Min(Nbr6118.Fyd(fywk, situation), 435_000);

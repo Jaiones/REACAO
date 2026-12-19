@@ -34,7 +34,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, força cortante: modelo II (17.4.2.3) com Vc1 interpolado e decalagem aℓ dos dois modelos
 - [x] C2, torção: seção retangular cheia com seção vazada equivalente, TRd2, estribos, barras longitudinais, taxas mínimas e interação com a cortante (17.5.1 e 17.7.2), em `Concrete/Beams/BeamTorsion`
 - [x] C2, flexão de viga T: mesa comprimida com bloco na mesa (retângulo bf) ou na alma (mesa + alma retangular), armadura mínima pelo W0 da seção T (17.3.5.2.1), em `Concrete/Beams/TeeBeamFlexure`
-- [ ] C2: torção da seção T, abertura de fissuras e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
+- [x] C2, fissuração: abertura wk (17.3.3.2) com σs no estádio II (αe = 15), η1 da Tabela 8.2, limites do ELS-W (Tabela 13.4) e dispensa pela Tabela 17.2, em `Concrete/Beams/BeamCracking`
+- [ ] C2: torção da seção T e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
 
 ## Ponte OpenFOAM (paralela)
 
