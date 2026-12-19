@@ -20,6 +20,7 @@ builder.Services
     .WithTools<StabilityTools>()
     .WithTools<ModalTools>()
     .WithTools<CsvTools>()
+    .WithTools<ConnectionTools>()
     .WithTools<ExportTools>();
 
 await builder.Build().RunAsync();
