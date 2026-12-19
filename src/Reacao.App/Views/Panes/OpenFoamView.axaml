@@ -39,6 +39,7 @@
         <Button Content="{l:Tr openfoam.run}" Command="{Binding RunCommand}" Classes="accent" />
         <Button Content="{l:Tr openfoam.cancel}" Command="{Binding RunCancelCommand}" />
         <Button Content="{l:Tr openfoam.generate}" Command="{Binding GenerateCommand}" />
+        <Button Content="{l:Tr openfoam.apply}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" ToolTip.Tip="{l:Tr openfoam.apply.tip}" />
       </StackPanel>
       <TextBlock Text="{Binding Status}" FontSize="12.5" TextWrapping="Wrap" />
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />

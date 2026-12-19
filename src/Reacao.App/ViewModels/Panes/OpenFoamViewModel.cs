@@ -4,8 +4,10 @@ using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.App.Services;
+using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.OpenFoam;
 
 namespace Reacao.App.ViewModels.Panes;
@@ -25,13 +27,19 @@ public sealed partial class OpenFoamViewModel : Document
     private readonly Func<IOpenFoamService> _service;
     private readonly Action<string?> _persistPath;
     private readonly Func<string?> _projectFile;
+    private readonly Action<EditCommand> _edit;
+    private readonly List<OpenFoamWindCases.Direction> _runs = [];
+    private OpenFoamInstallation? _ranWith;
     private ModelDocument _document = new();
 
     /// <param name="path">Caminho das configurações (pasta da instalação ou etc/bashrc); vazio procura sozinho.</param>
     /// <param name="persistPath">Grava o caminho nas preferências (é da máquina, não do projeto).</param>
     /// <param name="projectFile">Arquivo do projeto aberto, para a pasta dos casos; nulo antes de salvar.</param>
-    public OpenFoamViewModel(Localizer l, Func<IOpenFoamService> service, string? path, Action<string?> persistPath, Func<string?> projectFile)
+    /// <param name="edit">Aplica uma edição no documento (com desfazer).</param>
+    public OpenFoamViewModel(Localizer l, Func<IOpenFoamService> service, string? path, Action<string?> persistPath, Func<string?> projectFile,
+        Action<EditCommand> edit)
     {
+        _edit = edit;
         _l = l;
         _service = service;
         _persistPath = persistPath;
@@ -139,6 +147,9 @@ public sealed partial class OpenFoamViewModel : Document
         if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
             return;
         Results.Clear();
+        _runs.Clear();
+        _ranWith = installation;
+        OnPropertyChanged(nameof(CanApply));
         var notes = new List<string>();
         try
         {
@@ -151,6 +162,8 @@ public sealed partial class OpenFoamViewModel : Document
                     Results.Add(new OpenFoamCpRow(cp.Panel, Angle(cp.Direction), cp.Cp.ToString("+0.00;-0.00;0.00", _l.Culture),
                         cp.StandardDeviation.ToString("0.000", _l.Culture), run.Stable));
                 notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
+                _runs.Add(new OpenFoamWindCases.Direction(c, run, folder));
+                OnPropertyChanged(nameof(CanApply));
             }
 
             Status = _l.Format("openfoam.done", cases.Count);
@@ -167,6 +180,36 @@ public sealed partial class OpenFoamViewModel : Document
         }
 
         Messages = string.Join(Environment.NewLine, notes);
+    }
+
+    /// <summary>Há direções rodadas nesta sessão para virar casos de carga.</summary>
+    public bool CanApply => _runs.Count > 0;
+
+    /// <summary>
+    /// Troca os casos de vento gerados pelos casos com o Cp do OpenFOAM (F.5, <see cref="OpenFoamWindCases"/>), com os Cpi
+    /// do assistente de vento, num passo do desfazer. Os dados de vento passam a listar só as direções rodadas.
+    /// </summary>
+    [RelayCommand]
+    private void Apply()
+    {
+        Error = "";
+        if (_document.Wind is not { } wind || _ranWith is not { } installation || _runs.Count == 0)
+            return;
+        Reacao.Codes.Wind.WindGeneration g;
+        try
+        {
+            var code = wind.Edition == "NBR6123:1988" ? Nbr6123.Edition1988 : Nbr6123.Edition2023;
+            g = OpenFoamWindCases.Generate(ModelBridge.ToModel(_document), code, installation, _runs, wind.Cpi);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        _edit(WindEdits.ApplyGenerated(wind with { Directions = _runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
+        Status = _l.Format("openfoam.applied", g.Cases.Count);
+        Messages = string.Join(Environment.NewLine, g.Warnings);
     }
 
     private string Angle(double degrees) => $"{degrees.ToString("0.#", _l.Culture)}°";
