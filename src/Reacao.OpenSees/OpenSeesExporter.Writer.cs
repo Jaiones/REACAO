@@ -141,6 +141,12 @@ public static partial class OpenSeesExporter
                     case StaticAnalysis s:
                         Line($"    lambda: _estatica({i}, {Text(s.Name)}, {Py(s.SecondOrder)}, carga_{i}, RECALQUES_{i}),");
                         break;
+                    case SpectrumRequest sr:
+                        // Path com o primeiro valor repetido em T = 0 e '-useLast': constante fora dos pontos, como no Reação.
+                        var periods = sr.Spectrum.Periods[0] > 0 ? sr.Spectrum.Periods.Prepend(0.0) : sr.Spectrum.Periods;
+                        var accelerations = sr.Spectrum.Periods[0] > 0 ? sr.Spectrum.Accelerations.Prepend(sr.Spectrum.Accelerations[0]) : sr.Spectrum.Accelerations;
+                        Line($"    lambda: _espectro({i}, {Text(sr.Name)}, {sr.Modes}, massas_{i}, [{string.Join(", ", periods.Select(F))}], [{string.Join(", ", accelerations.Select(F))}], {F(sr.Spectrum.Scale)}, {(int)sr.Direction + 1}),");
+                        break;
                     case ModalRequest m:
                         Line($"    lambda: _modal({i}, {Text(m.Name)}, {m.Modes}, massas_{i}),");
                         break;
