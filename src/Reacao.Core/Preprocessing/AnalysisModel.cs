@@ -338,12 +338,13 @@ public sealed class AnalysisModel
                 continue;
             }
 
-            if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
-            {
-                notes.Add($"Barra {m.Id}: tem nós da malha de placa sobre o eixo, mas não é dividida (treliça, seção variável ou empenamento impedido); a placa não fica ligada a ela nesses nós.");
-                continue;
-            }
-
+            // Empenamento impedido: o fator de Vlasov da barra inteira (torque constante) vai para a torção de cada
+            // trecho, e os trechos em série dão a mesma rigidez à torção da barra. Seção variável: cada trecho leva as
+            // seções da barra nas pontas dele e as intermediárias que caem nele.
+            var warping = m.Behavior == MemberBehavior.Frame && m.IsPrismatic ? Member.WarpingFactor(m, m.Length) : 1.0;
+            var modifiers = warping == 1.0 ? m.Modifiers
+                : (m.Modifiers ?? new StiffnessModifiers()) with { Torsion = (m.Modifiers?.Torsion ?? 1.0) * warping };
+            var deformable = m.Length;
             cuts.Sort((x, y) => x.T.CompareTo(y.T));
             var stations = new List<(double T, Node Node)> { (0.0, m.Start) };
             stations.AddRange(cuts);
@@ -366,6 +367,30 @@ public sealed class AnalysisModel
                     i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
                     i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
                     Offset(t0), Offset(t1), foundation);
+                if (!m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
+                {
+                    // A barra deformável é linear em t (trechos rígidos interpolados), então a posição nela é t·L.
+                    var (x0, x1) = (t0 * deformable, t1 * deformable);
+                    piece = new Member(piece.Id, n0, n1, m.SectionAt(x0), m.Material, m.Behavior)
+                    {
+                        RollAngle = piece.RollAngle,
+                        ConnectionAtStart = piece.ConnectionAtStart,
+                        ConnectionAtEnd = piece.ConnectionAtEnd,
+                        OffsetAtStart = piece.OffsetAtStart,
+                        OffsetAtEnd = piece.OffsetAtEnd,
+                        SectionAtEnd = m.IsPrismatic ? null : m.SectionAt(x1),
+                        SectionStations = m.IsPrismatic ? null : m.SectionStations?
+                            .Where(st => st.Position > x0 && st.Position < x1).Select(st => st with { Position = st.Position - x0 }).ToList(),
+                        InertiaVariation = m.InertiaVariation,
+                        AxialLimit = m.AxialLimit,
+                        Modifiers = modifiers,
+                        Foundation = foundation,
+                        Design = m.Design,
+                        Criterion = m.Criterion,
+                        Placement = m.Placement,
+                    };
+                }
+
                 parts.Add((piece, t0, t1));
             }
 

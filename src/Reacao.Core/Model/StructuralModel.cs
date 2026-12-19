@@ -224,7 +224,7 @@ public sealed class StructuralModel
 
     private Layer? FindLayer(string name) => _layers.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsColor(string? color) =>
+    internal static bool IsColor(string? color) =>
         color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
 
     /// <summary>Propostas do assistente aplicadas ao modelo, na ordem de aprovação (formato 8, ADR 0092).</summary>

@@ -173,6 +173,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Laje-objeto com aberturas ou de contorno em L, T e U malhada com triângulos (roteiro v0.7, item 7.1a, ADR 00195) | Contorno e aberturas com todos os lados paralelos ou perpendiculares ao primeiro saem em quadriláteros pelo `PanelMesher.Rectilinear`, com a grade passando pelos vértices e pelos nós do modelo na laje. Testes: quadrado de 8 vértices confere com Navier (0,00406·q·a⁴/D, Timoshenko e Woinowsky-Krieger, tabela 8) em 1%; laje em L com abertura só com quadriláteros, área exata e equilíbrio. Continuam em triângulos a laje com lado inclinado ou curvo e o quadrilátero não retangular com nó do modelo dentro ou sobre os lados. |
 | Momento de 2ª ordem dentro do vão só com a cúbica das pontas (pedido do consolidador, 19/12) | Nos resultados de P-Delta, o termo N·δ ao longo da barra usa a linha elástica da viga-coluna, EI·δ″ − N·δ = M₁ (diferenças finitas em 256 trechos, presa aos deslocamentos das pontas), no lugar da cúbica das funções de forma; os valores nos nós não mudam. Viga-coluna biapoiada a 0,6·Pcr numa barra só: momento em L/8 a L/2 confere com a solução fechada em 10⁻⁴ (antes, 22% abaixo no meio); tirante do SAP2000 1-016 numa barra só dá 11,498 kip·in (Timoshenko e Gere, seção 1.11). Com mais barras, sobra o erro do momento nos nós da rigidez geométrica cúbica (0,7% com duas barras). |
 | Nós da malha das placas renumerados a cada cálculo (pedido do consolidador, 19/12) | Os nós novos da malha da placa n ficam com os números n·100 000 + 1 em diante, na ordem da malha, como os elementos; os nós do usuário e os de outra placa que a malha reaproveita ficam como estão. Mudar a malha de uma placa não renumera os nós das outras. Com nó ou casca do usuário a partir de 100 000, fica a numeração da malha, com observação. |
+| Barras de treliça, de seção variável ou com empenamento impedido soltas da malha da placa (pedido do consolidador, 19/12) | O modelo de análise divide também essas barras nos nós da malha: a treliça vira trechos de treliça; a de seção variável leva a cada trecho as seções nas pontas dele (`Member.SectionAt`, mesma lei de inércia) e as intermediárias que caem nele; a de empenamento impedido passa o fator de Vlasov da barra inteira para a torção de cada trecho (mesma rigidez à torção sob torque constante). Balanço sob placa fina: ponta igual à da barra inteira sem placa em 10⁻³. |
 | Deslocamentos do caso sísmico sem a amplificação Cd/I (pedido do consolidador, 19/12) | `SeismicResult.Displacement` multiplica por Cd/I quando o `Source` do espectro traz `SpectrumKeys.Cd` (e `SpectrumKeys.Importance`, 1 se ausente); sem Cd, nada muda. `SeismicResult.Combine` continua com a resposta elástica. |
 | Combinações com tirantes resolvidas do zero, uma por uma (pedido do consolidador, 19/12; os itens 1 e 2 da issue #102 já estavam no #104) | Cada combinação com barra de um só sentido parte das barras desligadas e do contato da base da combinação anterior (`CombinationAnalysis.RunAsSingleCase(model, c, anterior)`, usado pelo `AnalysisRunner`): com o mesmo conjunto ativo basta uma resolução, contra três do zero; se a partida não convergir, resolve do zero. Ainda não se reaproveita a fatoração entre combinações (montagem e fatoração estão juntas no `RunOnce`). |
 
@@ -217,7 +218,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
 | Perfil de carga desenhado no pano | Usa 25 pontos por barra (o Calcular usa a distribuição completa). |
-| Seção digitada fora do catálogo | Aparece só como linha. |
+| Seção digitada fora do catálogo | A designação paramétrica (concreto, PS, PSM, madeira) desenha pela forma; as outras aparecem como o retângulo de mesma área e mesma I_y (h = √(12 I_y / A)), sem marca de que é equivalente na vista. |
 | Perfil do usuário sem contorno | Usa o desenho simplificado pelas cotas. |
 | Disposição da seção no desenho | Ponto de inserção e deslocamentos não mudam o desenho do perfil (contorno da seção bruta). |
 | Perfil deitado pela tela | O perfil escolhido pela tela entra sempre em pé. |
@@ -243,7 +244,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Grupos de cargas e imperfeições | Não têm tela. |
 | Apoio inclinado: só no plano XZ e símbolo sem girar | As Propriedades do apoio inclinam no plano XZ (5.4d), como `Support.AxesInclinedInPlaneXZ`; outras inclinações só pelo arquivo (aparecem com o campo vazio). O símbolo na vista não acompanha a inclinação. |
 | Molas em direções fixas | São ignoradas. |
-| Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
 | Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
 | Excluir perfil do usuário | Não muda os modelos que já o usam. |
@@ -311,7 +311,6 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Pano de carga: duas direções | Prática | Cada ponto vai para a barra mais próxima (bissetrizes), sem a regra de 60° da NBR 6118 entre lado engastado e apoiado. |
 | Pano de carga: barras fora do plano | Prática | Só barras no plano do pano recebem carga. |
 | Placas: numeração fora da faixa | Prática | Com casca do usuário numerada a partir de 100 000, ou placa acima de 21 473, a numeração dos elementos volta a ser a da malha, com observação. |
-| Placas: barras sob a placa | Média | Barras de treliça, de seção variável ou com empenamento impedido sob a placa não são divididas e ficam soltas da malha no meio do vão, com observação. |
 | Placas vizinhas | Prática | Só ficam ligadas nó a nó com o mesmo tamanho de malha. |
 | Configurações de análise | Prática | Com o formato 13 (PR #199), o máximo de iterações do P-Delta e as divisões por barra vão ao arquivo, ao cálculo (4.3c, PR #234) e à aba Configuração (PR #249). |
 | Barra dividida | Prática | Os resultados da barra dividida saem por trecho: quem divide (o modelo de análise) precisa mapear de volta para a barra original. |
@@ -506,10 +505,11 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Pisos sem tela gravada | Interface | O formato 15 grava o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c). |
 | Assistente de vento: panos, V0 e avisos | Interface | O assistente de vento (5.1d, aba Cargas › Vento NBR 6123) grava os dados e gera os casos sobre todos os panos do modelo; escolher só alguns panos (`wind.panels`) ainda é pelo arquivo. V0 é digitado (sem lista de cidades) e os avisos do gerador saem só em português. |
 | Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
+| Parede e cor gravadas, sem tela | Interface | O formato 17 grava a parede (placa vertical) e a cor do caso, mas a ferramenta Parede (7.1d) e a escolha da cor na tela ainda não existem. |
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 16 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 17 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 
@@ -527,6 +527,10 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |
 | Camada dentro de XObject | Prática | As camadas do CAD gravadas no PDF viram camadas da máscara, e o resto fica na camada da página; uma camada dentro de XObject ainda não é separada. |
 | Contornos que encostam | Prática | Contornos fechados (pilares, furos, círculos) saem com centro e medidas só quando isolados: um contorno que encosta em outra linha da mesma camada fica de fora. |
+| CSV do modelo: só o fio | Por decisão | O CSV (6.3, ADR 0151) leva materiais, seções pelas propriedades, nós, barras (tipo e rotação), apoios com molas e cargas. Ficam fora liberações, excentricidades, mísulas, eixos de apoio, critérios, cascas, placas, panos, combinações e o tipo do material; o .reacao guarda tudo. |
+| CSV: seção sem catálogo | Prática | A seção volta pelas propriedades e perde a referência ao catálogo, a não ser que quem lê passe a seção pelo nome. |
+| CSV: caso sem carga | Prática | Caso de carga sem nenhuma carga não aparece no CSV; as cargas de casca pontual e de borda, de sólido, de placa e de pano ficam fora e são contadas numa linha de comentário. |
+| CSV: só leitura de modelo novo | Interface | `ModelCsv.Read` monta um modelo novo; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface. |
 
 ## Concreto: NBR 6118 (frente de concreto, ADR 0130)
 
