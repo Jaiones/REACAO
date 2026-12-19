@@ -286,7 +286,8 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Item | Situação |
 | --- | --- |
 | Seção bruta | Retangular, circular, T, L, I e vazadas (caixão e tubo) de cantos vivos; caixão com parede única e torção de Bredt pela linha média, aproximada para parede grossa. Sem armadura, homogeneização nem estádios; inércia fissurada e critérios da NBR 6118 ficam para a etapa C1. |
-| Formas que faltam | Mísulas (o motor já aceita seções intermediárias na barra, ADR 00192, e o formato 12 as grava; faltam a tela e as seções do catálogo por cota), seções celulares e caixão de paredes diferentes. |
+| Formas que faltam | Seções celulares e caixão de paredes diferentes. |
+| Mísula por cota | Só a altura cresce, linear, com largura e mesas do vão; mísula de largura (em planta) e circular ficam de fora. A tela da mísula é da Interface (4.6c). |
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
 | Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
 
