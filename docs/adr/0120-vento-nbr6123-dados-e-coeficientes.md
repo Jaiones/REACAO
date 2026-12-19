@@ -15,10 +15,11 @@
 6. **S1 em talude e morro** só no topo (ponto B), com as interpolações em θ entre 3° e 6° e entre 17° e 45°. Pontos intermediários entre A, B e C ficam para quem chama.
 7. **Paredes (Tabela 6 da de 2023)** com interpolação linear entre a/b = 3/2 e 2 (Nota 2) e as zonas A3 e B3 da Nota 3. Fora de h/b ≤ 6 ou a/b ≤ 4 a função recusa.
 8. **Cpi devolve uma lista**: quando a norma pede o mais nocivo entre dois valores, o gerador de casos (5.1c) cria um caso para cada.
+9. **Telhados (Tabelas 7 a 12 da de 2023)**: Ce por zona com chave `α:zona` e Cpe médio pela legenda da figura (hachurado, tracejado, listrado, pontilhado). Entre linhas de inclinação θ a função interpola linearmente, como se faz com as demais tabelas da norma; fora da faixa de θ da tabela, recusa. As zonas I e J a 0° seguem as Notas das Tabelas 7 e 8. Os Cpe médios da Tabela 9 vêm em figura e não foram lançados.
+10. **Vedações**: `S3Cladding` aplica 0,92·S3 (Nota da Tabela 4 da de 2023).
 
 ## Fica para depois
 
 - Conferir a de 1988 contra o texto, se ela continuar como alternativa.
-- Fator 0,92·S3 para vedações (Nota da Tabela 4), mudança de rugosidade (5.5) e Anexos A e B.
-- Telhados (Tabelas 7 a 12 da de 2023), coberturas isoladas e Ce em pórticos de galpão.
+- Mudança de rugosidade (5.5), Anexos A e B, coberturas isoladas (Seção 7) e Cpe médios da Tabela 9.
 - Geração dos casos sobre os panos (5.1c) e vento dinâmico (5.1f).
