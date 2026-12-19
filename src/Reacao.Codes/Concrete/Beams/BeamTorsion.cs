@@ -52,7 +52,7 @@ public static class BeamTorsion
         var asl = tsd * ue / (2 * ae * fyd * Math.Tan(theta));
 
         // 17.5.1.2: ρsl = Asl/(he·ue) e ρsw = Asw/(bw·s) ≥ 0,2·fct,m/fywk (fywk ≤ 500 MPa); Asw aqui é um ramo.
-        var fctm = 1000 * (fck <= 50 ? 0.3 * Math.Pow(fck, 2.0 / 3) : 2.12 * Math.Log(1 + 0.1 * (fck + 8)));
+        var fctm = concrete.Fctm;
         var rhoMin = 0.2 * fctm / Math.Min(fywk, 500_000);
         return new BeamTorsionResult(he, ae, ue, tRd2, Math.Max(a90, rhoMin * bw), Math.Max(asl, rhoMin * he * ue), tsd <= tRd2);
     }

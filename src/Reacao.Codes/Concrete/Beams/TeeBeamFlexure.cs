@@ -47,8 +47,7 @@ public static class TeeBeamFlexure
         var yTop = (bf * hf * hf / 2 + bw * (h - hf) * (hf + (h - hf) / 2)) / area;
         var inertia = bf * Math.Pow(hf, 3) / 12 + bf * hf * Math.Pow(yTop - hf / 2, 2)
             + bw * Math.Pow(h - hf, 3) / 12 + bw * (h - hf) * Math.Pow(hf + (h - hf) / 2 - yTop, 2);
-        var fck = c.FckMPa;
-        var fctm = 1000 * (fck <= 50 ? 0.3 * Math.Pow(fck, 2.0 / 3) : 2.12 * Math.Log(1 + 0.1 * (fck + 8)));
+        var fctm = c.Fctm;
         var mdMin = 0.8 * inertia / (h - yTop) * 1.3 * fctm;
         return Math.Max(Solve(bf, hf, bw, h, d, d2, mdMin, c, fyk, situation, fyd).As, 0.0015 * area);
     }

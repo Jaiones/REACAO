@@ -29,8 +29,7 @@ public static class BeamDeflection
     {
         if (!(bw > 0 && h > 0 && d > 0 && d < h && As > 0 && ecs > 0))
             throw new ArgumentException("Exige bw, h, As e Ecs maiores que zero e d < h.");
-        var fck = concrete.FckMPa;
-        var fctm = 1000 * (fck <= 50 ? 0.3 * Math.Pow(fck, 2.0 / 3) : 2.12 * Math.Log(1 + 0.1 * (fck + 8)));
+        var fctm = concrete.Fctm;
         var ic = bw * h * h * h / 12;
         var mr = 1.5 * fctm * ic / (h / 2);
 

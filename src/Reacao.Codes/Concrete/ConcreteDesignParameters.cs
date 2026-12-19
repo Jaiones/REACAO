@@ -32,6 +32,9 @@ public sealed record ConcreteDesignParameters
     /// <summary>fcd = fck/γc (item 12.3.3).</summary>
     public double Fcd => Fck / GammaC;
 
+    /// <summary>fct,m em kN/m²: 0,3·fck^(2/3) até C50 e 2,12·ln[1 + 0,1·(fck + 8)] acima, fck em MPa (item 8.2.5).</summary>
+    public double Fctm => MPa * (FckMPa <= 50 ? 0.3 * Math.Pow(FckMPa, 2.0 / 3) : 2.12 * Math.Log(1 + 0.1 * (FckMPa + 8)));
+
     /// <summary>ηc = 1 até 40 MPa e (40/fck)^(1/3) acima (item 8.2.10.1, edição 2023).</summary>
     public double EtaC => FckMPa <= 40 ? 1.0 : Math.Cbrt(40 / FckMPa);
 
