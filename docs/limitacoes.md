@@ -385,8 +385,9 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Casca ortotrópica ou com espessuras ou fatores separados | Bloqueia. |
 | Casca com massa consistente, base elástica ou temperatura | Bloqueia. |
 | Casca com carga concentrada ou de borda | Bloqueia. |
-| Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
-| Hexaedro | Bloqueia: o do Reação tem modos incompatíveis de Wilson e Taylor; o tijolo mais próximo do OpenSees, `SSPbrick`, difere 0,1% em malha regular e 0,7% em malha distorcida numa viga em balanço, e `stdBrick` e `bbarBrick` 23% a 30%. Não é o mesmo elemento, e a exportação pediria também a massa HRZ e as cargas de face. |
+| Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 não passa no teste da placa (deformação constante, medido em 19/12 com todas as ordens dos nós de meio de aresta), difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
+| Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
+| Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
 | Sólidos com temperatura, restrição, apoio inclinado ou momento em nó só de sólidos | Bloqueia. |
 | Flambagem de barras fletidas antes da flambagem | Rigidez do OpenSees com a carga vezes 0, +1 e −1 (`dispBeamColumnNL`) e Kg = (T(+1) − T(−1))/2, autovalores no Reação. Pilar e treliça iguais (10⁻¹⁰), mas nas barras fletidas sobra o acoplamento axial-flexão do elemento não linear (∝ E·A·v′), que a flambagem linear do Reação não tem: 5·10⁻⁴ a 9·10⁻³ com 4 elementos por barra, alguns por cento com 1 (catálogo, "flambagem"). |
 | Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |

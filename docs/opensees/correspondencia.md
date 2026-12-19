@@ -65,7 +65,8 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Temperatura, carga concentrada ou de borda na casca | **Bloqueia** | |
 | Tetraedro de 4 nós | `nDMaterial('ElasticIsotropic', tag, E, ν, ρ)` + `element('FourNodeTetrahedron', tag, n1, n2, n3, n4, mat)` | Mesma ordem de nós e o mesmo elemento: coincide em todos os algarismos. Nó só de sólidos tem `-ndf 3`; nó comum a sólido e barra ganha um gêmeo de 3 graus ligado por `equalDOF 1 2 3`. |
 | Carga de face e peso próprio do sólido; massa | Cargas nodais equivalentes (V/4 e A/3 por nó) e `ops.mass` com V·ρ/4 | |
-| Tetraedro de 10 nós; hexaedro | **Bloqueia** | O `TenNodeTetrahedron` do OpenSees 3.8 não reproduz o tetraedro quadrático do Reação (1,5% de diferença e falha na massa); o hexaedro com modos incompatíveis não tem equivalente. |
+| Hexaedro de 8 nós | `element('SSPbrick', tag, n1, …, n8, mat)` com o mesmo `ElasticIsotropic` (densidade nula); massa (HRZ) e peso próprio (∫Nᵢ dV) do Reação levados aos nós por Gauss 2 × 2 × 2 | Aproximação: o hexaedro do Reação tem modos incompatíveis e o SSPbrick é de um ponto, estabilizado (diferença `hexaedro`). Balanço regular e distorcido: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (`UnblockedBridgeTests`). `stdBrick` e `bbarBrick` ficam 16% a 22% longe. Carga de face ou pressão em hexaedro **bloqueia**. |
+| Tetraedro de 10 nós | **Bloqueia** | O `TenNodeTetrahedron` do OpenSees 3.8 não passa no teste da placa (deformação constante num tetraedro só, em qualquer ordem dos nós de meio de aresta: erro da ordem do próprio deslocamento), difere 1,5% com cargas nodais e falha ao receber massa. |
 | Restrição, apoio inclinado ou momento em nó só de sólidos; temperatura no sólido; flambagem ou 2ª ordem com cascas ou sólidos | **Bloqueia** | |
 
 ## Cargas

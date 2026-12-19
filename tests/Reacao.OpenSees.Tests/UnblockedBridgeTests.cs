@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
+using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 using Reacao.OpenSees;
+using Reacao.Solver;
 using Xunit;
 
 namespace Reacao.OpenSees.Tests;
@@ -99,6 +101,52 @@ public class UnblockedBridgeTests : BridgeTestBase
         var (report, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, tolerance: 1e-3);
         Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
         Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+    }
+
+    /// <summary>
+    /// Balanço de 4 m em blocos hexaédricos (8 × 2 × 3), regular e distorcido, com peso próprio, cargas nodais na ponta e
+    /// modal com a massa concentrada. O hexaedro do Reação tem modos incompatíveis; o SSPbrick do OpenSees é de um
+    /// ponto, estabilizado: convergem para a mesma solução, mas não são iguais elemento a elemento.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Hexaedros(bool distorted)
+    {
+        var model = new StructuralModel();
+        var corners = new[] { new Vector3(0, 0, 0), new Vector3(4, 0, 0), new Vector3(4, 0.4, 0), new Vector3(0, 0.4, 0), new Vector3(0, 0, 0.6), new Vector3(4, 0, 0.6), new Vector3(4, 0.4, 0.6), new Vector3(0, 0.4, 0.6) };
+        if (distorted)
+        {
+            corners[5] = new Vector3(4.3, 0.05, 0.75);
+            corners[2] = new Vector3(3.8, 0.45, -0.1);
+        }
+
+        SolidMesher.Block(model, corners, 8, 2, 3, PendingFeaturesBridgeTests.Steel);
+        foreach (var n in model.Nodes.Where(n => n.X < 1e-9))
+        {
+            model.AddSupport(Support.Fixed(n));
+        }
+
+        var tip = model.Nodes.Where(n => n.X > 3.7).ToArray();
+        var load = model.AddLoadCase(new LoadCase("P", includeSelfWeight: true));
+        foreach (var n in tip)
+        {
+            load.Add(new NodalLoad(n, Fy: 2.0 / tip.Length, Fz: -10.0 / tip.Length));
+        }
+
+        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), new ModalRequest(3, new ModalOptions { Mass = MassFormulation.Lumped }) }, tolerance: 1e-6);
+        Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        Assert.Contains(FormulationCatalog.Hexahedron, report.Explanations);
+        Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.NotCompared);
+        foreach (var s in report.Summaries)
+        {
+            Assert.InRange(s.MaxRelativeDifference, 0, s.Quantity == ComparedQuantity.ReactionForce ? 2.5e-2 : 1.5e-3);
+        }
+
+        // A resultante das reações é a mesma: a diferença está só na divisão entre os nós do engaste.
+        var a = reacao.Statics[0].Reactions.Values.Sum(r => r.Fz);
+        var b = opensees.Results.Statics[0].Reactions.Values.Sum(r => r.Fz);
+        Assert.Equal(a, b, Math.Abs(a) * 1e-9);
     }
 }
 
