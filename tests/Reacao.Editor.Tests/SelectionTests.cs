@@ -33,7 +33,7 @@ public class SelectionTests
     public void All_invert_and_same_section_follow_the_filter()
     {
         var doc = ModelEdits.SetSection([2], SampleModels.Wsmall).Apply(Frame());
-        Assert.Equal(7, SelectionSet.All(doc).Count);
+        Assert.Equal(7, SelectionSet.All(doc).Count); // 4 nós e 3 barras (os apoios vão com os nós)
         Assert.Equal(3, SelectionSet.All(doc, ElementKinds.Members).Count);
 
         var inv = SelectionSet.Of([1], [1]).Invert(doc);
@@ -42,6 +42,19 @@ public class SelectionTests
 
         Assert.Equal([1, 3], SelectionSet.Of(members: [1]).SameSection(doc).Members);
         Assert.Equal([2], SelectionSet.Of(members: [2]).SameSection(doc).Members);
+    }
+
+    [Fact]
+    public void Selected_supports_are_pruned_filtered_and_deleted_without_the_node()
+    {
+        var doc = Frame();
+        var s = SelectionSet.Of(supports: [1, 4]);
+        Assert.Equal(2, s.Count);
+        Assert.True(s.Filter(ElementKinds.Nodes).IsEmpty);
+        var after = ModelEdits.DeleteSelection(s.Union(SelectionSet.Of(supports: [2]))).Apply(doc);
+        Assert.Empty(after.Supports);
+        Assert.Equal(4, after.Nodes.Count); // os nós ficam
+        Assert.Equal([4], s.Prune(ModelEdits.DeleteNodes([1]).Apply(doc)).Supports);
     }
 
     [Fact]

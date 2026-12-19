@@ -176,7 +176,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
-- **Seleção:** nós, barras, panos de carga e lajes; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
+- **Seleção:** nós, barras, panos de carga, lajes e apoios; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
 - **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
@@ -193,7 +193,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Item | Limitação |
 | --- | --- |
 | Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
-| Seleção de apoios | Apoios não são selecionáveis. |
+| Apoio na planta | Apoios são selecionáveis (5.4a): clique no símbolo, janela e cruzada, com filtro próprio, tipo nas Propriedades e Delete que tira só o apoio. Na planta o símbolo fica sobre o nó e o clique pega o nó; ali o apoio se seleciona pela janela (com o filtro de nós desligado, para não levar o nó junto). Apoio com molas aparece como "Personalizado" e se edita pela ferramenta Apoio. |
 | Seleção de cascas e sólidos | Cascas e sólidos não são selecionáveis; as cascas saem com os nós delas. |
 | Seleção de cargas | Cargas não são selecionáveis na vista. |
 | Seleção no desfazer | A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |

@@ -310,6 +310,7 @@
         <StackPanel Orientation="Horizontal" Spacing="14">
           <CheckBox Content="{Binding FilterNodesLabel}" IsChecked="{Binding Interaction.FilterNodes}" FontSize="12" />
           <CheckBox Content="{Binding FilterMembersLabel}" IsChecked="{Binding Interaction.FilterMembers}" FontSize="12" />
+          <CheckBox Content="{Binding FilterSupportsLabel}" IsChecked="{Binding Interaction.FilterSupports}" FontSize="12" />
         </StackPanel>
       </StackPanel>
     </Border>
