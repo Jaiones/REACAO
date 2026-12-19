@@ -18,6 +18,15 @@
         <TextBlock Grid.Column="5" Text="{l:Tr materials.inUse}" Classes="mute" FontSize="11" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
       </Grid>
     </DataTemplate>
+    <DataTemplate x:Key="CriterionRowTemplate" x:DataType="p:DesignCriterionRow">
+      <Grid ColumnDefinitions="260,140,110,Auto,Auto" Margin="0,2">
+        <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding Role}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" Text="{Binding Users}" Classes="mute" FontSize="12" VerticalAlignment="Center" />
+        <Button Grid.Column="3" Content="{l:Tr criteria.design.duplicate}" Command="{Binding DuplicateCommand}" FontSize="12" Margin="0,0,6,0" />
+        <Button Grid.Column="4" Content="{l:Tr criteria.design.remove}" Command="{Binding RemoveCommand}" FontSize="12" />
+      </Grid>
+    </DataTemplate>
   </UserControl.Resources>
 
   <UserControl.DataTemplates>
@@ -257,19 +266,7 @@
           <ItemsControl ItemsSource="{Binding SteelMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
           <TextBlock Text="{l:Tr criteria.design.title}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
           <TextBlock Text="{l:Tr criteria.design.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-          <ItemsControl ItemsSource="{Binding SteelCriteria}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="p:DesignCriterionRow">
-                <Grid ColumnDefinitions="260,140,110,Auto,Auto" Margin="0,2">
-                  <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{Binding Role}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="2" Text="{Binding Users}" Classes="mute" FontSize="12" VerticalAlignment="Center" />
-                  <Button Grid.Column="3" Content="{l:Tr criteria.design.duplicate}" Command="{Binding DuplicateCommand}" FontSize="12" Margin="0,0,6,0" />
-                  <Button Grid.Column="4" Content="{l:Tr criteria.design.remove}" Command="{Binding RemoveCommand}" FontSize="12" />
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <ItemsControl ItemsSource="{Binding SteelCriteria}" ItemTemplate="{StaticResource CriterionRowTemplate}" />
           <Button Content="{Binding LinkByRoleLabel}" Command="{Binding LinkSteelByRoleCommand}" FontSize="12"
                   Margin="0,6,0,0" ToolTip.Tip="{l:Tr criteria.design.byRole.tip}" />
           <TextBlock Text="{Binding CriterionError}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
@@ -286,6 +283,13 @@
           <TextBlock Text="{l:Tr concrete.note}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
           <TextBlock Text="{l:Tr materials.concrete}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4" />
           <ItemsControl ItemsSource="{Binding ConcreteMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+          <TextBlock Text="{l:Tr criteria.design.title.concrete}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
+          <TextBlock Text="{l:Tr criteria.design.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding ConcreteCriteria}" ItemTemplate="{StaticResource CriterionRowTemplate}" />
+          <Button Content="{Binding LinkConcreteByRoleLabel}" Command="{Binding LinkConcreteByRoleCommand}" FontSize="12"
+                  Margin="0,6,0,0" ToolTip.Tip="{l:Tr criteria.design.byRole.tip}" />
+          <TextBlock Text="{Binding CriterionError}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding CriterionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
       </ScrollViewer>
     </TabItem>
@@ -335,6 +339,24 @@
           <ContentControl Content="{Binding UserProfiles}" />
         </TabItem>
       </TabControl>
+    </TabItem>
+
+    <!-- Madeira (no fim: CriteriaSection.Timber) -->
+    <TabItem Header="{l:Tr criteria.section.timber}" FontSize="13">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,8,20,20" Spacing="6" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="{l:Tr timber.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <TextBlock Text="{l:Tr timber.note}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding TimberMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+          <TextBlock Text="{l:Tr criteria.design.title.timber}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
+          <TextBlock Text="{l:Tr criteria.design.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding TimberCriteria}" ItemTemplate="{StaticResource CriterionRowTemplate}" />
+          <Button Content="{Binding LinkTimberByRoleLabel}" Command="{Binding LinkTimberByRoleCommand}" FontSize="12"
+                  Margin="0,6,0,0" ToolTip.Tip="{l:Tr criteria.design.byRole.tip}" />
+          <TextBlock Text="{Binding CriterionError}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding CriterionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </ScrollViewer>
     </TabItem>
   </TabControl>
   <UserControl.Styles>
