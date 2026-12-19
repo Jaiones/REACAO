@@ -87,7 +87,8 @@ public static class OpenFoamCaseBuilder
 
     public static OpenFoamCase Build(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
-        int s3Group, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium, IReadOnlyList<int>? panels = null)
+        int s3Group, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium, IReadOnlyList<int>? panels = null,
+        int? iterations = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
@@ -128,7 +129,7 @@ public static class OpenFoamCaseBuilder
             ["constant/triSurface/edificacao.stl"] = Stl(outlines),
             ["system/blockMeshDict"] = BlockMesh(domain),
             ["system/snappyHexMeshDict"] = SnappyHexMesh(domain, outlines.Select(o => o.Id), bx0, bx1, by0, by1, line),
-            ["system/controlDict"] = ControlDict(line, level),
+            ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 1000, MeshLevel.Medium => 1500, _ => 2000 }, outlines.Select(o => o.Id)),
             ["system/fvSchemes"] = FvSchemes(),
             ["system/fvSolution"] = FvSolution(),
             ["constant/boundaryData/inlet/points"] = InletPoints(domain, inlet),
@@ -349,10 +350,16 @@ public static class OpenFoamCaseBuilder
             """;
     }
 
-    private static string ControlDict(OpenFoamLine line, MeshLevel level)
+    // Pressão média de cada pano a cada iteração (postProcessing/pano_<n>/0/surfaceFieldValue.dat), lida pela F.3.
+    private static string ControlDict(OpenFoamLine line, int end, IEnumerable<int> panels)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(end, 10);
         var application = line == OpenFoamLine.OpenCfd ? "application simpleFoam;" : "application foamRun;\n\nsolver incompressibleFluid;";
-        var end = level switch { MeshLevel.Coarse => 1000, MeshLevel.Medium => 1500, _ => 2000 };
+        var select = line == OpenFoamLine.OpenCfd
+            ? "libs (fieldFunctionObjects); regionType patch; name"
+            : "libs (\"libfieldFunctionObjects.so\"); select patch; patch";
+        var functions = string.Join("\n", panels.Select(id =>
+            $"    {OpenFoamCase.PatchName(id)} {{ type surfaceFieldValue; {select} {OpenFoamCase.PatchName(id)}; operation areaAverage; fields (p); writeFields false; writeControl timeStep; writeInterval 1; log false; }}"));
         return Header("dictionary", "controlDict", "system") + $$"""
             {{application}}
 
@@ -370,6 +377,11 @@ public static class OpenFoamCaseBuilder
             timeFormat general;
             timePrecision 6;
             runTimeModifiable true;
+
+            functions
+            {
+            {{functions}}
+            }
 
             """;
     }

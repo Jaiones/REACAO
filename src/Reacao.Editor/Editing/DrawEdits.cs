@@ -164,7 +164,7 @@ public static partial class DrawEdits
                 var n = d.Nodes[id];
                 supports = type == SupportType.None
                     ? supports.Remove(id)
-                    : supports.SetItem(id, new Support(n, SupportPresets.Of(type).Fixes));
+                    : supports.SetItem(id, new Support(n, SupportPresets.Of(type).Fixes) { Axes = d.Supports.GetValueOrDefault(id)?.Axes });
             }
 
             return supports == d.Supports ? d : d with { Supports = supports };
@@ -183,9 +183,47 @@ public static partial class DrawEdits
             var none = fixes.All(f => !f) && k.All(v => v == 0);
             var supports = d.Supports;
             foreach (var id in nodeIds.Where(d.Nodes.ContainsKey))
-                supports = none ? supports.Remove(id) : supports.SetItem(id, new Support(d.Nodes[id], fixes.ToArray(), k));
+                supports = none ? supports.Remove(id)
+                    : supports.SetItem(id, new Support(d.Nodes[id], fixes.ToArray(), k) { Axes = d.Supports.GetValueOrDefault(id)?.Axes });
             return supports == d.Supports ? d : d with { Supports = supports };
         }, nodeIds.Count);
+
+    /// <summary>
+    /// Inclina os apoios no plano XZ (5.4d): x' a <paramref name="degrees"/> do X global, medido de X para Z
+    /// (<see cref="Support.AxesInclinedInPlaneXZ"/>); zero volta aos eixos globais. As restrições e as molas ficam.
+    /// </summary>
+    public static EditCommand SetSupportAngle(IReadOnlyCollection<int> nodeIds, double degrees) =>
+        new("edit.setSupportAngle", d =>
+        {
+            var supports = d.Supports;
+            foreach (var id in nodeIds.Where(d.Supports.ContainsKey))
+            {
+                var s = d.Supports[id];
+                supports = supports.SetItem(id, new Support(s.Node, s.Fixes, s.Springs)
+                {
+                    Axes = degrees == 0 ? null : Support.AxesInclinedInPlaneXZ(degrees * Math.PI / 180),
+                });
+            }
+
+            return d with { Supports = supports };
+        }, nodeIds.Count);
+
+    /// <summary>Ângulo do apoio no plano XZ, em graus (zero nos eixos globais); nulo quando os eixos são outros.</summary>
+    public static double? SupportAngle(Support s)
+    {
+        if (s.Axes is not { } a)
+            return 0;
+        var angle = Math.Atan2(a[0, 2], a[0, 0]);
+        var expected = Support.AxesInclinedInPlaneXZ(angle);
+        for (var i = 0; i < 3; i++)
+        for (var j = 0; j < 3; j++)
+        {
+            if (Math.Abs(expected[i, j] - a[i, j]) > 1e-9)
+                return null;
+        }
+
+        return angle * 180 / Math.PI;
+    }
 
     /// <summary>Acrescenta a carga descrita pela janela visual em cada barra, no caso indicado.</summary>
     public static EditCommand AddMemberLoads(int caseKey, IReadOnlyCollection<int> memberIds, MemberLoadSpec spec) =>

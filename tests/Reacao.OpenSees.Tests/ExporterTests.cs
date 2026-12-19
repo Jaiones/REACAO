@@ -113,7 +113,7 @@ public class ExporterTests
                  {
                      "flambagem com cascas ou sólidos (caso \"misto\")",
                      "barra de seção variável em 2ª ordem ou flambagem",
-                     "base elástica ao longo da barra",
+                     "base elástica fora da estática de 1ª ordem",
                      "barra de pórtico só de tração ou só de compressão",
                      "barra de um só sentido em análise modal ou de flambagem",
                      "liberação ou mola de força normal ou cortante com análise modal",

@@ -295,6 +295,13 @@ public sealed class Nbr6123
         public string Conferencia { get; set; } = string.Empty;
         public List<double> VpSobreFL { get; set; } = new();
         public List<DynamicFactorPanel> Paineis { get; set; } = new();
+        public ReducedFactorData? Reduzidas { get; set; }
+    }
+
+    internal sealed class ReducedFactorData
+    {
+        public double VpInicio { get; set; }
+        public List<DynamicFactorPanel> Paineis { get; set; } = new();
     }
 
     internal sealed class DynamicFactorPanel
@@ -308,6 +315,7 @@ public sealed class Nbr6123
     internal sealed class DynamicFactorCurve
     {
         public double H { get; set; }
+        public double L1h { get; set; }
         public List<double> Xi { get; set; } = new();
     }
 

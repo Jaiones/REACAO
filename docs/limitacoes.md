@@ -171,6 +171,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Rotações travadas em barras pequenas no modelo plano; massa da viga de Timoshenko | ADR 0012, decisões 60 e 61. |
 | Deslocamento axial dentro da barra com temperatura variando no eixo (issue #156, roteiro v0.4, item 4.5a) | `DeflectionAt` soma a parte variável da deformação livre, Δε·x·(x − L)/(2L) com Δε = α·(T₁ − T₀), também nas combinações (com o fator); ao dividir a barra, cada trecho recebe a integral da deformação livre no seu comprimento. Teste: barra livre com 5 °C a 45 °C confere u(x) = α·∫ΔT em três pontos e na combinação (Gere e Goodno, 7ª ed., seção 2.5). Os nós e os esforços não mudam. |
 | Laje-objeto com aberturas ou de contorno em L, T e U malhada com triângulos (roteiro v0.7, item 7.1a, ADR 00195) | Contorno e aberturas com todos os lados paralelos ou perpendiculares ao primeiro saem em quadriláteros pelo `PanelMesher.Rectilinear`, com a grade passando pelos vértices e pelos nós do modelo na laje. Testes: quadrado de 8 vértices confere com Navier (0,00406·q·a⁴/D, Timoshenko e Woinowsky-Krieger, tabela 8) em 1%; laje em L com abertura só com quadriláteros, área exata e equilíbrio. Continuam em triângulos a laje com lado inclinado ou curvo e o quadrilátero não retangular com nó do modelo dentro ou sobre os lados. |
+| Momento de 2ª ordem dentro do vão só com a cúbica das pontas (pedido do consolidador, 19/12) | Nos resultados de P-Delta, o termo N·δ ao longo da barra usa a linha elástica da viga-coluna, EI·δ″ − N·δ = M₁ (diferenças finitas em 256 trechos, presa aos deslocamentos das pontas), no lugar da cúbica das funções de forma; os valores nos nós não mudam. Viga-coluna biapoiada a 0,6·Pcr numa barra só: momento em L/8 a L/2 confere com a solução fechada em 10⁻⁴ (antes, 22% abaixo no meio); tirante do SAP2000 1-016 numa barra só dá 11,498 kip·in (Timoshenko e Gere, seção 1.11). Com mais barras, sobra o erro do momento nos nós da rigidez geométrica cúbica (0,7% com duas barras). |
 
 ## Interface — modelagem (frente Interface A)
 
@@ -233,7 +234,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Lista do Verificar | É a da interface, sobre os códigos do núcleo; ainda não usa a lista oficial do Motor (#70). |
 | Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
-| Eixos inclinados | O gerador cria só eixos ortogonais; inclinados só pelo arquivo. |
+| Eixos inclinados só por rotação do conjunto | O gerador gira todos os eixos de um ângulo em torno do cruzamento das duas origens (5.4d); eixos em ângulos diferentes entre si, ou não paralelos, só pelo arquivo. |
 | Gerar eixos ou níveis | Troca todos os eixos (ou todos os níveis), com desfazer. |
 | Cota de desenho dos eixos | Os eixos são desenhados na cota da planta ou na mais baixa do modelo. |
 | Opções de verificação na Configuração | Aço e concreto mostram só os materiais do catálogo; as opções chegam com a NBR 8800 (v0.4) e a frente de concreto. |
@@ -242,7 +243,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Critérios de aço, vento, formados a frio e sismo | Aparecem como previstos, sem campos. |
 | Editor de equações de combinação | As equações são as expressões gerais, sem editor. |
 | Grupos de cargas e imperfeições | Não têm tela. |
-| Apoio inclinado pela tela | Só pelo arquivo. |
+| Apoio inclinado: só no plano XZ e símbolo sem girar | As Propriedades do apoio inclinam no plano XZ (5.4d), como `Support.AxesInclinedInPlaneXZ`; outras inclinações só pelo arquivo (aparecem com o campo vazio). O símbolo na vista não acompanha a inclinação. |
 | Molas em direções fixas | São ignoradas. |
 | Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
@@ -287,7 +288,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Tabelas e exportação de resultados | As tabelas mostram o estado da barra de resultados, nas unidades do núcleo (sem as unidades de exibição), sem filtro pelo que está na vista nem ordenação por valor. O CSV traz deslocamentos dos nós, reações e esforços nas seções dos diagramas (L/20 e mudanças de carga) de cada caso e combinação, nas unidades do núcleo; a envoltória, os modos e as cascas e sólidos ficam fora. |
 | Redução de cargas da NBR 6120 na tela | Só consulta: a força normal reduzida não entra nas combinações nem no dimensionamento. O uso de cada piso é digitado na tela e não é gravado no `.reacao` (precisa de campo no formato). Prumadas só de barras de pórtico verticais; a força normal é a do topo de cada trecho no caso escolhido, pela edição 2019. |
 | Verificações por barra na tela (4.1b) | Verifica as combinações últimas calculadas pela fachada de Normas (hoje NBR 8800 em perfis I e H de catálogo; o resto volta "não verificada" com o motivo). O Cb usa os momentos em qualquer ponto do cálculo. A flecha das combinações de serviço é a maior distância à reta entre as pontas da barra, ou do grupo de flecha quando o grupo forma uma cadeia, amostrada em L/20 de cada barra; um grupo que não forma cadeia mede só a barra. A verificação roda ao abrir o painel; depois de calcular de novo, é preciso reabrir. As cores ficam até "Cores normais". A trilha é mostrada como texto. |
-| Estabilidade global na tela (4.4d) | Pavimentos são as cotas das barras horizontais e das lajes planas acima da base; cada andar é cortado nos nós do pavimento de baixo, de modo que uma diagonal que atravessa um pavimento sem nó nele fica fora do corte. α usa a carga de cálculo da combinação (não a característica) e o pilar equivalente com a força e o deslocamento do topo da combinação (a NBR 6118 pede carga horizontal uniforme); o sistema de contraventamento do α1 é sempre o misto. O R_s do B2 considera pórtico todo andar sem diagonal nascendo no pavimento de baixo. Só resultados do motor do Reação. A imperfeição geométrica (desaprumo h/333, uma direção para todos os casos e combinações) fica na sessão, não no `.reacao`, e não há imperfeição pela forma do modo de flambagem na tela. |
+| Estabilidade global na tela (4.4d) | Pavimentos são as cotas das barras horizontais e das lajes planas acima da base; cada andar é cortado nos nós do pavimento de baixo, de modo que uma diagonal que atravessa um pavimento sem nó nele fica fora do corte. α usa a carga de cálculo da combinação (não a característica) e o pilar equivalente com a força e o deslocamento do topo da combinação (a NBR 6118 pede carga horizontal uniforme); o sistema de contraventamento do α1 é sempre o misto. O R_s do B2 considera pórtico todo andar sem diagonal nascendo no pavimento de baixo. Só resultados do motor do Reação. A imperfeição geométrica (desaprumo, uma direção para todos os casos e combinações) é gravada no projeto (formato 16); a aba escolhe só h/333 em ±X ou ±Y (outra direção ou razão, só pelo arquivo, aparece pela opção mais próxima), a escolha na aba não acompanha o desfazer até reabrir a aba, e não há imperfeição pela forma do modo de flambagem na tela. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -384,8 +385,9 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Casca ortotrópica ou com espessuras ou fatores separados | Bloqueia. |
 | Casca com massa consistente, base elástica ou temperatura | Bloqueia. |
 | Casca com carga concentrada ou de borda | Bloqueia. |
-| Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
-| Hexaedro | Bloqueia: o do Reação tem modos incompatíveis de Wilson e Taylor; o tijolo mais próximo do OpenSees, `SSPbrick`, difere 0,1% em malha regular e 0,7% em malha distorcida numa viga em balanço, e `stdBrick` e `bbarBrick` 23% a 30%. Não é o mesmo elemento, e a exportação pediria também a massa HRZ e as cargas de face. |
+| Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 não passa no teste da placa (deformação constante, medido em 19/12 com todas as ordens dos nós de meio de aresta), difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
+| Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
+| Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
 | Sólidos com temperatura, restrição, apoio inclinado ou momento em nó só de sólidos | Bloqueia. |
 | Flambagem de barras fletidas antes da flambagem | Rigidez do OpenSees com a carga vezes 0, +1 e −1 (`dispBeamColumnNL`) e Kg = (T(+1) − T(−1))/2, autovalores no Reação. Pilar e treliça iguais (10⁻¹⁰), mas nas barras fletidas sobra o acoplamento axial-flexão do elemento não linear (∝ E·A·v′), que a flambagem linear do Reação não tem: 5·10⁻⁴ a 9·10⁻³ com 4 elementos por barra, alguns por cento com 1 (catálogo, "flambagem"). |
 | Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |
@@ -411,7 +413,9 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Ponta liberada ou com mola em nó dependente de restrição | Bloqueia. |
 | Grau rígido de ponta por penalidade | Liberações de força normal, cortante ou torção vão por nó duplicado e `zeroLength`; os graus rígidos usam mola de penalidade, com aviso (diferença abaixo de 2·10⁻⁸). |
 | Seção variável em 2ª ordem, flambagem ou com trecho rígido | Bloqueia. Na 1ª ordem e na modal passa (cadeia de elementos formulados em forças com os pontos de integração do Reação, igual em 10⁻⁹). |
-| Base elástica em barra | Bloqueia: o OpenSees não tem barra sobre base de Winkler, e molas discretas seriam uma aproximação que depende da divisão. |
+| Base elástica em barra pela ponte: molas concentradas | O OpenSees não tem barra sobre base de Winkler; a ponte a leva em 128 trechos com molas nos nós. Difere do Reação de 10⁻⁵ a 5·10⁻⁴ (discretização, explicada na diferença `base-elastica`); os diagramas ao longo da barra não são comparados. |
+| Base elástica em barra pela ponte fora da estática de 1ª ordem ou pelo Tcl | Bloqueia: 2ª ordem, grandes deslocamentos, flambagem, modal, espectro e histórico no tempo não foram medidos com as molas. |
+| Base elástica pela ponte de um lado só, com rigidez negativa, ou em barra com rótula, ligação, cortante, trecho rígido ou seção variável | Bloqueia. |
 | Tirante em 2ª ordem sem a rigidez geométrica própria | Treliça só de tração exportada como `Truss` bilinear; falta ao OpenSees a rigidez geométrica do tirante (catálogo, "tirante-segunda-ordem"; galpão de exemplo: 2,2·10⁻³ contra 1,3·10⁻³ com treliça comum). |
 | Escora (só compressão) em 2ª ordem | Bloqueia: sem a rigidez geométrica que falta ao OpenSees, desestabiliza. |
 | Modal e flambagem com barras de um só sentido | Bloqueiam. |
@@ -419,7 +423,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Apoio inclinado por penalidade | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |
 | Nó dependente de duas restrições: só nas análises estáticas | Passa com multiplicadores de Lagrange (`constraints('Lagrange')`) na estática e nos grandes deslocamentos, igual ao Reação. Modal, espectro, histórico no tempo e flambagem bloqueiam: o `eigen` e a extração de matrizes do OpenSees não aceitam Lagrange. Duas restrições no mesmo grau bloqueiam. A restrição encadeada nem chega à ponte: o verificador do Reação a recusa (`RESTRICAO_ENCADEADA`). |
 | Direção inclinada sem rigidez | O script trava as rotações globais sem rigidez do nó: só com treliças; no plano, nó em que todas as barras chegam rotuladas; no espaço, nó em que as barras rotuladas só dão rigidez às rotações dos eixos locais não liberados (barra nos eixos globais). Direção inclinada sem rigidez (barra rotulada fora dos eixos globais), que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
-| Diagramas na comparação em 2ª ordem | Os diagramas dos dois motores saem dos esforços nas pontas de cada um com as cargas da barra (`AnalysisResult.FromEngine`): nenhum dos dois tem o P-δ dentro do vão. A tela de comparação ainda não pede os diagramas (falta passar o modelo ao comparador e os textos das duas grandezas novas; Interface). |
+| Diagramas na comparação em 2ª ordem | Os diagramas dos dois motores saem dos esforços nas pontas de cada um com as cargas da barra (`AnalysisResult.FromEngine`): nenhum dos dois tem o P-δ dentro do vão. O P-Delta do próprio Reação, fora da comparação, já tem (linha elástica da viga-coluna em cada barra). A tela de comparação ainda não pede os diagramas (falta passar o modelo ao comparador e os textos das duas grandezas novas; Interface). |
 | OpenSees.exe oficial (Tcl) não rodado | Os modelos rodam pelo Tcl; testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰. Precisa da máquina do João no Windows (`REACAO_OPENSEES_TCL` apontando o OpenSees.exe e `dotnet test --filter "FullyQualifiedName~Tcl"`). |
 | Ponte não testada no Windows nem no macOS | Testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`. Precisa da máquina do João (`dotnet test --filter "Category=OpenSees"` com o OpenSeesPy instalado; roteiro 10.4). |
 
@@ -429,7 +433,7 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 
 | Item | Tipo | Limite |
 |---|---|---|
-| ξ só com ℓ1/h = 0 | Média | As Figuras 20 a 24 foram digitalizadas só nas curvas contínuas (ℓ1/h = 0), que dão o maior ξ de cada altura: o resultado fica a favor da segurança. As curvas tracejadas e pontilhadas (ℓ1/h > 0) se cruzam e se sobrepõem no gráfico e a leitura automática não foi confiável; quem quiser o ξ reduzido informa o valor. |
+| ξ com ℓ1/h > 0 parcial | Média | As curvas tracejadas e pontilhadas (ℓ1/h > 0) das Figuras 20 a 24 entram só nas Categorias I a IV e de V̄p/(fL) = 0,06 a 0,15. Abaixo de 0,06 e na Categoria V elas se cruzam e se sobrepõem no gráfico escaneado e não foram lidas: vale a curva de ℓ1/h = 0 (maior ξ, a favor da segurança), com um degrau em 0,06. |
 | Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
 | ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
 | Anexo A no gerador | Prática | O S2 por intervalo de tempo (Anexo A) existe em `Nbr6123.S2ForInterval` e `IntervalFor`, mas o gerador de casos ainda usa as classes A, B e C (até 10 s); para edificação com face acima de 80 m, o intervalo maior do anexo reduziria o S2. |
@@ -437,7 +441,7 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 
 ## Ponte OpenFOAM
 
-Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Rodar pela ponte e ler o Cp é a F.3. Uma limitação por linha.
+Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Já feito (F.3): rodar em processo separado (Linux e WSL) e ler o Cp médio de cada pano pela média das últimas 20% das iterações, com aviso quando ainda varia. Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
@@ -445,11 +449,12 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | macOS | Sem suporte: as duas linhas do OpenFOAM só oferecem Docker no Mac. Bloqueia com diagnóstico. |
 | blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
 | Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
-| Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); a F.3 deve tirar o Cp da média das últimas iterações e conferir a estabilidade dele. |
+| Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); o Cp sai da média das últimas iterações, com o desvio padrão, e o resultado é marcado instável se a média ainda andar mais de 0,02. |
+| WSL não rodado | O caminho pelo `wsl.exe` (localizar nas distribuições e rodar com `wslpath`) só foi testado na montagem dos comandos; precisa da máquina do João no Windows (roteiro 10.4). |
+| blueCFD-Core não roda pela ponte | Só é localizado; para rodar, usar o WSL ou o `Allrun` do caso no terminal do blueCFD. |
 | z0 por categoria | Turbulência de entrada com z0 = 0,005; 0,07; 0,3; 1,0 e 2,5 m nas categorias I a V, correspondência do Reação com a classificação de Wieringa (1992), a conferir na F.4. |
 | Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
 | Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
-| WSL não localizado | O localizador acha Linux, `REACAO_OPENFOAM` e blueCFD-Core; procurar dentro das distribuições do WSL (`wsl.exe`) fica para a F.3, com a execução. |
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
 
@@ -461,7 +466,6 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Caixão celular | Células iguais e almas de espessura única, verticais e igualmente espaçadas; sem balanços de laje, mísulas internas nem almas inclinadas. Torção por Bredt na linha média, aproximada para parede grossa. |
 | Mísula por cota | Só a altura cresce, linear, com largura e mesas do vão; mísula de largura (em planta) e circular ficam de fora. A tela da mísula é da Interface (4.6c). |
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
-| Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
 
 ## Catálogo: quantitativos (5.3a)
 

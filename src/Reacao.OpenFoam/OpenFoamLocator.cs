@@ -28,6 +28,9 @@ public enum OpenFoamHost
 /// <summary>Instalação achada: o <c>etc/bashrc</c> que prepara o ambiente, a linha, a versão e se está na lista testada.</summary>
 public sealed record OpenFoamInstallation(string Bashrc, OpenFoamLine Line, string Version, OpenFoamHost Host)
 {
+    /// <summary>Distribuição do WSL (só quando <see cref="Host"/> é <see cref="OpenFoamHost.Wsl"/>).</summary>
+    public string? Distro { get; init; }
+
     /// <summary>Versão dentro da lista testada (OpenCFD ≥ v2406, Foundation ≥ 12; ADR 0230, decisão 8).</summary>
     public bool IsTested => Line == OpenFoamLine.OpenCfd
         ? int.TryParse(Version.TrimStart('v'), out var v) && v >= 2406

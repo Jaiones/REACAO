@@ -706,27 +706,139 @@ public sealed class AnalysisResult : IResultState
             throw new ArgumentOutOfRangeException(nameof(x), "A seção precisa estar dentro da barra.");
         }
 
-        var e = _endForces[memberId];
-        var b = _loads.TryGetValue(memberId, out var loads) ? loads.Before(x) : new double[6];
-
-        // Resultante de tudo que atua à esquerda da seção, com momentos em relação à seção:
-        // (−x, 0, 0) × F_I = (0, x·Fz, −x·Fy).
-        var fx = e.FxI + b[0];
-        var fy = e.FyI + b[1];
-        var fz = e.FzI + b[2];
-        var mx = e.MxI + b[3];
-        var my = e.MyI + x * e.FzI + b[4];
-        var mz = e.MzI - x * e.FyI + b[5];
+        var (fx, fy, fz, mx, my, mz) = FirstOrder(memberId, x);
         if (SecondOrder is not null && SecondOrder.TryGetValue(memberId, out var second))
         {
             // 2ª ordem: o esforço normal ganha braço com o deslocamento transversal da seção em relação à
-            // extremidade inicial. A deformada entre as extremidades é a cúbica das funções de forma.
-            var (dv, dw) = Deflection(second.Ends, m.Length, x);
+            // extremidade inicial: a linha elástica da barra com o próprio P-δ, ou a cúbica das funções de forma.
+            var (dv, dw) = SpanDeflection(memberId, m, second)?.At(x) ?? Deflection(second.Ends, m.Length, x);
             my += second.Axial * dw;
             mz -= second.Axial * dv;
         }
 
         return new InternalForces(x, -fx, fy, fz, -mx, my, -mz);
+    }
+
+    /// <summary>Esforços de 1ª ordem na seção (eixos locais, convenção interna antes da troca de sinais).</summary>
+    private (double Fx, double Fy, double Fz, double Mx, double My, double Mz) FirstOrder(int memberId, double x)
+    {
+        var e = _endForces[memberId];
+        var b = _loads.TryGetValue(memberId, out var loads) ? loads.Before(x) : new double[6];
+
+        // Resultante de tudo que atua à esquerda da seção, com momentos em relação à seção:
+        // (−x, 0, 0) × F_I = (0, x·Fz, −x·Fy).
+        return (e.FxI + b[0], e.FyI + b[1], e.FzI + b[2], e.MxI + b[3], e.MyI + x * e.FzI + b[4], e.MzI - x * e.FyI + b[5]);
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, SpanShape?> _spanShapes = new();
+
+    private SpanShape? SpanDeflection(int memberId, Member m, (double Axial, double[] Ends) second) =>
+        _spanShapes.GetOrAdd(memberId, _ => SpanShape.Solve(m, second, x => FirstOrder(memberId, x)));
+
+    /// <summary>
+    /// P-δ dentro do vão: linha elástica da barra com o momento de 1ª ordem mais N·δ, δ medido a partir da
+    /// extremidade inicial e preso aos deslocamentos das duas extremidades. Resolve EI·w″ − N·w = M₁ por
+    /// diferenças finitas numa grade de 256 trechos (é a equação da viga-coluna, Timoshenko e Gere, Theory of Elastic
+    /// Stability, cap. 1), e por isso amplifica a flecha das cargas no vão, que a cúbica das pontas não vê.
+    /// Nulo (fica a cúbica) para treliça, rigidez nula ou sistema singular (N na carga crítica da própria barra).
+    /// Sem a deformação por cortante.
+    /// </summary>
+    private sealed class SpanShape
+    {
+        private const int Intervals = 256;
+        private readonly double[] _v;
+        private readonly double[] _w;
+        private readonly double _h;
+
+        private SpanShape(double[] v, double[] w, double h) => (_v, _w, _h) = (v, w, h);
+
+        public (double V, double W) At(double x)
+        {
+            var s = Math.Clamp(x / _h, 0, Intervals);
+            var i = Math.Min((int)s, Intervals - 1);
+            var t = s - i;
+            return (_v[i] + t * (_v[i + 1] - _v[i]), _w[i] + t * (_w[i + 1] - _w[i]));
+        }
+
+        public static SpanShape? Solve(
+            Member m, (double Axial, double[] Ends) second,
+            Func<double, (double Fx, double Fy, double Fz, double Mx, double My, double Mz)> firstOrder)
+        {
+            if (m.Behavior != MemberBehavior.Frame || second.Axial == 0)
+            {
+                return null;
+            }
+
+            var length = m.Length;
+            var h = length / Intervals;
+            var stiffness = MemberMatrices.Stiffness(m);
+            var eiy = new double[Intervals + 1];
+            var eiz = new double[Intervals + 1];
+            var my1 = new double[Intervals + 1];
+            var mz1 = new double[Intervals + 1];
+            for (var k = 0; k <= Intervals; k++)
+            {
+                var r = stiffness.At(k * h);
+                (eiy[k], eiz[k]) = (r[1], r[2]);
+                if (!(eiy[k] > 0) || !(eiz[k] > 0))
+                {
+                    return null;
+                }
+
+                var f = firstOrder(k * h);
+                (my1[k], mz1[k]) = (f.My, f.Mz);
+            }
+
+            // Extremidades: δ(0) = 0 e δ(L) = deslocamento relativo da extremidade final (o mesmo da cúbica).
+            var (vEnd, wEnd) = Deflection(second.Ends, length, length);
+            var n = second.Axial;
+            // Convenção de InternalForces: w″ = My/EIy e v″ = Mz/EIz, com My = my₁ + N·w e Mz = −(mz₁ − N·v).
+            var w = BeamColumn(eiy, n, my1, wEnd, h);
+            var v = BeamColumn(eiz, n, mz1.Select(x => -x).ToArray(), vEnd, h);
+            return w is null || v is null ? null : new SpanShape(v, w, h);
+        }
+
+        /// <summary>
+        /// EI·δ″ − N·δ = M₁ com δ(0) = 0 e δ(L) = <paramref name="end"/>, por diferenças centrais (sistema
+        /// tridiagonal, algoritmo de Thomas). Nulo se o sistema for singular (N na carga crítica da barra).
+        /// </summary>
+        private static double[]? BeamColumn(double[] ei, double n, double[] m1, double end, double h)
+        {
+            var size = Intervals - 1;
+            var diagonal = new double[size];
+            var upper = new double[size];
+            var lower = new double[size];
+            var rhs = new double[size];
+            for (var i = 0; i < size; i++)
+            {
+                var k = i + 1;
+                var c = ei[k] / (h * h);
+                diagonal[i] = -2 * c - n;
+                upper[i] = c;
+                lower[i] = c;
+                rhs[i] = m1[k] - (k == Intervals - 1 ? c * end : 0);
+            }
+
+            for (var i = 1; i < size; i++)
+            {
+                var factor = lower[i] / diagonal[i - 1];
+                diagonal[i] -= factor * upper[i - 1];
+                rhs[i] -= factor * rhs[i - 1];
+            }
+
+            var d = new double[Intervals + 1];
+            d[Intervals] = end;
+            for (var i = size - 1; i >= 0; i--)
+            {
+                d[i + 1] = (rhs[i] - (i + 1 < size ? upper[i] * d[i + 2] : 0)) / diagonal[i];
+                if (!double.IsFinite(d[i + 1]))
+                {
+                    return null;
+                }
+            }
+
+            return d;
+        }
     }
 
     /// <summary>
