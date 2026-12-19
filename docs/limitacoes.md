@@ -476,6 +476,8 @@ Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificaç�
 | Cantoneiras: rasgamento | Medido na direção da cortante; viga recortada (mesa cortada junto ao apoio) ainda não |
 | Dados das barras ligadas | Espessuras só de perfil I de catálogo (alma da viga; mesa ou alma do apoio); seção digitada recusa, com motivo |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
+| Rigidez no modelo: grau | A mola da ligação entra só na flexão do eixo forte da barra apoiada; o eixo fraco, a torção e as forças ficam como o usuário deixou |
+| Rigidez no modelo: valor | Usa a mesma S_i (rigidez a 2/3 do momento resistente, 6.1.2) em todas as combinações, sem iterar com o esforço da ligação |
 
 ## Ponte OpenFOAM
 

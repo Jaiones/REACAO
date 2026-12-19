@@ -331,6 +331,27 @@ public sealed class Member
     /// </summary>
     public SectionPlacement? Placement { get; init; }
 
+    /// <summary>Cópia da barra com outras ligações nas pontas (o resto igual).</summary>
+    public Member WithConnections(EndConnection atStart, EndConnection atEnd) =>
+        new(Id, Start, End, Section, Material, Behavior)
+        {
+            RollAngle = RollAngle,
+            ConnectionAtStart = atStart,
+            ConnectionAtEnd = atEnd,
+            OffsetAtStart = OffsetAtStart,
+            OffsetAtEnd = OffsetAtEnd,
+            WarpingRestraint = WarpingRestraint,
+            SectionAtEnd = SectionAtEnd,
+            SectionStations = SectionStations,
+            InertiaVariation = InertiaVariation,
+            AxialLimit = AxialLimit,
+            Modifiers = Modifiers,
+            Foundation = Foundation,
+            Design = Design,
+            Criterion = Criterion,
+            Placement = Placement,
+        };
+
     /// <summary>Posição da extremidade inicial da barra deformável (nó + trecho rígido).</summary>
     public Vector3 StartPoint => new(Start.X + OffsetAtStart.X, Start.Y + OffsetAtStart.Y, Start.Z + OffsetAtStart.Z);
 

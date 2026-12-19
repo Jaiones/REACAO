@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reacao.Codes\Reacao.Codes.csproj" />
     <ProjectReference Include="..\..\src\Reacao.Connections\Reacao.Connections.csproj" />
+    <ProjectReference Include="..\..\src\Reacao.Solver\Reacao.Solver.csproj" />
   </ItemGroup>
 
 </Project>

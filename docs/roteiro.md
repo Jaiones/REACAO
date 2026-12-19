@@ -74,7 +74,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [ ] 8.2a, parte 2: chapa de cisalhamento e chapa de extremidade
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
-- [ ] 8.3: rigidez da ligação de volta ao modelo
+- [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
+- [ ] 8.3, parte 2: S_i de cada tipo de ligação (`ConnectionStiffness.Initial`, método dos componentes) e chamada na análise da tela
 - [ ] 8.4: tela da ligação com desenho 3D esquemático
 
 ## Ponte OpenFOAM (paralela)
