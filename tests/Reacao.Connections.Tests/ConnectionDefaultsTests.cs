@@ -42,6 +42,11 @@ public class ConnectionDefaultsTests
         Assert.Equal(catalog ? 3 : 2, shear.Bolts.Rows);
         Assert.True(shear.Plate.Height < 0.450 - 2 * 0.0095);
 
+        // Chapa de extremidade na altura da viga, 20 mm mais larga que a mesa de 200 mm.
+        var end = (EndPlateConnection)all[2];
+        Assert.Equal(catalog ? 0.450 : 0.300, end.Plate.Height, 1e-12);
+        Assert.Equal(catalog ? 0.220 : 0.180, end.Plate.Width, 1e-12);
+
         model.Connections = all;
         foreach (var c in all)
         {

@@ -29,12 +29,18 @@ public static class ConnectionDefaults
         return new(id, node, supportingMember, supportedMember, face, new AngleCleat(0.076, 0.076, 0.008, Height(bolts), Steel), bolts, bolts);
     }
 
-    /// <summary>Chapa de extremidade de 9,5 mm e 180 mm de largura, duas colunas de parafusos a 100 mm.</summary>
+    /// <summary>
+    /// Chapa de extremidade de 9,5 mm na altura da viga e 20 mm mais larga que a mesa (no mínimo 180 mm), soldada nas
+    /// mesas e na alma, com duas colunas de parafusos a 100 mm na altura da alma.
+    /// </summary>
     public static EndPlateConnection EndPlate(StructuralModel model, int id, int node, int supportingMember, int supportedMember, SupportFace face = SupportFace.ColumnFlange)
     {
         var bolts = Bolts(model, supportedMember, 2, 0.100);
-        var height = Height(bolts);
-        return new(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, 0.180, height, Steel), bolts, Weld, Weld with { Length = height });
+        var beam = model.Members.FirstOrDefault(m => m.Id == supportedMember);
+        var depth = (beam is null ? null : ConnectionChecks.Thickness(beam, "d")) ?? 0.300;
+        var flange = (beam is null ? null : ConnectionChecks.Thickness(beam, "bf")) ?? 0.150;
+        return new(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, Math.Max(flange + 0.020, 0.180), depth, Steel), bolts,
+            Weld with { Length = flange }, Weld with { Length = Height(bolts) });
     }
 
     private static BoltGroup Bolts(StructuralModel model, int supportedMember, int columns, double gauge)
