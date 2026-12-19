@@ -176,7 +176,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
-- **Seleção:** nós, barras e panos de carga (os panos por clique ou pelo painel Projeto).
+- **Seleção:** nós, barras, panos de carga e lajes; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
 - **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
@@ -192,8 +192,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
 | Item | Limitação |
 | --- | --- |
-| Clique nas barras | O clique, a pré-seleção, a janela e a cruzada acham a barra pelo eixo na tela (6 pixels), não pela face do perfil. |
-| Seleção por janela | A janela não pega panos de carga. |
+| Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
 | Seleção de apoios | Apoios não são selecionáveis. |
 | Seleção de cascas e sólidos | Cascas e sólidos não são selecionáveis; as cascas saem com os nós delas. |
 | Seleção de cargas | Cargas não são selecionáveis na vista. |
