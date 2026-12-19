@@ -121,6 +121,8 @@ Um catálogo próprio, fora do repositório, pode ser carregado com `ProfileCata
 
 A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0014): **fabricação**, **formato** e **série** (fabricante ou norma). Os arquivos de dados continuam um por fonte; a classe `ProfileLibrary` junta todos nessa ordem. Cada família informa a fabricação no campo `fabricacao`: `laminado`, `soldado`, `formado-a-frio`, `madeira`, `aluminio`, `concreto` ou `generico` (sem o campo, vale a usual do formato).
 
+O campo `material` da família (`aco`, `aluminio`, `madeira` ou `concreto`) dá a massa específica da massa linear, independente da fabricação; sem ele, vale o material da fabricação (aço nas de aço). Com `madeira`, o campo `classe` (D20 a D60, NBR 7190-1:2022) usa a densidade da classe; sem classe, 600 kg/m³. Os perfis do usuário usam esses campos para informar o material.
+
 **Aço laminado** (1456 perfis)
 
 | Formato | Séries brasileiras | Séries europeias | Perfis |
