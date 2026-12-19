@@ -27,6 +27,29 @@ public class MaterialTests
         Near(fuMPa * 1000, steel.Fu);
     }
 
+    [Theory]
+    // ABNT NBR 7190-1:2022, classes das folhosas de florestas nativas, reproduzidas em Pinto e Trindade (UFMS, 2024),
+    // Quadro 1, e Borges e Trindade (UFMS, 2024), Tabela 5: fc0k, fv0k, Ec0,med em MPa e densidade a 12 % em kg/m³.
+    [InlineData("D20", 20, 4, 10000, 500)]
+    [InlineData("D30", 30, 5, 12000, 625)]
+    [InlineData("D40", 40, 6, 14500, 750)]
+    [InlineData("D50", 50, 7, 16500, 850)]
+    [InlineData("D60", 60, 8, 19500, 1000)]
+    public void Madeira_classes_das_folhosas(string name, double fc0k, double fv0k, double e0, double density)
+    {
+        var c = TimberClasses.Find(name.ToLowerInvariant())!;
+        Near(fc0k * 1000, c.Fc0k);
+        Near(fv0k * 1000, c.Fv0k);
+        Near(e0 * 1000, c.E0Mean);
+        Near(density * 9.80665 / 1000, c.UnitWeight);
+
+        var m = c.ToCoreMaterial(shearModulus: e0 * 1000 / 16);
+        Assert.Equal(Reacao.Core.Model.MaterialKind.Timber, m.Kind);
+        Near(c.E0Mean, m.ElasticModulus);
+        Near(density / 1000, m.MassDensity); // t/m³ no sistema kN e m
+        Assert.Throws<ArgumentOutOfRangeException>(() => c.ToCoreMaterial(0));
+    }
+
     [Fact]
     public void Aco_constantes_fisicas()
     {

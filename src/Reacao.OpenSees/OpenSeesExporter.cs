@@ -81,6 +81,17 @@ public static partial class OpenSeesExporter
             return new ExportResult(null, errors.Select(e => e.Diagnostic).ToArray(), Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
 
+        if (language == ScriptLanguage.Tcl && analyses.OfType<SpectrumRequest>().Any())
+        {
+            // shortcut: o espectro só tem o caminho do Python; no Tcl, quando houver executável para testar (roteiro 10.4).
+            var blocked = new[]
+            {
+                BridgeDiagnostics.Create(BridgeDiagnostics.ModeBlocked, ("quantidade", 1)),
+                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta pelo executável Tcl"), ("motivo", "O espectro pela ponte só roda pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
+            };
+            return new ExportResult(null, blocked, Array.Empty<Diagnostic>(), analyses) { Language = language };
+        }
+
         var export = new Exportation(model, analyses);
         export.Plan();
         if (export.Blocked.Count > 0)
@@ -1256,6 +1267,14 @@ public static partial class OpenSeesExporter
             if (struts.Length > 0 && HasSecondOrder)
             {
                 Block("barra só de compressão em 2ª ordem", "A barra de um só sentido vai como treliça bilinear sem rigidez geométrica (Truss); na escora, a rigidez geométrica que falta desestabiliza. O tirante passa (catálogo, \"tirante-segunda-ordem\").", struts);
+            }
+
+            if (_inclined.Count > 0 && _analyses.Any(a => a is SpectrumRequest))
+            {
+                Block(
+                    "apoio inclinado no espectro de resposta",
+                    "A reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte.",
+                    _inclined.Keys.OrderBy(i => i).Select(EntityRef.Node).ToArray());
             }
 
             foreach (var m in _analyses.OfType<ModalRequest>())
