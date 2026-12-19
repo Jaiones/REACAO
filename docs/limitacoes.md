@@ -422,6 +422,17 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | OpenSees.exe oficial (Tcl) não rodado | Os modelos rodam pelo Tcl; testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰. Precisa da máquina do João no Windows (`REACAO_OPENSEES_TCL` apontando o OpenSees.exe e `dotnet test --filter "FullyQualifiedName~Tcl"`). |
 | Ponte não testada no Windows nem no macOS | Testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`. Precisa da máquina do João (`dotnet test --filter "Category=OpenSees"` com o OpenSeesPy instalado; roteiro 10.4). |
 
+## Vento (NBR 6123)
+
+Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma limitação por linha.
+
+| Item | Tipo | Limite |
+|---|---|---|
+| ξ só com ℓ1/h = 0 | Média | As Figuras 20 a 24 foram digitalizadas só nas curvas contínuas (ℓ1/h = 0), que dão o maior ξ de cada altura: o resultado fica a favor da segurança. As curvas tracejadas e pontilhadas (ℓ1/h > 0) se cruzam e se sobrepõem no gráfico e a leitura automática não foi confiável; quem quiser o ξ reduzido informa o valor. |
+| Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
+| ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
+| Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana ou de duas águas com cumeeira paralela ao lado maior, direções múltiplas de 90°; um q com o S2 no topo e o Ce pela zona do centroide de cada pano. |
+
 ## Ponte OpenFOAM
 
 Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Na F.1 só a decisão existe; nada do código está feito. Uma limitação por linha.

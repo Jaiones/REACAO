@@ -21,7 +21,8 @@ public sealed record DynamicWindForces(IReadOnlyList<double> Mean, IReadOnlyList
 /// <summary>
 /// Vento dinâmico na direção do vento, Seção 9 da ABNT NBR 6123:2023 (5.1f do roteiro, ADR 0120): velocidade de projeto,
 /// modelo contínuo simplificado (9.3) e modelo discreto (9.4) com a forma modal que a análise modal do Reação devolve.
-/// O fator dinâmico ξ sai dos gráficos das Figuras 20 a 24 (e o C2 da Figura 25 para o 2º modo) e entra como dado.
+/// O fator dinâmico ξ vem das Figuras 20 a 24 digitalizadas (<see cref="DynamicFactor"/>, curvas de ℓ1/h = 0) e o C2 da
+/// Figura 25 (<see cref="SecondModeCorrection"/>); quem tiver o ξ reduzido de ℓ1/h &gt; 0 pode passá-lo direto.
 /// Unidades: m, m/s, kN e kN/m².
 /// </summary>
 public sealed class DynamicWind
@@ -95,6 +96,63 @@ public sealed class DynamicWind
         var fh = q0 * bm * bm * sumBetaX / sumPsiX2 * xi;
         var fluct = nodes.Select(n => fh * n.Mass * n.Amplitude).ToList();
         return new(mean, fluct, mean.Zip(fluct, (a, b) => a + b).ToList(), q0);
+    }
+
+    /// <summary>Abscissa das Figuras 20 a 25: V̄p/(f·L), com L = 1 800 m.</summary>
+    public double ReducedSpeed(double designSpeed, double frequency)
+    {
+        if (!(frequency > 0)) throw new ArgumentOutOfRangeException(nameof(frequency), "A frequência deve ser positiva.");
+        return designSpeed / (frequency * Factor.ComprimentoL);
+    }
+
+    /// <summary>
+    /// Fator dinâmico ξ das Figuras 20 a 24 (9.4.3) para ℓ1/h = 0, que é o maior ξ de cada altura (a favor da segurança
+    /// para qualquer ℓ1). Interpola linearmente em V̄p/(fL), na altura h (25, 50, 100 e 200 m) e em ζ (1 % e 2 %); com
+    /// ζ acima de 2 % usa a curva de 2 % (ξ cai com ζ). Fora das figuras (h &lt; 25 m, ζ &lt; 1 %, V̄p/(fL) fora de
+    /// 0,01 a 0,15) recusa: o projetista informa ξ. Para o 2º modo, ξ2 = ξ2*·C2 com ξ2* lido na frequência f2.
+    /// </summary>
+    public double DynamicFactor(TerrainCategory category, double zeta, double height, double reducedSpeed)
+    {
+        var f = Factor;
+        if (!(zeta >= f.Paineis.Min(p => p.Zeta) - 1e-12))
+            throw new ArgumentOutOfRangeException(nameof(zeta), $"{f.Figuras}: ζ abaixo de 1 % fica fora dos gráficos; informe ξ.");
+        var cat = category.ToString();
+        var panels = f.Paineis.Where(p => p.Categoria == cat).OrderBy(p => p.Zeta).ToList();
+        double At(Nbr6123.DynamicFactorPanel p) => InterpolateCurves(p.Curvas.Select(c => (c.H, (IReadOnlyList<double>)c.Xi)).ToList(), f.VpSobreFL, height, reducedSpeed, f.Figuras);
+        var lo = panels.LastOrDefault(p => p.Zeta <= zeta + 1e-12) ?? panels[0];
+        var hi = panels.FirstOrDefault(p => p.Zeta >= zeta - 1e-12) ?? panels[^1];
+        if (lo == hi) return At(lo);
+        var t = (zeta - lo.Zeta) / (hi.Zeta - lo.Zeta);
+        return At(lo) + t * (At(hi) - At(lo));
+    }
+
+    /// <summary>Coeficiente C2 da Figura 25 para o 2º modo de flexão (9.4.3), interpolado em V̄p/(f2·L) e em h.</summary>
+    public double SecondModeCorrection(double height, double reducedSpeed)
+    {
+        var c = _d.C2 ?? throw new NotSupportedException($"C2 não cadastrado na {_code.Designation}:{_code.Edition}.");
+        return InterpolateCurves(c.Curvas.Select(k => (k.H, (IReadOnlyList<double>)k.C2)).ToList(), c.VpSobreFL, height, reducedSpeed, c.Figura);
+    }
+
+    private Nbr6123.DynamicFactorData Factor => _d.FatorDinamico ?? throw new NotSupportedException($"Fator dinâmico não cadastrado na {_code.Designation}:{_code.Edition}.");
+
+    private static double InterpolateCurves(IReadOnlyList<(double H, IReadOnlyList<double> Y)> curves, IReadOnlyList<double> xs, double height, double x, string source)
+    {
+        if (!(x >= xs[0] - 1e-12 && x <= xs[^1] + 1e-12))
+            throw new ArgumentOutOfRangeException(nameof(x), $"{source}: V̄p/(fL) = {x:0.###} fora de {xs[0]} a {xs[^1]}; informe o valor.");
+        var hs = curves.OrderBy(c => c.H).ToList();
+        if (!(height >= hs[0].H - 1e-9 && height <= hs[^1].H + 1e-9))
+            throw new ArgumentOutOfRangeException(nameof(height), $"{source}: h = {height:0.#} m fora de {hs[0].H} a {hs[^1].H} m; informe o valor.");
+        double Along(IReadOnlyList<double> y)
+        {
+            var i = 0;
+            while (i < xs.Count - 2 && x > xs[i + 1]) i++;
+            return y[i] + (x - xs[i]) / (xs[i + 1] - xs[i]) * (y[i + 1] - y[i]);
+        }
+        var j = 0;
+        while (j < hs.Count - 2 && height > hs[j + 1].H) j++;
+        var a = Along(hs[j].Y);
+        var b = Along(hs[j + 1].Y);
+        return a + (height - hs[j].H) / (hs[j + 1].H - hs[j].H) * (b - a);
     }
 
     /// <summary>Combinação dos modos pela raiz quadrada da soma dos quadrados (9.4.4), termo a termo.</summary>
