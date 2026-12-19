@@ -382,6 +382,17 @@ public sealed partial class PropertiesPaneViewModel : Tool
             .Append(new Choice<object>(_l["support.custom"], "custom")).ToList();
         Fields.Add(new ChoiceField(_l["properties.support.type"], choices, types.Count == 1 ? types[0] : null,
             v => { if (v is SupportType t) Run(DrawEdits.SetSupports(ids, t)); }, Many));
+
+        // Inclinação no plano XZ (5.4d); apoio com outros eixos (vindos do arquivo) mostra vazio.
+        var angles = ids.Select(id => DrawEdits.SupportAngle(_document.Supports[id])).Distinct().ToList();
+        Fields.Add(new TextField(_l["properties.support.angle"], angles is [double one] ? one.ToString("0.###", _l.Culture) : "", "°", text =>
+        {
+            if (!double.TryParse(text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var deg) || !double.IsFinite(deg) || Math.Abs(deg) > 90)
+                return _l["properties.support.angle.error"];
+            Run(DrawEdits.SetSupportAngle(ids, deg));
+            return null;
+        }));
     }
 
     private void AddPlateFields()

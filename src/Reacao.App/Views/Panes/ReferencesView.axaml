@@ -39,6 +39,11 @@
           <ContentControl Content="{Binding AxesX}" IsEnabled="{Binding AxesX.Enabled}" Margin="22,0,0,0" />
           <CheckBox Content="{l:Tr refs.axesY}" IsChecked="{Binding AxesY.Enabled}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
           <ContentControl Content="{Binding AxesY}" IsEnabled="{Binding AxesY.Enabled}" Margin="22,0,0,0" />
+          <Grid ColumnDefinitions="150,*" Margin="0,8,0,0">
+            <TextBlock Text="{l:Tr refs.angle}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding Angle}" Minimum="-90" Maximum="90" Increment="5" FormatString="0.###" Width="220"
+                           HorizontalAlignment="Left" FontSize="12.5" ToolTip.Tip="{l:Tr refs.angle.tip}" />
+          </Grid>
         </StackPanel>
         <StackPanel Margin="0,8,0,0" Spacing="6" IsVisible="{Binding IsLevels}">
           <Grid ColumnDefinitions="150,*">

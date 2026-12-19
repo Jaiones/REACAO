@@ -119,6 +119,62 @@ public sealed class Nbr6123
         return new("S2", row.B[i] * fr * Math.Pow(z / 10, row.P[i]), Ref(_data.S2.Item, _data.S2.Tabela));
     }
 
+    /// <summary>
+    /// Anexo A (A.1): S2 = bm·Fr·(z/10)^p para um intervalo de tempo <paramref name="seconds"/> qualquer, de 3 s a 1 h,
+    /// com os parâmetros da Tabela A.1 interpolados linearmente entre as colunas. Mesmos limites de altura do <see cref="S2(TerrainCategory, BuildingClass, double)"/>.
+    /// </summary>
+    public WindFactor S2ForInterval(TerrainCategory category, double seconds, double z)
+    {
+        var a = _data.AnexoA ?? throw new NotSupportedException($"Anexo A não cadastrado na {Designation}:{Edition}.");
+        Positive(z, nameof(z));
+        var ts = a.Intervalos;
+        if (!(seconds >= ts[0] && seconds <= ts[^1]))
+            throw new ArgumentOutOfRangeException(nameof(seconds), $"Tabela A.1: intervalo de {ts[0]} s a {ts[^1]} s.");
+        var zg = _data.S2.Categorias.Single(c => c.Categoria == category.ToString()).Zg;
+        if (z > zg) throw new ArgumentOutOfRangeException(nameof(z), $"Acima da altura gradiente ({zg} m) da categoria {category}.");
+        z = Math.Max(z, category == TerrainCategory.V ? Math.Max(_data.S2.AlturaMinimaCategoriaV, _data.S2.AlturaMinima) : _data.S2.AlturaMinima);
+        var row = a.Categorias.Single(c => c.Categoria == category.ToString());
+        var i = 0;
+        while (i < ts.Count - 2 && seconds > ts[i + 1]) i++;
+        var u = (seconds - ts[i]) / (ts[i + 1] - ts[i]);
+        double At(IReadOnlyList<double> v) => v[i] + u * (v[i + 1] - v[i]);
+        return new("S2", At(row.Bm) * At(a.Fr) * Math.Pow(z / 10, At(row.P)), Ref(a.Item, a.Tabela));
+    }
+
+    /// <summary>
+    /// Anexo A (A.2): intervalo de tempo t = 7,5·Lt/Vt(h), com Vt(h) = S1·S2(t, h)·V0, por aproximações sucessivas a partir
+    /// de 3 s. Lt é a maior entre a altura e a largura da face frontal (Figura A.1 para juntas de dilatação); o anexo vale
+    /// quando essa dimensão passa de 80 m. Devolve t (s) e o S2 correspondente no topo.
+    /// </summary>
+    public (double Seconds, WindFactor S2) IntervalFor(TerrainCategory category, double height, double frontalDimension, double v0, double s1)
+    {
+        var a = _data.AnexoA ?? throw new NotSupportedException($"Anexo A não cadastrado na {Designation}:{Edition}.");
+        Positive(frontalDimension, nameof(frontalDimension));
+        Positive(v0, nameof(v0));
+        Positive(s1, nameof(s1));
+        var t = a.Intervalos[0];
+        for (var k = 0; k < 100; k++)
+        {
+            var next = Math.Clamp(a.Intervalo.Fator * frontalDimension / (s1 * S2ForInterval(category, t, height).Value * v0), a.Intervalos[0], a.Intervalos[^1]);
+            if (Math.Abs(next - t) < 1e-6) break;
+            t = next;
+        }
+        return (t, S2ForInterval(category, t, height) with { Source = Ref(a.Intervalo.Item, null) });
+    }
+
+    /// <summary>
+    /// Anexo B: S3 = 0,54·[−ln(1 − Pm)/ma]^−0,157 para a probabilidade <paramref name="probability"/> de ser excedida em
+    /// <paramref name="years"/> anos. O anexo proíbe ficar abaixo do S3 do grupo (Tabela 4): devolve o maior dos dois.
+    /// </summary>
+    public WindFactor S3Probabilistic(double probability, double years, int group)
+    {
+        var b = _data.AnexoB ?? throw new NotSupportedException($"Anexo B não cadastrado na {Designation}:{Edition}.");
+        if (!(probability > 0 && probability < 1)) throw new ArgumentOutOfRangeException(nameof(probability), "Pm entre 0 e 1.");
+        Positive(years, nameof(years));
+        var value = b.Coeficiente * Math.Pow(-Math.Log(1 - probability) / years, b.Expoente);
+        return new("S3", Math.Max(value, S3(group).Value), Ref(b.Item, null));
+    }
+
     /// <summary>Altura gradiente z_g da categoria (m), limite de validade do <see cref="S2"/>.</summary>
     public double GradientHeight(TerrainCategory category) => _data.S2.Categorias.Single(c => c.Categoria == category.ToString()).Zg;
 
@@ -183,6 +239,39 @@ public sealed class Nbr6123
         public InternalData PressaoInterna { get; set; } = new();
         public RoofData? Telhados { get; set; }
         public DynamicData? Dinamico { get; set; }
+        public AnnexAData? AnexoA { get; set; }
+        public AnnexBData? AnexoB { get; set; }
+    }
+
+    internal sealed class AnnexAData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public List<double> Intervalos { get; set; } = new();
+        public List<double> Fr { get; set; } = new();
+        public List<AnnexARow> Categorias { get; set; } = new();
+        public IntervalData Intervalo { get; set; } = new();
+    }
+
+    internal sealed class AnnexARow
+    {
+        public string Categoria { get; set; } = string.Empty;
+        public List<double> Bm { get; set; } = new();
+        public List<double> P { get; set; } = new();
+    }
+
+    internal sealed class IntervalData
+    {
+        public string Item { get; set; } = string.Empty;
+        public double Fator { get; set; }
+        public double DimensaoMinima { get; set; }
+    }
+
+    internal sealed class AnnexBData
+    {
+        public string Item { get; set; } = string.Empty;
+        public double Coeficiente { get; set; }
+        public double Expoente { get; set; }
     }
 
     internal sealed class DynamicData
@@ -206,6 +295,13 @@ public sealed class Nbr6123
         public string Conferencia { get; set; } = string.Empty;
         public List<double> VpSobreFL { get; set; } = new();
         public List<DynamicFactorPanel> Paineis { get; set; } = new();
+        public ReducedFactorData? Reduzidas { get; set; }
+    }
+
+    internal sealed class ReducedFactorData
+    {
+        public double VpInicio { get; set; }
+        public List<DynamicFactorPanel> Paineis { get; set; } = new();
     }
 
     internal sealed class DynamicFactorPanel
@@ -219,6 +315,7 @@ public sealed class Nbr6123
     internal sealed class DynamicFactorCurve
     {
         public double H { get; set; }
+        public double L1h { get; set; }
         public List<double> Xi { get; set; } = new();
     }
 

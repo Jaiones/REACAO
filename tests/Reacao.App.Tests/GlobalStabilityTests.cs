@@ -74,12 +74,17 @@ public sealed class GlobalStabilityTests : IDisposable
         Assert.Equal(1, _s.Vm.Imperfection);
         _s.Vm.RunAnalysisNow();
         var set = _s.Vm.ResultsView.Set;
-        Assert.Equal((1.0, 0.0), set.Sway);
+        Assert.Equal(new SwayImperfection(1, 0), set.Sway);
+        Assert.Equal(new SwayImperfection(1, 0), _s.Vm.Session.Document.Analysis.Imperfection); // gravada no projeto
         Assert.Equal(6 / GeometricImperfectionRatio, set.Model!.GetNode(5).X, 9);
 
         _s.Vm.OpenGlobalStability();
         Assert.NotEqual(before, _s.Vm.GlobalStability.Rows[0].GammaZ); // o desaprumo soma deslocamento lateral
         Assert.Contains("imperfeição", _s.Vm.GlobalStability.Message);
+
+        _s.Vm.Session.History.Undo();
+        Assert.Equal(0, _s.Vm.Imperfection);
+        Assert.Null(_s.Vm.Session.Document.Analysis.Imperfection);
     }
 
     private const double GeometricImperfectionRatio = Reacao.Core.Preprocessing.GeometricImperfection.SteelSwayRatio;
