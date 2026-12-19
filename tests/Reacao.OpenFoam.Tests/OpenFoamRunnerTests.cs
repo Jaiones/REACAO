@@ -91,6 +91,26 @@ public class OpenFoamRunnerTests
     }
 
     [Fact]
+    public void Runs_outside_paths_with_spaces_and_always_in_WSL_tmp()
+    {
+        // Log do João (19/12, Foundation 14 no WSL): fileName::stripInvalid() em ".../OneDrive/Ambiente de Trabalho/dir_000".
+        var native = new OpenFoamInstallation("/opt/openfoam12/etc/bashrc", OpenFoamLine.Foundation, "12", OpenFoamHost.Native);
+        var wsl = native with { Host = OpenFoamHost.Wsl, Distro = "Ubuntu" };
+        Assert.Null(OpenFoamRunner.WorkDirectory(native, "/tmp/caso"));
+        Assert.StartsWith("/tmp/reacao-openfoam/", OpenFoamRunner.WorkDirectory(native, "/home/j/Ambiente de Trabalho/dir_000"));
+        Assert.StartsWith("/tmp/reacao-openfoam/", OpenFoamRunner.WorkDirectory(wsl, @"C:\Temp\caso"));
+
+        var (_, args) = OpenFoamRunner.Command(wsl, @"C:\Users\D\OneDrive\Ambiente de Trabalho\dir_000", "blockMesh", "/tmp/reacao-openfoam/a", first: true);
+        Assert.Contains("src=\"$(wslpath -a 'C:\\Users\\D\\OneDrive\\Ambiente de Trabalho\\dir_000')\"; rm -rf '/tmp/reacao-openfoam/a' && mkdir -p '/tmp/reacao-openfoam/a' && cp -a \"$src\"/. '/tmp/reacao-openfoam/a'/", args[5]);
+        Assert.Contains("cd '/tmp/reacao-openfoam/a' || exit 1; blockMesh > log.blockMesh 2>&1; rc=$?; cp -f log.* \"$src\"/;", args[5]);
+        Assert.EndsWith("exit $rc", args[5]);
+        Assert.DoesNotContain("rm -rf '/tmp/reacao-openfoam/a'; exit", args[5]);
+        (_, args) = OpenFoamRunner.Command(wsl, @"C:\x", "foamRun", "/tmp/reacao-openfoam/a", last: true);
+        Assert.DoesNotContain("mkdir", args[5]);
+        Assert.EndsWith("cd /; rm -rf '/tmp/reacao-openfoam/a'; exit $rc", args[5]);
+    }
+
+    [Fact]
     public void Parses_WSL_listing()
     {
         Assert.Equal(["Ubuntu-24.04", "Debian"], OpenFoamRunner.ParseWslList("U\0b\0u\0n\0t\0u\0-\02\04\0.\00\04\0\r\0\n\0Debian\r\n\r\n").ToArray());

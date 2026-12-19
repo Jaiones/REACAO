@@ -516,11 +516,11 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
 | Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
 | Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); o Cp sai da média das últimas iterações, com o desvio padrão, e o resultado é marcado instável se a média ainda andar mais de 0,02. |
-| WSL não rodado | O caminho pelo `wsl.exe` (localizar nas distribuições e rodar com `wslpath`) só foi testado na montagem dos comandos; precisa da máquina do João no Windows (roteiro 10.4). |
+| WSL rodado só até a malha | Na máquina do João (19/12, Foundation 14 no WSL), o localizador achou a instalação e o `blockMesh` rodou. Dois erros foram corrigidos: o caminho com espaço e o `level` do snappyHexMeshDict. O solver e a leitura do Cp no WSL ainda não foram vistos rodando. |
 | blueCFD-Core não roda pela ponte | Só é localizado; para rodar, usar o WSL ou o `Allrun` do caso no terminal do blueCFD. |
 | z0 por categoria | Turbulência de entrada com z0 = 0,005; 0,07; 0,3; 1,0 e 2,5 m nas categorias I a V, correspondência do Reação com a classificação de Wieringa (1992), a conferir na F.4. |
 | Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
-| Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
+| Foundation 12 a 14 não rodadas aqui | A ADR pede ≥ 12, mas só a 11 tem imagem pública. Os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho) e foram conferidos contra a fonte da 14 (`level` no refinamento por região, `cutPlane`, `surfaceFieldValue`, `timeVaryingMappedFixedValue`). |
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
 | Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
