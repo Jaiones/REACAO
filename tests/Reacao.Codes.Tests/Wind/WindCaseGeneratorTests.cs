@@ -1,0 +1,102 @@
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Wind;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Wind;
+
+/// <summary>
+/// Casos de vento sobre os panos (5.1c, ADR 0120) num galpão de 40 × 20 m (lado maior em X), beiral a 6 m e cumeeira
+/// a 8 m (θ = atan(2/10) = 11,31°). Conta à mão com a ABNT NBR 6123:2023: V0 = 30 m/s, S1 = 1, categoria III,
+/// classe B (maior dimensão 40 m), S2 = 0,94·0,98·(8/10)^0,105 = 0,89987 (5.3.3, Tabelas 1 e 2), S3 = 1,00 (grupo 3,
+/// Tabela 4); Vk = 26,996 m/s e q = 0,613·Vk² = 0,446745 kN/m² (4.2). h/b = 6/20 = 0,3 e a/b = 2: Tabela 6, linha
+/// h/b ≤ 1/2 e 2 ≤ a/b ≤ 4; Tabela 7, h/b ≤ 1/2, EFI entre 10° e 15°: −1,2 + (1,31/5)·0,2 = −1,1476.
+/// </summary>
+public class WindCaseGeneratorTests
+{
+    private const double Q = 0.446745;
+
+    private static StructuralModel Shed()
+    {
+        var model = new StructuralModel();
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(40, 0, 0), P(40, 0, 6), P(0, 0, 6)]));          // parede y = 0
+        model.SetLoadPanel(new LoadPanel(2, [P(0, 20, 0), P(0, 20, 6), P(40, 20, 6), P(40, 20, 0)]));      // parede y = 20
+        model.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 6), P(0, 10, 8), P(0, 20, 6), P(0, 20, 0)])); // oitão x = 0
+        model.SetLoadPanel(new LoadPanel(4, [P(40, 0, 0), P(40, 20, 0), P(40, 20, 6), P(40, 10, 8), P(40, 0, 6)])); // oitão x = 40
+        model.SetLoadPanel(new LoadPanel(5, [P(0, 0, 6), P(40, 0, 6), P(40, 10, 8), P(0, 10, 8)]));        // água y = 0 a 10
+        model.SetLoadPanel(new LoadPanel(6, [P(0, 10, 8), P(40, 10, 8), P(40, 20, 6), P(0, 20, 6)]));      // água y = 10 a 20
+        return model;
+    }
+
+    private static WindGeneration Run(StructuralModel model, params double[] cpi) =>
+        WindCaseGenerator.Generate(model, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, cpi);
+
+    // Pressão no sentido da normal externa do pano (positiva = sai da edificação, sucção).
+    private static double Outward(StructuralModel model, LoadCase load, int panel, Vector3 center)
+    {
+        var p = model.FindLoadPanel(panel)!;
+        var n = PlaneGeometry.Normal(p.Outline);
+        var c = p.Outline.Aggregate(Vector3.Zero, (s, v) => s + v) * (1.0 / p.Outline.Count);
+        var outward = p.Outline.All(v => Math.Abs(v.Z - p.Outline[0].Z) < 1e-9) || Math.Abs(n.Z) > 0.05
+            ? (n.Z >= 0 ? n : n * -1)
+            : (Vector3.Dot(n, c - center) >= 0 ? n : n * -1);
+        var load1 = load.PanelLoads.Single(l => l.Panel == panel);
+        return load1.Value * Vector3.Dot(n, outward);
+    }
+
+    [Fact]
+    public void DynamicPressureAndCaseCount()
+    {
+        var g = Run(Shed(), 0.2, -0.3);
+        Assert.Equal(Q, g.DynamicPressure, 4);
+        Assert.Equal(8, g.Cases.Count);
+        Assert.All(g.Cases, c => Assert.Equal(LoadNature.Wind, c.Case.Nature));
+        Assert.All(g.Cases, c => Assert.Equal(6, c.Case.PanelLoads.Count));
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("DADOS_A_CONFERIR"));
+    }
+
+    /// <summary>
+    /// Vento a 90° (+Y, perpendicular à cumeeira, α = 90°), Cpi = −0,3: parede de barlavento A = +0,7 → empurra para
+    /// dentro (0,7 + 0,3)·q; sotavento B = −0,5 → (−0,5 + 0,3)·q de sucção; oitão perto do barlavento C1 = −0,9; água de
+    /// barlavento EFI = −1,1476 e de sotavento GHJ = −0,4.
+    /// </summary>
+    [Fact]
+    public void WindPerpendicularToRidge()
+    {
+        var model = Shed();
+        var center = new Vector3(20, 10, 4);
+        var load = Run(model, -0.3).Cases.Single(c => c.Direction == 90).Case;
+        Assert.Equal(-(0.7 + 0.3) * Q, Outward(model, load, 1, center), 4);
+        Assert.Equal(-(-0.5 + 0.3) * Q, Outward(model, load, 2, center), 4);
+        Assert.Equal(-(-1.1476 + 0.3) * Q, Outward(model, load, 5, center), 4);
+        Assert.Equal(-(-0.4 + 0.3) * Q, Outward(model, load, 6, center), 4);
+        // Oitões: centro a 10 m do barlavento ≤ min(2h, b/2) = 10 m → C1 e D1 = −0,9.
+        Assert.Equal(-(-0.9 + 0.3) * Q, Outward(model, load, 3, center), 4);
+    }
+
+    /// <summary>
+    /// Vento a 180° (−X, ao longo da cumeeira, α = 0°), Cpi = 0: oitão x = 40 de barlavento C = +0,7, oitão x = 0 de
+    /// sotavento D = −0,3; paredes laterais com centro a a/2 = 20 m do barlavento → A2 e B2 = −0,4; águas com centro a 20 m
+    /// → FH = −0,6 (θ entre 10° e 15°, ambas −0,6).
+    /// </summary>
+    [Fact]
+    public void WindAlongRidge()
+    {
+        var model = Shed();
+        var center = new Vector3(20, 10, 4);
+        var load = Run(model, 0).Cases.Single(c => c.Direction == 180).Case;
+        Assert.Equal(-0.7 * Q, Outward(model, load, 4, center), 4);
+        Assert.Equal(0.3 * Q, Outward(model, load, 3, center), 4);
+        Assert.Equal(0.4 * Q, Outward(model, load, 1, center), 4);
+        Assert.Equal(0.6 * Q, Outward(model, load, 5, center), 4);
+    }
+
+    [Fact]
+    public void RejectsDiagonalDirectionsAndWarnsOnPendingData()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            WindCaseGenerator.Generate(Shed(), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0], [45.0]));
+        var g = WindCaseGenerator.Generate(Shed(), Nbr6123.Edition1988, 30, 1, TerrainCategory.III, null, 2, [0.0], panels: [1, 2, 3, 4]);
+        Assert.StartsWith("DADOS_A_CONFERIR", g.Warnings[0]);
+    }
+}
