@@ -260,6 +260,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Máscara fora da planta | Não há máscara em elevação ou corte. |
 | Máscaras muito grandes | Centenas de milhares de linhas pesam no zoom afastado. |
 | Símbolo de liberação | A vista mostra só rígida, rotulada ou semirrígida (flexão); normal, cortante e torção não têm símbolo. |
+| Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
 
 ## Interface — resultados e ambiente (frente Interface B)
 
@@ -371,13 +372,21 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção, e o `.reacao` não grava o segundo perfil. Entram quando o formato ganhar o campo. |
 | Alumínio | Sem dados | Não há perfis de alumínio no catálogo, e a pasta de catálogos não tem tabela de fabricante de alumínio (pedido ao João em 08/12). As disposições valem por formato: quando houver séries de alumínio (I, U, L, tubos), elas aparecem sozinhas. |
 
-## IA (v0.3)
+## IA/MCP
 
-- [ ] O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional).
-- [ ] Propostas com oito tipos de operação (nó novo, mover nó, trocar seção, carga nodal, barra e apoio por coordenadas, pórtico plano, alterar barras), sem limite de tamanho; agrupar por tipo e paginar propostas com milhares de itens é da tela (Interface, issue #143), e o Editor aplica 3000 operações em poucos segundos. Material novo do catálogo: aço e concreto, moldado no local ou pré-moldado ("C30 pré-moldado"). Madeira só se já estiver no modelo: o catálogo ainda não tem classes de madeira (frente do Catálogo).
-- [ ] Scripts: sem console de scripts dentro do aplicativo. O cliente Python instala do repositório com pip; publicar no PyPI (e um pacote NuGet da API em C#) depende de conta e token do João nesses serviços e de a API estabilizar (ADR 0094). A análise antes de aprovar (deslocamento, esforços e reação) existe só para o assistente: a tela de propostas ainda não a mostra.
-- [ ] Vistas guardadas (formato 9, ADR 0039): a vista 3D da seleção guarda só os elementos escolhidos; os criados depois não entram nela ao reabrir o arquivo.
-- [ ] O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. Propostas recusadas, desatualizadas ou desfeitas antes de salvar ficam de fora por decisão (ADR 0092, revisão de 08/12): o registro mostra o que mudou no modelo salvo, e o arquivo pode ser compartilhado; elas ficam no registro da sessão.
-- [ ] Texto e voz dependem do cliente de IA (ADR 0093): a qualidade da transcrição é a dele, e as regras mandadas ao cliente orientam, mas não garantem; a garantia é a aprovação na tela.
-- [ ] Croqui ou planta (ADR 0095): o servidor lê só desenhos que estejam como máscara do modelo (DWG, DXF e, desde 08/12, PDF vetorial, com as camadas do CAD gravadas no PDF como camadas da máscara e o resto na camada da página; camada dentro de XObject ainda não é separada, e a escala vem da calibração pelo usuário); croqui e foto dependem da leitura do cliente (só cotas escritas, confirmadas). Contornos fechados (pilares, furos, círculos) saem com centro e medidas, mas só os isolados: um contorno que encosta em outra linha da mesma camada fica de fora.
-| Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Seleção pela diferença | Interface | O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional). |
+| Propostas com milhares de itens | Interface | Agrupar por tipo e paginar fica com a tela (issue #143). O Editor aplica 3000 operações num passo, em poucos segundos; não há limite de tamanho. |
+| Madeira nova | Sem dados | A proposta só usa madeira que já esteja no modelo: o catálogo ainda não tem classes de madeira (frente do Catálogo). Aço e concreto, moldado no local ou pré-moldado ("C30 pré-moldado"), entram pelo catálogo. |
+| Console de scripts | Prática | Não há console de scripts dentro do aplicativo; os scripts rodam fora, pelo cliente Python. |
+| Pacotes publicados | Sem dados | O cliente Python instala do repositório com pip. Publicar no PyPI (e a API em C# no NuGet) depende de conta e token do João e de a API estabilizar (ADR 0094; roteiro 10.5). |
+| Análise antes de aprovar na tela | Interface | A comparação de deslocamento, esforços e reação existe só para o assistente; a tela de propostas ainda não a mostra. |
+| Vista da seleção | Prática | Vistas guardadas (formato 9, ADR 0039): a vista 3D da seleção guarda só os elementos escolhidos; os criados depois não entram nela ao reabrir o arquivo. |
+| Registro como texto | Prática | O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. |
+| Registro sem recusadas | Por decisão | Propostas recusadas, desatualizadas ou desfeitas antes de salvar ficam fora do arquivo (ADR 0092, revisão de 08/12): o registro mostra o que mudou no modelo salvo, e o arquivo pode ser compartilhado; elas ficam no registro da sessão. |
+| Texto e voz | Inerente | Dependem do cliente de IA (ADR 0093): a transcrição é a dele, e as regras mandadas ao cliente orientam, mas não garantem; a garantia é a aprovação na tela. |
+| Croqui e foto | Inerente | Quem lê é o cliente de IA (ADR 0095), só com cotas escritas e confirmadas; o servidor lê só desenhos que estejam como máscara do modelo (DWG, DXF e PDF vetorial). |
+| Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |
+| Camada dentro de XObject | Prática | As camadas do CAD gravadas no PDF viram camadas da máscara, e o resto fica na camada da página; uma camada dentro de XObject ainda não é separada. |
+| Contornos que encostam | Prática | Contornos fechados (pilares, furos, círculos) saem com centro e medidas só quando isolados: um contorno que encosta em outra linha da mesma camada fica de fora. |
