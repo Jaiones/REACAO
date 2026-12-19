@@ -73,6 +73,8 @@ namespace Reacao.Core.IO;
 /// Placa sem <c>slabSystem</c> é maciça, como antes.
 /// Versão 20 (ADR 0244): ligação genérica (<c>type</c> "generic") com a lista ordenada <c>operations</c>, cada uma com
 /// <c>op</c> = plate, bolts, weld ou cut.
+/// Versão 21 (ADR 0245): <c>inertiaPerMeter</c>, <c>selfWeight</c> e <c>stripWidth</c> no <c>slabSystem</c> (alveolar e
+/// steel deck), opcionais.
 /// </para>
 /// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
@@ -82,7 +84,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 20;
+    public const int FormatVersion = 21;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -228,6 +230,7 @@ public static class ModelFile
                     Type = sys.Type, Direction = sys.Direction is { } dir ? Full(dir) : null, TwoWay = sys.TwoWay ? true : null,
                     RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
                     Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ? true : null,
+                    InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
                 } : null,
                 Regions = x.Regions is { Count: > 0 } regions
                     ? regions.Select(r => new SlabRegionDto { Kind = r.Kind, Outline = r.Outline.Select(Full).ToArray(), Thickness = r.Thickness, Offset = r.Offset }).ToList()
@@ -493,6 +496,7 @@ public static class ModelFile
                         Direction = sys.Direction is null ? null : Vector(sys.Direction), TwoWay = sys.TwoWay ?? false,
                         RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
                         Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ?? false,
+                        InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                 });
@@ -982,6 +986,9 @@ public static class ModelFile
         public string? Filler { get; set; }
         public string? Product { get; set; }
         public bool? Composite { get; set; }
+        public double? InertiaPerMeter { get; set; }
+        public double? SelfWeight { get; set; }
+        public double? StripWidth { get; set; }
     }
 
     private sealed class SlabRegionDto
