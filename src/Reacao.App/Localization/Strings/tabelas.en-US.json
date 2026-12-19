@@ -1,0 +1,12 @@
+{
+  "tables.onlyInView": "Only what the view shows",
+  "tables.onlyInView.tip": "Shows only the nodes, members and loads the active view draws (layers, isolation and plane range).",
+  "tables.fill": "Fill",
+  "tables.fill.tip": "Fills the column on the selected rows: start, start + step, start + 2 steps...",
+  "tables.fill.bad": "Fill: pick the column and enter start and step as numbers.",
+  "tables.fill.none": "Fill: select the rows first.",
+  "tables.paste.column": "Paste: pick a cell in an editable column (X, Y, Z, roll or load values).",
+  "tables.paste.bad": "Paste: \"{0}\" is not a number; nothing changed.",
+  "edit.pasteTable": "paste {0} value(s) into the table",
+  "edit.fillTable": "fill {0} value(s) in the table"
+}

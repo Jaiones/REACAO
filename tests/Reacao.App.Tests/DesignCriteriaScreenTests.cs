@@ -69,4 +69,34 @@ public sealed class DesignCriteriaScreenTests : IDisposable
         var original = criteria.SteelCriteria.Single(r => r.Name == group.Key);
         Assert.False(original.RemoveCommand.CanExecute(null));
     }
+
+    [Fact]
+    public async Task Concrete_and_timber_criteria_are_listed_linked_by_type_and_removed_when_unused()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("criteria.analysis");
+        var criteria = _s.Vm.Criteria!;
+        var mats = _s.Vm.Session.Document.MaterialsInUse.ToList();
+        Assert.True(mats.Count >= 1);
+        // Todos de concreto: as barras vão para "Concreto, <tipo>"; depois de madeira, para "Madeira, <tipo>".
+        foreach (var mat in mats)
+            _s.Vm.Session.History.Execute(MaterialEdits.SetKind(mat, Reacao.Core.Model.MaterialKind.CastInPlaceConcrete));
+        Assert.Equal(_s.Vm.Session.Document.Members.Count, criteria.UnlinkedConcrete);
+        Assert.Equal(0, criteria.UnlinkedSteel);
+        criteria.LinkConcreteByRoleCommand.Execute(null);
+        Assert.Equal(0, criteria.UnlinkedConcrete);
+        Assert.NotEmpty(criteria.ConcreteCriteria);
+        Assert.All(criteria.ConcreteCriteria, r => Assert.StartsWith("Concreto, ", r.Name));
+        Assert.Empty(criteria.SteelCriteria);
+
+        var first = criteria.ConcreteCriteria[0];
+        first.DuplicateCommand.Execute(null);
+        var copy = criteria.ConcreteCriteria.Single(r => r.Name == first.Name + " (2)");
+        Assert.True(copy.CanRemove);
+        copy.RemoveCommand.Execute(null);
+        Assert.DoesNotContain(criteria.ConcreteCriteria, r => r.Name == copy.Name);
+
+        Assert.Equal(5, criteria.TimberMaterials.Count);
+        Assert.Equal(0, criteria.UnlinkedTimber);
+    }
 }

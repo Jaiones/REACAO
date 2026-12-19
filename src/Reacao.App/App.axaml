@@ -73,6 +73,9 @@
     <DataTemplate DataType="panes:MemberChecksViewModel">
       <views:MemberChecksView />
     </DataTemplate>
+    <DataTemplate DataType="panes:SeismicViewModel">
+      <views:SeismicView />
+    </DataTemplate>
     <DataTemplate DataType="panes:WindViewModel">
       <views:WindView />
     </DataTemplate>

@@ -10,7 +10,7 @@ public sealed record IfcImportResult(StructuralModel Model, IReadOnlyList<string
 /// <summary>
 /// Lê o modelo analítico de um arquivo IFC (ADR 0150), o inverso do <see cref="IfcExporter"/>: o primeiro
 /// <c>IfcStructuralAnalysisModel</c> do arquivo, com nós, barras, apoios, ligações das pontas e casos de carga.
-/// Converte as unidades declaradas no arquivo (prefixos SI de comprimento e de força) para kN e m.
+/// Converte as unidades declaradas no arquivo (SI com prefixo ou convertidas, como polegada e libra-força) para kN e m.
 /// </summary>
 public static class IfcImporter
 {
@@ -27,7 +27,7 @@ public static class IfcImporter
             warnings.Add("O arquivo tem mais de um modelo analítico; só o primeiro foi lido.");
         }
 
-        var (length, force) = Units(db, warnings);
+        var (length, force, mass) = Units(db, warnings);
         var model = new StructuralModel(analysis.PredefinedType == IfcAnalysisModelTypeEnum.IN_PLANE_LOADING_2D ? ModelSpace.PlaneXZ : ModelSpace.Space);
         var items = analysis.IsGroupedBy.SelectMany(r => r.RelatedObjects).ToList();
 
@@ -93,7 +93,7 @@ public static class IfcImporter
                 ?? throw new InvalidDataException($"Barra \"{c.Name}\" sem aresta (IfcEdge).");
             var start = NodeAt(edge.EdgeStart);
             var end = NodeAt(edge.EdgeEnd);
-            var (section, material) = SectionAndMaterial(c, sections, materials, length, force, warnings);
+            var (section, material) = SectionAndMaterial(c, sections, materials, length, force, mass, warnings);
             var id = Id(c.Name);
             var behavior = c.PredefinedType is IfcStructuralCurveMemberTypeEnum.PIN_JOINED_MEMBER or IfcStructuralCurveMemberTypeEnum.TENSION_MEMBER
                 or IfcStructuralCurveMemberTypeEnum.COMPRESSION_MEMBER or IfcStructuralCurveMemberTypeEnum.CABLE
@@ -293,6 +293,7 @@ public static class IfcImporter
         Dictionary<IfcMaterial, Material> materials,
         double length,
         double force,
+        double mass,
         List<string> warnings)
     {
         var mp = c.MaterialSelect switch
@@ -314,6 +315,10 @@ public static class IfcImporter
             if (!p.ContainsKey("CrossSectionArea"))
             {
                 warnings.Add($"Perfil \"{mp.Profile.ProfileName}\" sem Pset_ProfileMechanical: área e inércias nulas.");
+            }
+            else if (!p.ContainsKey("TorsionalConstantX"))
+            {
+                warnings.Add($"Perfil \"{mp.Profile.ProfileName}\" sem constante de torção (TorsionalConstantX): J nula, a preencher antes de calcular pórtico.");
             }
 
             sections[mp.Profile] = section = new Section(
@@ -337,7 +342,7 @@ public static class IfcImporter
                 p.GetValueOrDefault(IfcNames.UnitWeight) * force / Math.Pow(length, 3),
                 p.GetValueOrDefault("ShearModulus") * stress,
                 p.GetValueOrDefault("ThermalExpansionCoefficient"),
-                p.GetValueOrDefault("MassDensity") / IfcExporter.Kilo / Math.Pow(length, 3));
+                p.GetValueOrDefault("MassDensity") * mass / IfcExporter.Kilo / Math.Pow(length, 3));
         }
 
         return (section, material);
@@ -368,10 +373,35 @@ public static class IfcImporter
     private static double[]? Point(IfcVertex? vertex) =>
         vertex is IfcVertexPoint { VertexGeometry: IfcCartesianPoint p } ? new[] { p.CoordinateX, p.CoordinateY, double.IsNaN(p.CoordinateZ) ? 0 : p.CoordinateZ } : null;
 
-    /// <summary>Fatores do arquivo para m e kN, pelos prefixos SI das unidades de comprimento e de força.</summary>
-    private static (double Length, double Force) Units(DatabaseIfc db, List<string> warnings)
+    /// <summary>
+    /// Fatores do arquivo para m, kN e kg, pelas unidades de comprimento, força e massa do projeto: SI com prefixo ou
+    /// convertidas (polegada, libra-força...). As unidades derivadas (pressão, inércia...) saem dessas três.
+    /// </summary>
+    private static (double Length, double Force, double Mass) Units(DatabaseIfc db, List<string> warnings)
     {
-        double Prefix(IfcSIPrefix p) => p switch
+        var units = db.Project?.UnitsInContext?.Units.OfType<IfcNamedUnit>().ToList() ?? new List<IfcNamedUnit>();
+        double Scale(IfcUnitEnum type, string name)
+        {
+            var unit = units.FirstOrDefault(u => u.UnitType == type);
+            var factor = unit is null ? 1 : Factor(unit);
+            if (double.IsNaN(factor))
+            {
+                warnings.Add($"Unidade de {name} não reconhecida ({unit!.GetType().Name}): lida como SI.");
+                return 1;
+            }
+
+            return factor;
+        }
+
+        // A unidade SI de massa é o grama com prefixo KILO.
+        var mass = units.Any(u => u.UnitType == IfcUnitEnum.MASSUNIT) ? Scale(IfcUnitEnum.MASSUNIT, "massa") / IfcExporter.Kilo : 1;
+        return (Scale(IfcUnitEnum.LENGTHUNIT, "comprimento"), Scale(IfcUnitEnum.FORCEUNIT, "força") / IfcExporter.Kilo, mass);
+    }
+
+    /// <summary>Quantas unidades SI sem prefixo cabem na unidade, ou NaN se não der para saber.</summary>
+    private static double Factor(IfcUnit? unit) => unit switch
+    {
+        IfcSIUnit si => si.Prefix switch
         {
             IfcSIPrefix.MEGA => 1e6,
             IfcSIPrefix.KILO => 1e3,
@@ -379,24 +409,9 @@ public static class IfcImporter
             IfcSIPrefix.CENTI => 1e-2,
             IfcSIPrefix.MILLI => 1e-3,
             _ => 1,
-        };
-        var units = db.Project?.UnitsInContext?.Units.OfType<IfcNamedUnit>().ToList() ?? new List<IfcNamedUnit>();
-        double Scale(IfcUnitEnum type, string name)
-        {
-            var unit = units.FirstOrDefault(u => u.UnitType == type);
-            if (unit is IfcSIUnit si)
-            {
-                return Prefix(si.Prefix);
-            }
-
-            if (unit is not null)
-            {
-                warnings.Add($"Unidade de {name} fora do SI ({unit.GetType().Name}): lida como SI.");
-            }
-
-            return 1;
-        }
-
-        return (Scale(IfcUnitEnum.LENGTHUNIT, "comprimento"), Scale(IfcUnitEnum.FORCEUNIT, "força") / IfcExporter.Kilo);
-    }
+        },
+        IfcConversionBasedUnit { ConversionFactor: { ValueComponent.Value: IConvertible v } f } =>
+            v.ToDouble(CultureInfo.InvariantCulture) * Factor(f.UnitComponent),
+        _ => double.NaN,
+    };
 }

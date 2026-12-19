@@ -134,6 +134,12 @@ def modal():
     return _relatorio("modal")
 
 
+def csv(resultados=False):
+    """O modelo em CSV (texto) e, com resultados=True, os resultados calculados. Devolve (modelo, resultados ou None)."""
+    r = _relatorio("csv", resultados=resultados)
+    return r["modelo"], r.get("resultados")
+
+
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
 
 def no(x, y, z):
@@ -284,3 +290,8 @@ def caso_sismico(nome, periodos=None, aceleracoes=None, espectro_de=None, fator_
     if aceleracoes is not None:
         op["aceleracoes"] = list(aceleracoes)
     return op
+
+
+def importar_csv(texto):
+    """Proposta de importar um modelo em CSV (o formato de csv()) num modelo vazio; só entra se você aprovar na tela."""
+    return {"tipo": "importar_csv", "csv": texto}
