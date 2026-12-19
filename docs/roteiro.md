@@ -42,7 +42,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C3, detalhamento: armadura longitudinal mínima e máxima (17.3.5.3), diâmetros e espaçamentos de barras e estribos (18.4.2 e 18.4.3), em `Concrete/Columns/ColumnDetailing`; excentricidade de fluência ecc (15.8.4) em `ColumnSecondOrder.CreepEccentricity`
 - [ ] C3: pilar-padrão com diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4) e método geral acima de 140; pilares-parede (15.9)
 - [x] C4, punção em pilar interno: τSd nos contornos C e C' com momento transferido (K da Tabela 19.2), τRd2, τRd1 e τRd3 com ke ≤ 2 (edição 2023), fywd de conectores e estribos, armadura de punção por contorno e contra colapso progressivo (19.5), em `Concrete/Slabs/Punching`
-- [ ] C4: punção em pilares de borda e de canto, capitel e aberturas; armadura de laje pelos esforços de casca; sapatas, blocos e estacas
+- [x] C4, punção em pilares de borda e de canto: perímetro reduzido u*, excentricidade e* e MSd* (19.5.2.3 e 19.5.2.4), Wp pela integral de 19.5.2.2, em `Punching.Edge` e `Punching.Corner`
+- [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
+- [ ] C4: punção com capitel e aberturas (19.5.2.5 e 19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas, blocos e estacas
 
 ## Interop: IFC (v0.6, paralela)
 

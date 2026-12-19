@@ -20,9 +20,10 @@ public sealed record PunchingResult(double TauSdC, double TauRd2, double TauSdC1
 /// contornos C e C' com e sem momento transferido (19.5.2.1 e 19.5.2.2, K da Tabela 19.2 interpolado), resistências
 /// τRd2, τRd1 e τRd3 (19.5.3.1 a 19.5.3.3, com ke ≤ 2 da edição 2023), fywd dos conectores e estribos (19.5.3.3 com
 /// 19.4.2) e a armadura contra colapso progressivo (19.5.4). Unidades kN e m.
-/// shortcut: pilares de borda e de canto (19.5.2.3 e 19.5.2.4), capitéis e aberturas a menos de 8d ainda não.
+/// Pilares de borda e de canto em <see cref="Edge"/> e <see cref="Corner"/>.
+/// shortcut: capitéis (19.5.2.5) e aberturas a menos de 8d (19.5.2.6) ainda não.
 /// </summary>
-public static class Punching
+public static partial class Punching
 {
     private static readonly (double Ratio, double K)[] Table192 = [(0.5, 0.45), (1.0, 0.60), (2.0, 0.70), (3.0, 0.80)];
 
@@ -112,16 +113,19 @@ public static class Punching
         var tauC = Tau(Perimeter(c1, c2, 0), 0);
         var tauC1 = Tau(u1, d);
         var tauRd1 = TauRd1(d, rhoX, rhoY, concrete, sigmaCp);
-        var asw = 0.0;
-        if (tauC1 > tauRd1)
-        {
-            var sr = 0.75 * d;
-            var concretePart = 1000 * 0.10 * Ke(d) * Concrete(rhoX, rhoY, concrete) + 0.10 * sigmaCp;
-            var fywd = Fywd(slabThickness > 0 ? slabThickness : d, studs);
-            asw = (tauC1 - concretePart) * u1 * d * sr / (1.5 * d * fywd);
-        }
+        return new PunchingResult(tauC, TauRd2(concrete, multiaxial), tauC1, tauRd1,
+            RequiredAsw(tauC1, tauRd1, u1, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp));
+    }
 
-        return new PunchingResult(tauC, TauRd2(concrete, multiaxial), tauC1, tauRd1, asw);
+    // Asw por contorno para τRd3 = τSd com sr = 0,75·d e armadura vertical; sem espessura informada, usa d (a favor da segurança).
+    private static double RequiredAsw(double tauSd, double tauRd1, double u, double d, double rhoX, double rhoY,
+        ConcreteDesignParameters concrete, double slabThickness, bool studs, double sigmaCp)
+    {
+        if (tauSd <= tauRd1) return 0;
+        var sr = 0.75 * d;
+        var concretePart = 1000 * 0.10 * Ke(d) * Concrete(rhoX, rhoY, concrete) + 0.10 * sigmaCp;
+        var fywd = Fywd(slabThickness > 0 ? slabThickness : d, studs);
+        return (tauSd - concretePart) * u * d * sr / (1.5 * d * fywd);
     }
 
     // (100·ρ·fck)^(1/3) em MPa, ρ = √(ρx·ρy) ≤ 0,02.
