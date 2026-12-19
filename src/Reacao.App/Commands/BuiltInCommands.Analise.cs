@@ -12,7 +12,7 @@ public static partial class BuiltInCommands
         Ready(r, "analysis.modal", RibbonTab.Analysis, "run", "modal", shell.RunModal, canExecute: () => shell.CanRunAnalysis);
         Ready(r, "analysis.buckling", RibbonTab.Analysis, "run", "buckling", shell.RunBuckling, canExecute: () => shell.CanRunAnalysis);
         Ready(r, "analysis.pdelta", RibbonTab.Analysis, "run", "pdelta", shell.RunPDelta, canExecute: () => shell.CanRunAnalysis);
-        Plan(r, "analysis.gammaZ", RibbonTab.Analysis, "stability", "gammaZ", "0.4");
+        Ready(r, "analysis.gammaZ", RibbonTab.Analysis, "stability", "gammaZ", shell.OpenGlobalStability, canExecute: () => shell.HasResults);
         Ready(r, "analysis.engine", RibbonTab.Analysis, "engine", "engine", shell.OpenEngines);
         Ready(r, "analysis.comparison", RibbonTab.Analysis, "engine", "compare", shell.OpenComparison, canExecute: () => shell.HasComparison);
     }

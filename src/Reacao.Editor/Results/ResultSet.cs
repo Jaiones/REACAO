@@ -99,6 +99,9 @@ public sealed class ResultSet
     /// <summary>Motor que gerou os números (nome e versão), para a tela dizer de onde vêm (ADR 0017, item 5).</summary>
     public EngineInfo Engine { get; }
 
+    /// <summary>Direção do desaprumo h/333 com que se calculou (imperfeição geométrica inicial); nula sem ela.</summary>
+    public (double X, double Y)? Sway { get; init; }
+
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
     public long Version { get; }
@@ -255,13 +258,23 @@ public static class AnalysisRunner
     /// Combinações com P-Delta (botão P-Delta, ou a configuração ligada): cada combinação é resolvida como caso único
     /// pelo <c>PDeltaAnalysis</c>, com a tolerância do projeto. Os casos isolados continuam lineares.
     /// </param>
+    /// <param name="sway">
+    /// Imperfeição geométrica inicial (4.4b, 4.4d): direção horizontal do desaprumo h/333 aplicado aos nós antes de
+    /// calcular casos e combinações; nula sem imperfeição.
+    /// </param>
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
-        bool secondOrder = false)
+        bool secondOrder = false, (double X, double Y)? sway = null)
     {
         var (prepared, messages, canRun) = Prepare(document);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
+        if (sway is var (sx, sy))
+        {
+            model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sx, sy);
+            if (PiecesOf(prepared!) is { } pieces)
+                Pieces.AddOrUpdate(model, pieces);
+        }
 
         var states = new List<ResultState>();
         var nonlinear = new HashSet<LoadCase>(ReferenceEqualityComparer.Instance);
@@ -342,7 +355,7 @@ public static class AnalysisRunner
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages);
+        return new ResultSet(version, model, states, messages) { Sway = sway };
     }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>

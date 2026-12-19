@@ -67,6 +67,9 @@
     <DataTemplate DataType="panes:EnginesViewModel">
       <views:EnginesView />
     </DataTemplate>
+    <DataTemplate DataType="panes:GlobalStabilityViewModel">
+      <views:GlobalStabilityView />
+    </DataTemplate>
     <DataTemplate DataType="panes:MemberChecksViewModel">
       <views:MemberChecksView />
     </DataTemplate>

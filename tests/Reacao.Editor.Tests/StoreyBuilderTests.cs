@@ -1,0 +1,82 @@
+using Reacao.Codes.Stability;
+using Reacao.Core.Model;
+using Reacao.Editor.Results;
+using Reacao.Solver;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+// 4.4d: pavimentos e andares do γz e do B2 tirados do resultado. Pórtico plano de dois andares (3 m cada, vão de 6 m),
+// pilares engastados: 100 kN e 10 kN no 1º pavimento, 50 kN e 5 kN no 2º. Pela estática (equilíbrio do trecho acima
+// de cada corte), o 1º andar leva ΣN = 300 kN e ΣH = 15 kN, o 2º leva 100 kN e 5 kN; as cargas de cada pavimento voltam
+// como foram aplicadas.
+public sealed class StoreyBuilderTests
+{
+    private static (StructuralModel Model, CombinedResult Result) Frame(bool brace = false)
+    {
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var section = new Section("pilar", 0.01, 2e-4, 2e-4, 1e-6);
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 0, 0, 3);
+        m.AddNode(4, 6, 0, 3);
+        m.AddNode(5, 0, 0, 6);
+        m.AddNode(6, 6, 0, 6);
+        var id = 1;
+        foreach (var (a, b) in new[] { (1, 3), (2, 4), (3, 5), (4, 6), (3, 4), (5, 6) })
+            m.AddMember(new Member(id++, m.GetNode(a), m.GetNode(b), section, steel));
+        if (brace)
+            m.AddMember(new Member(id, m.GetNode(1), m.GetNode(4), section, steel));
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, true, true]));
+        m.AddSupport(new Support(m.GetNode(2), [true, true, true, true, true, true]));
+        var lc = new LoadCase("F");
+        lc.Add(new NodalLoad(m.GetNode(3), Fz: -100));
+        lc.Add(new NodalLoad(m.GetNode(4), Fz: -100));
+        lc.Add(new NodalLoad(m.GetNode(5), Fz: -50));
+        lc.Add(new NodalLoad(m.GetNode(6), Fz: -50));
+        lc.Add(new NodalLoad(m.GetNode(3), Fx: 10));
+        lc.Add(new NodalLoad(m.GetNode(5), Fx: 5));
+        m.AddLoadCase(lc);
+        var c = m.AddCombination("ELU", (lc, 1.0));
+        return (m, CombinationAnalysis.Run(m, c));
+    }
+
+    [Fact]
+    public void Storeys_come_from_the_cuts_and_match_statics()
+    {
+        var (model, result) = Frame();
+        var input = StoreyBuilder.Build(model, result, axis: 0)!;
+
+        Assert.Equal([3.0, 6.0], input.Storeys.Select(s => s.Elevation));
+        Assert.Equal(200, input.Storeys[0].VerticalLoad, 6);
+        Assert.Equal(100, input.Storeys[1].VerticalLoad, 6);
+        Assert.Equal(10, input.Storeys[0].HorizontalForce, 6);
+        Assert.Equal(5, input.Storeys[1].HorizontalForce, 6);
+        Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
+        Assert.Equal(15, input.Drifts[0].StoreyShear, 6);
+        Assert.Equal(100, input.Drifts[1].AxialLoad, 6);
+        Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
+        Assert.Equal(300, input.Drifts[0].FrameAxialLoad, 6); // pórtico sem diagonal: R_s com todos os pilares
+
+        var u1 = (result.Displacement(3).Ux + result.Displacement(4).Ux) / 2;
+        var u2 = (result.Displacement(5).Ux + result.Displacement(6).Ux) / 2;
+        Assert.Equal(u1, input.Storeys[0].Displacement, 12);
+        Assert.Equal(u2 - u1, input.Drifts[1].Drift, 12);
+
+        // γz da NBR 6118 (15.5.3) com os mesmos números, à mão.
+        var expected = 1 / (1 - (200 * u1 + 100 * u2) / (10 * 3 + 5 * 6.0));
+        Assert.Equal(expected, GlobalStability.GammaZ(input.Storeys).GammaZ, 9);
+        Assert.Null(StoreyBuilder.Build(model, result, axis: 1)); // nenhuma força em Y
+    }
+
+    [Fact]
+    public void Diagonal_marks_the_storey_as_braced()
+    {
+        var (model, result) = Frame(brace: true);
+        var input = StoreyBuilder.Build(model, result, axis: 0)!;
+        Assert.Equal(0, input.Drifts[0].FrameAxialLoad);
+        Assert.Equal(100, input.Drifts[1].FrameAxialLoad, 6);
+        Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
+    }
+}
