@@ -44,7 +44,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4, punção em pilar interno: τSd nos contornos C e C' com momento transferido (K da Tabela 19.2), τRd2, τRd1 e τRd3 com ke ≤ 2 (edição 2023), fywd de conectores e estribos, armadura de punção por contorno e contra colapso progressivo (19.5), em `Concrete/Slabs/Punching`
 - [x] C4, punção em pilares de borda e de canto: perímetro reduzido u*, excentricidade e* e MSd* (19.5.2.3 e 19.5.2.4), Wp pela integral de 19.5.2.2, em `Punching.Edge` e `Punching.Corner`
 - [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
-- [ ] C4: punção com capitel e aberturas (19.5.2.5 e 19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas, blocos e estacas
+- [x] C4, fundações: parâmetros de bielas e tirantes (22.3), sapata isolada rígida ou flexível (22.6.1), tensões no solo com distribuição plana, tirante por bielas e compressão junto ao pilar (22.6.2.2), bloco rígido sobre n estacas em polígono regular com tirantes nos lados e tensões nas bielas no pilar e na estaca (22.7, modelo de Blévot), em `Concrete/Foundations`
+- [ ] C4: punção com capitel e aberturas (19.5.2.5 e 19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas com descolamento, associadas e de divisa; blocos com momento e estacas fora de polígono regular
 
 ## Interop: IFC (v0.6, paralela)
 
