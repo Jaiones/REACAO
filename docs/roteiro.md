@@ -44,6 +44,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
+- [x] Gerador de galpão de duas águas (5.2b, IA, da v0.5 adiantado): pórticos, terças e contraventamento em X nos módulos das pontas, pela proposta `gerar_galpao` e por `galpao()` no Python; a tela é o 5.2e (Interface)
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
