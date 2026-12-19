@@ -83,6 +83,37 @@ public static class WindCaseGenerator
             var under = new Vector3(Math.Clamp(p.X, x0, x1), Math.Clamp(p.Y, y0, y1), p.Z);
             return Math.Abs(ex) >= Math.Abs(ey) ? (under, new Vector3(Math.Sign(ex), 0, 0)) : (under, new Vector3(0, Math.Sign(ey), 0));
         }
+        // Planta em L, T, U: cada ponto em planta está dentro se cruza um número ímpar de paredes (as que passam na cota
+        // dele) indo para +X. A face externa de uma parede é o lado de fora dessa planta; sem contorno fechado, o lado
+        // oposto ao centro do retângulo envolvente.
+        var segments = walls.Select(i =>
+        {
+            var d = Unit(new Vector3(-i.Normal.Y, i.Normal.X, 0));
+            var o = i.Panel.Outline;
+            return (A: o.MinBy(p => Vector3.Dot(p, d)), B: o.MaxBy(p => Vector3.Dot(p, d)), Z0: o.Min(p => p.Z), Z1: o.Max(p => p.Z));
+        }).ToList();
+        bool InPlan(Vector3 p)
+        {
+            var inside = false;
+            foreach (var (pa, pb, za, zb) in segments)
+                if (p.Z >= za && p.Z < zb && (pa.Y > p.Y) != (pb.Y > p.Y) && p.X < pa.X + (p.Y - pa.Y) * (pb.X - pa.X) / (pb.Y - pa.Y))
+                    inside = !inside;
+            return inside;
+        }
+        Vector3 Outward(Vector3 normal, Vector3 centroid)
+        {
+            var step = new Vector3(normal.X, normal.Y, 0) * 0.01;
+            var (plus, minus) = (InPlan(centroid + step), InPlan(centroid - step));
+            if (plus != minus) return plus ? normal * -1 : normal;
+            return Vector3.Dot(normal, centroid - center) >= 0 ? normal : normal * -1;
+        }
+        if (walls.Any(i =>
+            {
+                var n = Outward(i.Normal, i.Center);
+                var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
+                return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
+            }))
+            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação, a favor da segurança nas faces reentrantes de barlavento).");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
             warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
         if (walls.Count == 0 && neighbors is { Count: > 0 })
@@ -180,7 +211,7 @@ public static class WindCaseGenerator
                 {
                     var isWall = walls.Any(i => i.Panel == panel);
                     if (!isWall && roofCe is null) continue;
-                    var outward = isWall ? (Vector3.Dot(normal, centroid - center) >= 0 ? normal : normal * -1) : Up(normal);
+                    var outward = isWall ? Outward(normal, centroid) : Up(normal);
                     var facing = Vector3.Dot(outward, w);
                     double CeAt(Vector3 point)
                     {
