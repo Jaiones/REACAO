@@ -103,14 +103,14 @@ public static partial class OpenSeesExporter
             foreach (var (id, tag, truss, axes, start, end, last, springs) in MemberTable())
             {
                 Line(truss
-                    ? $"    {id}: ({tag}, 'trelica', None, None, None),"
+                    ? $"    {id}: ({tag}, 'trelica', {(axes is null ? "None" : $"[{string.Join(", ", axes.Select(r => $"[{string.Join(", ", r.Select(F))}]"))}]")}, None, None),"
                     : $"    {id}: ({(springs is { } sp ? $"({tag}, {last}, {sp[0]}, {sp[^1]})" : last == tag ? $"{tag}" : $"({tag}, {last})")}, 'portico', [{string.Join(", ", axes!.Select(r => $"[{string.Join(", ", r.Select(F))}]"))}], [{string.Join(", ", start!.Select(F))}], [{string.Join(", ", end!.Select(F))}]),");
             }
 
             Line("}");
             Line("# Massa das barras em cada análise modal: índice -> (massa do material entra, massa consistente).");
             Line($"MASSA = {{{string.Join(", ", MassTable().Select(x => $"{x.Index}: ({Py(x.Material)}, {Py(x.Consistent)})"))}}}");
-            Line("# Forças de engastamento das barras de um só sentido (eixos locais), somadas às pontas da barra que trabalha.");
+            Line("# Forças de engastamento das cargas levadas aos nós (eixos locais), somadas às pontas das barras no resultado.");
             Line($"ENGASTAMENTO = {{{string.Join(", ", FixedEndTable().Select(x => $"{x.Index}: {{{string.Join(", ", x.Members.Select(b => $"'{b.Member}': [{string.Join(", ", b.Forces.Select(F))}]"))}}}"))}}}");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
@@ -237,13 +237,13 @@ public static partial class OpenSeesExporter
             foreach (var (id, tag, truss, axes, start, end, last, springs) in MemberTable())
             {
                 Line(truss
-                    ? $"dict set BARRAS {id} {{{tag} trelica {{}} {{}} {{}}}}"
+                    ? $"dict set BARRAS {id} {{{tag} trelica {{{(axes is null ? string.Empty : string.Join(" ", axes.Select(r => $"{{{string.Join(" ", r.Select(F))}}}")))}}} {{}} {{}}}}"
                     : $"dict set BARRAS {id} {{{(last == tag ? $"{tag}" : $"{{{tag} {last}}}")} portico {{{string.Join(" ", axes!.Select(r => $"{{{string.Join(" ", r.Select(F))}}}"))}}} {{{string.Join(" ", start!.Select(F))}}} {{{string.Join(" ", end!.Select(F))}}}}}");
             }
 
             Line("# Massa das barras em cada análise modal: índice -> {massa do material entra, massa consistente}.");
             Line($"set MASSA [dict create {string.Join(" ", MassTable().Select(x => $"{x.Index} {{{(x.Material ? 1 : 0)} {(x.Consistent ? 1 : 0)}}}"))}]");
-            Line("# Forças de engastamento das barras de um só sentido (eixos locais), somadas às pontas da barra que trabalha.");
+            Line("# Forças de engastamento das cargas levadas aos nós (eixos locais), somadas às pontas das barras no resultado.");
             Line($"set ENGASTAMENTO [dict create {string.Join(" ", FixedEndTable().Select(x => $"{x.Index} {{{string.Join(" ", x.Members.Select(b => $"{b.Member} {{{string.Join(" ", b.Forces.Select(F))}}}"))}}}"))}]");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
@@ -348,14 +348,15 @@ public static partial class OpenSeesExporter
         {
             foreach (var p in _plans)
             {
+                var r = p.Member.LocalAxes();
+                var axes = Enumerable.Range(0, 3).Select(i => new[] { Clean(r[i, 0]), Clean(r[i, 1]), Clean(r[i, 2]) }).ToArray();
                 if (p.Kind == ElementKind.Truss)
                 {
-                    yield return (p.Member.Id, p.Tag, true, null, null, null, p.Tag, null);
+                    // A de um só sentido leva os eixos: na 2ª ordem é dispBeamColumn, com a cortante do P-Δ nas pontas.
+                    yield return (p.Member.Id, p.Tag, true, p.AxialLimit == AxialLimit.None ? null : axes, null, null, p.Tag, null);
                     continue;
                 }
 
-                var r = p.Member.LocalAxes();
-                var axes = Enumerable.Range(0, 3).Select(i => new[] { Clean(r[i, 0]), Clean(r[i, 1]), Clean(r[i, 2]) }).ToArray();
                 // Com o trecho rígido por nó (massa consistente), o elemento já está no fim do trecho.
                 var a = p.OffsetStart is null ? p.Member.OffsetAtStart : Vector3.Zero;
                 var b = p.OffsetEnd is null ? p.Member.OffsetAtEnd : Vector3.Zero;
