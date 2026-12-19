@@ -6,15 +6,27 @@ using Reacao.Catalogs.Profiles;
 
 namespace Reacao.Editor.Catalog;
 
-/// <summary>Cota de um formato: nome no catálogo (o mesmo de <c>docs/catalogos.md</c>) e se pode ficar em branco.</summary>
-public sealed record ShapeDimension(string Name, bool Optional = false);
+/// <summary>
+/// Cota de um formato: nome no catálogo (o mesmo de <c>docs/catalogos.md</c>), se pode ficar em branco e se é uma
+/// inclinação (tangente, sem unidade) em vez de um comprimento em milímetros.
+/// </summary>
+public sealed record ShapeDimension(string Name, bool Optional = false, bool Slope = false);
 
 /// <summary>
-/// Formato que o usuário pode cadastrar: a chave do campo <c>formato</c> do catálogo JSON, o formato do Reação e as
-/// cotas na ordem do catálogo. <see cref="Defaults"/> preenche as cotas que os catálogos costumam omitir.
+/// Formato que o usuário pode cadastrar: chave na lista (a mesma do campo <c>formato</c> do catálogo JSON, salvo nas
+/// variantes), o formato do Reação e as cotas na ordem do catálogo. As variantes (Z de abas desiguais, Z45) usam o mesmo
+/// <see cref="Format"/> com outras cotas ou outro ângulo do enrijecedor. <see cref="Defaults"/> preenche as cotas que
+/// os catálogos costumam omitir.
 /// </summary>
-public sealed record UserShape(string Key, ProfileShape Shape, IReadOnlyList<ShapeDimension> Dimensions)
+public sealed record UserShape(string Key, ProfileShape Shape, IReadOnlyList<ShapeDimension> Dimensions, string? CatalogFormat = null,
+    double LipAngle = 90)
 {
+    /// <summary>Valor do campo <c>formato</c> do catálogo.</summary>
+    public string Format => CatalogFormat ?? Key;
+
+    /// <summary>Variante de um formato da lista (mesmo campo <c>formato</c>, outras cotas ou outro ângulo).</summary>
+    public bool IsVariant => CatalogFormat is not null;
+
     /// <summary>
     /// Valores sugeridos a partir da espessura: raio interno de dobra igual à espessura nos formados a frio (ABNT NBR
     /// 6355:2012, Anexo A, até 6,3 mm; 1,5t acima) e raio externo dos cantos dos tubos retangulares igual a 2t (adotado,
@@ -53,7 +65,7 @@ public static class UserProfiles
     /// <summary>Fabricante do catálogo do usuário.</summary>
     public const string Manufacturer = "Usuário";
 
-    /// <summary>Formatos que a tela oferece, na ordem da lista. O trilho fica de fora (13 cotas, só por arquivo).</summary>
+    /// <summary>Formatos que a tela oferece, na ordem da lista.</summary>
     public static IReadOnlyList<UserShape> Shapes { get; } =
     [
         new("I", ProfileShape.ParallelFlangeI, [new("d"), new("bf"), new("tw"), new("tf"), new("r", true)]),
@@ -61,6 +73,10 @@ public static class UserProfiles
         new("I-inclinado", ProfileShape.TaperedFlangeI, [new("d"), new("bf"), new("tw"), new("tf"), new("r1", true), new("r2", true)]),
         new("U-inclinado", ProfileShape.TaperedFlangeChannel, [new("d"), new("bf"), new("tw"), new("tf"), new("r1", true), new("r2", true)]),
         new("T", ProfileShape.Tee, [new("d"), new("bf"), new("tw"), new("tf")]),
+        // Trilho Vignole com a geometria da NBR 7590 (docs/catalogos.md); i e ib são inclinações (tangente).
+        new("trilho", ProfileShape.Rail, [new("h"), new("b"), new("c"), new("tw"), new("hc"), new("hp"), new("i", Slope: true),
+            new("rc", true), new("rp", true), new("rb", true), new("ra", true), new("ya", true), new("rt", true),
+            new("ib", true, true), new("rt2", true), new("bt", true)]),
         new("L", ProfileShape.Angle, [new("a"), new("b"), new("t"), new("r1", true), new("r2", true)]),
         new("redondo", ProfileShape.RoundBar, [new("d")]),
         new("chata", ProfileShape.FlatBar, [new("b"), new("t")]),
@@ -71,7 +87,11 @@ public static class UserProfiles
         new("L-dobrado", ProfileShape.ColdFormedAngle, [new("a"), new("b"), new("t"), new("ri")]),
         new("LE-dobrado", ProfileShape.ColdFormedLippedAngle, [new("a"), new("b"), new("D"), new("t"), new("ri")]),
         new("Z-dobrado", ProfileShape.ColdFormedZ, [new("bw"), new("bf"), new("t"), new("ri")]),
+        new("Z-dobrado-desigual", ProfileShape.ColdFormedZ, [new("bw"), new("bfs"), new("bfi"), new("t"), new("ri")], "Z-dobrado"),
         new("ZE-dobrado", ProfileShape.ColdFormedLippedZ, [new("bw"), new("bf"), new("D"), new("t"), new("ri")]),
+        new("ZE-dobrado-desigual", ProfileShape.ColdFormedLippedZ,
+            [new("bw"), new("bfs"), new("bfi"), new("Ds"), new("Di"), new("t"), new("ri")], "ZE-dobrado"),
+        new("ZE45-dobrado", ProfileShape.ColdFormedLippedZ, [new("bw"), new("bf"), new("D"), new("t"), new("ri")], "ZE-dobrado", 45),
         new("cartola", ProfileShape.ColdFormedHat, [new("bw"), new("bf"), new("D"), new("t"), new("ri")]),
         new("cartola-inclinada", ProfileShape.ColdFormedTrapezoidalHat, [new("h"), new("bt"), new("bb"), new("bf"), new("t"), new("ri"), new("D", true)]),
     ];
@@ -108,7 +128,7 @@ public static class UserProfiles
                 return (null, $"Falta a cota {d.Name}.");
             }
 
-            if (!double.IsFinite(v) || v < 0 || (v == 0 && !d.Optional && d.Name is not "ri"))
+            if (!double.IsFinite(v) || v < 0 || (v == 0 && !d.Optional && d.Name is not "ri" && !d.Slope))
                 return (null, $"A cota {d.Name} precisa ser positiva.");
         }
 
@@ -152,8 +172,10 @@ public static class UserProfiles
             {
                 ["familia"] = FamilyName(shape, group.Key.Material, group.Key.Class),
                 ["descricao"] = "Perfis cadastrados pelo usuário",
-                ["formato"] = shape.Key,
+                ["formato"] = shape.Format,
             };
+            if (shape.LipAngle != 90)
+                family["anguloEnrijecedor"] = shape.LipAngle;
             if (group.Key.Material != ProfileMaterial.Steel)
                 family["material"] = MaterialKey(group.Key.Material);
             if (group.Key.Class is { } cl)
@@ -181,10 +203,13 @@ public static class UserProfiles
         var result = new List<UserProfile>();
         foreach (var f in catalog.Families)
         {
-            var key = Shapes.FirstOrDefault(s => s.Shape == f.Shape)?.Key
-                      ?? throw new InvalidDataException($"O cadastro do usuário não aceita o formato da família {f.Name}.");
+            // A família gravada pelo Reação começa pela chave do formato; à mão, vale o formato que tem as mesmas cotas.
+            var named = Shapes.FirstOrDefault(s => s.Shape == f.Shape && s.Key == f.Name.Split(' ')[0]);
             foreach (var p in f.Profiles)
             {
+                var key = (named ?? Shapes.FirstOrDefault(s => s.Shape == f.Shape && !s.IsVariant && p.Dimensions.Keys.All(k => s.Dimensions.Any(d => d.Name == k)))
+                           ?? Shapes.FirstOrDefault(s => s.Shape == f.Shape && p.Dimensions.Keys.All(k => s.Dimensions.Any(d => d.Name == k))))?.Key
+                          ?? throw new InvalidDataException($"O cadastro do usuário não aceita o formato da família {f.Name}.");
                 var dims = p.Dimensions.Where(kv => !(kv.Value == 0 && IsOptional(key, kv.Key)))
                     .ToDictionary(kv => kv.Key, kv => kv.Value);
                 result.Add(new UserProfile(p.Designation, key, dims, p.Material, p.TimberClass?.Name));

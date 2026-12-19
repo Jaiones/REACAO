@@ -73,7 +73,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 16;
+    public const int FormatVersion = 17;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -210,6 +210,7 @@ public static class ModelFile
                 Material = Index(materials, x.Material),
                 MeshSize = x.MeshSize,
                 LocalAxisX = x.LocalAxisX is { } ax ? Full(ax) : null,
+                Kind = x.Kind == PlateKind.Slab ? null : x.Kind,
             }).ToList(),
             LoadPanels = model.LoadPanels.Count == 0 ? null : model.LoadPanels.Select(x => new PanelDto
             {
@@ -252,6 +253,7 @@ public static class ModelFile
                     ? new ImperfectionDto(IndexOfCase(model, imp.Source, lc.Name), imp.Direction, imp.Angle)
                     : null,
                 WindOrigin = lc.WindOrigin,
+                Color = lc.Color,
                 NodalLoads = lc.NodalLoads.Select(l => new NodalDto(l.Node.Id, new[] { l.Fx, l.Fy, l.Fz, l.Mx, l.My, l.Mz })).ToList(),
                 UniformLoads = lc.UniformLoads.Select(l => new UniformDto(l.Member.Id, l.Direction, l.Value, l.Projected)).ToList(),
                 DistributedLoads = lc.DistributedLoads
@@ -452,13 +454,19 @@ public static class ModelFile
                 model.AddSolid(new SolidElement(x.Id, x.Nodes.Select(model.GetNode).ToArray(), file.Materials[x.Material]));
             }
 
+            var walls = 0;
             foreach (var x in file.Plates ?? new())
             {
-                model.SetPlate(new Plate(x.Id, x.Outline.Select(Vector).ToList(), x.Thickness, file.Materials[x.Material], x.MeshSize)
+                var outline = x.Outline.Select(Vector).ToList();
+                // Antes do formato 17 a placa não tinha papel: a de plano vertical era a parede.
+                var kind = x.Kind ?? (file.Format < 17 && outline.Count >= 3 && Plate.IsVertical(outline) ? PlateKind.Wall : PlateKind.Slab);
+                walls += file.Format < 17 && kind == PlateKind.Wall ? 1 : 0;
+                model.SetPlate(new Plate(x.Id, outline, x.Thickness, file.Materials[x.Material], x.MeshSize)
                 {
                     Name = x.Name,
                     Openings = x.Openings?.Select(o => (IReadOnlyList<Vector3>)o.Select(Vector).ToList()).ToList(),
                     LocalAxisX = x.LocalAxisX is null ? null : Vector(x.LocalAxisX),
+                    Kind = kind,
                 });
             }
 
@@ -488,6 +496,9 @@ public static class ModelFile
                     GammaClass = c.GammaClass,
                     PsiClass = c.PsiClass,
                     WindOrigin = c.WindOrigin,
+                    Color = c.Color is null || StructuralModel.IsColor(c.Color)
+                        ? c.Color
+                        : throw new InvalidOperationException($"Caso \"{c.Name}\": cor \"{c.Color}\" inválida; use #RRGGBB."),
                 };
                 foreach (var l in c.NodalLoads)
                 {
@@ -752,7 +763,7 @@ public static class ModelFile
 
             if (file.Format < FormatVersion || fromLegacyBlock)
             {
-                migration = Migrate(model, file.Format, fromLegacyBlock, linked);
+                migration = Migrate(model, file.Format, fromLegacyBlock, linked, walls);
             }
 
             return model;
@@ -769,7 +780,7 @@ public static class ModelFile
     /// demais ficam sem natureza, para o usuário classificar. Combinações da versão 1 são todas do usuário. A
     /// análise não muda: natureza e critérios só servem à geração de combinações.
     /// </summary>
-    private static FileMigration Migrate(StructuralModel model, int from, bool fromLegacyBlock, int linked)
+    private static FileMigration Migrate(StructuralModel model, int from, bool fromLegacyBlock, int linked, int walls)
     {
         var notes = new List<string>();
         if (from < 2)
@@ -813,6 +824,11 @@ public static class ModelFile
         if (linked > 0)
         {
             notes.Add($"{linked} barra(s) de aço passaram a herdar dos critérios de projeto do seu tipo ({string.Join(", ", model.DesignCriteria.Select(c => c.Name))}); o que cada uma tinha de diferente ficou como ajuste só dela. O dimensionamento não muda.");
+        }
+
+        if (walls > 0)
+        {
+            notes.Add($"{walls} placa(s) em plano vertical passaram a ser parede(s). O cálculo não muda.");
         }
 
         if (fromLegacyBlock)
@@ -894,6 +910,9 @@ public static class ModelFile
         public int Material { get; set; }
         public double MeshSize { get; set; }
         public double[]? LocalAxisX { get; set; }
+
+        /// <summary>Papel da placa (formato 17); nulo = laje.</summary>
+        public PlateKind? Kind { get; set; }
     }
 
     private sealed class PanelDto
@@ -1321,6 +1340,9 @@ public static class ModelFile
 
         /// <summary>Origem do caso de vento gerado (formato 15).</summary>
         public WindCaseOrigin? WindOrigin { get; set; }
+
+        /// <summary>Cor do caso na tela, #RRGGBB (formato 17).</summary>
+        public string? Color { get; set; }
         public List<NodalDto> NodalLoads { get; set; } = new();
         public List<UniformDto> UniformLoads { get; set; } = new();
         public List<DistributedDto> DistributedLoads { get; set; } = new();

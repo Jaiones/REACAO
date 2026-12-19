@@ -178,4 +178,17 @@ public sealed class UserProfilesWorkflowTests : IDisposable
         U.Edit(saved);
         Assert.Equal("D30", U.TimberClass!.Value);
     }
+
+    [Fact]
+    public void Rail_and_z_variants_are_offered_with_their_own_labels()
+    {
+        _s.Vm.OpenUserProfiles();
+        U.Shape = U.Shapes.Single(s => s.Value.Key == "trilho");
+        Assert.Equal("", U.Dimensions.Single(d => d.Name == "i").Unit);
+        Assert.Equal("mm", U.Dimensions.Single(d => d.Name == "h").Unit);
+        Assert.Equal("Largura do patim", U.Dimensions.Single(d => d.Name == "b").Label);
+        Assert.Contains(U.Shapes, s => s.Label.EndsWith("enrijecedor a 45°") && s.Value.LipAngle == 45);
+        Assert.DoesNotContain(U.Shapes, s => s.Label.Contains('['));
+        Assert.All(U.Shapes.SelectMany(s => s.Value.Dimensions), d => Assert.DoesNotContain("[", U.L["userProfiles.dim." + d.Name]));
+    }
 }

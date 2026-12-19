@@ -31,6 +31,9 @@ public sealed record LoadCaseEntry(int Key, string Name, bool IncludeSelfWeight,
 
     /// <summary>Origem do caso de vento gerado (formato 15, ADR 0059); nulo = caso do usuário.</summary>
     public WindCaseOrigin? WindOrigin { get; init; }
+
+    /// <summary>Cor do caso na tela, em <c>#RRGGBB</c> (formato 17); nula = a cor automática.</summary>
+    public string? Color { get; init; }
 }
 
 /// <summary>Vínculo de imperfeição global: caso de origem (pela chave), direção e ângulo.</summary>
