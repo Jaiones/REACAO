@@ -188,7 +188,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
 - [x] **v0.7**, Motor (pedido do consolidador): P-δ dentro do vão nos esforços de 2ª ordem, pela linha elástica da viga-coluna em cada barra.
-- [x] **v0.7**, Motor (pedido do consolidador, issue #102 item 3): combinações com tirantes partem das barras desligadas da combinação anterior (uma resolução quando o conjunto ativo se repete).
+- [x] **v0.7**, Motor (pedido do consolidador, issue #102 item 3): combinações com tirantes reaproveitam as fatorações da anterior (por conjunto de barras desligadas) e as matrizes de cada barra ficam guardadas entre resoluções.
 - [x] **v0.7**, Motor (pedido do consolidador): numeração estável dos nós da malha das placas (n·100 000 + 1 em diante).
 - [x] **v0.7**, Motor (pedido do consolidador): barras de treliça, de seção variável e com empenamento impedido sob a placa divididas nos nós da malha.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).
