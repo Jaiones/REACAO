@@ -552,6 +552,9 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | CSV: seção sem catálogo | Prática | A seção volta pelas propriedades e perde a referência ao catálogo, a não ser que quem lê passe a seção pelo nome. |
 | CSV: caso sem carga | Prática | Caso de carga sem nenhuma carga não aparece no CSV; as cargas de casca pontual e de borda, de sólido, de placa e de pano ficam fora e são contadas numa linha de comentário. |
 | CSV: só leitura de modelo novo | Interface | `ModelCsv.Read` monta um modelo novo; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface. |
+| DXF do modelo: só o fio | Por decisão | O DXF (6.2, ADR 0152) leva só as barras como linhas, com a seção na camada; apoios, cargas, liberações e propriedades ficam fora. |
+| DXF: arco e material | Prática | Arco de polilinha vira a corda entre os vértices, e todas as barras importadas recebem um material só. |
+| DXF: só modelo novo | Interface | `DxfModel.Import` monta um modelo novo; juntar a um modelo aberto e os menus Importar/Exportar ficam para a Interface. |
 
 ## Concreto: NBR 6118 (frente de concreto, ADR 0130)
 

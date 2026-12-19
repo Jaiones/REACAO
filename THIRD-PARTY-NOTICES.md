@@ -14,7 +14,7 @@ O Reação é distribuído sob AGPL-3.0-or-later (ver `LICENSE`). Os componentes
 
 | Pacote (NuGet) | Versão | Licença | Uso |
 | --- | --- | --- | --- |
-| `ACadSharp` | 3.8.67 | MIT | Leitura de DWG e DXF para a máscara de lançamento (<https://github.com/DomCR/ACadSharp>) |
+| `ACadSharp` | 3.8.67 | MIT | Leitura de DWG e DXF para a máscara de lançamento e DXF do modelo (6.2) (<https://github.com/DomCR/ACadSharp>) |
 | `CSMath` | (com o ACadSharp) | MIT | Dependência do pacote acima |
 
 Os textos completos das licenças estão nos pacotes publicados no NuGet (<https://www.nuget.org>). Ao redistribuir o servidor, mantenha este arquivo e as licenças junto do binário.
