@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.GlobalStabilityView"
+             x:DataType="p:GlobalStabilityViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <DockPanel Margin="10,8">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+      <TextBlock Text="{l:Tr stability.imperfection}" VerticalAlignment="Center" FontSize="12" />
+      <ComboBox ItemsSource="{Binding ImperfectionOptions}" SelectedIndex="{Binding Imperfection}" FontSize="12" MinWidth="200" />
+    </StackPanel>
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+    <Grid RowDefinitions="*,6,220">
+      <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
+                AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
+                FontSize="12" RowHeight="24">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="{l:Tr stability.col.combination}" Binding="{Binding Combination}" Width="*" />
+          <DataGridTextColumn Header="{l:Tr stability.col.direction}" Binding="{Binding Direction}" Width="70" />
+          <DataGridTextColumn Header="{l:Tr stability.col.gammaZ}" Binding="{Binding GammaZ}" Width="70" />
+          <DataGridTextColumn Header="{l:Tr stability.col.gammaZClass}" Binding="{Binding GammaZClass}" Width="1.2*" />
+          <DataGridTextColumn Header="{l:Tr stability.col.alpha}" Binding="{Binding Alpha}" Width="70" />
+          <DataGridTextColumn Header="{l:Tr stability.col.alphaLimit}" Binding="{Binding AlphaLimit}" Width="70" />
+          <DataGridTextColumn Header="{l:Tr stability.col.b2}" Binding="{Binding B2}" Width="80" />
+          <DataGridTextColumn Header="{l:Tr stability.col.sway}" Binding="{Binding SwayClass}" Width="110" />
+          <DataGridTextColumn Header="{l:Tr stability.col.note}" Binding="{Binding Note}" Width="2*" />
+        </DataGrid.Columns>
+      </DataGrid>
+      <DockPanel Grid.Row="2">
+        <TextBlock DockPanel.Dock="Top" Text="{l:Tr stability.trail}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4" />
+        <ScrollViewer HorizontalScrollBarVisibility="Auto">
+          <SelectableTextBlock Text="{Binding Trail}" FontFamily="monospace" FontSize="11.5" />
+        </ScrollViewer>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</UserControl>

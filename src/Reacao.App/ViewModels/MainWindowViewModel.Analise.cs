@@ -123,7 +123,7 @@ public sealed partial class MainWindowViewModel
             if (mode == Reacao.Core.Model.AnalysisEngine.Reacao)
             {
                 var pDelta = secondOrder || doc.Analysis.PDelta.Enabled;
-                var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress, pDelta), token);
+                var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress, pDelta, Sway), token);
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
@@ -206,7 +206,7 @@ public sealed partial class MainWindowViewModel
     public void RunAnalysisNow()
     {
         var doc = Session.Document;
-        ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
+        ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version, sway: Sway), doc);
     }
 
     public void CancelAnalysis() => _analysisCancel?.Cancel();

@@ -1,0 +1,142 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Dock.Model.Mvvm.Controls;
+using Reacao.App.Localization;
+using Reacao.Codes.Stability;
+using Reacao.Codes.Trail;
+using Reacao.Editor.Results;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Uma combinação última numa direção: γz, α e B2, ou o motivo de não ter o valor.</summary>
+public sealed record StabilityRow(string Combination, string Direction, double? GammaZ, string GammaZClass, double? Alpha, double? AlphaLimit,
+    double? B2, string SwayClass, string Note, string Trail);
+
+/// <summary>
+/// Estabilidade global (roteiro 4.4d): para cada combinação última calculada e cada direção com força horizontal, monta
+/// os pavimentos e andares pelo <see cref="StoreyBuilder"/> e mostra o γz e o α da NBR 6118 (15.5) e o B2 com a
+/// classificação de deslocabilidade da NBR 8800 (4.10.4), pelo <see cref="GlobalStability"/>. Só consulta.
+/// </summary>
+public sealed partial class GlobalStabilityViewModel : Document
+{
+    private readonly Localizer _l;
+
+    public GlobalStabilityViewModel(Localizer l, int imperfection = 0)
+    {
+        _l = l;
+        _imperfection = imperfection;
+        ImperfectionOptions = Imperfections.Select(i => l["stability.imperfection." + i]).ToList();
+        Id = "GlobalStability";
+        CanClose = true;
+        CanFloat = true;
+        Title = l["stability.title"];
+        l.LanguageChanged += (_, _) => Title = _l["stability.title"];
+    }
+
+    public ObservableCollection<StabilityRow> Rows { get; } = [];
+
+    /// <summary>Imperfeição geométrica inicial do próximo cálculo: nenhuma ou desaprumo h/333 em +X, −X, +Y, −Y.</summary>
+    public static readonly string[] Imperfections = ["none", "xPos", "xNeg", "yPos", "yNeg"];
+
+    /// <summary>Direção horizontal do desaprumo de cada opção (nula na primeira).</summary>
+    public static (double X, double Y)? SwayOf(int option) => option switch
+    {
+        1 => (1, 0),
+        2 => (-1, 0),
+        3 => (0, 1),
+        4 => (0, -1),
+        _ => null,
+    };
+
+    public IReadOnlyList<string> ImperfectionOptions { get; }
+
+    [ObservableProperty]
+    private int _imperfection;
+
+    /// <summary>Avisa a janela quando o usuário troca a imperfeição.</summary>
+    public Action<int>? ImperfectionChanged { get; init; }
+
+    partial void OnImperfectionChanged(int value) => ImperfectionChanged?.Invoke(value);
+
+    [ObservableProperty]
+    private StabilityRow? _selected;
+
+    [ObservableProperty]
+    private string _trail = "";
+
+    [ObservableProperty]
+    private string _message = "";
+
+    partial void OnSelectedChanged(StabilityRow? value) => Trail = value?.Trail ?? "";
+
+    public void Show(ResultSet set)
+    {
+        Rows.Clear();
+        Trail = "";
+        if (set.Model is not { } model)
+            return;
+        var forces = new ResultDesignForces(set);
+        var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+        foreach (var c in forces.Combinations.Where(c => c.Ultimate))
+        {
+            foreach (var axis in new[] { 0, 1 })
+            {
+                if (StoreyBuilder.Build(model, states[c.Name], axis) is { } input)
+                    Rows.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, set.Sway is not null));
+            }
+        }
+
+        var imperfection = set.Sway is null ? "" : " " + _l["stability.withImperfection"];
+        Message = Rows.Count > 0 ? _l.Format("stability.summary", Rows.Count) + imperfection
+            : StoreyBuilder.Levels(model).Levels.Count == 0 ? _l["stability.noLevels"] : _l["stability.noHorizontal"];
+    }
+
+    private StabilityRow RowOf(string combination, string direction, StoreyInput input, bool withImperfection)
+    {
+        var notes = new List<string>();
+        var trails = new List<CalcStep>();
+        double? gz = null, alpha = null, alphaLimit = null, b2 = null;
+        string gzClass = "", sway = "";
+        try
+        {
+            var r = GlobalStability.GammaZ(input.Storeys);
+            (gz, gzClass) = (r.GammaZ, _l["stability.gammaZ." + r.Class]);
+            trails.Add(r.Trail);
+        }
+        catch (ArgumentException e)
+        {
+            notes.Add("γz: " + e.Message);
+        }
+
+        try
+        {
+            var stiffness = GlobalStability.EquivalentStiffness(input.HorizontalForce, input.Height, input.TopDisplacement);
+            var r = GlobalStability.Alpha(input.Height, input.VerticalLoad, stiffness, input.Storeys.Count);
+            (alpha, alphaLimit) = (r.Alpha, r.Limit);
+            trails.Add(r.Trail);
+        }
+        catch (ArgumentException e)
+        {
+            notes.Add("α: " + e.Message);
+        }
+
+        try
+        {
+            var r = GlobalStability.Sway(input.Drifts, withImperfection);
+            (b2, sway) = (r.B2.Max(), _l["stability.sway." + r.Class]);
+            trails.Add(r.Trail);
+        }
+        catch (ArgumentException e)
+        {
+            notes.Add("B2: " + e.Message);
+        }
+
+        var storeys = string.Join("\n", input.Storeys.Select((s, i) => string.Format(CultureInfo.InvariantCulture,
+            "  {0}: z = {1:0.###} m, P_d = {2:0.##} kN, H_d = {3:0.##} kN, u = {4:0.#####} m", i + 1, s.Elevation, s.VerticalLoad, s.HorizontalForce, s.Displacement)));
+        var trail = string.Join("\n\n", new[] { _l["stability.storeys"] + "\n" + storeys }.Concat(trails.Select(t => t.ToText(1))).Concat(notes));
+        return new StabilityRow(combination, direction, Round(gz), gzClass, Round(alpha), Round(alphaLimit), Round(b2), sway, string.Join(" ", notes), trail);
+    }
+
+    private static double? Round(double? v) => v is { } x ? Math.Round(x, 3) : null;
+}
