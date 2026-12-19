@@ -1,0 +1,6 @@
+{
+  "cmd.design.concrete": "Concrete NBR 6118",
+  "tip.design.concrete": "Checks the reinforced concrete beams and columns per NBR 6118 for the computed ultimate combinations: flexural steel, shear, combined compression and bending with second order, utilization, member color and calculation trail.",
+  "checks.title.concrete": "Concrete checks",
+  "checks.noMembers": "No members of this material in the model."
+}
