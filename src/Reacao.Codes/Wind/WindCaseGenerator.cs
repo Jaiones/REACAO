@@ -6,7 +6,7 @@ namespace Reacao.Codes.Wind;
 /// <summary>Um caso de vento gerado, com a direção (graus a partir de +X, anti-horário visto de +Z) e o Cpi usado.</summary>
 public sealed record WindCase(LoadCase Case, double Direction, double Cpi);
 
-/// <summary>Resultado da geração: casos, pressão dinâmica usada (kN/m²) e avisos para o memorial.</summary>
+/// <summary>Resultado da geração: casos, maior pressão dinâmica no topo entre as direções (kN/m²) e avisos para o memorial.</summary>
 public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings);
 
 /// <summary>
@@ -72,8 +72,9 @@ public static class WindCaseGenerator
         // sua área, que conserva a resultante quando o pano cruza zonas de Ce ou faixas de altura.
         var cls = buildingClass ?? code.ClassFor(Math.Max(a, height));
         var s3 = code.S3(s3Group).Value;
-        double Q(double z) => code.DynamicPressure(code.CharacteristicSpeed(v0, s1, code.S2(category, cls, Math.Max(z - z0, Tolerance)).Value, s3));
-        var q = Q(zTop);
+        double QAt(Func<double, double> s2, double z) => code.DynamicPressure(code.CharacteristicSpeed(v0, s1, s2(Math.Max(z - z0, Tolerance)), s3));
+        Func<double, double> classS2 = z => code.S2(category, cls, z).Value;
+        var q = QAt(classS2, zTop);
         warnings.Add($"q = {q:0.###} kN/m² no topo ({height:0.##} m), categoria {category}, classe {cls}; nas paredes q varia com a cota. Pano que cruza zonas de Ce ou faixas de altura recebe a média na área (a resultante se conserva; divida o pano para ver o pico local).");
 
         var wallCe = code.Coefficients.Walls(eave, b, a);
@@ -86,6 +87,7 @@ public static class WindCaseGenerator
             roofCe = code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
 
         var cases = new List<WindCase>();
+        var qMax = 0.0;
         foreach (var direction in directions)
         {
             var rad = direction * Math.PI / 180;
@@ -94,10 +96,23 @@ public static class WindCaseGenerator
             var extent = alpha0 ? a : b;
             var start = Vector3.Dot(center, w) - extent / 2;
             var x = Math.Min(Math.Max(b / 3, a / 4), 2 * eave);
+
+            // Anexo A (A.2): face frontal acima de 80 m usa o intervalo t = 7,5·Lt/Vt(h), salvo classe imposta por quem chama.
+            var s2 = classS2;
+            var frontal = Math.Max(height, alpha0 ? b : a);
+            if (buildingClass is null && code.HasIntervalAnnex && frontal > code.IntervalAnnexMinimum)
+            {
+                var (t, _) = code.IntervalFor(category, height, frontal, v0, s1);
+                s2 = z => code.S2ForInterval(category, t, z).Value;
+                warnings.Add($"Vento a {direction:0}°: face frontal de {frontal:0.#} m > {code.IntervalAnnexMinimum:0} m, S2 com t = {t:0.#} s (Anexo A), q no topo = {QAt(s2, zTop):0.###} kN/m².");
+            }
+            double Q(double z) => QAt(s2, z);
+            var qTop = Q(zTop);
+            qMax = Math.Max(qMax, qTop);
             foreach (var c in cpi)
             {
                 var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
-                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q = {q:0.###} kN/m².";
+                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m².";
                 foreach (var (panel, normal, centroid) in info)
                 {
                     var isWall = walls.Any(i => i.Panel == panel);
@@ -118,7 +133,7 @@ public static class WindCaseGenerator
                     }
 
                     // Ce − Cpi positivo empurra para dentro (contra a normal externa).
-                    var inward = AreaAverage(panel.Outline, p => (isWall ? Q(p.Z) : q) * (CeAt(p) - c));
+                    var inward = AreaAverage(panel.Outline, p => (isWall ? Q(p.Z) : qTop) * (CeAt(p) - c));
                     load.Add(new PanelLoad(panel.Id, -inward * Math.Sign(Vector3.Dot(normal, outward)), LoadDirection.LocalZ));
                 }
 
@@ -126,7 +141,7 @@ public static class WindCaseGenerator
             }
         }
 
-        return new WindGeneration(cases, q, warnings);
+        return new WindGeneration(cases, qMax, warnings);
     }
 
     /// <summary>

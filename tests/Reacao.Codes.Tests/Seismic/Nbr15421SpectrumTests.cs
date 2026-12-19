@@ -1,0 +1,52 @@
+using Reacao.Codes.Seismic;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Seismic;
+
+/// <summary>
+/// Espectro de projeto da ABNT NBR 15421:2006 (6.3 e Tabela 3), conferido em valores calculados à mão com as expressões
+/// da norma. Terreno D, a_g = 0,10g: C_a = 1,6, C_v = 2,4, a_gs0 = 0,16g, a_gs1 = 0,24g, faixas em 0,12 s e 0,6 s.
+/// </summary>
+public class Nbr15421SpectrumTests
+{
+    private const double G = Nbr15421Spectrum.Gravity;
+
+    [Theory]
+    [InlineData(0.0, 0.16)]
+    [InlineData(0.06, 0.28)] // 0,16·(18,75·0,06·1,6/2,4 + 1)
+    [InlineData(0.12, 0.40)]
+    [InlineData(0.30, 0.40)]
+    [InlineData(0.60, 0.40)]
+    [InlineData(1.00, 0.24)]
+    [InlineData(2.00, 0.12)]
+    public void Terreno_D_com_ag_de_0_10g(double period, double saOverG)
+    {
+        var s = new Nbr15421Spectrum(0.10, SiteClass.D);
+        Assert.Equal(0.12, s.RisingEnd, 12);
+        Assert.Equal(0.6, s.PlateauEnd, 12);
+        Assert.Equal(saOverG * G, s.Acceleration(period), 9);
+        Assert.Equal(0.5 * saOverG * G, new Nbr15421Spectrum(0.10, SiteClass.D, vertical: true).Acceleration(period), 9);
+    }
+
+    [Fact]
+    public void Tabela_3_interpola_entre_0_10g_e_0_15g()
+    {
+        var (ca, cv) = Nbr15421Spectrum.Amplification(0.125, SiteClass.E);
+        Assert.Equal(2.3, ca, 12);
+        Assert.Equal(3.45, cv, 12);
+        Assert.Equal((1.0, 1.0), Nbr15421Spectrum.Amplification(0.025, SiteClass.B));
+        Assert.Equal((1.5, 2.2), Nbr15421Spectrum.Amplification(0.15, SiteClass.D));
+    }
+
+    [Fact]
+    public void Recusa_terreno_F_e_ag_fora_da_Tabela_1_e_guarda_os_parametros()
+    {
+        Assert.Throws<NotSupportedException>(() => new Nbr15421Spectrum(0.05, SiteClass.F));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Nbr15421Spectrum(0.2, SiteClass.B));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Nbr15421Spectrum(0, SiteClass.B));
+
+        var tab = TabulatedSpectrum.From(new Nbr15421Spectrum(0.05, SiteClass.C));
+        Assert.Equal("C", tab.Source!["classe"]);
+        Assert.Equal(2.5 * 1.2 * 0.05 * G, tab.Acceleration(0.2), 9);
+    }
+}
