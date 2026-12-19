@@ -3,9 +3,11 @@ using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
 using Reacao.Core.Model;
+using AngleSection = Reacao.Catalogs.Sections.AngleSection;
 using CircularTubeSection = Reacao.Catalogs.Sections.CircularTubeSection;
 using ColdFormedLippedChannelSection = Reacao.Catalogs.Sections.ColdFormedLippedChannelSection;
 using RectangularTubeSection = Reacao.Catalogs.Sections.RectangularTubeSection;
+using TaperedChannelSection = Reacao.Catalogs.Sections.TaperedChannelSection;
 using CatalogI = Reacao.Catalogs.Sections.ISection;
 using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
 
@@ -60,17 +62,21 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         if (Profile(m.Section) is not { } found)
             return Refuse(m, null, "SECAO_SEM_CATALOGO", "A seção não veio de um perfil de catálogo; a fachada precisa das cotas do perfil.");
         var (profile, family) = found;
-        var tube = profile.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube && m.Section.Profile!.Arrangement is null
+        var tube = profile.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube && m.Section.Profile?.Arrangement is null
             && family.Fabrication is Fabrication.Rolled or Fabrication.Welded or Fabrication.ColdFormed;
         if (family.Fabrication == Fabrication.ColdFormed && !tube)
             return ColdFormed(m, profile, grade, design, forces, combinations);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+        if (m.Section.Profile?.Arrangement is not null)
+            return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada ainda não verifica perfis compostos.");
+        if (profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
+            return SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         Capacities cap;
         try
         {
             if (Build(profile, family, steel, lying, m.Length) is not { } built)
-                return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas e tubos circulares e retangulares simples por enquanto.");
+                return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, cantoneira simples e tubos circulares e retangulares por enquanto.");
             cap = built;
         }
         catch (NotSupportedException e)
@@ -82,9 +88,11 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
 
         var notes = new List<CriteriaIssue>();
+        if (m.Section.Profile is null)
+            notes.Add(ByName(profile));
         if (m.Section.AxisOnLocalY is null && profile.Shape != ProfileShape.CircularTube)
             notes.Add(new(CriteriaIssueKind.Note, "EIXO_PRESUMIDO", "Disposição da seção não informada: considerado o perfil em pé (eixo x no y local)."));
-        if (lying && profile.Shape == ProfileShape.ParallelFlangeI)
+        if (lying && profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel)
             notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", "Perfil deitado: flexão em torno do eixo de maior inércia (M_z) com L_b igual ao comprimento da barra e C_b = 1."));
         if (tube && family.Fabrication == Fabrication.ColdFormed)
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
@@ -235,24 +243,38 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var p = profile.Properties;
         switch (profile.Section)
         {
-            case CatalogI shape when profile.Shape == ProfileShape.ParallelFlangeI:
+            case CatalogI or TaperedChannelSection when profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel:
             {
                 var welded = family.Fabrication == Fabrication.Welded;
-                var s = new ISection(shape.D, shape.Bf, shape.Tf, shape.Tw, shape.D - 2 * shape.Tf - 2 * shape.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, welded);
-                var compression = new CompressionSection(p.Area, lying ? p.Iy : p.Ix, lying ? p.Ix : p.Iy, p.J, s.Cw)
+                var channel = profile.Section is TaperedChannelSection;
+                var (d, bf, tf, tw, r) = profile.Section switch
+                {
+                    CatalogI i => (i.D, i.Bf, i.Tf, i.Tw, i.R),
+                    TaperedChannelSection u => (u.D, u.Bf, u.Tf, u.Tw, u.RootRadius),
+                    _ => throw new InvalidOperationException(),
+                };
+                var s = new ISection(d, bf, tf, tw, d - 2 * tf - 2 * r, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, welded, channel);
+                // U: simétrico em relação ao eixo x do perfil, com o centro de cisalhamento fora do centro geométrico (5.3.5.2).
+                var x0 = (p.ShearCenterX ?? p.CentroidX) - p.CentroidX;
+                var compression = new CompressionSection(p.Area, lying ? p.Iy : p.Ix, lying ? p.Ix : p.Iy, p.J, channel ? p.Cw ?? s.Cw : s.Cw,
+                    !channel ? SectionSymmetry.Double : lying ? SectionSymmetry.MonoY : SectionSymmetry.MonoX, lying ? 0 : x0, lying ? x0 : 0)
                 {
                     Elements = new[]
                     {
-                        new PlateElement("mesa", shape.Bf / 2, shape.Tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, 4),
-                        new PlateElement("alma", s.H, shape.Tw, PlateGroup.AA2),
+                        new PlateElement("mesa", channel ? bf : bf / 2, tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, channel ? 2 : 4),
+                        new PlateElement("alma", s.H, tw, PlateGroup.AA2),
                     },
                 };
+                // No U, o eixo de menor inércia vale o menor dos dois sentidos do momento (D.2.8-d).
+                FlexureResult Weak(double? m) => channel
+                    ? new[] { false, true }.Select(w => Nbr8800FlexureShapes.MinorAxis(s, steel, w, m)).MinBy(f => f.Resistance)!
+                    : Nbr8800FlexureShapes.MinorAxis(s, steel, moment: m);
                 if (lying)
                 {
                     // Deitado: M_y flete o perfil em torno do eixo de menor inércia e M_z em torno do de maior inércia, com
                     // L_b igual ao comprimento da barra e C_b = 1 (os travamentos das mesas se referem ao perfil em pé).
                     return new(compression,
-                        (_, _, m) => Nbr8800FlexureShapes.MinorAxis(s, steel, moment: m),
+                        (_, _, m) => Weak(m),
                         m => Nbr8800Flexure.Resistance(s, steel, length, 1.0, m),
                         new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(s, steel, v)),
                         new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Flexure.Shear(s, steel, shear: v)));
@@ -260,7 +282,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
 
                 return new(compression,
                     (lb, cb, m) => Nbr8800Flexure.Resistance(s, steel, lb, cb, m),
-                    m => Nbr8800FlexureShapes.MinorAxis(s, steel, moment: m),
+                    Weak,
                     new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Flexure.Shear(s, steel, shear: v)),
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(s, steel, v)));
             }
@@ -344,7 +366,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); por enquanto só o U enrijecido em pé.</summary>
     private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations)
     {
-        if (profile.Section is not ColdFormedLippedChannelSection ue || m.Section.Profile!.Arrangement is not null)
+        if (profile.Section is not ColdFormedLippedChannelSection ue || m.Section.Profile?.Arrangement is not null)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada só verifica o U enrijecido simples pela NBR 14762 por enquanto.");
         if (m.Section.AxisOnLocalY == SectionAxis.Y)
             return Refuse(m, SteelDesignCode.Nbr14762, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.");
@@ -360,10 +382,88 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr14762, checks, notes);
     }
 
+    private static CriteriaIssue ByName(CatalogProfile profile) =>
+        new(CriteriaIssueKind.Note, "PERFIL_PELO_NOME", $"Seção sem referência ao catálogo: usado o perfil \"{profile.Designation}\" ({profile.Family}), de mesmo nome e mesma área.");
+
+    /// <summary>
+    /// Cantoneira simples laminada: esbeltez, tração (5.2) e compressão como cantoneira conectada por uma aba (5.3.5.4),
+    /// pelo comprimento da barra. Flexão não é verificada: com momento, a barra volta como não verificada.
+    /// </summary>
+    private static MemberCheckResult SingleAngle(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, bool byName)
+    {
+        if (combinations.Count == 0)
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
+        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        if (all.Count == 0)
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
+        var notes = new List<CriteriaIssue>();
+        if (byName)
+            notes.Add(ByName(profile));
+        var bending = all.Where(t => t.F.My != 0 || t.F.Mz != 0).ToList();
+        if (bending.Count > 0)
+        {
+            notes.Add(new(CriteriaIssueKind.Error, "CANTONEIRA_FLEXAO", "Cantoneira simples com momento fletor: a fachada só verifica a cantoneira com força axial (barra de treliça ou tirante)."));
+            return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, Array.Empty<MemberCheck>(), notes);
+        }
+
+        var p = profile.Properties;
+        var checks = new List<MemberCheck>();
+        void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
+            checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail));
+        var tension = all.MaxBy(t => t.F.N);
+        var compression = all.MinBy(t => t.F.N);
+        bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design) is { Exempt: false } sl)
+        {
+            var trail = new CalcStep
+            {
+                Id = "nbr8800.esbeltez",
+                Title = sl.Compression ? "Esbeltez da barra comprimida" : "Esbeltez da barra tracionada",
+                Formula = "L/r ≤ limite",
+                Value = sl.Ratio,
+                Norm = sl.Reference,
+                Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),
+            };
+            Add("nbr8800.esbeltez", trail.Title, sl.Compression ? compression : tension, trail);
+        }
+
+        if (tension.F.N > 0)
+        {
+            // shortcut: área líquida = bruta e C_t = 1 (sem furos), até a barra guardar as ligações das pontas.
+            Add("nbr8800.tracao", "Tração", tension, Nbr8800Tension.Resistance(p.Area, p.Area, 1.0, steel, tension.F.N).Trail);
+            notes.Add(new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração com área líquida igual à bruta e C_t = 1 (ligações não informadas).", Nbr8800.Ref("5.2.4")));
+        }
+
+        if (compression.F.N < 0 && !design.SkipBuckling)
+        {
+            // A aba conectada é a menor (a favor da segurança nas abas desiguais, 5.3.5.4.2): fica como a vertical.
+            var shortVertical = a.A <= a.B;
+            var angle = shortVertical
+                ? new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, a.A, a.B, a.T, p.Rmin)
+                : new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, a.B, a.A, a.T, p.Rmin);
+            Add("nbr8800.compressao", "Compressão", compression, Nbr8800Compression.SingleAngle(angle, m.Length, steel, axialForce: -compression.F.N).Trail);
+            notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida considerada conectada pela aba menor, com o comprimento da barra entre pontos de trabalho (5.3.5.4.2)."));
+        }
+        else if (compression.F.N < 0)
+        {
+            notes.Add(new(CriteriaIssueKind.Note, "FLAMBAGEM_DESLIGADA", "Flambagem por compressão desligada na barra: compressão não verificada."));
+        }
+
+        return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
+    }
+
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)
     {
         if (section.Profile is not { } reference)
-            return null;
+        {
+            // Seção sem a referência do catálogo (arquivo antigo ou exemplo): o perfil de mesmo nome e mesma área.
+            var match = ProfileCatalogs.All
+                .SelectMany(c => c.Profiles.Where(p => p.Designation == section.Name).Select(p => (Profile: p, Family: c.Family(p.Family))))
+                .Where(t => section.Area > 0 && Math.Abs(t.Profile.Properties.Area - section.Area) <= 0.01 * section.Area)
+                .ToList();
+            return match.Count > 0 ? match[0] : null;
+        }
+
         var catalog = ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog);
         if (catalog is null || !catalog.TryFind(reference.Designation, out var profile))
             return null;
