@@ -75,7 +75,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [ ] 8.3: rigidez da ligação de volta ao modelo
-- [ ] 8.5: modelo genérico de peças e operações (chapas, enrijecedores, parafusos, chumbadores, soldas, cortes), com os modelos prontos gerando as operações (formato novo)
+- [x] 8.5, parte 1: `GenericConnection` com operações (chapa poligonal, parafusos, solda, corte), aplicar e desfazer, e `ConnectionGeometry.Plates` (chapas como prismas em coordenadas globais, para a vista 3D)
+- [ ] 8.5, parte 2: modelo genérico de peças e operações (chapas, enrijecedores, parafusos, chumbadores, soldas, cortes), com os modelos prontos gerando as operações (formato novo)
 - [ ] 8.4: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
