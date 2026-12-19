@@ -31,7 +31,10 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         foreach (var member in model.Members.Where(m => memberIds is null || memberIds.Contains(m.Id)).OrderBy(m => m.Id))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            results.Add(CheckMember(member, model.EffectiveDesign(member), forces, ultimate));
+            var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate);
+            results.Add(result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
+                ? result
+                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces)).ToList() });
         }
 
         return results;
@@ -205,6 +208,43 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             notes.Add(new(CriteriaIssueKind.Note, "FLAMBAGEM_DESLIGADA", "Flambagem por compressão desligada na barra: compressão e interação não verificadas."));
         notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
+    }
+
+    /// <summary>
+    /// Flecha total nas combinações de serviço contra o limite da barra ou do grupo de flecha (NBR 8800, Anexo C). A
+    /// flecha vem da fonte, já medida em relação à reta entre as pontas da barra ou do grupo.
+    /// </summary>
+    private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces)
+    {
+        var group = model.DeflectionGroupOf(m.Id);
+        var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
+        var span = group is null ? m.Length : group.Members.Sum(id => model.Members.First(x => x.Id == id).Length);
+        if (limit?.Allowed(span) is not { } allowed)
+            yield break;
+        var worst = forces.Combinations.Where(c => !c.Ultimate)
+            .Select(c => (c.Name, D: forces.Deflection(m.Id, c.Name)))
+            .Where(t => t.D is not null)
+            .MaxBy(t => Math.Abs(t.D!.Value));
+        if (worst.D is not { } d)
+            yield break;
+        var reference = Nbr8800.Ref("Anexo C", "Tabela C.1");
+        var trail = new CalcStep
+        {
+            Id = "nbr8800.flecha.total",
+            Title = "Flecha total",
+            Formula = "δ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+            Symbols = new[]
+            {
+                new TrailSymbol("δ", Math.Abs(d), "m", "flecha em relação à reta entre as pontas" + (group is null ? string.Empty : $" do grupo \"{group.Name}\"")),
+                new TrailSymbol("L", span, "m", group is null ? "comprimento da barra" : "vão do grupo de flecha"),
+                new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
+            },
+            Value = Math.Abs(d),
+            Unit = "m",
+            Norm = reference,
+            Verdict = new TrailVerdict(Math.Abs(d) <= allowed, Math.Abs(d) / allowed),
+        };
+        yield return new MemberCheck("nbr8800.flecha.total", "Flecha total", reference, worst.Name, m.Length / 2, Math.Abs(d) / allowed, trail);
     }
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)
