@@ -173,6 +173,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Laje-objeto com aberturas ou de contorno em L, T e U malhada com triângulos (roteiro v0.7, item 7.1a, ADR 00195) | Contorno e aberturas com todos os lados paralelos ou perpendiculares ao primeiro saem em quadriláteros pelo `PanelMesher.Rectilinear`, com a grade passando pelos vértices e pelos nós do modelo na laje. Testes: quadrado de 8 vértices confere com Navier (0,00406·q·a⁴/D, Timoshenko e Woinowsky-Krieger, tabela 8) em 1%; laje em L com abertura só com quadriláteros, área exata e equilíbrio. Continuam em triângulos a laje com lado inclinado ou curvo e o quadrilátero não retangular com nó do modelo dentro ou sobre os lados. |
 | Momento de 2ª ordem dentro do vão só com a cúbica das pontas (pedido do consolidador, 19/12) | Nos resultados de P-Delta, o termo N·δ ao longo da barra usa a linha elástica da viga-coluna, EI·δ″ − N·δ = M₁ (diferenças finitas em 256 trechos, presa aos deslocamentos das pontas), no lugar da cúbica das funções de forma; os valores nos nós não mudam. Viga-coluna biapoiada a 0,6·Pcr numa barra só: momento em L/8 a L/2 confere com a solução fechada em 10⁻⁴ (antes, 22% abaixo no meio); tirante do SAP2000 1-016 numa barra só dá 11,498 kip·in (Timoshenko e Gere, seção 1.11). Com mais barras, sobra o erro do momento nos nós da rigidez geométrica cúbica (0,7% com duas barras). |
 | Deslocamentos do caso sísmico sem a amplificação Cd/I (pedido do consolidador, 19/12) | `SeismicResult.Displacement` multiplica por Cd/I quando o `Source` do espectro traz `SpectrumKeys.Cd` (e `SpectrumKeys.Importance`, 1 se ausente); sem Cd, nada muda. `SeismicResult.Combine` continua com a resposta elástica. |
+| Combinações com tirantes resolvidas do zero, uma por uma (pedido do consolidador, 19/12; os itens 1 e 2 da issue #102 já estavam no #104) | Cada combinação com barra de um só sentido parte das barras desligadas e do contato da base da combinação anterior (`CombinationAnalysis.RunAsSingleCase(model, c, anterior)`, usado pelo `AnalysisRunner`): com o mesmo conjunto ativo basta uma resolução, contra três do zero; se a partida não convergir, resolve do zero. Ainda não se reaproveita a fatoração entre combinações (montagem e fatoração estão juntas no `RunOnce`). |
 
 ## Interface — modelagem (frente Interface A)
 
@@ -197,7 +198,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
 | Apoio na planta | Apoios são selecionáveis (5.4a): clique no símbolo, janela e cruzada, com filtro próprio, tipo nas Propriedades e Delete que tira só o apoio. Na planta o símbolo fica sobre o nó e o clique pega o nó; ali o apoio se seleciona pela janela (com o filtro de nós desligado, para não levar o nó junto). Apoio com molas aparece como "Personalizado" e se edita pela ferramenta Apoio. |
 | Seleção de cascas e sólidos | Cascas são selecionáveis (5.4a: clique na face, janela e cruzada, Delete que tira só a casca e as cargas dela), com espessura e material só para leitura nas Propriedades e sem filtro próprio. Sólidos não são selecionáveis. |
-| Seleção de cargas | Cargas não são selecionáveis na vista. |
+| Seleção de cargas | Cargas do caso mostrado são selecionáveis pela seta (5.4a: clique, janela com todas as setas dentro, cruzada), com o texto nas Propriedades e Delete que tira só a carga. As cargas que os panos mandam às barras, as de casca, de laje e os momentos (sem seta na vista) não se selecionam; editar o valor continua pelo inspetor da barra ou do nó. |
 | Seleção no desfazer | A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |
 | Atração a extremidade de excentricidade | Não há atração às pontas das excentricidades das barras. |
 | Centro e tangente só na máscara | O centro (5.4e) pega arcos e círculos da máscara DWG e o centro de panos e lajes (média dos cantos, exata em retângulos); a tangente só existe para arcos e círculos da máscara, no plano horizontal deles. O prolongamento vai até um comprimento da barra além de cada ponta e perde para a grade. Trechos curvos de polilinha (bulge) da máscara não dão centro nem tangente. |
@@ -232,7 +233,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Desenho de sólidos | Sólidos não são desenhados. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
 | Grupos de flecha | Não têm tela. |
-| Lista do Verificar | É a da interface, sobre os códigos do núcleo; ainda não usa a lista oficial do Motor (#70). |
+| Lista do Verificar | Usa a lista oficial do Motor (`ModelValidator.Checks`, #70), com os títulos dele e a contagem do que foi olhado; o Verificar roda as etapas do modelo e das cargas de cada caso, e as da análise (cargas no plano do modelo plano) só aparecem ao calcular. |
 | Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
 | Eixos inclinados só por rotação do conjunto | O gerador gira todos os eixos de um ângulo em torno do cruzamento das duas origens (5.4d); eixos em ângulos diferentes entre si, ou não paralelos, só pelo arquivo. |
@@ -373,6 +374,10 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados; a tela de estabilidade global (4.4d, PR #262) os monta a partir do modelo e do resultado, por combinação e direção. |
 | Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`); a tela (4.4d, PR #262) a separa por andar, tomando como pórtico o andar sem diagonal. |
+| Sismo: espectro elástico | Prática | `Nbr15421Spectrum` dá o espectro de 6.3 sem os fatores I/R das forças e C_d/R dos deslocamentos (10.2), que ficam com quem combina as respostas. |
+| Sismo: classe de terreno F | Prática | A classe F volta recusada: a norma pede estudo específico de amplificação no solo. |
+| Sismo: amortecimento diferente de 5% | Prática | O espectro é o de 5%; a correção para outro amortecimento (6.3) não é oferecida. |
+| Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); o mapa da Figura 1, a categoria sísmica (7.3) e o método das forças horizontais equivalentes (9) ainda não estão no código. |
 
 ## Ponte OpenSees
 
@@ -436,7 +441,6 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 | ξ com ℓ1/h > 0 parcial | Média | As curvas tracejadas e pontilhadas (ℓ1/h > 0) das Figuras 20 a 24 entram só nas Categorias I a IV e de V̄p/(fL) = 0,06 a 0,15. Abaixo de 0,06 e na Categoria V elas se cruzam e se sobrepõem no gráfico escaneado e não foram lidas: vale a curva de ℓ1/h = 0 (maior ξ, a favor da segurança), com um degrau em 0,06. |
 | Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
 | ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
-| Anexo A no gerador | Prática | O S2 por intervalo de tempo (Anexo A) existe em `Nbr6123.S2ForInterval` e `IntervalFor`, mas o gerador de casos ainda usa as classes A, B e C (até 10 s); para edificação com face acima de 80 m, o intervalo maior do anexo reduziria o S2. |
 | Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana ou de duas águas com cumeeira paralela ao lado maior, direções múltiplas de 90°. O pano recebe a média de q(z)·(Ce − Cpi) na sua área: a resultante está certa, mas o pico de uma zona estreita (A1, EG) se dilui num pano grande; divida o pano nas zonas para ver o pico. |
 
 ## Ponte OpenFOAM

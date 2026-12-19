@@ -122,4 +122,36 @@ public class WindCaseGeneratorTests
         model.Wind = model.Wind with { Edition = "NBR6123:1960" };
         Assert.Throws<InvalidOperationException>(() => WindCaseGenerator.Generate(model));
     }
+
+    /// <summary>
+    /// Anexo A (A.2) no gerador: caixa de 100 × 30 m em planta e 20 m de altura, categoria II, V0 = 40 m/s. Vento a 90°
+    /// (+Y) bate na face de 100 m &gt; 80 m e usa t = 7,5·Lt/Vt(h) com S2 do Anexo A; vento a 0° bate na face de 30 m e
+    /// fica com a classe C (maior dimensão 100 m &gt; 50 m), que é t = 10 s. A face larga dá t &gt; 10 s e portanto q menor.
+    /// </summary>
+    [Fact]
+    public void WideFaceUsesAnnexAInterval()
+    {
+        var model = new StructuralModel();
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(100, 0, 0), P(100, 0, 20), P(0, 0, 20)]));
+        model.SetLoadPanel(new LoadPanel(2, [P(0, 30, 0), P(0, 30, 20), P(100, 30, 20), P(100, 30, 0)]));
+        model.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 20), P(0, 30, 20), P(0, 30, 0)]));
+        model.SetLoadPanel(new LoadPanel(4, [P(100, 0, 0), P(100, 30, 0), P(100, 30, 20), P(100, 0, 20)]));
+        var code = Nbr6123.Edition2023;
+        var g = WindCaseGenerator.Generate(model, code, 40, 1, TerrainCategory.II, null, 3, [0.0], [0, 90]);
+        var (t, s2) = code.IntervalFor(TerrainCategory.II, 20, 100, 40, 1);
+        Assert.InRange(t, 10.5, 60);
+        Assert.Contains(g.Warnings, w => w.Contains("Vento a 90°") && w.Contains("Anexo A"));
+        Assert.DoesNotContain(g.Warnings, w => w.Contains("Vento a 0°"));
+
+        // Barlavento a 90° é a parede y = 0 (Ce = +0,7): média de q(z) com o S2 do anexo, conferida contra a soma em faixas.
+        double QAnnex(double z) => 0.613 * Math.Pow(40 * code.S2ForInterval(TerrainCategory.II, t, z).Value, 2) / 1000;
+        var mean = Enumerable.Range(0, 2000).Average(k => QAnnex((k + 0.5) * 20 / 2000));
+        var windward = g.Cases.Single(c => c.Direction == 90).Case.PanelLoads.Single(l => l.Panel == 1);
+        Assert.Equal(0.7 * mean, Math.Abs(windward.Value), 3);
+        // Classe C imposta por quem chama desliga o anexo.
+        var forced = WindCaseGenerator.Generate(model, code, 40, 1, TerrainCategory.II, BuildingClass.C, 3, [0.0], [90]);
+        Assert.DoesNotContain(forced.Warnings, w => w.Contains("Anexo A"));
+        Assert.True(Math.Abs(forced.Cases[0].Case.PanelLoads.Single(l => l.Panel == 1).Value) > Math.Abs(windward.Value));
+    }
 }

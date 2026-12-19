@@ -64,9 +64,7 @@ public static class RectangularBeamFlexure
     /// </summary>
     public static double MinimumSteel(double bw, double h, double d, ConcreteDesignParameters concrete, double fyd)
     {
-        var fck = concrete.FckMPa;
-        var fctm = fck <= 50 ? 0.3 * Math.Pow(fck, 2.0 / 3) : 2.12 * Math.Log(1 + 0.1 * (fck + 8));
-        var mdMin = 0.8 * bw * h * h / 6 * 1.3 * fctm * 1000;
+        var mdMin = 0.8 * bw * h * h / 6 * 1.3 * concrete.Fctm;
         var lambdaX = LambdaX(bw, d, mdMin, concrete.RectangleStress());
         return Math.Max(mdMin / (fyd * (d - lambdaX / 2)), 0.0015 * bw * h);
     }
