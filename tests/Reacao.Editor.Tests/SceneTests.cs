@@ -202,7 +202,8 @@ public class ProfileOutlineTests
         var known = CatalogOutlineSource.Instance.Find(new Section("W 360 x 32,9", 1, 1, 1, 1));
         var unknown = CatalogOutlineSource.Instance.Find(new Section("Seção inventada", 1, 1, 1, 1));
         Assert.NotNull(known);
-        Assert.Null(unknown);
+        Assert.False(known.IsEquivalent);
+        Assert.True(unknown!.IsEquivalent); // seção inventada: retângulo equivalente pelas propriedades
     }
 
     private static void AssertCentered(ProfileOutline o)

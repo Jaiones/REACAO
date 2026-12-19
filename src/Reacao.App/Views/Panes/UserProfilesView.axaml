@@ -67,7 +67,7 @@
                                TextWrapping="Wrap" Margin="0,0,8,0" />
                     <TextBox Grid.Column="2" Classes="field inspector" Text="{Binding Text}" PlaceholderText="{Binding Placeholder}"
                              Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" VerticalContentAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="mm" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <TextBlock Grid.Column="3" Text="{Binding Unit}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

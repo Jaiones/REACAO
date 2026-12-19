@@ -54,6 +54,23 @@ public static class ColumnSecondOrder
     /// <summary>λ1 = (25 + 12,5·e1/h)/αb, entre 35 e 90 (15.8.2).</summary>
     public static double Lambda1(double e1OverH, double alphaB) => Math.Clamp((25 + 12.5 * e1OverH) / alphaB, 35, 90);
 
+    /// <summary>
+    /// Excentricidade adicional de fluência (15.8.4): ecc = (Msg/Nsg + ea)·(e^(φ·Nsg/(Ne − Nsg)) − 1), com
+    /// Ne = 10·Eci·Ic/ℓe². Msg e Nsg da combinação quase permanente; soma-se a e1 como efeito imediato. Obrigatória com
+    /// λ &gt; 90, onde o momento total exige o pilar-padrão com diagramas M, N, 1/r (15.8.3.3.4).
+    /// </summary>
+    /// <param name="eci">Módulo tangente inicial Eci, kN/m² (8.2.8).</param>
+    /// <param name="ic">Inércia da seção bruta, m⁴.</param>
+    /// <param name="ea">Excentricidade das imperfeições locais (11.3.3.4.2), m.</param>
+    /// <param name="phi">Coeficiente de fluência φ.</param>
+    public static double CreepEccentricity(double msg, double nsg, double ea, double phi, double eci, double ic, double le)
+    {
+        nsg = Math.Abs(nsg);
+        var ne = 10 * eci * ic / (le * le);
+        if (!(nsg > 0 && nsg < ne)) throw new ArgumentException("Exige 0 < Nsg < Ne = 10·Eci·Ic/ℓe².");
+        return (Math.Abs(msg) / nsg + ea) * (Math.Exp(phi * nsg / (ne - nsg)) - 1);
+    }
+
     /// <param name="b">Largura da seção, perpendicular à direção estudada, m.</param>
     /// <param name="h">Altura da seção na direção estudada, m.</param>
     /// <param name="le">Comprimento equivalente ℓe (15.6); pilar em balanço: 2·ℓ.</param>

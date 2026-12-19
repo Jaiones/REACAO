@@ -217,7 +217,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
 | Perfil de carga desenhado no pano | Usa 25 pontos por barra (o Calcular usa a distribuição completa). |
-| Seção digitada fora do catálogo | Aparece só como linha. |
+| Seção digitada fora do catálogo | A designação paramétrica (concreto, PS, PSM, madeira) desenha pela forma; as outras aparecem como o retângulo de mesma área e mesma I_y (h = √(12 I_y / A)), sem marca de que é equivalente na vista. |
 | Perfil do usuário sem contorno | Usa o desenho simplificado pelas cotas. |
 | Disposição da seção no desenho | Ponto de inserção e deslocamentos não mudam o desenho do perfil (contorno da seção bruta). |
 | Perfil deitado pela tela | O perfil escolhido pela tela entra sempre em pé. |
@@ -243,7 +243,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Grupos de cargas e imperfeições | Não têm tela. |
 | Apoio inclinado: só no plano XZ e símbolo sem girar | As Propriedades do apoio inclinam no plano XZ (5.4d), como `Support.AxesInclinedInPlaneXZ`; outras inclinações só pelo arquivo (aparecem com o campo vazio). O símbolo na vista não acompanha a inclinação. |
 | Molas em direções fixas | São ignoradas. |
-| Trilho e variantes do Z no cadastro | Trilho (13 cotas), Z45 e Z de abas desiguais só por arquivo escrito à mão. |
 | Enrijecedor do Z | Entra sempre a 90°. |
 | Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
 | Excluir perfil do usuário | Não muda os modelos que já o usam. |
@@ -506,10 +505,11 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Pisos sem tela gravada | Interface | O formato 15 grava o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c). |
 | Assistente de vento: panos, V0 e avisos | Interface | O assistente de vento (5.1d, aba Cargas › Vento NBR 6123) grava os dados e gera os casos sobre todos os panos do modelo; escolher só alguns panos (`wind.panels`) ainda é pelo arquivo. V0 é digitado (sem lista de cidades) e os avisos do gerador saem só em português. |
 | Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
+| Parede e cor gravadas, sem tela | Interface | O formato 17 grava a parede (placa vertical) e a cor do caso, mas a ferramenta Parede (7.1d) e a escolha da cor na tela ainda não existem. |
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 16 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 17 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 
