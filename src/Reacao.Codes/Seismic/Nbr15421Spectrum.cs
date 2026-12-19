@@ -21,6 +21,28 @@ public enum SiteClass
 /// </summary>
 public sealed class Nbr15421Spectrum : IDesignSpectrum, ISpectrumParameters
 {
+    /// <summary>
+    /// Chaves de <see cref="Parameters"/>. I e Cd têm o mesmo texto das chaves que o Motor lê no Core; as demais são
+    /// só desta norma. Números em cultura invariante.
+    /// </summary>
+    public static class Keys
+    {
+        public const string Code = "norma";
+        public const string Zone = "zona";
+        public const string GroundAcceleration = "ag/g";
+        public const string SiteClass = "classe";
+        public const string Vertical = "vertical";
+
+        /// <summary>Fator de importância I (7.2, Tabela 4).</summary>
+        public const string Importance = "I";
+
+        /// <summary>Coeficiente de modificação de resposta R (8.2, Tabela 6).</summary>
+        public const string ResponseModification = "R";
+
+        /// <summary>Coeficiente de amplificação de deslocamentos C_d (8.2, Tabela 6).</summary>
+        public const string DisplacementAmplification = "Cd";
+    }
+
     /// <summary>Gravidade usada para passar a_g/g para m/s² (a mesma das análises do Reação).</summary>
     public const double Gravity = 9.80665;
 
@@ -91,7 +113,7 @@ public sealed class Nbr15421Spectrum : IDesignSpectrum, ISpectrumParameters
     };
 
     /// <inheritdoc />
-    /// <remarks>Chaves de <see cref="SpectrumParameterKeys"/>; o arquivo grava o espectro com escala I/R (10.2).</remarks>
+    /// <remarks>Chaves de <see cref="Keys"/>; o arquivo grava o espectro com escala I/R (10.2).</remarks>
     public IReadOnlyDictionary<string, string>? Parameters
     {
         get
@@ -99,17 +121,17 @@ public sealed class Nbr15421Spectrum : IDesignSpectrum, ISpectrumParameters
             static string N(double v) => v.ToString(CultureInfo.InvariantCulture);
             var p = new Dictionary<string, string>
             {
-                [SpectrumParameterKeys.Code] = "ABNT NBR 15421:2006",
-                [SpectrumParameterKeys.Zone] = Zone.ToString(CultureInfo.InvariantCulture),
-                [SpectrumParameterKeys.GroundAcceleration] = N(GroundAcceleration),
-                [SpectrumParameterKeys.SiteClass] = Site.ToString(),
-                [SpectrumParameterKeys.Vertical] = Vertical ? "sim" : "não",
-                [SpectrumParameterKeys.Importance] = N(Importance),
+                [Keys.Code] = "ABNT NBR 15421:2006",
+                [Keys.Zone] = Zone.ToString(CultureInfo.InvariantCulture),
+                [Keys.GroundAcceleration] = N(GroundAcceleration),
+                [Keys.SiteClass] = Site.ToString(),
+                [Keys.Vertical] = Vertical ? "sim" : "não",
+                [Keys.Importance] = N(Importance),
             };
             if (System is { } sys)
             {
-                p[SpectrumParameterKeys.ResponseModification] = N(sys.R);
-                p[SpectrumParameterKeys.DisplacementAmplification] = N(sys.Cd);
+                p[Keys.ResponseModification] = N(sys.R);
+                p[Keys.DisplacementAmplification] = N(sys.Cd);
             }
 
             return p;
