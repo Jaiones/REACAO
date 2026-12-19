@@ -26,7 +26,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | C5 | Detalhamento de armaduras |
 
 - [x] C1, parte 1 (ADR 0130): agressividade, classe mínima, água/cimento e cobrimento nominal (Tabelas 6.1, 7.1 e 7.2), γc e γs (Tabela 12.1) e parâmetros do diagrama parábola-retângulo e do retângulo equivalente com o ηc de 2023, em `Reacao.Codes/Concrete`; conferidos com o texto da NBR 6118:2023 na parte 2 (o αc do retângulo acima de C50 foi corrigido)
-- [x] C1, parte 2: campos de concreto nos critérios por tipo de barra (`ConcreteCriteriaFields`, sobre o contrato do 4.2b): agressividade, cobrimento, controle rigoroso, comprimento equivalente no pilar e flechas da Tabela 13.3 na viga; gravar no arquivo e mostrar na tela ficam com Formato e Interface
+- [x] C1, parte 2: campos de concreto nos critérios por tipo de barra (`ConcreteCriteriaFields`, sobre o contrato do 4.2b): agressividade, cobrimento, controle rigoroso, comprimento equivalente no pilar e flechas da Tabela 13.3 na viga; mostrar na tela fica com a Interface
+- [x] C1, parte 3: leitura das opções `concrete.*` do critério do formato 14 (`ConcreteCriteria.For(modelo, barra)`), com o cobrimento efetivo da barra
 
 ## v0.4 — Aço e estabilidade (em andamento)
 
@@ -42,12 +43,14 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` (`IMemberDesigner`, `IDesignForces`, `MemberCheckResult`); falta a implementação para a NBR 8800 e a NBR 14762
+- [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` e primeira parte da NBR 8800 (`SteelMemberDesigner`, I e H de mesas paralelas, ADR 0200); faltam as demais seções, as flechas e a NBR 14762
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
 - [x] Gerador de galpão de duas águas (5.2b, IA, da v0.5 adiantado): pórticos, terças e contraventamento em X nos módulos das pontas, pela proposta `gerar_galpao` e por `galpao()` no Python; a tela é o 5.2e (Interface)
 - [x] Formato 14 (frente Formato, ADR 0058): critérios de projeto por material e tipo de barra; a barra herda do critério e guarda só os ajustes, com as chaves do contrato 4.2b; migração do 13 sem mudar o projeto de nenhuma barra. Faltam a tela (4.2c) e a norma ler o projeto herdado (4.2b)
+- [x] Gerador de treliça plana (5.2c, IA, da v0.5 adiantado): Pratt, Howe e Warren, de banzos paralelos, curvo (parábola) ou triangular, biapoiada, pela proposta `gerar_trelica` e por `trelica()` no Python; a tela é o 5.2e (Interface)
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
@@ -219,6 +222,8 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Teste no Windows com o OpenSeesPy e com o OpenSees.exe (precisa da máquina do João)
 - [x] Roteiro 4.5c (issue #101, 2ª ordem com tirantes): já entregue nos PRs #108 e #112; nada novo na ponte
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
+- [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
+- [ ] Roteiro 7.3a, histórico no tempo pela ponte
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
@@ -347,3 +352,5 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Tela de cadastro de perfil do usuário (v0.2, ADR 0022)
 - [x] 4.5d, issue #140: ligação soldada descontínua (`CompositeConnection.IntermittentWeld`) em todas as disposições que já ofereciam solda contínua e peças separadas, com os dados do cordão em `CompositeData` (comprimento do trecho, espaçamento centro a centro e perna do filete). As peças trabalham separadas na torção e no empenamento (`CompositeSection.ActsTogether`); a janela de seção mostra os campos só com essa ligação
 - [x] 5.3a: quantitativos (`Reacao.Catalogs.Quantities`): por seção e material, número de barras, comprimento, volume (e volume de concreto), peso, massa e área de pintura pelo perímetro externo do contorno do catálogo; barras de seção variável integradas entre as seções. A tabela e o CSV são o 5.3b, da Interface
+- [x] 4.6d, alumínio: 530 perfis da Aluminum Association (cantoneiras, I, U e tubos; `aluminio-aa.json`, origem "EUA"), conferidos contra a tabela; massa linear com 2700 kg/m³. Ligas e verificação do alumínio ficam em aberto
+- [x] 4.6d, madeira: classes D20 a D60 das folhosas da NBR 7190-1:2022 (`TimberClasses`, fc0k, fv0k, E0,med e densidade a 12 %) e `ToCoreMaterial` com G informado pelo usuário. As coníferas esperam a norma na pasta

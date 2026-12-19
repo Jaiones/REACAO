@@ -71,6 +71,19 @@ public static class OpenSeesResultReader
                             Table(entry.GetProperty("reacoes"), 6, (id, v) => new SupportReaction(id, v[0], v[1], v[2], v[3], v[4], v[5])),
                             Table(entry.GetProperty("barras"), 12, (id, v) => new MemberEndForces(id, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]))));
                         break;
+                    case SpectrumRequest sr:
+                        var omegas = entry.GetProperty("autovalores").EnumerateArray().Select(v => Math.Sqrt(v.GetDouble())).ToArray();
+                        var responses = entry.GetProperty("respostas").EnumerateArray().Select(r => (
+                            (IReadOnlyDictionary<int, NodeDisplacement>)Table(r.GetProperty("nos"), 6, (id, v) => new NodeDisplacement(id, v[0], v[1], v[2], v[3], v[4], v[5])),
+                            (IReadOnlyDictionary<int, SupportReaction>)Table(r.GetProperty("reacoes"), 6, (id, v) => new SupportReaction(id, v[0], v[1], v[2], v[3], v[4], v[5])),
+                            (IReadOnlyDictionary<int, MemberEndForces>)Table(r.GetProperty("barras"), 12, (id, v) => new MemberEndForces(id, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11])))).ToArray();
+                        if (responses.Length != omegas.Length)
+                        {
+                            throw new FormatException("número de respostas modais diferente do número de autovalores");
+                        }
+
+                        statics.Add(SpectrumCombination.Combine(sr, responses, omegas));
+                        break;
                     case ModalRequest:
                         var eigenvalues = entry.GetProperty("autovalores").EnumerateArray().Select(v => v.GetDouble()).ToArray();
                         var shapes = entry.GetProperty("modos").EnumerateArray()

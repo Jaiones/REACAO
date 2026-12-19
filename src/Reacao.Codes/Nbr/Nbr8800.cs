@@ -95,10 +95,11 @@ public static class Nbr8800
     /// Raio de giração mínimo (m), para seções cujo eixo principal de menor inércia não é um eixo local, como a
     /// cantoneira; nulo = o menor entre √(Iy/A) e √(Iz/A).
     /// </param>
-    public static SlendernessCheck? Slenderness(Member member, bool? compressed = null, double? minRadius = null)
+    /// <param name="design">Propriedades de projeto já resolvidas (<c>StructuralModel.EffectiveDesign</c>); nulo = as da própria barra.</param>
+    public static SlendernessCheck? Slenderness(Member member, bool? compressed = null, double? minRadius = null, MemberDesign? design = null)
     {
         ArgumentNullException.ThrowIfNull(member);
-        var design = member.Design ?? MemberDesign.Default;
+        design ??= member.Design ?? MemberDesign.Default;
         if (design.ExcludeFromDesign)
             return null;
 

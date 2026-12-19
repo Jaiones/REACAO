@@ -4,7 +4,7 @@
   "edicao": "2023",
   "titulo": "Forças devidas ao vento em edificações",
   "conferencia": "conferida",
-  "fonte": "ABNT NBR 6123:2023 (segunda edição, 20/12/2023) lançada e conferida contra o texto em 2026-12-19: limites da Figura 1, 5.2 (S1), Tabelas 1 e 2 (S2) com a conferência pela Tabela 3, Tabela 4 (S3), 4.2 (q), Tabela 6 com a Nota 3 (paredes) e 6.3.2.1 e 6.3.2.2 (Cpi pelo método simplificado). Fora deste cadastro: V0 por cidade (o projetista lê o mapa), mudança de rugosidade (5.5), Anexos A e B, telhados (Tabelas 7 a 12), Cpi pelo método detalhado (6.3.3), vizinhança (6.4) e as Seções 7 a 11. Descrições são redação própria.",
+  "fonte": "ABNT NBR 6123:2023 (segunda edição, 20/12/2023) lançada e conferida contra o texto em 2026-12-19: limites da Figura 1, 5.2 (S1), Tabelas 1 e 2 (S2) com a conferência pela Tabela 3, Tabela 4 (S3), 4.2 (q), Tabela 6 com a Nota 3 (paredes), Tabelas 7 a 12 (telhados; sem os Cpe médios da Tabela 9, dados em figura), a Nota da Tabela 4 (0,92·S3 nas vedações) e 6.3.2.1 e 6.3.2.2 (Cpi pelo método simplificado). Fora deste cadastro: V0 por cidade (o projetista lê o mapa), mudança de rugosidade (5.5), Anexos A e B, Cpi pelo método detalhado (6.3.3), vizinhança (6.4) e as Seções 7 a 11. Descrições são redação própria.",
   "unidades": {
     "v0": "m/s",
     "zg": "m"
@@ -325,5 +325,823 @@
         "cpi": -0.9
       }
     ]
+  },
+  "telhados": {
+    "item": "6.1.1",
+    "duasAguas": {
+      "tabela": "Tabela 7",
+      "linhas": [
+        {
+          "hbMax": 0.5,
+          "theta": 0,
+          "ce": {
+            "EFI": -0.8,
+            "GHJ": -0.4,
+            "EG": -0.8,
+            "FH": -0.4
+          },
+          "medio": {
+            "hachurado": -2.0,
+            "tracejado": -2.0,
+            "listrado": -2.0
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "theta": 5,
+          "ce": {
+            "EFI": -0.9,
+            "GHJ": -0.4,
+            "EG": -0.8,
+            "FH": -0.4
+          },
+          "medio": {
+            "hachurado": -1.4,
+            "tracejado": -1.2,
+            "listrado": -1.2,
+            "pontilhado": -1.0
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "theta": 10,
+          "ce": {
+            "EFI": -1.2,
+            "GHJ": -0.4,
+            "EG": -0.8,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -1.4,
+            "tracejado": -1.4,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "theta": 15,
+          "ce": {
+            "EFI": -1.0,
+            "GHJ": -0.4,
+            "EG": -0.8,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -1.4,
+            "tracejado": -1.2,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "theta": 20,
+          "ce": {
+            "EFI": -0.4,
+            "GHJ": -0.4,
+            "EG": -0.7,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -1.0,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "theta": 30,
+          "ce": {
+            "EFI": 0,
+            "GHJ": -0.4,
+            "EG": -0.7,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -0.8,
+            "pontilhado": -1.1
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "theta": 45,
+          "ce": {
+            "EFI": 0.3,
+            "GHJ": -0.5,
+            "EG": -0.7,
+            "FH": -0.6
+          },
+          "medio": {
+            "pontilhado": -1.1
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "theta": 60,
+          "ce": {
+            "EFI": 0.7,
+            "GHJ": -0.6,
+            "EG": -0.7,
+            "FH": -0.6
+          },
+          "medio": {
+            "pontilhado": -1.1
+          }
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 0,
+          "ce": {
+            "EFI": -0.8,
+            "GHJ": -0.6,
+            "EG": -1.0,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -2.0,
+            "tracejado": -2.0,
+            "listrado": -2.0
+          }
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 5,
+          "ce": {
+            "EFI": -0.9,
+            "GHJ": -0.6,
+            "EG": -0.9,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -2.0,
+            "tracejado": -2.0,
+            "listrado": -1.5,
+            "pontilhado": -1.0
+          }
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 10,
+          "ce": {
+            "EFI": -1.1,
+            "GHJ": -0.6,
+            "EG": -0.8,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -2.0,
+            "tracejado": -2.0,
+            "listrado": -1.5,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 15,
+          "ce": {
+            "EFI": -1.0,
+            "GHJ": -0.6,
+            "EG": -0.8,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -1.8,
+            "tracejado": -1.5,
+            "listrado": -1.5,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 20,
+          "ce": {
+            "EFI": -0.7,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.6
+          },
+          "medio": {
+            "hachurado": -1.5,
+            "tracejado": -1.5,
+            "listrado": -1.5,
+            "pontilhado": -1.0
+          }
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 30,
+          "ce": {
+            "EFI": -0.2,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.8
+          },
+          "medio": {
+            "hachurado": -1.0,
+            "pontilhado": -1.0
+          }
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 45,
+          "ce": {
+            "EFI": 0.2,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.8
+          },
+          "medio": {}
+        },
+        {
+          "hbMax": 1.5,
+          "theta": 60,
+          "ce": {
+            "EFI": 0.6,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.8
+          },
+          "medio": {}
+        },
+        {
+          "hbMax": 6,
+          "theta": 0,
+          "ce": {
+            "EFI": -0.8,
+            "GHJ": -0.6,
+            "EG": -0.9,
+            "FH": -0.7
+          },
+          "medio": {
+            "hachurado": -2.0,
+            "tracejado": -2.0,
+            "listrado": -2.0
+          }
+        },
+        {
+          "hbMax": 6,
+          "theta": 5,
+          "ce": {
+            "EFI": -0.8,
+            "GHJ": -0.6,
+            "EG": -0.8,
+            "FH": -0.8
+          },
+          "medio": {
+            "hachurado": -2.0,
+            "tracejado": -2.0,
+            "listrado": -1.5,
+            "pontilhado": -1.0
+          }
+        },
+        {
+          "hbMax": 6,
+          "theta": 10,
+          "ce": {
+            "EFI": -0.8,
+            "GHJ": -0.6,
+            "EG": -0.8,
+            "FH": -0.8
+          },
+          "medio": {
+            "hachurado": -2.0,
+            "tracejado": -2.0,
+            "listrado": -1.5,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 6,
+          "theta": 15,
+          "ce": {
+            "EFI": -0.8,
+            "GHJ": -0.6,
+            "EG": -0.8,
+            "FH": -0.8
+          },
+          "medio": {
+            "hachurado": -1.8,
+            "tracejado": -1.8,
+            "listrado": -1.5,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 6,
+          "theta": 20,
+          "ce": {
+            "EFI": -0.8,
+            "GHJ": -0.6,
+            "EG": -0.8,
+            "FH": -0.8
+          },
+          "medio": {
+            "hachurado": -1.5,
+            "tracejado": -1.5,
+            "listrado": -1.5,
+            "pontilhado": -1.2
+          }
+        },
+        {
+          "hbMax": 6,
+          "theta": 30,
+          "ce": {
+            "EFI": -1.0,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.7
+          },
+          "medio": {
+            "hachurado": -1.5
+          }
+        },
+        {
+          "hbMax": 6,
+          "theta": 40,
+          "ce": {
+            "EFI": -0.2,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.7
+          },
+          "medio": {
+            "hachurado": -1.0
+          }
+        },
+        {
+          "hbMax": 6,
+          "theta": 50,
+          "ce": {
+            "EFI": 0.2,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.7
+          },
+          "medio": {}
+        },
+        {
+          "hbMax": 6,
+          "theta": 60,
+          "ce": {
+            "EFI": 0.5,
+            "GHJ": -0.5,
+            "EG": -0.8,
+            "FH": -0.7
+          },
+          "medio": {}
+        }
+      ],
+      "ijAlongado": -0.2,
+      "observacao": "Médios por hachura da figura da tabela: hachurado (beirais e arestas de barlavento), tracejado, listrado (cumeeira) e pontilhado."
+    },
+    "umaAgua": {
+      "tabela": "Tabela 8",
+      "hbMax": 2,
+      "linhas": [
+        {
+          "theta": 5,
+          "ce": {
+            "90:HI": -1.0,
+            "90:LJ": -0.5,
+            "45:H": -1.0,
+            "45:L": -0.9,
+            "0:HL-ate-b/2": -1.0,
+            "0:HL-de-b/2-a-a/2": -0.5,
+            "-45:H": -0.9,
+            "-45:L": -1.0,
+            "-90:HI": -0.5,
+            "-90:LJ": -1.0
+          },
+          "medio": {
+            "H1": -2.0,
+            "H2": -1.5,
+            "L1": -2.0,
+            "L2": -1.5,
+            "He": -2.0,
+            "Le": -2.0
+          }
+        },
+        {
+          "theta": 10,
+          "ce": {
+            "90:HI": -1.0,
+            "90:LJ": -0.5,
+            "45:H": -1.0,
+            "45:L": -0.8,
+            "0:HL-ate-b/2": -1.0,
+            "0:HL-de-b/2-a-a/2": -0.5,
+            "-45:H": -0.8,
+            "-45:L": -1.0,
+            "-90:HI": -0.4,
+            "-90:LJ": -1.0
+          },
+          "medio": {
+            "H1": -2.0,
+            "H2": -1.5,
+            "L1": -2.0,
+            "L2": -1.5,
+            "He": -2.0,
+            "Le": -2.0
+          }
+        },
+        {
+          "theta": 15,
+          "ce": {
+            "90:HI": -0.9,
+            "90:LJ": -0.5,
+            "45:H": -1.0,
+            "45:L": -0.7,
+            "0:HL-ate-b/2": -1.0,
+            "0:HL-de-b/2-a-a/2": -0.5,
+            "-45:H": -0.6,
+            "-45:L": -1.0,
+            "-90:HI": -0.3,
+            "-90:LJ": -1.0
+          },
+          "medio": {
+            "H1": -1.8,
+            "H2": -0.9,
+            "L1": -1.8,
+            "L2": -1.4,
+            "He": -2.0,
+            "Le": -2.0
+          }
+        },
+        {
+          "theta": 20,
+          "ce": {
+            "90:HI": -0.8,
+            "90:LJ": -0.5,
+            "45:H": -1.0,
+            "45:L": -0.6,
+            "0:HL-ate-b/2": -0.9,
+            "0:HL-de-b/2-a-a/2": -0.5,
+            "-45:H": -0.5,
+            "-45:L": -1.0,
+            "-90:HI": -0.2,
+            "-90:LJ": -1.0
+          },
+          "medio": {
+            "H1": -1.8,
+            "H2": -0.8,
+            "L1": -1.8,
+            "L2": -1.4,
+            "He": -2.0,
+            "Le": -2.0
+          }
+        },
+        {
+          "theta": 25,
+          "ce": {
+            "90:HI": -0.7,
+            "90:LJ": -0.5,
+            "45:H": -1.0,
+            "45:L": -0.6,
+            "0:HL-ate-b/2": -0.8,
+            "0:HL-de-b/2-a-a/2": -0.5,
+            "-45:H": -0.3,
+            "-45:L": -0.9,
+            "-90:HI": -0.1,
+            "-90:LJ": -0.9
+          },
+          "medio": {
+            "H1": -1.8,
+            "H2": -0.7,
+            "L1": -0.9,
+            "L2": -0.9,
+            "He": -2.0,
+            "Le": -2.0
+          }
+        },
+        {
+          "theta": 30,
+          "ce": {
+            "90:HI": -0.5,
+            "90:LJ": -0.5,
+            "45:H": -1.0,
+            "45:L": -0.6,
+            "0:HL-ate-b/2": -0.8,
+            "0:HL-de-b/2-a-a/2": -0.5,
+            "-45:H": -0.1,
+            "-45:L": -0.6,
+            "-90:HI": 0.0,
+            "-90:LJ": -0.6
+          },
+          "medio": {
+            "H1": -1.8,
+            "H2": -0.5,
+            "L1": -0.5,
+            "L2": -0.5,
+            "He": -2.0,
+            "Le": -2.0
+          }
+        }
+      ],
+      "ijAlongado": -0.2
+    },
+    "calhaCentral": {
+      "tabela": "Tabela 9",
+      "linhas": [
+        {
+          "hbMax": 0.5,
+          "ab": 1,
+          "hpMax": 0.05,
+          "ce": {
+            "90:EF": -0.6,
+            "90:GH": -0.2,
+            "0:EG": -0.7,
+            "0:FH": -0.1
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "ab": 1,
+          "hpMax": 0.2,
+          "ce": {
+            "90:EF": -0.7,
+            "90:GH": -0.4,
+            "0:EG": -0.7,
+            "0:FH": -0.3
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "ab": 2,
+          "hpMax": 0.05,
+          "ce": {
+            "90:EF": -0.8,
+            "90:GH": -0.3,
+            "0:EG": -0.4,
+            "0:FH": 0.2
+          }
+        },
+        {
+          "hbMax": 0.5,
+          "ab": 2,
+          "hpMax": 0.2,
+          "ce": {
+            "90:EF": -0.8,
+            "90:GH": -0.5,
+            "0:EG": -0.5,
+            "0:FH": 0.2
+          }
+        }
+      ],
+      "observacao": "Os Cpe médios desta tabela são dados em figuras por zona e não foram lançados."
+    },
+    "multiplosSimetricos": {
+      "tabela": "Tabela 10",
+      "linhas": [
+        {
+          "theta": 5,
+          "alpha": 0,
+          "ce": {
+            "a*": -0.9,
+            "b*": -0.6,
+            "c*": -0.4,
+            "d*": -0.3,
+            "m*": -0.3,
+            "n*": -0.3,
+            "x*": -0.3,
+            "z*": -0.3
+          }
+        },
+        {
+          "theta": 10,
+          "alpha": 0,
+          "ce": {
+            "a*": -1.1,
+            "b*": -0.6,
+            "c*": -0.4,
+            "d*": -0.3,
+            "m*": -0.3,
+            "n*": -0.3,
+            "x*": -0.3,
+            "z*": -0.4
+          }
+        },
+        {
+          "theta": 20,
+          "alpha": 0,
+          "ce": {
+            "a*": -0.7,
+            "b*": -0.6,
+            "c*": -0.4,
+            "d*": -0.3,
+            "m*": -0.3,
+            "n*": -0.3,
+            "x*": -0.3,
+            "z*": -0.5
+          }
+        },
+        {
+          "theta": 30,
+          "alpha": 0,
+          "ce": {
+            "a*": -0.2,
+            "b*": -0.6,
+            "c*": -0.4,
+            "d*": -0.3,
+            "m*": -0.2,
+            "n*": -0.3,
+            "x*": -0.2,
+            "z*": -0.5
+          }
+        },
+        {
+          "theta": 45,
+          "alpha": 0,
+          "ce": {
+            "a*": 0.3,
+            "b*": -0.6,
+            "c*": -0.6,
+            "d*": -0.4,
+            "m*": -0.2,
+            "n*": -0.4,
+            "x*": -0.2,
+            "z*": -0.5
+          }
+        },
+        {
+          "theta": 45,
+          "alpha": 90,
+          "thetaAte": true,
+          "ce": {
+            "b1": -0.8,
+            "b2": -0.6,
+            "b3": -0.2
+          }
+        }
+      ],
+      "medio": {
+        "hachurado": -1.5,
+        "tracejado": -2.0
+      }
+    },
+    "multiplosAssimetricos": {
+      "tabela": "Tabela 11",
+      "linhas": [
+        {
+          "theta": 60,
+          "alpha": 0,
+          "ce": {
+            "a*": 0.6,
+            "b*": -0.7,
+            "c*": -0.7,
+            "d*": -0.4,
+            "m*": -0.3,
+            "n*": -0.2,
+            "x*": -0.1,
+            "z*": -0.3
+          }
+        },
+        {
+          "theta": 60,
+          "alpha": 180,
+          "ce": {
+            "a*": -0.5,
+            "b*": -0.3,
+            "c*": -0.3,
+            "d*": -0.3,
+            "m*": -0.4,
+            "n*": -0.6,
+            "x*": -0.6,
+            "z*": -0.1
+          }
+        },
+        {
+          "theta": 60,
+          "alpha": 90,
+          "ce": {
+            "b1": -0.8,
+            "b2": -0.6,
+            "b3": -0.2
+          }
+        }
+      ],
+      "medio": {
+        "hachurado": -1.5,
+        "tracejado": -2.0
+      }
+    },
+    "multiplosAguaVertical": {
+      "tabela": "Tabela 12",
+      "linhas": [
+        {
+          "theta": 10,
+          "alpha": 0,
+          "ce": {
+            "a*": 0.6,
+            "b*": -0.6,
+            "c*": -0.5,
+            "d*": -0.2,
+            "m*": 0.2,
+            "n*": -0.2,
+            "x*": 0.2,
+            "z*": -0.2
+          }
+        },
+        {
+          "theta": 10,
+          "alpha": 180,
+          "ce": {
+            "a*": -0.2,
+            "b*": -0.1,
+            "c*": -0.2,
+            "d*": -0.1,
+            "m*": -0.2,
+            "n*": -0.2,
+            "x*": -0.4,
+            "z*": -0.2
+          }
+        },
+        {
+          "theta": 10,
+          "alpha": 90,
+          "ce": {
+            "b1": -0.8,
+            "b2": -0.6,
+            "b3": -0.2
+          }
+        },
+        {
+          "theta": 15,
+          "alpha": 0,
+          "ce": {
+            "a*": 0.6,
+            "b*": -0.7,
+            "c*": -0.6,
+            "d*": -0.2,
+            "m*": 0.1,
+            "n*": -0.2,
+            "x*": 0.1,
+            "z*": -0.3
+          }
+        },
+        {
+          "theta": 15,
+          "alpha": 180,
+          "ce": {
+            "a*": -0.2,
+            "b*": -0.1,
+            "c*": -0.2,
+            "d*": -0.1,
+            "m*": -0.2,
+            "n*": -0.2,
+            "x*": -0.5,
+            "z*": -0.2
+          }
+        },
+        {
+          "theta": 15,
+          "alpha": 90,
+          "ce": {
+            "b1": -0.8,
+            "b2": -0.6,
+            "b3": -0.2
+          }
+        },
+        {
+          "theta": 30,
+          "alpha": 0,
+          "ce": {
+            "a*": 0.7,
+            "b*": -0.7,
+            "c*": -0.6,
+            "d*": -0.4,
+            "m*": 0.1,
+            "n*": -0.2,
+            "x*": 0.1,
+            "z*": -0.2
+          }
+        },
+        {
+          "theta": 30,
+          "alpha": 180,
+          "ce": {
+            "a*": -0.2,
+            "b*": -0.1,
+            "c*": -0.1,
+            "d*": -0.1,
+            "m*": -0.2,
+            "n*": -0.1,
+            "x*": -0.6,
+            "z*": 0.1
+          }
+        },
+        {
+          "theta": 30,
+          "alpha": 90,
+          "ce": {
+            "b1": -0.9,
+            "b2": -0.6,
+            "b3": -0.3
+          }
+        }
+      ],
+      "medio": {
+        "hachurado": -1.5,
+        "tracejado": -2.0
+      },
+      "observacao": "θ = 30°: Ce = −0,3 na água m* junto ao trecho d* (α = 0°) e −0,5 na água n* junto ao trecho x* (α = 180°)."
+    }
   }
 }

@@ -328,6 +328,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
         (Reacao.Core.Model.LoadDirection.GlobalZ, -1), (Reacao.Core.Model.LoadDirection.GlobalZ, 1),
         (Reacao.Core.Model.LoadDirection.GlobalX, 1), (Reacao.Core.Model.LoadDirection.GlobalX, -1),
         (Reacao.Core.Model.LoadDirection.GlobalY, 1), (Reacao.Core.Model.LoadDirection.GlobalY, -1),
+        // Normal do pano (regra da mão direita do contorno), para o pano inclinado (5.4c).
+        (Reacao.Core.Model.LoadDirection.LocalZ, 1), (Reacao.Core.Model.LoadDirection.LocalZ, -1),
     ];
 
     /// <summary>Cargas de um pano em todos os casos, com acrescentar, inverter e apagar (item 2 de 05/12).</summary>

@@ -93,18 +93,17 @@ public sealed class LoadSketch : Control
                 Arrow(ctx, pen, new Point(r.Center.X, y - r.Height * 0.75), new Point(r.Center.X, y - 2));
                 break;
             case MemberLoadType.Moment:
-                var c = new Point(r.Center.X, y - r.Height * 0.38);
-                var arc = new StreamGeometry();
-                using (var g = arc.Open())
-                {
-                    var rad = r.Height * 0.3;
-                    g.BeginFigure(new Point(c.X - rad, c.Y), false);
-                    g.ArcTo(new Point(c.X + rad * 0.7, c.Y - rad * 0.7), new Size(rad, rad), 0, true, SweepDirection.Clockwise);
-                    g.EndFigure(false);
-                }
-
-                ctx.DrawGeometry(null, pen, arc);
-                ctx.DrawEllipse(load, null, c, 1.6, 1.6);
+                MomentArc(ctx, pen, load, new Point(r.Center.X, y - r.Height * 0.38), r.Height * 0.3);
+                break;
+            case MemberLoadType.DistributedMoment:
+                foreach (var f in new[] { 0.2, 0.5, 0.8 })
+                    MomentArc(ctx, pen, load, new Point(r.Left + r.Width * f, y - r.Height * 0.3), r.Height * 0.2);
+                break;
+            case MemberLoadType.TemperatureGradient:
+                // Gradiente: face quente (t₁) em cima e fria (t₂) embaixo.
+                var fg = new FormattedText("t₁ ≠ t₂", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    Typeface.Default, Math.Max(8, r.Height * 0.34), load);
+                ctx.DrawText(fg, new Point(r.Center.X - fg.Width / 2, y - fg.Height - 2));
                 break;
             case MemberLoadType.Elongation:
                 // Alongamento: setas saindo das pontas, ao longo da barra.
@@ -121,17 +120,49 @@ public sealed class LoadSketch : Control
         }
     }
 
-    private static void Distributed(DrawingContext ctx, Pen pen, double x0, double x1, double y, double h0, double h1)
+    private static void MomentArc(DrawingContext ctx, Pen pen, IBrush load, Point c, double rad)
     {
+        var arc = new StreamGeometry();
+        using (var g = arc.Open())
+        {
+            g.BeginFigure(new Point(c.X - rad, c.Y), false);
+            g.ArcTo(new Point(c.X + rad * 0.7, c.Y - rad * 0.7), new Size(rad, rad), 0, true, SweepDirection.Clockwise);
+            g.EndFigure(false);
+        }
+
+        ctx.DrawGeometry(null, pen, arc);
+        ctx.DrawEllipse(load, null, c, 1.6, 1.6);
+    }
+
+    /// <summary>Setas que chegam à barra (em y) no sentido <paramref name="dir"/> da tela; padrão: para baixo.</summary>
+    private static void Distributed(DrawingContext ctx, Pen pen, double x0, double x1, double y, double h0, double h1, Vector? dir = null)
+    {
+        var u = dir ?? new Vector(0, 1);
         var n = 5;
+        Point Tail(double x, double hh) => new Point(x, y) - u * (hh + 2);
         for (var i = 0; i <= n; i++)
         {
             var x = x0 + (x1 - x0) * i / n;
             var hh = h0 + (h1 - h0) * i / n;
-            Arrow(ctx, pen, new Point(x, y - hh), new Point(x, y - 2), 3);
+            Arrow(ctx, pen, Tail(x, hh), new Point(x, y) - u * 2, 3);
         }
 
-        ctx.DrawLine(pen, new Point(x0, y - h0), new Point(x1, y - h1));
+        ctx.DrawLine(pen, Tail(x0, h0), Tail(x1, h1));
+    }
+
+    /// <summary>
+    /// Sentido da carga na prévia, que mostra a barra deitada em elevação: X (ou x) ao longo da barra, Z (ou z) para cima,
+    /// Y (ou y) saindo do plano, desenhado na diagonal da tríade.
+    /// </summary>
+    private static Vector ScreenDirection(MemberLoadSpec s)
+    {
+        var sign = s.Sign >= 0 ? 1 : -1;
+        return Math.Clamp(s.Axis, 0, 2) switch
+        {
+            0 => new Vector(sign, 0),
+            1 => Iso[1] * sign,
+            _ => new Vector(0, -sign),
+        };
     }
 
     private static void Arrow(DrawingContext ctx, Pen pen, Point tail, Point head, double size = 4)
@@ -186,27 +217,36 @@ public sealed class LoadSketch : Control
         double X(double t) => x0 + (x1 - x0) * Math.Clamp(t, 0, 1);
         // Posições relativas para o desenho (em metros, supõe 6 m só para mostrar o trecho).
         double Rel(double v) => s.RelativePositions ? v : v / 6.0;
-        var up = s.Sign < 0 && s.Axis == 2 && !s.RelativePositions ? 1 : 1;
-        var hMax = h * 0.45;
+        var dir = ScreenDirection(s);
+        // Seta que sobe ou vai de lado chega à barra por baixo ou pelo lado; a altura disponível é a mesma.
+        var hMax = h * (dir.Y > 0.5 ? 0.45 : 0.3);
         var label = s.Value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
         switch (s.Type)
         {
             case MemberLoadType.Uniform:
-                Distributed(ctx, pen, x0, x1, y, hMax * 0.7 * up, hMax * 0.7 * up);
+                Distributed(ctx, pen, x0, x1, y, hMax * 0.7, hMax * 0.7, dir);
                 break;
             case MemberLoadType.Trapezoidal:
                 var big = Math.Max(Math.Max(s.Value, s.EndValue), 1e-9);
-                Distributed(ctx, pen, X(Rel(s.Start)), X(Rel(s.End ?? 1)), y, hMax * s.Value / big, hMax * s.EndValue / big);
+                Distributed(ctx, pen, X(Rel(s.Start)), X(Rel(s.End ?? 1)), y, hMax * s.Value / big, hMax * s.EndValue / big, dir);
                 label = $"{s.Value:0.##} → {s.EndValue:0.##}";
                 break;
             case MemberLoadType.Point:
-                Arrow(ctx, pen, new Point(X(Rel(s.Start)), y - hMax), new Point(X(Rel(s.Start)), y - 3), 6);
+                var at = new Point(X(Rel(s.Start)), y);
+                Arrow(ctx, pen, at - dir * (hMax + 3), at - dir * 3, 6);
                 break;
             case MemberLoadType.Moment:
                 DrawType(ctx, MemberLoadType.Moment, new Rect(X(Rel(s.Start)) - 18, y - 36, 36, 36), load, text);
                 break;
             case MemberLoadType.Elongation:
                 DrawType(ctx, MemberLoadType.Elongation, new Rect(x0, y - 40, x1 - x0, 40), load, text);
+                break;
+            case MemberLoadType.DistributedMoment:
+                DrawType(ctx, MemberLoadType.DistributedMoment, new Rect(X(Rel(s.Start)), y - 40, X(Rel(s.End ?? 1)) - X(Rel(s.Start)), 40), load, text);
+                label = $"{s.Value:0.##} → {s.EndValue:0.##}";
+                break;
+            case MemberLoadType.TemperatureGradient:
+                DrawType(ctx, MemberLoadType.TemperatureGradient, new Rect(w / 2 - 40, y - 40, 80, 40), load, text);
                 break;
             default:
                 DrawType(ctx, MemberLoadType.Temperature, new Rect(w / 2 - 30, y - 40, 60, 40), load, text);
@@ -217,13 +257,14 @@ public sealed class LoadSketch : Control
         {
             MemberLoadType.Point => " kN",
             MemberLoadType.Moment => " kN·m",
-            MemberLoadType.Temperature => " °C",
+            MemberLoadType.Temperature or MemberLoadType.TemperatureGradient => " °C",
+            MemberLoadType.DistributedMoment => " kN·m/m",
             MemberLoadType.Elongation => " mm",
             _ => " kN/m",
         };
         var axis = (s.Axes == LoadAxes.Global ? "XYZ" : "xyz")[Math.Clamp(s.Axis, 0, 2)];
-        var dir = s.Type is MemberLoadType.Temperature or MemberLoadType.Elongation ? "" : $"  ({(s.Sign >= 0 ? "+" : "−")}{axis})";
-        var ft = new FormattedText(label + unit + dir, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+        var sense = s.Type is MemberLoadType.Temperature or MemberLoadType.Elongation ? "" : $"  ({(s.Sign >= 0 ? "+" : "−")}{axis})";
+        var ft = new FormattedText(label + unit + sense, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Typeface.Default, 11, load);
         ctx.DrawText(ft, new Point(w / 2 - ft.Width / 2, 4));
     }

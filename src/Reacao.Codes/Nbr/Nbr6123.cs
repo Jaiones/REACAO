@@ -127,6 +127,16 @@ public sealed class Nbr6123
         return new("S3", row.S3, Ref(_data.S3.Item, _data.S3.Tabela));
     }
 
+    /// <summary>
+    /// S3 reduzido para o projeto de vedações (telhas, vidros, painéis): 0,92·S3, como a Nota da Tabela 4 da edição de 2023
+    /// permite. Nas edições sem essa nota devolve o próprio S3.
+    /// </summary>
+    public WindFactor S3Cladding(int group)
+    {
+        var s3 = S3(group);
+        return _data.S3.FatorVedacoes is { } f ? s3 with { Symbol = "0,92·S3", Value = f * s3.Value } : s3;
+    }
+
     /// <summary>Descrição curta (redação própria) de cada grupo de S3.</summary>
     public IReadOnlyList<(int Group, double S3, string Description)> S3Groups =>
         _data.S3.Grupos.Select(g => (g.Grupo, g.S3, g.Descricao)).ToList();
@@ -166,6 +176,40 @@ public sealed class Nbr6123
         public QData PressaoDinamica { get; set; } = new();
         public WallData Paredes { get; set; } = new();
         public InternalData PressaoInterna { get; set; } = new();
+        public RoofData? Telhados { get; set; }
+    }
+
+    internal sealed class RoofData
+    {
+        public string Item { get; set; } = string.Empty;
+        public RoofTable DuasAguas { get; set; } = new();
+        public RoofTable UmaAgua { get; set; } = new();
+        public RoofTable CalhaCentral { get; set; } = new();
+        public RoofTable MultiplosSimetricos { get; set; } = new();
+        public RoofTable MultiplosAssimetricos { get; set; } = new();
+        public RoofTable MultiplosAguaVertical { get; set; } = new();
+    }
+
+    internal sealed class RoofTable
+    {
+        public string Tabela { get; set; } = string.Empty;
+        public double? HbMax { get; set; }
+        public double? IjAlongado { get; set; }
+        public Dictionary<string, double>? Medio { get; set; }
+        public string? Observacao { get; set; }
+        public List<RoofRow> Linhas { get; set; } = new();
+    }
+
+    internal sealed class RoofRow
+    {
+        public double? HbMax { get; set; }
+        public double? Theta { get; set; }
+        public double? Alpha { get; set; }
+        public double? Ab { get; set; }
+        public double? HpMax { get; set; }
+        public bool ThetaAte { get; set; }
+        public Dictionary<string, double> Ce { get; set; } = new();
+        public Dictionary<string, double>? Medio { get; set; }
     }
 
     internal sealed class RangeData
@@ -218,6 +262,7 @@ public sealed class Nbr6123
         public string Item { get; set; } = string.Empty;
         public string Tabela { get; set; } = string.Empty;
         public List<S3Row> Grupos { get; set; } = new();
+        public double? FatorVedacoes { get; set; }
     }
 
     internal sealed class S3Row

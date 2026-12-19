@@ -37,6 +37,8 @@
   "load.type.point": "Point force",
   "load.type.moment": "Point moment",
   "load.type.temperature": "Temperature change",
+  "load.type.distributedmoment": "Distributed moment",
+  "load.type.temperaturegradient": "Temperature difference between faces",
   "cases.title": "Load cases",
   "cases.new.title": "New case",
   "cases.delete": "Delete case",

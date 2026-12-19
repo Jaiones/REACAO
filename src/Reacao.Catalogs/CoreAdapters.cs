@@ -103,4 +103,20 @@ public static class CoreAdapters
             Kind = precast ? MaterialKind.PrecastConcrete : MaterialKind.CastInPlaceConcrete,
         };
     }
+
+    /// <summary>
+    /// Converte a classe de madeira para o material do núcleo, com E0,med, o peso e a massa pela densidade a 12 % e o
+    /// tipo <see cref="MaterialKind.Timber"/>. G vem do usuário (o núcleo não presume relação entre E e G) e a
+    /// dilatação térmica fica em zero.
+    /// </summary>
+    public static Material ToCoreMaterial(this TimberClass timber, double shearModulus)
+    {
+        ArgumentNullException.ThrowIfNull(timber);
+        if (!(shearModulus > 0))
+            throw new ArgumentOutOfRangeException(nameof(shearModulus), "Informe o módulo de elasticidade transversal G (positivo).");
+        return new Material(timber.Name, timber.E0Mean, timber.UnitWeight, shearModulus, 0, timber.UnitWeight / StandardGravity)
+        {
+            Kind = MaterialKind.Timber,
+        };
+    }
 }
