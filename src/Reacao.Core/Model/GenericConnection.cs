@@ -1,6 +1,4 @@
-using Reacao.Core.Model;
-
-namespace Reacao.Connections.Model;
+namespace Reacao.Core.Model;
 
 /// <summary>Plano de uma peça nos eixos locais da barra de referência (8.5, ADR 0160 revisada).</summary>
 public enum PartPlane
@@ -54,8 +52,7 @@ public sealed record CutOperation(int Id, int Member, double Distance) : Connect
 
 /// <summary>
 /// Ligação genérica (8.5): as barras que chegam ao nó e a lista ordenada de operações. Os modelos prontos (chapa de
-/// cisalhamento, cantoneiras, chapa de extremidade) geram estas operações. Ainda não vai para o arquivo: o formato
-/// novo é combinado com a frente Formato, e até lá gravar um modelo com ela é recusado pelo <c>ModelFile</c>.
+/// cisalhamento, cantoneiras, chapa de extremidade) geram estas operações. No arquivo desde o formato 20 (ADR 0244).
 /// </summary>
 public sealed record GenericConnection : SteelConnection
 {
