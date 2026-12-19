@@ -90,4 +90,28 @@ public class PunchingTests
         Assert.Equal(150 / ((0.40 + Math.PI * 0.15) * 0.15), r.TauSdC1, 0);
         Assert.Equal(150 / (0.80 * 0.15), r.TauSdC, 6);
     }
+
+    [Fact]
+    public void CapitalChecksTheContoursOf19525()
+    {
+        // dc = 35 cm, d = 15 cm: 2(dc − d) = 40 cm e 2·dc = 70 cm (19.5.2.5).
+        Assert.Equal((false, true), Punching.CapitalContours(0.30, 0.35, 0.15));
+        Assert.Equal((true, false), Punching.CapitalContours(0.60, 0.35, 0.15));
+        Assert.Equal((true, true), Punching.CapitalContours(1.00, 0.35, 0.15));
+
+        // Pilar 40 × 40, capitel reto de 1,0 m (da = dc = 35 cm), FSd = 1000 kN, sem momento.
+        // C: 1000/(1,6·0,35) = 1785,7. C1' a 0,70 m: u = 1,6 + 2π·0,70 = 5,998, τ = 476,3.
+        // C2' a 0,30 m do capitel 2,4 × 2,4: u = 9,6 + 2π·0,30 = 11,485, τ = 580,5.
+        var r = Punching.InteriorWithCapital(0.40, 0.40, 1.00, 0.35, 0.35, 0.15, 0.01, 0.01, 1000, C30);
+        Assert.Equal(1785.7, r.AtColumn.TauSdC, 1);
+        Assert.Equal(476.3, r.AtC1!.TauSdC1, 1);
+        Assert.Equal(580.5, r.AtC2!.TauSdC1, 1);
+        Assert.True(r.CrushingOk);
+        Assert.False(r.NeedsReinforcement);
+
+        // Capitel curto (ℓc = 30 cm ≤ 40 cm): só C2'.
+        var shortCap = Punching.InteriorWithCapital(0.40, 0.40, 0.30, 0.35, 0.35, 0.15, 0.01, 0.01, 1000, C30);
+        Assert.Null(shortCap.AtC1);
+        Assert.NotNull(shortCap.AtC2);
+    }
 }

@@ -66,4 +66,18 @@ public class FoundationTests
         Assert.Equal(2000.0 / 4 * 0.71 / 0.9 / Math.Sqrt(2), four.TieForce, 9);
         Assert.Equal(StrutAndTie.StrutStrength(StrutNode.Ctt, C25), four.LimitAtPile);
     }
+
+    [Fact]
+    public void UniaxialUplift()
+    {
+        // N = 1000, M = 400 em a = 2,0 × b = 1,6: e = 0,4 > a/6; contato 3·(1,0 − 0,4) = 1,8 m;
+        // σmáx = 2·1000/(3·1,6·0,6) = 694,4 kN/m². Resultante de 0,5·694,4·1,8·1,6 = 1000 kN.
+        var (max, contact) = SpreadFooting.SoilPressureUniaxial(1000, 400, 2.0, 1.6)!.Value;
+        Assert.Equal(1.8, contact, 12);
+        Assert.Equal(694.44, max, 2);
+        Assert.Equal(1000, 0.5 * max * contact * 1.6, 9);
+        // Dentro do núcleo vale o trapézio; fora da base, nada.
+        Assert.Equal(406.25, SpreadFooting.SoilPressureUniaxial(1000, 100, 2.0, 1.6)!.Value.Max, 9);
+        Assert.Null(SpreadFooting.SoilPressureUniaxial(1000, 1000, 2.0, 1.6));
+    }
 }

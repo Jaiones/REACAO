@@ -40,12 +40,17 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C3, 2ª ordem local de pilar retangular: M1d,mín (11.3.3.4.3), γn (Tabela 13.1), αb e λ1 (15.8.2), pilar-padrão com curvatura e com κ aproximados (15.8.3.3.2 e 15.8.3.3.3), até λ = 90, em `Concrete/Columns/ColumnSecondOrder`
 - [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
 - [x] C3, detalhamento: armadura longitudinal mínima e máxima (17.3.5.3), diâmetros e espaçamentos de barras e estribos (18.4.2 e 18.4.3), em `Concrete/Columns/ColumnDetailing`; excentricidade de fluência ecc (15.8.4) em `ColumnSecondOrder.CreepEccentricity`
-- [ ] C3: pilar-padrão com diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4) e método geral acima de 140; pilares-parede (15.9)
+- [x] C3: pilar-padrão acoplado a diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4): rigidez secante no ponto MRd/γf3 (Figura 15.1, `RectangularColumnSection.SecantStiffness`) e `ColumnSecondOrder.DesignWithDiagram`, com fluência obrigatória
+- [ ] C3: método geral acima de λ = 140; pilares-parede (15.9)
 - [x] C4, punção em pilar interno: τSd nos contornos C e C' com momento transferido (K da Tabela 19.2), τRd2, τRd1 e τRd3 com ke ≤ 2 (edição 2023), fywd de conectores e estribos, armadura de punção por contorno e contra colapso progressivo (19.5), em `Concrete/Slabs/Punching`
 - [x] C4, punção em pilares de borda e de canto: perímetro reduzido u*, excentricidade e* e MSd* (19.5.2.3 e 19.5.2.4), Wp pela integral de 19.5.2.2, em `Punching.Edge` e `Punching.Corner`
 - [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
 - [x] C4, fundações: parâmetros de bielas e tirantes (22.3), sapata isolada rígida ou flexível (22.6.1), tensões no solo com distribuição plana, tirante por bielas e compressão junto ao pilar (22.6.2.2), bloco rígido sobre n estacas em polígono regular com tirantes nos lados e tensões nas bielas no pilar e na estaca (22.7, modelo de Blévot), em `Concrete/Foundations`
-- [ ] C4: punção com capitel e aberturas (19.5.2.5 e 19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas com descolamento, associadas e de divisa; blocos com momento e estacas fora de polígono regular
+- [x] C4: punção com capitel em pilar interno (19.5.2.5, contornos C1' e C2' por ℓc) e pressão no solo com descolamento numa direção (`SpreadFooting.SoilPressureUniaxial`)
+- [ ] C4: punção com aberturas (19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas com descolamento nas duas direções, associadas e de divisa; blocos com momento e estacas fora de polígono regular
+- [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
+- [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
+- [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
 
 ## Interop: IFC (v0.6, paralela)
 
