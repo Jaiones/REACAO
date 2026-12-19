@@ -131,6 +131,14 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
             Assert.Equal(new[] { "0°", "90°" }, g.FlowDirections.Select(d => d.Label));
             Assert.True(g.HasFlow);
             Assert.Equal(2, g.Flow!.Building.Cp.Count);
+
+            // Os casos de vento saem do Cp guardado, sem rodar de novo.
+            Assert.True(g.CanApply);
+            g.ApplyCommand.Execute(null);
+            Assert.Equal("", g.Error);
+            var wind = other.Vm.Session.Document.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+            Assert.Equal(new[] { 0.0, 90 }, wind.Select(c => c.WindOrigin!.Direction));
+            Assert.All(wind, c => Assert.Contains("OpenFOAM v2506 (OpenCfd)", c.Description));
         }
         finally
         {

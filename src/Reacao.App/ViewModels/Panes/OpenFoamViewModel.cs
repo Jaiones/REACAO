@@ -27,8 +27,6 @@ public sealed partial class OpenFoamViewModel : Document
     private readonly Func<IOpenFoamService> _service;
     private readonly Action<string?> _persistPath;
     private readonly Action<EditCommand> _edit;
-    private readonly List<OpenFoamWindCases.Direction> _runs = [];
-    private OpenFoamInstallation? _ranWith;
     private ModelDocument _document = new();
 
     /// <param name="path">Caminho das configurações (pasta da instalação ou etc/bashrc); vazio procura sozinho.</param>
@@ -99,6 +97,7 @@ public sealed partial class OpenFoamViewModel : Document
         _document = d;
         if (tunnel)
             ShowTunnel();
+        OnPropertyChanged(nameof(CanApply));
         OnPropertyChanged(nameof(IsReady));
         if (first)
         {
@@ -146,10 +145,7 @@ public sealed partial class OpenFoamViewModel : Document
             await Locate();
         if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
             return;
-        _runs.Clear();
         DeleteCaseFolder(); // sobra de uma rodada interrompida
-        _ranWith = installation;
-        OnPropertyChanged(nameof(CanApply));
         var notes = new List<string>();
         try
         {
@@ -159,9 +155,7 @@ public sealed partial class OpenFoamViewModel : Document
                 Status = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction), folder);
                 var run = await _service().RunAsync(installation, c, folder, token);
                 notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
-                _runs.Add(new OpenFoamWindCases.Direction(c, run, ""));
                 _edit(WindEdits.SetTunnel([OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder))]));
-                OnPropertyChanged(nameof(CanApply));
             }
 
             Status = _l.Format("openfoam.done", cases.Count);
@@ -222,8 +216,8 @@ public sealed partial class OpenFoamViewModel : Document
         ShowFlowDirections();
     }
 
-    /// <summary>Há direções rodadas nesta sessão para virar casos de carga.</summary>
-    public bool CanApply => _runs.Count > 0;
+    /// <summary>O projeto guarda direções rodadas para virar casos de carga.</summary>
+    public bool CanApply => _document.WindTunnel.Count > 0;
 
     /// <summary>
     /// Troca os casos de vento gerados pelos casos com o Cp do OpenFOAM (F.5, <see cref="OpenFoamWindCases"/>), com os Cpi
@@ -233,13 +227,17 @@ public sealed partial class OpenFoamViewModel : Document
     private void Apply()
     {
         Error = "";
-        if (_document.Wind is not { } wind || _ranWith is not { } installation || _runs.Count == 0)
+        if (_document.Wind is not { } wind || _document.WindTunnel.Count == 0)
             return;
         Reacao.Codes.Wind.WindGeneration g;
+        List<OpenFoamWindCases.Direction> runs;
         try
         {
             var code = wind.Edition == "NBR6123:1988" ? Nbr6123.Edition1988 : Nbr6123.Edition2023;
-            g = OpenFoamWindCases.Generate(ModelBridge.ToModel(_document), code, installation, _runs, wind.Cpi);
+            var model = ModelBridge.ToModel(_document);
+            var installation = Saved(_document.WindTunnel[0].Version);
+            runs = _document.WindTunnel.Select(t => Saved(model, installation.Line, t)).ToList();
+            g = OpenFoamWindCases.Generate(model, code, installation, runs, wind.Cpi);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -247,10 +245,27 @@ public sealed partial class OpenFoamViewModel : Document
             return;
         }
 
-        _edit(WindEdits.ApplyGenerated(wind with { Directions = _runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
+        _edit(WindEdits.ApplyGenerated(wind with { Directions = runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
         Status = _l.Format("openfoam.applied", g.Cases.Count);
         Messages = string.Join(Environment.NewLine, g.Warnings);
     }
+
+    /// <summary>A instalação que rodou, pelo texto guardado ("OpenCfd v2506"); só a linha e a versão contam na descrição.</summary>
+    private static OpenFoamInstallation Saved(string version)
+    {
+        var parts = version.Split(' ', 2);
+        var line = Enum.TryParse<OpenFoamLine>(parts[0], out var l) ? l : OpenFoamLine.OpenCfd;
+        return new OpenFoamInstallation("", line, parts.Length > 1 ? parts[1] : version, OpenFoamHost.Native);
+    }
+
+    /// <summary>
+    /// Direção guardada como se tivesse acabado de rodar: o caso é refeito pelo modelo atual (panos e Vk(h) do projeto,
+    /// malha da tela) e o Cp vem do arquivo, então gerar os casos não pede rodar de novo.
+    /// </summary>
+    private OpenFoamWindCases.Direction Saved(StructuralModel model, OpenFoamLine line, WindTunnelDirection t) => new(
+        OpenFoamCaseBuilder.Build(model, t.Direction, line, Mesh.Value),
+        new OpenFoamRun(t.Panels.Select(p => new PanelPressureCoefficient(p.Panel, t.Direction, p.Cp, p.StandardDeviation)).ToList(), t.Stable, t.Messages ?? []),
+        "");
 
     private string Angle(double degrees) => $"{degrees.ToString("0.#", _l.Culture)}°";
 
