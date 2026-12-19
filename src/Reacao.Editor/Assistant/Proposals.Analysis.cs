@@ -62,8 +62,8 @@ public sealed record SeismicCaseOp(string Nome, string? EspectroDe = null, IRead
     {
         var c = Case(d);
         var spectrum = AgG is not null && c.Spectrum is TabulatedSpectrum { Source: { } p }
-            ? $"NBR 15421: zona {p[SpectrumParameterKeys.Zone]}, ag/g {p[SpectrumParameterKeys.GroundAcceleration]}, classe {p[SpectrumParameterKeys.SiteClass]}, " +
-              $"I {p[SpectrumParameterKeys.Importance]}, R {p[SpectrumParameterKeys.ResponseModification]}, Cd {p[SpectrumParameterKeys.DisplacementAmplification]} (escala I/R)"
+            ? $"NBR 15421: zona {p[Nbr15421Spectrum.Keys.Zone]}, ag/g {p[Nbr15421Spectrum.Keys.GroundAcceleration]}, classe {p[Nbr15421Spectrum.Keys.SiteClass]}, " +
+              $"I {p[Nbr15421Spectrum.Keys.Importance]}, R {p[Nbr15421Spectrum.Keys.ResponseModification]}, Cd {p[Nbr15421Spectrum.Keys.DisplacementAmplification]} (escala I/R)"
             : EspectroDe is null
             ? $"{(c.Spectrum is TabulatedSpectrum t ? t.Periods.Count : 0)} pontos informados"
             : $"o mesmo do caso {EspectroDe}";
