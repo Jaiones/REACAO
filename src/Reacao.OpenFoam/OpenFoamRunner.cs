@@ -39,11 +39,13 @@ public static class OpenFoamRunner
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(foamCase);
         foamCase.WriteTo(directory);
+        var work = WorkDirectory(installation, directory);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout ?? DefaultTimeout);
-        foreach (var step in new[] { "blockMesh", "snappyHexMesh -overwrite", "checkMesh", foamCase.Solver })
+        var steps = new[] { "blockMesh", "snappyHexMesh -overwrite", "checkMesh", foamCase.Solver };
+        foreach (var step in steps)
         {
-            var (file, args) = Command(installation, directory, step);
+            var (file, args) = Command(installation, directory, step, work, first: step == steps[0], last: step == steps[^1]);
             int code;
             try
             {
@@ -100,16 +102,47 @@ public static class OpenFoamRunner
             .Where(c => c.Length >= 2)
             .Select(c => double.Parse(c[1], CultureInfo.InvariantCulture));
 
-    /// <summary>Linha de comando de um utilitário, com o ambiente da instalação carregado.</summary>
-    internal static (string File, string[] Args) Command(OpenFoamInstallation installation, string directory, string step)
+    /// <summary>
+    /// Pasta de trabalho no Linux onde o caso roda, ou nulo para rodar na própria pasta do caso. O OpenFOAM recusa
+    /// caminho com espaço ou aspas (<c>fileName::stripInvalid</c>, fatal na Foundation: código 134); no WSL o caso roda
+    /// sempre no <c>/tmp</c> da distribuição, que também é bem mais rápido que o <c>/mnt/c</c>.
+    /// </summary>
+    internal static string? WorkDirectory(OpenFoamInstallation installation, string directory) =>
+        installation.Host == OpenFoamHost.Wsl || !IsFoamPath(directory)
+            ? "/tmp/reacao-openfoam/" + Guid.NewGuid().ToString("N")[..12]
+            : null;
+
+    internal static bool IsFoamPath(string path) => !path.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'');
+
+    /// <summary>
+    /// Linha de comando de um utilitário, com o ambiente da instalação carregado. Com <paramref name="work"/>, o primeiro
+    /// passo copia o caso para lá, cada passo devolve os <c>log.*</c> e o <c>postProcessing</c> à pasta do caso e o último
+    /// apaga a pasta de trabalho.
+    /// </summary>
+    internal static (string File, string[] Args) Command(
+        OpenFoamInstallation installation, string directory, string step, string? work = null, bool first = false, bool last = false)
     {
         var log = "log." + step.Split(' ')[0];
+        // A pasta do caso pode estar no Windows; o wslpath a traduz dentro da distribuição.
+        var source = installation.Host == OpenFoamHost.Wsl ? $"\"$(wslpath -a {Quote(directory)})\"" : Quote(directory);
+        var script = $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; ";
+        if (work is null)
+            script += $"cd {source} && {step} > {log} 2>&1";
+        else
+        {
+            var w = Quote(work);
+            script += $"src={source}; " +
+                      (first ? $"rm -rf {w} && mkdir -p {w} && cp -a \"$src\"/. {w}/ || exit 1; " : "") +
+                      $"cd {w} || exit 1; {step} > {log} 2>&1; rc=$?; cp -f log.* \"$src\"/; " +
+                      "if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/; fi; " +
+                      (last ? $"cd /; rm -rf {w}; " : "") + "exit $rc";
+        }
+
         return installation.Host switch
         {
-            OpenFoamHost.Native => ("bash", ["-c", $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; cd {Quote(directory)} && {step} > {log} 2>&1"]),
-            // A pasta do caso fica no Windows; o wslpath a traduz dentro da distribuição.
+            OpenFoamHost.Native => ("bash", ["-c", script]),
             OpenFoamHost.Wsl => ("wsl.exe", ["-d", installation.Distro ?? throw new InvalidOperationException("Distribuição do WSL não informada."),
-                "--", "bash", "-c", $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; cd \"$(wslpath -a {Quote(directory)})\" && {step} > {log} 2>&1"]),
+                "--", "bash", "-c", script]),
             _ => throw new NotSupportedException("O blueCFD-Core ainda não roda pela ponte; use o WSL ou rode o Allrun do caso."),
         };
     }

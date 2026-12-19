@@ -245,6 +245,8 @@ public static class OpenFoamCaseBuilder
         // Ponto do fluido a montante, longe da edificação e fora de faces de célula.
         var inside = $"({F(d.XMin + 0.5 * (bx0 - d.XMin) + 0.0123 * d.CellSize)} {F(d.YMin + 0.0137 * d.CellSize + d.CellSize)} {F(0.5 * h + 0.0119 * d.CellSize)})";
         var insideKey = line == OpenFoamLine.OpenCfd ? "locationInMesh" : "insidePoint";
+        // A Foundation 14 só aceita "level N" no modo inside (a 11 já aceitava); a OpenCFD segue com "levels".
+        var wakeLevel = line == OpenFoamLine.OpenCfd ? "levels ((1e15 1));" : "level 1;";
         return Header("dictionary", "snappyHexMeshDict", "system") + $$"""
             castellatedMesh true;
             snap            true;
@@ -288,7 +290,7 @@ public static class OpenFoamCaseBuilder
                 resolveFeatureAngle 30;
                 refinementRegions
                 {
-                    esteira { mode inside; levels ((1e15 1)); }
+                    esteira { mode inside; {{wakeLevel}} }
                 }
                 {{insideKey}} {{inside}};
                 allowFreeStandingZoneFaces true;
