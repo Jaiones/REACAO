@@ -149,4 +149,33 @@ public sealed class UserProfilesWorkflowTests : IDisposable
         Assert.Empty(vm.UserProfileRegistry.Profiles);
         Assert.StartsWith("Os perfis do usuário não foram carregados", vm.Message);
     }
+
+    [Fact]
+    public void Material_and_timber_class_change_the_mass_and_are_saved()
+    {
+        _s.Vm.OpenUserProfiles();
+        U.Shape = U.Shapes.Single(s => s.Value.Key == "chata");
+        U.Designation = "Tábua 150x50";
+        Type("b", "150");
+        Type("t", "50");
+        Assert.False(U.IsTimber);
+        Assert.Equal("58,88", U.Properties.Single(p => p.Symbol == "m").Value); // 0,0075 m² × 7850 kg/m³
+
+        U.Material = U.Materials.Single(m => m.Value == Reacao.Catalogs.Profiles.ProfileMaterial.Timber);
+        Assert.True(U.IsTimber);
+        Assert.Equal("4,50", U.Properties.Single(p => p.Symbol == "m").Value); // sem classe: 600 kg/m³
+        U.TimberClass = U.TimberClassChoices.Single(c => c.Value == "D30");
+        Assert.Equal("4,69", U.Properties.Single(p => p.Symbol == "m").Value); // D30: 625 kg/m³
+
+        Assert.True(U.Save());
+        var saved = _s.Vm.UserProfileRegistry.Profiles.Single();
+        Assert.Equal(Reacao.Catalogs.Profiles.ProfileMaterial.Timber, saved.Material);
+        Assert.Equal("D30", saved.TimberClass);
+        Assert.Contains("Madeira D30", U.Profiles.Single().Shape);
+
+        U.NewProfile();
+        Assert.False(U.IsTimber);
+        U.Edit(saved);
+        Assert.Equal("D30", U.TimberClass!.Value);
+    }
 }

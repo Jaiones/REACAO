@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
+using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Editor.Catalog;
 using Reacao.Editor.Scene;
@@ -59,9 +60,11 @@ public sealed partial class UserProfilesViewModel : Document
         Title = l["userProfiles.title"];
         foreach (var s in UserProfiles.Shapes)
             Shapes.Add(new Choice<UserShape>(ProfileLibrary.Label(s.Shape), s));
+        BuildMaterials();
         L.LanguageChanged += (_, _) =>
         {
             Title = L["userProfiles.title"];
+            BuildMaterials();
             Refresh();
             BuildInputs(keep: true);
         };
@@ -76,6 +79,21 @@ public sealed partial class UserProfilesViewModel : Document
     public ObservableCollection<Choice<UserShape>> Shapes { get; } = [];
 
     public ObservableCollection<DimensionInput> Dimensions { get; } = [];
+
+    /// <summary>Materiais do perfil (aço, alumínio, madeira, concreto): dão a massa linear.</summary>
+    public ObservableCollection<Choice<ProfileMaterial>> Materials { get; } = [];
+
+    /// <summary>Classes da madeira (D20 a D60); valor "" é sem classe (600 kg/m³).</summary>
+    public ObservableCollection<Choice<string>> TimberClassChoices { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTimber))]
+    private Choice<ProfileMaterial>? _material;
+
+    [ObservableProperty]
+    private Choice<string>? _timberClass;
+
+    public bool IsTimber => Material?.Value == ProfileMaterial.Timber;
 
     public ObservableCollection<PropertyRow> Properties { get; } = [];
 
@@ -129,13 +147,46 @@ public sealed partial class UserProfilesViewModel : Document
 
     partial void OnDesignationChanged(string value) => UpdatePreview();
 
+    partial void OnMaterialChanged(Choice<ProfileMaterial>? value) => UpdatePreview();
+
+    partial void OnTimberClassChanged(Choice<string>? value) => UpdatePreview();
+
+    private void BuildMaterials()
+    {
+        var keep = Material?.Value ?? ProfileMaterial.Steel;
+        var keepClass = TimberClass?.Value ?? "";
+        _filling = true;
+        Materials.Clear();
+        foreach (var m in Enum.GetValues<ProfileMaterial>())
+            Materials.Add(new Choice<ProfileMaterial>(MaterialLabel(m), m));
+        TimberClassChoices.Clear();
+        TimberClassChoices.Add(new Choice<string>(L["userProfiles.timberClass.none"], ""));
+        foreach (var c in TimberClasses.All)
+            TimberClassChoices.Add(new Choice<string>(L.Format("userProfiles.timberClass.item", c.Name, c.Density.ToString("0", L.Culture)), c.Name));
+        Material = Materials.First(c => c.Value == keep);
+        TimberClass = SelectClass(keepClass);
+        _filling = false;
+    }
+
+    private Choice<string> SelectClass(string? name) =>
+        TimberClassChoices.FirstOrDefault(c => string.Equals(c.Value, name, StringComparison.OrdinalIgnoreCase)) ?? TimberClassChoices[0];
+
+    private string MaterialLabel(ProfileMaterial m) => L["userProfiles.material." + UserProfiles.MaterialKey(m)];
+
+    private string RowShape(UserProfile p)
+    {
+        var shape = ProfileLibrary.Label(UserProfiles.Shape(p.ShapeKey).Shape);
+        if (p.Material == ProfileMaterial.Steel)
+            return shape;
+        return $"{shape} · {MaterialLabel(p.Material)}{(p.TimberClass is { } c ? " " + c : "")}";
+    }
+
     /// <summary>Atualiza a lista pelo registro (depois de gravar ou de trocar o idioma).</summary>
     public void Refresh()
     {
         Profiles.Clear();
         foreach (var p in _registry.Profiles.OrderBy(p => p.Designation, StringComparer.CurrentCultureIgnoreCase))
-            Profiles.Add(new UserProfileRow(p, p.Designation, ProfileLibrary.Label(UserProfiles.Shape(p.ShapeKey).Shape),
-                UserProfiles.Describe(p, L.Culture)));
+            Profiles.Add(new UserProfileRow(p, p.Designation, RowShape(p), UserProfiles.Describe(p, L.Culture)));
         OnPropertyChanged(nameof(HasProfiles));
     }
 
@@ -147,6 +198,8 @@ public sealed partial class UserProfilesViewModel : Document
         Selected = null;
         Shape ??= Shapes.First(s => s.Value.Key == "UE-dobrado");
         Designation = "";
+        Material = Materials.First(c => c.Value == ProfileMaterial.Steel);
+        TimberClass = SelectClass("");
         _filling = false;
         BuildInputs(keep: false);
         Heading = L["userProfiles.new"];
@@ -223,6 +276,8 @@ public sealed partial class UserProfilesViewModel : Document
         _filling = true;
         Shape = Shapes.First(s => s.Value.Key == p.ShapeKey);
         Designation = p.Designation;
+        Material = Materials.First(c => c.Value == p.Material);
+        TimberClass = SelectClass(p.TimberClass);
         Selected = Profiles.FirstOrDefault(r => r.Designation == p.Designation);
         _filling = false;
         BuildInputs(keep: false);
@@ -245,7 +300,9 @@ public sealed partial class UserProfilesViewModel : Document
                 dims[d.Name] = s; // valor sugerido (ri = t, r = 2t) quando a caixa fica em branco
         }
 
-        return new UserProfile(Designation.Trim(), Shape!.Value.Key, dims);
+        var material = Material?.Value ?? ProfileMaterial.Steel;
+        return new UserProfile(Designation.Trim(), Shape!.Value.Key, dims, material,
+            material == ProfileMaterial.Timber && TimberClass?.Value is { Length: > 0 } cl ? cl : null);
     }
 
     /// <summary>Recalcula a prévia: contorno, propriedades e o problema, se houver.</summary>
