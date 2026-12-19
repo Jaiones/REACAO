@@ -592,6 +592,9 @@ public sealed class StructuralModel
 
     internal bool RemoveShell(int id) => _shells.Remove(id);
 
+    /// <summary>Retira um nó que nenhum elemento usa mais (renumeração da malha das placas).</summary>
+    internal bool RemoveNode(int id) => _nodes.Remove(id);
+
     public IReadOnlyCollection<SolidElement> Solids => _solids.Values;
 
     public SolidElement AddSolid(SolidElement solid)

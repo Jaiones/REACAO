@@ -27,12 +27,12 @@ public sealed class ShellElement
     }
 
     /// <summary>Cópia com outro número (renumeração da malha das placas no modelo de análise).</summary>
-    internal ShellElement WithId(int id) => new(id, this);
+    internal ShellElement WithId(int id, IReadOnlyList<Node>? nodes = null) => new(id, this, nodes ?? Nodes);
 
-    private ShellElement(int id, ShellElement o)
+    private ShellElement(int id, ShellElement o, IReadOnlyList<Node> nodes)
     {
         Id = id;
-        Nodes = o.Nodes;
+        Nodes = nodes;
         Thickness = o.Thickness;
         Material = o.Material;
         BendingThickness = o.BendingThickness;

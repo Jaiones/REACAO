@@ -131,10 +131,11 @@ public sealed class AnalysisModel
     private static void MeshPlates(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, double tolerance, List<string> notes)
     {
         // Numeração estável: cada placa tem a sua faixa, que não depende das outras placas nem da ordem de malha.
-        var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Plates.All(p => p.Id > 0 && p.Id < int.MaxValue / PlateShellBlock - 1);
+        var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Nodes.All(n => n.Id < PlateShellBlock)
+            && model.Plates.All(p => p.Id > 0 && p.Id < int.MaxValue / PlateShellBlock - 1);
         if (!stable)
         {
-            notes.Add($"Os elementos das placas ficam com a numeração da malha, que pode mudar entre cálculos: há casca do usuário com número a partir de {PlateShellBlock} ou placa com número fora da faixa.");
+            notes.Add($"Os nós e os elementos das placas ficam com a numeração da malha, que pode mudar entre cálculos: há nó ou casca do usuário com número a partir de {PlateShellBlock} ou placa com número fora da faixa.");
         }
 
         foreach (var plate in model.Plates.OrderBy(p => p.Id))
@@ -146,22 +147,38 @@ public sealed class AnalysisModel
                 .Select(n => new Vector3(n.X, n.Y, n.Z))
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
                 .ToList();
+            var lastNode = model.Nodes.Count == 0 ? 0 : model.Nodes.Max(n => n.Id);
             var properties = new PanelProperties(plate.Thickness, plate.Material) { MaterialDirection = plate.LocalAxisX };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
-            if (stable && shells.Count < PlateShellBlock)
+            // Nós novos desta placa (na ordem da malha), com a mesma faixa dos elementos: os de outras placas e os do
+            // usuário que a malha reaproveita ficam como estão.
+            var fresh = model.Nodes.Where(n => n.Id > lastNode).OrderBy(n => n.Id).ToList();
+            if (stable && shells.Count < PlateShellBlock && fresh.Count < PlateShellBlock)
             {
                 foreach (var s in shells)
                 {
                     model.RemoveShell(s.Id);
                 }
 
-                shells = shells.Select((s, k) => model.AddShell(s.WithId(plate.Id * PlateShellBlock + k + 1))).ToList();
+                var renamed = new Dictionary<Node, Node>(ReferenceEqualityComparer.Instance);
+                foreach (var n in fresh)
+                {
+                    model.RemoveNode(n.Id);
+                }
+
+                for (var k = 0; k < fresh.Count; k++)
+                {
+                    renamed[fresh[k]] = model.AddNode(plate.Id * PlateShellBlock + k + 1, fresh[k].X, fresh[k].Y, fresh[k].Z);
+                }
+
+                shells = shells.Select((s, k) => model.AddShell(s.WithId(plate.Id * PlateShellBlock + k + 1,
+                    s.Nodes.Select(n => renamed.GetValueOrDefault(n, n)).ToList()))).ToList();
             }
             else if (stable)
             {
-                notes.Add($"Placa {plate.Id}: a malha passa de {PlateShellBlock - 1} elementos e fica com a numeração da malha.");
+                notes.Add($"Placa {plate.Id}: a malha passa de {PlateShellBlock - 1} nós ou elementos e fica com a numeração da malha.");
             }
 
             plateShells[plate.Id] = shells.Select(s => s.Id).ToList();
