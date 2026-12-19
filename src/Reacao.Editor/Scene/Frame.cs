@@ -35,6 +35,9 @@ public sealed record WorkPlane(Vec3 Origin, Vec3 AxisA, Vec3 AxisB)
 /// <summary>O que entra no desenho (estado só de tela).</summary>
 public sealed record DisplayOptions
 {
+    /// <summary>Barras cujos diagramas aparecem; nulo, todas (com seleção, só as selecionadas).</summary>
+    public IReadOnlySet<int>? DiagramMembers { get; init; }
+
     /// <summary>Barras em perfil real (extrudadas); desligado, só o eixo.</summary>
     public bool ShowProfiles { get; init; } = true;
 
