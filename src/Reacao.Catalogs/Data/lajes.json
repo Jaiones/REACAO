@@ -227,116 +227,682 @@
  "enchimentos": [],
  "cubetas": [
   {
-   "designacao": "Atex 610",
+   "designacao": "Atex 600",
    "bidirecional": true,
+   "entreEixo": 600.0,
    "alturas": [
-    160,
-    180,
-    210,
-    260,
-    300
+    {
+     "altura": 150.0,
+     "nervuraInferior": 60.0,
+     "nervuraSuperior": 98.0,
+     "vazio": 0.113
+    },
+    {
+     "altura": 180.0,
+     "nervuraInferior": 80.0,
+     "nervuraSuperior": 125.0,
+     "vazio": 0.124
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-610/49429), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 610",
+   "bidirecional": true,
+   "entreEixo": 610.0,
+   "alturas": [
+    {
+     "altura": 160.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 99.0,
+     "vazio": 0.119
+    },
+    {
+     "altura": 180.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 99.0,
+     "vazio": 0.134
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 122.0,
+     "vazio": 0.149
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 148.0,
+     "vazio": 0.175
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 172.0,
+     "vazio": 0.193
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   },
   {
    "designacao": "Atex 650",
    "bidirecional": true,
+   "entreEixo": 650.0,
    "alturas": [
-    180,
-    210,
-    260,
-    300,
-    350,
-    400
+    {
+     "altura": 180.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 92.0,
+     "vazio": 0.138
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 98.0,
+     "vazio": 0.159
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 116.0,
+     "vazio": 0.191
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 130.0,
+     "vazio": 0.215
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 150.0,
+     "vazio": 0.242
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 174.0,
+     "vazio": 0.264
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-650/49431), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   },
   {
    "designacao": "Atex 660",
    "bidirecional": true,
+   "entreEixo": 660.0,
    "alturas": [
-    160,
-    180,
-    210,
-    260,
-    300
+    {
+     "altura": 160.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 150.0,
+     "vazio": 0.101
+    },
+    {
+     "altura": 180.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 150.0,
+     "vazio": 0.114
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 172.0,
+     "vazio": 0.127
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 197.0,
+     "vazio": 0.15
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 222.0,
+     "vazio": 0.165
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-660/49432), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   },
   {
    "designacao": "Atex 700",
    "bidirecional": true,
+   "entreEixo": 700.0,
    "alturas": [
-    180,
-    210,
-    260,
-    300,
-    350,
-    400
+    {
+     "altura": 180.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 142.0,
+     "vazio": 0.119
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 150.0,
+     "vazio": 0.137
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 164.0,
+     "vazio": 0.165
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 180.0,
+     "vazio": 0.185
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 200.0,
+     "vazio": 0.208
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 120.0,
+     "nervuraSuperior": 222.0,
+     "vazio": 0.228
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-700/49433), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 740",
+   "bidirecional": true,
+   "entreEixo": 740.0,
+   "alturas": [
+    {
+     "altura": 180.0,
+     "nervuraInferior": 160.0,
+     "nervuraSuperior": 184.0,
+     "vazio": 0.106
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 160.0,
+     "nervuraSuperior": 188.0,
+     "vazio": 0.123
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 160.0,
+     "nervuraSuperior": 204.0,
+     "vazio": 0.148
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 160.0,
+     "nervuraSuperior": 220.0,
+     "vazio": 0.166
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 160.0,
+     "nervuraSuperior": 240.0,
+     "vazio": 0.186
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 160.0,
+     "nervuraSuperior": 262.0,
+     "vazio": 0.204
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   },
   {
    "designacao": "Atex 800",
    "bidirecional": true,
+   "entreEixo": 800.0,
    "alturas": [
-    100,
-    150,
-    200,
-    250,
-    300,
-    350,
-    400,
-    500
+    {
+     "altura": 200.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 156.0,
+     "vazio": 0.136
+    },
+    {
+     "altura": 250.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 171.0,
+     "vazio": 0.166
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 200.0,
+     "vazio": 0.191
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 225.0,
+     "vazio": 0.214
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 258.0,
+     "vazio": 0.231
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-800/49435), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   },
   {
    "designacao": "Atex 830",
    "bidirecional": true,
+   "entreEixo": 830.0,
    "alturas": [
-    100,
-    150,
-    200,
-    250,
-    300,
-    350,
-    400,
-    500
+    {
+     "altura": 200.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 186.0,
+     "vazio": 0.126
+    },
+    {
+     "altura": 250.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 201.0,
+     "vazio": 0.154
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 230.0,
+     "vazio": 0.177
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 255.0,
+     "vazio": 0.198
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 288.0,
+     "vazio": 0.215
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-830/49436), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 900",
+   "bidirecional": true,
+   "entreEixo": 900.0,
+   "alturas": [
+    {
+     "altura": 225.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 215.0,
+     "vazio": 0.143
+    },
+    {
+     "altura": 325.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 255.0,
+     "vazio": 0.202
+    },
+    {
+     "altura": 425.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 295.0,
+     "vazio": 0.25
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 600U",
+   "bidirecional": false,
+   "entreEixo": 600.0,
+   "alturas": [
+    {
+     "altura": 225.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 181.0,
+     "vazio": 0.156
+    },
+    {
+     "altura": 325.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 206.0,
+     "vazio": 0.216
+    },
+    {
+     "altura": 425.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 231.0,
+     "vazio": 0.271
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   },
   {
    "designacao": "Atex 610U",
    "bidirecional": false,
+   "entreEixo": 610.0,
    "alturas": [
-    160,
-    180,
-    210,
-    260,
-    300
+    {
+     "altura": 160.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 99.0,
+     "vazio": 0.138
+    },
+    {
+     "altura": 180.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 99.0,
+     "vazio": 0.155
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 122.0,
+     "vazio": 0.177
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 148.0,
+     "vazio": 0.214
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 70.0,
+     "nervuraSuperior": 172.0,
+     "vazio": 0.24
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-unidirecional-610u/49439), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 640U",
+   "bidirecional": false,
+   "entreEixo": 640.0,
+   "alturas": [
+    {
+     "altura": 160.0,
+     "nervuraInferior": 100.0,
+     "nervuraSuperior": 129.0,
+     "vazio": 0.131
+    },
+    {
+     "altura": 180.0,
+     "nervuraInferior": 100.0,
+     "nervuraSuperior": 129.0,
+     "vazio": 0.148
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 100.0,
+     "nervuraSuperior": 152.0,
+     "vazio": 0.169
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 100.0,
+     "nervuraSuperior": 178.0,
+     "vazio": 0.204
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 100.0,
+     "nervuraSuperior": 202.0,
+     "vazio": 0.229
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 655U",
+   "bidirecional": false,
+   "entreEixo": 655.0,
+   "alturas": [
+    {
+     "altura": 160.0,
+     "nervuraInferior": 115.0,
+     "nervuraSuperior": 144.0,
+     "vazio": 0.128
+    },
+    {
+     "altura": 180.0,
+     "nervuraInferior": 115.0,
+     "nervuraSuperior": 144.0,
+     "vazio": 0.144
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 115.0,
+     "nervuraSuperior": 167.0,
+     "vazio": 0.165
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 115.0,
+     "nervuraSuperior": 193.0,
+     "vazio": 0.199
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 115.0,
+     "nervuraSuperior": 217.0,
+     "vazio": 0.224
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 685U",
+   "bidirecional": false,
+   "entreEixo": 685.0,
+   "alturas": [
+    {
+     "altura": 160.0,
+     "nervuraInferior": 145.0,
+     "nervuraSuperior": 174.0,
+     "vazio": 0.123
+    },
+    {
+     "altura": 180.0,
+     "nervuraInferior": 145.0,
+     "nervuraSuperior": 174.0,
+     "vazio": 0.138
+    },
+    {
+     "altura": 210.0,
+     "nervuraInferior": 145.0,
+     "nervuraSuperior": 197.0,
+     "vazio": 0.158
+    },
+    {
+     "altura": 260.0,
+     "nervuraInferior": 145.0,
+     "nervuraSuperior": 223.0,
+     "vazio": 0.19
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 145.0,
+     "nervuraSuperior": 247.0,
+     "vazio": 0.214
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 755U",
+   "bidirecional": false,
+   "entreEixo": 755.0,
+   "alturas": [
+    {
+     "altura": 200.0,
+     "nervuraInferior": 80.0,
+     "nervuraSuperior": 111.0,
+     "vazio": 0.175
+    },
+    {
+     "altura": 250.0,
+     "nervuraInferior": 80.0,
+     "nervuraSuperior": 126.0,
+     "vazio": 0.216
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 80.0,
+     "nervuraSuperior": 155.0,
+     "vazio": 0.253
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 80.0,
+     "nervuraSuperior": 180.0,
+     "vazio": 0.29
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 80.0,
+     "nervuraSuperior": 213.0,
+     "vazio": 0.322
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   },
   {
    "designacao": "Atex 800U",
    "bidirecional": false,
+   "entreEixo": 800.0,
    "alturas": [
-    200,
-    250,
-    300,
-    350,
-    400
+    {
+     "altura": 200.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 156.0,
+     "vazio": 0.165
+    },
+    {
+     "altura": 250.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 171.0,
+     "vazio": 0.204
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 200.0,
+     "vazio": 0.239
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 225.0,
+     "vazio": 0.273
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 125.0,
+     "nervuraSuperior": 258.0,
+     "vazio": 0.304
+    }
    ],
    "fabricante": "Atex do Brasil",
-   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-unidirecional-800u/49444), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 830U",
+   "bidirecional": false,
+   "entreEixo": 830.0,
+   "alturas": [
+    {
+     "altura": 200.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 186.0,
+     "vazio": 0.159
+    },
+    {
+     "altura": 250.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 201.0,
+     "vazio": 0.196
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 230.0,
+     "vazio": 0.23
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 255.0,
+     "vazio": 0.264
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 155.0,
+     "nervuraSuperior": 288.0,
+     "vazio": 0.293
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
+  },
+  {
+   "designacao": "Atex 875U",
+   "bidirecional": false,
+   "entreEixo": 875.0,
+   "alturas": [
+    {
+     "altura": 200.0,
+     "nervuraInferior": 200.0,
+     "nervuraSuperior": 231.0,
+     "vazio": 0.151
+    },
+    {
+     "altura": 250.0,
+     "nervuraInferior": 200.0,
+     "nervuraSuperior": 246.0,
+     "vazio": 0.186
+    },
+    {
+     "altura": 300.0,
+     "nervuraInferior": 200.0,
+     "nervuraSuperior": 275.0,
+     "vazio": 0.219
+    },
+    {
+     "altura": 350.0,
+     "nervuraInferior": 200.0,
+     "nervuraSuperior": 300.0,
+     "vazio": 0.25
+    },
+    {
+     "altura": 400.0,
+     "nervuraInferior": 200.0,
+     "nervuraSuperior": 333.0,
+     "vazio": 0.278
+    }
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, Catálogo de Produtos (171Catalogo-Atex-Web, enviado pelo João em 19/12/2026), tabelas de dados técnicos da fôrma: altura do molde, largura inferior e superior da nervura e volume de concreto com lâmina de 7,5 cm (vazio = altura total − volume). Entre-eixo pela designação, conferido nos desenhos da 610 e da 650 e pelo vazio de cada altura"
   }
  ],
  "alveolares": [
@@ -493,6 +1059,26 @@
    ],
    "fabricante": "Metform",
    "fonte": "Metform, página do produto no AECweb (aecweb.com.br/produto/telha-forma-steel-deck/49752), consultada em 19/12/2026: largura útil e espessuras; altura da nervura pela designação"
+  },
+  {
+   "designacao": "SD 73/850",
+   "alturaNervura": 73,
+   "larguraUtil": 850,
+   "espessuras": [
+    0.8,
+    0.95,
+    1.25
+   ],
+   "fabricante": "não identificado",
+   "fonte": "Imagens de catálogo enviadas pelo João em 19/12/2026 (desenho da chapa e tabela de peso, aço ZAR 280); massa por m² = peso por metro linear ÷ 0,85 m",
+   "passo": 284,
+   "larguraSuperior": 118,
+   "larguraInferior": 166,
+   "massas": [
+    8.87,
+    10.53,
+    13.85
+   ]
   }
  ]
 }

@@ -286,9 +286,9 @@ Perfis eletrossoldados (solda por alta frequência). A norma consta como cancela
 | `trelicas` | `designacao`, `altura`, `banzoSuperior`, `diagonal`, `banzoInferior` (diâmetros), `massa` (kg/m, do fabricante) | 12 TB da ArcelorMittal (Belgo, 2013) e 10 TR da Gerdau (TR 08644 a TR 25857) |
 | `vigotas` | `designacao`, `largura`, `altura` (sapata), `barras`, `diametro` | nenhum: o usuário cadastra |
 | `enchimentos` | `designacao`, `material` (`EPS`, `ceramico` ou `concreto`), `altura`, `largura`, `comprimento` | nenhum: o usuário cadastra |
-| `cubetas` | `designacao`, `bidirecional`, `alturas`; opcionais `entreEixo` e `larguraNervura` | 8 fôrmas Atex (modelo e alturas) |
+| `cubetas` | `designacao`, `bidirecional`, `entreEixo`, `alturas` (lista de `altura`, `nervuraInferior`, `nervuraSuperior` em mm e `vazio` em m³/m²); o consumo de concreto com capa sai de `ConcreteVolume(capa)` | 18 fôrmas Atex (9 bidirecionais e 9 unidirecionais, catálogo de produtos) |
 | `alveolares` | `designacao`, `altura`, `largura`, `pesoProprio` (kN/m², sem capa); opcional `inercia` (cm⁴/m) | 8 TATU e 4 BPM |
-| `steelDeck` | `designacao`, `alturaNervura`, `larguraUtil`, `espessuras` | MBP-SD-50, MBP-SD-75, MF-50 e MF-75 |
+| `steelDeck` | `designacao`, `alturaNervura`, `larguraUtil`, `espessuras`; opcionais `passo`, `larguraSuperior` e `larguraInferior` da nervura (juntos) e `massas` (kg/m², uma por espessura) | MBP-SD-50, MBP-SD-75, MF-50, MF-75 e SD 73/850 (com geometria e massas) |
 
 **Tabelas de capacidade.** Vão × sobrecarga ou momento resistente de vigota protendida, alveolar e steel deck são dados do fabricante, e o Reação não os traz. O usuário cadastra ou importa cada tabela num JSON lido por `CapacityTable.Load`, com os campos `item` (designação), `grandeza` (`sobrecarga` em kN/m² ou `momento` em kN·m/m), `vaos` (m, crescentes), `valores`, `fonte` e o opcional `condicao` (por exemplo "capa de 5 cm, sem escoramento"). `CapacityTable.At(vão)` interpola linearmente e devolve nulo fora da faixa tabelada.
 

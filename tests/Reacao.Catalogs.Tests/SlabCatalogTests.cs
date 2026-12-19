@@ -14,9 +14,9 @@ public class SlabCatalogTests
     {
         var c = SlabCatalog.Embedded;
         Assert.Equal(22, c.LatticeGirders.Count);
-        Assert.Equal(8, c.RibForms.Count);
+        Assert.Equal(18, c.RibForms.Count);
         Assert.Equal(12, c.HollowCorePanels.Count);
-        Assert.Equal(4, c.SteelDecks.Count);
+        Assert.Equal(5, c.SteelDecks.Count);
         Assert.All(c.Designations, d => Assert.NotNull(c.Find(d)));
         Assert.All(c.LatticeGirders, x => Assert.False(string.IsNullOrWhiteSpace(x.Source)));
         Assert.All(c.HollowCorePanels, x => Assert.False(string.IsNullOrWhiteSpace(x.Source)));
@@ -50,6 +50,51 @@ public class SlabCatalogTests
             Assert.Equal(D(code[4]), t.BottomChord);
         });
     }
+
+    [Fact]
+    public void Cubetas_Atex_consumo_de_concreto_e_vazio_pela_geometria()
+    {
+        var c = SlabCatalog.Embedded;
+        // Atex 610, molde de 16 cm (catálogo Atex, tabela da 610): volume de concreto 0,091 / 0,116 / 0,141 m³/m²
+        // com lâmina de 5 / 7,5 / 10 cm.
+        var h16 = ((RibForm)c.Find("Atex 610")!).At(160)!;
+        Assert.Equal(0.091, h16.ConcreteVolume(50), 3);
+        Assert.Equal(0.141, h16.ConcreteVolume(100), 3);
+        // Atex 610U, molde de 16 cm: peso próprio 1,80 kN/m² com lâmina de 5 cm e concreto de 25 kN/m³ → 0,072 m³/m².
+        Assert.Equal(0.072, ((RibForm)c.Find("Atex 610U")!).At(160)!.ConcreteVolume(50), 3);
+
+        // O vazio confere com a fôrma de tronco de pirâmide (bidirecional) ou de prisma trapezoidal (unidirecional) no
+        // entre-eixo da designação: (s − br)²·h/s² ou (s − br)·h/s. A 600U (5 a 10 % a mais) fica de fora.
+        Assert.All(c.RibForms.Where(f => f.Designation != "Atex 600U"), f => Assert.All(f.Heights, h =>
+        {
+            var gap = (f.RibSpacing - h.RibMean) / f.RibSpacing;
+            var estimate = (f.Bidirectional ? gap * gap : gap) * h.Height * 1e-3;
+            Assert.True(Math.Abs(estimate / h.Void - 1) < 0.04, $"{f.Designation} h {h.Height}: {estimate:F4} × {h.Void}");
+        }));
+    }
+
+    [Fact]
+    public void Steel_deck_massa_pela_chapa_desenvolvida()
+    {
+        // SD 73/850: nervura de 73 mm, mesa superior 118, base 166, passo 284 → 1,3721 m de chapa por metro de largura
+        // (linha média, cantos vivos). Massa = t · comprimento · 7850 kg/m³; a tabela fica até 3 % acima (mossas e aba).
+        var d = (SteelDeck)SlabCatalog.Embedded.Find("SD 73/850")!;
+        Assert.Equal(1.3721, d.DevelopedPerMeter!.Value, 4);
+        for (var i = 0; i < d.Thicknesses.Count; i++)
+        {
+            var mass = d.Thicknesses[i] * 1e-3 * d.DevelopedPerMeter.Value * 7850;
+            Assert.InRange(d.Masses![i] / mass, 1.0, 1.04);
+        }
+        Assert.Null(((SteelDeck)SlabCatalog.Embedded.Find("MF-75")!).DevelopedPerMeter);
+    }
+
+    [Theory]
+    [InlineData("""{"steelDeck": [{"designacao": "D", "alturaNervura": 73, "larguraUtil": 850, "espessuras": [0.8], "fabricante": "x", "fonte": "y", "passo": 284}]}""")]
+    [InlineData("""{"steelDeck": [{"designacao": "D", "alturaNervura": 73, "larguraUtil": 850, "espessuras": [0.8], "fabricante": "x", "fonte": "y", "passo": 284, "larguraSuperior": 170, "larguraInferior": 166}]}""")]
+    [InlineData("""{"steelDeck": [{"designacao": "D", "alturaNervura": 73, "larguraUtil": 850, "espessuras": [0.8, 0.95], "fabricante": "x", "fonte": "y", "massas": [8.87]}]}""")]
+    [InlineData("""{"cubetas": [{"designacao": "C", "bidirecional": true, "entreEixo": 610, "alturas": [{"altura": 160, "nervuraInferior": 700, "nervuraSuperior": 99, "vazio": 0.1}], "fabricante": "x", "fonte": "y"}]}""")]
+    public void Geometria_incoerente_e_recusada(string json) =>
+        Assert.Throws<InvalidDataException>(() => SlabCatalog.Load(Json(json)));
 
     [Theory]
     [InlineData("""{"trelicas": [{"designacao": "T1", "altura": 0, "banzoSuperior": 6, "diagonal": 4.2, "banzoInferior": 5, "massa": 1, "fabricante": "x", "fonte": "y"}]}""")]
