@@ -416,6 +416,14 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
 | Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
 
+## Catálogo: quantitativos (5.3a)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Comprimento | Prática | Comprimento deformável da barra, o mesmo do peso próprio: trechos rígidos ficam de fora. Sem perdas, sobras de corte nem peças de ligação. |
+| Área de pintura | Prática | Perímetro externo do contorno do catálogo; o interior dos tubos não conta. Nas compostas, as faces encostadas entre as peças contam como pintadas. Seções digitadas e compostas sem o reabridor da Interface ficam sem área de pintura. |
+| Concreto | Prática | Volume de concreto bruto; fôrmas e armadura ficam para a frente de Concreto (C5). |
+
 ## Catálogo: seções compostas
 
 | Limitação | Peso | Detalhe |
