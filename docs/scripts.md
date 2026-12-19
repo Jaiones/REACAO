@@ -43,6 +43,8 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `imperfeicao(direcao, razao)` | imperfeição geométrica por desaprumo h/razão do cálculo (+X, -X, +Y, -Y ou nenhuma) |
 | `caso_sismico(nome, periodos, aceleracoes, espectro_de, fator_x, fator_y, fator_z, direcoes, amortecimento, ag_g, classe_terreno, categoria, sistema)` | caso sísmico por espectro de resposta: pela NBR 15421 (ag/g, classe do terreno, categoria de utilização e sistema da Tabela 6, com escala I/R), pelo espectro de outro caso ou pelos pontos que o usuário der |
 | `importar_csv(texto)` | proposta de trazer um modelo em CSV (o formato de `csv()`) para um modelo vazio |
+| `placa(contorno, espessura, material, malha, elemento)` | laje ou parede (`elemento="parede"`, num plano vertical) pelo contorno |
+| `cor_caso(caso, cor)` | cor do caso de carga em `#RRGGBB`; `None` volta à automática |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado") ou madeira com o G do engenheiro ("D30 G=750 MPa"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |

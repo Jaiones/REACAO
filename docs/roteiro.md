@@ -44,7 +44,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4, punção em pilar interno: τSd nos contornos C e C' com momento transferido (K da Tabela 19.2), τRd2, τRd1 e τRd3 com ke ≤ 2 (edição 2023), fywd de conectores e estribos, armadura de punção por contorno e contra colapso progressivo (19.5), em `Concrete/Slabs/Punching`
 - [x] C4, punção em pilares de borda e de canto: perímetro reduzido u*, excentricidade e* e MSd* (19.5.2.3 e 19.5.2.4), Wp pela integral de 19.5.2.2, em `Punching.Edge` e `Punching.Corner`
 - [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
-- [ ] C4: punção com capitel e aberturas (19.5.2.5 e 19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas, blocos e estacas
+- [x] C4, fundações: parâmetros de bielas e tirantes (22.3), sapata isolada rígida ou flexível (22.6.1), tensões no solo com distribuição plana, tirante por bielas e compressão junto ao pilar (22.6.2.2), bloco rígido sobre n estacas em polígono regular com tirantes nos lados e tensões nas bielas no pilar e na estaca (22.7, modelo de Blévot), em `Concrete/Foundations`
+- [ ] C4: punção com capitel e aberturas (19.5.2.5 e 19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas com descolamento, associadas e de divisa; blocos com momento e estacas fora de polígono regular
 
 ## Interop: IFC (v0.6, paralela)
 
@@ -54,6 +55,18 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1b: exportar e importar o modelo analítico em IFC4 (`IfcStructuralAnalysisModel`: nós, barras, apoios, ligações das pontas, casos e cargas de nó e de barra), com ida e volta conferida no motor em 10⁻¹⁰ e conversão de unidades na leitura
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [ ] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2
+
+## Ligações (v0.8, paralela)
+
+Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055).
+
+- [x] Projeto `Reacao.Connections` e modelo da ligação em memória (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade; chapas, cantoneiras, parafusos e soldas), ADR 0160
+- [ ] 8.1: gravar a ligação no arquivo (formato 18, com a frente Formato)
+- [ ] 8.2a: verificação viga-pilar montada (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade), com exemplo de livro
+- [ ] 8.2b: emendas de viga e de pilar
+- [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
+- [ ] 8.3: rigidez da ligação de volta ao modelo
+- [ ] 8.4: tela da ligação com desenho 3D esquemático
 
 ## Ponte OpenFOAM (paralela)
 
@@ -65,7 +78,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.4, parte 1: prisma 40 × 20 × 6 m contra as Tabelas 6 e 7 da NBR 6123:2023, zona a zona, nas direções 0° e 90° (benchmarks.md)
 - [ ] F.4, parte 2: ensaios de túnel publicados (cubo de Silsoe, base TPU) e estudo de malha
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
-- [ ] F.6: tela (Interface A)
+- [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
 
 ## v0.4 — Aço e estabilidade (em andamento)
 
@@ -91,6 +104,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 15 (frente Formato, ADR 0059): dados do vento da NBR 6123, origem dos casos de vento gerados e uso de cada piso na redução da NBR 6120, com migração do 14. Faltam o gerador (5.1c, Vento) e a tela da redução gravar os usos (4.1c, Interface B)
 - [x] Formato 16 (frente Formato, ADR 0240): imperfeição geométrica por desaprumo e casos sísmicos por espectro (sempre por pontos), com migração do 15. Faltam a tela da estabilidade gravar a escolha (Interface B) e o Motor ligar o caso sísmico ao cálculo
 - [x] Formato 17 (frente Formato, ADR 0241): parede como placa de papel próprio (`Plate.Kind`, migração do 16 pela vertical) e cor livre por caso de carga. Faltam a ferramenta Parede (Interface A, 7.1d) e a cor na tela (Interface B)
+- [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] Assistente de vento na tela (5.1d, Interface A): aba Cargas › Vento NBR 6123 com edição, V0, S1, categoria, classe, grupo do S3, Cpi e direções; gerar grava os dados e troca os casos gerados antes num passo do desfazer, guardando a chave do caso de mesma direção e Cpi (as combinações continuam valendo)
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma
@@ -107,6 +121,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Proposta `acrescentar_caso_sismico` pela NBR 15421 (IA): o assistente passa ag/g, classe do terreno, categoria e sistema; o espectro sai do `Nbr15421Spectrum`, gravado por pontos com escala I/R e os parâmetros
 - [x] 6.3 (Interop, pela IA): CSV do modelo ida e volta (`ModelCsv`: materiais, seções, nós, barras, apoios e cargas pela tabela do `LoadTableCsv`, que ganhou `Export`) e leitura das tabelas de resultados exportadas (`ResultTableCsv`), em `Reacao.Core/IO/Csv` (ADR 0151)
 - [x] CSV pelo assistente: ferramenta `reacao_csv` (modelo e resultados), proposta `importar_csv` (modelo vazio, aprovada na tela) e `csv()`/`importar_csv()` no cliente Python
+- [x] Laje, parede e cor de caso pelo assistente (formato 17): propostas `acrescentar_placa` (laje ou parede, parede só em plano vertical) e `cor_caso` (#RRGGBB ou automática); `placa()` e `cor_caso()` no cliente Python
 - [x] 6.2 (Interop, pela IA): DXF do modelo ida e volta (`Reacao.Interop/Dxf/DxfModel`): barras como linhas 3D em metros com a seção na camada; na volta, linhas e polilinhas viram barras, pontas a menos de 1 mm se juntam e a unidade vem do desenho (ADR 0152)
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo

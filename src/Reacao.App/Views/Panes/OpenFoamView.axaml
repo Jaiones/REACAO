@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.OpenFoamView"
+             x:DataType="p:OpenFoamViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer>
+    <StackPanel Margin="16,12" Spacing="10" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr openfoam.title}" FontSize="17" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr openfoam.intro}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+      <Grid ColumnDefinitions="220,380,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+        <TextBlock Text="{l:Tr openfoam.path}" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" Text="{Binding Path}" PlaceholderText="{l:Tr openfoam.path.hint}" />
+        <Button Grid.Column="2" Content="{l:Tr openfoam.locate}" Command="{Binding LocateCommand}" />
+
+        <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding InstallationText}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="2" Text="{l:Tr openfoam.mesh}" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Meshes}" SelectedItem="{Binding Mesh}" HorizontalAlignment="Stretch" />
+
+        <TextBlock Grid.Row="3" Text="{l:Tr openfoam.directions}" VerticalAlignment="Center" />
+        <ItemsControl Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" ItemsSource="{Binding Directions}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:WindDirectionRow">
+              <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Grid.Row="4" Text="{l:Tr openfoam.folder}" VerticalAlignment="Center" />
+        <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding CaseFolder}" />
+      </Grid>
+      <TextBlock Text="{l:Tr openfoam.notReady}" IsVisible="{Binding !IsReady}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Content="{l:Tr openfoam.run}" Command="{Binding RunCommand}" Classes="accent" />
+        <Button Content="{l:Tr openfoam.cancel}" Command="{Binding RunCancelCommand}" />
+        <Button Content="{l:Tr openfoam.generate}" Command="{Binding GenerateCommand}" />
+      </StackPanel>
+      <TextBlock Text="{Binding Status}" FontSize="12.5" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
+      <TextBlock Text="{l:Tr openfoam.results}" FontSize="13" FontWeight="SemiBold" />
+      <Grid ColumnDefinitions="90,90,90,90,*">
+        <TextBlock Text="{l:Tr openfoam.col.panel}" Classes="text2" FontSize="12" />
+        <TextBlock Grid.Column="1" Text="{l:Tr openfoam.col.direction}" Classes="text2" FontSize="12" />
+        <TextBlock Grid.Column="2" Text="Cp" Classes="text2" FontSize="12" />
+        <TextBlock Grid.Column="3" Text="σ" Classes="text2" FontSize="12" />
+      </Grid>
+      <ItemsControl ItemsSource="{Binding Results}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:OpenFoamCpRow">
+            <Grid ColumnDefinitions="90,90,90,90,*" Margin="0,1">
+              <TextBlock Text="{Binding Panel}" FontSize="12.5" />
+              <TextBlock Grid.Column="1" Text="{Binding Direction}" FontSize="12.5" />
+              <TextBlock Grid.Column="2" Text="{Binding Cp}" FontSize="12.5" />
+              <TextBlock Grid.Column="3" Text="{Binding Deviation}" FontSize="12.5" />
+              <TextBlock Grid.Column="4" Text="{l:Tr openfoam.unstable}" IsVisible="{Binding !Stable}" Foreground="{DynamicResource R.Danger}" FontSize="12" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="{Binding Messages}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <TextBlock Text="{l:Tr openfoam.trademark}" Classes="text2" FontSize="11" TextWrapping="Wrap" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
