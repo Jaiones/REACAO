@@ -439,6 +439,25 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 | Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana, de uma água (inclinada na direção do lado menor, θ de 5° a 30°) ou de duas águas com cumeeira paralela ao lado maior; direções só múltiplas de 90°, porque a Tabela 6 (paredes) não traz 45°. O pano recebe a média de q(z)·(Ce − Cpi) na sua área: a resultante está certa, mas o pico de uma zona estreita (A1, EG) se dilui num pano grande; divida o pano nas zonas para ver o pico. |
 | Barras e reticulados (Seção 8) | Média | Só os coeficientes: Tabelas 26 a 28, Figuras 12, 14 e 15. Faltam reticulados e torres de barras circulares (Figuras 13, 16 a 18, gráficos em escala log ainda não lidos), fios e cabos (Tabela 29), a repartição nas faces da torre (Tabela 30) e a aplicação como carga nas barras do modelo. As formas simétricas da Tabela 26 só vão de 0° a 90°. |
 
+## Interop: IFC (ADR 0150)
+
+Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC, MIT). Já feito (6.1b): exportar e ler de volta nós, barras, apoios (travados e de mola), ligações das pontas, casos de carga com peso próprio e as cargas de nó e de barra; a ida e volta dá no motor o mesmo resultado (10⁻¹⁰). Ainda sem tela. Uma limitação por linha.
+
+| Item | Situação |
+| --- | --- |
+| Arquivo de outro programa | Só lido nos testes com arquivos gerados pelo próprio Reação; falta conferir com IFC estrutural de outro programa (Robot, SAP2000, Tekla) |
+| Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação, sem conferência com outro programa |
+| Carga em trecho e concentrada na barra | Em trecho: `IfcStructuralCurveAction` POLYGONAL com dois valores e duas posições; concentrada: DISCRETE com uma posição. Outros programas podem usar a topologia da ação para o trecho, o que a leitura ainda não faz |
+| Gradiente de temperatura | Não vai: o IFC dá a diferença de temperatura entre as faces (ΔT_Y, ΔT_Z), que pede a altura da seção; vai só a parte uniforme, com aviso. Temperatura variável ao longo da barra também só vai a uniforme |
+| Momento distribuído, alongamento imposto e recalque | Não vão; aviso na exportação |
+| Combinações | Não vão (só os casos); aviso na exportação |
+| Cascas, sólidos, diafragmas e restrições entre nós | Não vão; aviso na exportação |
+| Seção variável, trecho rígido, base elástica e modificadores de rigidez | Não vão; a barra vai com a seção inicial, com aviso |
+| Apoio inclinado | Vai nos eixos globais, com aviso |
+| Peso específico do material | Sem propriedade padrão no IFC4: vai em conjunto próprio `Pset_ReacaoMaterial.UnitWeight`; arquivo de outro programa sai com peso específico nulo |
+| Unidades | Lidas pelos prefixos SI de comprimento e de força; unidade fora do SI (polegada, libra) é lida como SI, com aviso |
+| Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
+
 ## Ponte OpenFOAM
 
 Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Já feito (F.3): rodar em processo separado (Linux e WSL) e ler o Cp médio de cada pano pela média das últimas 20% das iterações, com aviso quando ainda varia. Uma limitação por linha.

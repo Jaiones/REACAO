@@ -46,7 +46,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo projeto).
 
 - [x] 6.1a: ADR 0150, proposta (GeometryGymIFC, MIT; xBIM descartado por ser CDDL, incompatível com a AGPL; esquema IFC4 e mapeamento do modelo analítico)
-- [ ] 6.1b: exportar e importar o modelo analítico (`IfcStructuralAnalysisModel`: nós, barras, apoios, cargas), com teste de ida e volta
+- [x] 6.1b: exportar e importar o modelo analítico em IFC4 (`IfcStructuralAnalysisModel`: nós, barras, apoios, ligações das pontas, casos e cargas de nó e de barra), com ida e volta conferida no motor em 10⁻¹⁰ e conversão de unidades na leitura
+- [ ] 6.1c: comandos na tela (Arquivo › Importar/Exportar IFC) e conferência com arquivo de outro programa
 
 ## Ponte OpenFOAM (paralela)
 
