@@ -39,7 +39,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [ ] C2: ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
 - [x] C3, 2ª ordem local de pilar retangular: M1d,mín (11.3.3.4.3), γn (Tabela 13.1), αb e λ1 (15.8.2), pilar-padrão com curvatura e com κ aproximados (15.8.3.3.2 e 15.8.3.3.3), até λ = 90, em `Concrete/Columns/ColumnSecondOrder`
 - [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
-- [ ] C3: fluência para 90 < λ ≤ 140 (15.8.4); armaduras mínima e máxima e detalhes de pilar (17.3.5.3, 18.4)
+- [x] C3, detalhamento: armadura longitudinal mínima e máxima (17.3.5.3), diâmetros e espaçamentos de barras e estribos (18.4.2 e 18.4.3), em `Concrete/Columns/ColumnDetailing`; excentricidade de fluência ecc (15.8.4) em `ColumnSecondOrder.CreepEccentricity`
+- [ ] C3: pilar-padrão com diagramas M, N, 1/r para 90 < λ ≤ 140 (15.8.3.3.4) e método geral acima de 140; pilares-parede (15.9)
 
 ## Ponte OpenFOAM (paralela)
 
