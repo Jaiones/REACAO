@@ -64,23 +64,23 @@ public static class CoreCopy
     public static Support With(this Support s, Node node) =>
         new(node, s.Fixes, s.Springs) { Axes = s.Axes is null ? null : (double[,])s.Axes.Clone() };
 
-    /// <summary>Cópia de uma casca, com os nós informados (mesma quantidade).</summary>
-    public static ShellElement With(this ShellElement s, IReadOnlyList<Node> nodes)
+    /// <summary>Cópia de uma casca, com os nós informados (mesma quantidade) e, se dados, outro número e outra direção do material.</summary>
+    public static ShellElement With(this ShellElement s, IReadOnlyList<Node> nodes, int? id = null, Vector3? materialDirection = null)
     {
         if (nodes.Count != s.Nodes.Count)
             throw new ArgumentException("A casca precisa manter o número de nós.", nameof(nodes));
         return nodes.Count == 3
-            ? new ShellElement(s.Id, nodes[0], nodes[1], nodes[2], s.Thickness, s.Material)
+            ? new ShellElement(id ?? s.Id, nodes[0], nodes[1], nodes[2], s.Thickness, s.Material)
             {
                 ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, Modifiers = s.Modifiers,
                 FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
-                Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection,
+                Orthotropy = s.Orthotropy, MaterialDirection = materialDirection ?? s.MaterialDirection,
             }
-            : new ShellElement(s.Id, nodes[0], nodes[1], nodes[2], nodes[3], s.Thickness, s.Material)
+            : new ShellElement(id ?? s.Id, nodes[0], nodes[1], nodes[2], nodes[3], s.Thickness, s.Material)
             {
                 ThinPlate = s.ThinPlate, BendingThickness = s.BendingThickness, Modifiers = s.Modifiers,
                 FoundationModulus = s.FoundationModulus, FoundationContact = s.FoundationContact,
-                Orthotropy = s.Orthotropy, MaterialDirection = s.MaterialDirection,
+                Orthotropy = s.Orthotropy, MaterialDirection = materialDirection ?? s.MaterialDirection,
             };
     }
 

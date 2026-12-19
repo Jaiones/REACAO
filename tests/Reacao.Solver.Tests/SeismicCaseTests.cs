@@ -80,4 +80,31 @@ public class SeismicCaseTests
         Near(0.5 * full.Displacement(1).Ux, half.Displacement(1).Ux, relative: 1e-12);
         Assert.Throws<ArgumentException>(() => ResponseSpectrumAnalysis.Run(modal, new SeismicCase("nada", spectrum) { FactorX = 0, FactorY = 0 }));
     }
+
+    /// <summary>
+    /// Espectro com Cd e I nos parâmetros: os deslocamentos saem multiplicados por Cd/I (NBR 15421:2023, deslocamentos
+    /// elásticos amplificados) e o esforço normal não muda. Oscilador de um grau: u = Sa/ω² (Chopra, Dynamics of
+    /// Structures, 4ª ed., seção 6.6). Sem Cd, fator 1.
+    /// </summary>
+    [Fact]
+    public void Deslocamentos_amplificados_por_Cd_sobre_I()
+    {
+        var model = new StructuralModel();
+        var node = model.AddNode(1, 0, 0, 0);
+        var end = model.AddNode(2, 2, 0, 0);
+        model.AddSupport(Support.Fixed(end));
+        model.AddSupport(new Support(node, new[] { false, true, true, false, false, false }));
+        model.AddMember(new Member(1, node, end, SpaceSection, Steel3D, MemberBehavior.Truss));
+        var modal = ModalAnalysis.Run(model, 1, new ModalOptions { NodalMasses = new[] { new NodalMass(node, 1.0) } });
+        var plain = new TabulatedSpectrum([0, 4], [3, 3]);
+        var norm = plain with { Source = new Dictionary<string, string> { [SpectrumKeys.Cd] = "4", [SpectrumKeys.Importance] = "1.25" } };
+
+        var elastic = ResponseSpectrumAnalysis.Run(modal, new SeismicCase("X", plain) { FactorY = 0 });
+        var amplified = ResponseSpectrumAnalysis.Run(modal, new SeismicCase("X", norm) { FactorY = 0 });
+
+        Assert.Equal(1, elastic.DisplacementFactor);
+        Near(3.0 / (EA / 2.0), elastic.Displacement(1).Ux, relative: 1e-9);
+        Near(3.2 * elastic.Displacement(1).Ux, amplified.Displacement(1).Ux, relative: 1e-12);
+        Near(elastic.InternalForcesAt(1, 1).N, amplified.InternalForcesAt(1, 1).N, relative: 1e-12);
+    }
 }

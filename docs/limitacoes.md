@@ -173,15 +173,16 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Laje-objeto com aberturas ou de contorno em L, T e U malhada com triângulos (roteiro v0.7, item 7.1a, ADR 00195) | Contorno e aberturas com todos os lados paralelos ou perpendiculares ao primeiro saem em quadriláteros pelo `PanelMesher.Rectilinear`, com a grade passando pelos vértices e pelos nós do modelo na laje. Testes: quadrado de 8 vértices confere com Navier (0,00406·q·a⁴/D, Timoshenko e Woinowsky-Krieger, tabela 8) em 1%; laje em L com abertura só com quadriláteros, área exata e equilíbrio. Continuam em triângulos a laje com lado inclinado ou curvo e o quadrilátero não retangular com nó do modelo dentro ou sobre os lados. |
 | Momento de 2ª ordem dentro do vão só com a cúbica das pontas (pedido do consolidador, 19/12) | Nos resultados de P-Delta, o termo N·δ ao longo da barra usa a linha elástica da viga-coluna, EI·δ″ − N·δ = M₁ (diferenças finitas em 256 trechos, presa aos deslocamentos das pontas), no lugar da cúbica das funções de forma; os valores nos nós não mudam. Viga-coluna biapoiada a 0,6·Pcr numa barra só: momento em L/8 a L/2 confere com a solução fechada em 10⁻⁴ (antes, 22% abaixo no meio); tirante do SAP2000 1-016 numa barra só dá 11,498 kip·in (Timoshenko e Gere, seção 1.11). Com mais barras, sobra o erro do momento nos nós da rigidez geométrica cúbica (0,7% com duas barras). |
 | Barras de treliça, de seção variável ou com empenamento impedido soltas da malha da placa (pedido do consolidador, 19/12) | O modelo de análise divide também essas barras nos nós da malha: a treliça vira trechos de treliça; a de seção variável leva a cada trecho as seções nas pontas dele (`Member.SectionAt`, mesma lei de inércia) e as intermediárias que caem nele; a de empenamento impedido passa o fator de Vlasov da barra inteira para a torção de cada trecho (mesma rigidez à torção sob torque constante). Balanço sob placa fina: ponta igual à da barra inteira sem placa em 10⁻³. |
+| Deslocamentos do caso sísmico sem a amplificação Cd/I (pedido do consolidador, 19/12) | `SeismicResult.Displacement` multiplica por Cd/I quando o `Source` do espectro traz `SpectrumKeys.Cd` (e `SpectrumKeys.Importance`, 1 se ausente); sem Cd, nada muda. `SeismicResult.Combine` continua com a resposta elástica. |
 | Combinações com tirantes resolvidas do zero, uma por uma (pedido do consolidador, 19/12; os itens 1 e 2 da issue #102 já estavam no #104) | Cada combinação com barra de um só sentido parte das barras desligadas e do contato da base da combinação anterior (`CombinationAnalysis.RunAsSingleCase(model, c, anterior)`, usado pelo `AnalysisRunner`): com o mesmo conjunto ativo basta uma resolução, contra três do zero; se a partida não convergir, resolve do zero. Ainda não se reaproveita a fatoração entre combinações (montagem e fatoração estão juntas no `RunOnce`). |
 
 ## Interface — modelagem (frente Interface A)
 
 O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
-- **Seleção:** nós, barras, panos de carga, lajes e apoios; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
+- **Seleção:** nós, barras, panos de carga, lajes, apoios e cascas; a janela e a cruzada pegam também panos, lajes e cascas, e o clique pega a barra pela face do perfil (5.4a).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, centro (arco ou círculo da máscara, pano, laje), perpendicular e tangente a partir do ponto anterior, ponto mais próximo sobre a barra, prolongamento da barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
-- **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
+- **Edição:** mover (funde o nó que cai sobre outro), copiar, matriz linear, polar e retangular e espelhar (com giro, disposição e excentricidades das barras); lajes, panos e cascas vão junto com as cargas deles, e as cópias levam as cargas nodais e de barra do mesmo caso (5.4b). Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
 - **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
 - **Seção e material:** a ferramenta Barra oferece as seções em uso, perfis comuns e os do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor.
@@ -204,11 +205,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Centro e tangente só na máscara | O centro (5.4e) pega arcos e círculos da máscara DWG e o centro de panos e lajes (média dos cantos, exata em retângulos); a tangente só existe para arcos e círculos da máscara, no plano horizontal deles. O prolongamento vai até um comprimento da barra além de cada ponta e perde para a grade. Trechos curvos de polilinha (bulge) da máscara não dão centro nem tangente. |
 | Ponto mais próximo em perspectiva | Vem da tela e escorrega um pouco na vista em perspectiva. |
 | Plano dos nós criados pelo clique | Ficam no plano da vista; na 3D, no plano horizontal da cota mais baixa do modelo. |
-| Matriz polar e retangular | Só há matriz linear. |
-| Espelhar e giro do perfil | Espelhar não ajusta o ângulo de giro do perfil. |
-| Espelhar e excentricidades | Espelhar não ajusta as excentricidades. |
-| Mover sobre outro nó | Mover não funde um nó que caia sobre outro. |
-| Cópia de cargas de cascas e sólidos | As cópias não levam as cargas de cascas e sólidos. |
+| Mover e copiar sólidos | Sólidos não são selecionáveis, então não se movem nem se copiam pela seleção (só pelos nós, sem as cargas deles). Um nó de casca, sólido, diafragma ou vínculo que cai sobre outro ao mover não se funde. |
 | Cota do medir | A medida não fica desenhada. |
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
@@ -228,7 +225,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Editor de material | Materiais fora da lista (aços e concretos usuais) não têm editor. |
 | Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
 | Vértices e furos da laje | Não se movem vértices nem se abrem furos pela tela (apague e desenhe de novo). |
-| Mover ou copiar lajes | A seleção não move nem copia lajes. |
 | Cascas de arquivos antigos | Aparecem como faces planas. |
 | Desenho de sólidos | Sólidos não são desenhados. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |

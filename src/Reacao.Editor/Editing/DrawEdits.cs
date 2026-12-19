@@ -263,10 +263,11 @@ public static partial class DrawEdits
         return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.AddRange(loads) }) };
     }
 
-    /// <summary>Nós que a seleção move ou copia: os selecionados e as pontas das barras selecionadas.</summary>
+    /// <summary>Nós que a seleção move ou copia: os selecionados, as pontas das barras e os nós das cascas selecionadas.</summary>
     public static ImmutableSortedSet<int> NodesOf(ModelDocument d, SelectionSet selection) =>
         selection.Nodes.Where(d.Nodes.ContainsKey)
             .Concat(selection.Members.Where(d.Members.ContainsKey).SelectMany(id => new[] { d.Members[id].Start.Id, d.Members[id].End.Id }))
+            .Concat(selection.Shells.Where(d.Shells.ContainsKey).SelectMany(id => d.Shells[id].Nodes.Select(n => n.Id)))
             .ToImmutableSortedSet();
 
     /// <summary>
@@ -277,8 +278,9 @@ public static partial class DrawEdits
         new("edit.move", d =>
         {
             var ids = NodesOf(d, selection);
-            if (ids.IsEmpty || delta.Length == 0)
+            if ((ids.IsEmpty && !HasSurfaces(d, selection)) || delta.Length == 0)
                 return d;
+            d = MoveSurfaces(d, selection, delta);
             var nodes = d.Nodes;
             foreach (var id in ids)
             {
@@ -319,7 +321,7 @@ public static partial class DrawEdits
     {
         var nodeIds = NodesOf(d, selection);
         var memberIds = selection.Members.Where(d.Members.ContainsKey).ToList();
-        if (nodeIds.IsEmpty || count == 0)
+        if ((nodeIds.IsEmpty && !HasSurfaces(d, selection)) || count == 0)
             return d;
 
         var result = d;
@@ -361,6 +363,7 @@ public static partial class DrawEdits
                     return extra.Count == 0 ? c : c with { Loads = c.Loads.AddRange(extra) };
                 }).ToImmutableList(),
             };
+            result = CopySurfaces(d, result, selection, k, transform, map, memberMap);
         }
 
         return result;
