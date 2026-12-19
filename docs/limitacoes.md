@@ -424,7 +424,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 ## Ponte OpenFOAM
 
-Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Na F.1 só a decisão existe; nada do código está feito. Uma limitação por linha.
+Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Rodar pela ponte e ler o Cp é a F.3. Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
@@ -432,6 +432,12 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | macOS | Sem suporte: as duas linhas do OpenFOAM só oferecem Docker no Mac. Bloqueia com diagnóstico. |
 | blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
 | Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
+| Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); a F.3 deve tirar o Cp da média das últimas iterações e conferir a estabilidade dele. |
+| z0 por categoria | Turbulência de entrada com z0 = 0,005; 0,07; 0,3; 1,0 e 2,5 m nas categorias I a V, correspondência do Reação com a classificação de Wieringa (1992), a conferir na F.4. |
+| Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
+| Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
+| WSL não localizado | O localizador acha Linux, `REACAO_OPENFOAM` e blueCFD-Core; procurar dentro das distribuições do WSL (`wsl.exe`) fica para a F.3, com a execução. |
+| Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
 
 ## Catálogo: seções de concreto (ADR 0060)

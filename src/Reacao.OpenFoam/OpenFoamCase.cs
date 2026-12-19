@@ -1,0 +1,528 @@
+using System.Globalization;
+using System.Text;
+using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
+
+namespace Reacao.OpenFoam;
+
+/// <summary>Nível de malha para o estudo de convergência (ADR 0230, decisão 7).</summary>
+public enum MeshLevel
+{
+    Coarse,
+    Medium,
+    Fine,
+}
+
+/// <summary>
+/// Domínio do túnel virtual no referencial do caso: vento soprando em +x, terreno em z = 0, centro da base da
+/// edificação na origem.
+/// </summary>
+/// <param name="CellSize">Lado da célula da malha de fundo (m).</param>
+/// <param name="Blockage">Área frontal da caixa envolvente da edificação sobre a seção do domínio.</param>
+public sealed record CaseDomain(
+    double XMin, double XMax, double YMin, double YMax, double ZTop, double CellSize, int Nx, int Ny, int Nz, int SurfaceLevel,
+    double BuildingHeight, double Blockage);
+
+/// <summary>
+/// Caso do OpenFOAM pronto para gravar: arquivos (caminho relativo → conteúdo), domínio, perfil de entrada e a
+/// transformação do modelo para o caso. Cada pano de carga vira um patch <c>pano_&lt;número&gt;</c>, e é por ele que a
+/// F.3 lê as pressões.
+/// </summary>
+/// <param name="Direction">Direção do vento (graus a partir de +X do modelo, anti-horário visto de +Z), como no 5.1c.</param>
+/// <param name="Origin">Ponto do modelo levado à origem do caso (centro da base da edificação).</param>
+public sealed record OpenFoamCase(
+    IReadOnlyDictionary<string, string> Files, OpenFoamLine Line, double Direction, Vector3 Origin, CaseDomain Domain,
+    InletProfile Inlet, IReadOnlyList<int> Panels, IReadOnlyList<string> Warnings)
+{
+    /// <summary>Nome do patch do pano no caso.</summary>
+    public static string PatchName(int panel) => $"pano_{panel}";
+
+    /// <summary>Utilitário que resolve o escoamento: <c>simpleFoam</c> na OpenCFD, <c>foamRun</c> na Foundation.</summary>
+    public string Solver => Line == OpenFoamLine.OpenCfd ? "simpleFoam" : "foamRun";
+
+    /// <summary>Grava os arquivos em <paramref name="directory"/> (criada se faltar).</summary>
+    public void WriteTo(string directory)
+    {
+        foreach (var (path, text) in Files)
+        {
+            var full = Path.Combine(directory, path.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, text.ReplaceLineEndings("\n"));
+            if (path == "Allrun" && !OperatingSystem.IsWindows())
+                File.SetUnixFileMode(full, File.GetUnixFileMode(full) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute);
+        }
+    }
+}
+
+/// <summary>
+/// Gera o caso de vento do OpenFOAM a partir dos panos de carga (F.2, ADR 0230): STL com um sólido por pano, malha de
+/// fundo por <c>blockMesh</c> com o domínio das diretrizes COST 732 e AIJ (5H a montante, 15H a jusante, 5H nas
+/// laterais e acima, obstrução até 3%), ajuste por <c>snappyHexMesh</c>, perfil de entrada da NBR 6123 e RANS
+/// permanente k-ω SST. Os dicionários são escritos aqui, sem copiar tutoriais do OpenFOAM.
+/// </summary>
+public static class OpenFoamCaseBuilder
+{
+    /// <summary>Obstrução máxima (Franke et al., 2007, COST 732).</summary>
+    public const double MaxBlockage = 0.03;
+
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    /// <summary>Gera o caso com os dados de vento gravados no modelo (<see cref="StructuralModel.Wind"/>, formato 15).</summary>
+    public static OpenFoamCase Build(StructuralModel model, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var w = model.Wind ?? throw new InvalidOperationException("O modelo não tem dados de vento.");
+        var errors = w.Validate();
+        if (errors.Count > 0) throw new InvalidOperationException(string.Join(" ", errors));
+        var code = w.Edition switch
+        {
+            "NBR6123:2023" => Nbr6123.Edition2023,
+            "NBR6123:1988" => Nbr6123.Edition1988,
+            _ => throw new InvalidOperationException($"Edição \"{w.Edition}\" da NBR 6123 não cadastrada."),
+        };
+        return Build(
+            model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
+            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, direction, line, level, w.Panels);
+    }
+
+    public static OpenFoamCase Build(
+        StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
+        int s3Group, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium, IReadOnlyList<int>? panels = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(code);
+        var selected = model.LoadPanels.Where(p => panels is null || panels.Contains(p.Id)).OrderBy(p => p.Id).ToList();
+        if (selected.Count == 0) throw new ArgumentException("Nenhum pano de carga para o túnel virtual.", nameof(panels));
+        var warnings = new List<string>();
+
+        var all = selected.SelectMany(p => p.Outline).ToList();
+        var origin = new Vector3((all.Min(p => p.X) + all.Max(p => p.X)) / 2, (all.Min(p => p.Y) + all.Max(p => p.Y)) / 2, all.Min(p => p.Z));
+        var rad = direction * Math.PI / 180;
+        var (cos, sin) = (Math.Cos(rad), Math.Sin(rad));
+        // Gira o modelo de −direção em torno da origem: o vento do 5.1c, que sopra para (cos, sin), passa a soprar em +x.
+        Vector3 ToCase(Vector3 p)
+        {
+            var d = p - origin;
+            return new Vector3(d.X * cos + d.Y * sin, -d.X * sin + d.Y * cos, d.Z);
+        }
+
+        var outlines = selected.Select(p => (p.Id, Points: p.Outline.Select(ToCase).ToList())).ToList();
+        var pts = outlines.SelectMany(o => o.Points).ToList();
+        var (bx0, bx1, by0, by1, h) = (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y), pts.Max(p => p.Z));
+        if (h <= 1e-6 || by1 - by0 <= 1e-6) throw new ArgumentException("Os panos não formam um volume.", nameof(panels));
+        if (outlines.Any(o => o.Points.Count < 3)) throw new ArgumentException("Pano com menos de três vértices.", nameof(panels));
+
+        var domain = Domain(bx0, bx1, by0, by1, h, level);
+        var cells = (double)domain.Nx * domain.Ny * domain.Nz;
+        if (cells > 5e6) warnings.Add($"Malha de fundo com {cells:0} células: confira a memória da máquina.");
+
+        var cls = buildingClass ?? code.ClassFor(Math.Max(Math.Max(bx1 - bx0, by1 - by0), h));
+        var inlet = InletProfile.FromNbr6123(code, v0, s1, category, cls, s3Group, h, domain.ZTop);
+        warnings.Add(
+            $"Entrada: Vk(z) = V0·S1·S2(z)·S3 da {code.Designation}:{code.Edition}, categoria {category}, classe {cls}; " +
+            $"Vk(h = {h:0.##} m) = {inlet.ReferenceSpeed:0.##} m/s; turbulência pela lei logarítmica (Richards e Hoxey) com u* = {inlet.FrictionVelocity:0.###} m/s, " +
+            $"z0 = {inlet.RoughnessLength:0.####} m.");
+
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["constant/triSurface/edificacao.stl"] = Stl(outlines),
+            ["system/blockMeshDict"] = BlockMesh(domain),
+            ["system/snappyHexMeshDict"] = SnappyHexMesh(domain, outlines.Select(o => o.Id), bx0, bx1, by0, by1, line),
+            ["system/controlDict"] = ControlDict(line, level),
+            ["system/fvSchemes"] = FvSchemes(),
+            ["system/fvSolution"] = FvSolution(),
+            ["constant/boundaryData/inlet/points"] = InletPoints(domain, inlet),
+            ["constant/boundaryData/inlet/0/U"] = InletValues(inlet, z => $"({F(inlet.Speeds[z])} 0 0)"),
+            ["constant/boundaryData/inlet/0/omega"] = InletValues(inlet, z => F(inlet.SpecificDissipation(inlet.Heights[z]))),
+            ["0/U"] = Field("volVectorField", "U", "[0 1 -1 0 0 0 0]", $"({F(inlet.ReferenceSpeed)} 0 0)",
+                "inlet", "type timeVaryingMappedFixedValue;",
+                "outlet", "type inletOutlet; inletValue uniform (0 0 0); value $internalField;",
+                "wall", "type noSlip;"),
+            ["0/p"] = Field("volScalarField", "p", "[0 2 -2 0 0 0 0]", "0",
+                "inlet", "type zeroGradient;",
+                "outlet", "type fixedValue; value uniform 0;",
+                "wall", "type zeroGradient;"),
+            ["0/k"] = Field("volScalarField", "k", "[0 2 -2 0 0 0 0]", F(inlet.TurbulentKineticEnergy),
+                "inlet", $"type fixedValue; value uniform {F(inlet.TurbulentKineticEnergy)};",
+                "outlet", "type inletOutlet; inletValue $internalField; value $internalField;",
+                "wall", "type kqRWallFunction; value $internalField;"),
+            ["0/omega"] = Field("volScalarField", "omega", "[0 0 -1 0 0 0 0]", F(inlet.SpecificDissipation(h)),
+                "inlet", "type timeVaryingMappedFixedValue;",
+                "outlet", "type inletOutlet; inletValue $internalField; value $internalField;",
+                "wall", "type omegaWallFunction; value $internalField;"),
+            ["0/nut"] = Field("volScalarField", "nut", "[0 2 -1 0 0 0 0]", "0",
+                "inlet", "type calculated; value uniform 0;",
+                "outlet", "type calculated; value uniform 0;",
+                "wall", "type nutkWallFunction; value uniform 0;"),
+            ["Allrun"] = Allrun(line),
+        };
+        foreach (var (name, text) in Physics(line)) files[name] = text;
+
+        return new OpenFoamCase(files, line, direction, origin, domain, inlet, outlines.Select(o => o.Id).ToList(), warnings);
+    }
+
+    /// <summary>
+    /// Domínio pelas diretrizes (Franke et al., 2007; Tominaga et al., 2008): 5H a montante, 15H a jusante, 5H acima
+    /// e nas laterais, alargadas até a obstrução ficar em 3%. Células cúbicas de H/4, H/6 ou H/8 pelo nível.
+    /// </summary>
+    internal static CaseDomain Domain(double bx0, double bx1, double by0, double by1, double h, MeshLevel level)
+    {
+        var width = by1 - by0;
+        var zTop = 6 * h;
+        // W·H / ((W + 2m)·6H) ≤ 3%  →  m ≥ (W/(6·0,03) − W)/2.
+        var lateral = Math.Max(5 * h, (width / (6 * MaxBlockage) - width) / 2);
+        var (n, surface) = level switch { MeshLevel.Coarse => (4, 2), MeshLevel.Medium => (6, 3), _ => (8, 3) };
+        var cell = h / n;
+        var (x0, x1, y0, y1) = (bx0 - 5 * h, bx1 + 15 * h, by0 - lateral, by1 + lateral);
+        int Count(double length) => (int)Math.Ceiling(length / cell - 1e-9);
+        return new CaseDomain(x0, x1, y0, y1, zTop, cell, Count(x1 - x0), Count(y1 - y0), Count(zTop), surface, h,
+            width * h / ((y1 - y0) * zTop));
+    }
+
+    // Um sólido por pano, triangulado em leque a partir do primeiro vértice.
+    // shortcut: leque só serve a pano convexo (paredes, oitões e águas do 5.1c); usar recorte de orelhas se vier pano côncavo.
+    private static string Stl(IEnumerable<(int Id, List<Vector3> Points)> outlines)
+    {
+        var sb = new StringBuilder();
+        foreach (var (id, p) in outlines)
+        {
+            var name = OpenFoamCase.PatchName(id);
+            sb.Append("solid ").Append(name).Append('\n');
+            for (var i = 1; i + 1 < p.Count; i++)
+            {
+                var n = Vector3.Cross(p[i] - p[0], p[i + 1] - p[0]);
+                var len = n.Length;
+                if (len < 1e-12) continue;
+                n *= 1 / len;
+                sb.Append($"  facet normal {F(n.X)} {F(n.Y)} {F(n.Z)}\n    outer loop\n");
+                foreach (var v in new[] { p[0], p[i], p[i + 1] }) sb.Append($"      vertex {F(v.X)} {F(v.Y)} {F(v.Z)}\n");
+                sb.Append("    endloop\n  endfacet\n");
+            }
+
+            sb.Append("endsolid ").Append(name).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    private static string BlockMesh(CaseDomain d) => Header("dictionary", "blockMeshDict", "system") + $$"""
+        convertToMeters 1;
+
+        vertices
+        (
+            ({{F(d.XMin)}} {{F(d.YMin)}} 0)
+            ({{F(d.XMax)}} {{F(d.YMin)}} 0)
+            ({{F(d.XMax)}} {{F(d.YMax)}} 0)
+            ({{F(d.XMin)}} {{F(d.YMax)}} 0)
+            ({{F(d.XMin)}} {{F(d.YMin)}} {{F(d.ZTop)}})
+            ({{F(d.XMax)}} {{F(d.YMin)}} {{F(d.ZTop)}})
+            ({{F(d.XMax)}} {{F(d.YMax)}} {{F(d.ZTop)}})
+            ({{F(d.XMin)}} {{F(d.YMax)}} {{F(d.ZTop)}})
+        );
+
+        blocks
+        (
+            hex (0 1 2 3 4 5 6 7) ({{d.Nx}} {{d.Ny}} {{d.Nz}}) simpleGrading (1 1 1)
+        );
+
+        boundary
+        (
+            inlet { type patch; faces ((0 4 7 3)); }
+            outlet { type patch; faces ((2 6 5 1)); }
+            ground { type wall; inGroups (wall); faces ((0 3 2 1)); }
+            top { type symmetryPlane; faces ((4 5 6 7)); }
+            lateralMin { type symmetryPlane; faces ((1 5 4 0)); }
+            lateralMax { type symmetryPlane; faces ((3 7 6 2)); }
+        );
+
+        """;
+
+    private static string SnappyHexMesh(CaseDomain d, IEnumerable<int> panels, double bx0, double bx1, double by0, double by1, OpenFoamLine line)
+    {
+        var regions = string.Join("\n", panels.Select(id => $"                {OpenFoamCase.PatchName(id)} {{ name {OpenFoamCase.PatchName(id)}; }}"));
+        var h = d.BuildingHeight;
+        // Ponto do fluido a montante, longe da edificação e fora de faces de célula.
+        var inside = $"({F(d.XMin + 0.5 * (bx0 - d.XMin) + 0.0123 * d.CellSize)} {F(d.YMin + 0.0137 * d.CellSize + d.CellSize)} {F(0.5 * h + 0.0119 * d.CellSize)})";
+        var insideKey = line == OpenFoamLine.OpenCfd ? "locationInMesh" : "insidePoint";
+        return Header("dictionary", "snappyHexMeshDict", "system") + $$"""
+            castellatedMesh true;
+            snap            true;
+            addLayers       false;
+
+            geometry
+            {
+                edificacao
+                {
+                    type triSurfaceMesh;
+                    file "edificacao.stl";
+                    regions
+                    {
+            {{regions}}
+                    }
+                }
+                esteira
+                {
+                    type searchableBox;
+                    min ({{F(bx0 - h)}} {{F(by0 - h)}} 0);
+                    max ({{F(bx1 + 3 * h)}} {{F(by1 + h)}} {{F(2 * h)}});
+                }
+            }
+
+            castellatedMeshControls
+            {
+                maxLocalCells 2000000;
+                maxGlobalCells 20000000;
+                minRefinementCells 10;
+                maxLoadUnbalance 0.1;
+                nCellsBetweenLevels 3;
+                features ();
+                refinementSurfaces
+                {
+                    edificacao
+                    {
+                        level ({{d.SurfaceLevel}} {{d.SurfaceLevel}});
+                        patchInfo { type wall; inGroups (wall); }
+                    }
+                }
+                resolveFeatureAngle 30;
+                refinementRegions
+                {
+                    esteira { mode inside; levels ((1e15 1)); }
+                }
+                {{insideKey}} {{inside}};
+                allowFreeStandingZoneFaces true;
+            }
+
+            snapControls
+            {
+                nSmoothPatch 3;
+                tolerance 2.0;
+                nSolveIter 50;
+                nRelaxIter 5;
+                nFeatureSnapIter 10;
+                implicitFeatureSnap true;
+                explicitFeatureSnap false;
+                multiRegionFeatureSnap false;
+            }
+
+            addLayersControls
+            {
+                relativeSizes true;
+                layers {}
+                expansionRatio 1.2;
+                finalLayerThickness 0.5;
+                minThickness 0.1;
+                nGrow 0;
+                featureAngle 60;
+                nRelaxIter 3;
+                nSmoothSurfaceNormals 1;
+                nSmoothNormals 3;
+                nSmoothThickness 10;
+                maxFaceThicknessRatio 0.5;
+                maxThicknessToMedialRatio 0.3;
+                minMedialAxisAngle 90;
+                nBufferCellsNoExtrude 0;
+                nLayerIter 50;
+            }
+
+            meshQualityControls
+            {
+                maxNonOrtho 65;
+                maxBoundarySkewness 20;
+                maxInternalSkewness 4;
+                maxConcave 80;
+                minVol 1e-13;
+                minTetQuality 1e-15;
+                minArea -1;
+                minTwist 0.02;
+                minDeterminant 0.001;
+                minFaceWeight 0.05;
+                minVolRatio 0.01;
+                minTriangleTwist -1;
+                nSmoothScale 4;
+                errorReduction 0.75;
+                relaxed { maxNonOrtho 75; }
+            }
+
+            mergeTolerance 1e-6;
+
+            """;
+    }
+
+    private static string ControlDict(OpenFoamLine line, MeshLevel level)
+    {
+        var application = line == OpenFoamLine.OpenCfd ? "application simpleFoam;" : "application foamRun;\n\nsolver incompressibleFluid;";
+        var end = level switch { MeshLevel.Coarse => 1000, MeshLevel.Medium => 1500, _ => 2000 };
+        return Header("dictionary", "controlDict", "system") + $$"""
+            {{application}}
+
+            startFrom startTime;
+            startTime 0;
+            stopAt endTime;
+            endTime {{end}};
+            deltaT 1;
+            writeControl timeStep;
+            writeInterval {{end}};
+            purgeWrite 1;
+            writeFormat ascii;
+            writePrecision 8;
+            writeCompression off;
+            timeFormat general;
+            timePrecision 6;
+            runTimeModifiable true;
+
+            """;
+    }
+
+    private static string FvSchemes() => Header("dictionary", "fvSchemes", "system") + """
+        ddtSchemes { default steadyState; }
+
+        gradSchemes
+        {
+            default Gauss linear;
+            grad(U) cellLimited Gauss linear 1;
+        }
+
+        divSchemes
+        {
+            default Gauss linear;
+            div(phi,U) bounded Gauss linearUpwind grad(U);
+            div(phi,k) bounded Gauss upwind;
+            div(phi,omega) bounded Gauss upwind;
+        }
+
+        laplacianSchemes { default Gauss linear limited corrected 0.5; }
+
+        interpolationSchemes { default linear; }
+
+        snGradSchemes { default limited corrected 0.5; }
+
+        wallDist { method meshWave; }
+
+        """;
+
+    private static string FvSolution() => Header("dictionary", "fvSolution", "system") + """
+        solvers
+        {
+            p
+            {
+                solver GAMG;
+                smoother GaussSeidel;
+                tolerance 1e-7;
+                relTol 0.1;
+            }
+
+            "(U|k|omega)"
+            {
+                solver smoothSolver;
+                smoother symGaussSeidel;
+                tolerance 1e-8;
+                relTol 0.1;
+            }
+        }
+
+        SIMPLE
+        {
+            nNonOrthogonalCorrectors 1;
+            consistent yes;
+            residualControl
+            {
+                p 1e-4;
+                U 1e-5;
+                "(k|omega)" 1e-5;
+            }
+        }
+
+        relaxationFactors
+        {
+            equations
+            {
+                U 0.9;
+                ".*" 0.7;
+            }
+        }
+
+        """;
+
+    // Viscosidade do ar a ~20 °C e RANS k-ω SST; os nomes dos arquivos mudam entre as linhas (ADR 0230, decisão 8).
+    private static IEnumerable<(string Name, string Text)> Physics(OpenFoamLine line)
+    {
+        const string ras = "simulationType RAS;\n\nRAS\n{\n    model kOmegaSST;\n    turbulence on;\n    printCoeffs on;\n}\n";
+        if (line == OpenFoamLine.OpenCfd)
+        {
+            yield return ("constant/transportProperties", Header("dictionary", "transportProperties", "constant") +
+                "transportModel Newtonian;\n\nnu [0 2 -1 0 0 0 0] 1.5e-05;\n");
+            yield return ("constant/turbulenceProperties", Header("dictionary", "turbulenceProperties", "constant") + ras);
+        }
+        else
+        {
+            yield return ("constant/physicalProperties", Header("dictionary", "physicalProperties", "constant") +
+                "viscosityModel constant;\n\nnu [0 2 -1 0 0 0 0] 1.5e-05;\n");
+            yield return ("constant/momentumTransport", Header("dictionary", "momentumTransport", "constant") + ras);
+        }
+    }
+
+    // Duas colunas de pontos (laterais do domínio) em cada altura do perfil: a interpolação do OpenFOAM pede um plano.
+    private static string InletPoints(CaseDomain d, InletProfile inlet)
+    {
+        // Sem cabeçalho FoamFile: a Foundation 11 recusa, e a OpenCFD aceita a lista pura.
+        var sb = new StringBuilder();
+        sb.Append(2 * inlet.Heights.Count).Append("\n(\n");
+        foreach (var y in new[] { d.YMin, d.YMax })
+            foreach (var z in inlet.Heights) sb.Append($"({F(d.XMin)} {F(y)} {F(z)})\n");
+        return sb.Append(")\n").ToString();
+    }
+
+    private static string InletValues(InletProfile inlet, Func<int, string> value)
+    {
+        var sb = new StringBuilder();
+        sb.Append(2 * inlet.Heights.Count).Append("\n(\n");
+        for (var side = 0; side < 2; side++)
+            for (var i = 0; i < inlet.Heights.Count; i++) sb.Append(value(i)).Append('\n');
+        return sb.Append(")\n").ToString();
+    }
+
+    private static string Field(string cls, string name, string dimensions, string internalValue, params string[] patches)
+    {
+        var sb = new StringBuilder(Header(cls, name, "0"));
+        sb.Append($"dimensions {dimensions};\n\ninternalField uniform {internalValue};\n\nboundaryField\n{{\n");
+        for (var i = 0; i < patches.Length; i += 2)
+        {
+            // "wall" é o grupo do terreno e dos panos (inGroups no blockMesh e no snappyHexMesh).
+            sb.Append($"    {patches[i]}\n    {{\n        {patches[i + 1]}\n    }}\n");
+        }
+
+        sb.Append("    \"(top|lateralMin|lateralMax)\"\n    {\n        type symmetryPlane;\n    }\n}\n");
+        return sb.ToString();
+    }
+
+    private static string Allrun(OpenFoamLine line)
+    {
+        var solver = line == OpenFoamLine.OpenCfd ? "simpleFoam" : "foamRun";
+        return $"""
+            #!/bin/sh
+            # Caso gerado pelo Reação (ADR 0230). Rode com o ambiente do OpenFOAM carregado (source <instalação>/etc/bashrc).
+            cd "${"{"}0%/*{"}"}" || exit 1
+            blockMesh > log.blockMesh 2>&1 || exit 1
+            snappyHexMesh -overwrite > log.snappyHexMesh 2>&1 || exit 1
+            checkMesh > log.checkMesh 2>&1 || exit 1
+            {solver} > log.{solver} 2>&1
+
+            """;
+    }
+
+    private static string Header(string cls, string obj, string location) => $$"""
+        /* Gerado pelo Reação (ADR 0230). OPENFOAM® é marca registrada da OpenCFD Limited, que não aprova nem endossa este programa. */
+        FoamFile
+        {
+            version     2.0;
+            format      ascii;
+            class       {{cls}};
+            location    "{{location}}";
+            object      {{obj}};
+        }
+
+        """;
+
+    private static string F(double v) => v.ToString("0.#########", Inv);
+}

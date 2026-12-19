@@ -119,6 +119,9 @@ public sealed class Nbr6123
         return new("S2", row.B[i] * fr * Math.Pow(z / 10, row.P[i]), Ref(_data.S2.Item, _data.S2.Tabela));
     }
 
+    /// <summary>Altura gradiente z_g da categoria (m), limite de validade do <see cref="S2"/>.</summary>
+    public double GradientHeight(TerrainCategory category) => _data.S2.Categorias.Single(c => c.Categoria == category.ToString()).Zg;
+
     /// <summary>S3 do grupo de 1 a 5.</summary>
     public WindFactor S3(int group)
     {
