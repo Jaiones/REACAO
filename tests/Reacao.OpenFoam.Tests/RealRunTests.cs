@@ -36,6 +36,11 @@ public class RealRunTests
             Assert.NotEmpty(field.Vertical.Points);
             var windward = field.Building.Points.Select((p, i) => (p, cp: field.Building.Cp[i])).Where(t => Math.Abs(t.p.X) < 0.01).ToList();
             Assert.True(windward.Count(t => t.cp > 0) > 0.8 * windward.Count);
+
+            var saved = OpenFoamWindTunnel.ToDirection(installation, foamCase, run, field);
+            Assert.Empty(saved.Validate());
+            Assert.InRange(saved.Horizontal!.Points.Count, 100, OpenFoamWindTunnel.DefaultMaxPoints);
+            TestContext.Current.SendDiagnosticMessage($"Campos: horizontal {field.Horizontal.Points.Count}, vertical {field.Vertical.Points.Count}, faces {field.Building.Points.Count} pontos.");
         }
         finally
         {

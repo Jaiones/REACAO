@@ -69,3 +69,9 @@ dotnet test tests/Reacao.OpenFoam.Tests                       # sem OpenFOAM: a 
 REACAO_OPENFOAM=/usr/lib/openfoam/openfoam2606/etc/bashrc dotnet test tests/Reacao.OpenFoam.Tests   # malha e rodada completa (~4 min)
 REACAO_OPENFOAM_DOCKER="opencfd/openfoam-run:2506|/usr/lib/openfoam/openfoam2506/etc/bashrc" dotnet test tests/Reacao.OpenFoam.Tests
 ```
+
+## Resultado no arquivo
+
+`OpenFoamWindTunnel.ToDirection(instalação, caso, rodada, campos)` devolve o `WindTunnelDirection` do Core, que vai para
+`StructuralModel.WindTunnel` (formato 22, ADR 0246). Guarda a versão, a malha, Vk(h), o Cp e o σ por pano e os campos
+da janela do escoamento, com até 3000 pontos por plano e nas faces. Depois disso, a pasta do caso pode ser apagada.
