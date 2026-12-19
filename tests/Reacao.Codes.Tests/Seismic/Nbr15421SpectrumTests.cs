@@ -51,7 +51,7 @@ public class Nbr15421SpectrumTests
     }
 
     /// <summary>
-    /// Parâmetros para o arquivo com as chaves de Core: zona pela Tabela 1, I da Tabela 4 (categoria II = 1,25) e R e C_d
+    /// Parâmetros para o arquivo com as chaves fixas: zona pela Tabela 1, I da Tabela 4 (categoria II = 1,25) e R e C_d
     /// da Tabela 6 (pórtico de aço momento-resistente usual: R = 3,5, C_d = 3).
     /// </summary>
     [Fact]
@@ -63,16 +63,16 @@ public class Nbr15421SpectrumTests
             System = SeismicSystem.Find("portico-aco-usual"),
         };
         var p = s.Parameters!;
-        Assert.Equal("2", p[SpectrumParameterKeys.Zone]);
-        Assert.Equal("0.08", p[SpectrumParameterKeys.GroundAcceleration]);
-        Assert.Equal("1.25", p[SpectrumParameterKeys.Importance]);
-        Assert.Equal("3.5", p[SpectrumParameterKeys.ResponseModification]);
-        Assert.Equal("3", p[SpectrumParameterKeys.DisplacementAmplification]);
+        Assert.Equal("2", p[Nbr15421Spectrum.Keys.Zone]);
+        Assert.Equal("0.08", p[Nbr15421Spectrum.Keys.GroundAcceleration]);
+        Assert.Equal("1.25", p[Nbr15421Spectrum.Keys.Importance]);
+        Assert.Equal("3.5", p[Nbr15421Spectrum.Keys.ResponseModification]);
+        Assert.Equal("3", p[Nbr15421Spectrum.Keys.DisplacementAmplification]);
 
         Assert.Equal(17, SeismicSystem.All.Count);
         Assert.Equal(0, new Nbr15421Spectrum(0.025, SiteClass.B).Zone);
         Assert.Equal(4, new Nbr15421Spectrum(0.15, SiteClass.B).Zone);
-        Assert.False(new Nbr15421Spectrum(0.05, SiteClass.B).Parameters!.ContainsKey(SpectrumParameterKeys.ResponseModification));
+        Assert.False(new Nbr15421Spectrum(0.05, SiteClass.B).Parameters!.ContainsKey(Nbr15421Spectrum.Keys.ResponseModification));
         Assert.Throws<ArgumentOutOfRangeException>(() => Nbr15421Spectrum.ImportanceFactor(4));
     }
 }
