@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Wind;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
@@ -33,6 +34,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(TrussOp), "gerar_trelica")]
 [JsonDerivedType(typeof(SpaceFrameOp), "gerar_portico_espacial")]
 [JsonDerivedType(typeof(GridOp), "gerar_grelha")]
+[JsonDerivedType(typeof(WindOp), "gerar_vento")]
 [JsonDerivedType(typeof(AlterMembersOp), "alterar_barras")]
 public abstract record ProposalOperation
 {
@@ -685,6 +687,76 @@ public sealed record GridOp(IReadOnlyList<double> VaosX, IReadOnlyList<double> V
 
     internal override EditCommand ToEdit(ModelDocument d) =>
         GeneratorEdits.Grid(new Vec3(X, Y, Z), VaosX, VaosY, ResolveSection(d, SecaoViga), ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
+}
+
+/// <summary>
+/// Casos de vento da NBR 6123 sobre os panos de carga (roteiro 5.1e): os dados do vento (V0, S1, categoria, classe, grupo
+/// do S3, Cpi, direções e panos) vão para o modelo, e o gerador da frente Vento calcula a pressão de cada pano em cada
+/// caso. A IA leva só os dados; a pressão dinâmica, os coeficientes e as cargas saem do gerador.
+/// </summary>
+public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1, string Categoria = "II", string? Classe = null,
+    int GrupoS3 = 2, IReadOnlyList<double>? Direcoes = null, IReadOnlyList<int>? Panos = null, string Edicao = "NBR6123:2023")
+    : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var settings = Settings();
+        if (settings.Validate() is { Count: > 0 } errors)
+            throw new ProposalException(string.Join(" ", errors));
+        if (Cpi is null || Cpi.Count == 0)
+            throw new ProposalException("Vento: informe ao menos um Cpi.");
+        WindGeneration g;
+        try
+        {
+            g = Generate(d, settings);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            throw new ProposalException(e.Message);
+        }
+
+        var changes = new List<ProposalChange>
+        {
+            new("dados do vento", d.Wind is { } old ? Summary(old) : "—", Summary(settings)),
+        };
+        changes.AddRange(g.Warnings.Select(w => new ProposalChange("observação do gerador", "—", w)));
+        foreach (var w in g.Cases)
+        {
+            var existing = d.LoadCases.FirstOrDefault(c => c.WindOrigin is not null && c.WindOrigin == w.Case.WindOrigin);
+            changes.AddRange(w.Case.PanelLoads.Select(l => new ProposalChange($"caso {w.Case.Name}, pano P{l.Panel}",
+                existing?.Loads.OfType<PanelLoad>().FirstOrDefault(o => o.Panel == l.Panel) is { } before ? $"{F(before.Value)} kN/m²" : "—",
+                $"{F(l.Value)} kN/m² na normal do pano")));
+        }
+
+        return changes;
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var settings = Settings();
+        return WindEdits.ApplyGenerated(settings, Generate(d, settings).Cases.Select(c => c.Case).ToList());
+    }
+
+    private static WindGeneration Generate(ModelDocument d, WindSettings settings) =>
+        WindCaseGenerator.Generate(ModelBridge.ToModel(d with { Wind = settings }));
+
+    private WindSettings Settings() => new()
+    {
+        Edition = Edicao,
+        V0 = V0,
+        S1 = S1,
+        Category = Categoria?.Trim().ToUpperInvariant() ?? "",
+        BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
+        S3Group = GrupoS3,
+        Cpi = Cpi ?? [],
+        Directions = Direcoes ?? [0, 90, 180, 270],
+        Panels = Panos,
+    };
+
+    private static string Summary(WindSettings w) =>
+        $"{w.Edition}, V0 = {F(w.V0)} m/s, S1 = {F(w.S1)}, categoria {w.Category}, classe {w.BuildingClass ?? "automática"}, " +
+        $"S3 grupo {w.S3Group}, Cpi {string.Join(" e ", w.Cpi.Select(F))}, direções {string.Join(", ", w.Directions.Select(F))}°, " +
+        $"panos {(w.Panels is null ? "todos" : string.Join(", ", w.Panels))}";
 }
 
 /// <summary>Situação de uma proposta na caixa do App.</summary>

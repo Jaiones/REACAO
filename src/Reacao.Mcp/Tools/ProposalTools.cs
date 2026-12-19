@@ -30,7 +30,8 @@ public sealed class ProposalTools
         "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas; " +
         "gerar_trelica {modelo: pratt|howe|warren, vao, paineis (par; na warren cada painel é meio módulo), alturaApoio, alturaMeio (igual: banzos paralelos; maior: banzo curvo; alturaApoio 0: triangular), secaoBanzo, secaoDiagonal, material, direcao: X|Y, x,y,z}: barras rotuladas, rótula fixa no início e móvel no fim; " +
         "gerar_portico_espacial {vaosX, vaosY, alturas, secaoPilar, secaoViga, material, apoio, x,y,z}: pilares em cada cruzamento de eixos e vigas nas duas direções em cada nível; " +
-        "gerar_grelha {vaosX, vaosY, secaoViga, material, apoio (padrão rotula, em todo o contorno), x,y,z}: vigas nas duas direções no nível z.")]
+        "gerar_grelha {vaosX, vaosY, secaoViga, material, apoio (padrão rotula, em todo o contorno), x,y,z}: vigas nas duas direções no nível z; " +
+        "gerar_vento {v0 (m/s), cpi (lista, ex. [0.2, -0.3]), opcionais s1 (1), categoria I a V (II), classe A|B|C (automática), grupoS3 1 a 5 (2), direcoes em graus múltiplos de 90 ([0,90,180,270]), panos (todos), edicao (NBR6123:2023)}: grava os dados do vento e gera um caso por direção e Cpi sobre os panos de carga, pela NBR 6123; a pressão de cada pano sai do gerador, nunca calcule. Os dados (V0, S1, categoria, grupo, Cpi) são do engenheiro: pergunte o que faltar.")]
     public static ProposalReply Propose(
         McpServer server,
         [Description("O pedido do usuário de onde vêm os valores, mostrado na tela junto da diferença")] string justificativa,
