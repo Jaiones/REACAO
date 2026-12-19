@@ -18,7 +18,7 @@ public sealed record ParametricShape(string Key, ProfileShape Shape, Fabrication
 }
 
 /// <summary>
-/// Seções paramétricas (ADR 0060): de concreto (retangular, circular, T, L, I e as vazadas), perfis soldados fora das
+/// Seções paramétricas (ADR 0240): de concreto (retangular, circular, T, L, I e as vazadas), perfis soldados fora das
 /// tabelas da ABNT NBR 5884:2013 (série PS, item 5.1.4, <c>PS 400 x 200 x 8 x 12,5</c>, e série PSM, item 5.2.2,
 /// <c>PSM 400 x 200 x 12,5 x 150 x 9,5 x 8</c>, cotas em milímetros) e de madeira (retangular, <c>Mad 6x16</c>, e roliça,
 /// <c>Mad Ø20</c>), montadas pelas cotas, com as

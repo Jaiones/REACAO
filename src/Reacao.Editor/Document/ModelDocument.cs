@@ -88,6 +88,9 @@ public sealed record ModelDocument
     /// </summary>
     public ProjectInfo Project { get; init; } = ProjectInfo.Empty;
 
+    /// <summary>Casos sísmicos por espectro de resposta (formato 16, ADR 0240).</summary>
+    public ImmutableList<SeismicCase> SeismicCases { get; init; } = ImmutableList<SeismicCase>.Empty;
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = sem vento.</summary>
     public WindSettings? Wind { get; init; }
 

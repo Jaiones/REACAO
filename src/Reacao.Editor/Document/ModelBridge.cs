@@ -65,6 +65,7 @@ public static class ModelBridge
             Criteria = model.Criteria?.Clone(),
             Project = model.Project,
             Wind = model.Wind,
+            SeismicCases = model.SeismicCases.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
             {
@@ -200,6 +201,7 @@ public static class ModelBridge
         model.Criteria = doc.Criteria?.Clone();
         model.Project = doc.Project;
         model.Wind = doc.Wind;
+        model.SeismicCases = doc.SeismicCases;
         model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with
