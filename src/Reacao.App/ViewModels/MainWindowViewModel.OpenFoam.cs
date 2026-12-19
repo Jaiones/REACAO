@@ -19,6 +19,7 @@ public sealed partial class MainWindowViewModel
                 path => Update(_settings with { OpenFoamPath = string.IsNullOrWhiteSpace(path) ? null : path.Trim() }),
                 edit => Session.History.Execute(edit));
             var vm = OpenFoam;
+            Session.Changed += (_, _) => vm.Refresh(Session.Document); // o resultado de cada direção volta pelo documento
             ResultsView.WindMap = null;
             vm.PropertyChanged += (_, e) =>
             {
