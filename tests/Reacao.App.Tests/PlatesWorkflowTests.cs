@@ -89,7 +89,7 @@ public sealed class PlatesWorkflowTests : IDisposable
         _s.Vm.RunAnalysisNow();
         Assert.Equal(ResultsState.Available, _s.Vm.Results);
         _s.Vm.Registry.Run("analysis.verify");
-        Assert.Contains(_s.Vm.Dock.Messages!.Rows, r => r.IsOk && r.Text.StartsWith("Lajes (1), cascas (0)", StringComparison.Ordinal));
+        Assert.Contains(_s.Vm.Dock.Messages!.Rows, r => r.IsOk && r.Text == "Cascas (1)");
 
         // Apagar a laje leva as cargas dela; desfazer volta as duas.
         _s.Vm.Interaction.Selection = SelectionSet.Of(plates: [plate.Id]);

@@ -231,7 +231,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Desenho de sólidos | Sólidos não são desenhados. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
 | Grupos de flecha | Não têm tela. |
-| Lista do Verificar | É a da interface, sobre os códigos do núcleo; ainda não usa a lista oficial do Motor (#70). |
+| Lista do Verificar | Usa a lista oficial do Motor (`ModelValidator.Checks`, #70), com os títulos dele e a contagem do que foi olhado; o Verificar roda as etapas do modelo e das cargas de cada caso, e as da análise (cargas no plano do modelo plano) só aparecem ao calcular. |
 | Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
 | Eixos inclinados só por rotação do conjunto | O gerador gira todos os eixos de um ângulo em torno do cruzamento das duas origens (5.4d); eixos em ângulos diferentes entre si, ou não paralelos, só pelo arquivo. |

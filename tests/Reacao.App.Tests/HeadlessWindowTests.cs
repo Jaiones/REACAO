@@ -450,7 +450,7 @@ public class HeadlessWindowTests
         vm.Registry.Run("file.openExample");
         vm.Registry.Run("analysis.verify");
         Dispatch();
-        Assert.Contains(Texts(w), t => t.StartsWith("Nós (28)", StringComparison.Ordinal));
+        Assert.Contains(Texts(w), t => t == "Nós coincidentes (28)");
         Capture(w, "verificar-varredura");
 
         vm.Registry.Run("model.material");
