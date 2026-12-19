@@ -128,6 +128,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 18 (frente Formato, ADR 0242): ligações de aço no arquivo (`connections` com `type`), registros da ligação movidos para o Core, sem migração de dados (até o 17 abre sem ligações)
 - [x] Formato 19 (frente Formato, ADR 0243): tipo de laje (`Plate.System`) e regiões da laje (maciça, capitel ou ábaco, rebaixo), pelo plano da ADR 0132; placa sem tipo continua maciça. Falta o Motor ligar a análise por tipo
 - [x] Formato 20 (frente Formato, ADR 0244): ligação genérica por operações (chapa, parafusos, solda, corte) no arquivo, tipos movidos para o Core
+- [x] Formato 21 (frente Formato, ADR 0245): inércia por metro, peso e largura da faixa da alveolar e do steel deck no `SlabSystem`, para o cálculo por faixas do Motor
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
