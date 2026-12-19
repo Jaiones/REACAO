@@ -5,6 +5,7 @@ using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
+using Reacao.Editor.Results;
 using Xunit;
 
 namespace Reacao.App.Tests;
