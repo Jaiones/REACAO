@@ -25,7 +25,7 @@ public sealed record SceneNode(int Id, Vec3 Position);
 public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start, Vec3 End, Vec3 LocalY, Vec3 LocalZ,
     string SectionName, ProfileOutline? Outline,
     Editing.JointKind JointAtStart = Editing.JointKind.Rigid, Editing.JointKind JointAtEnd = Editing.JointKind.Rigid,
-    bool TensionOnly = false);
+    bool TensionOnly = false, bool Concrete = false);
 
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
@@ -205,7 +205,7 @@ public sealed class SceneModel
                 new Vec3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vec3(axes[2, 0], axes[2, 1], axes[2, 2]),
                 m.Section.Name, outlines.Find(m.Section),
                 Editing.Classification.Of(m.ConnectionAtStart), Editing.Classification.Of(m.ConnectionAtEnd),
-                m.AxialLimit == AxialLimit.TensionOnly));
+                m.AxialLimit == AxialLimit.TensionOnly, m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete));
         }
 
         var supports = new List<SceneSupport>(document.Supports.Count);

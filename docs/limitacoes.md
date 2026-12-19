@@ -266,6 +266,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Máscaras muito grandes | Centenas de milhares de linhas pesam no zoom afastado. |
 | Símbolo de liberação | A vista mostra só rígida, rotulada ou semirrígida (flexão); normal, cortante e torção não têm símbolo. |
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
+| Barra cruzando laje ou parede na vista 3D | As faces laterais da barra vão em trechos de cerca de 40 pixels (no máximo 32), cada um ordenado pela própria profundidade, e a barra de concreto tem cor própria. Uma laje que passa pelo meio da viga ainda cobre a metade de cima da viga de trás (o pintor não corta faces que se cruzam). |
 
 ## Interface — resultados e ambiente (frente Interface B)
 
