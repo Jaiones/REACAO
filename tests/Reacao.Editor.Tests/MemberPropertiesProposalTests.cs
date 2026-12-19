@@ -134,4 +134,29 @@ public sealed class MemberPropertiesProposalTests
         var again = Proposal.Create(p.Preview, "t", "", [new AddMemberOp(9, 0, 0, 9, 0, 3, "W 150 x 13,0", "C30 pré-moldado")]).Preview;
         Assert.Equal(2, again.MaterialsInUse.Count(m => m.Name == "C30"));
     }
+
+    [Fact]
+    public void Madeira_nova_pela_classe_da_NBR_7190_com_o_G_do_engenheiro()
+    {
+        // D30 da NBR 7190-1:2022 (catálogo): E0,med = 12 000 MPa e densidade 625 kg/m³; G = 750 MPa vem do engenheiro.
+        var p = Proposal.Create(ModelDocument.Empty(), "t", "", [
+            new AddMemberOp(0, 0, 0, 0, 0, 3, "W 150 x 13,0", "D30 G=750 MPa"),
+            new AddMemberOp(0, 0, 3, 4, 0, 3, "W 150 x 13,0", "d30, g = 0,75 GPa"),
+        ]);
+
+        var wood = Assert.Single(p.Preview.MaterialsInUse);
+        Assert.Equal(("D30", MaterialKind.Timber), (wood.Name, wood.Kind));
+        Assert.Equal(12_000e3, wood.ElasticModulus, 6);
+        Assert.Equal(750e3, wood.ShearModulus, 6);
+        Assert.Equal(625 * 9.80665 / 1000, wood.UnitWeight, 9);
+
+        // Já no modelo, "D30" sozinho acha a madeira em uso.
+        Assert.Single(Proposal.Create(p.Preview, "t", "", [new AddMemberOp(4, 0, 3, 4, 0, 0, "W 150 x 13,0", "D30")]).Preview.MaterialsInUse);
+
+        void Refused(string material, string part) => Assert.Contains(part, Assert.Throws<ProposalException>(() =>
+            Proposal.Create(ModelDocument.Empty(), "t", "", [new AddMemberOp(0, 0, 0, 0, 0, 3, "W 150 x 13,0", material)])).Message);
+        Refused("D30", "informe o G");
+        Refused("D35 G=750", "D20, D30, D40, D50, D60");
+        Refused("D30 G=0", "G");
+    }
 }

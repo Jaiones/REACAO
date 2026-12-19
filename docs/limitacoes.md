@@ -492,7 +492,6 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | Seleção pela diferença | Interface | O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional). |
-| Madeira nova | Sem dados | A proposta só usa madeira que já esteja no modelo: o catálogo ainda não tem classes de madeira (frente do Catálogo). Aço e concreto, moldado no local ou pré-moldado ("C30 pré-moldado"), entram pelo catálogo. |
 | Console de scripts | Prática | Não há console de scripts dentro do aplicativo; os scripts rodam fora, pelo cliente Python. |
 | Pacotes publicados | Sem dados | O cliente Python instala do repositório com pip. Publicar no PyPI (e a API em C# no NuGet) depende de conta e token do João e de a API estabilizar (ADR 0094; roteiro 10.5). |
 | Análise antes de aprovar na tela | Interface | A comparação de deslocamento, esforços e reação existe só para o assistente; a tela de propostas ainda não a mostra. |
