@@ -438,7 +438,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 ## Formato do arquivo (frente Formato)
 
-Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões na ADR 0057.
+Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões nas ADRs 0057 e 0058.
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
@@ -446,8 +446,12 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
+| Critérios sem tela | Interface | O formato 14 grava os critérios e a ligação de cada barra, mas a tela de critérios e a janela da barra com "do critério" e "só nesta barra" são do 4.2c. |
+| Dimensionamento lê a barra, não o critério | Prática | A NBR 8800 ainda lê `Member.Design`, não `StructuralModel.EffectiveDesign` (4.2b, Normas). Nos arquivos migrados dá o mesmo, porque a barra guarda o projeto inteiro; numa barra nova que só herda do critério, não. |
+| Critérios só para o aço na migração | Prática | A migração do 13 liga só as barras de aço. Concreto, madeira e material sem tipo ficam sem critério até a frente de Concreto (C1) e as demais definirem os seus. |
+| Opções da norma sem conferência | Prática | As `options` do critério e da barra são gravadas como texto; o formato não confere chave nem valor. Quem confere é a norma que as lê. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa o formato 13 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 e 14 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

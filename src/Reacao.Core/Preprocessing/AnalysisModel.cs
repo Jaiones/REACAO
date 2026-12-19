@@ -343,6 +343,7 @@ public sealed class AnalysisModel
             Modifiers = m.Modifiers,
             Foundation = foundation,
             Design = m.Design,
+            Criterion = m.Criterion,
             Placement = m.Placement,
         };
 }

@@ -507,12 +507,17 @@ public class Format7Tests
         Assert.Equal(0.3, copy.Analysis.Modal.MassFromLoads[1].Factor);
         Assert.Equal(ModalMassFormulation.Lumped, copy.Analysis.Modal.Mass);
 
-        // Versão 6 sem nada novo: lida, e gravada igual.
+        // Versão 6 sem nada novo: lida, e gravada igual (fora os critérios de projeto que a migração do 14 cria para as
+        // barras de aço, ADR 0058).
         var root = JsonNode.Parse(plain)!.AsObject();
         root["format"] = 6;
         var v6 = ModelFile.FromJson(root.ToJsonString(), out var fromV6);
         Assert.Equal((6, ModelFile.FormatVersion), (fromV6!.FromVersion, fromV6.ToVersion));
-        Assert.Equal(plain, ModelFile.ToJson(v6));
+        var saved = JsonNode.Parse(ModelFile.ToJson(v6))!.AsObject();
+        saved.Remove("designCriteria");
+        foreach (var member in saved["members"]!.AsArray())
+            member!.AsObject().Remove("criterion");
+        Assert.Equal(JsonNode.Parse(plain)!.ToJsonString(), saved.ToJsonString());
 
         // Referência de caso inválida no arquivo é recusada com mensagem.
         var bad = JsonNode.Parse(json)!.AsObject();

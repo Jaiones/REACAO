@@ -55,7 +55,15 @@ public static class MemberDesignEdits
                     continue;
                 var newDesign = design.IsDefault ? null : design;
                 var newPlacement = placement.IsNeutral && !placement.AffectsAnalysis ? null : placement;
-                if (Equals(newDesign, m.Design) && Equals(newPlacement, m.Placement))
+                // Barra ligada a critério (formato 14, ADR 0058): o que ficou diferente do critério passa a ser ajuste dela.
+                var link = m.Criterion;
+                if (link is not null && d.DesignCriteria.FirstOrDefault(c => string.Equals(c.Name, link.Name, StringComparison.OrdinalIgnoreCase)) is { } criterion)
+                {
+                    var own = criterion.Design.Differences(design);
+                    link = link with { Own = own.Count == 0 ? null : own };
+                }
+
+                if (Equals(newDesign, m.Design) && Equals(newPlacement, m.Placement) && Equals(link, m.Criterion))
                     continue;
                 // Ponto 1 a 9: a seção passa a levar as dimensões externas, que o núcleo exige para a disposição.
                 var section = newPlacement is { Point: not InsertionPoint.Centroid } && m.Section.Bounds is null
@@ -67,7 +75,7 @@ public static class MemberDesignEdits
                     RollAngle = copy.RollAngle, ConnectionAtStart = copy.ConnectionAtStart, ConnectionAtEnd = copy.ConnectionAtEnd,
                     OffsetAtStart = copy.OffsetAtStart, OffsetAtEnd = copy.OffsetAtEnd, WarpingRestraint = copy.WarpingRestraint,
                     SectionAtEnd = copy.SectionAtEnd, SectionStations = copy.SectionStations, InertiaVariation = copy.InertiaVariation, AxialLimit = copy.AxialLimit,
-                    Modifiers = copy.Modifiers, Foundation = copy.Foundation, Design = newDesign, Placement = newPlacement,
+                    Modifiers = copy.Modifiers, Foundation = copy.Foundation, Design = newDesign, Criterion = link, Placement = newPlacement,
                 });
             }
 

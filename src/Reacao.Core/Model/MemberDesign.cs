@@ -179,6 +179,57 @@ public sealed record MemberDesign
     [JsonIgnore]
     public bool IsDefault => this == Default;
 
+    /// <summary>
+    /// Campos que uma barra pode herdar de um critério de projeto ou ajustar só para si (formato 14, ADR 0058), pela chave
+    /// estável. As chaves são as de <c>Reacao.Codes.Design.CriteriaKeys</c> (roteiro 4.2b), mais as dos campos que a
+    /// norma não lista: tipo, travamentos das mesas e "considerar no dimensionamento". Cada chave cobre o campo inteiro:
+    /// <c>buckling.y.factor</c> leva K ou o comprimento de flambagem em y; <c>deflection.total.ratio</c>, o limite
+    /// relativo e o absoluto da flecha total.
+    /// </summary>
+    public static IReadOnlyList<string> Fields { get; } =
+    [
+        "role", "buckling.y.factor", "buckling.z.factor", "skipBuckling", "lateralBuckling.top", "lateralBuckling.bottom",
+        "lateralBuckling.cb", "deflection.total.ratio", "deflection.active.ratio", "excludeFromDesign", "checkOnly", "pretensioned",
+    ];
+
+    /// <summary>Estes valores com os campos dados (chaves de <see cref="Fields"/>) trocados pelos de <paramref name="own"/>.</summary>
+    public MemberDesign Override(MemberDesign own, IEnumerable<string> fields)
+    {
+        var d = this;
+        LateralBuckling Lateral(MemberDesign x) => x.LateralBuckling ?? new LateralBuckling();
+        DeflectionLimits Limits(MemberDesign x) => x.Deflection ?? new DeflectionLimits();
+        foreach (var f in fields)
+        {
+            d = f switch
+            {
+                "role" => d with { Role = own.Role },
+                "buckling.y.factor" => d with { BucklingY = own.BucklingY },
+                "buckling.z.factor" => d with { BucklingZ = own.BucklingZ },
+                "skipBuckling" => d with { SkipBuckling = own.SkipBuckling },
+                "lateralBuckling.top" => d with { LateralBuckling = Lateral(d) with { Top = own.LateralBuckling?.Top } },
+                "lateralBuckling.bottom" => d with { LateralBuckling = Lateral(d) with { Bottom = own.LateralBuckling?.Bottom } },
+                "lateralBuckling.cb" => d with { LateralBuckling = Lateral(d) with { Cb = own.LateralBuckling?.Cb } },
+                "deflection.total.ratio" => d with { Deflection = Limits(d) with { Total = own.Deflection?.Total } },
+                "deflection.active.ratio" => d with { Deflection = Limits(d) with { Active = own.Deflection?.Active } },
+                "excludeFromDesign" => d with { ExcludeFromDesign = own.ExcludeFromDesign },
+                "checkOnly" => d with { CheckOnly = own.CheckOnly },
+                "pretensioned" => d with { Pretensioned = own.Pretensioned },
+                _ => throw new ArgumentException($"Campo de projeto da barra desconhecido: \"{f}\".", nameof(fields)),
+            };
+        }
+
+        // Sub-registros vazios voltam a nulo, como a barra sem eles.
+        if (d.LateralBuckling == new LateralBuckling())
+            d = d with { LateralBuckling = null };
+        if (d.Deflection == new DeflectionLimits())
+            d = d with { Deflection = null };
+        return d;
+    }
+
+    /// <summary>Campos em que <paramref name="other"/> difere destes valores, na ordem de <see cref="Fields"/>.</summary>
+    public IReadOnlyList<string> Differences(MemberDesign other) =>
+        Fields.Where(f => Override(other, [f]) != this).ToList();
+
     /// <summary>Confere os valores para uma barra do comprimento dado e devolve os problemas encontrados (vazio quando estão certos).</summary>
     public IReadOnlyList<string> Validate(double memberLength)
     {

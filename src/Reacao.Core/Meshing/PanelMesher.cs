@@ -870,6 +870,7 @@ public static class PanelMesher
                 Modifiers = m.Modifiers,
                 Foundation = foundation,
                 Design = m.Design,
+                Criterion = m.Criterion,
                 Placement = m.Placement,
             };
             pieces.Add(model.AddMember(piece));
