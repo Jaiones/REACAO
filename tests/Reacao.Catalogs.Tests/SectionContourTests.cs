@@ -57,7 +57,7 @@ public class SectionContourTests
             count++;
         }
 
-        Assert.Equal(5258, count);
+        Assert.Equal(5334, count);
     }
 
     [Fact]
