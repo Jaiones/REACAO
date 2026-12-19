@@ -305,7 +305,9 @@ public sealed partial class MemberDesignViewModel : Document
         };
         OnPropertyChanged(nameof(HasMembers));
 
-        var designs = _members.Select(m => m.Design ?? MemberDesign.Default).ToList();
+        // Barra ligada a critério (formato 14): mostra o projeto que vale para ela, não só o que ela guarda.
+        var designs = _members.Select(m => CriterionEdits.Effective(d, m)).ToList();
+        RefreshCriterion();
         var places = _members.Select(m => m.Placement ?? new SectionPlacement()).ToList();
         var c = L.Culture;
         string N(double? v) => v is { } x ? x.ToString("0.###", c) : "";
@@ -500,7 +502,7 @@ public sealed partial class MemberDesignViewModel : Document
         var changes = new Dictionary<int, (MemberDesign, SectionPlacement)>();
         foreach (var m in _members)
         {
-            var d = m.Design ?? MemberDesign.Default;
+            var d = CriterionEdits.Effective(_document, m);
             if (Role is { } r && r.Value != _initialRole)
                 d = d with { Role = r.Value };
             if (Consider.Dirty)

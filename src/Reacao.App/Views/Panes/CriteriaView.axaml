@@ -255,6 +255,25 @@
           <TextBlock Text="{l:Tr steel.note}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
           <TextBlock Text="{l:Tr materials.steel}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4" />
           <ItemsControl ItemsSource="{Binding SteelMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
+          <TextBlock Text="{l:Tr criteria.design.title}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
+          <TextBlock Text="{l:Tr criteria.design.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding SteelCriteria}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="p:DesignCriterionRow">
+                <Grid ColumnDefinitions="260,140,110,Auto,Auto" Margin="0,2">
+                  <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Role}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Users}" Classes="mute" FontSize="12" VerticalAlignment="Center" />
+                  <Button Grid.Column="3" Content="{l:Tr criteria.design.duplicate}" Command="{Binding DuplicateCommand}" FontSize="12" Margin="0,0,6,0" />
+                  <Button Grid.Column="4" Content="{l:Tr criteria.design.remove}" Command="{Binding RemoveCommand}" FontSize="12" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="{Binding LinkByRoleLabel}" Command="{Binding LinkSteelByRoleCommand}" FontSize="12"
+                  Margin="0,6,0,0" ToolTip.Tip="{l:Tr criteria.design.byRole.tip}" />
+          <TextBlock Text="{Binding CriterionError}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding CriterionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
       </ScrollViewer>
     </TabItem>
