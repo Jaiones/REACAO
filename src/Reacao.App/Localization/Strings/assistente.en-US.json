@@ -50,5 +50,7 @@
   "assistant.op.SetSupportOp": "Supports",
   "assistant.op.PlaneFrameOp": "Generated frames",
   "edit.addSeismicCase": "add seismic case {0}",
-  "edit.importCsv": "import model from CSV ({0} members)"
+  "edit.importCsv": "import model from CSV ({0} members)",
+  "edit.addWall": "create wall ({0} corners)",
+  "edit.setCaseColor": "load case {0} color"
 }
