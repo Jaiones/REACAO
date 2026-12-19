@@ -768,7 +768,11 @@ public static partial class OpenSeesExporter
             return (body, released);
         }
 
-        private List<Stmt> MassBody(ModalOptions options)
+        /// <param name="membersAtNodes">
+        /// Massa das barras toda nos nós, com os elementos sem massa (histórico no tempo): o esforço de extremidade do
+        /// OpenSees inclui a inércia da massa do próprio elemento, e o do Reação é K·u.
+        /// </param>
+        private List<Stmt> MassBody(ModalOptions options, bool membersAtNodes = false)
         {
             var masses = new SortedDictionary<int, double[]>();
             void Add(int nodeId, IReadOnlyList<double> values)
@@ -788,7 +792,7 @@ public static partial class OpenSeesExporter
             if (options.MaterialMass)
             {
                 // Barra de seção variável (cadeia): ρ·Ā·L/2 em cada nó da barra, como no Reação; os nós internos sem massa.
-                foreach (var p in _plans.Where(p => p.Chain is not null && p.MassPerLength > 0))
+                foreach (var p in _plans.Where(p => (p.Chain is not null || membersAtNodes) && p.MassPerLength > 0))
                 {
                     var half = p.MassPerLength * p.Member.Length / 2;
                     Add(p.Member.Start.Id, new[] { half, half, half });
@@ -819,6 +823,21 @@ public static partial class OpenSeesExporter
 
             // O comando mass do OpenSees lê tantos valores quanto o ndf do construtor de modelo atual: os nós só de
             // sólidos (ndf 3) recebem a massa com o construtor trocado para ndf 3 e depois devolvido a 6.
+            if (membersAtNodes)
+            {
+                // Massa em grau fixo não entra no Reação; no OpenSees a excitação da base a levaria à reação.
+                foreach (var (id, v) in masses)
+                {
+                    if (_model.GetSupport(id) is { } support)
+                    {
+                        for (var d = 0; d < 6; d++)
+                        {
+                            v[d] = support.Fixes[d] ? 0 : v[d];
+                        }
+                    }
+                }
+            }
+
             var body = new List<Stmt>();
             var nonzero = masses.Where(m => m.Value.Any(x => x != 0)).ToList();
             foreach (var (id, v) in nonzero.Where(m => Ndf(m.Key) == 6))

@@ -165,6 +165,47 @@ def _espectro(indice, nome, modos, massas, periodos, aceleracoes, escala, direca
             'autovalores': resultado['autovalores'], 'respostas': respostas, 'avisos': resultado['avisos']}
 
 
+def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo, passos, alfa, beta):
+    # Newmark com aceleração média constante (gamma = 1/2, beta = 1/4) e Rayleigh C = alfa·M + beta·K, como o
+    # TimeHistoryAnalysis.RunDirect do Reação. Guarda o maior valor absoluto de cada grandeza ao longo do tempo.
+    modelo('Linear', indice, soltos)
+    massas()
+    if base is not None:
+        ops.timeSeries('Path', 2, '-time', *base[0], '-values', *base[1])
+        ops.pattern('UniformExcitation', 2, direcao, '-accel', 2)
+    if carga is not None:
+        if funcao is None:
+            ops.timeSeries('Constant', 1)
+        else:
+            ops.timeSeries('Path', 1, '-time', *funcao[0], '-values', *funcao[1])
+        ops.pattern('Plain', 1, 1)
+        carga()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    ops.system('UmfPack')
+    ops.rayleigh(alfa, 0.0, beta, 0.0)
+    ops.test('NormDispIncr', TOLERANCIA, 10)
+    ops.algorithm('Linear')
+    ops.integrator('Newmark', 0.5, 0.25)
+    ops.analysis('Transient')
+    picos = None
+    for k in range(passos):
+        retorno = ops.analyze(1, passo)
+        if retorno != 0:
+            raise RuntimeError('analyze devolveu %d no passo %d' % (retorno, k + 1))
+        atual = _coleta(indice)
+        if not all(_finito(v) for v in atual[0].values()):
+            raise RuntimeError('deslocamento não finito no passo %d' % (k + 1))
+        if picos is None:
+            picos = [{c: [abs(x) for x in v] for c, v in t.items()} for t in atual]
+        else:
+            for p, t in zip(picos, atual):
+                for c, v in t.items():
+                    p[c] = [max(a, abs(x)) for a, x in zip(p[c], v)]
+    return {'indice': indice, 'nome': nome, 'tipo': 'historico', 'ok': True,
+            'nos': picos[0], 'reacoes': picos[1], 'barras': picos[2], 'avisos': []}
+
+
 def _matriz(transformacao, carga, soltos, fator=1.0):
     # Matriz do sistema depois de um passo linear com o caso de carga vezes o fator: com fator 0 é K; com 1, K + Kg
     # dos esforços normais da análise de 1ª ordem (a rigidez do OpenSees é formada no estado atual). As duas vêm do

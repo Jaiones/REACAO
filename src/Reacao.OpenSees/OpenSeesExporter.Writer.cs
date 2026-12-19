@@ -25,6 +25,14 @@ public static partial class OpenSeesExporter
                     case BucklingRequest b:
                         loads[i] = LoadBody(b.LoadCase);
                         break;
+                    case TimeHistoryRequest th:
+                        masses[i] = MassBody(th.Options ?? new ModalOptions(), membersAtNodes: true);
+                        if (th.History.Load is { } historyLoad)
+                        {
+                            loads[i] = LoadBody(historyLoad);
+                        }
+
+                        break;
                     case ModalRequest m:
                         masses[i] = MassBody(m.Options ?? new ModalOptions());
                         break;
@@ -141,6 +149,20 @@ public static partial class OpenSeesExporter
                     case StaticAnalysis s:
                         Line($"    lambda: _estatica({i}, {Text(s.Name)}, {Py(s.SecondOrder)}, carga_{i}, RECALQUES_{i}),");
                         break;
+                    case TimeHistoryRequest th:
+                    {
+                        var h = th.History;
+                        // O tempo do OpenSees é somado passo a passo e passa do último ponto por arredondamento (a série
+                        // daria 0 no último passo): o último valor é repetido um milionésimo de passo depois.
+                        string Series(TimeFunction? f) => f is null ? "None"
+                            : $"([{string.Join(", ", f.Times.Append(f.Times[^1] + 1e-6 * h.TimeStep).Select(F))}], [{string.Join(", ", f.Values.Append(f.Values[^1]).Select(F))}])";
+                        // Carga sem função: fator 1 a partir de t = 0 (bloqueado acima, porque é um degrau em t = 0).
+                        var load = h.Load is null ? "None" : $"carga_{i}";
+                        var released = h.Load is null ? "()" : $"RECALQUES_{i}";
+                        Line($"    lambda: _historico({i}, {Text(th.Name)}, massas_{i}, {load}, {released}, {Series(h.LoadFunction)}, {Series(h.GroundAcceleration)}, {(int)h.GroundDirection + 1}, {F(h.TimeStep)}, {TimeHistorySteps(h)}, {F(h.MassProportional)}, {F(h.StiffnessProportional)}),");
+                        break;
+                    }
+
                     case SpectrumRequest sr:
                         // Path com o primeiro valor repetido em T = 0 e '-useLast': constante fora dos pontos, como no Reação.
                         var periods = sr.Spectrum.Periods[0] > 0 ? sr.Spectrum.Periods.Prepend(0.0) : sr.Spectrum.Periods;
@@ -279,8 +301,12 @@ public static partial class OpenSeesExporter
         // ------------------------------------------------------------------------------------------------------------
         // Tabelas comuns às duas linguagens.
 
+        /// <summary>Número de passos como no Reação (a duração é múltipla do passo, conferido no planejamento).</summary>
+        private static int TimeHistorySteps(TimeHistoryOptions h) => (int)Math.Round(h.Duration / h.TimeStep);
+
         private static string CaseName(EngineAnalysis analysis) => analysis switch
         {
+            TimeHistoryRequest t when t.History.Load is { } l => l.Name,
             StaticAnalysis s => s.LoadCase.Name,
             BucklingRequest b => b.LoadCase.Name,
             _ => analysis.Name,
@@ -334,7 +360,8 @@ public static partial class OpenSeesExporter
                 .Select(x =>
                 {
                     var o = ((ModalRequest)x.Analysis).Options ?? new ModalOptions();
-                    return (x.Index, o.MaterialMass, o.Mass == MassFormulation.Consistent);
+                    // No histórico no tempo a massa das barras vai aos nós (MassBody), e os elementos ficam sem massa.
+                    return (x.Index, o.MaterialMass && x.Analysis is not TimeHistoryRequest, o.Mass == MassFormulation.Consistent);
                 });
     }
 }
