@@ -16,6 +16,7 @@ builder.Services
     .WithTools<ProposalTools>(ProposalTools.JsonOptions)
     .WithTools<UnderlayTools>()
     .WithTools<DesignTools>()
-    .WithTools<QuantityTools>();
+    .WithTools<QuantityTools>()
+    .WithTools<StabilityTools>();
 
 await builder.Build().RunAsync();
