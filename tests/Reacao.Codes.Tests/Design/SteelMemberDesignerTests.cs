@@ -161,10 +161,10 @@ public class SteelMemberDesignerTests
         var concrete = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, material: new Material("C30", 30e6) { Kind = MaterialKind.CastInPlaceConcrete }).Model, forces));
         Assert.Equal("MATERIAL_NAO_ACO", concrete.Notes.Single().Id);
 
-        var coldFormed = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Fabrication == Fabrication.ColdFormed).Profiles[0];
+        var coldFormed = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Fabrication == Fabrication.ColdFormed && f.Shape == ProfileShape.ColdFormedChannel).Profiles[0];
         var cf = Assert.Single(new SteelMemberDesigner().Check(Beam(coldFormed).Model, forces));
         Assert.Equal(SteelDesignCode.Nbr14762, cf.Code);
-        Assert.Equal("NBR14762_PENDENTE", cf.Notes.Single().Id);
+        Assert.Equal("NBR14762_SECAO_PENDENTE", cf.Notes.Single().Id);
 
         // Critério do tipo de barra (formato 14): a barra sem ajuste próprio herda "fora do dimensionamento".
         var (withCriterion, member) = Beam(W460);
