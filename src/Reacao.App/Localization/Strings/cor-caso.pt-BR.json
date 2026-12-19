@@ -1,0 +1,5 @@
+{
+  "cases.color": "Cor",
+  "cases.color.hint": "automática (#RRGGBB para escolher)",
+  "cases.color.tip": "Cor das setas e da lista do caso, em #RRGGBB. Vazia volta à cor da posição na lista."
+}

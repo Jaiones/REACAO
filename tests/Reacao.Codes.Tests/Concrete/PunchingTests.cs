@@ -56,4 +56,38 @@ public class PunchingTests
         Assert.Equal(1.5 * 500 / 434_782.6, Punching.ProgressiveCollapseSteel(500), 9);
         Assert.Throws<ArgumentOutOfRangeException>(() => Punching.TauRd3(0.15, 0.01, 0.01, C30, 1e-4, 0.2, 3, 300_000));
     }
+
+    [Fact]
+    public void NumericWpMatchesClosedFormula()
+    {
+        // A integral ∫|e|·dℓ de 19.5.2.2 sobre o contorno a 2d reproduz a fórmula fechada do pilar retangular.
+        Assert.Equal(Punching.Wp(0.40, 0.25, 0.15), Punching.WpNumeric(0.40, 0.25, 0.15), 3);
+        Assert.Equal(Punching.Wp(0.25, 0.60, 0.12), Punching.WpNumeric(0.25, 0.60, 0.12), 3);
+    }
+
+    [Fact]
+    public void EdgeColumnReducedPerimeterAndEccentricity()
+    {
+        // Pilar 40 × 40 na borda, d = 15 cm: a = min(22,5; 20) = 20 cm; u* = 2·0,20 + 0,40 + 2π·0,15 = 1,7425 m.
+        // e* = (a·C1 − a² + π·d·C1 + 8·d² + C1·C2/2 + 2·d·C2)/u* = 0,6085/1,7425 = 0,3492 m do centro do pilar.
+        var (u, uStar, eStar) = Punching.EdgeGeometry(0.40, 0.40, 0.15);
+        Assert.Equal(2 * 0.40 + 0.40 + 2 * Math.PI * 0.15, u, 3);
+        Assert.Equal(1.7425, uStar, 3);
+        Assert.Equal(0.3492, eStar, 3);
+
+        // Sem momento: τSd = FSd/(u*·d); com MSd1 < FSd·e*, MSd1 = 0 e nada muda.
+        var r = Punching.Edge(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 300, C30);
+        Assert.Equal(300 / (uStar * 0.15), r.TauSdC1, 6);
+        Assert.Equal(r.TauSdC1, Punching.Edge(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 300, C30, msd1: 50).TauSdC1, 9);
+        Assert.True(Punching.Edge(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 300, C30, msd1: 150).TauSdC1 > r.TauSdC1);
+    }
+
+    [Fact]
+    public void CornerColumnReducedPerimeter()
+    {
+        // Pilar 40 × 40 no canto, d = 15 cm: u* = 0,20 + 0,20 + π·0,15 = 0,8712 m.
+        var r = Punching.Corner(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 150, C30);
+        Assert.Equal(150 / ((0.40 + Math.PI * 0.15) * 0.15), r.TauSdC1, 0);
+        Assert.Equal(150 / (0.80 * 0.15), r.TauSdC, 6);
+    }
 }
