@@ -58,6 +58,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.3: rodar em processo separado (Linux e WSL), com tempo limite e cancelamento, e ler o Cp médio por pano (média das últimas iterações, aviso de instabilidade); rodada real conferida com a OpenCFD v2506
 - [ ] F.4: projeto `Reacao.OpenFoam` (gerar o caso com o perfil S2 da NBR 6123, rodar, ler Cp por pano) e validação contra a NBR 6123:2023 e ensaios publicados
 - [ ] F.5 e F.6: Cp no gerador de casos de vento e tela de comparação com as tabelas
+- [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
 
 ## v0.4 — Aço e estabilidade (em andamento)
 

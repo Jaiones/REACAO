@@ -457,6 +457,8 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
+| Tela sem progresso por utilitário | A tela do túnel virtual mostra só a direção em andamento; ler os `log.*` da pasta (malha, iteração do solver contra o `endTime`) fica para uma parte 2. |
+| Tela sem escolha de panos nem comparação | Usa os panos gravados nos dados de vento (todos, se a lista estiver vazia); escolher os panos externos e comparar o Cp com as tabelas da NBR 6123 ficam para a parte 2, junto com a F.5. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 

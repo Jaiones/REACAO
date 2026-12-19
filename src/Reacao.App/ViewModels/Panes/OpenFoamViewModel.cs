@@ -1,0 +1,205 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Mvvm.Controls;
+using Reacao.App.Localization;
+using Reacao.App.Services;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.OpenFoam;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Cp médio de um pano numa direção, para a tabela da tela.</summary>
+public sealed record OpenFoamCpRow(int Panel, string Direction, string Cp, string Deviation, bool Stable);
+
+/// <summary>
+/// Túnel virtual pelo OpenFOAM do usuário (F.6, ADR 0230): acha a instalação, gera um caso por direção marcada sobre os
+/// panos de carga e os dados de vento do projeto (formato 15), roda em processo separado e mostra o Cp médio por pano.
+/// Os casos ficam numa pasta ao lado do projeto, para o usuário abrir no ParaView ou rodar à mão. Nada entra no
+/// modelo: gravar o Cp no projeto é a F.5.
+/// </summary>
+public sealed partial class OpenFoamViewModel : Document
+{
+    private readonly Localizer _l;
+    private readonly Func<IOpenFoamService> _service;
+    private readonly Action<string?> _persistPath;
+    private readonly Func<string?> _projectFile;
+    private ModelDocument _document = new();
+
+    /// <param name="path">Caminho das configurações (pasta da instalação ou etc/bashrc); vazio procura sozinho.</param>
+    /// <param name="persistPath">Grava o caminho nas preferências (é da máquina, não do projeto).</param>
+    /// <param name="projectFile">Arquivo do projeto aberto, para a pasta dos casos; nulo antes de salvar.</param>
+    public OpenFoamViewModel(Localizer l, Func<IOpenFoamService> service, string? path, Action<string?> persistPath, Func<string?> projectFile)
+    {
+        _l = l;
+        _service = service;
+        _persistPath = persistPath;
+        _projectFile = projectFile;
+        _path = path ?? "";
+        Id = "OpenFoam";
+        CanClose = true;
+        CanFloat = true;
+        Title = l["openfoam.title"];
+        l.LanguageChanged += (_, _) => Title = _l["openfoam.title"];
+        Meshes = Enum.GetValues<MeshLevel>().Select(m => new Choice<MeshLevel>(l["openfoam.mesh." + m], m)).ToList();
+        _mesh = Meshes.Single(m => m.Value == MeshLevel.Medium);
+    }
+
+    public IReadOnlyList<Choice<MeshLevel>> Meshes { get; }
+
+    public ObservableCollection<WindDirectionRow> Directions { get; } = [];
+
+    public ObservableCollection<OpenFoamCpRow> Results { get; } = [];
+
+    /// <summary>Pasta da instalação ou o etc/bashrc; vazio procura sozinho.</summary>
+    [ObservableProperty]
+    private string _path;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(InstallationText))]
+    private OpenFoamInstallation? _installation;
+
+    [ObservableProperty]
+    private Choice<MeshLevel> _mesh;
+
+    /// <summary>Pasta onde cada direção vira a subpasta dir_&lt;graus&gt;.</summary>
+    [ObservableProperty]
+    private string _caseFolder = "";
+
+    [ObservableProperty]
+    private string _status = "";
+
+    [ObservableProperty]
+    private string _error = "";
+
+    [ObservableProperty]
+    private string _messages = "";
+
+    public string InstallationText => Installation is not { } i
+        ? _l["openfoam.installation.none"]
+        : _l.Format(i.IsTested ? "openfoam.installation.found" : "openfoam.installation.untested",
+            i.Line == OpenFoamLine.OpenCfd ? "OpenCFD" : "Foundation", i.Version, i.Distro is { } d ? $"WSL {d}" : i.Bashrc);
+
+    /// <summary>O projeto tem panos de carga e dados de vento (o caso precisa dos dois).</summary>
+    public bool IsReady => _document.LoadPanels.Count > 0 && _document.Wind is not null;
+
+    public void Refresh(ModelDocument d)
+    {
+        var first = Directions.Count == 0 || !Equals(d.Wind?.Directions, _document.Wind?.Directions);
+        _document = d;
+        OnPropertyChanged(nameof(IsReady));
+        if (first)
+        {
+            Directions.Clear();
+            foreach (var a in d.Wind?.Directions is { Count: > 0 } w ? w : [0.0, 90, 180, 270])
+                Directions.Add(new WindDirectionRow(a));
+        }
+
+        if (CaseFolder.Length == 0 && _projectFile() is { } file)
+            CaseFolder = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(file) ?? "", System.IO.Path.GetFileNameWithoutExtension(file) + ".openfoam");
+    }
+
+    [RelayCommand]
+    private async Task Locate()
+    {
+        Error = "";
+        _persistPath(Path);
+        Installation = await _service().LocateAsync(Path);
+        if (Installation is null)
+            Error = _l["openfoam.error.notFound"];
+    }
+
+    /// <summary>Só grava os casos, para rodar à mão (Allrun) ou em outra máquina.</summary>
+    [RelayCommand]
+    private void Generate()
+    {
+        if (Cases(Installation?.Line ?? OpenFoamLine.OpenCfd) is not { } cases)
+            return;
+        try
+        {
+            foreach (var (folder, c) in cases)
+                c.WriteTo(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        Status = _l.Format("openfoam.generated", cases.Count, CaseFolder);
+    }
+
+    /// <summary>Gera, roda cada direção em sequência e lista o Cp por pano.</summary>
+    [RelayCommand(IncludeCancelCommand = true)]
+    private async Task Run(CancellationToken token)
+    {
+        if (Installation is null)
+            await Locate();
+        if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
+            return;
+        Results.Clear();
+        var notes = new List<string>();
+        try
+        {
+            for (var i = 0; i < cases.Count; i++)
+            {
+                var (folder, c) = cases[i];
+                Status = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction), folder);
+                var run = await _service().RunAsync(installation, c, folder, token);
+                foreach (var cp in run.Coefficients)
+                    Results.Add(new OpenFoamCpRow(cp.Panel, Angle(cp.Direction), cp.Cp.ToString("+0.00;-0.00;0.00", _l.Culture),
+                        cp.StandardDeviation.ToString("0.000", _l.Culture), run.Stable));
+                notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
+            }
+
+            Status = _l.Format("openfoam.done", cases.Count);
+        }
+        catch (OperationCanceledException)
+        {
+            Status = _l["openfoam.cancelled"];
+        }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or IOException or UnauthorizedAccessException or NotSupportedException
+                                       or System.ComponentModel.Win32Exception)
+        {
+            Error = e.Message;
+            Status = "";
+        }
+
+        Messages = string.Join(Environment.NewLine, notes);
+    }
+
+    private string Angle(double degrees) => $"{degrees.ToString("0.#", _l.Culture)}°";
+
+    /// <summary>Um caso por direção marcada; nulo (com <see cref="Error"/>) quando falta algo.</summary>
+    private List<(string Folder, OpenFoamCase Case)>? Cases(OpenFoamLine line)
+    {
+        Error = "";
+        if (!IsReady)
+            return Fail(_l["openfoam.error.notReady"]);
+        if (string.IsNullOrWhiteSpace(CaseFolder))
+            return Fail(_l["openfoam.error.folder"]);
+        var directions = Directions.Where(r => r.IsChecked).Select(r => r.Angle).ToList();
+        if (directions.Count == 0)
+            return Fail(_l["openfoam.error.directions"]);
+        try
+        {
+            var model = ModelBridge.ToModel(_document);
+            var list = directions
+                .Select(a => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}"), OpenFoamCaseBuilder.Build(model, a, line, Mesh.Value)))
+                .ToList();
+            Messages = string.Join(Environment.NewLine, list[0].Item2.Warnings);
+            return list;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return Fail(e.Message);
+        }
+
+        List<(string, OpenFoamCase)>? Fail(string message)
+        {
+            Error = message;
+            return null;
+        }
+    }
+}
