@@ -11,8 +11,8 @@ public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double Dynami
 
 /// <summary>
 /// Gera os casos de vento da NBR 6123 sobre os panos de carga (5.1c do roteiro, ADR 0120) para uma edificação de planta
-/// retangular alinhada aos eixos X e Y, com paredes verticais e telhado plano ou de duas águas com cumeeira paralela ao
-/// lado maior. Cada pano recebe uma pressão uniforme na normal (<see cref="LoadDirection.LocalZ"/>): a média de q(z)·(Ce − Cpi)
+/// retangular alinhada aos eixos X e Y, com paredes verticais e telhado plano, de uma água (inclinada na direção do lado
+/// menor, Tabela 8) ou de duas águas com cumeeira paralela ao lado maior. Cada pano recebe uma pressão uniforme na normal (<see cref="LoadDirection.LocalZ"/>): a média de q(z)·(Ce − Cpi)
 /// na sua área, com q pela cota nas paredes e no topo no telhado e Ce pela zona de cada ponto. O modelo não é alterado: quem chama decide se acrescenta os casos.
 /// </summary>
 public static class WindCaseGenerator
@@ -83,7 +83,14 @@ public static class WindCaseGenerator
         var ridgeOk = roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), longAlongX).Along) < 0.05);
         if (roofs.Count > 0 && !ridgeOk)
             warnings.Add("Telhado sem vento: a cumeeira não é paralela ao lado maior (caso fora da Tabela 7).");
-        else if (roofs.Count > 0)
+        // Uma água: um plano só, inclinado (Tabela 8); `upslope` aponta, no plano horizontal, para o beiral alto.
+        var oneSlope = roofs.Count > 0 && theta >= 0.5 && roofs.All(r => (Up(r.Normal) - Up(roofs[0].Normal)).Length < 1e-3);
+        var upslope = oneSlope ? Unit(new Vector3(-Up(roofs[0].Normal).X, -Up(roofs[0].Normal).Y, 0)) : Vector3.Zero;
+        if (roofs.Count > 0 && ridgeOk && oneSlope && theta < 5 - 1e-6)
+            warnings.Add($"Telhado sem vento: uma água com θ = {theta:0.#}° fica fora da Tabela 8 (de 5° a 30°).");
+        else if (roofs.Count > 0 && ridgeOk && oneSlope)
+            roofCe = code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6));
+        else if (roofs.Count > 0 && ridgeOk)
             roofCe = code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
 
         var cases = new List<WindCase>();
@@ -126,6 +133,15 @@ public static class WindCaseGenerator
                             return alpha0
                                 ? facing < -0.5 ? wallCe.C0 : facing > 0.5 ? wallCe.D0 : s <= x ? wallCe.A1B1 : s <= a / 2 ? wallCe.A2B2 : wallCe.A3B3 ?? wallCe.A2B2
                                 : facing < -0.5 ? wallCe.A90 : facing > 0.5 ? wallCe.B90 : s <= Math.Min(2 * eave, b / 2) ? wallCe.C1D1 : wallCe.C2D2;
+                        if (oneSlope)
+                        {
+                            // Tabela 8: H e I na metade do beiral alto; α = 90° quando o vento vem do lado alto.
+                            var high = Vector3.Dot(point - center, upslope) >= 0;
+                            return alpha0
+                                ? roofCe!.Ce[s <= b / 2 ? "0:HL-ate-b/2" : s <= a / 2 ? "0:HL-de-b/2-a-a/2" : "0:IJ"]
+                                : roofCe!.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + (high ? "HI" : "LJ")];
+                        }
+
                         var windward = theta < 0.5 ? s <= b / 2 : facing < 0;
                         return alpha0
                             ? roofCe!.Ce[s <= x ? "0:EG" : s <= a / 2 ? "0:FH" : "0:IJ"]
@@ -174,6 +190,8 @@ public static class WindCaseGenerator
 
     private static Vector3 Centroid(IReadOnlyList<Vector3> outline) =>
         outline.Aggregate(Vector3.Zero, (sum, p) => sum + p) * (1.0 / outline.Count);
+
+    private static Vector3 Unit(Vector3 v) => v * (1 / v.Length);
 
     private static Vector3 Up(Vector3 n) => n.Z >= 0 ? n : n * -1;
 
