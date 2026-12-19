@@ -9,7 +9,7 @@ namespace Reacao.Connections.Design;
 /// Verificação montada da chapa de extremidade (roteiro 8.2a, ADR 0160), só à força cortante, sobre as verificações por
 /// componente de <see cref="Nbr8800Connections"/> (ADR 0055). A cortante passa da alma para a chapa pelos dois cordões
 /// verticais da alma (como em Pfeil, 8. ed., problema resolvido 4.6.7) e da chapa para o apoio pelos parafusos, V/n em
-/// cada um, em corte simples. A chapa trabalha em faixas, uma por coluna de parafusos; a distância do furo à borda
+/// cada um, em corte simples. A chapa trabalha em faixas, uma por coluna de parafusos, na altura do grupo; a distância do furo à borda
 /// lateral sai da largura da chapa.
 /// </summary>
 public static class EndPlateDesign
@@ -50,7 +50,10 @@ public static class EndPlateDesign
         Parts.Spacing(root, b, p.Thickness, Prefix);
         root.Add(Parts.Bearing(b, p.Thickness, plate, each, "Pressão de contato na chapa", edge: true));
         root.Add(Parts.Bearing(b, support, ConnectionMaterials.Steel(supportSteel), each, "Pressão de contato no apoio", edge: false));
-        Parts.Element(root, p.Height, p.Thickness, b with { Columns = 1 }, plate, shear / b.Columns, 0, "chapa, por coluna de parafusos", Prefix);
+        // shortcut: a faixa vai só na altura do grupo (a favor da segurança na chapa mais alta que o grupo); trocar
+        // quando o modelo disser onde o grupo fica na chapa.
+        var strip = Math.Min(p.Height, (b.Rows - 1) * b.Pitch + 2 * b.EdgeDistance);
+        Parts.Element(root, strip, p.Thickness, b with { Columns = 1 }, plate, shear / b.Columns, 0, "chapa, por coluna de parafusos", Prefix);
 
         var w = c.WebWeld;
         root.Add(Nbr8800Connections.FilletWeld(w.Leg, w.Length, w.ElectrodeStrength, force: shear / 2).Trail
