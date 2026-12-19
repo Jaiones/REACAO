@@ -535,6 +535,16 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Z simples Comiaço | Prática | A tabela do fabricante tem uma coluna de enrijecedor (a = 15 mm) e pesos que só fecham com ele; vale o desenho do Z simples (decisão do João), com h e b da tabela e ri = t adotado. A massa calculada não confere com o peso da tabela. |
 | Cantoneira enrijecida e cartola inclinada | Sem dados | Formatos prontos no motor, sem série: não há tabela de fabricante brasileiro (busca em 19/12/2026). Saída: biblioteca do CYPE no PC do João, com a origem marcada. |
 
+## Catálogo: componentes de laje (ADR 0132)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Treliças | Sem dados | Só a série TB da ArcelorMittal (Belgo, 2013) tem diâmetros publicados. A massa é a do fabricante, porque o passo das diagonais e a largura da base não vêm no catálogo. A série TR (NBR 14862) não foi achada em tabela pública. |
+| Cubetas | Sem dados | Das fôrmas Atex só há modelo e alturas. Entre-eixo, largura da nervura e consumo de concreto estão no catálogo do fabricante, que não foi lido: falta o PDF na pasta. |
+| Steel deck | Sem dados | Só a largura útil e as espessuras. A altura da nervura vem da designação. A geometria da nervura e as propriedades da chapa (peso, área, inércia) estão em imagens do catálogo: falta o PDF na pasta. Sem elas, a frente Normas não verifica a laje mista. |
+| Alveolares | Prática | Painéis TATU e BPM com altura, largura e peso próprio. Só a TATU publica a inércia. Área de concreto e alvéolos ficam de fora. Os pesos da TATU 12 e 16 diferem entre as páginas da fonte (2,10 e 2,45 contra 2,20 e 2,55 kN/m²): ficaram os da tabela geométrica. |
+| Vigotas e enchimentos | Sem dados | O formato está pronto, mas não há série embutida: o usuário cadastra. |
+
 ## Formato do arquivo (frente Formato)
 
 Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões nas ADRs 0057 e 0058.

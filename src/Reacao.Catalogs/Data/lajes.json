@@ -1,0 +1,398 @@
+{
+ "catalogo": "Componentes de laje (ADR 0132)",
+ "unidade": "mm",
+ "trelicas": [
+  {
+   "designacao": "TB 8L",
+   "altura": 80,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 4.2,
+   "massa": 0.735,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 8M",
+   "altura": 80,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 0.825,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 12M",
+   "altura": 120,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 0.886,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 12R",
+   "altura": 120,
+   "banzoSuperior": 6,
+   "diagonal": 4.2,
+   "banzoInferior": 6,
+   "massa": 1.016,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 16L",
+   "altura": 160,
+   "banzoSuperior": 7,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 1.032,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 16R",
+   "altura": 160,
+   "banzoSuperior": 7,
+   "diagonal": 4.2,
+   "banzoInferior": 6,
+   "massa": 1.168,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 20L",
+   "altura": 200,
+   "banzoSuperior": 7,
+   "diagonal": 4.2,
+   "banzoInferior": 5,
+   "massa": 1.111,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 20R",
+   "altura": 200,
+   "banzoSuperior": 7,
+   "diagonal": 5,
+   "banzoInferior": 6,
+   "massa": 1.446,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 25M",
+   "altura": 250,
+   "banzoSuperior": 8,
+   "diagonal": 5,
+   "banzoInferior": 6,
+   "massa": 1.686,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 25R",
+   "altura": 250,
+   "banzoSuperior": 8,
+   "diagonal": 5,
+   "banzoInferior": 8,
+   "massa": 2.024,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 30M",
+   "altura": 300,
+   "banzoSuperior": 8,
+   "diagonal": 5,
+   "banzoInferior": 6,
+   "massa": 1.823,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  },
+  {
+   "designacao": "TB 30R",
+   "altura": 300,
+   "banzoSuperior": 8,
+   "diagonal": 5,
+   "banzoInferior": 8,
+   "massa": 2.168,
+   "fabricante": "ArcelorMittal",
+   "fonte": "ArcelorMittal (Belgo). Soluções para Autoconstrução, fev. 2013, tabela de treliças (brasil.arcelormittal.com/files/produtos-catalogos/5aabd2fc-0c52-4026-a56b-7db49363d893)"
+  }
+ ],
+ "vigotas": [],
+ "enchimentos": [],
+ "cubetas": [
+  {
+   "designacao": "Atex 610",
+   "bidirecional": true,
+   "alturas": [
+    160,
+    180,
+    210,
+    260,
+    300
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-610/49429), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  },
+  {
+   "designacao": "Atex 650",
+   "bidirecional": true,
+   "alturas": [
+    180,
+    210,
+    260,
+    300,
+    350,
+    400
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-650/49431), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  },
+  {
+   "designacao": "Atex 660",
+   "bidirecional": true,
+   "alturas": [
+    160,
+    180,
+    210,
+    260,
+    300
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-660/49432), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  },
+  {
+   "designacao": "Atex 700",
+   "bidirecional": true,
+   "alturas": [
+    180,
+    210,
+    260,
+    300,
+    350,
+    400
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-700/49433), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  },
+  {
+   "designacao": "Atex 800",
+   "bidirecional": true,
+   "alturas": [
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    500
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-800/49435), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  },
+  {
+   "designacao": "Atex 830",
+   "bidirecional": true,
+   "alturas": [
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    500
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-bidirecional-830/49436), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  },
+  {
+   "designacao": "Atex 610U",
+   "bidirecional": false,
+   "alturas": [
+    160,
+    180,
+    210,
+    260,
+    300
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-unidirecional-610u/49439), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  },
+  {
+   "designacao": "Atex 800U",
+   "bidirecional": false,
+   "alturas": [
+    200,
+    250,
+    300,
+    350,
+    400
+   ],
+   "fabricante": "Atex do Brasil",
+   "fonte": "Atex do Brasil, página do produto no AECweb (aecweb.com.br/produto/forma-atex-unidirecional-800u/49444), consultada em 19/12/2026: modelo e alturas; entre-eixo e nervura só no catálogo do fabricante"
+  }
+ ],
+ "alveolares": [
+  {
+   "designacao": "TATU 9",
+   "altura": 90,
+   "largura": 1245,
+   "pesoProprio": 1.5,
+   "inercia": 5432,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "TATU 12",
+   "altura": 120,
+   "largura": 1245,
+   "pesoProprio": 2.1,
+   "inercia": 13247,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "TATU 16",
+   "altura": 160,
+   "largura": 1245,
+   "pesoProprio": 2.45,
+   "inercia": 29178,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "TATU 20",
+   "altura": 200,
+   "largura": 1245,
+   "pesoProprio": 2.8,
+   "inercia": 52948,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "TATU 25",
+   "altura": 250,
+   "largura": 1245,
+   "pesoProprio": 3.2,
+   "inercia": 95152,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "TATU 20,5 pesado",
+   "altura": 205,
+   "largura": 1245,
+   "pesoProprio": 2.9,
+   "inercia": 58786,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "TATU 25 pesado",
+   "altura": 250,
+   "largura": 1245,
+   "pesoProprio": 3.45,
+   "inercia": 104210,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "TATU 30 pesado",
+   "altura": 300,
+   "largura": 1245,
+   "pesoProprio": 4.0,
+   "inercia": 175641,
+   "fabricante": "TATU Pré-Moldados",
+   "fonte": "TATU Pré-Moldados, tabela do painel alveolar (item 3.1, p. 4) em Bastos, P. S. S., Lajes alveolares, UNESP Bauru (wwwp.feb.unesp.br/pbastos/pre-moldados/lajes_alveolares.pdf); largura nominal 124,5 cm do texto"
+  },
+  {
+   "designacao": "BPM LAB 15",
+   "altura": 150,
+   "largura": 1198,
+   "pesoProprio": 2.295,
+   "fabricante": "BPM Pré-moldados",
+   "fonte": "BPM Pré-moldados, Manual de informação – lajes, 02/2015, Tabela 1 (p. 10), peso sem capa em kg/m² convertido com g = 9,80665 m/s² (wwwp.feb.unesp.br/pbastos/pre-moldados/manual-de-informacao-lajes-1.pdf)"
+  },
+  {
+   "designacao": "BPM LAB 20",
+   "altura": 200,
+   "largura": 1198,
+   "pesoProprio": 2.707,
+   "fabricante": "BPM Pré-moldados",
+   "fonte": "BPM Pré-moldados, Manual de informação – lajes, 02/2015, Tabela 1 (p. 10), peso sem capa em kg/m² convertido com g = 9,80665 m/s² (wwwp.feb.unesp.br/pbastos/pre-moldados/manual-de-informacao-lajes-1.pdf)"
+  },
+  {
+   "designacao": "BPM LAB 25",
+   "altura": 250,
+   "largura": 1198,
+   "pesoProprio": 3.099,
+   "fabricante": "BPM Pré-moldados",
+   "fonte": "BPM Pré-moldados, Manual de informação – lajes, 02/2015, Tabela 1 (p. 10), peso sem capa em kg/m² convertido com g = 9,80665 m/s² (wwwp.feb.unesp.br/pbastos/pre-moldados/manual-de-informacao-lajes-1.pdf)"
+  },
+  {
+   "designacao": "BPM LAB 30",
+   "altura": 300,
+   "largura": 1198,
+   "pesoProprio": 3.57,
+   "fabricante": "BPM Pré-moldados",
+   "fonte": "BPM Pré-moldados, Manual de informação – lajes, 02/2015, Tabela 1 (p. 10), peso sem capa em kg/m² convertido com g = 9,80665 m/s² (wwwp.feb.unesp.br/pbastos/pre-moldados/manual-de-informacao-lajes-1.pdf)"
+  }
+ ],
+ "steelDeck": [
+  {
+   "designacao": "MBP-SD-50",
+   "alturaNervura": 50,
+   "larguraUtil": 915,
+   "espessuras": [
+    0.8,
+    0.95,
+    1.25
+   ],
+   "fabricante": "Metalúrgica Barra do Piraí",
+   "fonte": "Metalúrgica Barra do Piraí, folder Steel Deck V3 (api.aecweb.com.br/cls/catalogos/20206/34402/Folder-Steel-Deck-V3.pdf): largura útil e espessuras; altura da nervura pela designação"
+  },
+  {
+   "designacao": "MBP-SD-75",
+   "alturaNervura": 75,
+   "larguraUtil": 795,
+   "espessuras": [
+    0.8,
+    0.95,
+    1.25
+   ],
+   "fabricante": "Metalúrgica Barra do Piraí",
+   "fonte": "Metalúrgica Barra do Piraí, folder Steel Deck V3 (api.aecweb.com.br/cls/catalogos/20206/34402/Folder-Steel-Deck-V3.pdf): largura útil e espessuras; altura da nervura pela designação"
+  },
+  {
+   "designacao": "MF-50",
+   "alturaNervura": 50,
+   "larguraUtil": 915,
+   "espessuras": [
+    0.8,
+    0.95,
+    1.25
+   ],
+   "fabricante": "Metform",
+   "fonte": "Metform, página do produto no AECweb (aecweb.com.br/produto/telha-forma-steel-deck/49752), consultada em 19/12/2026: largura útil e espessuras; altura da nervura pela designação"
+  },
+  {
+   "designacao": "MF-75",
+   "alturaNervura": 75,
+   "larguraUtil": 820,
+   "espessuras": [
+    0.8,
+    0.95,
+    1.25
+   ],
+   "fabricante": "Metform",
+   "fonte": "Metform, página do produto no AECweb (aecweb.com.br/produto/telha-forma-steel-deck/49752), consultada em 19/12/2026: largura útil e espessuras; altura da nervura pela designação"
+  }
+ ]
+}

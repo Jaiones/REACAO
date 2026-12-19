@@ -276,3 +276,19 @@ Perfis eletrossoldados (solda por alta frequência). A norma consta como cancela
 - Perfis Z45 e Z90 da Isoeste: o catálogo só informa a alma e a espessura. As séries Z90 e Z45 da NBR 6355 estão cadastradas.
 - Cumeeiras e beirais da Isoeste; tubo oblongo; chapas; barras mola, trefiladas e descascadas.
 - Os perfis W dos catálogos da ArcelorMittal e do catálogo "Vigas W" repetem as bitolas da Gerdau (mesma NBR 15980).
+
+## Componentes de laje (ADR 0132)
+
+`Data/lajes.json` traz os componentes dos tipos de laje, lidos por `Reacao.Catalogs.Slabs.SlabCatalog` (`SlabCatalog.Embedded`; `SlabCatalog.Load` lê um catálogo do usuário no mesmo formato). O `slabSystem` do arquivo do modelo guarda só a designação, e `SlabCatalog.Find` devolve o item. Cotas em mm, e cada item tem `fabricante` e `fonte`. Designações não se repetem, sem diferenciar maiúsculas.
+
+| Lista | Campos | Embutidos |
+| --- | --- | --- |
+| `trelicas` | `designacao`, `altura`, `banzoSuperior`, `diagonal`, `banzoInferior` (diâmetros), `massa` (kg/m, do fabricante) | 12 TB da ArcelorMittal (Belgo, 2013) |
+| `vigotas` | `designacao`, `largura`, `altura` (sapata), `barras`, `diametro` | nenhum: o usuário cadastra |
+| `enchimentos` | `designacao`, `material` (`EPS`, `ceramico` ou `concreto`), `altura`, `largura`, `comprimento` | nenhum: o usuário cadastra |
+| `cubetas` | `designacao`, `bidirecional`, `alturas`; opcionais `entreEixo` e `larguraNervura` | 8 fôrmas Atex (modelo e alturas) |
+| `alveolares` | `designacao`, `altura`, `largura`, `pesoProprio` (kN/m², sem capa); opcional `inercia` (cm⁴/m) | 8 TATU e 4 BPM |
+| `steelDeck` | `designacao`, `alturaNervura`, `larguraUtil`, `espessuras` | MBP-SD-50, MBP-SD-75, MF-50 e MF-75 |
+
+**Tabelas de capacidade.** Vão × sobrecarga ou momento resistente de vigota protendida, alveolar e steel deck são dados do fabricante, e o Reação não os traz. O usuário cadastra ou importa cada tabela num JSON lido por `CapacityTable.Load`, com os campos `item` (designação), `grandeza` (`sobrecarga` em kN/m² ou `momento` em kN·m/m), `vaos` (m, crescentes), `valores`, `fonte` e o opcional `condicao` (por exemplo "capa de 5 cm, sem escoramento"). `CapacityTable.At(vão)` interpola linearmente e devolve nulo fora da faixa tabelada.
+
