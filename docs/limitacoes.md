@@ -454,7 +454,6 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Caixão celular | Células iguais e almas de espessura única, verticais e igualmente espaçadas; sem balanços de laje, mísulas internas nem almas inclinadas. Torção por Bredt na linha média, aproximada para parede grossa. |
 | Mísula por cota | Só a altura cresce, linear, com largura e mesas do vão; mísula de largura (em planta) e circular ficam de fora. A tela da mísula é da Interface (4.6c). |
 | Torção de T, L e I | Soma dos retângulos de Saint-Venant, na decomposição de maior rigidez: aproximação usual para seções cheias, sem a contribuição das quinas reentrantes. |
-| Desenho em perfil real | O contorno já vem em `SectionProperties.Contour`, mas o desenho da tela (`ProfileOutline.FromCatalog`) ainda não tem os formatos de concreto: até a interface ligá-los, a barra de concreto aparece como linha. |
 
 ## Catálogo: quantitativos (5.3a)
 
