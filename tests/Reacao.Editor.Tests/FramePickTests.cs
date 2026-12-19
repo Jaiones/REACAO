@@ -23,7 +23,21 @@ public class FramePickTests
         ],
         Panels = [(Square(250, 150, 350, 250), 7, 0.0)],
         Plates = [(Square(20, 150, 120, 250), 3, 0.0, 0.12)],
+        // Apoio no nó 5 em (300, 100), símbolo para baixo na tela; nó desenhado no mesmo ponto.
+        Nodes = [new NodePrim(new Vec2(300, 100), 5, true)],
+        Supports = [new SupportPrim(new Vec2(300, 100), SupportKind.Fixed, new Vec2(0, 1), 5)],
     };
+
+    [Fact]
+    public void Support_symbol_below_the_node_picks_the_support_and_the_node_point_still_picks_the_node()
+    {
+        var f = Make();
+        Assert.Equal(new PickHit(PickKind.Support, 5), f.Pick(new Vec2(301, 111)));
+        Assert.Equal(new PickHit(PickKind.Node, 5), f.Pick(new Vec2(300, 101)));
+        var box = f.SelectInRect(new Vec2(290, 90), new Vec2(310, 110), crossing: false);
+        Assert.Equal([5], box.Supports);
+        Assert.Empty(f.SelectInRect(new Vec2(290, 90), new Vec2(310, 110), false, ElementKinds.Nodes).Supports);
+    }
 
     [Fact]
     public void Click_on_the_profile_face_picks_the_member_in_front()

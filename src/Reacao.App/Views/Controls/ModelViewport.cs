@@ -439,13 +439,17 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
     private void DrawSupports(DrawingContext ctx, Frame f)
     {
-        var color = Res("R.Support", Colors.SeaGreen);
-        var stroke = new Pen(new SolidColorBrush(color), 1.4) { LineJoin = PenLineJoin.Round };
-        var fill = new SolidColorBrush(color);
-        var soft = new SolidColorBrush(Color.FromArgb(60, color.R, color.G, color.B));
+        var normal = Res("R.Support", Colors.SeaGreen);
+        var highlight = Res("R.Selection", Colors.DodgerBlue);
         const double s = 9;
         foreach (var sp in f.Supports)
         {
+            // Apoio selecionado ou sob o cursor (5.4a) sai na cor da seleção.
+            var color = _vm is { } vm && (vm.Interaction.Selection.Supports.Contains(sp.NodeId) || IsHover(vm.Hover, PickKind.Support, sp.NodeId))
+                ? highlight : normal;
+            var stroke = new Pen(new SolidColorBrush(color), 1.4) { LineJoin = PenLineJoin.Round };
+            var fill = new SolidColorBrush(color);
+            var soft = new SolidColorBrush(Color.FromArgb(60, color.R, color.G, color.B));
             var p = P(sp.P);
             if (sp.Down.Length < 1e-6)
             {
