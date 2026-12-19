@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+    <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
   </ItemGroup>
 
   <ItemGroup>
