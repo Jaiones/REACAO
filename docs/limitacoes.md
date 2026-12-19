@@ -456,8 +456,10 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Dimensionamento lê a barra, não o critério | Prática | A NBR 8800 ainda lê `Member.Design`, não `StructuralModel.EffectiveDesign` (4.2b, Normas). Nos arquivos migrados dá o mesmo, porque a barra guarda o projeto inteiro; numa barra nova que só herda do critério, não. |
 | Critérios só para o aço na migração | Prática | A migração do 13 liga só as barras de aço. Concreto, madeira e material sem tipo ficam sem critério até a frente de Concreto (C1) e as demais definirem os seus. |
 | Opções da norma sem conferência | Prática | As `options` do critério e da barra são gravadas como texto; o formato não confere chave nem valor. Quem confere é a norma que as lê. |
+| Vento e pisos sem tela | Interface | O formato 15 grava os dados do vento, a origem dos casos gerados e o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c) e o gerador de vento é do 5.1c. |
+| Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 e 14 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 15 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

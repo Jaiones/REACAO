@@ -33,6 +33,7 @@ public static class ModelBridge
                 GammaClass = lc.GammaClass,
                 PsiClass = lc.PsiClass,
                 Description = lc.Description,
+                WindOrigin = lc.WindOrigin,
                 Imperfection = lc.Imperfection is { } imp
                     ? new ImperfectionEntry(keys[imp.Source], imp.Direction, imp.Angle)
                     : null,
@@ -63,6 +64,8 @@ public static class ModelBridge
                 .ToImmutableList(),
             Criteria = model.Criteria?.Clone(),
             Project = model.Project,
+            Wind = model.Wind,
+            LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
             {
                 Modal = model.Analysis.Modal with { MassFromLoads = Array.Empty<CaseFactor>(), StiffnessCase = null },
@@ -139,6 +142,7 @@ public static class ModelBridge
                 GammaClass = entry.GammaClass,
                 PsiClass = entry.PsiClass,
                 Description = entry.Description,
+                WindOrigin = entry.WindOrigin,
             };
             foreach (var load in entry.Loads)
             {
@@ -195,6 +199,8 @@ public static class ModelBridge
 
         model.Criteria = doc.Criteria?.Clone();
         model.Project = doc.Project;
+        model.Wind = doc.Wind;
+        model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with
         {

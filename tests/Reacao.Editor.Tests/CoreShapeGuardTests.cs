@@ -29,14 +29,14 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Load_case_has_known_properties_and_load_lists() =>
-        Assert.Equal("Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads",
+        Assert.Equal("Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads,WindOrigin",
             Shape(typeof(LoadCase)));
 
     [Fact]
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports,Underlays,Views",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,Members,Nodes,Plates,Project,RigidBodies,Shells,Solids,Space,Supports,Underlays,Views,Wind",
             Shape(typeof(StructuralModel)));
 
     [Fact]
