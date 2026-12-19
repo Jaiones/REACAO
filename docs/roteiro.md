@@ -159,6 +159,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.7**, Motor (pedido do consolidador): P-δ dentro do vão nos esforços de 2ª ordem, pela linha elástica da viga-coluna em cada barra.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).
 - [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC; falta o `Nbr15421Spectrum` (Normas) e gravar o caso no arquivo (Formato).
+- [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta o `Nbr15421Spectrum` (Normas), e a tela de criar o caso sísmico (Interface).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

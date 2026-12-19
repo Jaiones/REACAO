@@ -286,7 +286,7 @@ public static class ResponseSpectrumAnalysis
 /// Regras: SRSS das direções (Chopra, Dynamics of Structures, 4ª ed., seção 13.9) ou 100/30 (Rosenblueth e
 /// Contreras, 1977).
 /// </summary>
-public sealed class SeismicResult
+public sealed class SeismicResult : IResultState
 {
     internal SeismicResult(SeismicCase seismic, IReadOnlyList<(GroundDirection Direction, ResponseSpectrumResult Result)> directions)
     {
@@ -320,6 +320,15 @@ public sealed class SeismicResult
         var v = Many(r => { var d = r.InternalForcesAt(memberId, x); return new[] { d.N, d.Vy, d.Vz, d.T, d.My, d.Mz }; });
         return new InternalForces(x, v[0], v[1], v[2], v[3], v[4], v[5]);
     }
+
+    public ShellForces Shell(int shellId)
+    {
+        var v = Many(r => ShellParts.Select(p => r.Combine(a => p(a.Shell(shellId)))).ToArray());
+        return new ShellForces(shellId, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+    }
+
+    private static readonly Func<ShellForces, double>[] ShellParts =
+        [s => s.Nx, s => s.Ny, s => s.Nxy, s => s.Mx, s => s.My, s => s.Mxy, s => s.Qx, s => s.Qy];
 
     private double[] Many(Func<ResponseSpectrumResult, double[]> quantities)
     {
