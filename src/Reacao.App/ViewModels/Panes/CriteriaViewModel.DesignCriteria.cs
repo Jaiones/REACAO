@@ -58,17 +58,64 @@ public sealed partial class CriteriaViewModel
     private bool HasUnlinkedSteel() => UnlinkedSteel > 0;
 
     [RelayCommand(CanExecute = nameof(HasUnlinkedSteel))]
-    private void LinkSteelByRole() => RunCriterion(CriterionEdits.LinkSteelByRole(
-        _document.Members.Values.Where(m => m.Criterion is null && m.Material.Kind == MaterialKind.Steel).Select(m => m.Id).ToList()));
+    private void LinkSteelByRole() => LinkByRole(Steel);
+
+    /// <summary>Critérios do concreto moldado no local e do pré-moldado (página Concreto).</summary>
+    public ObservableCollection<DesignCriterionRow> ConcreteCriteria { get; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(LinkConcreteByRoleCommand))]
+    [NotifyPropertyChangedFor(nameof(LinkConcreteByRoleLabel))]
+    private int _unlinkedConcrete;
+
+    public string LinkConcreteByRoleLabel => L.Format("criteria.design.byRole.concrete", UnlinkedConcrete);
+
+    private bool HasUnlinkedConcrete() => UnlinkedConcrete > 0;
+
+    [RelayCommand(CanExecute = nameof(HasUnlinkedConcrete))]
+    private void LinkConcreteByRole() => LinkByRole(Concrete);
+
+    /// <summary>Critérios da madeira (página Madeira).</summary>
+    public ObservableCollection<DesignCriterionRow> TimberCriteria { get; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(LinkTimberByRoleCommand))]
+    [NotifyPropertyChangedFor(nameof(LinkTimberByRoleLabel))]
+    private int _unlinkedTimber;
+
+    public string LinkTimberByRoleLabel => L.Format("criteria.design.byRole.timber", UnlinkedTimber);
+
+    private bool HasUnlinkedTimber() => UnlinkedTimber > 0;
+
+    [RelayCommand(CanExecute = nameof(HasUnlinkedTimber))]
+    private void LinkTimberByRole() => LinkByRole(Timber);
+
+    private static readonly MaterialKind[] Steel = [MaterialKind.Steel];
+    private static readonly MaterialKind[] Concrete = [MaterialKind.CastInPlaceConcrete, MaterialKind.PrecastConcrete];
+    private static readonly MaterialKind[] Timber = [MaterialKind.Timber];
+
+    private void LinkByRole(MaterialKind[] kinds) => RunCriterion(CriterionEdits.LinkByRole(
+        _document.Members.Values.Where(m => m.Criterion is null && kinds.Contains(m.Material.Kind)).Select(m => m.Id).ToList(), kinds));
+
+    private int Unlinked(MaterialKind[] kinds) => _document.Members.Values.Count(m => m.Criterion is null && kinds.Contains(m.Material.Kind));
+
+    private void Fill(ObservableCollection<DesignCriterionRow> rows, MaterialKind[] kinds)
+    {
+        rows.Clear();
+        foreach (var c in _document.DesignCriteria.Where(c => kinds.Contains(c.Material)))
+        {
+            var users = CriterionEdits.Users(_document, c.Name);
+            rows.Add(new DesignCriterionRow(this, c.Name, L["role." + c.Design.Role], L.Format("criteria.design.users", users), users == 0));
+        }
+    }
 
     private void BuildDesignCriteria()
     {
-        SteelCriteria.Clear();
-        UnlinkedSteel = _document.Members.Values.Count(m => m.Criterion is null && m.Material.Kind == MaterialKind.Steel);
-        foreach (var c in _document.DesignCriteria.Where(c => c.Material == MaterialKind.Steel))
-        {
-            var users = CriterionEdits.Users(_document, c.Name);
-            SteelCriteria.Add(new DesignCriterionRow(this, c.Name, L["role." + c.Design.Role], L.Format("criteria.design.users", users), users == 0));
-        }
+        Fill(SteelCriteria, Steel);
+        Fill(ConcreteCriteria, Concrete);
+        Fill(TimberCriteria, Timber);
+        UnlinkedSteel = Unlinked(Steel);
+        UnlinkedConcrete = Unlinked(Concrete);
+        UnlinkedTimber = Unlinked(Timber);
     }
 }
