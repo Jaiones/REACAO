@@ -285,6 +285,9 @@ public static class LinearStaticAnalysis
         /// <summary>Massa ou rigidez geométrica nas incógnitas independentes (esparsa), quando pedida.</summary>
         public SparseMatrix? Extra { get; init; }
 
+        /// <summary>Verdadeiro se havia massa ou rigidez geométrica em rotações travadas (retirada).</summary>
+        public bool LockedExtra { get; init; }
+
         private double[,]? _denseStiffness;
         private double[,]? _denseExtra;
 
@@ -1605,8 +1608,12 @@ public static class LinearStaticAnalysis
                 ? new SolidStress(st.SolidId, factor * st.Sx, factor * st.Sy, factor * st.Sz, factor * st.Sxy, factor * st.Syz, factor * st.Szx)
                 : st;
 
+        // Rotação travada: sem massa nem rigidez geométrica, para não gerar modo espúrio na modal e na flambagem.
+        var lockedExtra = extra is not null && ProjectOutLocks(extra, locks);
+
         snapshot = new Snapshot
         {
+            LockedExtra = lockedExtra,
             Nodes = nodes,
             Free = free,
             Independent = independent,
@@ -1849,6 +1856,60 @@ public static class LinearStaticAnalysis
 
         var reduced = Reduce(full, free, position);
         return transform is null ? reduced : Congruence(transform, reduced, independent);
+    }
+
+    /// <summary>
+    /// Tira de <paramref name="m"/> (massa ou rigidez geométrica) as direções travadas: M' = P·M·P, com P = I − v·vᵀ
+    /// em cada direção v. Como no momento ignorado da estática, a direção travada não tem rigidez própria; a inércia
+    /// ou a rigidez geométrica nela dariam um modo espúrio com a rigidez fictícia da trava. Devolve verdadeiro se
+    /// alguma parcela não nula foi retirada.
+    /// </summary>
+    private static bool ProjectOutLocks(SparseMatrix m, List<(int[] Dofs, double[] Direction, double Stiffness)> locks)
+    {
+        var removed = false;
+        foreach (var (dofs, v, _) in locks)
+        {
+            // w = M·v (só as linhas acopladas aos graus da direção; M é simétrica) e s = vᵀ·M·v.
+            var w = new Dictionary<int, double>();
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                foreach (var (row, value) in m.Row(dofs[i]))
+                {
+                    w[row] = w.GetValueOrDefault(row) + value * v[i];
+                }
+            }
+
+            var s = 0.0;
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                s += v[i] * w.GetValueOrDefault(dofs[i]);
+            }
+
+            if (w.Values.All(x => x == 0))
+            {
+                continue;
+            }
+
+            removed = true;
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                foreach (var (row, value) in w)
+                {
+                    m[row, dofs[i]] -= value * v[i];
+                    m[dofs[i], row] -= value * v[i];
+                }
+            }
+
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                for (var j = 0; j < dofs.Length; j++)
+                {
+                    m[dofs[i], dofs[j]] += s * v[i] * v[j];
+                }
+            }
+        }
+
+        return removed;
     }
 
     private static SparseMatrix Reduce(SparseMatrix full, int[] free, int[] position)

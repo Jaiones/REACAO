@@ -26,7 +26,7 @@ public enum ModalMassFormulation
 /// <summary>Caso de carga com um fator (origem das massas a partir das cargas).</summary>
 public sealed record CaseFactor(LoadCase Case, double Factor);
 
-/// <summary>Análise de 2ª ordem P-Delta (ADR 0050). Só os parâmetros que o motor aceita: o número de iterações é fixo no motor.</summary>
+/// <summary>Análise de 2ª ordem P-Delta (ADR 0050; máximo de iterações no formato 13, ADR 0057).</summary>
 public sealed record PDeltaSettings
 {
     /// <summary>Verdadeiro para analisar as combinações com P-Delta.</summary>
@@ -34,6 +34,9 @@ public sealed record PDeltaSettings
 
     /// <summary>Variação relativa do esforço normal aceita entre duas iterações (padrão do motor: 10⁻⁹).</summary>
     public double Tolerance { get; init; } = 1e-9;
+
+    /// <summary>Máximo de iterações (1 ou mais); o padrão é o do motor (<c>PDeltaAnalysis.DefaultMaxIterations</c>).</summary>
+    public int MaxIterations { get; init; } = 50;
 }
 
 /// <summary>Análise modal (ADR 0050), com os parâmetros de <c>ModalAnalysis.Run</c> e <c>ModalOptions</c> do motor.</summary>
@@ -102,6 +105,12 @@ public sealed record AnalysisSettings
     /// <summary>Flambagem.</summary>
     public BucklingSettings Buckling { get; init; } = DefaultBuckling;
 
+    /// <summary>
+    /// Divisões iguais de cada barra de pórtico no P-Delta, na flambagem e na modal (formato 13, ADR 0057;
+    /// <c>PanelMesher.SubdivideMembers</c>). 1 = barra inteira, o padrão.
+    /// </summary>
+    public int MemberDivisions { get; init; } = 1;
+
     private static readonly PDeltaSettings DefaultPDelta = new();
     private static readonly ModalSettings DefaultModal = new();
     private static readonly BucklingSettings DefaultBuckling = new();
@@ -113,6 +122,16 @@ public sealed record AnalysisSettings
         if (PDelta.Tolerance <= 0)
         {
             errors.Add("P-Delta: a tolerância precisa ser maior que zero.");
+        }
+
+        if (PDelta.MaxIterations < 1)
+        {
+            errors.Add("P-Delta: o máximo de iterações precisa ser 1 ou mais.");
+        }
+
+        if (MemberDivisions < 1)
+        {
+            errors.Add("As divisões por barra precisam ser 1 ou mais.");
         }
 
         if (Modal.Modes < 1 || Buckling.Modes < 1)
