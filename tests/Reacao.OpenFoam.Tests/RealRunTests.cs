@@ -1,0 +1,35 @@
+using Xunit;
+
+namespace Reacao.OpenFoam.Tests;
+
+/// <summary>
+/// Rodada completa pela ponte num OpenFOAM instalado (categoria "OpenFoam"; REACAO_OPENFOAM com o etc/bashrc). Não é
+/// validação (F.4): só confere que o caminho inteiro funciona e que o sinal do Cp faz sentido no galpão a 0°, com o
+/// oitão x = 0 (pano 3) a barlavento e o x = 40 (pano 4) a sotavento.
+/// </summary>
+[Trait("Category", "OpenFoam")]
+public class RealRunTests
+{
+    [Fact]
+    public async Task Shed_runs_and_gives_windward_pressure_and_leeward_suction()
+    {
+        var bashrc = Environment.GetEnvironmentVariable("REACAO_OPENFOAM");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(bashrc), "OpenFOAM não indicado (REACAO_OPENFOAM).");
+        var installation = OpenFoamLocator.Locate(bashrc)!;
+        var foamCase = OpenFoamCaseBuilder.Build(OpenFoamCaseTests.Shed(), Reacao.Codes.Nbr.Nbr6123.Edition2023, 30, 1,
+            Reacao.Codes.Nbr.TerrainCategory.III, null, 3, 0, installation.Line, MeshLevel.Coarse, iterations: 300);
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-of-rodada-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var run = await OpenFoamRunner.RunAsync(installation, foamCase, dir, TimeSpan.FromMinutes(20), TestContext.Current.CancellationToken);
+            var cp = run.Coefficients.ToDictionary(k => k.Panel, k => k.Cp);
+            Assert.InRange(cp[3], 0.5, 1.0);
+            Assert.True(cp[4] < 0, $"Cp a sotavento = {cp[4]}");
+            Assert.True(cp[5] < 0 && cp[6] < 0, "Cobertura deveria estar em sucção.");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+}
