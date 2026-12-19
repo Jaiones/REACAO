@@ -27,15 +27,18 @@ public sealed class ShellElement
     }
 
     /// <summary>Cópia com outro número (renumeração da malha das placas no modelo de análise).</summary>
-    internal ShellElement WithId(int id, IReadOnlyList<Node>? nodes = null) => new(id, this, nodes ?? Nodes);
+    internal ShellElement WithId(int id, IReadOnlyList<Node>? nodes = null) => new(id, this, nodes ?? Nodes, Thickness, BendingThickness);
 
-    private ShellElement(int id, ShellElement o, IReadOnlyList<Node> nodes)
+    /// <summary>Cópia com outras espessuras (regiões da laje no modelo de análise).</summary>
+    internal ShellElement WithThickness(double thickness, double? bendingThickness) => new(Id, this, Nodes, thickness, bendingThickness);
+
+    private ShellElement(int id, ShellElement o, IReadOnlyList<Node> nodes, double thickness, double? bendingThickness)
     {
         Id = id;
         Nodes = nodes;
-        Thickness = o.Thickness;
+        Thickness = thickness;
         Material = o.Material;
-        BendingThickness = o.BendingThickness;
+        BendingThickness = bendingThickness;
         Modifiers = o.Modifiers;
         ThinPlate = o.ThinPlate;
         FoundationModulus = o.FoundationModulus;
