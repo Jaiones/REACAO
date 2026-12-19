@@ -280,7 +280,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Project.SetDetails(
             d.Members.Values.GroupBy(m => m.Section.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList(),
             d.Members.Values.GroupBy(m => m.Material.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList(),
-            d.LoadCases.Select(c => (c.Key, c.Name, c.Loads.Count)).ToList());
+            d.LoadCases.Select((c, i) => (c.Key, c.Name, c.Loads.Count, CasePalette.Hex(c, i))).ToList());
         Dock.Project.SetTree(BuildTree(d));
         UpdateActiveViewPanel();
         Display.ActiveCaseKey = ActiveCaseKey;
