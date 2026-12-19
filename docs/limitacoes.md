@@ -222,7 +222,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Seção digitada fora do catálogo | A designação paramétrica (concreto, PS, PSM, madeira) desenha pela forma; as outras aparecem como o retângulo de mesma área e mesma I_y (h = √(12 I_y / A)), sem marca de que é equivalente na vista. |
 | Perfil do usuário sem contorno | Usa o desenho simplificado pelas cotas. |
 | Disposição da seção no desenho | Ponto de inserção e deslocamentos não mudam o desenho do perfil (contorno da seção bruta). |
-| Perfil deitado pela tela | O perfil escolhido pela tela entra sempre em pé. |
+| Perfil deitado pela tela | A janela de seção tem a opção Deitado para perfis do catálogo; a seção composta entra sempre em pé, e reabrir a janela numa barra deitada volta com a opção desmarcada. |
 | Editor de seção digitada | Não existe. |
 | Editor de material | Materiais fora da lista (aços e concretos usuais) não têm editor. |
 | Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
