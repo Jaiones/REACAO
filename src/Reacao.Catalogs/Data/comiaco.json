@@ -1,0 +1,34 @@
+{
+  "catalogo": "Comiaço — Perfil Z formado a frio",
+  "fabricante": "Comiaço",
+  "fonte": "Comiaço. Perfil Z: tabela de dimensões e peso teórico por peça de 6000 mm (comiaco.com.br/produto/perfil-z-enrijecido/), enviada pelo João em 19/12/2026.",
+  "unidade": "mm",
+  "familias": [
+    {"familia": "Z simples", "descricao": "Perfil Z simples (sem enrijecedores) de abas iguais", "formato": "Z-dobrado", "fabricacao": "formado-a-frio", "norma": "ABNT NBR 6355", "cotas": ["bw", "bf", "t", "ri"], "observacao": "Cotas h e b da tabela, lidas como Z simples conforme o desenho do fabricante (decisão do João, 19/12/2026); a coluna a e os pesos da tabela não foram usados. ri é o raio interno de dobra, adotado igual a t (ABNT NBR 6355); o catálogo não informa.", "perfis": [
+      ["Z 100 x 50 x 1,52", 100.0, 50.0, 1.52, 1.52],
+      ["Z 100 x 50 x 1,90", 100.0, 50.0, 1.9, 1.9],
+      ["Z 100 x 50 x 2,25", 100.0, 50.0, 2.25, 2.25],
+      ["Z 100 x 50 x 3,00", 100.0, 50.0, 3.0, 3.0],
+      ["Z 150 x 50 x 1,52", 150.0, 50.0, 1.52, 1.52],
+      ["Z 150 x 50 x 1,90", 150.0, 50.0, 1.9, 1.9],
+      ["Z 150 x 50 x 2,25", 150.0, 50.0, 2.25, 2.25],
+      ["Z 150 x 50 x 3,00", 150.0, 50.0, 3.0, 3.0],
+      ["Z 200 x 50 x 1,52", 200.0, 50.0, 1.52, 1.52],
+      ["Z 200 x 50 x 1,90", 200.0, 50.0, 1.9, 1.9],
+      ["Z 200 x 50 x 2,25", 200.0, 50.0, 2.25, 2.25],
+      ["Z 200 x 50 x 3,00", 200.0, 50.0, 3.0, 3.0],
+      ["Z 250 x 75 x 1,52", 250.0, 75.0, 1.52, 1.52],
+      ["Z 250 x 75 x 1,90", 250.0, 75.0, 1.9, 1.9],
+      ["Z 250 x 75 x 2,25", 250.0, 75.0, 2.25, 2.25],
+      ["Z 250 x 75 x 3,00", 250.0, 75.0, 3.0, 3.0],
+      ["Z 300 x 90 x 1,52", 300.0, 90.0, 1.52, 1.52],
+      ["Z 300 x 90 x 1,90", 300.0, 90.0, 1.9, 1.9],
+      ["Z 300 x 90 x 2,25", 300.0, 90.0, 2.25, 2.25],
+      ["Z 300 x 90 x 3,00", 300.0, 90.0, 3.0, 3.0],
+      ["Z 350 x 90 x 1,52", 350.0, 90.0, 1.52, 1.52],
+      ["Z 350 x 90 x 1,90", 350.0, 90.0, 1.9, 1.9],
+      ["Z 350 x 90 x 2,25", 350.0, 90.0, 2.25, 2.25],
+      ["Z 350 x 90 x 3,00", 350.0, 90.0, 3.0, 3.0]
+    ]}
+  ]
+}
