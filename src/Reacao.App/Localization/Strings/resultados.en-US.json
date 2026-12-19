@@ -1,0 +1,5 @@
+{
+  "results.export.filter": "CSV spreadsheet",
+  "results.export.done": "Results exported: {0}",
+  "tip.results.export": "Saves displacements, reactions and member forces of the cases and combinations to a CSV spreadsheet."
+}

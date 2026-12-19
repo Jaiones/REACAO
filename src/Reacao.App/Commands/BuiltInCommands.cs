@@ -74,6 +74,9 @@ public partial interface IShellActions
     void ToggleProbe();
     void ShowExtremes();
 
+    /// <summary>Grava os resultados dos casos e combinações numa planilha CSV.</summary>
+    void ExportResults() { }
+
     /// <summary>Abre os critérios do projeto na seção pedida.</summary>
     void OpenCriteria(ViewModels.Panes.CriteriaSection section);
 

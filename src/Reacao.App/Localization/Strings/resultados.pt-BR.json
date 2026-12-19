@@ -1,0 +1,5 @@
+{
+  "results.export.filter": "Planilha CSV",
+  "results.export.done": "Resultados exportados: {0}",
+  "tip.results.export": "Grava deslocamentos, reações e esforços dos casos e combinações numa planilha CSV."
+}

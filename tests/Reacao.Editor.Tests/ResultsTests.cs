@@ -16,13 +16,13 @@ namespace Reacao.Editor.Tests;
 
 public class ResultsTests
 {
-    private const double L = 6, Q = 10;
+    internal const double L = 6, Q = 10;
 
     /// <summary>Seção sem área de cisalhamento (viga de Euler-Bernoulli, como na fórmula da flecha).</summary>
     private static readonly Section Beam = new("Viga", 4.2e-3, 6.57e-5, 7.27e-6, 1.3e-7);
 
     /// <summary>Viga biapoiada de 6 m em X com 10 kN/m para baixo (caso Q) e o mesmo pela metade (caso G).</summary>
-    private static ModelDocument SimpleBeam()
+    internal static ModelDocument SimpleBeam()
     {
         var m = new StructuralModel();
         m.AddNode(1, 0, 0, 0);
