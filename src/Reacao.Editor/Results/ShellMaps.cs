@@ -19,6 +19,9 @@ public enum ShellMapQuantity
 
     /// <summary>Tensão de von Mises dos sólidos (no centro do elemento).</summary>
     VonMises,
+
+    /// <summary>Coeficiente de pressão do túnel virtual sobre os panos (OpenFOAM, sem unidade); fora da lista de resultados.</summary>
+    Cp,
 }
 
 /// <summary>Uma casca (ou face externa de sólido) do modelo de análise com o valor do mapa.</summary>
@@ -111,6 +114,7 @@ public static class ShellMaps
         ShellMapQuantity.Displacement => "m",
         ShellMapQuantity.Mx or ShellMapQuantity.My or ShellMapQuantity.Mxy => "kN·m/m",
         ShellMapQuantity.VonMises => "kPa",
+        ShellMapQuantity.Cp => "",
         _ => "kN/m",
     };
 }

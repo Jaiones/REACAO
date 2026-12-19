@@ -106,6 +106,10 @@ public sealed partial class ResultsDisplay : ObservableObject
     [ObservableProperty]
     private ResultOverlay? _overlay;
 
+    /// <summary>Mapa de Cp do túnel virtual sobre os panos (tela do OpenFOAM), comum às vistas; vale sem mapa de resultados.</summary>
+    [ObservableProperty]
+    private ShellMap? _windMap;
+
     /// <summary>Fator de ampliação da deformada em uso (automático × <see cref="Amplify"/>).</summary>
     [ObservableProperty]
     private double _deformedScale;
@@ -265,7 +269,7 @@ public sealed partial class ResultsDisplay : ObservableObject
         Quantity = Quantities.First(c => c.Value == keep);
         var keepMap = Map?.Value ?? ShellMapQuantity.None;
         MapQuantities.Clear();
-        foreach (var q in Enum.GetValues<ShellMapQuantity>())
+        foreach (var q in Enum.GetValues<ShellMapQuantity>().Where(q => q != ShellMapQuantity.Cp))
             MapQuantities.Add(new Choice<ShellMapQuantity>(_l["results.map." + q], q));
         Map = MapQuantities.First(c => c.Value == keepMap);
         _building = false;
