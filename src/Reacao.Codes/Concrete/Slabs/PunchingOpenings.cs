@@ -1,0 +1,88 @@
+namespace Reacao.Codes.Concrete.Slabs;
+
+/// <summary>Abertura retangular na laje, em coordenadas com origem no centro do pilar (x paralelo a c1).</summary>
+public readonly record struct SlabOpening(double MinX, double MinY, double MaxX, double MaxY);
+
+public static partial class Punching
+{
+    /// <summary>
+    /// Trecho do contorno C' (a 2d de pilar interno c1 × c2 centrado na origem) que não conta por causa de aberturas a
+    /// menos de 8d do contorno C: o que fica entre as retas que passam pelo centro do pilar e tangenciam a abertura
+    /// (19.5.2.6, Figura 19.7).
+    /// shortcut: setores de aberturas diferentes que se cruzam são somados; separe-as ou junte-as antes.
+    /// </summary>
+    public static double PerimeterLostToOpenings(double c1, double c2, double d, params SlabOpening[] openings)
+    {
+        var contour = InteriorContour(c1, c2, 2 * d);
+        var lost = 0.0;
+        foreach (var o in openings)
+        {
+            var gapX = Math.Max(0, Math.Max(o.MinX - c1 / 2, -c1 / 2 - o.MaxX));
+            var gapY = Math.Max(0, Math.Max(o.MinY - c2 / 2, -c2 / 2 - o.MaxY));
+            if (Math.Sqrt(gapX * gapX + gapY * gapY) >= 8 * d) continue;
+            if (gapX == 0 && gapY == 0) throw new ArgumentException("Abertura encosta no pilar.");
+
+            var reference = Math.Atan2((o.MinY + o.MaxY) / 2, (o.MinX + o.MaxX) / 2);
+            double Dev((double X, double Y) p) => Math.IEEERemainder(Math.Atan2(p.Y, p.X) - reference, 2 * Math.PI);
+            var corners = new[] { (o.MinX, o.MinY), (o.MaxX, o.MinY), (o.MaxX, o.MaxY), (o.MinX, o.MaxY) }.Select(Dev).ToArray();
+            var (lo, hi) = (corners.Min(), corners.Max());
+
+            for (var i = 1; i < contour.Count; i++)
+            {
+                var (p, q) = (contour[i - 1], contour[i]);
+                var (a, b) = (Dev(p), Dev(q));
+                if (Math.Abs(a - b) > Math.PI || Math.Abs(a - b) < 1e-12) continue;
+                var (from, to) = (Math.Max(lo, Math.Min(a, b)), Math.Min(hi, Math.Max(a, b)));
+                if (to <= from) continue;
+                // Parâmetro t ao longo de p→q onde o raio de ângulo reference + dev corta o trecho.
+                double T(double dev)
+                {
+                    var (ux, uy) = (Math.Cos(reference + dev), Math.Sin(reference + dev));
+                    return -(ux * p.Y - uy * p.X) / (ux * (q.Y - p.Y) - uy * (q.X - p.X));
+                }
+
+                var len = Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y));
+                lost += len * Math.Abs(T(to) - T(from));
+            }
+        }
+
+        return lost;
+    }
+
+    /// <summary>
+    /// Pilar interno com aberturas próximas (19.5.2.6): como <see cref="Interior"/>, com τSd em C' pelo perímetro reduzido.
+    /// shortcut: o Wp do momento fica o do contorno inteiro.
+    /// </summary>
+    public static PunchingResult InteriorWithOpenings(double c1, double c2, double dx, double dy, double rhoX, double rhoY,
+        double fsd, ConcreteDesignParameters concrete, SlabOpening[] openings, double msd1 = 0, double msd2 = 0,
+        double slabThickness = 0, bool studs = true, double sigmaCp = 0)
+    {
+        // Com abertura próxima não vale o acréscimo de 20 % do τRd2 (19.5.3.1).
+        var full = Interior(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, slabThickness, studs, false, sigmaCp);
+        var d = (dx + dy) / 2;
+        var u = Perimeter(c1, c2, 2 * d);
+        var uReduced = u - PerimeterLostToOpenings(c1, c2, d, openings);
+        var tau = full.TauSdC1 + Math.Abs(fsd) / d * (1 / uReduced - 1 / u);
+        return full with
+        {
+            TauSdC1 = tau,
+            AswRequired = RequiredAsw(tau, full.TauRd1, uReduced, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp),
+        };
+    }
+
+    // Contorno fechado a r da face de pilar c1 × c2 centrado na origem.
+    private static List<(double X, double Y)> InteriorContour(double c1, double c2, double r)
+    {
+        var (a, b) = (c1 / 2, c2 / 2);
+        var pts = new List<(double X, double Y)>();
+        Line(pts, (-a, b + r), (a, b + r));
+        Arc(pts, (a, b), r, 90, 0);
+        Line(pts, (a + r, b), (a + r, -b));
+        Arc(pts, (a, -b), r, 0, -90);
+        Line(pts, (a, -b - r), (-a, -b - r));
+        Arc(pts, (-a, -b), r, -90, -180);
+        Line(pts, (-a - r, -b), (-a - r, b));
+        Arc(pts, (-a, b), r, 180, 90);
+        return pts;
+    }
+}

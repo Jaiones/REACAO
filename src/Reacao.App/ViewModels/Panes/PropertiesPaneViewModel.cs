@@ -154,6 +154,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool IsShellLoadTool => Interaction.Tool == ToolMode.ShellLoad;
 
+    public bool IsWallTool => Interaction.Tool == ToolMode.Wall;
+
     public bool IsPanelTool => Interaction.Tool == ToolMode.LoadPanel;
 
     [RelayCommand]
@@ -177,7 +179,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
         foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
-                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool) })
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool) })
             OnPropertyChanged(n);
     }
 
@@ -189,6 +191,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.NodalLoad => "cmd.loads.nodal",
         ToolMode.MemberLoad => "cmd.loads.member",
         ToolMode.Plate => "cmd.model.slab",
+        ToolMode.Wall => "cmd.model.wall",
         ToolMode.ShellLoad => "cmd.loads.surface",
         ToolMode.LoadPanel => "cmd.loads.panel",
         ToolMode.ViewSection => "cmd.view.new.section",
@@ -269,6 +272,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             : _selection.Supports.Count == 1 ? _l.Format("properties.supportOf", _selection.Supports.Min)
             : _selection.Shells.Count == 1 ? _l.Format("properties.shell", _selection.Shells.Min)
             : _selection.Loads.Count == 1 ? _l["properties.load"]
+            : _selection.Solids.Count == 1 ? _l.Format("properties.solid", _selection.Solids.Min)
             : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
         // Camada em primeiro (avaliação de 06/12): é o que mais se troca ao organizar o modelo.
@@ -288,6 +292,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddShellFields();
         if (!_selection.Loads.IsEmpty)
             AddLoadFields();
+        if (!_selection.Solids.IsEmpty)
+            AddSolidFields();
         OnPropertyChanged(nameof(HasMembersSelected));
     }
 
@@ -423,6 +429,16 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
     }
 
+    /// <summary>Sólidos: tipo e material, só leitura (o sólido se lança pelo gerador ou pelo arquivo).</summary>
+    private void AddSolidFields()
+    {
+        var solids = _selection.Solids.Select(id => _document.Solids[id]).ToList();
+        if (_selection.Count > solids.Count)
+            Fields.Add(new HeaderField(_l.Format("properties.header.solids", solids.Count)));
+        Fields.Add(new ReadOnlyField(_l["solid.type"], Common(solids, x => _l[x.IsHexahedron ? "solid.hexahedron" : "solid.tetrahedron"]) ?? Many));
+        Fields.Add(new ReadOnlyField(_l["plate.material"], Common(solids, x => x.Material.Name) ?? Many));
+    }
+
     private void AddPlateFields()
     {
         var ids = _selection.Plates;
@@ -441,6 +457,10 @@ public sealed partial class PropertiesPaneViewModel : Tool
                 return error;
             return size > 0 && Run(PlateEdits.SetPlates(ids, meshSize: size)) ? null : _l["properties.error.number"];
         }));
+        Fields.Add(new ChoiceField(_l["plate.kind"],
+            Enum.GetValues<PlateKind>().Select(k => new Choice<object>(_l["plate.kind." + k], k)),
+            plates.Select(p => p.Kind).Distinct().Count() == 1 ? plates[0].Kind : null,
+            v => { if (v is PlateKind k) Run(PlateEdits.SetKind(ids, k)); }, Many));
         var materials = ToolOptions.PlateMaterialChoices(_document);
         var common = Common(plates, p => p.Material.Name);
         Fields.Add(new ChoiceField(_l["plate.material"], materials.Select(m => new Choice<object>(m.Name, m.Name)),
@@ -458,7 +478,42 @@ public sealed partial class PropertiesPaneViewModel : Tool
             // Malha que não fecha (contorno ruim) não impede mostrar o resto do inspetor.
         }
 
+        AddPlateCorners(id);
         AddPlateLoads(id);
+    }
+
+    /// <summary>Cantos do contorno (7.1d): "x; y; z" na unidade de comprimento de exibição, um campo por canto.</summary>
+    private void AddPlateCorners(int id)
+    {
+        var u = Units();
+        var c = _l.Culture;
+        var outline = _document.Plates[id].Outline;
+        string Text(Reacao.Core.Model.Vector3 p) =>
+            string.Join("; ", new[] { p.X, p.Y, p.Z }.Select(v => u.Convert(v, Reacao.Editor.Scene.Quantity.Length).ToString("0.####", c)));
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var index = i;
+            Fields.Add(new TextField(_l.Format("plate.corner", i + 1), Text(outline[i]), "", text =>
+            {
+                var parts = text.Split(';', StringSplitOptions.TrimEntries);
+                var xyz = new double[3];
+                if (parts.Length != 3)
+                    return _l["plate.corner.format"];
+                for (var k = 0; k < 3; k++)
+                {
+                    if (Number(parts[k], out var v) is { } error)
+                        return error;
+                    xyz[k] = Math.Round(u.ToBase(v, Reacao.Editor.Scene.Quantity.Length), 6);
+                }
+
+                var corners = _document.Plates[id].Outline.Select(p => new Reacao.Editor.Scene.Vec3(p.X, p.Y, p.Z)).ToList();
+                corners[index] = new Reacao.Editor.Scene.Vec3(xyz[0], xyz[1], xyz[2]);
+                if (PlateEdits.OutlineProblem(_document, id, corners) is { } problem)
+                    return problem;
+                Run(PlateEdits.SetOutline(id, corners));
+                return null;
+            }, u.LengthSymbol));
+        }
     }
 
     /// <summary>Direções das cargas de laje: (direção do núcleo, sinal) na ordem da lista; as seis globais são as do pano.</summary>

@@ -50,5 +50,6 @@
   "assistant.op.SetSupportOp": "Apoios",
   "assistant.op.PlaneFrameOp": "Pórticos gerados",
   "edit.addSeismicCase": "acrescentar caso sísmico {0}",
-  "edit.importCsv": "importar modelo de CSV ({0} barras)"
+  "edit.importCsv": "importar modelo de CSV ({0} barras)",
+  "edit.setCaseColor": "cor do caso {0}"
 }

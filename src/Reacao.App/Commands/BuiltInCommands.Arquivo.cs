@@ -17,9 +17,12 @@ public static partial class BuiltInCommands
             canExecute: () => shell.CanUndo, detail: () => shell.UndoDetail);
         Ready(r, "edit.redo", RibbonTab.File, "history", "redo", shell.Redo, gesture: "Ctrl+Y", quick: true,
             canExecute: () => shell.CanRedo, detail: () => shell.RedoDetail);
-        Dev(r, "file.importCsv", RibbonTab.File, "exchange", "import");
-        Plan(r, "file.importIfc", RibbonTab.File, "exchange", "ifc", "0.6");
-        Plan(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", "0.6");
+        Ready(r, "file.importIfc", RibbonTab.File, "exchange", "ifc", () => shell.ImportModel("ifc"));
+        Ready(r, "file.importCsv", RibbonTab.File, "exchange", "import", () => shell.ImportModel("csv"));
+        Ready(r, "file.exportIfc", RibbonTab.File, "exchange", "export", () => shell.ExportModel("ifc"));
+        Ready(r, "file.exportCsv", RibbonTab.File, "exchange", "export", () => shell.ExportModel("csv"));
+        Ready(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", () => shell.ImportModel("dxf"));
+        Ready(r, "file.exportDxf", RibbonTab.File, "exchange", "export", () => shell.ExportModel("dxf"));
         Dev(r, "report.memorial", RibbonTab.File, "report", "report");
         Ready(r, "app.theme", RibbonTab.File, "preferences", "theme", shell.ToggleTheme);
         Ready(r, "app.language", RibbonTab.File, "preferences", "globe", shell.ToggleLanguage);

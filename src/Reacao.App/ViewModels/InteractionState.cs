@@ -60,6 +60,9 @@ public enum ToolMode
 
     /// <summary>Cantos do contorno do pano de carga; fecha no primeiro ponto (ou em Fechar) e cria o pano.</summary>
     LoadPanel,
+
+    /// <summary>Dois pontos da linha de base em planta: parede vertical com a altura da ferramenta (7.1d); segue encadeada.</summary>
+    Wall,
 }
 
 /// <summary>

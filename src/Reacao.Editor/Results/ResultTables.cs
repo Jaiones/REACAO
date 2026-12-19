@@ -28,6 +28,27 @@ public sealed record ResultRow(int Id, double? X, bool? IsMin, double[] Values);
 /// </summary>
 public static class ResultTables
 {
+    /// <summary>Grandeza de cada coluna de valores da tabela; nula é rotação (rad, sem conversão).</summary>
+    public static Quantity?[] Quantities(ResultTable table) => table == ResultTable.Displacements
+        ? [Quantity.Displacement, Quantity.Displacement, Quantity.Displacement, null, null, null]
+        : [Quantity.Force, Quantity.Force, Quantity.Force, Quantity.Moment, Quantity.Moment, Quantity.Moment];
+
+    /// <summary>Valores da linha nas unidades de exibição.</summary>
+    public static double[] Convert(ResultTable table, IReadOnlyList<double> values, DisplayUnits units)
+    {
+        var q = Quantities(table);
+        return values.Select((v, i) => i < q.Length && q[i] is { } k ? units.Convert(v, k) : v).ToArray();
+    }
+
+    /// <summary>Unidade da coluna de valores <paramref name="column"/> ("mm", "rad", "tf·m"…).</summary>
+    public static string Unit(ResultTable table, int column, DisplayUnits units) =>
+        Quantities(table)[column] is { } q ? units.Unit(q) : "rad";
+
+    /// <summary>Unidades da tabela para o título ("mm, rad" ou "kN, kN·m").</summary>
+    public static string UnitsOf(ResultTable table, DisplayUnits units) => table == ResultTable.Displacements
+        ? $"{units.Unit(Quantity.Displacement)}, rad"
+        : $"{units.Unit(Quantity.Force)}, {units.Unit(Quantity.Moment)}";
+
     public static IReadOnlyList<ResultRow> Rows(SceneModel scene, ResultState state, ResultTable table)
     {
         var rows = new List<ResultRow>();

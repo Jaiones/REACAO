@@ -14,7 +14,7 @@ namespace Reacao.Editor.Tests;
 public sealed class PlateEditsTests
 {
     /// <summary>Quatro vigas de 4 m formando um quadrado em z = 3, sobre quatro pilares.</summary>
-    private static DocumentHistory Bay(bool loadOneBeam = false)
+    internal static DocumentHistory Bay(bool loadOneBeam = false)
     {
         var m = new StructuralModel();
         var c = new[] { (0.0, 0.0), (4, 0), (4, 4), (0, 4) };

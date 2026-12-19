@@ -410,6 +410,15 @@ public sealed partial class ViewDocumentViewModel : Document
         Invalidate();
     }
 
+    /// <summary>Nós e barras que a vista mostra agora: os da cena (camadas e isolamento) dentro da faixa do plano.</summary>
+    public (IReadOnlySet<int> Nodes, IReadOnlySet<int> Members) Shown()
+    {
+        var range = Options().Range;
+        bool In(Vec3 p) => range is null || range.Contains(p);
+        return (_scene.Nodes.Where(n => In(n.Position)).Select(n => n.Id).ToHashSet(),
+            _scene.Members.Where(m => In(m.Start) && In(m.End)).Select(m => m.Id).ToHashSet());
+    }
+
     /// <summary>Opções de desenho desta vista agora (barra de status mais o plano escolhido).</summary>
     public DisplayOptions Options()
     {
@@ -425,6 +434,7 @@ public sealed partial class ViewDocumentViewModel : Document
         };
         return new DisplayOptions
         {
+            DiagramMembers = Interaction.Selection.Members.IsEmpty ? null : Interaction.Selection.Members,
             ShowGrid = Display.ShowGrid,
             ShowProfiles = Display.ShowProfiles,
             ShowSupports = Display.ShowSupports,
@@ -694,6 +704,7 @@ public sealed partial class ViewDocumentViewModel : Document
             { Kind: PickKind.Plate } h => SelectionSet.Of(plates: [h.Id]),
             { Kind: PickKind.Support } h => SelectionSet.Of(supports: [h.Id]),
             { Kind: PickKind.Shell } h => SelectionSet.Of(shells: [h.Id]),
+            { Kind: PickKind.Solid } h => SelectionSet.Of(solids: [h.Id]),
             { Kind: PickKind.Load, Load: { } load } => SelectionSet.Empty with { Loads = SelectionSet.LoadSet([load]) },
             _ => SelectionSet.Empty,
         };
@@ -778,6 +789,10 @@ public sealed partial class ViewDocumentViewModel : Document
             return _document.Shells.TryGetValue(h.Id, out var shell)
                 ? _l.Format("hover.shell", h.Id, (shell.Thickness * 100).ToString("0.#", _l.Culture), shell.Material.Name)
                 : "";
+        if (h.Kind == PickKind.Solid)
+            return _document.Solids.TryGetValue(h.Id, out var solid)
+                ? _l.Format("hover.solid", h.Id, _l[solid.IsHexahedron ? "solid.hexahedron" : "solid.tetrahedron"], solid.Material.Name)
+                : "";
         if (h.Kind == PickKind.Panel)
             return _document.LoadPanels.TryGetValue(h.Id, out var panel)
                 ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
@@ -804,6 +819,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Plate => _document.Plates.ContainsKey(h.Id),
         PickKind.Support => _document.Supports.ContainsKey(h.Id),
         PickKind.Shell => _document.Shells.ContainsKey(h.Id),
+        PickKind.Solid => _document.Solids.ContainsKey(h.Id),
         PickKind.Load => h.Load is { } load && _document.LoadCases.Any(c => c.Loads.Contains(load, ReferenceEqualityComparer.Instance)),
         _ => _document.LoadPanels.ContainsKey(h.Id),
     };
@@ -815,6 +831,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Plate => ElementKinds.Plates,
         PickKind.Support => ElementKinds.Supports,
         PickKind.Shell => ElementKinds.Shells,
+        PickKind.Solid => ElementKinds.Solids,
         PickKind.Load => ElementKinds.Loads,
         _ => ElementKinds.Panels,
     };
