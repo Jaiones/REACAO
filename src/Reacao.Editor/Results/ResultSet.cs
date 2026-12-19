@@ -307,6 +307,7 @@ public static class AnalysisRunner
         // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
+        AnalysisResult? previousSingle = null; // barras desligadas da combinação anterior, ponto de partida da próxima
         if (states.Count == model.LoadCases.Count || oneWay)
         {
             foreach (var c in model.Combinations)
@@ -327,7 +328,8 @@ public static class AnalysisRunner
                     // majoradas, como no CYPE 3D com tirantes (lote C de 05/12, ADR 0037).
                     else if (oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case)))
                     {
-                        var r = CombinationAnalysis.RunAsSingleCase(model, c);
+                        var r = CombinationAnalysis.RunAsSingleCase(model, c, previousSingle);
+                        previousSingle = r;
                         combined.Add((c.Name, r));
                         states.Add(new ResultState(c.Name, ResultKind.Combination, r));
                         messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
