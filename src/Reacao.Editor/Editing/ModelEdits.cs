@@ -71,7 +71,7 @@ public static class ModelEdits
             return next;
         }, selection.Count);
 
-    private static ModelDocument DeleteCore(ModelDocument d, IEnumerable<int> nodeIds, IEnumerable<int> memberIds)
+    internal static ModelDocument DeleteCore(ModelDocument d, IEnumerable<int> nodeIds, IEnumerable<int> memberIds)
     {
         var nodes = nodeIds.Where(d.Nodes.ContainsKey).ToHashSet();
         var members = memberIds.Where(d.Members.ContainsKey).ToHashSet();

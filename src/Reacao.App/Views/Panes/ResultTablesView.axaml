@@ -1,0 +1,59 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.ResultTablesView"
+             x:DataType="p:ResultTablesViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Caption}" Classes="mute" FontSize="12" Margin="10,6" />
+    <TabControl SelectedIndex="{Binding SelectedTab}" Padding="0" Margin="6,0,6,0">
+      <TabItem Header="{l:Tr resultTables.tab.displacements}" FontSize="13">
+        <DataGrid x:Name="DisplacementGrid" ItemsSource="{Binding Displacements}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr resultTables.col.node}" Binding="{Binding Id}" Width="70" />
+            <DataGridTextColumn Header="{l:Tr resultTables.col.limit}" Binding="{Binding Limit}" Width="60" />
+            <DataGridTextColumn Header="ux (m)" Binding="{Binding Values[0], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="uy (m)" Binding="{Binding Values[1], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="uz (m)" Binding="{Binding Values[2], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="rx (rad)" Binding="{Binding Values[3], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="ry (rad)" Binding="{Binding Values[4], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="rz (rad)" Binding="{Binding Values[5], StringFormat={}{0:G6}}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem Header="{l:Tr resultTables.tab.reactions}" FontSize="13">
+        <DataGrid x:Name="ReactionGrid" ItemsSource="{Binding Reactions}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr resultTables.col.node}" Binding="{Binding Id}" Width="70" />
+            <DataGridTextColumn Header="{l:Tr resultTables.col.limit}" Binding="{Binding Limit}" Width="60" />
+            <DataGridTextColumn Header="Fx (kN)" Binding="{Binding Values[0], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="Fy (kN)" Binding="{Binding Values[1], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="Fz (kN)" Binding="{Binding Values[2], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="Mx (kN·m)" Binding="{Binding Values[3], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="My (kN·m)" Binding="{Binding Values[4], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="Mz (kN·m)" Binding="{Binding Values[5], StringFormat={}{0:G6}}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem Header="{l:Tr resultTables.tab.forces}" FontSize="13">
+        <DataGrid x:Name="ForceGrid" ItemsSource="{Binding Forces}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr resultTables.col.member}" Binding="{Binding Id}" Width="70" />
+            <DataGridTextColumn Header="x (m)" Binding="{Binding X, StringFormat={}{0:0.###}}" Width="70" />
+            <DataGridTextColumn Header="{l:Tr resultTables.col.limit}" Binding="{Binding Limit}" Width="60" />
+            <DataGridTextColumn Header="N (kN)" Binding="{Binding Values[0], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="Vy (kN)" Binding="{Binding Values[1], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="Vz (kN)" Binding="{Binding Values[2], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="T (kN·m)" Binding="{Binding Values[3], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="My (kN·m)" Binding="{Binding Values[4], StringFormat={}{0:G6}}" Width="*" />
+            <DataGridTextColumn Header="Mz (kN·m)" Binding="{Binding Values[5], StringFormat={}{0:G6}}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

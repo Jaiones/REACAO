@@ -22,7 +22,7 @@ internal static class MemberDeflection
 
     public static MemberPointDisplacement At(
         Member member, double x, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32,
-        double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null)
+        double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null, double freeStrainVariation = 0)
     {
         start = Shifted(start, member.OffsetAtStart);
         end = Shifted(end, member.OffsetAtEnd);
@@ -88,7 +88,9 @@ internal static class MemberDeflection
         var atX = Integrals(x);
         var atEnd = Integrals(length);
         var ratio = x / length;
-        var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]);
+        // Deformação livre que varia linearmente no eixo, Δε·(x/L − 1/2): integrada e ajustada aos nós dá
+        // Δε·x·(x − L)/(2L) (a parte média já está no deslocamento dos nós).
+        var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]) + freeStrainVariation * x * (x - length) / (2 * length);
         // Curvatura livre κ (gradiente de temperatura), constante na barra: soma-se a M/EI. A integral dupla dá
         // κ·x²/2 e o ajuste linear aos nós tira κ·L·x/2; sobra −κ·x·(L − x)/2.
         var free = -x * (length - x) / 2;

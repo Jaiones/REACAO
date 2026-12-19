@@ -18,9 +18,15 @@ internal sealed class LocalLoadSet
     /// <summary>Curvatura livre w″ no plano x–z, por gradiente de temperatura ao longo de z (−α·gz).</summary>
     public double FreeCurvatureXZ { get; set; }
 
+    /// <summary>
+    /// Variação da deformação livre de uma ponta à outra (α·(T₁ − T₀), temperatura que varia no eixo). A média já
+    /// está em <see cref="Elongation"/>; a deformação livre é Elongation/L + FreeStrainVariation·(x/L − 1/2).
+    /// </summary>
+    public double FreeStrainVariation { get; set; }
+
     public bool IsEmpty =>
         _distributed.Count == 0 && _points.Count == 0 &&
-        Elongation == 0 && FreeCurvatureXY == 0 && FreeCurvatureXZ == 0;
+        Elongation == 0 && FreeCurvatureXY == 0 && FreeCurvatureXZ == 0 && FreeStrainVariation == 0;
 
     public void AddDistributed(double a, double b, double[] v1, double[] v2, bool isMoment) =>
         _distributed.Add((a, b, v1, v2, isMoment));
@@ -35,7 +41,9 @@ internal sealed class LocalLoadSet
     {
         var s = new LocalLoadSet
         {
-            Elongation = Elongation * (b - a) / totalLength,
+            // Integral da deformação livre linear no trecho: média vezes comprimento, mais a parte que varia.
+            Elongation = (Elongation + FreeStrainVariation * ((a + b) / 2 - totalLength / 2)) * (b - a) / totalLength,
+            FreeStrainVariation = FreeStrainVariation * (b - a) / totalLength,
             FreeCurvatureXY = FreeCurvatureXY,
             FreeCurvatureXZ = FreeCurvatureXZ,
         };

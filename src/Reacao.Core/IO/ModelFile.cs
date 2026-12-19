@@ -51,6 +51,11 @@ namespace Reacao.Core.IO;
 /// anteriores ficam com 50 iterações, barras inteiras e todas as peças com o perfil-base.
 /// </para>
 /// <para>
+/// Versão 14 (ADR 0058): critérios de projeto por material e tipo de barra (<c>designCriteria</c>) e, na barra, o
+/// critério com os campos próprios (<c>criterion</c>: nome, <c>own</c> e opções). Na migração, cada barra de aço passa a
+/// herdar do critério do seu tipo, com tudo o que tinha de diferente como ajuste próprio: o projeto da barra não muda.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -58,7 +63,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 13;
+    public const int FormatVersion = 14;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -126,6 +131,7 @@ public static class ModelFile
                 Foundation = m.Foundation,
                 Modifiers = m.Modifiers,
                 Design = m.Design is { IsDefault: false } d ? d : null,
+                Criterion = LinkDto(model, m.Criterion),
                 Placement = PlacementDto.From(m.Placement),
             }).ToList(),
             Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
@@ -174,6 +180,9 @@ public static class ModelFile
             Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
             BracingPairs = model.BracingPairs.Count == 0 ? null : model.BracingPairs.Select(p => new[] { p.MemberA, p.MemberB }).ToList(),
+            DesignCriteria = model.DesignCriteria.Count == 0
+                ? null
+                : model.DesignCriteria.Select(c => c with { Options = Sorted(c.Options) }).ToList(),
             DeflectionGroups = model.DeflectionGroups.Count == 0
                 ? null
                 : model.DeflectionGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
@@ -259,6 +268,29 @@ public static class ModelFile
         return JsonSerializer.Serialize(file, Options);
     }
 
+    private static SortedDictionary<string, string>? Sorted(IReadOnlyDictionary<string, string>? options) =>
+        options is { Count: > 0 } o ? new SortedDictionary<string, string>(o.ToDictionary(kv => kv.Key, kv => kv.Value), StringComparer.Ordinal) : null;
+
+    /// <summary>Ligação ao critério como vai no arquivo: campos na ordem de <see cref="MemberDesign.Fields"/>; a ligação a um critério que saiu do modelo cai.</summary>
+    private static CriterionLink? LinkDto(StructuralModel model, CriterionLink? link)
+    {
+        if (link is null || model.FindDesignCriterion(link.Name) is not { } c)
+            return null;
+        var own = MemberDesign.Fields.Where(f => link.Own?.Contains(f) == true).ToList();
+        return new CriterionLink(c.Name) { Own = own.Count == 0 ? null : own, Options = Sorted(link.Options) };
+    }
+
+    /// <summary>Nome do critério de migração de uma barra de aço pelo tipo dela (formato 14).</summary>
+    private static string SteelCriterionName(MemberRole role) => role switch
+    {
+        MemberRole.Column => "Aço, pilar",
+        MemberRole.Beam => "Aço, viga",
+        MemberRole.Brace => "Aço, contravento",
+        MemberRole.Purlin => "Aço, terça ou longarina",
+        MemberRole.Tie => "Aço, tirante",
+        _ => "Aço, genérica",
+    };
+
     /// <summary>Modelo a partir do texto JSON de um arquivo <c>.reacao</c>.</summary>
     public static StructuralModel FromJson(string json) => FromJson(json, out _);
 
@@ -318,8 +350,35 @@ public static class ModelFile
                 model.AddNode(n.Id, n.X, n.Y, n.Z);
             }
 
+            foreach (var c in file.DesignCriteria ?? new())
+            {
+                if (model.FindDesignCriterion(c.Name) is not null)
+                    throw new InvalidDataException($"O critério de projeto \"{c.Name}\" está repetido.");
+                model.SetDesignCriterion(c);
+            }
+
+            var linked = 0;
             foreach (var m in file.Members)
             {
+                var link = m.Criterion;
+                if (link is not null)
+                {
+                    if (model.FindDesignCriterion(link.Name) is null)
+                        throw new InvalidDataException($"A barra {m.Id} aponta para o critério de projeto \"{link.Name}\", que não existe.");
+                    if (link.Own?.FirstOrDefault(f => !MemberDesign.Fields.Contains(f)) is { } bad)
+                        throw new InvalidDataException($"A barra {m.Id} ajusta o campo \"{bad}\", que não é do projeto da barra.");
+                }
+                else if (file.Format < 14 && file.Materials[m.Material].Kind == MaterialKind.Steel)
+                {
+                    // Migração: a barra herda do critério do tipo dela, com o que tinha de diferente como ajuste próprio.
+                    var design = m.Design ?? MemberDesign.Default;
+                    var criterion = model.FindDesignCriterion(SteelCriterionName(design.Role))
+                        ?? model.SetDesignCriterion(new DesignCriterion(SteelCriterionName(design.Role), MaterialKind.Steel, MemberDesign.Default with { Role = design.Role }));
+                    var own = criterion.Design.Differences(design);
+                    link = new CriterionLink(criterion.Name) { Own = own.Count == 0 ? null : own };
+                    linked++;
+                }
+
                 model.AddMember(new Member(
                     m.Id, model.GetNode(m.Start), model.GetNode(m.End), file.Sections[m.Section], file.Materials[m.Material], m.Behavior)
                 {
@@ -336,6 +395,7 @@ public static class ModelFile
                     Foundation = m.Foundation,
                     Modifiers = m.Modifiers,
                     Design = m.Design,
+                    Criterion = link,
                     Placement = m.Placement?.ToPlacement(),
                 });
             }
@@ -654,7 +714,7 @@ public static class ModelFile
 
             if (file.Format < FormatVersion || fromLegacyBlock)
             {
-                migration = Migrate(model, file.Format, fromLegacyBlock);
+                migration = Migrate(model, file.Format, fromLegacyBlock, linked);
             }
 
             return model;
@@ -671,7 +731,7 @@ public static class ModelFile
     /// demais ficam sem natureza, para o usuário classificar. Combinações da versão 1 são todas do usuário. A
     /// análise não muda: natureza e critérios só servem à geração de combinações.
     /// </summary>
-    private static FileMigration Migrate(StructuralModel model, int from, bool fromLegacyBlock)
+    private static FileMigration Migrate(StructuralModel model, int from, bool fromLegacyBlock, int linked)
     {
         var notes = new List<string>();
         if (from < 2)
@@ -712,6 +772,11 @@ public static class ModelFile
             notes.Add("Os materiais não tinham tipo (aço, concreto moldado no local, pré-moldado): o coeficiente do peso próprio segue a opção \"estrutura\" dos critérios até você informar o tipo de cada material.");
         }
 
+        if (linked > 0)
+        {
+            notes.Add($"{linked} barra(s) de aço passaram a herdar dos critérios de projeto do seu tipo ({string.Join(", ", model.DesignCriteria.Select(c => c.Name))}); o que cada uma tinha de diferente ficou como ajuste só dela. O dimensionamento não muda.");
+        }
+
         if (fromLegacyBlock)
         {
             notes.Add("Os dados gerais do projeto estavam no bloco provisório \"projeto\" e passaram para os dados do projeto do modelo; o bloco sai na próxima gravação.");
@@ -749,6 +814,9 @@ public static class ModelFile
         public List<Level>? Levels { get; set; }
         public List<LayerDto>? Layers { get; set; }
         public List<DeflectionGroup>? DeflectionGroups { get; set; }
+
+        /// <summary>Critérios de projeto por material e tipo de barra (formato 14).</summary>
+        public List<DesignCriterion>? DesignCriteria { get; set; }
 
         /// <summary>Pares de contraventamento (formato 12): números das duas barras.</summary>
         public List<int[]>? BracingPairs { get; set; }
@@ -1067,6 +1135,9 @@ public static class ModelFile
         public ElasticFoundation? Foundation { get; set; }
         public StiffnessModifiers? Modifiers { get; set; }
         public MemberDesign? Design { get; set; }
+
+        /// <summary>Critério de projeto e campos próprios (formato 14).</summary>
+        public CriterionLink? Criterion { get; set; }
         public PlacementDto? Placement { get; set; }
     }
 
