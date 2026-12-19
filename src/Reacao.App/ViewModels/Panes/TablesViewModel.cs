@@ -364,6 +364,8 @@ public sealed partial class TablesViewModel : Document
             var co = document.Combinations[i];
             Combinations.Add(new CombinationRow(this, i, co, PropertyEdits.FormatTerms(co.Terms, document.LoadCases, c), L["combination.kind." + co.Kind]));
         }
+
+        ApplyViewFilter();
     }
 
     private string SupportText(Support s) => Reacao.Editor.Scene.SceneModel.KindOf(s) switch

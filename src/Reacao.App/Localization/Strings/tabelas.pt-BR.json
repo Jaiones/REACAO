@@ -1,0 +1,12 @@
+{
+  "tables.onlyInView": "Só o que está na vista",
+  "tables.onlyInView.tip": "Mostra só os nós, as barras e as cargas que a vista ativa desenha (camadas, isolamento e faixa do plano).",
+  "tables.fill": "Preencher",
+  "tables.fill.tip": "Preenche a coluna nas linhas selecionadas: início, início + passo, início + 2 passos...",
+  "tables.fill.bad": "Preencher: escolha a coluna e informe início e passo como números.",
+  "tables.fill.none": "Preencher: selecione as linhas primeiro.",
+  "tables.paste.column": "Colar: escolha uma célula de coluna editável (X, Y, Z, giro ou valores das cargas).",
+  "tables.paste.bad": "Colar: \"{0}\" não é número; nada mudou.",
+  "edit.pasteTable": "colar {0} valor(es) na tabela",
+  "edit.fillTable": "preencher {0} valor(es) na tabela"
+}

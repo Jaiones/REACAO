@@ -129,34 +129,55 @@ public static class CriterionEdits
         }, name);
 
     /// <summary>Nome do critério de aço de cada tipo, o mesmo da migração do formato 13 (ADR 0058, decisão 6).</summary>
-    public static string SteelName(MemberRole role) => role switch
+    public static string SteelName(MemberRole role) => Name(MaterialKind.Steel, role);
+
+    /// <summary>Nome do critério de cada material e tipo ("Aço, viga", "Concreto, pilar", "Madeira, viga"…).</summary>
+    public static string Name(MaterialKind material, MemberRole role)
     {
-        MemberRole.Column => "Aço, pilar",
-        MemberRole.Beam => "Aço, viga",
-        MemberRole.Brace => "Aço, contravento",
-        MemberRole.Purlin => "Aço, terça ou longarina",
-        MemberRole.Tie => "Aço, tirante",
-        _ => "Aço, genérica",
-    };
+        var prefix = material switch
+        {
+            MaterialKind.Steel => "Aço",
+            MaterialKind.CastInPlaceConcrete => "Concreto",
+            MaterialKind.PrecastConcrete => "Concreto pré-moldado",
+            MaterialKind.Timber => "Madeira",
+            MaterialKind.Aluminum => "Alumínio",
+            MaterialKind.Masonry => "Alvenaria",
+            _ => "Outro",
+        };
+        return prefix + ", " + role switch
+        {
+            MemberRole.Column => "pilar",
+            MemberRole.Beam => "viga",
+            MemberRole.Brace => "contravento",
+            MemberRole.Purlin => "terça ou longarina",
+            MemberRole.Tie => "tirante",
+            _ => "genérica",
+        };
+    }
+
+    /// <summary>Liga as barras de aço sem critério ao critério do tipo delas (<see cref="LinkByRole"/>).</summary>
+    public static EditCommand LinkSteelByRole(IReadOnlyCollection<int> ids) => LinkByRole(ids, [MaterialKind.Steel]);
 
     /// <summary>
-    /// Liga as barras de aço sem critério ao critério do tipo delas, criando-o com os valores padrão quando falta, como
-    /// a migração do formato 13: o que a barra tinha de diferente vira ajuste próprio, então nada muda no projeto dela.
+    /// Liga as barras sem critério, dos materiais informados, ao critério do material e do tipo delas, criando-o com os
+    /// valores padrão quando falta, como a migração do formato 13: o que a barra tinha de diferente vira ajuste próprio,
+    /// então nada muda no projeto dela. Material sem tipo fica de fora.
     /// </summary>
-    public static EditCommand LinkSteelByRole(IReadOnlyCollection<int> ids) =>
+    public static EditCommand LinkByRole(IReadOnlyCollection<int> ids, IReadOnlyCollection<MaterialKind> materials) =>
         new("edit.criterionByRole", d =>
         {
             var next = d;
             foreach (var id in ids.Where(d.Members.ContainsKey))
             {
                 var m = next.Members[id];
-                if (m.Criterion is not null || m.Material.Kind != MaterialKind.Steel)
+                var kind = m.Material.Kind;
+                if (m.Criterion is not null || kind == MaterialKind.Unspecified || !materials.Contains(kind))
                     continue;
                 var design = m.Design ?? MemberDesign.Default;
-                var name = SteelName(design.Role);
+                var name = Name(kind, design.Role);
                 if (Find(next, name) is not { } c)
                 {
-                    c = new DesignCriterion(name, MaterialKind.Steel, MemberDesign.Default with { Role = design.Role });
+                    c = new DesignCriterion(name, kind, MemberDesign.Default with { Role = design.Role });
                     next = next with { DesignCriteria = next.DesignCriteria.Add(c) };
                 }
 

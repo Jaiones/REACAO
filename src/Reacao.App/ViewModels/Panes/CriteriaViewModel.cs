@@ -24,6 +24,9 @@ public enum CriteriaSection
     Concrete,
     Materials,
     Library,
+
+    /// <summary>Madeira: classes D20 a D60 e critérios de projeto (no fim, para não mudar os números das outras páginas).</summary>
+    Timber,
 }
 
 /// <summary>Material do catálogo na página Materiais (nome, norma e propriedades principais em texto).</summary>
@@ -222,6 +225,9 @@ public sealed partial class CriteriaViewModel : Document
     public ObservableCollection<MaterialRow> SteelMaterials { get; } = [];
 
     public ObservableCollection<MaterialRow> ConcreteMaterials { get; } = [];
+
+    /// <summary>Classes de madeira D20 a D60 das folhosas (ABNT NBR 7190-1:2022), na página Madeira.</summary>
+    public ObservableCollection<MaterialRow> TimberMaterials { get; } = [];
 
     /// <summary>Materiais em uso, com o tipo editável (página Materiais do modelo).</summary>
     public ObservableCollection<ModelMaterialRow> ModelMaterials { get; } = [];
@@ -499,6 +505,11 @@ public sealed partial class CriteriaViewModel : Document
             ConcreteMaterials.Add(new MaterialRow(k.Name, "ABNT NBR 6118", $"fck {fck.ToString("0", c)} MPa",
                 $"Ecs {(k.SecantModulus / 1e6).ToString("0.0", c)} GPa", "25,0 kN/m³", used.Contains(k.Name)));
         }
+
+        TimberMaterials.Clear();
+        foreach (var t in Reacao.Catalogs.Materials.TimberClasses.All)
+            TimberMaterials.Add(new MaterialRow(t.Name, "ABNT NBR 7190-1", $"fc0,k {(t.Fc0k / 1e3).ToString("0", c)} MPa",
+                $"E0,med {(t.E0Mean / 1e6).ToString("0.0", c)} GPa", $"{t.UnitWeight.ToString("0.0", c)} kN/m³", used.Contains(t.Name)));
     }
 
     private string Status(DataStatus s) => L[s == DataStatus.Reviewed ? "criteria.status.reviewed" : "criteria.status.pending"];
