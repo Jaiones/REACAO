@@ -432,6 +432,7 @@ Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma lim
 | ξ só com ℓ1/h = 0 | Média | As Figuras 20 a 24 foram digitalizadas só nas curvas contínuas (ℓ1/h = 0), que dão o maior ξ de cada altura: o resultado fica a favor da segurança. As curvas tracejadas e pontilhadas (ℓ1/h > 0) se cruzam e se sobrepõem no gráfico e a leitura automática não foi confiável; quem quiser o ξ reduzido informa o valor. |
 | Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
 | ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
+| Anexo A no gerador | Prática | O S2 por intervalo de tempo (Anexo A) existe em `Nbr6123.S2ForInterval` e `IntervalFor`, mas o gerador de casos ainda usa as classes A, B e C (até 10 s); para edificação com face acima de 80 m, o intervalo maior do anexo reduziria o S2. |
 | Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana ou de duas águas com cumeeira paralela ao lado maior, direções múltiplas de 90°; um q com o S2 no topo e o Ce pela zona do centroide de cada pano. |
 
 ## Ponte OpenFOAM
