@@ -85,7 +85,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.5, parte 2a: genérica no arquivo (formato 20, ADR 0244) e modelos prontos gerando as operações (`ConnectionTemplates.ToGeneric`)
 - [ ] 8.5, parte 2b: enrijecedores, chumbadores, recortes e furos (formato novo) e verificação da genérica
 - [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
-- [ ] 8.4 parte 2: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
+- [x] 8.4 parte 2a (Interface A): aba "Vista 3D" na janela de Ligações com as chapas do modelo pronto (`ConnectionTemplates.ToGeneric` + `ConnectionGeometry.Plates`) e um trecho de 0,6 m de cada barra no nó; gira arrastando
+- [ ] 8.4 parte 2: lista de operações, configurações, esforços e resultados; barras com o perfil e parafusos na vista 3D
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)
@@ -119,7 +120,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; faltam as demais seções (U, cantoneiras, T, compostas)
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; U laminado e cantoneira simples (axial); faltam T e compostas
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
@@ -132,6 +133,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 19 (frente Formato, ADR 0243): tipo de laje (`Plate.System`) e regiões da laje (maciça, capitel ou ábaco, rebaixo), pelo plano da ADR 0132; placa sem tipo continua maciça. Falta o Motor ligar a análise por tipo
 - [x] Formato 20 (frente Formato, ADR 0244): ligação genérica por operações (chapa, parafusos, solda, corte) no arquivo, tipos movidos para o Core
 - [x] Formato 21 (frente Formato, ADR 0245): inércia por metro, peso e largura da faixa da alveolar e do steel deck no `SlabSystem`, para o cálculo por faixas do Motor
+- [x] Formato 22 (frente Formato, ADR 0246): resultados do túnel virtual por direção (Cp, σ, malha, Vk(h), campos do escoamento) dentro do arquivo. Falta a ponte OpenFOAM converter e gravar
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces

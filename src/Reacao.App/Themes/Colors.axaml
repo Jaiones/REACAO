@@ -27,6 +27,7 @@
       <SolidColorBrush x:Key="R.NodeMarkFill" Color="#121418" />
       <SolidColorBrush x:Key="R.Selection" Color="#3D8BFD" />
       <SolidColorBrush x:Key="R.Steel" Color="#A9B4C2" />
+      <SolidColorBrush x:Key="R.Concrete" Color="#B9B3A8" />
       <SolidColorBrush x:Key="R.SteelEdge" Color="#59202630" />
       <SolidColorBrush x:Key="R.MemberLine" Color="#C9CFD8" />
       <SolidColorBrush x:Key="R.Ghost" Color="#3A8C95A3" />
@@ -112,6 +113,7 @@
       <SolidColorBrush x:Key="R.NodeMarkFill" Color="#FFFFFF" />
       <SolidColorBrush x:Key="R.Selection" Color="#1E6FE8" />
       <SolidColorBrush x:Key="R.Steel" Color="#C3CBD6" />
+      <SolidColorBrush x:Key="R.Concrete" Color="#CFC8BB" />
       <SolidColorBrush x:Key="R.SteelEdge" Color="#40404854" />
       <SolidColorBrush x:Key="R.MemberLine" Color="#3B434E" />
       <SolidColorBrush x:Key="R.Ghost" Color="#4087909B" />

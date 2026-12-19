@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.App.ViewModels;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
@@ -92,6 +93,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [ObservableProperty]
     private string _selectionHint = "";
 
+    /// <summary>Chapas e barras da ligação escolhida para a vista 3D.</summary>
+    [ObservableProperty]
+    private ConnectionPieces _pieces = ConnectionPieces.Empty;
+
     public bool HasSelected => Selected is not null;
 
     private SteelConnection? Current => Selected is { } r ? _document.Connections.FirstOrDefault(c => c.Id == r.Id) : null;
@@ -119,6 +124,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Load(SteelConnection? c)
     {
         Fields.Clear();
+        Pieces = PiecesOf(c);
         if (c is null)
         {
             Members = "";
@@ -160,6 +166,34 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private SteelConnection Build(SteelConnection c, int supporting, int supported, SupportFace face, bool typed = false) =>
         ConnectionForm.Build(KindOf(c), c.Id, c.Node, supporting, supported, face,
             typed ? Fields.ToDictionary(f => f.Key, f => f.Text) : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value));
+
+    /// <summary>Peças pelo modelo pronto da ligação (<see cref="ConnectionTemplates.ToGeneric"/>) e trechos das barras no nó.</summary>
+    private ConnectionPieces PiecesOf(SteelConnection? c)
+    {
+        if (c is null)
+            return ConnectionPieces.Empty;
+        try
+        {
+            var model = ModelBridge.ToModel(_document);
+            var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+            var node = model.Nodes.First(n => n.Id == c.Node);
+            var at = new Vector3(node.X, node.Y, node.Z);
+            var stubs = model.Members.Where(m => m.Id == c.SupportedMember || m.Id == c.SupportingMember).Select(m =>
+            {
+                var other = m.Start.Id == c.Node ? m.End : m.Start;
+                var axis = new Vector3(other.X, other.Y, other.Z) - at;
+                return (at, at + axis * Math.Min(1, StubLength / Math.Max(axis.Length, 1e-9)));
+            }).ToList();
+            return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs);
+        }
+        catch (ArgumentException)
+        {
+            return ConnectionPieces.Empty;
+        }
+    }
+
+    /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
+    private const double StubLength = 0.6;
 
     internal static string KindOf(SteelConnection c) => c switch
     {

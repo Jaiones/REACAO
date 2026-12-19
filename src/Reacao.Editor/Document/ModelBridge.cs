@@ -68,6 +68,7 @@ public static class ModelBridge
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.ToImmutableList(),
             Connections = model.Connections.ToImmutableList(),
+            WindTunnel = model.WindTunnel.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
             {
@@ -206,6 +207,7 @@ public static class ModelBridge
         model.Wind = doc.Wind;
         model.SeismicCases = doc.SeismicCases;
         model.Connections = doc.Connections;
+        model.WindTunnel = doc.WindTunnel;
         model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with

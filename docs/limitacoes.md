@@ -266,6 +266,8 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Máscaras muito grandes | Centenas de milhares de linhas pesam no zoom afastado. |
 | Símbolo de liberação | A vista mostra só rígida, rotulada ou semirrígida (flexão); normal, cortante e torção não têm símbolo. |
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
+| Barra cruzando laje ou parede na vista 3D | As faces laterais da barra vão em trechos de cerca de 40 pixels (no máximo 32), cada um ordenado pela própria profundidade, e a barra de concreto tem cor própria. Uma laje que passa pelo meio da viga ainda cobre a metade de cima da viga de trás (o pintor não corta faces que se cruzam). |
+| Vista 3D da ligação simples | As barras aparecem como eixos (sem o perfil) e os parafusos e soldas não são desenhados; só as chapas têm volume. Sem zoom nem deslocamento: a vista sempre enquadra tudo. |
 
 ## Interface — resultados e ambiente (frente Interface B)
 
@@ -370,7 +372,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: conferência | Média | Método próprio (ADR 0053), sem exemplo publicado para conferir: os exemplos do AISC, do SCI e do Eurocode usam métodos próprios. |
 | Viga alveolar: seções | Média | Só perfil I duplamente simétrico, sem reforço da abertura e sem laje; os dois pedem escolher um método numa ADR nova. |
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
-| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica pela NBR 8800 I e H de mesas paralelas e tubos circulares e retangulares (em pé ou deitados), e pela NBR 14762 o U enrijecido em pé, de catálogo; as demais seções e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica pela NBR 8800 I e H de mesas paralelas, U laminado e tubos circulares e retangulares (em pé ou deitados), cantoneira simples só com força axial, e pela NBR 14762 o U enrijecido em pé, de catálogo; as demais seções e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: cantoneira simples | Prática | A cantoneira comprimida é tomada como conectada pela aba menor, com o comprimento da barra (5.3.5.4.2); com momento fletor, volta como não verificada. |
+| Dimensionamento por barra: perfil pelo nome | Prática | Seção sem referência ao catálogo (arquivos antigos e exemplos) usa o primeiro perfil de catálogo com o mesmo nome e a mesma área (até 1%), com nota na barra. |
 | Dimensionamento por barra: I deitado | Prática | No perfil I ou H deitado, a flexão em torno do eixo de maior inércia (M_z) usa L_b igual ao comprimento da barra e C_b = 1, porque os travamentos das mesas se referem ao perfil em pé. |
 | Dimensionamento por barra: tubos com costura | Prática | Tubos formados a frio com costura são verificados pela NBR 8800 (Tabela F.1, 5.3.4.3, D.2.6 e D.2.7), não pela NBR 14762; a barra leva uma nota dizendo isso. |
 | Dimensionamento por barra: cortante do tubo circular | Prática | L_v de 5.4.3.6 é o comprimento da barra (o maior possível, a favor da segurança), até a fachada achar o trecho entre cortante máxima e nula. |
@@ -513,11 +517,11 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
 | Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
 | Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); o Cp sai da média das últimas iterações, com o desvio padrão, e o resultado é marcado instável se a média ainda andar mais de 0,02. |
-| WSL não rodado | O caminho pelo `wsl.exe` (localizar nas distribuições e rodar com `wslpath`) só foi testado na montagem dos comandos; precisa da máquina do João no Windows (roteiro 10.4). |
+| WSL rodado só até a malha | Na máquina do João (19/12, Foundation 14 no WSL), o localizador achou a instalação e o `blockMesh` rodou. Dois erros foram corrigidos: o caminho com espaço e o `level` do snappyHexMeshDict. O solver e a leitura do Cp no WSL ainda não foram vistos rodando. |
 | blueCFD-Core não roda pela ponte | Só é localizado; para rodar, usar o WSL ou o `Allrun` do caso no terminal do blueCFD. |
 | z0 por categoria | Turbulência de entrada com z0 = 0,005; 0,07; 0,3; 1,0 e 2,5 m nas categorias I a V, correspondência do Reação com a classificação de Wieringa (1992), a conferir na F.4. |
 | Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
-| Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
+| Foundation 12 a 14 não rodadas aqui | A ADR pede ≥ 12, mas só a 11 tem imagem pública. Os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho) e foram conferidos contra a fonte da 14 (`level` no refinamento por região, `cutPlane`, `surfaceFieldValue`, `timeVaryingMappedFixedValue`). |
 | Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
 | Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
@@ -590,7 +594,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 21 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 22 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 
