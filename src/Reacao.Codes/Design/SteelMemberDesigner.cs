@@ -129,16 +129,52 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             Add("nbr8800.compressao", "Compressão", Nbr8800.Ref("5.3.2"), compression, r.Trail);
         }
 
-        var lb = new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
-            .Select(f => (f ?? new FlangeBracing()).Segments(length).Max()).Max();
-        var mx = Max(f => Math.Abs(f.My));
+        // Flexão em x por trecho destravado de cada mesa e por combinação: Cb do diagrama do trecho (5.4.2.3), salvo o
+        // informado. Sem esforços nos pontos do trecho, Cb = 1, a favor da segurança.
+        var segments = new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
+            .SelectMany(f =>
+            {
+                // Lb informado sem posições: vale na barra toda, e o Cb fica 1 (não se sabe onde está o trecho).
+                if (f?.UnbracedLength is { } given)
+                    return new[] { (A: 0.0, B: length, Lb: given) };
+                var start = 0.0;
+                return (f ?? new FlangeBracing()).Segments(length).Select(lb => (A: (start += lb) - lb, B: start, Lb: lb)).ToArray();
+            })
+            .Distinct().ToList();
+        var mxRdAt = new Dictionary<(string C, int Seg), double>();
+        (double U, string C, SectionForces F, double Lb, double Cb)? flex = null;
+        foreach (var c in combinations)
+        {
+            var stations = all.Where(t => t.Combination == c).Select(t => t.F).ToList();
+            for (var i = 0; i < segments.Count; i++)
+            {
+                var (a, b, lbi) = segments[i];
+                var known = Math.Abs(b - a - lbi) < 1e-9;
+                var pts = new[] { 0.25, 0.5, 0.75 }.Select(k => known ? forces.ForcesAt(m.Id, c, a + k * lbi) : null).ToList();
+                var inside = stations.Where(f => f.X >= a - 1e-9 && f.X <= b + 1e-9).Concat(pts.OfType<SectionForces>()).ToList();
+                if (inside.Count == 0)
+                    continue;
+                var peak = inside.MaxBy(f => Math.Abs(f.My))!;
+                var cbi = design.LateralBuckling?.Cb
+                    ?? (pts.All(q => q is not null) && peak.My != 0
+                        ? Math.Min(3.0, Nbr8800Flexure.Cb(peak.My, pts[0]!.My, pts[1]!.My, pts[2]!.My))
+                        : 1.0);
+                var rd = Nbr8800Flexure.Resistance(s, steel, lbi, cbi).Resistance;
+                mxRdAt[(c, i)] = rd;
+                var u = Math.Abs(peak.My) / rd;
+                if (peak.My != 0 && (flex is null || u > flex.Value.U))
+                    flex = (u, c, peak, lbi, cbi);
+            }
+        }
+
+        double MxRd(string c, double x) =>
+            Enumerable.Range(0, segments.Count)
+                .Where(i => x >= segments[i].A - 1e-9 && x <= segments[i].B + 1e-9 && mxRdAt.ContainsKey((c, i)))
+                .Select(i => mxRdAt[(c, i)]).DefaultIfEmpty(Nbr8800Flexure.Resistance(s, steel, length, 1.0).Resistance).Min();
         var my = Max(f => Math.Abs(f.Mz));
-        // shortcut: Cb = 1 quando não informado (a favor da segurança); calcular pelo diagrama de cada trecho destravado depois.
-        var cb = design.LateralBuckling?.Cb ?? 1.0;
-        var mxRd = Nbr8800Flexure.Resistance(s, steel, lb, cb).Resistance;
         var myRd = Nbr8800FlexureShapes.MinorAxis(s, steel).Resistance;
-        if (Math.Abs(mx.F.My) > 0)
-            Add("nbr8800.flexao.x", "Flexão em x", Nbr8800.Ref("5.4.2"), mx, Nbr8800Flexure.Resistance(s, steel, lb, cb, Math.Abs(mx.F.My)).Trail);
+        if (flex is { } fx)
+            Add("nbr8800.flexao.x", "Flexão em x", Nbr8800.Ref("5.4.2"), (fx.C, fx.F), Nbr8800Flexure.Resistance(s, steel, fx.Lb, fx.Cb, Math.Abs(fx.F.My)).Trail);
         if (Math.Abs(my.F.Mz) > 0)
             Add("nbr8800.flexao.y", "Flexão em y", Nbr8800.Ref("5.4.2"), my, Nbr8800FlexureShapes.MinorAxis(s, steel, moment: Math.Abs(my.F.Mz)).Trail);
 
@@ -158,7 +194,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             var combined = t.F.N != 0 && (t.F.My != 0 || t.F.Mz != 0) || t.F.My != 0 && t.F.Mz != 0;
             if (!combined || (nRd is null && t.F.N != 0))
                 continue;
-            var step = Nbr8800Combined.Interaction(t.F.N, nRd ?? 1.0, t.F.My, mxRd, t.F.Mz, myRd);
+            var step = Nbr8800Combined.Interaction(t.F.N, nRd ?? 1.0, t.F.My, MxRd(t.Combination, t.F.X), t.F.Mz, myRd);
             if (worst is null || step.Value > worst.Value)
                 (worst, worstAt) = (step, t);
         }
