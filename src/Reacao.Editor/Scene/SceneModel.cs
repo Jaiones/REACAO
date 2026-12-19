@@ -166,6 +166,8 @@ public sealed class SceneModel
             {
                 Reacao.Core.Model.LoadDirection.GlobalX => new Vec3(l.Value, 0, 0),
                 Reacao.Core.Model.LoadDirection.GlobalY => new Vec3(0, l.Value, 0),
+                Reacao.Core.Model.LoadDirection.LocalZ when document.LoadPanels.GetValueOrDefault(panelId) is { } p
+                    && Reacao.Core.Model.PlaneGeometry.Normal(p.Outline) is var n => new Vec3(n.X, n.Y, n.Z) * l.Value,
                 _ => new Vec3(0, 0, l.Value),
             }).ToList() ?? [];
 

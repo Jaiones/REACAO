@@ -199,7 +199,7 @@
           <TextBlock Text="{l:Tr load.title.type}" Classes="mute" FontSize="11" />
           <ItemsControl ItemsSource="{Binding Tools.Options.LoadTypeTiles}">
             <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate>
+              <ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:LoadTile">
@@ -215,8 +215,8 @@
 
           <!-- Eixos -->
           <StackPanel IsVisible="{Binding Tools.Options.HasDirection}" Spacing="6">
-            <TextBlock Text="{l:Tr load.title.axes}" Classes="mute" FontSize="11" Margin="0,4,0,0" />
-            <UniformGrid Columns="2">
+            <TextBlock Text="{l:Tr load.title.axes}" Classes="mute" FontSize="11" Margin="0,4,0,0" IsVisible="{Binding Tools.Options.ShowAxes}" />
+            <UniformGrid Columns="2" IsVisible="{Binding Tools.Options.ShowAxes}">
               <RadioButton Content="{l:Tr load.axes.global}" IsChecked="{Binding Tools.Options.IsGlobal, Mode=OneWay}" FontSize="12"
                            Command="{Binding Tools.Options.PickAxesCommand}" CommandParameter="global" GroupName="loadAxes" />
               <RadioButton Content="{l:Tr load.axes.local}" IsChecked="{Binding !Tools.Options.IsGlobal, Mode=OneWay}" FontSize="12"
