@@ -3,8 +3,8 @@
   "norma": "ABNT NBR 6118",
   "edicao": "2023",
   "titulo": "Projeto de estruturas de concreto",
-  "conferencia": "pendente",
-  "fonte": "Lançado em 2026-12-19 sem o texto da norma na pasta: Tabelas 6.1, 7.1, 7.2 e 12.1 conferidas com a edição de 2014 e com resumos publicados das mudanças de 2023 (nenhuma mudança nessas tabelas foi relatada). ηc de 2023 (item 8.2.10.1) tirado de resumo de terceiros. Conferir tudo contra o texto de 2023 antes de mudar para 'conferida'. Descrições são redação própria.",
+  "conferencia": "conferida",
+  "fonte": "Tabelas 6.1, 7.1, 7.2 e 12.1 e itens 7.4.7.4 a 7.4.7.6 conferidos contra o texto da ABNT NBR 6118:2023 em 2026-12-19. Não lançados: a redução de até 5 mm do cobrimento com concreto acima da classe mínima (texto após a Tabela 7.2), o mínimo de 45 mm no pilar junto à fundação (nota d) e o cobrimento de 15 mm nas faces revestidas (nota b). Descrições são redação própria.",
   "agressividade": [
     { "classe": "I", "descricao": "Fraca: ambiente rural ou submerso", "descricaoEn": "Weak: rural or submerged", "risco": "insignificante", "item": "6.4.2", "tabela": "Tabela 6.1" },
     { "classe": "II", "descricao": "Moderada: ambiente urbano", "descricaoEn": "Moderate: urban", "risco": "pequeno", "item": "6.4.2", "tabela": "Tabela 6.1" },
