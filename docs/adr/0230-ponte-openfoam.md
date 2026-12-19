@@ -106,12 +106,16 @@ Fatos que pesaram:
     dados aerodinâmica da Tokyo Polytechnic University para edificações baixas (galpão com cobertura em duas águas).
     Critério de aceitação a fixar na F.4, com estudo de malha; os desvios por zona entram em `docs/benchmarks.md`.
 
+15. **Resultado guardado no arquivo** (19/12, pedido do João; formato 22, ADR 0246). Cada direção rodada vai para
+    `StructuralModel.WindTunnel` por `OpenFoamWindTunnel.ToDirection`. Guarda a versão, a malha, Vk(h), o Cp e o σ por
+    pano e os campos da janela do escoamento, com no máximo 3000 pontos por plano e nas faces (um a cada k). A pasta
+    do caso vira só lugar de trabalho e pode ser temporária. Isso substitui a decisão da F.5 de deixar o Cp fora do
+    arquivo, como cache na pasta.
+
 ## Fica para depois
 
 - LES e pico de pressão; vento dinâmico (5.1f) com CFD.
 - Vizinhança e terreno (importar edificações vizinhas e topografia).
-- Gravar no `.reacao` os Cp do OpenFOAM e a origem de cada caso: decidir com a frente Formato na F.5 (o formato 15 já
-  tem a origem dos casos gerados, ADR 0059).
 - macOS (Docker) e conferir o blueCFD-Core na máquina do João (roteiro 10.4).
 - O túnel virtual próprio da v0.9 (Lattice Boltzmann) só segue se a ponte não atender.
 
