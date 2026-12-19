@@ -32,6 +32,14 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, força cortante: modelo I (17.4.2.2) com VRd2, Vc, estribos inclinados, fywd ≤ 435 MPa e taxa mínima (`Concrete/Beams/BeamShear`)
 - [ ] C2: seção T, modelo II, torção, fissuração e flecha; trilha de cálculo
 
+## Ponte OpenFOAM (paralela)
+
+CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em processo separado (F.1 a F.6 do roadmap do consolidador). Saída: Cp médio por pano para o gerador de casos de vento (5.1c).
+
+- [x] F.1: ADR 0230, proposta (licença GPL-3.0 com processo externo, arquitetura, localizar a instalação: Linux, WSL ou blueCFD-Core no Windows)
+- [ ] F.2 a F.4: projeto `Reacao.OpenFoam` (gerar o caso com o perfil S2 da NBR 6123, rodar, ler Cp por pano) e validação contra a NBR 6123:2023 e ensaios publicados
+- [ ] F.5 e F.6: Cp no gerador de casos de vento e tela de comparação com as tabelas
+
 ## v0.4 — Aço e estabilidade (em andamento)
 
 Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já entrou durante a v0.3, pela frente de Normas (lista em "Pendências levadas para as próximas fases", itens **v0.4**).
