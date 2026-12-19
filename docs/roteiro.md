@@ -31,6 +31,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 
 ### Falta
 
+- [x] Motor: deslocamento axial dentro da barra com temperatura variando no eixo (item 4.5a, issue #156)
 - [ ] Ligar o dimensionamento à interface: aba de verificações por barra (issue #137, Interface)
 - [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3)
 - [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
