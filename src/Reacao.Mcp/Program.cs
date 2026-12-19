@@ -14,6 +14,7 @@ builder.Services
     .WithStdioServerTransport()
     .WithTools<ReadTools>()
     .WithTools<ProposalTools>(ProposalTools.JsonOptions)
-    .WithTools<UnderlayTools>();
+    .WithTools<UnderlayTools>()
+    .WithTools<DesignTools>();
 
 await builder.Build().RunAsync();

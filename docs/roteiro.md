@@ -30,7 +30,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C1, parte 3: leitura das opções `concrete.*` do critério do formato 14 (`ConcreteCriteria.For(modelo, barra)`), com o cobrimento efetivo da barra
 - [x] C2, flexão: viga retangular com armadura simples e dupla, limites de x/d (14.6.4.3), domínio, armadura mínima pelo momento mínimo (17.3.5.2.1, confere com a Tabela 17.3) e máxima de 4 % (`Concrete/Beams/RectangularBeamFlexure`)
 - [x] C2, força cortante: modelo I (17.4.2.2) com VRd2, Vc, estribos inclinados, fywd ≤ 435 MPa e taxa mínima (`Concrete/Beams/BeamShear`)
-- [ ] C2: seção T, modelo II, torção, fissuração e flecha; trilha de cálculo
+- [x] C2, flecha: momento de fissuração (17.3.1), rigidez equivalente de Branson com estádio II (17.3.2.1.1) e flecha diferida αf com ξ(t) da Tabela 17.1 (17.3.2.1.2), em `Concrete/Beams/BeamDeflection`
+- [ ] C2: seção T, modelo II, torção, abertura de fissuras e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
 
 ## Ponte OpenFOAM (paralela)
 
@@ -51,19 +52,21 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3)
 - [x] Motor: imperfeição geométrica inicial como cópia do modelo, por desaprumo (h/333) ou pela forma do modo de flambagem (item 4.4b, ADR 00194); falta ligar na tela (4.4d)
 - [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
-- [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
+- [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a, com a classificação da NBR 8800:2024 (4.10.4, limites com e sem imperfeições) e o R_s do C.2.3; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); faltam as demais seções e o perfil deitado
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); faltam as demais seções (U, cantoneiras, T, compostas) e o I deitado
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
 - [x] Gerador de galpão de duas águas (5.2b, IA, da v0.5 adiantado): pórticos, terças e contraventamento em X nos módulos das pontas, pela proposta `gerar_galpao` e por `galpao()` no Python; a tela é o 5.2e (Interface)
 - [x] Formato 14 (frente Formato, ADR 0058): critérios de projeto por material e tipo de barra; a barra herda do critério e guarda só os ajustes, com as chaves do contrato 4.2b; migração do 13 sem mudar o projeto de nenhuma barra. Faltam a tela (4.2c) e a norma ler o projeto herdado (4.2b)
 - [x] Formato 15 (frente Formato, ADR 0059): dados do vento da NBR 6123, origem dos casos de vento gerados e uso de cada piso na redução da NBR 6120, com migração do 14. Faltam o gerador (5.1c, Vento) e a tela da redução gravar os usos (4.1c, Interface B)
+- [x] Assistente de vento na tela (5.1d, Interface A): aba Cargas › Vento NBR 6123 com edição, V0, S1, categoria, classe, grupo do S3, Cpi e direções; gerar grava os dados e troca os casos gerados antes num passo do desfazer, guardando a chave do caso de mesma direção e Cpi (as combinações continuam valendo)
 - [x] Gerador de treliça plana (5.2c, IA, da v0.5 adiantado): Pratt, Howe e Warren, de banzos paralelos, curvo (parábola) ou triangular, biapoiada, pela proposta `gerar_trelica` e por `trelica()` no Python; a tela é o 5.2e (Interface)
 - [x] Gerador de pórtico espacial de vários andares e de grelha (5.2d, IA, da v0.5 adiantado), pelas propostas `gerar_portico_espacial` e `gerar_grelha` e por `portico_espacial()` e `grelha()` no Python; a tela é o 5.2e (Interface)
+- [x] Ferramenta MCP `reacao_verificacoes` (4.1d, IA): o assistente lê o aproveitamento, a verificação que governa e a trilha de cada barra, com os mesmos esforços da aba de verificações (4.1b)
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
@@ -145,6 +148,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).
+- [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC; falta o `Nbr15421Spectrum` (Normas) e gravar o caso no arquivo (Formato).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

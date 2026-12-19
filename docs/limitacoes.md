@@ -287,7 +287,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Barra de status | Memória em uso do processo inteiro, a cada 2 s. Tema e idioma só na aba Arquivo. |
 | Tabelas e exportação de resultados | As tabelas mostram o estado da barra de resultados, nas unidades do núcleo (sem as unidades de exibição), sem filtro pelo que está na vista nem ordenação por valor. O CSV traz deslocamentos dos nós, reações e esforços nas seções dos diagramas (L/20 e mudanças de carga) de cada caso e combinação, nas unidades do núcleo; a envoltória, os modos e as cascas e sólidos ficam fora. |
 | Redução de cargas da NBR 6120 na tela | Só consulta: a força normal reduzida não entra nas combinações nem no dimensionamento. O uso de cada piso é digitado na tela e não é gravado no `.reacao` (precisa de campo no formato). Prumadas só de barras de pórtico verticais; a força normal é a do topo de cada trecho no caso escolhido, pela edição 2019. |
-| Verificações por barra na tela (4.1b) | Verifica as combinações últimas calculadas pela fachada de Normas (hoje NBR 8800 em perfis I e H de catálogo; o resto volta "não verificada" com o motivo). A flecha (ELS) ainda não: a ponte não passa os deslocamentos à fachada. A verificação roda ao abrir o painel; depois de calcular de novo, é preciso reabrir. As cores ficam até "Cores normais". A trilha é mostrada como texto. |
+| Verificações por barra na tela (4.1b) | Verifica as combinações últimas calculadas pela fachada de Normas (hoje NBR 8800 em perfis I e H de catálogo; o resto volta "não verificada" com o motivo). O Cb usa os momentos em qualquer ponto do cálculo. A flecha das combinações de serviço é a maior distância à reta entre as pontas da barra, ou do grupo de flecha quando o grupo forma uma cadeia, amostrada em L/20 de cada barra; um grupo que não forma cadeia mede só a barra. A verificação roda ao abrir o painel; depois de calcular de novo, é preciso reabrir. As cores ficam até "Cores normais". A trilha é mostrada como texto. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -361,14 +361,16 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: conferência | Média | Método próprio (ADR 0053), sem exemplo publicado para conferir: os exemplos do AISC, do SCI e do Eurocode usam métodos próprios. |
 | Viga alveolar: seções | Média | Só perfil I duplamente simétrico, sem reforço da abertura e sem laje; os dois pedem escolher um método numa ADR nova. |
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
-| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica I e H de mesas paralelas pela NBR 8800 e o U enrijecido pela NBR 14762, de catálogo e em pé; as demais seções, o perfil deitado e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica pela NBR 8800 I e H de mesas paralelas (em pé) e tubos circulares e retangulares (em pé ou deitados), e pela NBR 14762 o U enrijecido em pé, de catálogo; as demais seções, o I deitado e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: tubos com costura | Prática | Tubos formados a frio com costura são verificados pela NBR 8800 (Tabela F.1, 5.3.4.3, D.2.6 e D.2.7), não pela NBR 14762; a barra leva uma nota dizendo isso. |
+| Dimensionamento por barra: cortante do tubo circular | Prática | L_v de 5.4.3.6 é o comprimento da barra (o maior possível, a favor da segurança), até a fachada achar o trecho entre cortante máxima e nula. |
 | Dimensionamento por barra: U enrijecido no eixo y | Prática | Flexão em torno do eixo de menor inércia e cortante nas mesas do U enrijecido não são verificados: a barra volta como não verificada quando há esses esforços. |
 | Dimensionamento por barra: k_ℓ do U enrijecido | Prática | k_ℓ das Tabelas 9 e 12 com as cotas nominais do catálogo; N_dist e M_dist pelas faixas finitas da linha média, com meias ondas de 0,02 a 3 m. |
 | Dimensionamento por barra: tração | Prática | A fachada usa a área líquida igual à bruta e C_t = 1, porque a barra ainda não guarda as ligações das pontas. |
 | Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
-| Estabilidade global: itens da NBR 8800:2024 | Prática | A classificação cita 4.9.4 e o B2 cita o Anexo D pela numeração da edição de 2008; falta conferir a numeração no texto de 2024. |
+| Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`), que o chamador informa; separar essa parcela a partir do modelo fica com a tela (4.4d). |
 
 ## Ponte OpenSees
 
@@ -470,14 +472,15 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
-| Divisões por barra sem efeito no cálculo | Prática | O formato 13 grava `analysis.memberDivisions`, mas o modelo de análise ainda não divide as barras: falta o Motor mapear os resultados dos trechos de volta para a barra original. |
+| Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
 | Critérios na tela só para o aço | Interface | A tela de critérios (4.2c) lista, duplica e exclui os critérios de aço na Configuração (aba Aço), e a janela Tipo de barra liga a barra a um critério, volta ao critério, grava o ajuste da barra no critério ou duplica. Concreto e madeira ficam sem lista até as frentes deles; material sem tipo (como os dos exemplos) não entra no "ligar pelo tipo". |
 | Dimensionamento lê a barra, não o critério | Prática | A NBR 8800 ainda lê `Member.Design`, não `StructuralModel.EffectiveDesign` (4.2b, Normas). Nos arquivos migrados dá o mesmo, porque a barra guarda o projeto inteiro; numa barra nova que só herda do critério, não. |
 | Critérios só para o aço na migração | Prática | A migração do 13 liga só as barras de aço. Concreto, madeira e material sem tipo ficam sem critério até a frente de Concreto (C1) e as demais definirem os seus. |
 | Opções da norma sem conferência | Prática | As `options` do critério e da barra são gravadas como texto; o formato não confere chave nem valor. Quem confere é a norma que as lê. |
-| Vento e pisos sem tela | Interface | O formato 15 grava os dados do vento, a origem dos casos gerados e o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c) e o gerador de vento é do 5.1c. |
+| Pisos sem tela gravada | Interface | O formato 15 grava o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c). |
+| Assistente de vento: panos, V0 e avisos | Interface | O assistente de vento (5.1d, aba Cargas › Vento NBR 6123) grava os dados e gera os casos sobre todos os panos do modelo; escolher só alguns panos (`wind.panels`) ainda é pelo arquivo. V0 é digitado (sem lista de cidades) e os avisos do gerador saem só em português. |
 | Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
 | Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 15 ("versão mais nova"); não há gravação no formato anterior. |

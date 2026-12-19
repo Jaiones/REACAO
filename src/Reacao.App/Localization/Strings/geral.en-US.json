@@ -252,6 +252,7 @@
   "status.joints": "Joints",
   "cmd.loads.manager": "Cases",
   "tip.loads.manager": "Load case manager: creates cases with their nature, shows each case colour and explains each nature.",
+  "tip.loads.wind": "NBR 6123 wind data and generation of the wind cases on the load panels.",
   "help.option.estrutura": "Sets the self-weight γ when the case does not state its class: steel, precast or timber, or cast-in-place (NBR 8681, permanent actions γ table). Changes the factor applied to self-weight in ultimate combinations. In mixed models, choose the class per load case; the Codes front is studying taking this from each member's material.",
   "help.option.uso": "ψ0, ψ1 and ψ2 class used for imposed loads without their own class (residential, commercial, parking...). Changes how much the load enters when it is not the leading one and in serviceability combinations.",
   "help.option.permanentes": "Separate: each permanent action gets its own γ. Grouped: all use a single γ (allowed when self-weight dominates). Grouping reduces the number of combinations.",

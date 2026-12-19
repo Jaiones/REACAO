@@ -15,10 +15,13 @@ public sealed record StoreyData(double Elevation, double VerticalLoad, double Ho
 /// <summary>Um andar (entre dois pavimentos) para o coeficiente B2 da NBR 8800.</summary>
 /// <param name="Height">Altura do andar, h (m).</param>
 /// <param name="Drift">Deslocamento horizontal relativo de 1ª ordem entre o topo e a base do andar, Δh (m).</param>
-/// <param name="AxialLoad">Soma das forças axiais de compressão de cálculo de todos os pilares do andar, ΣN_Sd (kN).</param>
+/// <param name="AxialLoad">Força gravitacional de cálculo total no andar, com toda a estrutura acima dele, ΣN_Sd (kN).</param>
 /// <param name="StoreyShear">Força cortante de cálculo no andar, ΣH_Sd (kN).</param>
-/// <param name="MomentFramesOnly">Verdadeiro quando a estabilidade lateral vem só de pórticos rígidos (R_s = 0,85).</param>
-public sealed record StoreyDrift(double Height, double Drift, double AxialLoad, double StoreyShear, bool MomentFramesOnly);
+/// <param name="FrameAxialLoad">
+/// Força gravitacional de cálculo que atua só nos pilares dos pórticos rígidos do andar, ΣN_pr (kN); zero quando nenhuma
+/// subestrutura de contraventamento do andar é pórtico (R_s = 1).
+/// </param>
+public sealed record StoreyDrift(double Height, double Drift, double AxialLoad, double StoreyShear, double FrameAxialLoad = 0);
 
 /// <summary>Classificação da estrutura pelo γz (NBR 6118).</summary>
 public enum GammaZClass
@@ -36,13 +39,13 @@ public enum GammaZClass
 /// <summary>Classificação da estrutura quanto à deslocabilidade (NBR 8800).</summary>
 public enum SwayClass
 {
-    /// <summary>Razão entre deslocamentos de 2ª e 1ª ordem até 1,1.</summary>
+    /// <summary>Razão entre deslocamentos de 2ª e 1ª ordem até 1,10 (1,13 com as imperfeições iniciais no modelo).</summary>
     Small,
 
-    /// <summary>Razão acima de 1,1 e até 1,4.</summary>
+    /// <summary>Razão acima de 1,10 e até 1,40 (1,13 e 1,55 com as imperfeições iniciais no modelo).</summary>
     Medium,
 
-    /// <summary>Razão acima de 1,4.</summary>
+    /// <summary>Razão acima de 1,40 (1,55 com as imperfeições iniciais no modelo).</summary>
     Large,
 }
 
@@ -70,7 +73,7 @@ public sealed record SwayResult(IReadOnlyList<double> B2, double Ratio, SwayClas
 
 /// <summary>
 /// Estabilidade global a partir dos resultados lineares (roteiro 4.4a): γz e α da NBR 6118:2023 (15.5) e a
-/// classificação de deslocabilidade da NBR 8800:2024 (4.9.4) pelo B2 de cada andar. Os dados de pavimento e andar
+/// classificação de deslocabilidade da NBR 8800:2024 (4.10.4) pelo B2 de cada andar (C.2.3). Os dados de pavimento e andar
 /// vêm da análise (a interface os monta); aqui não se chama o motor. Unidades: kN e m.
 /// </summary>
 public static class GlobalStability
@@ -190,10 +193,13 @@ public static class GlobalStability
     }
 
     /// <summary>
-    /// B2 de cada andar, B2 = 1 / (1 − (1/R_s)·(Δh/h)·(ΣN_Sd/ΣH_Sd)), e a classificação pela maior razão entre os
-    /// deslocamentos de 2ª e 1ª ordem, aproximada pelo maior B2 (NBR 8800, 4.9.4 e Anexo D).
+    /// B2 de cada andar, B2 = 1 / (1 − (1/R_s)·(Δh/h)·(ΣN_Sd/ΣH_Sd)) com R_s = 1 − 0,15·ΣN_pr/ΣN_Sd (Anexo C, C.2.3), e
+    /// a classificação pela maior razão entre os deslocamentos de 2ª e 1ª ordem, aproximada pelo maior B2 (4.10.4.8).
+    /// Os limites são 1,10 e 1,40, ou 1,13 e 1,55 quando os deslocamentos já incluem as imperfeições iniciais (4.10.4.5).
     /// </summary>
-    public static SwayResult Sway(IReadOnlyList<StoreyDrift> storeys)
+    /// <param name="storeys">Andares, com valores de uma combinação última.</param>
+    /// <param name="withInitialImperfections">Verdadeiro quando a análise de 1ª ordem já tinha as imperfeições iniciais (4.10.3.3).</param>
+    public static SwayResult Sway(IReadOnlyList<StoreyDrift> storeys, bool withInitialImperfections = false)
     {
         ArgumentNullException.ThrowIfNull(storeys);
         if (storeys.Count == 0)
@@ -203,15 +209,15 @@ public static class GlobalStability
             Id = "nbr8800.deslocabilidade",
             Title = "Classificação quanto à deslocabilidade",
             Formula = "u_2/u_1 ≈ máx B2",
-            Norm = Nbr8800.Ref("4.9.4"),
+            Norm = Nbr8800.Ref("4.10.4"),
         };
         var b2 = new List<double>();
         foreach (var (s, i) in storeys.Select((s, i) => (s, i + 1)))
         {
             Nbr8800.Positive(s.Height, s.StoreyShear);
-            if (s.Drift < 0 || s.AxialLoad < 0)
-                throw new ArgumentException("Δh e ΣN_Sd não podem ser negativos (use os valores absolutos).");
-            var rs = s.MomentFramesOnly ? 0.85 : 1.0;
+            if (s.Drift < 0 || s.AxialLoad < 0 || s.FrameAxialLoad < 0 || s.FrameAxialLoad > s.AxialLoad)
+                throw new ArgumentException("Δh, ΣN_Sd e ΣN_pr não podem ser negativos, e ΣN_pr não passa de ΣN_Sd.");
+            var rs = s.AxialLoad > 0 ? 1 - 0.15 * s.FrameAxialLoad / s.AxialLoad : 1.0;
             var term = s.Drift / s.Height * s.AxialLoad / s.StoreyShear / rs;
             if (term >= 1)
                 throw new ArgumentException($"Andar {i}: B2 sem valor finito; a estrutura é instável para esta combinação.");
@@ -228,22 +234,25 @@ public static class GlobalStability
                     S("Δh", s.Drift, "m", "deslocamento relativo de 1ª ordem"),
                     S("ΣN_Sd", s.AxialLoad, "kN", "compressão de cálculo nos pilares do andar"),
                     S("ΣH_Sd", s.StoreyShear, "kN", "cortante de cálculo do andar"),
-                    S("R_s", rs, "", "0,85 só com pórticos rígidos; 1,0 nos demais"),
+                    S("ΣN_pr", s.FrameAxialLoad, "kN", "força gravitacional nos pilares dos pórticos rígidos"),
+                    S("R_s", rs, "", "1 − 0,15·ΣN_pr/ΣN_Sd"),
                 },
                 Value = value,
-                Norm = Nbr8800.Ref("Anexo D"),
+                Norm = Nbr8800.Ref("C.2.3"),
             });
         }
 
         var ratio = b2.Max();
-        var cls = ratio <= 1.1 ? SwayClass.Small : ratio <= 1.4 ? SwayClass.Medium : SwayClass.Large;
+        var (small, medium) = withInitialImperfections ? (1.13, 1.55) : (1.10, 1.40);
+        var cls = ratio <= small ? SwayClass.Small : ratio <= medium ? SwayClass.Medium : SwayClass.Large;
         root.Value = ratio;
-        root.Comment = cls switch
+        var (a, b) = withInitialImperfections ? ("1,13", "1,55") : ("1,10", "1,40");
+        root.Comment = (cls switch
         {
-            SwayClass.Small => "Até 1,1: pequena deslocabilidade.",
-            SwayClass.Medium => "Acima de 1,1 e até 1,4: média deslocabilidade.",
-            _ => "Acima de 1,4: grande deslocabilidade.",
-        };
+            SwayClass.Small => $"Até {a}: pequena deslocabilidade.",
+            SwayClass.Medium => $"Acima de {a} e até {b}: média deslocabilidade.",
+            _ => $"Acima de {b}: grande deslocabilidade.",
+        }) + (withInitialImperfections ? " Limites com as imperfeições iniciais (4.10.4.5)." : string.Empty);
         return new SwayResult(b2, ratio, cls, root);
     }
 }
