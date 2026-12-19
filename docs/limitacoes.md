@@ -178,9 +178,9 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
-- **Seleção:** nós, barras, panos de carga, lajes e apoios; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
+- **Seleção:** nós, barras, panos de carga, lajes, apoios e cascas; a janela e a cruzada pegam também panos, lajes e cascas, e o clique pega a barra pela face do perfil (5.4a).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, centro (arco ou círculo da máscara, pano, laje), perpendicular e tangente a partir do ponto anterior, ponto mais próximo sobre a barra, prolongamento da barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
-- **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
+- **Edição:** mover (funde o nó que cai sobre outro), copiar, matriz linear, polar e retangular e espelhar (com giro, disposição e excentricidades das barras); lajes, panos e cascas vão junto com as cargas deles, e as cópias levam as cargas nodais e de barra do mesmo caso (5.4b). Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
 - **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
 - **Seção e material:** a ferramenta Barra oferece as seções em uso, perfis comuns e os do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor.
@@ -203,11 +203,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Centro e tangente só na máscara | O centro (5.4e) pega arcos e círculos da máscara DWG e o centro de panos e lajes (média dos cantos, exata em retângulos); a tangente só existe para arcos e círculos da máscara, no plano horizontal deles. O prolongamento vai até um comprimento da barra além de cada ponta e perde para a grade. Trechos curvos de polilinha (bulge) da máscara não dão centro nem tangente. |
 | Ponto mais próximo em perspectiva | Vem da tela e escorrega um pouco na vista em perspectiva. |
 | Plano dos nós criados pelo clique | Ficam no plano da vista; na 3D, no plano horizontal da cota mais baixa do modelo. |
-| Matriz polar e retangular | Só há matriz linear. |
-| Espelhar e giro do perfil | Espelhar não ajusta o ângulo de giro do perfil. |
-| Espelhar e excentricidades | Espelhar não ajusta as excentricidades. |
-| Mover sobre outro nó | Mover não funde um nó que caia sobre outro. |
-| Cópia de cargas de cascas e sólidos | As cópias não levam as cargas de cascas e sólidos. |
+| Mover e copiar sólidos | Sólidos não são selecionáveis, então não se movem nem se copiam pela seleção (só pelos nós, sem as cargas deles). Um nó de casca, sólido, diafragma ou vínculo que cai sobre outro ao mover não se funde. |
 | Cota do medir | A medida não fica desenhada. |
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
@@ -227,7 +223,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Editor de material | Materiais fora da lista (aços e concretos usuais) não têm editor. |
 | Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
 | Vértices e furos da laje | Não se movem vértices nem se abrem furos pela tela (apague e desenhe de novo). |
-| Mover ou copiar lajes | A seleção não move nem copia lajes. |
 | Cascas de arquivos antigos | Aparecem como faces planas. |
 | Desenho de sólidos | Sólidos não são desenhados. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
