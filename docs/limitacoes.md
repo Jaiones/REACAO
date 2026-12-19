@@ -177,7 +177,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 - **Seleção:** nós, barras e panos de carga (os panos por clique ou pelo painel Projeto).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
 - **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
-- **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, temperatura uniforme e alongamento; em cascas, a pressão.
+- **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
 - **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
 - **Seção e material:** a ferramenta Barra oferece as seções em uso, perfis comuns e os do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor.
 - **Lajes:** objeto único (formato 7) com a malha gerada só no cálculo (ADR 0036).
@@ -206,15 +206,13 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Mover sobre outro nó | Mover não funde um nó que caia sobre outro. |
 | Cópia de cargas de cascas e sólidos | As cópias não levam as cargas de cascas e sólidos. |
 | Cota do medir | A medida não fica desenhada. |
-| Gradiente de temperatura pela tela | Só pela tabela de cargas. |
-| Momento distribuído pela tela | Só pela tabela de cargas. |
+| Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
+| Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
 | Cargas em cascas pela tela | Só a pressão. |
 | Desenho de momentos nodais | Não são desenhados na vista (aparecem nas cargas da seleção e nas tabelas). |
 | Desenho de recalques | Não são desenhados na vista. |
 | Desenho de temperatura e alongamento | Não são desenhados na vista. |
-| Prévia da carga em barra | As setas saem sempre para baixo; o sentido aparece só no texto e nos botões de direção. |
 | Posições absolutas da carga em barra | Valem só para as barras em que cabem; as outras são puladas. |
-| Normal do pano pela tela | O núcleo aceita `LoadDirection.LocalZ` (pano inclinado), mas a tela só oferece X, Y e Z globais. |
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
 | Perfil de carga desenhado no pano | Usa 25 pontos por barra (o Calcular usa a distribuição completa). |
