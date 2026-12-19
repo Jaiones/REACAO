@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.Codes.Design;
+using Reacao.Core.Model;
 using Reacao.Editor.Results;
 
 namespace Reacao.App.ViewModels.Panes;
@@ -85,7 +86,10 @@ public sealed partial class MemberChecksViewModel : Document
                 return;
             }
 
-            var results = await Task.Run(() => _designer.Check(model, forces));
+            // A tabela é a do aço (NBR 8800/14762): concreto e madeira ficam com as normas deles.
+            var steel = model.Members.Where(m => m.Material.Kind is not (MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete or MaterialKind.Timber))
+                .Select(m => m.Id).ToHashSet();
+            var results = await Task.Run(() => _designer.Check(model, forces, steel));
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));
