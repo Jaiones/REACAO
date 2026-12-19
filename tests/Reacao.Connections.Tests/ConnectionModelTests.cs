@@ -1,5 +1,6 @@
 using Reacao.Codes.Nbr;
 using Reacao.Connections.Model;
+using Reacao.Core.Model;
 using Xunit;
 
 namespace Reacao.Connections.Tests;
