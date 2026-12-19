@@ -22,7 +22,8 @@ public static class CoreCopy
         Material? material = null, MemberBehavior? behavior = null, int? id = null, double? rollAngle = null,
         EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null, AxialLimit? axialLimit = null,
         MemberDesign? design = null, SectionPlacement? placement = null,
-        (Section? AtEnd, IReadOnlyList<SectionStation>? Stations)? sectionProfile = null) =>
+        (Section? AtEnd, IReadOnlyList<SectionStation>? Stations)? sectionProfile = null,
+        (CriterionLink? Link, MemberDesign? Design)? criterion = null) =>
         new(id ?? m.Id, start ?? m.Start, end ?? m.End, section ?? m.Section, material ?? m.Material, behavior ?? m.Behavior)
         {
             RollAngle = rollAngle ?? m.RollAngle,
@@ -37,8 +38,8 @@ public static class CoreCopy
             AxialLimit = axialLimit ?? m.AxialLimit,
             Modifiers = m.Modifiers,
             Foundation = m.Foundation,
-            Design = design ?? m.Design,
-            Criterion = m.Criterion,
+            Design = criterion is { } cd ? cd.Design : design ?? m.Design,
+            Criterion = criterion is { } cr ? cr.Link : m.Criterion,
             Placement = placement ?? m.Placement,
         };
 

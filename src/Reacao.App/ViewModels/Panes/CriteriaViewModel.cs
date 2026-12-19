@@ -337,6 +337,7 @@ public sealed partial class CriteriaViewModel : Document
             BuildUnits();
             BuildAnalysis();
             BuildMaterials();
+            BuildDesignCriteria();
         }
         finally
         {

@@ -31,6 +31,21 @@
       <TextBlock Text="{l:Tr design.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="980" HorizontalAlignment="Left" />
     </StackPanel>
 
+    <!-- Critério de projeto (4.2c, formato 14): de onde a barra herda e o que é só dela -->
+    <Border DockPanel.Dock="Top" IsVisible="{Binding HasMembers}" Background="{DynamicResource R.Bg0}" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+      <StackPanel Spacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{l:Tr criterion.label}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{Binding CriterionChoices}" SelectedItem="{Binding Criterion}" MinWidth="220" FontSize="12.5"
+                    IsEnabled="{Binding HasCriteria}" PlaceholderText="{l:Tr criterion.mixed}" />
+          <Button Content="{l:Tr criterion.reset}" Command="{Binding ResetToCriterionCommand}" FontSize="12" ToolTip.Tip="{l:Tr criterion.reset.tip}" />
+          <Button Content="{l:Tr criterion.save}" Command="{Binding SaveToCriterionCommand}" FontSize="12" ToolTip.Tip="{l:Tr criterion.save.tip}" />
+          <Button Content="{l:Tr criterion.duplicate}" Command="{Binding DuplicateCriterionCommand}" FontSize="12" ToolTip.Tip="{l:Tr criterion.duplicate.tip}" />
+        </StackPanel>
+        <TextBlock Text="{Binding CriterionText}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
     <!-- Rodapé: erro, aplicar e mensagem -->
     <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0" IsVisible="{Binding HasMembers}">
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
