@@ -28,7 +28,9 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Situação |
 | --- | --- |
-| Tipos de laje no cálculo: alveolar e steel deck | Ainda são calculadas como maciças com a espessura da placa, com nota (ADR 0132, parte 3 do Motor) |
+| Tipos de laje no cálculo: alveolar e steel deck | Faixas biapoiadas independentes, sem casca: a capa entra só como peso e não distribui carga entre as faixas; contínuas por opção ainda não |
+| Tipos de laje no cálculo: faixa na borda | A faixa leva até o meio das vizinhas e a última até o contorno, mas o peso da faixa é o da largura cheia |
+| Tipos de laje no cálculo: faixa inclinada | Pressão normal em laje inclinada por faixas não entra no cálculo (sai nota) |
 | Tipos de laje no cálculo: grelha | A grelha das unidirecionais pede contorno, aberturas e regiões com lados paralelos ou perpendiculares às nervuras; senão a laje fica maciça, com nota. Treliçada e vigotas precisam do entre-eixo, da nervura e da altura total no `SlabSystem` (a tela copia do catálogo) |
 | Tipos de laje no cálculo: tamanho da grelha | As linhas das nervuras entram na grade da malha: numa laje de 30 × 30 m com malha de 0,5 m, 6 161 nós, 6 000 cascas e 3 000 barras contra 3 721 nós da maciça; resolve em 1,7 s contra 1,1 s (Release, máquina de 4 núcleos) |
 | Tipos de laje no cálculo: rebaixo | O rebaixo ainda não desloca o plano da laje; sai uma nota |

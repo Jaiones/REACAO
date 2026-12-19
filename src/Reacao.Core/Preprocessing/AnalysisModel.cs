@@ -154,6 +154,12 @@ public sealed class AnalysisModel
             if (ribs is not null)
             {
                 plateRibs[plate.Id] = ribs;
+                if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck)
+                {
+                    StripLoads(model, plate, ribs, notes);
+                    plateShells[plate.Id] = Array.Empty<int>();
+                    continue;
+                }
             }
 
             var normal = PlaneGeometry.Normal(plate.Outline);
@@ -408,26 +414,49 @@ public sealed class AnalysisModel
         }
 
         var name = sys.Type + (sys.TwoWay ? " 2D" : "");
-        if (sys.Type is SlabType.HollowCore or SlabType.SteelDeck)
-        {
-            // shortcut: faixas do alveolar e do steel deck vêm na parte 3 da ADR 0132.
-            notes.Add($"Placa {plate.Id}: a laje {name} ainda é calculada como maciça de {plate.Thickness:0.###} m.");
-            return null;
-        }
-
-        var missing = new[] { ("entre-eixo", sys.RibSpacing), ("largura da nervura", sys.RibWidth), ("altura total", sys.TotalHeight), ("capa", sys.Topping) }
+        var strips = sys.Type is SlabType.HollowCore or SlabType.SteelDeck;
+        var missing = (strips
+                ? new[] { ("a inércia por metro", sys.InertiaPerMeter), ("o peso", sys.SelfWeight) }
+                : new[] { ("o entre-eixo", sys.RibSpacing), ("a largura da nervura", sys.RibWidth), ("a altura total", sys.TotalHeight), ("a capa", sys.Topping) })
             .Where(f => !(f.Item2 > 0)).Select(f => f.Item1).ToList();
         if (missing.Count > 0)
         {
-            notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; falta {string.Join(", ", missing)} da nervura.");
+            notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; falta {string.Join(", ", missing)}.");
             return null;
         }
 
-        var (s, bw, h, hf) = (sys.RibSpacing!.Value, sys.RibWidth!.Value, sys.TotalHeight!.Value, sys.Topping!.Value);
-        if (!(bw < s && hf < h))
+        double spacing;
+        Section section;
+        var ends = EndConnection.Rigid;
+        if (strips)
         {
-            notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; a nervura precisa ser mais estreita que o entre-eixo e a capa mais fina que a altura total.");
-            return null;
+            // Faixa (40 cm no CYPECAD): retângulo com a inércia da faixa e a área que dá o peso do catálogo.
+            spacing = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
+            var inertia = sys.InertiaPerMeter!.Value * spacing;
+            var height = Math.Cbrt(12 * inertia / spacing);
+            var area = plate.Material.UnitWeight > 0 ? sys.SelfWeight!.Value * spacing / plate.Material.UnitWeight : spacing * height;
+            var (ra, rb) = (Math.Max(spacing, height), Math.Min(spacing, height));
+            var j = ra * rb * rb * rb * (1.0 / 3 - 0.21 * rb / ra * (1 - Math.Pow(rb / ra, 4) / 12));
+            section = new Section($"faixa {spacing:0.##} m", area, inertia, height * spacing * spacing * spacing / 12, j, spacing * height * 5 / 6, spacing * height * 5 / 6);
+            ends = EndConnection.Pinned; // biapoiada por padrão (ADR 0132)
+        }
+        else
+        {
+            var (s, bw, h, hf) = (sys.RibSpacing!.Value, sys.RibWidth!.Value, sys.TotalHeight!.Value, sys.Topping!.Value);
+            if (!(bw < s && hf < h))
+            {
+                notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; a nervura precisa ser mais estreita que o entre-eixo e a capa mais fina que a altura total.");
+                return null;
+            }
+
+            var web = h - hf;
+            var (aF, aW) = (s * hf, bw * web);
+            var y = (aF * hf / 2 + aW * (hf + web / 2)) / (aF + aW);
+            var inertiaT = s * hf * hf * hf / 12 + aF * (y - hf / 2) * (y - hf / 2) + bw * web * web * web / 12 + aW * Math.Pow(hf + web / 2 - y, 2);
+            var (a, b) = (Math.Max(web, bw), Math.Min(web, bw));
+            var torsion = a * b * b * b * (1.0 / 3 - 0.21 * b / a * (1 - Math.Pow(b / a, 4) / 12)); // retângulo da alma (Roark, tabela 10.7, caso 4)
+            section = new Section($"nervura {bw:0.###}×{h:0.###}", aW, inertiaT - s * hf * hf * hf / 12, web * bw * bw * bw / 12, torsion, aW * 5 / 6, aW * 5 / 6);
+            spacing = s;
         }
 
         var normal = PlaneGeometry.Normal(plate.Outline);
@@ -443,13 +472,6 @@ public sealed class AnalysisModel
             return null;
         }
 
-        var web = h - hf;
-        var (aF, aW) = (s * hf, bw * web);
-        var y = (aF * hf / 2 + aW * (hf + web / 2)) / (aF + aW);
-        var inertiaT = s * hf * hf * hf / 12 + aF * (y - hf / 2) * (y - hf / 2) + bw * web * web * web / 12 + aW * Math.Pow(hf + web / 2 - y, 2);
-        var (a, b) = (Math.Max(web, bw), Math.Min(web, bw));
-        var torsion = a * b * b * b * (1.0 / 3 - 0.21 * b / a * (1 - Math.Pow(b / a, 4) / 12)); // retângulo da alma (Roark, tabela 10.7, caso 4)
-        var section = new Section($"nervura {bw:0.###}×{h:0.###}", aW, inertiaT - s * hf * hf * hf / 12, web * bw * bw * bw / 12, torsion, aW * 5 / 6, aW * 5 / 6);
 
         var origin = plate.Outline[0];
         var ids = new List<int>();
@@ -461,7 +483,7 @@ public sealed class AnalysisModel
             double U(Vector3 p) => Vector3.Dot(p - origin, along);
             double V(Vector3 p) => Vector3.Dot(p - origin, across);
             var vs = plate.Outline.Select(V).ToList();
-            for (var c = vs.Min() + s / 2; c < vs.Max() - tolerance; c += s)
+            for (var c = vs.Min() + spacing / 2; c < vs.Max() - tolerance; c += spacing)
             {
                 // Cruzamentos da linha da nervura com os lados (regra semiaberta, para o vértice contar uma vez).
                 var cuts = new List<double>();
@@ -494,14 +516,77 @@ public sealed class AnalysisModel
                         return model.Nodes.FirstOrDefault(n => (new Vector3(n.X, n.Y, n.Z) - p).Length <= tolerance) ?? model.AddNode(nextNode++, p.X, p.Y, p.Z);
                     }
 
-                    var rib = model.AddMember(new Member(nextMember++, At(u0), At(u1), section, plate.Material));
+                    var rib = model.AddMember(new Member(nextMember++, At(u0), At(u1), section, plate.Material) { ConnectionAtStart = ends, ConnectionAtEnd = ends });
                     ids.Add(rib.Id);
                 }
             }
         }
 
-        notes.Add($"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {s:0.###} m) e capa de {hf:0.###} m em casca.");
+        notes.Add(strips
+            ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m{(sys.Topping > 0 ? $", capa de {sys.Topping:0.###} m só como peso" : "")}."
+            : $"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {spacing:0.###} m) e capa de {sys.Topping:0.###} m em casca.");
         return ids;
+    }
+
+    /// <summary>
+    /// Cargas das faixas do alveolar e do steel deck, que não têm casca: a pressão da placa vira carga uniforme em cada
+    /// faixa, vezes a largura que ela leva (até o meio das vizinhas; a primeira e a última, até o contorno), e a capa entra como peso
+    /// nos casos com peso próprio.
+    /// </summary>
+    private static void StripLoads(StructuralModel model, Plate plate, IReadOnlyList<int> strips, List<string> notes)
+    {
+        var sys = plate.System!;
+        var w = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var direction = sys.Direction ?? (plate.Outline[1] - plate.Outline[0]);
+        var across = Vector3.Cross(normal, (direction - normal * Vector3.Dot(direction, normal)).Normalized());
+        var origin = plate.Outline[0];
+        double V(Node n) => Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - origin, across);
+        var vs = plate.Outline.Select(p => Vector3.Dot(p - origin, across)).ToList();
+        // Cada faixa leva até o meio das vizinhas; a primeira e a última, até o contorno.
+        var lines = strips.Select(id => V(model.GetMember(id).Start)).Distinct().Order().ToList();
+        double Width(double c)
+        {
+            var i = lines.FindIndex(x => Math.Abs(x - c) <= 1e-9);
+            var lower = i == 0 ? vs.Min() : (lines[i - 1] + c) / 2;
+            var upper = i == lines.Count - 1 ? vs.Max() : (lines[i + 1] + c) / 2;
+            return upper - lower;
+        }
+
+        var width = strips.ToDictionary(id => id, id => Width(V(model.GetMember(id).Start)));
+        var horizontal = Math.Abs(Math.Abs(normal.Z) - 1) < 1e-9;
+        foreach (var c in model.LoadCases)
+        {
+            foreach (var load in c.PlatePressures.Where(l => l.Plate == plate.Id))
+            {
+                var (dir, sign) = load.Direction switch
+                {
+                    ShellLoadDirection.GlobalX => (LoadDirection.GlobalX, 1.0),
+                    ShellLoadDirection.GlobalY => (LoadDirection.GlobalY, 1.0),
+                    ShellLoadDirection.GlobalZ => (LoadDirection.GlobalZ, 1.0),
+                    _ when horizontal => (LoadDirection.GlobalZ, (double)Math.Sign(normal.Z)),
+                    _ => (LoadDirection.LocalX, 0.0),
+                };
+                if (sign == 0)
+                {
+                    notes.Add($"Caso \"{c.Name}\", placa {plate.Id}: pressão normal em laje inclinada por faixas ainda não entra no cálculo.");
+                    continue;
+                }
+
+                foreach (var id in strips)
+                {
+                    c.Add(new MemberUniformLoad(model.GetMember(id), dir, sign * load.Value * width[id]));
+                }
+            }
+
+            if (c.IncludeSelfWeight && sys.Topping is > 0 && plate.Material.UnitWeight > 0)
+            {
+                foreach (var id in strips)
+                {
+                    c.Add(new MemberUniformLoad(model.GetMember(id), LoadDirection.GlobalZ, -plate.Material.UnitWeight * sys.Topping.Value * width[id] * c.SelfWeightFactor));
+                }
+            }
+        }
     }
 
     /// <summary>
