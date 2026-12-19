@@ -2,6 +2,16 @@
 
 Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte.
 
+## Validação pública (roteiro 10.3)
+
+O pacote `tests/Reacao.Benchmarks` roda uma seleção dos casos abaixo (Hibbeler 14.3, 15.1 e 15.4; Logan 5.8; AFNOR SSLL01, 09, 11 e 14; SAP2000 1-014 e 1-019) no Reação e, quando o OpenSeesPy está instalado, no OpenSees, e escreve a tabela "referência × motor × diferença" de cada grandeza, com a fonte (autor, edição, exemplo, página). Só os números de referência e a citação vêm da fonte.
+
+```bash
+dotnet run --project tests/Reacao.Benchmarks -- docs/validacao-publica.md
+```
+
+Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai com código 1 se alguma grandeza do Reação ficar fora da tolerância, que é a do arredondamento publicado; o CI roda o pacote a cada PR. A última tabela gerada está em [validacao-publica.md](validacao-publica.md). Para acrescentar um caso, inclua em `tests/Reacao.Benchmarks/Cases.cs` o modelo, as análises e as grandezas com o valor publicado.
+
 ## Exemplos de livro
 
 | Teste | Fonte | O que confere |
