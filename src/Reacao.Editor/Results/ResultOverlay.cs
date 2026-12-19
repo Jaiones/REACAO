@@ -51,6 +51,9 @@ public sealed record ResultOverlay
 
     /// <summary>Maior deslocamento |u| da deformada (m): o topo da escala de cores.</summary>
     public double MaxDisplacement { get; init; }
+
+    /// <summary>Mapa de cores das cascas (7.1c); nulo sem mapa.</summary>
+    public ShellMap? Map { get; init; }
 }
 
 /// <summary>Valor extremo de um esforço no modelo.</summary>
