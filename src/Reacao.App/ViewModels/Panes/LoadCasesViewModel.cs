@@ -97,7 +97,7 @@ public sealed partial class LoadCasesViewModel : Document
         for (var i = 0; i < d.LoadCases.Count; i++)
         {
             var c = d.LoadCases[i];
-            Cases.Add(new LoadCaseItem(c.Key, c.Name, L["nature." + c.Nature], c.Loads.Count, CasePalette.Hex(i), c.Nature));
+            Cases.Add(new LoadCaseItem(c.Key, c.Name, L["nature." + c.Nature], c.Loads.Count, CasePalette.Hex(c, i), c.Nature));
         }
 
         Selected = Cases.FirstOrDefault(c => c.Key == keep) ?? Cases.FirstOrDefault();

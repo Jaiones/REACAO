@@ -92,13 +92,14 @@ public static class PlateEdits
     /// divide as barras sob a laje nos nós dela, como faz o CYPE 3D. <paramref name="report"/> recebe a malha que o
     /// cálculo vai usar (quantos elementos e se a laje toca barra ou apoio).
     /// </summary>
-    public static EditCommand AddPlate(IReadOnlyList<Vec3> outline, PlateSpec spec, Action<PlateReport>? report = null) =>
-        new("edit.addPlate", d =>
+    public static EditCommand AddPlate(IReadOnlyList<Vec3> outline, PlateSpec spec, Action<PlateReport>? report = null,
+        PlateKind kind = PlateKind.Slab) =>
+        new(kind == PlateKind.Wall ? "edit.addWall" : "edit.addPlate", d =>
         {
             if (Problem(outline, spec) is { } p)
                 throw new InvalidOperationException(p);
             var id = d.Plates.IsEmpty ? 1 : d.Plates.Keys.Max() + 1;
-            var plate = new Plate(id, outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList(), spec.Thickness, spec.Material, spec.MeshSize);
+            var plate = new Plate(id, outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList(), spec.Thickness, spec.Material, spec.MeshSize) { Kind = kind };
             if (plate.Validate() is { Count: > 0 } errors)
                 throw new InvalidOperationException(errors[0]);
             var next = d with { Plates = d.Plates.Add(id, plate) };
@@ -110,6 +111,27 @@ public static class PlateEdits
 
             return next;
         }, outline.Count);
+
+    /// <summary>
+    /// Contorno da parede (7.1d, ADR 0241): retângulo vertical sobre a linha de base <paramref name="a"/>→<paramref name="b"/>,
+    /// subindo <paramref name="height"/> a partir da cota de <paramref name="a"/> (a cota de <paramref name="b"/> é ignorada).
+    /// </summary>
+    public static IReadOnlyList<Vec3> WallOutline(Vec3 a, Vec3 b, double height)
+    {
+        var b0 = new Vec3(b.X, b.Y, a.Z);
+        var up = new Vec3(0, 0, height);
+        return [a, b0, b0 + up, a + up];
+    }
+
+    /// <summary>Por que a parede não serve, ou nulo (chave do texto): base sem comprimento em planta ou altura nula.</summary>
+    public static string? WallProblem(Vec3 a, Vec3 b, double height, PlateSpec spec) =>
+        Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y)) < 1e-6 ? "wall.error.length"
+        : height <= 0 ? "wall.error.height"
+        : Problem(WallOutline(a, b, height), spec);
+
+    /// <summary>Cria a parede: placa de papel <see cref="PlateKind.Wall"/> no plano vertical da linha de base.</summary>
+    public static EditCommand AddWall(Vec3 a, Vec3 b, double height, PlateSpec spec, Action<PlateReport>? report = null) =>
+        AddPlate(WallOutline(a, b, height), spec, report, PlateKind.Wall);
 
     /// <summary>A malha que o cálculo vai gerar para a laje: elementos, contornos (para mostrar) e se toca barra ou apoio.</summary>
     public static (int Shells, IReadOnlyList<IReadOnlyList<Vec3>> Elements, bool Connected) Mesh(ModelDocument d, int plateId)

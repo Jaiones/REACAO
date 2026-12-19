@@ -154,6 +154,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool IsShellLoadTool => Interaction.Tool == ToolMode.ShellLoad;
 
+    public bool IsWallTool => Interaction.Tool == ToolMode.Wall;
+
     public bool IsPanelTool => Interaction.Tool == ToolMode.LoadPanel;
 
     [RelayCommand]
@@ -177,7 +179,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
         foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
-                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool) })
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool) })
             OnPropertyChanged(n);
     }
 
@@ -189,6 +191,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.NodalLoad => "cmd.loads.nodal",
         ToolMode.MemberLoad => "cmd.loads.member",
         ToolMode.Plate => "cmd.model.slab",
+        ToolMode.Wall => "cmd.model.wall",
         ToolMode.ShellLoad => "cmd.loads.surface",
         ToolMode.LoadPanel => "cmd.loads.panel",
         ToolMode.ViewSection => "cmd.view.new.section",

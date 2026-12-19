@@ -295,3 +295,14 @@ def caso_sismico(nome, periodos=None, aceleracoes=None, espectro_de=None, fator_
 def importar_csv(texto):
     """Proposta de importar um modelo em CSV (o formato de csv()) num modelo vazio; só entra se você aprovar na tela."""
     return {"tipo": "importar_csv", "csv": texto}
+
+
+def placa(contorno, espessura, material, malha=0.5, elemento="laje"):
+    """Laje ou parede (elemento "parede", num plano vertical) pelo contorno: cantos [x, y, z] em m, espessura e malha em m."""
+    return {"tipo": "acrescentar_placa", "contorno": [list(p) for p in contorno], "espessura": espessura,
+            "material": material, "malha": malha, "elemento": elemento}
+
+
+def cor_caso(caso, cor=None):
+    """Cor do caso de carga na tela, em #RRGGBB; None volta à cor automática."""
+    return {"tipo": "cor_caso", "caso": caso, "cor": cor}
