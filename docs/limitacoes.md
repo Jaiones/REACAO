@@ -199,7 +199,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | --- | --- |
 | Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
 | Apoio na planta | Apoios são selecionáveis (5.4a): clique no símbolo, janela e cruzada, com filtro próprio, tipo nas Propriedades e Delete que tira só o apoio. Na planta o símbolo fica sobre o nó e o clique pega o nó; ali o apoio se seleciona pela janela (com o filtro de nós desligado, para não levar o nó junto). Apoio com molas aparece como "Personalizado" e se edita pela ferramenta Apoio. |
-| Seleção de cascas e sólidos | Cascas são selecionáveis (5.4a: clique na face, janela e cruzada, Delete que tira só a casca e as cargas dela), com espessura e material só para leitura nas Propriedades e sem filtro próprio. Sólidos não são selecionáveis. |
+| Seleção de cascas e sólidos | Cascas e sólidos são selecionáveis (5.4a: clique na face, janela e cruzada, Delete que tira só o elemento e as cargas dele), com espessura, tipo e material só para leitura nas Propriedades e sem filtro próprio na tela. O sólido só entra na janela com todas as faces externas visíveis dentro; sólido escondido atrás de outro não se pega pelo clique. |
 | Seleção de cargas | Cargas do caso mostrado são selecionáveis pela seta (5.4a: clique, janela com todas as setas dentro, cruzada), com o texto nas Propriedades e Delete que tira só a carga. As cargas que os panos mandam às barras, as de casca, de laje e os momentos (sem seta na vista) não se selecionam; editar o valor continua pelo inspetor da barra ou do nó. |
 | Seleção no desfazer | A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |
 | Atração a extremidade de excentricidade | Não há atração às pontas das excentricidades das barras. |
@@ -227,7 +227,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
 | Vértices e furos da laje | Os cantos da placa (laje ou parede) se editam um a um no inspetor, por coordenada, e o papel troca entre laje e parede (7.1d); não se arrastam cantos na vista, não se incluem nem se tiram cantos e não se abrem furos pela tela. O motivo de um canto recusado vem da validação da placa, só em português. |
 | Cascas de arquivos antigos | Aparecem como faces planas. |
-| Desenho de sólidos | Sólidos não são desenhados. |
+| Desenho de sólidos | Sólidos aparecem pelas faces externas, sombreadas como as cascas; a face interna (dividida entre dois sólidos) não se desenha, e o tetraedro de 10 nós é desenhado pelos cantos (sem a curvatura das arestas). Sem camada própria para esconder sólidos. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
 | Grupos de flecha | Não têm tela. |
 | Lista do Verificar | Usa a lista oficial do Motor (`ModelValidator.Checks`, #70), com os títulos dele e a contagem do que foi olhado; o Verificar roda as etapas do modelo e das cargas de cada caso, e as da análise (cargas no plano do modelo plano) só aparecem ao calcular. |
@@ -466,10 +466,14 @@ Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificaç�
 
 | Item | Situação |
 | --- | --- |
-| Gravação no arquivo | A ligação ainda não vai para o `.reacao` (8.1, formato 18) |
+| Gravação no arquivo | Vai no `.reacao` desde o formato 18 (8.1); ainda sem tela para criar ou editar a ligação (8.4) |
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
 | Tipos | Só viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade); emendas e bases ainda não |
-| Verificação montada | Ainda não: o modelo descreve a ligação, mas nada a confere (8.2a) |
+| Verificação montada | Só duas cantoneiras de alma; chapa de cisalhamento e chapa de extremidade ainda não |
+| Cantoneiras: esforços | Só a cortante; força normal na viga ainda não |
+| Cantoneiras: excentricidade | No lado da viga, método elástico (centro instantâneo ainda não); no lado do apoio, cortante dividida igualmente, sem excentricidade |
+| Cantoneiras: rasgamento | Medido na direção da cortante; viga recortada (mesa cortada junto ao apoio) ainda não |
+| Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 
 ## Ponte OpenFOAM
 

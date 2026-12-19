@@ -272,6 +272,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             : _selection.Supports.Count == 1 ? _l.Format("properties.supportOf", _selection.Supports.Min)
             : _selection.Shells.Count == 1 ? _l.Format("properties.shell", _selection.Shells.Min)
             : _selection.Loads.Count == 1 ? _l["properties.load"]
+            : _selection.Solids.Count == 1 ? _l.Format("properties.solid", _selection.Solids.Min)
             : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
         // Camada em primeiro (avaliação de 06/12): é o que mais se troca ao organizar o modelo.
@@ -291,6 +292,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddShellFields();
         if (!_selection.Loads.IsEmpty)
             AddLoadFields();
+        if (!_selection.Solids.IsEmpty)
+            AddSolidFields();
         OnPropertyChanged(nameof(HasMembersSelected));
     }
 
@@ -424,6 +427,16 @@ public sealed partial class PropertiesPaneViewModel : Tool
             foreach (var load in c.Loads.Where(_selection.Loads.Contains))
                 Fields.Add(new ReadOnlyField(c.Name, LoadText.Describe(load, _l)));
         }
+    }
+
+    /// <summary>Sólidos: tipo e material, só leitura (o sólido se lança pelo gerador ou pelo arquivo).</summary>
+    private void AddSolidFields()
+    {
+        var solids = _selection.Solids.Select(id => _document.Solids[id]).ToList();
+        if (_selection.Count > solids.Count)
+            Fields.Add(new HeaderField(_l.Format("properties.header.solids", solids.Count)));
+        Fields.Add(new ReadOnlyField(_l["solid.type"], Common(solids, x => _l[x.IsHexahedron ? "solid.hexahedron" : "solid.tetrahedron"]) ?? Many));
+        Fields.Add(new ReadOnlyField(_l["plate.material"], Common(solids, x => x.Material.Name) ?? Many));
     }
 
     private void AddPlateFields()
