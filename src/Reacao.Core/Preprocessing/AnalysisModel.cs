@@ -14,9 +14,12 @@ public sealed record MemberPiece(int MemberId, double Start, double End);
 /// <item>as cargas dos panos viram cargas distribuídas nas barras (<see cref="PanelLoadDistribution"/>);</item>
 /// <item>a disposição da seção com "considerar no cálculo" vira trecho rígido, somado ao da barra;</item>
 /// <item>cada placa é malhada (<see cref="PanelMesher.Polygon"/>), as cargas da placa viram pressões nas cascas e as
-/// barras de pórtico que recebem nós da malha são divididas nesses nós, com as cargas repartidas.</item>
+/// barras de pórtico que recebem nós da malha são divididas nesses nós, com as cargas repartidas;</item>
+/// <item>com <see cref="AnalysisSettings.MemberDivisions"/> maior que 1, cada barra de pórtico prismática é dividida
+/// em partes iguais (<see cref="PanelMesher.SubdivideMembers"/>), para o P-Delta, a flambagem e a modal pegarem a
+/// curvatura dentro da barra; os trechos ficam em <see cref="MemberPieces"/>.</item>
 /// </list>
-/// Sem placas, panos nem disposição considerada, a cópia é igual ao modelo. Os casos e as combinações estão na mesma
+/// Sem placas, panos, disposição considerada nem divisões, a cópia é igual ao modelo. Os casos e as combinações estão na mesma
 /// ordem do modelo do usuário.
 /// </summary>
 public sealed class AnalysisModel
@@ -52,7 +55,8 @@ public sealed class AnalysisModel
     public static bool IsNeeded(StructuralModel model) =>
         model.Plates.Count > 0 || model.LoadPanels.Count > 0
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
-        || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PanelLoads.Count > 0);
+        || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PanelLoads.Count > 0)
+        || model.Analysis.MemberDivisions > 1;
 
     /// <summary>Monta o modelo de análise.</summary>
     /// <param name="model">Modelo do usuário (não é alterado).</param>
@@ -73,6 +77,8 @@ public sealed class AnalysisModel
             MeshPlates(copy, plateShells, tolerance, notes);
             SplitMembers(copy, pieces, tolerance, notes);
         }
+
+        Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
 
         foreach (var c in copy.LoadCases)
         {
@@ -307,6 +313,43 @@ public sealed class AnalysisModel
 
             Replace(model, m, parts);
             result[m.Id] = parts.Select(p => new MemberPiece(p.Piece.Id, p.T0, p.T1)).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Divide cada barra em <paramref name="divisions"/> partes iguais e junta os trechos aos da divisão pelas placas:
+    /// a fração de cada trecho novo é medida na barra do usuário.
+    /// </summary>
+    private static void Subdivide(StructuralModel model, int divisions, Dictionary<int, IReadOnlyList<MemberPiece>> pieces, double tolerance)
+    {
+        if (divisions <= 1)
+        {
+            return;
+        }
+
+        // Barra atual → (barra do usuário, fração inicial e final nela) e geometria antes da divisão.
+        var owner = model.Members.ToDictionary(m => m.Id, m => (Original: m.Id, T0: 0.0, T1: 1.0));
+        foreach (var (original, list) in pieces)
+        {
+            foreach (var p in list)
+            {
+                owner[p.MemberId] = (original, p.Start, p.End);
+            }
+        }
+
+        static Vector3 At(Node n) => new(n.X, n.Y, n.Z);
+        var geometry = model.Members.ToDictionary(m => m.Id, m => (Start: At(m.Start), Length: (At(m.End) - At(m.Start)).Length));
+
+        foreach (var (id, parts) in PanelMesher.SubdivideMembers(model, divisions, tolerance))
+        {
+            var (original, t0, t1) = owner[id];
+            var (a, length) = geometry[id];
+            double T(Node n) => t0 + (t1 - t0) * (At(n) - a).Length / length;
+            var list = pieces.TryGetValue(original, out var existing) ? existing.ToList() : new List<MemberPiece> { new(original, 0, 1) };
+            var index = list.FindIndex(p => p.MemberId == id);
+            list.RemoveAt(index);
+            list.InsertRange(index, parts.Select(m => new MemberPiece(m.Id, T(m.Start), T(m.End))));
+            pieces[original] = list;
         }
     }
 
