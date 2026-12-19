@@ -1,0 +1,144 @@
+using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Design;
+
+/// <summary>Tipo do valor de um campo de critério.</summary>
+public enum CriteriaFieldKind
+{
+    /// <summary>Número, na unidade do campo; nulo quando o campo admite "automático".</summary>
+    Number,
+
+    /// <summary>Sim ou não.</summary>
+    Boolean,
+}
+
+/// <summary>
+/// Um campo do critério de projeto de um tipo de barra (roteiro 4.2b, proposta em
+/// <c>docs/interface/criterios-por-tipo.md</c>). A chave é estável e aponta para a propriedade de
+/// <see cref="MemberDesign"/> que o campo preenche; a tela mostra rótulo, unidade, padrão e ajuda.
+/// </summary>
+/// <param name="Key">Chave estável, por exemplo <c>deflection.total.ratio</c> (ver <see cref="CriteriaKeys"/>).</param>
+/// <param name="Label">Rótulo curto (PT-BR e EN-US).</param>
+/// <param name="Kind">Tipo do valor.</param>
+/// <param name="Unit">Unidade; vazia quando adimensional.</param>
+/// <param name="Default">Padrão do tipo de barra; nulo = sem valor ("automático" ou "não verifica").</param>
+/// <param name="Help">Ajuda do botão "?", com o item da norma.</param>
+public sealed record CriteriaField(string Key, HelpText Label, CriteriaFieldKind Kind, string Unit, object? Default, HelpText Help)
+{
+    /// <summary>Menor valor aceito, exclusivo, para campos numéricos (todos os de hoje pedem valor maior que zero).</summary>
+    public double ExclusiveMinimum => 0.0;
+}
+
+/// <summary>Chaves dos campos de critério, iguais às propriedades de <see cref="MemberDesign"/>.</summary>
+public static class CriteriaKeys
+{
+    /// <summary><see cref="MemberDesign.BucklingY"/>, coeficiente K.</summary>
+    public const string BucklingY = "buckling.y.factor";
+
+    /// <summary><see cref="MemberDesign.BucklingZ"/>, coeficiente K.</summary>
+    public const string BucklingZ = "buckling.z.factor";
+
+    /// <summary><see cref="MemberDesign.SkipBuckling"/>.</summary>
+    public const string SkipBuckling = "skipBuckling";
+
+    /// <summary><see cref="LateralBuckling.Cb"/>.</summary>
+    public const string Cb = "lateralBuckling.cb";
+
+    /// <summary><see cref="DeflectionLimits.Total"/>, denominador de L/n.</summary>
+    public const string DeflectionTotal = "deflection.total.ratio";
+
+    /// <summary><see cref="DeflectionLimits.Active"/>, denominador de L/n.</summary>
+    public const string DeflectionActive = "deflection.active.ratio";
+
+    /// <summary><see cref="MemberDesign.Pretensioned"/>.</summary>
+    public const string Pretensioned = "pretensioned";
+
+    /// <summary><see cref="MemberDesign.CheckOnly"/>.</summary>
+    public const string CheckOnly = "checkOnly";
+}
+
+/// <summary>
+/// Campos de critério de cada norma de aço por tipo de barra (roteiro 4.2b). Só o contrato e os padrões: guardar os
+/// critérios no arquivo é da frente Formato (formato 14), e a herança barra → critério é do editor. Os padrões de
+/// flecha são os da NBR 8800:2024, Anexo C, Tabela C.1 (viga de piso L/350, terça L/180); a NBR 14762 remete a eles.
+/// Comprimentos e travamentos de cada barra (Lb, posições) não entram: dependem da barra, não do tipo.
+/// </summary>
+public static class CriteriaFields
+{
+    /// <summary>Campos do critério para a norma e o tipo de barra, na ordem da tela.</summary>
+    public static IReadOnlyList<CriteriaField> For(SteelDesignCode code, MemberRole role)
+    {
+        var norm = code == SteelDesignCode.Nbr8800 ? Nbr8800.Ref("5.3") : new NormReference("ABNT NBR 14762", "2010", "9.7");
+        var annexC = Nbr8800.Ref("Anexo C", "Tabela C.1");
+        CriteriaField Buckling(string key, string axis) => new(
+            key,
+            new($"Flambagem em {axis}: K", $"Buckling about {axis}: K", null),
+            CriteriaFieldKind.Number,
+            string.Empty,
+            1.0,
+            code == SteelDesignCode.Nbr8800
+                ? new($"Fator sobre o comprimento da barra para o comprimento de flambagem em {axis}. A NBR 8800:2024 trabalha com o comprimento destravado; use 1 quando a barra é travada só nas pontas.",
+                    $"Factor on the member length giving the buckling length about {axis}. NBR 8800:2024 works with the unbraced length; use 1 when the member is braced only at its ends.", norm)
+                : new($"Coeficiente de flambagem K em {axis}: o comprimento efetivo é K·L.",
+                    $"Effective length factor K about {axis}: the effective length is K·L.", norm));
+        var skip = new CriteriaField(
+            CriteriaKeys.SkipBuckling,
+            new("Não verificar flambagem", "Do not check buckling", null),
+            CriteriaFieldKind.Boolean,
+            string.Empty,
+            false,
+            new("Desliga a flambagem por compressão; o resto das verificações continua.",
+                "Turns off compression buckling; the other checks still run.", null));
+        var cb = new CriteriaField(
+            CriteriaKeys.Cb,
+            new("Cb", "Cb", null),
+            CriteriaFieldKind.Number,
+            string.Empty,
+            null,
+            new("Fator de momento não uniforme da flambagem lateral com torção. Vazio: calculado pela norma com o diagrama de momentos.",
+                "Lateral-torsional buckling modification factor. Empty: computed from the moment diagram as the code prescribes.",
+                code == SteelDesignCode.Nbr8800 ? Nbr8800.Ref("5.4.2.3") : new NormReference("ABNT NBR 14762", "2010", "9.8.2.2")));
+        CriteriaField Deflection(string key, double? ratio, bool active) => new(
+            key,
+            active ? new("Flecha ativa: L/", "Active deflection: L/", null) : new("Flecha total: L/", "Total deflection: L/", null),
+            CriteriaFieldKind.Number,
+            string.Empty,
+            ratio,
+            new(active
+                    ? "Denominador da flecha limite da parcela que ocorre depois da construção do elemento que pode ser danificado. Vazio: não verifica."
+                    : "Denominador da flecha limite com todas as cargas da combinação de serviço. Vazio: não verifica.",
+                active
+                    ? "Denominator of the limit for the deflection that occurs after the vulnerable element is built. Empty: not checked."
+                    : "Denominator of the limit for the total deflection in the serviceability combination. Empty: not checked.",
+                annexC));
+        var pretensioned = new CriteriaField(
+            CriteriaKeys.Pretensioned,
+            new("Montada com pré-tensão", "Pretensioned", null),
+            CriteriaFieldKind.Boolean,
+            string.Empty,
+            false,
+            new("Tirante de barra redonda esticado na montagem: fica fora do limite de esbeltez das barras tracionadas.",
+                "Round-bar tie tensioned at erection: exempt from the tension slenderness limit.", Nbr8800.Ref("5.2.8.1")));
+        var checkOnly = new CriteriaField(
+            CriteriaKeys.CheckOnly,
+            new("Só verificar", "Check only", null),
+            CriteriaFieldKind.Boolean,
+            string.Empty,
+            false,
+            new("Verifica o perfil sem trocá-lo por outro no dimensionamento.",
+                "Checks the section without replacing it during design.", null));
+
+        var by = Buckling(CriteriaKeys.BucklingY, "y");
+        var bz = Buckling(CriteriaKeys.BucklingZ, "z");
+        return role switch
+        {
+            MemberRole.Column => [by, bz, skip, cb, checkOnly],
+            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
+            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
+            MemberRole.Brace => [by, bz, skip, checkOnly],
+            MemberRole.Tie => [pretensioned, checkOnly],
+            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, checkOnly],
+        };
+    }
+}
