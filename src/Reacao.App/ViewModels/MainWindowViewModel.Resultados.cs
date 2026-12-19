@@ -44,6 +44,36 @@ public sealed partial class MainWindowViewModel
         Dock.AddDocument(LoadReduction);
     }
 
+    /// <summary>Verificações por barra (4.1b): documento criado ao abrir; cada abertura verifica de novo.</summary>
+    public MemberChecksViewModel? MemberChecks { get; private set; }
+
+    public void OpenMemberChecks() => Track(OpenMemberChecksAsync());
+
+    public async Task OpenMemberChecksAsync()
+    {
+        if (!HasResults)
+            return;
+        if (MemberChecks?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(MemberChecks))
+        {
+            MemberChecks = new MemberChecksViewModel(_l)
+            {
+                SelectMember = id =>
+                {
+                    Interaction.Tool = ToolMode.Select;
+                    Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [id]);
+                },
+            };
+            MemberChecks.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MemberChecksViewModel.Colors))
+                    Display.MemberColorOverride = MemberChecks?.Colors;
+            };
+        }
+
+        Dock.AddDocument(MemberChecks);
+        await MemberChecks.RunAsync(ResultsView.Set);
+    }
+
     private void RefreshResultTables() =>
         ResultTables?.Show(ResultsView.Scene, ResultsView.Current, ResultsView.SelectedState?.Label ?? "");
 

@@ -51,6 +51,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private bool _showLayerColors = true;
 
+    /// <summary>Cor das barras pelo aproveitamento das verificações (4.1b); nula usa as cores normais.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, uint>? _memberColorOverride;
+
     /// <summary>Máscaras DWG ligadas (barra de status) e os segmentos delas no modelo.</summary>
     [ObservableProperty]
     private bool _showUnderlay = true;
@@ -428,6 +432,7 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowJoints = Display.ShowJoints,
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
+            MemberColorOverride = Display.MemberColorOverride,
             PlateMesh = Display.ShowPlateMesh ? PlateMesh() : [],
             // Os outros cortes guardados aparecem como no Revit (o próprio corte não se marca).
             SectionMarksInPlan = Kind == ViewKind.Plan,
