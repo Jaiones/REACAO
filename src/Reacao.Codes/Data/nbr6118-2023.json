@@ -1,0 +1,34 @@
+{
+  "id": "NBR6118:2023",
+  "norma": "ABNT NBR 6118",
+  "edicao": "2023",
+  "titulo": "Projeto de estruturas de concreto",
+  "conferencia": "pendente",
+  "fonte": "Lançado em 2026-12-19 sem o texto da norma na pasta: Tabelas 6.1, 7.1, 7.2 e 12.1 conferidas com a edição de 2014 e com resumos publicados das mudanças de 2023 (nenhuma mudança nessas tabelas foi relatada). ηc de 2023 (item 8.2.10.1) tirado de resumo de terceiros. Conferir tudo contra o texto de 2023 antes de mudar para 'conferida'. Descrições são redação própria.",
+  "agressividade": [
+    { "classe": "I", "descricao": "Fraca: ambiente rural ou submerso", "descricaoEn": "Weak: rural or submerged", "risco": "insignificante", "item": "6.4.2", "tabela": "Tabela 6.1" },
+    { "classe": "II", "descricao": "Moderada: ambiente urbano", "descricaoEn": "Moderate: urban", "risco": "pequeno", "item": "6.4.2", "tabela": "Tabela 6.1" },
+    { "classe": "III", "descricao": "Forte: ambiente marinho ou industrial", "descricaoEn": "Strong: marine or industrial", "risco": "grande", "item": "6.4.2", "tabela": "Tabela 6.1" },
+    { "classe": "IV", "descricao": "Muito forte: industrial agressivo ou respingos de maré", "descricaoEn": "Very strong: aggressive industrial or tidal splash", "risco": "elevado", "item": "6.4.2", "tabela": "Tabela 6.1" }
+  ],
+  "qualidade": [
+    { "tipo": "armado", "acMax": [0.65, 0.60, 0.55, 0.45], "fckMin": [20, 25, 30, 40], "item": "7.4.2", "tabela": "Tabela 7.1" },
+    { "tipo": "protendido", "acMax": [0.60, 0.55, 0.50, 0.45], "fckMin": [25, 30, 35, 40], "item": "7.4.2", "tabela": "Tabela 7.1" }
+  ],
+  "cobrimento": {
+    "deltaC": 10, "deltaCControleRigoroso": 5, "itemDeltaC": "7.4.7.4",
+    "linhas": [
+      { "tipo": "armado", "elemento": "laje", "mm": [20, 25, 35, 45], "item": "7.4.7.2", "tabela": "Tabela 7.2" },
+      { "tipo": "armado", "elemento": "viga-pilar", "mm": [25, 30, 40, 50], "item": "7.4.7.2", "tabela": "Tabela 7.2" },
+      { "tipo": "armado", "elemento": "contato-solo", "mm": [30, 30, 40, 50], "item": "7.4.7.2", "tabela": "Tabela 7.2" },
+      { "tipo": "protendido", "elemento": "laje", "mm": [25, 30, 40, 50], "item": "7.4.7.2", "tabela": "Tabela 7.2" },
+      { "tipo": "protendido", "elemento": "viga-pilar", "mm": [30, 35, 45, 55], "item": "7.4.7.2", "tabela": "Tabela 7.2" }
+    ]
+  },
+  "ponderacao": [
+    { "combinacao": "normal", "gammaC": 1.4, "gammaS": 1.15, "item": "12.4.1", "tabela": "Tabela 12.1" },
+    { "combinacao": "especial-ou-construcao", "gammaC": 1.2, "gammaS": 1.15, "item": "12.4.1", "tabela": "Tabela 12.1" },
+    { "combinacao": "excepcional", "gammaC": 1.2, "gammaS": 1.0, "item": "12.4.1", "tabela": "Tabela 12.1" },
+    { "combinacao": "servico", "gammaC": 1.0, "gammaS": 1.0, "item": "12.4.2" }
+  ]
+}

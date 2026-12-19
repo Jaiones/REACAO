@@ -46,6 +46,11 @@ namespace Reacao.Core.IO;
 /// quando há alguma.
 /// </para>
 /// <para>
+/// Versão 13 (ADR 0057): máximo de iterações do P-Delta (<c>analysis.pDelta.maxIterations</c>), divisões por barra
+/// (<c>analysis.memberDivisions</c>) e segundo perfil da seção composta (<c>profile.second</c>, designação). Arquivos
+/// anteriores ficam com 50 iterações, barras inteiras e todas as peças com o perfil-base.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -53,7 +58,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 12;
+    public const int FormatVersion = 13;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -299,6 +304,8 @@ public static class ModelFile
                 continue;
             if ((r.Arrangement is null) != (r.Connection is null))
                 throw new InvalidDataException($"Seção \"{s.Name}\": a disposição e a ligação vão juntas no perfil composto.");
+            if (r.Second is not null && (r.Arrangement is null || string.IsNullOrWhiteSpace(r.Second)))
+                throw new InvalidDataException($"Seção \"{s.Name}\": o segundo perfil só existe numa disposição composta e precisa da designação.");
             if (r.Data?.Any(kv => !double.IsFinite(kv.Value) || kv.Value < 0) == true)
                 throw new InvalidDataException($"Seção \"{s.Name}\": dados da disposição inválidos.");
         }
@@ -876,6 +883,9 @@ public static class ModelFile
         public ModalDto? Modal { get; set; }
         public BucklingDto? Buckling { get; set; }
 
+        /// <summary>Divisões por barra (formato 13); omitido quando é 1.</summary>
+        public int? MemberDivisions { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -920,6 +930,7 @@ public static class ModelFile
                     Case = Case(a.Buckling.Case),
                     Combination = a.Buckling.Combination,
                 },
+                MemberDivisions = a.MemberDivisions == defaults.MemberDivisions ? null : a.MemberDivisions,
             };
         }
 
@@ -928,7 +939,7 @@ public static class ModelFile
             LoadCase CaseAt(int i) => i >= 0 && i < model.LoadCases.Count
                 ? model.LoadCases[i]
                 : throw new InvalidDataException($"As configurações de análise apontam para o caso {i}, que não existe.");
-            var settings = new AnalysisSettings { Engine = engine };
+            var settings = new AnalysisSettings { Engine = engine, MemberDivisions = MemberDivisions ?? 1 };
             if (PDelta is { } p)
             {
                 settings = settings with { PDelta = p };

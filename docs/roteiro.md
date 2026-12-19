@@ -25,6 +25,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
+- [x] C1, parte 1 (ADR 0130): agressividade, classe mínima, água/cimento e cobrimento nominal (Tabelas 6.1, 7.1 e 7.2), γc e γs (Tabela 12.1) e parâmetros do diagrama parábola-retângulo e do retângulo equivalente com o ηc de 2023, em `Reacao.Codes/Concrete`; dados pendentes de conferência com o texto da NBR 6118:2023
+- [ ] C1, parte 2: campos de concreto nos critérios por tipo de barra (depende do 4.2a e 4.2b)
+
 ## v0.4 — Aço e estabilidade (em andamento)
 
 Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já entrou durante a v0.3, pela frente de Normas (lista em "Pendências levadas para as próximas fases", itens **v0.4**).
@@ -34,8 +37,13 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Ligar o dimensionamento à interface: aba de verificações por barra (issue #137, Interface)
 - [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3)
 - [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
-- [ ] Estabilidade global: γz e α; imperfeições geométricas
+- [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
+- [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` (`IMemberDesigner`, `IDesignForces`, `MemberCheckResult`); falta a implementação para a NBR 8800 e a NBR 14762
+- [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
+- [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
+- [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
@@ -205,6 +213,8 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Ainda bloqueados, com o motivo medido nas limitações: base elástica, tetraedro de 10 nós e hexaedro (#171), nó dependente de duas restrições
 - [ ] Espectro, histórico no tempo e grandes deslocamentos pela ponte (tipo de análise novo em cada um; caminho de grandes deslocamentos já medido no #112)
 - [ ] Teste no Windows com o OpenSeesPy e com o OpenSees.exe (precisa da máquina do João)
+- [x] Roteiro 4.5c (issue #101, 2ª ordem com tirantes): já entregue nos PRs #108 e #112; nada novo na ponte
+- [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
@@ -324,10 +334,12 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1
 - [x] Seções de concreto com mísula: `ConcreteSections.Interpolate` dá a seção em qualquer ponto entre duas seções do mesmo formato, para `Member.SectionStations` (ADR 00192). O formato do arquivo é com Normas e a tela com a Interface
 - [ ] Seções de concreto: caixão celular ou de paredes diferentes
-- [ ] Seções de concreto: mísulas (o motor já aceita seções intermediárias na barra, `Member.SectionStations`, ADR 00192; o formato 12 já grava as seções intermediárias, ADR 0056; faltam a tela com a Interface e as seções por cota do catálogo) e caixão celular ou de paredes diferentes
+- [x] 4.6b: seções de concreto por cota nas mísulas. `ConcreteSections.HaunchStations` dá, pela seção do vão, o comprimento e a altura a mais de cada mísula, as seções e posições para `Member.Section`, `SectionStations` e `SectionAtEnd` (ADR 00192), com pontos dentro da mísula porque a inércia não varia linearmente com a altura. A tela é o 4.6c, da Interface (o caixão celular segue na linha própria)
 - [x] `CoreAdapters.ToCoreMaterial` preenche o tipo do material (ADR 0049, decisão 1): aço → `Steel`, concreto → `CastInPlaceConcrete` ou, com `precast: true`, `PrecastConcrete`
 - [x] `CoreAdapters.ToCoreSection` preenche `Section.Bounds` (ADR 0050, formato 7) a partir do centroide: em pé, x da seção no y local e y no z local; deitado, giro de 90° (x da seção no z local, y no −y local). Pedido da janela Tipo de barra (ADR 0030)
 - [x] Seção composta (`CompositeSection`): perfil-base + disposição + ligação + dados adicionais, para todas as linhas da tabela "Disposições por família de perfil" do consolidador; propriedades pelo contorno montado, J e Cw pela ligação (caixão fechado por Bredt, demais pela soma das peças), peça isolada e lista de disposições por formato. Testes contra AISC (Exemplos D.6 e E.5) e Maia (UFMG, Tabela 4.1)
 - [x] Seção composta completa: linha média ramificada e de várias células (`ThinWalledGraph`) para as peças que trabalham juntas; perfis diferentes na mesma seção; I monossimétrico; U de capa, mísula, alveolares, laje homogeneizada, T duplo, cantoneiras pelos vértices e em caixa formadas a frio; madeira (seções paramétricas e peças compostas)
 - [x] Áreas de cisalhamento (`ShearAreas.Of`, pela energia da tensão de cisalhamento: fluxo na linha média nos perfis de parede fina, faixas de Jourawski no contorno nas maciças e compostas); `ToCoreSection(..., shearDeformation: true)` as leva à seção do núcleo (padrão desligado, para não mudar resultados: ligar por padrão é decisão do consolidador)
 - [x] Tela de cadastro de perfil do usuário (v0.2, ADR 0022)
+- [x] 4.5d, issue #140: ligação soldada descontínua (`CompositeConnection.IntermittentWeld`) em todas as disposições que já ofereciam solda contínua e peças separadas, com os dados do cordão em `CompositeData` (comprimento do trecho, espaçamento centro a centro e perna do filete). As peças trabalham separadas na torção e no empenamento (`CompositeSection.ActsTogether`); a janela de seção mostra os campos só com essa ligação
+- [x] 5.3a: quantitativos (`Reacao.Catalogs.Quantities`): por seção e material, número de barras, comprimento, volume (e volume de concreto), peso, massa e área de pintura pelo perímetro externo do contorno do catálogo; barras de seção variável integradas entre as seções. A tabela e o CSV são o 5.3b, da Interface
