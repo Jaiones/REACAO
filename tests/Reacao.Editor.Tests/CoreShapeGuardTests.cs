@@ -44,7 +44,7 @@ public class CoreShapeGuardTests
     {
         // Formato 3 (ADR 0046): a seção passa inteira com a barra (registro); eixos e níveis passam pela ponte.
         Assert.Equal("Area,AxisOnLocalY,Bounds,InertiaY,InertiaZ,Name,Profile,ShearAreaY,ShearAreaZ,TorsionConstant,WarpingConstant", Shape(typeof(Section)));
-        Assert.Equal("Arrangement,Catalog,Connection,Data,Designation", Shape(typeof(CatalogReference)));
+        Assert.Equal("Arrangement,Catalog,Connection,Data,Designation,Second", Shape(typeof(CatalogReference)));
         Assert.Equal("EndX,EndY,Length,MaxZ,MinZ,Name,StartX,StartY", Shape(typeof(GridAxis)));
         Assert.Equal("Elevation,Name", Shape(typeof(Level)));
     }
@@ -76,7 +76,7 @@ public class CoreShapeGuardTests
     [Fact]
     public void Format_5_analysis_settings_have_known_properties() =>
         // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte.
-        Assert.Equal("Buckling,Engine,IsDefault,Modal,PDelta", Shape(typeof(AnalysisSettings)));
+        Assert.Equal("Buckling,Engine,IsDefault,MemberDivisions,Modal,PDelta", Shape(typeof(AnalysisSettings)));
 
     [Fact]
     public void Format_8_assistant_log_has_known_properties()
@@ -98,7 +98,7 @@ public class CoreShapeGuardTests
         Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
         Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));
         Assert.Equal("Case,Combination,Modes", Shape(typeof(BucklingSettings)));
-        Assert.Equal("Enabled,Tolerance", Shape(typeof(PDeltaSettings)));
+        Assert.Equal("Enabled,MaxIterations,Tolerance", Shape(typeof(PDeltaSettings)));
     }
 
     [Fact]
