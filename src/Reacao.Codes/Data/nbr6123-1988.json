@@ -1,0 +1,74 @@
+{
+  "id": "NBR6123:1988",
+  "norma": "ABNT NBR 6123",
+  "edicao": "1988",
+  "titulo": "Forças devidas ao vento em edificações",
+  "conferencia": "pendente",
+  "fonte": "Lançado em 2026-12-19 sem o texto da norma à mão (a NBR 6123 ainda não estava na pasta Normas): valores da edição de 1988 com a Errata 1 de 2013, a partir da literatura de ensino (Blessmann, O vento na engenharia estrutural; Pitta, Ação do vento nas estruturas) e conferidos entre si pelas propriedades conhecidas das tabelas (S2 = 1 na categoria II, classe A, a 10 m). Falta conferir item, tabela e valor contra a norma. V0 por cidade não foi lançado: o mapa de isopletas (Figura 1) é lido pelo projetista; aqui só os limites do mapa. Os coeficientes de telhado (Tabela 5 em diante) ficam para depois. Descrições são redação própria.",
+  "unidades": { "v0": "m/s", "zg": "m" },
+  "v0": { "min": 30, "max": 50, "item": "5.1", "tabela": "Figura 1" },
+  "s1": {
+    "item": "5.2",
+    "planoOuFracamenteAcidentado": 1.0,
+    "valeProtegido": 0.9,
+    "anguloSemEfeito": 3,
+    "anguloInicioFormula": 6,
+    "anguloFimFormula": 17,
+    "anguloTaludeIngreme": 45,
+    "tangenteTaludeIngreme": 0.31,
+    "alturaRelativa": 2.5
+  },
+  "s2": {
+    "item": "5.3",
+    "tabela": "Tabela 1",
+    "classes": [
+      { "classe": "A", "maiorDimensao": 20, "intervalo": 3, "fr": 1.00 },
+      { "classe": "B", "maiorDimensao": 50, "intervalo": 5, "fr": 0.98 },
+      { "classe": "C", "intervalo": 10, "fr": 0.95 }
+    ],
+    "categorias": [
+      { "categoria": "I", "zg": 250, "b": [1.10, 1.11, 1.12], "p": [0.06, 0.065, 0.07] },
+      { "categoria": "II", "zg": 300, "b": [1.00, 1.00, 1.00], "p": [0.085, 0.09, 0.10] },
+      { "categoria": "III", "zg": 350, "b": [0.94, 0.94, 0.93], "p": [0.10, 0.105, 0.115] },
+      { "categoria": "IV", "zg": 420, "b": [0.86, 0.85, 0.84], "p": [0.12, 0.125, 0.135] },
+      { "categoria": "V", "zg": 500, "b": [0.74, 0.73, 0.71], "p": [0.15, 0.16, 0.175] }
+    ]
+  },
+  "s3": {
+    "item": "5.4",
+    "tabela": "Tabela 3",
+    "grupos": [
+      { "grupo": 1, "s3": 1.10, "descricao": "Edificações cuja ruína afeta a segurança ou o socorro após a tempestade (hospitais, quartéis, centrais de comunicação)" },
+      { "grupo": 2, "s3": 1.00, "descricao": "Edificações de uso residencial, comercial e industrial com alto fator de ocupação" },
+      { "grupo": 3, "s3": 0.95, "descricao": "Edificações e instalações industriais com baixo fator de ocupação (depósitos, silos, construções rurais)" },
+      { "grupo": 4, "s3": 0.88, "descricao": "Vedações (telhas, vidros, painéis de vedação)" },
+      { "grupo": 5, "s3": 0.83, "descricao": "Edificações temporárias e estruturas dos grupos 1 a 3 durante a construção" }
+    ]
+  },
+  "pressaoDinamica": { "item": "4.2", "constante": 0.613 },
+  "paredes": {
+    "item": "6.1",
+    "tabela": "Tabela 4",
+    "colunas": "α=0°: A1 e B1, A2 e B2, C, D; α=90°: A, B, C1 e D1, C2 e D2; Cpe médio",
+    "linhas": [
+      { "hbMax": 0.5, "abMin": 1.0, "abMax": 1.5, "cpe": [-0.8, -0.5, 0.7, -0.4, 0.7, -0.4, -0.8, -0.4], "medio": -0.9 },
+      { "hbMax": 0.5, "abMin": 2.0, "abMax": 4.0, "cpe": [-0.8, -0.4, 0.7, -0.3, 0.7, -0.5, -0.9, -0.5], "medio": -1.0 },
+      { "hbMax": 1.5, "abMin": 1.0, "abMax": 1.5, "cpe": [-0.9, -0.5, 0.7, -0.5, 0.7, -0.5, -0.9, -0.5], "medio": -1.1 },
+      { "hbMax": 1.5, "abMin": 2.0, "abMax": 4.0, "cpe": [-0.9, -0.4, 0.7, -0.3, 0.7, -0.6, -0.9, -0.5], "medio": -1.1 },
+      { "hbMax": 6.0, "abMin": 1.0, "abMax": 1.5, "cpe": [-1.0, -0.6, 0.8, -0.6, 0.8, -0.6, -1.0, -0.6], "medio": -1.2 },
+      { "hbMax": 6.0, "abMin": 2.0, "abMax": 4.0, "cpe": [-1.0, -0.5, 0.8, -0.3, 0.8, -0.6, -1.0, -0.6], "medio": -1.2 }
+    ]
+  },
+  "pressaoInterna": {
+    "item": "6.2",
+    "duasFacesOpostas": { "barlavento": 0.2, "sotavento": -0.3 },
+    "quatroFaces": [-0.3, 0.0],
+    "aberturaDominanteBarlavento": [
+      { "razao": 1.0, "cpi": 0.1 },
+      { "razao": 1.5, "cpi": 0.3 },
+      { "razao": 2.0, "cpi": 0.5 },
+      { "razao": 3.0, "cpi": 0.6 },
+      { "razao": 6.0, "cpi": 0.8 }
+    ]
+  }
+}
