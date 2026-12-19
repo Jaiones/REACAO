@@ -146,3 +146,66 @@ public sealed class FlangedConcreteSection : SectionShapeBase
             .Build(SaintVenantTorsion.Of([corners]));
     }
 }
+
+/// <summary>
+/// Caixão de concreto de uma ou várias células, com lajes e almas de espessuras próprias: largura b e altura h
+/// externas, laje superior ts, laje inferior ti, almas de espessura tw (as duas externas rentes às faces e as internas
+/// igualmente espaçadas) e n células iguais. Cantos vivos, seção bruta.
+/// <para>
+/// Área, centroide, inércias e módulos saem do contorno. Torção pela fórmula de Bredt de várias células na linha média
+/// das paredes, cada parede com a sua espessura (<see cref="ThinWalledGraph"/>): aproximada para parede grossa, como o
+/// caixão de parede única. Cw = 0 (seção fechada).
+/// </para>
+/// </summary>
+public sealed class CellularBoxSection : SectionShapeBase
+{
+    public CellularBoxSection(double b, double h, double ts, double ti, double tw, int cells = 1, string? name = null) : base(name)
+    {
+        B = Positive(b, nameof(b));
+        H = Positive(h, nameof(h));
+        Ts = Positive(ts, nameof(ts));
+        Ti = Positive(ti, nameof(ti));
+        Tw = Positive(tw, nameof(tw));
+        if (cells < 1) throw new ArgumentOutOfRangeException(nameof(cells), cells, "O caixão tem ao menos uma célula.");
+        Cells = cells;
+        Require(ts + ti < h, "As lajes não cabem na altura do caixão.");
+        Require((cells + 1) * tw < b, "As almas não cabem na largura do caixão.");
+    }
+
+    public double B { get; }
+    public double H { get; }
+    public double Ts { get; }
+    public double Ti { get; }
+    public double Tw { get; }
+    public int Cells { get; }
+
+    /// <summary>Largura livre de cada célula.</summary>
+    public double CellWidth => (B - (Cells + 1) * Tw) / Cells;
+
+    protected override string DefaultName => $"Caixão {F(B)} x {F(H)}";
+
+    protected override SectionProperties Compute()
+    {
+        var outline = new Outline().AddRoundedRectangle(0, 0, B, H, 0);
+        var graph = new ThinWalledGraph();
+        double yTop = H - Ts / 2, yBottom = Ti / 2;
+        for (var i = 0; i < Cells; i++)
+        {
+            var x0 = Tw + i * (CellWidth + Tw);
+            outline.AddRoundedRectangle(x0, Ti, x0 + CellWidth, H - Ts, 0, hole: true);
+        }
+        for (var i = 0; i <= Cells; i++)
+        {
+            var x = Tw / 2 + i * (CellWidth + Tw); // eixo da alma i
+            graph.Add((x, yBottom), (x, yTop), Tw);
+            if (i < Cells)
+            {
+                var next = x + CellWidth + Tw;
+                graph.Add((x, yTop), (next, yTop), Ts);
+                graph.Add((x, yBottom), (next, yBottom), Ti);
+            }
+        }
+        var r = graph.Solve();
+        return outline.Build(r.J, cw: 0, shearCenter: r.ShearCenter);
+    }
+}

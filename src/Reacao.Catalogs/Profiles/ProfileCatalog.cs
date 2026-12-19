@@ -181,6 +181,7 @@ public sealed partial class ProfileCatalog
         "concreto-I" => ProfileShape.ConcreteI,
         "concreto-retangular-vazada" => ProfileShape.ConcreteHollowRectangle,
         "concreto-circular-vazada" => ProfileShape.ConcreteHollowCircle,
+        "concreto-caixao" => ProfileShape.ConcreteCellularBox,
         "madeira-retangular" => ProfileShape.TimberRectangle,
         "madeira-circular" => ProfileShape.TimberCircle,
         _ => throw new InvalidDataException($"Formato de perfil desconhecido: \"{formato}\"."),

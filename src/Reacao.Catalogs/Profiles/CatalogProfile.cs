@@ -104,6 +104,12 @@ public enum ProfileShape
 
     /// <summary>Peça de madeira roliça. Cota: d.</summary>
     TimberCircle,
+
+    /// <summary>
+    /// Caixão de concreto de uma ou várias células, com lajes e almas de espessuras próprias. Cotas: b, h, ts (laje
+    /// superior), ti (laje inferior), tw (almas), n (células).
+    /// </summary>
+    ConcreteCellularBox,
 }
 
 /// <summary>
@@ -191,6 +197,11 @@ public sealed class CatalogProfile : ISectionShape
 
     private double M(string dimension) => this[dimension] * 1e-3;
 
+    /// <summary>Número de células do caixão: inteiro, não uma cota em milímetros.</summary>
+    private int Cells() => this["n"] is var n && n == Math.Round(n) && n >= 1
+        ? (int)n
+        : throw new ArgumentException($"O número de células precisa ser inteiro e positivo (veio {n}).");
+
     private double M(string dimension, double fallbackMm) =>
         (Dimensions.TryGetValue(dimension, out var v) ? v : fallbackMm) * 1e-3;
 
@@ -238,6 +249,7 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.ConcreteL => FlangedConcreteSection.L(M("h"), M("bw"), M("bf"), M("hf"), Designation),
         ProfileShape.ConcreteI => FlangedConcreteSection.I(M("h"), M("bw"), M("bfs"), M("hfs"), M("bfi"), M("hfi"), Designation),
         ProfileShape.ConcreteHollowRectangle => new RectangularTubeSection(M("b"), M("h"), M("t"), name: Designation),
+        ProfileShape.ConcreteCellularBox => new CellularBoxSection(M("b"), M("h"), M("ts"), M("ti"), M("tw"), Cells(), Designation),
         ProfileShape.ConcreteHollowCircle => new CircularTubeSection(M("d"), M("t"), Designation),
         ProfileShape.TimberRectangle => new RectangleSection(M("b"), M("h"), Designation),
         ProfileShape.TimberCircle => new CircleSection(M("d"), Designation),

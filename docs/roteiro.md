@@ -340,7 +340,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Seções de concreto vazadas: caixão retangular e tubo circular, parede única (ADR 0060, acréscimo de 04/12)
 - [x] Aço de armadura CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es e diâmetros nominais de barras e fios, para a C1
 - [x] Seções de concreto com mísula: `ConcreteSections.Interpolate` dá a seção em qualquer ponto entre duas seções do mesmo formato, para `Member.SectionStations` (ADR 00192). O formato do arquivo é com Normas e a tela com a Interface
-- [ ] Seções de concreto: caixão celular ou de paredes diferentes
+- [x] Seções de concreto: caixão celular ou de paredes diferentes (`CellularBoxSection`, formato `concreto-caixao`, designação `Caixão 300x180 lajes 25 20 almas 30 células 2`): lajes superior e inferior e almas com espessuras próprias, n células iguais; torção por Bredt de várias células na linha média
 - [x] 4.6b: seções de concreto por cota nas mísulas. `ConcreteSections.HaunchStations` dá, pela seção do vão, o comprimento e a altura a mais de cada mísula, as seções e posições para `Member.Section`, `SectionStations` e `SectionAtEnd` (ADR 00192), com pontos dentro da mísula porque a inércia não varia linearmente com a altura. A tela é o 4.6c, da Interface (o caixão celular segue na linha própria)
 - [x] `CoreAdapters.ToCoreMaterial` preenche o tipo do material (ADR 0049, decisão 1): aço → `Steel`, concreto → `CastInPlaceConcrete` ou, com `precast: true`, `PrecastConcrete`
 - [x] `CoreAdapters.ToCoreSection` preenche `Section.Bounds` (ADR 0050, formato 7) a partir do centroide: em pé, x da seção no y local e y no z local; deitado, giro de 90° (x da seção no z local, y no −y local). Pedido da janela Tipo de barra (ADR 0030)
