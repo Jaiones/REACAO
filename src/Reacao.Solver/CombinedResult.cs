@@ -40,16 +40,17 @@ public sealed class CombinedResult : IResultState
     public MemberPointDisplacement DeflectionAt(int memberId, double x)
     {
         var m = _parts[0].Result.Model.GetMember(memberId);
-        double xy = 0, xz = 0;
+        double xy = 0, xz = 0, strain = 0;
         foreach (var (result, factor, _) in Since(memberId))
         {
             var k = result.FreeCurvature(memberId);
             xy += factor * k.XY;
             xz += factor * k.XZ;
+            strain += factor * result.FreeStrainVariation(memberId);
         }
 
         return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
-            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId));
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: strain);
     }
 
     public NodeDisplacement Displacement(int nodeId)
