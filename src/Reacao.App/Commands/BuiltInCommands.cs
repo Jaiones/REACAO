@@ -80,6 +80,9 @@ public partial interface IShellActions
     /// <summary>Abre as tabelas de resultados do estado mostrado.</summary>
     void OpenResultTables() { }
 
+    /// <summary>Abre o assistente de vento da NBR 6123 (5.1d).</summary>
+    void OpenWind() { }
+
     /// <summary>Abre a redução de cargas variáveis nos pilares (NBR 6120, 6.12).</summary>
     void OpenLoadReduction() { }
 

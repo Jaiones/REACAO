@@ -206,6 +206,8 @@
   "support.title.presets": "Apoios prontos",
   "support.title.custom": "Graus de liberdade (D = deslocamento, G = giro)",
   "edit.setModal": "alterar a análise modal",
+  "edit.setWind": "alterar os dados de vento",
+  "edit.generateWind": "gerar {0} caso(s) de vento",
   "edit.setBuckling": "alterar a flambagem",
   "edit.setPDelta": "alterar o P-Delta",
   "steel.title": "Estruturas de aço",
