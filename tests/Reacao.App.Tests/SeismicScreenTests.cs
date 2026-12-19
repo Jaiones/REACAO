@@ -11,7 +11,7 @@ using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Xunit;
-using Keys = Reacao.Core.Model.SpectrumParameterKeys;
+using Keys = Reacao.Codes.Seismic.Nbr15421Spectrum.Keys;
 
 namespace Reacao.App.Tests;
 

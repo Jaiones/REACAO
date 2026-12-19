@@ -8,7 +8,7 @@ using Reacao.Codes.Seismic;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
-using Keys = Reacao.Core.Model.SpectrumParameterKeys;
+using Keys = Reacao.Codes.Seismic.Nbr15421Spectrum.Keys;
 
 namespace Reacao.App.ViewModels.Panes;
 
