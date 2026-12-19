@@ -23,21 +23,8 @@ public sealed record PlateOp(IReadOnlyList<double[]> Contorno, double Espessura,
             $"{Label(ResolveMaterial(d, Material))}; malha {F(Malha)} m")];
     }
 
-    internal override EditCommand ToEdit(ModelDocument d)
-    {
-        var add = PlateEdits.AddPlate(Outline(), new PlateSpec(Espessura, ResolveMaterial(d, Material), Malha));
-        if (Kind() == PlateKind.Slab)
-            return add;
-        return new EditCommand("edit.addWall", doc =>
-        {
-            var next = add.Apply(doc);
-            var id = next.Plates.Keys.Max();
-            var wall = next.Plates[id] with { Kind = PlateKind.Wall };
-            if (wall.Validate() is { Count: > 0 } errors)
-                throw new InvalidOperationException(errors[0]);
-            return next with { Plates = next.Plates.SetItem(id, wall) };
-        }, Contorno.Count);
-    }
+    internal override EditCommand ToEdit(ModelDocument d) =>
+        PlateEdits.AddPlate(Outline(), new PlateSpec(Espessura, ResolveMaterial(d, Material), Malha), kind: Kind());
 
     // Aplica numa cópia para recusar já na proposta o contorno torto ou a parede fora do prumo.
     private void Probe(ModelDocument d)

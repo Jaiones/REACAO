@@ -75,7 +75,7 @@ public sealed partial class MainWindowViewModel
     }
 
     private void RefreshResultTables() =>
-        ResultTables?.Show(ResultsView.Scene, ResultsView.Current, ResultsView.SelectedState?.Label ?? "");
+        ResultTables?.Show(ResultsView.Scene, ResultsView.Current, ResultsView.SelectedState?.Label ?? "", Units);
 
     /// <summary>Pergunta onde gravar e grava o CSV dos resultados (casos e combinações) do último cálculo.</summary>
     public async Task ExportResultsAsync()
@@ -87,7 +87,7 @@ public sealed partial class MainWindowViewModel
             return;
         try
         {
-            await File.WriteAllTextAsync(path, ResultsCsv.Write(ResultsView.Scene, ResultsView.Set), new System.Text.UTF8Encoding(true));
+            await File.WriteAllTextAsync(path, ResultsCsv.Write(ResultsView.Scene, ResultsView.Set, Units), new System.Text.UTF8Encoding(true));
             Message = _l.Format("results.export.done", path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

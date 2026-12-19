@@ -47,7 +47,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
 - [x] C4, fundações: parâmetros de bielas e tirantes (22.3), sapata isolada rígida ou flexível (22.6.1), tensões no solo com distribuição plana, tirante por bielas e compressão junto ao pilar (22.6.2.2), bloco rígido sobre n estacas em polígono regular com tirantes nos lados e tensões nas bielas no pilar e na estaca (22.7, modelo de Blévot), em `Concrete/Foundations`
 - [x] C4: punção com capitel em pilar interno (19.5.2.5, contornos C1' e C2' por ℓc) e pressão no solo com descolamento numa direção (`SpreadFooting.SoilPressureUniaxial`)
-- [ ] C4: punção com aberturas (19.5.2.6); armaduras mínimas de laje (19.3.3.2); sapatas com descolamento nas duas direções, associadas e de divisa; blocos com momento e estacas fora de polígono regular
+- [x] C4: punção com aberturas a menos de 8d (19.5.2.6, `Punching.InteriorWithOpenings`) e armaduras mínimas de laje sem protensão (19.3.3.2, Tabela 19.1, `SlabMinimumSteel`)
+- [x] C4: sapata com descolamento nas duas direções (`SpreadFooting.SoilPressureBiaxial`, Newton numa malha); blocos com momento (`PileCap.Reactions` para qualquer arranjo e `DesignWithMoments` com Nd = n·Rmáx)
+- [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
@@ -66,8 +68,9 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055).
 
 - [x] Projeto `Reacao.Connections` e modelo da ligação em memória (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade; chapas, cantoneiras, parafusos e soldas), ADR 0160
-- [ ] 8.1: gravar a ligação no arquivo (formato 18, com a frente Formato)
-- [ ] 8.2a: verificação viga-pilar montada (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade), com exemplo de livro
+- [x] 8.1: gravar a ligação no arquivo (formato 18, PR #356 da frente Formato)
+- [x] 8.2a, parte 1: duas cantoneiras de alma parafusadas (`DoubleAngleDesign`), conferida com Pfeil, 8. ed., problema resolvido 9.10.2
+- [ ] 8.2a, parte 2: chapa de cisalhamento e chapa de extremidade
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [ ] 8.3: rigidez da ligação de volta ao modelo
@@ -110,8 +113,10 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 15 (frente Formato, ADR 0059): dados do vento da NBR 6123, origem dos casos de vento gerados e uso de cada piso na redução da NBR 6120, com migração do 14. Faltam o gerador (5.1c, Vento) e a tela da redução gravar os usos (4.1c, Interface B)
 - [x] Formato 16 (frente Formato, ADR 0240): imperfeição geométrica por desaprumo e casos sísmicos por espectro (sempre por pontos), com migração do 15. Faltam a tela da estabilidade gravar a escolha (Interface B) e o Motor ligar o caso sísmico ao cálculo
 - [x] Formato 17 (frente Formato, ADR 0241): parede como placa de papel próprio (`Plate.Kind`, migração do 16 pela vertical) e cor livre por caso de carga. Faltam a ferramenta Parede (Interface A, 7.1d) e a cor na tela (Interface B)
+- [x] Formato 18 (frente Formato, ADR 0242): ligações de aço no arquivo (`connections` com `type`), registros da ligação movidos para o Core, sem migração de dados (até o 17 abre sem ligações)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
+- [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
 - [x] Assistente de vento na tela (5.1d, Interface A): aba Cargas › Vento NBR 6123 com edição, V0, S1, categoria, classe, grupo do S3, Cpi e direções; gerar grava os dados e troca os casos gerados antes num passo do desfazer, guardando a chave do caso de mesma direção e Cpi (as combinações continuam valendo)
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma
@@ -130,6 +135,8 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] CSV pelo assistente: ferramenta `reacao_csv` (modelo e resultados), proposta `importar_csv` (modelo vazio, aprovada na tela) e `csv()`/`importar_csv()` no cliente Python
 - [x] Laje, parede e cor de caso pelo assistente (formato 17): propostas `acrescentar_placa` (laje ou parede, parede só em plano vertical) e `cor_caso` (#RRGGBB ou automática); `placa()` e `cor_caso()` no cliente Python
 - [x] 6.2 (Interop, pela IA): DXF do modelo ida e volta (`Reacao.Interop/Dxf/DxfModel`): barras como linhas 3D em metros com a seção na camada; na volta, linhas e polilinhas viram barras, pontas a menos de 1 mm se juntam e a unidade vem do desenho (ADR 0152)
+- [x] 10.3 (validação pública, pela IA): pacote `tests/Reacao.Benchmarks` com 10 casos de livro, AFNOR e SAP2000 rodados no Reação e no OpenSees (quando instalado), tabela "referência × motor × diferença" em `docs/validacao-publica.md`; roda no CI
+- [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
 - [x] Ferramenta MCP `reacao_quantitativos` (IA, sobre o 5.3a do Catálogo): peso, massa, volume de concreto, comprimento e pintura por seção e material, com os totais
@@ -215,6 +222,7 @@ Ordem definida pela ADR 0090.
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
 - [x] **v0.7**, Motor (pedido do consolidador): P-δ dentro do vão nos esforços de 2ª ordem, pela linha elástica da viga-coluna em cada barra.
 - [x] **v0.7**, Motor (pedido do consolidador, issue #102 item 3): combinações com tirantes partem das barras desligadas da combinação anterior (uma resolução quando o conjunto ativo se repete).
+- [x] **v0.7**, Motor (7.1b, parede no cálculo): malha da parede no plano vertical (quadriláteros, aberturas, ligação às barras) e base apoiada entre os apoios lançados.
 - [x] **v0.7**, Motor (pedido do consolidador): numeração estável dos nós da malha das placas (n·100 000 + 1 em diante).
 - [x] **v0.7**, Motor (pedido do consolidador): barras de treliça, de seção variável e com empenamento impedido sob a placa divididas nos nós da malha.
 - [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).

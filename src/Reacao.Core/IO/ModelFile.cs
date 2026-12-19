@@ -66,6 +66,11 @@ namespace Reacao.Core.IO;
 /// <c>source</c>. Arquivos anteriores ficam sem imperfeição e sem casos sísmicos.
 /// </para>
 /// <para>
+/// Versão 17 (ADR 0241): papel da placa (<c>plates[].kind</c>, parede) e cor do caso (<c>loadCases[].color</c>).
+/// Versão 18 (ADR 0242): ligações de aço (<c>connections</c>, com o tipo em <c>type</c>). Arquivos anteriores ficam
+/// sem ligações.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -73,7 +78,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 17;
+    public const int FormatVersion = 18;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -190,6 +195,9 @@ public static class ModelFile
             Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
+            Connections = model.Connections
+                .Where(c => model.Nodes.Any(n => n.Id == c.Node) && model.Members.Any(m => m.Id == c.SupportingMember) && model.Members.Any(m => m.Id == c.SupportedMember))
+                .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
             BracingPairs = model.BracingPairs.Count == 0 ? null : model.BracingPairs.Select(p => new[] { p.MemberA, p.MemberB }).ToList(),
@@ -665,6 +673,24 @@ public static class ModelFile
                 model.SeismicCases = seismic.Select(c => c.ToCase()).ToList();
             }
 
+            if (file.Connections is { } links)
+            {
+                if (links.GroupBy(c => c.Id).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                    throw new InvalidDataException($"A ligação {twice.Key} está repetida.");
+                foreach (var c in links)
+                {
+                    if (!model.Nodes.Any(n => n.Id == c.Node))
+                        throw new InvalidDataException($"Ligação {c.Id}: o nó {c.Node} não existe.");
+                    foreach (var member in new[] { c.SupportingMember, c.SupportedMember })
+                    {
+                        if (!model.Members.Any(m => m.Id == member))
+                            throw new InvalidDataException($"Ligação {c.Id}: a barra {member} não existe.");
+                    }
+                }
+
+                model.Connections = links.Select(c => c.ToConnection()).ToList();
+            }
+
             if (file.Wind is { } wind)
             {
                 if (wind.Validate() is { Count: > 0 } windErrors)
@@ -863,6 +889,9 @@ public static class ModelFile
 
         /// <summary>Casos sísmicos por espectro (formato 16).</summary>
         public List<SeismicDto>? SeismicCases { get; set; }
+
+        /// <summary>Ligações de aço (formato 18).</summary>
+        public List<ConnectionDto>? Connections { get; set; }
 
         /// <summary>Vento pela NBR 6123 (formato 15).</summary>
         public WindSettings? Wind { get; set; }
@@ -1131,6 +1160,96 @@ public static class ModelFile
     }
 
     /// <summary>Caso sísmico no arquivo (formato 16): espectro por pontos; padrões omitidos.</summary>
+    /// <summary>
+    /// Ligação de aço no arquivo (formato 18): <c>type</c> diz quais partes vêm. Erro de valor vira
+    /// <see cref="InvalidDataException"/> com a mensagem da validação do núcleo.
+    /// </summary>
+    private sealed class ConnectionDto
+    {
+        public string Type { get; set; } = string.Empty;
+        public int Id { get; set; }
+        public int Node { get; set; }
+        public int SupportingMember { get; set; }
+        public int SupportedMember { get; set; }
+        public SupportFace Face { get; set; }
+        public ConnectionPlate? Plate { get; set; }
+        public AngleCleat? Angles { get; set; }
+        public BoltDto? Bolts { get; set; }
+        public BoltDto? BeamBolts { get; set; }
+        public BoltDto? SupportBolts { get; set; }
+        public FilletWeld? Weld { get; set; }
+        public FilletWeld? FlangeWeld { get; set; }
+        public FilletWeld? WebWeld { get; set; }
+
+        public static ConnectionDto From(SteelConnection c)
+        {
+            var dto = new ConnectionDto { Id = c.Id, Node = c.Node, SupportingMember = c.SupportingMember, SupportedMember = c.SupportedMember, Face = c.Face };
+            switch (c)
+            {
+                case ShearPlateConnection s:
+                    (dto.Type, dto.Plate, dto.Bolts, dto.Weld) = ("shearPlate", s.Plate, BoltDto.From(s.Bolts), s.Weld);
+                    break;
+                case DoubleAngleConnection d:
+                    (dto.Type, dto.Angles, dto.BeamBolts, dto.SupportBolts) = ("doubleAngle", d.Angles, BoltDto.From(d.BeamBolts), BoltDto.From(d.SupportBolts));
+                    break;
+                case EndPlateConnection e:
+                    (dto.Type, dto.Plate, dto.Bolts, dto.FlangeWeld, dto.WebWeld) = ("endPlate", e.Plate, BoltDto.From(e.Bolts), e.FlangeWeld, e.WebWeld);
+                    break;
+                default:
+                    throw new NotSupportedException($"Ligação {c.Id}: tipo {c.GetType().Name} sem forma no arquivo.");
+            }
+
+            return dto;
+        }
+
+        public SteelConnection ToConnection()
+        {
+            T Need<T>(T? part, string name) where T : class =>
+                part ?? throw new InvalidDataException($"Ligação {Id} ({Type}): falta \"{name}\".");
+            try
+            {
+                return Type switch
+                {
+                    "shearPlate" => new ShearPlateConnection(Id, Node, SupportingMember, SupportedMember, Face,
+                        Need(Plate, "plate"), Need(Bolts, "bolts").ToGroup(), Need(Weld, "weld")),
+                    "doubleAngle" => new DoubleAngleConnection(Id, Node, SupportingMember, SupportedMember, Face,
+                        Need(Angles, "angles"), Need(BeamBolts, "beamBolts").ToGroup(), Need(SupportBolts, "supportBolts").ToGroup()),
+                    "endPlate" => new EndPlateConnection(Id, Node, SupportingMember, SupportedMember, Face,
+                        Need(Plate, "plate"), Need(Bolts, "bolts").ToGroup(), Need(FlangeWeld, "flangeWeld"), Need(WebWeld, "webWeld")),
+                    _ => throw new InvalidDataException($"Ligação {Id}: tipo \"{Type}\" desconhecido (use shearPlate, doubleAngle ou endPlate)."),
+                };
+            }
+            catch (ArgumentException e)
+            {
+                throw new InvalidDataException(e.Message, e);
+            }
+        }
+    }
+
+    /// <summary>Grupo de parafusos no arquivo: omite espaçamento e gabarito nulos (linha ou coluna única) e a rosca no plano de corte (padrão).</summary>
+    private sealed class BoltDto
+    {
+        public double Diameter { get; set; }
+        public string Grade { get; set; } = string.Empty;
+        public int Rows { get; set; }
+        public int Columns { get; set; }
+        public double? Pitch { get; set; }
+        public double? Gauge { get; set; }
+        public double EdgeDistance { get; set; }
+        public double EndDistance { get; set; }
+        public bool? ThreadsInShearPlane { get; set; }
+
+        public static BoltDto From(BoltGroup b) => new()
+        {
+            Diameter = b.Diameter, Grade = b.Grade, Rows = b.Rows, Columns = b.Columns,
+            Pitch = b.Pitch == 0 ? null : b.Pitch, Gauge = b.Gauge == 0 ? null : b.Gauge, // sem perda: só o zero sai
+            EdgeDistance = b.EdgeDistance, EndDistance = b.EndDistance,
+            ThreadsInShearPlane = b.ThreadsInShearPlane ? null : false,
+        };
+
+        public BoltGroup ToGroup() => new(Diameter, Grade, Rows, Columns, Pitch ?? 0, Gauge ?? 0, EdgeDistance, EndDistance, ThreadsInShearPlane ?? true);
+    }
+
     private sealed class SeismicDto
     {
         public string Name { get; set; } = string.Empty;

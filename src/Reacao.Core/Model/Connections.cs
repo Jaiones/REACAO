@@ -1,4 +1,4 @@
-namespace Reacao.Connections.Model;
+namespace Reacao.Core.Model;
 
 /// <summary>Onde a ligação se apoia.</summary>
 public enum SupportFace
@@ -14,7 +14,7 @@ public enum SupportFace
 }
 
 /// <summary>
-/// Chapa de ligação (m). O aço vai pelo nome do catálogo (<c>SteelGrades.Find</c>).
+/// Chapa de ligação (m). O aço vai pelo nome do catálogo (catálogo de aços do <c>Reacao.Catalogs</c>).
 /// </summary>
 /// <param name="Thickness">Espessura.</param>
 /// <param name="Width">Largura, na direção da viga apoiada.</param>
@@ -74,7 +74,7 @@ public sealed record AngleCleat(double LegOnBeam, double LegOnSupport, double Th
 /// Grupo retangular de parafusos (m), com furos-padrão (Tabela 14 da NBR 8800:2024).
 /// </summary>
 /// <param name="Diameter">d_b.</param>
-/// <param name="Grade">Nome do material (<see cref="ConnectionMaterials.Bolt"/>).</param>
+/// <param name="Grade">Nome do material (<c>Reacao.Connections.Model.ConnectionMaterials.Bolt</c>).</param>
 /// <param name="Rows">Linhas, ao longo da altura.</param>
 /// <param name="Columns">Colunas, na direção da viga (ou, no apoio, de cada lado da alma da viga).</param>
 /// <param name="Pitch">Espaçamento entre linhas.</param>
@@ -129,7 +129,7 @@ public sealed record FilletWeld(double Leg, double Length, double ElectrodeStren
 }
 
 /// <summary>
-/// Ligação de aço entre duas barras, no nó <see cref="Node"/> (ADR 0160). As barras e o nó são os ids do modelo.
+/// Ligação de aço entre duas barras, no nó <see cref="Node"/> (ADR 0160; no arquivo desde o formato 18). As barras e o nó são os ids do modelo.
 /// </summary>
 public abstract record SteelConnection
 {

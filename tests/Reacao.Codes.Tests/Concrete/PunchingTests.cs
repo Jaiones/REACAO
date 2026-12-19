@@ -114,4 +114,24 @@ public class PunchingTests
         Assert.Null(shortCap.AtC1);
         Assert.NotNull(shortCap.AtC2);
     }
+
+    [Fact]
+    public void OpeningRemovesTheSectorOfC1()
+    {
+        // Pilar 40 × 40, d = 15 cm: C' tem o lado reto em x = 0,50 m entre y = ±0,20. Abertura 0,5 ≤ x ≤ 0,7, |y| ≤ 0,1,
+        // a 30 cm da face (< 8d = 1,2 m): as tangentes pelo centro passam pelos cantos (0,5; ±0,1) e cortam o lado reto em
+        // y = ±0,1, então saem 0,20 m do contorno (19.5.2.6).
+        var hole = new SlabOpening(0.50, -0.10, 0.70, 0.10);
+        Assert.Equal(0.20, Punching.PerimeterLostToOpenings(0.40, 0.40, 0.15, hole), 9);
+        Assert.Equal(0, Punching.PerimeterLostToOpenings(0.40, 0.40, 0.15, new SlabOpening(1.50, -0.1, 1.7, 0.1)));
+
+        // Abertura no canto, simétrica na diagonal: perde o mesmo trecho dos dois lados da diagonal.
+        var corner = Punching.PerimeterLostToOpenings(0.40, 0.40, 0.15, new SlabOpening(0.5, 0.5, 0.7, 0.7));
+        Assert.True(corner > 0 && corner < Punching.Perimeter(0.40, 0.40, 0.30) / 4);
+
+        // τSd em C' com u* = 3,485 − 0,2 = 3,285 m: 600/(3,285·0,15) = 1217,7 kN/m².
+        var r = Punching.InteriorWithOpenings(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30, [hole]);
+        Assert.Equal(1217.7, r.TauSdC1, 1);
+        Assert.True(r.AswRequired > Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30).AswRequired);
+    }
 }

@@ -59,6 +59,9 @@ public sealed record ScenePlate(int Id, IReadOnlyList<Vec3> Corners, double Thic
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
 
+/// <summary>Face externa de um sólido (a que não é dividida com outro sólido), pelos cantos.</summary>
+public sealed record SceneSolidFace(int SolidId, IReadOnlyList<Vec3> Corners);
+
 /// <summary>
 /// Geometria do modelo pronta para desenhar, montada a partir do documento. Não depende de câmera nem de tela;
 /// a mesma cena serve às vistas na tela e às figuras do memorial (ADR 0020, decisão 2).
@@ -112,6 +115,9 @@ public sealed class SceneModel
     public IReadOnlyList<SceneSupport> Supports { get; }
 
     public IReadOnlyList<SceneShell> Shells { get; }
+
+    /// <summary>Faces externas dos sólidos (as internas, divididas entre dois sólidos, não se desenham).</summary>
+    public IReadOnlyList<SceneSolidFace> SolidFaces { get; private init; } = [];
 
     /// <summary>Cargas nodais do caso mostrado (vazio se nenhum caso foi pedido).</summary>
     public IReadOnlyList<SceneNodalLoad> NodalLoads { get; }
@@ -258,12 +264,33 @@ public sealed class SceneModel
                 loadCaseKey is { } lk ? document.LoadCases.FirstOrDefault(c => c.Key == lk)?.Loads.OfType<Reacao.Core.Model.PlatePressure>()
                     .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)).ToList(),
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points,
+            SolidFaces = SolidFacesOf(document),
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
             Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),
                 loadCaseKey is { } k ? Editing.PanelEdits.LoadIn(document, p.Id, k) : 0,
                 p.Distribution == Reacao.Core.Model.PanelDistribution.OneWay && p.SpanDirection is { } sd ? new Vec3(sd.X, sd.Y, sd.Z) : null,
                 PanelForces(document, p.Id, loadCaseKey))).ToList(),
         };
+    }
+
+    // Face pelos nós de canto (no tetraedro de 10 nós, os três primeiros da face); a chave ordenada acha as internas.
+    private static IReadOnlyList<SceneSolidFace> SolidFacesOf(ModelDocument document)
+    {
+        if (document.Solids.IsEmpty)
+            return [];
+        var faces = document.Solids.Values
+            .SelectMany(e => e.Faces.Select(f => (Id: e.Id, Nodes: (f.Length == 6 ? f[..3] : f).Select(i => e.Nodes[i].Id).ToArray())))
+            .ToList();
+        var shared = faces.GroupBy(f => string.Join(",", f.Nodes.Order())).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var list = new List<SceneSolidFace>();
+        foreach (var f in faces)
+        {
+            if (shared.Contains(string.Join(",", f.Nodes.Order())) || !f.Nodes.All(document.Nodes.ContainsKey))
+                continue;
+            list.Add(new SceneSolidFace(f.Id, f.Nodes.Select(n => new Vec3(document.Nodes[n].X, document.Nodes[n].Y, document.Nodes[n].Z)).ToArray()));
+        }
+
+        return list;
     }
 
     /// <summary>Pontos por barra no perfil da carga dos panos.</summary>

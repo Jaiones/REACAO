@@ -7,5 +7,6 @@
   "tool.wall.prompt0": "Wall: click the start of the base",
   "tool.wall.prompt1": "Wall: click the end of the base (Esc stops)",
   "tool.wall.created": "Wall {0} created ({1} elements in the analysis).",
-  "tool.wall.createdLoose": "WARNING: wall {0} ({1} elements in the analysis) touches no member or support and will be a mechanism. Undo (Ctrl+Z) and draw the wall on the members or add supports."
+  "tool.wall.createdLoose": "WARNING: wall {0} ({1} elements in the analysis) touches no member or support and will be a mechanism. Undo (Ctrl+Z) and draw the wall on the members or add supports.",
+  "edit.addWall": "Create wall"
 }

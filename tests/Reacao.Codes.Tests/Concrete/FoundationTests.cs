@@ -80,4 +80,39 @@ public class FoundationTests
         Assert.Equal(406.25, SpreadFooting.SoilPressureUniaxial(1000, 100, 2.0, 1.6)!.Value.Max, 9);
         Assert.Null(SpreadFooting.SoilPressureUniaxial(1000, 1000, 2.0, 1.6));
     }
+
+    [Fact]
+    public void MomentLoadsTheOutermostPiles()
+    {
+        // Duas estacas em x = ±0,6: R = 1000/2 ± 120·0,6/(2·0,6²) = 500 ± 100 (estática do bloco rígido).
+        var (cap, r) = PileCap.DesignWithMoments(2, 0.6, 0.075, 1000, 0, 120, 0.7, 0.09, Math.PI * 0.15 * 0.15, C25);
+        Assert.Equal(600, r.Max(), 9);
+        Assert.Equal(400, r.Min(), 9);
+        var asIfCentered = PileCap.Design(2, 0.6, 0.075, 1200, 0.7, 0.09, Math.PI * 0.15 * 0.15, C25);
+        Assert.Equal(asIfCentered.TieForce, cap.TieForce, 9);
+
+        // Quatro estacas nos cantos de um quadrado de 1,0 m: Σx² = Σy² = 1. Mx = 100, My = 50, N = 2000:
+        // canto (+0,5; +0,5) = 500 + 50 + 25 = 575; canto (−0,5; −0,5) = 425.
+        var four = PileCap.Reactions([(0.5, 0.5), (-0.5, 0.5), (-0.5, -0.5), (0.5, -0.5)], 2000, 100, 50);
+        Assert.Equal([575, 525, 425, 475], four.Select(x => Math.Round(x, 9)).ToArray());
+        Assert.Throws<ArgumentException>(() => PileCap.Reactions([(0, -0.6), (0, 0.6)], 1000, 0, 10));
+    }
+
+    [Fact]
+    public void BiaxialUplift()
+    {
+        // Dentro do núcleo é o trapézio de SoilPressure; numa direção só, o triângulo de SoilPressureUniaxial.
+        var inside = SpreadFooting.SoilPressureBiaxial(1000, 100, 50, 2.0, 1.6)!.Value;
+        Assert.Equal(SpreadFooting.SoilPressure(1000, 100, 50, 2.0, 1.6)!.Value.Max, inside.Max, 1);
+        Assert.Equal(1.0, inside.ContactRatio, 9);
+        var oneWay = SpreadFooting.SoilPressureBiaxial(1000, 600, 0, 2.0, 1.6)!.Value;
+        Assert.Equal(SpreadFooting.SoilPressureUniaxial(1000, 600, 2.0, 1.6)!.Value.Max, oneWay.Max, 0);
+
+        // Contato num triângulo de catetos p = q = 1,2 m no canto de uma sapata 2 × 2: pirâmide de volume σ·p·q/6 = N com
+        // centroide a p/4 do canto, então ea = eb = 1 − 0,3 = 0,7 m e σmáx = 6·1000/1,44 = 4166,7 kN/m²; contato 0,72/4 = 18 %.
+        var corner = SpreadFooting.SoilPressureBiaxial(1000, 700, 700, 2.0, 2.0, 400)!.Value;
+        Assert.Equal(4166.7, corner.Max, 4166.7 * 0.01);
+        Assert.Equal(0.18, corner.ContactRatio, 0.005);
+        Assert.Null(SpreadFooting.SoilPressureBiaxial(1000, 1000, 0, 2.0, 2.0));
+    }
 }

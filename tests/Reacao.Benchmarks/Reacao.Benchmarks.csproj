@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Pacote de validação pública (roteiro 10.3): roda os casos de referência no Reação e, quando instalado, no OpenSees,
+       e gera a tabela "referência × motor × diferença". Como rodar: docs/benchmarks.md, seção "Validação pública". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reacao.OpenSees\Reacao.OpenSees.csproj" />
+  </ItemGroup>
+
+</Project>
