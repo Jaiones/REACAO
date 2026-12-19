@@ -30,7 +30,7 @@ public enum ModalCombination
 /// Espectro de resposta de pseudoaceleração: pares (período, aceleração), interpolação linear entre os pontos e
 /// valor constante fora da faixa. <see cref="Scale"/> multiplica as acelerações (por exemplo, g).
 /// </summary>
-public sealed record ResponseSpectrum
+public sealed record ResponseSpectrum : IDesignSpectrum
 {
     /// <summary>
     /// Espectro por pontos (período, aceleração), interpolado linearmente e constante fora do intervalo. Conferido na
@@ -73,6 +73,8 @@ public sealed record ResponseSpectrum
     /// <summary>Espectro constante.</summary>
     public static ResponseSpectrum Constant(double acceleration) =>
         new(new[] { 0.0, 1.0 }, new[] { acceleration, acceleration });
+
+    double IDesignSpectrum.Acceleration(double period) => At(period);
 
     public double At(double period)
     {
@@ -227,7 +229,7 @@ public static class ResponseSpectrumAnalysis
     /// <param name="damping">Fração do amortecimento crítico, usada na CQC.</param>
     public static ResponseSpectrumResult Run(
         ModalResult modal,
-        ResponseSpectrum spectrum,
+        IDesignSpectrum spectrum,
         GroundDirection direction,
         ModalCombination combination = ModalCombination.Cqc,
         double damping = 0.05)
@@ -237,7 +239,7 @@ public static class ResponseSpectrumAnalysis
         var accelerations = new List<double>();
         foreach (var mode in modal.Modes)
         {
-            var sa = spectrum.At(mode.Period);
+            var sa = spectrum.Acceleration(mode.Period);
             var amplitude = mode.Participation[(int)direction] * sa / mode.Eigenvalue;
             var q = mode.Vector.Select(v => v * amplitude).ToArray();
             responses.Add(ModalAnalysis.Recover(model, modal.Stiffness, q));
@@ -246,4 +248,86 @@ public static class ResponseSpectrumAnalysis
 
         return new ResponseSpectrumResult(modal.Modes, responses, accelerations, combination, damping);
     }
+
+    /// <summary>
+    /// Caso sísmico: o espectro em cada direção com fator não nulo (análise espectral acima) e as direções somadas
+    /// por SRSS ou pela regra dos 100/30 (<see cref="SeismicCase.Directions"/>).
+    /// </summary>
+    public static SeismicResult Run(ModalResult modal, SeismicCase seismic, ModalCombination combination = ModalCombination.Cqc)
+    {
+        ArgumentNullException.ThrowIfNull(seismic);
+        var directions = new List<(GroundDirection, ResponseSpectrumResult)>();
+        for (var d = 0; d < 3; d++)
+        {
+            var factor = seismic.Factors[d];
+            if (factor != 0)
+            {
+                directions.Add(((GroundDirection)d, Run(modal, new Scaled(seismic.Spectrum, factor), (GroundDirection)d, combination, seismic.Damping)));
+            }
+        }
+
+        if (directions.Count == 0)
+        {
+            throw new ArgumentException($"O caso sísmico \"{seismic.Name}\" não tem nenhuma direção com fator.", nameof(seismic));
+        }
+
+        return new SeismicResult(seismic, directions);
+    }
+
+    private sealed record Scaled(IDesignSpectrum Spectrum, double Factor) : IDesignSpectrum
+    {
+        public double Acceleration(double period) => Factor * Spectrum.Acceleration(period);
+    }
+}
+
+/// <summary>
+/// Resultado de um caso sísmico: a resposta de cada direção (já combinada entre os modos) e a soma das direções.
+/// Como no <see cref="ResponseSpectrumResult"/>, cada grandeza é um máximo provável, sempre positivo.
+/// Regras: SRSS das direções (Chopra, Dynamics of Structures, 4ª ed., seção 13.9) ou 100/30 (Rosenblueth e
+/// Contreras, 1977).
+/// </summary>
+public sealed class SeismicResult
+{
+    internal SeismicResult(SeismicCase seismic, IReadOnlyList<(GroundDirection Direction, ResponseSpectrumResult Result)> directions)
+    {
+        Case = seismic;
+        Directions = directions;
+    }
+
+    public SeismicCase Case { get; }
+
+    /// <summary>Resposta de cada direção que entrou.</summary>
+    public IReadOnlyList<(GroundDirection Direction, ResponseSpectrumResult Result)> Directions { get; }
+
+    /// <summary>Combina uma grandeza qualquer tirada da resposta de cada modo, nos modos e depois nas direções.</summary>
+    public double Combine(Func<AnalysisResult, double> quantity) =>
+        Sum(Directions.Select(d => d.Result.Combine(quantity)).ToArray());
+
+    public NodeDisplacement Displacement(int nodeId)
+    {
+        var v = Many(r => { var d = r.Displacement(nodeId); return new[] { d.Ux, d.Uy, d.Uz, d.Rx, d.Ry, d.Rz }; });
+        return new NodeDisplacement(nodeId, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    public SupportReaction Reaction(int nodeId)
+    {
+        var v = Many(r => { var d = r.Reaction(nodeId); return new[] { d.Fx, d.Fy, d.Fz, d.Mx, d.My, d.Mz }; });
+        return new SupportReaction(nodeId, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    public InternalForces InternalForcesAt(int memberId, double x)
+    {
+        var v = Many(r => { var d = r.InternalForcesAt(memberId, x); return new[] { d.N, d.Vy, d.Vz, d.T, d.My, d.Mz }; });
+        return new InternalForces(x, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    private double[] Many(Func<ResponseSpectrumResult, double[]> quantities)
+    {
+        var perDirection = Directions.Select(d => quantities(d.Result)).ToArray();
+        return Enumerable.Range(0, perDirection[0].Length).Select(c => Sum(perDirection.Select(p => p[c]).ToArray())).ToArray();
+    }
+
+    private double Sum(double[] r) => Case.Directions == DirectionCombination.Srss
+        ? Math.Sqrt(r.Sum(v => v * v))
+        : Enumerable.Range(0, r.Length).Max(i => r[i] + 0.3 * r.Where((_, j) => j != i).Sum());
 }

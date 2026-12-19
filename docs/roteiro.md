@@ -136,6 +136,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #161, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
+- [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC; falta o `Nbr15421Spectrum` (Normas) e gravar o caso no arquivo (Formato).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 
