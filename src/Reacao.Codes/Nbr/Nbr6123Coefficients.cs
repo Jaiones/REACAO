@@ -12,10 +12,11 @@ namespace Reacao.Codes.Nbr;
 /// <param name="B90">α = 90°, fachada de sotavento B.</param>
 /// <param name="C1D1">α = 90°, zonas C1 e D1.</param>
 /// <param name="C2D2">α = 90°, zonas C2 e D2.</param>
+/// <param name="A3B3">α = 0°, zonas A3 e B3 (Nota 3); nulo quando a edição não as tem.</param>
 /// <param name="LocalMean">Cpe médio das faixas junto às arestas, para o cálculo de vedações e fixações.</param>
 /// <param name="Source">Origem.</param>
 public sealed record WallPressureCoefficients(
-    double A1B1, double A2B2, double C0, double D0, double A90, double B90, double C1D1, double C2D2, double LocalMean, NormReference Source);
+    double A1B1, double A2B2, double C0, double D0, double A90, double B90, double C1D1, double C2D2, double? A3B3, double LocalMean, NormReference Source);
 
 /// <summary>Permeabilidade das faces para o coeficiente de pressão interna.</summary>
 public enum Permeability
@@ -29,8 +30,14 @@ public enum Permeability
     /// <summary>Abertura dominante na face de barlavento.</summary>
     DominantOpeningWindward,
 
-    /// <summary>Abertura dominante numa face de sucção: Cpi é o Ce da zona da abertura.</summary>
+    /// <summary>Abertura dominante a sotavento, ou paralela ao vento fora de zona de alta sucção: Cpi é o Ce da zona da abertura.</summary>
     DominantOpeningSuction,
+
+    /// <summary>Abertura dominante em zona de alta sucção externa (zonas de Cpe médio).</summary>
+    DominantOpeningHighSuction,
+
+    /// <summary>Edificação estanque, com janelas fixas.</summary>
+    Sealed,
 }
 
 /// <summary>Coeficientes de forma e pressão da ABNT NBR 6123 (5.1b do roteiro). Uma instância por edição.</summary>
@@ -47,7 +54,7 @@ public sealed class Nbr6123Coefficients
 
     /// <summary>
     /// Cpe das paredes para altura <paramref name="h"/>, menor dimensão <paramref name="b"/> e maior <paramref name="a"/>
-    /// (m). Vale para h/b ≤ 6 e a/b ≤ 4; entre a/b = 1,5 e 2 interpola linearmente.
+    /// (m). Vale para h/b ≤ 6 e a/b ≤ 4; entre a/b = 1,5 e 2 interpola linearmente (Nota 2).
     /// </summary>
     public WallPressureCoefficients Walls(double h, double b, double a)
     {
@@ -63,7 +70,9 @@ public sealed class Nbr6123Coefficients
         var t = ab <= low.AbMax ? 0 : ab >= high.AbMin ? 1 : (ab - low.AbMax) / (high.AbMin - low.AbMax);
         double V(int i) => Math.Round(low.Cpe[i] + t * (high.Cpe[i] - low.Cpe[i]), 3);
         var mean = Math.Round(low.Medio + t * (high.Medio - low.Medio), 3);
-        return new(V(0), V(1), V(2), V(3), V(4), V(5), V(6), V(7), mean, _ref(_data.Paredes.Item, _data.Paredes.Tabela));
+        // Nota 3: a/b = 1 igual a A2 e B2; a/b ≥ 2 vale o da tabela; entre os dois, linear.
+        double? a3 = _data.Paredes.A3b3Alongado is { } far ? V(1) + Math.Min(ab - 1, 1) * (far - V(1)) : null;
+        return new(V(0), V(1), V(2), V(3), V(4), V(5), V(6), V(7), a3, mean, _ref(_data.Paredes.Item, _data.Paredes.Tabela));
     }
 
     /// <summary>
@@ -84,15 +93,24 @@ public sealed class Nbr6123Coefficients
             case Permeability.DominantOpeningSuction:
                 return [zoneCe];
             case Permeability.DominantOpeningWindward:
-                var table = d.AberturaDominanteBarlavento;
-                if (!(openingRatio >= table[0].Razao)) throw new ArgumentOutOfRangeException(nameof(openingRatio), $"A razão começa em {table[0].Razao}.");
-                if (openingRatio >= table[^1].Razao) return [table[^1].Cpi];
-                var j = table.FindIndex(r => r.Razao > openingRatio);
-                var (p, q) = (table[j - 1], table[j]);
-                return [Math.Round(p.Cpi + (q.Cpi - p.Cpi) * (openingRatio - p.Razao) / (q.Razao - p.Razao), 3)];
+                return [ByRatio(d.AberturaDominanteBarlavento, openingRatio)];
+            case Permeability.DominantOpeningHighSuction:
+                return [ByRatio(d.AberturaDominanteAltaSuccao, openingRatio)];
+            case Permeability.Sealed:
+                return d.Estanque.Length > 0 ? d.Estanque : throw new NotSupportedException("Edificação estanque não cadastrada nesta edição.");
             default:
                 throw new ArgumentOutOfRangeException(nameof(permeability));
         }
+    }
+
+    private static double ByRatio(List<Nbr6123.RatioRow> table, double ratio)
+    {
+        if (table.Count == 0) throw new NotSupportedException("Tabela de abertura dominante não cadastrada nesta edição.");
+        if (!(ratio >= table[0].Razao)) throw new ArgumentOutOfRangeException(nameof(ratio), $"A razão começa em {table[0].Razao}.");
+        if (ratio >= table[^1].Razao) return table[^1].Cpi;
+        var j = table.FindIndex(r => r.Razao > ratio);
+        var (p, q) = (table[j - 1], table[j]);
+        return Math.Round(p.Cpi + (q.Cpi - p.Cpi) * (ratio - p.Razao) / (q.Razao - p.Razao), 3);
     }
 
     /// <summary>Origem dos valores de Cpi.</summary>
