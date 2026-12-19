@@ -526,5 +526,8 @@
   "composite.data.BattenHeight": "Batten: height",
   "composite.data.BattenThickness": "Batten: thickness",
   "composite.data.BattenSpacing": "Batten: spacing",
+  "composite.data.WeldLength": "Weld: segment length",
+  "composite.data.WeldSpacing": "Weld: segment pitch",
+  "composite.data.WeldLeg": "Weld: fillet leg",
   "composite.data.SwapLegs": "Long legs back to back"
 }

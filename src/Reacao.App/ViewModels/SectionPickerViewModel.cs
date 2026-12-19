@@ -247,7 +247,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
     private readonly Dictionary<string, ArrangementDataField> _typed = [];
 
     /// <summary>
-    /// Campos dos dados da disposição que valem para a ligação escolhida: presilhas só com presilhas e a chapa do
+    /// Campos dos dados da disposição que valem para a ligação escolhida: presilhas só com presilhas, o cordão só com solda descontínua e a chapa do
     /// caixão só com chapas contínuas, quando a disposição oferece outras ligações.
     /// </summary>
     private void FillData()
@@ -261,6 +261,8 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             foreach (var name in o.Data)
             {
                 if (several && name.StartsWith("Batten", StringComparison.Ordinal) && c != CompositeConnection.BattenPlates)
+                    continue;
+                if (several && name.StartsWith("Weld", StringComparison.Ordinal) && c != CompositeConnection.IntermittentWeld)
                     continue;
                 if (several && name is nameof(CompositeData.PlateWidth) or nameof(CompositeData.PlateThickness)
                     && o.Connections.Contains(CompositeConnection.ContinuousPlates) && c != CompositeConnection.ContinuousPlates)
@@ -440,6 +442,9 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             nameof(CompositeData.BattenHeight) => 150,
             nameof(CompositeData.BattenThickness) => 8,
             nameof(CompositeData.BattenSpacing) => 600,
+            nameof(CompositeData.WeldLength) => 50,
+            nameof(CompositeData.WeldSpacing) => 300,
+            nameof(CompositeData.WeldLeg) => 5,
             _ => 0,
         };
     }

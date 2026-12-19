@@ -526,5 +526,8 @@
   "composite.data.BattenHeight": "Presilha: altura",
   "composite.data.BattenThickness": "Presilha: espessura",
   "composite.data.BattenSpacing": "Presilha: espaçamento",
+  "composite.data.WeldLength": "Solda: comprimento do trecho",
+  "composite.data.WeldSpacing": "Solda: espaçamento dos trechos",
+  "composite.data.WeldLeg": "Solda: perna do filete",
   "composite.data.SwapLegs": "Encostar a outra aba"
 }
