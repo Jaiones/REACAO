@@ -79,4 +79,24 @@ public class ConnectionChecksTests
         Assert.Null(trail);
         Assert.Contains("barra 2", problem);
     }
+
+    [Fact]
+    public void Chapa_de_cisalhamento_e_de_extremidade_tambem_sao_verificadas()
+    {
+        var (model, _) = Model();
+        var bolts = new BoltGroup(0.016, "ASTM F3125 A325", 3, 1, 0.070, 0, 0.040, 0.040);
+        var weld = new FilletWeld(0.006, 0.22, 485e3);
+        var shear = new ShearPlateConnection(8, 1, 1, 2, SupportFace.ColumnFlange, new ConnectionPlate(0.010, 0.10, 0.22, "MR250"), bolts, weld);
+        var end = new EndPlateConnection(9, 1, 1, 2, SupportFace.ColumnFlange, new ConnectionPlate(0.010, 0.18, 0.24, "MR250"),
+            bolts with { Columns = 2, Gauge = 0.100 }, weld, weld);
+        foreach (SteelConnection c in new SteelConnection[] { shear, end })
+        {
+            var (trail, problem) = ConnectionChecks.Check(model, c, 100);
+            Assert.Null(problem);
+            Assert.NotNull(trail!.Verdict);
+        }
+
+        Assert.Equal(ShearPlateDesign.Check(shear, 0.0063, "MR250", 100).Verdict, ConnectionChecks.Check(model, shear, 100).Trail!.Verdict);
+        Assert.Equal(EndPlateDesign.Check(end, 0.0063, "MR250", 0.0095, "MR250", 100).Verdict, ConnectionChecks.Check(model, end, 100).Trail!.Verdict);
+    }
 }
