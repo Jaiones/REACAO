@@ -120,6 +120,31 @@ public interface ISpectrumParameters
 }
 
 /// <summary>
+/// Chaves de <see cref="TabulatedSpectrum.Source"/> que o motor lê (valores em cultura invariante). Com
+/// <see cref="Cd"/>, os deslocamentos do caso sísmico saem multiplicados por Cd/I (NBR 15421, deslocamentos
+/// elásticos amplificados); as forças já saem com a escala I/R do espectro.
+/// </summary>
+public static class SpectrumKeys
+{
+    /// <summary>Coeficiente de amplificação de deslocamentos C_d.</summary>
+    public const string Cd = "Cd";
+
+    /// <summary>Fator de importância de utilização I (1 quando ausente).</summary>
+    public const string Importance = "I";
+
+    /// <summary>Cd/I do espectro, ou 1 quando ele não informa Cd.</summary>
+    public static double DisplacementFactor(IDesignSpectrum spectrum)
+    {
+        var source = (spectrum as ISpectrumParameters)?.Parameters;
+        double Read(string key, double fallback) => source is not null && source.TryGetValue(key, out var text)
+            && double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            && double.IsFinite(v) && v > 0 ? v : fallback;
+        var cd = Read(Cd, 0);
+        return cd > 0 ? cd / Read(Importance, 1) : 1;
+    }
+}
+
+/// <summary>
 /// Imperfeição geométrica inicial por desaprumo (formato 16, ADR 0240; <c>GeometricImperfection.Sway</c>): direção
 /// horizontal (X, Y) e razão h/n (333 da NBR 8800).
 /// </summary>
