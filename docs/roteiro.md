@@ -25,6 +25,9 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
+- [x] C1, parte 1 (ADR 0130): agressividade, classe mínima, água/cimento e cobrimento nominal (Tabelas 6.1, 7.1 e 7.2), γc e γs (Tabela 12.1) e parâmetros do diagrama parábola-retângulo e do retângulo equivalente com o ηc de 2023, em `Reacao.Codes/Concrete`; dados pendentes de conferência com o texto da NBR 6118:2023
+- [ ] C1, parte 2: campos de concreto nos critérios por tipo de barra (depende do 4.2a e 4.2b)
+
 ## v0.4 — Aço e estabilidade (em andamento)
 
 Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já entrou durante a v0.3, pela frente de Normas (lista em "Pendências levadas para as próximas fases", itens **v0.4**).

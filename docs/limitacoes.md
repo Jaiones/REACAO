@@ -313,3 +313,13 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 - [ ] Texto e voz dependem do cliente de IA (ADR 0093): a qualidade da transcrição é a dele, e as regras mandadas ao cliente orientam, mas não garantem; a garantia é a aprovação na tela.
 - [ ] Croqui ou planta (ADR 0095): o servidor lê só desenhos que estejam como máscara do modelo (DWG, DXF e, desde 08/12, PDF vetorial, com as camadas do CAD gravadas no PDF como camadas da máscara e o resto na camada da página; camada dentro de XObject ainda não é separada, e a escala vem da calibração pelo usuário); croqui e foto dependem da leitura do cliente (só cotas escritas, confirmadas). Contornos fechados (pilares, furos, círculos) saem com centro e medidas, mas só os isolados: um contorno que encosta em outra linha da mesma camada fica de fora.
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
+
+## Concreto: NBR 6118 (frente de concreto, ADR 0130)
+
+Já feito (C1, parte 1): agressividade, classe mínima, água/cimento, cobrimento nominal, γc e γs e o diagrama de cálculo do concreto em `Reacao.Codes/Concrete`, sem ligação com a tela nem com o arquivo.
+
+| Item | Situação |
+| --- | --- |
+| Dados não conferidos com o texto | A NBR 6118:2023 não estava na pasta; o arquivo `nbr6118-2023.json` está `pendente` (Tabelas 6.1, 7.1, 7.2 e 12.1 lançadas pela edição de 2014). |
+| Retângulo equivalente de 2023 | αc = 0,85·ηc e λ = 0,8 − (fck − 50)/400 acima de C50 tirados de resumo de terceiros; conferir no item 17.2.2 de 2023. |
+| Nota da Tabela 7.2 | O cobrimento menor nas faces superiores com revestimento seco não foi lançado. |
