@@ -165,6 +165,37 @@ def _espectro(indice, nome, modos, massas, periodos, aceleracoes, escala, direca
             'autovalores': resultado['autovalores'], 'respostas': respostas, 'avisos': resultado['avisos']}
 
 
+def _grandes(indice, nome, passos, carga, soltos):
+    # Grandes deslocamentos: transformação corrotacional nas barras e corotTruss nas treliças, Newton com a carga em
+    # passos iguais, como o LargeDisplacementAnalysis do Reação. Nas barras só vai o esforço normal (tração positiva).
+    modelo('Corotational', None, soltos)
+    ops.timeSeries('Linear', 1)
+    ops.pattern('Plain', 1, 1)
+    carga()
+    ops.constraints('Transformation')
+    ops.numberer('RCM')
+    ops.system('UmfPack')
+    ops.test('NormDispIncr', TOLERANCIA, 50)
+    ops.algorithm('Newton')
+    ops.integrator('LoadControl', 1.0 / passos)
+    ops.analysis('Static')
+    retorno = ops.analyze(passos)
+    if retorno != 0:
+        raise RuntimeError('analyze devolveu %d (sem convergência ou mecanismo)' % retorno)
+    nos, reacoes, _ = _coleta(indice)
+    if not all(_finito(v) for v in nos.values()):
+        raise RuntimeError('deslocamento não finito')
+    barras = {}
+    for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
+        if tipo == 'trelica':
+            normal = float(ops.eleResponse(t, 'axialForce')[0])
+        else:
+            normal = float(ops.eleResponse(t[0] if isinstance(t, tuple) else t, 'basicForce')[0])
+        barras[str(b)] = [-normal, 0.0, 0.0, 0.0, 0.0, 0.0, normal, 0.0, 0.0, 0.0, 0.0, 0.0]
+    return {'indice': indice, 'nome': nome, 'tipo': 'grandes', 'ok': True,
+            'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
+
+
 def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo, passos, alfa, beta):
     # Newmark com aceleração média constante (gamma = 1/2, beta = 1/4) e Rayleigh C = alfa·M + beta·K, como o
     # TimeHistoryAnalysis.RunDirect do Reação. Guarda o maior valor absoluto de cada grandeza ao longo do tempo.

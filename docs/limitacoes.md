@@ -388,8 +388,11 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
-| Grandes deslocamentos pela ponte | Fica só no Reação (roteiro 7.3b). Caminho já medido: coincide com o OpenSees todo corrotacional (`Corotational` e `corotTruss`) quando as cargas de barra vão aos nós como no Reação; teste `Galpao_com_tirantes_em_grandes_deslocamentos` (PR #112). |
-| Espectro de resposta e histórico no tempo pelo executável Tcl | Bloqueiam: os dois só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
+| Grandes deslocamentos pela ponte: só o esforço normal das barras | `LargeDisplacementRequest` compara deslocamentos, reações e o esforço normal (nas pontas como −N e N); os demais esforços do Reação nessa análise estão nos eixos da barra deformada e não vão à comparação. |
+| Grandes deslocamentos pela ponte com carga de barra ou peso próprio | Bloqueia: o Reação leva a carga de barra aos nós na geometria inicial, e a `eleLoad` do OpenSees acompanha a barra deformada. Levada aos nós pelo usuário, passa. |
+| Grandes deslocamentos pela ponte com casca, sólido, barra de Timoshenko ou apoio inclinado | Bloqueia. |
+| Grandes deslocamentos pela ponte: Newton em passos iguais | O OpenSees usa `LoadControl` com passos fixos; o Reação divide o passo quando não converge e o OpenSees não. Um caso que só fecha com passo menor falha no OpenSees; aumentar os passos resolve. |
+| Espectro de resposta, histórico no tempo e grandes deslocamentos pelo executável Tcl | Bloqueiam: os três só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
 | Espectro de resposta ou histórico no tempo com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
 | Histórico no tempo pela ponte com massa consistente das barras | Bloqueia: o esforço de extremidade do OpenSees inclui a inércia da massa consistente do elemento, e o do Reação é K·u. Com massa concentrada passa (a massa vai aos nós), igual ao Reação em 10⁻¹³. |
 | Histórico no tempo pela ponte com excitação diferente de zero em t = 0 | Bloqueia (degrau de carga, carga constante sem função, aceleração da base que não parte de zero ou função que começa depois de t = 0): o Newmark do OpenSees parte de aceleração nula, e o Reação calcula a aceleração inicial da força em t = 0. |

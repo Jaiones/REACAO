@@ -80,7 +80,7 @@ public class ExporterTests
         Assert.Equal(new[] { 1, 2, 3 }, (int[])locked["nos"]!);
         Assert.Equal(new[] { EntityRef.Node(1), EntityRef.Node(2), EntityRef.Node(3) }, locked.Entities);
         Assert.Contains("_fixa(3, [0, 1, 0, 1, 1, 1], soltos)", export.Script);
-        Assert.Contains("ops.element('Truss', 1, 1, 3,", export.Script);
+        Assert.Contains("ops.element('corotTruss' if transformacao == 'Corotational' else 'Truss', 1, 1, 3,", export.Script);
     }
 
     [Fact]
