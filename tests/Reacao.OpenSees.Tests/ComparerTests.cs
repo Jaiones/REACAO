@@ -248,4 +248,47 @@ public class ComparerTests
         var other = new Dictionary<int, NodeDisplacement> { [1] = new(1, 0, 0, 1.0, 0, 0.1, 0), [2] = new(2, 0, 0, 0.3, 0, 0.2, 0) };
         Assert.True(EngineComparer.Mac(bending, other) < 0.9);
     }
+
+    /// <summary>
+    /// Diagramas ao longo da barra na comparação (roteiro 6.7). Viga biengastada de vão L com carga uniforme q:
+    /// M(x) = q·(6·L·x − 6·x² − L²)/12, que dá qL²/24 no meio e −qL²/12 nas pontas (solução fechada, equilíbrio e
+    /// compatibilidade da viga biengastada). Com os mesmos esforços nas pontas, os diagramas coincidem; um momento de
+    /// ponta diferente aparece em toda a barra.
+    /// </summary>
+    [Fact]
+    public void Diagramas_ao_longo_da_barra_entram_na_comparacao()
+    {
+        const double L = 6, q = -10;
+        var model = new StructuralModel();
+        var n1 = model.AddNode(1, 0, 0, 0);
+        var n2 = model.AddNode(2, L, 0, 0);
+        var beam = model.AddMember(new Member(1, n1, n2, PendingFeaturesBridgeTests.Profile, PendingFeaturesBridgeTests.Steel));
+        model.AddSupport(Support.Fixed(n1));
+        model.AddSupport(Support.Fixed(n2));
+        var load = new LoadCase("q").Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, q, q));
+        model.AddLoadCase(load);
+        var analyses = new EngineAnalysis[] { new StaticAnalysis(load) };
+        var reference = ReacaoEngine.Run(model, analyses);
+
+        var same = EngineComparer.Compare(reference, reference with { Engine = OpenSees }, new ComparisonOptions { RelativeTolerance = 1e-9 }, null, model, analyses);
+        var moments = same.Summaries.Single(s => s.Quantity == ComparedQuantity.DiagramMoment);
+        Assert.True(moments.Agrees);
+        Assert.Equal(11 * 3, moments.Count);
+        Assert.Equal(Math.Abs(q) * L * L / 12, moments.Scale, 9);
+        var middle = same.Items.Single(i => i.Quantity == ComparedQuantity.DiagramMoment && i.Component == "My em x = 3 m");
+        Assert.Equal(Math.Abs(q) * L * L / 24, Math.Abs(middle.Reference), 9);
+        Assert.Equal("barra 1, My em x = 3 m", middle.Location);
+
+        // Sem o modelo, só as pontas: nada de diagrama.
+        Assert.DoesNotContain(EngineComparer.Compare(reference, reference).Summaries, s => s.Quantity == ComparedQuantity.DiagramMoment);
+
+        var s0 = reference.Statics[0];
+        var f = s0.EndForces[1];
+        var shifted = s0 with { EndForces = new Dictionary<int, MemberEndForces> { [1] = f with { MyI = f.MyI * 1.01 } } };
+        var other = reference with { Engine = OpenSees, Statics = new[] { shifted } };
+        var differs = EngineComparer.Compare(reference, other, new ComparisonOptions { RelativeTolerance = 1e-6 }, null, model, analyses);
+        var diagram = differs.Summaries.Single(s => s.Quantity == ComparedQuantity.DiagramMoment);
+        Assert.False(diagram.Agrees);
+        Assert.Contains(differs.Diagnostics, d => d.Code == BridgeDiagnostics.OutOfTolerance);
+    }
 }
