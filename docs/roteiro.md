@@ -85,7 +85,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.5, parte 2a: genérica no arquivo (formato 20, ADR 0244) e modelos prontos gerando as operações (`ConnectionTemplates.ToGeneric`)
 - [ ] 8.5, parte 2b: enrijecedores, chumbadores, recortes e furos (formato novo) e verificação da genérica
 - [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
-- [ ] 8.4 parte 2: janela "Ligações" (módulo auxiliar, com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados
+- [x] 8.4 parte 2a (Interface A): aba "Vista 3D" na janela de Ligações com as chapas do modelo pronto (`ConnectionTemplates.ToGeneric` + `ConnectionGeometry.Plates`) e um trecho de 0,6 m de cada barra no nó; gira arrastando
+- [ ] 8.4 parte 2: lista de operações, configurações, esforços e resultados; barras com o perfil e parafusos na vista 3D
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)

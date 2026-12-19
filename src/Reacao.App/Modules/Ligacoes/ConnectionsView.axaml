@@ -56,6 +56,12 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
+      <TabItem Header="{l:Tr connections.tab.view3d}">
+        <DockPanel Margin="4,12,0,8">
+          <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.view3d.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <m:ConnectionPiecesView Pieces="{Binding Pieces}" MinHeight="320" />
+        </DockPanel>
+      </TabItem>
       <TabItem Header="{l:Tr connections.tab.calc}">
         <ScrollViewer>
           <StackPanel Spacing="8" Margin="4,12,0,8">

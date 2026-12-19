@@ -144,6 +144,26 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Contains(direct.ToText().Split('\n')[0], c.CheckResult);
         Assert.StartsWith(direct.Verdict!.Ok ? "Atende" : "Não atende", c.CheckResult);
     }
+
+    // 8.4, parte 2: a vista 3D mostra as chapas do modelo pronto (ConnectionTemplates.ToGeneric) e um trecho de cada barra.
+    [Fact]
+    public void Shows_the_template_plates_and_member_stubs_in_3d()
+    {
+        var c = Open(2, 1);
+        Assert.Same(ConnectionPieces.Empty, c.Pieces);
+        c.CreateCommand.Execute(null); // chapa de cisalhamento
+        var model = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
+        var expected = Reacao.Connections.Model.ConnectionGeometry.Plates(model, Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, Only()));
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected.Count, c.Pieces.Plates.Count);
+        Assert.Equal(2, c.Pieces.Members.Count);
+        // Nó 1 em (0, 0, 3): o pilar desce 0,6 m e a viga segue 0,6 m em x.
+        Assert.Contains(c.Pieces.Members, m => m.From == new Vector3(0, 0, 3) && Math.Abs(m.To.Z - 2.4) < 1e-9);
+        Assert.Contains(c.Pieces.Members, m => Math.Abs(m.To.X - 0.6) < 1e-9 && m.To.Z == 3);
+
+        c.DeleteCommand.Execute(null);
+        Assert.Same(ConnectionPieces.Empty, c.Pieces);
+    }
 }
 
 public class ConnectionsWindowTests
@@ -170,6 +190,12 @@ public class ConnectionsWindowTests
         {
             Directory.CreateDirectory(shots);
             frame.Save(Path.Combine(shots, "ligacoes.png"), new PngBitmapEncoderOptions());
+            module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 1;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            module.CaptureRenderedFrame()?.Save(Path.Combine(shots, "ligacoes-3d.png"), new PngBitmapEncoderOptions());
+            module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 0;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         }
 
         var texts = module.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
