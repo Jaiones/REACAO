@@ -104,6 +104,36 @@ public class ResultsTests
     }
 
     [Fact]
+    public void Extremes_and_label_reach_the_vertex_under_a_partial_distributed_load()
+    {
+        // Viga biapoiada com q só no trecho [0, c], c = 4 m. Pela estática (solução fechada): RA = q·c·(L − c/2)/L,
+        // o cortante zera em x = RA/q = 2,667 m, entre as seções 2,4 e 2,7 da malha de L/20, e M máx = RA²/(2q) =
+        // 35,556 kN·m. Lendo só a malha sairia 35,550 (a seção 2,7 m).
+        const double c = 4;
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, L, 0, 0);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), Beam, SampleModels.Steel));
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, false, false]));
+        m.AddSupport(new Support(m.GetNode(2), [false, true, true, true, false, false]));
+        var lc = new LoadCase("q parcial");
+        lc.Add(new MemberDistributedLoad(m.GetMember(1), LoadDirection.GlobalZ, -Q, -Q, 0, c));
+        m.AddLoadCase(lc);
+        var doc = ModelBridge.FromModel(m);
+        var set = AnalysisRunner.Run(doc, 1, cancel: TestContext.Current.CancellationToken);
+        Assert.False(set.HasErrors, string.Join("\n", set.Messages.Select(x => x.Text)));
+        var scene = SceneModel.Build(doc);
+
+        var ra = Q * c * (L - c / 2) / L;
+        var (max, _) = ResultSampler.Extremes(scene, set.States[0], DiagramQuantity.My)!.Value;
+        Assert.Equal(ra * ra / (2 * Q), max.Value, 6);
+        Assert.Equal(ra / Q, max.X, 6);
+
+        var d = Assert.Single(ResultSampler.Build(scene, set.States[0], 0, DiagramQuantity.My, false).Diagrams);
+        Assert.Contains(d.Labels, l => Math.Abs(l.Value - ra * ra / (2 * Q)) < 1e-6);
+    }
+
+    [Fact]
     public void Deformed_shape_follows_the_elastic_line_and_is_scaled_for_the_screen()
     {
         var doc = SimpleBeam();

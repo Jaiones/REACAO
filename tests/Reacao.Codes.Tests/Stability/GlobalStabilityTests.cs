@@ -1,0 +1,86 @@
+using Reacao.Codes.Stability;
+
+namespace Reacao.Codes.Tests.Stability;
+
+/// <summary>
+/// Estabilidade global (roteiro 4.4a): γz e α da NBR 6118:2023 (15.5.2, 15.5.3, 15.7.2) e B2 da NBR 8800:2024
+/// (4.9.4, Anexo D). Valores calculados à mão pelas expressões dos itens citados; o pilar em balanço confere com a
+/// solução fechada u = H·h³/(3·EI) (Timoshenko e Gere, Theory of Elastic Stability, 2. ed., 1961, 1.2).
+/// </summary>
+public class GlobalStabilityTests
+{
+    /// <summary>
+    /// Três pavimentos a 3, 6 e 9 m, P_d = 1000 kN e H_d = 20 kN cada, u = 5, 12 e 18 mm:
+    /// ΔM = 1000·0,035 = 35 kN·m; M_1 = 20·18 = 360 kN·m; γz = 1/(1 − 35/360) = 1,10769 → processo aproximado,
+    /// majoração 0,95·γz = 1,05231.
+    /// </summary>
+    [Fact]
+    public void GamaZ_de_tres_pavimentos()
+    {
+        var r = GlobalStability.GammaZ([new(3, 1000, 20, 0.005), new(6, 1000, 20, 0.012), new(9, 1000, 20, 0.018)]);
+        Assert.Equal(1.0 / (1.0 - 35.0 / 360.0), r.GammaZ, 9);
+        Assert.Equal(GammaZClass.Approximate, r.Class);
+        Assert.Equal(0.95 * r.GammaZ, r.HorizontalFactor, 12);
+        Assert.NotNull(r.Trail.Find("nbr6118.gamaz.majoracao"));
+    }
+
+    /// <summary>
+    /// Pilar em balanço de 4 m, EI = 20 000 kN·m², H = 10 kN no topo: u = 10·64/60000 = 0,010667 m.
+    /// Com P = 300 kN, γz = 1/(1 − P·h²/(3·EI)) = 1/(1 − 0,08) = 1,08696 → nós fixos.
+    /// </summary>
+    [Fact]
+    public void GamaZ_do_pilar_em_balanco()
+    {
+        const double h = 4, ei = 20000, hd = 10, p = 300;
+        var u = hd * h * h * h / (3 * ei);
+        var r = GlobalStability.GammaZ([new(h, p, hd, u)]);
+        Assert.Equal(1.0 / (1.0 - p * h * h / (3 * ei)), r.GammaZ, 12);
+        Assert.Equal(GammaZClass.FixedNodes, r.Class);
+        Assert.Equal(1.0, r.HorizontalFactor);
+    }
+
+    [Fact]
+    public void GamaZ_instavel_recusa()
+    {
+        Assert.Throws<ArgumentException>(() => GlobalStability.GammaZ([new(3, 1000, 1, 0.01)]));
+        Assert.Throws<ArgumentException>(() => GlobalStability.GammaZ([]));
+    }
+
+    /// <summary>
+    /// Pilar equivalente: F = 60 kN uniforme em 9 m, topo a 18 mm → EI = 60·729/(8·0,018) = 303 750 kN·m².
+    /// α = 9·√(3000/303750) = 0,89443; n = 3 → α1 = 0,5 → nós móveis. Com n = 5 e só pilares-parede, α1 = 0,7.
+    /// </summary>
+    [Fact]
+    public void Alfa_com_pilar_equivalente()
+    {
+        var ei = GlobalStability.EquivalentStiffness(60, 9, 0.018);
+        Assert.Equal(303750, ei, 6);
+        var r = GlobalStability.Alpha(9, 3000, ei, 3);
+        Assert.Equal(9 * Math.Sqrt(3000 / 303750.0), r.Alpha, 12);
+        Assert.Equal(0.5, r.Limit, 12);
+        Assert.False(r.FixedNodes);
+        Assert.Equal(0.7, GlobalStability.Alpha(9, 3000, ei, 5, BracingSystem.WallsOnly).Limit);
+        Assert.Equal(0.5, GlobalStability.Alpha(9, 3000, ei, 5, BracingSystem.FramesOnly).Limit);
+        Assert.Equal(0.6, GlobalStability.Alpha(9, 3000, ei, 5).Limit);
+    }
+
+    /// <summary>
+    /// Andar de 3 m, Δh = 5 mm, ΣN = 3000 kN, ΣH = 60 kN, só pórticos (R_s = 0,85):
+    /// termo = (1/0,85)·(0,005/3)·50 = 0,098039; B2 = 1,10870 → média deslocabilidade.
+    /// Sem pórticos rígidos (R_s = 1): termo = 0,083333; B2 = 1,09091 → pequena.
+    /// </summary>
+    [Fact]
+    public void B2_e_classificacao()
+    {
+        var medium = GlobalStability.Sway([new(3, 0.005, 3000, 60, true), new(3, 0.002, 2000, 40, true)]);
+        Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50 / 0.85), medium.Ratio, 12);
+        Assert.Equal(SwayClass.Medium, medium.Class);
+        Assert.Equal(2, medium.B2.Count);
+
+        var small = GlobalStability.Sway([new(3, 0.005, 3000, 60, false)]);
+        Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50), small.Ratio, 12);
+        Assert.Equal(SwayClass.Small, small.Class);
+
+        Assert.Equal(SwayClass.Large, GlobalStability.Sway([new(3, 0.02, 3000, 60, false)]).Class);
+    }
+}

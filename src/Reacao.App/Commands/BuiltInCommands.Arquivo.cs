@@ -1,0 +1,26 @@
+namespace Reacao.App.Commands;
+
+// Comandos da aba Arquivo. Cada aba num arquivo, para frentes em paralelo não mexerem no mesmo trecho.
+public static partial class BuiltInCommands
+{
+    private static void FileTab(CommandRegistry r, IShellActions shell)
+    {
+        // Arquivo
+        Ready(r, "file.new", RibbonTab.File, "project", "new", shell.NewProject, gesture: "Ctrl+N");
+        Ready(r, "file.open", RibbonTab.File, "project", "open", shell.OpenProject, gesture: "Ctrl+O");
+        Ready(r, "file.save", RibbonTab.File, "project", "save", shell.SaveProject, gesture: "Ctrl+S", quick: true);
+        Ready(r, "file.saveAs", RibbonTab.File, "project", "saveAs", shell.SaveProjectAs, gesture: "Ctrl+Shift+S");
+        Ready(r, "file.openExample", RibbonTab.File, "project", "example", shell.OpenExample);
+        Ready(r, "edit.undo", RibbonTab.File, "history", "undo", shell.Undo, gesture: "Ctrl+Z", quick: true,
+            canExecute: () => shell.CanUndo, detail: () => shell.UndoDetail);
+        Ready(r, "edit.redo", RibbonTab.File, "history", "redo", shell.Redo, gesture: "Ctrl+Y", quick: true,
+            canExecute: () => shell.CanRedo, detail: () => shell.RedoDetail);
+        Dev(r, "file.importCsv", RibbonTab.File, "exchange", "import");
+        Plan(r, "file.importIfc", RibbonTab.File, "exchange", "ifc", "0.6");
+        Plan(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", "0.6");
+        Dev(r, "report.memorial", RibbonTab.File, "report", "report");
+        Ready(r, "app.theme", RibbonTab.File, "preferences", "theme", shell.ToggleTheme);
+        Ready(r, "app.language", RibbonTab.File, "preferences", "globe", shell.ToggleLanguage);
+        Ready(r, "app.futureFeatures", RibbonTab.File, "preferences", "eye", shell.ToggleFutureFeatures);
+    }
+}

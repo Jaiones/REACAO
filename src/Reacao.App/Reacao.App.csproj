@@ -32,7 +32,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Localization\Strings\*.json" />
+    <!-- WithCulture=false: o nome <area>.pt-BR.json não pode virar assembly satélite -->
+    <EmbeddedResource Include="Localization\Strings\*.json" WithCulture="false" />
     <EmbeddedResource Include="Examples\*.reacao" />
   </ItemGroup>
 

@@ -1,0 +1,261 @@
+namespace Reacao.Codes.Nbr;
+
+/// <summary>Categoria de rugosidade do terreno da ABNT NBR 6123 (I: mar aberto … V: centros de grandes cidades).</summary>
+public enum TerrainCategory
+{
+    I = 1,
+    II,
+    III,
+    IV,
+    V,
+}
+
+/// <summary>Classe da edificação pela maior dimensão (A: até 20 m; B: de 20 a 50 m; C: acima de 50 m).</summary>
+public enum BuildingClass
+{
+    A,
+    B,
+    C,
+}
+
+/// <summary>Um fator da velocidade característica com o valor e a origem.</summary>
+public sealed record WindFactor(string Symbol, double Value, NormReference Source);
+
+/// <summary>
+/// ABNT NBR 6123 — Forças devidas ao vento em edificações: velocidade básica, fatores S1, S2 e S3, velocidade
+/// característica e pressão dinâmica, como dados com origem (ADR 0041, ADR 0120). Unidades: m, m/s e kN/m².
+/// Com os dados pendentes de conferência, quem gera carga deve levar o aviso <c>DADOS_A_CONFERIR</c>.
+/// </summary>
+public sealed class Nbr6123
+{
+    private static readonly Lazy<Nbr6123> Lazy1988 = new(() => new Nbr6123(EmbeddedData.Read<Data>("nbr6123-1988.json")));
+
+    private readonly Data _data;
+
+    private Nbr6123(Data data)
+    {
+        _data = data;
+        Status = data.Conferencia == "conferida" ? DataStatus.Reviewed : DataStatus.PendingReview;
+        Coefficients = new Nbr6123Coefficients(data, Ref);
+    }
+
+    /// <summary>Edição de 1988 (com a Errata 1 de 2013).</summary>
+    public static Nbr6123 Edition1988 => Lazy1988.Value;
+
+    /// <summary>Identificador estável (<c>NBR6123:1988</c>).</summary>
+    public string Id => _data.Id;
+
+    public string Designation => _data.Norma;
+
+    public string Edition => _data.Edicao;
+
+    public string Title => _data.Titulo;
+
+    /// <summary>Situação dos dados cadastrados.</summary>
+    public DataStatus Status { get; }
+
+    /// <summary>De onde vieram os dados e o que falta cadastrar ou conferir.</summary>
+    public string DataSource => _data.Fonte;
+
+    /// <summary>Coeficientes de pressão externa e interna.</summary>
+    public Nbr6123Coefficients Coefficients { get; }
+
+    /// <summary>Menor e maior velocidade básica do mapa de isopletas, em m/s.</summary>
+    public (double Min, double Max) BasicSpeedRange => (_data.V0.Min, _data.V0.Max);
+
+    /// <summary>Classe pela maior dimensão horizontal ou vertical da superfície frontal, em m.</summary>
+    public BuildingClass ClassFor(double largestDimension)
+    {
+        Positive(largestDimension, nameof(largestDimension));
+        var a = _data.S2.Classes[0].MaiorDimensao!.Value;
+        var b = _data.S2.Classes[1].MaiorDimensao!.Value;
+        return largestDimension <= a ? BuildingClass.A : largestDimension <= b ? BuildingClass.B : BuildingClass.C;
+    }
+
+    /// <summary>S1 em terreno plano ou fracamente acidentado.</summary>
+    public WindFactor S1Flat() => new("S1", _data.S1.PlanoOuFracamenteAcidentado, Ref(_data.S1.Item, null));
+
+    /// <summary>S1 em vale profundo protegido de ventos de qualquer direção.</summary>
+    public WindFactor S1ProtectedValley() => new("S1", _data.S1.ValeProtegido, Ref(_data.S1.Item, null));
+
+    /// <summary>
+    /// S1 no topo (ponto B) de talude ou morro, à altura <paramref name="z"/> acima do terreno, com desnível
+    /// <paramref name="d"/> e inclinação média <paramref name="thetaDegrees"/>. Interpola em θ entre 3° e 6° e entre 17° e 45°.
+    /// No pé do talude e longe do topo, S1 = 1.
+    /// </summary>
+    public WindFactor S1Slope(double z, double d, double thetaDegrees)
+    {
+        if (z < 0 || !double.IsFinite(z)) throw new ArgumentOutOfRangeException(nameof(z), "A altura deve ser zero ou positiva.");
+        Positive(d, nameof(d));
+        if (thetaDegrees < 0 || thetaDegrees > 90) throw new ArgumentOutOfRangeException(nameof(thetaDegrees), "A inclinação deve estar entre 0° e 90°.");
+        var s = _data.S1;
+        var k = Math.Max(0, s.AlturaRelativa - z / d);
+        double Formula(double t) => 1 + k * Math.Tan((t - s.AnguloSemEfeito) * Math.PI / 180);
+        var steep = 1 + k * s.TangenteTaludeIngreme;
+        double value = thetaDegrees <= s.AnguloSemEfeito ? 1
+            : thetaDegrees < s.AnguloInicioFormula ? Lerp(thetaDegrees, s.AnguloSemEfeito, 1, s.AnguloInicioFormula, Formula(s.AnguloInicioFormula))
+            : thetaDegrees <= s.AnguloFimFormula ? Formula(thetaDegrees)
+            : thetaDegrees < s.AnguloTaludeIngreme ? Lerp(thetaDegrees, s.AnguloFimFormula, Formula(s.AnguloFimFormula), s.AnguloTaludeIngreme, steep)
+            : steep;
+        return new("S1", Math.Max(1, value), Ref(s.Item, null));
+    }
+
+    /// <summary>S2 = b·Fr·(z/10)^p à altura <paramref name="z"/> (m), limitada à altura gradiente da categoria.</summary>
+    public WindFactor S2(TerrainCategory category, BuildingClass buildingClass, double z)
+    {
+        Positive(z, nameof(z));
+        var row = _data.S2.Categorias.Single(c => c.Categoria == category.ToString());
+        if (z > row.Zg) throw new ArgumentOutOfRangeException(nameof(z), $"Acima da altura gradiente ({row.Zg} m) da categoria {category}.");
+        var i = (int)buildingClass;
+        var fr = _data.S2.Classes[i].Fr;
+        return new("S2", row.B[i] * fr * Math.Pow(z / 10, row.P[i]), Ref(_data.S2.Item, _data.S2.Tabela));
+    }
+
+    /// <summary>S3 do grupo de 1 a 5.</summary>
+    public WindFactor S3(int group)
+    {
+        var row = _data.S3.Grupos.SingleOrDefault(g => g.Grupo == group)
+            ?? throw new ArgumentOutOfRangeException(nameof(group), "O grupo vai de 1 a 5.");
+        return new("S3", row.S3, Ref(_data.S3.Item, _data.S3.Tabela));
+    }
+
+    /// <summary>Descrição curta (redação própria) de cada grupo de S3.</summary>
+    public IReadOnlyList<(int Group, double S3, string Description)> S3Groups =>
+        _data.S3.Grupos.Select(g => (g.Grupo, g.S3, g.Descricao)).ToList();
+
+    /// <summary>Vk = V0·S1·S2·S3, em m/s. Avisa (exceção) se V0 estiver fora do mapa.</summary>
+    public double CharacteristicSpeed(double v0, double s1, double s2, double s3)
+    {
+        if (v0 < _data.V0.Min || v0 > _data.V0.Max)
+            throw new ArgumentOutOfRangeException(nameof(v0), $"V0 fora do mapa de isopletas ({_data.V0.Min} a {_data.V0.Max} m/s).");
+        return v0 * s1 * s2 * s3;
+    }
+
+    /// <summary>q = 0,613·Vk², em kN/m² (Vk em m/s).</summary>
+    public double DynamicPressure(double vk) => _data.PressaoDinamica.Constante * vk * vk / 1000;
+
+    private NormReference Ref(string item, string? table) => new(_data.Norma, _data.Edicao, item, table);
+
+    private static double Lerp(double x, double x0, double y0, double x1, double y1) => y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+
+    private static void Positive(double value, string name)
+    {
+        if (!(value > 0) || !double.IsFinite(value)) throw new ArgumentOutOfRangeException(name, "O valor deve ser positivo.");
+    }
+
+    internal sealed class Data
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Norma { get; set; } = string.Empty;
+        public string Edicao { get; set; } = string.Empty;
+        public string Titulo { get; set; } = string.Empty;
+        public string Conferencia { get; set; } = string.Empty;
+        public string Fonte { get; set; } = string.Empty;
+        public RangeData V0 { get; set; } = new();
+        public S1Data S1 { get; set; } = new();
+        public S2Data S2 { get; set; } = new();
+        public S3Data S3 { get; set; } = new();
+        public QData PressaoDinamica { get; set; } = new();
+        public WallData Paredes { get; set; } = new();
+        public InternalData PressaoInterna { get; set; } = new();
+    }
+
+    internal sealed class RangeData
+    {
+        public double Min { get; set; }
+        public double Max { get; set; }
+    }
+
+    internal sealed class S1Data
+    {
+        public string Item { get; set; } = string.Empty;
+        public double PlanoOuFracamenteAcidentado { get; set; }
+        public double ValeProtegido { get; set; }
+        public double AnguloSemEfeito { get; set; }
+        public double AnguloInicioFormula { get; set; }
+        public double AnguloFimFormula { get; set; }
+        public double AnguloTaludeIngreme { get; set; }
+        public double TangenteTaludeIngreme { get; set; }
+        public double AlturaRelativa { get; set; }
+    }
+
+    internal sealed class S2Data
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public List<ClassRow> Classes { get; set; } = new();
+        public List<CategoryRow> Categorias { get; set; } = new();
+    }
+
+    internal sealed class ClassRow
+    {
+        public string Classe { get; set; } = string.Empty;
+        public double? MaiorDimensao { get; set; }
+        public double Intervalo { get; set; }
+        public double Fr { get; set; }
+    }
+
+    internal sealed class CategoryRow
+    {
+        public string Categoria { get; set; } = string.Empty;
+        public double Zg { get; set; }
+        public double[] B { get; set; } = [];
+        public double[] P { get; set; } = [];
+    }
+
+    internal sealed class S3Data
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public List<S3Row> Grupos { get; set; } = new();
+    }
+
+    internal sealed class S3Row
+    {
+        public int Grupo { get; set; }
+        public double S3 { get; set; }
+        public string Descricao { get; set; } = string.Empty;
+    }
+
+    internal sealed class QData
+    {
+        public string Item { get; set; } = string.Empty;
+        public double Constante { get; set; }
+    }
+
+    internal sealed class WallData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public List<WallRow> Linhas { get; set; } = new();
+    }
+
+    internal sealed class WallRow
+    {
+        public double HbMax { get; set; }
+        public double AbMin { get; set; }
+        public double AbMax { get; set; }
+        public double[] Cpe { get; set; } = [];
+        public double Medio { get; set; }
+    }
+
+    internal sealed class InternalData
+    {
+        public string Item { get; set; } = string.Empty;
+        public OppositeFaces DuasFacesOpostas { get; set; } = new();
+        public double[] QuatroFaces { get; set; } = [];
+        public List<RatioRow> AberturaDominanteBarlavento { get; set; } = new();
+    }
+
+    internal sealed class OppositeFaces
+    {
+        public double Barlavento { get; set; }
+        public double Sotavento { get; set; }
+    }
+
+    internal sealed class RatioRow
+    {
+        public double Razao { get; set; }
+        public double Cpi { get; set; }
+    }
+}
