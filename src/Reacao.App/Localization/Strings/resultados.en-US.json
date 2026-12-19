@@ -1,5 +1,15 @@
 {
   "results.export.filter": "CSV spreadsheet",
   "results.export.done": "Results exported: {0}",
-  "tip.results.export": "Saves displacements, reactions and member forces of the cases and combinations to a CSV spreadsheet."
+  "tip.results.export": "Saves displacements, reactions and member forces of the cases and combinations to a CSV spreadsheet.",
+  "resultTables.title": "Result tables",
+  "resultTables.tab.displacements": "Displacements",
+  "resultTables.tab.reactions": "Reactions",
+  "resultTables.tab.forces": "Member forces",
+  "resultTables.col.node": "Node",
+  "resultTables.col.member": "Member",
+  "resultTables.col.limit": "Limit",
+  "resultTables.max": "max",
+  "resultTables.min": "min",
+  "tip.results.tables": "Displacement, reaction and member force tables of the case, combination or envelope shown."
 }

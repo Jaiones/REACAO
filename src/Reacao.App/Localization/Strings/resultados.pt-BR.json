@@ -1,5 +1,15 @@
 {
   "results.export.filter": "Planilha CSV",
   "results.export.done": "Resultados exportados: {0}",
-  "tip.results.export": "Grava deslocamentos, reações e esforços dos casos e combinações numa planilha CSV."
+  "tip.results.export": "Grava deslocamentos, reações e esforços dos casos e combinações numa planilha CSV.",
+  "resultTables.title": "Tabelas de resultados",
+  "resultTables.tab.displacements": "Deslocamentos",
+  "resultTables.tab.reactions": "Reações",
+  "resultTables.tab.forces": "Esforços",
+  "resultTables.col.node": "Nó",
+  "resultTables.col.member": "Barra",
+  "resultTables.col.limit": "Limite",
+  "resultTables.max": "máx",
+  "resultTables.min": "mín",
+  "tip.results.tables": "Tabelas de deslocamentos, reações e esforços do caso, combinação ou envoltória mostrada."
 }

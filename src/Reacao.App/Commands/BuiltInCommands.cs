@@ -77,6 +77,12 @@ public partial interface IShellActions
     /// <summary>Grava os resultados dos casos e combinações numa planilha CSV.</summary>
     void ExportResults() { }
 
+    /// <summary>Abre as tabelas de resultados do estado mostrado.</summary>
+    void OpenResultTables() { }
+
+    /// <summary>Abre a redução de cargas variáveis nos pilares (NBR 6120, 6.12).</summary>
+    void OpenLoadReduction() { }
+
     /// <summary>Abre os critérios do projeto na seção pedida.</summary>
     void OpenCriteria(ViewModels.Panes.CriteriaSection section);
 

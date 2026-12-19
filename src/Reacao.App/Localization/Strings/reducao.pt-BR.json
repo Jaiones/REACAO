@@ -1,0 +1,21 @@
+{
+  "cmd.results.loadReduction": "Redução NBR 6120",
+  "tip.results.loadReduction": "Redução das cargas variáveis nos pilares pelo número de pisos (NBR 6120:2019, 6.12 e Tabela 19). Só consulta.",
+  "reduction.title": "Redução de cargas (NBR 6120)",
+  "reduction.case": "Caso variável",
+  "reduction.floors": "Uso dos pisos",
+  "reduction.col.elevation": "Cota (m)",
+  "reduction.col.use": "Uso",
+  "reduction.col.reducible": "Redutível",
+  "reduction.col.member": "Trecho",
+  "reduction.col.position": "Prumada (x; y)",
+  "reduction.col.floor": "Piso (m)",
+  "reduction.col.axial": "N do caso (kN)",
+  "reduction.col.alpha": "αₙ",
+  "reduction.col.reduced": "N reduzido (kN)",
+  "reduction.use.roof": "cobertura",
+  "reduction.use.default": "uso redutível",
+  "reduction.noColumns": "Nenhum pilar vertical no modelo.",
+  "reduction.noCase": "Escolha o caso variável calculado.",
+  "reduction.summary": "{0} prumadas, caso {1}. Pisos com o mesmo uso contam juntos; não redutível fica com αₙ = 1. A redução não entra nas combinações."
+}

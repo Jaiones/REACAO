@@ -24,4 +24,22 @@ public class ResultsCsvTests
         Assert.Contains(rows, r => r[0] == "C1"); // combinações também; a envoltória não
         Assert.DoesNotContain(rows, r => r[0] == "");
     }
+
+    [Fact]
+    public void Envelope_table_has_max_and_min_rows_and_no_displacements()
+    {
+        // Envoltória de C1 = G + Q e C2 = G: reação qL/2 de 1,5·Q (45 kN) a 0,5·Q (15 kN).
+        var doc = ResultsTests.SimpleBeam();
+        var set = AnalysisRunner.Run(doc, 1, cancel: TestContext.Current.CancellationToken);
+        var scene = SceneModel.Build(doc);
+        var env = set.States[^1];
+        Assert.Empty(ResultTables.Rows(scene, env, ResultTable.Displacements));
+        var reactions = ResultTables.Rows(scene, env, ResultTable.Reactions);
+        Assert.Equal(4, reactions.Count);
+        Assert.All(reactions.Where(r => r.IsMin == false), r => Assert.Equal(1.5 * ResultsTests.Q * ResultsTests.L / 2, r.Values[2], 6));
+        Assert.All(reactions.Where(r => r.IsMin == true), r => Assert.Equal(0.5 * ResultsTests.Q * ResultsTests.L / 2, r.Values[2], 6));
+        var mid = ResultTables.Rows(scene, env, ResultTable.Forces).Where(r => r.X == ResultsTests.L / 2).ToList();
+        Assert.Equal(1.5 * ResultsTests.Q * ResultsTests.L * ResultsTests.L / 8, mid.Single(r => r.IsMin == false).Values[4], 6);
+        Assert.Equal(0.5 * ResultsTests.Q * ResultsTests.L * ResultsTests.L / 8, mid.Single(r => r.IsMin == true).Values[4], 6);
+    }
 }
