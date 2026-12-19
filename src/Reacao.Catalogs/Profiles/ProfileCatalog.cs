@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Sections;
 
 namespace Reacao.Catalogs.Profiles;
@@ -113,6 +114,16 @@ public sealed partial class ProfileCatalog
             var fabrication = f.TryGetProperty("fabricacao", out var fab)
                 ? ProfileLibrary.ParseFabrication(fab.GetString()!)
                 : ProfileLibrary.DefaultFabrication(shape);
+            var material = f.TryGetProperty("material", out var mat) ? ParseMaterial(mat.GetString()!) : (ProfileMaterial?)null;
+            TimberClass? timberClass = null;
+            if (f.TryGetProperty("classe", out var cl))
+            {
+                if (material != ProfileMaterial.Timber)
+                    throw new InvalidDataException($"A família {familyName} tem classe, que só vale com material \"madeira\".");
+                timberClass = TimberClasses.Find(cl.GetString()!)
+                    ?? throw new InvalidDataException($"Classe de madeira desconhecida: \"{cl.GetString()}\" (use D20 a D60).");
+            }
+
             var profiles = new List<CatalogProfile>();
             foreach (var row in f.GetProperty("perfis").EnumerateArray())
             {
@@ -123,7 +134,7 @@ public sealed partial class ProfileCatalog
                 var dims = new Dictionary<string, double>(names.Length);
                 for (var i = 0; i < names.Length; i++) dims[names[i]] = row[i + 1].GetDouble();
                 var alias = n > names.Length + 1 ? row[names.Length + 1].GetString() : null;
-                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope, lipAngle, flangeGauge, fabrication));
+                profiles.Add(new CatalogProfile(designation, familyName, shape, dims, alias, slope, lipAngle, flangeGauge, fabrication, material, timberClass));
             }
 
             families.Add(new ProfileFamily(
@@ -152,6 +163,15 @@ public sealed partial class ProfileCatalog
             ?? throw new InvalidOperationException($"Recurso embutido não encontrado: {resource}.");
         return Load(stream);
     }
+
+    private static ProfileMaterial ParseMaterial(string material) => material switch
+    {
+        "aco" => ProfileMaterial.Steel,
+        "aluminio" => ProfileMaterial.Aluminium,
+        "madeira" => ProfileMaterial.Timber,
+        "concreto" => ProfileMaterial.Concrete,
+        _ => throw new InvalidDataException($"Material desconhecido: \"{material}\" (use aco, aluminio, madeira ou concreto)."),
+    };
 
     private static ProfileShape ParseShape(string formato) => formato switch
     {
@@ -289,7 +309,7 @@ public static class ProfileCatalogs
             if (catalog.TryFind(designation, out var p)) found.Add(p);
         }
 
-        // Seção de concreto paramétrica: não está em catálogo, a designação traz as cotas (ADR 0060).
+        // Seção de concreto paramétrica: não está em catálogo, a designação traz as cotas (ADR 0240).
         if (found.Count == 0 && ConcreteSections.TryParse(designation, out var concrete))
             found.Add(concrete!);
         return found;

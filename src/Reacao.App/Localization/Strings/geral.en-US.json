@@ -148,6 +148,7 @@
   "plane.frameY": "Frame Y = {0} m",
   "plane.frameX": "Section X = {0} m",
   "hover.node": "Node {0} · {1}",
+  "hover.support": "Support at node {0}",
   "hover.member": "Member {0} · {1} · L = {2} m",
   "tip.view.3d": "Opens a new 3D view. Orbit with the right button (or Shift + middle button) and use the cube for standard views.",
   "tip.view.plan": "Opens a plan, seen from above, with a level picker.",

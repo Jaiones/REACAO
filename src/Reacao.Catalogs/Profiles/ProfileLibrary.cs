@@ -46,7 +46,7 @@ public sealed record LibrarySeries(ProfileCatalog Catalog, ProfileFamily Family)
 
 /// <summary>Um formato de perfil dentro de um processo de fabricação, com as séries que o trazem.</summary>
 /// <param name="Parametric">
-/// Formato montado pelas cotas (seções de concreto, ADR 0060): presente mesmo sem série, com a lista de cotas para a
+/// Formato montado pelas cotas (seções de concreto, ADR 0240): presente mesmo sem série, com a lista de cotas para a
 /// tela pedir. Nulo nos formatos que só existem em séries de catálogo.
 /// </param>
 public sealed record LibraryShape(ProfileShape Shape, string Label, IReadOnlyList<LibrarySeries> Series, ParametricShape? Parametric = null)

@@ -12,6 +12,9 @@ namespace Reacao.Editor.Underlays;
 /// <summary>Linha do desenho (unidades do desenho), com a camada e a cor (0xRRGGBB) já resolvidas.</summary>
 public sealed record DwgLine(Vec2 A, Vec2 B, string Layer, uint Color);
 
+/// <summary>Arco ou círculo do desenho (centro e raio, em unidades do desenho), para os snaps de centro e tangente (5.4e).</summary>
+public sealed record DwgCircle(Vec2 Center, double Radius, string Layer);
+
 /// <summary>Texto do desenho: ponto de inserção, altura, ângulo (rad), conteúdo sem formatação, camada e cor.</summary>
 public sealed record DwgText(Vec2 At, double Height, double Rotation, string Value, string Layer, uint Color);
 
@@ -23,6 +26,9 @@ public sealed record DwgText(Vec2 At, double Height, double Rotation, string Val
 public sealed record DwgDrawing(string Name, IReadOnlyList<DwgLine> Segments, double? MetersPerUnit)
 {
     public IReadOnlyList<DwgText> Texts { get; init; } = [];
+
+    /// <summary>Arcos e círculos (também já desenhados como linhas em <see cref="Segments"/>).</summary>
+    public IReadOnlyList<DwgCircle> Circles { get; init; } = [];
 
     /// <summary>Camadas que têm alguma linha ou texto, em ordem alfabética.</summary>
     public IReadOnlyList<string> Layers => Segments.Select(s => s.Layer).Concat(Texts.Select(t => t.Layer)).Distinct()
@@ -39,7 +45,7 @@ public sealed record DwgDrawing(string Name, IReadOnlyList<DwgLine> Segments, do
         var reader = new Collector();
         foreach (var e in doc.Entities)
             reader.Add(e, 0, null, null);
-        return new DwgDrawing(Path.GetFileNameWithoutExtension(path), reader.Lines, MetersPer(doc.Header.InsUnits)) { Texts = reader.Texts };
+        return new DwgDrawing(Path.GetFileNameWithoutExtension(path), reader.Lines, MetersPer(doc.Header.InsUnits)) { Texts = reader.Texts, Circles = reader.Circles };
     }
 
     private static double? MetersPer(UnitsType u) => u switch
@@ -87,6 +93,8 @@ public sealed record DwgDrawing(string Name, IReadOnlyList<DwgLine> Segments, do
         public List<DwgLine> Lines { get; } = [];
 
         public List<DwgText> Texts { get; } = [];
+
+        public List<DwgCircle> Circles { get; } = [];
 
         private static uint Rgb(Color c) => ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
 
@@ -136,9 +144,11 @@ public sealed record DwgDrawing(string Name, IReadOnlyList<DwgLine> Segments, do
                     break;
                 case Arc a:
                     Chain(a.PolygonalVertexes(24).Select(V).ToList(), false, layer, color);
+                    Circles.Add(new DwgCircle(V(a.Center), a.Radius, layer));
                     break;
                 case Circle c:
                     Chain(c.PolygonalVertexes(36).Select(V).ToList(), true, layer, color);
+                    Circles.Add(new DwgCircle(V(c.Center), c.Radius, layer));
                     break;
                 case Solid so:
                     Chain([V(so.FirstCorner), V(so.SecondCorner), V(so.FourthCorner), V(so.ThirdCorner)], true, layer, color);
@@ -225,7 +235,10 @@ public sealed record Underlay(int Id, string Path, DwgDrawing Drawing, double Sc
     /// <summary>Linhas e textos das camadas visíveis, no modelo.</summary>
     public UnderlayGeometry Geometry() => new(
         Drawing.Segments.Where(s => !HiddenLayers.Contains(s.Layer)).Select(s => new UnderlayLine(World(s.A), World(s.B), s.Color)).ToList(),
-        Drawing.Texts.Where(t => !HiddenLayers.Contains(t.Layer)).Select(t => new UnderlayText(World(t.At), t.Height * Scale, t.Rotation, t.Value, t.Color)).ToList());
+        Drawing.Texts.Where(t => !HiddenLayers.Contains(t.Layer)).Select(t => new UnderlayText(World(t.At), t.Height * Scale, t.Rotation, t.Value, t.Color)).ToList())
+    {
+        Circles = Drawing.Circles.Where(c => !HiddenLayers.Contains(c.Layer)).Select(c => new UnderlayCircle(World(c.Center), c.Radius * Scale)).ToList(),
+    };
 
     /// <summary>
     /// Escala pela medida, como no CYPE 3D: dois pontos medidos no modelo sobre o desenho e a medida real em metros.

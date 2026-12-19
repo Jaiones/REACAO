@@ -119,6 +119,9 @@ public sealed class Nbr6123
         return new("S2", row.B[i] * fr * Math.Pow(z / 10, row.P[i]), Ref(_data.S2.Item, _data.S2.Tabela));
     }
 
+    /// <summary>Altura gradiente z_g da categoria (m), limite de validade do <see cref="S2"/>.</summary>
+    public double GradientHeight(TerrainCategory category) => _data.S2.Categorias.Single(c => c.Categoria == category.ToString()).Zg;
+
     /// <summary>S3 do grupo de 1 a 5.</summary>
     public WindFactor S3(int group)
     {
@@ -191,6 +194,47 @@ public sealed class Nbr6123
         public RoughnessData Rugosidade { get; set; } = new();
         public TypesData TiposDeEdificacao { get; set; } = new();
         public FactorData Transversal { get; set; } = new();
+        public DynamicFactorData? FatorDinamico { get; set; }
+        public C2Data? C2 { get; set; }
+    }
+
+    internal sealed class DynamicFactorData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Figuras { get; set; } = string.Empty;
+        public double ComprimentoL { get; set; }
+        public string Conferencia { get; set; } = string.Empty;
+        public List<double> VpSobreFL { get; set; } = new();
+        public List<DynamicFactorPanel> Paineis { get; set; } = new();
+    }
+
+    internal sealed class DynamicFactorPanel
+    {
+        public string Figura { get; set; } = string.Empty;
+        public string Categoria { get; set; } = string.Empty;
+        public double Zeta { get; set; }
+        public List<DynamicFactorCurve> Curvas { get; set; } = new();
+    }
+
+    internal sealed class DynamicFactorCurve
+    {
+        public double H { get; set; }
+        public List<double> Xi { get; set; } = new();
+    }
+
+    internal sealed class C2Data
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Figura { get; set; } = string.Empty;
+        public string Conferencia { get; set; } = string.Empty;
+        public List<double> VpSobreFL { get; set; } = new();
+        public List<C2Curve> Curvas { get; set; } = new();
+    }
+
+    internal sealed class C2Curve
+    {
+        public double H { get; set; }
+        public List<double> C2 { get; set; } = new();
     }
 
     internal sealed class FactorData

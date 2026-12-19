@@ -5,7 +5,7 @@ using static Reacao.Catalogs.Tests.Check;
 namespace Reacao.Catalogs.Tests;
 
 /// <summary>
-/// Seções de concreto paramétricas (ADR 0060) contra soluções fechadas.
+/// Seções de concreto paramétricas (ADR 0240) contra soluções fechadas.
 /// Fontes: Gere, Mecânica dos Materiais, cap. 12, seções 12.3 a 12.5 (centroide, teorema dos eixos paralelos e
 /// produto de inércia) e apêndice D (retângulo e círculo); Timoshenko e Goodier, Teoria da Elasticidade, 3ª ed.,
 /// torção da barra circular e da retangular; ABNT NBR 6118:2023, item 8.2.2 (massa específica do concreto armado).

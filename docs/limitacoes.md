@@ -176,8 +176,8 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
-- **Seleção:** nós, barras, panos de carga e lajes; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
-- **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
+- **Seleção:** nós, barras, panos de carga, lajes e apoios; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
+- **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, centro (arco ou círculo da máscara, pano, laje), perpendicular e tangente a partir do ponto anterior, ponto mais próximo sobre a barra, prolongamento da barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
 - **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
 - **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
@@ -193,12 +193,12 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Item | Limitação |
 | --- | --- |
 | Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
-| Seleção de apoios | Apoios não são selecionáveis. |
+| Apoio na planta | Apoios são selecionáveis (5.4a): clique no símbolo, janela e cruzada, com filtro próprio, tipo nas Propriedades e Delete que tira só o apoio. Na planta o símbolo fica sobre o nó e o clique pega o nó; ali o apoio se seleciona pela janela (com o filtro de nós desligado, para não levar o nó junto). Apoio com molas aparece como "Personalizado" e se edita pela ferramenta Apoio. |
 | Seleção de cascas e sólidos | Cascas e sólidos não são selecionáveis; as cascas saem com os nós delas. |
 | Seleção de cargas | Cargas não são selecionáveis na vista. |
 | Seleção no desfazer | A seleção não vai para o desfazer: desfazer volta o modelo, não a seleção. |
 | Atração a extremidade de excentricidade | Não há atração às pontas das excentricidades das barras. |
-| Atrações tangente, extensão e centro | Não existem. |
+| Centro e tangente só na máscara | O centro (5.4e) pega arcos e círculos da máscara DWG e o centro de panos e lajes (média dos cantos, exata em retângulos); a tangente só existe para arcos e círculos da máscara, no plano horizontal deles. O prolongamento vai até um comprimento da barra além de cada ponta e perde para a grade. Trechos curvos de polilinha (bulge) da máscara não dão centro nem tangente. |
 | Ponto mais próximo em perspectiva | Vem da tela e escorrega um pouco na vista em perspectiva. |
 | Plano dos nós criados pelo clique | Ficam no plano da vista; na 3D, no plano horizontal da cota mais baixa do modelo. |
 | Matriz polar e retangular | Só há matriz linear. |
@@ -361,7 +361,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: conferência | Média | Método próprio (ADR 0053), sem exemplo publicado para conferir: os exemplos do AISC, do SCI e do Eurocode usam métodos próprios. |
 | Viga alveolar: seções | Média | Só perfil I duplamente simétrico, sem reforço da abertura e sem laje; os dois pedem escolher um método numa ADR nova. |
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
-| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica pela NBR 8800 I e H de mesas paralelas (em pé) e tubos circulares e retangulares (em pé ou deitados), e pela NBR 14762 o U enrijecido em pé, de catálogo; as demais seções, o I deitado e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica pela NBR 8800 I e H de mesas paralelas e tubos circulares e retangulares (em pé ou deitados), e pela NBR 14762 o U enrijecido em pé, de catálogo; as demais seções e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: I deitado | Prática | No perfil I ou H deitado, a flexão em torno do eixo de maior inércia (M_z) usa L_b igual ao comprimento da barra e C_b = 1, porque os travamentos das mesas se referem ao perfil em pé. |
 | Dimensionamento por barra: tubos com costura | Prática | Tubos formados a frio com costura são verificados pela NBR 8800 (Tabela F.1, 5.3.4.3, D.2.6 e D.2.7), não pela NBR 14762; a barra leva uma nota dizendo isso. |
 | Dimensionamento por barra: cortante do tubo circular | Prática | L_v de 5.4.3.6 é o comprimento da barra (o maior possível, a favor da segurança), até a fachada achar o trecho entre cortante máxima e nula. |
 | Dimensionamento por barra: U enrijecido no eixo y | Prática | Flexão em torno do eixo de menor inércia e cortante nas mesas do U enrijecido não são verificados: a barra volta como não verificada quando há esses esforços. |
@@ -369,8 +370,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: tração | Prática | A fachada usa a área líquida igual à bruta e C_t = 1, porque a barra ainda não guarda as ligações das pontas. |
 | Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
-| Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
-| Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`), que o chamador informa; separar essa parcela a partir do modelo fica com a tela (4.4d). |
+| Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados; a tela de estabilidade global (4.4d, PR #262) os monta a partir do modelo e do resultado, por combinação e direção. |
+| Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`); a tela (4.4d, PR #262) a separa por andar, tomando como pórtico o andar sem diagonal. |
 
 ## Ponte OpenSees
 
@@ -416,15 +417,26 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Modal e flambagem com barras de um só sentido | Bloqueiam. |
 | Carga concentrada ou em trecho no tirante; barra de pórtico de um só sentido | Bloqueiam. |
 | Apoio inclinado por penalidade | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |
-| Nó dependente de duas restrições em graus diferentes | Bloqueia: o OpenSees 3.8 (restrições por transformação) aplica a primeira e ignora a segunda, sem aviso (medido). A restrição encadeada nem chega à ponte: o verificador do Reação a recusa (`RESTRICAO_ENCADEADA`). |
+| Nó dependente de duas restrições: só nas análises estáticas | Passa com multiplicadores de Lagrange (`constraints('Lagrange')`) na estática e nos grandes deslocamentos, igual ao Reação. Modal, espectro, histórico no tempo e flambagem bloqueiam: o `eigen` e a extração de matrizes do OpenSees não aceitam Lagrange. Duas restrições no mesmo grau bloqueiam. A restrição encadeada nem chega à ponte: o verificador do Reação a recusa (`RESTRICAO_ENCADEADA`). |
 | Direção inclinada sem rigidez | O script trava as rotações globais sem rigidez do nó: só com treliças; no plano, nó em que todas as barras chegam rotuladas; no espaço, nó em que as barras rotuladas só dão rigidez às rotações dos eixos locais não liberados (barra nos eixos globais). Direção inclinada sem rigidez (barra rotulada fora dos eixos globais), que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
 | Diagramas na comparação em 2ª ordem | Os diagramas dos dois motores saem dos esforços nas pontas de cada um com as cargas da barra (`AnalysisResult.FromEngine`): nenhum dos dois tem o P-δ dentro do vão. A tela de comparação ainda não pede os diagramas (falta passar o modelo ao comparador e os textos das duas grandezas novas; Interface). |
 | OpenSees.exe oficial (Tcl) não rodado | Os modelos rodam pelo Tcl; testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰. Precisa da máquina do João no Windows (`REACAO_OPENSEES_TCL` apontando o OpenSees.exe e `dotnet test --filter "FullyQualifiedName~Tcl"`). |
 | Ponte não testada no Windows nem no macOS | Testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`. Precisa da máquina do João (`dotnet test --filter "Category=OpenSees"` com o OpenSeesPy instalado; roteiro 10.4). |
 
+## Vento (NBR 6123)
+
+Frente Vento (`Reacao.Codes/Wind`, ADR 0120), edição 2023 por padrão. Uma limitação por linha.
+
+| Item | Tipo | Limite |
+|---|---|---|
+| ξ só com ℓ1/h = 0 | Média | As Figuras 20 a 24 foram digitalizadas só nas curvas contínuas (ℓ1/h = 0), que dão o maior ξ de cada altura: o resultado fica a favor da segurança. As curvas tracejadas e pontilhadas (ℓ1/h > 0) se cruzam e se sobrepõem no gráfico e a leitura automática não foi confiável; quem quiser o ξ reduzido informa o valor. |
+| Leitura das figuras | Prática | Pontos lidos da imagem escaneada da norma: tolerância de ±0,03 em ξ nas Categorias I a III e de ±0,1 nas IV e V; C2 com ±0,02. |
+| ξ fora dos gráficos | Prática | h < 25 m, ζ < 1 % (torre de aço, 0,8 %) e V̄p/(fL) fora de 0,01 a 0,15 são recusados: o projetista informa ξ. ζ acima de 2 % usa a curva de 2 %. |
+| Gerador de casos | Média | Planta retangular alinhada aos eixos, cobertura plana ou de duas águas com cumeeira paralela ao lado maior, direções múltiplas de 90°; um q com o S2 no topo e o Ce pela zona do centroide de cada pano. |
+
 ## Ponte OpenFOAM
 
-Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Na F.1 só a decisão existe; nada do código está feito. Uma limitação por linha.
+Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Rodar pela ponte e ler o Cp é a F.3. Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
@@ -432,6 +444,12 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | macOS | Sem suporte: as duas linhas do OpenFOAM só oferecem Docker no Mac. Bloqueia com diagnóstico. |
 | blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
 | Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
+| Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); a F.3 deve tirar o Cp da média das últimas iterações e conferir a estabilidade dele. |
+| z0 por categoria | Turbulência de entrada com z0 = 0,005; 0,07; 0,3; 1,0 e 2,5 m nas categorias I a V, correspondência do Reação com a classificação de Wieringa (1992), a conferir na F.4. |
+| Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
+| Foundation 12 e 13 não conferidas | A ADR pede ≥ 12, mas só a 11 tem imagem pública; os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho). |
+| WSL não localizado | O localizador acha Linux, `REACAO_OPENFOAM` e blueCFD-Core; procurar dentro das distribuições do WSL (`wsl.exe`) fica para a F.3, com a execução. |
+| Pano côncavo | O STL triangula cada pano em leque, certo só para pano convexo (paredes, oitões e águas). |
 | Cp do OpenFOAM fora do arquivo | Gravar os Cp e a origem dos casos no `.reacao` fica para a F.5, com a frente Formato. |
 
 ## Catálogo: seções de concreto (ADR 0060)
@@ -460,7 +478,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Alveolares | Prática | `Properties` é a seção no centro do furo; J, Cw e o centro de cisalhamento são os da seção cheia. A flexibilidade de Vierendeel e a verificação dos montantes são da frente de Normas (método próprio, sem item na NBR 8800). |
 | Laje de concreto | Prática | Seção homogeneizada para momento positivo, interação completa, largura efetiva e n dados pelo usuário. Fissuração no negativo, interação parcial e fase construtiva são da frente de Normas (v0.4). |
 | Mísula e altura variável | Prática | O catálogo dá a seção em cada ponto da mísula; a barra de seção variável é do motor (PR #130). |
-| Madeira | Prática | Seção bruta. As classes D20 a D60 das folhosas (NBR 7190-1:2022) já dão o material com peso pela densidade a 12 %; a massa linear do perfil no catálogo continua com 600 kg/m³, porque o perfil não sabe a classe. Faltam as classes das coníferas (a norma não está na pasta). A eficiência das peças compostas com espaçadores ou pregadas é da frente de Normas. |
+| Madeira | Prática | Seção bruta. As classes D20 a D60 das folhosas (NBR 7190-1:2022) já dão o material com peso pela densidade a 12 %; a massa linear do perfil no catálogo usa a classe quando a família informa `classe` (perfis do usuário) e 600 kg/m³ sem ela. Faltam as classes das coníferas (a norma não está na pasta). A eficiência das peças compostas com espaçadores ou pregadas é da frente de Normas. |
 | Presilhas | Prática | Guardadas, mas não entram nas propriedades; a verificação das presilhas e da esbeltez entre elas é da frente de Normas (v0.4). |
 | Solda descontínua | Prática | O cordão (trecho, espaçamento e perna) é guardado, mas não entra nas propriedades: as peças trabalham separadas na torção, como na união genérica. Comprimento mínimo, espaçamento máximo e resistência do cordão são da frente de Normas. |
 | Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção. O formato 13 (PR #199) passa a gravar o segundo perfil no `.reacao`; falta a janela oferecê-las. |
@@ -483,15 +501,16 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Pisos sem tela gravada | Interface | O formato 15 grava o uso de cada piso da redução, mas a tela da redução ainda guarda os usos só na memória (4.1c). |
 | Assistente de vento: panos, V0 e avisos | Interface | O assistente de vento (5.1d, aba Cargas › Vento NBR 6123) grava os dados e gera os casos sobre todos os panos do modelo; escolher só alguns panos (`wind.panels`) ainda é pelo arquivo. V0 é digitado (sem lista de cidades) e os avisos do gerador saem só em português. |
 | Pisos que sumiram | Prática | O uso de um piso cuja cota não existe mais no modelo continua gravado em `loadReductionFloors`; quem decide mostrá-lo ou não é a tela da redução. |
+| Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
+| Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 15 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 16 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | Seleção pela diferença | Interface | O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional). |
-| Madeira nova | Sem dados | A proposta só usa madeira que já esteja no modelo: o catálogo ainda não tem classes de madeira (frente do Catálogo). Aço e concreto, moldado no local ou pré-moldado ("C30 pré-moldado"), entram pelo catálogo. |
 | Console de scripts | Prática | Não há console de scripts dentro do aplicativo; os scripts rodam fora, pelo cliente Python. |
 | Pacotes publicados | Sem dados | O cliente Python instala do repositório com pip. Publicar no PyPI (e a API em C# no NuGet) depende de conta e token do João e de a API estabilizar (ADR 0094; roteiro 10.5). |
 | Análise antes de aprovar na tela | Interface | A comparação de deslocamento, esforços e reação existe só para o assistente; a tela de propostas ainda não a mostra. |

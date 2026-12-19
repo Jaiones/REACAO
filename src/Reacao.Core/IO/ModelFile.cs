@@ -61,6 +61,11 @@ namespace Reacao.Core.IO;
 /// redutível). Arquivos anteriores ficam sem vento e com os pisos no uso padrão da tela.
 /// </para>
 /// <para>
+/// Versão 16 (ADR 0240): imperfeição geométrica por desaprumo no cálculo (<c>analysis.imperfection</c>: x, y e razão) e
+/// casos sísmicos por espectro (<c>seismicCases</c>), com o espectro sempre por pontos e os parâmetros da norma em
+/// <c>source</c>. Arquivos anteriores ficam sem imperfeição e sem casos sísmicos.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -68,7 +73,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 15;
+    public const int FormatVersion = 16;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -184,6 +189,7 @@ public static class ModelFile
             },
             Analysis = model.Analysis.IsDefault ? null : AnalysisDto.From(model),
             Wind = model.Wind,
+            SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
             BracingPairs = model.BracingPairs.Count == 0 ? null : model.BracingPairs.Select(p => new[] { p.MemberA, p.MemberB }).ToList(),
@@ -641,6 +647,13 @@ public static class ModelFile
                 }
             }
 
+            if (file.SeismicCases is { } seismic)
+            {
+                if (seismic.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                    throw new InvalidDataException($"O caso sísmico \"{twice.Key}\" está repetido.");
+                model.SeismicCases = seismic.Select(c => c.ToCase()).ToList();
+            }
+
             if (file.Wind is { } wind)
             {
                 if (wind.Validate() is { Count: > 0 } windErrors)
@@ -832,6 +845,9 @@ public static class ModelFile
 
         public AnalysisDto? Analysis { get; set; }
 
+        /// <summary>Casos sísmicos por espectro (formato 16).</summary>
+        public List<SeismicDto>? SeismicCases { get; set; }
+
         /// <summary>Vento pela NBR 6123 (formato 15).</summary>
         public WindSettings? Wind { get; set; }
 
@@ -985,6 +1001,9 @@ public static class ModelFile
         /// <summary>Divisões por barra (formato 13); omitido quando é 1.</summary>
         public int? MemberDivisions { get; set; }
 
+        /// <summary>Imperfeição geométrica por desaprumo (formato 16).</summary>
+        public SwayImperfection? Imperfection { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1030,6 +1049,7 @@ public static class ModelFile
                     Combination = a.Buckling.Combination,
                 },
                 MemberDivisions = a.MemberDivisions == defaults.MemberDivisions ? null : a.MemberDivisions,
+                Imperfection = a.Imperfection,
             };
         }
 
@@ -1038,7 +1058,7 @@ public static class ModelFile
             LoadCase CaseAt(int i) => i >= 0 && i < model.LoadCases.Count
                 ? model.LoadCases[i]
                 : throw new InvalidDataException($"As configurações de análise apontam para o caso {i}, que não existe.");
-            var settings = new AnalysisSettings { Engine = engine, MemberDivisions = MemberDivisions ?? 1 };
+            var settings = new AnalysisSettings { Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection };
             if (PDelta is { } p)
             {
                 settings = settings with { PDelta = p };
@@ -1089,6 +1109,68 @@ public static class ModelFile
         public int Modes { get; set; } = 1;
         public int? Case { get; set; }
         public string? Combination { get; set; }
+    }
+
+    /// <summary>Caso sísmico no arquivo (formato 16): espectro por pontos; padrões omitidos.</summary>
+    private sealed class SeismicDto
+    {
+        public string Name { get; set; } = string.Empty;
+        public SpectrumDto Spectrum { get; set; } = new();
+        public double? FactorX { get; set; }
+        public double? FactorY { get; set; }
+        public double? FactorZ { get; set; }
+        public string? Directions { get; set; }
+        public double? Damping { get; set; }
+
+        public static SeismicDto From(SeismicCase c)
+        {
+            var t = TabulatedSpectrum.From(c.Spectrum);
+            return new SeismicDto
+            {
+                Name = c.Name,
+                Spectrum = new SpectrumDto
+                {
+                    Periods = t.Periods.ToArray(),
+                    Accelerations = t.Accelerations.ToArray(),
+                    Scale = t.Scale == 1 ? null : t.Scale,
+                    Source = t.Source is { Count: > 0 } src ? new SortedDictionary<string, string>(src.ToDictionary(kv => kv.Key, kv => kv.Value), StringComparer.Ordinal) : null,
+                },
+                FactorX = c.FactorX == 1 ? null : c.FactorX,
+                FactorY = c.FactorY == 1 ? null : c.FactorY,
+                FactorZ = c.FactorZ == 0 ? null : c.FactorZ,
+                Directions = c.Directions == DirectionCombination.Srss ? null : "percent30",
+                Damping = c.Damping == 0.05 ? null : c.Damping,
+            };
+        }
+
+        public SeismicCase ToCase()
+        {
+            if (string.IsNullOrWhiteSpace(Name))
+                throw new InvalidDataException("O caso sísmico precisa de nome.");
+            var directions = Directions switch
+            {
+                null or "srss" => DirectionCombination.Srss,
+                "percent30" => DirectionCombination.Percent30,
+                _ => throw new InvalidDataException($"Caso sísmico \"{Name}\": combinação das direções \"{Directions}\" desconhecida (srss ou percent30)."),
+            };
+            var c = new SeismicCase(Name, new TabulatedSpectrum(Spectrum.Periods, Spectrum.Accelerations, Spectrum.Scale ?? 1) { Source = Spectrum.Source })
+            {
+                FactorX = FactorX ?? 1, FactorY = FactorY ?? 1, FactorZ = FactorZ ?? 0, Directions = directions, Damping = Damping ?? 0.05,
+            };
+            if (c.Factors.Any(f => !double.IsFinite(f) || f < 0) || c.Factors.All(f => f == 0))
+                throw new InvalidDataException($"Caso sísmico \"{Name}\": os fatores das direções são números não negativos, com ao menos um diferente de zero.");
+            if (!(c.Damping > 0 && c.Damping < 1))
+                throw new InvalidDataException($"Caso sísmico \"{Name}\": o amortecimento é uma fração entre 0 e 1.");
+            return c;
+        }
+    }
+
+    private sealed class SpectrumDto
+    {
+        public double[] Periods { get; set; } = Array.Empty<double>();
+        public double[] Accelerations { get; set; } = Array.Empty<double>();
+        public double? Scale { get; set; }
+        public SortedDictionary<string, string>? Source { get; set; }
     }
 
     private sealed class ProjectDto

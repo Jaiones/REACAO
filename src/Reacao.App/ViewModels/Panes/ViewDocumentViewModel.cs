@@ -681,6 +681,9 @@ public sealed partial class ViewDocumentViewModel : Document
         }
 
         var hit = frame.Pick(at);
+        // Ferramenta que pega nós (apoio, carga nodal): o clique no símbolo do apoio vale como clique no nó.
+        if (hit is { Kind: PickKind.Support } sh && !Interaction.ActiveKinds.HasFlag(ElementKinds.Supports))
+            hit = new PickHit(PickKind.Node, sh.Id);
         if (hit is { } hk && !Interaction.ActiveKinds.HasFlag(KindOf(hk.Kind)))
             hit = null;
         var picked = hit switch
@@ -689,6 +692,7 @@ public sealed partial class ViewDocumentViewModel : Document
             { Kind: PickKind.Member } h => SelectionSet.Of(members: [h.Id]),
             { Kind: PickKind.Panel } h => SelectionSet.Of(panels: [h.Id]),
             { Kind: PickKind.Plate } h => SelectionSet.Of(plates: [h.Id]),
+            { Kind: PickKind.Support } h => SelectionSet.Of(supports: [h.Id]),
             _ => SelectionSet.Empty,
         };
         if (Interaction.Tool != ToolMode.Select)
@@ -764,6 +768,8 @@ public sealed partial class ViewDocumentViewModel : Document
             return _document.Plates.TryGetValue(h.Id, out var plate)
                 ? _l.Format("hover.plate", h.Id, (plate.Thickness * 100).ToString("0.#", _l.Culture), plate.Material.Name)
                 : "";
+        if (h.Kind == PickKind.Support)
+            return _l.Format("hover.support", h.Id);
         if (h.Kind == PickKind.Panel)
             return _document.LoadPanels.TryGetValue(h.Id, out var panel)
                 ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
@@ -788,6 +794,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Node => _document.Nodes.ContainsKey(h.Id),
         PickKind.Member => _document.Members.ContainsKey(h.Id),
         PickKind.Plate => _document.Plates.ContainsKey(h.Id),
+        PickKind.Support => _document.Supports.ContainsKey(h.Id),
         _ => _document.LoadPanels.ContainsKey(h.Id),
     };
 
@@ -796,6 +803,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Node => ElementKinds.Nodes,
         PickKind.Member => ElementKinds.Members,
         PickKind.Plate => ElementKinds.Plates,
+        PickKind.Support => ElementKinds.Supports,
         _ => ElementKinds.Panels,
     };
 

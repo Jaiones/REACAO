@@ -1,3 +1,4 @@
+using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Sections;
 
 namespace Reacao.Catalogs.Profiles;
@@ -112,6 +113,15 @@ public enum ProfileShape
     ConcreteCellularBox,
 }
 
+/// <summary>Material do perfil, que dá a massa específica. No JSON: "aco", "aluminio", "madeira" ou "concreto".</summary>
+public enum ProfileMaterial
+{
+    Steel,
+    Aluminium,
+    Timber,
+    Concrete,
+}
+
 /// <summary>
 /// Perfil de catálogo: guarda só a designação, o formato e as cotas em milímetros. Todas as
 /// propriedades geométricas são calculadas pelo Reação a partir dessas cotas, em metros.
@@ -126,8 +136,7 @@ public sealed class CatalogProfile : ISectionShape
 
     /// <summary>
     /// Massa específica aparente de referência da madeira, 600 kg/m³ (classe C30 das coníferas, ABNT NBR 7190; citada
-    /// de memória). shortcut: a massa real depende da espécie e da classe, trocar pela do material quando o catálogo
-    /// tiver as classes de madeira.
+    /// de memória); vale quando a família não informa a classe (D20 a D60).
     /// </summary>
     public const double TimberDensity = 600.0;
 
@@ -138,13 +147,16 @@ public sealed class CatalogProfile : ISectionShape
     private readonly double _lipAngle;
     private readonly double _flangeGauge;
     private readonly Fabrication? _fabrication;
+    private readonly ProfileMaterial? _material;
     private ISectionShape? _section;
 
     internal CatalogProfile(string designation, string family, ProfileShape shape,
         IReadOnlyDictionary<string, double> dimensions, string? alias, double slope, double lipAngle = 90, double flangeGauge = 0,
-        Fabrication? fabrication = null)
+        Fabrication? fabrication = null, ProfileMaterial? material = null, TimberClass? timberClass = null)
     {
         _fabrication = fabrication;
+        _material = material;
+        TimberClass = timberClass;
         Designation = designation;
         Family = family;
         Shape = shape;
@@ -180,12 +192,27 @@ public sealed class CatalogProfile : ISectionShape
     /// <summary>Massa linear calculada, em kg/m: área vezes a massa específica (<see cref="Density"/>).</summary>
     public double MassPerMeter => Properties.Area * Density;
 
-    /// <summary>Massa específica usada na massa linear: concreto armado, madeira ou alumínio pela fabricação, aço nas demais (kg/m³).</summary>
-    public double Density => (_fabrication ?? ConcreteSections.Find(Shape)?.Fabrication) switch
+    /// <summary>
+    /// Material do perfil: o campo <c>material</c> da família ou, sem ele, o da fabricação (alumínio, concreto, madeira;
+    /// aço nas demais). Os perfis do usuário informam o material.
+    /// </summary>
+    public ProfileMaterial Material => _material ?? (_fabrication ?? ConcreteSections.Find(Shape)?.Fabrication) switch
     {
-        Fabrication.Aluminium => AluminiumDensity,
-        Fabrication.Concrete => ReinforcedConcreteDensity,
-        Fabrication.Timber => TimberDensity,
+        Fabrication.Aluminium => ProfileMaterial.Aluminium,
+        Fabrication.Concrete => ProfileMaterial.Concrete,
+        Fabrication.Timber => ProfileMaterial.Timber,
+        _ => ProfileMaterial.Steel,
+    };
+
+    /// <summary>Classe de madeira (D20 a D60) do campo <c>classe</c> da família; nula se não informada.</summary>
+    public TimberClass? TimberClass { get; }
+
+    /// <summary>Massa específica usada na massa linear, pelo material (kg/m³); madeira com classe usa a densidade da classe.</summary>
+    public double Density => Material switch
+    {
+        ProfileMaterial.Aluminium => AluminiumDensity,
+        ProfileMaterial.Concrete => ReinforcedConcreteDensity,
+        ProfileMaterial.Timber => TimberClass?.Density ?? TimberDensity,
         _ => SteelDensity,
     };
 

@@ -439,13 +439,17 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
     private void DrawSupports(DrawingContext ctx, Frame f)
     {
-        var color = Res("R.Support", Colors.SeaGreen);
-        var stroke = new Pen(new SolidColorBrush(color), 1.4) { LineJoin = PenLineJoin.Round };
-        var fill = new SolidColorBrush(color);
-        var soft = new SolidColorBrush(Color.FromArgb(60, color.R, color.G, color.B));
+        var normal = Res("R.Support", Colors.SeaGreen);
+        var highlight = Res("R.Selection", Colors.DodgerBlue);
         const double s = 9;
         foreach (var sp in f.Supports)
         {
+            // Apoio selecionado ou sob o cursor (5.4a) sai na cor da seleção.
+            var color = _vm is { } vm && (vm.Interaction.Selection.Supports.Contains(sp.NodeId) || IsHover(vm.Hover, PickKind.Support, sp.NodeId))
+                ? highlight : normal;
+            var stroke = new Pen(new SolidColorBrush(color), 1.4) { LineJoin = PenLineJoin.Round };
+            var fill = new SolidColorBrush(color);
+            var soft = new SolidColorBrush(Color.FromArgb(60, color.R, color.G, color.B));
             var p = P(sp.P);
             if (sp.Down.Length < 1e-6)
             {
@@ -761,6 +765,21 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 ctx.DrawLine(pen, p + new Vector(-r, r), p + new Vector(-r, -r));
                 ctx.DrawLine(pen, p + new Vector(-r, 0), p + new Vector(0, 0));
                 ctx.DrawLine(pen, p + new Vector(0, 0), p + new Vector(0, r));
+                break;
+            case SnapKind.Center:
+                ctx.DrawEllipse(null, pen, p, r, r);
+                ctx.DrawEllipse(new SolidColorBrush(color), null, p, 1.6, 1.6);
+                break;
+            case SnapKind.Tangent:
+                // Círculo com a reta tangente por cima, como no AutoCAD.
+                ctx.DrawEllipse(null, pen, p + new Vector(0, 2), r * 0.75, r * 0.75);
+                ctx.DrawLine(pen, p + new Vector(-r, -r * 0.6), p + new Vector(r, -r * 0.6));
+                break;
+            case SnapKind.Extension:
+                // Reta pontilhada do prolongamento e um "+" no ponto.
+                ctx.DrawLine(new Pen(new SolidColorBrush(color), 1.2) { DashStyle = DashStyle.Dot }, p + new Vector(-2 * r, 0), p + new Vector(2 * r, 0));
+                ctx.DrawLine(pen, p + new Vector(-r / 2, -r / 2), p + new Vector(r / 2, r / 2));
+                ctx.DrawLine(pen, p + new Vector(-r / 2, r / 2), p + new Vector(r / 2, -r / 2));
                 break;
             case SnapKind.Nearest:
                 // Ampulheta, como o "próximo" do AutoCAD.
