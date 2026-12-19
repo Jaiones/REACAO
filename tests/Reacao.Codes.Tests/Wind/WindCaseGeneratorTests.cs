@@ -15,6 +15,13 @@ public class WindCaseGeneratorTests
 {
     private const double Q = 0.446745;
 
+    /// <summary>
+    /// q médio numa parede de 0 a 6 m: S2 = 0,94·0,98·(max(z, 5)/10)^0,105, então a média de S2² vale
+    /// (0,94·0,98)²·[5·0,5^0,21 + 10/1,21·(0,6^1,21 − 0,5^1,21)]/6; q = 0,613·(30·S2)²/1000.
+    /// </summary>
+    private static readonly double QWall = 0.613 * 900 / 1000 * Math.Pow(0.94 * 0.98, 2)
+        * (5 * Math.Pow(0.5, 0.21) + 10 / 1.21 * (Math.Pow(0.6, 1.21) - Math.Pow(0.5, 1.21))) / 6;
+
     private static StructuralModel Shed()
     {
         var model = new StructuralModel();
@@ -57,8 +64,9 @@ public class WindCaseGeneratorTests
 
     /// <summary>
     /// Vento a 90° (+Y, perpendicular à cumeeira, α = 90°), Cpi = −0,3: parede de barlavento A = +0,7 → empurra para
-    /// dentro (0,7 + 0,3)·q; sotavento B = −0,5 → (−0,5 + 0,3)·q de sucção; oitão perto do barlavento C1 = −0,9; água de
-    /// barlavento EFI = −1,1476 e de sotavento GHJ = −0,4.
+    /// dentro (0,7 + 0,3)·q; sotavento B = −0,5 → (−0,5 + 0,3)·q de sucção, com o q médio da parede (q varia com a cota);
+    /// água de barlavento EFI = −1,1476 e de sotavento GHJ = −0,4, com q no topo. O oitão cruza C1 (até min(2h, b/2) =
+    /// 10 m do barlavento) e C2 meio a meio: Ce médio = (−0,9 − 0,5)/2 = −0,7, com q entre o da parede e o do topo.
     /// </summary>
     [Fact]
     public void WindPerpendicularToRidge()
@@ -66,18 +74,17 @@ public class WindCaseGeneratorTests
         var model = Shed();
         var center = new Vector3(20, 10, 4);
         var load = Run(model, -0.3).Cases.Single(c => c.Direction == 90).Case;
-        Assert.Equal(-(0.7 + 0.3) * Q, Outward(model, load, 1, center), 4);
-        Assert.Equal(-(-0.5 + 0.3) * Q, Outward(model, load, 2, center), 4);
+        Assert.Equal(-(0.7 + 0.3) * QWall, Outward(model, load, 1, center), 3);
+        Assert.Equal(-(-0.5 + 0.3) * QWall, Outward(model, load, 2, center), 3);
         Assert.Equal(-(-1.1476 + 0.3) * Q, Outward(model, load, 5, center), 4);
         Assert.Equal(-(-0.4 + 0.3) * Q, Outward(model, load, 6, center), 4);
-        // Oitões: centro a 10 m do barlavento ≤ min(2h, b/2) = 10 m → C1 e D1 = −0,9.
-        Assert.Equal(-(-0.9 + 0.3) * Q, Outward(model, load, 3, center), 4);
+        Assert.InRange(Outward(model, load, 3, center), -(-0.7 + 0.3) * QWall - 1e-3, -(-0.7 + 0.3) * Q + 1e-3);
     }
 
     /// <summary>
     /// Vento a 180° (−X, ao longo da cumeeira, α = 0°), Cpi = 0: oitão x = 40 de barlavento C = +0,7, oitão x = 0 de
-    /// sotavento D = −0,3; paredes laterais com centro a a/2 = 20 m do barlavento → A2 e B2 = −0,4; águas com centro a 20 m
-    /// → FH = −0,6 (θ entre 10° e 15°, ambas −0,6).
+    /// sotavento D = −0,3. Paredes laterais e águas cruzam as zonas ao longo de X: x = min(max(b/3, a/4), 2h) = 10 m, então
+    /// 10 m em A1/EG, 10 m em A2/FH e 20 m em A3/IJ; Ce médio = (10·A1 + 10·A2 + 20·A3)/40 (Tabelas 6 e 7).
     /// </summary>
     [Fact]
     public void WindAlongRidge()
@@ -85,10 +92,12 @@ public class WindCaseGeneratorTests
         var model = Shed();
         var center = new Vector3(20, 10, 4);
         var load = Run(model, 0).Cases.Single(c => c.Direction == 180).Case;
-        Assert.Equal(-0.7 * Q, Outward(model, load, 4, center), 4);
-        Assert.Equal(0.3 * Q, Outward(model, load, 3, center), 4);
-        Assert.Equal(0.4 * Q, Outward(model, load, 1, center), 4);
-        Assert.Equal(0.6 * Q, Outward(model, load, 5, center), 4);
+        Assert.InRange(Outward(model, load, 4, center), -0.7 * Q - 1e-3, -0.7 * QWall + 1e-3);
+        Assert.InRange(Outward(model, load, 3, center), 0.3 * QWall - 1e-3, 0.3 * Q + 1e-3);
+        var walls = Nbr6123.Edition2023.Coefficients.Walls(6, 20, 40);
+        Assert.Equal(-(10 * walls.A1B1 + 10 * walls.A2B2 + 20 * (walls.A3B3 ?? walls.A2B2)) / 40 * QWall, Outward(model, load, 1, center), 3);
+        var roof = Nbr6123.Edition2023.Coefficients.TwoSlopeRoof(6, 20, 40, Math.Atan(0.2) * 180 / Math.PI);
+        Assert.Equal(-(10 * roof.Ce["0:EG"] + 10 * roof.Ce["0:FH"] + 20 * roof.Ce["0:IJ"]) / 40 * Q, Outward(model, load, 5, center), 3);
     }
 
     [Fact]
