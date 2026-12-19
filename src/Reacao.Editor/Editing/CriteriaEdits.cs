@@ -48,6 +48,15 @@ public static class CriteriaEdits
             return p == d.Analysis.PDelta ? d : d with { Analysis = d.Analysis with { PDelta = p } };
         });
 
+    /// <summary>Divisões iguais de cada barra no P-Delta, na flambagem e na modal (1 a 100; formato 13, 4.3c).</summary>
+    public static EditCommand SetMemberDivisions(int divisions) =>
+        new("edit.setMemberDivisions", d =>
+        {
+            if (divisions is < 1 or > 100)
+                throw new ArgumentOutOfRangeException(nameof(divisions), "As divisões por barra vão de 1 a 100.");
+            return d.Analysis.MemberDivisions == divisions ? d : d with { Analysis = d.Analysis with { MemberDivisions = divisions } };
+        });
+
     /// <summary>Número de modos da análise modal (1 a 200).</summary>
     public static EditCommand SetModalModes(int modes) =>
         new("edit.setModal", d =>

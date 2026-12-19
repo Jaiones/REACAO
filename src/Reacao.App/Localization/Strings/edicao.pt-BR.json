@@ -206,6 +206,7 @@
   "support.title.presets": "Apoios prontos",
   "support.title.custom": "Graus de liberdade (D = deslocamento, G = giro)",
   "edit.setModal": "alterar a análise modal",
+  "edit.setMemberDivisions": "alterar as divisões por barra",
   "edit.setBuckling": "alterar a flambagem",
   "edit.setPDelta": "alterar o P-Delta",
   "steel.title": "Estruturas de aço",

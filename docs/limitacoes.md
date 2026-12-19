@@ -449,7 +449,6 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | Divisões por barra sem efeito no cálculo | Prática | O formato 13 grava `analysis.memberDivisions`, mas o modelo de análise ainda não divide as barras: falta o Motor mapear os resultados dos trechos de volta para a barra original. |
-| Divisões por barra sem tela | Interface | O campo `analysis.memberDivisions` só muda pelo arquivo; a aba Configuração só o mostra depois que o Motor ligar as divisões no cálculo (4.3c). O máximo de iterações do P-Delta já está na aba (4.3b). |
 | Segundo perfil sem tela | Interface | O formato 13 grava o segundo perfil e reabre a composta com ele, mas a janela de seção ainda não oferece a escolha (4.7c). |
 | Segundo perfil pela designação | Prática | O segundo perfil é achado pela designação nos catálogos e nos perfis do usuário, sem o nome do catálogo, como o perfil-base. Se ele sumir, a composta não reabre na janela; a seção gravada continua valendo. |
 | Critérios sem tela | Interface | O formato 14 grava os critérios e a ligação de cada barra, mas a tela de critérios e a janela da barra com "do critério" e "só nesta barra" são do 4.2c. |
