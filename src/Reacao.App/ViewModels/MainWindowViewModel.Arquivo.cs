@@ -27,7 +27,7 @@ public sealed partial class MainWindowViewModel
 
     public void OpenProject() => Track(OpenProjectAsync());
 
-    public void OpenExample() => Track(OpenExampleAsync());
+    public void OpenExample() => Track(OpenExampleAsync(FullExample));
 
     public void SaveProject() => Track(SaveProjectAsync(saveAs: false));
 
@@ -65,14 +65,20 @@ public sealed partial class MainWindowViewModel
         }
     }
 
-    /// <summary>Abre o galpão de exemplo embutido, como projeto ainda não salvo.</summary>
-    public async Task OpenExampleAsync()
+    /// <summary>Exemplo do comando Abrir exemplo: o galpão com mezanino, com as funções do programa em uso.</summary>
+    public const string FullExample = "galpao-mezanino.reacao";
+
+    /// <summary>
+    /// Abre um exemplo embutido, como projeto ainda não salvo. Sem nome, o galpão simples (só aço), que os testes usam
+    /// como modelo de referência.
+    /// </summary>
+    public async Task OpenExampleAsync(string file = "galpao-20x18.reacao")
     {
         if (!await ConfirmDiscardAsync())
             return;
         ExampleName = _l["example.galpao"];
         _refitViews = true;
-        Session.OpenJson(Examples.Read("galpao-20x18.reacao"));
+        Session.OpenJson(Examples.Read(file));
     }
 
     /// <summary>Salva; devolve falso se o usuário cancelou ou se a gravação falhou.</summary>
