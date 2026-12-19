@@ -6,7 +6,7 @@ namespace Reacao.App.Localization;
 
 /// <summary>
 /// Textos da interface em PT-BR e EN-US, com troca de idioma sem reiniciar (ADR 0020, decisão 3).
-/// Os dicionários ficam em <c>Localization/Strings/*.json</c>, embutidos no assembly.
+/// Os dicionários ficam em <c>Localization/Strings/&lt;area&gt;.&lt;idioma&gt;.json</c>, embutidos no assembly.
 /// A interface liga os textos pelo indexador; ao trocar o idioma, todos os vínculos se atualizam.
 /// </summary>
 public sealed class Localizer : INotifyPropertyChanged
@@ -81,16 +81,26 @@ public sealed class Localizer : INotifyPropertyChanged
     private static string Normalize(string language) =>
         Languages.FirstOrDefault(l => string.Equals(l, language, StringComparison.OrdinalIgnoreCase)) ?? DefaultLanguage;
 
+    // Um arquivo por área e idioma (<area>.<idioma>.json): frentes diferentes mexem em arquivos diferentes.
     private static Dictionary<string, IReadOnlyDictionary<string, string>> LoadAll()
     {
         var asm = Assembly.GetExecutingAssembly();
         var result = new Dictionary<string, IReadOnlyDictionary<string, string>>();
         foreach (var lang in Languages)
         {
-            var name = asm.GetManifestResourceNames().Single(n => n.EndsWith($".{lang}.json", StringComparison.Ordinal));
-            using var stream = asm.GetManifestResourceStream(name)!;
-            var table = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
-                ?? throw new InvalidDataException($"Dicionário vazio: {name}");
+            var table = new Dictionary<string, string>();
+            var names = asm.GetManifestResourceNames().Where(n => n.EndsWith($".{lang}.json", StringComparison.Ordinal)).Order().ToList();
+            if (names.Count == 0)
+                throw new InvalidDataException($"Sem dicionário para {lang}");
+            foreach (var name in names)
+            {
+                using var stream = asm.GetManifestResourceStream(name)!;
+                var part = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
+                    ?? throw new InvalidDataException($"Dicionário vazio: {name}");
+                foreach (var (key, text) in part)
+                    if (!table.TryAdd(key, text))
+                        throw new InvalidDataException($"Chave {key} repetida em {name}");
+            }
             result[lang] = table;
         }
         return result;
