@@ -43,5 +43,8 @@
   "seismic.error.ag": "a_g/g is between 0 and 0.15 (6.1, Table 1).",
   "seismic.error.points": "Write one point per line: period; acceleration.",
   "edit.setSeismicCase": "save seismic case {0}",
-  "edit.removeSeismicCase": "delete seismic case {0}"
+  "edit.removeSeismicCase": "delete seismic case {0}",
+  "seismic.chart": "Design spectrum",
+  "seismic.chart.axes": "Horizontal axis: period from 0 to 4 s. Vertical axis: acceleration, from 0 to the peak.",
+  "seismic.chart.caption": "Peak {0} m/s², already with scale {1}."
 }
