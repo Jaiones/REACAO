@@ -1583,5 +1583,25 @@
       "anguloDivisor": 125,
       "anguloLimite": 1.16
     }
+  },
+  "coberturasIsoladas": {
+    "item": "7.2",
+    "alturaMinima": 0.5,
+    "umaAgua": {
+      "tabela": "Tabela 24",
+      "tgMax": 0.7,
+      "barlavento": 2.0,
+      "sotavento": [1.0, 0],
+      "carregamento2": { "tgQuebra": 0.2, "tgMax": 0.3, "barlavento": [-20, 6], "sotavento": [-2, 0.6] }
+    },
+    "duasAguas": {
+      "tabela": "Tabela 25",
+      "tgMin": 0.07,
+      "tgMax": 0.6,
+      "tgQuebra": 0.4,
+      "carregamento1": { "barlavento": [[2.4, 0.6], [2.4, 0.6]], "barlaventoMax": 2.0, "sotavento": [[3.0, -0.5], [0, 0.7]] },
+      "carregamento2": { "barlavento": [[0.6, -0.74], [6.5, -3.1]], "sotavento": [[0, -1.0], [5.0, -3.0]] }
+    },
+    "observacao": "Coeficientes lineares em tg θ: [a, b] dá a·tg θ + b; o segundo par vale acima de tgQuebra. Positivo empurra a face de cima para baixo."
   }
 }

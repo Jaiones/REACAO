@@ -248,6 +248,7 @@ public sealed class Nbr6123
         public AnnexAData? AnexoA { get; set; }
         public AnnexBData? AnexoB { get; set; }
         public Wind.MemberWindData? Barras { get; set; }
+        public Wind.IsolatedRoofData? CoberturasIsoladas { get; set; }
     }
 
     internal sealed class AnnexAData
