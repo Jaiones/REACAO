@@ -42,9 +42,19 @@ public sealed class WindHelpTests : IDisposable
         var w = Open();
         w.PickMapCommand.Execute((-49.12, -5.37));
         Assert.Equal((-49.12, -5.37), w.MapMarker);
-        Assert.Equal("PA, latitude -5,37°, longitude -49,12°", w.MapPlace);
+        var v0 = Nbr6123.Edition2023.BasicSpeedAt(-49.12, -5.37)!.Value;
+        Assert.Equal(v0.ToString("0.#", _s.L.Culture), w.V0);
+        Assert.Equal($"PA, latitude -5,37°, longitude -49,12° · V0 ≈ {w.V0} m/s pelo mapa (confira na norma)", w.MapPlace);
         w.PickMapCommand.Execute((-30.0, -10.0));
         Assert.Equal(_s.L["wind.map.outside"], w.MapPlace);
+        Assert.Equal(v0.ToString("0.#", _s.L.Culture), w.V0); // fora do mapa não mexe no V0
+
+        // Edição de 1988 sem mapa digitalizado: marca o local e deixa o V0 digitado.
+        w.Edition = w.Editions.Single(e => e.Value == "NBR6123:1988");
+        w.V0 = "33";
+        w.PickMapCommand.Execute((-49.12, -5.37));
+        Assert.Equal("33", w.V0);
+        Assert.Equal("PA, latitude -5,37°, longitude -49,12°", w.MapPlace);
     }
 
     [Fact]
@@ -138,7 +148,9 @@ public class WindHelpViewTests
         Assert.Single(window.GetVisualDescendants().OfType<BrazilMapView>());
         Assert.Equal(4, window.GetVisualDescendants().OfType<WindFigure>().Count());
         var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
-        Assert.Contains("PA, latitude -5,37°, longitude -49,12°", texts);
+        Assert.Contains(texts, t => t.StartsWith("PA, latitude -5,37°, longitude -49,12° · V0 ≈", StringComparison.Ordinal));
+        Assert.Equal(BrazilMap.Isopleths.Count, Reacao.Codes.Wind.WindIsopleths.Edition2023.Isopleths.Count);
+        Assert.NotEmpty(BrazilMap.Isopleths);
         Assert.Contains("Desnível d do talude (m)", texts);
         window.Close();
     }

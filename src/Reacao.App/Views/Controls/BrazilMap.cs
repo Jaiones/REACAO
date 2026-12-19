@@ -17,10 +17,7 @@ public static class BrazilMap
 
     private static readonly Lazy<IReadOnlyList<IsoplethLine>> IsoplethData = new(LoadIsopleths);
 
-    /// <summary>
-    /// Isopletas da NBR 6123 digitalizadas pela frente Vento (Reacao.Codes, nbr6123-2023-isopletas.json), só para o
-    /// desenho; vazia enquanto o arquivo não existir.
-    /// </summary>
+    /// <summary>Isopletas da NBR 6123:2023 digitalizadas pela frente Vento (<c>WindIsopleths</c>), para o desenho.</summary>
     public static IReadOnlyList<IsoplethLine> Isopleths => IsoplethData.Value;
 
     /// <summary>Sigla do estado que contém o ponto, ou nula fora do território.</summary>
@@ -41,17 +38,9 @@ public static class BrazilMap
         return inside;
     }
 
-    private static IReadOnlyList<IsoplethLine> LoadIsopleths()
-    {
-        using var stream = typeof(Reacao.Codes.Nbr.Nbr6123).Assembly.GetManifestResourceStream("Reacao.Codes.Data.nbr6123-2023-isopletas.json");
-        if (stream is null)
-            return [];
-        using var doc = JsonDocument.Parse(stream);
-        return doc.RootElement.GetProperty("isopletas").EnumerateArray()
-            .Select(i => new IsoplethLine(i.GetProperty("v0").GetDouble(),
-                i.GetProperty("pontos").EnumerateArray().Select(p => (p[0].GetDouble(), p[1].GetDouble())).ToList()))
-            .ToList();
-    }
+    private static IReadOnlyList<IsoplethLine> LoadIsopleths() =>
+        Reacao.Codes.Wind.WindIsopleths.Edition2023.Isopleths
+            .Select(i => new IsoplethLine(i.V0, i.Points.Select(p => (p.Longitude, p.Latitude)).ToList())).ToList();
 
     private static IReadOnlyList<BrazilState> Load()
     {
