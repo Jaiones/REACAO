@@ -1,6 +1,6 @@
 {
   "wind.map.title": "Where the building is",
-  "wind.map.hint": "Click the map to mark the site. Coloured lines are the V0 isopleths (m/s); read the speed between the two neighbouring lines and type it beside.",
+  "wind.map.hint": "Click the map to mark the site: V0 is read between the isopleths (coloured lines, m/s) and filled in beside. The digitized reading is accurate to about 0.2°; check the code near the lines.",
   "wind.map.place": "{0}, latitude {1}°, longitude {2}°",
   "wind.map.outside": "Outside Brazil.",
   "wind.s1.situation": "Terrain (S1)",
@@ -30,5 +30,6 @@
   "wind.help.s1.custom": "Type an S1 already computed, for example for a point between A and B or from a topographic study.",
   "wind.help.cpi.two": "Two opposite faces with windows or doors and the other two closed. Wind normal to the permeable face gives Cpi = +0.2; normal to the closed face, −0.3. One case for each.",
   "wind.help.cpi.four": "All four faces with similar openings: Cpi = −0.3 or 0, whichever is worse. One case for each.",
-  "wind.help.cpi.custom": "For a dominant opening or another situation, type the computed Cpi values separated by semicolons."
+  "wind.help.cpi.custom": "For a dominant opening or another situation, type the computed Cpi values separated by semicolons.",
+  "wind.map.v0": "V0 ≈ {0} m/s from the map (check the code)"
 }

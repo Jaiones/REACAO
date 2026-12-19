@@ -77,16 +77,37 @@ public sealed partial class WindViewModel
         OnPropertyChanged(nameof(ClassHelp));
     }
 
-    /// <summary>Clique no mapa: marca o ponto e diz o estado e as coordenadas.</summary>
-    // shortcut: V0 ainda é digitado; quando Nbr6123.BasicSpeedAt (frente Vento) entrar, preencher V0 aqui.
+    /// <summary>Clique no mapa: marca o ponto, diz o estado e as coordenadas e preenche o V0 lido nas isopletas.</summary>
     [RelayCommand]
     private void PickMap((double Lon, double Lat) point)
     {
         MapMarker = point;
+        double? v0;
+        try
+        {
+            v0 = Code(Edition?.Value).BasicSpeedAt(point.Lon, point.Lat);
+        }
+        catch (NotSupportedException)
+        {
+            v0 = null; // edição sem mapa digitalizado: o V0 continua digitado
+        }
+
         var uf = BrazilMap.StateAt(point.Lon, point.Lat);
-        MapPlace = uf is null
-            ? _l["wind.map.outside"]
-            : _l.Format("wind.map.place", uf, point.Lat.ToString("0.00", _l.Culture), point.Lon.ToString("0.00", _l.Culture));
+        if (uf is null && v0 is null)
+        {
+            MapPlace = _l["wind.map.outside"];
+            return;
+        }
+
+        var c = _l.Culture;
+        var place = _l.Format("wind.map.place", uf ?? "—", point.Lat.ToString("0.00", c), point.Lon.ToString("0.00", c));
+        if (v0 is { } v)
+        {
+            V0 = v.ToString("0.#", c);
+            place += " · " + _l.Format("wind.map.v0", V0);
+        }
+
+        MapPlace = place;
     }
 
     partial void OnS1ModeChanged(Choice<string>? value) => UpdateS1();

@@ -1,6 +1,6 @@
 {
   "wind.map.title": "Onde fica a obra",
-  "wind.map.hint": "Clique no mapa para marcar o local. As linhas coloridas são as isopletas de V0 (m/s); leia a velocidade entre as duas linhas vizinhas e digite-a ao lado.",
+  "wind.map.hint": "Clique no mapa para marcar o local: o V0 é lido entre as isopletas (linhas coloridas, em m/s) e preenchido ao lado. A leitura digitalizada tem precisão de cerca de 0,2°; confira na norma perto das linhas.",
   "wind.map.place": "{0}, latitude {1}°, longitude {2}°",
   "wind.map.outside": "Fora do território brasileiro.",
   "wind.s1.situation": "Situação do terreno (S1)",
@@ -30,5 +30,6 @@
   "wind.help.s1.custom": "Digite o S1 já calculado, por exemplo para um ponto entre A e B ou um estudo topográfico.",
   "wind.help.cpi.two": "Duas faces opostas com janelas ou portas e as outras duas fechadas. O vento perpendicular à face permeável dá Cpi = +0,2; perpendicular à face fechada, −0,3. Gera um caso para cada.",
   "wind.help.cpi.four": "As quatro faces com aberturas parecidas: Cpi = −0,3 ou 0, o que for pior. Gera um caso para cada.",
-  "wind.help.cpi.custom": "Para uma abertura dominante ou outra situação, digite os Cpi calculados, separados por ponto e vírgula."
+  "wind.help.cpi.custom": "Para uma abertura dominante ou outra situação, digite os Cpi calculados, separados por ponto e vírgula.",
+  "wind.map.v0": "V0 ≈ {0} m/s pelo mapa (confira na norma)"
 }
