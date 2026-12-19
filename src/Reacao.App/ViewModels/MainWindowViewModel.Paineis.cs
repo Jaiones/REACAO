@@ -172,6 +172,7 @@ public sealed partial class MainWindowViewModel
             Tables = new TablesViewModel(_l, edit => Session.History.Execute(edit))
             {
                 SelectRows = (nodes, members) => Interaction.Selection = SelectionSet.Of(nodes, members),
+                VisibleInView = () => (ActiveView ?? _views.FirstOrDefault())?.Shown(),
             };
             Tables.PropertyChanged += (_, e) =>
             {

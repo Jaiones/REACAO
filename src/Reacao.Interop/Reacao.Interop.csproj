@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Troca de modelo com outros programas (roteiro 6.x): IFC (ADR 0150) e DXF (6.2, ADR 0152). Depende do núcleo;
+       o núcleo nunca depende deste projeto. Sem dependência de interface. -->
+  <PropertyGroup>
+    <RootNamespace>Reacao.Interop</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- MIT (ADR 0150); versão fixa: a troca confere a licença no .nuspec. -->
+    <PackageReference Include="GeometryGymIFC_Core" Version="26.11.30" />
+    <!-- MIT; a mesma versão do Editor (máscara DWG), para o DXF do modelo (ADR 0152). -->
+    <PackageReference Include="ACadSharp" Version="3.8.67" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacao.Interop.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -134,6 +134,12 @@ def modal():
     return _relatorio("modal")
 
 
+def csv(resultados=False):
+    """O modelo em CSV (texto) e, com resultados=True, os resultados calculados. Devolve (modelo, resultados ou None)."""
+    r = _relatorio("csv", resultados=resultados)
+    return r["modelo"], r.get("resultados")
+
+
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
 
 def no(x, y, z):
@@ -269,10 +275,14 @@ def imperfeicao(direcao, razao=333):
 
 
 def caso_sismico(nome, periodos=None, aceleracoes=None, espectro_de=None, fator_x=1.0, fator_y=1.0, fator_z=0.0,
-                 direcoes="srss", amortecimento=0.05):
-    """Caso sísmico por espectro de resposta: pontos (períodos em s, acelerações em m/s²) ou o espectro de outro caso."""
+                 direcoes="srss", amortecimento=0.05, ag_g=None, classe_terreno=None, categoria=1, sistema=None):
+    """Caso sísmico por espectro de resposta. O espectro vem da NBR 15421 (ag_g, classe_terreno A a E, categoria 1 a 3
+    e sistema da Tabela 6, como "portico-aco-usual"; escala I/R), do espectro de outro caso (espectro_de) ou de pontos
+    (períodos em s, acelerações em m/s²)."""
     op = {"tipo": "acrescentar_caso_sismico", "nome": nome, "fatorX": fator_x, "fatorY": fator_y, "fatorZ": fator_z,
           "direcoes": direcoes, "amortecimento": amortecimento}
+    if ag_g is not None:
+        op.update({"agG": ag_g, "classeTerreno": classe_terreno, "categoria": categoria, "sistema": sistema})
     if espectro_de is not None:
         op["espectroDe"] = espectro_de
     if periodos is not None:
@@ -280,3 +290,19 @@ def caso_sismico(nome, periodos=None, aceleracoes=None, espectro_de=None, fator_
     if aceleracoes is not None:
         op["aceleracoes"] = list(aceleracoes)
     return op
+
+
+def importar_csv(texto):
+    """Proposta de importar um modelo em CSV (o formato de csv()) num modelo vazio; só entra se você aprovar na tela."""
+    return {"tipo": "importar_csv", "csv": texto}
+
+
+def placa(contorno, espessura, material, malha=0.5, elemento="laje"):
+    """Laje ou parede (elemento "parede", num plano vertical) pelo contorno: cantos [x, y, z] em m, espessura e malha em m."""
+    return {"tipo": "acrescentar_placa", "contorno": [list(p) for p in contorno], "espessura": espessura,
+            "material": material, "malha": malha, "elemento": elemento}
+
+
+def cor_caso(caso, cor=None):
+    """Cor do caso de carga na tela, em #RRGGBB; None volta à cor automática."""
+    return {"tipo": "cor_caso", "caso": caso, "cor": cor}

@@ -66,6 +66,8 @@
         <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ColorScale}" Content="{l:Tr results.bar.colorScale}" FontSize="12"
                       IsEnabled="{Binding Results.ShowDeformed}" ToolTip.Tip="{l:Tr results.bar.colorScale.tip}" />
         <ToggleButton Classes="flat pill" IsChecked="{Binding Results.ShowReactions}" Content="{l:Tr cmd.results.reactions}" FontSize="12" />
+        <ToggleButton Classes="flat pill" IsChecked="{Binding Results.Animate}" Content="{l:Tr results.bar.animate}" FontSize="12"
+                      IsVisible="{Binding Results.IsMode}" ToolTip.Tip="{l:Tr results.bar.animate.tip}" />
         <TextBlock Text="{l:Tr results.bar.amplify}" Classes="mute" FontSize="11.5" VerticalAlignment="Center" />
         <Slider Value="{Binding Results.Amplify}" Minimum="0.2" Maximum="5" Width="90" VerticalAlignment="Center"
                 ToolTip.Tip="{l:Tr results.bar.amplify.tip}" />

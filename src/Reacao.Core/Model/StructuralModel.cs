@@ -69,6 +69,9 @@ public sealed class StructuralModel
     /// <summary>Casos sísmicos por espectro de resposta (formato 16, ADR 0240), na ordem de entrada.</summary>
     public IReadOnlyList<SeismicCase> SeismicCases { get; set; } = Array.Empty<SeismicCase>();
 
+    /// <summary>Ligações de aço entre barras (formato 18, ADR 0242), na ordem de entrada.</summary>
+    public IReadOnlyList<SteelConnection> Connections { get; set; } = Array.Empty<SteelConnection>();
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 
@@ -224,7 +227,7 @@ public sealed class StructuralModel
 
     private Layer? FindLayer(string name) => _layers.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsColor(string? color) =>
+    internal static bool IsColor(string? color) =>
         color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
 
     /// <summary>Propostas do assistente aplicadas ao modelo, na ordem de aprovação (formato 8, ADR 0092).</summary>
@@ -591,6 +594,9 @@ public sealed class StructuralModel
     public ShellElement GetShell(int id) => _shells[id];
 
     internal bool RemoveShell(int id) => _shells.Remove(id);
+
+    /// <summary>Retira um nó que nenhum elemento usa mais (renumeração da malha das placas).</summary>
+    internal bool RemoveNode(int id) => _nodes.Remove(id);
 
     public IReadOnlyCollection<SolidElement> Solids => _solids.Values;
 

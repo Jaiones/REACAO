@@ -75,6 +75,17 @@ public static class FrameBuilder
             body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Shell, sh.Id, pts.Average(p => p.D)));
         }
 
+        foreach (var sf in map is null ? scene.SolidFaces : [])
+        {
+            if (!sf.Corners.All(InRange))
+                continue;
+            var pts = sf.Corners.Select(Proj).ToArray();
+            if (pts.Any(p => !p.V))
+                continue;
+            var n = Vec3.Cross(sf.Corners[1] - sf.Corners[0], sf.Corners[2] - sf.Corners[0]).Normalized();
+            body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Solid, sf.SolidId, pts.Average(p => p.D)));
+        }
+
         // Pintor: o mais distante primeiro; os fantasmas (profundidade máxima) vão para o fundo.
         body.Sort((x, y) => y.Depth.CompareTo(x.Depth));
 
@@ -198,7 +209,7 @@ public static class FrameBuilder
         if (options.ShowLoads)
             BuildLoads(scene, camera, width, height, InRange, arrows, loadLines, loadLabels);
 
-        var result = options.Results is { } overlay ? BuildResults(overlay, camera, width, height, InRange) : default;
+        var result = options.Results is { } overlay ? BuildResults(overlay, camera, width, height, InRange, options.DiagramMembers) : default;
 
         var (grid, step) = options.ShowGrid ? BuildGrid(scene, camera, width, height, options) : ([], 0);
 
@@ -252,7 +263,8 @@ public static class FrameBuilder
         List<ResultLabelPrim>? Labels, List<DeformedPrim>? Traces = null, double MaxDisplacement = 0);
 
     /// <summary>Projeta a deformada, os diagramas (quadriláteros entre o eixo e a curva) e as reações.</summary>
-    private static ResultPrims BuildResults(Results.ResultOverlay o, Camera camera, double width, double height, Func<Vec3, bool> inRange)
+    private static ResultPrims BuildResults(Results.ResultOverlay o, Camera camera, double width, double height, Func<Vec3, bool> inRange,
+        IReadOnlySet<int>? diagramMembers = null)
     {
         Vec2[]? Line(IReadOnlyList<Vec3> pts)
         {
@@ -283,7 +295,7 @@ public static class FrameBuilder
         var labels = new List<ResultLabelPrim>();
         foreach (var d in o.Diagrams)
         {
-            if (!inRange(d.Base[0]) || !inRange(d.Base[^1]))
+            if (!inRange(d.Base[0]) || !inRange(d.Base[^1]) || diagramMembers is not null && !diagramMembers.Contains(d.MemberId))
                 continue;
             var curves = d.Lower is null ? new[] { (d.Curve, d.Values) } : new[] { (d.Curve, d.Values), (d.Lower, d.LowerValues ?? d.Values) };
             foreach (var (curve, values) in curves)
@@ -343,7 +355,25 @@ public static class FrameBuilder
             }
         }
 
-        return new ResultPrims(deformed, fills, lines, arrows, labels, traces, o.MaxDisplacement);
+        return new ResultPrims(deformed, fills, lines, arrows, Spread(labels), traces, o.MaxDisplacement);
+    }
+
+    /// <summary>Largura e altura (pixels) da caixa de um rótulo de resultado, para tirar os que se sobrepõem.</summary>
+    public const double LabelWidth = 44, LabelHeight = 13;
+
+    /// <summary>
+    /// Rótulos sem sobreposição: do maior valor para o menor, fica cada rótulo cuja caixa não cobre a de um que já ficou.
+    /// </summary>
+    internal static List<ResultLabelPrim> Spread(List<ResultLabelPrim> labels)
+    {
+        var kept = new List<ResultLabelPrim>(labels.Count);
+        foreach (var l in labels.OrderByDescending(l => Math.Abs(l.Value)))
+        {
+            if (!kept.Any(k => Math.Abs(k.P.X - l.P.X) < LabelWidth && Math.Abs(k.P.Y - l.P.Y) < LabelHeight))
+                kept.Add(l);
+        }
+
+        return kept;
     }
 
     /// <summary>Comprimento das setas na tela (pixels): nodais e distribuídas (para o maior valor).</summary>

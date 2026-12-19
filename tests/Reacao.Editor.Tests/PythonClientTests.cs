@@ -111,6 +111,7 @@ public sealed class PythonClientTests
         Assert.True(run.ExitCode == 0, output + error);
         Assert.Contains("Barras: 1, comprimento 3.000 m, peso 2.355 kN", output);
         Assert.Contains("Modo 1: T = ", output);
+        Assert.Contains("CSV do modelo: ", output);
         Assert.Empty(inbox.Pending);
         Assert.Equal(version, session.History.Version);
     }

@@ -309,10 +309,38 @@ public static partial class OpenSeesExporter
                         AxialLimit.CompressionOnly => $"barra {m.Id} só de compressão",
                         _ => null,
                     }));
+                    if (p.AxialLimit == AxialLimit.None)
+                    {
+                        body.Add(new Cmd("element", new[]
+                        {
+                            new Arg("'corotTruss' if transformacao == 'Corotational' else 'Truss'", "[expr {$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}]"), I(p.Tag), I(i), I(j), D(p.A), I(material),
+                            new Arg($"*_massa_trelica(massa, {F(p.MassPerLength)})", $"{{*}}[massa_trelica $massa {F(p.MassPerLength)}]"),
+                        }));
+                        continue;
+                    }
+
+                    // Na 2ª ordem a barra de um só sentido vai como barra de seção agregada (força normal bilinear,
+                    // flexão e torção desprezíveis) com transformação PDelta: ganha a rigidez geométrica N/L que a Truss
+                    // não tem, como no Reação. A corotTruss não serve: é de grandes deslocamentos, e a deformação
+                    // quadrática dela tensiona o tirante muito além da teoria linearizada (catálogo, "tirante-segunda-ordem").
+                    var ea = e * p.A;
+                    var axial = ++material;
+                    body.Add(new Cmd("uniaxialMaterial", p.AxialLimit == AxialLimit.TensionOnly
+                        ? new[] { S("Elastic"), I(axial), D(ea), D(0.0), D(0.0) }
+                        : new[] { S("Elastic"), I(axial), D(0.0), D(0.0), D(ea) }));
+                    var flexure = ++material;
+                    body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(flexure), D(OneSidedFlexure * ea * m.Length * m.Length) }));
+                    body.Add(new Cmd("section", new[] { S("Aggregator"), I(++section), I(axial), S("P"), I(flexure), S("Mz"), I(flexure), S("My"), I(flexure), S("T") }));
+                    body.Add(new Cmd("beamIntegration", new[] { S("Legendre"), I(p.Tag), I(section), I(2) }));
+                    var z = m.LocalAxes();
+                    body.Add(new Cmd("geomTransf", new[] { S("PDelta"), I(p.Tag), D(Clean(z[2, 0])), D(Clean(z[2, 1])), D(Clean(z[2, 2])) }));
+                    var truss = $"{I(p.Tag).Py}, {i}, {j}, {F(p.A)}, {material - 2}, *_massa_trelica(massa, {F(p.MassPerLength)})";
+                    var trussTcl = $"{p.Tag} {i} {j} {F(p.A)} {material - 2} {{*}}[massa_trelica $massa {F(p.MassPerLength)}]";
                     body.Add(new Cmd("element", new[]
                     {
-                        new Arg("'corotTruss' if transformacao == 'Corotational' else 'Truss'", "[expr {$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}]"), I(p.Tag), I(i), I(j), D(p.A), I(material),
-                        new Arg($"*_massa_trelica(massa, {F(p.MassPerLength)})", $"{{*}}[massa_trelica $massa {F(p.MassPerLength)}]"),
+                        new Arg(
+                            $"*(('dispBeamColumn', {p.Tag}, {i}, {j}, {p.Tag}, {p.Tag}) if transformacao in ('PDelta', 'PDeltaNL') else ('corotTruss' if transformacao == 'Corotational' else 'Truss', {truss}))",
+                            $"{{*}}[if {{$transformacao in {{PDelta PDeltaNL}}}} {{list dispBeamColumn {p.Tag} {i} {j} {p.Tag} {p.Tag}}} else {{concat [expr {{$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}}] {trussTcl}]}}]"),
                     }));
                     continue;
                 }

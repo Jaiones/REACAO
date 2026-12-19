@@ -187,6 +187,9 @@ public static partial class OpenSeesExporter
     /// Trechos da barra sobre base elástica no OpenSees. Molas concentradas convergem para a base contínua com h²: com
     /// 128 trechos, o desvio para a barra do Reação (base consistente, exata em 10⁻⁴) fica na ordem de 10⁻⁴.
     /// </summary>
+    /// <summary>Rigidez de flexão e torção da barra de um só sentido na 2ª ordem, relativa a E·A·L²: só tira a singularidade.</summary>
+    private const double OneSidedFlexure = 1e-12;
+
     private const int FoundationSegments = 128;
 
     /// <summary>
@@ -1333,12 +1336,6 @@ public static partial class OpenSeesExporter
             if (oneSided.Length > 0 && _analyses.Any(a => a is ModalRequest or BucklingRequest))
             {
                 Block("barra de um só sentido em análise modal ou de flambagem", "O estado das barras frouxas é de uma análise não linear; a ponte exporta barras de um só sentido só na análise estática.", oneSided);
-            }
-
-            var struts = _members.Where(m => m.AxialLimit == AxialLimit.CompressionOnly).Select(m => EntityRef.Member(m.Id)).ToArray();
-            if (struts.Length > 0 && HasSecondOrder)
-            {
-                Block("barra só de compressão em 2ª ordem", "A barra de um só sentido vai como treliça bilinear sem rigidez geométrica (Truss); na escora, a rigidez geométrica que falta desestabiliza. O tirante passa (catálogo, \"tirante-segunda-ordem\").", struts);
             }
 
             foreach (var ld in _analyses.OfType<LargeDisplacementRequest>())

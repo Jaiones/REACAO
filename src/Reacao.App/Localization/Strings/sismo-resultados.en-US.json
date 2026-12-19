@@ -1,0 +1,6 @@
+{
+  "results.group.Seismic": "Seismic cases",
+  "results.state.seismic": "{0} — modal combination maxima, u × Cd/I = {1}",
+  "results.bar.animate": "Animate",
+  "results.bar.animate.tip": "Makes the mode shape oscillate on screen."
+}

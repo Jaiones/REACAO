@@ -213,7 +213,7 @@ public static class ResultSampler
         double diagramScale = double.NaN)
     {
         var deformed = new List<DeformedLine>();
-        if (deformedScale > 0 && state.State is { } s)
+        if (deformedScale != 0 && state.State is { } s)
         {
             foreach (var m in scene.Members)
             {

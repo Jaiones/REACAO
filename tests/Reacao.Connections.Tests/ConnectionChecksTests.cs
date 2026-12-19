@@ -1,0 +1,82 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Connections.Design;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>
+/// Ponto de entrada no nível do modelo: o pórtico do problema 9.10.2 de Pfeil (8. ed.), viga VS 450 × 51 apoiada na
+/// mesa do pilar CS 300 × 62, com a cortante tirada dos esforços de cálculo. O resultado tem de ser o mesmo da
+/// chamada direta de <see cref="DoubleAngleDesign"/>.
+/// </summary>
+public class ConnectionChecksTests
+{
+    private static (StructuralModel Model, DoubleAngleConnection Connection) Model(int beamStart = 1)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var n1 = model.AddNode(1, 0, 0, 3);
+        var n2 = model.AddNode(2, 6, 0, 3);
+        var n3 = model.AddNode(3, 0, 0, 0);
+        model.AddMember(new Member(1, n3, n1, Profile("CS 300 x 62"), steel));
+        model.AddMember(beamStart == 1 ? new Member(2, n1, n2, Profile("VS 450 x 51"), steel) : new Member(2, n2, n1, Profile("VS 450 x 51"), steel));
+        var bolts = new BoltGroup(0.015875, "ASTM F3125 A325", 3, 1, 0.050, 0, 0.050, 0.032, ThreadsInShearPlane: false);
+        var c = new DoubleAngleConnection(7, 1, 1, 2, SupportFace.ColumnFlange, new AngleCleat(0.076, 0.076, 0.008, 0.200, "ASTM A36"), bolts, bolts);
+        model.Connections = new SteelConnection[] { c };
+        return (model, c);
+    }
+
+    private sealed class Forces(int beamStart) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } =
+            new[] { new DesignCombination("ELU1", true), new DesignCombination("ELU2", true), new DesignCombination("ELS", false) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            // Cortante de 210 kN na ponta do nó 1 na ELU2, 150 kN na ELU1; o ELS (maior) não entra.
+            var v = combination switch { "ELU1" => 150.0, "ELU2" => -210.0, _ => 400.0 };
+            var atNode = new SectionForces(beamStart == 1 ? 0 : 6, 0, 0, v, 0, 0, 0);
+            var other = new SectionForces(beamStart == 1 ? 6 : 0, 0, 0, 10, 0, 0, 0);
+            return beamStart == 1 ? new[] { atNode, other } : new[] { other, atNode };
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Cortante_da_combinacao_ultima_e_espessuras_do_catalogo(int beamStart)
+    {
+        var (model, c) = Model(beamStart);
+        var r = Assert.Single(ConnectionChecks.Run(model, new Forces(beamStart)));
+        Assert.Null(r.Problem);
+        Assert.Equal("ELU2", r.Combination);
+        Assert.Equal(210, r.Shear, 1e-12);
+
+        // VS 450 × 51: t_w = 6,3 mm; CS 300 × 62: t_f = 9,5 mm (ABNT NBR 5884:2013, Tabelas B.1 e B.3).
+        var direct = DoubleAngleDesign.Check(c, 0.0063, "MR250", 0.0095, "MR250", 210);
+        Assert.Equal(direct.Verdict, r.Trail!.Verdict);
+    }
+
+    [Fact]
+    public void Sem_perfil_de_catalogo_diz_por_que()
+    {
+        var (model, c) = Model();
+        var beam = model.Members.Single(m => m.Id == 2);
+        var column = model.Members.Single(m => m.Id == 1);
+        var plain = new StructuralModel();
+        var a = plain.AddNode(1, 0, 0, 3);
+        var b = plain.AddNode(2, 6, 0, 3);
+        var d = plain.AddNode(3, 0, 0, 0);
+        plain.AddMember(new Member(1, d, a, column.Section, beam.Material));
+        plain.AddMember(new Member(2, a, b, beam.Section with { Profile = null }, beam.Material));
+        var (trail, problem) = ConnectionChecks.Check(plain, c, 100);
+        Assert.Null(trail);
+        Assert.Contains("barra 2", problem);
+    }
+}

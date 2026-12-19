@@ -1,0 +1,8 @@
+{
+  "hover.solid": "Sólido {0} · {1} · {2}",
+  "properties.solid": "Sólido {0}",
+  "properties.header.solids": "SÓLIDOS ({0})",
+  "solid.type": "Tipo",
+  "solid.hexahedron": "hexaedro",
+  "solid.tetrahedron": "tetraedro"
+}

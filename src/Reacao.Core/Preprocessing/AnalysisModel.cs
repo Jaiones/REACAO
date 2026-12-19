@@ -131,10 +131,11 @@ public sealed class AnalysisModel
     private static void MeshPlates(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, double tolerance, List<string> notes)
     {
         // Numeração estável: cada placa tem a sua faixa, que não depende das outras placas nem da ordem de malha.
-        var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Plates.All(p => p.Id > 0 && p.Id < int.MaxValue / PlateShellBlock - 1);
+        var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Nodes.All(n => n.Id < PlateShellBlock)
+            && model.Plates.All(p => p.Id > 0 && p.Id < int.MaxValue / PlateShellBlock - 1);
         if (!stable)
         {
-            notes.Add($"Os elementos das placas ficam com a numeração da malha, que pode mudar entre cálculos: há casca do usuário com número a partir de {PlateShellBlock} ou placa com número fora da faixa.");
+            notes.Add($"Os nós e os elementos das placas ficam com a numeração da malha, que pode mudar entre cálculos: há nó ou casca do usuário com número a partir de {PlateShellBlock} ou placa com número fora da faixa.");
         }
 
         foreach (var plate in model.Plates.OrderBy(p => p.Id))
@@ -146,25 +147,46 @@ public sealed class AnalysisModel
                 .Select(n => new Vector3(n.X, n.Y, n.Z))
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
                 .ToList();
+            var lastNode = model.Nodes.Count == 0 ? 0 : model.Nodes.Max(n => n.Id);
             var properties = new PanelProperties(plate.Thickness, plate.Material) { MaterialDirection = plate.LocalAxisX };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
-            if (stable && shells.Count < PlateShellBlock)
+            // Nós novos desta placa (na ordem da malha), com a mesma faixa dos elementos: os de outras placas e os do
+            // usuário que a malha reaproveita ficam como estão.
+            var fresh = model.Nodes.Where(n => n.Id > lastNode).OrderBy(n => n.Id).ToList();
+            if (stable && shells.Count < PlateShellBlock && fresh.Count < PlateShellBlock)
             {
                 foreach (var s in shells)
                 {
                     model.RemoveShell(s.Id);
                 }
 
-                shells = shells.Select((s, k) => model.AddShell(s.WithId(plate.Id * PlateShellBlock + k + 1))).ToList();
+                var renamed = new Dictionary<Node, Node>(ReferenceEqualityComparer.Instance);
+                foreach (var n in fresh)
+                {
+                    model.RemoveNode(n.Id);
+                }
+
+                for (var k = 0; k < fresh.Count; k++)
+                {
+                    renamed[fresh[k]] = model.AddNode(plate.Id * PlateShellBlock + k + 1, fresh[k].X, fresh[k].Y, fresh[k].Z);
+                }
+
+                shells = shells.Select((s, k) => model.AddShell(s.WithId(plate.Id * PlateShellBlock + k + 1,
+                    s.Nodes.Select(n => renamed.GetValueOrDefault(n, n)).ToList()))).ToList();
             }
             else if (stable)
             {
-                notes.Add($"Placa {plate.Id}: a malha passa de {PlateShellBlock - 1} elementos e fica com a numeração da malha.");
+                notes.Add($"Placa {plate.Id}: a malha passa de {PlateShellBlock - 1} nós ou elementos e fica com a numeração da malha.");
             }
 
             plateShells[plate.Id] = shells.Select(s => s.Id).ToList();
+            if (plate.Kind == PlateKind.Wall)
+            {
+                SupportWallBase(model, plate, tolerance, notes);
+            }
+
             foreach (var c in model.LoadCases)
             {
                 foreach (var load in c.PlatePressures.Where(l => l.Plate == plate.Id))
@@ -271,6 +293,58 @@ public sealed class AnalysisModel
         return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance).Shells;
     }
 
+    /// <summary>
+    /// Parede apoiada na base (formato 17, ADR 0241): nos lados horizontais mais baixos do contorno, os nós da malha
+    /// entre dois nós apoiados vizinhos com as mesmas restrições (sem molas nem eixos inclinados) recebem essas
+    /// restrições, como a parede sobre a fundação entre os apoios lançados. Sem dois apoios assim, nada muda.
+    /// </summary>
+    private static void SupportWallBase(StructuralModel model, Plate plate, double tolerance, List<string> notes)
+    {
+        var o = plate.Outline;
+        var bottom = o.Min(p => p.Z);
+        var supports = model.Supports.ToDictionary(s => s.Node.Id);
+        static bool Simple(Support s) => s.Axes is null && s.Springs.All(k => k == 0);
+        var added = 0;
+        for (var i = 0; i < o.Count; i++)
+        {
+            var (a, b) = (o[i], o[(i + 1) % o.Count]);
+            if (Math.Abs(a.Z - bottom) > tolerance || Math.Abs(b.Z - bottom) > tolerance)
+            {
+                continue;
+            }
+
+            var ab = b - a;
+            var length = ab.Length;
+            var line = model.Nodes
+                .Select(n => (Node: n, T: Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - a, ab) / (length * length)))
+                .Where(x => x.T >= -tolerance / length && x.T <= 1 + tolerance / length
+                    && (a + ab * x.T - new Vector3(x.Node.X, x.Node.Y, x.Node.Z)).Length <= tolerance)
+                .OrderBy(x => x.T)
+                .ToList();
+            var held = line.Select((x, k) => (k, Support: supports.GetValueOrDefault(x.Node.Id))).Where(x => x.Support is not null).ToList();
+            for (var j = 0; j + 1 < held.Count; j++)
+            {
+                var (left, right) = (held[j].Support!, held[j + 1].Support!);
+                if (!Simple(left) || !Simple(right) || !left.Fixes.SequenceEqual(right.Fixes))
+                {
+                    continue;
+                }
+
+                for (var k = held[j].k + 1; k < held[j + 1].k; k++)
+                {
+                    var support = model.AddSupport(new Support(line[k].Node, left.Fixes));
+                    supports[support.Node.Id] = support;
+                    added++;
+                }
+            }
+        }
+
+        if (added > 0)
+        {
+            notes.Add($"Parede {plate.Id}: {added} nós da malha na base apoiados como os apoios lançados nas pontas.");
+        }
+    }
+
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)
     {
         var normal = PlaneGeometry.Normal(plate.Outline);
@@ -321,12 +395,13 @@ public sealed class AnalysisModel
                 continue;
             }
 
-            if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
-            {
-                notes.Add($"Barra {m.Id}: tem nós da malha de placa sobre o eixo, mas não é dividida (treliça, seção variável ou empenamento impedido); a placa não fica ligada a ela nesses nós.");
-                continue;
-            }
-
+            // Empenamento impedido: o fator de Vlasov da barra inteira (torque constante) vai para a torção de cada
+            // trecho, e os trechos em série dão a mesma rigidez à torção da barra. Seção variável: cada trecho leva as
+            // seções da barra nas pontas dele e as intermediárias que caem nele.
+            var warping = m.Behavior == MemberBehavior.Frame && m.IsPrismatic ? Member.WarpingFactor(m, m.Length) : 1.0;
+            var modifiers = warping == 1.0 ? m.Modifiers
+                : (m.Modifiers ?? new StiffnessModifiers()) with { Torsion = (m.Modifiers?.Torsion ?? 1.0) * warping };
+            var deformable = m.Length;
             cuts.Sort((x, y) => x.T.CompareTo(y.T));
             var stations = new List<(double T, Node Node)> { (0.0, m.Start) };
             stations.AddRange(cuts);
@@ -349,6 +424,30 @@ public sealed class AnalysisModel
                     i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
                     i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
                     Offset(t0), Offset(t1), foundation);
+                if (!m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
+                {
+                    // A barra deformável é linear em t (trechos rígidos interpolados), então a posição nela é t·L.
+                    var (x0, x1) = (t0 * deformable, t1 * deformable);
+                    piece = new Member(piece.Id, n0, n1, m.SectionAt(x0), m.Material, m.Behavior)
+                    {
+                        RollAngle = piece.RollAngle,
+                        ConnectionAtStart = piece.ConnectionAtStart,
+                        ConnectionAtEnd = piece.ConnectionAtEnd,
+                        OffsetAtStart = piece.OffsetAtStart,
+                        OffsetAtEnd = piece.OffsetAtEnd,
+                        SectionAtEnd = m.IsPrismatic ? null : m.SectionAt(x1),
+                        SectionStations = m.IsPrismatic ? null : m.SectionStations?
+                            .Where(st => st.Position > x0 && st.Position < x1).Select(st => st with { Position = st.Position - x0 }).ToList(),
+                        InertiaVariation = m.InertiaVariation,
+                        AxialLimit = m.AxialLimit,
+                        Modifiers = modifiers,
+                        Foundation = foundation,
+                        Design = m.Design,
+                        Criterion = m.Criterion,
+                        Placement = m.Placement,
+                    };
+                }
+
                 parts.Add((piece, t0, t1));
             }
 

@@ -29,14 +29,14 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Load_case_has_known_properties_and_load_lists() =>
-        Assert.Equal("Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads,WindOrigin",
+        Assert.Equal("Color,Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads,WindOrigin",
             Shape(typeof(LoadCase)));
 
     [Fact]
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,Members,Nodes,Plates,Project,RigidBodies,SeismicCases,Shells,Solids,Space,Supports,Underlays,Views,Wind",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,Members,Nodes,Plates,Project,RigidBodies,SeismicCases,Shells,Solids,Space,Supports,Underlays,Views,Wind",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -93,7 +93,7 @@ public class CoreShapeGuardTests
         // volta; as referências a casos das configurações de análise vão pela chave (AnalysisCaseKeys).
         Assert.Equal("BucklingY,BucklingZ,CheckOnly,Deflection,ExcludeFromDesign,IsDefault,LateralBuckling,Pretensioned,Role,SkipBuckling", Shape(typeof(MemberDesign)));
         Assert.Equal("AffectsAnalysis,GlobalOffsetAtEnd,GlobalOffsetAtStart,IsNeutral,LocalOffsetAtEnd,LocalOffsetAtStart,Point", Shape(typeof(SectionPlacement)));
-        Assert.Equal("Id,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Thickness", Shape(typeof(Plate)));
+        Assert.Equal("Id,Kind,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Thickness", Shape(typeof(Plate)));
         Assert.Equal("Distribution,Id,Members,Name,Outline,SpanDirection", Shape(typeof(LoadPanel)));
         Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
         Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));

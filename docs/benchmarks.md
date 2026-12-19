@@ -2,6 +2,16 @@
 
 Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte.
 
+## Validação pública (roteiro 10.3)
+
+O pacote `tests/Reacao.Benchmarks` roda uma seleção dos casos abaixo (Hibbeler 14.3, 15.1 e 15.4; Logan 5.8; AFNOR SSLL01, 09, 11 e 14; SAP2000 1-014 e 1-019) no Reação e, quando o OpenSeesPy está instalado, no OpenSees, e escreve a tabela "referência × motor × diferença" de cada grandeza, com a fonte (autor, edição, exemplo, página). Só os números de referência e a citação vêm da fonte.
+
+```bash
+dotnet run --project tests/Reacao.Benchmarks -- docs/validacao-publica.md
+```
+
+Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai com código 1 se alguma grandeza do Reação ficar fora da tolerância, que é a do arredondamento publicado; o CI roda o pacote a cada PR. A última tabela gerada está em [validacao-publica.md](validacao-publica.md). Para acrescentar um caso, inclua em `tests/Reacao.Benchmarks/Cases.cs` o modelo, as análises e as grandezas com o valor publicado.
+
 ## Exemplos de livro
 
 | Teste | Fonte | O que confere |
@@ -1016,3 +1026,34 @@ Fonte: Hibbeler, Análise das Estruturas, 8ª ed., Tabela 13.1 (mísulas retas, 
 | a_A = 0,3, a_B = 0,2, r_A = r_B = 1,0 | C_AB, C_BA, k_AB, k_BA, MEF uniforme em A e B | 0,622; 0,748; 10,06; 8,37; 0,1089; 0,0942 | 0,6225; 0,7480; 10,064; 8,375; 0,10887; 0,09422 | 0,07% |
 
 O Exemplo 13.1 do livro usa mísulas parabólicas (Tabela 13.2), que a lei de inércia do motor não reproduz numa barra só; não foi usado.
+
+## Ponte OpenFOAM: prisma contra a NBR 6123:2023 (F.4, ADR 0230)
+
+Prisma de 40 × 20 × 6 m, cobertura plana, um pano por zona das Tabelas 6 e 7 da NBR 6123:2023 (h/b = 0,3, a/b = 2),
+categoria III, V0 = 30 m/s. Ce da norma pelo gerador do 5.1c (Cpi = 0); Cp do OpenFOAM v2506 pela ponte, malha grossa
+(H/4 com refino nível 2 na superfície), RANS k-ω SST, média das últimas 200 de 1000 iterações. Teste:
+`Nbr6123BenchmarkTests` (categoria `OpenFoamValidacao`, ~15 min por direção). Critério: mesmo sinal em todas as
+zonas, barlavento com Cp ≥ Ce − 0,05 e as demais zonas a até 0,35 do Ce.
+
+| Vento | Zona (Tabela 6 ou 7) | Ce da norma | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| 0° (ao longo de a) | Barlavento (oitão) | +0,7 | +0,86 |
+| 0° | Sotavento | −0,3 | −0,20 |
+| 0° | A1/B1 (x ≤ 10 m) | −0,8 | −0,78 |
+| 0° | A2/B2 (até a/2) | −0,4 | −0,37 |
+| 0° | A3/B3 | −0,2 | −0,08 |
+| 0° | Cobertura E/G | −0,8 | −0,82 |
+| 0° | Cobertura F/H | −0,4 | −0,42 |
+| 0° | Cobertura I/J | −0,2 | −0,10 |
+| 90° (ao longo de b) | Barlavento (três panos) | +0,7 | +0,90; +1,09; +0,99 |
+| 90° | Sotavento (três panos) | −0,5 | −0,47; −0,39; −0,43 |
+| 90° | C1/D1 (y ≤ 10 m) | −0,9 | −0,84 |
+| 90° | C2/D2 | −0,5 | −0,65 |
+| 90° | Cobertura, metade a barlavento (E/F/I) | −0,8 | −0,83; −0,80; −0,81 |
+| 90° | Cobertura, metade a sotavento (G/H/J) | −0,4 | −0,66; −0,71; −0,68 |
+
+O que mostra: as zonas de sucção perto das quinas (A1, E/G, F/H, C1) batem com a norma a 0,06; a barlavento o
+OpenFOAM dá de 0,15 a 0,4 a mais que o Ce médio (a favor da segurança); nas zonas de esteira (A3, I/J, sotavento)
+dá menos sucção, como se espera de RANS permanente; a 90° a metade de sotavento da cobertura sai com sucção maior que
+a da Tabela 7. O resultado a 0° ficou marcado como ainda variando em quatro zonas (até 0,026 entre as metades da
+janela). Ensaios de túnel publicados (cubo de Silsoe, base TPU) ficam para quando houver os dados à mão.

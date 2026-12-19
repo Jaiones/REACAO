@@ -58,6 +58,8 @@ public sealed partial class MainWindowViewModel
             Update(_settings with { Units = value });
             ApplyUnits();
             Criteria?.Refresh(Session.Document);
+            if (ResultTables is not null && HasResults)
+                RefreshResultTables();
             OnPropertyChanged();
         }
     }

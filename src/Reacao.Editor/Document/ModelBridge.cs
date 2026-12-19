@@ -34,6 +34,7 @@ public static class ModelBridge
                 PsiClass = lc.PsiClass,
                 Description = lc.Description,
                 WindOrigin = lc.WindOrigin,
+                Color = lc.Color,
                 Imperfection = lc.Imperfection is { } imp
                     ? new ImperfectionEntry(keys[imp.Source], imp.Direction, imp.Angle)
                     : null,
@@ -66,6 +67,7 @@ public static class ModelBridge
             Project = model.Project,
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.ToImmutableList(),
+            Connections = model.Connections.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
             {
@@ -144,6 +146,7 @@ public static class ModelBridge
                 PsiClass = entry.PsiClass,
                 Description = entry.Description,
                 WindOrigin = entry.WindOrigin,
+                Color = entry.Color,
             };
             foreach (var load in entry.Loads)
             {
@@ -202,6 +205,7 @@ public static class ModelBridge
         model.Project = doc.Project;
         model.Wind = doc.Wind;
         model.SeismicCases = doc.SeismicCases;
+        model.Connections = doc.Connections;
         model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with

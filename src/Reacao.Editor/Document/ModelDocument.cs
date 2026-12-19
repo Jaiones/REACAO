@@ -31,6 +31,9 @@ public sealed record LoadCaseEntry(int Key, string Name, bool IncludeSelfWeight,
 
     /// <summary>Origem do caso de vento gerado (formato 15, ADR 0059); nulo = caso do usuário.</summary>
     public WindCaseOrigin? WindOrigin { get; init; }
+
+    /// <summary>Cor do caso na tela, em <c>#RRGGBB</c> (formato 17); nula = a cor automática.</summary>
+    public string? Color { get; init; }
 }
 
 /// <summary>Vínculo de imperfeição global: caso de origem (pela chave), direção e ângulo.</summary>
@@ -90,6 +93,9 @@ public sealed record ModelDocument
 
     /// <summary>Casos sísmicos por espectro de resposta (formato 16, ADR 0240).</summary>
     public ImmutableList<SeismicCase> SeismicCases { get; init; } = ImmutableList<SeismicCase>.Empty;
+
+    /// <summary>Ligações de aço (formato 18, ADR 0242).</summary>
+    public ImmutableList<SteelConnection> Connections { get; init; } = ImmutableList<SteelConnection>.Empty;
 
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = sem vento.</summary>
     public WindSettings? Wind { get; init; }

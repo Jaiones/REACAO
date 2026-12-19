@@ -85,7 +85,7 @@
           <TextBlock Text="{Binding NatureHelp}" FontSize="12" TextWrapping="Wrap" Classes="text2" />
         </Border>
 
-        <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8" Margin="0,6,0,0">
+        <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8" Margin="0,6,0,0">
           <TextBlock Text="{l:Tr cases.gamma}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
           <ComboBox Grid.Column="1" ItemsSource="{Binding Editor.GammaClasses}" SelectedItem="{Binding Editor.Gamma}" HorizontalAlignment="Stretch" FontSize="12" />
           <TextBlock Grid.Row="1" Text="{l:Tr cases.psi}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
@@ -95,6 +95,9 @@
           <TextBlock Grid.Row="3" Text="{l:Tr cases.description}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
           <TextBox Grid.Row="3" Grid.Column="1" Classes="field inspector" Text="{Binding Editor.Description, UpdateSourceTrigger=LostFocus}"
                    PlaceholderText="{l:Tr cases.description.hint}" Height="28" MinHeight="28" FontSize="12" Padding="8,2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr cases.color}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Classes="field inspector" Text="{Binding Editor.Color, UpdateSourceTrigger=LostFocus}"
+                   PlaceholderText="{l:Tr cases.color.hint}" ToolTip.Tip="{l:Tr cases.color.tip}" Height="28" MinHeight="28" FontSize="12" Padding="8,2" />
         </Grid>
         <TextBlock Text="{l:Tr cases.hint}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0" />
       </StackPanel>

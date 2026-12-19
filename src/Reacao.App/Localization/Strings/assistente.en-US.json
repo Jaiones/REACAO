@@ -49,5 +49,7 @@
   "assistant.op.AlterMembersOp": "Changed members",
   "assistant.op.SetSupportOp": "Supports",
   "assistant.op.PlaneFrameOp": "Generated frames",
-  "edit.addSeismicCase": "add seismic case {0}"
+  "edit.addSeismicCase": "add seismic case {0}",
+  "edit.importCsv": "import model from CSV ({0} members)",
+  "edit.setCaseColor": "load case {0} color"
 }
