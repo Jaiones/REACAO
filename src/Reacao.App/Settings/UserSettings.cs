@@ -28,6 +28,14 @@ public sealed record UserSettings
 
     /// <summary>Python com o OpenSeesPy; vazio procura sozinho (variável REACAO_OPENSEES_PYTHON, python3, python, py).</summary>
     public string? OpenSeesPython { get; init; }
+
+    /// <summary>Projetos abertos ou salvos por último, o mais recente primeiro (até <see cref="MaxRecentFiles"/>).</summary>
+    public IReadOnlyList<string> RecentFiles { get; init; } = [];
+
+    /// <summary>Intervalo da cópia automática do projeto com alterações (minutos); 0 desliga.</summary>
+    public int AutoSaveMinutes { get; init; } = 5;
+
+    public const int MaxRecentFiles = 8;
 }
 
 /// <summary>

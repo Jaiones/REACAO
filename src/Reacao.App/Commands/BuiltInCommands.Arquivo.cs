@@ -8,6 +8,8 @@ public static partial class BuiltInCommands
         // Arquivo
         Ready(r, "file.new", RibbonTab.File, "project", "new", shell.NewProject, gesture: "Ctrl+N");
         Ready(r, "file.open", RibbonTab.File, "project", "open", shell.OpenProject, gesture: "Ctrl+O");
+        Ready(r, "file.recent", RibbonTab.File, "project", "open", shell.OpenLastProject, canExecute: () => shell.RecentFiles.Count > 0);
+        r.Replace(r.Get("file.recent") with { DynamicMenu = () => shell.RecentFiles.Select(p => (p, (Action)(() => shell.OpenRecent(p)))).ToList() });
         Ready(r, "file.save", RibbonTab.File, "project", "save", shell.SaveProject, gesture: "Ctrl+S", quick: true);
         Ready(r, "file.saveAs", RibbonTab.File, "project", "saveAs", shell.SaveProjectAs, gesture: "Ctrl+Shift+S");
         Ready(r, "file.openExample", RibbonTab.File, "project", "example", shell.OpenExample);
