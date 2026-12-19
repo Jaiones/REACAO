@@ -35,3 +35,55 @@ chame essas verificações. Também falta gravar a ligação no arquivo (8.1), q
 - A ligação existe só em memória até o formato 18; a frente Formato combina o arquivo com esta frente.
 - A rigidez de volta ao modelo (8.3) usa a classificação de 6.1.2, que já está em `Nbr8800Connections.Classify`.
 - Emendas (8.2b) e bases de pilar (8.2c, sobre `Nbr8800ColumnBase`) entram como tipos novos do mesmo modelo.
+
+## Revisão de 19/12/2026: módulo auxiliar no jeito do CYPE Connect
+
+O João pediu que as ligações sigam a forma de trabalho do CYPE Connect, como inspiração, sem copiar marca nem visual.
+Também pediu que fiquem num módulo auxiliar separado, que abre em janela própria, com configurações e ferramentas de
+modelagem só da ligação. O que o CYPE Connect faz, pelo que a CYPE publica:
+
+- Cria a ligação escolhendo as barras que chegam a um nó. Também pode gerar e agrupar as ligações do modelo inteiro.
+- Os esforços vêm das combinações do modelo, ou são digitados.
+- A ligação é montada em 3D sobre os perfis, com peças e operações: chapas, enrijecedores, parafusos, chumbadores,
+  soldas e cortes. As peças são posicionadas nos eixos locais das barras.
+- A ligação é calculada por elementos finitos, com o OpenSees, e verificada pela norma.
+- Mostra o aproveitamento de cada peça em cores, tensões e deformações, e a rigidez à rotação. Gera o memorial.
+
+Decisões que mudam ou se somam às de cima:
+
+7. **Módulo auxiliar em janela própria.** "Ligações" abre numa janela separada do aplicativo, a partir de um nó ou
+   de uma seleção de barras. A janela tem vista 3D, a lista de peças e operações, as configurações da ligação (norma,
+   coeficientes, limites) e as abas Modelo, Cálculo e Memorial. Fecha sem mexer no resto do modelo. A janela fica
+   em `src/Reacao.App/Modules/Ligacoes/`, no molde dos módulos auxiliares que a Interface A define numa ADR da faixa
+   0100–0109. A Interface A faz a janela, os comandos e a vista 3D (`ModelViewport`/`FrameBuilder`). Esta frente faz o
+   modelo de operações e a API que a janela chama: gerar as peças como polígonos 3D em metros, com o número da peça,
+   aplicar e desfazer operações, e verificar. O cálculo continua no `Reacao.Connections`, sem interface. Textos em
+   `Strings/ligacoes.*.json`.
+8. **Ligação genérica por peças e operações.** O modelo passa a descrever a ligação como os trechos das barras que
+   chegam ao nó, mais uma lista ordenada de operações:
+   - peças: chapa (contorno poligonal), enrijecedor e cantoneira;
+   - fixações: grupo de parafusos (linhas e colunas, ou coordenadas), chumbador e solda (filete ou penetração entre
+     duas peças);
+   - cortes: corte reto da barra, recorte de mesa e furo.
+   Cada operação se posiciona nos eixos locais de uma barra ou de uma peça já criada. A chapa de cisalhamento, as
+   cantoneiras de alma e a chapa de extremidade (decisão 2) viram modelos prontos, que geram essas operações e ainda
+   podem ser editados peça a peça. O arquivo muda num formato novo, combinado com a frente Formato.
+9. **Dois níveis de cálculo.**
+   - Método dos componentes da NBR 8800:2024 (o que já existe): rápido, para os modelos prontos, com a trilha item por
+     item.
+   - Elementos finitos da ligação, pela ponte OpenSees que o Reação já tem (ADRs 0082–0089): chapas e almas em casca,
+     parafusos como molas, soldas e contato. Sai o aproveitamento de cada peça e a rigidez à rotação, que volta ao
+     modelo (8.3).
+   O limite de deformação plástica das chapas é uma configuração da ligação, a decidir numa ADR própria.
+10. **Esforços de todas as combinações últimas** nas pontas das barras que chegam ao nó, ou digitados na janela.
+11. **Sem pranchas de fabricação** (regra fixa do projeto): sai o memorial, não o desenho de oficina nem arquivos de
+    corte.
+
+## Roteiro revisto
+
+- 8.2a parte 2: chapa de cisalhamento e chapa de extremidade pelo método dos componentes.
+- 8.5: modelo genérico de peças e operações (formato novo), com os modelos prontos gerando as operações.
+- 8.4: janela "Ligações" (com a Interface A): vista 3D, lista de operações, configurações, esforços e resultados.
+- 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça.
+- 8.3: rigidez da ligação de volta ao modelo, pelo 8.6 ou pela classificação de 6.1.2.
+- 8.2b e 8.2c: emendas e bases como modelos prontos.
