@@ -37,6 +37,10 @@ internal sealed class FakeDialogs : IDialogs, IFileDialogs
     public Task<string?> PickSaveAsync(string suggestedName) => Task.FromResult(SavePaths.Count > 0 ? SavePaths.Dequeue() : null);
 
     public Task<string?> PickCsvSaveAsync(string suggestedName) => PickSaveAsync(suggestedName);
+
+    public Task<string?> PickExchangeOpenAsync(string extension) => PickOpenAsync();
+
+    public Task<string?> PickExchangeSaveAsync(string suggestedName, string extension) => PickSaveAsync(suggestedName);
 }
 
 public sealed class FileWorkflowTests : IDisposable

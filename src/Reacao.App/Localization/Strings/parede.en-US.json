@@ -1,6 +1,5 @@
 {
   "tip.model.wall": "Wall: click the base line in plan; it rises to the tool height as a vertical plate. Walls chain until Esc.",
-  "edit.addWall": "Create wall",
   "wall.note": "Click the start and end of the base. The wall rises from the first point's level and the next one starts at this one's end; Esc stops.",
   "wall.height": "Height (m)",
   "wall.error.length": "The wall base needs a length in plan.",
@@ -8,5 +7,6 @@
   "tool.wall.prompt0": "Wall: click the start of the base",
   "tool.wall.prompt1": "Wall: click the end of the base (Esc stops)",
   "tool.wall.created": "Wall {0} created ({1} elements in the analysis).",
-  "tool.wall.createdLoose": "WARNING: wall {0} ({1} elements in the analysis) touches no member or support and will be a mechanism. Undo (Ctrl+Z) and draw the wall on the members or add supports."
+  "tool.wall.createdLoose": "WARNING: wall {0} ({1} elements in the analysis) touches no member or support and will be a mechanism. Undo (Ctrl+Z) and draw the wall on the members or add supports.",
+  "edit.addWall": "Create wall"
 }

@@ -1,6 +1,5 @@
 {
   "tip.model.wall": "Parede: clique a linha de base em planta; sobe na altura da ferramenta como placa vertical. As paredes seguem encadeadas até o Esc.",
-  "edit.addWall": "Criar parede",
   "wall.note": "Clique o início e o fim da base. A parede sobe da cota do primeiro ponto e a próxima começa no fim desta; Esc encerra.",
   "wall.height": "Altura (m)",
   "wall.error.length": "A base da parede precisa ter comprimento em planta.",
@@ -8,5 +7,6 @@
   "tool.wall.prompt0": "Parede: clique o início da base",
   "tool.wall.prompt1": "Parede: clique o fim da base (Esc encerra)",
   "tool.wall.created": "Parede {0} criada ({1} elementos no cálculo).",
-  "tool.wall.createdLoose": "ATENÇÃO: a parede {0} ({1} elementos no cálculo) não toca nenhuma barra nem apoio e vai dar mecanismo. Desfaça (Ctrl+Z) e desenhe a parede sobre as barras ou com apoios."
+  "tool.wall.createdLoose": "ATENÇÃO: a parede {0} ({1} elementos no cálculo) não toca nenhuma barra nem apoio e vai dar mecanismo. Desfaça (Ctrl+Z) e desenhe a parede sobre as barras ou com apoios.",
+  "edit.addWall": "Criar parede"
 }

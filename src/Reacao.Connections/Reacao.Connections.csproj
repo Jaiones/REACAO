@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Ligações de aço montadas (roteiro 8.x, ADR 0160): modelo da ligação e verificação sobre o Reacao.Codes
+       (ADR 0055). Nenhum projeto do núcleo depende deste. Sem dependência de interface. -->
+  <PropertyGroup>
+    <RootNamespace>Reacao.Connections</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+    <ProjectReference Include="..\Reacao.Codes\Reacao.Codes.csproj" />
+    <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacao.Connections.Tests" />
+  </ItemGroup>
+
+</Project>
