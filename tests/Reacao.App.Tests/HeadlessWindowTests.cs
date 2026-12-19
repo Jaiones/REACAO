@@ -145,7 +145,7 @@ public class HeadlessWindowTests
         vm.Ribbon.Select(Commands.RibbonTab.File);
         Dispatch();
         var texts = Texts(w).ToList();
-        foreach (var t in new[] { "Exemplo — galpão 20 × 18 m", "Novo", "Abrir", "Salvar", "Salvar como", "Exemplo", "Desfazer", "28", "47", "G — permanente" })
+        foreach (var t in new[] { "Exemplo — galpão 20 × 18 m", "Novo", "Abrir", "Salvar", "Salvar como", "Exemplo", "Desfazer", "40", "61", "G — permanente" })
             Assert.Contains(t, texts);
         Assert.Equal("Exemplo — galpão 20 × 18 m — Reação", w.Title);
         Capture(w, "janela-exemplo-arquivo");
@@ -181,7 +181,7 @@ public class HeadlessWindowTests
     {
         var (w, vm, _) = Open(new UserSettings());
         var empty = InkPixels(Capture(w, null), 400, 200, 1200, 800);
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.Ribbon.Select(Commands.RibbonTab.View);
         var drawn = InkPixels(Capture(w, "vista-3d-exemplo"), 400, 200, 1200, 800);
         Assert.True(drawn > empty + 2000, $"Pouco desenho: {drawn} contra {empty} com o modelo vazio.");
@@ -196,7 +196,7 @@ public class HeadlessWindowTests
     public void Split_puts_a_plan_beside_the_3D_view()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.Registry.Run("view.split");
         vm.Ribbon.Select(Commands.RibbonTab.View);
         Dispatch();
@@ -217,7 +217,7 @@ public class HeadlessWindowTests
     public void Mouse_drag_in_the_view_selects_by_window_and_the_selection_is_drawn()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         Dispatch();
         var viewport = w.GetVisualDescendants().OfType<Reacao.App.Views.Controls.ModelViewport>().Single();
         var origin = viewport.TranslatePoint(new Point(0, 0), w)!.Value;
@@ -252,7 +252,7 @@ public class HeadlessWindowTests
     {
         // Tela de 08/12, item 1: cota junto do cursor; digitar sobre a vista vai para a caixa e o Enter põe o ponto.
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         Dispatch();
         var viewport = w.GetVisualDescendants().OfType<Reacao.App.Views.Controls.ModelViewport>().Single();
         var origin = viewport.TranslatePoint(new Point(0, 0), w)!.Value;
@@ -300,7 +300,7 @@ public class HeadlessWindowTests
     public void Tool_options_bind_both_ways_and_loads_are_drawn()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.Ribbon.Select(Commands.RibbonTab.Loads);
         vm.Registry.Run("loads.nodal");
         Dispatch();
@@ -330,7 +330,7 @@ public class HeadlessWindowTests
     public void Inspector_and_tables_render_and_edit()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.ActivateProjectItem("select:section:W 360 x 32,9");
         vm.Ribbon.Select(Commands.RibbonTab.Model);
         Dispatch();
@@ -362,7 +362,7 @@ public class HeadlessWindowTests
     public void Results_are_drawn_with_the_results_bar_and_messages()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.RunAnalysisNow();
         vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.My);
         vm.ResultsView.SelectState(3); // ELU 01
@@ -386,7 +386,7 @@ public class HeadlessWindowTests
     public void Layers_manager_and_coloured_layers_in_the_view()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         Dispatch();
         var d = vm.Session.Document;
         bool Vertical(Reacao.Core.Model.Member m) => Math.Abs(m.Start.X - m.End.X) < 1e-9 && Math.Abs(m.Start.Y - m.End.Y) < 1e-9;
@@ -419,7 +419,7 @@ public class HeadlessWindowTests
     public void Deformed_shape_is_coloured_by_displacement_and_the_mouse_probes_it()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.RunAnalysisNow();
         vm.ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
         vm.ResultsView.SelectState(0);
@@ -447,7 +447,7 @@ public class HeadlessWindowTests
     public void Verify_scan_materials_of_the_model_and_member_type_render()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.Registry.Run("analysis.verify");
         Dispatch();
         Assert.Contains(Texts(w), t => t == "Nós coincidentes (28)");
@@ -469,7 +469,7 @@ public class HeadlessWindowTests
     public void Prescribed_displacement_renders_and_the_inspector_has_no_load_list()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         var d = vm.Session.Document;
         var member = d.LoadCases[0].Loads.OfType<Reacao.Core.Model.MemberUniformLoad>().First().Member.Id;
         vm.Interaction.Selection = SelectionSet.Of(members: [member]);
@@ -490,7 +490,7 @@ public class HeadlessWindowTests
     public void Plate_tool_outline_and_meshed_slab_render()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         var d = vm.Session.Document;
         double x0 = d.Nodes.Values.Min(n => n.X), x1 = d.Nodes.Values.Max(n => n.X), y0 = d.Nodes.Values.Min(n => n.Y), y1 = d.Nodes.Values.Max(n => n.Y);
         // Forro no nível do beiral: os cantos e as bordas caem nos topos dos pilares, então a placa fica ligada.
@@ -525,7 +525,7 @@ public class HeadlessWindowTests
     public void Member_type_window_renders()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         var cols = vm.Session.Document.Members.Values.Where(m => m.Start.X == m.End.X && m.Start.Y == m.End.Y).Select(m => m.Id).ToList();
         vm.Interaction.Selection = SelectionSet.Of(members: cols);
         vm.Registry.Run("model.memberDesign");
@@ -564,7 +564,7 @@ public class HeadlessWindowTests
     public void Load_panels_on_the_roof_render()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         var d = vm.Session.Document;
         var ridge = d.Nodes.Values.Max(n => n.Z);
         var eave = d.Nodes.Values.Where(n => n.X == 0 && n.Y == 0).Max(n => n.Z);
@@ -600,7 +600,7 @@ public class HeadlessWindowTests
     public void Real_contours_and_a_lying_profile_render()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         // Terças em U deitadas (formato 3): o desenho gira o contorno real do catálogo.
         var u = Reacao.Catalogs.Profiles.ProfileCatalogs.FindAll("U 152 x 12,2").First();
         var lying = Reacao.Catalogs.CoreAdapters.ToCoreSection(u, Reacao.Catalogs.BendingAxis.Y);
@@ -623,7 +623,7 @@ public class HeadlessWindowTests
     public void Criteria_document_renders_its_sections()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.Ribbon.Select(Commands.RibbonTab.Criteria);
         vm.Registry.Run("criteria.project");
         Dispatch();
@@ -668,7 +668,7 @@ public class HeadlessWindowTests
         var (w, vm, _) = Open(new UserSettings());
         var fake = new FakeOpenSees { Factor = 1.002 };
         vm.OpenSees = fake;
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.Ribbon.Select(Commands.RibbonTab.Analysis);
         vm.Registry.Run("analysis.engine");
         Pump(vm.Engines.LocateAsync());
@@ -688,7 +688,7 @@ public class HeadlessWindowTests
     public void Improvements_render_in_the_window()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         Dispatch();
 
         // Eixos e níveis gerados, ligações nas pontas das barras e o painel com as setinhas abertas.
@@ -820,7 +820,7 @@ public class HeadlessWindowTests
             ACadSharp.IO.DwgWriter.Write(path, doc);
 
             var (w, vm, _) = Open(new UserSettings());
-            vm.Registry.Run("file.openExample");
+            _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
             vm.Registry.Run("model.underlay");
             vm.Underlays!.Import(path)!.Layers.Single(l => l.Name == "MOBILIARIO").Visible = false;
             Dispatch();
@@ -841,7 +841,7 @@ public class HeadlessWindowTests
     {
         // Issue #121: botão Geradores abre o pórtico plano com esboço ao vivo.
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         vm.Registry.Run("model.generators");
         vm.Generators!.OriginY = "30";
         Dispatch();
@@ -860,7 +860,7 @@ public class HeadlessWindowTests
     {
         // Tela de 07/12: tirante tracejado, ligação em cima do nó, "Ligação no nó" e explicação de como a barra trabalha.
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         var d = vm.Session.Document;
         var ties = d.Members.Values.Where(m => m.AxialLimit == Reacao.Core.Model.AxialLimit.TensionOnly).Select(m => m.Id).ToList();
         if (ties.Count == 0)
@@ -885,7 +885,7 @@ public class HeadlessWindowTests
     {
         // ADR 0038: corte por dois pontos, plano por três (água do telhado) e 3D da seleção, como no CYPE 3D.
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         Dispatch();
         // Corte pedido no 3D: vai para a planta e mostra a caixa da profundidade seguindo o cursor (item 5).
         var ground = Reacao.Editor.Scene.WorkPlane.Horizontal(0);
@@ -943,7 +943,7 @@ public class HeadlessWindowTests
     public void Ribbon_order_plan_cut_releases_and_results_type_render()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Registry.Run("file.openExample");
+        _ = vm.OpenExampleAsync(); // galpão simples, modelo de referência dos testes
         // Aba Modelo: camadas primeiro, lançamento, atributos, seleção e edição e o assistente por último; eixos e níveis
         // ficam na aba Vista (avaliação de 06/12).
         vm.Ribbon.Select(Commands.RibbonTab.Model);

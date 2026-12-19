@@ -38,6 +38,14 @@ formato 15 (direção e Cpi) e o nome terminado em "(OpenFOAM)". A descrição d
 a malha e a pasta do caso. Avisa `CARGA_MENOR_QUE_A_TABELA` em cada pano em que o Cp, em módulo, fica mais de 0,05 abaixo
 do Ce das Tabelas 6 a 8 (quando a forma cabe nelas) e recusa direção com Cp instável.
 
+## Campos para a janela do vento
+
+O caso grava, no último passo, a velocidade num plano horizontal a meia altura da edificação e num plano vertical na
+linha do vento (pelo centro), e a pressão nas faces da edificação (function object `visualizacao`, texto `raw`).
+`OpenFoamFlowField.Read(caso, pasta)` devolve `FlowField`: os dois planos (pontos e vetores de velocidade) e o Cp em cada
+face, tudo nas coordenadas do modelo. Lê os dois formatos: um arquivo por campo na OpenCFD (`U_planoHorizontal.raw`) e um
+por superfície na Foundation (`planoHorizontal.xy`). Conferido nas duas linhas.
+
 ## Versões conferidas
 
 | Linha | Versão | Como | Resultado |
