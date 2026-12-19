@@ -177,10 +177,11 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
 - **Seleção:** nós, barras e panos de carga (os panos por clique ou pelo painel Projeto).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
-- **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
+- **Edição:** matriz linear, polar e retangular; copiar, girar e espelhar levam o giro e a disposição do perfil; mover funde o nó que cai sobre outro; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
 - **Perfis na tela:** contorno real do catálogo (raios, mesas inclinadas, furos), em pé ou deitado conforme a seção gravada (ADR 0032).
 - **Seção e material:** a ferramenta Barra oferece as seções em uso, perfis comuns e os do usuário; o catálogo inteiro, com a aba de concreto, se escolhe no inspetor.
+- **Mísulas (4.6c):** comprimento e altura a mais em cada ponta, nas Propriedades da barra de concreto do catálogo.
 - **Lajes:** objeto único (formato 7) com a malha gerada só no cálculo (ADR 0036).
 - **Tipo de barra:** pórtico, treliça, contraventamento e escora prontos; flambagem, flambagem lateral, flecha, "considerar no cálculo" e disposição na janela Tipo de barra (ADR 0030).
 - **Liberações:** janela por grau de liberdade (rígido, livre ou mola).
@@ -201,10 +202,9 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Atrações tangente, extensão e centro | Não existem. |
 | Ponto mais próximo em perspectiva | Vem da tela e escorrega um pouco na vista em perspectiva. |
 | Plano dos nós criados pelo clique | Ficam no plano da vista; na 3D, no plano horizontal da cota mais baixa do modelo. |
-| Matriz polar e retangular | Só há matriz linear. |
-| Espelhar e giro do perfil | Espelhar não ajusta o ângulo de giro do perfil. |
-| Espelhar e excentricidades | Espelhar não ajusta as excentricidades. |
-| Mover sobre outro nó | Mover não funde um nó que caia sobre outro. |
+| Espelho de perfis assimétricos | O espelho não reflete perfis assimétricos (U, L, Z): a cópia fica com o perfil girado, não refletido. |
+| Trechos rígidos nas cópias | Os trechos rígidos do arquivo (`OffsetAtStart`/`OffsetAtEnd`) não giram nem espelham com a cópia. |
+| Fusão de nós ao mover | Mover não funde nós de cascas, sólidos, diafragmas e vínculos. |
 | Cópia de cargas de cascas e sólidos | As cópias não levam as cargas de cascas e sólidos. |
 | Cota do medir | A medida não fica desenhada. |
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
@@ -221,6 +221,8 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Perfil do usuário sem contorno | Usa o desenho simplificado pelas cotas. |
 | Disposição da seção no desenho | Ponto de inserção e deslocamentos não mudam o desenho do perfil (contorno da seção bruta). |
 | Perfil deitado pela tela | O perfil escolhido pela tela entra sempre em pé. |
+| Desenho da mísula | A vista desenha a barra com a seção inicial; a mísula não aparece no perfil 3D. |
+| Trocar a seção de barra com mísula | A janela de seção troca só a seção inicial e mantém as intermediárias antigas. |
 | Editor de seção digitada | Não existe. |
 | Editor de material | Materiais fora da lista (aços e concretos usuais) não têm editor. |
 | Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
