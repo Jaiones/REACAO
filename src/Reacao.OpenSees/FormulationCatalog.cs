@@ -112,16 +112,16 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.ReactionMoment, ComparedQuantity.EndMoment, ComparedQuantity.EndForce },
         new[] { Cook142, TimoshenkoGere, McGuire, Crisfield });
 
-    /// <summary>Tirante em 2ª ordem: com rigidez geométrica × treliça bilinear sem rigidez geométrica.</summary>
+    /// <summary>Barra de um só sentido em 2ª ordem: corda com rigidez geométrica N/L × barra de seção agregada com transformação PDelta.</summary>
     public static FormulationDifference TensionTie { get; } = new(
         "tirante-segunda-ordem",
-        "Tirante em 2ª ordem: rigidez geométrica N/L × treliça bilinear sem rigidez geométrica",
-        "Tension tie in second order: geometric stiffness N/L × bilinear truss without geometric stiffness",
-        "A barra só de tração que trabalha entra no P-Delta como as outras, com a rigidez geométrica N/L da corda; a frouxa sai da estrutura e a carga dela vai aos nós.",
-        "A ponte exporta o tirante como treliça (Truss) de material bilinear, resolvida por Newton junto com as barras de transformação PDelta. A Truss do OpenSees não tem rigidez geométrica. A treliça corrotacional (corotTruss), que tem, é de grandes deslocamentos: junto com pórticos de transformação PDelta (linearizados) a análise fica inconsistente e, no galpão de exemplo, a força nos tirantes sai 3 a 4 vezes maior; por isso não é usada. Com tudo corrotacional (pórticos Corotational e tirantes corotTruss), o OpenSees coincide com a análise de grandes deslocamentos do Reação (força nos tirantes igual em 4 algarismos).",
-        "Falta ao OpenSees só o P-Δ do próprio tirante, que é pequeno e enrijece (tração): os deslocamentos dele saem um pouco maiores. No galpão de exemplo (ELU 02 em 2ª ordem, os oito tirantes trabalhando) a diferença entre os motores sobe de 1,3·10⁻³ (diagonais como treliça comum, só a diferença da 2ª ordem dos pórticos) para 2,2·10⁻³ nos deslocamentos; a força nos tirantes difere 10⁻⁴. A barra só de compressão em 2ª ordem fica bloqueada: nela a rigidez geométrica que falta desestabiliza.",
-        "Only the tie's own P-Δ is missing in OpenSees; it is small and stiffening (tension). In the example shed (ULS 02, second order, all eight ties working) the engine difference grows from 1.3e-3 (plain truss diagonals, frame second-order difference only) to 2.2e-3 in displacements; tie forces differ 1e-4. Compression-only members stay blocked in second order.",
-        "Galpão de exemplo, ELU 02 em 2ª ordem: deslocamentos 2,2·10⁻³ (1,3·10⁻³ com treliça comum); forças nos tirantes 10⁻⁴.",
+        "Tirante e escora em 2ª ordem: rigidez geométrica N/L × barra de seção agregada com PDelta",
+        "Tie and strut in second order: geometric stiffness N/L × aggregated-section member with PDelta",
+        "A barra de um só sentido que trabalha entra no P-Delta como as outras, com a rigidez geométrica N/L da corda; a frouxa sai da estrutura e a carga dela vai aos nós.",
+        "Na 2ª ordem a ponte exporta a barra de um só sentido como dispBeamColumn de seção agregada (força normal de material bilinear; flexão e torção com 10⁻¹² de E·A·L², só para tirar a singularidade) e transformação PDelta, que dá a mesma rigidez geométrica N/L. A Truss do OpenSees não tem rigidez geométrica, e a treliça corrotacional (corotTruss) é de grandes deslocamentos: junto com pórticos de transformação PDelta (linearizados), a deformação quadrática dela tensiona os tirantes do galpão de exemplo 3 a 4 vezes além do Reação; por isso nenhuma das duas é usada na 2ª ordem. Com tudo corrotacional (grandes deslocamentos), o OpenSees coincide com o Reação.",
+        "A barra de um só sentido não acrescenta diferença: resta a da 2ª ordem dos pórticos (\"segunda-ordem\"). No pórtico com tirante, as forças e deslocamentos são os da diagonal como treliça comum em 10⁻¹⁰; no galpão de exemplo (ELU 02 em 2ª ordem, oito tirantes trabalhando), 1,28·10⁻³ nos deslocamentos contra 1,27·10⁻³ com treliça comum. Escora sobre mola: o P-Δ dela confere com o Reação em 10⁻⁹ (sem ele, a Truss erraria 6%).",
+        "Tension- or compression-only members add no difference: what remains is the frames' second-order difference. Portal with a tie: same as a plain truss diagonal to 1e-10; example shed (ULS 02, second order, eight ties working): 1.28e-3 in displacements against 1.27e-3 with plain trusses. Strut on a spring: its P-Δ matches Reação to 1e-9 (a Truss would be 6% off).",
+        "A da 2ª ordem dos pórticos: galpão de exemplo, ELU 02, deslocamentos 1,28·10⁻³ (1,27·10⁻³ com treliça comum).",
         new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.ReactionForce, ComparedQuantity.EndForce, ComparedQuantity.EndMoment },
         new[] { Cook142, Crisfield });
 
@@ -250,7 +250,7 @@ public static class FormulationCatalog
         if (analyses.OfType<StaticAnalysis>().Any(s => s.SecondOrder))
         {
             list.Add(SecondOrder);
-            if (model.Members.Any(m => m.AxialLimit == AxialLimit.TensionOnly))
+            if (model.Members.Any(m => m.AxialLimit != AxialLimit.None))
             {
                 list.Add(TensionTie);
             }
