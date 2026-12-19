@@ -459,6 +459,17 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Constante de torção | Só lida como `TorsionalConstantX`; sem ela a J fica nula, com aviso, e o motor recusa a barra de pórtico até o usuário preencher |
 | Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
 
+## Ligações montadas (ADR 0160)
+
+Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificação montada (8.2a) vem depois. Uma limitação por linha.
+
+| Item | Situação |
+| --- | --- |
+| Gravação no arquivo | A ligação ainda não vai para o `.reacao` (8.1, formato 18) |
+| Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
+| Tipos | Só viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade); emendas e bases ainda não |
+| Verificação montada | Ainda não: o modelo descreve a ligação, mas nada a confere (8.2a) |
+
 ## Ponte OpenFOAM
 
 Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Já feito (F.3): rodar em processo separado (Linux e WSL) e ler o Cp médio de cada pano pela média das últimas 20% das iterações, com aviso quando ainda varia. Uma limitação por linha.
@@ -479,6 +490,8 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
 | Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
 | Cp do OpenFOAM fora do arquivo | Por decisão (F.5): os casos gerados com o Cp vão ao `.reacao` como cargas, com a origem do formato 15 (direção e Cpi) e a fonte só na descrição do caso; o Cp e a pasta do caso ficam como cache fora do arquivo. Marcar a fonte na origem pediria formato novo. |
+| Tela sem progresso por utilitário | A tela do túnel virtual mostra só a direção em andamento; ler os `log.*` da pasta (malha, iteração do solver contra o `endTime`) fica para uma parte 2. |
+| Tela sem escolha de panos nem comparação | Usa os panos gravados nos dados de vento (todos, se a lista estiver vazia); escolher os panos externos e comparar o Cp com as tabelas da NBR 6123 ficam para a parte 2. |
 
 ## Catálogo: seções de concreto (ADR 0060)
 
