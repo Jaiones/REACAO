@@ -1,6 +1,5 @@
 {
   "tip.model.wall": "Parede: clique a linha de base em planta; sobe na altura da ferramenta como placa vertical. As paredes seguem encadeadas até o Esc.",
-  "edit.addWall": "Criar parede",
   "wall.note": "Clique o início e o fim da base. A parede sobe da cota do primeiro ponto e a próxima começa no fim desta; Esc encerra.",
   "wall.height": "Altura (m)",
   "wall.error.length": "A base da parede precisa ter comprimento em planta.",
