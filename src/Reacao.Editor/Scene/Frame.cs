@@ -61,6 +61,9 @@ public sealed record DisplayOptions
     /// <summary>Barras com a cor da camada (as sem camada ficam com a cor do tema).</summary>
     public bool ShowLayerColors { get; init; } = true;
 
+    /// <summary>Cor de cada barra no lugar da cor da camada (aproveitamento das verificações); nulo: cores normais.</summary>
+    public IReadOnlyDictionary<int, uint>? MemberColorOverride { get; init; }
+
     /// <summary>Plano da grade; nulo usa o horizontal na cota mais baixa do modelo.</summary>
     public WorkPlane? GridPlane { get; init; }
 

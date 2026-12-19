@@ -83,6 +83,9 @@ public partial interface IShellActions
     /// <summary>Abre a redução de cargas variáveis nos pilares (NBR 6120, 6.12).</summary>
     void OpenLoadReduction() { }
 
+    /// <summary>Verifica as barras pela norma e abre a lista com o aproveitamento.</summary>
+    void OpenMemberChecks() { }
+
     /// <summary>Abre os critérios do projeto na seção pedida.</summary>
     void OpenCriteria(ViewModels.Panes.CriteriaSection section);
 

@@ -1,0 +1,128 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Mvvm.Controls;
+using Reacao.App.Localization;
+using Reacao.Codes.Design;
+using Reacao.Editor.Results;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Linha da lista: uma barra com o maior aproveitamento e a verificação que governa.</summary>
+public sealed record MemberCheckRow(int Member, string Section, string Code, double? Utilization, string Governing, string Combination,
+    string Status, MemberCheckResult Result);
+
+/// <summary>
+/// Verificações por barra (roteiro 4.1b, issue #137): roda a fachada de normas (<see cref="IMemberDesigner"/>) sobre as
+/// combinações calculadas, lista cada barra com o aproveitamento e a verificação que governa, pinta as barras pelo
+/// aproveitamento e mostra a trilha de cálculo da barra escolhida (ADR 0019).
+/// </summary>
+public sealed partial class MemberChecksViewModel : Document
+{
+    // Faixas de cor (ARGB): atende com folga, perto do limite, não atende, não verificada.
+    public const uint Comfortable = 0xFF3FA34D, Near = 0xFFE0A526, Failing = 0xFFD64545, Unchecked = 0xFF8A8F98;
+
+    private readonly Localizer _l;
+    private readonly IMemberDesigner _designer;
+
+    public MemberChecksViewModel(Localizer l, IMemberDesigner? designer = null)
+    {
+        _l = l;
+        _designer = designer ?? new SteelMemberDesigner();
+        Id = "MemberChecks";
+        CanClose = true;
+        CanFloat = true;
+        Title = l["checks.title"];
+        l.LanguageChanged += (_, _) => Title = _l["checks.title"];
+    }
+
+    public ObservableCollection<MemberCheckRow> Rows { get; } = [];
+
+    [ObservableProperty]
+    private MemberCheckRow? _selected;
+
+    /// <summary>Trilha da barra escolhida: cada verificação com a conta, e as notas.</summary>
+    [ObservableProperty]
+    private string _trail = "";
+
+    [ObservableProperty]
+    private string _message = "";
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>Cor de cada barra pelo aproveitamento, para as vistas (vazia: cores normais).</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, uint>? _colors;
+
+    /// <summary>Seleciona a barra nas vistas.</summary>
+    public Action<int>? SelectMember { get; init; }
+
+    partial void OnSelectedChanged(MemberCheckRow? value)
+    {
+        Trail = value is null ? "" : TrailOf(value.Result);
+        if (value is not null)
+            SelectMember?.Invoke(value.Member);
+    }
+
+    /// <summary>Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado.</summary>
+    public async Task RunAsync(ResultSet set)
+    {
+        Rows.Clear();
+        Trail = "";
+        if (set.Model is not { } model)
+            return;
+        IsBusy = true;
+        Message = _l["checks.running"];
+        try
+        {
+            var forces = new ResultDesignForces(set);
+            if (!forces.Combinations.Any(c => c.Ultimate))
+            {
+                Message = _l["checks.noCombinations"];
+                Colors = null;
+                return;
+            }
+
+            var results = await Task.Run(() => _designer.Check(model, forces));
+            foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
+                Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
+            Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));
+            Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok), results.Count(r => r.Status == CheckStatus.Fails),
+                results.Count(r => r.Status == CheckStatus.NotChecked));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ClearColors() => Colors = null;
+
+    public static uint ColorOf(MemberCheckResult r) => r.Status switch
+    {
+        CheckStatus.NotChecked => Unchecked,
+        CheckStatus.Fails => Failing,
+        _ => r.Utilization > 0.9 ? Near : Comfortable,
+    };
+
+    private MemberCheckRow RowOf(MemberCheckResult r, string section) => new(
+        r.MemberId,
+        section,
+        r.Code?.ToString() ?? "",
+        r.Status == CheckStatus.NotChecked ? null : Math.Round(r.Utilization, 3),
+        r.Governing?.Title ?? r.Notes.FirstOrDefault()?.Message ?? "",
+        r.Governing?.Combination ?? "",
+        _l["checks.status." + r.Status],
+        r);
+
+    private string TrailOf(MemberCheckResult r)
+    {
+        var parts = r.Checks.Select(c => string.Format(CultureInfo.InvariantCulture, "{0} ({1}), {2}, x = {3:0.###} m: {4:0.000}\n{5}",
+            c.Title, c.Reference, c.Combination, c.X, c.Utilization, c.Trail.ToText(1)));
+        var notes = r.Notes.Select(n => $"• {n.Message}{(n.Reference is { } refn ? $" ({refn})" : "")}");
+        return string.Join("\n\n", parts.Concat(notes.Any() ? [string.Join("\n", notes)] : []));
+    }
+}
