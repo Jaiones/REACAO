@@ -69,6 +69,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Gerador de treliça plana (5.2c, IA, da v0.5 adiantado): Pratt, Howe e Warren, de banzos paralelos, curvo (parábola) ou triangular, biapoiada, pela proposta `gerar_trelica` e por `trelica()` no Python; a tela é o 5.2e (Interface)
 - [x] Gerador de pórtico espacial de vários andares e de grelha (5.2d, IA, da v0.5 adiantado), pelas propostas `gerar_portico_espacial` e `gerar_grelha` e por `portico_espacial()` e `grelha()` no Python; a tela é o 5.2e (Interface)
 - [x] Ferramenta MCP `reacao_verificacoes` (4.1d, IA): o assistente lê o aproveitamento, a verificação que governa e a trilha de cada barra, com os mesmos esforços da aba de verificações (4.1b)
+- [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 
 ## v0.3 — concluída (tag `V0.3.0`, 08/12/2026)
 
