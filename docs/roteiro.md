@@ -32,6 +32,14 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, força cortante: modelo I (17.4.2.2) com VRd2, Vc, estribos inclinados, fywd ≤ 435 MPa e taxa mínima (`Concrete/Beams/BeamShear`)
 - [ ] C2: seção T, modelo II, torção, fissuração e flecha; trilha de cálculo
 
+## Ponte OpenFOAM (paralela)
+
+CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em processo separado (F.1 a F.6 do roadmap do consolidador). Saída: Cp médio por pano para o gerador de casos de vento (5.1c).
+
+- [x] F.1: ADR 0230, proposta (licença GPL-3.0 com processo externo, arquitetura, localizar a instalação: Linux, WSL ou blueCFD-Core no Windows)
+- [ ] F.2 a F.4: projeto `Reacao.OpenFoam` (gerar o caso com o perfil S2 da NBR 6123, rodar, ler Cp por pano) e validação contra a NBR 6123:2023 e ensaios publicados
+- [ ] F.5 e F.6: Cp no gerador de casos de vento e tela de comparação com as tabelas
+
 ## v0.4 — Aço e estabilidade (em andamento)
 
 Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já entrou durante a v0.3, pela frente de Normas (lista em "Pendências levadas para as próximas fases", itens **v0.4**).
@@ -47,7 +55,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): contrato em `Reacao.Codes.Design` e primeira parte da NBR 8800 (`SteelMemberDesigner`, I e H de mesas paralelas, ADR 0200); faltam as demais seções, as flechas e a NBR 14762
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); faltam as demais seções e o perfil deitado
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
@@ -137,6 +145,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas (PR #161, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
+- [x] **v0.7**, Motor (7.1a, ADR 00195): laje-objeto de contorno ortogonal (L, T, U) e com aberturas retangulares malhada com quadriláteros no cálculo (a retangular sem aberturas já saía assim desde a issue #98).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

@@ -20,9 +20,13 @@ public class SteelMemberDesignerTests
 
     private sealed class Forces(Dictionary<(int, string), SectionForces[]> data, params DesignCombination[] combinations) : IDesignForces
     {
+        public Func<string, double?>? Deflections { get; init; }
+
         public Func<string, double, SectionForces?>? At { get; init; }
 
         public IReadOnlyList<DesignCombination> Combinations => combinations;
+
+        public double? Deflection(int memberId, string combination) => Deflections?.Invoke(combination);
 
         public SectionForces? ForcesAt(int memberId, string combination, double x) => At?.Invoke(combination, x);
 
@@ -67,6 +71,29 @@ public class SteelMemberDesignerTests
         Assert.DoesNotContain(r.Checks, c => c.Id is "nbr8800.compressao" or "nbr8800.tracao" or "nbr8800.interacao");
         Assert.Equal(flexure, r.Governing);
         Assert.Equal(CheckStatus.Ok, r.Status);
+    }
+
+    /// <summary>
+    /// Flecha da viga biapoiada com carga uniforme de serviço q = 15 kN/m: δ = 5·q·L⁴/(384·E·I) (solução fechada, Martha,
+    /// Análise de Estruturas, 2. ed., 2017), contra L/350 = 6/350 m. Só as combinações de serviço entram.
+    /// </summary>
+    [Fact]
+    public void Flecha_total_das_combinacoes_de_servico()
+    {
+        var delta = 5 * 15 * Math.Pow(6, 4) / (384 * 200e6 * W460.Properties.Ix);
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 350) } });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 60, 0, 0, 0), new(3, 0, 0, 0, 0, 90, 0)] },
+            new DesignCombination("ELU", true), new DesignCombination("ELS", false))
+        { Deflections = c => c == "ELS" ? -delta : 10 * delta };
+
+        var check = new SteelMemberDesigner().Check(model, forces).Single().Checks.Single(c => c.Id == "nbr8800.flecha.total");
+
+        Assert.Equal("ELS", check.Combination);
+        Assert.Equal(delta / (6.0 / 350), check.Utilization, 9);
+
+        // Sem limite na barra nem grupo, não há verificação de flecha.
+        var (free, _) = Beam(W460);
+        Assert.DoesNotContain(new SteelMemberDesigner().Check(free, forces).Single().Checks, c => c.Id == "nbr8800.flecha.total");
     }
 
     /// <summary>
@@ -134,10 +161,10 @@ public class SteelMemberDesignerTests
         var concrete = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, material: new Material("C30", 30e6) { Kind = MaterialKind.CastInPlaceConcrete }).Model, forces));
         Assert.Equal("MATERIAL_NAO_ACO", concrete.Notes.Single().Id);
 
-        var coldFormed = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Fabrication == Fabrication.ColdFormed).Profiles[0];
+        var coldFormed = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Fabrication == Fabrication.ColdFormed && f.Shape == ProfileShape.ColdFormedChannel).Profiles[0];
         var cf = Assert.Single(new SteelMemberDesigner().Check(Beam(coldFormed).Model, forces));
         Assert.Equal(SteelDesignCode.Nbr14762, cf.Code);
-        Assert.Equal("NBR14762_PENDENTE", cf.Notes.Single().Id);
+        Assert.Equal("NBR14762_SECAO_PENDENTE", cf.Notes.Single().Id);
 
         // Critério do tipo de barra (formato 14): a barra sem ajuste próprio herda "fora do dimensionamento".
         var (withCriterion, member) = Beam(W460);

@@ -157,6 +157,8 @@
   "analysis.pending": "O número máximo de iterações do P-Delta e a discretização das barras já existem no motor, mas não no formato do arquivo (pedido ao núcleo, que esta frente não altera). As massas da modal (a partir das cargas) e o caso de rigidez ficam no arquivo e valem no cálculo, mas ainda não têm campo aqui.",
   "analysis.modal": "Análise modal",
   "analysis.modal.modes": "Número de modos",
+  "analysis.divisions": "Barras na análise",
+  "analysis.divisions.count": "Divisões por barra (P-Delta, flambagem e modal)",
   "analysis.buckling": "Flambagem linear",
   "analysis.buckling.modes": "Número de modos",
   "analysis.buckling.source": "Esforços normais de",

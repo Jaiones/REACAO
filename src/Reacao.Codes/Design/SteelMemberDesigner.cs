@@ -3,6 +3,7 @@ using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
 using Reacao.Core.Model;
+using ColdFormedLippedChannelSection = Reacao.Catalogs.Sections.ColdFormedLippedChannelSection;
 using CatalogI = Reacao.Catalogs.Sections.ISection;
 using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
 
@@ -31,7 +32,10 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         foreach (var member in model.Members.Where(m => memberIds is null || memberIds.Contains(m.Id)).OrderBy(m => m.Id))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            results.Add(CheckMember(member, model.EffectiveDesign(member), forces, ultimate));
+            var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate);
+            results.Add(result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
+                ? result
+                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces)).ToList() });
         }
 
         return results;
@@ -54,7 +58,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             return Refuse(m, null, "SECAO_SEM_CATALOGO", "A seção não veio de um perfil de catálogo; a fachada precisa das cotas do perfil.");
         var (profile, family) = found;
         if (family.Fabrication == Fabrication.ColdFormed)
-            return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_PENDENTE", "Perfil formado a frio: a NBR 14762 ainda não está ligada à fachada.");
+            return ColdFormed(m, profile, grade, design, forces, combinations);
         if (profile.Shape != ProfileShape.ParallelFlangeI || m.Section.Profile!.Arrangement is not null || profile.Section is not CatalogI shape)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada só verifica I e H de mesas paralelas simples por enquanto.");
         if (m.Section.AxisOnLocalY == SectionAxis.Y)
@@ -205,6 +209,62 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             notes.Add(new(CriteriaIssueKind.Note, "FLAMBAGEM_DESLIGADA", "Flambagem por compressão desligada na barra: compressão e interação não verificadas."));
         notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
+    }
+
+    /// <summary>
+    /// Flecha total nas combinações de serviço contra o limite da barra ou do grupo de flecha (NBR 8800, Anexo C). A
+    /// flecha vem da fonte, já medida em relação à reta entre as pontas da barra ou do grupo.
+    /// </summary>
+    private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces)
+    {
+        var group = model.DeflectionGroupOf(m.Id);
+        var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
+        var span = group is null ? m.Length : group.Members.Sum(id => model.Members.First(x => x.Id == id).Length);
+        if (limit?.Allowed(span) is not { } allowed)
+            yield break;
+        var worst = forces.Combinations.Where(c => !c.Ultimate)
+            .Select(c => (c.Name, D: forces.Deflection(m.Id, c.Name)))
+            .Where(t => t.D is not null)
+            .MaxBy(t => Math.Abs(t.D!.Value));
+        if (worst.D is not { } d)
+            yield break;
+        var reference = Nbr8800.Ref("Anexo C", "Tabela C.1");
+        var trail = new CalcStep
+        {
+            Id = "nbr8800.flecha.total",
+            Title = "Flecha total",
+            Formula = "δ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+            Symbols = new[]
+            {
+                new TrailSymbol("δ", Math.Abs(d), "m", "flecha em relação à reta entre as pontas" + (group is null ? string.Empty : $" do grupo \"{group.Name}\"")),
+                new TrailSymbol("L", span, "m", group is null ? "comprimento da barra" : "vão do grupo de flecha"),
+                new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
+            },
+            Value = Math.Abs(d),
+            Unit = "m",
+            Norm = reference,
+            Verdict = new TrailVerdict(Math.Abs(d) <= allowed, Math.Abs(d) / allowed),
+        };
+        yield return new MemberCheck("nbr8800.flecha.total", "Flecha total", reference, worst.Name, m.Length / 2, Math.Abs(d) / allowed, trail);
+    }
+
+    /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); por enquanto só o U enrijecido em pé.</summary>
+    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations)
+    {
+        if (profile.Section is not ColdFormedLippedChannelSection ue || m.Section.Profile!.Arrangement is not null)
+            return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada só verifica o U enrijecido simples pela NBR 14762 por enquanto.");
+        if (m.Section.AxisOnLocalY == SectionAxis.Y)
+            return Refuse(m, SteelDesignCode.Nbr14762, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.");
+        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
+        if (all.Count == 0)
+            return Refuse(m, SteelDesignCode.Nbr14762, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
+        var checks = new List<MemberCheck>();
+        var notes = new List<CriteriaIssue>();
+        var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+        ColdFormedMemberDesigner.Check(ue, profile.Properties, steel, design, m.Length, all,
+            (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
+            notes);
+        return new MemberCheckResult(m.Id, SteelDesignCode.Nbr14762, checks, notes);
     }
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)

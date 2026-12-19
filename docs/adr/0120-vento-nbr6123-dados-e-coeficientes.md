@@ -17,9 +17,10 @@
 8. **Cpi devolve uma lista**: quando a norma pede o mais nocivo entre dois valores, o gerador de casos (5.1c) cria um caso para cada.
 9. **Telhados (Tabelas 7 a 12 da de 2023)**: Ce por zona com chave `α:zona` e Cpe médio pela legenda da figura (hachurado, tracejado, listrado, pontilhado). Entre linhas de inclinação θ a função interpola linearmente, como se faz com as demais tabelas da norma; fora da faixa de θ da tabela, recusa. As zonas I e J a 0° seguem as Notas das Tabelas 7 e 8. Os Cpe médios da Tabela 9 vêm em figura e não foram lançados.
 10. **Vedações**: `S3Cladding` aplica 0,92·S3 (Nota da Tabela 4 da de 2023).
+11. **Casos de vento sobre os panos (5.1c)** em `Codes/Wind/WindCaseGenerator`: lê os dados do formato 15 (`StructuralModel.Wind`, ADR 0059) ou parâmetros diretos e devolve um caso por direção e por Cpi, com natureza vento e `WindOrigin` preenchido; não mexe no modelo. Vale para planta retangular alinhada a X e Y, paredes verticais e telhado plano ou de duas águas com cumeeira paralela ao lado maior (Tabelas 6 e 7); outra cumeeira gera aviso e deixa o telhado sem vento. Só direções múltiplas de 90°. Cada pano recebe q·(Ce − Cpi) uniforme na normal, pela zona onde fica o seu centro; um q só, com S2 no topo (a favor da segurança).
 
 ## Fica para depois
 
 - Conferir a de 1988 contra o texto, se ela continuar como alternativa.
 - Mudança de rugosidade (5.5), Anexos A e B, coberturas isoladas (Seção 7) e Cpe médios da Tabela 9.
-- Geração dos casos sobre os panos (5.1c) e vento dinâmico (5.1f).
+- Vento dinâmico (5.1f); S2 por faixa de altura e divisão do pano nas zonas de Ce no gerador; telhado de uma água e múltiplos no gerador.
