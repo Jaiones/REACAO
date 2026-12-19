@@ -361,7 +361,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Viga alveolar: conferência | Média | Método próprio (ADR 0053), sem exemplo publicado para conferir: os exemplos do AISC, do SCI e do Eurocode usam métodos próprios. |
 | Viga alveolar: seções | Média | Só perfil I duplamente simétrico, sem reforço da abertura e sem laje; os dois pedem escolher um método numa ADR nova. |
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
-| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica pela NBR 8800 I e H de mesas paralelas (em pé) e tubos circulares e retangulares (em pé ou deitados), e pela NBR 14762 o U enrijecido em pé, de catálogo; as demais seções, o I deitado e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: seções | Prática | A fachada (`SteelMemberDesigner`, ADR 0200) verifica pela NBR 8800 I e H de mesas paralelas e tubos circulares e retangulares (em pé ou deitados), e pela NBR 14762 o U enrijecido em pé, de catálogo; as demais seções e a seção variável voltam como não verificadas, com o motivo. |
+| Dimensionamento por barra: I deitado | Prática | No perfil I ou H deitado, a flexão em torno do eixo de maior inércia (M_z) usa L_b igual ao comprimento da barra e C_b = 1, porque os travamentos das mesas se referem ao perfil em pé. |
 | Dimensionamento por barra: tubos com costura | Prática | Tubos formados a frio com costura são verificados pela NBR 8800 (Tabela F.1, 5.3.4.3, D.2.6 e D.2.7), não pela NBR 14762; a barra leva uma nota dizendo isso. |
 | Dimensionamento por barra: cortante do tubo circular | Prática | L_v de 5.4.3.6 é o comprimento da barra (o maior possível, a favor da segurança), até a fachada achar o trecho entre cortante máxima e nula. |
 | Dimensionamento por barra: U enrijecido no eixo y | Prática | Flexão em torno do eixo de menor inércia e cortante nas mesas do U enrijecido não são verificados: a barra volta como não verificada quando há esses esforços. |
@@ -369,8 +370,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: tração | Prática | A fachada usa a área líquida igual à bruta e C_t = 1, porque a barra ainda não guarda as ligações das pontas. |
 | Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
-| Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados (cargas, forças e deslocamentos de 1ª ordem por combinação e direção); montá-los a partir do modelo e do resultado fica com a tela (4.4d). |
-| Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`), que o chamador informa; separar essa parcela a partir do modelo fica com a tela (4.4d). |
+| Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados; a tela de estabilidade global (4.4d, PR #262) os monta a partir do modelo e do resultado, por combinação e direção. |
+| Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`); a tela (4.4d, PR #262) a separa por andar, tomando como pórtico o andar sem diagonal. |
 
 ## Ponte OpenSees
 
