@@ -1,0 +1,156 @@
+using Reacao.Catalogs.Slabs;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+
+namespace Reacao.Editor.Assistant;
+
+/// <summary>
+/// Define o tipo da laje <c>Laje</c> (formato 19, ADR 0132 e 0243): <c>Sistema</c> macica, nervurada, trelicada, vigota,
+/// vigota_protendida, alveolar, steel_deck ou protendida. Medidas em m; <c>Direcao</c> [x, y, z] no plano da laje nos
+/// tipos de uma direção. Os nomes vêm do catálogo de lajes (<see cref="SlabCatalog"/>): cubeta ou bloco em <c>Enchimento</c>;
+/// treliça, vigota, painel alveolar ou chapa em <c>Produto</c>. Na nervurada com cubeta, o entre-eixo e a nervura média
+/// saem do catálogo pela altura da fôrma (altura total menos a mesa); no painel alveolar, o peso e a inércia por metro.
+/// Nada é calculado aqui: os números são do usuário ou do catálogo.
+/// </summary>
+public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = null, bool DuasDirecoes = false, double? EntreEixo = null,
+    double? LarguraNervura = null, double? AlturaTotal = null, double? Capa = null, string? Enchimento = null, string? Produto = null,
+    bool Colaborante = true, double? Faixa = null) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (plate, system) = Build(d);
+        return [new ProposalChange($"laje {Laje}, tipo", Text(plate.System), Text(system))];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (_, system) = Build(d);
+        return new EditCommand("edit.setSlabSystem", doc => doc with { Plates = doc.Plates.SetItem(Laje, doc.Plates[Laje] with { System = system }) }, Laje);
+    }
+
+    private (Plate Plate, SlabSystem System) Build(ModelDocument d)
+    {
+        if (!d.Plates.TryGetValue(Laje, out var plate))
+            throw new ProposalException($"A laje {Laje} não existe.");
+        if (plate.Kind != PlateKind.Slab)
+            throw new ProposalException($"A placa {Laje} é parede: o tipo de laje só vale na laje.");
+        Finite("Laje", [.. Direcao ?? [], EntreEixo ?? 0, LarguraNervura ?? 0, AlturaTotal ?? 0, Capa ?? 0, Faixa ?? 0]);
+        if (Direcao is not (null or { Length: 3 }))
+            throw new ProposalException("A direção é [x, y, z].");
+
+        var type = Plain(Sistema).Replace(' ', '_') switch
+        {
+            "macica" => SlabType.Solid,
+            "nervurada" => SlabType.Ribbed,
+            "trelicada" => SlabType.Lattice,
+            "vigota" => SlabType.PrecastJoist,
+            "vigota_protendida" => SlabType.PrestressedJoist,
+            "alveolar" => SlabType.HollowCore,
+            "steel_deck" or "steeldeck" => SlabType.SteelDeck,
+            "protendida" => SlabType.PostTensioned,
+            _ => throw new ProposalException(
+                $"Sistema \"{Sistema}\" desconhecido: use macica, nervurada, trelicada, vigota, vigota_protendida, alveolar, steel_deck ou protendida."),
+        };
+        var catalog = SlabCatalog.Embedded;
+        var system = new SlabSystem(type)
+        {
+            Direction = Direcao is { } v ? new Vector3(v[0], v[1], v[2]) : null,
+            TwoWay = DuasDirecoes,
+            RibSpacing = EntreEixo,
+            RibWidth = LarguraNervura,
+            TotalHeight = AlturaTotal,
+            Topping = Capa,
+            Filler = Enchimento is null ? null : Designation(catalog.Find(Enchimento), Enchimento),
+            Product = Produto,
+            Composite = type == SlabType.SteelDeck && Colaborante,
+            StripWidth = Faixa,
+        };
+
+        switch (type)
+        {
+            case SlabType.Ribbed when Enchimento is not null:
+                if (catalog.Find(Enchimento) is not RibForm form)
+                    throw new ProposalException($"\"{Enchimento}\" não é cubeta do catálogo de lajes.");
+                if (AlturaTotal is not { } h || Capa is not { } t)
+                    throw new ProposalException("Na nervurada com cubeta, informe a altura total e a mesa: a altura da fôrma é a diferença.");
+                var height = form.At((h - t) * 1000)
+                    ?? throw new ProposalException($"A cubeta {form.Designation} não tem altura de {F((h - t) * 1000)} mm ({string.Join(", ", form.Heights.Select(x => F(x.Height)))} mm).");
+                system = system with
+                {
+                    RibSpacing = EntreEixo ?? form.RibSpacing / 1000,
+                    RibWidth = LarguraNervura ?? height.RibMean / 1000,
+                    TwoWay = DuasDirecoes || form.Bidirectional,
+                };
+                break;
+            case SlabType.Lattice:
+                system = system with { Product = Catalog<LatticeGirder>(catalog, Produto, "treliça").Designation };
+                break;
+            case SlabType.PrecastJoist:
+                system = system with { Product = Catalog<PrecastJoist>(catalog, Produto, "vigota").Designation };
+                break;
+            case SlabType.HollowCore:
+                var panel = Catalog<HollowCorePanel>(catalog, Produto, "painel alveolar");
+                system = system with
+                {
+                    Product = panel.Designation,
+                    SelfWeight = panel.SelfWeight,
+                    InertiaPerMeter = panel.Inertia is { } i ? i * 1e-8 : null, // cm⁴/m → m⁴/m
+                };
+                break;
+            case SlabType.SteelDeck:
+                system = system with { Product = Catalog<SteelDeck>(catalog, Produto, "chapa de steel deck").Designation };
+                break;
+        }
+
+        var errors = (plate with { System = system }).Validate();
+        if (errors.Count > 0)
+            throw new ProposalException(errors[0]);
+        return (plate, system);
+    }
+
+    private static T Catalog<T>(SlabCatalog catalog, string? name, string what) where T : class =>
+        catalog.Find(name ?? "") as T ?? throw new ProposalException(
+            $"{(name is null ? $"Falta o nome da {what}" : $"\"{name}\" não é {what} do catálogo de lajes")} (o catálogo está em docs/catalogos.md).");
+
+    private static string Designation(object? item, string name) => item switch
+    {
+        FillerBlock f => f.Designation,
+        RibForm r => r.Designation,
+        _ => throw new ProposalException($"\"{name}\" não é cubeta nem bloco de enchimento do catálogo de lajes."),
+    };
+
+    private static string Text(SlabSystem? s)
+    {
+        if (s is null || s.Type == SlabType.Solid)
+            return "maciça";
+        var name = s.Type switch
+        {
+            SlabType.Ribbed => "nervurada",
+            SlabType.Lattice => "treliçada",
+            SlabType.PrecastJoist => "vigota",
+            SlabType.PrestressedJoist => "vigota protendida",
+            SlabType.HollowCore => "alveolar",
+            SlabType.SteelDeck => s.Composite ? "steel deck colaborante" : "steel deck (fôrma perdida)",
+            _ => "protendida",
+        };
+        var parts = new List<string> { s.TwoWay ? name + " em duas direções" : name };
+        if (s.Direction is { } d)
+            parts.Add($"direção ({F(d.X)}; {F(d.Y)}; {F(d.Z)})");
+        if (s.Product is { } p)
+            parts.Add(p);
+        if (s.Filler is { } f)
+            parts.Add(f);
+        if (s.RibSpacing is { } e)
+            parts.Add($"entre-eixo {F(e * 1000)} mm");
+        if (s.RibWidth is { } b)
+            parts.Add($"nervura {F(b * 1000)} mm");
+        if (s.TotalHeight is { } h)
+            parts.Add($"altura {F(h * 1000)} mm");
+        if (s.Topping is { } t)
+            parts.Add($"capa {F(t * 1000)} mm");
+        if (s.SelfWeight is { } w)
+            parts.Add($"peso {F(w)} kN/m²");
+        return string.Join("; ", parts);
+    }
+}

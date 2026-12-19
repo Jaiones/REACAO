@@ -322,3 +322,15 @@ def ligacao(ligacao, no, apoio, apoiada, face="mesa", **pecas):
     op = {"tipo": "acrescentar_ligacao", "ligacao": ligacao, "no": no, "apoio": apoio, "apoiada": apoiada, "face": face}
     op.update(pecas)
     return op
+
+
+def tipo_laje(laje, sistema, direcao=None, **dados):
+    """Tipo da laje (formato 19): sistema = "macica", "nervurada", "trelicada", "vigota", "vigota_protendida",
+    "alveolar", "steel_deck" ou "protendida"; direcao [x, y, z] nos tipos de uma direção. Os demais dados por nome,
+    em m: entreEixo, larguraNervura, alturaTotal, capa, faixa, duasDirecoes, enchimento e produto (nomes do catálogo
+    de lajes) e colaborante."""
+    op = {"tipo": "tipo_laje", "laje": laje, "sistema": sistema}
+    if direcao is not None:
+        op["direcao"] = list(direcao)
+    op.update(dados)
+    return op
