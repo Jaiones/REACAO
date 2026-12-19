@@ -41,6 +41,13 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
 - [ ] C3: fluência para 90 < λ ≤ 140 (15.8.4); armaduras mínima e máxima e detalhes de pilar (17.3.5.3, 18.4)
 
+## Interop: IFC (v0.6, paralela)
+
+Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo projeto).
+
+- [x] 6.1a: ADR 0150, proposta (GeometryGymIFC, MIT; xBIM descartado por ser CDDL, incompatível com a AGPL; esquema IFC4 e mapeamento do modelo analítico)
+- [ ] 6.1b: exportar e importar o modelo analítico (`IfcStructuralAnalysisModel`: nós, barras, apoios, cargas), com teste de ida e volta
+
 ## Ponte OpenFOAM (paralela)
 
 CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em processo separado (F.1 a F.6 do roadmap do consolidador). Saída: Cp médio por pano para o gerador de casos de vento (5.1c).
