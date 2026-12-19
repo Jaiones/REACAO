@@ -31,6 +31,19 @@ public sealed partial class MainWindowViewModel
         Dock.AddDocument(ResultTables);
     }
 
+    /// <summary>Redução de cargas da NBR 6120 (documento criado ao abrir; refeito a cada cálculo aberto).</summary>
+    public LoadReductionViewModel? LoadReduction { get; private set; }
+
+    public void OpenLoadReduction()
+    {
+        if (!HasResults)
+            return;
+        if (LoadReduction?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(LoadReduction))
+            LoadReduction = new LoadReductionViewModel(_l);
+        LoadReduction.Show(ResultsView.Set);
+        Dock.AddDocument(LoadReduction);
+    }
+
     private void RefreshResultTables() =>
         ResultTables?.Show(ResultsView.Scene, ResultsView.Current, ResultsView.SelectedState?.Label ?? "");
 

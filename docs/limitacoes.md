@@ -220,6 +220,7 @@ Estado da interface; os itens saem daqui conforme o roteiro avança (seção Int
 | Atrações | Nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra e grade. Sem tangente, extensão nem centro; o ponto mais próximo vem da tela e escorrega um pouco em perspectiva. |
 | Barras cortadas pelo plano | Nas vistas de um plano só, a barra que o atravessa aparece com o contorno da seção no corte; sem perfis na tela (botão Perfis), só o nó. Barra paralela ao plano e fora dele continua só como fantasma. |
 | Tabelas e exportação de resultados | As tabelas mostram o estado da barra de resultados, nas unidades do núcleo (sem as unidades de exibição), sem filtro pelo que está na vista nem ordenação por valor. O CSV traz deslocamentos dos nós, reações e esforços nas seções dos diagramas (L/20 e mudanças de carga) de cada caso e combinação, nas unidades do núcleo; a envoltória, os modos e as cascas e sólidos ficam fora. |
+| Redução de cargas da NBR 6120 na tela | Só consulta: a força normal reduzida não entra nas combinações nem no dimensionamento. O uso de cada piso é digitado na tela e não é gravado no `.reacao` (precisa de campo no formato). Prumadas só de barras de pórtico verticais; a força normal é a do topo de cada trecho no caso escolhido, pela edição 2019. |
 
 ## Normas, critérios e cargas (v0.2)
 
