@@ -176,7 +176,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
-- **Seleção:** nós, barras e panos de carga (os panos por clique ou pelo painel Projeto).
+- **Seleção:** nós, barras, panos de carga e lajes; a janela e a cruzada pegam também panos e lajes, e o clique pega a barra pela face do perfil (5.4a).
 - **Atrações:** nó, cruzamento de eixos, interseção de barras, meio, perpendicular a partir do ponto anterior, ponto mais próximo sobre a barra, ponta da máscara DWG e grade; o ortogonal vale também em Z.
 - **Edição:** matriz linear; as cópias levam as cargas nodais e as de barra do mesmo caso. Medir mostra o resultado na barra de status.
 - **Cargas pela tela:** carga nodal com forças e momentos, deslocamento prescrito em apoio e, em barra, uniforme, trapezoidal, pontual, momento, momento distribuído, temperatura uniforme, diferença de temperatura entre faces e alongamento, com a prévia no sentido da carga; em cascas, a pressão; no pano, X, Y, Z ou a normal do pano.
@@ -192,8 +192,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 
 | Item | Limitação |
 | --- | --- |
-| Clique nas barras | O clique, a pré-seleção, a janela e a cruzada acham a barra pelo eixo na tela (6 pixels), não pela face do perfil. |
-| Seleção por janela | A janela não pega panos de carga. |
+| Janela pelo eixo das barras | O clique e a pré-seleção acham a barra pelo eixo (6 pixels) e, longe dele, pela face do perfil da frente (5.4a); a janela e a cruzada ainda usam só o eixo. |
 | Seleção de apoios | Apoios não são selecionáveis. |
 | Seleção de cascas e sólidos | Cascas e sólidos não são selecionáveis; as cascas saem com os nós delas. |
 | Seleção de cargas | Cargas não são selecionáveis na vista. |
@@ -288,6 +287,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Tabelas e exportação de resultados | As tabelas mostram o estado da barra de resultados, nas unidades do núcleo (sem as unidades de exibição), sem filtro pelo que está na vista nem ordenação por valor. O CSV traz deslocamentos dos nós, reações e esforços nas seções dos diagramas (L/20 e mudanças de carga) de cada caso e combinação, nas unidades do núcleo; a envoltória, os modos e as cascas e sólidos ficam fora. |
 | Redução de cargas da NBR 6120 na tela | Só consulta: a força normal reduzida não entra nas combinações nem no dimensionamento. O uso de cada piso é digitado na tela e não é gravado no `.reacao` (precisa de campo no formato). Prumadas só de barras de pórtico verticais; a força normal é a do topo de cada trecho no caso escolhido, pela edição 2019. |
 | Verificações por barra na tela (4.1b) | Verifica as combinações últimas calculadas pela fachada de Normas (hoje NBR 8800 em perfis I e H de catálogo; o resto volta "não verificada" com o motivo). O Cb usa os momentos em qualquer ponto do cálculo. A flecha das combinações de serviço é a maior distância à reta entre as pontas da barra, ou do grupo de flecha quando o grupo forma uma cadeia, amostrada em L/20 de cada barra; um grupo que não forma cadeia mede só a barra. A verificação roda ao abrir o painel; depois de calcular de novo, é preciso reabrir. As cores ficam até "Cores normais". A trilha é mostrada como texto. |
+| Estabilidade global na tela (4.4d) | Pavimentos são as cotas das barras horizontais e das lajes planas acima da base; cada andar é cortado nos nós do pavimento de baixo, de modo que uma diagonal que atravessa um pavimento sem nó nele fica fora do corte. α usa a carga de cálculo da combinação (não a característica) e o pilar equivalente com a força e o deslocamento do topo da combinação (a NBR 6118 pede carga horizontal uniforme); o sistema de contraventamento do α1 é sempre o misto. O R_s do B2 considera pórtico todo andar sem diagonal nascendo no pavimento de baixo. Só resultados do motor do Reação. A imperfeição geométrica (desaprumo h/333, uma direção para todos os casos e combinações) fica na sessão, não no `.reacao`, e não há imperfeição pela forma do modo de flambagem na tela. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -390,8 +390,11 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
-| Grandes deslocamentos pela ponte | Fica só no Reação (roteiro 7.3b). Caminho já medido: coincide com o OpenSees todo corrotacional (`Corotational` e `corotTruss`) quando as cargas de barra vão aos nós como no Reação; teste `Galpao_com_tirantes_em_grandes_deslocamentos` (PR #112). |
-| Espectro de resposta e histórico no tempo pelo executável Tcl | Bloqueiam: os dois só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
+| Grandes deslocamentos pela ponte: só o esforço normal das barras | `LargeDisplacementRequest` compara deslocamentos, reações e o esforço normal (nas pontas como −N e N); os demais esforços do Reação nessa análise estão nos eixos da barra deformada e não vão à comparação. |
+| Grandes deslocamentos pela ponte com carga de barra ou peso próprio | Bloqueia: o Reação leva a carga de barra aos nós na geometria inicial, e a `eleLoad` do OpenSees acompanha a barra deformada. Levada aos nós pelo usuário, passa. |
+| Grandes deslocamentos pela ponte com casca, sólido, barra de Timoshenko ou apoio inclinado | Bloqueia. |
+| Grandes deslocamentos pela ponte: Newton em passos iguais | O OpenSees usa `LoadControl` com passos fixos; o Reação divide o passo quando não converge e o OpenSees não. Um caso que só fecha com passo menor falha no OpenSees; aumentar os passos resolve. |
+| Espectro de resposta, histórico no tempo e grandes deslocamentos pelo executável Tcl | Bloqueiam: os três só têm o caminho do OpenSeesPy (pelo Python passam, iguais ao Reação em 10⁻¹³). Escrever o mesmo no Tcl quando houver executável para testar (roteiro 10.4). |
 | Espectro de resposta ou histórico no tempo com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
 | Histórico no tempo pela ponte com massa consistente das barras | Bloqueia: o esforço de extremidade do OpenSees inclui a inércia da massa consistente do elemento, e o do Reação é K·u. Com massa concentrada passa (a massa vai aos nós), igual ao Reação em 10⁻¹³. |
 | Histórico no tempo pela ponte com excitação diferente de zero em t = 0 | Bloqueia (degrau de carga, carga constante sem função, aceleração da base que não parte de zero ou função que começa depois de t = 0): o Newmark do OpenSees parte de aceleração nula, e o Reação calcula a aceleração inicial da força em t = 0. |
@@ -462,6 +465,8 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Solda descontínua | Prática | O cordão (trecho, espaçamento e perna) é guardado, mas não entra nas propriedades: as peças trabalham separadas na torção, como na união genérica. Comprimento mínimo, espaçamento máximo e resistência do cordão são da frente de Normas. |
 | Segundo perfil | Interface | As disposições que pedem um segundo perfil (por exemplo perfil com outro embaixo) não aparecem na janela de seção. O formato 13 (PR #199) passa a gravar o segundo perfil no `.reacao`; falta a janela oferecê-las. |
 | Alumínio | Prática | Séries da Aluminum Association (EUA): não há tabela de fabricante brasileiro na pasta. As disposições compostas valem por formato e já aparecem para as séries de alumínio; ligas, resistências e a verificação do alumínio não existem no catálogo nem em Normas. |
+| Z simples Comiaço | Prática | A tabela do fabricante tem uma coluna de enrijecedor (a = 15 mm) e pesos que só fecham com ele; vale o desenho do Z simples (decisão do João), com h e b da tabela e ri = t adotado. A massa calculada não confere com o peso da tabela. |
+| Cantoneira enrijecida e cartola inclinada | Sem dados | Formatos prontos no motor, sem série: não há tabela de fabricante brasileiro (busca em 19/12/2026). Saída: biblioteca do CYPE no PC do João, com a origem marcada. |
 
 ## Formato do arquivo (frente Formato)
 

@@ -53,6 +53,17 @@ public record ModalRequest(int Modes, ModalOptions? Options = null) : EngineAnal
 }
 
 /// <summary>
+/// Grandes deslocamentos de um caso de carga (<see cref="LargeDisplacementAnalysis"/>, formulação corrotacional) em
+/// <paramref name="Steps"/> passos iguais. O resultado é o do último passo: deslocamentos, reações e, nas barras, só o
+/// esforço normal (em <see cref="MemberEndForces.FxI"/> = −N e <see cref="MemberEndForces.FxJ"/> = N; os demais
+/// componentes ficam nulos), porque os esforços do Reação nessa análise estão nos eixos da barra deformada.
+/// </summary>
+public sealed record LargeDisplacementRequest(LoadCase LoadCase, int Steps = 10) : EngineAnalysis
+{
+    public override string Name => LoadCase.Name + " (grandes deslocamentos)";
+}
+
+/// <summary>
 /// Histórico no tempo por integração direta (<see cref="TimeHistoryAnalysis.RunDirect(StructuralModel, TimeHistoryOptions, ModalOptions?)"/>:
 /// Newmark com aceleração média constante e amortecimento de Rayleigh). A massa vem de <see cref="ModalRequest.Options"/>
 /// (o número de modos não é usado). O resultado é o maior valor absoluto no tempo de cada deslocamento, reação e
@@ -149,6 +160,14 @@ public static class ReacaoEngine
                             r.Reactions.ToDictionary(x => x.NodeId),
                             r.EndForces.ToDictionary(e => e.MemberId)));
                         diagnostics.AddRange(r.Diagnostics);
+                        break;
+                    case LargeDisplacementRequest ld:
+                        var last = LargeDisplacementAnalysis.Run(model, ld.LoadCase, ld.Steps)[^1];
+                        statics.Add(new EngineStaticResult(
+                            ld.Name,
+                            last.Displacements,
+                            last.Reactions,
+                            last.Members.ToDictionary(x => x.Key, x => new MemberEndForces(x.Key, -x.Value.Axial, 0, 0, 0, 0, 0, x.Value.Axial, 0, 0, 0, 0, 0))));
                         break;
                     case TimeHistoryRequest th:
                         statics.Add(Peaks(model, th.Name, TimeHistoryAnalysis.RunDirect(model, th.History, th.Options)));

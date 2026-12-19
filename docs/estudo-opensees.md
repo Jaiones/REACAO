@@ -70,7 +70,7 @@ os oito tirantes trabalham. Pela ponte (`TensionBracingBridgeTests`), maior dife
 
 - A `corotTruss` é de grandes deslocamentos. Misturada com pórticos de transformação `PDelta` (linearizados), a
   análise fica inconsistente e a força nos tirantes sai 3 a 4 vezes maior; a comparação ficaria inútil.
-- Grandes deslocamentos (verificação de 06/12/2026, `Galpao_com_tirantes_em_grandes_deslocamentos`): com o ELU 02
+- Grandes deslocamentos (verificação de 06/12/2026, `LargeDisplacementBridgeTests.Galpao_com_tirantes`): com o ELU 02
   levado aos nós (q·L/2 por barra, para as cargas serem as mesmas nos dois motores) e o OpenSees todo corrotacional
   (pórticos `Corotational`, tirantes `corotTruss`, 10 passos), a análise de grandes deslocamentos do Reação dá a mesma
   força nos tirantes (diagonal 40: 1,3301 kN nos dois) e os mesmos deslocamentos (6·10⁻⁷). Com as cargas de barra

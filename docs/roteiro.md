@@ -31,7 +31,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C2, flexão: viga retangular com armadura simples e dupla, limites de x/d (14.6.4.3), domínio, armadura mínima pelo momento mínimo (17.3.5.2.1, confere com a Tabela 17.3) e máxima de 4 % (`Concrete/Beams/RectangularBeamFlexure`)
 - [x] C2, força cortante: modelo I (17.4.2.2) com VRd2, Vc, estribos inclinados, fywd ≤ 435 MPa e taxa mínima (`Concrete/Beams/BeamShear`)
 - [x] C2, flecha: momento de fissuração (17.3.1), rigidez equivalente de Branson com estádio II (17.3.2.1.1) e flecha diferida αf com ξ(t) da Tabela 17.1 (17.3.2.1.2), em `Concrete/Beams/BeamDeflection`
-- [ ] C2: seção T, modelo II, torção, abertura de fissuras e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
+- [x] C2, força cortante: modelo II (17.4.2.3) com Vc1 interpolado e decalagem aℓ dos dois modelos
+- [ ] C2: seção T, torção, abertura de fissuras e ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
 
 ## Ponte OpenFOAM (paralela)
 
@@ -243,6 +244,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
 - [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
 - [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta o caminho Tcl e a superposição modal
+- [x] Roteiro 7.3b, grandes deslocamentos: `LargeDisplacementRequest` pela ponte (Corotational e corotTruss, Newton em passos iguais; compara deslocamentos, reações e esforço normal); balanço plano igual em 10⁻⁸ e galpão com tirantes em 10⁻⁶ (tolerância do Newton). Cargas só nos nós; falta o caminho Tcl
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
@@ -374,3 +376,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 5.3a: quantitativos (`Reacao.Catalogs.Quantities`): por seção e material, número de barras, comprimento, volume (e volume de concreto), peso, massa e área de pintura pelo perímetro externo do contorno do catálogo; barras de seção variável integradas entre as seções. A tabela e o CSV são o 5.3b, da Interface
 - [x] 4.6d, alumínio: 530 perfis da Aluminum Association (cantoneiras, I, U e tubos; `aluminio-aa.json`, origem "EUA"), conferidos contra a tabela; massa linear com 2700 kg/m³. Ligas e verificação do alumínio ficam em aberto
 - [x] 4.6d, madeira: classes D20 a D60 das folhosas da NBR 7190-1:2022 (`TimberClasses`, fc0k, fv0k, E0,med e densidade a 12 %) e `ToCoreMaterial` com G informado pelo usuário. As coníferas esperam a norma na pasta
+- [x] 6.4a, Z simples: série Comiaço (24 perfis, `comiaco.json`, origem Brasil), com h e b da tabela do fabricante e ri = t. Cantoneira enrijecida e cartola de almas inclinadas seguem sem tabela brasileira

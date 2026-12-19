@@ -27,7 +27,7 @@ public class TensionBracingBridgeTests : BridgeTestBase
     internal static StructuralModel Shed() =>
         ModelFile.FromJson(Regex.Replace(ShedJson(), "(\"behavior\": \"Truss\",(?:[^{}]*?))\"axialLimit\": \"None\"", "$1\"axialLimit\": \"TensionOnly\""));
 
-    private static StaticAnalysis Elu02(StructuralModel m, bool secondOrder) =>
+    internal static StaticAnalysis Elu02(StructuralModel m, bool secondOrder) =>
         new(LoadCase.FromCombination(m.Combinations.Single(c => c.Name.StartsWith("ELU 02", StringComparison.Ordinal))), secondOrder);
 
     /// <summary>Pórtico plano com um par de tirantes em X e vento: o da esquerda trabalha, o outro fica frouxo.</summary>
@@ -111,7 +111,7 @@ public class TensionBracingBridgeTests : BridgeTestBase
     /// motores também em grandes deslocamentos (o Reação leva a carga de barra aos nós na geometria inicial; a eleLoad
     /// do OpenSees acompanha a barra deformada).
     /// </summary>
-    private static LoadCase NodalOnly(StructuralModel model, LoadCase source)
+    internal static LoadCase NodalOnly(StructuralModel model, LoadCase source)
     {
         var forces = new Dictionary<Node, double[]>();
         foreach (var m in model.Members)
@@ -167,13 +167,12 @@ public class TensionBracingBridgeTests : BridgeTestBase
     }
 
     /// <summary>
-    /// Grandes deslocamentos (verificação pedida pelo João em 06/12/2026): a análise de grandes deslocamentos do Reação
-    /// e o OpenSees todo corrotacional (pórticos com a transformação Corotational, tirantes com a corotTruss, 10
-    /// passos) dão a mesma força nos tirantes e os mesmos deslocamentos no galpão. A força de 4 vezes que a corotTruss
-    /// deu na 2ª ordem vem de misturá-la com pórticos de transformação PDelta (linearizados), não de falha do Reação.
+    /// Grandes deslocamentos (verificação pedida pelo João em 06/12/2026): o galpão todo corrotacional concorda com o
+    /// Reação (<see cref="LargeDisplacementBridgeTests.Galpao_com_tirantes"/>). A força de 4 vezes que a corotTruss deu
+    /// na 2ª ordem vem de misturá-la com pórticos de transformação PDelta (linearizados), não de falha do Reação.
     /// </summary>
     [Fact]
-    public async Task Galpao_com_tirantes_em_grandes_deslocamentos()
+    public async Task Galpao_com_tirantes_corotTruss_e_porticos_PDelta()
     {
         var python = OpenSeesAvailability.Require();
         var shed = Shed();
@@ -181,38 +180,13 @@ public class TensionBracingBridgeTests : BridgeTestBase
         var reacao = LargeDisplacementAnalysis.Run(shed, load, steps: 10)[^1];
 
         var analyses = new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) };
-        var script = OpenSeesExporter.Export(shed, analyses).Script!;
-        string Corotational(string text, string tie) => Regex.Replace(
-            text.Replace("modelo('PDelta' if segunda_ordem else 'Linear', None, soltos)", "modelo('Corotational' if segunda_ordem else 'Linear', None, soltos)")
-                .Replace("ops.integrator('LoadControl', 1.0)", "ops.integrator('LoadControl', 0.1)")
-                .Replace("retorno = ops.analyze(1)", "retorno = ops.analyze(10)"),
-            @"ops\.element\('Truss', (4[0-7]),",
-            m => $"ops.element('{tie}', {m.Groups[1].Value},");
-        async Task<EngineResults> RunAsync(string text)
-        {
-            var run = await OpenSeesRunner.RunAsync(python, text, cancellationToken: Token);
-            Assert.True(run.Succeeded, string.Join(" | ", run.Diagnostics.Select(d => d.Message)));
-            return OpenSeesResultReader.Read(run.ResultJson!, analyses, python);
-        }
-
-        var corotational = await RunAsync(Corotational(script, "corotTruss"));
-        var scale = reacao.Displacements.Values.Max(d => Math.Max(Math.Abs(d.Ux), Math.Max(Math.Abs(d.Uy), Math.Abs(d.Uz))));
-        foreach (var (id, d) in reacao.Displacements)
-        {
-            var o = corotational.Statics[0].Displacements[id];
-            Assert.Equal(d.Ux, o.Ux, scale * 1e-5);
-            Assert.Equal(d.Uy, o.Uy, scale * 1e-5);
-            Assert.Equal(d.Uz, o.Uz, scale * 1e-5);
-        }
-
-        foreach (var id in Enumerable.Range(40, 8))
-        {
-            Output.WriteLine($"tirante {id}: Reação {reacao.Members[id].Axial:F4} × OpenSees {corotational.Statics[0].EndForces[id].FxJ:F4}");
-            Assert.Equal(reacao.Members[id].Axial, corotational.Statics[0].EndForces[id].FxJ, 1e-3);
-        }
-
-        // A mistura: pórticos em PDelta e tirantes em corotTruss. A força nos tirantes que trabalham fica 3 a 4 vezes maior.
-        var mixed = await RunAsync(Regex.Replace(script, @"ops\.element\('Truss', (4[0-7]),", m => $"ops.element('corotTruss', {m.Groups[1].Value},"));
+        var script = Regex.Replace(
+            OpenSeesExporter.Export(shed, analyses).Script!,
+            @"ops\.element\('corotTruss' if transformacao == 'Corotational' else 'Truss', (4[0-7]),",
+            m => $"ops.element('corotTruss', {m.Groups[1].Value},");
+        var run = await OpenSeesRunner.RunAsync(python, script, cancellationToken: Token);
+        Assert.True(run.Succeeded, string.Join(" | ", run.Diagnostics.Select(d => d.Message)));
+        var mixed = OpenSeesResultReader.Read(run.ResultJson!, analyses, python);
         Assert.True(mixed.Statics[0].EndForces[40].FxJ > 3 * reacao.Members[40].Axial);
     }
 }

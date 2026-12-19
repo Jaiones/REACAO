@@ -289,7 +289,7 @@ public static partial class OpenSeesExporter
                     }));
                     body.Add(new Cmd("element", new[]
                     {
-                        S("Truss"), I(p.Tag), I(i), I(j), D(p.A), I(material),
+                        new Arg("'corotTruss' if transformacao == 'Corotational' else 'Truss'", "[expr {$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}]"), I(p.Tag), I(i), I(j), D(p.A), I(material),
                         new Arg($"*_massa_trelica(massa, {F(p.MassPerLength)})", $"{{*}}[massa_trelica $massa {F(p.MassPerLength)}]"),
                     }));
                     continue;

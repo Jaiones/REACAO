@@ -22,6 +22,7 @@ O Reação guarda de cada perfil só a **designação, o formato e as cotas**. T
 | `abnt-nbr-15980.json` | ABNT NBR 15980:2011: perfis laminados U e I de mesas inclinadas | 22 |
 | `abnt-nbr-5884.json` | ABNT NBR 5884:2013: perfis I soldados CS, CVS, VS e VSM | 508 |
 | `abnt-nbr-15279.json` | ABNT NBR 15279 (cancelada): perfis eletrossoldados CE, CVE e VE | 41 |
+| `comiaco.json` | Comiaço: Z simples formado a frio (h e b da tabela do fabricante, lida como Z simples conforme o desenho; ri = t adotado) | 24 |
 | `aluminio-aa.json` | Alumínio da Aluminum Association: cantoneiras, I e U de mesas paralelas, tubos retangulares e redondos; origem "EUA", designação com "Al" | 530 |
 | `aisc-cantoneiras.json` | Cantoneiras laminadas de abas desiguais da série americana (AISC, ASTM A6/A6M), origem "EUA" | 76 |
 
@@ -163,7 +164,9 @@ A biblioteca tem três níveis acima do perfil, como no CYPE (ADR 0014): **fabri
 - Soldado: caixão, T soldado, chapa. As séries PS e PSM (perfis da NBR 5884 fora das tabelas) entram como seções paramétricas: `PS 400 x 200 x 8 x 12,5` e `PSM 400 x 200 x 12,5 x 150 x 9,5 x 8`, cotas em milímetros.
 - Formado a frio: perfis de steel frame (guia e montante).
 
-**Formatos prontos, ainda sem série:** Z simples (`Z-dobrado`), cantoneira enrijecida (`LE-dobrado`) e cartola de almas inclinadas (`cartola-inclinada`) já são calculados pelo motor; falta só cadastrar as cotas quando houver catálogo (busca na internet em 30/11/2026 não achou tabela de fabricante brasileiro). A cantoneira dobrada de abas desiguais usa o `L-dobrado` (cotas `a` e `b`) e a chapa usa o formato `chata`. `ProfileLibrary.MissingShapes` lista esses formatos.
+**Z simples:** série Comiaço em `comiaco.json` (19/12/2026). A tabela do fabricante traz uma coluna `a` de 15 mm e pesos que só fecham com enrijecedores; por decisão do João vale o desenho do Z simples, com `h` e `b` da tabela, e a coluna `a` e os pesos ficam de fora.
+
+**Formatos prontos, ainda sem série:** cantoneira enrijecida (`LE-dobrado`) e cartola de almas inclinadas (`cartola-inclinada`) já são calculados pelo motor; falta só cadastrar as cotas quando houver catálogo (busca na internet em 30/11/2026 não achou tabela de fabricante brasileiro). A cantoneira dobrada de abas desiguais usa o `L-dobrado` (cotas `a` e `b`) e a chapa usa o formato `chata`. `ProfileLibrary.MissingShapes` lista esses formatos.
 
 A lista acima inclui os formatos que a biblioteca de perfis do CYPE 3D traz e o Reação ainda não tem (conferência de 30/11/2026: 50 séries do CYPE comparadas por cotas; onde a série é a mesma, as cotas coincidem).
 
