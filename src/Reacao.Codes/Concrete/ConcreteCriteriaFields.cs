@@ -53,8 +53,8 @@ public static class ConcreteCriteriaFields
             CriteriaFieldKind.Boolean,
             string.Empty,
             false,
-            new("Com controle rigoroso das medidas na obra, a tolerância Δc cai de 10 mm para 5 mm.",
-                "With strict dimensional control on site, the tolerance Δc drops from 10 mm to 5 mm.",
+            new("Só para estruturas projetadas pela ABNT NBR 9062 (pré-moldadas), com controle rigoroso das medidas explicitado nos desenhos: a tolerância Δc cai de 10 mm para 5 mm.",
+                "Only for structures designed to ABNT NBR 9062 (precast), with strict dimensional control stated on the drawings: the tolerance Δc drops from 10 mm to 5 mm.",
                 new(Code, Edition, "7.4.7.4")));
         CriteriaField Length(string key, string axis) => new(
             key,
