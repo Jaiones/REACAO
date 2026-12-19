@@ -372,6 +372,10 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados; a tela de estabilidade global (4.4d, PR #262) os monta a partir do modelo e do resultado, por combinação e direção. |
 | Estabilidade global: subestrutura de contraventamento | Prática | O R_s do B2 (C.2.3) usa a carga gravitacional dos pórticos rígidos do andar (`FrameAxialLoad`); a tela (4.4d, PR #262) a separa por andar, tomando como pórtico o andar sem diagonal. |
+| Sismo: espectro elástico | Prática | `Nbr15421Spectrum` dá o espectro de 6.3 sem os fatores I/R das forças e C_d/R dos deslocamentos (10.2), que ficam com quem combina as respostas. |
+| Sismo: classe de terreno F | Prática | A classe F volta recusada: a norma pede estudo específico de amplificação no solo. |
+| Sismo: amortecimento diferente de 5% | Prática | O espectro é o de 5%; a correção para outro amortecimento (6.3) não é oferecida. |
+| Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); o mapa da Figura 1, a categoria sísmica (7.3) e o método das forças horizontais equivalentes (9) ainda não estão no código. |
 
 ## Ponte OpenSees
 
