@@ -37,6 +37,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Motor: deslocamento axial dentro da barra com temperatura variando no eixo (item 4.5a, issue #156)
 - [ ] Ligar o dimensionamento à interface: aba de verificações por barra (issue #137, Interface)
 - [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3)
+- [x] Motor: imperfeição geométrica inicial como cópia do modelo, por desaprumo (h/333) ou pela forma do modo de flambagem (item 4.4b, ADR 00194); falta ligar na tela (4.4d)
 - [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
 - [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
