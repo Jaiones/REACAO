@@ -397,6 +397,8 @@
   "panel.dir.3": "← −X",
   "panel.dir.4": "→ +Y",
   "panel.dir.5": "← −Y",
+  "panel.dir.6": "⊥ +normal do pano",
+  "panel.dir.7": "⊥ −normal do pano",
   "role.Generic.text": "Confere todos os esforços (normal, flexão nos dois eixos, cortante e torção), sem hipótese própria. Use quando a barra não se encaixa nos outros tipos.",
   "role.Column.text": "Compressão com flexão: flambagem nos dois eixos (aba Flambagem) e limite de esbeltez da barra comprimida (NBR 8800, 5.3.4). A flecha não é conferida.",
   "role.Beam.text": "Flexão e cortante: flambagem lateral com torção pelas mesas travadas (aba Flambagem lateral) e flecha limite (aba Flecha).",

@@ -271,7 +271,7 @@ public sealed partial class ToolOptions : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoadSpec), nameof(IsDistributed), nameof(IsTrapezoidal), nameof(HasPosition), nameof(HasDirection),
-        nameof(ValueUnit), nameof(CanProject), nameof(HasPositionOrRange))]
+        nameof(ValueUnit), nameof(CanProject), nameof(HasPositionOrRange), nameof(ShowAxes))]
     private MemberLoadType _loadType = MemberLoadType.Uniform;
 
     [ObservableProperty]
@@ -321,18 +321,22 @@ public sealed partial class ToolOptions : ObservableObject
         Value = Math.Abs(ValueQuantityOrNull is { } q ? Units.ToBase(LoadValue, q) : LoadValue),
         EndValue = Math.Abs(ValueQuantityOrNull is { } q2 ? Units.ToBase(LoadEndValue, q2) : LoadEndValue),
         Start = RelativePositions ? LoadStart : Units.ToBase(LoadStart, Quantity.Length),
-        End = LoadType == MemberLoadType.Trapezoidal ? (RelativePositions ? LoadEnd : Units.ToBase(LoadEnd, Quantity.Length)) : null,
+        End = IsTrapezoidal ? (RelativePositions ? LoadEnd : Units.ToBase(LoadEnd, Quantity.Length)) : null,
         RelativePositions = RelativePositions,
         Projected = Projected,
     };
 
     public bool IsDistributed => LoadType is MemberLoadType.Uniform or MemberLoadType.Trapezoidal;
 
-    public bool IsTrapezoidal => LoadType == MemberLoadType.Trapezoidal;
+    /// <summary>Carga com valor final e trecho: trapezoidal e momento distribuído.</summary>
+    public bool IsTrapezoidal => LoadType is MemberLoadType.Trapezoidal or MemberLoadType.DistributedMoment;
 
     public bool HasPosition => LoadType is MemberLoadType.Point or MemberLoadType.Moment;
 
     public bool HasDirection => LoadType is not (MemberLoadType.Temperature or MemberLoadType.Elongation);
+
+    /// <summary>Globais ou locais: o gradiente de temperatura é sempre local (y ou z).</summary>
+    public bool ShowAxes => HasDirection && LoadType != MemberLoadType.TemperatureGradient;
 
     public bool HasPositionOrRange => HasPosition || IsTrapezoidal;
 
@@ -344,8 +348,9 @@ public sealed partial class ToolOptions : ObservableObject
 
     public string ValueUnit => LoadType switch
     {
-        MemberLoadType.Temperature => "°C",
+        MemberLoadType.Temperature or MemberLoadType.TemperatureGradient => "°C",
         MemberLoadType.Elongation => "mm",
+        MemberLoadType.DistributedMoment => "kN·m/m", // shortcut: sem unidade de exibição, como a temperatura
         _ => Units.Unit(ValueQuantity),
     };
 
@@ -354,7 +359,8 @@ public sealed partial class ToolOptions : ObservableObject
     {
         MemberLoadType.Point => Quantity.Force,
         MemberLoadType.Moment => Quantity.Moment,
-        MemberLoadType.Temperature or MemberLoadType.Elongation => null,
+        MemberLoadType.Temperature or MemberLoadType.Elongation or MemberLoadType.TemperatureGradient
+            or MemberLoadType.DistributedMoment => null,
         _ => Quantity.ForcePerLength,
     };
 
@@ -483,6 +489,13 @@ public sealed partial class ToolOptions : ObservableObject
         {
             case MemberLoadType t:
                 LoadType = t;
+                if (t == MemberLoadType.TemperatureGradient)
+                {
+                    LoadAxes = LoadAxes.Local;
+                    if (LoadAxis == 0)
+                        LoadAxis = 2;
+                }
+
                 break;
             case (int axis, int sign):
                 SetDirection(axis, sign);
@@ -514,7 +527,7 @@ public sealed partial class ToolOptions : ObservableObject
             t.IsSelected = Equals(t.Value, LoadType);
         DirectionTiles.Clear();
         var names = AxisNames;
-        foreach (var axis in new[] { 0, 1, 2 })
+        foreach (var axis in LoadType == MemberLoadType.TemperatureGradient ? new[] { 1, 2 } : [0, 1, 2])
         foreach (var sign in new[] { 1, -1 })
         {
             DirectionTiles.Add(new LoadTile((sign > 0 ? "+" : "−") + names[axis], (axis, sign))

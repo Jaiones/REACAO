@@ -397,6 +397,8 @@
   "panel.dir.3": "← −X",
   "panel.dir.4": "→ +Y",
   "panel.dir.5": "← −Y",
+  "panel.dir.6": "⊥ +panel normal",
+  "panel.dir.7": "⊥ −panel normal",
   "role.Generic.text": "Checks every internal force (axial, bending about both axes, shear and torsion) with no assumption of its own. Use it when the member fits no other type.",
   "role.Column.text": "Compression with bending: buckling about both axes (Buckling tab) and the slenderness limit of compressed members (NBR 8800, 5.3.4). Deflection is not checked.",
   "role.Beam.text": "Bending and shear: lateral-torsional buckling by the braced flanges (Lateral buckling tab) and the deflection limit (Deflection tab).",

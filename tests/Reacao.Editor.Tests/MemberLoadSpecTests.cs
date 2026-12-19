@@ -65,4 +65,24 @@ public class MemberLoadSpecTests
         Assert.Equal(CasePalette.Of(0), CasePalette.Of(10));
         Assert.StartsWith("#FF", CasePalette.Hex(3), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Distributed_moment_and_temperature_gradient_from_the_screen()
+    {
+        var beam = Beam();
+        var dm = new MemberLoadSpec { Type = MemberLoadType.DistributedMoment, Axes = LoadAxes.Local, Axis = 0, Sign = -1, Value = 2, EndValue = 4, Start = 0.2, End = 0.8 };
+        Assert.Null(dm.Check(beam.Length));
+        var m = Assert.IsType<MemberDistributedMoment>(dm.Build(beam));
+        Assert.Equal((LoadDirection.LocalX, -2.0, -4.0, 1.0, 4.0), (m.Direction, m.StartValue, m.EndValue, m.StartPosition, m.EndPosition!.Value));
+
+        // Diferença de 10 °C entre as faces de uma seção de 50 cm de altura em z: gradiente 10/0,5 = 20 °C/m (Martha, 4.3.1.2).
+        var rect = beam.With(section: new Section("Ret 20x50", 0.1, 0.2 * Math.Pow(0.5, 3) / 12, 0.5 * Math.Pow(0.2, 3) / 12, 0, 0, 0));
+        var tz = new MemberLoadSpec { Type = MemberLoadType.TemperatureGradient, Axes = LoadAxes.Local, Axis = 2, Sign = 1, Value = 10 };
+        var t = Assert.IsType<MemberTemperatureLoad>(tz.Build(rect));
+        Assert.Equal((0.0, 0.0), (t.Uniform, t.GradientY));
+        Assert.Equal(20, t.GradientZ, 9); // sem retângulo envolvente: h = √(12·I/A), exato no retângulo
+        var ty = Assert.IsType<MemberTemperatureLoad>((tz with { Axis = 1, Sign = -1 }).Build(
+            beam.With(section: rect.Section with { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) })));
+        Assert.Equal(-50, ty.GradientY, 9); // 10 °C / 0,2 m, face −y mais quente
+    }
 }
