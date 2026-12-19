@@ -42,7 +42,7 @@ public sealed record LoadTableImport(IReadOnlyList<LoadCase> CreatedCases, int L
 /// <para>O caso é procurado pelo nome; se não existir, é criado com a natureza informada. A importação é tudo ou
 /// nada: havendo erro em qualquer linha, o modelo não muda.</para>
 /// </summary>
-public static class LoadTableCsv
+public static partial class LoadTableCsv
 {
     private static readonly Dictionary<string, string> ColumnAliases = new(StringComparer.Ordinal)
     {
@@ -319,12 +319,12 @@ public static class LoadTableCsv
         _ => throw new FormatException($"Direção \"{original}\" inválida para carga em barra (use X, Y, Z globais ou LX, LY, LZ locais)."),
     };
 
-    private static int ParseInt(string text, string column) =>
+    internal static int ParseInt(string text, string column) =>
         int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)
             ? v
             : throw new FormatException($"\"{text}\" não é um número inteiro válido na coluna \"{column}\".");
 
-    private static double ParseNumber(string text, string column, char separator)
+    internal static double ParseNumber(string text, string column, char separator)
     {
         var t = separator == ',' ? text : text.Replace(',', '.');
         return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v)
@@ -340,7 +340,7 @@ public static class LoadTableCsv
     };
 
     /// <summary>Minúsculas, sem acentos e sem espaços nas pontas: "Direção" e "direcao" são a mesma coluna.</summary>
-    private static string Normalize(string text)
+    internal static string Normalize(string text)
     {
         var builder = new StringBuilder();
         foreach (var c in text.Trim().Trim('﻿').ToLowerInvariant().Normalize(NormalizationForm.FormD))
@@ -355,7 +355,7 @@ public static class LoadTableCsv
     }
 
     /// <summary>Separa as células de uma linha; aspas duplas protegem o separador dentro da célula.</summary>
-    private static List<string> Split(string line, char separator)
+    internal static List<string> Split(string line, char separator)
     {
         var cells = new List<string>();
         var current = new StringBuilder();
