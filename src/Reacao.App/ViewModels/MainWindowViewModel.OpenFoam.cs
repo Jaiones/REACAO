@@ -16,7 +16,7 @@ public sealed partial class MainWindowViewModel
         if (OpenFoam?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(OpenFoam))
             OpenFoam = new OpenFoamViewModel(_l, () => OpenFoamBridge, _settings.OpenFoamPath,
                 path => Update(_settings with { OpenFoamPath = string.IsNullOrWhiteSpace(path) ? null : path.Trim() }),
-                () => Session.FilePath);
+                () => Session.FilePath, edit => Session.History.Execute(edit));
         OpenFoam.Refresh(Session.Document);
         Dock.AddDocument(OpenFoam);
     }
