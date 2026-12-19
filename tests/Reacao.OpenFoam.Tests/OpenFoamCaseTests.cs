@@ -111,6 +111,8 @@ public class OpenFoamCaseTests
         Assert.Contains("solver incompressibleFluid;", org.Files["system/controlDict"]);
         Assert.Contains("locationInMesh", esi.Files["system/snappyHexMeshDict"]);
         Assert.Contains("insidePoint", org.Files["system/snappyHexMeshDict"]);
+        Assert.Contains("esteira { mode inside; levels ((1e15 1)); }", esi.Files["system/snappyHexMeshDict"]);
+        Assert.Contains("esteira { mode inside; level 1; }", org.Files["system/snappyHexMeshDict"]);
         Assert.True(esi.Files.ContainsKey("constant/turbulenceProperties"));
         Assert.True(org.Files.ContainsKey("constant/momentumTransport"));
         Assert.Equal("foamRun", org.Solver);
