@@ -15,6 +15,15 @@
           <Button x:Name="GenerateButton" Classes="accent" Content="{l:Tr tables.generate}" Command="{Binding GenerateCommand}" FontSize="12"
                   ToolTip.Tip="{l:Tr tables.generate.tip}" />
           <Button x:Name="DeleteButton" Content="{l:Tr tables.delete}" Command="{Binding DeleteSelectedCommand}" FontSize="12" />
+          <CheckBox Content="{l:Tr tables.onlyInView}" IsChecked="{Binding OnlyInView}" FontSize="12" Margin="12,0,0,0"
+                    ToolTip.Tip="{l:Tr tables.onlyInView.tip}" />
+          <StackPanel Orientation="Horizontal" Spacing="4" Margin="12,0,0,0" IsVisible="{Binding CanFill}"
+                      ToolTip.Tip="{l:Tr tables.fill.tip}">
+            <ComboBox ItemsSource="{Binding FillColumns}" SelectedItem="{Binding FillColumn}" FontSize="12" MinWidth="80" />
+            <TextBox Text="{Binding FillStart}" Width="60" FontSize="12" />
+            <TextBox Text="{Binding FillStep}" Width="60" FontSize="12" />
+            <Button Content="{l:Tr tables.fill}" Command="{Binding FillCommand}" FontSize="12" />
+          </StackPanel>
         </StackPanel>
         <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
                    TextWrapping="Wrap" MaxHeight="34" />
