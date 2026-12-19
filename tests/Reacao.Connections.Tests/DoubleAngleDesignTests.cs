@@ -104,7 +104,7 @@ public class DoubleAngleDesignTests
         // 2 × 2 parafusos a 100 mm × 60 mm, força 100 kN a 50 mm: Σr² = 4·(0,05² + 0,03²) = 0,0136 m²,
         // no canto F_x = 5·0,05/0,0136 = 18,38 kN, F_y = 25 + 5·0,03/0,0136 = 36,03 kN.
         var g = new BoltGroup(0.016, "ASTM F3125 A325", 2, 2, 0.100, 0.060, 0.035, 0.035);
-        var f = DoubleAngleDesign.EccentricBoltForce(g, 100, 0.05);
+        var f = Parts.EccentricBoltForce(g, 100, 0.05);
         Assert.Equal(Math.Sqrt(Math.Pow(5 * 0.05 / 0.0136, 2) + Math.Pow(25 + 5 * 0.03 / 0.0136, 2)), f, 1e-9);
     }
 }

@@ -465,14 +465,17 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 
 ## Ligações montadas (ADR 0160)
 
-Modelo da ligação viga-pilar em memória (`Reacao.Connections`); a verificação montada (8.2a) vem depois. Uma limitação por linha.
+Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à cortante (8.2a). Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
 | Gravação no arquivo | Vai no `.reacao` desde o formato 18 (8.1); ainda sem tela para criar ou editar a ligação (8.4) |
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
 | Tipos | Só viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade); emendas e bases ainda não |
-| Verificação montada | Só duas cantoneiras de alma; chapa de cisalhamento e chapa de extremidade ainda não |
+| Verificação montada | Cantoneiras de alma, chapa de cisalhamento e chapa de extremidade, só à cortante; ligação genérica ainda não |
+| Chapa de cisalhamento: solda | A solda no apoio leva só V (a excentricidade fica com os parafusos); sem a regra de ductilidade da espessura da chapa |
+| Chapa de extremidade: momento | Só a cortante, pelos cordões da alma; momento, solda das mesas, tração nos parafusos e efeito alavanca ainda não |
+| Chapa de extremidade: borda lateral | A distância do furo à borda lateral sai da largura da chapa; a `EndDistance` do grupo é ignorada |
 | Cantoneiras: esforços | Só a cortante; força normal na viga ainda não |
 | Cantoneiras: excentricidade | No lado da viga, método elástico (centro instantâneo ainda não); no lado do apoio, cortante dividida igualmente, sem excentricidade |
 | Cantoneiras: rasgamento | Medido na direção da cortante; viga recortada (mesa cortada junto ao apoio) ainda não |
