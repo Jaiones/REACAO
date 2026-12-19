@@ -31,6 +31,8 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(PlaneFrameOp), "gerar_portico")]
 [JsonDerivedType(typeof(ShedOp), "gerar_galpao")]
 [JsonDerivedType(typeof(TrussOp), "gerar_trelica")]
+[JsonDerivedType(typeof(SpaceFrameOp), "gerar_portico_espacial")]
+[JsonDerivedType(typeof(GridOp), "gerar_grelha")]
 [JsonDerivedType(typeof(AlterMembersOp), "alterar_barras")]
 public abstract record ProposalOperation
 {
@@ -54,6 +56,27 @@ public abstract record ProposalOperation
         "Y" => true,
         _ => throw new ProposalException($"Direção \"{direcao}\" desconhecida: use X ou Y."),
     };
+
+    /// <summary>Diferença de um gerador de pilares e vigas: uma linha por barra e uma por apoio.</summary>
+    private protected static IReadOnlyList<ProposalChange> DescribeFrame(IReadOnlyList<GeneratorEdits.Line> lines, IEnumerable<Vec3> supports,
+        string column, string beam, string material, string support) =>
+        lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
+                $"{(l.IsColumn ? column : beam)}, {material}"))
+            .Concat(supports.Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .ToList();
+
+    /// <summary>Erro de medida do gerador vira erro da proposta, com a mesma mensagem.</summary>
+    private protected static T Checked<T>(Func<T> generate)
+    {
+        try
+        {
+            return generate();
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
 
     private protected static string P(Vec3 p) => $"({F(p.X)}; {F(p.Y)}; {F(p.Z)})";
 
@@ -470,10 +493,7 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
         var beam = ResolveSection(d, SecaoViga, CompostaViga).Name;
         var material = Label(ResolveMaterial(d, Material));
         var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
-        return lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
-                $"{(l.IsColumn ? column : beam)}, {material}"))
-            .Concat(GeneratorEdits.PlaneFrameBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
-            .ToList();
+        return DescribeFrame(lines, GeneratorEdits.PlaneFrameBase(lines), column, beam, material, support);
     }
 
     internal override EditCommand ToEdit(ModelDocument d) =>
@@ -598,6 +618,47 @@ public sealed record TrussOp(string Modelo, double Vao, int Paineis, double Altu
             throw new ProposalException(e.Message);
         }
     }
+}
+
+/// <summary>
+/// Gerador de pórtico espacial de vários andares (roteiro 5.2d): vãos ao longo de X e de Y e alturas dos pavimentos (m),
+/// pilares em cada cruzamento de eixos, vigas nas duas direções em cada nível e o apoio na base.
+/// </summary>
+public sealed record SpaceFrameOp(IReadOnlyList<double> VaosX, IReadOnlyList<double> VaosY, IReadOnlyList<double> Alturas, string SecaoPilar,
+    string SecaoViga, string Material, string Apoio = "engaste", double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        Finite("Origem do pórtico", X, Y, Z);
+        var lines = Checked(() => GeneratorEdits.SpaceFrameLines(new Vec3(X, Y, Z), VaosX, VaosY, Alturas));
+        return DescribeFrame(lines, GeneratorEdits.PlaneFrameBase(lines), ResolveSection(d, SecaoPilar).Name, ResolveSection(d, SecaoViga).Name,
+            Label(ResolveMaterial(d, Material)), SetSupportOp.Name(SetSupportOp.Type(Apoio)));
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d) =>
+        GeneratorEdits.SpaceFrame(new Vec3(X, Y, Z), VaosX, VaosY, Alturas, ResolveSection(d, SecaoPilar), ResolveSection(d, SecaoViga),
+            ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
+}
+
+/// <summary>
+/// Gerador de grelha horizontal (roteiro 5.2d): vigas ao longo de X e de Y em cada eixo, com os vãos dados (m), no nível
+/// da origem, e o apoio escolhido em todo o contorno.
+/// </summary>
+public sealed record GridOp(IReadOnlyList<double> VaosX, IReadOnlyList<double> VaosY, string SecaoViga, string Material, string Apoio = "rotula",
+    double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        Finite("Origem da grelha", X, Y, Z);
+        var origin = new Vec3(X, Y, Z);
+        var lines = Checked(() => GeneratorEdits.GridLines(origin, VaosX, VaosY));
+        var beam = ResolveSection(d, SecaoViga).Name;
+        return DescribeFrame(lines, GeneratorEdits.GridBoundary(origin, VaosX, VaosY), beam, beam, Label(ResolveMaterial(d, Material)),
+            SetSupportOp.Name(SetSupportOp.Type(Apoio)));
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d) =>
+        GeneratorEdits.Grid(new Vec3(X, Y, Z), VaosX, VaosY, ResolveSection(d, SecaoViga), ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
 }
 
 /// <summary>Situação de uma proposta na caixa do App.</summary>
