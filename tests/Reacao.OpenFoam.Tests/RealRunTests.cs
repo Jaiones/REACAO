@@ -24,7 +24,11 @@ public class RealRunTests
         {
             var steps = new Steps();
             var run = await OpenFoamRunner.RunAsync(installation, foamCase, dir, TimeSpan.FromMinutes(20), TestContext.Current.CancellationToken, steps);
-            Assert.Equal(["blockMesh", "snappyHexMesh", "checkMesh", foamCase.Solver], steps.All);
+            Assert.Equal(["blockMesh", "snappyHexMesh", "checkMesh", "decomposePar", foamCase.Solver], steps.All.Select(p => p.Step).Distinct());
+            Assert.Contains(steps.All, p => p.Text.StartsWith(foamCase.Solver + ", iteração ", StringComparison.Ordinal));
+            var fractions = steps.All.Select(p => p.Fraction).ToList();
+            Assert.Equal(fractions.Order(), fractions);
+            Assert.Equal(1, fractions[^1]);
             var cp = run.Coefficients.ToDictionary(k => k.Panel, k => k.Cp);
             Assert.InRange(cp[3], 0.5, 1.0);
             Assert.True(cp[4] < 0, $"Cp a sotavento = {cp[4]}");
@@ -50,9 +54,9 @@ public class RealRunTests
         }
     }
 
-    private sealed class Steps : IProgress<string>
+    private sealed class Steps : IProgress<OpenFoamProgress>
     {
-        public List<string> All { get; } = [];
-        public void Report(string value) => All.Add(value);
+        public List<OpenFoamProgress> All { get; } = [];
+        public void Report(OpenFoamProgress value) { lock (All) All.Add(value); }
     }
 }

@@ -80,7 +80,8 @@ public class OpenFoamRunnerTests
         var native = new OpenFoamInstallation("/opt/openfoam12/etc/bashrc", OpenFoamLine.Foundation, "12", OpenFoamHost.Native);
         var (file, args) = OpenFoamRunner.Command(native, "/tmp/caso d'água", "snappyHexMesh -overwrite");
         Assert.Equal("bash", file);
-        Assert.Equal("source '/opt/openfoam12/etc/bashrc' >/dev/null 2>&1; cd '/tmp/caso d'\\''água' && snappyHexMesh -overwrite > log.snappyHexMesh 2>&1", args[1]);
+        Assert.StartsWith("source '/opt/openfoam12/etc/bashrc' >/dev/null 2>&1; n=$(lscpu", args[1]);
+        Assert.EndsWith("; cd '/tmp/caso d'\\''água' && snappyHexMesh -overwrite > log.snappyHexMesh 2>&1", args[1]);
 
         var wsl = native with { Host = OpenFoamHost.Wsl, Distro = "Ubuntu-24.04" };
         (file, args) = OpenFoamRunner.Command(wsl, @"C:\Temp\caso", "foamRun");
@@ -102,7 +103,8 @@ public class OpenFoamRunnerTests
 
         var (_, args) = OpenFoamRunner.Command(wsl, @"C:\Users\D\OneDrive\Ambiente de Trabalho\dir_000", "blockMesh", "/tmp/reacao-openfoam/a", first: true);
         Assert.Contains("src=\"$PWD\"; rm -rf '/tmp/reacao-openfoam/a' && mkdir -p '/tmp/reacao-openfoam/a' && cp -a \"$src\"/. '/tmp/reacao-openfoam/a'/", args[7]);
-        Assert.Contains("cd '/tmp/reacao-openfoam/a' || exit 1; blockMesh > log.blockMesh 2>&1; rc=$?; cp -f log.* \"$src\"/;", args[7]);
+        Assert.Contains("cd '/tmp/reacao-openfoam/a' || exit 1; blockMesh > log.blockMesh 2>&1 & pid=$!; ", args[7]);
+        Assert.Contains("wait $pid; rc=$?; cp -f log.* \"$src\"/;", args[7]);
         Assert.EndsWith("exit $rc", args[7]);
         Assert.DoesNotContain("rm -rf '/tmp/reacao-openfoam/a'; exit", args[7]);
         (_, args) = OpenFoamRunner.Command(wsl, @"C:\x", "foamRun", "/tmp/reacao-openfoam/a", last: true);
@@ -140,6 +142,16 @@ public class OpenFoamRunnerTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public void Reads_iterations_for_the_progress()
+    {
+        Assert.Equal(800, OpenFoamRunner.EndTime(OpenFoamCaseTests.Build(0)));
+        // OpenCFD escreve "Time = 120"; a Foundation, "Time = 120s".
+        Assert.Equal(121, OpenFoamRunner.LastIteration("Time = 120\n\nsmoothSolver: ...\nTime = 121\n"));
+        Assert.Equal(7, OpenFoamRunner.LastIteration("deltaT = 1\nTime = 7s\n"));
+        Assert.Null(OpenFoamRunner.LastIteration("Create mesh for time = 0\n"));
     }
 
     [Fact]

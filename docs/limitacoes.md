@@ -560,6 +560,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | macOS | Sem suporte: as duas linhas do OpenFOAM só oferecem Docker no Mac. Bloqueia com diagnóstico. |
 | blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
 | Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
+| Paralelo só no solver | O `snappyHexMesh` roda num núcleo (na malha média, uns 2,5 min aqui). O paralelo usa o OpenMPI da instalação e só foi conferido na v2506 nativa; a porcentagem é por iteração do solver e não por etapa da malha. |
 | Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); o Cp sai da média das últimas iterações, com o desvio padrão, e o resultado é marcado instável se a média ainda andar mais de 0,02. |
 | WSL rodado só até a malha | Na máquina do João (19/12, Foundation 14 no WSL), o localizador achou a instalação e o `blockMesh` rodou. Dois erros foram corrigidos: o caminho com espaço e o `level` do snappyHexMeshDict. O solver e a leitura do Cp no WSL ainda não foram vistos rodando. |
 | blueCFD-Core não roda pela ponte | Só é localizado; para rodar, usar o WSL ou o `Allrun` do caso no terminal do blueCFD. |
