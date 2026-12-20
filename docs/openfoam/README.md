@@ -24,7 +24,7 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
 
 - `OpenFoamRunner.RunAsync(instalação, caso, pasta)`: grava o caso e roda `blockMesh`, `snappyHexMesh -overwrite`,
   `checkMesh` e o solver, cada um com o seu `log.<utilitário>`; tempo limite padrão de 2 h por direção e cancelamento
-  que mata a árvore de processos. No Windows, pelo WSL (`wsl.exe -d <distro>`, pasta traduzida por `wslpath`);
+  que mata a árvore de processos. No Windows, pelo WSL (`wsl.exe -d <distro> --cd <pasta> --exec bash -c ...`; com `--` em vez de `--exec` o shell padrão expandia as variáveis do script antes da hora);
   `OpenFoamRunner.LocateWslAsync` acha as instalações dentro das distribuições. O OpenFOAM recusa caminho com espaço ou
   aspas (`fileName::stripInvalid`, fatal na Foundation: código 134). Por isso, no WSL e em pasta assim no Linux, o caso
   roda em `/tmp/reacao-openfoam/<id>` dentro do Linux. Os `log.*` e o `postProcessing` voltam à pasta do caso a cada
