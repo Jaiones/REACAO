@@ -546,6 +546,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: enrijecedor | Na malha, sem os chanfros dos cantos (só na vista 3D); no pilar contínuo só na barra que apoia, porque a outra metade do pilar não é barra da ligação |
 | Ligação genérica: contato | A operação de contato só muda o contato das chapas (sem contato, soldada); barra encostada em barra não tem contato nos elementos finitos |
 | Ligação genérica: soldas no 3D | O cordão sai só onde uma aresta de uma peça encosta inteira numa face da outra; peça atravessando a outra (sem corte) não ganha solda; duas soldas entre as mesmas peças repartem as arestas entre mesas e alma |
+| Elementos finitos: chapa de topo | Chapa de topo rente à ponta do pilar (superfície média a até meia espessura da ponta) entra na malha na própria ponta, meia espessura acima do lugar dela |
 | Ligação genérica: viga inclinada | Só a chapa de extremidade na mesa do pilar acompanha a inclinação; chapa de cisalhamento, cantoneiras e ligação na alma do pilar seguem retas |
 | Ligação genérica: corte pela barra | Corte pela face de uma barra (`CutOperation.Part` negativo) ainda é tratado como corte reto na vista 3D e nos elementos finitos |
 | Ligação genérica: curva momento-rotação | Sem o ramo descendente depois do mecanismo (não há comprimento de arco); com o contato chapa-pilar ligado a curva leva minutos na malha de 0,1 m |
