@@ -36,7 +36,7 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
   82% dela). Iterações: 500 na malha grossa, 800 na média e 1200 na fina. No galpão 40 × 20 × 8 m, malha grossa (188 mil
   células) com 4 núcleos, a v2506 levou 4 min 26 s com 1000 iterações. O Cp das iterações 400 a 500 ficou a até
   0,003 do Cp das iterações 800 a 1000.
-- `OpenFoamRunner.Read`: Cp = média da pressão nas últimas 20% das iterações sobre ½·Vk(h)², com o desvio padrão;
+- `OpenFoamRunner.Read`: Cp = média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão. O resultado fica estável quando o erro da média é até 0,02, calculado por médias de 5 lotes seguidos (desvio dos lotes sobre √5, ou metade da diferença entre o primeiro e o último lote, o que for maior). Assim, a esteira oscilando em torno de um valor fixo não é mais confundida com média que ainda anda;
   instável quando as metades da janela diferem mais de 0,02.
 
 ## Casos de vento com o Cp (F.5)
