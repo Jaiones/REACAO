@@ -23,7 +23,7 @@ public static partial class BuiltInCommands
         Ready(r, "file.exportCsv", RibbonTab.File, "exchange", "export", () => shell.ExportModel("csv"));
         Ready(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", () => shell.ImportModel("dxf"));
         Ready(r, "file.exportDxf", RibbonTab.File, "exchange", "export", () => shell.ExportModel("dxf"));
-        Dev(r, "report.memorial", RibbonTab.File, "report", "report");
+        Ready(r, "report.memorial", RibbonTab.File, "report", "report", shell.OpenMemorial);
         Ready(r, "app.theme", RibbonTab.File, "preferences", "theme", shell.ToggleTheme);
         Ready(r, "app.language", RibbonTab.File, "preferences", "globe", shell.ToggleLanguage);
         Ready(r, "app.futureFeatures", RibbonTab.File, "preferences", "eye", shell.ToggleFutureFeatures);
