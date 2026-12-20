@@ -60,12 +60,19 @@ public partial class MainWindow : Window
         {
             var id = c.Id;
             var gesture = KeyGesture.Parse(c.Gesture!);
-            // Atalho sem Ctrl nem Alt (letra das ferramentas) não vale enquanto se digita num campo.
-            var plain = (gesture.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
+            // Atalho sem Ctrl nem Alt (letra das ferramentas) não vale enquanto se digita num campo; o Esc vale sempre e
+            // tira o foco do campo, para sair do comando e voltar à vista (pedido do João, 20/12).
+            var plain = (gesture.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0 && gesture.Key != Key.Escape;
+            var escape = gesture.Key == Key.Escape;
             KeyBindings.Add(new KeyBinding
             {
                 Gesture = gesture,
-                Command = new RelayCommand(() => vm.Registry.Run(id), () => !plain || FocusManager?.GetFocusedElement() is not TextBox),
+                Command = new RelayCommand(() =>
+                {
+                    vm.Registry.Run(id);
+                    if (escape)
+                        Focus();
+                }, () => !plain || FocusManager?.GetFocusedElement() is not TextBox),
             });
         }
     }
