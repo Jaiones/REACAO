@@ -135,5 +135,13 @@
   "connections.field.arm": "braço a (mm, em branco = pela geometria)",
   "connections.field.depth": "altura (mm)",
   "connections.error.base": "Para a base de pilar, selecione só a barra do pilar, que nasce num nó com apoio.",
-  "connections.error.baseExists": "Já há base de pilar no nó {0} para essa barra."
+  "connections.error.baseExists": "Já há base de pilar no nó {0} para essa barra.",
+  "connections.tab.fem": "Elementos finitos",
+  "connections.fem.hint": "Malha de cascas das chapas e de um trecho de cada barra, parafusos como barras e soldas como elos rígidos, no solver do Reação (análise linear elástica). A conta leva de segundos a dezenas de segundos.",
+  "connections.fem.stiffnessButton": "Rigidez à rotação",
+  "connections.fem.running": "Calculando a malha…",
+  "connections.fem.stiffness": "Ligação {0}: S_j,ini = {1} kN·m/rad, {2} pela NBR 8800 (6.1.2), com o vão da viga no modelo.",
+  "connections.fem.rigidity.Pinned": "rotulada",
+  "connections.fem.rigidity.SemiRigid": "semirrígida",
+  "connections.fem.rigidity.Rigid": "rígida"
 }

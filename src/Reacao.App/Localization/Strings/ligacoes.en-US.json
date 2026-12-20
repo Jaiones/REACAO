@@ -135,5 +135,13 @@
   "connections.field.arm": "lever arm a (mm, blank = from geometry)",
   "connections.field.depth": "depth (mm)",
   "connections.error.base": "For a column base, select only the column member, which starts at a supported node.",
-  "connections.error.baseExists": "Node {0} already has a column base for that member."
+  "connections.error.baseExists": "Node {0} already has a column base for that member.",
+  "connections.tab.fem": "Finite elements",
+  "connections.fem.hint": "Shell mesh of the plates and of a stretch of each member, bolts as bars and welds as rigid links, in the Reação solver (linear elastic analysis). It takes from seconds to tens of seconds.",
+  "connections.fem.stiffnessButton": "Rotational stiffness",
+  "connections.fem.running": "Meshing and solving…",
+  "connections.fem.stiffness": "Connection {0}: S_j,ini = {1} kN·m/rad, {2} by NBR 8800 (6.1.2), with the beam span in the model.",
+  "connections.fem.rigidity.Pinned": "pinned",
+  "connections.fem.rigidity.SemiRigid": "semi-rigid",
+  "connections.fem.rigidity.Rigid": "rigid"
 }

@@ -259,6 +259,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [ObservableProperty]
     private string _selectionHint = "";
 
+    /// <summary>Resultado da última conta de elementos finitos da ligação escolhida (8.6a, ADR 0162).</summary>
+    [ObservableProperty]
+    private string _femResult = "";
+
+    /// <summary>Conta de elementos finitos em andamento (segundos a dezenas de segundos, fora do fio da tela).</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(FemStiffnessCommand))]
+    private bool _femBusy;
+
     /// <summary>Chapas e barras da ligação escolhida para a vista 3D.</summary>
     [ObservableProperty]
     private ConnectionPieces _pieces = ConnectionPieces.Empty;
@@ -284,6 +293,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     partial void OnSelectedChanged(ConnectionRow? value)
     {
         CheckResult = "";
+        FemResult = "";
         Error = "";
         EndForces.Clear();
         ModelChecks.Clear();
@@ -742,6 +752,50 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             Error = e.Message;
         }
     }
+
+    /// <summary>
+    /// S_j,ini da ligação escolhida pela malha de cascas (<see cref="ConnectionFem.RotationalStiffness"/>) e a
+    /// classificação da NBR 8800 (6.1.2), fora do fio da tela.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRunFem))]
+    private async Task FemStiffnessAsync()
+    {
+        Error = "";
+        FemResult = "";
+        if (Current is not { } c)
+            return;
+        StructuralModel model;
+        GenericConnection generic;
+        try
+        {
+            model = ModelBridge.ToModel(_document);
+            generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+        }
+        catch (ArgumentException e)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        FemBusy = true;
+        FemResult = _l["connections.fem.running"];
+        try
+        {
+            var s = await Task.Run(() => ConnectionFem.RotationalStiffness(model, generic));
+            FemResult = _l.Format("connections.fem.stiffness", c.Id, s.Initial.ToString("N0", _l.Culture), _l["connections.fem.rigidity." + s.Rigidity]);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            FemResult = "";
+            Error = e.Message;
+        }
+        finally
+        {
+            FemBusy = false;
+        }
+    }
+
+    private bool CanRunFem() => !FemBusy;
 
     /// <summary>Roda a edição; erro de validação da ligação vira mensagem.</summary>
     private bool Execute(Func<EditCommand> make)
