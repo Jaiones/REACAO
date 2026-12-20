@@ -56,7 +56,6 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     private readonly Localizer _l;
     private readonly Func<ResultSet> _results;
     private readonly Action<EditCommand>? _run;
-    private readonly Dictionary<int, (AdoptedBars Bottom, AdoptedBars? Top, AdoptedStirrups Stirrups)> _edited = [];
     private ModelDocument _document = ModelDocument.Empty();
     private bool _loading;
 
@@ -254,40 +253,58 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
     partial void OnSelectedMemberChanged(ConcreteMemberItem? value) => Recalculate(useEdited: true);
 
-    /// <summary>Recalcula com as armaduras digitadas (gravadas para a barra nesta sessão).</summary>
+    /// <summary>Grava no arquivo as armaduras digitadas (formato 26) e recalcula com elas.</summary>
     [RelayCommand]
     private void ApplyBars()
     {
-        if (SelectedMember is not { IsColumn: false } item)
+        if (SelectedMember is not { } item || _run is null)
             return;
         double? Mm(string s) => double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v / 1000 : null;
-        int? N(string s) => int.TryParse(s.Trim(), out var v) && v >= 2 ? v : null;
-        if (N(BottomCount) is not { } nb || Mm(BottomDiameter) is not { } db || Mm(StirrupDiameter) is not { } dt
-            || Mm(StirrupSpacing) is not { } st)
+        int? N(string s, int min) => int.TryParse(s.Trim(), out var v) && v >= min ? v : null;
+        var error = _l[item.IsColumn ? "concreteModule.error.columnBars" : "concreteModule.error.bars.edit"];
+        if (N(BottomCount, item.IsColumn ? 4 : 2) is not { } nb || (item.IsColumn && nb % 2 != 0) || Mm(BottomDiameter) is not { } db
+            || Mm(StirrupDiameter) is not { } dt || Mm(StirrupSpacing) is not { } st)
         {
-            ElementMessage = _l["concreteModule.error.bars.edit"];
+            ElementMessage = error;
             return;
         }
 
-        AdoptedBars? top = string.IsNullOrWhiteSpace(TopCount) ? null
-            : N(TopCount) is { } nt && Mm(TopDiameter) is { } dtop ? new AdoptedBars(nt, dtop) : null;
-        if (!string.IsNullOrWhiteSpace(TopCount) && top is null)
+        // Espaçamento digitado em cm: Mm leu como mm, ×10 passa a m.
+        var stirrups = new StirrupSet(dt, st * 10);
+        MemberReinforcement value;
+        if (item.IsColumn)
+            value = new MemberReinforcement(item.Id) { Longitudinal = new BarSet(nb, db), Stirrups = stirrups };
+        else
         {
-            ElementMessage = _l["concreteModule.error.bars.edit"];
+            BarSet? top = string.IsNullOrWhiteSpace(TopCount) ? null
+                : N(TopCount, 2) is { } nt && Mm(TopDiameter) is { } dtop ? new BarSet(nt, dtop) : null;
+            if (!string.IsNullOrWhiteSpace(TopCount) && top is null)
+            {
+                ElementMessage = error;
+                return;
+            }
+
+            value = new MemberReinforcement(item.Id) { Bottom = new BarSet(nb, db), Top = top, Stirrups = stirrups };
+        }
+
+        if (value.Validate() is [var first, ..])
+        {
+            ElementMessage = first;
             return;
         }
 
-        // Espaçamento digitado em cm (campo mostra cm): Mm leu como mm → ×10.
-        _edited[item.Id] = (new AdoptedBars(nb, db), top, new AdoptedStirrups(dt, st * 10));
+        _run(ReinforcementEdits.Set(value));
         Recalculate(useEdited: true);
+        if (ElementMessage.Length == 0)
+            ElementMessage = _l["concreteModule.bars.saved"];
     }
 
-    /// <summary>Volta à armadura escolhida pelo programa.</summary>
+    /// <summary>Apaga do arquivo as armaduras da barra e volta à escolha do programa.</summary>
     [RelayCommand]
     private void AutoBars()
     {
-        if (SelectedMember is { } item)
-            _edited.Remove(item.Id);
+        if (SelectedMember is { } item && ReinforcementEdits.Of(_document, item.Id) is not null)
+            _run?.Invoke(ReinforcementEdits.Clear(item.Id));
         Recalculate(useEdited: true);
     }
 
@@ -314,12 +331,13 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var forces = new ResultDesignForces(set);
         if (item.IsColumn)
         {
-            ShowColumn(model, forces, item.Id);
+            ShowColumn(model, forces, item.Id, useEdited ? ReinforcementEdits.Of(_document, item.Id) : null);
             return;
         }
 
-        var edited = useEdited && _edited.TryGetValue(item.Id, out var e) ? e : default;
-        var detail = ConcreteMemberDesigner.DetailBeam(model, item.Id, forces, edited.Bottom, edited.Top, edited.Stirrups);
+        var saved = useEdited ? ReinforcementEdits.Of(_document, item.Id) : null;
+        var detail = ConcreteMemberDesigner.DetailBeam(model, item.Id, forces, Adopted(saved?.Bottom), Adopted(saved?.Top),
+            saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
         if (detail is null)
         {
             ElementMessage = _l["concreteModule.error.beam"];
@@ -367,7 +385,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             ElementMessage = _l["concreteModule.fails"];
     }
 
-    private void ShowColumn(StructuralModel model, ResultDesignForces forces, int id)
+    private static AdoptedBars? Adopted(BarSet? set) => set is null ? null : new AdoptedBars(set.Count, set.Diameter);
+
+    private void ShowColumn(StructuralModel model, ResultDesignForces forces, int id, MemberReinforcement? saved)
     {
         var result = new ConcreteMemberDesigner().Check(model, forces, [id]).FirstOrDefault();
         var check = result?.Checks.FirstOrDefault(c => c.Id == "FLEXO_COMPRESSAO");
@@ -378,17 +398,53 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         double S(string name) => check.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value ?? double.NaN;
-        string Num(double v) => double.IsFinite(v) ? v.ToString("0.##", _l.Culture) : "—";
+        string Num(double v, string f = "0.##") => double.IsFinite(v) ? v.ToString(f, _l.Culture) : "—";
         ForcesText = _l.Format("concreteModule.forces.column", Num(S("Nd")), Num(S("Md,tot,y")), Num(S("Md,tot,z")), check.Combination,
             Num(check.Utilization * 100));
         var sheet = ConcreteMemberDesigner.Sheet(model, result);
-        var adopted = sheet.Header.Details.FirstOrDefault(d => d.Symbol == "A_s,adot")?.Text;
         var cover = sheet.Header.Details.FirstOrDefault(d => d.Symbol == "c_nom")?.Value ?? 0.03;
-        StirrupText = adopted is null ? "" : _l.Format("concreteModule.column.bars", adopted, Num(S("As")));
-        if (adopted is { } text && text.Split(" φ ") is [var n, var phi]
+        var (b, h) = (S("b"), S("h"));
+
+        // Automática: a da ficha (8 barras); gravada: a do arquivo.
+        var bars = Adopted(saved?.Longitudinal);
+        if (bars is null && sheet.Header.Details.FirstOrDefault(d => d.Symbol == "A_s,adot")?.Text is { } text && text.Split(" φ ") is [var n, var phi]
             && double.TryParse(phi, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm))
-            ColumnSection = (S("b"), S("h"), cover, int.Parse(n, CultureInfo.InvariantCulture), mm / 1000);
-        if (!check.Ok)
+            bars = new AdoptedBars(int.Parse(n, CultureInfo.InvariantCulture), mm / 1000);
+        if (bars is null || !(b > 0 && h > 0))
+        {
+            ElementMessage = _l["concreteModule.fails"];
+            return;
+        }
+
+        ConcreteCriteria criteria;
+        try
+        {
+            criteria = ConcreteCriteria.For(model, model.GetMember(id));
+        }
+        catch (FormatException)
+        {
+            criteria = ConcreteCriteria.FromOptions(new Dictionary<string, string>());
+        }
+
+        var stirrups = saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs)
+            : ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter);
+        BottomCount = bars.Count.ToString(CultureInfo.InvariantCulture);
+        BottomDiameter = Num(bars.Diameter * 1000, "0.#");
+        TopCount = TopDiameter = "";
+        StirrupDiameter = Num(stirrups.Diameter * 1000, "0.#");
+        StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
+        StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(S("As")), stirrups.ToString());
+        ColumnSection = (b, h, cover, bars.Count, bars.Diameter);
+        var ok = check.Ok;
+        foreach (var c in ColumnDetailing.Check(b, h, cover, S("As") / 1e4, bars, stirrups, criteria.Aggregate))
+        {
+            var scale = c.Unit == "m" ? 100 : 1;
+            var unit = c.Unit == "m" ? "cm" : c.Unit;
+            Checks.Add(new DetailingRow(c.Title, c.Item, $"{Num(c.Required * scale)} {unit}".Trim(), $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
+            ok &= c.Ok;
+        }
+
+        if (!ok)
             ElementMessage = _l["concreteModule.fails"];
     }
 }

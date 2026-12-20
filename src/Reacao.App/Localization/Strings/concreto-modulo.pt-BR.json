@@ -30,7 +30,7 @@
   "concreteModule.total": "Total de aço: {0} kg",
   "concreteModule.forces.beam": "Envoltória ELU: Md+ = {0} kN·m, Md− = {1} kN·m, Vd = {2} kN; decalagem aℓ = {3} cm",
   "concreteModule.forces.column": "Nd = {0} kN, Md,tot,y = {1} kN·m, Md,tot,z = {2} kN·m ({3}); aproveitamento {4} %",
-  "concreteModule.column.bars": "Armadura adotada: {0} (As necessária {1} cm²). A edição de pilares vem depois.",
+  "concreteModule.column.bars": "Armadura adotada: {0} (As necessária {1} cm²); estribos {2}.",
   "concreteModule.fails": "Alguma verificação não atende: aumente a armadura ou o estribo.",
   "concreteModule.error.noResults": "Rode a análise para ver os esforços e o detalhamento.",
   "concreteModule.error.beam": "Esta viga não pode ser detalhada: seção retangular, T ou L de concreto C20 a C90 e esforços nas combinações últimas.",
@@ -69,5 +69,9 @@
   "concreteModule.library.note": "Bitolas que o programa pode escolher nas barras longitudinais (de 8 mm para cima). Massa linear com 7850 kg/m³.",
   "concreteModule.library.bar": "Bitola",
   "concreteModule.library.area": "Área (cm²)",
-  "concreteModule.library.mass": "Massa (kg/m)"
+  "concreteModule.library.mass": "Massa (kg/m)",
+  "edit.reinforcement": "Armaduras da barra {0}",
+  "concreteModule.bars.longitudinal": "Longitudinal (par, 4 ou mais)",
+  "concreteModule.error.columnBars": "Digite a quantidade (par, 4 ou mais) e o φ em mm, e o estribo com φ em mm e espaçamento em cm.",
+  "concreteModule.bars.saved": "Armaduras gravadas no arquivo; \"Voltar à automática\" apaga."
 }
