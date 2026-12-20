@@ -23,6 +23,9 @@ public sealed record ConnectionPartRow(int Part, string Piece, string Utilizatio
 /// <summary>Uma verificação da ligação pelos esforços do modelo: título da trilha, aproveitamento e se atende.</summary>
 public sealed record ConnectionCheckRow(string Title, string Utilization, bool Ok);
 
+/// <summary>Uma peça nos elementos finitos: maior von Mises (MPa) e o valor que decide (σ/f_y ou ε̄p em %).</summary>
+public sealed record FemPartRow(string Piece, string Stress, string Value, bool Ok);
+
 /// <summary>Um modelo pronto da biblioteca para a ligação escolhida (8.7c), na ordem da compatibilidade.</summary>
 public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection);
 
@@ -265,8 +268,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>Conta de elementos finitos em andamento (segundos a dezenas de segundos, fora do fio da tela).</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(FemStiffnessCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FemStiffnessCommand), nameof(FemStressCommand), nameof(FemPlasticCommand))]
     private bool _femBusy;
+
+    /// <summary>Linha da tabela de esforços cuja combinação vai aos elementos finitos; nula = a primeira da barra apoiada.</summary>
+    [ObservableProperty]
+    private ConnectionForceRow? _femRow;
+
+    /// <summary>Peças da última conta de tensões ou plástica, da mais solicitada para a menos.</summary>
+    public ObservableCollection<FemPartRow> FemParts { get; } = [];
 
     /// <summary>Chapas e barras da ligação escolhida para a vista 3D.</summary>
     [ObservableProperty]
@@ -294,6 +304,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         CheckResult = "";
         FemResult = "";
+        FemParts.Clear();
         Error = "";
         EndForces.Clear();
         ModelChecks.Clear();
@@ -796,6 +807,91 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     }
 
     private bool CanRunFem() => !FemBusy;
+
+    /// <summary>Von Mises por peça na análise linear (<see cref="ConnectionFem.Analyze"/>) com a combinação escolhida da tabela.</summary>
+    [RelayCommand(CanExecute = nameof(CanRunFem))]
+    private Task FemStressAsync() => RunFem(false);
+
+    /// <summary>Deformação plástica por peça (<see cref="ConnectionFem.Plastic"/>, limite de 5%) com a combinação escolhida da tabela.</summary>
+    [RelayCommand(CanExecute = nameof(CanRunFem))]
+    private Task FemPlasticAsync() => RunFem(true);
+
+    private async Task RunFem(bool plastic)
+    {
+        Error = "";
+        FemResult = "";
+        FemParts.Clear();
+        if (Current is not { } c)
+            return;
+        var row = FemRow ?? EndForces.FirstOrDefault(r => r.Member == c.SupportedMember);
+        if (row is null)
+        {
+            Error = _l["connections.error.noForces"];
+            return;
+        }
+
+        StructuralModel model;
+        GenericConnection generic;
+        IReadOnlyList<MemberLoad> loads;
+        try
+        {
+            model = ModelBridge.ToModel(_document);
+            generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+            var ends = new List<MemberEndForces>();
+            foreach (var r in EndForces.Where(r => r.Combination == row.Combination))
+            {
+                double[] v = [.. new[] { r.N, r.Vy, r.Vz, r.T, r.My, r.Mz }.Select(t =>
+                    double.TryParse(t.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.IsFinite(x)
+                        ? x : throw new FormatException(_l.Format("connections.error.forceRow", r.Combination)))];
+                ends.Add(new MemberEndForces(r.Member, r.Combination, new Reacao.Codes.Design.SectionForces(0, v[0], v[1], v[2], v[3], v[4], v[5])));
+            }
+
+            loads = ConnectionFem.LoadsFrom(model, c, ends);
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        FemBusy = true;
+        FemResult = _l["connections.fem.running"];
+        var names = OperationLabels(c);
+        string Piece(int part) => part < 0 ? _l.Format("connections.part.member", -part) : names.GetValueOrDefault(part, part.ToString(CultureInfo.InvariantCulture));
+        string Mpa(double kPa) => (kPa / 1000).ToString("0", _l.Culture);
+        try
+        {
+            if (plastic)
+            {
+                var p = await Task.Run(() => ConnectionFem.Plastic(model, generic, loads));
+                foreach (var x in p.Parts.OrderByDescending(x => x.PlasticStrain))
+                    FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), (x.PlasticStrain * 100).ToString("0.00", _l.Culture) + " %", x.Ok));
+                FemResult = !p.Converged ? _l.Format("connections.fem.plastic.mechanism", row.Combination, p.Problem ?? "")
+                    : _l.Format(p.Ok ? "connections.fem.plastic.ok" : "connections.fem.plastic.fail", row.Combination,
+                        (p.Parts.Select(x => x.PlasticStrain).DefaultIfEmpty(0).Max() * 100).ToString("0.00", _l.Culture));
+                // Cor da peça pela fração do limite de 5%.
+                Pieces = Pieces with { Utilization = p.Parts.ToDictionary(x => x.Part, x => x.PlasticStrain / 0.05) };
+            }
+            else
+            {
+                var r = await Task.Run(() => ConnectionFem.Analyze(model, generic, loads));
+                foreach (var x in r.Parts.OrderByDescending(x => x.Utilization))
+                    FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), x.Utilization.ToString("0.00", _l.Culture), x.Utilization <= 1));
+                FemResult = _l.Format("connections.fem.stress", row.Combination,
+                    r.Parts.Select(x => x.Utilization).DefaultIfEmpty(0).Max().ToString("0.00", _l.Culture));
+                Pieces = Pieces with { Utilization = r.Parts.ToDictionary(x => x.Part, x => x.Utilization) };
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            FemResult = "";
+            Error = e.Message;
+        }
+        finally
+        {
+            FemBusy = false;
+        }
+    }
 
     /// <summary>Roda a edição; erro de validação da ligação vira mensagem.</summary>
     private bool Execute(Func<EditCommand> make)

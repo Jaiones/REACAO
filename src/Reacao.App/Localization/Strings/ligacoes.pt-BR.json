@@ -143,5 +143,16 @@
   "connections.fem.stiffness": "Ligação {0}: S_j,ini = {1} kN·m/rad, {2} pela NBR 8800 (6.1.2), com o vão da viga no modelo.",
   "connections.fem.rigidity.Pinned": "rotulada",
   "connections.fem.rigidity.SemiRigid": "semirrígida",
-  "connections.fem.rigidity.Rigid": "rígida"
+  "connections.fem.rigidity.Rigid": "rígida",
+  "connections.fem.loadsHint": "Tensões e deformação plástica usam os esforços da aba Cálculo (do modelo ou digitados) na combinação escolhida; a vista 3D pinta cada peça pelo resultado.",
+  "connections.fem.combination": "Combinação",
+  "connections.fem.stressButton": "Tensões (linear)",
+  "connections.fem.plasticButton": "Deformação plástica",
+  "connections.fem.stress": "{0}: maior σ_vM/f_y = {1} (análise linear elástica).",
+  "connections.fem.plastic.ok": "{0}: atende, maior deformação plástica {1} % (limite 5 %).",
+  "connections.fem.plastic.fail": "{0}: não atende, maior deformação plástica {1} % passa de 5 %.",
+  "connections.fem.plastic.mechanism": "{0}: não atende, a ligação vira mecanismo antes da carga toda. {1}",
+  "connections.fem.col.piece": "Peça",
+  "connections.fem.col.stress": "σ_vM (MPa)",
+  "connections.fem.col.value": "σ/f_y ou ε̄p"
 }
