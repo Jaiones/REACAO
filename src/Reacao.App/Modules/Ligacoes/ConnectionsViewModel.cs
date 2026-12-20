@@ -449,6 +449,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs)
             {
                 Steel = [.. profiles, .. ConnectionGeometry.Bolts(model, generic)],
+                Welds = ConnectionGeometry.Welds(model, generic),
             };
         }
         catch (ArgumentException)
