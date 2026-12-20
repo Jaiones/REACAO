@@ -521,6 +521,9 @@ public sealed class ConnectionsModuleTests : IDisposable
         var n4 = model.AddNode(4, 6, 0, 0);
         var column = model.GetMember(1);
         model.AddMember(new Member(3, n4, model.GetNode(2), column.Section, column.Material));
+        // Os pilares passam pelos nós da viga (no topo do pilar a geração não põe ligação de alma).
+        model.AddMember(new Member(4, model.GetNode(1), model.AddNode(5, 0, 0, 6), column.Section, column.Material));
+        model.AddMember(new Member(5, model.GetNode(2), model.AddNode(6, 6, 0, 6), column.Section, column.Material));
         _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
         Assert.True(_s.Vm.Registry.Run("model.connections"));
         var c = _s.Vm.Connections!;

@@ -24,7 +24,8 @@ public sealed record GeneratedConnections(IReadOnlyList<SteelConnection> Connect
 /// Geração automática das ligações (roteiro 8.7b, ADR 0161): em cada nó, cada viga que termina nele ganha uma ligação
 /// no pilar (na mesa ou na alma, pela direção da viga) ou, sem pilar, na viga principal que passa pelo nó. Vigas que já
 /// têm ligação no nó ficam como estão. Só ligações clássicas: as duas barras em perfil I de catálogo, de pórtico (sem
-/// contraventamento, terça ou tirante), a viga cabendo no apoio e o tipo cabendo na alma da viga. Depois, cada apoio com um pilar de perfil I de catálogo ganha uma base, e, se pedido, cada
+/// contraventamento, terça ou tirante), a viga cabendo no apoio e o tipo cabendo na alma da viga; no pilar, só onde ele
+/// passa pelo nó (no topo ou no pé do pilar a ligação sairia do perfil). Depois, cada apoio com um pilar de perfil I de catálogo ganha uma base, e, se pedido, cada
 /// nó com só duas barras alinhadas do mesmo perfil I, uma emenda.
 /// <para>
 /// Pilar é a barra quase vertical (eixo a menos de 25° da vertical); viga, a quase horizontal. Viga principal é o par
@@ -63,6 +64,13 @@ public static class ConnectionGenerator
                 SupportFace face;
                 if (columns.Count > 0)
                 {
+                    // Topo do pilar (nenhum pilar sobe do nó): a viga chega no nível do eixo e metade da ligação ficaria
+                    // acima do pilar. Não é ligação clássica de alma; fica sem ligação até haver o modelo de topo.
+                    if (!columns.Any(c => Direction(c, node.Id).Z > 0) || !columns.Any(c => Direction(c, node.Id).Z < 0))
+                    {
+                        continue;
+                    }
+
                     support = columns[0];
                     face = Face(support, d);
                 }
