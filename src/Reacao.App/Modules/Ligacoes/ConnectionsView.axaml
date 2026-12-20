@@ -59,7 +59,11 @@
       <TabItem Header="{l:Tr connections.tab.view3d}">
         <DockPanel Margin="4,12,0,8">
           <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.view3d.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-          <m:ConnectionPiecesView Pieces="{Binding Pieces}" MinHeight="320" />
+          <Panel MinHeight="320">
+            <!-- Skia de reserva por baixo; o OpenGL cobre quando sobe (ADR 0020, decisão 2) -->
+            <m:ConnectionPiecesView Pieces="{Binding Pieces}" />
+            <m:ConnectionGlView Pieces="{Binding Pieces}" />
+          </Panel>
         </DockPanel>
       </TabItem>
       <TabItem Header="{l:Tr connections.tab.calc}">

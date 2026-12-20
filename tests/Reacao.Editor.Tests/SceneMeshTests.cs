@@ -143,4 +143,23 @@ public sealed class SceneMeshTests
         Assert.Equal(new PickHit(PickKind.Member, 1), frame.Pick(at));
         Assert.Equal(new PickHit(PickKind.Shell, 7), frame.Pick(cam.Project(new Vec3(4, 2, 5), 800, 600).Screen));
     }
+
+    [Fact]
+    public void Concave_plate_from_polygons_covers_its_area()
+    {
+        // Chapa em L no plano XZ (6 cantos, côncava): 2 × 1 + 1 × 1 = 3 m².
+        Vec3[] l = [new(0, 0, 0), new(2, 0, 0), new(2, 0, 1), new(1, 0, 1), new(1, 0, 2), new(0, 0, 2)];
+        var mesh = SceneMesh.FromPolygons([(5, l)], [new MeshLine(0, LineKind.Member, new Vec3(0, -1, 0), new Vec3(0, -3, 0))]);
+        var g = Assert.Single(mesh.Groups);
+        Assert.Equal(5, g.Id);
+        var area = 0.0;
+        Vec3 P(int k) => new(mesh.Triangles[k * 6], mesh.Triangles[k * 6 + 1], mesh.Triangles[k * 6 + 2]);
+        for (var v = g.First; v < g.First + g.Count; v += 3)
+            area += Vec3.Cross(P(v + 1) - P(v), P(v + 2) - P(v)).Length / 2;
+        Assert.Equal(3, area, 6);
+        Assert.Single(mesh.Lines);
+        Assert.True(mesh.Bounds.Min.Y <= -3); // a caixa inclui as barras
+        Assert.Equal(5, mesh.Pick(new Vec3(1.5, -5, 0.5), Vec3.UnitY)!.Value.Id);
+        Assert.Null(mesh.Pick(new Vec3(1.5, -5, 1.5), Vec3.UnitY)); // no recorte do L
+    }
 }

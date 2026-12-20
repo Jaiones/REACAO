@@ -27,5 +27,6 @@ public static partial class BuiltInCommands
         Ready(r, "app.theme", RibbonTab.File, "preferences", "theme", shell.ToggleTheme);
         Ready(r, "app.language", RibbonTab.File, "preferences", "globe", shell.ToggleLanguage);
         Ready(r, "app.futureFeatures", RibbonTab.File, "preferences", "eye", shell.ToggleFutureFeatures);
+        Ready(r, "app.openGl", RibbonTab.File, "preferences", "cube", shell.ToggleOpenGl, detail: () => shell.OpenGlDetail);
     }
 }

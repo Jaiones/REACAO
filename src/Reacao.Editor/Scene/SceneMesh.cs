@@ -105,6 +105,31 @@ public sealed class SceneMesh
     }
 
     /// <summary>
+    /// Malha de polígonos soltos (as chapas da ligação), cada um com o tipo e o número da peça, e linhas (os eixos das
+    /// barras que chegam ao nó).
+    /// </summary>
+    public static SceneMesh FromPolygons(IEnumerable<(int Id, IReadOnlyList<Vec3> Corners)> polygons, IEnumerable<MeshLine>? lines = null)
+    {
+        var list = polygons.ToList();
+        var bounds = Bounds3.Empty;
+        foreach (var p in list.SelectMany(x => x.Corners))
+            bounds = bounds.Include(p);
+        var extra = lines?.ToList() ?? [];
+        foreach (var l in extra)
+            bounds = bounds.Include(l.A).Include(l.B);
+        var b = new Builder(bounds.IsEmpty ? Vec3.Zero : bounds.Center);
+        foreach (var (id, corners) in list)
+        {
+            b.Begin(FaceKind.Solid, id);
+            b.Polygon(corners);
+            b.End();
+        }
+
+        b.Lines.AddRange(extra);
+        return b.Finish(bounds);
+    }
+
+    /// <summary>
     /// Elemento cuja face o raio (da câmera, pelo cursor) toca primeiro: o que se vê na frente, não o que o pintor
     /// desenhou por último. Möller e Trumbore (1997), com a caixa de cada elemento antes dos triângulos.
     /// </summary>
@@ -244,14 +269,30 @@ public sealed class SceneMesh
             _edges.AddRange([(float)qa.X, (float)qa.Y, (float)qa.Z, (float)qb.X, (float)qb.Y, (float)qb.Z]);
         }
 
-        /// <summary>Polígono plano (casca, face de sólido, face do mapa): leque de triângulos e o contorno como aresta.</summary>
+        /// <summary>
+        /// Polígono plano (casca, face de sólido, face do mapa, chapa): triângulos e o contorno como aresta. Até quatro
+        /// cantos vai em leque; com mais, pode ser côncavo (chapa recortada) e passa pelo recorte de orelhas.
+        /// </summary>
         public void Polygon(IReadOnlyList<Vec3> c)
         {
             if (c.Count < 3)
                 return;
-            var n = Vec3.Cross(c[1] - c[0], c[2] - c[0]).Normalized();
-            for (var i = 1; i + 1 < c.Count; i++)
-                Tri(c[0], n, c[i], n, c[i + 1], n);
+            var n = Normal(c);
+            if (c.Count <= 4)
+            {
+                for (var i = 1; i + 1 < c.Count; i++)
+                    Tri(c[0], n, c[i], n, c[i + 1], n);
+            }
+            else
+            {
+                var ax = (c[1] - c[0]).Normalized();
+                var ay = Vec3.Cross(n, ax);
+                var flat = c.Select(p => (Vec3.Dot(p - c[0], ax), Vec3.Dot(p - c[0], ay))).ToList();
+                var (_, tris) = Triangulator.Triangulate(flat);
+                for (var i = 0; i + 2 < tris.Count; i += 3)
+                    Tri(c[tris[i]], n, c[tris[i + 1]], n, c[tris[i + 2]], n);
+            }
+
             for (var i = 0; i < c.Count; i++)
                 Edge(c[i], c[(i + 1) % c.Count]);
         }
@@ -321,6 +362,19 @@ public sealed class SceneMesh
             foreach (var loop in loops)
                 for (var i = 0; i < loop.Points.Count; i++)
                     Edge(W(loop.Points[i]), W(loop.Points[(i + 1) % loop.Points.Count]));
+        }
+
+        /// <summary>Normal de Newell: vale para polígono côncavo e com cantos alinhados.</summary>
+        private static Vec3 Normal(IReadOnlyList<Vec3> c)
+        {
+            var n = Vec3.Zero;
+            for (var i = 0; i < c.Count; i++)
+            {
+                var (a, b) = (c[i], c[(i + 1) % c.Count]);
+                n += new Vec3((a.Y - b.Y) * (a.Z + b.Z), (a.Z - b.Z) * (a.X + b.X), (a.X - b.X) * (a.Y + b.Y));
+            }
+
+            return n.Normalized();
         }
 
         private static bool Contains(IReadOnlyList<(double U, double V)> poly, (double U, double V) p)
