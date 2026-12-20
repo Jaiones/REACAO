@@ -70,10 +70,10 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
 
     private void OnAllowedChanged()
     {
-        // A preferência pode mudar fora da thread da tela (testes, outra janela): a vista se ajusta na dela.
-        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        // A preferência é global e pode mudar em outra thread (testes em paralelo, outra janela): a vista se ajusta na sua.
+        if (!CheckAccess())
         {
-            Avalonia.Threading.Dispatcher.UIThread.Post(OnAllowedChanged);
+            Dispatcher.Post(OnAllowedChanged);
             return;
         }
 
