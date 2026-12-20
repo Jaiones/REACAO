@@ -10,7 +10,7 @@ namespace Reacao.Connections.Tests;
 /// <summary>Geração automática: vigas no pilar (mesa e alma) e viga secundária na viga principal.</summary>
 public class ConnectionGeneratorTests
 {
-    private static StructuralModel Model()
+    internal static StructuralModel Model()
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
@@ -93,5 +93,30 @@ public class ConnectionGeneratorBaseAndSpliceTests
         Assert.Equal((2, 1, 2), (s.Node, s.MemberA, s.MemberB));
         Assert.Equal(0.0095, s.FlangePlate.Thickness, 1e-12); // t_f do CS 300 × 62
         Assert.Null(SpliceDesign.Check(model, s, 0, 50, 50).Problem);
+    }
+
+    [Fact]
+    public void So_gera_ligacoes_classicas()
+    {
+        // No nó 1 do pilar: diagonal articulada, terça e viga sem perfil de catálogo; nenhuma ganha ligação.
+        var model = ConnectionGeneratorTests.Model();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var beam = model.Members.First(m => m.Id == 2).Section;
+        var n1 = model.Nodes.First(n => n.Id == 1);
+        model.AddMember(new Member(20, n1, model.AddNode(20, -6, 0, 3), beam, steel, MemberBehavior.Truss));
+        model.AddMember(new Member(21, n1, model.AddNode(21, -6, -6, 3), beam, steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        model.AddMember(new Member(22, n1, model.AddNode(22, 0, -6, 3), new Section("tubo", 0.002, 1e-6, 1e-6, 1e-6), steel));
+        var g = ConnectionGenerator.Generate(model);
+        Assert.Equal(new[] { 2, 3, 6 }, g.Connections.Select(c => c.SupportedMember).Order());
+
+        // Viga mais larga (CS 450 × 144, b_f 450) que o vão entre as mesas do pilar CS 300 × 62 só entra pela mesa.
+        var wide = new StructuralModel();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var top = wide.AddNode(1, 0, 0, 3);
+        wide.AddMember(new Member(1, wide.AddNode(10, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
+        wide.AddMember(new Member(2, top, wide.AddNode(2, 6, 0, 3), Profile("CS 450 x 144"), steel));
+        wide.AddMember(new Member(3, top, wide.AddNode(3, 0, 6, 3), Profile("CS 450 x 144"), steel));
+        Assert.Equal(SupportFace.ColumnFlange, Assert.Single(ConnectionGenerator.Generate(wide).Connections).Face);
     }
 }
