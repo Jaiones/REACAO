@@ -73,5 +73,18 @@
   "connections.model.fail": "Fails in combination {0} (V_Sd = {1} kN): maximum utilization {2}.",
   "connections.error.noResults": "Run the analysis before checking with the model combinations.",
   "connections.error.noCombinations": "The result has no ultimate combination. Generate the combinations and run the analysis.",
-  "connections.error.stale": "The connection changed after the analysis. Run the analysis again."
+  "connections.error.stale": "The connection changed after the analysis. Run the analysis again.",
+  "connections.forces.title": "Member end forces at the node",
+  "connections.forces.extremes": "Combinations giving maxima and minima",
+  "connections.forces.all": "All ultimate combinations",
+  "connections.forces.col.member": "Member",
+  "connections.forces.col.combination": "Combination",
+  "connections.forces.col.n": "N (kN)",
+  "connections.forces.col.vy": "Vy (kN)",
+  "connections.forces.col.vz": "Vz (kN)",
+  "connections.forces.col.t": "T (kN·m)",
+  "connections.forces.col.my": "My (kN·m)",
+  "connections.forces.col.mz": "Mz (kN·m)",
+  "connections.stiffness": "Use connection stiffness in the analysis",
+  "connections.stiffness.tip": "Each stored connection enters the analysis as a rotational spring at the beam end, by its initial stiffness. Unchecked, the releases set at the ends apply. Run the analysis again after changing it."
 }

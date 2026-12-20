@@ -4,6 +4,15 @@
              x:Class="Reacao.App.Views.Panes.MessagesPaneView"
              x:DataType="p:MessagesPaneViewModel"
              Background="{DynamicResource R.Bg1}">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.child">
+      <Setter Property="Margin" Value="18,0,0,0" />
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+    <Style Selector="TextBlock.group">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
   <Panel>
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <ItemsControl ItemsSource="{Binding Rows}" Margin="6,4">
@@ -16,7 +25,7 @@
                 <Ellipse Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,0,0" Fill="{DynamicResource R.Warn}" IsVisible="{Binding IsWarning}" />
                 <Ellipse Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,0,0" Fill="{DynamicResource R.Mute}" IsVisible="{Binding IsNote}" />
                 <TextBlock Text="✓" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource R.Ok}" VerticalAlignment="Top" IsVisible="{Binding IsOk}" />
-                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Classes.child="{Binding IsChild}" Classes.group="{Binding IsGroup}" />
                 <TextBlock Grid.Column="2" Text="{Binding Elements}" Classes="mute" FontSize="11.5" Margin="12,0,0,0" VerticalAlignment="Top" />
               </Grid>
             </Button>

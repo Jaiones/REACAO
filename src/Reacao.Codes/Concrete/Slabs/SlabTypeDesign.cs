@@ -6,7 +6,8 @@ namespace Reacao.Codes.Concrete.Slabs;
 
 /// <summary>
 /// Verificações por tipo de laje a partir do <see cref="SlabSystem"/> gravado na placa (ADR 0132, formato 19):
-/// geometria e flexão da nervura em T da nervurada (13.2.4.2 com 17.2.2, mesa colaborante igual ao entre-eixo) e
+/// geometria, flexão e cortante da nervura em T da nervurada, da treliçada e da vigota de concreto armado (13.2.4.2
+/// com 17.2.2 e 19.4.1, mesa colaborante igual ao entre-eixo) e
 /// vigota protendida e alveolar pela tabela do fabricante (13.2.4.3 remete à ABNT NBR 9062 e à NBR 14861).
 /// </summary>
 public static class SlabTypeDesign
@@ -36,10 +37,30 @@ public static class SlabTypeDesign
     public static double? TableUtilization(CapacityTable table, double span, double demand) =>
         table.At(span) is { } capacity ? (capacity > 0 ? demand / capacity : double.PositiveInfinity) : null;
 
+    /// <summary>
+    /// Cortante numa nervura (13.2.4.2 com 19.4.1): pelo critério de laje, VSd ≤ VRd1 com bw da nervura e sem estribo;
+    /// pelo de viga, VSd/VRd2 do modelo I com os estribos de <c>AswPerS</c>. <paramref name="vdPerRib"/> é a cortante de
+    /// uma nervura e <paramref name="as1"/> a armadura de tração ancorada da nervura.
+    /// </summary>
+    public static (double Utilization, RibShearCheck Mode, double? AswPerS) RibShear(SlabSystem system, double d, double vdPerRib,
+        double as1, ConcreteDesignParameters concrete)
+    {
+        var (s, bw, _, hf) = Ribbed(system);
+        var mode = SlabGeometry.Ribbed(s, bw, hf).Shear;
+        var vd = Math.Abs(vdPerRib);
+        if (mode == RibShearCheck.AsSlab)
+            return (vd / SlabShear.VRd1(bw, d, as1, concrete), mode, null);
+        var beam = BeamShear.ModelI(bw, d, vd, concrete);
+        return (vd / beam.VRd2, mode, beam.AswPerS);
+    }
+
+    // Nervurada moldada no local, treliçada e vigota de concreto armado: nervura em T com a capa (13.2.4.2); nas duas
+    // últimas os dados vêm do catálogo do fabricante, copiados para a placa pela interface.
     private static (double S, double Bw, double H, double Hf) Ribbed(SlabSystem system)
     {
-        if (system.Type != SlabType.Ribbed || system.Validate("Laje").Count > 0)
-            throw new ArgumentException("Exige uma laje nervurada com entre-eixo, nervura, altura total e mesa.", nameof(system));
-        return (system.RibSpacing!.Value, system.RibWidth!.Value, system.TotalHeight!.Value, system.Topping!.Value);
+        if (system.Type is not (SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist) || system.Validate("Laje").Count > 0
+            || system.RibSpacing is not { } s || system.RibWidth is not { } bw || system.TotalHeight is not { } h || system.Topping is not { } hf)
+            throw new ArgumentException("Exige nervurada, treliçada ou vigota com entre-eixo, nervura, altura total e capa.", nameof(system));
+        return (s, bw, h, hf);
     }
 }
