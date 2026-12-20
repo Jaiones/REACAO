@@ -95,7 +95,7 @@ public class ConnectionTemplatesTests
             Assert.Equal(0.00315 + 0.076, y.Max, 1e-9);
         }
 
-        Assert.Equal(new[] { plates[0].Part, 2, plates[2].Part }, g.Operations.OfType<BoltOperation>().Last().Parts);
+        Assert.Equal(new[] { plates[0].Part, -2, plates[2].Part }, g.Operations.OfType<BoltOperation>().Last().Parts);
     }
 
     [Fact]
@@ -129,9 +129,9 @@ public class ConnectionTemplatesTests
         var bolts = g.Operations.OfType<BoltOperation>().ToList();
         Assert.Equal(6, bolts.Count);
         var x0 = c.FlangeBolts.EndDistance + c.FlangeBolts.Gauge / 2;
-        Assert.Equal((x0, 1), (bolts[0].At.X, bolts[0].Parts[^1]));
-        Assert.Equal((-x0, 2), (bolts[1].At.X, bolts[1].Parts[^1]));
-        Assert.Equal(new[] { 7, 8, 2 }, bolts[5].Parts);
+        Assert.Equal((x0, -1), (bolts[0].At.X, bolts[0].Parts[^1]));
+        Assert.Equal((-x0, -2), (bolts[1].At.X, bolts[1].Parts[^1]));
+        Assert.Equal(new[] { 7, 8, -2 }, bolts[5].Parts);
         Assert.Equal(6, ConnectionGeometry.Bolts(model, g).Count);
     }
 

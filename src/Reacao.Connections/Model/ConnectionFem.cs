@@ -388,11 +388,8 @@ public static partial class ConnectionFem
                 }
 
                 var f = ConnectionGeometry.Frame(model, c.Node, at);
-                // Na operação, um número de chapa já criada é a chapa; os demais são barras (−id, como em PartSolid).
-                var plates = c.Operations.TakeWhile(o => o != op).OfType<PlateOperation>().Select(o => o.Id).ToHashSet();
-                // shortcut: a genérica não separa chapa e barra de mesmo número; o primeiro é a chapa e a repetição é a barra.
-                var used = new HashSet<int>();
-                var resolved = parts.Select(x => plates.Contains(x) && used.Add(x) ? x : -x).ToList();
+                // Chapa pelo número da operação; barra como −id, como em PartSolid (formato 27, ADR 0251).
+                var resolved = parts.ToList();
                 if (op is AnchorOperation)
                 {
                     resolved.Add(0);
