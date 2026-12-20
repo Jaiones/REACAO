@@ -4,7 +4,7 @@ using Reacao.Core.Model;
 namespace Reacao.Connections.Model;
 
 /// <summary>
-/// Modelos prontos da ligação genérica (8.5): a chapa de cisalhamento, as cantoneiras de alma e a chapa de extremidade
+/// Modelos prontos da ligação genérica (8.5): a chapa de cisalhamento, as cantoneiras de alma, a chapa de extremidade e a emenda
 /// viram a lista de operações equivalente, para a janela de Ligações mostrar em 3D e o usuário seguir editando.
 /// <para>
 /// Peças nos eixos locais da viga (perfil em pé, alma no plano x–z), com x a partir do nó. A face do apoio fica a
@@ -23,6 +23,17 @@ public static class ConnectionTemplates
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        if (c is SpliceConnection sp)
+        {
+            return new GenericConnection(c.Id, c.Node, sp.MemberA, sp.MemberB, c.Face, Splice(model, sp));
+        }
+
+        if (c is ColumnBaseConnection)
+        {
+            // shortcut: a genérica ainda exige barra de apoio; a base entra quando o Core aceitar ligação genérica na fundação.
+            throw new ArgumentException($"Ligação {c.Id}: a base de pilar ainda não tem modelo pronto na ligação genérica.");
+        }
+
         var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember)
             ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.SupportedMember} fora do modelo.");
         var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember)
@@ -94,6 +105,50 @@ public static class ConnectionTemplates
         var bb = c.BeamBolts;
         var x = face + a.LegOnBeam - bb.EndDistance - (bb.Columns - 1) * bb.Gauge / 2;
         ops.Add(new BoltOperation(id, bb, new PartPlacement(beam, x, 0, 0, PartPlane.XZ), new[] { beamLegs[0], beam, beamLegs[1] }));
+        return ops.ToArray();
+    }
+
+    /// <summary>
+    /// Emenda: talas por fora das duas mesas (plano x–y) e uma tala de cada lado da alma (plano x–z), centradas na junta
+    /// (x = 0, no nó), nos eixos da barra A; a barra B fica em x negativo. Cada grupo de parafusos aparece duas vezes, um
+    /// de cada lado da junta, com o centro a <c>EndDistance + (colunas − 1)·gabarito/2</c> da junta.
+    /// </summary>
+    private static ConnectionOperation[] Splice(StructuralModel model, SpliceConnection c)
+    {
+        var a = model.Members.FirstOrDefault(m => m.Id == c.MemberA)
+            ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.MemberA} fora do modelo.");
+        var h = (ConnectionChecks.Dimension(a, "d") ?? 0) / 2;
+        var tw = ConnectionChecks.Dimension(a, "tw") ?? 0;
+        var (fp, wp) = (c.FlangePlate, c.WebPlate);
+        var (fb, wb) = (c.FlangeBolts, c.WebBolts);
+        var id = 1;
+        var ops = new List<ConnectionOperation>();
+
+        static PlateOperation Centered(int id, ConnectionPlate p, PartPlacement at) =>
+            new(id, new[] { (-p.Width / 2, -p.Height / 2), (p.Width / 2, -p.Height / 2), (p.Width / 2, p.Height / 2), (-p.Width / 2, p.Height / 2) }, p.Thickness, p.Steel, at);
+
+        void Bolted(PlateOperation plate, BoltGroup g, Func<double, PartPlacement> at, params int[] through)
+        {
+            ops.Add(plate);
+            var x = g.EndDistance + (g.Columns - 1) * g.Gauge / 2;
+            foreach (var (side, member) in new[] { (1.0, c.MemberA), (-1.0, c.MemberB) })
+            {
+                ops.Add(new BoltOperation(id++, g, at(side * x), through.Append(member).ToArray()));
+            }
+        }
+
+        // Mesa de cima: a tala cresce para +z a partir da face externa; a de baixo começa a t abaixo dela.
+        foreach (var z in new[] { h, -h - fp.Thickness })
+        {
+            var plate = Centered(id++, fp, new PartPlacement(c.MemberA, 0, 0, z, PartPlane.XY));
+            Bolted(plate, fb, x => new PartPlacement(c.MemberA, x, 0, z, PartPlane.XY), plate.Id);
+        }
+
+        // Alma: no plano x–z a normal é −y; a tala do lado −y encosta em −tw/2, a do lado +y começa em tw/2 + t.
+        var minus = Centered(id++, wp, new PartPlacement(c.MemberA, 0, -tw / 2, 0, PartPlane.XZ));
+        var plus = Centered(id++, wp, new PartPlacement(c.MemberA, 0, tw / 2 + wp.Thickness, 0, PartPlane.XZ));
+        ops.Add(minus);
+        Bolted(plus, wb, x => new PartPlacement(c.MemberA, x, 0, 0, PartPlane.XZ), minus.Id, plus.Id);
         return ops.ToArray();
     }
 }
