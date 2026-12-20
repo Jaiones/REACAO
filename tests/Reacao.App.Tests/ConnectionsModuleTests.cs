@@ -197,6 +197,25 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Contains(c.PartResults, r => r.Part < 0 && r.Piece == _s.L.Format("connections.part.member", -r.Part));
     }
 
+    // Aba Elementos finitos (8.6a, ADR 0162): a rigidez pela malha (ConnectionFem.RotationalStiffness), fora do fio da tela.
+    [Fact]
+    public async Task Computes_the_rotational_stiffness_by_finite_elements()
+    {
+        var c = Open(1, 2);
+        c.NewKind = c.Kinds.Single(k => k.Value == "endPlate");
+        c.CreateCommand.Execute(null);
+        await c.FemStiffnessCommand.ExecuteAsync(null);
+        Assert.Equal("", c.Error);
+        Assert.False(c.FemBusy);
+
+        // Uma conta só (a malha leva dezenas de segundos): o texto traz S_j,ini e uma das três classes da NBR 8800.
+        Assert.Matches(@"^Ligação 1: S_j,ini = [\d.]+ kN·m/rad, (rotulada|semirrígida|rígida) pela NBR 8800", c.FemResult);
+
+        // Trocar de ligação limpa o resultado.
+        c.Selected = null;
+        Assert.Equal("", c.FemResult);
+    }
+
     // Memorial da ligação (ADR 0161): a trilha da última verificação vai para um arquivo de texto.
     [Fact]
     public async Task Exports_the_memorial_of_the_last_check_as_text()
