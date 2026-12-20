@@ -525,7 +525,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras, chapa de extremidade, emenda e base geram as operações supondo as barras em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
 | Ligação genérica: base de pilar | Placa, chumbadores, solda e dente geram as operações; ancoragem desenhada com 12·d_b e solda de 6 mm em volta do perfil só para a vista, sem verificação |
 | Resultado por peça | `ConnectionParts.ByPart` reparte a trilha pelos títulos dos passos; o chumbador da base não tem passo próprio (vai no veredito geral) e a genérica ainda não tem verificação |
-| Elementos finitos (8.6a) | Só análise linear elástica: picos junto aos furos passam de f_y; o limite de 5% de deformação plástica vem na 8.6b |
+| Elementos finitos: plasticidade (8.6b) | Von Mises elastoplástico perfeito só nas cascas (5 camadas, sem encruamento); parafusos, soldas e contato lineares, com o contato da análise linear; sem grandes deslocamentos; mecanismo antes da carga aparece só como falta de convergência |
 | Elementos finitos: contato | Contato sem atrito só entre faces paralelas encostadas (barras articuladas por conjunto ativo); sem contato com o concreto: a base não comprime o bloco (os chumbadores levam tudo) |
 | Elementos finitos: tempo | Cada passe do contato refaz a análise linear inteira: com malha de 25 mm (padrão) leva dezenas de segundos; abaixo de 20 mm, minutos |
 | Rigidez pelos elementos finitos | S_j,ini pela rotação da ponta da viga menos a flexão do trecho, com o pilar dentro do trecho na ligação; só no eixo forte da viga apoiada; conferida só na ordem de grandeza com o método dos componentes |
