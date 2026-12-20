@@ -75,7 +75,7 @@ Fatos que pesaram:
       `/opt/openfoam*/etc/bashrc` (pacote Foundation), a versão mais nova primeiro.
    3. Windows, WSL: `wsl.exe -l -q` lista as distribuições; em cada uma, a mesma busca do Linux. Os comandos rodam com
       `wsl.exe -d <distro> -- bash -lc "source <bashrc> && <comando>"`; a pasta do caso fica na pasta temporária do
-      Windows e é passada ao WSL convertida por `wslpath`.
+      Windows e é passada ao WSL traduzida pelo `--cd` do `wsl.exe`.
    4. Windows, blueCFD-Core: `C:\Program Files\blueCFD-Core-*` (ou o caminho informado), rodando pelo ambiente MSYS
       que acompanha a instalação.
    5. macOS: sem suporte na primeira entrega (as duas linhas só oferecem Docker no Mac); bloqueia com diagnóstico.
