@@ -65,4 +65,47 @@ public sealed class SeismicForcesScreenTests : IDisposable
         Assert.Equal("", v.ForceError);
         Assert.Equal(lines.Length, v.ForceRows.Count);
     }
+
+    // Casos de carga: quatro casos sísmicos (X e Y, torção ±5 %, 9.4.2). Em cada pavimento as forças somam F_k e o
+    // momento em torno do centro de massa é ±0,05·largura·F_k; gravar de novo troca os casos de mesmo nome.
+    [Fact]
+    public async Task Saves_the_forces_as_seismic_load_cases_with_accidental_torsion()
+    {
+        await _s.Vm.OpenExampleAsync(Reacao.App.ViewModels.MainWindowViewModel.FullExample);
+        Assert.True(_s.Vm.Registry.Run("loads.seismic"));
+        var v = _s.Vm.Seismic!;
+        v.FillFromModelCommand.Execute(null);
+        var before = _s.Vm.Session.Document.LoadCases.Count;
+        v.GenerateCasesCommand.Execute(null);
+        Assert.Equal("", v.ForceError);
+
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(before + 4, d.LoadCases.Count);
+        var generated = d.LoadCases.Where(c => c.Nature == LoadNature.Seismic && c.Name.StartsWith(v.Name, StringComparison.Ordinal)).ToList();
+        Assert.Equal(4, generated.Count);
+        Assert.All(generated, c => Assert.Contains("Cd/I", c.Description));
+
+        var h = v.ForceRows.Sum(r => double.Parse(r.Force.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture));
+        var xPlus = generated.Single(c => c.Name.EndsWith("X +e", StringComparison.Ordinal)).Loads.Cast<NodalLoad>().ToList();
+        var xMinus = generated.Single(c => c.Name.EndsWith("X −e", StringComparison.Ordinal)).Loads.Cast<NodalLoad>().ToList();
+        var yPlus = generated.Single(c => c.Name.EndsWith("Y +e", StringComparison.Ordinal)).Loads.Cast<NodalLoad>().ToList();
+        Assert.Equal(h, xPlus.Sum(l => l.Fx), 1);
+        Assert.All(xPlus, l => Assert.Equal(0, l.Fy));
+        Assert.Equal(h, yPlus.Sum(l => l.Fy), 1);
+        Assert.All(yPlus, l => Assert.Equal(0, l.Fx));
+
+        // Torção: as forças em X mudam com y, em sentidos opostos nos casos +e e −e; a média dos dois é a força sem torção.
+        var plus = xPlus.ToDictionary(l => l.Node.Id, l => l.Fx);
+        Assert.Contains(xMinus, l => Math.Abs(l.Fx - plus[l.Node.Id]) > 1e-6);
+        var (_, floors) = SeismicLevels.Build(AnalysisRunner.Prepare(d).Model!, d.Nodes.Keys.ToHashSet());
+        var top = floors[^1];
+        var width = top.Nodes.Max(n => n.Node.Y) - top.Nodes.Min(n => n.Node.Y);
+        var yc = top.Nodes.Sum(n => n.Weight * n.Node.Y) / top.Weight;
+        var topLoads = xPlus.Where(l => top.Nodes.Any(n => n.Node.Id == l.Node.Id)).ToList();
+        var fk = topLoads.Sum(l => l.Fx);
+        Assert.Equal(SeismicLevels.AccidentalEccentricity * width * fk, topLoads.Sum(l => l.Fx * (l.Node.Y - yc)), 6);
+
+        v.GenerateCasesCommand.Execute(null);
+        Assert.Equal(before + 4, _s.Vm.Session.Document.LoadCases.Count);
+    }
 }

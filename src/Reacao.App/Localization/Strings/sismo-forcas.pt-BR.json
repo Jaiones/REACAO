@@ -1,6 +1,6 @@
 {
   "seismic.elf.title": "Forças horizontais equivalentes (NBR 15421, seção 9)",
-  "seismic.elf.intro": "Com a_g, terreno, categoria e sistema acima: período, C_s, força horizontal total H e a força de cada elevação numa direção. Só consulta; a torção acidental (9.4.2) e o C_d/I dos deslocamentos (9.5) ficam com quem aplicar as forças no modelo.",
+  "seismic.elf.intro": "Com a_g, terreno, categoria e sistema acima: período, C_s, força horizontal total H e a força de cada elevação. \"Gravar como casos de carga\" põe as forças nos nós do modelo, em X e em Y, com a torção acidental (9.4.2); o C_d/I dos deslocamentos (9.5) fica na descrição de cada caso.",
   "seismic.elf.system": "Sistema para T_a (9.2)",
   "seismic.elf.period.SteelMomentFrame": "Pórtico de aço momento-resistente (C_T = 0,0724; x = 0,8)",
   "seismic.elf.period.ConcreteMomentFrame": "Pórtico de concreto (C_T = 0,0466; x = 0,9)",
@@ -20,5 +20,11 @@
   "seismic.elf.error.model": "O modelo tem erros que impedem a análise; corrija antes de preencher.",
   "seismic.elf.error.levels": "O modelo não tem pavimentos acima da base (barras horizontais ou lajes).",
   "seismic.elf.error.elevations": "Informe as elevações, uma por linha, como \"altura; peso\" com altura positiva e peso não negativo.",
-  "seismic.elf.error.period": "O período modal precisa ser um número positivo."
+  "seismic.elf.error.period": "O período modal precisa ser um número positivo.",
+  "seismic.elf.generate": "Gravar como casos de carga",
+  "seismic.elf.generate.tip": "Grava quatro casos de natureza sísmica (X e Y, cada um com a torção acidental de ±5 % da dimensão do pavimento, 9.4.2), com as forças nos nós de cada pavimento na proporção do peso. Caso de mesmo nome é substituído.",
+  "seismic.elf.error.match": "As elevações da tela não são as do modelo: use \"Preencher pelo modelo\" antes de gravar os casos.",
+  "seismic.elf.case.description": "Forças horizontais equivalentes NBR 15421 (seção 9): T = {0} s, H = {1} kN, torção acidental {2}5 % (9.4.2). Multiplique os deslocamentos por Cd/I = {3} (9.5).",
+  "seismic.elf.generated": "{0} casos gravados; deslocamentos × Cd/I = {1}.",
+  "edit.seismicForceCases": "gravar {0} caso(s) de sismo por forças equivalentes"
 }
