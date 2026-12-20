@@ -111,6 +111,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     var lp = IsHover(hover, PickKind.Member, l.Id) ? hoverLinePen
                         : selection.Members.Contains(l.Id) ? selectedLinePen
                         : f.MemberColors.TryGetValue(l.Id, out var lc) ? LayerPen(lc) : linePen;
+                    if (_vm.PieceMembers.Contains(l.Id))
+                        lp = new Pen(lp.Brush, lp.Thickness * 2, lineCap: PenLineCap.Round);
                     // Tirante (só tração) tracejado, para se ler de longe.
                     ctx.DrawLine(l.Kind == LineKind.Tie ? new Pen(lp.Brush, lp.Thickness, new DashStyle([5, 3.5], 0)) : lp, P(l.A), P(l.B));
                     break;
@@ -118,6 +120,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     // Cor da camada da barra (ADR 0026), senão a do tema.
                     var body = face.Kind == FaceKind.Member && f.MemberColors.TryGetValue(face.Id, out var fc) ? Color.FromUInt32(fc)
                         : face.Concrete ? concrete : steel;
+                    if (face.Kind == FaceKind.Member && _vm.PieceMembers.Contains(face.Id))
+                        body = Mix(body, Colors.Black, 0.35); // peça: mais escura, o "negrito" com perfil
                     var baseColor = face.Kind == FaceKind.Foundation ? concrete
                         : face.Kind == FaceKind.Shell
                         ? selection.Shells.Contains(face.Id) ? Mix(shell, hoverColor, 0.8)

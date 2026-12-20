@@ -547,6 +547,17 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.True(_s.Vm.Registry.Run("model.connections"));
         var c = _s.Vm.Connections!;
 
+        // Pelo nó escolhido na estrutura (João, 20/12): só as ligações que faltam nele.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
+        Assert.Equal(_s.L.Format("connections.selection.nodes", "1"), c.SelectionHint);
+        c.CreateCommand.Execute(null);
+        Assert.Equal(1, Assert.Single(_s.Vm.Session.Document.Connections).Node);
+        c.CreateCommand.Execute(null);
+        Assert.Equal(_s.L["connections.generate.noneAt"], c.Status);
+        _s.Vm.Session.History.Undo();
+        Assert.Empty(_s.Vm.Session.Document.Connections);
+        _s.Vm.Interaction.Selection = SelectionSet.Empty;
+
         var expected = ConnectionGenerator.Generate(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document));
         c.GenerateCommand.Execute(null);
         Assert.Equal(expected.Connections, _s.Vm.Session.Document.Connections);
