@@ -18,6 +18,21 @@ public sealed record FemPart(int Part, double MaxVonMises, double Fy, double Uti
 public sealed record ConnectionFemResult(StructuralModel Mesh, AnalysisResult Result, IReadOnlyDictionary<int, int> ShellPart, IReadOnlyList<FemPart> Parts,
     IReadOnlyDictionary<int, int> EndNodes);
 
+/// <summary>Uma peça na análise elastoplástica: maior deformação plástica equivalente e maior von Mises.</summary>
+/// <param name="Ok">ε̄p ≤ 5% (EN 1993-1-5, anexo C, como no CYPE Connect).</param>
+public sealed record FemPlasticPart(int Part, double PlasticStrain, double MaxVonMises, double Fy, bool Ok);
+
+/// <summary>Resultado da análise elastoplástica da ligação.</summary>
+/// <param name="Converged">A análise chegou ao fator de carga 1; falso = mecanismo antes da carga (não atende).</param>
+/// <param name="Problem">Mensagem do solver quando não convergiu.</param>
+/// <param name="Linear">A análise linear de onde saíram a malha e o contato.</param>
+/// <param name="Step">Último passo (fator 1), com ε̄p e von Mises por casca; nulo se não convergiu.</param>
+public sealed record FemPlasticResult(bool Converged, IReadOnlyList<FemPlasticPart> Parts, string? Problem, ConnectionFemResult Linear, LayeredShellStep? Step)
+{
+    /// <summary>A ligação atende: convergiu e nenhuma peça passa de 5%.</summary>
+    public bool Ok => Converged && Parts.All(p => p.Ok);
+}
+
 /// <summary>Rigidez à rotação da ligação pelos elementos finitos e a classificação da NBR 8800 (6.1.2).</summary>
 /// <param name="Initial">S_j,ini (kN·m/rad).</param>
 public sealed record FemStiffness(double Initial, Codes.Nbr.ConnectionRigidity Rigidity);
@@ -110,6 +125,38 @@ public static class ConnectionFem
         var s = 1 / Math.Abs(phi);
         var span = (new Vector3(beam.End.X, beam.End.Y, beam.End.Z) - new Vector3(beam.Start.X, beam.Start.Y, beam.Start.Z)).Length;
         return new FemStiffness(s, Codes.Nbr.Nbr8800Connections.Classify(s, SteelE, inertia, span));
+    }
+
+    /// <summary>Limite da deformação plástica equivalente (EN 1993-1-5, anexo C.8, nota 1).</summary>
+    public const double PlasticLimit = 0.05;
+
+    /// <summary>
+    /// Análise elastoplástica (8.6b): a malha e o contato da análise linear (<see cref="Analyze"/>), com as cascas em
+    /// camadas de von Mises elastoplástico perfeito (f_y de cada peça, ν = 0,3, 5 camadas) pela
+    /// <see cref="LayeredShellAnalysis"/>, em <paramref name="steps"/> passos até a carga. Parafusos, soldas e contato
+    /// seguem lineares.
+    /// </summary>
+    public static FemPlasticResult Plastic(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2, int steps = 10)
+    {
+        var linear = Analyze(model, c, loads, meshSize, depths);
+        var fy = linear.Parts.ToDictionary(p => p.Part, p => p.Fy);
+        var sections = linear.Mesh.Shells.ToDictionary(
+            s => s,
+            s => LayeredSection.Uniform(s.Thickness, LayerMaterial.VonMises(SteelE, 0.3, fy[linear.ShellPart[s.Id]]), 5));
+        try
+        {
+            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], sections, new LayeredShellOptions { Steps = steps })[^1];
+            var parts = linear.ShellPart.GroupBy(p => p.Value).Select(g =>
+            {
+                var ep = g.Max(p => last.PlasticStrain.GetValueOrDefault(p.Key));
+                return new FemPlasticPart(g.Key, ep, g.Max(p => last.VonMises.GetValueOrDefault(p.Key)), fy[g.Key], ep <= PlasticLimit);
+            }).OrderBy(p => p.Part).ToList();
+            return new FemPlasticResult(true, parts, null, linear, last);
+        }
+        catch (InvalidOperationException e)
+        {
+            return new FemPlasticResult(false, Array.Empty<FemPlasticPart>(), e.Message, linear, null);
+        }
     }
 
     /// <summary>Os dois nós de um par de contato retirado se aproximam (penetrariam).</summary>
