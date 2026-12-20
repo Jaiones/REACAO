@@ -18,6 +18,11 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
     /// <summary>Barras com o perfil (<see cref="ConnectionGeometry.Members"/>) e parafusos (<see cref="ConnectionGeometry.Bolts"/>).</summary>
     public IReadOnlyList<PartSolid> Steel { get; init; } = [];
 
+    /// <summary>Cordões de solda (<see cref="ConnectionGeometry.Welds"/>), em cor de palha para se verem sobre o aço (João, 20/12).</summary>
+    public IReadOnlyList<PartSolid> Welds { get; init; } = [];
+
+    public static Color WeldColor { get; } = Color.FromRgb(0xE8, 0xD4, 0x7A);
+
     /// <summary>Aproveitamento por peça da última verificação (Part → U); com ele a vista pinta cada peça pela cor do aproveitamento.</summary>
     public IReadOnlyDictionary<int, double>? Utilization { get; init; }
 
@@ -130,6 +135,18 @@ public sealed class ConnectionPiecesView : Control
             var brush = new SolidColorBrush(Color.FromRgb((byte)(color.R * shade), (byte)(color.G * shade), (byte)(color.B * shade)));
             var geometry = new PolylineGeometry(face.Select(Screen).ToList(), true);
             context.DrawGeometry(brush, edge, geometry);
+        }
+
+        // Soldas por cima de tudo, com contorno da mesma cor: o cordão tem milímetros e sumiria na ordem por profundidade.
+        if (pieces.FemFaces is not null)
+            return;
+        foreach (var w in pieces.Welds)
+        {
+            var color = pieces.ColorOf(w.Part, ConnectionPieces.WeldColor);
+            var brush = new SolidColorBrush(color);
+            var pen = new Pen(brush, 2.5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            foreach (var f in w.Faces.Where(f => f.Length >= 3))
+                context.DrawGeometry(brush, pen, new PolylineGeometry(f.Select(View).Select(Screen).ToList(), true));
         }
     }
 

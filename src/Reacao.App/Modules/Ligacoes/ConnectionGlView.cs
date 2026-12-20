@@ -127,7 +127,7 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
             // Com a malha de elementos finitos, cada casca é um grupo (id = posição na lista) pintado pela fração dela.
             _mesh = SceneMesh.FromPolygons(pieces.FemFaces is { } fem
                 ? fem.Select((f, i) => (i, (IReadOnlyList<Vec3>)f.Corners.Select(V).ToArray()))
-                : pieces.Plates.Concat(pieces.Steel).SelectMany(s => s.Faces.Where(f => f.Length >= 3).Select(f => (s.Part, (IReadOnlyList<Vec3>)f.Select(V).ToArray()))),
+                : pieces.Plates.Concat(pieces.Steel).Concat(pieces.Welds).SelectMany(s => s.Faces.Where(f => f.Length >= 3).Select(f => (s.Part, (IReadOnlyList<Vec3>)f.Select(V).ToArray()))),
                 pieces.Members.Select((m, i) => new MeshLine(i, LineKind.Member, V(m.From), V(m.To))));
             _meshOf = pieces;
         }
@@ -146,6 +146,9 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         var steelIds = pieces.Steel.Select(s => s.Part).ToHashSet();
         foreach (var gr in _mesh.Groups.Where(gr => steelIds.Contains(gr.Id)))
             Array.Fill(colors, steel, gr.First, gr.Count);
+        var weldIds = pieces.Welds.Select(s => s.Part).ToHashSet();
+        foreach (var gr in _mesh.Groups.Where(gr => weldIds.Contains(gr.Id)))
+            Array.Fill(colors, Pack(ConnectionPieces.WeldColor), gr.First, gr.Count);
         if (pieces.Utilization is { } used)
         {
             foreach (var gr in _mesh.Groups.Where(gr => used.ContainsKey(gr.Id)))
