@@ -71,5 +71,16 @@
   "foundations.delete": "Apagar",
   "foundations.error.node2": "Informe no nó do segundo pilar outro nó com apoio, em outra posição em planta.",
   "edit.foundation": "gravar fundação {0}",
-  "edit.removeFoundations": "apagar {0} fundação(ões)"
+  "edit.removeFoundations": "apagar {0} fundação(ões)",
+  "foundations.tab.bars": "Armadura",
+  "foundations.bars.suggest": "Sugerir pela As necessária",
+  "foundations.bars.add": "Adicionar posição",
+  "foundations.bars.position": "Posição",
+  "foundations.bars.diameter": "φ (mm)",
+  "foundations.bars.count": "Barras",
+  "foundations.bars.spacing": "s (mm)",
+  "foundations.bars.required": "As nec. (cm²)",
+  "foundations.bars.adopted": "As adot. (cm²)",
+  "foundations.bars.hint": "Posição \"a\": barras na direção de a, distribuídas em b; \"b\" o contrário; \"tirante\" no bloco. A As necessária vem da última verificação; em vermelho, adotada menor que a necessária. Vai para o arquivo com Gravar.",
+  "foundations.error.bars": "Digite φ, número de barras e espaçamento válidos na posição {0}."
 }
