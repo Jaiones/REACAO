@@ -52,6 +52,21 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void BeamWithTorsionChecksTheStrutsWithTheShearAtTheSamePoint()
+    {
+        // Viga 20 × 50, C30, TSd = 15 kN·m e VSd = 80 kN na ponta (17.7.2.2).
+        var forces = new Forces([new(0, 0, 0, 80, 15, 0, 0), new(2.5, 0, 0, 0, 15, 50, 0), new(5, 0, 0, -80, 15, 0, 0)]);
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), forces));
+        var c = new ConcreteDesignParameters(30);
+        var t = BeamTorsion.Design(0.20, 0.50, 0.045, 15, c);
+        var expected = 80 / BeamShear.ModelI(0.20, 0.455, 80, c).VRd2 + 15 / t.TRd2;
+        var k = r.Checks.Single(k => k.Id == "TORCAO");
+        Assert.Equal(expected, k.Utilization, 9);
+        Assert.Equal(0, k.X);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO");
+    }
+
+    [Fact]
     public void ColumnFindsTheSteelThatBalancesTheTotalMoment()
     {
         // Pilar 30 × 30 de 4 m (λ = 46 > λ1), C30, Nd = 1200 kN e 60 kN·m em torno de y nas duas pontas.
