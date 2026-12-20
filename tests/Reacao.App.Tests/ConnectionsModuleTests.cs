@@ -239,6 +239,9 @@ public sealed class ConnectionsModuleTests : IDisposable
     public async Task Runs_stresses_and_plastic_strain_with_the_typed_forces()
     {
         var c = Open(1, 2);
+        // Carga elástica, malha grossa e poucos passos: a casca em camadas na malha padrão leva minutos.
+        c.MeshSize = 0.06;
+        c.PlasticSteps = 3;
         c.NewKind = c.Kinds.Single(k => k.Value == "endPlate");
         c.CreateCommand.Execute(null);
         await c.FemStressCommand.ExecuteAsync(null);
@@ -246,8 +249,8 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         c.AddForceCommand.Execute(null);
         var row = c.EndForces.Single();
-        row.Vz = "80";
-        row.My = "40";
+        row.Vz = "20";
+        row.My = "10";
         row.N = "x";
         await c.FemStressCommand.ExecuteAsync(null);
         Assert.Equal(_s.L.Format("connections.error.forceRow", row.Combination), c.Error);
