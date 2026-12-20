@@ -78,6 +78,9 @@ public sealed class StructuralModel
     /// <summary>Fundações do módulo Fundações (formato 24, ADR 0248), na ordem de entrada.</summary>
     public IReadOnlyList<Foundation> Foundations { get; set; } = Array.Empty<Foundation>();
 
+    /// <summary>Armaduras editadas das barras de concreto (formato 26, ADR 0250).</summary>
+    public IReadOnlyList<MemberReinforcement> Reinforcements { get; set; } = Array.Empty<MemberReinforcement>();
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 
