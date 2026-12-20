@@ -23,4 +23,24 @@ public class SlabMinimumSteelTests
         Assert.Equal(1.0e-4, SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveOneWaySecondary, 0.10, 0.07, c, mainSteel: 5e-4), 9);
         Assert.Equal(0.9e-4, SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveOneWaySecondary, 0.10, 0.07, c, mainSteel: 2e-4), 9);
     }
+
+    [Fact]
+    public void PrestressedColumnsOfTable19_1()
+    {
+        // ρmín·h e ρp·h por metro: bonded tira ρp e unbonded ρp/2, com os pisos de cada linha.
+        var c = new ConcreteDesignParameters(30);
+        var min = SlabMinimumSteel.PerMeter(SlabSteelPosition.Negative, 0.20, 0.17, c);
+        double Of(SlabSteelPosition p, SlabPrestress k, double ap) => SlabMinimumSteel.PerMeter(p, 0.20, 0.17, c, prestress: k, activeSteel: ap);
+        var ap = 0.2 * min;
+        Assert.Equal(min - ap, Of(SlabSteelPosition.Negative, SlabPrestress.Bonded, ap), 12);
+        Assert.Equal(min - 0.5 * ap, Of(SlabSteelPosition.Negative, SlabPrestress.Unbonded, ap), 12);
+        Assert.Equal(0.67 * min, Of(SlabSteelPosition.Negative, SlabPrestress.Bonded, min), 12);
+        Assert.Equal(0.67 * min, Of(SlabSteelPosition.NegativeFreeEdge, SlabPrestress.Unbonded, min), 12);
+        Assert.Equal(0.5 * min, Of(SlabSteelPosition.PositiveTwoWay, SlabPrestress.Bonded, ap), 12);
+        Assert.Equal(min - 0.5 * ap, Of(SlabSteelPosition.PositiveTwoWay, SlabPrestress.Unbonded, ap), 12);
+        Assert.Equal(min - ap, Of(SlabSteelPosition.PositiveOneWayMain, SlabPrestress.Bonded, ap), 12);
+        Assert.Equal(0.5 * min, Of(SlabSteelPosition.PositiveOneWayMain, SlabPrestress.Unbonded, 2 * min), 12);
+        Assert.Equal(0, Of(SlabSteelPosition.PositiveOneWaySecondary, SlabPrestress.Unbonded, ap), 12);
+        Assert.Throws<ArgumentException>(() => Of(SlabSteelPosition.Negative, SlabPrestress.None, ap));
+    }
 }
