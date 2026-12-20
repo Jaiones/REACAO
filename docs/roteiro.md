@@ -58,6 +58,7 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
 - [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares até λ = 200 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada até 90, pelo diagrama M, N, 1/r até 140 e pelo método geral acima, com a fluência de 15.8.4 pela Tabela 8.1 e a combinação quase permanente; 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
 - [ ] Tela do concreto: seções T, L e circular, escolha de bitolas e lajes
+- [x] Fachada das fundações para a janela do módulo (`FoundationDesigner.Footing` e `PileCapCheck`): esforços por combinação com horizontais, solo com descolamento e estacas em serviço, bielas e tirantes no ELU, no mesmo `MemberCheckResult` das barras
 
 ## Interop: IFC (v0.6, paralela)
 

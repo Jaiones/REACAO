@@ -1,0 +1,176 @@
+using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
+
+namespace Reacao.Codes.Concrete.Foundations;
+
+/// <summary>Esforços no topo da fundação numa combinação: N de compressão positiva, momentos e horizontais, kN e kN·m.</summary>
+/// <param name="Ultimate">Verdadeiro para ELU (concreto e aço); falso para serviço (solo e estacas).</param>
+/// <param name="Ma">Momento no plano da dimensão a (gira em torno do eixo paralelo a b).</param>
+/// <param name="Mb">Momento no plano da dimensão b.</param>
+/// <param name="Ha">Força horizontal na direção de a; o momento na base cresce Ha·h.</param>
+/// <param name="Hb">Força horizontal na direção de b.</param>
+public sealed record FoundationLoad(string Combination, bool Ultimate, double N, double Ma = 0, double Mb = 0, double Ha = 0, double Hb = 0)
+{
+    // Momentos na base do elemento de fundação (altura h), com as horizontais aplicadas no topo.
+    internal (double Ma, double Mb) AtBase(double h) => (Ma + Ha * h, Mb + Hb * h);
+}
+
+/// <summary>Sapata isolada retangular com pilar centrado. Dimensões em m, σadm em kN/m², fck em MPa.</summary>
+/// <param name="Cover">Cobrimento nominal da face inferior, m; d = h − cobrimento − 1 cm (meia barra de 20 mm).</param>
+/// <param name="AllowableSoilPressure">Tensão admissível do solo (serviço), kN/m².</param>
+public sealed record FootingData(double A, double B, double H, double Ap, double Bp, double Cover, double FckMPa, double AllowableSoilPressure)
+{
+    public double D => H - Cover - 0.01;
+}
+
+/// <summary>Bloco rígido com n estacas iguais em polígono regular e pilar centrado. Dimensões em m, cargas em kN.</summary>
+/// <param name="Piles">Número de estacas, 2 ou mais.</param>
+/// <param name="Radius">Distância do centro ao eixo de cada estaca (duas estacas: metade do espaçamento).</param>
+/// <param name="StartAngle">Ângulo da primeira estaca a partir do eixo de a, rad (quatro estacas com lados paralelos: π/4).</param>
+/// <param name="PileDiameter">Diâmetro da estaca.</param>
+/// <param name="PileCapacity">Carga admissível de uma estaca (serviço), kN.</param>
+/// <param name="Cover">Cobrimento até a armadura, m; d = h − cobrimento − 1 cm.</param>
+public sealed record PileCapData(int Piles, double Radius, double StartAngle, double H, double Ap, double Bp, double PileDiameter,
+    double PileCapacity, double Cover, double FckMPa)
+{
+    public double D => H - Cover - 0.01;
+}
+
+/// <summary>
+/// Fachada das fundações para a janela do módulo (ADR 0131): recebe a geometria e os esforços por combinação e devolve
+/// as verificações com aproveitamento e trilha, no mesmo <see cref="MemberCheckResult"/> das barras (Id = nó do apoio).
+/// Sapata: solo com descolamento (serviço), rigidez, bielas junto ao pilar e tirantes (ELU). Bloco: carga nas estacas
+/// (serviço), ângulo, bielas junto ao pilar e às estacas e tirantes (ELU), pelo modelo de Blévot.
+/// </summary>
+public static class FoundationDesigner
+{
+    private static readonly NormReference Norm = new("ABNT NBR 6118", "2023");
+
+    public static MemberCheckResult Footing(int nodeId, FootingData f, IReadOnlyList<FoundationLoad> loads)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        var checks = new List<MemberCheck>();
+        var notes = new List<CriteriaIssue>();
+        if (!(f.A > f.Ap && f.B > f.Bp && f.Ap > 0 && f.Bp > 0 && f.D > 0 && f.AllowableSoilPressure > 0 && f.FckMPa is >= 20 and <= 90))
+            return new(nodeId, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", "Confira a > ap, b > bp, d > 0, σadm > 0 e fck de 20 a 90 MPa.")]);
+        if (!SpreadFooting.IsRigid(f.A, f.B, f.Ap, f.Bp, f.H))
+            notes.Add(new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL",
+                "Sapata flexível (h < (a − ap)/3): o modelo de bielas não vale; aumente h ou verifique por flexão e punção (22.6.1).", Norm with { Item = "22.6.1" }));
+        var concrete = new ConcreteDesignParameters(f.FckMPa);
+
+        var service = loads.Where(l => !l.Ultimate && l.N > 0).ToList();
+        if (service.Count == 0)
+            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado."));
+        else
+            checks.Add(Worst(service.Select(l =>
+            {
+                var (ma, mb) = l.AtBase(f.H);
+                var p = SpreadFooting.SoilPressureBiaxial(l.N, ma, mb, f.A, f.B);
+                var u = p is { } q ? q.Max / f.AllowableSoilPressure : double.PositiveInfinity;
+                return new MemberCheck("SOLO", "Tensão no solo", Norm with { Item = "22.6" }, l.Combination, 0, u,
+                    Step("SOLO", "Tensão máxima no solo com descolamento", "σmáx ≤ σadm", u,
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
+                        Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", p?.Max ?? double.NaN, "kPa", "maior tensão, num canto"),
+                        Sym("σadm", f.AllowableSoilPressure, "kPa", "tensão admissível"),
+                        Sym("contato", p?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
+            })));
+
+        var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        if (ultimate.Count == 0)
+            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+        else
+            checks.Add(Worst(ultimate.Select(l =>
+            {
+                // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança).
+                var (ma, mb) = l.AtBase(f.H);
+                var p = SpreadFooting.SoilPressureBiaxial(l.N, ma, mb, f.A, f.B);
+                var ndEq = p is { } q ? Math.Max(l.N, q.Max * f.A * f.B) : double.PositiveInfinity;
+                var (tauSd, tauRd2) = double.IsFinite(ndEq) ? SpreadFooting.ColumnFaceShear(ndEq, f.A, f.B, f.Ap, f.Bp, f.D, concrete) : (double.PositiveInfinity, 1);
+                var ta = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D) : null;
+                var tb = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D) : null;
+                var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
+                return new MemberCheck("BIELA_PILAR", "Bielas junto ao pilar e tirantes", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
+                    Step("BIELA_PILAR", "Compressão diagonal junto ao pilar", "τSd ≤ τRd2", u,
+                        Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b com os momentos"),
+                        Sym("d", f.D, "m", "altura útil"), Sym("τSd", tauSd, "kPa", "tensão no contorno do pilar"),
+                        Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
+                        Sym("As,a", ta is { } x ? StrutAndTie.TieSteel(x) * 1e4 : double.NaN, "cm²", "tirante na direção de a (NaN: biela abatida, tg θ < 0,57)"),
+                        Sym("As,b", tb is { } y ? StrutAndTie.TieSteel(y) * 1e4 : double.NaN, "cm²", "tirante na direção de b")));
+            })));
+
+        return new(nodeId, null, checks, notes);
+    }
+
+    public static MemberCheckResult PileCapCheck(int nodeId, PileCapData c, IReadOnlyList<FoundationLoad> loads)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        var checks = new List<MemberCheck>();
+        var notes = new List<CriteriaIssue>();
+        if (!(c.Piles >= 2 && c.Radius > 0 && c.D > 0 && c.Ap > 0 && c.Bp > 0 && c.PileDiameter > 0 && c.PileCapacity > 0 && c.FckMPa is >= 20 and <= 90))
+            return new(nodeId, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", "Confira estacas (2 ou mais), raio, d, pilar, estaca, carga admissível e fck.")]);
+        var concrete = new ConcreteDesignParameters(c.FckMPa);
+        var positions = Enumerable.Range(0, c.Piles).Select(i => c.StartAngle + 2 * Math.PI * i / c.Piles)
+            .Select(t => (c.Radius * Math.Cos(t), c.Radius * Math.Sin(t))).ToArray();
+        // Blévot: a biela parte a ap/4 do centro com duas estacas e a ap·√2/4 com mais (pilar tomado pelo maior lado).
+        var side = Math.Max(c.Ap, c.Bp);
+        var offset = c.Piles == 2 ? side / 4 : side * Math.Sqrt(2) / 4;
+        var pileArea = Math.PI * c.PileDiameter * c.PileDiameter / 4;
+
+        var service = loads.Where(l => !l.Ultimate).ToList();
+        if (service.Count == 0)
+            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
+        else
+            checks.Add(Worst(service.Select(l =>
+            {
+                var (ma, mb) = l.AtBase(c.H);
+                var r = PileCap.Reactions(positions, l.N, mb, ma);
+                var u = r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
+                return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
+                    Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("Rmáx", r.Max(), "kN", "maior reação"),
+                        Sym("Rmín", r.Min(), "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
+            })));
+
+        var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        if (ultimate.Count == 0)
+            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+        else
+        {
+            var columnArea = c.Ap * c.Bp;
+            var results = ultimate.Select(l =>
+            {
+                var (ma, mb) = l.AtBase(c.H);
+                return (Load: l, R: PileCap.DesignWithMoments(c.Piles, c.Radius, offset, l.N, mb, ma, c.D, columnArea, pileArea, concrete, c.StartAngle));
+            }).ToList();
+            var first = results[0].R.Cap;
+            if (!first.AngleOk)
+                notes.Add(new(CriteriaIssueKind.Error, "ANGULO_BIELA", $"tg θ = {first.TanTheta:0.00} fora de 0,57 a 2 (22.3.1): mude a altura ou o espaçamento.", Norm with { Item = "22.3.1" }));
+            checks.Add(Worst(results.Select(x => Strut("BIELA_PILAR", "Biela junto ao pilar", x.Load, x.R.Cap.StressAtColumn, x.R.Cap.LimitAtColumn, x.R.Cap))));
+            checks.Add(Worst(results.Select(x => Strut("BIELA_ESTACA", "Biela junto às estacas", x.Load, x.R.Cap.StressAtPile, x.R.Cap.LimitAtPile, x.R.Cap))));
+        }
+
+        return new(nodeId, null, checks, notes);
+    }
+
+    private static MemberCheck Strut(string id, string title, FoundationLoad l, double stress, double limit, PileCapResult cap) =>
+        new(id, title, Norm with { Item = "22.7 e 22.3.2" }, l.Combination, 0, stress / limit,
+            Step(id, title, "σ ≤ fcd,lim", stress / limit,
+                Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("tg θ", cap.TanTheta, "", "inclinação da biela"),
+                Sym("σ", stress, "kPa", "tensão na biela"), Sym("fcd,lim", limit, "kPa", "limite do nó (22.3.2)"),
+                Sym("FSd", cap.TieForce, "kN", "força em cada tirante"), Sym("As", cap.TieSteel * 1e4, "cm²", "armadura de cada tirante")));
+
+    private static MemberCheck Worst(IEnumerable<MemberCheck> checks) => checks.MaxBy(k => k.Utilization)!;
+
+    private static TrailSymbol Sym(string name, double value, string unit, string meaning) => new(name, value, unit, meaning);
+
+    private static CalcStep Step(string id, string title, string formula, double utilization, params TrailSymbol[] symbols) => new()
+    {
+        Id = id,
+        Title = title,
+        Formula = formula,
+        Symbols = symbols,
+        Value = utilization,
+        Norm = Norm,
+        Verdict = new TrailVerdict(utilization <= 1, utilization),
+    };
+}
