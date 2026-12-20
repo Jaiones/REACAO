@@ -392,7 +392,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Sismo: espectro elástico | Prática | `Nbr15421Spectrum` dá o espectro de 6.3 sem os fatores I/R das forças e C_d/R dos deslocamentos (10.2), que ficam com quem combina as respostas. |
 | Sismo: classe de terreno F | Prática | A classe F volta recusada: a norma pede estudo específico de amplificação no solo. |
 | Sismo: amortecimento diferente de 5% | Prática | O espectro é o de 5%; a correção para outro amortecimento (6.3) não é oferecida. |
-| Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); a zona sai da Tabela 1 e I, R e C_d das Tabelas 4 e 6 vão nos parâmetros do espectro; o mapa da Figura 1, a categoria sísmica (7.3) e o método das forças horizontais equivalentes (9) ainda não estão no código. |
+| Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); a zona sai da Tabela 1 e I, R e C_d das Tabelas 4 e 6 vão nos parâmetros do espectro; o mapa da Figura 1 e a categoria sísmica (7.3) ainda não estão no código. |
+| Sismo: forças horizontais equivalentes | Prática | `EquivalentLateralForce` dá T_a, C_s, H e as forças por elevação (9.1 a 9.3) a partir dos pesos e alturas que o chamador monta; a torção acidental (9.4.2), a amplificação A_x e os deslocamentos C_d/I (9.5) ficam com quem aplica as forças no modelo. Nas zonas 0 e 1 a Tabela 10 não dá C_up e o período modal vale sem limite. |
 
 ## Ponte OpenSees
 
