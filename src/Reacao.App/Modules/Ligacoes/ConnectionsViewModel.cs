@@ -11,6 +11,7 @@ using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
+using NodeDisplacement = Reacao.Solver.NodeDisplacement;
 
 namespace Reacao.App.Modules.Ligacoes;
 
@@ -355,6 +356,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         CheckResult = "";
         FemResult = "";
         FemParts.Clear();
+        _femView = null;
+        FemMap = "";
         Error = "";
         EndForces.Clear();
         ModelChecks.Clear();
@@ -482,6 +485,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void ShowParts(SteelConnection c, CalcStep trail)
     {
         ClearParts();
+        ClearFem();
         var names = OperationLabels(c);
         _partChecks = ConnectionParts.ByPart(c, trail);
         var parts = _partChecks.GroupBy(p => p.Part)
@@ -944,6 +948,72 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     private bool CanRunFem() => !FemBusy;
 
+    /// <summary>Malha da última conta: cascas, a fração que pinta cada uma, o deslocamento de cada nó e o nome do mapa.</summary>
+    private (StructuralModel Mesh, Func<ShellElement, double> Fraction, Func<int, NodeDisplacement?> Displacement, string Label)? _femView;
+
+    /// <summary>Mostra na vista 3D a malha de elementos finitos da última conta, pintada (desligado, voltam as peças).</summary>
+    [ObservableProperty]
+    private bool _showMesh = true;
+
+    /// <summary>Desenha a malha deslocada, com a escala que leva o maior deslocamento a 5% do tamanho da ligação.</summary>
+    [ObservableProperty]
+    private bool _showDeformed;
+
+    /// <summary>Nome do mapa da malha na vista 3D; vazio sem malha.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFemMap))]
+    private string _femMap = "";
+
+    public bool HasFemMap => FemMap.Length > 0;
+
+    partial void OnShowMeshChanged(bool value) => ShowFem();
+
+    partial void OnShowDeformedChanged(bool value) => ShowFem();
+
+    private static double Length(NodeDisplacement d) => Math.Sqrt(d.Ux * d.Ux + d.Uy * d.Uy + d.Uz * d.Uz);
+
+    private void SetFem(StructuralModel mesh, Func<ShellElement, double> fraction, Func<int, NodeDisplacement?> displacement, string label)
+    {
+        _femView = (mesh, fraction, displacement, label);
+        ShowFem();
+    }
+
+    private void ClearFem()
+    {
+        _femView = null;
+        ShowFem();
+    }
+
+    private void ShowFem()
+    {
+        if (_femView is not { } v || !ShowMesh)
+        {
+            if (Pieces.FemFaces is not null)
+                Pieces = Pieces with { FemFaces = null };
+            FemMap = "";
+            return;
+        }
+
+        var nodes = v.Mesh.Shells.SelectMany(s => s.Nodes).Distinct().ToList();
+        var scale = 0.0;
+        if (ShowDeformed && nodes.Count > 0)
+        {
+            var big = nodes.Select(n => v.Displacement(n.Id) is { } d ? Length(d) : 0).Max();
+            var size = Math.Sqrt(Math.Pow(nodes.Max(n => n.X) - nodes.Min(n => n.X), 2) + Math.Pow(nodes.Max(n => n.Y) - nodes.Min(n => n.Y), 2)
+                + Math.Pow(nodes.Max(n => n.Z) - nodes.Min(n => n.Z), 2));
+            scale = big > 0 ? 0.05 * size / big : 0;
+        }
+
+        Vector3 At(Node n) => v.Displacement(n.Id) is { } d && scale > 0
+            ? new Vector3(n.X + scale * d.Ux, n.Y + scale * d.Uy, n.Z + scale * d.Uz) : new Vector3(n.X, n.Y, n.Z);
+        Pieces = Pieces with
+        {
+            FemFaces = v.Mesh.Shells.Select(s => new FemFace(s.Nodes.Select(At).ToArray(), v.Fraction(s))).ToList(),
+            Selected = null,
+        };
+        FemMap = v.Label;
+    }
+
     /// <summary>Von Mises por peça na análise linear (<see cref="ConnectionFem.Analyze"/>) com a combinação escolhida da tabela.</summary>
     [RelayCommand(CanExecute = nameof(CanRunFem))]
     private Task FemStressAsync() => RunFem(FemRun.Stress);
@@ -1017,6 +1087,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 FemResult = bk.Buckling.Modes.Count == 0 ? _l.Format("connections.fem.buckling.none", row.Combination)
                     : _l.Format("connections.fem.buckling", row.Combination, string.Join("; ", bk.Buckling.Modes.Select(m =>
                         _l.Format("connections.fem.buckling.mode", m.Number, m.Factor.ToString("0.00", _l.Culture)))));
+                if (bk.Buckling.Modes.FirstOrDefault() is { } mode)
+                {
+                    // Modo 1: a forma do modo desloca a malha e pinta pelo deslocamento relativo ao maior.
+                    var big = mode.Shape.Values.Select(Length).DefaultIfEmpty(0).Max();
+                    double Node(int n) => big > 0 && mode.Shape.TryGetValue(n, out var d) ? Length(d) / big : 0;
+                    ShowDeformed = true;
+                    SetFem(bk.Linear.Mesh, s => s.Nodes.Average(n => Node(n.Id)), n => mode.Shape.GetValueOrDefault(n), _l["connections.fem.map.buckling"]);
+                }
             }
             else if (run == FemRun.Plastic)
             {
@@ -1026,8 +1104,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 FemResult = !p.Converged ? _l.Format("connections.fem.plastic.mechanism", row.Combination, p.Problem ?? "")
                     : _l.Format(p.Ok ? "connections.fem.plastic.ok" : "connections.fem.plastic.fail", row.Combination,
                         (p.Parts.Select(x => x.PlasticStrain).DefaultIfEmpty(0).Max() * 100).ToString("0.00", _l.Culture));
-                // Cor da peça pela fração do limite de 5%.
+                // Cor da peça pela fração do limite de 5%, e a malha pela de cada casca no último passo.
                 Pieces = Pieces with { Utilization = p.Parts.ToDictionary(x => x.Part, x => x.PlasticStrain / 0.05) };
+                if (p.Step is { } step)
+                    SetFem(p.Linear.Mesh, s => step.PlasticStrain.GetValueOrDefault(s.Id) / 0.05, n => step.Displacements.GetValueOrDefault(n),
+                        _l["connections.fem.map.plastic"]);
             }
             else
             {
@@ -1037,6 +1118,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 FemResult = _l.Format("connections.fem.stress", row.Combination,
                     r.Parts.Select(x => x.Utilization).DefaultIfEmpty(0).Max().ToString("0.00", _l.Culture));
                 Pieces = Pieces with { Utilization = r.Parts.ToDictionary(x => x.Part, x => x.Utilization) };
+                var fy = r.Parts.ToDictionary(x => x.Part, x => x.Fy);
+                SetFem(r.Mesh, s => r.Result.ShellStress(s.Id).MaxVonMises / fy[r.ShellPart[s.Id]], n => r.Result.Displacement(n), _l["connections.fem.map.stress"]);
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)

@@ -25,6 +25,15 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
     public static Color UtilizationColor(double u) =>
         u > 1 ? Color.FromRgb(0xD9, 0x48, 0x3B) : u > 0.7 ? Color.FromRgb(0xE8, 0xB4, 0x2E) : Color.FromRgb(0x4C, 0xAF, 0x50);
 
+    /// <summary>
+    /// Malha de elementos finitos da última conta (cascas, já deslocadas se a deformada estiver ligada), cada uma com a
+    /// fração do limite (σ/f_y, ε̄p/5% ou o deslocamento do modo relativo ao maior); com ela a vista mostra só a malha.
+    /// </summary>
+    public IReadOnlyList<FemFace>? FemFaces { get; init; }
+
+    /// <summary>Cor da escala contínua do mapa (a mesma dos mapas da janela principal), de 0 a 1.</summary>
+    public static Color FemColor(double fraction) => Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(Math.Clamp(fraction, 0, 1)));
+
     /// <summary>Peça escolhida na aba Resultados, destacada na cor da seleção.</summary>
     public int? Selected { get; init; }
 
@@ -34,6 +43,9 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
     public Color ColorOf(int part, Color fallback) => part == Selected ? SelectedColor
         : Utilization?.TryGetValue(part, out var u) == true ? UtilizationColor(u) : fallback;
 }
+
+/// <summary>Uma casca da malha de elementos finitos da ligação: cantos (m) e a fração do limite que pinta a face.</summary>
+public sealed record FemFace(CoreVector[] Corners, double Fraction);
 
 /// <summary>
 /// Vista 3D das peças da ligação (8.4 parte 2): projeção ortográfica que gira arrastando o mouse, faces ordenadas da
@@ -82,9 +94,9 @@ public sealed class ConnectionPiecesView : Control
     public override void Render(DrawingContext context)
     {
         context.FillRectangle(Brushes.Transparent, Bounds);
-        if (Pieces is not { } pieces || (pieces.Plates.Count == 0 && pieces.Members.Count == 0 && pieces.Steel.Count == 0))
+        if (Pieces is not { } pieces || (pieces.Plates.Count == 0 && pieces.Members.Count == 0 && pieces.Steel.Count == 0 && pieces.FemFaces is not { Count: > 0 }))
             return;
-        var points = pieces.Plates.Concat(pieces.Steel).SelectMany(s => s.Faces).SelectMany(f => f)
+        var points = pieces.Plates.Concat(pieces.Steel).SelectMany(s => s.Faces).SelectMany(f => f).Concat((pieces.FemFaces ?? []).SelectMany(f => f.Corners))
             .Concat(pieces.Members.SelectMany(m => new[] { m.From, m.To })).Select(View).ToList();
         var (minX, maxX, minY, maxY) = (points.Min(p => p.X), points.Max(p => p.X), points.Min(p => p.Y), points.Max(p => p.Y));
         var scale = 0.85 * Math.Min(Bounds.Width / Math.Max(maxX - minX, 1e-6), Bounds.Height / Math.Max(maxY - minY, 1e-6));
@@ -101,8 +113,10 @@ public sealed class ConnectionPiecesView : Control
             context.DrawLine(member, Screen(View(from)), Screen(View(to)));
 
         var steelColor = (steel as ISolidColorBrush)?.Color ?? Colors.SlateGray;
-        var faces = pieces.Plates.Select(s => (s, pieces.ColorOf(s.Part, plate))).Concat(pieces.Steel.Select(s => (s, pieces.ColorOf(s.Part, steelColor))))
-            .SelectMany(x => x.s.Faces.Where(f => f.Length >= 3).Select(f => (Face: f.Select(View).ToArray(), Normal: Normal(f), Color: x.Item2)))
+        var faces = (pieces.FemFaces is { } fem
+                ? fem.Where(f => f.Corners.Length >= 3).Select(f => (Face: f.Corners.Select(View).ToArray(), Normal: Normal(f.Corners), Color: ConnectionPieces.FemColor(f.Fraction)))
+                : pieces.Plates.Select(s => (s, pieces.ColorOf(s.Part, plate))).Concat(pieces.Steel.Select(s => (s, pieces.ColorOf(s.Part, steelColor))))
+                    .SelectMany(x => x.s.Faces.Where(f => f.Length >= 3).Select(f => (Face: f.Select(View).ToArray(), Normal: Normal(f), Color: x.Item2))))
             .OrderBy(f => f.Face.Average(p => p.Z));
         foreach (var (face, normal, color) in faces)
         {

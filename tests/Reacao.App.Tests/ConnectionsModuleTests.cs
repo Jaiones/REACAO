@@ -253,6 +253,19 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Contains(c.FemParts, p => p.Piece == _s.L.Format("connections.part.member", 2));
         Assert.NotNull(c.Pieces.Utilization);
 
+        // A malha aparece na vista 3D pintada por σ/f_y; desligada, voltam as peças; a deformada desloca os cantos.
+        var faces = c.Pieces.FemFaces!;
+        Assert.NotEmpty(faces);
+        Assert.Equal(_s.L["connections.fem.map.stress"], c.FemMap);
+        Assert.Contains(faces, f => f.Fraction > 0);
+        c.ShowMesh = false;
+        Assert.Null(c.Pieces.FemFaces);
+        Assert.False(c.HasFemMap);
+        c.ShowMesh = true;
+        c.ShowDeformed = true;
+        Assert.NotEqual(faces.SelectMany(f => f.Corners), c.Pieces.FemFaces!.SelectMany(f => f.Corners));
+        c.ShowDeformed = false;
+
         await c.FemPlasticCommand.ExecuteAsync(null);
         Assert.Equal("", c.Error);
         Assert.StartsWith(row.Combination + ":", c.FemResult);
@@ -261,6 +274,9 @@ public sealed class ConnectionsModuleTests : IDisposable
         await c.FemBucklingCommand.ExecuteAsync(null);
         Assert.Equal("", c.Error);
         Assert.StartsWith(row.Combination + ":", c.FemResult);
+        Assert.Equal(_s.L["connections.fem.map.buckling"], c.FemMap);
+        Assert.True(c.ShowDeformed);
+        Assert.Contains(c.Pieces.FemFaces!, f => f.Fraction > 0.5);
     }
 
     // Aba Cargas (ADR 0163): colar da planilha, com cabeçalho, vírgula decimal e a barra opcional.

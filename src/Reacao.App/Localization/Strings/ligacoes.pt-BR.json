@@ -143,7 +143,7 @@
   "connections.fem.rigidity.Pinned": "rotulada",
   "connections.fem.rigidity.SemiRigid": "semirrígida",
   "connections.fem.rigidity.Rigid": "rígida",
-  "connections.fem.loadsHint": "Tensões e deformação plástica usam os esforços da aba Cálculo (do modelo ou digitados) na combinação escolhida; a vista 3D pinta cada peça pelo resultado.",
+  "connections.fem.loadsHint": "Tensões e deformação plástica usam os esforços da aba Cargas (do modelo ou digitados) na combinação escolhida; a vista 3D pinta cada peça pelo resultado.",
   "connections.fem.combination": "Combinação",
   "connections.fem.stressButton": "Tensões (linear)",
   "connections.fem.plasticButton": "Deformação plástica",
@@ -180,5 +180,10 @@
   "connections.results.scale.low": "até 0,70",
   "connections.results.scale.mid": "0,70 a 1,00",
   "connections.results.scale.high": "acima de 1,00",
-  "connections.results.scale.selected": "peça escolhida"
+  "connections.results.scale.selected": "peça escolhida",
+  "connections.fem.showMesh": "Mostrar a malha",
+  "connections.fem.deformed": "Deformada",
+  "connections.fem.map.stress": "σ_vM / f_y",
+  "connections.fem.map.plastic": "ε̄p / 5 %",
+  "connections.fem.map.buckling": "Modo 1 (deslocamento relativo)"
 }
