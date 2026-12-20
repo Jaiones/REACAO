@@ -25,8 +25,14 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
     public static Color UtilizationColor(double u) =>
         u > 1 ? Color.FromRgb(0xD9, 0x48, 0x3B) : u > 0.7 ? Color.FromRgb(0xE8, 0xB4, 0x2E) : Color.FromRgb(0x4C, 0xAF, 0x50);
 
-    /// <summary>A cor da peça: pelo aproveitamento quando houver, senão a do tipo (chapa ou aço).</summary>
-    public Color ColorOf(int part, Color fallback) => Utilization?.TryGetValue(part, out var u) == true ? UtilizationColor(u) : fallback;
+    /// <summary>Peça escolhida na aba Resultados, destacada na cor da seleção.</summary>
+    public int? Selected { get; init; }
+
+    public static Color SelectedColor { get; } = Color.FromRgb(0x3D, 0x8B, 0xFD);
+
+    /// <summary>A cor da peça: a da seleção, pelo aproveitamento quando houver, senão a do tipo (chapa ou aço).</summary>
+    public Color ColorOf(int part, Color fallback) => part == Selected ? SelectedColor
+        : Utilization?.TryGetValue(part, out var u) == true ? UtilizationColor(u) : fallback;
 }
 
 /// <summary>
