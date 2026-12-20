@@ -72,6 +72,8 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Atrito da protensão avaliado no ponto médio de cada trecho do cabo: precisão que melhora com a discretização.
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
+- Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
+  uni-los numa peça (ADR 00197; validação no núcleo, arquivo, tela e verificação em andamento nas frentes).
 - Cascas em camadas com controle de deslocamento: não há comprimento de arco; num patamar em que o fator de carga
   dispara (mecanismo), o passo é rejeitado (tolerância pelo fator do início do passo) e, com `StopAtFailure`, a análise
   devolve a curva até ali. Malhas com elos muito rígidos pedem `PivotPerRow`.
