@@ -791,6 +791,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             BoltOperation b => _l.Format("connections.op.bolts", b.Id, b.Layout.Count, Mm(b.Layout.Diameter), b.Layout.Grade, string.Join(", ", b.Parts.Select(Part))),
             WeldOperation w => _l.Format(w.TargetIsMember ? "connections.op.weldMember" : "connections.op.weldPart", w.Id, Mm(w.Weld.Leg), w.Part, w.Target),
             CutOperation x => _l.Format("connections.op.cut", x.Id, x.Member, Mm(x.Distance)),
+            ExtendOperation x => _l.Format("connections.op.extend", x.Id, x.Member, Mm(x.Distance)),
             _ => $"{op.Id}",
         });
     }

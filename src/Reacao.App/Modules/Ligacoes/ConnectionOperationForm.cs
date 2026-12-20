@@ -91,6 +91,7 @@ internal static class OperationForm
             AnchorOperation a => [.. Bolts(a.Layout), F("embed", Mm(a.Embedment)), .. Place(a.At)],
             WeldOperation w => [F("leg", Mm(w.Weld.Leg)), F("length", Mm(w.Weld.Length))],
             CutOperation x => [F("distance", Mm(x.Distance))],
+            ExtendOperation x => [F("extend", Mm(x.Distance))],
             CopeOperation x => [F("length", Mm(x.Length)), F("depth", Mm(x.Depth))],
             HoleOperation h => [F("d", Mm(h.Diameter)), F("u", Mm(h.U)), F("v", Mm(h.V))],
             StiffenerOperation s => [F("position", Mm(s.Position)), F("t", Mm(s.Thickness)), F("chamfer", Mm(s.Chamfer)), F("steel", s.Steel),
@@ -142,6 +143,7 @@ internal static class OperationForm
             AnchorOperation a => a with { Layout = Bolts(a.Layout), Embedment = M("embed"), At = Place(a.At) },
             WeldOperation w => w with { Weld = w.Weld with { Leg = M("leg"), Length = M("length") } },
             CutOperation x => x with { Distance = M("distance") },
+            ExtendOperation x => x with { Distance = M("extend") },
             CopeOperation x => x with { Length = M("length"), Depth = M("depth") },
             HoleOperation h => h with { Diameter = M("d"), U = M("u"), V = M("v") },
             StiffenerOperation s => s with
