@@ -110,5 +110,11 @@
   "connections.kind.columnBase": "Column base",
   "connections.kind.splice": "Splice",
   "connections.parts.title": "Ratio by piece",
-  "connections.parts.hint": "The 3D view paints each piece by its ratio: green up to 0.70, yellow up to 1.00 and red above."
+  "connections.parts.hint": "The 3D view paints each piece by its ratio: green up to 0.70, yellow up to 1.00 and red above.",
+  "connections.memorial.export": "Export report (text)",
+  "connections.memorial.title": "Calculation report · {0}",
+  "connections.memorial.file": "connection-report-{0}",
+  "connections.memorial.saved": "Report saved to {0}.",
+  "connections.error.noMemorial": "Check the connection before exporting the report.",
+  "exchange.export.txt": "Export text"
 }

@@ -74,12 +74,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private readonly Localizer _l;
     private readonly Action<EditCommand> _run;
     private readonly Func<ResultSet> _results;
+    private readonly Func<string, Task<string?>>? _pickSave;
     private ModelDocument _document = new();
     private SelectionSet _selection = SelectionSet.Empty;
 
     /// <param name="results">Último resultado da análise, para verificar pelas combinações do modelo.</param>
-    public ConnectionsViewModel(Localizer l, Action<EditCommand> run, Func<ResultSet>? results = null)
+    /// <param name="pickSave">Escolhe onde gravar o memorial (nome sugerido → caminho, nulo se cancelar).</param>
+    public ConnectionsViewModel(Localizer l, Action<EditCommand> run, Func<ResultSet>? results = null, Func<string, Task<string?>>? pickSave = null)
     {
+        _pickSave = pickSave;
         _l = l;
         _run = run;
         _results = results ?? (() => ResultSet.Empty);
@@ -664,6 +667,47 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var head = worst is null ? "" : _l.Format(worst.Ok ? "connections.check.ok" : "connections.check.fail", worst.Utilization.ToString("0.00", _l.Culture));
         CheckResult = head + Environment.NewLine + trail.ToText();
         ShowParts(c, trail);
+    }
+
+    /// <summary>
+    /// Memorial da última verificação da ligação escolhida, em texto: a ligação, o resumo (combinação que governa e
+    /// aproveitamento) e a trilha completa com os itens da NBR 8800. Vazio quando ainda não verificou.
+    /// </summary>
+    public string Memorial()
+    {
+        if (Current is not { } c || string.IsNullOrWhiteSpace(CheckResult))
+            return "";
+        var label = Rows.FirstOrDefault(r => r.Id == c.Id)?.Label ?? c.Id.ToString(CultureInfo.InvariantCulture);
+        var lines = new List<string> { _l.Format("connections.memorial.title", label), "" };
+        if (ModelCheckHeader.Length > 0)
+            lines.AddRange([ModelCheckHeader, ""]);
+        lines.Add(CheckResult.TrimEnd());
+        return string.Join(Environment.NewLine, lines) + Environment.NewLine;
+    }
+
+    /// <summary>Grava o memorial da última verificação num arquivo de texto.</summary>
+    [RelayCommand]
+    private async Task ExportMemorialAsync()
+    {
+        Error = "";
+        var text = Memorial();
+        if (text.Length == 0)
+        {
+            Error = _l["connections.error.noMemorial"];
+            return;
+        }
+
+        if (_pickSave is null || await _pickSave(_l.Format("connections.memorial.file", Current!.Id)) is not { } path)
+            return;
+        try
+        {
+            await File.WriteAllTextAsync(path, text);
+            Status = _l.Format("connections.memorial.saved", Path.GetFileName(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Error = e.Message;
+        }
     }
 
     /// <summary>Roda a edição; erro de validação da ligação vira mensagem.</summary>

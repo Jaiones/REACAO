@@ -110,5 +110,11 @@
   "connections.kind.columnBase": "Base de pilar",
   "connections.kind.splice": "Emenda",
   "connections.parts.title": "Aproveitamento por peça",
-  "connections.parts.hint": "A vista 3D pinta cada peça pelo aproveitamento: verde até 0,70, amarelo até 1,00 e vermelho acima."
+  "connections.parts.hint": "A vista 3D pinta cada peça pelo aproveitamento: verde até 0,70, amarelo até 1,00 e vermelho acima.",
+  "connections.memorial.export": "Exportar memorial (texto)",
+  "connections.memorial.title": "Memorial de cálculo · {0}",
+  "connections.memorial.file": "memorial-ligacao-{0}",
+  "connections.memorial.saved": "Memorial gravado em {0}.",
+  "connections.error.noMemorial": "Verifique a ligação antes de exportar o memorial.",
+  "exchange.export.txt": "Exportar texto"
 }

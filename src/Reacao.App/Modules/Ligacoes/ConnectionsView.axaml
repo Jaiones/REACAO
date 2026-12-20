@@ -178,6 +178,7 @@
               <TextBox Text="{Binding Shear}" Width="120" />
               <Button Content="{l:Tr connections.check}" Command="{Binding CheckCommand}" Classes="accent" />
             </StackPanel>
+            <Button Content="{l:Tr connections.memorial.export}" Command="{Binding ExportMemorialCommand}" HorizontalAlignment="Left" />
             <SelectableTextBlock Text="{Binding CheckResult}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
           </StackPanel>
         </ScrollViewer>

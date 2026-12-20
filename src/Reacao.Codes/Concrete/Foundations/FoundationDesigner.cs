@@ -42,7 +42,7 @@ public sealed record PileCapData(int Piles, double Radius, double StartAngle, do
 /// Sapata: solo com descolamento (serviço), rigidez, bielas junto ao pilar e tirantes (ELU). Bloco: carga nas estacas
 /// (serviço), ângulo, bielas junto ao pilar e às estacas e tirantes (ELU), pelo modelo de Blévot.
 /// </summary>
-public static class FoundationDesigner
+public static partial class FoundationDesigner
 {
     private static readonly NormReference Norm = new("ABNT NBR 6118", "2023");
 
