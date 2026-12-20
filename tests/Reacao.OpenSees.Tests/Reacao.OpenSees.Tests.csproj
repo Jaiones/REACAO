@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reacao.OpenSees\Reacao.OpenSees.csproj" />
+    <ProjectReference Include="..\..\src\Reacao.Connections\Reacao.Connections.csproj" />
   </ItemGroup>
 
   <!-- Mesmos dados dos testes do motor (pórticos SMF convertidos e referências de Gu e Huang), sem duplicar arquivos. -->
