@@ -1,0 +1,19 @@
+{
+  "memorial.title": "Calculation report",
+  "memorial.intro": "Builds the calculation document in HTML from the last analysis: model data, criteria, actions, combinations and the checks of steel (NBR 8800/14762) and concrete (NBR 6118) members, with expandable steps. The file opens in the browser; for a PDF, use Print > Save as PDF.",
+  "memorial.level": "Level",
+  "memorial.level.Summary": "Summary (client and authorities)",
+  "memorial.level.Technical": "Technical (reviewer)",
+  "memorial.level.Tutorial": "Tutorial (for study)",
+  "memorial.levels.hint": "Summary: data, criteria and utilization table. Technical: more actions and combinations and the governing check of each member in full. Tutorial: every check in full, comments and the example member of the analysis (stiffness matrix, displacements and forces).",
+  "memorial.example": "Example member",
+  "memorial.example.hint": "Number of the member explained in the analysis; empty uses the most utilized one.",
+  "memorial.generate": "Generate and open",
+  "memorial.noResults": "Run the analysis before generating the report.",
+  "memorial.running": "Checking the members and building the document…",
+  "memorial.saved": "Report saved to {0} ({1} member(s)).",
+  "memorial.fileName.Summary": "report-summary",
+  "memorial.fileName.Technical": "report-technical",
+  "memorial.fileName.Tutorial": "tutorial",
+  "tip.report.memorial": "Builds the calculation report in HTML (summary, technical or tutorial) with steel and concrete checks; the PDF comes from the browser's print."
+}
