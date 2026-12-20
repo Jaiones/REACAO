@@ -72,6 +72,8 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Atrito da protensão avaliado no ponto médio de cada trecho do cabo: precisão que melhora com a discretização.
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
+- Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
+  uni-los numa peça (ADR 00197; validação no núcleo, arquivo, tela e verificação em andamento nas frentes).
 - Cascas em camadas com controle de deslocamento: não há comprimento de arco; num patamar em que o fator de carga
   dispara (mecanismo), o passo é rejeitado (tolerância pelo fator do início do passo) e, com `StopAtFailure`, a análise
   devolve a curva até ali. Malhas com elos muito rígidos pedem `PivotPerRow`.
@@ -541,6 +543,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: formato 25 | Chapa encostada noutra peça e em perfil deitado (alma no y local) fica onde os deslocamentos dizem |
 | Ligação genérica: enrijecedor | Na malha, sem os chanfros dos cantos (só na vista 3D); no pilar contínuo só na barra que apoia, porque a outra metade do pilar não é barra da ligação |
 | Ligação genérica: contato | A operação de contato só muda o contato das chapas (sem contato, soldada); barra encostada em barra não tem contato nos elementos finitos |
+| Ligação genérica: soldas no 3D | O cordão sai só onde uma aresta de uma peça encosta inteira numa face da outra; peça atravessando a outra (sem corte) não ganha solda; duas soldas entre as mesmas peças repartem as arestas entre mesas e alma |
 | Ligação genérica: curva momento-rotação | Sem o ramo descendente depois do mecanismo (não há comprimento de arco); com o contato chapa-pilar ligado a curva leva minutos na malha de 0,1 m |
 | Ligação genérica: bloco de concreto | O bloco só dá o E_cs pelo f_ck (NBR 6118, 8.2.8, α_E = 1); as medidas dele não entram na rigidez nem há verificação do concreto |
 | Elementos finitos: parafusos (8.8b) | Molas lineares: tração E·A_s/L_b com L_b = pega + d (cabeça, porca e arruelas aproximadas) e cortante 8·d²·f_ub/d_M16 em série com a pressão de contato 22,5·t·d·f_u/d_M16 de cada peça; sem o trecho plástico da tração (bilinear até 5%), sem folga do furo e sem protensão; chumbadores seguem como barra elástica de 8·d |
@@ -650,7 +653,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 28 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 29 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

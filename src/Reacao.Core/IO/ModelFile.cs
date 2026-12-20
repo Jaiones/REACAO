@@ -98,6 +98,11 @@ namespace Reacao.Core.IO;
 /// Versão 28 (ADR 0252): operação <c>extend</c> da ligação genérica (prolonga a barra além do nó, o "Ajustar barra").
 /// </para>
 /// <para>
+/// Versão 29 (ADR 0253): grupos de barras do usuário (<c>memberGroups</c>) e peças definidas à mão (<c>pieces</c>, ADR
+/// 00197), cada um com nome e barras; uma barra num grupo só e numa peça só. Corte da ligação pela face de uma peça
+/// (<c>part</c> no <c>cut</c>).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -105,7 +110,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 28;
+    public const int FormatVersion = 29;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -238,6 +243,10 @@ public static class ModelFile
                 ? null
                 : model.DeflectionGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
                     .Where(g => g.Members.Count > 0).ToList(),
+            MemberGroups = model.MemberGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
+                .Where(g => g.Members.Count > 0).ToList() is { Count: > 0 } memberGroups ? memberGroups : null,
+            Pieces = model.Pieces.Select(x => x with { Members = x.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
+                .Where(x => x.Members.Count >= 2).ToList() is { Count: > 0 } pieces ? pieces : null,
             Plates = model.Plates.Count == 0 ? null : model.Plates.Select(x => new PlateDto
             {
                 Id = x.Id,
@@ -815,6 +824,21 @@ public static class ModelFile
                 model.SetDeflectionGroup(g);
             }
 
+            foreach (var g in file.MemberGroups ?? new())
+            {
+                if (g.Members?.FirstOrDefault(id => !model.Members.Any(m => m.Id == id)) is { } missing and not 0)
+                    throw new InvalidDataException($"Grupo de barras \"{g.Name}\": a barra {missing} não existe.");
+                model.SetMemberGroup(g);
+            }
+
+            // Sem conferir a geometria (ADR 00197): barra movida depois da união não impede abrir; quem usa a peça confere.
+            foreach (var x in file.Pieces ?? new())
+            {
+                if (x.Members?.FirstOrDefault(id => !model.Members.Any(m => m.Id == id)) is { } missing and not 0)
+                    throw new InvalidDataException($"Peça \"{x.Name}\": a barra {missing} não existe.");
+                model.SetPiece(x);
+            }
+
             foreach (var e in file.Assistant ?? new())
             {
                 model.AddAssistantEntry(e);
@@ -1008,6 +1032,8 @@ public static class ModelFile
         public List<Level>? Levels { get; set; }
         public List<LayerDto>? Layers { get; set; }
         public List<DeflectionGroup>? DeflectionGroups { get; set; }
+        public List<MemberGroup>? MemberGroups { get; set; }
+        public List<MemberPiece>? Pieces { get; set; }
 
         /// <summary>Critérios de projeto por material e tipo de barra (formato 14).</summary>
         public List<DesignCriterion>? DesignCriteria { get; set; }
@@ -1572,7 +1598,7 @@ public static class ModelFile
             ConcreteBlockOperation cb => new() { Op = "concrete", Id = cb.Id, A = cb.A, B = cb.B, H = cb.H, Fck = cb.Fck },
             BoltOperation b => new() { Op = "bolts", Id = b.Id, Layout = BoltDto.From(b.Layout), At = PartAtDto.From(b.At), Parts = b.Parts.ToArray() },
             WeldOperation w => new() { Op = "weld", Id = w.Id, Part = w.Part, Target = w.Target, TargetIsMember = w.TargetIsMember ? true : null, Weld = w.Weld },
-            CutOperation c => new() { Op = "cut", Id = c.Id, Member = c.Member, Distance = c.Distance },
+            CutOperation c => new() { Op = "cut", Id = c.Id, Member = c.Member, Distance = c.Distance, Part = c.Part },
             ExtendOperation e => new() { Op = "extend", Id = e.Id, Member = e.Member, Distance = e.Distance },
             HoleOperation h => new() { Op = "hole", Id = h.Id, Part = h.Part, U = h.U, V = h.V, Diameter = h.Diameter },
             AnchorOperation a => new() { Op = "anchors", Id = a.Id, Layout = BoltDto.From(a.Layout), At = PartAtDto.From(a.At), Parts = a.Parts.ToArray(), Embedment = a.Embedment },
@@ -1603,7 +1629,7 @@ public static class ModelFile
                 "concrete" => new ConcreteBlockOperation(Id, Value(A, "a"), Value(B, "b"), Value(H, "h"), Value(Fck, "fck")),
                 "bolts" => new BoltOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts")),
                 "weld" => new WeldOperation(Id, Value(Part, "part"), Value(Target, "target"), TargetIsMember ?? false, Need(Weld, "weld")),
-                "cut" => new CutOperation(Id, Value(Member, "member"), Value(Distance, "distance")),
+                "cut" => new CutOperation(Id, Value(Member, "member"), Value(Distance, "distance")) { Part = Part },
                 "extend" => new ExtendOperation(Id, Value(Member, "member"), Value(Distance, "distance")),
                 "hole" => new HoleOperation(Id, Value(Part, "part"), Value(U, "u"), Value(V, "v"), Value(Diameter, "diameter")),
                 "anchors" => new AnchorOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts"), Value(Embedment, "embedment")),

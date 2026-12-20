@@ -142,8 +142,11 @@ public sealed record ModelDocument
     /// <summary>Grupos de flecha (formato 7, ADR 0050).</summary>
     public ImmutableList<DeflectionGroup> DeflectionGroups { get; init; } = ImmutableList<DeflectionGroup>.Empty;
 
-    /// <summary>Grupos de barras do usuário (formato 29): as barras de um grupo têm as mesmas propriedades.</summary>
+    /// <summary>Grupos de barras do usuário (formato 29, ADR 0253).</summary>
     public ImmutableList<MemberGroup> MemberGroups { get; init; } = ImmutableList<MemberGroup>.Empty;
+
+    /// <summary>Peças definidas à mão (formato 29, ADR 0253).</summary>
+    public ImmutableList<MemberPiece> Pieces { get; init; } = ImmutableList<MemberPiece>.Empty;
 
     /// <summary>
     /// Pares de contraventamento (issue #101; gravados no formato 12, ADR 0056): ficam no documento para não se perderem ao editar na tela. Par que deixou

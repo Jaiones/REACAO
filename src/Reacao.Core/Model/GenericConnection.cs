@@ -220,8 +220,16 @@ public sealed record AnchorOperation(int Id, BoltGroup Layout, PartPlacement At,
 /// <summary>Recorte da mesa de cima (<paramref name="Top"/>) ou de baixo da barra, junto ao nó: comprimento e altura (m).</summary>
 public sealed record CopeOperation(int Id, int Member, double Length, double Depth, bool Top) : ConnectionOperation(Id);
 
-/// <summary>Corte reto da barra a <paramref name="Distance"/> do nó (m): o trecho entre o nó e o corte sai.</summary>
-public sealed record CutOperation(int Id, int Member, double Distance) : ConnectionOperation(Id);
+/// <summary>
+/// Corte reto da barra a <paramref name="Distance"/> do nó (m): o trecho entre o nó e o corte sai. Com
+/// <see cref="Part"/>, a barra termina na face dessa peça voltada para ela e <paramref name="Distance"/> é a folga a
+/// partir da face (0 = encostada).
+/// </summary>
+public sealed record CutOperation(int Id, int Member, double Distance) : ConnectionOperation(Id)
+{
+    /// <summary>Peça que define o plano do corte: chapa pelo número ou barra como −id (formato 29, ADR 0253); nula = corte reto.</summary>
+    public int? Part { get; init; }
+}
 
 /// <summary>
 /// Prolonga a barra <paramref name="Distance"/> (m) além do nó, no sentido contrário ao do <see cref="CutOperation"/>
@@ -352,6 +360,11 @@ public sealed record GenericConnection : SteelConnection
                     if (!members.Contains(c.Member) || !(c.Distance >= 0))
                     {
                         throw new ArgumentException($"{Where()}: corte fora das barras da ligação ou com distância negativa.");
+                    }
+
+                    if (c.Part is { } by && (by == -c.Member || !Known(by)))
+                    {
+                        throw new ArgumentException($"{Where()}: o corte pela peça precisa de uma chapa já criada ou de outra barra da ligação.");
                     }
 
                     break;
