@@ -22,7 +22,10 @@ public sealed record ConnectionRow(int Id, string Label);
 public sealed record ConnectionPartRow(int Part, string Piece, string Utilization, bool Ok, int Count);
 
 /// <summary>Uma verificação da ligação pelos esforços do modelo: título da trilha, aproveitamento e se atende.</summary>
-public sealed record ConnectionCheckRow(string Title, string Utilization, bool Ok);
+public sealed record ConnectionCheckRow(string Title, string Utilization, bool Ok, string Check = "");
+
+/// <summary>Uma verificação da última conta, como na lista de verificações dos programas de ligação: peça, aproveitamento (%) e o que se verificou.</summary>
+public sealed record ConnectionVerificationRow(int Part, string Piece, string Utilization, string Title, bool Ok);
 
 /// <summary>Uma peça nos elementos finitos: maior von Mises (MPa) e o valor que decide (σ/f_y ou ε̄p em %).</summary>
 public sealed record FemPartRow(string Piece, string Stress, string Value, bool Ok);
@@ -376,6 +379,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Operations.Clear();
         foreach (var op in OperationsOf(c))
             Operations.Add(op);
+        _operationIds = c is null ? [] : [.. OperationLabels(c).Keys];
         if (c is null)
         {
             Members = "";
@@ -468,7 +472,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         PartSteps.Clear();
         foreach (var p in value is null ? Enumerable.Empty<PartCheck>() : _partChecks.Where(p => p.Part == value.Part).OrderByDescending(p => p.Utilization))
-            PartSteps.Add(new ConnectionCheckRow(p.Title, p.Utilization.ToString("0.00", _l.Culture), p.Ok));
+            PartSteps.Add(new ConnectionCheckRow(p.Title, Percent(p.Utilization), p.Ok));
         if (Pieces.Selected != value?.Part)
             Pieces = Pieces with { Selected = value?.Part };
     }
@@ -479,7 +483,69 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         PartResults.Clear();
         TypeMaxima.Clear();
         _partChecks = [];
+        _allVerifications.Clear();
+        Verifications.Clear();
     }
+
+    /// <summary>Aproveitamento em porcentagem, como nas tabelas de resultados.</summary>
+    private string Percent(double u) => double.IsFinite(u) ? (u * 100).ToString("0.0", _l.Culture) : "—";
+
+    private readonly List<ConnectionVerificationRow> _allVerifications = [];
+
+    /// <summary>Todas as verificações da última conta, da mais solicitada para a menos (ou só as não cumpridas).</summary>
+    public ObservableCollection<ConnectionVerificationRow> Verifications { get; } = [];
+
+    [ObservableProperty]
+    private bool _onlyFailing;
+
+    partial void OnOnlyFailingChanged(bool value) => RefreshVerifications();
+
+    private void RefreshVerifications()
+    {
+        Verifications.Clear();
+        foreach (var v in _allVerifications.Where(v => !OnlyFailing || !v.Ok))
+            Verifications.Add(v);
+    }
+
+    /// <summary>Verificação escolhida na lista: destaca a peça dela na vista 3D.</summary>
+    [ObservableProperty]
+    private ConnectionVerificationRow? _selectedVerification;
+
+    partial void OnSelectedVerificationChanged(ConnectionVerificationRow? value)
+    {
+        if (value is not null)
+            SelectedPart = PartResults.FirstOrDefault(p => p.Part == value.Part);
+    }
+
+    /// <summary>Modo da janela, como nos programas de ligação: Modelo (operações e propriedades) ou Cálculo (cargas, contas e resultados).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsModelMode))]
+    private bool _isCalcMode;
+
+    public bool IsModelMode => !IsCalcMode;
+
+    [RelayCommand]
+    private void ModelMode() => IsCalcMode = false;
+
+    [RelayCommand]
+    private void CalcMode() => IsCalcMode = true;
+
+    /// <summary>No modo Cálculo, mostra a tabela de cargas no lugar dos resultados.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowResults))]
+    private bool _showLoads;
+
+    public bool ShowResults => !ShowLoads;
+
+    // Id da operação de cada linha da lista de operações, para destacar a peça escolhida.
+    private int[] _operationIds = [];
+
+    /// <summary>Operação escolhida na lista à esquerda: destaca a peça na vista 3D.</summary>
+    [ObservableProperty]
+    private int _selectedOperation = -1;
+
+    partial void OnSelectedOperationChanged(int value) =>
+        Pieces = Pieces with { Selected = value >= 0 && value < _operationIds.Length ? _operationIds[value] : null };
 
     /// <summary>Agrupa os passos da trilha por peça, lista o maior aproveitamento de cada uma e pinta as peças na vista 3D.</summary>
     private void ShowParts(SteelConnection c, CalcStep trail)
@@ -501,15 +567,22 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         {
             var piece = p.Part < 0 ? _l.Format("connections.part.member", -p.Part)
                 : p.Part == 0 ? _l["connections.part.whole"] : names.GetValueOrDefault(p.Part, p.Part.ToString(CultureInfo.InvariantCulture));
-            PartResults.Add(new ConnectionPartRow(p.Part, piece, p.U.ToString("0.00", _l.Culture), p.Ok, p.Count));
+            PartResults.Add(new ConnectionPartRow(p.Part, piece, Percent(p.U), p.Ok, p.Count));
         }
+
+        foreach (var x in _partChecks.OrderByDescending(x => x.Utilization))
+            _allVerifications.Add(new ConnectionVerificationRow(x.Part, PartResults.First(r => r.Part == x.Part).Piece, Percent(x.Utilization), x.Title, x.Ok));
+        RefreshVerifications();
 
         Pieces = Pieces with { Utilization = parts.ToDictionary(p => p.Part, p => p.U) };
 
         TypeMaxima.Clear();
         var kinds = PartKinds(c);
-        foreach (var g in parts.GroupBy(p => kinds.GetValueOrDefault(p.Part, p.Part < 0 ? "member" : "plate")).OrderBy(g => g.Key))
-            TypeMaxima.Add(new ConnectionCheckRow(_l["connections.results.type." + g.Key], g.Max(p => p.U).ToString("0.00", _l.Culture), g.All(p => p.Ok)));
+        foreach (var g in _partChecks.GroupBy(p => kinds.GetValueOrDefault(p.Part, p.Part < 0 ? "member" : "plate")).OrderBy(g => g.Key))
+        {
+            var worst = g.MaxBy(p => p.Utilization)!;
+            TypeMaxima.Add(new ConnectionCheckRow(_l["connections.results.type." + g.Key], Percent(worst.Utilization), g.All(p => p.Ok), worst.Title));
+        }
     }
 
     /// <summary>Tipo de cada peça pelo modelo pronto da ligação: "plate", "bolts", "weld" ou "member" (barra, id negativo).</summary>

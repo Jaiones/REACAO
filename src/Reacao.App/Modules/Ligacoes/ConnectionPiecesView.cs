@@ -21,9 +21,14 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
     /// <summary>Aproveitamento por peça da última verificação (Part → U); com ele a vista pinta cada peça pela cor do aproveitamento.</summary>
     public IReadOnlyDictionary<int, double>? Utilization { get; init; }
 
-    /// <summary>Verde até 0,7, amarelo até 1,0 e vermelho acima: a escala usual dos programas de ligação.</summary>
-    public static Color UtilizationColor(double u) =>
-        u > 1 ? Color.FromRgb(0xD9, 0x48, 0x3B) : u > 0.7 ? Color.FromRgb(0xE8, 0xB4, 0x2E) : Color.FromRgb(0x4C, 0xAF, 0x50);
+    /// <summary>Faixas de 20% do aproveitamento, a última acima de 100%: a escala usual dos programas de ligação.</summary>
+    public static IReadOnlyList<Color> Bands { get; } =
+    [
+        Color.FromRgb(0x2E, 0x9D, 0x4A), Color.FromRgb(0x2F, 0x7F, 0xD8), Color.FromRgb(0xF2, 0xD0, 0x24),
+        Color.FromRgb(0xF0, 0x8A, 0x24), Color.FromRgb(0xD6, 0x3C, 0xC8), Color.FromRgb(0xE0, 0x34, 0x2C),
+    ];
+
+    public static Color UtilizationColor(double u) => Bands[u > 1 ? 5 : Math.Clamp((int)Math.Ceiling(u / 0.2) - 1, 0, 4)];
 
     /// <summary>
     /// Malha de elementos finitos da última conta (cascas, já deslocadas se a deformada estiver ligada), cada uma com a
@@ -37,7 +42,8 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
     /// <summary>Peça escolhida na aba Resultados, destacada na cor da seleção.</summary>
     public int? Selected { get; init; }
 
-    public static Color SelectedColor { get; } = Color.FromRgb(0x3D, 0x8B, 0xFD);
+    // Ciano, fora das cores das faixas.
+    public static Color SelectedColor { get; } = Color.FromRgb(0x22, 0xE0, 0xF0);
 
     /// <summary>A cor da peça: a da seleção, pelo aproveitamento quando houver, senão a do tipo (chapa ou aço).</summary>
     public Color ColorOf(int part, Color fallback) => part == Selected ? SelectedColor
