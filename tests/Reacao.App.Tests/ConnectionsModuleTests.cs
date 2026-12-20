@@ -164,6 +164,41 @@ public sealed class ConnectionsModuleTests : IDisposable
         c.DeleteCommand.Execute(null);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
     }
+
+    // 8.4, parte 2b: a lista de operações e a verificação pelas combinações do modelo, como ConnectionChecks.Run.
+    [Fact]
+    public void Lists_operations_and_checks_with_the_governing_model_combination()
+    {
+        var model = ModelFile.FromJson(Frame());
+        model.AddSupport(new Support(model.GetNode(3), [true, true, true, true, true, true]));
+        model.AddSupport(new Support(model.GetNode(2), [true, true, true, true, false, false]));
+        var q = new LoadCase("Q");
+        q.Add(new MemberUniformLoad(model.GetMember(2), LoadDirection.GlobalZ, -20));
+        model.AddLoadCase(q);
+        model.AddCombination("ELU", (q, 1.4));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [2, 1] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+        c.CreateCommand.Execute(null); // chapa de cisalhamento
+        Assert.Equal("1 · Corte da barra 2 a 160 mm do nó", c.Operations[0]);
+        Assert.Contains(c.Operations, o => o.Contains("· Chapa de 9,5 mm", StringComparison.Ordinal));
+        Assert.Contains(c.Operations, o => o.Contains("parafusos de", StringComparison.Ordinal));
+
+        c.CheckModelCommand.Execute(null);
+        Assert.Equal(_s.L["connections.error.noResults"], c.Error);
+
+        _s.Vm.RunAnalysisNow();
+        c.CheckModelCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var direct = Assert.Single(ConnectionChecks.Run(_s.Vm.LastResults.Model!, new Reacao.Editor.Results.ResultDesignForces(_s.Vm.LastResults)));
+        Assert.Equal("ELU", direct.Combination);
+        Assert.InRange(direct.Shear, 0.4 * 1.4 * 20 * 6, 0.7 * 1.4 * 20 * 6); // engaste no pilar e apoio simples: 3wL/8 a 5wL/8
+        var verdicts = direct.Trail!.All().Where(s => s.Verdict is not null).ToList();
+        Assert.Equal(verdicts.Select(s => s.Title), c.ModelChecks.Select(r => r.Title));
+        Assert.Contains("ELU", c.ModelCheckHeader);
+        Assert.Contains(direct.Shear.ToString("0.0", _s.L.Culture), c.ModelCheckHeader);
+    }
 }
 
 public class ConnectionsWindowTests

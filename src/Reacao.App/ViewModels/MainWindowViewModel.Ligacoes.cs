@@ -16,7 +16,7 @@ public sealed partial class MainWindowViewModel
     {
         if (Connections is null)
         {
-            Connections = new ConnectionsViewModel(_l, edit => Session.History.Execute(edit));
+            Connections = new ConnectionsViewModel(_l, edit => Session.History.Execute(edit), () => LastResults);
             Session.Changed += (_, _) => Connections.Refresh(Session.Document, Interaction.Selection);
             Interaction.PropertyChanged += (_, e) =>
             {
