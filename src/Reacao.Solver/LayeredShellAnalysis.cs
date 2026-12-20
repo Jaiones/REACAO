@@ -41,14 +41,21 @@ public abstract record LayerMaterial
     /// escoamento e tangente consistente (Simo e Taylor, "A return mapping algorithm for plane stress
     /// elastoplasticity", IJNME, 1986). Guarda a deformação plástica: descarrega com o módulo elástico.
     /// </summary>
-    public static LayerMaterial VonMises(double modulus, double poisson, double yieldStress)
+    /// <param name="hardening">
+    /// Módulo plástico H do encruamento isotrópico linear (kN/m²): a tensão de escoamento passa a ser fy + H·ε̄p, com
+    /// ε̄p a deformação plástica equivalente acumulada. Zero (padrão) é perfeitamente plástico. Na tração uniaxial a
+    /// inclinação do trecho plástico é E·H/(E + H); para uma inclinação E_t, H = E·E_t/(E − E_t) (E_t = E/1000 dá
+    /// H = E/999).
+    /// </param>
+    public static LayerMaterial VonMises(double modulus, double poisson, double yieldStress, double hardening = 0)
     {
-        if (!(double.IsFinite(modulus) && modulus > 0) || !(poisson > -1 && poisson < 0.5) || !(double.IsFinite(yieldStress) && yieldStress > 0))
+        if (!(double.IsFinite(modulus) && modulus > 0) || !(poisson > -1 && poisson < 0.5) || !(double.IsFinite(yieldStress) && yieldStress > 0)
+            || !(double.IsFinite(hardening) && hardening >= 0))
         {
-            throw new ArgumentException($"Camada de von Mises: E e tensão de escoamento finitos e positivos, −1 < ν < 0,5 (recebeu E = {modulus}, ν = {poisson}, fy = {yieldStress}).");
+            throw new ArgumentException($"Camada de von Mises: E e tensão de escoamento finitos e positivos, H finito e não negativo, −1 < ν < 0,5 (recebeu E = {modulus}, ν = {poisson}, fy = {yieldStress}, H = {hardening}).");
         }
 
-        return new VonMisesLayer(modulus, poisson, yieldStress);
+        return new VonMisesLayer(modulus, poisson, yieldStress, hardening);
     }
 
     /// <summary>
@@ -94,7 +101,7 @@ public abstract record LayerMaterial
     }
 
     /// <summary>Estado: deformação plástica [εx, εy, γxy] e a deformação plástica equivalente acumulada.</summary>
-    private sealed record VonMisesLayer(double Modulus, double Poisson, double YieldStress) : LayerMaterial
+    private sealed record VonMisesLayer(double Modulus, double Poisson, double YieldStress, double Hardening) : LayerMaterial
     {
         internal override int StateSize => 4;
 
@@ -109,7 +116,8 @@ public abstract record LayerMaterial
             double[,] elastic = { { c, c * Poisson, 0 }, { c * Poisson, c, 0 }, { 0, 0, g } };
             committed.CopyTo(trial, 0);
             double Mises(double a, double b, double t) => Math.Sqrt(a * a - a * b + b * b + 3 * t * t);
-            if (Mises(sx, sy, sxy) <= YieldStress * (1 + 1e-12))
+            var yieldNow = YieldStress + Hardening * committed[3];
+            if (Mises(sx, sy, sxy) <= yieldNow * (1 + 1e-12))
             {
                 return (new[] { sx, sy, sxy }, elastic);
             }
@@ -122,7 +130,9 @@ public abstract record LayerMaterial
                 var pp = p / (1 + a1 * gamma);
                 var qq = q / (1 + a2 * gamma);
                 var tt = sxy / (1 + a2 * gamma);
-                return Mises(pp + qq, pp - qq, tt) - YieldStress;
+                var mises = Mises(pp + qq, pp - qq, tt);
+                // Encruamento: Δε̄p = (2/3)·Δγ·σ̄ (Simo e Taylor, com P acima).
+                return mises - yieldNow - Hardening * 2.0 / 3 * gamma * mises;
             }
 
             double lo = 0, hi = 1e-12;
@@ -162,11 +172,12 @@ public abstract record LayerMaterial
                 trial[i] = committed[i] + gm * flow[i];
             }
 
-            // Acréscimo equivalente √(2/3·Δεp:Δεp), com Δεz = −(Δεx + Δεy) (fluxo sem variação de volume).
-            double dx = gm * flow[0], dy = gm * flow[1], dz = -(dx + dy), dg = gm * flow[2];
-            trial[3] = committed[3] + Math.Sqrt(2.0 / 3 * (dx * dx + dy * dy + dz * dz + dg * dg / 2));
+            // Acréscimo equivalente √(2/3·Δεp:Δεp) = (2/3)·Δγ·σ̄, com Δεz = −(Δεx + Δεy) (fluxo sem variação de volume).
+            var equivalent = Mises(stress[0], stress[1], stress[2]);
+            trial[3] = committed[3] + 2.0 / 3 * gm * equivalent;
 
-            // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n), com n = P·σ.
+            // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n + β), com n = P·σ e, com o
+            // encruamento, β = (4/9)·σ̄²·H/(1 − (2/3)·H·Δγ) (linearização da consistência com κ = fy + H·ε̄p).
             double[,] compliance =
             {
                 { 1 / Modulus + 2 * gm / 3, -Poisson / Modulus - gm / 3, 0 },
@@ -186,7 +197,8 @@ public abstract record LayerMaterial
                 xn[i] = xi[i, 0] * flow[0] + xi[i, 1] * flow[1] + xi[i, 2] * flow[2];
             }
 
-            var denominator = flow[0] * xn[0] + flow[1] * xn[1] + flow[2] * xn[2];
+            var denominator = flow[0] * xn[0] + flow[1] * xn[1] + flow[2] * xn[2]
+                + 4.0 / 9 * equivalent * equivalent * Hardening / (1 - 2.0 / 3 * Hardening * gm);
             for (var i = 0; i < 3; i++)
             {
                 for (var j = 0; j < 3; j++)
