@@ -78,6 +78,9 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Verificação no nível do modelo (`ConnectionChecks.Run`): cortante da combinação última na ponta da barra apoiada, espessuras e aço pelas barras ligadas (para o assistente e a tela)
 - [x] 8.2a, parte 2: chapa de cisalhamento (`ShearPlateDesign`, grupo excêntrico conferido com Pfeil, 8. ed., problema resolvido 3.5.6) e chapa de extremidade (`EndPlateDesign`, solda da alma conferida com o problema resolvido 4.6.7), ligadas em `ConnectionChecks`
 - [x] Valores iniciais por tipo (`ConnectionDefaults`), para a janela de Ligações propor a ligação a partir da viga
+- [ ] 8.7a: esforços automáticos das combinações na ponta de cada barra da ligação, com filtro (ADR 0161)
+- [ ] 8.7b: geração automática das ligações nos nós, com grupos de nós iguais (ADR 0161)
+- [ ] 8.7c: biblioteca de modelos prontos com escolha automática pela compatibilidade (ADR 0161)
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
@@ -88,7 +91,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [ ] 8.5, parte 2b: enrijecedores, chumbadores, recortes e furos (formato novo) e verificação da genérica
 - [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
 - [x] 8.4 parte 2a (Interface A): aba "Vista 3D" na janela de Ligações com as chapas do modelo pronto (`ConnectionTemplates.ToGeneric` + `ConnectionGeometry.Plates`) e um trecho de 0,6 m de cada barra no nó; gira arrastando
-- [ ] 8.4 parte 2: lista de operações, configurações, esforços e resultados; barras com o perfil e parafusos na vista 3D
+- [x] 8.4 parte 2b-1 (Interface A): aba "Operações" com a lista do modelo pronto (corte, chapa, parafusos, solda) e, na aba Cálculo, "Verificar pelas combinações do modelo" (`ConnectionChecks.Run` sobre o último resultado) com o aproveitamento de cada verificação
+- [ ] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D
 - [x] Fundações parte 1 (Interface A, ADR 0131): aba Modelo › Fundações abre o módulo em janela própria; sapata isolada rígida num nó de apoio com esforços por combinação (reações do último resultado ou digitados): solo com descolamento no serviço, tirantes e τSd junto ao pilar no ELU (`SpreadFooting`); dados só na janela
 - [ ] Fundações parte 2: fachada da frente Concreto, abas de cargas (com horizontais), seção, estacas ou solo e cálculo detalhado; bloco sobre estacas (`PileCap`)
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
@@ -268,6 +272,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC.
 - [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta a tela de criar o caso sísmico (Interface).
 - [x] **v0.7**, Normas (7.2c): `Nbr15421Spectrum` em `Reacao.Codes.Seismic`, espectro de projeto de 6.3 e Tabela 3 da NBR 15421:2006.
+- [x] **v0.7**, Normas (7.2b): forças horizontais equivalentes da NBR 15421:2006 (`EquivalentLateralForce`, 9.1 a 9.3), com peso efetivo de 8.7.2; falta a tela (Interface B).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

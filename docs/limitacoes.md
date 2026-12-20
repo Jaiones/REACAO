@@ -270,6 +270,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
 | Barra cruzando laje ou parede na reserva em Skia | Na vista OpenGL a profundidade é por pixel e a barra não some. Sem OpenGL, as faces laterais vão em trechos de cerca de 40 pixels (no máximo 32), cada um ordenado pela própria profundidade, e uma laje que passa pelo meio da viga ainda cobre a metade de cima da viga de trás (o pintor não corta faces que se cruzam). |
 | Vista 3D da ligação simples | As barras aparecem como eixos (sem o perfil) e os parafusos e soldas não são desenhados; só as chapas têm volume. Sem zoom nem deslocamento: a vista sempre enquadra tudo. |
+| Verificação da ligação pelo modelo | Usa só a combinação última de maior cortante na ponta da viga (sem momento nem axial) e o modelo do último resultado: a ligação mudada depois da análise pede rodar de novo. A lista de operações é só leitura. |
 | Janela de Fundações (parte 1) | Só sapata isolada rígida com pilar centrado; tirantes pela carga centrada (sem o momento) e sem horizontais. Os dados não vão para o arquivo e o nó não se liga ao modelo: mudar o apoio pede trazer as reações de novo. |
 | Túnel virtual guardado no arquivo | "Gerar casos de vento com estes Cp" usa todas as direções guardadas e refaz o caso pelo modelo atual (panos, Vk(h) e a malha marcada na tela): se os panos mudaram depois da rodada, o Cp guardado fica desatualizado sem aviso. A tela não tem como apagar uma direção guardada. |
 
@@ -393,7 +394,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Sismo: espectro elástico | Prática | `Nbr15421Spectrum` dá o espectro de 6.3 sem os fatores I/R das forças e C_d/R dos deslocamentos (10.2), que ficam com quem combina as respostas. |
 | Sismo: classe de terreno F | Prática | A classe F volta recusada: a norma pede estudo específico de amplificação no solo. |
 | Sismo: amortecimento diferente de 5% | Prática | O espectro é o de 5%; a correção para outro amortecimento (6.3) não é oferecida. |
-| Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); a zona sai da Tabela 1 e I, R e C_d das Tabelas 4 e 6 vão nos parâmetros do espectro; o mapa da Figura 1, a categoria sísmica (7.3) e o método das forças horizontais equivalentes (9) ainda não estão no código. |
+| Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); a zona sai da Tabela 1 e I, R e C_d das Tabelas 4 e 6 vão nos parâmetros do espectro; o mapa da Figura 1 e a categoria sísmica (7.3) ainda não estão no código. |
+| Sismo: forças horizontais equivalentes | Prática | `EquivalentLateralForce` dá T_a, C_s, H e as forças por elevação (9.1 a 9.3) a partir dos pesos e alturas que o chamador monta; a torção acidental (9.4.2), a amplificação A_x e os deslocamentos C_d/I (9.5) ficam com quem aplica as forças no modelo. Nas zonas 0 e 1 a Tabela 10 não dá C_up e o período modal vale sem limite. |
 
 ## Ponte OpenSees
 
