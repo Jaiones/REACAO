@@ -319,6 +319,8 @@ public sealed partial class MainWindowViewModel
             _ when key.StartsWith("select:section:", StringComparison.Ordinal) =>
                 SelectionSet.Of(members: d.Members.Values.Where(m => m.Section.Name == key[15..]).Select(m => m.Id)),
             _ when key.StartsWith("select:layer:", StringComparison.Ordinal) => LayerEdits.Objects(d, key[13..]),
+            _ when key.StartsWith("select:memberGroup:", StringComparison.Ordinal) =>
+                SelectionSet.Of(members: d.MemberGroups.FirstOrDefault(g => g.Name == key[19..])?.Members ?? []),
             _ when key.StartsWith("select:material:", StringComparison.Ordinal) =>
                 SelectionSet.Of(members: d.Members.Values.Where(m => m.Material.Name == key[16..]).Select(m => m.Id)),
             _ => Interaction.Selection,
@@ -369,6 +371,7 @@ public sealed partial class MainWindowViewModel
             Panels = panels,
             Plates = plates,
             Layers = layers,
+            UserMemberGroups = d.MemberGroups.Select(g => (g.Name, g.Members.Count, "select:memberGroup:" + g.Name)).ToList(),
             LayerColors = d.Layers.Select(x => x.Color).ToList(),
         };
     }

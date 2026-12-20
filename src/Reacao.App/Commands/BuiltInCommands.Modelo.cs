@@ -53,6 +53,10 @@ public static partial class BuiltInCommands
         Ready(r, "edit.measure", RibbonTab.Model, "edit", "measure", () => shell.StartTool(ViewModels.ToolMode.Measure), small: true);
         Ready(r, "edit.delete", RibbonTab.Model, "edit", "delete", shell.DeleteSelection, gesture: "Delete", small: true,
             canExecute: () => shell.HasSelection);
+        // Grupos de barras do usuário: mudar uma muda as outras (João, 20/12).
+        Ready(r, "model.groupMembers", RibbonTab.Model, "edit", "layers", shell.GroupMembers, small: true, canExecute: () => shell.HasMemberSelection);
+        Ready(r, "model.ungroupMembers", RibbonTab.Model, "edit", "selectClear", shell.UngroupMembers, small: true,
+            canExecute: () => shell.HasGroupedMemberSelection);
         // Material e biblioteca (com os perfis do usuário) ficam na aba Configuração.
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
         Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
