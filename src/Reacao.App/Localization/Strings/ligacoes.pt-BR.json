@@ -6,7 +6,7 @@
   "edit.removeConnections": "excluir {0} ligação(ões)",
   "connections.title": "Ligações de aço",
   "connections.tab.model": "Modelo",
-  "connections.tab.calc": "Cálculo",
+  "connections.tab.calc": "Verificação",
   "connections.list": "Ligações do modelo",
   "connections.empty": "Nenhuma ligação ainda.",
   "connections.row": "Ligação {0} · nó {1} · {2} · barra {3} na barra {4}",
@@ -136,7 +136,7 @@
   "connections.field.depth": "altura (mm)",
   "connections.error.base": "Para a base de pilar, selecione só a barra do pilar, que nasce num nó com apoio.",
   "connections.error.baseExists": "Já há base de pilar no nó {0} para essa barra.",
-  "connections.tab.fem": "Elementos finitos",
+  "connections.tab.fem": "Cálculo",
   "connections.fem.hint": "Malha de cascas das chapas e de um trecho de cada barra, parafusos como barras e soldas como elos rígidos, no solver do Reação (análise linear elástica). A conta leva de segundos a dezenas de segundos.",
   "connections.fem.stiffnessButton": "Rigidez à rotação",
   "connections.fem.running": "Calculando a malha…",
@@ -154,5 +154,12 @@
   "connections.fem.plastic.mechanism": "{0}: não atende, a ligação vira mecanismo antes da carga toda. {1}",
   "connections.fem.col.piece": "Peça",
   "connections.fem.col.stress": "σ_vM (MPa)",
-  "connections.fem.col.value": "σ/f_y ou ε̄p"
+  "connections.fem.col.value": "σ/f_y ou ε̄p",
+  "connections.tab.loads": "Cargas",
+  "connections.loads.hint": "Esforços nas pontas das barras no nó, por combinação última: traga do último resultado ou digite linhas. Eles valem para a verificação e para os elementos finitos.",
+  "connections.loads.fromModel": "Trazer do último resultado",
+  "connections.fem.bucklingButton": "Flambagem",
+  "connections.fem.buckling": "{0}: fatores críticos {1}. Abaixo de 1 a ligação flamba antes da carga; não há limite de norma, o valor é para avaliar.",
+  "connections.fem.buckling.mode": "modo {0} = {1}",
+  "connections.fem.buckling.none": "{0}: a análise de flambagem não achou modos com esta carga."
 }

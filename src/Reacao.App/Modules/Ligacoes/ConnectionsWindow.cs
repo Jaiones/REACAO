@@ -19,8 +19,8 @@ public static class ConnectionsWindow
         var window = new Window
         {
             Title = Localizer.Instance["connections.title"],
-            Width = 1100,
-            Height = 720,
+            Width = 1440,
+            Height = 820,
             MinWidth = 800,
             MinHeight = 480,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,

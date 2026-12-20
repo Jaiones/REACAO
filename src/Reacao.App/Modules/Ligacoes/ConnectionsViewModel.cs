@@ -268,7 +268,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>Conta de elementos finitos em andamento (segundos a dezenas de segundos, fora do fio da tela).</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(FemStiffnessCommand), nameof(FemStressCommand), nameof(FemPlasticCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FemStiffnessCommand), nameof(FemStressCommand), nameof(FemPlasticCommand), nameof(FemBucklingCommand))]
     private bool _femBusy;
 
     /// <summary>Linha da tabela de esforços cuja combinação vai aos elementos finitos; nula = a primeira da barra apoiada.</summary>
@@ -454,6 +454,38 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         });
     }
 
+    /// <summary>Traz para a aba Cargas os esforços nas pontas das barras pelas combinações últimas do último resultado, sem verificar.</summary>
+    [RelayCommand]
+    private void FromModel()
+    {
+        Error = "";
+        if (Current is not { } c)
+            return;
+        var set = _results();
+        if (set.Model is null)
+        {
+            Error = _l["connections.error.noResults"];
+            return;
+        }
+
+        var forces = new ResultDesignForces(set);
+        if (!forces.Combinations.Any(x => x.Ultimate))
+        {
+            Error = _l["connections.error.noCombinations"];
+            return;
+        }
+
+        FillForces(set.Model, forces, c);
+    }
+
+    private void FillForces(StructuralModel model, ResultDesignForces forces, SteelConnection c)
+    {
+        EndForces.Clear();
+        string F(double v) => v.ToString("0.0", _l.Culture);
+        foreach (var e in ConnectionForces.At(model, forces, c, ForceChoice?.Value ?? ForceFilter.Extremes))
+            EndForces.Add(new ConnectionForceRow(e.Member, e.Combination, F(e.Forces.N), F(e.Forces.Vy), F(e.Forces.Vz), F(e.Forces.T), F(e.Forces.My), F(e.Forces.Mz)));
+    }
+
     /// <summary>
     /// Verifica a ligação escolhida na combinação última de maior cortante do último resultado
     /// (<see cref="ConnectionChecks.Run"/>) e lista o aproveitamento de cada verificação.
@@ -489,9 +521,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
-        string F(double v) => v.ToString("0.0", _l.Culture);
-        foreach (var e in ConnectionForces.At(set.Model, forces, c, ForceChoice?.Value ?? ForceFilter.Extremes))
-            EndForces.Add(new ConnectionForceRow(e.Member, e.Combination, F(e.Forces.N), F(e.Forces.Vy), F(e.Forces.Vz), F(e.Forces.T), F(e.Forces.My), F(e.Forces.Mz)));
+        FillForces(set.Model, forces, c);
 
         if (r.Problem is not null || r.Trail is null)
         {
@@ -810,13 +840,24 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>Von Mises por peça na análise linear (<see cref="ConnectionFem.Analyze"/>) com a combinação escolhida da tabela.</summary>
     [RelayCommand(CanExecute = nameof(CanRunFem))]
-    private Task FemStressAsync() => RunFem(false);
+    private Task FemStressAsync() => RunFem(FemRun.Stress);
 
     /// <summary>Deformação plástica por peça (<see cref="ConnectionFem.Plastic"/>, limite de 5%) com a combinação escolhida da tabela.</summary>
     [RelayCommand(CanExecute = nameof(CanRunFem))]
-    private Task FemPlasticAsync() => RunFem(true);
+    private Task FemPlasticAsync() => RunFem(FemRun.Plastic);
 
-    private async Task RunFem(bool plastic)
+    /// <summary>Flambagem linear (<see cref="ConnectionFem.Buckling"/>): fatores críticos dos três primeiros modos, sem limite.</summary>
+    [RelayCommand(CanExecute = nameof(CanRunFem))]
+    private Task FemBucklingAsync() => RunFem(FemRun.Buckling);
+
+    private enum FemRun
+    {
+        Stress,
+        Plastic,
+        Buckling,
+    }
+
+    private async Task RunFem(FemRun run)
     {
         Error = "";
         FemResult = "";
@@ -864,7 +905,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         string Mpa(double kPa) => (kPa / 1000).ToString("0", _l.Culture);
         try
         {
-            if (plastic)
+            if (run == FemRun.Buckling)
+            {
+                var bk = await Task.Run(() => ConnectionFem.Buckling(model, generic, loads, concreteModulus: ec));
+                FemResult = bk.Buckling.Modes.Count == 0 ? _l.Format("connections.fem.buckling.none", row.Combination)
+                    : _l.Format("connections.fem.buckling", row.Combination, string.Join("; ", bk.Buckling.Modes.Select(m =>
+                        _l.Format("connections.fem.buckling.mode", m.Number, m.Factor.ToString("0.00", _l.Culture)))));
+            }
+            else if (run == FemRun.Plastic)
             {
                 var p = await Task.Run(() => ConnectionFem.Plastic(model, generic, loads, concreteModulus: ec));
                 foreach (var x in p.Parts.OrderByDescending(x => x.PlasticStrain))

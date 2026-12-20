@@ -6,7 +6,7 @@
   "edit.removeConnections": "delete {0} connection(s)",
   "connections.title": "Steel connections",
   "connections.tab.model": "Model",
-  "connections.tab.calc": "Calculation",
+  "connections.tab.calc": "Checks",
   "connections.list": "Model connections",
   "connections.empty": "No connections yet.",
   "connections.row": "Connection {0} · node {1} · {2} · member {3} on member {4}",
@@ -136,7 +136,7 @@
   "connections.field.depth": "depth (mm)",
   "connections.error.base": "For a column base, select only the column member, which starts at a supported node.",
   "connections.error.baseExists": "Node {0} already has a column base for that member.",
-  "connections.tab.fem": "Finite elements",
+  "connections.tab.fem": "Analysis",
   "connections.fem.hint": "Shell mesh of the plates and of a stretch of each member, bolts as bars and welds as rigid links, in the Reação solver (linear elastic analysis). It takes from seconds to tens of seconds.",
   "connections.fem.stiffnessButton": "Rotational stiffness",
   "connections.fem.running": "Meshing and solving…",
@@ -154,5 +154,12 @@
   "connections.fem.plastic.mechanism": "{0}: not OK, the connection becomes a mechanism before the full load. {1}",
   "connections.fem.col.piece": "Part",
   "connections.fem.col.stress": "σ_vM (MPa)",
-  "connections.fem.col.value": "σ/f_y or ε̄p"
+  "connections.fem.col.value": "σ/f_y or ε̄p",
+  "connections.tab.loads": "Loads",
+  "connections.loads.hint": "Forces at the member ends at the node, per ultimate combination: bring them from the last result or type rows. They are used by the check and by the finite elements.",
+  "connections.loads.fromModel": "Bring from the last result",
+  "connections.fem.bucklingButton": "Buckling",
+  "connections.fem.buckling": "{0}: critical factors {1}. Below 1 the connection buckles before the load; there is no code limit, the value is for judgement.",
+  "connections.fem.buckling.mode": "mode {0} = {1}",
+  "connections.fem.buckling.none": "{0}: the buckling analysis found no modes with this load."
 }
