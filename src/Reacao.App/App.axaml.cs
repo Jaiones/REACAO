@@ -19,6 +19,8 @@ public partial class App : Application, IThemeHost
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(), this, Reacao.Editor.Catalog.UserProfileRegistry.Shared);
+            // Começa na aba Arquivo, com o resto travado até Novo, Abrir ou Exemplo (pedido do João, 20/12).
+            vm.Ribbon.IsLocked = true;
             desktop.MainWindow = new MainWindow { DataContext = vm };
             _ = vm.StartAssistantChannelAsync();
             desktop.Exit += (_, _) => vm.StopAssistantChannelAsync().GetAwaiter().GetResult();

@@ -22,13 +22,13 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
         _l = l;
         Command = command;
         Label = l[command.LabelKey];
-        RunCommand = new RelayCommand(() => _registry.Run(Command.Id), () => Command.IsEnabled);
+        RunCommand = new RelayCommand(() => _registry.Run(Command.Id), () => _registry.CanRun(Command));
         MenuItems = BuildMenu();
     }
 
     private IReadOnlyList<RibbonMenuItem> BuildMenu() => Command.DynamicMenu is { } dynamic
         ? dynamic().Select(m => new RibbonMenuItem(m.Label, new RelayCommand(m.Run), null)).ToList()
-        : Command.Menu.Select(m => new RibbonMenuItem(_l[m.LabelKey], new RelayCommand(m.Run, () => Command.IsEnabled), m.Icon)).ToList();
+        : Command.Menu.Select(m => new RibbonMenuItem(_l[m.LabelKey], new RelayCommand(m.Run, () => _registry.CanRun(Command)), m.Icon)).ToList();
 
     /// <summary>Itens do menu ▾ (vazio para os botões comuns).</summary>
     public IReadOnlyList<RibbonMenuItem> MenuItems { get; private set; }
@@ -52,7 +52,7 @@ public sealed partial class RibbonButtonViewModel : ObservableObject
 
     public bool IsLarge => Command.Size == CommandSize.Large;
 
-    public bool IsEnabled => Command.IsEnabled;
+    public bool IsEnabled => _registry.CanRun(Command);
 
     /// <summary>Reavalia a condição de uso e a dica (depois de uma edição, abrir ou salvar).</summary>
     public void Refresh()
@@ -124,6 +124,10 @@ public sealed partial class RibbonTabViewModel(RibbonTab tab, string header, IRe
 
     [ObservableProperty]
     private bool _isSelected;
+
+    /// <summary>Falso nas abas além de Arquivo enquanto não há projeto aberto.</summary>
+    [ObservableProperty]
+    private bool _isEnabled = true;
 }
 
 /// <summary>
@@ -176,6 +180,31 @@ public sealed partial class RibbonViewModel : ObservableObject
             newValue.IsSelected = true;
     }
 
+    /// <summary>
+    /// Início do programa: só a aba Arquivo, até começar um projeto novo, abrir um arquivo ou o exemplo. Ao destravar,
+    /// vai para a aba Modelo.
+    /// </summary>
+    public bool IsLocked
+    {
+        get => _registry.Locked;
+        set
+        {
+            if (_registry.Locked == value)
+                return;
+            _registry.Locked = value;
+            ApplyLock();
+            Select(value ? RibbonTab.File : RibbonTab.Model);
+            RefreshState();
+            OnPropertyChanged();
+        }
+    }
+
+    private void ApplyLock()
+    {
+        foreach (var t in Tabs)
+            t.IsEnabled = !_registry.Locked || t.Tab == RibbonTab.File;
+    }
+
     /// <summary>Reavalia todos os botões (condição de uso e dicas).</summary>
     public void RefreshState()
     {
@@ -201,7 +230,8 @@ public sealed partial class RibbonViewModel : ObservableObject
         foreach (var c in _registry.All.Where(c => c.InQuickAccess))
             QuickAccess.Add(new RibbonButtonViewModel(c, _registry, _l));
 
+        ApplyLock();
         SelectedTab = null;
-        Select(selected);
+        Select(_registry.Locked ? RibbonTab.File : selected);
     }
 }

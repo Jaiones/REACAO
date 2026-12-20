@@ -38,10 +38,16 @@ public sealed class CommandRegistry
     /// <summary>Tenta buscar um comando pelo identificador.</summary>
     public bool TryGet(string id, out AppCommand command) => _byId.TryGetValue(id, out command!);
 
+    /// <summary>Sem projeto aberto (início do programa): só os comandos da aba Arquivo rodam.</summary>
+    public bool Locked { get; set; }
+
+    /// <summary>O comando pode rodar agora: pronto, com a condição de uso atendida e fora do bloqueio de início.</summary>
+    public bool CanRun(AppCommand command) => command.IsEnabled && (!Locked || command.Tab == RibbonTab.File);
+
     /// <summary>Executa um comando pronto. Devolve falso se ele não puder ser executado.</summary>
     public bool Run(string id)
     {
-        if (!_byId.TryGetValue(id, out var command) || !command.IsEnabled)
+        if (!_byId.TryGetValue(id, out var command) || !CanRun(command))
             return false;
         command.Execute!();
         return true;
