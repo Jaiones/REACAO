@@ -505,7 +505,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | --- | --- |
 | Gravação no arquivo | Vai no `.reacao` desde o formato 18 (8.1); ainda sem tela para criar ou editar a ligação (8.4) |
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
-| Tipos | Só viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade); emendas e bases ainda não |
+| Tipos | Viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade), base de pilar e emenda com talas |
 | Verificação montada | Cantoneiras de alma, chapa de cisalhamento e chapa de extremidade, só à cortante; ligação genérica ainda não |
 | Chapa de cisalhamento: solda | A solda no apoio leva só V (a excentricidade fica com os parafusos); sem a regra de ductilidade da espessura da chapa |
 | Chapa de extremidade: momento | Só a cortante, pelos cordões da alma; momento, solda das mesas, tração nos parafusos e efeito alavanca ainda não |
@@ -516,7 +516,8 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Dados das barras ligadas | Espessuras só de perfil I de catálogo (alma da viga; mesa ou alma do apoio); seção digitada recusa, com motivo |
 | Janela de Ligações (8.4, parte 1) | Módulo em janela própria (ADR 0100): lista, nova ligação em duas barras selecionadas num nó, medidas, tipo, apoio e papéis com desfazer, e verificação com V_Sd digitado. Valores iniciais sugeridos pela viga de catálogo (`ConnectionDefaults`), sem vista 3D das peças, sem operações da ligação genérica e sem esforços das combinações na janela. |
 | Ligação genérica: operações | Só chapa poligonal, parafusos, solda de filete e corte reto; enrijecedor, chumbador, recorte de mesa e furo ainda não; sem verificação |
-| Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras e chapa de extremidade geram as operações supondo a viga em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
+| Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras, chapa de extremidade e emenda geram as operações supondo as barras em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
+| Ligação genérica: base de pilar | A base ainda não vira genérica: a genérica exige barra de apoio (falta aceitar a fundação no Core) |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |
 | Geração automática | Viga em pilar, viga secundária em principal, base nos apoios com pilar e, se pedido, emenda entre duas barras alinhadas do mesmo perfil; mesmo tipo pronto em todos os nós; barras inclinadas ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |

@@ -97,4 +97,47 @@ public class ConnectionTemplatesTests
 
         Assert.Equal(new[] { plates[0].Part, 2, plates[2].Part }, g.Operations.OfType<BoltOperation>().Last().Parts);
     }
+
+    [Fact]
+    public void Emenda_poe_talas_por_fora_das_mesas_e_dos_dois_lados_da_alma()
+    {
+        // Viga VS 450 × 51 contínua ao longo de +X, emendada no nó 1 em x = 3 (d 450, t_w 6,3 mm).
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var section = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var n1 = model.AddNode(1, 3, 0, 3);
+        model.AddMember(new Member(1, n1, model.AddNode(2, 6, 0, 3), section, steel));
+        model.AddMember(new Member(2, model.AddNode(3, 0, 0, 3), n1, section, steel));
+        var c = ConnectionDefaults.Splice(model, 1, 1, 1, 2);
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        Assert.Equal((1, 2), (g.SupportingMember, g.SupportedMember));
+        Assert.Equal(Enumerable.Range(1, 10), g.Operations.Select(o => o.Id));
+
+        var plates = ConnectionGeometry.Plates(model, g);
+        Assert.Equal(4, plates.Count);
+        Near((3 - c.FlangePlate.Width / 2, 3 + c.FlangePlate.Width / 2), Span(plates[0], q => q.X));
+        Near((3 - c.WebPlate.Width / 2, 3 + c.WebPlate.Width / 2), Span(plates[3], q => q.X));
+
+        // Talas da mesa: de 225 mm a 225 + t_f acima e abaixo do eixo (z = 3).
+        Near((3.225, 3.225 + c.FlangePlate.Thickness), Span(plates[0], q => q.Z));
+        Near((2.775 - c.FlangePlate.Thickness, 2.775), Span(plates[1], q => q.Z));
+        // Talas da alma: uma de cada lado, encostadas nas faces a t_w/2 = 3,15 mm.
+        Near((-0.00315 - c.WebPlate.Thickness, -0.00315), Span(plates[2], q => q.Y));
+        Near((0.00315, 0.00315 + c.WebPlate.Thickness), Span(plates[3], q => q.Y));
+
+        // Parafusos da mesa dos dois lados da junta, a EndDistance + gabarito/2 dela, atravessando a barra do seu lado.
+        var bolts = g.Operations.OfType<BoltOperation>().ToList();
+        Assert.Equal(6, bolts.Count);
+        var x0 = c.FlangeBolts.EndDistance + c.FlangeBolts.Gauge / 2;
+        Assert.Equal((x0, 1), (bolts[0].At.X, bolts[0].Parts[^1]));
+        Assert.Equal((-x0, 2), (bolts[1].At.X, bolts[1].Parts[^1]));
+        Assert.Equal(new[] { 7, 8, 2 }, bolts[5].Parts);
+        Assert.Equal(6, ConnectionGeometry.Bolts(model, g).Count);
+    }
+
+    private static void Near((double Min, double Max) expected, (double Min, double Max) actual)
+    {
+        Assert.Equal(expected.Min, actual.Min, 1e-9);
+        Assert.Equal(expected.Max, actual.Max, 1e-9);
+    }
 }
