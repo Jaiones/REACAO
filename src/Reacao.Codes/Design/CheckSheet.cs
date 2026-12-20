@@ -60,13 +60,14 @@ public sealed record CheckSheet(SheetHeader Header, CheckStatus Status, IReadOnl
         var m = model.GetMember(result.MemberId);
         var d = model.EffectiveDesign(m);
         var lb = d.LateralBuckling;
-        double? Lb(FlangeBracing? f) => f?.Segments(m.Length).Max() ?? m.Length;
+        var length = DesignPiece.Of(model, m, out _)?.Length ?? m.Length;
+        double? Lb(FlangeBracing? f) => f?.Segments(length).Max() ?? length;
         var header = new SheetHeader(
             m.Id, result.Checks.FirstOrDefault()?.Reference is { } r ? $"{r.Code}:{r.Edition}" : null, m.Section.Name, m.Material.Name, m.Start.Id, m.End.Id, m.Length,
             m.Section.Area, m.Section.InertiaY, m.Section.InertiaZ, m.Section.TorsionConstant,
             [
-                new("K_yL_y", "comprimento de flambagem em torno de y local", (d.BucklingY ?? new BucklingAxis()).EffectiveLength(m.Length), "m"),
-                new("K_zL_z", "comprimento de flambagem em torno de z local", (d.BucklingZ ?? new BucklingAxis()).EffectiveLength(m.Length), "m"),
+                new("K_yL_y", "comprimento de flambagem em torno de y local", (d.BucklingY ?? new BucklingAxis()).EffectiveLength(length), "m"),
+                new("K_zL_z", "comprimento de flambagem em torno de z local", (d.BucklingZ ?? new BucklingAxis()).EffectiveLength(length), "m"),
                 new("L_b,sup", "maior trecho destravado da mesa superior", Lb(lb?.Top), "m"),
                 new("L_b,inf", "maior trecho destravado da mesa inferior", Lb(lb?.Bottom), "m"),
                 new("C_b", "fator de modificação do momento (nulo = calculado pelo diagrama)", lb?.Cb, ""),
