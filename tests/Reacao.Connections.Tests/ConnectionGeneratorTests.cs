@@ -1,0 +1,68 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Connections.Design;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>Geração automática: vigas no pilar (mesa e alma) e viga secundária na viga principal.</summary>
+public class ConnectionGeneratorTests
+{
+    private static StructuralModel Model()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var column = Profile("CS 300 x 62");
+        var beam = Profile("VS 450 x 51");
+        var n1 = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, column, steel));
+        model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), beam, steel));
+        model.AddMember(new Member(3, n1, model.AddNode(3, 0, 6, 3), beam, steel));
+
+        // Viga principal 4–5 ao longo de X, contínua no nó 4; viga secundária 6 ao longo de Y.
+        var n4 = model.AddNode(4, 3, 10, 3);
+        model.AddMember(new Member(4, model.AddNode(5, 0, 10, 3), n4, beam, steel));
+        model.AddMember(new Member(5, n4, model.AddNode(6, 6, 10, 3), beam, steel));
+        model.AddMember(new Member(6, n4, model.AddNode(7, 3, 16, 3), beam, steel));
+        return model;
+    }
+
+    [Fact]
+    public void Gera_no_pilar_e_na_viga_principal_e_agrupa_as_iguais()
+    {
+        var model = Model();
+        var g = ConnectionGenerator.Generate(model);
+        Assert.Equal(3, g.Connections.Count);
+        Assert.All(g.Connections, c => Assert.IsType<ShearPlateConnection>(c));
+        Assert.Equal(new[] { 1, 2, 3 }, g.Connections.Select(c => c.Id));
+
+        var onColumn = g.Connections.Where(c => c.Node == 1).ToList();
+        Assert.Equal(new[] { 2, 3 }, onColumn.Select(c => c.SupportedMember));
+        Assert.All(onColumn, c => Assert.Equal(1, c.SupportingMember));
+        Assert.Equal(2, onColumn.Select(c => c.Face).Distinct().Count()); // uma na mesa, outra na alma
+
+        var secondary = Assert.Single(g.Connections, c => c.Node == 4);
+        Assert.Equal(6, secondary.SupportedMember);
+        Assert.Equal(SupportFace.GirderWeb, secondary.Face);
+        Assert.Equal(4, secondary.SupportingMember);
+
+        // Mesmos perfis, mas faces diferentes: três grupos.
+        Assert.Equal(3, g.Groups.Count);
+
+        // O modelo com as ligações não gera de novo; os números continuam depois dos existentes.
+        model.Connections = g.Connections;
+        Assert.Empty(ConnectionGenerator.Generate(model).Connections);
+    }
+
+    [Fact]
+    public void Tipo_escolhido_vale_para_todos()
+    {
+        var g = ConnectionGenerator.Generate(Model(), ConnectionKind.EndPlate);
+        Assert.All(g.Connections.Where(c => c.Face != SupportFace.GirderWeb), c => Assert.IsType<EndPlateConnection>(c));
+        Assert.IsType<ShearPlateConnection>(Assert.Single(g.Connections, c => c.Face == SupportFace.GirderWeb));
+    }
+}
