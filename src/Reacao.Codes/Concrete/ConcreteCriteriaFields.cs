@@ -20,6 +20,15 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>Idade do concreto ao receber a carga, em dias, para a fluência (Tabela 8.1).</summary>
     public const string LoadingAge = "concrete.loadingAge";
+
+    /// <summary>Diâmetro máximo do agregado em m (detalhamento: espaçamento livre das barras).</summary>
+    public const string Aggregate = "concrete.aggregate";
+
+    /// <summary>Diâmetro do estribo em m (detalhamento).</summary>
+    public const string StirrupDiameter = "concrete.stirrupDiameter";
+
+    /// <summary>Bitolas longitudinais da biblioteca, em mm separadas por ponto e vírgula (por exemplo "10;12.5;16;20").</summary>
+    public const string BarDiameters = "concrete.barDiameters";
 }
 
 /// <summary>
