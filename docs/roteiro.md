@@ -56,8 +56,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
-- [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão e cortante, modelo I) e pilares retangulares com λ ≤ 90 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada, 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
-- [ ] Tela do concreto: seções T, L e circular, torção, pilares com λ > 90 (método geral já em `ColumnSecondOrder`), escolha de bitolas e lajes
+- [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares com λ ≤ 90 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada, 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
+- [ ] Tela do concreto: seções T, L e circular, pilares com λ > 90 (método geral já em `ColumnSecondOrder`), escolha de bitolas e lajes
 
 ## Interop: IFC (v0.6, paralela)
 
@@ -91,7 +91,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [ ] 8.5, parte 2b: enrijecedores, chumbadores, recortes e furos (formato novo) e verificação da genérica
 - [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
 - [x] 8.4 parte 2a (Interface A): aba "Vista 3D" na janela de Ligações com as chapas do modelo pronto (`ConnectionTemplates.ToGeneric` + `ConnectionGeometry.Plates`) e um trecho de 0,6 m de cada barra no nó; gira arrastando
-- [ ] 8.4 parte 2: lista de operações, configurações, esforços e resultados; barras com o perfil e parafusos na vista 3D
+- [x] 8.4 parte 2b-1 (Interface A): aba "Operações" com a lista do modelo pronto (corte, chapa, parafusos, solda) e, na aba Cálculo, "Verificar pelas combinações do modelo" (`ConnectionChecks.Run` sobre o último resultado) com o aproveitamento de cada verificação
+- [ ] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)
@@ -270,6 +271,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta a tela de criar o caso sísmico (Interface).
 - [x] **v0.7**, Normas (7.2c): `Nbr15421Spectrum` em `Reacao.Codes.Seismic`, espectro de projeto de 6.3 e Tabela 3 da NBR 15421:2006.
 - [x] **v0.7**, Normas: steel deck pelo Anexo N da NBR 8800:2024 (`Nbr8800CompositeSlab`): flecha da fôrma, momento positivo, m-k e cortante vertical; seção da fôrma pelo catálogo de lajes.
+- [x] **v0.7**, Normas (7.2b): forças horizontais equivalentes da NBR 15421:2006 (`EquivalentLateralForce`, 9.1 a 9.3), com peso efetivo de 8.7.2; falta a tela (Interface B).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 

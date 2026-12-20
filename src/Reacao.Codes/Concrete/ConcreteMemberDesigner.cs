@@ -19,7 +19,7 @@ namespace Reacao.Codes.Concrete;
 /// aproximada em cada direção (15.8.3.3.2), armadura simétrica de 8 barras iguais (cantos e meios dos lados).</item>
 /// </list>
 /// fck vem do nome do material (C20 a C90, como o catálogo grava); cobrimento pelo critério de concreto da barra.
-/// shortcut: só seção retangular; torção, flexo-tração em viga e pilar acima de λ = 90 ficam como nota.
+/// shortcut: só seção retangular; flexo-tração em viga e pilar acima de λ = 90 ficam como nota.
 /// </summary>
 public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 {
@@ -124,8 +124,24 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         if (stations.Max(s => Math.Abs(s.F.Mz)) > 0.05 * Math.Max(md, 1e-9))
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLEXAO_OBLIQUA_VIGA", "A viga tem momento no plano de menor inércia: a flexão oblíqua de viga ainda não é verificada."));
-        if (stations.Max(s => Math.Abs(s.F.T)) > 1e-6)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO", "A torção ainda não entra nesta tela (17.5).", Norm with { Item = "17.5" }));
+        var twistAt = stations.MaxBy(s => Math.Abs(s.F.T));
+        var tsd = Math.Abs(twistAt.F.T);
+        if (tsd > 1e-3)
+        {
+            // 17.5.1 e 17.7.2.2: seção vazada equivalente, c1 até o eixo da barra do canto, cortante no mesmo ponto.
+            var torsion = BeamTorsion.Design(b, h, edge, tsd, concrete);
+            var vHere = Math.Abs(twistAt.F.Vz);
+            var vRd2 = BeamShear.ModelI(b, d, vHere, concrete).VRd2;
+            var uTorsion = BeamTorsion.StrutUtilization(vHere, vRd2, tsd, torsion.TRd2);
+            checks.Add(new MemberCheck("TORCAO", "Torção com cortante", Norm with { Item = "17.5.1 e 17.7.2.2" }, twistAt.Combination, twistAt.F.X, uTorsion,
+                Step("TORCAO", "Compressão das bielas com torção e cortante", "VSd/VRd2 + TSd/TRd2 ≤ 1", uTorsion,
+                    Sym("TSd", tsd, "kN·m", "torção de cálculo"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
+                    Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
+                    Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
+                    Sym("A90/s", torsion.A90PerS * 1e4, "cm²/m", "estribo de torção, um ramo (já com a mínima)"),
+                    Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal de torção no perímetro (já com a mínima)"))));
+        }
+
         if (stations.Max(s => Math.Abs(s.F.N)) > 0.1 * concrete.Fcd * b * h)
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "NORMAL_NA_VIGA", "Força normal acima de 10 % de fcd·Ac: marque a barra como pilar para a flexo-compressão."));
         return new MemberCheckResult(m.Id, null, checks, notes);
