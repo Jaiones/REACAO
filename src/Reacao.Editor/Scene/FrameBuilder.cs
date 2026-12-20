@@ -108,7 +108,7 @@ public static class FrameBuilder
         foreach (var n in scene.Nodes)
         {
             var p = Proj(n.Position);
-            if (!p.V)
+            if (!p.V || !options.ShowNodes)
                 continue;
             var inRange = InRange(n.Position);
             nodes.Add(new NodePrim(p.P, n.Id, inRange));
@@ -261,7 +261,7 @@ public static class FrameBuilder
             PlateMesh = options.PlateMesh.Select(e => e.Select(c => camera.Project(c, width, height)).ToList())
                 .Where(e => e.All(s => s.Visible)).Select(e => e.Select(s => s.Screen).ToArray()).ToList(),
             PanelSpans = spans,
-            PanelForces = forces,
+            PanelForces = options.ShowLoads ? forces : [],
             DeformedLines = result.Deformed ?? [],
             DeformedTraces = result.Traces ?? [],
             DeformedMax = result.MaxDisplacement,
