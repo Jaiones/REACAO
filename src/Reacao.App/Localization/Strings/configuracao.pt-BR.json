@@ -133,5 +133,6 @@
   "project.view.section": "Corte do eixo {0}",
   "project.view.rename": "Renomear",
   "project.view.copy": "Copiar",
-  "project.view.delete": "Apagar"
+  "project.view.delete": "Apagar",
+  "criteria.concrete.settings": "Configurações do concreto (análise, dimensionamento, detalhamento e biblioteca)…"
 }
