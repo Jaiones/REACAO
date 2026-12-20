@@ -114,5 +114,11 @@ public class FoundationTests
         Assert.Equal(4166.7, corner.Max, 4166.7 * 0.01);
         Assert.Equal(0.18, corner.ContactRatio, 0.005);
         Assert.Null(SpreadFooting.SoilPressureBiaxial(1000, 1000, 0, 2.0, 2.0));
+
+        // Caso que parava em "não convergiu" (a busca linear não descia mais na malha): agora devolve o mínimo, igual
+        // ao da malha mais fina a 1 %.
+        var stalled = SpreadFooting.SoilPressureBiaxial(1255.006641021467, 852.9289658816018, 292.23703644803027, 1.6412685134640284, 2.379634902989322)!.Value;
+        var fine = SpreadFooting.SoilPressureBiaxial(1255.006641021467, 852.9289658816018, 292.23703644803027, 1.6412685134640284, 2.379634902989322, 400)!.Value;
+        Assert.Equal(fine.Max, stalled.Max, fine.Max * 0.01);
     }
 }
