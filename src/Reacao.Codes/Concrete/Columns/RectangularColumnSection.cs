@@ -145,7 +145,8 @@ public sealed class RectangularColumnSection
     {
         var (lo, hi) = (1e-6 * _h, 1e4 * (_b + _h));
         if (nd > Resultant(theta, hi).N || nd < Resultant(theta, lo).N) return null;
-        for (var i = 0; i < 80; i++)
+        // 40 passos em escala log sobre 10 ordens de grandeza: erro relativo em x da ordem de 1e-11.
+        for (var i = 0; i < 40; i++)
         {
             var mid = Math.Sqrt(lo * hi);  // bissecção geométrica: x varre várias ordens de grandeza
             if (Resultant(theta, mid).N < nd) lo = mid; else hi = mid;
@@ -165,10 +166,9 @@ public sealed class RectangularColumnSection
         var m = Math.Sqrt(mxd * mxd + myd * myd);
         if (m < 1e-9)
             return nd >= 0 ? nd / MaxCompression : nd / MaxTension;
-        var points = new List<(double Mx, double My)>();
-        for (var i = 0; i < directions; i++)
-            if (Resistance(nd, 2 * Math.PI * i / directions) is { } p)
-                points.Add(p);
+        var found = new (double Mx, double My)?[directions];
+        Parallel.For(0, directions, i => found[i] = Resistance(nd, 2 * Math.PI * i / directions));
+        var points = found.OfType<(double Mx, double My)>().ToList();
         if (points.Count < 3) return double.PositiveInfinity;
 
         // Raio da origem na direção da solicitação cortando a envoltória (convexa).

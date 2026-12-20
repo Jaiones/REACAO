@@ -47,6 +47,15 @@ public sealed record BoltOperation(int Id, BoltGroup Layout, PartPlacement At, I
 /// <param name="Weld">O cordão.</param>
 public sealed record WeldOperation(int Id, int Part, int Target, bool TargetIsMember, FilletWeld Weld) : ConnectionOperation(Id);
 
+/// <summary>Furo de diâmetro <paramref name="Diameter"/> (m) na chapa <paramref name="Part"/>, no ponto (u, v) do plano dela.</summary>
+public sealed record HoleOperation(int Id, int Part, double U, double V, double Diameter) : ConnectionOperation(Id);
+
+/// <summary>Chumbadores (formato 23): grupo perpendicular ao plano de <paramref name="At"/>, atravessando as peças, com o comprimento de ancoragem no concreto (m).</summary>
+public sealed record AnchorOperation(int Id, BoltGroup Layout, PartPlacement At, IReadOnlyList<int> Parts, double Embedment) : ConnectionOperation(Id);
+
+/// <summary>Recorte da mesa de cima (<paramref name="Top"/>) ou de baixo da barra, junto ao nó: comprimento e altura (m).</summary>
+public sealed record CopeOperation(int Id, int Member, double Length, double Depth, bool Top) : ConnectionOperation(Id);
+
 /// <summary>Corte reto da barra a <paramref name="Distance"/> do nó (m): o trecho entre o nó e o corte sai.</summary>
 public sealed record CutOperation(int Id, int Member, double Distance) : ConnectionOperation(Id);
 
@@ -62,6 +71,7 @@ public sealed record GenericConnection : SteelConnection
     {
         ArgumentNullException.ThrowIfNull(operations);
         var members = new HashSet<int> { supportingMember, supportedMember };
+        members.Remove(0); // apoio na fundação (base como genérica): peças só no pilar
         var seen = new HashSet<int>();
         var plates = new HashSet<int>();
         foreach (var op in operations)
@@ -100,6 +110,33 @@ public sealed record GenericConnection : SteelConnection
                     if (!plates.Contains(w.Part) || (w.TargetIsMember ? !members.Contains(w.Target) : !plates.Contains(w.Target)))
                     {
                         throw new ArgumentException($"{Where()}: a solda precisa ligar uma peça já criada a outra peça ou a uma barra da ligação.");
+                    }
+
+                    break;
+                case HoleOperation h:
+                    if (!plates.Contains(h.Part) || !(h.Diameter > 0) || !double.IsFinite(h.U) || !double.IsFinite(h.V))
+                    {
+                        throw new ArgumentException($"{Where()}: o furo precisa de uma chapa já criada e diâmetro positivo.");
+                    }
+
+                    break;
+                case AnchorOperation a:
+                    Placement(a.At, Where());
+                    if (a.Parts.Count == 0 || a.Parts.Any(x => !plates.Contains(x) && !members.Contains(x)))
+                    {
+                        throw new ArgumentException($"{Where()}: os chumbadores precisam atravessar peças já criadas ou as barras da ligação.");
+                    }
+
+                    if (a.Layout.Rows < 1 || a.Layout.Columns < 1 || !(a.Layout.Diameter > 0) || !(a.Embedment > 0))
+                    {
+                        throw new ArgumentException($"{Where()}: chumbadores sem linhas, colunas, diâmetro ou ancoragem.");
+                    }
+
+                    break;
+                case CopeOperation r:
+                    if (!members.Contains(r.Member) || !(r.Length > 0) || !(r.Depth > 0))
+                    {
+                        throw new ArgumentException($"{Where()}: recorte fora das barras da ligação ou sem comprimento e altura.");
                     }
 
                     break;

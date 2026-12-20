@@ -4,7 +4,7 @@ using Reacao.Core.Model;
 namespace Reacao.Connections.Model;
 
 /// <summary>
-/// Modelos prontos da ligação genérica (8.5): a chapa de cisalhamento, as cantoneiras de alma e a chapa de extremidade
+/// Modelos prontos da ligação genérica (8.5): a chapa de cisalhamento, as cantoneiras de alma, a chapa de extremidade, a emenda e a base de pilar
 /// viram a lista de operações equivalente, para a janela de Ligações mostrar em 3D e o usuário seguir editando.
 /// <para>
 /// Peças nos eixos locais da viga (perfil em pé, alma no plano x–z), com x a partir do nó. A face do apoio fica a
@@ -23,6 +23,16 @@ public static class ConnectionTemplates
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        if (c is SpliceConnection sp)
+        {
+            return new GenericConnection(c.Id, c.Node, sp.MemberA, sp.MemberB, c.Face, Splice(model, sp));
+        }
+
+        if (c is ColumnBaseConnection cb)
+        {
+            return new GenericConnection(c.Id, c.Node, 0, cb.Column, c.Face, Base(model, cb));
+        }
+
         var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember)
             ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.SupportedMember} fora do modelo.");
         var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember)
@@ -94,6 +104,85 @@ public static class ConnectionTemplates
         var bb = c.BeamBolts;
         var x = face + a.LegOnBeam - bb.EndDistance - (bb.Columns - 1) * bb.Gauge / 2;
         ops.Add(new BoltOperation(id, bb, new PartPlacement(beam, x, 0, 0, PartPlane.XZ), new[] { beamLegs[0], beam, beamLegs[1] }));
+        return ops.ToArray();
+    }
+
+    /// <summary>
+    /// Emenda: talas por fora das duas mesas (plano x–y) e uma tala de cada lado da alma (plano x–z), centradas na junta
+    /// (x = 0, no nó), nos eixos da barra A; a barra B fica em x negativo. Cada grupo de parafusos aparece duas vezes, um
+    /// de cada lado da junta, com o centro a <c>EndDistance + (colunas − 1)·gabarito/2</c> da junta.
+    /// </summary>
+    private static ConnectionOperation[] Splice(StructuralModel model, SpliceConnection c)
+    {
+        var a = model.Members.FirstOrDefault(m => m.Id == c.MemberA)
+            ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.MemberA} fora do modelo.");
+        var h = (ConnectionChecks.Dimension(a, "d") ?? 0) / 2;
+        var tw = ConnectionChecks.Dimension(a, "tw") ?? 0;
+        var (fp, wp) = (c.FlangePlate, c.WebPlate);
+        var (fb, wb) = (c.FlangeBolts, c.WebBolts);
+        var id = 1;
+        var ops = new List<ConnectionOperation>();
+
+        static PlateOperation Centered(int id, ConnectionPlate p, PartPlacement at) =>
+            new(id, new[] { (-p.Width / 2, -p.Height / 2), (p.Width / 2, -p.Height / 2), (p.Width / 2, p.Height / 2), (-p.Width / 2, p.Height / 2) }, p.Thickness, p.Steel, at);
+
+        void Bolted(PlateOperation plate, BoltGroup g, Func<double, PartPlacement> at, params int[] through)
+        {
+            ops.Add(plate);
+            var x = g.EndDistance + (g.Columns - 1) * g.Gauge / 2;
+            foreach (var (side, member) in new[] { (1.0, c.MemberA), (-1.0, c.MemberB) })
+            {
+                ops.Add(new BoltOperation(id++, g, at(side * x), through.Append(member).ToArray()));
+            }
+        }
+
+        // Mesa de cima: a tala cresce para +z a partir da face externa; a de baixo começa a t abaixo dela.
+        foreach (var z in new[] { h, -h - fp.Thickness })
+        {
+            var plate = Centered(id++, fp, new PartPlacement(c.MemberA, 0, 0, z, PartPlane.XY));
+            Bolted(plate, fb, x => new PartPlacement(c.MemberA, x, 0, z, PartPlane.XY), plate.Id);
+        }
+
+        // Alma: no plano x–z a normal é −y; a tala do lado −y encosta em −tw/2, a do lado +y começa em tw/2 + t.
+        var minus = Centered(id++, wp, new PartPlacement(c.MemberA, 0, -tw / 2, 0, PartPlane.XZ));
+        var plus = Centered(id++, wp, new PartPlacement(c.MemberA, 0, tw / 2 + wp.Thickness, 0, PartPlane.XZ));
+        ops.Add(minus);
+        Bolted(plus, wb, x => new PartPlacement(c.MemberA, x, 0, 0, PartPlane.XZ), minus.Id, plus.Id);
+        return ops.ToArray();
+    }
+
+    /// <summary>
+    /// Base: placa no plano y–z sob o pilar (de x = −t_p a 0), L_x = d + 4·a_1 na altura do perfil (z local) e
+    /// L_y = (n/2 − 1)·a_2 + 2·a_1 na largura, como em <c>Nbr8800ColumnBase</c>; chumbadores em duas linhas a ±a do eixo
+    /// (a = braço dado ou d/2 + a_1 na tipo 1), n/2 por linha a a_2; solda em volta do perfil; dente sob a placa, se houver.
+    /// </summary>
+    private static ConnectionOperation[] Base(StructuralModel model, ColumnBaseConnection c)
+    {
+        var column = model.Members.FirstOrDefault(m => m.Id == c.Column)
+            ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.Column} fora do modelo.");
+        double D(string n) => ConnectionChecks.Dimension(column, n)
+            ?? throw new ArgumentException($"Ligação {c.Id}: o pilar {c.Column} precisa de perfil I de catálogo.");
+        var (d, bf, tf) = (D("d"), D("bf"), D("tf"));
+        var arm = c.AnchorArm ?? (c.Type == 1 ? d / 2 + c.A1
+            : throw new ArgumentException($"Ligação {c.Id}: na base tipo 2 informe o braço a dos chumbadores."));
+        var (lx, ly) = (d + 4 * c.A1, (0.5 * c.Anchors - 1) * c.A2 + 2 * c.A1);
+        var under = new PartPlacement(c.Column, -c.PlateThickness, 0, 0, PartPlane.YZ);
+        var ops = new List<ConnectionOperation>
+        {
+            new PlateOperation(1, new[] { (-ly / 2, -lx / 2), (ly / 2, -lx / 2), (ly / 2, lx / 2), (-ly / 2, lx / 2) }, c.PlateThickness, c.PlateSteel, under),
+            // shortcut: ancoragem de 12·d_b só para o desenho; trocar quando a verificação da ancoragem no concreto entrar.
+            new AnchorOperation(2, new BoltGroup(c.AnchorDiameter, c.AnchorSteel, 2, c.Anchors / 2, 2 * arm, c.A2, c.A1, c.A1), under, new[] { 1 }, 12 * c.AnchorDiameter),
+            // shortcut: filete de 6 mm em todo o contorno das mesas e da alma; trocar quando a solda da base for verificada.
+            new WeldOperation(3, 1, c.Column, true, new FilletWeld(0.006, 4 * bf + 2 * (d - 2 * tf), 485e3)),
+        };
+        if (c.ShearLug is { } lug)
+        {
+            // Dente no plano x–z (normal −y), centrado na alma, descendo da face de baixo da placa.
+            ops.Add(new PlateOperation(4, new[] { (-c.PlateThickness - lug.Depth, -lug.Width / 2), (-c.PlateThickness, -lug.Width / 2), (-c.PlateThickness, lug.Width / 2), (-c.PlateThickness - lug.Depth, lug.Width / 2) },
+                lug.Thickness, c.PlateSteel, new PartPlacement(c.Column, 0, lug.Thickness / 2, 0, PartPlane.XZ)));
+            ops.Add(new WeldOperation(5, 4, 1, false, new FilletWeld(0.006, 2 * lug.Width, 485e3)));
+        }
+
         return ops.ToArray();
     }
 }

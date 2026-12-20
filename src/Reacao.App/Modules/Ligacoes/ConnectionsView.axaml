@@ -11,8 +11,11 @@
       <StackPanel DockPanel.Dock="Top" Spacing="8">
         <TextBlock Text="{l:Tr connections.title}" FontSize="17" FontWeight="SemiBold" />
         <TextBlock Text="{Binding SelectionHint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding NewKind}" HorizontalAlignment="Stretch" />
+        <ComboBox ItemsSource="{Binding NewKinds}" SelectedItem="{Binding NewKind}" HorizontalAlignment="Stretch" />
         <Button Content="{l:Tr connections.new}" Command="{Binding CreateCommand}" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+        <Button Content="{l:Tr connections.generate}" Command="{Binding GenerateCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                ToolTip.Tip="{l:Tr connections.generate.tip}" />
+        <TextBlock Text="{Binding Status}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
         <CheckBox IsChecked="{Binding UseStiffness}" ToolTip.Tip="{l:Tr connections.stiffness.tip}">
           <TextBlock Text="{l:Tr connections.stiffness}" TextWrapping="Wrap" FontSize="12.5" />
@@ -51,6 +54,20 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <TextBlock Text="{l:Tr connections.library}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
+            <ItemsControl ItemsSource="{Binding Library}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:LibraryRow">
+                  <Grid ColumnDefinitions="200,*,80" Margin="0,2">
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" />
+                    <TextBlock Grid.Column="1" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Classes="text2" />
+                    <Button Grid.Column="2" Content="{l:Tr connections.library.use}" IsEnabled="{Binding Fits}" HorizontalAlignment="Right"
+                            Command="{Binding $parent[ItemsControl].((m:ConnectionsViewModel)DataContext).UseTemplateCommand}" CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Content="{l:Tr connections.library.auto}" Command="{Binding AutoTemplateCommand}" HorizontalAlignment="Left" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="{l:Tr connections.apply}" Command="{Binding ApplyCommand}" Classes="accent" />
               <Button Content="{l:Tr connections.swap}" Command="{Binding SwapCommand}" />
@@ -88,6 +105,20 @@
           <StackPanel Spacing="8" Margin="4,12,0,8">
             <Button Content="{l:Tr connections.checkModel}" Command="{Binding CheckModelCommand}" Classes="accent" />
             <TextBlock Text="{Binding ModelCheckHeader}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{l:Tr connections.parts.title}" FontSize="13" FontWeight="SemiBold" IsVisible="{Binding PartResults.Count}" />
+            <ItemsControl ItemsSource="{Binding PartResults}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:ConnectionPartRow">
+                  <Grid ColumnDefinitions="*,70" Margin="0,1">
+                    <TextBlock Text="{Binding Piece}" FontSize="12.5" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="1" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding Ok}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding !Ok}"
+                               Foreground="{DynamicResource R.Danger}" FontWeight="SemiBold" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{l:Tr connections.parts.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding PartResults.Count}" />
             <ItemsControl ItemsSource="{Binding ModelChecks}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:ConnectionCheckRow">
@@ -104,7 +135,7 @@
               <TextBlock Text="{l:Tr connections.forces.title}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <ComboBox ItemsSource="{Binding ForceFilters}" SelectedItem="{Binding ForceChoice}" MinWidth="200" />
             </StackPanel>
-            <Grid ColumnDefinitions="60,140,70,70,70,70,70,70" IsVisible="{Binding EndForces.Count}">
+            <Grid ColumnDefinitions="60,140,70,70,70,70,70,70,60,32" IsVisible="{Binding EndForces.Count}">
               <TextBlock Grid.Column="0" Text="{l:Tr connections.forces.col.member}" Classes="text2" FontSize="12" HorizontalAlignment="Left" />
               <TextBlock Grid.Column="1" Text="{l:Tr connections.forces.col.combination}" Classes="text2" FontSize="12" HorizontalAlignment="Left" />
               <TextBlock Grid.Column="2" Text="{l:Tr connections.forces.col.n}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
@@ -113,29 +144,41 @@
               <TextBlock Grid.Column="5" Text="{l:Tr connections.forces.col.t}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
               <TextBlock Grid.Column="6" Text="{l:Tr connections.forces.col.my}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
               <TextBlock Grid.Column="7" Text="{l:Tr connections.forces.col.mz}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="8" Text="{l:Tr connections.forces.col.u}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
             </Grid>
             <ItemsControl ItemsSource="{Binding EndForces}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:ConnectionForceRow">
-                  <Grid ColumnDefinitions="60,140,70,70,70,70,70,70">
-                    <TextBlock Grid.Column="0" Text="{Binding Member}" FontSize="12" HorizontalAlignment="Left" />
-                    <TextBlock Grid.Column="1" Text="{Binding Combination}" FontSize="12" HorizontalAlignment="Left" />
-                    <TextBlock Grid.Column="2" Text="{Binding N}" FontSize="12" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="3" Text="{Binding Vy}" FontSize="12" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="4" Text="{Binding Vz}" FontSize="12" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="5" Text="{Binding T}" FontSize="12" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="6" Text="{Binding My}" FontSize="12" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="7" Text="{Binding Mz}" FontSize="12" HorizontalAlignment="Right" />
+                  <Grid ColumnDefinitions="60,140,70,70,70,70,70,70,60,32" Margin="0,1">
+                    <TextBlock Grid.Column="0" Text="{Binding Member}" FontSize="12" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding Combination}" FontSize="12" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="2" Text="{Binding N}" FontSize="12" Margin="0,0,4,0" HorizontalContentAlignment="Right" />
+                    <TextBox Grid.Column="3" Text="{Binding Vy}" FontSize="12" Margin="0,0,4,0" HorizontalContentAlignment="Right" />
+                    <TextBox Grid.Column="4" Text="{Binding Vz}" FontSize="12" Margin="0,0,4,0" HorizontalContentAlignment="Right" />
+                    <TextBox Grid.Column="5" Text="{Binding T}" FontSize="12" Margin="0,0,4,0" HorizontalContentAlignment="Right" />
+                    <TextBox Grid.Column="6" Text="{Binding My}" FontSize="12" Margin="0,0,4,0" HorizontalContentAlignment="Right" />
+                    <TextBox Grid.Column="7" Text="{Binding Mz}" FontSize="12" Margin="0,0,4,0" HorizontalContentAlignment="Right" />
+                    <TextBlock Grid.Column="8" Text="{Binding Utilization}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding Ok}" />
+                    <TextBlock Grid.Column="8" Text="{Binding Utilization}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding !Ok}"
+                               Foreground="{DynamicResource R.Danger}" FontWeight="SemiBold" />
+                    <Button Grid.Column="9" Content="×" Command="{Binding $parent[ItemsControl].((m:ConnectionsViewModel)DataContext).RemoveForceCommand}"
+                            CommandParameter="{Binding}" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{l:Tr connections.forces.add}" Command="{Binding AddForceCommand}" />
+              <Button Content="{l:Tr connections.forces.check}" Command="{Binding CheckForcesCommand}" Classes="accent" />
+            </StackPanel>
+            <TextBlock Text="{l:Tr connections.forces.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
             <TextBlock Text="{l:Tr connections.check.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock Text="{l:Tr connections.shear}" VerticalAlignment="Center" />
               <TextBox Text="{Binding Shear}" Width="120" />
               <Button Content="{l:Tr connections.check}" Command="{Binding CheckCommand}" Classes="accent" />
             </StackPanel>
+            <Button Content="{l:Tr connections.memorial.export}" Command="{Binding ExportMemorialCommand}" HorizontalAlignment="Left" />
             <SelectableTextBlock Text="{Binding CheckResult}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
           </StackPanel>
         </ScrollViewer>

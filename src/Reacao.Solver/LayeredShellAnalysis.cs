@@ -15,6 +15,9 @@ public abstract record LayerMaterial
     /// </summary>
     internal abstract (double[] Stress, double[,] Tangent) Update(double[] strain, double[] committed, double[] trial);
 
+    /// <summary>Deformação plástica equivalente acumulada guardada no estado (zero nos materiais sem plasticidade).</summary>
+    internal virtual double PlasticStrain(double[] state) => 0;
+
     /// <summary>O material ajustado a um elemento de tamanho <paramref name="size"/> (regularização do amolecimento).</summary>
     internal virtual LayerMaterial ForLength(double size) => this;
 
@@ -90,10 +93,12 @@ public abstract record LayerMaterial
         }
     }
 
-    /// <summary>Estado: deformação plástica [εx, εy, γxy].</summary>
+    /// <summary>Estado: deformação plástica [εx, εy, γxy] e a deformação plástica equivalente acumulada.</summary>
     private sealed record VonMisesLayer(double Modulus, double Poisson, double YieldStress) : LayerMaterial
     {
-        internal override int StateSize => 3;
+        internal override int StateSize => 4;
+
+        internal override double PlasticStrain(double[] state) => state[3];
 
         internal override (double[], double[,]) Update(double[] strain, double[] committed, double[] trial)
         {
@@ -156,6 +161,10 @@ public abstract record LayerMaterial
             {
                 trial[i] = committed[i] + gm * flow[i];
             }
+
+            // Acréscimo equivalente √(2/3·Δεp:Δεp), com Δεz = −(Δεx + Δεy) (fluxo sem variação de volume).
+            double dx = gm * flow[0], dy = gm * flow[1], dz = -(dx + dy), dg = gm * flow[2];
+            trial[3] = committed[3] + Math.Sqrt(2.0 / 3 * (dx * dx + dy * dy + dz * dz + dg * dg / 2));
 
             // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n), com n = P·σ.
             double[,] compliance =
@@ -360,6 +369,16 @@ public sealed record LayeredShellStep(
     IReadOnlyDictionary<int, SupportReaction> Reactions,
     IReadOnlyDictionary<int, ShellForces> Shells)
 {
+    /// <summary>
+    /// Maior deformação plástica equivalente acumulada de cada casca em camadas (entre camadas e pontos de integração),
+    /// ε̄p = Σ√(2/3·Δεp:Δεp); só as camadas de <see cref="LayerMaterial.VonMises"/> plastificam. É a grandeza do limite
+    /// de 5% da EN 1993-1-5, anexo C.8, para ligações por elementos finitos.
+    /// </summary>
+    public IReadOnlyDictionary<int, double> PlasticStrain { get; init; } = new Dictionary<int, double>();
+
+    /// <summary>Maior tensão de von Mises (kPa) de cada casca em camadas, entre camadas e pontos de integração.</summary>
+    public IReadOnlyDictionary<int, double> VonMises { get; init; } = new Dictionary<int, double>();
+
     /// <summary>
     /// Cortante que atravessa um contorno fechado no plano da laje (perímetro de controle da punção, ABNT NBR
     /// 6118:2023, item 19.5), como <see cref="AnalysisResult.ShearAcrossPerimeter"/>, com os cortantes de cada nó
@@ -598,7 +617,11 @@ public static class LayeredShellAnalysis
                 });
                 var shells = model.Shells.ToDictionary(sh => sh.Id, sh => part.Forces(sh.Id) ?? Sum(deformed.Shell(sh.Id), fixedState.Shell(sh.Id), factor));
                 results.Add(new LayeredShellStep(
-                    lambda, model.Nodes.ToDictionary(node => node.Id, node => deformed.Displacement(node.Id)), reactions, shells));
+                    lambda, model.Nodes.ToDictionary(node => node.Id, node => deformed.Displacement(node.Id)), reactions, shells)
+                {
+                    PlasticStrain = part.PlasticStrains,
+                    VonMises = part.VonMises,
+                });
             }
 
             origin = destination;

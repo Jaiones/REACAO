@@ -33,7 +33,7 @@ public static class ConnectionGeometry
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
         var solids = new List<PartSolid>();
-        foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Distinct())
+        foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Where(x => x != 0).Distinct())
         {
             var m = model.Members.First(x => x.Id == id);
             double? D(string n) => Design.ConnectionChecks.Dimension(m, n);
@@ -63,7 +63,7 @@ public static class ConnectionGeometry
     }
 
     /// <summary>
-    /// Os parafusos de cada grupo como um só sólido por operação (Part = número da operação): fuste em prisma de 12
+    /// Os parafusos (e os chumbadores) de cada grupo como um só sólido por operação (Part = número da operação): fuste em prisma de 12
     /// lados, cabeça e porca sextavadas, na grade do grupo centrada na posição da operação.
     /// </summary>
     public static IReadOnlyList<PartSolid> Bolts(StructuralModel model, GenericConnection c)
@@ -88,6 +88,27 @@ public static class ConnectionGeometry
                     faces.AddRange(Prism(frame, Circle(u, v, r, 12), -half, half));
                     faces.AddRange(Prism(frame, Circle(u, v, 1.7 * r, 6), half, half + 0.65 * g.Diameter));
                     faces.AddRange(Prism(frame, Circle(u, v, 1.7 * r, 6), -half - 0.65 * g.Diameter, -half));
+                }
+            }
+
+            solids.Add(new PartSolid(op.Id, faces));
+        }
+
+        // Chumbadores: barra do topo (porca sobre a placa) até a ancoragem no concreto, do lado de −normal.
+        foreach (var op in c.Operations.OfType<AnchorOperation>())
+        {
+            var frame = Frame(model, c.Node, op.At);
+            var g = op.Layout;
+            var r = g.Diameter / 2;
+            var top = c.Operations.OfType<PlateOperation>().Where(p => op.Parts.Contains(p.Id)).Select(p => p.Thickness).DefaultIfEmpty(0).Max();
+            var faces = new List<Vector3[]>();
+            for (var i = 0; i < g.Rows; i++)
+            {
+                for (var j = 0; j < g.Columns; j++)
+                {
+                    var (u, v) = ((j - (g.Columns - 1) / 2.0) * g.Gauge, (i - (g.Rows - 1) / 2.0) * g.Pitch);
+                    faces.AddRange(Prism(frame, Circle(u, v, r, 12), -op.Embedment, top + 1.5 * g.Diameter));
+                    faces.AddRange(Prism(frame, Circle(u, v, 1.7 * r, 6), top, top + 0.8 * g.Diameter));
                 }
             }
 

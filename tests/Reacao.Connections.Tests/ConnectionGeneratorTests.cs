@@ -66,3 +66,32 @@ public class ConnectionGeneratorTests
         Assert.IsType<ShearPlateConnection>(Assert.Single(g.Connections, c => c.Face == SupportFace.GirderWeb));
     }
 }
+
+/// <summary>Bases nos apoios e emendas entre barras alinhadas do mesmo perfil.</summary>
+public class ConnectionGeneratorBaseAndSpliceTests
+{
+    [Fact]
+    public void Gera_base_no_apoio_e_emenda_quando_pedida()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var column = new Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
+        var n1 = model.AddNode(1, 0, 0, 0);
+        var n2 = model.AddNode(2, 0, 0, 3);
+        model.AddMember(new Member(1, n1, n2, column, steel));
+        model.AddMember(new Member(2, n2, model.AddNode(3, 0, 0, 6), column, steel));
+        model.AddSupport(Support.Fixed(n1));
+
+        var plain = ConnectionGenerator.Generate(model);
+        var b = Assert.IsType<ColumnBaseConnection>(Assert.Single(plain.Connections));
+        Assert.Equal((1, 1, 0), (b.Node, b.Column, b.SupportingMember));
+        Assert.Equal(0.3 + 0.05 - 0.08, b.A2, 1e-12); // b_f = 300 mm
+
+        var all = ConnectionGenerator.Generate(model, splices: true);
+        Assert.Equal(2, all.Connections.Count);
+        var s = Assert.IsType<SpliceConnection>(all.Connections[1]);
+        Assert.Equal((2, 1, 2), (s.Node, s.MemberA, s.MemberB));
+        Assert.Equal(0.0095, s.FlangePlate.Thickness, 1e-12); // t_f do CS 300 × 62
+        Assert.Null(SpliceDesign.Check(model, s, 0, 50, 50).Problem);
+    }
+}

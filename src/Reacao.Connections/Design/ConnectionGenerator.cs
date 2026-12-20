@@ -23,7 +23,8 @@ public sealed record GeneratedConnections(IReadOnlyList<SteelConnection> Connect
 /// <summary>
 /// Geração automática das ligações (roteiro 8.7b, ADR 0161): em cada nó, cada viga que termina nele ganha uma ligação
 /// no pilar (na mesa ou na alma, pela direção da viga) ou, sem pilar, na viga principal que passa pelo nó. Vigas que já
-/// têm ligação no nó ficam como estão.
+/// têm ligação no nó ficam como estão. Depois, cada apoio com um pilar de perfil I de catálogo ganha uma base, e, se pedido, cada
+/// nó com só duas barras alinhadas do mesmo perfil I, uma emenda.
 /// <para>
 /// Pilar é a barra quase vertical (eixo a menos de 25° da vertical); viga, a quase horizontal. Viga principal é o par
 /// de vigas alinhadas que se encontram no nó.
@@ -35,7 +36,9 @@ public static class ConnectionGenerator
     /// Gera as ligações que faltam no modelo, todas do tipo <paramref name="kind"/>; a chapa de extremidade, que só vai
     /// em pilar, vira chapa de cisalhamento na viga principal.
     /// </summary>
-    public static GeneratedConnections Generate(StructuralModel model, ConnectionKind kind = ConnectionKind.ShearPlate)
+    /// <param name="splices">Gera emendas; desligado por padrão porque barras divididas só para carga ou cálculo também
+    /// têm nós com duas barras alinhadas.</param>
+    public static GeneratedConnections Generate(StructuralModel model, ConnectionKind kind = ConnectionKind.ShearPlate, bool splices = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
@@ -83,6 +86,33 @@ public static class ConnectionGenerator
                 };
                 created.Add(c);
                 keys[next] = $"{beam.Section.Name}|{support.Section.Name}|{face}|{c.GetType().Name}";
+                next++;
+            }
+        }
+
+        // Bases nos apoios com pilar e emendas entre duas barras alinhadas do mesmo perfil, sem mais nada no nó.
+        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        var taken = model.Connections.Concat(created).Select(c => c.Node).ToHashSet();
+        foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => !taken.Contains(n.Id)))
+        {
+            var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
+            SteelConnection? c = null;
+            if (supported.Contains(node.Id) && here.Count == 1 && Math.Abs(Direction(here[0], node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
+                && ConnectionChecks.Dimension(here[0], "d") is not null)
+            {
+                c = ConnectionDefaults.ColumnBase(model, next, node.Id, here[0].Id);
+                keys[next] = $"base|{here[0].Section.Name}";
+            }
+            else if (splices && !supported.Contains(node.Id) && here.Count == 2 && here[0].Section.Name == here[1].Section.Name
+                && Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99 && ConnectionChecks.Dimension(here[0], "d") is not null)
+            {
+                c = ConnectionDefaults.Splice(model, next, node.Id, here[0].Id, here[1].Id);
+                keys[next] = $"emenda|{here[0].Section.Name}";
+            }
+
+            if (c is not null)
+            {
+                created.Add(c);
                 next++;
             }
         }

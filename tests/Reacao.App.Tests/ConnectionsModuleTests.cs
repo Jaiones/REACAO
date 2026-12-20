@@ -52,6 +52,51 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     private SteelConnection Only() => Assert.Single(_s.Vm.Session.Document.Connections);
 
+    // Base de pilar e emenda (formato 23): criar pela seleção, editar os campos e gravar com Aplicar.
+    [Fact]
+    public void Creates_and_edits_column_bases_and_splices()
+    {
+        var model = ModelFile.FromJson(Frame());
+        var n4 = model.AddNode(4, 0, 0, 6);
+        model.AddMember(new Member(3, model.Nodes.First(n => n.Id == 1), n4, model.Members.First().Section, model.Members.First().Material));
+        model.AddSupport(new Support(model.Nodes.First(n => n.Id == 3), [true, true, true, true, true, true]));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [1] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+
+        c.NewKind = c.NewKinds.Single(k => k.Value == "columnBase");
+        c.CreateCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var b = Assert.IsType<ColumnBaseConnection>(Only());
+        Assert.Equal((3, 1), (b.Node, b.Column));
+        Assert.StartsWith("Ligação 1 · nó 3 · Base de pilar", c.Rows[0].Label);
+        c.Fields.Single(f => f.Key == "base.tp").Text = "31,5";
+        c.Fields.Single(f => f.Key == "lug.depth").Text = "100";
+        c.Fields.Single(f => f.Key == "lug.w").Text = "150";
+        c.Fields.Single(f => f.Key == "lug.t").Text = "19";
+        c.ApplyCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        b = Assert.IsType<ColumnBaseConnection>(Only());
+        Assert.Equal(0.0315, b.PlateThickness, 9);
+        Assert.Equal(new ShearLug(0.1, 0.15, 0.019), b.ShearLug);
+        Assert.Null(b.AnchorArm);
+
+        c.CreateCommand.Execute(null); // mesma base de novo
+        Assert.Equal(_s.L.Format("connections.error.baseExists", 3), c.Error);
+
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [1, 3] };
+        c.NewKind = c.NewKinds.Single(k => k.Value == "splice");
+        c.CreateCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var splice = Assert.Single(_s.Vm.Session.Document.Connections.OfType<SpliceConnection>());
+        Assert.Equal(1, splice.Node);
+        Assert.Contains(c.Fields, f => f.Key == "webBolts.rows");
+        c.Fields.Single(f => f.Key == "flangeBolts.rows").Text = "3";
+        c.ApplyCommand.Execute(null);
+        Assert.Equal(3, _s.Vm.Session.Document.Connections.OfType<SpliceConnection>().Single().FlangeBolts.Rows);
+    }
+
     [Fact]
     public void Creates_on_the_selected_beam_and_column_with_the_column_as_support()
     {
@@ -143,11 +188,54 @@ public sealed class ConnectionsModuleTests : IDisposable
         var direct = DoubleAngleDesign.Check((DoubleAngleConnection)Only(), 0.0063, "MR250", 0.0095, "MR250", 210);
         Assert.Contains(direct.ToText().Split('\n')[0], c.CheckResult);
         Assert.StartsWith(direct.Verdict!.Ok ? "Atende" : "Não atende", c.CheckResult);
+
+        // Resultado por peça (ConnectionParts.ByPart): o maior passo de cada peça, e a vista 3D com as mesmas peças.
+        var parts = ConnectionParts.ByPart(Only(), direct).GroupBy(p => p.Part).ToDictionary(g => g.Key, g => g.Max(p => p.Utilization));
+        Assert.Equal(parts.Count, c.PartResults.Count);
+        Assert.Equal(parts.Values.Max().ToString("0.00", _s.L.Culture), c.PartResults[0].Utilization);
+        Assert.Equal(parts.Keys.Order(), c.Pieces.Utilization!.Keys.Order());
+        Assert.Contains(c.PartResults, r => r.Part < 0 && r.Piece == _s.L.Format("connections.part.member", -r.Part));
+    }
+
+    // Memorial da ligação (ADR 0161): a trilha da última verificação vai para um arquivo de texto.
+    [Fact]
+    public async Task Exports_the_memorial_of_the_last_check_as_text()
+    {
+        var c = Open(1, 2);
+        c.CreateCommand.Execute(null);
+        await c.ExportMemorialCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.error.noMemorial"], c.Error);
+
+        c.Shear = "150";
+        c.CheckCommand.Execute(null);
+        var path = Path.Combine(Path.GetTempPath(), "reacao-memorial-" + Guid.NewGuid().ToString("N") + ".txt");
+        _s.Vm.Files = new SaveTo(path);
+        try
+        {
+            await c.ExportMemorialCommand.ExecuteAsync(null);
+            Assert.Equal("", c.Error);
+            var text = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+            Assert.StartsWith(_s.L.Format("connections.memorial.title", c.Rows[0].Label), text);
+            Assert.Contains(c.CheckResult.TrimEnd(), text);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private sealed class SaveTo(string path) : Reacao.App.Services.IFileDialogs
+    {
+        public Task<string?> PickOpenAsync() => Task.FromResult<string?>(null);
+
+        public Task<string?> PickSaveAsync(string suggestedName) => Task.FromResult<string?>(null);
+
+        public Task<string?> PickExchangeSaveAsync(string suggestedName, string extension) => Task.FromResult<string?>(path);
     }
 
     // 8.4, parte 2: a vista 3D mostra as chapas do modelo pronto (ConnectionTemplates.ToGeneric) e um trecho de cada barra.
     [Fact]
-    public void Shows_the_template_plates_and_member_stubs_in_3d()
+    public void Shows_the_template_plates_profiles_and_bolts_in_3d()
     {
         var c = Open(2, 1);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
@@ -156,10 +244,12 @@ public sealed class ConnectionsModuleTests : IDisposable
         var expected = Reacao.Connections.Model.ConnectionGeometry.Plates(model, Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, Only()));
         Assert.NotEmpty(expected);
         Assert.Equal(expected.Count, c.Pieces.Plates.Count);
-        Assert.Equal(2, c.Pieces.Members.Count);
-        // Nó 1 em (0, 0, 3): o pilar desce 0,6 m e a viga segue 0,6 m em x.
-        Assert.Contains(c.Pieces.Members, m => m.From == new Vector3(0, 0, 3) && Math.Abs(m.To.Z - 2.4) < 1e-9);
-        Assert.Contains(c.Pieces.Members, m => Math.Abs(m.To.X - 0.6) < 1e-9 && m.To.Z == 3);
+        // Os dois perfis I de catálogo viram sólidos (Part = −barra), sem eixo; os parafusos vêm junto, em cor de aço.
+        var generic = Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, Only());
+        Assert.Empty(c.Pieces.Members);
+        Assert.Equal(new[] { -2, -1 }, c.Pieces.Steel.Where(p => p.Part < 0).Select(p => p.Part).Order());
+        Assert.Equal(Reacao.Connections.Model.ConnectionGeometry.Bolts(model, generic).Select(b => b.Part), c.Pieces.Steel.Where(p => p.Part > 0).Select(p => p.Part));
+        Assert.Contains(c.Pieces.Steel, p => p.Part > 0);
 
         c.DeleteCommand.Execute(null);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
@@ -218,6 +308,65 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         c.ForceChoice = c.ForceFilters[1];
         Assert.Equal(ConnectionForces.At(model2, forces2, model2.Connections[0], ForceFilter.All).Count, c.EndForces.Count);
+
+        // Esforços editáveis (8.7a): a tabela verifica cada linha da barra apoiada e a maior governa.
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var worst = verdicts.Max(s => s.Verdict!.Utilization);
+        Assert.Contains(worst.ToString("0.00", _s.L.Culture), c.ModelCheckHeader);
+        Assert.All(c.EndForces.Where(r => r.Member != model2.Connections[0].SupportedMember), r => Assert.Equal("—", r.Utilization));
+
+        c.AddForceCommand.Execute(null);
+        var typed = c.EndForces[^1];
+        Assert.Equal(model2.Connections[0].SupportedMember, typed.Member);
+        typed.Vz = "5000";
+        c.CheckForcesCommand.Execute(null);
+        Assert.False(typed.Ok);
+        Assert.Contains(typed.Combination, c.ModelCheckHeader);
+        var (trail, _) = ConnectionChecks.Check(model2, model2.Connections[0], 5000);
+        Assert.Equal(trail!.ToText(), c.CheckResult);
+
+        typed.Vz = "x";
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
+        c.RemoveForceCommand.Execute(typed);
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal("", c.Error);
+    }
+
+    // 8.4, parte 2b-3: gerar as ligações do modelo (8.7b) e escolher o modelo pronto pela biblioteca (8.7c).
+    [Fact]
+    public void Generates_all_connections_in_one_step_and_picks_templates_from_the_library()
+    {
+        var model = ModelFile.FromJson(Frame());
+        var n4 = model.AddNode(4, 6, 0, 0);
+        var column = model.GetMember(1);
+        model.AddMember(new Member(3, n4, model.GetNode(2), column.Section, column.Material));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+
+        var expected = ConnectionGenerator.Generate(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document));
+        c.GenerateCommand.Execute(null);
+        Assert.Equal(expected.Connections, _s.Vm.Session.Document.Connections);
+        Assert.Equal(2, _s.Vm.Session.Document.Connections.Count); // a viga nos dois pilares
+        Assert.Equal(_s.L.Format("connections.generate.done", 2, expected.Groups.Count), c.Status);
+        Assert.All(c.Rows, r => Assert.Contains(_s.L.Format("connections.row.group", 1).Trim(), r.Label));
+        c.GenerateCommand.Execute(null);
+        Assert.Equal(_s.L["connections.generate.none"], c.Status);
+        _s.Vm.Session.History.Undo(); // um passo só
+        Assert.Empty(_s.Vm.Session.Document.Connections);
+        _s.Vm.Session.History.Redo();
+
+        var first = _s.Vm.Session.Document.Connections[0];
+        var options = ConnectionLibrary.Options(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), first.Id, first.Node,
+            first.SupportingMember, first.SupportedMember, first.Face);
+        Assert.Equal(options.Select(o => o.Fits), c.Library.Select(r => r.Fits));
+        var angles = c.Library.First(r => r.Fits && r.Connection is DoubleAngleConnection);
+        c.UseTemplateCommand.Execute(angles);
+        Assert.IsType<DoubleAngleConnection>(_s.Vm.Session.Document.Connections[0]);
+        c.AutoTemplateCommand.Execute(null);
+        Assert.Equal(options.First(o => o.Fits).Connection, _s.Vm.Session.Document.Connections[0]);
     }
 }
 
@@ -245,6 +394,8 @@ public class ConnectionsWindowTests
         {
             Directory.CreateDirectory(shots);
             frame.Save(Path.Combine(shots, "ligacoes.png"), new PngBitmapEncoderOptions());
+            vm.Connections.Shear = "120"; // pinta as peças pelo aproveitamento na vista 3D
+            vm.Connections.CheckCommand.Execute(null);
             module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 1;
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();

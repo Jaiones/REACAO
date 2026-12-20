@@ -7,10 +7,26 @@ using CoreVector = Reacao.Core.Model.Vector3;
 
 namespace Reacao.App.Modules.Ligacoes;
 
-/// <summary>O que a vista 3D da ligação desenha: chapas como faces e as barras como trechos de eixo a partir do nó.</summary>
+/// <summary>
+/// O que a vista 3D da ligação desenha: chapas como faces, os sólidos de aço (barras com o perfil e parafusos) e as
+/// barras sem perfil de catálogo como trechos de eixo a partir do nó.
+/// </summary>
 public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnlyList<(CoreVector From, CoreVector To)> Members)
 {
     public static ConnectionPieces Empty { get; } = new([], []);
+
+    /// <summary>Barras com o perfil (<see cref="ConnectionGeometry.Members"/>) e parafusos (<see cref="ConnectionGeometry.Bolts"/>).</summary>
+    public IReadOnlyList<PartSolid> Steel { get; init; } = [];
+
+    /// <summary>Aproveitamento por peça da última verificação (Part → U); com ele a vista pinta cada peça pela cor do aproveitamento.</summary>
+    public IReadOnlyDictionary<int, double>? Utilization { get; init; }
+
+    /// <summary>Verde até 0,7, amarelo até 1,0 e vermelho acima: a escala usual dos programas de ligação.</summary>
+    public static Color UtilizationColor(double u) =>
+        u > 1 ? Color.FromRgb(0xD9, 0x48, 0x3B) : u > 0.7 ? Color.FromRgb(0xE8, 0xB4, 0x2E) : Color.FromRgb(0x4C, 0xAF, 0x50);
+
+    /// <summary>A cor da peça: pelo aproveitamento quando houver, senão a do tipo (chapa ou aço).</summary>
+    public Color ColorOf(int part, Color fallback) => Utilization?.TryGetValue(part, out var u) == true ? UtilizationColor(u) : fallback;
 }
 
 /// <summary>
@@ -60,9 +76,9 @@ public sealed class ConnectionPiecesView : Control
     public override void Render(DrawingContext context)
     {
         context.FillRectangle(Brushes.Transparent, Bounds);
-        if (Pieces is not { } pieces || (pieces.Plates.Count == 0 && pieces.Members.Count == 0))
+        if (Pieces is not { } pieces || (pieces.Plates.Count == 0 && pieces.Members.Count == 0 && pieces.Steel.Count == 0))
             return;
-        var points = pieces.Plates.SelectMany(s => s.Faces).SelectMany(f => f)
+        var points = pieces.Plates.Concat(pieces.Steel).SelectMany(s => s.Faces).SelectMany(f => f)
             .Concat(pieces.Members.SelectMany(m => new[] { m.From, m.To })).Select(View).ToList();
         var (minX, maxX, minY, maxY) = (points.Min(p => p.X), points.Max(p => p.X), points.Min(p => p.Y), points.Max(p => p.Y));
         var scale = 0.85 * Math.Min(Bounds.Width / Math.Max(maxX - minX, 1e-6), Bounds.Height / Math.Max(maxY - minY, 1e-6));
@@ -78,13 +94,14 @@ public sealed class ConnectionPiecesView : Control
         foreach (var (from, to) in pieces.Members)
             context.DrawLine(member, Screen(View(from)), Screen(View(to)));
 
-        var faces = pieces.Plates.SelectMany(s => s.Faces).Where(f => f.Length >= 3)
-            .Select(f => (Face: f.Select(View).ToArray(), Normal: Normal(f)))
+        var steelColor = (steel as ISolidColorBrush)?.Color ?? Colors.SlateGray;
+        var faces = pieces.Plates.Select(s => (s, pieces.ColorOf(s.Part, plate))).Concat(pieces.Steel.Select(s => (s, pieces.ColorOf(s.Part, steelColor))))
+            .SelectMany(x => x.s.Faces.Where(f => f.Length >= 3).Select(f => (Face: f.Select(View).ToArray(), Normal: Normal(f), Color: x.Item2)))
             .OrderBy(f => f.Face.Average(p => p.Z));
-        foreach (var (face, normal) in faces)
+        foreach (var (face, normal, color) in faces)
         {
             var shade = 0.55 + 0.45 * Math.Abs(CoreVector.Dot(normal, new CoreVector(0.3, -0.4, 0.87)));
-            var brush = new SolidColorBrush(Color.FromRgb((byte)(plate.R * shade), (byte)(plate.G * shade), (byte)(plate.B * shade)));
+            var brush = new SolidColorBrush(Color.FromRgb((byte)(color.R * shade), (byte)(color.G * shade), (byte)(color.B * shade)));
             var geometry = new PolylineGeometry(face.Select(Screen).ToList(), true);
             context.DrawGeometry(brush, edge, geometry);
         }

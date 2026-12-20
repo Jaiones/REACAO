@@ -1,18 +1,20 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Reacao.Codes;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>Viga de concreto: números da trilha do ConcreteMemberDesigner, já formatados (vazios sem a verificação).</summary>
-public sealed record ConcreteBeamRow(int Member, string Section, string Md, string As, string Vd, string AswS, string Tsd,
+public sealed record ConcreteBeamRow(int Member, string Section, string Md, string As, string Adopted, string Vd, string AswS, string Tsd,
     double? Utilization, string Combination, string Status, MemberCheckRow Row);
 
 /// <summary>Pilar de concreto: λ nas duas direções, esforços totais e a armadura da combinação que governa.</summary>
 public sealed record ConcreteColumnRow(int Member, string Section, string Lambda, string Nd, string MdY, string MdZ, string As,
-    double? Utilization, string Combination, string Status, MemberCheckRow Row);
+    string Adopted, double? Utilization, string Combination, string Status, MemberCheckRow Row);
 
 /// <summary>Erro, aviso ou nota de uma barra na lista "Status dos elementos".</summary>
 public sealed record ElementStatusRow(int Member, string Kind, string Code, string Message, MemberCheckRow Row);
@@ -29,6 +31,33 @@ public sealed partial class MemberChecksViewModel
     public ObservableCollection<ConcreteColumnRow> ColumnRows { get; } = [];
 
     public ObservableCollection<ElementStatusRow> StatusRows { get; } = [];
+
+    /// <summary>Bitola da armadura adotada: automática (a melhor de <see cref="BarChoice.Standard"/>) ou uma escolhida.</summary>
+    public IReadOnlyList<Choice<double>> BarDiameters => _barDiameters ??=
+        [new(_l["concrete.bar.auto"], 0), .. BarChoice.Standard.Select(d => new Choice<double>($"φ {(d * 1000).ToString("0.#", _l.Culture)}", d))];
+
+    private IReadOnlyList<Choice<double>>? _barDiameters;
+
+    [ObservableProperty]
+    private Choice<double>? _beamBar;
+
+    [ObservableProperty]
+    private Choice<double>? _columnBar;
+
+    partial void OnBeamBarChanged(Choice<double>? value) => Refill();
+
+    partial void OnColumnBarChanged(Choice<double>? value) => Refill();
+
+    private StructuralModel? _concreteModel;
+    private bool _filling;
+
+    private void Refill()
+    {
+        if (_filling || _concreteModel is null || Rows.Count == 0)
+            return;
+        ClearConcrete();
+        FillConcrete(_concreteModel);
+    }
 
     [ObservableProperty]
     private ConcreteBeamRow? _selectedBeam;
@@ -57,6 +86,12 @@ public sealed partial class MemberChecksViewModel
     {
         if (!IsConcrete)
             return;
+        _concreteModel = model;
+        _filling = true;
+        BeamBar ??= BarDiameters[0];
+        ColumnBar ??= BarDiameters[0];
+        _filling = false;
+
         var c = _l.Culture;
         string F(MemberCheckRow row, string check, string symbol, string format = "0.##") =>
             Sym(row.Result, check, symbol) is { } v && double.IsFinite(v) ? v.ToString(format, c) : "";
@@ -77,12 +112,13 @@ public sealed partial class MemberChecksViewModel
                 }
 
                 ColumnRows.Add(new ConcreteColumnRow(row.Member, row.Section, lambda, F(row, k, "Nd"), F(row, k, "Md,tot,y"),
-                    F(row, k, "Md,tot,z"), F(row, k, "As"), row.Utilization, row.Combination, row.Status, row));
+                    F(row, k, "Md,tot,z"), F(row, k, "As"), ColumnBars(Sym(row.Result, k, "As")), row.Utilization, row.Combination,
+                    row.Status, row));
             }
             else
             {
                 BeamRows.Add(new ConcreteBeamRow(row.Member, row.Section, F(row, "FLEXAO", "Md"), F(row, "FLEXAO", "As"),
-                    F(row, "CORTANTE", "VSd"), F(row, "CORTANTE", "Asw/s"), F(row, "TORCAO", "TSd"), row.Utilization,
+                    BeamBars(model, member, Sym(row.Result, "FLEXAO", "As"), Sym(row.Result, "FLEXAO", "b")), F(row, "CORTANTE", "VSd"), F(row, "CORTANTE", "Asw/s"), F(row, "TORCAO", "TSd"), row.Utilization,
                     row.Combination, row.Status, row));
             }
 
@@ -100,6 +136,41 @@ public sealed partial class MemberChecksViewModel
         StatusRows.Clear();
         foreach (var s in sorted)
             StatusRows.Add(s);
+    }
+
+    /// <summary>Barras da viga para a As da trilha (cm²) na largura b, pelo <see cref="BarChoice"/>.</summary>
+    private string BeamBars(StructuralModel model, Member member, double? asCm2, double? width)
+    {
+        if (asCm2 is not { } a || !double.IsFinite(a) || width is not { } b)
+            return "";
+        try
+        {
+            var cover = ConcreteCriteria.For(model, member).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+            var bars = BarChoice.ForArea(a * 1e-4, b, cover, diameters: BeamBar?.Value is > 0 and var d ? [d] : null);
+            return Bars(bars.Count, bars.Diameter, bars.Area, bars.Layers);
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException)
+        {
+            return "—";
+        }
+    }
+
+    /// <summary>Pilar com 8 barras iguais (como o designer arma): a menor bitola que cobre a As, ou a escolhida.</summary>
+    private string ColumnBars(double? asCm2)
+    {
+        if (asCm2 is not { } a || !double.IsFinite(a))
+            return "";
+        var area = a * 1e-4;
+        static double Eight(double d) => 8 * Math.PI * d * d / 4;
+        var phi = ColumnBar?.Value is > 0 and var chosen ? chosen : BarChoice.Standard.FirstOrDefault(d => Eight(d) >= area - 1e-12);
+        return phi > 0 ? Bars(8, phi, Eight(phi), 1) + (Eight(phi) < area - 1e-12 ? " ✗" : "") : "—";
+    }
+
+    private string Bars(int count, double diameter, double area, int layers)
+    {
+        var c = _l.Culture;
+        var text = $"{count} φ {(diameter * 1000).ToString("0.#", c)} ({(area * 1e4).ToString("0.##", c)} cm²)";
+        return layers > 1 ? _l.Format("concrete.bar.layers", text, layers) : text;
     }
 
     private static double? Sym(MemberCheckResult r, string check, string symbol) =>

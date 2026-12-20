@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.App.ViewModels;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -16,11 +17,31 @@ namespace Reacao.App.Modules.Ligacoes;
 /// <summary>Ligação na lista da janela.</summary>
 public sealed record ConnectionRow(int Id, string Label);
 
+/// <summary>Aproveitamento de uma peça da ligação (o maior dos passos dela) e quantas verificações entraram.</summary>
+public sealed record ConnectionPartRow(int Part, string Piece, string Utilization, bool Ok, int Count);
+
 /// <summary>Uma verificação da ligação pelos esforços do modelo: título da trilha, aproveitamento e se atende.</summary>
 public sealed record ConnectionCheckRow(string Title, string Utilization, bool Ok);
 
+/// <summary>Um modelo pronto da biblioteca para a ligação escolhida (8.7c), na ordem da compatibilidade.</summary>
+public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection);
+
 /// <summary>Esforços na ponta de uma barra da ligação numa combinação (kN e kN·m, eixos locais da barra).</summary>
-public sealed record ConnectionForceRow(int Member, string Combination, string N, string Vy, string Vz, string T, string My, string Mz);
+public sealed partial class ConnectionForceRow(int member, string combination, string n, string vy, string vz, string t, string my, string mz) : ObservableObject
+{
+    [ObservableProperty] private int _member = member;
+    [ObservableProperty] private string _combination = combination;
+    [ObservableProperty] private string _n = n;
+    [ObservableProperty] private string _vy = vy;
+    [ObservableProperty] private string _vz = vz;
+    [ObservableProperty] private string _t = t;
+    [ObservableProperty] private string _my = my;
+    [ObservableProperty] private string _mz = mz;
+
+    /// <summary>Aproveitamento da ligação com esta linha ("—" se a linha não é da barra apoiada ou ainda não verificou).</summary>
+    [ObservableProperty] private string _utilization = "";
+    [ObservableProperty] private bool _ok = true;
+}
 
 /// <summary>Um campo editável da ligação escolhida: chave interna, rótulo com unidade e o texto digitado.</summary>
 public sealed partial class ConnectionField(string key, string label, string text) : ObservableObject
@@ -53,28 +74,44 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private readonly Localizer _l;
     private readonly Action<EditCommand> _run;
     private readonly Func<ResultSet> _results;
+    private readonly Func<string, Task<string?>>? _pickSave;
     private ModelDocument _document = new();
     private SelectionSet _selection = SelectionSet.Empty;
 
     /// <param name="results">Último resultado da análise, para verificar pelas combinações do modelo.</param>
-    public ConnectionsViewModel(Localizer l, Action<EditCommand> run, Func<ResultSet>? results = null)
+    /// <param name="pickSave">Escolhe onde gravar o memorial (nome sugerido → caminho, nulo se cancelar).</param>
+    public ConnectionsViewModel(Localizer l, Action<EditCommand> run, Func<ResultSet>? results = null, Func<string, Task<string?>>? pickSave = null)
     {
+        _pickSave = pickSave;
         _l = l;
         _run = run;
         _results = results ?? (() => ResultSet.Empty);
         Kinds = new[] { "shearPlate", "doubleAngle", "endPlate" }.Select(k => new Choice<string>(l["connections.kind." + k], k)).ToList();
         Faces = Enum.GetValues<SupportFace>().Select(f => new Choice<SupportFace>(l["connections.face." + f], f)).ToList();
+        NewKinds = [.. Kinds, .. new[] { "columnBase", "splice" }.Select(k => new Choice<string>(l["connections.kind." + k], k))];
         NewKind = Kinds[0];
         ForceChoice = ForceFilters[0];
     }
 
     public IReadOnlyList<Choice<string>> Kinds { get; }
 
+    /// <summary>Tipos para criar: os de viga em apoio, a base de pilar (uma barra que nasce num apoio) e a emenda (duas barras no nó).</summary>
+    public IReadOnlyList<Choice<string>> NewKinds { get; }
+
     public IReadOnlyList<Choice<SupportFace>> Faces { get; }
 
     public ObservableCollection<ConnectionRow> Rows { get; } = [];
 
     public ObservableCollection<ConnectionField> Fields { get; } = [];
+
+    /// <summary>Modelos prontos para a ligação escolhida (<see cref="ConnectionLibrary.Options"/>).</summary>
+    public ObservableCollection<LibraryRow> Library { get; } = [];
+
+    // Grupo de cada ligação da última geração (mesmos perfis, face e tipo); só nesta sessão.
+    private readonly Dictionary<int, int> _groups = [];
+
+    [ObservableProperty]
+    private string _status = "";
 
     /// <summary>Operações da ligação genérica equivalente (chapas, parafusos, soldas, cortes), na ordem.</summary>
     public ObservableCollection<string> Operations { get; } = [];
@@ -121,6 +158,82 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [ObservableProperty]
     private Choice<string>? _newKind;
 
+    /// <summary>Linha digitada de esforços na ponta da barra apoiada (8.7a), para editar ou somar às do modelo.</summary>
+    [RelayCommand]
+    private void AddForce()
+    {
+        if (Current is { } c)
+            EndForces.Add(new ConnectionForceRow(c.SupportedMember, _l.Format("connections.forces.typed", EndForces.Count + 1), "0", "0", "0", "0", "0", "0"));
+    }
+
+    [RelayCommand]
+    private void RemoveForce(ConnectionForceRow? row)
+    {
+        if (row is not null)
+            EndForces.Remove(row);
+    }
+
+    /// <summary>
+    /// Verifica a ligação com cada linha da tabela de esforços (as do modelo, editadas, e as digitadas): a cortante na
+    /// alma da barra apoiada (Vz ou Vy, pelo eixo da seção) vai a <see cref="ConnectionChecks.Check"/>; a linha de maior
+    /// aproveitamento governa e mostra as verificações e a trilha.
+    /// </summary>
+    [RelayCommand]
+    private void CheckForces()
+    {
+        Error = "";
+        ModelChecks.Clear();
+        PartResults.Clear();
+        ModelCheckHeader = "";
+        CheckResult = "";
+        if (Current is not { } c)
+            return;
+        var model = ModelBridge.ToModel(_document);
+        var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        var rows = EndForces.Where(r => r.Member == c.SupportedMember).ToList();
+        foreach (var r in EndForces)
+            r.Utilization = "—";
+        if (beam is null || rows.Count == 0)
+        {
+            Error = _l["connections.error.noForces"];
+            return;
+        }
+
+        (ConnectionForceRow Row, double Shear, CalcStep Trail, double U)? governing = null;
+        foreach (var r in rows)
+        {
+            var text = beam.Section.AxisOnLocalY == SectionAxis.Y ? r.Vy : r.Vz;
+            if (!double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v))
+            {
+                Error = _l.Format("connections.error.forceRow", r.Combination);
+                return;
+            }
+
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v));
+            if (problem is not null)
+            {
+                Error = problem;
+                return;
+            }
+
+            var worst = trail!.All().Where(x => x.Verdict is not null).Select(x => x.Verdict!).MaxBy(x => x.Utilization);
+            var u = worst?.Utilization ?? 0;
+            r.Utilization = u.ToString("0.00", _l.Culture);
+            r.Ok = worst?.Ok ?? true;
+            if (governing is null || u > governing.Value.U)
+                governing = (r, Math.Abs(v), trail, u);
+        }
+
+        var g = governing!.Value;
+        var steps = g.Trail.All().Where(x => x.Verdict is not null).ToList();
+        foreach (var x in steps)
+            ModelChecks.Add(new ConnectionCheckRow(x.Title, x.Verdict!.Utilization.ToString("0.00", _l.Culture), x.Verdict.Ok));
+        ModelCheckHeader = _l.Format(g.Row.Ok ? "connections.model.ok" : "connections.model.fail",
+            g.Row.Combination, g.Shear.ToString("0.0", _l.Culture), g.U.ToString("0.00", _l.Culture));
+        CheckResult = g.Trail.ToText();
+        ShowParts(c, g.Trail);
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelected))]
     private ConnectionRow? _selected;
@@ -162,7 +275,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var keep = Selected?.Id;
         Rows.Clear();
         foreach (var c in d.Connections.OrderBy(c => c.Id))
-            Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, _l["connections.kind." + KindOf(c)], c.SupportedMember, c.SupportingMember)));
+            Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, _l["connections.kind." + KindOf(c)], c.SupportedMember, c.SupportingMember)
+                + (_groups.TryGetValue(c.Id, out var g) ? _l.Format("connections.row.group", g) : "")));
         Selected = Rows.FirstOrDefault(r => r.Id == keep) ?? Rows.FirstOrDefault();
         SelectionHint = Pair() is { } p ? _l.Format("connections.selection", p.Supported, p.Supporting, p.Node) : _l["connections.selection.none"];
     }
@@ -173,6 +287,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Error = "";
         EndForces.Clear();
         ModelChecks.Clear();
+        PartResults.Clear();
         ModelCheckHeader = "";
         Load(Current);
     }
@@ -180,6 +295,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Load(SteelConnection? c)
     {
         Fields.Clear();
+        Library.Clear();
+        foreach (var row in LibraryOf(c))
+            Library.Add(row);
         Pieces = PiecesOf(c);
         Operations.Clear();
         foreach (var op in OperationsOf(c))
@@ -191,7 +309,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         _loading = true;
-        Kind = Kinds.First(k => k.Value == KindOf(c));
+        Kind = Kinds.FirstOrDefault(k => k.Value == KindOf(c)); // base, emenda e genérica não trocam de tipo aqui
         Face = Faces.First(f => f.Value == c.Face);
         _loading = false;
         Members = _l.Format("connections.members", c.SupportedMember, c.SupportingMember, c.Node);
@@ -204,7 +322,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     // Trocar o tipo da ligação escolhida recomeça dos valores iniciais do tipo novo.
     partial void OnKindChanged(Choice<string>? value)
     {
-        if (_loading || value is null || Current is not { } c || KindOf(c) == value.Value)
+        if (_loading || value is null || Current is not { } c || KindOf(c) == value.Value || c is ColumnBaseConnection or SpliceConnection)
             return;
         Execute(() => ConnectionEdits.Replace(ConnectionForm.Initial(ModelBridge.ToModel(_document), value.Value, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)));
     }
@@ -226,7 +344,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ConnectionForm.Build(KindOf(c), c.Id, c.Node, supporting, supported, face,
             typed ? Fields.ToDictionary(f => f.Key, f => f.Text) : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value));
 
-    /// <summary>Peças pelo modelo pronto da ligação (<see cref="ConnectionTemplates.ToGeneric"/>) e trechos das barras no nó.</summary>
+    /// <summary>Peças pelo modelo pronto da ligação (<see cref="ConnectionTemplates.ToGeneric"/>): chapas, barras com o perfil e parafusos.</summary>
     private ConnectionPieces PiecesOf(SteelConnection? c)
     {
         if (c is null)
@@ -237,17 +355,55 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
             var node = model.Nodes.First(n => n.Id == c.Node);
             var at = new Vector3(node.X, node.Y, node.Z);
-            var stubs = model.Members.Where(m => m.Id == c.SupportedMember || m.Id == c.SupportingMember).Select(m =>
+            var profiles = ConnectionGeometry.Members(model, generic, StubLength);
+            // Barra sem perfil I de catálogo fica como eixo.
+            var stubs = model.Members.Where(m => (m.Id == c.SupportedMember || m.Id == c.SupportingMember) && profiles.All(p => p.Part != -m.Id)).Select(m =>
             {
                 var other = m.Start.Id == c.Node ? m.End : m.Start;
                 var axis = new Vector3(other.X, other.Y, other.Z) - at;
                 return (at, at + axis * Math.Min(1, StubLength / Math.Max(axis.Length, 1e-9)));
             }).ToList();
-            return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs);
+            return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs)
+            {
+                Steel = [.. profiles, .. ConnectionGeometry.Bolts(model, generic)],
+            };
         }
         catch (ArgumentException)
         {
             return ConnectionPieces.Empty;
+        }
+    }
+
+    /// <summary>Resultado por peça da última verificação (<see cref="ConnectionParts.ByPart"/>), da mais solicitada para a menos.</summary>
+    public ObservableCollection<ConnectionPartRow> PartResults { get; } = [];
+
+    /// <summary>Agrupa os passos da trilha por peça, lista o maior aproveitamento de cada uma e pinta as peças na vista 3D.</summary>
+    private void ShowParts(SteelConnection c, CalcStep trail)
+    {
+        PartResults.Clear();
+        var names = OperationLabels(c);
+        var parts = ConnectionParts.ByPart(c, trail).GroupBy(p => p.Part)
+            .Select(g => (Part: g.Key, U: g.Max(p => p.Utilization), Ok: g.All(p => p.Ok), Count: g.Count()))
+            .OrderByDescending(p => p.U).ToList();
+        foreach (var p in parts)
+        {
+            var piece = p.Part < 0 ? _l.Format("connections.part.member", -p.Part) : names.GetValueOrDefault(p.Part, p.Part.ToString(CultureInfo.InvariantCulture));
+            PartResults.Add(new ConnectionPartRow(p.Part, piece, p.U.ToString("0.00", _l.Culture), p.Ok, p.Count));
+        }
+
+        Pieces = Pieces with { Utilization = parts.ToDictionary(p => p.Part, p => p.U) };
+    }
+
+    private Dictionary<int, string> OperationLabels(SteelConnection c)
+    {
+        try
+        {
+            var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(ModelBridge.ToModel(_document), c);
+            return generic.Operations.Zip(OperationsOf(c)).ToDictionary(x => x.First.Id, x => x.Second);
+        }
+        catch (ArgumentException)
+        {
+            return [];
         }
     }
 
@@ -286,6 +442,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         ModelChecks.Clear();
+        PartResults.Clear();
         EndForces.Clear();
         ModelCheckHeader = "";
         if (Current is not { } c)
@@ -328,6 +485,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ModelCheckHeader = _l.Format(worst is { Ok: false } ? "connections.model.fail" : "connections.model.ok",
             r.Combination ?? "", r.Shear.ToString("0.0", _l.Culture), (worst?.Utilization ?? 0).ToString("0.00", _l.Culture));
         CheckResult = r.Trail.ToText();
+        ShowParts(c, r.Trail);
     }
 
     /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
@@ -338,6 +496,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ShearPlateConnection => "shearPlate",
         DoubleAngleConnection => "doubleAngle",
         EndPlateConnection => "endPlate",
+        ColumnBaseConnection => "columnBase",
+        SpliceConnection => "splice",
         _ => "generic",
     };
 
@@ -367,6 +527,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Create()
     {
         Error = "";
+        if (NewKind?.Value == "columnBase")
+        {
+            CreateBase();
+            return;
+        }
+
         if (Pair() is not { } p)
         {
             Error = _l["connections.selection.none"];
@@ -384,8 +550,104 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var face = vertical ? SupportFace.ColumnFlange : SupportFace.GirderWeb;
         var id = ConnectionEdits.NextId(_document);
         var kind = face == SupportFace.GirderWeb && NewKind?.Value == "endPlate" ? "shearPlate" : NewKind?.Value ?? "shearPlate";
+        if (kind == "splice")
+            face = SupportFace.ColumnFlange; // a emenda não tem face
         if (Execute(() => ConnectionEdits.Add(ConnectionForm.Initial(ModelBridge.ToModel(_document), kind, id, p.Node, p.Supporting, p.Supported, face))))
             Selected = Rows.FirstOrDefault(r => r.Id == id);
+    }
+
+    /// <summary>Base de pilar na única barra selecionada, no nó de apoio em que ela nasce (formato 23).</summary>
+    private void CreateBase()
+    {
+        if (_selection.Members.Count != 1 || !_document.Members.TryGetValue(_selection.Members.First(), out var column)
+            || new[] { column.Start.Id, column.End.Id }.FirstOrDefault(_document.Supports.ContainsKey) is not (> 0 and var node))
+        {
+            Error = _l["connections.error.base"];
+            return;
+        }
+
+        if (_document.Connections.Any(c => c is ColumnBaseConnection b && b.Node == node && b.Column == column.Id))
+        {
+            Error = _l.Format("connections.error.baseExists", node);
+            return;
+        }
+
+        var id = ConnectionEdits.NextId(_document);
+        if (Execute(() => ConnectionEdits.Add(ConnectionDefaults.ColumnBase(ModelBridge.ToModel(_document), id, node, column.Id))))
+            Selected = Rows.FirstOrDefault(r => r.Id == id);
+    }
+
+    /// <summary>
+    /// Gera as ligações que faltam em todos os nós do modelo (<see cref="ConnectionGenerator.Generate"/>), do tipo
+    /// escolhido, num passo do desfazer, e numera os grupos de ligações iguais.
+    /// </summary>
+    [RelayCommand]
+    private void Generate()
+    {
+        Error = "";
+        var kind = NewKind?.Value switch { "doubleAngle" => ConnectionKind.DoubleAngle, "endPlate" => ConnectionKind.EndPlate, _ => ConnectionKind.ShearPlate };
+        GeneratedConnections made;
+        try
+        {
+            made = ConnectionGenerator.Generate(ModelBridge.ToModel(_document), kind);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        if (made.Connections.Count == 0)
+        {
+            Status = _l["connections.generate.none"];
+            return;
+        }
+
+        _groups.Clear();
+        for (var g = 0; g < made.Groups.Count; g++)
+            foreach (var id in made.Groups[g])
+                _groups[id] = g + 1;
+        if (Execute(() => ConnectionEdits.AddAll(made.Connections)))
+            Status = _l.Format("connections.generate.done", made.Connections.Count, made.Groups.Count);
+    }
+
+    /// <summary>Troca a ligação escolhida pelo modelo pronto da linha (com os valores iniciais dele).</summary>
+    [RelayCommand]
+    private void UseTemplate(LibraryRow? row)
+    {
+        if (row?.Connection is { } c && Current is not null)
+            Execute(() => ConnectionEdits.Replace(c));
+    }
+
+    /// <summary>Escolha automática: o primeiro modelo pronto que serve (<see cref="ConnectionLibrary.Best"/>).</summary>
+    [RelayCommand]
+    private void AutoTemplate()
+    {
+        if (Library.FirstOrDefault(r => r.Fits) is { } best)
+            UseTemplate(best);
+        else if (Current is not null)
+            Error = _l["connections.library.none"];
+    }
+
+    /// <summary>Opções da biblioteca para a ligação, verificadas com a cortante digitada quando houver.</summary>
+    private IEnumerable<LibraryRow> LibraryOf(SteelConnection? c)
+    {
+        if (c is null)
+            return [];
+        double? shear = double.TryParse(Shear.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : null;
+        try
+        {
+            return ConnectionLibrary.Options(ModelBridge.ToModel(_document), c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, shear)
+                .Select(o => new LibraryRow(
+                    _l["connections.kind." + o.Kind switch { ConnectionKind.DoubleAngle => "doubleAngle", ConnectionKind.EndPlate => "endPlate", _ => "shearPlate" }],
+                    o.Fits ? (o.Utilization is { } u ? _l.Format("connections.library.fitsU", u.ToString("0.00", _l.Culture)) : _l["connections.library.fits"]) : o.Reason ?? "",
+                    o.Fits, o.Connection))
+                .ToList();
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
     }
 
     /// <summary>Troca qual barra apoia e qual é apoiada.</summary>
@@ -417,6 +679,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         CheckResult = "";
+        PartResults.Clear();
         if (Current is not { } c)
             return;
         if (!double.TryParse(Shear.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v < 0)
@@ -436,6 +699,48 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var worst = trail.All().Where(s => s.Verdict is not null).Select(s => s.Verdict!).MaxBy(x => x.Utilization) ?? verdict;
         var head = worst is null ? "" : _l.Format(worst.Ok ? "connections.check.ok" : "connections.check.fail", worst.Utilization.ToString("0.00", _l.Culture));
         CheckResult = head + Environment.NewLine + trail.ToText();
+        ShowParts(c, trail);
+    }
+
+    /// <summary>
+    /// Memorial da última verificação da ligação escolhida, em texto: a ligação, o resumo (combinação que governa e
+    /// aproveitamento) e a trilha completa com os itens da NBR 8800. Vazio quando ainda não verificou.
+    /// </summary>
+    public string Memorial()
+    {
+        if (Current is not { } c || string.IsNullOrWhiteSpace(CheckResult))
+            return "";
+        var label = Rows.FirstOrDefault(r => r.Id == c.Id)?.Label ?? c.Id.ToString(CultureInfo.InvariantCulture);
+        var lines = new List<string> { _l.Format("connections.memorial.title", label), "" };
+        if (ModelCheckHeader.Length > 0)
+            lines.AddRange([ModelCheckHeader, ""]);
+        lines.Add(CheckResult.TrimEnd());
+        return string.Join(Environment.NewLine, lines) + Environment.NewLine;
+    }
+
+    /// <summary>Grava o memorial da última verificação num arquivo de texto.</summary>
+    [RelayCommand]
+    private async Task ExportMemorialAsync()
+    {
+        Error = "";
+        var text = Memorial();
+        if (text.Length == 0)
+        {
+            Error = _l["connections.error.noMemorial"];
+            return;
+        }
+
+        if (_pickSave is null || await _pickSave(_l.Format("connections.memorial.file", Current!.Id)) is not { } path)
+            return;
+        try
+        {
+            await File.WriteAllTextAsync(path, text);
+            Status = _l.Format("connections.memorial.saved", Path.GetFileName(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Error = e.Message;
+        }
     }
 
     /// <summary>Roda a edição; erro de validação da ligação vira mensagem.</summary>

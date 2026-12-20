@@ -60,7 +60,7 @@ public sealed partial class MainWindowViewModel
         _analysisCancel = new CancellationTokenSource();
         var doc = Session.Document;
         var version = Session.History.Version;
-        StatusBar.Analysis = _l["status.analysis.mode." + kind];
+        StartProgress(_l["status.analysis.mode." + kind]);
         try
         {
             var token = _analysisCancel.Token;
@@ -106,6 +106,7 @@ public sealed partial class MainWindowViewModel
         // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
         // final ("9 estados calculados…") depois do fim: o teste ResultsWorkflowTests falhava de vez em quando na suíte
         // inteira. Depois do fim, o progresso atrasado é ignorado.
+        StartProgress(_l["status.analysis.preparing"]);
         var gate = new object();
         var finished = false;
         var progress = new Progress<Reacao.Editor.Results.AnalysisProgress>(p =>
@@ -113,7 +114,10 @@ public sealed partial class MainWindowViewModel
             lock (gate)
             {
                 if (!finished)
+                {
                     StatusBar.Analysis = p.Current.Length == 0 ? _l["status.analysis.done"] : _l.Format("status.analysis.running", p.Done + 1, p.Total, p.Current);
+                    ProgressPercent = p.Total > 0 ? 100.0 * p.Done / p.Total : null;
+                }
             }
         });
         try
@@ -141,7 +145,7 @@ public sealed partial class MainWindowViewModel
             }
 
             OpenSeesRun run = (model, analyses, ct) => OpenSees.RunAsync(model, analyses, installation, ct);
-            StatusBar.Analysis = _l.Format("status.analysis.engine", installation.Engine.ToString());
+            StartProgress(_l.Format("status.analysis.engine", installation.Engine.ToString()));
             if (mode == Reacao.Core.Model.AnalysisEngine.OpenSees)
             {
                 var set = await Task.Run(() => EngineRunner.RunOpenSeesAsync(doc, version, run, _l.Language, token), token);

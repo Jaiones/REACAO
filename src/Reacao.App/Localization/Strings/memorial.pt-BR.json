@@ -1,0 +1,19 @@
+{
+  "memorial.title": "Memorial de cálculo",
+  "memorial.intro": "Gera o documento do cálculo em HTML com os resultados do último cálculo: dados do modelo, critérios, ações, combinações e as verificações das barras de aço (NBR 8800/14762) e de concreto (NBR 6118), com os passos que abrem e fecham. O arquivo abre no navegador; para o PDF, use Imprimir > Salvar como PDF.",
+  "memorial.level": "Nível",
+  "memorial.level.Summary": "Resumo (cliente e prefeitura)",
+  "memorial.level.Technical": "Técnico (revisor)",
+  "memorial.level.Tutorial": "Apostila (para estudar)",
+  "memorial.levels.hint": "Resumo: dados, critérios e quadro de aproveitamentos. Técnico: mais ações e combinações e a verificação que governa cada barra por extenso. Apostila: todas as verificações por extenso, comentários e a barra de exemplo da análise (matriz de rigidez, deslocamentos e esforços).",
+  "memorial.example": "Barra de exemplo",
+  "memorial.example.hint": "Número da barra explicada na análise; vazio usa a de maior aproveitamento.",
+  "memorial.generate": "Gerar e abrir",
+  "memorial.noResults": "Calcule o modelo antes de gerar o memorial.",
+  "memorial.running": "Verificando as barras e montando o documento…",
+  "memorial.saved": "Memorial gravado em {0} ({1} barra(s)).",
+  "memorial.fileName.Summary": "memorial-resumo",
+  "memorial.fileName.Technical": "memorial-tecnico",
+  "memorial.fileName.Tutorial": "apostila",
+  "tip.report.memorial": "Gera o memorial de cálculo em HTML (resumo, técnico ou apostila) com as verificações de aço e concreto; o PDF sai pela impressão do navegador."
+}

@@ -6,7 +6,7 @@ namespace Reacao.Codes.Concrete.Foundations;
 /// 22.3) e compressão diagonal junto ao pilar pelo τRd2 de 19.5.3.1 (22.6.2.2 b). Unidades kN e m.
 /// Descolamento: <see cref="SoilPressureUniaxial"/> e <see cref="SoilPressureBiaxial"/>.
 /// shortcut: sapata flexível (punção pela 19.5 e flexão de placa) fica com <see cref="Slabs.Punching"/> e com a análise
-/// em casca; sapatas associadas e de divisa não.
+/// em casca; sapatas associadas e de divisa em <see cref="AssociatedFootings"/>.
 /// </summary>
 public static class SpreadFooting
 {
