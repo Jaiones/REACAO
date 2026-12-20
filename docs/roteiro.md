@@ -51,13 +51,15 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4: sapata com descolamento nas duas direções (`SpreadFooting.SoilPressureBiaxial`, Newton numa malha); blocos com momento (`PileCap.Reactions` para qualquer arranjo e `DesignWithMoments` com Nd = n·Rmáx)
 - [x] C4: geometria de lajes (13.2.4: espessuras mínimas, γn de balanço, regras da nervurada e espessura de flexão equivalente, `SlabGeometry`) e redistribuição e dutilidade (14.6.4.3, 14.7.3.2 e 14.7.4, `MomentRedistribution`); flecha de laje usa `BeamDeflection` por faixa de 1 m
 - [x] C4: tipos de laje pelo SlabSystem (formato 19): geometria e nervura em T da nervurada, vigota protendida e alveolar pela tabela do fabricante (`SlabTypeDesign`)
+- [x] C4: treliçada e vigota de concreto armado como T com a capa, cortante da nervura (critério de laje ou de viga, 13.2.4.2), cortante de laje sem estribo (19.4.1, `SlabShear.VRd1`) e mínimas de lajes protendidas, aderentes e não aderentes (Tabela 19.1)
 - [ ] C4: treliçada e vigota convencional como T com a capa (depois da grelha do Motor); lajes protendidas na Tabela 19.1
 - [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
 - [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares até λ = 200 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada até 90, pelo diagrama M, N, 1/r até 140 e pelo método geral acima, com a fluência de 15.8.4 pela Tabela 8.1 e a combinação quase permanente; 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
-- [ ] Tela do concreto: seções T, L e circular, escolha de bitolas e lajes
+- [x] Tela do concreto: vigas T e L pela designação do catálogo (mesa comprimida no momento positivo, alma no negativo, torção repartida pelos retângulos)
+- [ ] Tela do concreto: seção circular, escolha de bitolas e lajes
 - [x] Fachada das fundações para a janela do módulo (`FoundationDesigner.Footing` e `PileCapCheck`): esforços por combinação com horizontais, solo com descolamento e estacas em serviço, bielas e tirantes no ELU, no mesmo `MemberCheckResult` das barras
 
 ## Interop: IFC (v0.6, paralela)
