@@ -274,5 +274,8 @@
   "connections.dimensions": "Medidas e opções",
   "connections.opgroup.general": "Geral",
   "connections.opgroup.geometry": "Geometria",
-  "connections.opgroup.position": "Posição"
+  "connections.opgroup.position": "Posição",
+  "connections.structure": "Estrutura",
+  "connections.structure.tip": "Mostra a estrutura em 3D para escolher as barras da ligação; a seleção é a mesma da janela principal.",
+  "connections.structure.hint": "Selecione duas barras que se encontram num nó (ou um pilar com apoio, para a base) e clique em Nova ligação na seleção. Arraste para girar; roda para aproximar."
 }
