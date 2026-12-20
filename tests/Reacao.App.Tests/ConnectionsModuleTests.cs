@@ -371,6 +371,19 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     // Árvore de operações editável (formato 25), como no CYPE Connect: propriedades da operação, ligar/desligar,
     // reordenar e excluir; o modelo pronto passa a genérica na primeira mudança.
+    // Prolongamento do pilar (formato 28): nome, campo em mm e volta ao modelo.
+    [Fact]
+    public void Extend_operation_has_its_name_and_field()
+    {
+        var op = new ExtendOperation(6, 1, 0.3);
+        Assert.Equal("PROLONGAMENTO1", OperationForm.NameOf(op, [op], _s.L));
+        var fields = OperationForm.Fields(op, _s.L);
+        var f = fields.Single(x => x.Key == "extend");
+        Assert.Equal(("300", "mm"), (f.Text, f.Unit));
+        f.Text = "450";
+        Assert.Equal(0.45, Assert.IsType<ExtendOperation>(OperationForm.Apply(op, fields, _s.L)).Distance, 9);
+    }
+
     [Fact]
     public void Edits_operations_in_the_tree()
     {
