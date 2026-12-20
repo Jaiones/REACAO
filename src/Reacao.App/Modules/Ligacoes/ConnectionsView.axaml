@@ -11,7 +11,7 @@
       <StackPanel DockPanel.Dock="Top" Spacing="8">
         <TextBlock Text="{l:Tr connections.title}" FontSize="17" FontWeight="SemiBold" />
         <TextBlock Text="{Binding SelectionHint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding NewKind}" HorizontalAlignment="Stretch" />
+        <ComboBox ItemsSource="{Binding NewKinds}" SelectedItem="{Binding NewKind}" HorizontalAlignment="Stretch" />
         <Button Content="{l:Tr connections.new}" Command="{Binding CreateCommand}" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
         <Button Content="{l:Tr connections.generate}" Command="{Binding GenerateCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 ToolTip.Tip="{l:Tr connections.generate.tip}" />

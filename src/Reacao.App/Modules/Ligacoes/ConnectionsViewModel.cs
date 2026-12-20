@@ -88,11 +88,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         _results = results ?? (() => ResultSet.Empty);
         Kinds = new[] { "shearPlate", "doubleAngle", "endPlate" }.Select(k => new Choice<string>(l["connections.kind." + k], k)).ToList();
         Faces = Enum.GetValues<SupportFace>().Select(f => new Choice<SupportFace>(l["connections.face." + f], f)).ToList();
+        NewKinds = [.. Kinds, .. new[] { "columnBase", "splice" }.Select(k => new Choice<string>(l["connections.kind." + k], k))];
         NewKind = Kinds[0];
         ForceChoice = ForceFilters[0];
     }
 
     public IReadOnlyList<Choice<string>> Kinds { get; }
+
+    /// <summary>Tipos para criar: os de viga em apoio, a base de pilar (uma barra que nasce num apoio) e a emenda (duas barras no nó).</summary>
+    public IReadOnlyList<Choice<string>> NewKinds { get; }
 
     public IReadOnlyList<Choice<SupportFace>> Faces { get; }
 
@@ -318,7 +322,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     // Trocar o tipo da ligação escolhida recomeça dos valores iniciais do tipo novo.
     partial void OnKindChanged(Choice<string>? value)
     {
-        if (_loading || value is null || Current is not { } c || KindOf(c) == value.Value)
+        if (_loading || value is null || Current is not { } c || KindOf(c) == value.Value || c is ColumnBaseConnection or SpliceConnection)
             return;
         Execute(() => ConnectionEdits.Replace(ConnectionForm.Initial(ModelBridge.ToModel(_document), value.Value, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)));
     }
@@ -523,6 +527,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Create()
     {
         Error = "";
+        if (NewKind?.Value == "columnBase")
+        {
+            CreateBase();
+            return;
+        }
+
         if (Pair() is not { } p)
         {
             Error = _l["connections.selection.none"];
@@ -540,7 +550,30 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var face = vertical ? SupportFace.ColumnFlange : SupportFace.GirderWeb;
         var id = ConnectionEdits.NextId(_document);
         var kind = face == SupportFace.GirderWeb && NewKind?.Value == "endPlate" ? "shearPlate" : NewKind?.Value ?? "shearPlate";
+        if (kind == "splice")
+            face = SupportFace.ColumnFlange; // a emenda não tem face
         if (Execute(() => ConnectionEdits.Add(ConnectionForm.Initial(ModelBridge.ToModel(_document), kind, id, p.Node, p.Supporting, p.Supported, face))))
+            Selected = Rows.FirstOrDefault(r => r.Id == id);
+    }
+
+    /// <summary>Base de pilar na única barra selecionada, no nó de apoio em que ela nasce (formato 23).</summary>
+    private void CreateBase()
+    {
+        if (_selection.Members.Count != 1 || !_document.Members.TryGetValue(_selection.Members.First(), out var column)
+            || new[] { column.Start.Id, column.End.Id }.FirstOrDefault(_document.Supports.ContainsKey) is not (> 0 and var node))
+        {
+            Error = _l["connections.error.base"];
+            return;
+        }
+
+        if (_document.Connections.Any(c => c is ColumnBaseConnection b && b.Node == node && b.Column == column.Id))
+        {
+            Error = _l.Format("connections.error.baseExists", node);
+            return;
+        }
+
+        var id = ConnectionEdits.NextId(_document);
+        if (Execute(() => ConnectionEdits.Add(ConnectionDefaults.ColumnBase(ModelBridge.ToModel(_document), id, node, column.Id))))
             Selected = Rows.FirstOrDefault(r => r.Id == id);
     }
 
