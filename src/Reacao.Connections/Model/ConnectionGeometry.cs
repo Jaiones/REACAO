@@ -97,6 +97,154 @@ public static class ConnectionGeometry
     }
 
     /// <summary>
+    /// Os cordões de solda como prismas triangulares (Part = número da solda): cada aresta de uma das duas peças que
+    /// encosta numa face da outra (a ponta da viga na chapa de extremidade, a borda da chapa na mesa do pilar) ganha um
+    /// filete com a perna da solda na face e ao longo da peça. Duas soldas entre as mesmas peças (mesas e alma, como nos
+    /// modelos prontos) repartem as arestas: as da alma (na altura do perfil, no plano dela) vão para a segunda, as outras para a primeira.
+    /// </summary>
+    public static IReadOnlyList<PartSolid> Welds(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        c = ConnectionOperations.Prepared(model, c);
+        var parts = Plates(model, c).Concat(Members(model, c)).ToDictionary(p => p.Part);
+        var welds = c.Operations.OfType<WeldOperation>().ToList();
+        var solids = new List<PartSolid>();
+        foreach (var pair in welds.GroupBy(w => (w.Part, Target: w.TargetIsMember ? -w.Target : w.Target)))
+        {
+            if (!parts.TryGetValue(pair.Key.Part, out var a) || !parts.TryGetValue(pair.Key.Target, out var b))
+            {
+                continue;
+            }
+
+            var ops = pair.ToList();
+            // Direção da altura do perfil da barra do par (para repartir mesas e alma).
+            var member = pair.Key.Target < 0 ? model.Members.First(m => m.Id == -pair.Key.Target) : null;
+            var frame = member is null ? ((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N)?)null : MemberFrame(model, c, member);
+            var web = member is null ? 0 : Design.ConnectionChecks.Dimension(member, "tw") ?? 0;
+            var faces = ops.ToDictionary(o => o.Id, _ => new List<Vector3[]>());
+            foreach (var (p, q, leg, along) in Contacts(a, b).Concat(Contacts(b, a)))
+            {
+                var dir = (q - p).Normalized();
+                // Aresta da alma: na altura do perfil e junto ao plano da alma (as bordas das mesas também correm na altura).
+                var onWeb = ops.Count > 1 && frame is { } f && Math.Abs(Vector3.Dot(dir, f.V)) > 0.9
+                    && Math.Abs(Vector3.Dot((p + q) * 0.5 - f.Origin, f.U)) <= web / 2 + 1e-6;
+                var op = onWeb ? ops[1] : ops[0];
+                var size = op.Weld.Leg;
+                var (p1, p2) = (p + leg * size, p + along * size);
+                var (q1, q2) = (q + leg * size, q + along * size);
+                faces[op.Id].AddRange(new[]
+                {
+                    new[] { p, p1, p2 }, new[] { q, q2, q1 },
+                    new[] { p, q, q1, p1 }, new[] { p, p2, q2, q }, new[] { p1, q1, q2, p2 },
+                });
+            }
+
+            solids.AddRange(faces.Where(x => x.Value.Count > 0).Select(x => new PartSolid(x.Key, x.Value)));
+        }
+
+        return solids;
+    }
+
+    /// <summary>
+    /// Arestas de <paramref name="owner"/> deitadas numa face de <paramref name="other"/>, com as direções das pernas do
+    /// filete: na face, para longe da peça dona, e pela normal da face, para fora da outra peça.
+    /// </summary>
+    private static IEnumerable<(Vector3 P, Vector3 Q, Vector3 Leg, Vector3 Along)> Contacts(PartSolid owner, PartSolid other)
+    {
+        const double tol = 1e-6;
+        var (so, sa) = (Orientation(owner), Orientation(other));
+        var edges = owner.Faces
+            .SelectMany(f => f.Select((p, i) => (P: p, Q: f[(i + 1) % f.Length], Face: f)))
+            .GroupBy(e => Key(e.P, e.Q))
+            .Select(g => (g.First().P, g.First().Q, Faces: g.Select(x => x.Face).ToList()));
+        foreach (var (p, q, sides) in edges)
+        {
+            if ((q - p).Length < tol)
+            {
+                continue;
+            }
+
+            foreach (var face in other.Faces)
+            {
+                var n = Normal(face) * sa;
+                if (Math.Abs(Vector3.Dot(p - face[0], n)) > tol || Math.Abs(Vector3.Dot(q - face[0], n)) > tol
+                    || !Inside(face, n, p) || !Inside(face, n, q))
+                {
+                    continue;
+                }
+
+                // A face lateral da peça dona que sai da aresta: a normal dela, para fora, é a perna na face da outra.
+                var side = sides.Select(x => Normal(x) * so).FirstOrDefault(x => Math.Abs(Vector3.Dot(x, n)) < 0.9);
+                if (side == Vector3.Zero)
+                {
+                    break;
+                }
+
+                yield return (p, q, side, n);
+                break;
+            }
+        }
+
+        static (long, long, long, long, long, long) Key(Vector3 a, Vector3 b)
+        {
+            static (long, long, long) R(Vector3 v) => ((long)Math.Round(v.X * 1e6), (long)Math.Round(v.Y * 1e6), (long)Math.Round(v.Z * 1e6));
+            var (x, y) = (R(a), R(b));
+            return x.CompareTo(y) <= 0 ? (x.Item1, x.Item2, x.Item3, y.Item1, y.Item2, y.Item3) : (y.Item1, y.Item2, y.Item3, x.Item1, x.Item2, x.Item3);
+        }
+    }
+
+    /// <summary>+1 se as faces do sólido estão com a normal para fora (volume pelo teorema da divergência positivo), −1 se para dentro.</summary>
+    private static double Orientation(PartSolid s) =>
+        s.Faces.Sum(f => Vector3.Dot(f[0], Newell(f))) >= 0 ? 1 : -1;
+
+    /// <summary>Normal de Newell do contorno, unitária.</summary>
+    private static Vector3 Normal(Vector3[] f) => Newell(f).Normalized();
+
+    /// <summary>Vetor de Newell: normal com o dobro da área do contorno.</summary>
+    private static Vector3 Newell(Vector3[] f)
+    {
+        var n = Vector3.Zero;
+        for (var i = 0; i < f.Length; i++)
+        {
+            var (a, b) = (f[i], f[(i + 1) % f.Length]);
+            n += new Vector3((a.Y - b.Y) * (a.Z + b.Z), (a.Z - b.Z) * (a.X + b.X), (a.X - b.X) * (a.Y + b.Y));
+        }
+
+        return n;
+    }
+
+    /// <summary>O ponto (no plano da face) cai dentro do contorno ou na borda, pela regra do raio no plano.</summary>
+    private static bool Inside(Vector3[] face, Vector3 n, Vector3 p)
+    {
+        var u = (face[1] - face[0]).Normalized();
+        var w = Vector3.Cross(n, u);
+        (double X, double Y) P(Vector3 v) => (Vector3.Dot(v - face[0], u), Vector3.Dot(v - face[0], w));
+        var pts = face.Select(P).ToArray();
+        var (x, y) = P(p);
+        var inside = false;
+        for (int i = 0, j = pts.Length - 1; i < pts.Length; j = i++)
+        {
+            var (a, b) = (pts[i], pts[j]);
+            // Na borda conta como dentro.
+            var (ex, ey) = (b.X - a.X, b.Y - a.Y);
+            var len = Math.Sqrt(ex * ex + ey * ey);
+            if (len > 0 && Math.Abs(ex * (y - a.Y) - ey * (x - a.X)) / len < 1e-6
+                && (x - a.X) * (x - b.X) + (y - a.Y) * (y - b.Y) <= 1e-12)
+            {
+                return true;
+            }
+
+            if ((a.Y > y) != (b.Y > y) && x < (b.X - a.X) * (y - a.Y) / (b.Y - a.Y) + a.X)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
+    }
+
+    /// <summary>
     /// Os parafusos (e os chumbadores) de cada grupo como um só sólido por operação (Part = número da operação): fuste em prisma de 12
     /// lados, cabeça e porca sextavadas, na grade do grupo centrada na posição da operação.
     /// </summary>
