@@ -269,7 +269,7 @@ Perfis monossimétricos (Tabela B.4 da edição de 2013): mesas de mesma largura
 
 ## Séries CE, CVE e VE da NBR 15279
 
-Perfis eletrossoldados (solda por alta frequência). A norma consta como cancelada no catálogo da ABNT; as séries entraram por decisão do mantenedor, marcadas como tal. As cotas vêm do banco de seções da Dlubal e as 41 linhas fecham com a massa da designação (desvio máximo 0,53 kg/m), mas não foram conferidas contra o texto da norma.
+Perfis eletrossoldados (solda por alta frequência). A norma consta como cancelada no catálogo da ABNT; as séries entraram por decisão do mantenedor, marcadas como tal. As 41 linhas foram conferidas em 20/12/2026 com as Tabelas B.1, B.2 e B.3 do Anexo B da norma: as cotas são as da norma (chapas de 4,75 e 6,35 mm). Antes vinham do banco de seções da Dlubal, que arredonda as chapas para 4,8 e 6,3 mm. A área calculada sem o cordão de solda fecha com a da tabela.
 
 ## O que ficou de fora
 

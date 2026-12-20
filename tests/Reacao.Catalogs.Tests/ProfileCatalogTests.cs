@@ -324,6 +324,18 @@ public class ProfileCatalogTests
         WeldedSeriesCloseWithDesignation(catalog, "CE", "CVE");
     }
 
+    [Theory]
+    // ABNT NBR 15279, Anexo B: Tabela B.1 (CE 300 x 76), B.2 (CVE 450 x 86) e B.3 (VE 500 x 79); A em cm², Ix em cm⁴.
+    [InlineData("CE 300 x 76", 97.0, 16894)]
+    [InlineData("CVE 450 x 86", 109.0, 41016)]
+    [InlineData("VE 500 x 79", 100.5, 44287)]
+    public void Eletrossoldados_conferem_com_as_tabelas_da_NBR_15279(string designation, double area, double ix)
+    {
+        var p = ProfileCatalogs.Nbr15279.Find(designation);
+        Near(area * 1e-4, p.Properties.Area, relative: 5e-3);
+        Near(ix * 1e-8, p.Properties.Ix, relative: 5e-3);
+    }
+
     private static void WeldedSeriesCloseWithDesignation(ProfileCatalog catalog, string column, string beamColumn)
     {
         foreach (var p in catalog.Profiles.Where(x => x.Shape == ProfileShape.ParallelFlangeI))
