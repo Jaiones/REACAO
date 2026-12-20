@@ -77,6 +77,12 @@ public sealed partial class MemberChecksViewModel : Document
     /// <summary>Seleciona a barra nas vistas.</summary>
     public Action<int>? SelectMember { get; set; }
 
+    /// <summary>Abre a troca de perfil da barra (só no aço; a janela é do shell).</summary>
+    public Func<int, Task>? SwapProfile { get; set; }
+
+    [RelayCommand]
+    private Task SwapSelected() => Selected is { } row && SwapProfile is { } swap ? swap(row.Member) : Task.CompletedTask;
+
     partial void OnSelectedChanged(MemberCheckRow? value)
     {
         Trail = value is null ? "" : TrailOf(value.Result);

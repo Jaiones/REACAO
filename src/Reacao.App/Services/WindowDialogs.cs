@@ -137,6 +137,31 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         return ok ? vm.Result : null;
     }
 
+    public async Task<Reacao.Core.Model.Section?> PickReplacementAsync(ViewModels.Panes.ProfileSwapViewModel swap)
+    {
+        Reacao.Core.Model.Section? chosen = null;
+        var view = new Views.Panes.ProfileSwapView { DataContext = swap };
+        var window = new Window
+        {
+            Title = swap.Title,
+            Width = 520,
+            Height = 560,
+            MinWidth = 420,
+            MinHeight = 360,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = view,
+        };
+        view.Accepted += (_, _) =>
+        {
+            chosen = swap.Selected is { IsCurrent: false } row ? row.Section : null;
+            window.Close();
+        };
+        view.Cancelled += (_, _) => window.Close();
+        await window.ShowDialog(owner);
+        return chosen;
+    }
+
     private static Window Build(string title, string message, params (string Text, bool Primary, Action OnClick)[] buttons)
     {
         var window = new Window
