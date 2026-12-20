@@ -98,5 +98,12 @@
   "connections.forces.col.my": "My (kN·m)",
   "connections.forces.col.mz": "Mz (kN·m)",
   "connections.stiffness": "Considerar a rigidez das ligações na análise",
-  "connections.stiffness.tip": "Cada ligação gravada entra no cálculo como mola de rotação na ponta da viga, pela rigidez inicial. Desmarcado, valem as liberações lançadas nas pontas. Rode a análise de novo depois de mudar."
+  "connections.stiffness.tip": "Cada ligação gravada entra no cálculo como mola de rotação na ponta da viga, pela rigidez inicial. Desmarcado, valem as liberações lançadas nas pontas. Rode a análise de novo depois de mudar.",
+  "connections.forces.col.u": "Aprov.",
+  "connections.forces.typed": "Digitada {0}",
+  "connections.forces.add": "Adicionar esforço",
+  "connections.forces.check": "Verificar com estes esforços",
+  "connections.forces.hint": "Edite os valores ou adicione linhas da barra apoiada; a verificação usa a cortante na alma (Vz, ou Vy na seção girada) de cada linha e a de maior aproveitamento governa. Os demais esforços ficam só como registro até as verificações de momento e normal.",
+  "connections.error.noForces": "Traga os esforços do modelo ou adicione uma linha da barra apoiada.",
+  "connections.error.forceRow": "Digite números na linha {0}."
 }

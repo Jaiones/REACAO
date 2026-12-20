@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.App.ViewModels;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -23,7 +24,21 @@ public sealed record ConnectionCheckRow(string Title, string Utilization, bool O
 public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection);
 
 /// <summary>Esforços na ponta de uma barra da ligação numa combinação (kN e kN·m, eixos locais da barra).</summary>
-public sealed record ConnectionForceRow(int Member, string Combination, string N, string Vy, string Vz, string T, string My, string Mz);
+public sealed partial class ConnectionForceRow(int member, string combination, string n, string vy, string vz, string t, string my, string mz) : ObservableObject
+{
+    [ObservableProperty] private int _member = member;
+    [ObservableProperty] private string _combination = combination;
+    [ObservableProperty] private string _n = n;
+    [ObservableProperty] private string _vy = vy;
+    [ObservableProperty] private string _vz = vz;
+    [ObservableProperty] private string _t = t;
+    [ObservableProperty] private string _my = my;
+    [ObservableProperty] private string _mz = mz;
+
+    /// <summary>Aproveitamento da ligação com esta linha ("—" se a linha não é da barra apoiada ou ainda não verificou).</summary>
+    [ObservableProperty] private string _utilization = "";
+    [ObservableProperty] private bool _ok = true;
+}
 
 /// <summary>Um campo editável da ligação escolhida: chave interna, rótulo com unidade e o texto digitado.</summary>
 public sealed partial class ConnectionField(string key, string label, string text) : ObservableObject
@@ -132,6 +147,80 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     [ObservableProperty]
     private Choice<string>? _newKind;
+
+    /// <summary>Linha digitada de esforços na ponta da barra apoiada (8.7a), para editar ou somar às do modelo.</summary>
+    [RelayCommand]
+    private void AddForce()
+    {
+        if (Current is { } c)
+            EndForces.Add(new ConnectionForceRow(c.SupportedMember, _l.Format("connections.forces.typed", EndForces.Count + 1), "0", "0", "0", "0", "0", "0"));
+    }
+
+    [RelayCommand]
+    private void RemoveForce(ConnectionForceRow? row)
+    {
+        if (row is not null)
+            EndForces.Remove(row);
+    }
+
+    /// <summary>
+    /// Verifica a ligação com cada linha da tabela de esforços (as do modelo, editadas, e as digitadas): a cortante na
+    /// alma da barra apoiada (Vz ou Vy, pelo eixo da seção) vai a <see cref="ConnectionChecks.Check"/>; a linha de maior
+    /// aproveitamento governa e mostra as verificações e a trilha.
+    /// </summary>
+    [RelayCommand]
+    private void CheckForces()
+    {
+        Error = "";
+        ModelChecks.Clear();
+        ModelCheckHeader = "";
+        CheckResult = "";
+        if (Current is not { } c)
+            return;
+        var model = ModelBridge.ToModel(_document);
+        var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        var rows = EndForces.Where(r => r.Member == c.SupportedMember).ToList();
+        foreach (var r in EndForces)
+            r.Utilization = "—";
+        if (beam is null || rows.Count == 0)
+        {
+            Error = _l["connections.error.noForces"];
+            return;
+        }
+
+        (ConnectionForceRow Row, double Shear, CalcStep Trail, double U)? governing = null;
+        foreach (var r in rows)
+        {
+            var text = beam.Section.AxisOnLocalY == SectionAxis.Y ? r.Vy : r.Vz;
+            if (!double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v))
+            {
+                Error = _l.Format("connections.error.forceRow", r.Combination);
+                return;
+            }
+
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v));
+            if (problem is not null)
+            {
+                Error = problem;
+                return;
+            }
+
+            var worst = trail!.All().Where(x => x.Verdict is not null).Select(x => x.Verdict!).MaxBy(x => x.Utilization);
+            var u = worst?.Utilization ?? 0;
+            r.Utilization = u.ToString("0.00", _l.Culture);
+            r.Ok = worst?.Ok ?? true;
+            if (governing is null || u > governing.Value.U)
+                governing = (r, Math.Abs(v), trail, u);
+        }
+
+        var g = governing!.Value;
+        var steps = g.Trail.All().Where(x => x.Verdict is not null).ToList();
+        foreach (var x in steps)
+            ModelChecks.Add(new ConnectionCheckRow(x.Title, x.Verdict!.Utilization.ToString("0.00", _l.Culture), x.Verdict.Ok));
+        ModelCheckHeader = _l.Format(g.Row.Ok ? "connections.model.ok" : "connections.model.fail",
+            g.Row.Combination, g.Shear.ToString("0.0", _l.Culture), g.U.ToString("0.00", _l.Culture));
+        CheckResult = g.Trail.ToText();
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelected))]
