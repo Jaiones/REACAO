@@ -209,7 +209,7 @@
   "connections.op.properties": "Propriedades da operação",
   "connections.op.apply": "Aplicar",
   "connections.op.back": "Propriedades da ligação",
-  "connections.op.generic.hint": "Medidas em mm e giro em graus. Mudar uma operação de um modelo pronto transforma a ligação em genérica.",
+  "connections.op.generic.hint": "Mudar uma operação de um modelo pronto transforma a ligação em genérica.",
   "connections.op.toGeneric": "A ligação passou a ser genérica (lista de operações).",
   "connections.error.opField": "Valor inválido em {0}: \"{1}\".",
   "connections.opname.PlateOperation": "CHAPA",
@@ -267,5 +267,9 @@
   "connections.opchoice.Front": "Na face anterior",
   "connections.opchoice.Back": "Na face posterior",
   "connections.opchoice.False": "Não",
-  "connections.opchoice.True": "Sim"
+  "connections.opchoice.True": "Sim",
+  "connections.dimensions": "Medidas e opções",
+  "connections.opgroup.general": "Geral",
+  "connections.opgroup.geometry": "Geometria",
+  "connections.opgroup.position": "Posição"
 }

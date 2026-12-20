@@ -25,7 +25,15 @@ public sealed partial class OperationField(string key, string label, string text
 {
     public string Key { get; } = key;
 
-    public string Label { get; } = label;
+    /// <summary>Rótulo sem a unidade: "Espessura (mm)" mostra "Espessura" e a unidade à direita do campo, como no CYPE Connect.</summary>
+    public string Label { get; } = System.Text.RegularExpressions.Regex.Replace(label, @" \([^)]*\)$", "");
+
+    public string Unit { get; } = System.Text.RegularExpressions.Regex.Match(label, @" \(([^)]*)\)$").Groups[1].Value;
+
+    /// <summary>Título do grupo (Geral, Geometria, Posição) no primeiro campo de cada um; nulo nos outros.</summary>
+    public string? Header { get; set; }
+
+    public bool HasHeader => Header is not null;
 
     public IReadOnlyList<string>? Choices { get; } = choices;
 
@@ -71,13 +79,13 @@ internal static class OperationForm
         ];
         IEnumerable<OperationField> Bolts(BoltGroup b) =>
         [
-            F("d", Mm(b.Diameter)), F("grade", b.Grade), F("rows", b.Rows.ToString(c)), F("cols", b.Columns.ToString(c)),
+            F("grade", b.Grade), F("d", Mm(b.Diameter)), F("rows", b.Rows.ToString(c)), F("cols", b.Columns.ToString(c)),
             F("pitch", Mm(b.Pitch)), F("gauge", Mm(b.Gauge)), F("edge", Mm(b.EdgeDistance)), F("end", Mm(b.EndDistance)),
         ];
         var list = new List<OperationField> { F("name", op.Name ?? "") };
         list.AddRange(op switch
         {
-            PlateOperation p => [F("t", Mm(p.Thickness)), F("steel", p.Steel),
+            PlateOperation p => [F("steel", p.Steel), F("t", Mm(p.Thickness)),
                 .. p.Shape == PlateShape.Rectangular ? new[] { F("width", Mm(p.Width)), F("height", Mm(p.Height)) } : [], .. Place(p.At)],
             BoltOperation b => [.. Bolts(b.Layout), .. Place(b.At)],
             AnchorOperation a => [.. Bolts(a.Layout), F("embed", Mm(a.Embedment)), .. Place(a.At)],
@@ -90,6 +98,13 @@ internal static class OperationForm
             ConcreteBlockOperation b => [F("a", Mm(b.A)), F("b", Mm(b.B)), F("h", Mm(b.H)), F("fck", N(b.Fck / 1000))],
             _ => [],
         });
+
+        // Grupos como no painel do CYPE Connect: Geral (nome e material), Geometria e Posição.
+        list[0].Header = l["connections.opgroup.general"];
+        if (list.FindIndex(f => f.Key is not ("name" or "steel" or "grade")) is var g and > 0)
+            list[g].Header = l["connections.opgroup.geometry"];
+        if (list.FindIndex(f => f.Key == "against") is var at and > 0)
+            list[at].Header = l["connections.opgroup.position"];
         return list;
     }
 
