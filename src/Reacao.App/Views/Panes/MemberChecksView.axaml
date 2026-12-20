@@ -33,7 +33,7 @@
                 <TextBlock Text="{l:Tr concrete.bar.label}" VerticalAlignment="Center" FontSize="12" />
                 <ComboBox ItemsSource="{Binding BarDiameters}" SelectedItem="{Binding BeamBar}" MinWidth="170" />
               </StackPanel>
-              <DataGrid ItemsSource="{Binding BeamRows}" SelectedItem="{Binding SelectedBeam}" x:CompileBindings="False"
+              <DataGrid x:Name="BeamGrid" ItemsSource="{Binding BeamRows}" ToolTip.Tip="{l:Tr concrete.element.tip}" SelectedItem="{Binding SelectedBeam}" x:CompileBindings="False"
                         AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                         FontSize="12" RowHeight="24">
                 <DataGrid.Columns>
@@ -58,7 +58,7 @@
                 <TextBlock Text="{l:Tr concrete.bar.label}" VerticalAlignment="Center" FontSize="12" />
                 <ComboBox ItemsSource="{Binding BarDiameters}" SelectedItem="{Binding ColumnBar}" MinWidth="170" />
               </StackPanel>
-              <DataGrid ItemsSource="{Binding ColumnRows}" SelectedItem="{Binding SelectedColumn}" x:CompileBindings="False"
+              <DataGrid x:Name="ColumnGrid" ItemsSource="{Binding ColumnRows}" ToolTip.Tip="{l:Tr concrete.element.tip}" SelectedItem="{Binding SelectedColumn}" x:CompileBindings="False"
                         AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                         FontSize="12" RowHeight="24">
                 <DataGrid.Columns>

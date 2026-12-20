@@ -70,6 +70,7 @@ public static class ModelBridge
             Connections = model.Connections.ToImmutableList(),
             WindTunnel = model.WindTunnel.ToImmutableList(),
             Foundations = model.Foundations.ToImmutableList(),
+            Reinforcements = model.Reinforcements.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
             {
@@ -210,6 +211,7 @@ public static class ModelBridge
         model.Connections = doc.Connections;
         model.WindTunnel = doc.WindTunnel;
         model.Foundations = doc.Foundations;
+        model.Reinforcements = doc.Reinforcements;
         model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with
