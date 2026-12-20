@@ -35,6 +35,10 @@ public sealed record FemPlasticResult(bool Converged, IReadOnlyList<FemPlasticPa
     public bool Ok => Converged && Parts.All(p => p.Ok);
 }
 
+/// <summary>Flambagem linear da ligação: fatores críticos das cargas e formas dos modos, sobre a malha da análise linear.</summary>
+/// <param name="Buckling">Modos em ordem crescente do fator; quanto menor o primeiro, mais perto a ligação está de ficar instável.</param>
+public sealed record FemBucklingResult(BucklingResult Buckling, ConnectionFemResult Linear);
+
 /// <summary>Rigidez à rotação da ligação pelos elementos finitos e a classificação da NBR 8800 (6.1.2).</summary>
 /// <param name="Initial">S_j,ini (kN·m/rad).</param>
 public sealed record FemStiffness(double Initial, Codes.Nbr.ConnectionRigidity Rigidity);
@@ -173,6 +177,18 @@ public static class ConnectionFem
         var s = 1 / Math.Abs(phi);
         var span = (new Vector3(beam.End.X, beam.End.Y, beam.End.Z) - new Vector3(beam.Start.X, beam.Start.Y, beam.Start.Z)).Length;
         return new FemStiffness(s, Codes.Nbr.Nbr8800Connections.Classify(s, SteelE, inertia, span));
+    }
+
+    /// <summary>
+    /// Flambagem linear (8.6d): a malha e o contato da análise linear (<see cref="Analyze"/>), com a rigidez geométrica
+    /// das tensões de membrana das cascas (<see cref="BucklingAnalysis"/>). Como no CYPE Connect, devolve só os fatores
+    /// e os modos, sem limite: quem projeta julga o primeiro fator.
+    /// </summary>
+    public static FemBucklingResult Buckling(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, int modes = 3, double meshSize = 0.025,
+        double depths = 2, double concreteModulus = DefaultConcreteModulus)
+    {
+        var linear = Analyze(model, c, loads, meshSize, depths, concreteModulus);
+        return new FemBucklingResult(BucklingAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], modes), linear);
     }
 
     /// <summary>Limite da deformação plástica equivalente (EN 1993-1-5, anexo C.8, nota 1).</summary>
@@ -596,7 +612,7 @@ public static class ConnectionFem
 
         /// <summary>
         /// Apoio da placa de base no concreto, só compressão: cada nó da placa mais baixa (normal ao longo do pilar) ganha
-        /// uma barra articulada até um nó preso logo abaixo; o <see cref="Analyze"/> retira as que tracionam. Rigidez total
+        /// uma barra articulada até um nó preso abaixo; o <see cref="Analyze"/> retira as que tracionam. Rigidez total
         /// E_c·√A/1,275 (placa rígida sobre o meio elástico, EN 1993-1-8, tabela 6.11, componente 13), repartida pela
         /// área de influência de cada nó.
         /// </summary>
@@ -631,7 +647,9 @@ public static class ConnectionFem
 
             var total = share.Values.Sum();
             var stiffness = concrete * Math.Sqrt(total) / 1.275;
-            const double length = 0.05;
+            // Barra longa e de área pequena (mesma rigidez E·A/L): a rigidez geométrica −N/L, que soltaria a placa de lado na
+            // flambagem, fica desprezível.
+            const double length = 1;
             var pair = Pairs.Count == 0 ? 0 : Pairs.Keys.Max();
             foreach (var (n, a) in share.OrderBy(x => x.Key.Id))
             {
