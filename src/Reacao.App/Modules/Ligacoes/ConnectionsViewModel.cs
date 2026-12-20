@@ -9,11 +9,15 @@ using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
 
 namespace Reacao.App.Modules.Ligacoes;
 
 /// <summary>Ligação na lista da janela.</summary>
 public sealed record ConnectionRow(int Id, string Label);
+
+/// <summary>Uma verificação da ligação pelos esforços do modelo: título da trilha, aproveitamento e se atende.</summary>
+public sealed record ConnectionCheckRow(string Title, string Utilization, bool Ok);
 
 /// <summary>Um campo editável da ligação escolhida: chave interna, rótulo com unidade e o texto digitado.</summary>
 public sealed partial class ConnectionField(string key, string label, string text) : ObservableObject
@@ -45,13 +49,16 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 {
     private readonly Localizer _l;
     private readonly Action<EditCommand> _run;
+    private readonly Func<ResultSet> _results;
     private ModelDocument _document = new();
     private SelectionSet _selection = SelectionSet.Empty;
 
-    public ConnectionsViewModel(Localizer l, Action<EditCommand> run)
+    /// <param name="results">Último resultado da análise, para verificar pelas combinações do modelo.</param>
+    public ConnectionsViewModel(Localizer l, Action<EditCommand> run, Func<ResultSet>? results = null)
     {
         _l = l;
         _run = run;
+        _results = results ?? (() => ResultSet.Empty);
         Kinds = new[] { "shearPlate", "doubleAngle", "endPlate" }.Select(k => new Choice<string>(l["connections.kind." + k], k)).ToList();
         Faces = Enum.GetValues<SupportFace>().Select(f => new Choice<SupportFace>(l["connections.face." + f], f)).ToList();
         NewKind = Kinds[0];
@@ -64,6 +71,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public ObservableCollection<ConnectionRow> Rows { get; } = [];
 
     public ObservableCollection<ConnectionField> Fields { get; } = [];
+
+    /// <summary>Operações da ligação genérica equivalente (chapas, parafusos, soldas, cortes), na ordem.</summary>
+    public ObservableCollection<string> Operations { get; } = [];
+
+    /// <summary>Verificações da ligação escolhida pelos esforços do modelo.</summary>
+    public ObservableCollection<ConnectionCheckRow> ModelChecks { get; } = [];
+
+    [ObservableProperty]
+    private string _modelCheckHeader = "";
 
     [ObservableProperty]
     private Choice<string>? _newKind;
@@ -118,6 +134,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         CheckResult = "";
         Error = "";
+        ModelChecks.Clear();
+        ModelCheckHeader = "";
         Load(Current);
     }
 
@@ -125,6 +143,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Fields.Clear();
         Pieces = PiecesOf(c);
+        Operations.Clear();
+        foreach (var op in OperationsOf(c))
+            Operations.Add(op);
         if (c is null)
         {
             Members = "";
@@ -190,6 +211,80 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         {
             return ConnectionPieces.Empty;
         }
+    }
+
+    /// <summary>Uma linha por operação do modelo pronto da ligação, como a lista de operações do módulo.</summary>
+    private IEnumerable<string> OperationsOf(SteelConnection? c)
+    {
+        if (c is null)
+            return [];
+        GenericConnection generic;
+        try
+        {
+            generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(ModelBridge.ToModel(_document), c);
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
+
+        string Mm(double m) => (m * 1000).ToString("0.#", _l.Culture);
+        return generic.Operations.Select(op => op switch
+        {
+            PlateOperation p => _l.Format("connections.op.plate", p.Id, Mm(p.Thickness), p.Steel, p.At.Member),
+            BoltOperation b => _l.Format("connections.op.bolts", b.Id, b.Layout.Count, Mm(b.Layout.Diameter), b.Layout.Grade, string.Join(", ", b.Parts)),
+            WeldOperation w => _l.Format(w.TargetIsMember ? "connections.op.weldMember" : "connections.op.weldPart", w.Id, Mm(w.Weld.Leg), w.Part, w.Target),
+            CutOperation x => _l.Format("connections.op.cut", x.Id, x.Member, Mm(x.Distance)),
+            _ => $"{op.Id}",
+        });
+    }
+
+    /// <summary>
+    /// Verifica a ligação escolhida na combinação última de maior cortante do último resultado
+    /// (<see cref="ConnectionChecks.Run"/>) e lista o aproveitamento de cada verificação.
+    /// </summary>
+    [RelayCommand]
+    private void CheckModel()
+    {
+        Error = "";
+        ModelChecks.Clear();
+        ModelCheckHeader = "";
+        if (Current is not { } c)
+            return;
+        var set = _results();
+        if (set.Model is null)
+        {
+            Error = _l["connections.error.noResults"];
+            return;
+        }
+
+        var forces = new ResultDesignForces(set);
+        if (!forces.Combinations.Any(x => x.Ultimate))
+        {
+            Error = _l["connections.error.noCombinations"];
+            return;
+        }
+
+        // O resultado é do modelo analisado: a ligação precisa estar lá com as mesmas medidas.
+        if (ConnectionChecks.Run(set.Model, forces).FirstOrDefault(r => r.Connection == c) is not { } r)
+        {
+            Error = _l["connections.error.stale"];
+            return;
+        }
+
+        if (r.Problem is not null || r.Trail is null)
+        {
+            Error = r.Problem ?? "";
+            return;
+        }
+
+        var steps = r.Trail.All().Where(s => s.Verdict is not null).ToList();
+        foreach (var s in steps)
+            ModelChecks.Add(new ConnectionCheckRow(s.Title, s.Verdict!.Utilization.ToString("0.00", _l.Culture), s.Verdict.Ok));
+        var worst = steps.Select(s => s.Verdict!).MaxBy(v => v.Utilization);
+        ModelCheckHeader = _l.Format(worst is { Ok: false } ? "connections.model.fail" : "connections.model.ok",
+            r.Combination ?? "", r.Shear.ToString("0.0", _l.Culture), (worst?.Utilization ?? 0).ToString("0.00", _l.Culture));
+        CheckResult = r.Trail.ToText();
     }
 
     /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
