@@ -514,19 +514,22 @@ public static class LayeredShellAnalysis
             control = row[0].Q;
         }
 
-        double[] Solve(SparseMatrix tangent, double[] rhs) => ComplexSkyline.Solve(tangent, null, rhs, perRow: options.PivotPerRow).Select(x => x.Real).ToArray();
-
         var scale = Math.Max(load.Max(Math.Abs), double.Epsilon);
         var results = new List<LayeredShellStep>();
         var lambda = 0.0;
         var origin = 0.0;
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
         // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
-        bool TryStep(double target)
+        bool TryStep(double target, bool modified)
         {
             // Com controle de deslocamento, a tolerância vem do fator do início do passo: medida pelo fator corrente, um
             // fator que dispara (λ = 10⁵ num patamar) afrouxaria o critério na mesma proporção e o passo seria aceito.
             var start = lambda;
+            // Newton modificado: a fatoração da tangente (o grosso do custo) é reaproveitada enquanto o resíduo cair a
+            // menos de 30% da iteração anterior; senão a tangente é refeita. Com modified falso, Newton completo (Bathe, Finite Element Procedures, 2ª ed., 8.4.1).
+            SkylineLdl? lu = null;
+            double[]? byLoad = null;
+            var previous = double.MaxValue;
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
                 AnalysisScope.Check();
@@ -545,27 +548,36 @@ public static class LayeredShellAnalysis
                     return true;
                 }
 
-                var tangent = new SparseMatrix(n);
-                for (var i = 0; i < n; i++)
-                {
-                    foreach (var (j, value) in k.Row(i))
-                    {
-                        tangent[i, j] = value;
-                    }
-                }
-
-                part.AddTangent(tangent);
+                var norm = residual.Max(Math.Abs);
+                var refresh = !modified || lu is null || norm > 0.3 * previous;
+                previous = norm;
                 double[] delta;
                 try
                 {
-                    var byResidual = Solve(tangent, residual);
+                    if (refresh)
+                    {
+                        var tangent = new SparseMatrix(n);
+                        for (var i = 0; i < n; i++)
+                        {
+                            foreach (var (j, value) in k.Row(i))
+                            {
+                                tangent[i, j] = value;
+                            }
+                        }
+
+                        part.AddTangent(tangent);
+                        lu = SkylineLdl.Factor(tangent, perRow: options.PivotPerRow);
+                        byLoad = null;
+                    }
+
+                    var byResidual = lu!.Solve(residual);
                     if (control < 0)
                     {
                         delta = byResidual;
                     }
                     else
                     {
-                        var byLoad = Solve(tangent, load);
+                        byLoad ??= lu!.Solve(load);
                         // Grau de controle que o carregamento não desloca (desligado, fora do plano da carga): a divisão
                         // daria um fator de carga sem sentido. Erro de entrada, não de convergência.
                         if (!(Math.Abs(byLoad[control]) > 1e-12 * byLoad.Max(Math.Abs)))
@@ -603,7 +615,17 @@ public static class LayeredShellAnalysis
                 lambda = to;
             }
 
-            if (TryStep(to))
+            // O Newton modificado pode se perder num patamar plástico: antes de dividir o passo, ele é refeito com a
+            // tangente nova em toda iteração.
+            var converged = TryStep(to, modified: true);
+            if (!converged)
+            {
+                savedQ.CopyTo(q, 0);
+                lambda = control < 0 ? to : savedLambda;
+                converged = TryStep(to, modified: false);
+            }
+
+            if (converged)
             {
                 part.Commit();
                 return;
