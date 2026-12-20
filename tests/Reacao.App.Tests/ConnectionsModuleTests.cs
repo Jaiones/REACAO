@@ -143,6 +143,13 @@ public sealed class ConnectionsModuleTests : IDisposable
         var direct = DoubleAngleDesign.Check((DoubleAngleConnection)Only(), 0.0063, "MR250", 0.0095, "MR250", 210);
         Assert.Contains(direct.ToText().Split('\n')[0], c.CheckResult);
         Assert.StartsWith(direct.Verdict!.Ok ? "Atende" : "Não atende", c.CheckResult);
+
+        // Resultado por peça (ConnectionParts.ByPart): o maior passo de cada peça, e a vista 3D com as mesmas peças.
+        var parts = ConnectionParts.ByPart(Only(), direct).GroupBy(p => p.Part).ToDictionary(g => g.Key, g => g.Max(p => p.Utilization));
+        Assert.Equal(parts.Count, c.PartResults.Count);
+        Assert.Equal(parts.Values.Max().ToString("0.00", _s.L.Culture), c.PartResults[0].Utilization);
+        Assert.Equal(parts.Keys.Order(), c.Pieces.Utilization!.Keys.Order());
+        Assert.Contains(c.PartResults, r => r.Part < 0 && r.Piece == _s.L.Format("connections.part.member", -r.Part));
     }
 
     // Memorial da ligação (ADR 0161): a trilha da última verificação vai para um arquivo de texto.
@@ -342,6 +349,8 @@ public class ConnectionsWindowTests
         {
             Directory.CreateDirectory(shots);
             frame.Save(Path.Combine(shots, "ligacoes.png"), new PngBitmapEncoderOptions());
+            vm.Connections.Shear = "120"; // pinta as peças pelo aproveitamento na vista 3D
+            vm.Connections.CheckCommand.Execute(null);
             module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 1;
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();

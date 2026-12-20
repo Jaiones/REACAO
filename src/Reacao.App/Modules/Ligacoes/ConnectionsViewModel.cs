@@ -17,6 +17,9 @@ namespace Reacao.App.Modules.Ligacoes;
 /// <summary>Ligação na lista da janela.</summary>
 public sealed record ConnectionRow(int Id, string Label);
 
+/// <summary>Aproveitamento de uma peça da ligação (o maior dos passos dela) e quantas verificações entraram.</summary>
+public sealed record ConnectionPartRow(int Part, string Piece, string Utilization, bool Ok, int Count);
+
 /// <summary>Uma verificação da ligação pelos esforços do modelo: título da trilha, aproveitamento e se atende.</summary>
 public sealed record ConnectionCheckRow(string Title, string Utilization, bool Ok);
 
@@ -176,6 +179,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         ModelChecks.Clear();
+        PartResults.Clear();
         ModelCheckHeader = "";
         CheckResult = "";
         if (Current is not { } c)
@@ -223,6 +227,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ModelCheckHeader = _l.Format(g.Row.Ok ? "connections.model.ok" : "connections.model.fail",
             g.Row.Combination, g.Shear.ToString("0.0", _l.Culture), g.U.ToString("0.00", _l.Culture));
         CheckResult = g.Trail.ToText();
+        ShowParts(c, g.Trail);
     }
 
     [ObservableProperty]
@@ -278,6 +283,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Error = "";
         EndForces.Clear();
         ModelChecks.Clear();
+        PartResults.Clear();
         ModelCheckHeader = "";
         Load(Current);
     }
@@ -299,7 +305,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         _loading = true;
-        Kind = Kinds.First(k => k.Value == KindOf(c));
+        Kind = Kinds.FirstOrDefault(k => k.Value == KindOf(c)); // base, emenda e genérica não trocam de tipo aqui
         Face = Faces.First(f => f.Value == c.Face);
         _loading = false;
         Members = _l.Format("connections.members", c.SupportedMember, c.SupportingMember, c.Node);
@@ -364,6 +370,39 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Resultado por peça da última verificação (<see cref="ConnectionParts.ByPart"/>), da mais solicitada para a menos.</summary>
+    public ObservableCollection<ConnectionPartRow> PartResults { get; } = [];
+
+    /// <summary>Agrupa os passos da trilha por peça, lista o maior aproveitamento de cada uma e pinta as peças na vista 3D.</summary>
+    private void ShowParts(SteelConnection c, CalcStep trail)
+    {
+        PartResults.Clear();
+        var names = OperationLabels(c);
+        var parts = ConnectionParts.ByPart(c, trail).GroupBy(p => p.Part)
+            .Select(g => (Part: g.Key, U: g.Max(p => p.Utilization), Ok: g.All(p => p.Ok), Count: g.Count()))
+            .OrderByDescending(p => p.U).ToList();
+        foreach (var p in parts)
+        {
+            var piece = p.Part < 0 ? _l.Format("connections.part.member", -p.Part) : names.GetValueOrDefault(p.Part, p.Part.ToString(CultureInfo.InvariantCulture));
+            PartResults.Add(new ConnectionPartRow(p.Part, piece, p.U.ToString("0.00", _l.Culture), p.Ok, p.Count));
+        }
+
+        Pieces = Pieces with { Utilization = parts.ToDictionary(p => p.Part, p => p.U) };
+    }
+
+    private Dictionary<int, string> OperationLabels(SteelConnection c)
+    {
+        try
+        {
+            var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(ModelBridge.ToModel(_document), c);
+            return generic.Operations.Zip(OperationsOf(c)).ToDictionary(x => x.First.Id, x => x.Second);
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>Uma linha por operação do modelo pronto da ligação, como a lista de operações do módulo.</summary>
     private IEnumerable<string> OperationsOf(SteelConnection? c)
     {
@@ -399,6 +438,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         ModelChecks.Clear();
+        PartResults.Clear();
         EndForces.Clear();
         ModelCheckHeader = "";
         if (Current is not { } c)
@@ -441,6 +481,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ModelCheckHeader = _l.Format(worst is { Ok: false } ? "connections.model.fail" : "connections.model.ok",
             r.Combination ?? "", r.Shear.ToString("0.0", _l.Culture), (worst?.Utilization ?? 0).ToString("0.00", _l.Culture));
         CheckResult = r.Trail.ToText();
+        ShowParts(c, r.Trail);
     }
 
     /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
@@ -451,6 +492,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ShearPlateConnection => "shearPlate",
         DoubleAngleConnection => "doubleAngle",
         EndPlateConnection => "endPlate",
+        ColumnBaseConnection => "columnBase",
+        SpliceConnection => "splice",
         _ => "generic",
     };
 
@@ -603,6 +646,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         CheckResult = "";
+        PartResults.Clear();
         if (Current is not { } c)
             return;
         if (!double.TryParse(Shear.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v < 0)
@@ -622,6 +666,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var worst = trail.All().Where(s => s.Verdict is not null).Select(s => s.Verdict!).MaxBy(x => x.Utilization) ?? verdict;
         var head = worst is null ? "" : _l.Format(worst.Ok ? "connections.check.ok" : "connections.check.fail", worst.Utilization.ToString("0.00", _l.Culture));
         CheckResult = head + Environment.NewLine + trail.ToText();
+        ShowParts(c, trail);
     }
 
     /// <summary>
