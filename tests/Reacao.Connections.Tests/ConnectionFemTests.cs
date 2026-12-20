@@ -85,4 +85,29 @@ public class ConnectionFemTests
         var shear = ConnectionFem.RotationalStiffness(model, ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 2, 1, 1, 2)), meshSize: 0.04);
         Assert.True(shear.Initial < fem.Initial / 3);
     }
+
+    [Fact]
+    public void Plastica_com_carga_baixa_fica_elastica_e_acima_do_momento_plastico_da_viga_nao_atende()
+    {
+        var model = Model();
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
+
+        // 10 kN·m: nada plastifica e, na mesa de cima a meio do trecho da viga (flexão pura), o von Mises é o da análise linear.
+        var low = new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, 10, 0)) };
+        var plastic = ConnectionFem.Plastic(model, g, low, meshSize: 0.04, steps: 2);
+        Assert.True(plastic.Ok);
+        Assert.All(plastic.Parts, p => Assert.Equal(0, p.PlasticStrain));
+        var flange = plastic.Linear.ShellPart.Where(p => p.Value == -2).Select(p => plastic.Linear.Mesh.GetShell(p.Key))
+            .Where(s => s.LocalAxes().Center is var c && c.Z > 3.2 && c.X > 0.55 && c.X < 0.7).ToList();
+        Assert.NotEmpty(flange);
+        var linear = flange.Average(s => plastic.Linear.Result.ShellStress(s.Id).Middle.VonMises);
+        Assert.Equal(linear, flange.Average(s => plastic.Step!.VonMises[s.Id]), linear * 0.03);
+
+        // Duas vezes o momento plástico da viga pela superfície média (Z = b_f·t_f·2h_m + t_w·(2h_m)²/4, f_y = 250 MPa):
+        // nenhuma ligação passa disso; a análise não chega à carga.
+        const double bf = 0.2, tf = 0.0095, tw = 0.0063, hm = (0.45 - 0.0095) / 2;
+        const double mpl = 250e3 * (bf * tf * 2 * hm + tw * 4 * hm * hm / 4);
+        var high = ConnectionFem.Plastic(model, g, new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, 2 * mpl, 0)) }, meshSize: 0.04, steps: 4);
+        Assert.False(high.Ok);
+    }
 }
