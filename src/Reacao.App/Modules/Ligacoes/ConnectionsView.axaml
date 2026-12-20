@@ -129,21 +129,60 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <TextBlock Grid.Row="2" Text="{l:Tr connections.tab.operations}" Classes="head" Margin="0,10,0,4" IsVisible="{Binding HasSelected}" />
+        <DockPanel Grid.Row="2" Margin="0,10,0,4" IsVisible="{Binding HasSelected}">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+            <Button Content="↑" Command="{Binding MoveOperationUpCommand}" Padding="8,2" ToolTip.Tip="{l:Tr connections.op.up}" />
+            <Button Content="↓" Command="{Binding MoveOperationDownCommand}" Padding="8,2" ToolTip.Tip="{l:Tr connections.op.down}" />
+            <Button Content="✕" Command="{Binding DeleteOperationCommand}" Padding="8,2" ToolTip.Tip="{l:Tr connections.op.delete}" />
+          </StackPanel>
+          <TextBlock Text="{l:Tr connections.tab.operations}" Classes="head" VerticalAlignment="Center" />
+        </DockPanel>
         <ListBox Grid.Row="3" ItemsSource="{Binding Operations}" SelectedIndex="{Binding SelectedOperation}" IsVisible="{Binding HasSelected}"
                  ToolTip.Tip="{l:Tr connections.operations.hint}">
           <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="x:String">
-              <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+            <DataTemplate x:DataType="m:OperationRow">
+              <DockPanel>
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Enabled}" MinWidth="0" Margin="0,0,6,0" VerticalAlignment="Top"
+                          ToolTip.Tip="{l:Tr connections.op.enabled}" />
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Text}" FontSize="11.5" Classes="text2" TextWrapping="Wrap" />
+                </StackPanel>
+              </DockPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
       </Grid>
 
-      <!-- Modo Modelo: propriedades da ligação escolhida. -->
+      <!-- Modo Modelo: propriedades da operação escolhida na árvore. -->
       <DockPanel Grid.Column="1" IsVisible="{Binding IsModelMode}">
-        <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.properties}" Classes="head" Margin="4,0,0,6" IsVisible="{Binding HasSelected}" />
-        <ScrollViewer IsVisible="{Binding HasSelected}">
+        <ScrollViewer IsVisible="{Binding HasOperation}">
+          <StackPanel Spacing="6" Margin="4,0,8,8">
+            <TextBlock Text="{l:Tr connections.op.properties}" Classes="head" />
+            <ItemsControl ItemsSource="{Binding OperationFields}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:OperationField">
+                  <Grid ColumnDefinitions="220,180" Margin="0,2">
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" />
+                    <TextBox Grid.Column="1" Text="{Binding Text}" IsVisible="{Binding IsText}" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedIndex="{Binding Index}" IsVisible="{Binding IsChoice}"
+                              HorizontalAlignment="Stretch" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{l:Tr connections.op.generic.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{l:Tr connections.op.apply}" Command="{Binding ApplyOperationCommand}" Classes="accent" />
+              <Button Content="{l:Tr connections.op.back}" Command="{Binding ClearOperationCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+      <!-- Modo Modelo sem operação escolhida: propriedades da ligação. -->
+      <DockPanel Grid.Column="1" IsVisible="{Binding IsModelMode}">
+        <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.properties}" Classes="head" Margin="4,0,0,6" IsVisible="{Binding ShowConnectionProperties}" />
+        <ScrollViewer IsVisible="{Binding ShowConnectionProperties}">
           <StackPanel Spacing="8" Margin="4,4,8,8">
             <TextBlock Text="{Binding Members}" FontSize="13" />
             <Grid ColumnDefinitions="120,260" RowDefinitions="Auto,Auto" RowSpacing="6">
