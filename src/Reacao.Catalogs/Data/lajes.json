@@ -1046,7 +1046,38 @@
     1.25
    ],
    "fabricante": "Metform",
-   "fonte": "Metform, página do produto no AECweb (aecweb.com.br/produto/telha-forma-steel-deck/49752), consultada em 19/12/2026: largura útil e espessuras; altura da nervura pela designação"
+   "fonte": "Metform, catálogo Steel Deck MF-50/MF-75 (api.aecweb.com.br/cls/catalogos/metform/steel_deck_metform[1].pdf, enviado pelo João em 20/12/2026): desenho da chapa e propriedades físicas por metro de largura. As tabelas de cargas não foram copiadas",
+   "passo": 305,
+   "larguraSuperior": 130,
+   "larguraInferior": 175,
+   "massas": [
+    8.39,
+    9.97,
+    13.11
+   ],
+   "propriedades": [
+    {
+     "espessuraProjeto": 0.76,
+     "area": 997,
+     "inercia": 449419,
+     "modulo": 14599,
+     "centroide": 26.13
+    },
+    {
+     "espessuraProjeto": 0.91,
+     "area": 1193,
+     "inercia": 562372,
+     "modulo": 18778,
+     "centroide": 26.21
+    },
+    {
+     "espessuraProjeto": 1.21,
+     "area": 1587,
+     "inercia": 786502,
+     "modulo": 27791,
+     "centroide": 26.36
+    }
+   ]
   },
   {
    "designacao": "MF-75",
@@ -1058,7 +1089,38 @@
     1.25
    ],
    "fabricante": "Metform",
-   "fonte": "Metform, página do produto no AECweb (aecweb.com.br/produto/telha-forma-steel-deck/49752), consultada em 19/12/2026: largura útil e espessuras; altura da nervura pela designação"
+   "fonte": "Metform, catálogo Steel Deck MF-50/MF-75 (api.aecweb.com.br/cls/catalogos/metform/steel_deck_metform[1].pdf, enviado pelo João em 20/12/2026): desenho da chapa e propriedades físicas por metro de largura. As tabelas de cargas não foram copiadas",
+   "passo": 274,
+   "larguraSuperior": 119,
+   "larguraInferior": 155,
+   "massas": [
+    9.37,
+    11.12,
+    14.63
+   ],
+   "propriedades": [
+    {
+     "espessuraProjeto": 0.76,
+     "area": 1112,
+     "inercia": 1017138,
+     "modulo": 22710,
+     "centroide": 37.49
+    },
+    {
+     "espessuraProjeto": 0.91,
+     "area": 1332,
+     "inercia": 1254749,
+     "modulo": 28788,
+     "centroide": 37.57
+    },
+    {
+     "espessuraProjeto": 1.21,
+     "area": 1771,
+     "inercia": 1666741,
+     "modulo": 40599,
+     "centroide": 37.72
+    }
+   ]
   },
   {
    "designacao": "SD 73/850",
