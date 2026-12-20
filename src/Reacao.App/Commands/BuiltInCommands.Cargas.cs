@@ -14,7 +14,6 @@ public static partial class BuiltInCommands
         Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
         Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
         Ready(r, "loads.wind", RibbonTab.Loads, "generate", "wind", shell.OpenWind);
-        Ready(r, "loads.openfoam", RibbonTab.Loads, "generate", "tunnel", shell.OpenOpenFoam);
         Ready(r, "loads.seismic", RibbonTab.Loads, "generate", "seismic", shell.OpenSeismic);
         Plan(r, "loads.windTunnel", RibbonTab.Loads, "generate", "tunnel", "0.9");
     }
