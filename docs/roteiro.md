@@ -51,6 +51,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4: sapata com descolamento nas duas direções (`SpreadFooting.SoilPressureBiaxial`, Newton numa malha); blocos com momento (`PileCap.Reactions` para qualquer arranjo e `DesignWithMoments` com Nd = n·Rmáx)
 - [x] C4: sapata de divisa com viga alavanca (R1 = N1·ℓ/(ℓ − e), alívio do pilar interno e momento da viga) e sapata associada de dois pilares centrada na resultante, com momentos e cortantes da viga invertida (`AssociatedFootings`)
 - [x] C4: bloco com estacas em qualquer arranjo (Blévot generalizado: biela de cada estaca a ±ap/4, ±bp/4 do centro, trações totais em x e y pelo equilíbrio no plano do pilar, `PileCapGeneral`)
+- [x] C4: `FoundationDesigner.Check` verifica a fundação gravada no arquivo (formato 24): sapata isolada e bloco regular pelas fachadas, bloco em qualquer arranjo com o pilar fora do centroide, sapata de divisa (largura adotada contra a necessária) e associada (solo com a resultante fora do centro)
+- [x] Pilares de concreto na tela cerca de 27 vezes mais rápidos (exemplo galpão com mezanino: 136 s para 5 s nos seis pilares): triagem das combinações com 8 e 24 direções da envoltória, que são subconjuntos das 72, e direções calculadas em paralelo
 - [x] C2: correções da viga contínua (14.6.6.1): momento no apoio extremo pela rigidez dos pilares (Figura 14.8) e pisos de engastamento perfeito das alíneas a e b (`ContinuousBeam`)
 - [x] C4: geometria de lajes (13.2.4: espessuras mínimas, γn de balanço, regras da nervurada e espessura de flexão equivalente, `SlabGeometry`) e redistribuição e dutilidade (14.6.4.3, 14.7.3.2 e 14.7.4, `MomentRedistribution`); flecha de laje usa `BeamDeflection` por faixa de 1 m
 - [x] C4: tipos de laje pelo SlabSystem (formato 19): geometria e nervura em T da nervurada, vigota protendida e alveolar pela tabela do fabricante (`SlabTypeDesign`)
@@ -108,7 +110,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Fundações parte 1 (Interface A, ADR 0131): aba Modelo › Fundações abre o módulo em janela própria; sapata isolada rígida num nó de apoio com esforços por combinação (reações do último resultado ou digitados): solo com descolamento no serviço, tirantes e τSd junto ao pilar no ELU (`SpreadFooting`); dados só na janela
 - [x] Fundações parte 2 (Interface A): a janela usa a fachada `FoundationDesigner` (#436): sapata ou bloco sobre estacas, abas Cargas (N, Ma, Mb, Ha, Hb por combinação, reações com o sinal da ação do pilar), Seção e Cálculo detalhado (verificação que governa e a trilha), avisos da fachada
 - [x] Fundações parte 3a (Interface A): sapata de divisa com viga alavanca e sapata associada de dois pilares na janela (`AssociatedFootings`, #449), pré-dimensionadas pela maior carga de serviço, com a trilha do equilíbrio; N do segundo pilar pela reação do modelo
-- [ ] Fundações parte 3b: gravar a fundação no arquivo (formato 24 com a frente Formato) e ligá-la ao nó
+- [x] Fundações parte 3b (Interface A): "Gravar no arquivo" põe a fundação no documento (formato 24, `FoundationEdits`, com desfazer), ligada aos nós dos pilares; selecionar o nó reabre a gravada; divisa e associada com o eixo a do pilar 1 ao 2 e o centro deslocado (excentricidade ou resultante)
+- [ ] Fundações parte 4: armadura adotada (`FoundationBars`) e fundação desenhada na vista 3D
 - [ ] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem
 
 ## Ponte OpenFOAM (paralela)

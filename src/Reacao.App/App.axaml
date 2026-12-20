@@ -73,6 +73,9 @@
     <DataTemplate DataType="panes:MemberChecksViewModel">
       <views:MemberChecksView />
     </DataTemplate>
+    <DataTemplate DataType="panes:MemorialViewModel">
+      <views:MemorialView />
+    </DataTemplate>
     <DataTemplate DataType="panes:SeismicViewModel">
       <views:SeismicView />
     </DataTemplate>

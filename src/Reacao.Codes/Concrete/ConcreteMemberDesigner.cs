@@ -255,7 +255,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var asMin = nd > 0 ? ColumnDetailing.MinimumSteel(nd, ac) : 0.004 * ac;
-            if (worstSteel is { } known && asMin <= known && Passes(b, h, edge, nd, moments, concrete, known))
+            // Triagem com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
+            if (worstSteel is { } known && asMin <= known
+                && (Passes(b, h, edge, nd, moments, concrete, known, 8) || Passes(b, h, edge, nd, moments, concrete, known, 24)))
                 continue;
             var required = RequiredSteel(b, h, edge, nd, moments, concrete, out var reached);
             var asReq = Math.Max(required, asMin);
@@ -325,8 +327,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     private static bool Passes(double b, double h, double edge, double nd, Func<double, (double Y, double Z)?> moments,
-        ConcreteDesignParameters concrete, double total) =>
-        moments(total) is { } mm && Section(b, h, edge, total, concrete).Utilization(nd, mm.Y, mm.Z) <= 1;
+        ConcreteDesignParameters concrete, double total, int directions = 72) =>
+        moments(total) is { } mm && Section(b, h, edge, total, concrete).Utilization(nd, mm.Y, mm.Z, directions) <= 1;
 
     // Área total de 8 barras iguais para utilização ≤ 1, por bissecção até 8 % de Ac (passo de 8 %/1024); os momentos
     // podem depender dela.
