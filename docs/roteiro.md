@@ -89,6 +89,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
 - [x] 8.4 parte 2a (Interface A): aba "Vista 3D" na janela de Ligações com as chapas do modelo pronto (`ConnectionTemplates.ToGeneric` + `ConnectionGeometry.Plates`) e um trecho de 0,6 m de cada barra no nó; gira arrastando
 - [ ] 8.4 parte 2: lista de operações, configurações, esforços e resultados; barras com o perfil e parafusos na vista 3D
+- [x] Fundações parte 1 (Interface A, ADR 0131): aba Modelo › Fundações abre o módulo em janela própria; sapata isolada rígida num nó de apoio com esforços por combinação (reações do último resultado ou digitados): solo com descolamento no serviço, tirantes e τSd junto ao pilar no ELU (`SpreadFooting`); dados só na janela
+- [ ] Fundações parte 2: fachada da frente Concreto, abas de cargas (com horizontais), seção, estacas ou solo e cálculo detalhado; bloco sobre estacas (`PileCap`)
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)
