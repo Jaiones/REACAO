@@ -79,6 +79,8 @@ namespace Reacao.Core.IO;
 /// escoamento em listas planas de números numa linha só.
 /// Versão 23 (ADR 0247): base de pilar (<c>type</c> "columnBase", com <c>column</c>) e emenda ("splice", com
 /// <c>memberA</c> e <c>memberB</c>), sem face; operações <c>hole</c>, <c>anchors</c> e <c>cope</c> na ligação genérica.
+/// Versão 24 (ADR 0248): fundações do módulo Fundações (<c>foundations</c>: sapatas isolada, de divisa e associada e
+/// bloco sobre estacas, com as armaduras adotadas).
 /// </para>
 /// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
@@ -88,7 +90,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 23;
+    public const int FormatVersion = 24;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -206,8 +208,9 @@ public static class ModelFile
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
             WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
+            Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
             Connections = model.Connections
-                .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).All(id => model.Members.Any(m => m.Id == id)))
+                .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).All(id => model.Members.Any(m => m.Id == id)))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
@@ -711,6 +714,24 @@ public static class ModelFile
                     throw new InvalidDataException($"Túnel virtual: direção {twiceDirection.Key:0.##}° repetida.");
             }
 
+            if (file.Foundations is { } footings)
+            {
+                if (footings.GroupBy(f => f.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceFooting)
+                    throw new InvalidDataException($"A fundação {twiceFooting.Key} está repetida.");
+                foreach (var f in footings)
+                {
+                    if (f.Columns is null)
+                        throw new InvalidDataException($"Fundação {f.Id}: faltam os pilares.");
+                    if (f.Validate() is { Count: > 0 } footingErrors)
+                        throw new InvalidDataException(footingErrors[0]);
+                    foreach (var id in f.Nodes)
+                        if (!model.Nodes.Any(n => n.Id == id))
+                            throw new InvalidDataException($"Fundação {f.Id}: o nó {id} não existe.");
+                }
+
+                model.Foundations = footings;
+            }
+
             if (file.Connections is { } links)
             {
                 if (links.GroupBy(c => c.Id).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -927,6 +948,9 @@ public static class ModelFile
 
         /// <summary>Casos sísmicos por espectro (formato 16).</summary>
         public List<SeismicDto>? SeismicCases { get; set; }
+
+        /// <summary>Fundações (formato 24).</summary>
+        public List<Foundation>? Foundations { get; set; }
 
         /// <summary>Resultados do túnel virtual (formato 22).</summary>
         public List<TunnelDto>? WindTunnel { get; set; }
@@ -1326,6 +1350,7 @@ public static class ModelFile
         {
             "columnBase" => [Column ?? 0],
             "splice" => [MemberA ?? 0, MemberB ?? 0],
+            "generic" when SupportingMember == 0 => [SupportedMember ?? 0],
             _ => [SupportingMember ?? 0, SupportedMember ?? 0],
         };
 
