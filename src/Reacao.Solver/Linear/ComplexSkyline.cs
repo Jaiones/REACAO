@@ -42,7 +42,7 @@ internal static class ComplexSkyline
 
         var first = new int[n];
         var rows = new Complex[n][];
-        var scale = 0.0;
+        var scale = new double[n];
         for (var i = 0; i < n; i++)
         {
             var source = pattern.Row(order[i]);
@@ -74,15 +74,16 @@ internal static class ComplexSkyline
             }
 
             rows[i] = row;
-            // Escala por todos os coeficientes, não só pela diagonal: com diagonais quase nulas (rigidez dinâmica perto
-            // de uma antirressonância) a escala da diagonal tornaria aceitável um pivô que é só arredondamento.
-            foreach (var value in row)
+            // Escala de cada linha por todos os coeficientes dela, não só pela diagonal: com diagonais quase nulas
+            // (rigidez dinâmica perto de uma antirressonância) a escala da diagonal tornaria aceitável um pivô que é só
+            // arredondamento. Por linha, não pela matriz: elos e molas de 10⁹ não fazem de uma casca plastificada
+            // (10⁻³) um pivô nulo.
+            foreach (var (_, value) in real.Row(order[i]).Concat(imaginary?.Row(order[i]) ?? Enumerable.Empty<KeyValuePair<int, double>>()))
             {
-                scale = Math.Max(scale, value.Magnitude);
+                scale[i] = Math.Max(scale[i], Math.Abs(value));
             }
         }
 
-        var tolerance = relativeTolerance * Math.Max(scale, double.Epsilon);
         for (var i = 0; i < n; i++)
         {
             var row = rows[i];
@@ -103,7 +104,7 @@ internal static class ComplexSkyline
                 }
                 else
                 {
-                    if (s.Magnitude <= tolerance)
+                    if (s.Magnitude <= relativeTolerance * Math.Max(scale[i], double.Epsilon))
                     {
                         throw new InvalidOperationException("Matriz singular.").With("MATRIZ_SINGULAR");
                     }
