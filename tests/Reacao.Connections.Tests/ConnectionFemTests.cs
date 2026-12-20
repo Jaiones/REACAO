@@ -290,4 +290,23 @@ public class ConnectionFemTests
         Assert.False(curve.ReachedLimit);
         Assert.Equal(p.Max(x => x.Moment), curve.Resistant);
     }
+
+    [Fact]
+    public void Viga_inclinada_soldada_na_chapa_e_parafusada_no_pilar_equilibra()
+    {
+        // Viga com 10% de inclinação: a chapa fica na mesa do pilar e a viga é cortada pelo plano dela. A malha da viga
+        // encosta na chapa (há elos de solda), os parafusos ligam chapa e pilar, e as reações equilibram a carga.
+        var model = Model();
+        var beam = model.Members.First(m => m.Id == 2);
+        model.AddMember(new Member(5, model.Nodes.First(n => n.Id == 1), model.AddNode(5, 6, 0, 3.6), beam.Section, beam.Material));
+        var c = ConnectionDefaults.EndPlate(model, 1, 1, 1, 5);
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(5, new Vector3(0, 0, -80), new Vector3(0, 40, 0)) }, meshSize: 0.05);
+        Assert.Equal(80, r.Result.Reactions.Sum(x => x.Fz), 1e-6);
+        Assert.Contains(r.WeldLinks, w => w.Operation == 4);
+        Assert.Contains(r.WeldLinks, w => w.Operation == 5);
+        Assert.Equal(c.Bolts.Rows * c.Bolts.Columns, r.BoltLinks.Count);
+        // A malha da viga não entra no pilar: começa rente à chapa (x ≥ 159,5 mm − meia espessura da casca).
+        Assert.True(r.ShellPart.Where(x => x.Value == -5).SelectMany(x => r.Mesh.GetShell(x.Key).Nodes).Min(n => n.X) > 0.1595 - 0.01);
+    }
 }

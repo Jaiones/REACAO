@@ -179,4 +179,37 @@ public class ConnectionTemplatesTests
         Assert.Equal(expected.Min, actual.Min, 1e-9);
         Assert.Equal(expected.Max, actual.Max, 1e-9);
     }
+
+    [Fact]
+    public void Viga_inclinada_leva_a_chapa_para_o_plano_da_mesa_do_pilar()
+    {
+        // Viga com 10% de inclinação chegando à mesa do CS 300 × 62 (face a x = 150 mm): a chapa de 9,5 mm fica de pé na
+        // face da mesa, com a altura da viga projetada (450/cos θ), e a viga termina rente a ela, cortada pelo plano da
+        // chapa; nada atravessa o pilar e as soldas aparecem na ponta da viga.
+        var model = Model();
+        var top = model.AddNode(5, 6, 0, 3.6);
+        var rafter = model.AddMember(new Member(5, model.Nodes.First(n => n.Id == 1), top, model.Members.First(m => m.Id == 2).Section,
+            model.Members.First(m => m.Id == 2).Material));
+        var c = ConnectionDefaults.EndPlate(model, 1, 1, 1, 5);
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var cos = 6 / Math.Sqrt(36 + 0.36);
+
+        var plate = ConnectionGeometry.Plates(model, g).Single(p => p.Part == 1);
+        var x = Span(plate, p => p.X);
+        Assert.Equal(0.15, x.Min, 1e-9);
+        Assert.Equal(0.1595, x.Max, 1e-9);
+        var z = Span(plate, p => p.Z);
+        Assert.Equal(0.45 / cos, z.Max - z.Min, 1e-9);
+        // Centro onde o eixo da viga fura a face: z = 3 + 0,15·0,1.
+        Assert.Equal(3 + 0.015, (z.Max + z.Min) / 2, 1e-9);
+
+        var beam = ConnectionGeometry.Members(model, g).Single(p => p.Part == -5);
+        Assert.Equal(0.1595, Span(beam, p => p.X).Min, 1e-9);
+        Assert.Equal(new[] { 4, 5 }, ConnectionGeometry.Welds(model, g).Select(w => w.Part).Order());
+
+        // Parafusos perpendiculares à mesa, centrados na face de contato, como na chapa de extremidade de sempre.
+        var bolts = Span(Assert.Single(ConnectionGeometry.Bolts(model, g)), p => p.X);
+        Assert.Equal(0.15, (bolts.Min + bolts.Max) / 2, 1e-9);
+        _ = rafter;
+    }
 }
