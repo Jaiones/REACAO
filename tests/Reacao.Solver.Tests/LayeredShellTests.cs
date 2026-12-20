@@ -92,13 +92,16 @@ public class LayeredShellTests
     }
 
     /// <summary>
-    /// Chapa de aço em tração uniaxial além do escoamento, von Mises perfeitamente plástico: com a deformação total ε
-    /// imposta, σ = fy e a deformação plástica é ε − fy/E; na tração uniaxial a equivalente √(2/3·εp:εp) é a própria
+    /// Chapa de aço em tração uniaxial além do escoamento, von Mises com encruamento isotrópico linear de módulo
+    /// plástico H (zero = perfeitamente plástico): com a deformação total ε imposta, σ = fy + H·εp e εp = ε − σ/E,
+    /// logo σ = (fy + H·ε)/(1 + H/E); na tração uniaxial a deformação plástica equivalente √(2/3·εp:εp) é a própria
     /// εp_x (εp_y = εp_z = −εp_x/2, fluxo sem variação de volume; Chen e Han, Plasticity for Structural Engineers,
-    /// cap. 5). É a grandeza do limite de 5% da EN 1993-1-5, anexo C.8.
+    /// cap. 5). H = E/999 dá o trecho plástico com inclinação E/1000 (aço bilinear da EN 1993-1-5, anexo C.6).
     /// </summary>
-    [Fact]
-    public void Chapa_tracionada_da_deformacao_plastica_equivalente_e_von_Mises()
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(200e6 / 999)]
+    public void Chapa_tracionada_da_deformacao_plastica_equivalente_e_von_Mises(double hardening)
     {
         const double e = 200e6, nu = 0.3, fy = 250e3, t = 0.01, length = 1.0, width = 0.2, strain = 0.01;
         var model = new StructuralModel();
@@ -115,13 +118,45 @@ public class LayeredShellTests
         }
 
         var steps = LayeredShellAnalysis.Run(
-            model, lc, mesh.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, nu, fy), 4)),
+            model, lc, mesh.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, nu, fy, hardening), 4)),
             new LayeredShellOptions { Steps = 10, ControlNode = mesh.Edge(1)[0], ControlComponent = 0, TargetDisplacement = strain * length });
 
+        var stress = (fy + hardening * strain) / (1 + hardening / e);
         Assert.Equal(0, steps[0].PlasticStrain.Values.Max()); // ε = 0,1% < fy/E = 0,125%
-        Assert.All(mesh.Shells, s => Near(strain - fy / e, steps[^1].PlasticStrain[s.Id], relative: 1e-6));
-        Assert.All(mesh.Shells, s => Near(fy, steps[^1].VonMises[s.Id], relative: 1e-9));
-        Near(fy * width * t, steps[^1].LoadFactor * mesh.Edge(1).Count, relative: 1e-6);
+        Assert.All(mesh.Shells, s => Near(strain - stress / e, steps[^1].PlasticStrain[s.Id], relative: 1e-6));
+        Assert.All(mesh.Shells, s => Near(stress, steps[^1].VonMises[s.Id], relative: 1e-9));
+        Near(stress * width * t, steps[^1].LoadFactor * mesh.Edge(1).Count, relative: 1e-6);
+    }
+
+    /// <summary>
+    /// Tangente consistente do von Mises com encruamento: confere com a derivada numérica das tensões num estado
+    /// biaxial com cisalhamento, a partir de um estado já plastificado (Simo e Taylor, IJNME, 1986).
+    /// </summary>
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(200e6 / 999)]
+    [InlineData(20e6)]
+    public void Tangente_do_von_Mises_confere_com_a_derivada_numerica(double hardening)
+    {
+        var material = LayerMaterial.VonMises(200e6, 0.3, 250e3, hardening);
+        var committed = new double[4];
+        material.Update([0.002, 0.0005, 0.001], new double[4], committed); // estado plastificado
+        double[] strain = [0.004, -0.001, 0.003];
+        var (_, tangent) = material.Update(strain, committed, new double[4]);
+        for (var j = 0; j < 3; j++)
+        {
+            const double h = 1e-9;
+            var plus = (double[])strain.Clone();
+            var minus = (double[])strain.Clone();
+            plus[j] += h;
+            minus[j] -= h;
+            var sp = material.Update(plus, committed, new double[4]).Stress;
+            var sm = material.Update(minus, committed, new double[4]).Stress;
+            for (var i = 0; i < 3; i++)
+            {
+                Near((sp[i] - sm[i]) / (2 * h), tangent[i, j], relative: 1e-4, absolute: 1e-6 * 200e6);
+            }
+        }
     }
 
     /// <summary>
