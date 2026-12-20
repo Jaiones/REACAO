@@ -10,6 +10,8 @@
     <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
     <ProjectReference Include="..\Reacao.Codes\Reacao.Codes.csproj" />
     <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
+    <!-- Elementos finitos da ligação (8.6, ADR 0162). -->
+    <ProjectReference Include="..\Reacao.Solver\Reacao.Solver.csproj" />
   </ItemGroup>
 
   <ItemGroup>
