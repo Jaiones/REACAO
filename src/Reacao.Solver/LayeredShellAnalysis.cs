@@ -372,6 +372,14 @@ public sealed record LayeredShellOptions
 
     public double Tolerance { get; init; } = 1e-7;
     public int MaxIterations { get; init; } = 60;
+
+    /// <summary>
+    /// Pivô nulo da tangente relativo à própria linha (padrão: ao maior coeficiente da matriz). Use em malhas com elos
+    /// ou molas muito rígidos ao lado de cascas que plastificam, sobretudo com o controle de deslocamento: o teste pela
+    /// matriz declara colapso quando a flexão da casca plastificada fica abaixo de 10⁻¹¹ do elo. Com controle de carga,
+    /// o colapso de verdade passa a aparecer como não convergência, depois das divisões do passo (mais lento).
+    /// </summary>
+    public bool PivotPerRow { get; init; }
 }
 
 /// <summary>Estado convergido de um passo da análise de cascas em camadas.</summary>
@@ -500,7 +508,7 @@ public static class LayeredShellAnalysis
             control = row[0].Q;
         }
 
-        double[] Solve(SparseMatrix tangent, double[] rhs) => ComplexSkyline.Solve(tangent, null, rhs).Select(x => x.Real).ToArray();
+        double[] Solve(SparseMatrix tangent, double[] rhs) => ComplexSkyline.Solve(tangent, null, rhs, perRow: options.PivotPerRow).Select(x => x.Real).ToArray();
 
         var scale = Math.Max(load.Max(Math.Abs), double.Epsilon);
         var results = new List<LayeredShellStep>();

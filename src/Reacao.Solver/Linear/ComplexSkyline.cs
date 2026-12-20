@@ -12,8 +12,12 @@ internal static class ComplexSkyline
 {
     /// <param name="real">Parte real (todos os coeficientes guardados).</param>
     /// <param name="imaginary">Parte imaginária, com o mesmo padrão ou um subconjunto dele; nulo = matriz real.</param>
+    /// <param name="perRow">
+    /// Pivô nulo relativo ao maior coeficiente da própria linha, e não da matriz: elos e molas muito rígidos (10⁹) não
+    /// fazem de uma rigidez pequena e legítima (casca plastificada, 10⁻³) um pivô nulo.
+    /// </param>
     /// <exception cref="InvalidOperationException">Pivô nulo: matriz singular.</exception>
-    public static Complex[] Solve(SparseMatrix real, SparseMatrix? imaginary, double[] rhs, double relativeTolerance = 1e-11)
+    public static Complex[] Solve(SparseMatrix real, SparseMatrix? imaginary, double[] rhs, double relativeTolerance = 1e-11, bool perRow = false)
     {
         var n = real.Size;
         var pattern = new SparseMatrix(n);
@@ -42,7 +46,7 @@ internal static class ComplexSkyline
 
         var first = new int[n];
         var rows = new Complex[n][];
-        var scale = new double[n];
+        var scale = 0.0;
         for (var i = 0; i < n; i++)
         {
             var source = pattern.Row(order[i]);
@@ -74,16 +78,18 @@ internal static class ComplexSkyline
             }
 
             rows[i] = row;
-            // Escala de cada linha por todos os coeficientes dela, não só pela diagonal: com diagonais quase nulas
-            // (rigidez dinâmica perto de uma antirressonância) a escala da diagonal tornaria aceitável um pivô que é só
-            // arredondamento. Por linha, não pela matriz: elos e molas de 10⁹ não fazem de uma casca plastificada
-            // (10⁻³) um pivô nulo.
-            foreach (var (_, value) in real.Row(order[i]).Concat(imaginary?.Row(order[i]) ?? Enumerable.Empty<KeyValuePair<int, double>>()))
+            // Escala por todos os coeficientes, não só pela diagonal: com diagonais quase nulas (rigidez dinâmica perto
+            // de uma antirressonância) a escala da diagonal tornaria aceitável um pivô que é só arredondamento.
+            foreach (var value in row)
             {
-                scale[i] = Math.Max(scale[i], Math.Abs(value));
+                scale = Math.Max(scale, value.Magnitude);
             }
         }
 
+        var tolerance = relativeTolerance * Math.Max(scale, double.Epsilon);
+        double Tolerance(int i) => perRow
+            ? relativeTolerance * Math.Max(real.Row(order[i]).Concat(imaginary?.Row(order[i]) ?? Enumerable.Empty<KeyValuePair<int, double>>()).Max(v => Math.Abs(v.Value)), double.Epsilon)
+            : tolerance;
         for (var i = 0; i < n; i++)
         {
             var row = rows[i];
@@ -104,7 +110,7 @@ internal static class ComplexSkyline
                 }
                 else
                 {
-                    if (s.Magnitude <= relativeTolerance * Math.Max(scale[i], double.Epsilon))
+                    if (s.Magnitude <= Tolerance(i))
                     {
                         throw new InvalidOperationException("Matriz singular.").With("MATRIZ_SINGULAR");
                     }
