@@ -396,11 +396,15 @@ public sealed partial class ViewDocumentViewModel : Document
         _ => 2,
     };
 
+    /// <summary>Barras unidas em peça: a vista as desenha em negrito, como no CYPE 3D (pedido do João, 20/12).</summary>
+    public IReadOnlySet<int> PieceMembers { get; private set; } = new HashSet<int>();
+
     /// <summary>Troca o modelo mostrado; com <paramref name="refit"/>, reenquadra (projeto novo ou aberto).</summary>
     public void SetDocument(ModelDocument document, bool refit)
     {
         var wasEmpty = _scene.IsEmpty;
         _document = document;
+        PieceMembers = document.Pieces.SelectMany(p => p.Members).ToHashSet();
         _scene = SceneModel.Build(document, loadCaseKey: Display.ActiveCaseKey).Without(Display.HiddenKinds);
         if (Isolated is { } only)
         {

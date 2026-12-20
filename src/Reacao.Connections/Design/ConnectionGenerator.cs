@@ -40,14 +40,16 @@ public static class ConnectionGenerator
     /// </summary>
     /// <param name="splices">Gera emendas; desligado por padrão porque barras divididas só para carga ou cálculo também
     /// têm nós com duas barras alinhadas.</param>
-    public static GeneratedConnections Generate(StructuralModel model, ConnectionKind kind = ConnectionKind.ShearPlate, bool splices = false)
+    /// <param name="nodes">Só estes nós (os escolhidos na janela de Ligações); nulo, todos.</param>
+    public static GeneratedConnections Generate(StructuralModel model, ConnectionKind kind = ConnectionKind.ShearPlate, bool splices = false,
+        IReadOnlySet<int>? nodes = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var existing = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
         var created = new List<SteelConnection>();
         var keys = new Dictionary<int, string>();
-        foreach (var node in model.Nodes.OrderBy(n => n.Id))
+        foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => nodes is null || nodes.Contains(n.Id)))
         {
             var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m)).OrderBy(m => m.Id).ToList();
             var columns = here.Where(m => Math.Abs(Direction(m, node.Id).Z) >= Math.Cos(25 * Math.PI / 180)).ToList();
@@ -112,7 +114,7 @@ public static class ConnectionGenerator
         // Bases nos apoios com pilar e emendas entre duas barras alinhadas do mesmo perfil, sem mais nada no nó.
         var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
         var taken = model.Connections.Concat(created).Select(c => c.Node).ToHashSet();
-        foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => !taken.Contains(n.Id)))
+        foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => !taken.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {
             var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
             SteelConnection? c = null;

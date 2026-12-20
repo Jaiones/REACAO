@@ -11,7 +11,8 @@
   "connections.empty": "No connections yet.",
   "connections.row": "Connection {0} · node {1} · {2} · member {3} on member {4}",
   "connections.selection": "Selection: member {0} supported by member {1}, at node {2}.",
-  "connections.selection.none": "In the main window, select two members meeting at a node: the beam and its support.",
+  "connections.selection.nodes": "Selection: nodes {0}. New connection on selection creates the classic connections they still lack.",
+  "connections.selection.none": "In the structure, select one or more nodes (the classic connections they still lack) or two members meeting at a node: the beam and its support.",
   "connections.new": "New connection on selection",
   "connections.newKind": "Type",
   "connections.delete": "Delete",
@@ -79,6 +80,7 @@
   "connections.generate.tip": "At each node, each beam ending there gets a connection of the type chosen above, on the column or on the main beam. Beams that already have one stay as they are. One undo step.",
   "connections.generate.done": "{0} connections generated in {1} groups of equal connections.",
   "connections.generate.none": "All beams already have a connection.",
+  "connections.generate.noneAt": "Nothing to generate at the chosen nodes: the beams already have a connection or it is not a classic one (I section, frame member, fitting the support).",
   "connections.row.group": " · group {0}",
   "connections.library": "Ready-made connections for this node",
   "connections.library.fits": "Fits",
@@ -277,5 +279,5 @@
   "connections.opgroup.position": "Position",
   "connections.structure": "Structure",
   "connections.structure.tip": "Shows the structure in 3D to pick the connection members; the selection is shared with the main window.",
-  "connections.structure.hint": "Select two members meeting at a node (or a supported column, for a base) and click New connection from selection. Drag to orbit; wheel to zoom."
+  "connections.structure.hint": "Select one or more nodes (or two members meeting at a node, or a supported column, for a base) and click New connection from selection. Drag to orbit; wheel to zoom."
 }

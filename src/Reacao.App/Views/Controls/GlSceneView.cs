@@ -161,7 +161,7 @@ public sealed class GlSceneView : OpenGlControlBase
     private uint[] MeshColors(ViewDocumentViewModel vm, Frame f, SceneMesh mesh)
     {
         var selection = vm.Interaction.Selection;
-        var key = ((object?)mesh, vm.Hover, (object)selection, (ThemeVariant?)ActualThemeVariant, (object)f.MemberColors);
+        var key = ((object?)mesh, vm.Hover, (object)selection, (ThemeVariant?)ActualThemeVariant, (object)(f.MemberColors, vm.PieceMembers));
         if (key.Equals(_colorKey) && _colors.Length == mesh.VertexCount)
             return _colors;
         _colorKey = key;
@@ -179,6 +179,8 @@ public sealed class GlSceneView : OpenGlControlBase
             {
                 case FaceKind.Member:
                     var body = f.MemberColors.TryGetValue(gr.Id, out var lc) ? Color.FromUInt32(lc) : gr.Concrete ? concrete : steel;
+                    if (vm.PieceMembers.Contains(gr.Id))
+                        body = Mix(body, Colors.Black, 0.35); // peça: mais escura, o "negrito" com perfil
                     c = selection.Members.Contains(gr.Id) ? Mix(body, sel, IsHover(PickKind.Member, gr.Id) ? 0.95 : 0.8)
                         : IsHover(PickKind.Member, gr.Id) ? Mix(body, sel, 0.55) : body;
                     break;
@@ -277,6 +279,8 @@ public sealed class GlSceneView : OpenGlControlBase
                 : selection.Members.Contains(l.Id) ? (Pack(sel), 2.2f)
                 : f.MemberColors.TryGetValue(l.Id, out var lc) ? (Pack(Color.FromUInt32(lc)), 1.8f)
                 : (normal, 1.6f);
+            if (vm.PieceMembers.Contains(l.Id))
+                width *= 2;
             if (l.Kind != LineKind.Tie)
             {
                 lines.Add(l.A, l.B, color, width);

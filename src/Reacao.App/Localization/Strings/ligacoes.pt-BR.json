@@ -11,7 +11,8 @@
   "connections.empty": "Nenhuma ligação ainda.",
   "connections.row": "Ligação {0} · nó {1} · {2} · barra {3} na barra {4}",
   "connections.selection": "Seleção: barra {0} apoiada na barra {1}, no nó {2}.",
-  "connections.selection.none": "Selecione na janela principal duas barras que se encontram num nó: a viga e o apoio.",
+  "connections.selection.nodes": "Seleção: nós {0}. Nova ligação na seleção cria as ligações clássicas que faltam neles.",
+  "connections.selection.none": "Selecione na estrutura um ou mais nós (as ligações clássicas que faltam neles) ou duas barras que se encontram num nó: a viga e o apoio.",
   "connections.new": "Nova ligação na seleção",
   "connections.newKind": "Tipo",
   "connections.delete": "Excluir",
@@ -79,6 +80,7 @@
   "connections.generate.tip": "Em cada nó, cada viga que termina nele ganha uma ligação do tipo escolhido acima, no pilar ou na viga principal. Vigas que já têm ligação ficam como estão. Um passo do desfazer.",
   "connections.generate.done": "{0} ligações geradas em {1} grupos de ligações iguais.",
   "connections.generate.none": "Todas as vigas já têm ligação.",
+  "connections.generate.noneAt": "Nada a gerar nos nós escolhidos: as vigas já têm ligação ou a ligação não é clássica (perfil I, de pórtico, cabendo no apoio).",
   "connections.row.group": " · grupo {0}",
   "connections.library": "Modelos prontos para este nó",
   "connections.library.fits": "Serve",
@@ -277,5 +279,5 @@
   "connections.opgroup.position": "Posição",
   "connections.structure": "Estrutura",
   "connections.structure.tip": "Mostra a estrutura em 3D para escolher as barras da ligação; a seleção é a mesma da janela principal.",
-  "connections.structure.hint": "Selecione duas barras que se encontram num nó (ou um pilar com apoio, para a base) e clique em Nova ligação na seleção. Arraste para girar; roda para aproximar."
+  "connections.structure.hint": "Selecione um ou mais nós (ou duas barras que se encontram num nó, ou um pilar com apoio, para a base) e clique em Nova ligação na seleção. Arraste para girar; roda para aproximar."
 }

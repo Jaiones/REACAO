@@ -359,7 +359,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, _l["connections.kind." + KindOf(c)], c.SupportedMember, c.SupportingMember)
                 + (_groups.TryGetValue(c.Id, out var g) ? _l.Format("connections.row.group", g) : "")));
         Selected = Rows.FirstOrDefault(r => r.Id == keep) ?? Rows.FirstOrDefault();
-        SelectionHint = Pair() is { } p ? _l.Format("connections.selection", p.Supported, p.Supporting, p.Node) : _l["connections.selection.none"];
+        SelectionHint = Pair() is { } p ? _l.Format("connections.selection", p.Supported, p.Supporting, p.Node)
+            : selection.Nodes.Count > 0 ? _l.Format("connections.selection.nodes", string.Join(", ", selection.Nodes))
+            : _l["connections.selection.none"];
     }
 
     /// <summary>Vista 3D da estrutura inteira para escolher as barras (um ViewDocumentViewModel da janela principal).</summary>
@@ -934,6 +936,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Create()
     {
         Error = "";
+        // Nós escolhidos na estrutura: as ligações clássicas que faltam neles, pelo gerador (como no CYPE Connect).
+        if (Pair() is null && _selection.Nodes.Count > 0)
+        {
+            GenerateAt(_selection.Nodes);
+            return;
+        }
+
         if (NewKind?.Value == "columnBase")
         {
             CreateBase();
@@ -989,14 +998,16 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// escolhido, num passo do desfazer, e numera os grupos de ligações iguais.
     /// </summary>
     [RelayCommand]
-    private void Generate()
+    private void Generate() => GenerateAt(null);
+
+    private void GenerateAt(IReadOnlySet<int>? nodes)
     {
         Error = "";
         var kind = NewKind?.Value switch { "doubleAngle" => ConnectionKind.DoubleAngle, "endPlate" => ConnectionKind.EndPlate, _ => ConnectionKind.ShearPlate };
         GeneratedConnections made;
         try
         {
-            made = ConnectionGenerator.Generate(ModelBridge.ToModel(_document), kind);
+            made = ConnectionGenerator.Generate(ModelBridge.ToModel(_document), kind, nodes: nodes);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -1006,7 +1017,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
         if (made.Connections.Count == 0)
         {
-            Status = _l["connections.generate.none"];
+            Status = _l[nodes is null ? "connections.generate.none" : "connections.generate.noneAt"];
             return;
         }
 

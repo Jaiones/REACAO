@@ -45,6 +45,8 @@ public sealed class PiecesTests : IDisposable
         var piece = Assert.Single(_s.Vm.Session.Document.Pieces);
         Assert.Equal("P1", piece.Name);
         Assert.Equal(line.Order(), piece.Members.Order());
+        // A vista desenha as barras da peça em negrito.
+        Assert.Equal(line.Order(), _s.Vm.ActiveView!.PieceMembers.Order());
         Assert.True(_s.Vm.Registry.Get("model.splitPiece").IsEnabled);
 
         Assert.True(_s.Vm.Registry.Run("model.splitPiece"));

@@ -67,6 +67,15 @@ public class ConnectionGeneratorTests
         Assert.All(g.Connections.Where(c => c.Face != SupportFace.GirderWeb), c => Assert.IsType<EndPlateConnection>(c));
         Assert.IsType<ShearPlateConnection>(Assert.Single(g.Connections, c => c.Face == SupportFace.GirderWeb));
     }
+
+    [Fact]
+    public void So_nos_nos_escolhidos()
+    {
+        var g = ConnectionGenerator.Generate(Model(), nodes: new HashSet<int> { 1 });
+        Assert.Equal(2, g.Connections.Count);
+        Assert.All(g.Connections, c => Assert.Equal(1, c.Node));
+        Assert.Equal(new[] { 1, 2 }, g.Connections.Select(c => c.Id));
+    }
 }
 
 /// <summary>Bases nos apoios e emendas entre barras alinhadas do mesmo perfil.</summary>
