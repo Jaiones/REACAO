@@ -10,7 +10,7 @@
       <Button DockPanel.Dock="Right" Content="{l:Tr checks.clearColors}" Command="{Binding ClearColorsCommand}" FontSize="12" />
       <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
     </DockPanel>
-    <Grid RowDefinitions="*,6,220">
+    <Grid RowDefinitions="*,6,380">
       <DataGrid x:Name="CheckGrid" IsVisible="{Binding !IsConcrete}" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
                 AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                 FontSize="12" RowHeight="24">
@@ -74,12 +74,89 @@
             </DataGrid>
           </TabItem>
       </TabControl>
-      <DockPanel Grid.Row="2">
-        <TextBlock DockPanel.Dock="Top" Text="{l:Tr checks.trail}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4" />
-        <ScrollViewer HorizontalScrollBarVisibility="Auto">
-          <SelectableTextBlock Text="{Binding Trail}" FontFamily="monospace" FontSize="11.5" />
-        </ScrollViewer>
-      </DockPanel>
+      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="{DynamicResource R.Line}" />
+      <!-- Folha da barra escolhida: dados da barra e verificações com ✓/✗ à esquerda; a verificação escolhida à direita -->
+      <Grid Grid.Row="2" ColumnDefinitions="360,10,*" Margin="0,6,0,0">
+        <DockPanel>
+          <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding SheetHeader}" Margin="0,0,0,8">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="p:SheetRow">
+                <Grid ColumnDefinitions="110,*">
+                  <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12" />
+                  <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock DockPanel.Dock="Top" Text="{l:Tr trail.sheet.checks}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4" />
+          <TextBlock DockPanel.Dock="Bottom" Text="{Binding ChecksSummary}" Classes="text2" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
+          <ListBox ItemsSource="{Binding CheckItems}" SelectedItem="{Binding SelectedCheck}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="p:CheckItemRow">
+                <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="6">
+                  <TextBlock Text="{Binding Mark}" FontWeight="Bold" Foreground="{DynamicResource R.Ok}" IsVisible="{Binding Ok}" />
+                  <TextBlock Text="{Binding Mark}" FontWeight="Bold" Foreground="{DynamicResource R.Accent}" IsVisible="{Binding !Ok}" />
+                  <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Title}" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Reference}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding Utilization}" FontSize="12" VerticalAlignment="Top" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+        <Border Grid.Column="2" Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="14,10">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8">
+              <Border Background="{DynamicResource R.OkBg}" IsVisible="{Binding CheckOk}" CornerRadius="4" Padding="8,4">
+                <SelectableTextBlock Text="{Binding CheckTitle}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="{DynamicResource R.AccentSoft}" IsVisible="{Binding !CheckOk}" CornerRadius="4" Padding="8,4">
+                <SelectableTextBlock Text="{Binding CheckTitle}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+              <TextBlock Text="{l:Tr trail.sheet.criterion}" Classes="text2" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="16,0,0,0">
+                <SelectableTextBlock Text="{Binding CheckFormula}" FontSize="15" FontStyle="Italic" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding CheckResult}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource R.Ok}"
+                           IsVisible="{Binding CheckOk}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding CheckResult}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource R.Accent}"
+                           IsVisible="{Binding !CheckOk}" VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding CheckContext}" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="{l:Tr trail.sheet.where}" FontSize="12.5" FontWeight="SemiBold" Margin="0,4,0,0" />
+              <ItemsControl ItemsSource="{Binding Where}" Margin="16,0,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:WhereRow">
+                    <Grid ColumnDefinitions="90,*,110,70" ColumnSpacing="8" Margin="0,1">
+                      <TextBlock Text="{Binding Symbol}" FontSize="12.5" FontWeight="SemiBold" FontStyle="Italic" />
+                      <TextBlock Grid.Column="1" Text="{Binding Meaning}" FontSize="12" TextWrapping="Wrap" />
+                      <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="12.5" TextAlignment="Right" TextDecorations="Underline" />
+                      <TextBlock Grid.Column="3" Text="{Binding Unit}" Classes="text2" FontSize="12" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{l:Tr trail.sheet.steps}" FontSize="12.5" FontWeight="SemiBold" Margin="0,4,0,0" />
+              <ItemsControl ItemsSource="{Binding Steps}" Margin="16,0,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:StepRow">
+                    <Grid ColumnDefinitions="*,Auto,20" ColumnSpacing="8" Margin="{Binding Indent}">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <SelectableTextBlock Text="{Binding Formula}" FontSize="12.5" FontStyle="Italic" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" VerticalAlignment="Bottom" />
+                      <TextBlock Grid.Column="2" Text="{Binding Mark}" FontWeight="Bold" VerticalAlignment="Bottom" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding MemberNotes}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
     </Grid>
   </DockPanel>
 </UserControl>

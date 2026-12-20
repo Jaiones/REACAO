@@ -1,0 +1,20 @@
+{
+  "trail.sheet.member": "Barra",
+  "trail.sheet.section": "Seção",
+  "trail.sheet.material": "Material",
+  "trail.sheet.length": "Comprimento",
+  "trail.sheet.none": "Barra sem verificações.",
+  "trail.sheet.allOk": "Todas as verificações atendem.",
+  "trail.sheet.failing": "{0} verificação(ões) não atende(m).",
+  "trail.sheet.resultOk": "η = {0} ≤ 1: atende",
+  "trail.sheet.resultFails": "η = {0} > 1: não atende",
+  "trail.sheet.context": "Governa a combinação {0}, na seção x = {1} m do nó inicial.",
+  "trail.sheet.checks": "Verificações",
+  "trail.sheet.where": "Onde:",
+  "trail.sheet.steps": "Passo a passo",
+  "trail.sheet.criterion": "Critério",
+  "trail.sheet.col.symbol": "Símbolo",
+  "trail.sheet.col.meaning": "Significado",
+  "trail.sheet.col.value": "Valor",
+  "trail.sheet.col.unit": "Unidade"
+}
