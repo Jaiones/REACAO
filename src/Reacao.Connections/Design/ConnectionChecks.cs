@@ -31,6 +31,13 @@ public static class ConnectionChecks
         var results = new List<ConnectionCheckResult>();
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            if (c is SpliceConnection splice)
+            {
+                var (combination, spliceTrail, why) = SpliceDesign.Governing(model, forces, splice);
+                results.Add(new(c, combination, 0, spliceTrail, why));
+                continue;
+            }
+
             if (c is ColumnBaseConnection columnBase)
             {
                 var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
@@ -67,9 +74,9 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
-        if (c is ColumnBaseConnection)
+        if (c is ColumnBaseConnection or SpliceConnection)
         {
-            return (null, $"Ligação {c.Id}: a base de pilar precisa de N e M; use Run ou ColumnBaseDesign.");
+            return (null, $"Ligação {c.Id}: base e emenda precisam de N e M; use Run, ColumnBaseDesign ou SpliceDesign.");
         }
 
         var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);

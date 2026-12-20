@@ -1,0 +1,76 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
+using Reacao.Connections.Design;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>
+/// Emenda de VS 450 × 51 (d 450, b_f 200, t_f 9,5, t_w 6,3 mm) pelo método de Pfeil, 8. ed., item 9.4.2 (p. 244-245),
+/// em forma fechada: M = 100 kN·m, V = 50 kN.
+/// </summary>
+public class SpliceDesignTests
+{
+    private static (StructuralModel Model, SpliceConnection Splice) Model()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var section = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var n1 = model.AddNode(1, 3, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 3), n1, section, steel));
+        model.AddMember(new Member(2, n1, model.AddNode(3, 6, 0, 3), section, steel));
+        var c = new SpliceConnection(1, 1, 1, 2,
+            new ConnectionPlate(0.0095, 0.40, 0.20, "MR250"), new BoltGroup(0.019, "ASTM F3125 A325", 2, 3, 0.110, 0.070, 0.045, 0.040),
+            new ConnectionPlate(0.0063, 0.20, 0.22, "MR250"), new BoltGroup(0.019, "ASTM F3125 A325", 3, 1, 0.070, 0, 0.040, 0.040));
+        return (model, c);
+    }
+
+    private static CalcStep Step(CalcStep root, string title) => root.Steps.Single(s => s.Title == title);
+
+    [Fact]
+    public void Momento_se_reparte_entre_mesas_e_alma()
+    {
+        var (model, c) = Model();
+        var (trail, problem) = SpliceDesign.Check(model, c, 0, 50, 100);
+        Assert.Null(problem);
+
+        const double af = 0.2 * 0.0095, aw = (0.45 - 0.019) * 0.0063;
+        var mf = 100 * af / (af + aw / 6);
+        var flange = mf / (0.45 - 0.0095);
+        Assert.Equal(flange, Step(trail!, "Força na tala da mesa").Value, 1e-9);
+        var bolt = Step(trail!, "Parafuso da mesa, corte simples");
+        Assert.Equal(flange / 6 / bolt.Value, bolt.Verdict!.Utilization, 1e-9);
+
+        // Alma: M_w = 100 − M_f + 50·0,04; 3 parafusos a 70 mm, Σr² = 2·0,07².
+        var mw = 100 - mf + 50 * 0.04;
+        var expected = Math.Sqrt(Math.Pow(mw * 0.07 / (2 * 0.07 * 0.07), 2) + Math.Pow(50.0 / 3, 2));
+        Assert.Equal(expected, Step(trail!, "Força no parafuso mais solicitado da alma").Value, 1e-9);
+    }
+
+    private sealed class Forces : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("A", true), new DesignCombination("B", true) };
+
+        // A barra 1 termina no nó da emenda: a última estação vale.
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => new[]
+        {
+            new SectionForces(0, 0, 0, 0, 0, 0, 0),
+            combination == "A" ? new SectionForces(3, 0, 0, 50, 0, 100, 0) : new SectionForces(3, 0, 0, 20, 0, 30, 0),
+        };
+    }
+
+    [Fact]
+    public void Run_verifica_a_emenda_na_combinacao_que_governa()
+    {
+        var (model, c) = Model();
+        model.Connections = new SteelConnection[] { c };
+        var r = Assert.Single(ConnectionChecks.Run(model, new Forces()));
+        Assert.Null(r.Problem);
+        Assert.Equal("A", r.Combination);
+        Assert.Equal(SpliceDesign.Check(model, c, 0, 50, 100).Trail!.Verdict, r.Trail!.Verdict);
+    }
+}
