@@ -13,7 +13,7 @@ namespace Reacao.OpenFoam;
 public sealed record PanelPressureCoefficient(int Panel, double Direction, double Cp, double StandardDeviation);
 
 /// <summary>Resultado de uma direção: Cp por pano, se o Cp se estabilizou e as mensagens para o memorial.</summary>
-/// <param name="Stable">Média do Cp na primeira e na segunda metade da janela diferem até <see cref="OpenFoamRunner.StabilityTolerance"/> em todos os panos.</param>
+/// <param name="Stable">Erro padrão da média do Cp (médias por lotes na janela) até <see cref="OpenFoamRunner.StabilityTolerance"/> em todos os panos.</param>
 public sealed record OpenFoamRun(IReadOnlyList<PanelPressureCoefficient> Coefficients, bool Stable, IReadOnlyList<string> Messages);
 
 /// <summary>Andamento de uma direção: etapa do OpenFOAM, fração da direção já feita (0 a 1) e o texto para a tela.</summary>
@@ -30,10 +30,17 @@ public static class OpenFoamRunner
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(2);
 
     /// <summary>Fração final das iterações usada na média do Cp.</summary>
-    public const double AveragingWindow = 0.2;
+    public const double AveragingWindow = 0.4;
 
-    /// <summary>Diferença máxima de Cp entre as metades da janela para o resultado contar como estável.</summary>
+    /// <summary>
+    /// Erro padrão máximo da média do Cp para o resultado contar como estável. A esteira do RANS permanente costuma
+    /// oscilar; o que importa é a média, e o erro dela sai das médias de <see cref="Batches"/> lotes seguidos da janela
+    /// (médias por lotes): uma oscilação em torno de um valor fixo dá erro pequeno, uma média que ainda anda dá erro grande.
+    /// </summary>
     public const double StabilityTolerance = 0.02;
+
+    /// <summary>Lotes da janela nas médias por lotes.</summary>
+    public const int Batches = 5;
 
     // Etapas de uma direção: utilitário (nome do log), comando e fração da direção ao fim da etapa. O solver pesa mais.
     // O decomposePar e o mpirun só entram com mais de um núcleo ($n, contado no script).
@@ -158,12 +165,11 @@ public static class OpenFoamRunner
             var window = series.Skip(series.Count - Math.Max(10, (int)(series.Count * AveragingWindow))).ToList();
             var mean = window.Average();
             var sd = Math.Sqrt(window.Sum(c => (c - mean) * (c - mean)) / window.Count);
-            var half = window.Count / 2;
-            var drift = Math.Abs(window.Take(half).Average() - window.Skip(half).Average());
-            if (drift > StabilityTolerance)
+            var error = StandardError(window);
+            if (error > StabilityTolerance)
             {
                 stable = false;
-                messages.Add($"Pano {panel}: Cp ainda variando ({drift:0.###} entre as metades das últimas {window.Count} iterações).");
+                messages.Add($"Pano {panel}: Cp ainda variando (erro da média {error:0.###} nas últimas {window.Count} iterações).");
             }
 
             list.Add(new PanelPressureCoefficient(panel, foamCase.Direction, mean, sd));
@@ -171,6 +177,19 @@ public static class OpenFoamRunner
 
         messages.Add($"Cp pela média das últimas {AveragingWindow:P0} das iterações, com ½·Vk(h)² = {q:0.##} m²/s² (Vk(h) = {foamCase.Inlet.ReferenceSpeed:0.###} m/s).");
         return new OpenFoamRun(list, stable, messages);
+    }
+
+    // Médias por lotes: o desvio das médias de lotes seguidos, sobre √lotes, ou metade da diferença entre o primeiro e o
+    // último lote, o que for maior. Sobra do fim fica no último lote.
+    internal static double StandardError(IReadOnlyList<double> window)
+    {
+        var size = window.Count / Batches;
+        var means = Enumerable.Range(0, Batches)
+            .Select(b => window.Skip(b * size).Take(b == Batches - 1 ? int.MaxValue : size).Average()).ToList();
+        var mean = means.Average();
+        var spread = Math.Sqrt(means.Sum(m => (m - mean) * (m - mean)) / (Batches - 1) / Batches);
+        // Uma média que ainda anda aparece entre o primeiro e o último lote, mesmo com o desvio dos lotes pequeno.
+        return Math.Max(spread, Math.Abs(means[^1] - means[0]) / 2);
     }
 
     // Colunas: tempo (iteração) e a pressão cinemática média do patch; linhas com # são cabeçalho.

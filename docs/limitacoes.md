@@ -553,7 +553,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 
 ## Ponte OpenFOAM
 
-Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Já feito (F.3): rodar em processo separado (Linux e WSL) e ler o Cp médio de cada pano pela média das últimas 20% das iterações, com aviso quando ainda varia. Uma limitação por linha.
+Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o OpenFOAM instalado pelo usuário. Já feito (F.2): localizar a instalação e gerar o caso de uma direção (malha conferida na OpenCFD v2506 e na Foundation 11; ver [openfoam/README.md](openfoam/README.md)). Já feito (F.3): rodar em processo separado (Linux e WSL) e ler o Cp médio de cada pano pela média das últimas 40% das iterações, com aviso quando ainda varia. Uma limitação por linha.
 
 | Item | Situação |
 | --- | --- |
@@ -562,7 +562,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | blueCFD-Core não testado | Compilação nativa de terceiros (linha Foundation); precisa da máquina do João no Windows (roteiro 10.4). |
 | Sem vizinhança nem terreno | Só a edificação isolada em terreno plano, com a rugosidade pela categoria da NBR 6123. |
 | Paralelo só no solver | O `snappyHexMesh` roda num núcleo (na malha média, uns 2,5 min aqui). O paralelo usa o OpenMPI da instalação e só foi conferido na v2506 nativa; a porcentagem é por iteração do solver e não por etapa da malha. |
-| Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); o Cp sai da média das últimas iterações, com o desvio padrão, e o resultado é marcado instável se a média ainda andar mais de 0,02. |
+| Resíduos não caem em RANS permanente | No galpão de teste a pressão para em resíduo ~10⁻² (esteira oscilante); o Cp sai da média das últimas iterações, com o desvio padrão, e o resultado é marcado instável quando o erro da média, por médias de lotes, passa de 0,02. Uma oscilação com período maior que um quinto da janela ainda pode aparecer como instável; aí é preciso rodar mais iterações, e a tela ainda não deixa escolher quantas. |
 | WSL rodado só até a malha | Na máquina do João (19/12, Foundation 14 no WSL), o localizador achou a instalação e o `blockMesh` rodou. Dois erros foram corrigidos: o caminho com espaço e o `level` do snappyHexMeshDict. O solver e a leitura do Cp no WSL ainda não foram vistos rodando. |
 | blueCFD-Core não roda pela ponte | Só é localizado; para rodar, usar o WSL ou o `Allrun` do caso no terminal do blueCFD. |
 | z0 por categoria | Turbulência de entrada com z0 = 0,005; 0,07; 0,3; 1,0 e 2,5 m nas categorias I a V, correspondência do Reação com a classificação de Wieringa (1992), a conferir na F.4. |
