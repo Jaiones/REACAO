@@ -70,6 +70,13 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
 
     private void OnAllowedChanged()
     {
+        // A preferência pode mudar fora da thread da tela (testes, outra janela): a vista se ajusta na dela.
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(OnAllowedChanged);
+            return;
+        }
+
         IsVisible = GpuView.Allowed && !_failed;
         RequestNextFrameRendering();
     }

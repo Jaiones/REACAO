@@ -47,6 +47,13 @@ public sealed class GlSceneView : OpenGlControlBase
     /// <summary>Preferência mudou: mostra ou esconde a vista; escondida, o Skia volta a desenhar tudo.</summary>
     private void OnAllowedChanged()
     {
+        // A preferência pode mudar fora da thread da tela (testes, outra janela): a vista se ajusta na dela.
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(OnAllowedChanged);
+            return;
+        }
+
         IsVisible = GpuView.Allowed && !_failed;
         if (_vm is not null)
             _vm.GpuBodies = IsVisible && _gl is not null;
