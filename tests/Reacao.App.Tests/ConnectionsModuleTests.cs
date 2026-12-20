@@ -147,7 +147,7 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     // 8.4, parte 2: a vista 3D mostra as chapas do modelo pronto (ConnectionTemplates.ToGeneric) e um trecho de cada barra.
     [Fact]
-    public void Shows_the_template_plates_and_member_stubs_in_3d()
+    public void Shows_the_template_plates_profiles_and_bolts_in_3d()
     {
         var c = Open(2, 1);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
@@ -156,10 +156,12 @@ public sealed class ConnectionsModuleTests : IDisposable
         var expected = Reacao.Connections.Model.ConnectionGeometry.Plates(model, Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, Only()));
         Assert.NotEmpty(expected);
         Assert.Equal(expected.Count, c.Pieces.Plates.Count);
-        Assert.Equal(2, c.Pieces.Members.Count);
-        // Nó 1 em (0, 0, 3): o pilar desce 0,6 m e a viga segue 0,6 m em x.
-        Assert.Contains(c.Pieces.Members, m => m.From == new Vector3(0, 0, 3) && Math.Abs(m.To.Z - 2.4) < 1e-9);
-        Assert.Contains(c.Pieces.Members, m => Math.Abs(m.To.X - 0.6) < 1e-9 && m.To.Z == 3);
+        // Os dois perfis I de catálogo viram sólidos (Part = −barra), sem eixo; os parafusos vêm junto, em cor de aço.
+        var generic = Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, Only());
+        Assert.Empty(c.Pieces.Members);
+        Assert.Equal(new[] { -2, -1 }, c.Pieces.Steel.Where(p => p.Part < 0).Select(p => p.Part).Order());
+        Assert.Equal(Reacao.Connections.Model.ConnectionGeometry.Bolts(model, generic).Select(b => b.Part), c.Pieces.Steel.Where(p => p.Part > 0).Select(p => p.Part));
+        Assert.Contains(c.Pieces.Steel, p => p.Part > 0);
 
         c.DeleteCommand.Execute(null);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
