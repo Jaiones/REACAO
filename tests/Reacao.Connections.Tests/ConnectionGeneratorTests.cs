@@ -20,6 +20,7 @@ public class ConnectionGeneratorTests
         var beam = Profile("VS 450 x 51");
         var n1 = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, column, steel));
+        model.AddMember(new Member(7, n1, model.AddNode(11, 0, 0, 6), column, steel)); // o pilar passa pelo nó
         model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), beam, steel));
         model.AddMember(new Member(3, n1, model.AddNode(3, 0, 6, 3), beam, steel));
 
@@ -115,8 +116,23 @@ public class ConnectionGeneratorBaseAndSpliceTests
             new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
         var top = wide.AddNode(1, 0, 0, 3);
         wide.AddMember(new Member(1, wide.AddNode(10, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
+        wide.AddMember(new Member(4, top, wide.AddNode(11, 0, 0, 6), Profile("CS 300 x 62"), steel));
         wide.AddMember(new Member(2, top, wide.AddNode(2, 6, 0, 3), Profile("CS 450 x 144"), steel));
         wide.AddMember(new Member(3, top, wide.AddNode(3, 0, 6, 3), Profile("CS 450 x 144"), steel));
         Assert.Equal(SupportFace.ColumnFlange, Assert.Single(ConnectionGenerator.Generate(wide).Connections).Face);
+    }
+
+    [Fact]
+    public void No_topo_do_pilar_nao_gera_ligacao_de_alma()
+    {
+        // Pilar que termina no nó (nó de pórtico na cobertura): a cantoneira ficaria metade acima do pilar.
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var top = model.AddNode(1, 0, 0, 6);
+        model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, top, model.AddNode(2, 10, 0, 7), Profile("VS 450 x 51"), steel));
+        Assert.DoesNotContain(ConnectionGenerator.Generate(model).Connections, c => c.Node == 1);
     }
 }

@@ -31,15 +31,17 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
     private readonly ModelDocument _document;
     private readonly IDesignForces _forces;
     private readonly IMemberDesigner _designer;
+    private readonly (CatalogProfile Current, IReadOnlyList<CatalogProfile> Profiles)? _family;
 
     public ProfileSwapViewModel(Localizer l, int member, ModelDocument document, IDesignForces forces, IMemberDesigner? designer = null)
     {
         _l = l;
         Member = member;
         _document = document;
-        _forces = forces;
+        _forces = new CachedForces(forces);
         _designer = designer ?? new SteelMemberDesigner();
         Title = l.Format("swap.title", member, document.Members[member].Section.Name);
+        _family = Family(document.Members[member].Section);
     }
 
     public int Member { get; }
@@ -54,27 +56,67 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
     [ObservableProperty]
     private string _message = "";
 
-    /// <summary>Verifica a família inteira; falso quando a seção não é de catálogo (nada a oferecer).</summary>
-    public async Task<bool> LoadAsync()
+    /// <summary>A seção da barra é de catálogo e há família para comparar.</summary>
+    public bool HasFamily => _family is not null;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>
+    /// Verifica a família: o perfil atual primeiro e depois os outros, do mais leve ao mais pesado, em lotes paralelos. As
+    /// linhas entram a cada lote (a janela já aberta vai se enchendo); no fim, escolhe o mais leve que atende, se o
+    /// usuário ainda não escolheu outro.
+    /// </summary>
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
-        var current = _document.Members[Member].Section;
-        if (Family(current) is not { } family)
+        if (_family is not { } family)
         {
             Message = _l["swap.noCatalog"];
-            return false;
+            return;
         }
 
+        var current = _document.Members[Member].Section;
         var lying = Math.Abs(family.Current.ToCoreSection().InertiaY - current.InertiaY) > 1e-3 * current.InertiaY;
-        var rows = await Task.Run(() => family.Profiles
-            .OrderBy(p => p.MassPerMeter)
-            .Select(p => Check(p, lying ? BendingAxis.Y : BendingAxis.X, p == family.Current))
-            .ToList());
-        foreach (var r in rows)
-            Rows.Add(r);
-        // Abre no mais leve que atende; se nenhum atende, no atual.
-        Selected = Rows.FirstOrDefault(r => r.Ok) ?? Rows.FirstOrDefault(r => r.IsCurrent);
+        var axis = lying ? BendingAxis.Y : BendingAxis.X;
+        var others = family.Profiles.Where(p => p != family.Current).OrderBy(p => p.MassPerMeter).ToList();
+        IsBusy = true;
+        try
+        {
+            // O atual sozinho enche o cache dos esforços; os outros leem dele em paralelo.
+            Insert(await Task.Run(() => Check(family.Current, axis, true), cancellationToken));
+            Selected = Rows[0];
+            var batch = Math.Max(4, 2 * Environment.ProcessorCount);
+            for (var i = 0; i < others.Count; i += batch)
+            {
+                Message = _l.Format("swap.progress", Rows.Count, others.Count + 1);
+                var chunk = others.Skip(i).Take(batch).ToList();
+                var rows = await Task.Run(() => chunk.AsParallel().WithCancellation(cancellationToken).Select(p => Check(p, axis, false)).ToList(),
+                    cancellationToken);
+                foreach (var r in rows)
+                    Insert(r);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        if (Selected is { IsCurrent: true })
+            Selected = Rows.FirstOrDefault(r => r.Ok) ?? Selected;
         Message = _l["swap.note"];
-        return true;
+    }
+
+    /// <summary>Põe a linha na posição da massa (a lista fica do mais leve ao mais pesado enquanto enche).</summary>
+    private void Insert(SwapRow row)
+    {
+        var at = 0;
+        while (at < Rows.Count && Rows[at].MassPerMeter <= row.MassPerMeter)
+            at++;
+        Rows.Insert(at, row);
     }
 
     private SwapRow Check(CatalogProfile profile, BendingAxis axis, bool isCurrent)
@@ -102,5 +144,35 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
         }
 
         return null;
+    }
+}
+
+/// <summary>
+/// Guarda os esforços já lidos: os perfis da família pedem as mesmas seções, e a fonte (resultado do cálculo) não promete
+/// ser segura entre threads, então só a primeira leitura de cada chave passa por ela, uma por vez.
+/// </summary>
+internal sealed class CachedForces(IDesignForces source) : IDesignForces
+{
+    private readonly object _gate = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), IReadOnlyList<SectionForces>> _stations = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), double?> _deflections = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string, double), SectionForces?> _at = new();
+
+    public IReadOnlyList<DesignCombination> Combinations => source.Combinations;
+
+    public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+        _stations.TryGetValue((memberId, combination), out var v) ? v : Read(_stations, (memberId, combination), () => source.Stations(memberId, combination));
+
+    public double? Deflection(int memberId, string combination) =>
+        _deflections.TryGetValue((memberId, combination), out var v) ? v : Read(_deflections, (memberId, combination), () => source.Deflection(memberId, combination));
+
+    public SectionForces? ForcesAt(int memberId, string combination, double x) =>
+        _at.TryGetValue((memberId, combination, x), out var v) ? v : Read(_at, (memberId, combination, x), () => source.ForcesAt(memberId, combination, x));
+
+    private TValue Read<TKey, TValue>(System.Collections.Concurrent.ConcurrentDictionary<TKey, TValue> cache, TKey key, Func<TValue> read)
+        where TKey : notnull
+    {
+        lock (_gate)
+            return cache.GetOrAdd(key, _ => read());
     }
 }

@@ -46,7 +46,7 @@ public class OpenFoamRunnerTests
     }
 
     /// <summary>
-    /// Janela de 20 das 100 iterações: Cp de 0 a 1 nas 80 primeiras e oscilando ±0,1 em torno de 0,5 nas 20 últimas dá
+    /// Janela de 40 das 100 iterações: Cp de 0 a 1 nas 60 primeiras e oscilando ±0,1 em torno de 0,5 nas 40 últimas dá
     /// média 0,5 e desvio 0,1; se a média ainda sobe (rampa na janela), o resultado sai instável.
     /// </summary>
     [Fact]
@@ -54,7 +54,7 @@ public class OpenFoamRunnerTests
     {
         var c = OpenFoamCaseTests.Build(0);
         var q = 0.5 * c.Inlet.ReferenceSpeed * c.Inlet.ReferenceSpeed;
-        var oscillating = Enumerable.Range(0, 100).Select(i => q * (i < 80 ? i / 80.0 : 0.5 + (i % 2 == 0 ? 0.1 : -0.1))).ToArray();
+        var oscillating = Enumerable.Range(0, 100).Select(i => q * (i < 60 ? i / 60.0 : 0.5 + (i % 2 == 0 ? 0.1 : -0.1))).ToArray();
         var dir = Write(c, _ => Dat(oscillating));
         var ramp = Write(c, _ => Dat(Enumerable.Range(0, 100).Select(i => q * i / 100.0).ToArray()));
         try
@@ -142,6 +142,22 @@ public class OpenFoamRunnerTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    /// <summary>
+    /// Esteira oscilando devagar (relato do João, 20/12, Foundation 14 a 90°: σ até 0,15). Cp = −0,6 + 0,15·sen(2πi/37)
+    /// em 500 iterações: nas últimas 100, as metades diferem 0,03 e o critério antigo dava "ainda variando".
+    /// Nas últimas 200, o erro da média por lotes fica abaixo de 0,005. Uma média que ainda anda 0,1 na janela segue instável.
+    /// </summary>
+    [Fact]
+    public void Slow_wake_oscillation_is_stable_but_drift_is_not()
+    {
+        var wake = Enumerable.Range(0, 500).Select(i => -0.6 + 0.15 * Math.Sin(2 * Math.PI * i / 37)).ToList();
+        var old = wake.Skip(400).ToList(); // janela antiga: últimas 20%
+        Assert.True(Math.Abs(old.Take(50).Average() - old.Skip(50).Average()) > 0.03);
+        Assert.InRange(OpenFoamRunner.StandardError(wake.Skip(300).ToList()), 0, 0.005);
+        var drift = Enumerable.Range(0, 200).Select(i => -0.6 + 0.1 * i / 200 + 0.02 * Math.Sin(i)).ToList();
+        Assert.True(OpenFoamRunner.StandardError(drift) > OpenFoamRunner.StabilityTolerance);
     }
 
     [Fact]
