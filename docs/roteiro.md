@@ -82,7 +82,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
 - [x] 8.3, parte 2a: `ConnectionStiffness.Initial` (método dos componentes da EN 1993-1-8, 6.3) para a chapa de extremidade rente na mesa do pilar; cantoneiras, chapa de cisalhamento e chapa baixa voltam como rótula
-- [ ] 8.3, parte 2b: chamada na análise da tela (Motor)
+- [x] 8.3, parte 2b: chamada na análise da tela (Motor): `AnalysisRunner.Prepare` aplica `ConnectionSprings` com a `ConnectionStiffness.Initial` de cada ligação gravada; `AnalysisRunner.UseConnectionStiffness` desliga (opção na tela fica com a Interface A)
 - [x] 8.5, parte 1: `GenericConnection` com operações (chapa poligonal, parafusos, solda, corte), aplicar e desfazer, e `ConnectionGeometry.Plates` (chapas como prismas em coordenadas globais, para a vista 3D)
 - [x] 8.5, parte 2a: genérica no arquivo (formato 20, ADR 0244) e modelos prontos gerando as operações (`ConnectionTemplates.ToGeneric`)
 - [ ] 8.5, parte 2b: enrijecedores, chumbadores, recortes e furos (formato novo) e verificação da genérica
