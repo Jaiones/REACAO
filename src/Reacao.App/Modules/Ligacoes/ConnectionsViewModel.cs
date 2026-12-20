@@ -782,10 +782,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         string Mm(double m) => (m * 1000).ToString("0.#", _l.Culture);
+        // Peça positiva é a operação pelo número (CHAPA1); barra entra como −id (formato 27). Positivo sem operação é barra (formato antigo).
+        string Part(int id) => id > 0 && generic.Operations.FirstOrDefault(o => o.Id == id) is { } o
+            ? OperationForm.NameOf(o, generic.Operations, _l) : _l.Format("connections.part.member", Math.Abs(id));
         return generic.Operations.Select(op => op switch
         {
             PlateOperation p => _l.Format("connections.op.plate", p.Id, Mm(p.Thickness), p.Steel, p.At.Member),
-            BoltOperation b => _l.Format("connections.op.bolts", b.Id, b.Layout.Count, Mm(b.Layout.Diameter), b.Layout.Grade, string.Join(", ", b.Parts)),
+            BoltOperation b => _l.Format("connections.op.bolts", b.Id, b.Layout.Count, Mm(b.Layout.Diameter), b.Layout.Grade, string.Join(", ", b.Parts.Select(Part))),
             WeldOperation w => _l.Format(w.TargetIsMember ? "connections.op.weldMember" : "connections.op.weldPart", w.Id, Mm(w.Weld.Leg), w.Part, w.Target),
             CutOperation x => _l.Format("connections.op.cut", x.Id, x.Member, Mm(x.Distance)),
             _ => $"{op.Id}",
