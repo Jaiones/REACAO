@@ -185,5 +185,6 @@
   "connections.fem.deformed": "Deformed",
   "connections.fem.map.stress": "σ_vM / f_y",
   "connections.fem.map.plastic": "ε̄p / 5 %",
-  "connections.fem.map.buckling": "Mode 1 (relative displacement)"
+  "connections.fem.map.buckling": "Mode 1 (relative displacement)",
+  "connections.part.whole": "Whole connection"
 }
