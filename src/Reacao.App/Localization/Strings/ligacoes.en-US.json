@@ -161,5 +161,10 @@
   "connections.fem.bucklingButton": "Buckling",
   "connections.fem.buckling": "{0}: critical factors {1}. Below 1 the connection buckles before the load; there is no code limit, the value is for judgement.",
   "connections.fem.buckling.mode": "mode {0} = {1}",
-  "connections.fem.buckling.none": "{0}: the buckling analysis found no modes with this load."
+  "connections.fem.buckling.none": "{0}: the buckling analysis found no modes with this load.",
+  "connections.forces.paste": "Paste from spreadsheet",
+  "connections.forces.paste.tip": "Copy the columns combination, N, Vy, Vz, T, My and Mz (kN and kN·m, member local axes) from the spreadsheet, optionally with the member number first; the header is skipped.",
+  "connections.error.paste": "Pasted line without the 7 columns (combination, N, Vy, Vz, T, My, Mz) or with a value that is not a number: \"{0}\".",
+  "connections.error.pasteMember": "Member {0} is not in this connection.",
+  "connections.paste.done": "{0} rows pasted into the forces table."
 }

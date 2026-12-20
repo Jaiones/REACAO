@@ -169,6 +169,56 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             EndForces.Add(new ConnectionForceRow(c.SupportedMember, _l.Format("connections.forces.typed", EndForces.Count + 1), "0", "0", "0", "0", "0", "0"));
     }
 
+    /// <summary>
+    /// Cola linhas de planilha na tabela de esforços: por linha, separadas por tabulação ou ponto e vírgula, combinação, N,
+    /// Vy, Vz, T, My e Mz, com o número da barra antes se houver oito colunas (sem ele, a barra apoiada). A primeira linha
+    /// sem números (cabeçalho) fica de fora. Devolve quantas linhas entraram.
+    /// </summary>
+    public int PasteForces(string text)
+    {
+        Error = "";
+        if (Current is not { } c)
+            return 0;
+        var rows = new List<ConnectionForceRow>();
+        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var (line, index) in lines.Select((x, i) => (x, i)))
+        {
+            var cells = line.Split(line.Contains('\t') ? '\t' : ';').Select(x => x.Trim()).ToArray();
+            var member = c.SupportedMember;
+            if (cells.Length == 8 && int.TryParse(cells[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var m))
+            {
+                member = m;
+                cells = cells[1..];
+            }
+
+            if (cells.Length != 7 || cells[1..].Any(x => ParseForce(x) is null))
+            {
+                if (index == 0 && cells[1..].All(x => ParseForce(x) is null))
+                    continue; // cabeçalho
+                Error = _l.Format("connections.error.paste", line);
+                return 0;
+            }
+
+            if (member != c.SupportedMember && member != c.SupportingMember)
+            {
+                Error = _l.Format("connections.error.pasteMember", member);
+                return 0;
+            }
+
+            string F(string x) => ParseForce(x)!.Value.ToString("0.0##", _l.Culture);
+            rows.Add(new ConnectionForceRow(member, cells[0], F(cells[1]), F(cells[2]), F(cells[3]), F(cells[4]), F(cells[5]), F(cells[6])));
+        }
+
+        foreach (var r in rows)
+            EndForces.Add(r);
+        Status = _l.Format("connections.paste.done", rows.Count);
+        return rows.Count;
+    }
+
+    // Vírgula ou ponto decimal, como vem do Excel em português ou em inglês.
+    private static double? ParseForce(string text) =>
+        double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
+
     [RelayCommand]
     private void RemoveForce(ConnectionForceRow? row)
     {
