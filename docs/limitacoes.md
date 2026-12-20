@@ -405,6 +405,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Laje mista: verificações cobertas | Prática | `Nbr8800CompositeSlab` (Anexo N) dá a flecha da fôrma na fase inicial, o momento positivo sem armadura adicional, o m-k e o cortante vertical por metro; punção (N.3.1.4), momento negativo, armadura adicional (N.3.1.1.3), fissuração (N.3.2.1) e flecha da fase final ainda não. |
 | Laje mista: m e k do fabricante | Prática | m, k e γ_sℓ vêm do ensaio do fabricante e são informados por quem verifica; o catálogo não os traz. |
 | Laje mista: seção da fôrma | Prática | e_p e Z da fôrma saem da geometria trapezoidal do catálogo na linha média, sem mossas; a área e o centro geométrico são os do fabricante quando o catálogo os traz. A fôrma na fase inicial (N.2.1, NBR 14762) e V_v,F,Rd ficam com quem chama. |
+| Laje mista: faixa do modelo | Prática | `Nbr8800CompositeSlabStrip` verifica a faixa de steel deck que o motor gera (formato 21) com a espessura da chapa, f_ck, f_y e m-k informados à parte, porque o arquivo não os guarda; A_v da cortante vertical usa a largura média da nervura de concreto; a faixa é tomada biapoiada (momento e cortante em valor absoluto). |
 
 ## Ponte OpenSees
 
