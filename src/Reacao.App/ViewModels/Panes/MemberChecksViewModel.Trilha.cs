@@ -90,7 +90,7 @@ public sealed partial class MemberChecksViewModel
         _sheet = null;
         if (_model?.Members.Any(m => m.Id == row.Member) == true)
         {
-            _sheet = CheckSheet.Build(_model, row.Result);
+            _sheet = IsConcrete ? Reacao.Codes.Concrete.ConcreteMemberDesigner.Sheet(_model, row.Result) : CheckSheet.Build(_model, row.Result);
             var h = _sheet.Header;
             SheetHeader.Add(new(_l["trail.sheet.member"], $"{h.Member} ({h.StartNode} → {h.EndNode})"));
             SheetHeader.Add(new(_l["trail.sheet.section"], h.Section));
@@ -106,6 +106,9 @@ public sealed partial class MemberChecksViewModel
             var steel = h.Code is { } k && !k.Contains("6118", StringComparison.Ordinal);
             foreach (var b in h.Buckling.Where(b => steel || b.Symbol.StartsWith('K')))
                 SheetHeader.Add(new(b.Symbol, b.Value is { } v ? $"{Number(v, c)} {b.Unit}".TrimEnd() : _l["trail.sheet.auto"]));
+            // f_ck, f_yk, CAA, c_nom e A_s,adot (só concreto; no aço vem vazio).
+            foreach (var d in h.Details)
+                SheetHeader.Add(new(d.Symbol, d.Text ?? (d.Value is { } v ? $"{Number(v, c)} {d.Unit}".TrimEnd() : "—")));
         }
 
         foreach (var check in row.Result.Checks)
