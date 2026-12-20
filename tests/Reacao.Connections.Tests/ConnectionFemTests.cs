@@ -251,4 +251,17 @@ public class ConnectionFemTests
         // A malha do pilar chega à borda de cima da chapa.
         Assert.Equal(3.225, r.ShellPart.Where(x => x.Value == -1).SelectMany(x => r.Mesh.GetShell(x.Key).Nodes).Max(n => n.Z), 1e-9);
     }
+
+    [Fact]
+    public void Elos_rigidos_nao_passam_da_rigidez_axial_na_flexao()
+    {
+        // Elo curto com o I do círculo chegava a 12·E·I/L³ ≈ 1,85 × 10¹⁰ e o pivô das análises de cascas em camadas
+        // via uma linha de casca como singular; com I ≤ A·L²/12 a flexão fica em E·A/L.
+        var model = Model();
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
+        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, 10, 0)) }, meshSize: 0.1);
+        var links = r.Mesh.Members.Where(m => m.Section.Name == "elo").ToList();
+        Assert.NotEmpty(links);
+        Assert.All(links, m => Assert.True(12 * m.Section.InertiaY / (m.Length * m.Length) <= m.Section.Area * (1 + 1e-9)));
+    }
 }

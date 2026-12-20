@@ -751,7 +751,10 @@ public static partial class ConnectionFem
         private void Link(Node a, Node b, double area, bool truss = false)
         {
             var r = Math.Sqrt(area / Math.PI);
-            var inertia = Math.PI * Math.Pow(r, 4) / 4;
+            // Elo curto: o I do círculo daria 12·E·I/L³ ~ 10¹⁰ e estragaria o pivô das análises; A·L²/12 deixa a rigidez
+            // à flexão igual à axial (E·A/L), ainda rígida diante das cascas.
+            var length = (new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z)).Length;
+            var inertia = Math.Min(Math.PI * Math.Pow(r, 4) / 4, area * length * length / 12);
             _mesh.AddMember(new Member(++_member, a, b, new Section("elo", area, inertia, inertia, 2 * inertia), _steel, truss ? MemberBehavior.Truss : MemberBehavior.Frame));
         }
 
