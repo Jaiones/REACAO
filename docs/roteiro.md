@@ -342,6 +342,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 - [x] Iterações do P-Delta e discretização de barras nas configurações de análise (ADR 0050). O motor já aceita: `PDeltaAnalysis.Run(..., tolerance, maxIterations)` (padrão 50) e `PanelMesher.SubdivideMembers(modelo, divisões)` para dividir as barras no modelo de análise. Falta a frente de Normas levar os dois ao formato 7 (`AnalysisSettings` e `AnalysisModel.Build`) e a Interface pôr na aba Configuração. (PRs #199, #234 e #249)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 - [x] **v0.7**, Normas (10.2a): apostila do cálculo nos três níveis da ADR 0019 (`ApostilaDocument` em `Codes/Memorial`): resumido (dados, critérios e quadro de aproveitamentos), técnico (mais ações, combinações e a verificação que governa por extenso) e apostila (todas as verificações, comentários didáticos e bibliografia), em HTML com passos que abrem e fecham. Falta a tela de gerar e abrir (10.2b, Interface B).
+- [x] **v0.7**, Normas (10.2a, parte 2): análise explicada com uma barra de exemplo na apostila: `MemberWalkthroughBuilder.Explain` (Solver) tira do resultado a rigidez local, B, os deslocamentos e os esforços nas pontas (`MemberWalkthrough`, Core), e `ApostilaDocument.Analysis` escreve os passos com Logan e Martha. A tela escolhe a barra (10.2b, Interface B).
 
 ### Ponte OpenSees (`Reacao.OpenSees`)
 

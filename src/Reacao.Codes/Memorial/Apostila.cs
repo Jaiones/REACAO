@@ -67,6 +67,15 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
     public static ApostilaDocument Build(StructuralModel model, IEnumerable<MemberCheckResult> results, ApostilaLevel level) =>
         new(level, MemorialBuilder.Build(model), results.Select(ApostilaElement.From).ToList());
 
+    /// <summary>
+    /// Barra de exemplo da análise (ADR 0019, item 4.3), com os números do motor
+    /// (<c>Reacao.Solver.MemberWalkthroughBuilder.Explain</c>); só aparece no nível apostila. Nula: sem a seção.
+    /// </summary>
+    public MemberWalkthrough? Analysis { get; init; }
+
+    /// <summary>Trilha da análise explicada, quando há barra de exemplo e o nível é apostila.</summary>
+    public CalcStep? AnalysisTrail => Level == ApostilaLevel.Tutorial && Analysis is { } w ? AnalysisExplanation.Trail(w) : null;
+
     /// <summary>Casos e combinações com a origem dos coeficientes entram nos níveis técnico e apostila.</summary>
     public bool ShowActions => Level != ApostilaLevel.Summary;
 
@@ -84,7 +93,8 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
     };
 
     /// <summary>Passos que aparecem por extenso, em profundidade.</summary>
-    public IEnumerable<CalcStep> ShownSteps => Elements.SelectMany(Detailed).SelectMany(c => c.Trail.All());
+    public IEnumerable<CalcStep> ShownSteps =>
+        Elements.SelectMany(Detailed).SelectMany(c => c.Trail.All()).Concat(AnalysisTrail?.All() ?? []);
 
     /// <summary>Itens de norma citados no que o documento mostra, sem repetição.</summary>
     public IReadOnlyList<NormReference> Norms
@@ -123,10 +133,12 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             .Append("<style>body{font-family:sans-serif;max-width:60em;margin:auto}table{border-collapse:collapse}td,th{border:1px solid #999;padding:2px 6px}")
             .Append(".falha{color:#b00}details{margin-left:1em}.formula{font-family:serif;font-style:italic}.comentario{color:#555}</style></head><body>");
         h.Append("<h1>").Append(E(title)).Append("</h1>");
+        var section = 0;
+        string Heading(string text) => $"<h2>{++section}. {E(text)}</h2>";
 
         // 1. Dados, hipóteses e critérios.
         var m = Data.Model;
-        h.Append("<h2>1. Dados e critérios</h2><p>")
+        h.Append(Heading("Dados e critérios")).Append("<p>")
             .Append(E($"{m.Nodes} nós, {m.Members} barras, {m.Shells} cascas, {m.Solids} sólidos, {m.Supports} apoios.")).Append("</p>");
         h.Append("<p>").Append(E(Data.Analysis.Description)).Append("</p>");
         var c = Data.Criteria;
@@ -156,7 +168,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         // 2. Ações e combinações, com a origem de cada coeficiente.
         if (ShowActions)
         {
-            h.Append("<h2>2. Ações e combinações</h2><table><tr><th>Caso</th><th>Natureza</th><th>Coeficientes</th></tr>");
+            h.Append(Heading("Ações e combinações")).Append("<table><tr><th>Caso</th><th>Natureza</th><th>Coeficientes</th></tr>");
             foreach (var lc in Data.Cases)
             {
                 h.Append("<tr><td>").Append(E(lc.Name)).Append("</td><td>").Append(Nature(lc.Nature)).Append("</td><td>")
@@ -173,8 +185,24 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             h.Append("</table>");
         }
 
-        // 3. Quadro de aproveitamentos, uma linha por elemento.
-        h.Append("<h2>").Append(ShowActions ? 3 : 2).Append(". Quadro de aproveitamentos</h2>")
+        // Análise explicada uma vez, com a barra de exemplo (ADR 0019, item 4.3), só na apostila.
+        if (AnalysisTrail is { } analysis)
+        {
+            var w = Analysis!;
+            h.Append(Heading("Análise explicada"))
+                .Append("<p>").Append(E($"Como o motor chegou aos esforços, mostrado uma vez com a barra {w.MemberId} no caso \"{w.LoadCase}\". As demais barras seguem o mesmo caminho.")).Append("</p>");
+            foreach (var step in analysis.Steps)
+            {
+                Step(h, step, open: true);
+                if (step.Id == "analise.rigidez")
+                    Matrix(h, "k (kN, m)", w.LocalStiffness);
+                else if (step.Id == "analise.deslocamentos")
+                    Matrix(h, "B", w.Transformation);
+            }
+        }
+
+        // Quadro de aproveitamentos, uma linha por elemento.
+        h.Append(Heading("Quadro de aproveitamentos"))
             .Append("<table><tr><th>Elemento</th><th>Norma</th><th>Verificação que governa</th><th>Combinação</th><th>x (m)</th><th>Aproveitamento</th><th>Situação</th></tr>");
         foreach (var e in Elements)
         {
@@ -190,7 +218,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         // 4. Verificações por extenso.
         if (Level != ApostilaLevel.Summary)
         {
-            h.Append("<h2>4. Verificações</h2>");
+            h.Append(Heading("Verificações"));
             foreach (var e in Elements)
             {
                 h.Append("<h3>").Append(E(e.Name)).Append("</h3>");
@@ -204,7 +232,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             }
 
             // 5. Referências: só o que foi citado.
-            h.Append("<h2>5. Referências</h2><ul>");
+            h.Append(Heading("Referências")).Append("<ul>");
             foreach (var r in Norms)
             {
                 h.Append("<li>").Append(E(r.ToString())).Append("</li>");
@@ -269,6 +297,23 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         }
 
         h.Append("</details>");
+    }
+
+    private static void Matrix(StringBuilder h, string name, double[,] m)
+    {
+        h.Append("<details><summary>Matriz ").Append(E(name)).Append("</summary><table>");
+        for (var i = 0; i < m.GetLength(0); i++)
+        {
+            h.Append("<tr>");
+            for (var j = 0; j < m.GetLength(1); j++)
+            {
+                h.Append("<td>").Append(Math.Abs(m[i, j]) < 1e-12 ? "0" : m[i, j].ToString("G4", PtBr)).Append("</td>");
+            }
+
+            h.Append("</tr>");
+        }
+
+        h.Append("</table></details>");
     }
 
     private static void Notes(StringBuilder h, IReadOnlyList<CriteriaIssue> notes)

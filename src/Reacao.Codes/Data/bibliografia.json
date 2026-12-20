@@ -7,5 +7,7 @@
   { "id": "timoshenko-gere-1961", "authors": "TIMOSHENKO, S. P.; GERE, J. M.", "title": "Theory of Elastic Stability", "edition": "2nd ed.", "publisher": "McGraw-Hill", "year": 1961 },
   { "id": "seaburg-carter-dg9", "authors": "SEABURG, P. A.; CARTER, C. J.", "title": "Torsional Analysis of Structural Steel Members, Steel Design Guide 9", "edition": null, "publisher": "AISC", "year": 1997 },
   { "id": "cheung-1976", "authors": "CHEUNG, Y. K.", "title": "Finite Strip Method in Structural Analysis", "edition": null, "publisher": "Pergamon Press", "year": 1976 },
-  { "id": "schafer-adany-2006", "authors": "SCHAFER, B. W.; ÁDÁNY, S.", "title": "Buckling analysis of cold-formed steel members using CUFSM: conventional and constrained finite strip methods", "edition": "18th International Specialty Conference on Cold-Formed Steel Structures, Orlando", "publisher": "Missouri S&T", "year": 2006 }
+  { "id": "schafer-adany-2006", "authors": "SCHAFER, B. W.; ÁDÁNY, S.", "title": "Buckling analysis of cold-formed steel members using CUFSM: conventional and constrained finite strip methods", "edition": "18th International Specialty Conference on Cold-Formed Steel Structures, Orlando", "publisher": "Missouri S&T", "year": 2006 },
+  { "id": "logan-2007", "authors": "LOGAN, D. L.", "title": "A First Course in the Finite Element Method", "edition": "4th ed.", "publisher": "Thomson", "year": 2007 },
+  { "id": "martha-2010", "authors": "MARTHA, L. F.", "title": "Análise de estruturas: conceitos e métodos básicos", "edition": null, "publisher": "Elsevier", "year": 2010 }
 ]
