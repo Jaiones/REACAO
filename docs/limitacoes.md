@@ -366,6 +366,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 14762: método da largura efetiva | Prática | Na flexão, o MLE (9.2.2 e 9.2.3) vale só para U e Z simples ou enrijecidos pela linha média, com cantos retos e enrijecedor a 90°; as demais seções vão pelo MSE. |
 | NBR 14762: larguras planas | Prática | As larguras planas dos elementos são dado de entrada, sem descontar os raios de dobra. |
 | NBR 14762: Anexo F | Prática | As condições de painel, conectores e traspasse são lembradas na trilha, não verificadas. |
+| Apostila: só barras de aço | Prática | `ApostilaDocument.Build` monta os elementos do resultado da fachada de aço; concreto e ligações entram pelo `ApostilaElement` quando a frente devolver `MemberCheck` com trilha. |
+| Apostila: análise explicada | Média | A análise passo a passo com uma barra de exemplo (ADR 0019, item 4.3) e a verificação cruzada com o OpenSees (item 4.5) ainda não entram no documento. |
+| Apostila: idioma e PDF | Prática | O documento sai só em PT-BR e só em HTML; o PDF fica com a tela (imprimir o HTML). |
 | NBR 8800: fadiga, categoria | Prática | A categoria do detalhe é escolhida pelo usuário: os desenhos da Tabela H.2 não estão no programa. |
 | NBR 8800: fadiga, faixa de tensões | Prática | A faixa de variação de tensões vem da combinação frequente de fadiga, informada pelo usuário. |
 | NBR 8800: forças localizadas | Prática | 5.7 para I e H; k = t_f + raiz é dado de entrada. |
