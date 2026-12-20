@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Reacao.App.Views.Controls"
              xmlns:m="using:Reacao.App.Modules.Ligacoes"
              xmlns:l="using:Reacao.App.Localization"
              x:Class="Reacao.App.Modules.Ligacoes.ConnectionsView"
@@ -46,6 +47,8 @@
             <DockPanel>
               <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr connections.band.connections}" Classes="text2 bandTitle" />
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <!-- Estrutura em 3D para escolher as barras da ligação (João, 20/12), como a entrada do CYPE Connect. -->
+                <ToggleButton IsChecked="{Binding ShowStructure}" Content="{l:Tr connections.structure}" ToolTip.Tip="{l:Tr connections.structure.tip}" />
                 <ComboBox ItemsSource="{Binding NewKinds}" SelectedItem="{Binding NewKind}" MinWidth="190" />
                 <Button Content="{l:Tr connections.new}" Command="{Binding CreateCommand}" Classes="accent" />
                 <Button Content="{l:Tr connections.generate}" Command="{Binding GenerateCommand}" ToolTip.Tip="{l:Tr connections.generate.tip}" />
@@ -346,7 +349,9 @@
       <!-- Vista 3D grande, sempre à vista; Skia de reserva por baixo, o OpenGL cobre quando sobe (ADR 0020, decisão 2). -->
       <DockPanel Grid.Column="3" Margin="8,0,0,0">
         <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.view3d.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
-                   IsVisible="{Binding HasSelected}" />
+                   IsVisible="{Binding ShowConnection3d}" />
+        <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.structure.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
+                   IsVisible="{Binding ShowStructure}" />
         <!-- Escala do mapa da malha de elementos finitos (mesmas cores dos mapas da janela principal). -->
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0" IsVisible="{Binding HasFemMap}">
           <TextBlock Text="{Binding FemMap}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
@@ -374,10 +379,13 @@
             <Border Width="64" Height="18" Background="{x:Static m:ConnectionsView.Band5}"><TextBlock Text="{l:Tr connections.legend.over}" FontSize="11.5" FontWeight="SemiBold" Foreground="Black" Margin="4,0" VerticalAlignment="Center" /></Border>
             <TextBlock Text="{l:Tr connections.results.scale.selected}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{x:Static m:ConnectionsView.SelectedBrush}" />
         </StackPanel>
-        <Panel MinHeight="320" IsVisible="{Binding HasSelected}">
+        <Panel MinHeight="320" IsVisible="{Binding ShowConnection3d}">
           <m:ConnectionPiecesView Pieces="{Binding Pieces}" />
           <m:ConnectionGlView Pieces="{Binding Pieces}" />
         </Panel>
+        <!-- A estrutura inteira, com a mesma seleção da janela principal (que fica travada com o módulo aberto). -->
+        <c:ModelViewport DataContext="{Binding Structure}" IsVisible="{Binding $parent[UserControl].((m:ConnectionsViewModel)DataContext).ShowStructure}"
+                         MinHeight="320" />
       </DockPanel>
     </Grid>
   </DockPanel>

@@ -37,10 +37,13 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         foreach (var member in model.Members.Where(m => memberIds is null || memberIds.Contains(m.Id)).OrderBy(m => m.Id))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate);
+            var piece = DesignPiece.Of(model, member, out var pieceNote);
+            var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate, piece);
+            if (pieceNote is not null)
+                result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
             results.Add(result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
                 ? result
-                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces)).ToList() });
+                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() });
         }
 
         return results;
@@ -49,8 +52,10 @@ public sealed class SteelMemberDesigner : IMemberDesigner
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, code, Array.Empty<MemberCheck>(), new[] { new CriteriaIssue(kind, id, message) });
 
-    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations)
+    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, DesignPiece? piece)
     {
+        // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira.
+        var length = piece?.Length ?? m.Length;
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         if (m.Material.Kind != MaterialKind.Steel)
@@ -65,17 +70,17 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var tube = profile.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube && m.Section.Profile?.Arrangement is null
             && family.Fabrication is Fabrication.Rolled or Fabrication.Welded or Fabrication.ColdFormed;
         if (family.Fabrication == Fabrication.ColdFormed && !tube)
-            return ColdFormed(m, profile, grade, design, forces, combinations);
+            return WithPiece(ColdFormed(m, profile, grade, design, forces, combinations, length), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         if (m.Section.Profile?.Arrangement is not null)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada ainda não verifica perfis compostos.");
         if (profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
-            return SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null);
+            return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         Capacities cap;
         try
         {
-            if (Build(profile, family, steel, lying, m.Length) is not { } built)
+            if (Build(profile, family, steel, lying, length) is not { } built)
                 return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, cantoneira simples e tubos circulares e retangulares por enquanto.");
             cap = built;
         }
@@ -88,6 +93,8 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
 
         var notes = new List<CriteriaIssue>();
+        if (piece is not null)
+            notes.Add(PieceNote(piece));
         if (m.Section.Profile is null)
             notes.Add(ByName(profile));
         if (m.Section.AxisOnLocalY is null && profile.Shape != ProfileShape.CircularTube)
@@ -97,7 +104,6 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         if (tube && family.Fabrication == Fabrication.ColdFormed)
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
         var p = profile.Properties;
-        var length = m.Length;
         var lx = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
         var ly = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length);
 
@@ -117,7 +123,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var tension = Max(f => f.N);
         var compression = Max(f => -f.N);
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design) is { Exempt: false } sl)
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design, length: length) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
@@ -162,6 +168,11 @@ public sealed class SteelMemberDesigner : IMemberDesigner
                 return (f ?? new FlangeBracing()).Segments(length).Select(lb => (A: (start += lb) - lb, B: start, Lb: lb)).ToArray();
             })
             .Distinct().ToList();
+        // Na peça, os trechos correm ao longo da peça: só os que cobrem a barra contam, e o C_b lê o diagrama das vizinhas.
+        var (ownA, ownB) = piece?.Range ?? (0.0, length);
+        double Px(double x) => piece?.ToPiece(x) ?? x;
+        SectionForces? ForcesAt(string c, double x) =>
+            piece is null ? forces.ForcesAt(m.Id, c, x) : piece.At(x) is { } q ? forces.ForcesAt(q.Id, c, q.X) : null;
         var mxRdAt = new Dictionary<(string C, int Seg), double>();
         (double U, string C, SectionForces F, double Lb, double Cb)? flex = null;
         foreach (var c in combinations)
@@ -170,15 +181,20 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             for (var i = 0; i < segments.Count; i++)
             {
                 var (a, b, lbi) = segments[i];
+                if (b < ownA - 1e-9 || a > ownB + 1e-9)
+                    continue;
                 var known = Math.Abs(b - a - lbi) < 1e-9;
-                var pts = new[] { 0.25, 0.5, 0.75 }.Select(k => known ? forces.ForcesAt(m.Id, c, a + k * lbi) : null).ToList();
-                var inside = stations.Where(f => f.X >= a - 1e-9 && f.X <= b + 1e-9).Concat(pts.OfType<SectionForces>()).ToList();
+                var xs = new[] { 0.25, 0.5, 0.75 }.Select(k => a + k * lbi).ToList();
+                var pts = xs.Select(x => known ? ForcesAt(c, x) : null).ToList();
+                var ownPts = pts.Where((q, j) => q is not null && xs[j] >= ownA - 1e-9 && xs[j] <= ownB + 1e-9).Select(q => q!);
+                var inside = stations.Where(f => Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9).Concat(ownPts).ToList();
                 if (inside.Count == 0)
                     continue;
                 var peak = inside.MaxBy(f => Math.Abs(f.My))!;
+                var mMax = pts.OfType<SectionForces>().Select(q => Math.Abs(q.My)).Append(Math.Abs(peak.My)).Max();
                 var cbi = design.LateralBuckling?.Cb
                     ?? (pts.All(q => q is not null) && peak.My != 0
-                        ? Math.Min(3.0, Nbr8800Flexure.Cb(peak.My, pts[0]!.My, pts[1]!.My, pts[2]!.My))
+                        ? Math.Min(3.0, Nbr8800Flexure.Cb(mMax, pts[0]!.My, pts[1]!.My, pts[2]!.My))
                         : 1.0);
                 var rd = cap.Major(lbi, cbi, null).Resistance;
                 mxRdAt[(c, i)] = rd;
@@ -190,7 +206,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
 
         double MxRd(string c, double x) =>
             Enumerable.Range(0, segments.Count)
-                .Where(i => x >= segments[i].A - 1e-9 && x <= segments[i].B + 1e-9 && mxRdAt.ContainsKey((c, i)))
+                .Where(i => Px(x) >= segments[i].A - 1e-9 && Px(x) <= segments[i].B + 1e-9 && mxRdAt.ContainsKey((c, i)))
                 .Select(i => mxRdAt[(c, i)]).DefaultIfEmpty(cap.Major(length, 1.0, null).Resistance).Min();
         var my = Max(f => Math.Abs(f.Mz));
         var myRd = cap.Minor(null).Resistance;
@@ -331,11 +347,12 @@ public sealed class SteelMemberDesigner : IMemberDesigner
     /// Flecha total nas combinações de serviço contra o limite da barra ou do grupo de flecha (NBR 8800, Anexo C). A
     /// flecha vem da fonte, já medida em relação à reta entre as pontas da barra ou do grupo.
     /// </summary>
-    private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces)
+    private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces, DesignPiece? piece)
     {
         var group = model.DeflectionGroupOf(m.Id);
         var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
-        var span = group is null ? m.Length : group.Members.Sum(id => model.Members.First(x => x.Id == id).Length);
+        var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : piece?.Length ?? m.Length;
+        var where = group is not null ? $" do grupo \"{group.Name}\"" : piece is not null ? $" da peça \"{piece.Name}\"" : string.Empty;
         if (limit?.Allowed(span) is not { } allowed)
             yield break;
         var worst = forces.Combinations.Where(c => !c.Ultimate)
@@ -352,8 +369,8 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             Formula = "δ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
             Symbols = new[]
             {
-                new TrailSymbol("δ", Math.Abs(d), "m", "flecha em relação à reta entre as pontas" + (group is null ? string.Empty : $" do grupo \"{group.Name}\"")),
-                new TrailSymbol("L", span, "m", group is null ? "comprimento da barra" : "vão do grupo de flecha"),
+                new TrailSymbol("δ", Math.Abs(d), "m", "flecha em relação à reta entre as pontas" + where),
+                new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
                 new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
             },
             Value = Math.Abs(d),
@@ -365,7 +382,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
     }
 
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); por enquanto só o U enrijecido em pé.</summary>
-    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations)
+    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
         if (profile.Section is not ColdFormedLippedChannelSection ue || m.Section.Profile?.Arrangement is not null)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada só verifica o U enrijecido simples pela NBR 14762 por enquanto.");
@@ -377,11 +394,17 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
-        ColdFormedMemberDesigner.Check(ue, profile.Properties, steel, design, m.Length, all,
+        ColdFormedMemberDesigner.Check(ue, profile.Properties, steel, design, length, all,
             (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
             notes);
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr14762, checks, notes);
     }
+
+    private static CriteriaIssue PieceNote(DesignPiece piece) =>
+        new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length:0.###} m (ADR 00197).");
+
+    private static MemberCheckResult WithPiece(MemberCheckResult result, DesignPiece? piece) =>
+        piece is null || result.Code is null ? result : result with { Notes = result.Notes.Prepend(PieceNote(piece)).ToList() };
 
     private static CriteriaIssue ByName(CatalogProfile profile) =>
         new(CriteriaIssueKind.Note, "PERFIL_PELO_NOME", $"Seção sem referência ao catálogo: usado o perfil \"{profile.Designation}\" ({profile.Family}), de mesmo nome e mesma área.");
@@ -390,7 +413,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
     /// Cantoneira simples laminada: esbeltez, tração (5.2) e compressão como cantoneira conectada por uma aba (5.3.5.4),
     /// pelo comprimento da barra. Flexão não é verificada: com momento, a barra volta como não verificada.
     /// </summary>
-    private static MemberCheckResult SingleAngle(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, bool byName)
+    private static MemberCheckResult SingleAngle(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, bool byName, double length)
     {
         if (combinations.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
@@ -414,7 +437,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var tension = all.MaxBy(t => t.F.N);
         var compression = all.MinBy(t => t.F.N);
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design) is { Exempt: false } sl)
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design, length: length) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
@@ -443,7 +466,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             var angle = shortVertical
                 ? new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, a.A, a.B, a.T, p.Rmin)
                 : new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, a.B, a.A, a.T, p.Rmin);
-            Add("nbr8800.compressao", "Compressão", compression, Nbr8800Compression.SingleAngle(angle, m.Length, steel, axialForce: -compression.F.N).Trail);
+            Add("nbr8800.compressao", "Compressão", compression, Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: -compression.F.N).Trail);
             notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida considerada conectada pela aba menor, com o comprimento da barra entre pontos de trabalho (5.3.5.4.2)."));
         }
         else if (compression.F.N < 0)

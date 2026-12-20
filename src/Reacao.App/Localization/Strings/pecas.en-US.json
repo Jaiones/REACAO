@@ -1,0 +1,11 @@
+{
+  "cmd.model.joinPiece": "Join into piece",
+  "tip.model.joinPiece": "Joins the selected aligned, consecutive members into one piece, checked as a whole (buckling, Lb and deflection), like a continuous member.",
+  "cmd.model.splitPiece": "Split piece",
+  "tip.model.splitPiece": "Removes the pieces of the selected members; each member is checked on its own again.",
+  "edit.piece.create": "join members into piece \"{0}\"",
+  "edit.piece.remove": "split piece \"{0}\"",
+  "piece.refused": "Could not join into a piece: {0}",
+  "piece.created": "Piece {0}: {1} members checked as one.",
+  "piece.removed": "Piece split: {0}."
+}
