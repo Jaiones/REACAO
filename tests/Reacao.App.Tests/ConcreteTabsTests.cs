@@ -69,7 +69,18 @@ public sealed class ConcreteTabsTests : IDisposable
         Assert.NotEqual("", beam.AswS);
         Assert.Equal("", beam.Tsd); // sem torção, sem a verificação
 
+        // Armadura adotada: barras que cobrem a As da trilha na largura da viga; com a bitola escolhida, só ela.
+        var need = double.Parse(beam.As.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture) * 1e-4;
+        var auto = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(need, 0.20,
+            Reacao.Codes.Concrete.ConcreteCriteria.For(_s.Vm.ResultsView.Set.Model!, _s.Vm.ResultsView.Set.Model!.GetMember(1))
+                .NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.BeamOrColumn));
+        Assert.StartsWith(auto.ToString().Replace('.', ','), beam.Adopted);
+        Assert.Equal("Bitola automática", vm.BeamBar!.Label);
+        vm.BeamBar = vm.BarDiameters.Single(d => d.Value == 0.010);
+        Assert.Contains(" φ 10 (", vm.BeamRows.Single(r => r.Member == 1).Adopted);
+
         var column = Assert.Single(vm.ColumnRows);
+        Assert.StartsWith("8 φ ", column.Adopted);
         Assert.Equal(2, column.Member);
         Assert.Equal("42 / 42", column.Lambda);
         Assert.Equal("100", column.Nd);
