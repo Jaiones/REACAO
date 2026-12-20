@@ -169,4 +169,67 @@ public class ConnectionFemTests
         var high = ConnectionFem.Plastic(model, g, new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, 2 * mpl, 0)) }, meshSize: 0.04, steps: 4);
         Assert.False(high.Ok);
     }
+
+    private static GenericConnection Plus(GenericConnection g, params ConnectionOperation[] ops) =>
+        new(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, g.Operations.Concat(ops).ToList());
+
+    [Fact]
+    public void Operacao_de_contato_tira_ou_solda_a_chapa_de_extremidade_no_pilar()
+    {
+        // Mesma chapa de extremidade: só pelos parafusos (sem contato), encostada (padrão) e soldada no pilar. A rigidez
+        // à rotação cresce nessa ordem; o contato não mexe no equilíbrio.
+        var model = Model();
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
+        double S(ContactKind? kind) => ConnectionFem.RotationalStiffness(model,
+            kind is { } k ? Plus(g, new ContactOperation(10, 2, -1, k)) : g, meshSize: 0.05).Initial;
+        var (free, touching, welded) = (S(ContactKind.NoContact), S(null), S(ContactKind.Welded));
+        Assert.Equal(touching, S(ContactKind.Contact), touching * 1e-9);
+        Assert.True(free < touching && touching < welded, $"{free:E3} {touching:E3} {welded:E3}");
+    }
+
+    [Fact]
+    public void Enrijecedores_do_pilar_na_altura_das_mesas_da_viga_aumentam_a_rigidez()
+    {
+        // Enrijecedores dos dois lados da alma do pilar, na altura da superfície média da mesa de baixo da VS 450 × 51
+        // (h_m = 0,22025 m abaixo do nó; o pilar de cima não é barra da ligação): a alma deixa de amassar e a rigidez à rotação sobe (EN 1993-1-8, 6.3.2:
+        // painel da alma e alma comprimida com enrijecedor têm rigidez infinita).
+        const double hm = (0.45 - 0.0095) / 2;
+        var model = Model();
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
+        var steel = g.Operations.OfType<PlateOperation>().First().Steel;
+        var stiffened = Plus(g,
+            new StiffenerOperation(10, 1, hm, 0.0095, 0.015, steel, PartSide.Front, true));
+        var plain = ConnectionFem.RotationalStiffness(model, g, meshSize: 0.05).Initial;
+        var more = ConnectionFem.RotationalStiffness(model, stiffened, meshSize: 0.05).Initial;
+        Assert.True(more > 1.1 * plain, $"{plain:E3} {more:E3}");
+
+        var r = ConnectionFem.Analyze(model, stiffened, new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, 50, 0)) }, meshSize: 0.05);
+        Assert.Contains(r.Parts, p => p.Part == 10 && p.MaxVonMises > 0);
+        Assert.Equal(2, ConnectionGeometry.Plates(model, stiffened).Single(p => p.Part == 10).Faces.Count / 8);
+    }
+
+    [Fact]
+    public void Modulo_do_concreto_pelo_fck()
+    {
+        // NBR 6118:2023, 8.2.8 e tabela 8.1 (granito e gnaisse): C25 → E_cs = 0,8625 × 28 000 = 24 150 MPa; C60 →
+        // E_ci = 21 500·(7,25)^⅓ = 41 612 MPa e α_i = 0,95, E_cs = 39 532 MPa (a tabela arredonda para 24 e 40 GPa).
+        Assert.Equal(24.15e6, ConnectionFem.SecantModulus(25e3), 1);
+        Assert.Equal(0.95 * 21.5e6 * Math.Cbrt(7.25), ConnectionFem.SecantModulus(60e3), 1);
+        Assert.Equal(39.5e6, ConnectionFem.SecantModulus(60e3), 0.05e6);
+    }
+
+    [Fact]
+    public void Bloco_de_concreto_da_o_modulo_do_apoio_da_placa_de_base()
+    {
+        var model = Model();
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1));
+        var load = new[] { new MemberLoad(1, new Vector3(0, 0, -300), Vector3.Zero) };
+        double Concrete(ConnectionFemResult r) => r.Result.Reactions.Where(x => r.Mesh.GetNode(x.NodeId).Z < -0.5).Sum(x => x.Fz);
+        var block = Plus(g, new ConcreteBlockOperation(20, 0.8, 0.7, 0.6, 40e3));
+        var withBlock = Concrete(ConnectionFem.Analyze(model, block, load, meshSize: 0.04));
+        var same = Concrete(ConnectionFem.Analyze(model, g, load, meshSize: 0.04, concreteModulus: ConnectionFem.SecantModulus(40e3)));
+        var c25 = Concrete(ConnectionFem.Analyze(model, g, load, meshSize: 0.04));
+        Assert.Equal(same, withBlock, 1e-6);
+        Assert.True(withBlock > c25);
+    }
 }
