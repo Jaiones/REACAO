@@ -22,6 +22,9 @@ public sealed record ConnectionCheckRow(string Title, string Utilization, bool O
 /// <summary>Um modelo pronto da biblioteca para a ligação escolhida (8.7c), na ordem da compatibilidade.</summary>
 public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection);
 
+/// <summary>Esforços na ponta de uma barra da ligação numa combinação (kN e kN·m, eixos locais da barra).</summary>
+public sealed record ConnectionForceRow(int Member, string Combination, string N, string Vy, string Vz, string T, string My, string Mz);
+
 /// <summary>Um campo editável da ligação escolhida: chave interna, rótulo com unidade e o texto digitado.</summary>
 public sealed partial class ConnectionField(string key, string label, string text) : ObservableObject
 {
@@ -65,6 +68,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Kinds = new[] { "shearPlate", "doubleAngle", "endPlate" }.Select(k => new Choice<string>(l["connections.kind." + k], k)).ToList();
         Faces = Enum.GetValues<SupportFace>().Select(f => new Choice<SupportFace>(l["connections.face." + f], f)).ToList();
         NewKind = Kinds[0];
+        ForceChoice = ForceFilters[0];
     }
 
     public IReadOnlyList<Choice<string>> Kinds { get; }
@@ -92,6 +96,39 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     [ObservableProperty]
     private string _modelCheckHeader = "";
+
+    /// <summary>
+    /// A rigidez de cada ligação gravada entra na análise como mola na ponta da barra apoiada (8.3,
+    /// <see cref="AnalysisRunner.UseConnectionStiffness"/>); desmarcado, valem as liberações lançadas. Vale até fechar o programa.
+    /// </summary>
+    public bool UseStiffness
+    {
+        get => AnalysisRunner.UseConnectionStiffness;
+        set
+        {
+            if (AnalysisRunner.UseConnectionStiffness == value)
+                return;
+            AnalysisRunner.UseConnectionStiffness = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Esforços nas pontas das barras no nó (<see cref="ConnectionForces.At"/>), pelo filtro escolhido.</summary>
+    public ObservableCollection<ConnectionForceRow> EndForces { get; } = [];
+
+    public IReadOnlyList<Choice<ForceFilter>> ForceFilters => _forceFilters ??=
+        [new(_l["connections.forces.extremes"], Reacao.Connections.Design.ForceFilter.Extremes), new(_l["connections.forces.all"], Reacao.Connections.Design.ForceFilter.All)];
+
+    private IReadOnlyList<Choice<ForceFilter>>? _forceFilters;
+
+    [ObservableProperty]
+    private Choice<ForceFilter>? _forceChoice;
+
+    partial void OnForceChoiceChanged(Choice<ForceFilter>? value)
+    {
+        if (EndForces.Count > 0)
+            CheckModel();
+    }
 
     [ObservableProperty]
     private Choice<string>? _newKind;
@@ -147,6 +184,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         CheckResult = "";
         Error = "";
+        EndForces.Clear();
         ModelChecks.Clear();
         ModelCheckHeader = "";
         Load(Current);
@@ -264,6 +302,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         ModelChecks.Clear();
+        EndForces.Clear();
         ModelCheckHeader = "";
         if (Current is not { } c)
             return;
@@ -287,6 +326,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             Error = _l["connections.error.stale"];
             return;
         }
+
+        string F(double v) => v.ToString("0.0", _l.Culture);
+        foreach (var e in ConnectionForces.At(set.Model, forces, c, ForceChoice?.Value ?? ForceFilter.Extremes))
+            EndForces.Add(new ConnectionForceRow(e.Member, e.Combination, F(e.Forces.N), F(e.Forces.Vy), F(e.Forces.Vz), F(e.Forces.T), F(e.Forces.My), F(e.Forces.Mz)));
 
         if (r.Problem is not null || r.Trail is null)
         {

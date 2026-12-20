@@ -17,6 +17,9 @@
                 ToolTip.Tip="{l:Tr connections.generate.tip}" />
         <TextBlock Text="{Binding Status}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
+        <CheckBox IsChecked="{Binding UseStiffness}" ToolTip.Tip="{l:Tr connections.stiffness.tip}">
+          <TextBlock Text="{l:Tr connections.stiffness}" TextWrapping="Wrap" FontSize="12.5" />
+        </CheckBox>
         <TextBlock Text="{l:Tr connections.list}" FontSize="13" FontWeight="SemiBold" />
         <TextBlock Text="{l:Tr connections.empty}" Classes="text2" FontSize="12" IsVisible="{Binding !Rows.Count}" />
       </StackPanel>
@@ -110,6 +113,36 @@
                     <TextBlock Grid.Column="1" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding Ok}" />
                     <TextBlock Grid.Column="1" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding !Ok}"
                                Foreground="{DynamicResource R.Danger}" FontWeight="SemiBold" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding EndForces.Count}">
+              <TextBlock Text="{l:Tr connections.forces.title}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding ForceFilters}" SelectedItem="{Binding ForceChoice}" MinWidth="200" />
+            </StackPanel>
+            <Grid ColumnDefinitions="60,140,70,70,70,70,70,70" IsVisible="{Binding EndForces.Count}">
+              <TextBlock Grid.Column="0" Text="{l:Tr connections.forces.col.member}" Classes="text2" FontSize="12" HorizontalAlignment="Left" />
+              <TextBlock Grid.Column="1" Text="{l:Tr connections.forces.col.combination}" Classes="text2" FontSize="12" HorizontalAlignment="Left" />
+              <TextBlock Grid.Column="2" Text="{l:Tr connections.forces.col.n}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="3" Text="{l:Tr connections.forces.col.vy}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="4" Text="{l:Tr connections.forces.col.vz}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="5" Text="{l:Tr connections.forces.col.t}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="6" Text="{l:Tr connections.forces.col.my}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="7" Text="{l:Tr connections.forces.col.mz}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding EndForces}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:ConnectionForceRow">
+                  <Grid ColumnDefinitions="60,140,70,70,70,70,70,70">
+                    <TextBlock Grid.Column="0" Text="{Binding Member}" FontSize="12" HorizontalAlignment="Left" />
+                    <TextBlock Grid.Column="1" Text="{Binding Combination}" FontSize="12" HorizontalAlignment="Left" />
+                    <TextBlock Grid.Column="2" Text="{Binding N}" FontSize="12" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="3" Text="{Binding Vy}" FontSize="12" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="4" Text="{Binding Vz}" FontSize="12" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="5" Text="{Binding T}" FontSize="12" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="6" Text="{Binding My}" FontSize="12" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="7" Text="{Binding Mz}" FontSize="12" HorizontalAlignment="Right" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

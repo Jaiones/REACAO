@@ -51,13 +51,15 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4: sapata com descolamento nas duas direções (`SpreadFooting.SoilPressureBiaxial`, Newton numa malha); blocos com momento (`PileCap.Reactions` para qualquer arranjo e `DesignWithMoments` com Nd = n·Rmáx)
 - [x] C4: geometria de lajes (13.2.4: espessuras mínimas, γn de balanço, regras da nervurada e espessura de flexão equivalente, `SlabGeometry`) e redistribuição e dutilidade (14.6.4.3, 14.7.3.2 e 14.7.4, `MomentRedistribution`); flecha de laje usa `BeamDeflection` por faixa de 1 m
 - [x] C4: tipos de laje pelo SlabSystem (formato 19): geometria e nervura em T da nervurada, vigota protendida e alveolar pela tabela do fabricante (`SlabTypeDesign`)
+- [x] C4: treliçada e vigota de concreto armado como T com a capa, cortante da nervura (critério de laje ou de viga, 13.2.4.2), cortante de laje sem estribo (19.4.1, `SlabShear.VRd1`) e mínimas de lajes protendidas, aderentes e não aderentes (Tabela 19.1)
 - [ ] C4: treliçada e vigota convencional como T com a capa (depois da grelha do Motor); lajes protendidas na Tabela 19.1
 - [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
 - [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares até λ = 200 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada até 90, pelo diagrama M, N, 1/r até 140 e pelo método geral acima, com a fluência de 15.8.4 pela Tabela 8.1 e a combinação quase permanente; 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
-- [ ] Tela do concreto: seções T, L e circular, escolha de bitolas e lajes
+- [x] Tela do concreto: vigas T e L pela designação do catálogo (mesa comprimida no momento positivo, alma no negativo, torção repartida pelos retângulos)
+- [ ] Tela do concreto: seção circular, escolha de bitolas e lajes
 - [x] Fachada das fundações para a janela do módulo (`FoundationDesigner.Footing` e `PileCapCheck`): esforços por combinação com horizontais, solo com descolamento e estacas em serviço, bielas e tirantes no ELU, no mesmo `MemberCheckResult` das barras
 
 ## Interop: IFC (v0.6, paralela)
@@ -79,7 +81,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Verificação no nível do modelo (`ConnectionChecks.Run`): cortante da combinação última na ponta da barra apoiada, espessuras e aço pelas barras ligadas (para o assistente e a tela)
 - [x] 8.2a, parte 2: chapa de cisalhamento (`ShearPlateDesign`, grupo excêntrico conferido com Pfeil, 8. ed., problema resolvido 3.5.6) e chapa de extremidade (`EndPlateDesign`, solda da alma conferida com o problema resolvido 4.6.7), ligadas em `ConnectionChecks`
 - [x] Valores iniciais por tipo (`ConnectionDefaults`), para a janela de Ligações propor a ligação a partir da viga
-- [x] 8.7a: esforços automáticos das combinações na ponta de cada barra da ligação, com filtro de extremos ou de fração do máximo (`ConnectionForces.At`, ADR 0161)
+- [x] 8.7a: esforços automáticos das combinações na ponta de cada barra da ligação, com filtro de extremos ou de fração do máximo (`ConnectionForces.At`, ADR 0161); pilar ou viga de apoio contínuos pelo nó trazem as seções logo antes e logo depois do nó (`MemberEndForces.After`, Motor)
 - [x] 8.7b: geração automática das ligações nos nós (viga em pilar, mesa ou alma, e viga secundária na principal), com grupos de ligações iguais (`ConnectionGenerator.Generate`, ADR 0161)
 - [x] 8.7c: biblioteca de modelos prontos com escolha automática pela compatibilidade (`ConnectionLibrary.Options` e `Best`: face aceita, cabe na alma, passa na verificação; ADR 0161)
 - [ ] 8.2b: emendas de viga e de pilar
@@ -93,6 +95,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.4 parte 1 (Interface A, ADR 0100): aba Modelo › Ligações abre o módulo em janela própria sobre o mesmo documento e desfazer; lista, cria na seleção (o mais vertical apoia), edita medidas, tipo, apoio e papéis (`ConnectionEdits`) e verifica com V_Sd digitado (`ConnectionChecks.Check`)
 - [x] 8.4 parte 2a (Interface A): aba "Vista 3D" na janela de Ligações com as chapas do modelo pronto (`ConnectionTemplates.ToGeneric` + `ConnectionGeometry.Plates`) e um trecho de 0,6 m de cada barra no nó; gira arrastando
 - [x] 8.4 parte 2b-1 (Interface A): aba "Operações" com a lista do modelo pronto (corte, chapa, parafusos, solda) e, na aba Cálculo, "Verificar pelas combinações do modelo" (`ConnectionChecks.Run` sobre o último resultado) com o aproveitamento de cada verificação
+- [x] 8.4 parte 2b-2 (Interface A): na aba Cálculo, os esforços nas pontas das barras no nó (`ConnectionForces.At`, filtro máximos e mínimos ou todas) e a caixa "Considerar a rigidez das ligações na análise" (`AnalysisRunner.UseConnectionStiffness`, #425)
 - [x] 8.4, geometria: barras (perfil I extrudado do corte) e parafusos (fuste, cabeça e porca) como sólidos para a vista 3D (`ConnectionGeometry.Members` e `Bolts`)
 - [x] 8.4 parte 2b-3 (Interface A): "Gerar ligações em todo o modelo" (`ConnectionGenerator.Generate`, um passo do desfazer, `ConnectionEdits.AddAll`) com o grupo de cada ligação na lista, e na aba Modelo os modelos prontos do nó (`ConnectionLibrary.Options`) com "Usar" e "Escolher o mais indicado"
 - [ ] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D
@@ -276,6 +279,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta a tela de criar o caso sísmico (Interface).
 - [x] **v0.7**, Normas (7.2c): `Nbr15421Spectrum` em `Reacao.Codes.Seismic`, espectro de projeto de 6.3 e Tabela 3 da NBR 15421:2006.
 - [x] **v0.7**, Normas: steel deck pelo Anexo N da NBR 8800:2024 (`Nbr8800CompositeSlab`): flecha da fôrma, momento positivo, m-k e cortante vertical; seção da fôrma pelo catálogo de lajes.
+- [x] **v0.7**, Normas: faixa de steel deck do modelo (formato 21) ligada ao Anexo N (`Nbr8800CompositeSlabStrip`): chapa pelo nome na placa, esforços da faixa por metro, resultado no formato das barras para a aba de verificações e a apostila. Falta a tela pedir chapa, f_ck, f_y e m-k (Interface B).
 - [x] **v0.7**, Normas (7.2b): forças horizontais equivalentes da NBR 15421:2006 (`EquivalentLateralForce`, 9.1 a 9.3), com peso efetivo de 8.7.2; falta a tela (Interface B).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)

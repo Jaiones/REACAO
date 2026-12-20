@@ -198,6 +198,26 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(verdicts.Select(s => s.Title), c.ModelChecks.Select(r => r.Title));
         Assert.Contains("ELU", c.ModelCheckHeader);
         Assert.Contains(direct.Shear.ToString("0.0", _s.L.Culture), c.ModelCheckHeader);
+
+        // Esforços nas pontas das duas barras no nó, pelo filtro (ConnectionForces.At, 8.7a).
+        var model2 = _s.Vm.LastResults.Model!;
+        var forces2 = new Reacao.Editor.Results.ResultDesignForces(_s.Vm.LastResults);
+        var expected = ConnectionForces.At(model2, forces2, model2.Connections[0]);
+        Assert.Equal(expected.Select(e => (e.Member, e.Combination)), c.EndForces.Select(r => (r.Member, r.Combination)));
+        Assert.Equal(new[] { 1, 2 }, c.EndForces.Select(r => r.Member).Distinct().Order());
+        Assert.Equal(expected[0].Forces.Vz.ToString("0.0", _s.L.Culture), c.EndForces[0].Vz);
+        try
+        {
+            c.UseStiffness = false; // caixa da tela liga a opção do Motor (8.3)
+            Assert.False(Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness);
+        }
+        finally
+        {
+            c.UseStiffness = true;
+        }
+
+        c.ForceChoice = c.ForceFilters[1];
+        Assert.Equal(ConnectionForces.At(model2, forces2, model2.Connections[0], ForceFilter.All).Count, c.EndForces.Count);
     }
 
     // 8.4, parte 2b-3: gerar as ligações do modelo (8.7b) e escolher o modelo pronto pela biblioteca (8.7c).
