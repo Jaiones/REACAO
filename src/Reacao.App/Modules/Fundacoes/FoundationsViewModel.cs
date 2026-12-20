@@ -235,9 +235,17 @@ public sealed partial class FoundationsViewModel : ObservableObject
     }
 
     /// <summary>A fundação dos campos, no número da escolhida ou no próximo livre; nula com o erro na tela.</summary>
-    private Foundation? Build()
+    /// <param name="requireSupport">Gravar pede um nó com apoio no documento; verificar aceita nó digitado ou vazio (0).</param>
+    private Foundation? Build(bool requireSupport = true)
     {
-        if (!int.TryParse(Node.Trim(), out var node) || !_document.Supports.ContainsKey(node))
+        var node = 0;
+        if (requireSupport || !string.IsNullOrWhiteSpace(Node) || IsPair)
+        {
+            if (!int.TryParse(Node.Trim(), out node) || (requireSupport && !_document.Supports.ContainsKey(node)))
+                node = -1;
+        }
+
+        if (node < 0)
         {
             Error = _l["foundations.error.node"];
             return null;
@@ -387,36 +395,31 @@ public sealed partial class FoundationsViewModel : ObservableObject
             loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
 
-        if (IsPair)
+        // Divisa e associada: o pré-dimensionamento vem antes e já preenche a largura b que vai ao registro.
+        if (IsPair && !CheckPair(loads))
+            return;
+        if (IsPair && string.IsNullOrWhiteSpace(Node2))
         {
-            CheckPair(loads);
+            // Sem o nó do outro pilar não há eixo em planta: fica só o pré-dimensionamento.
+            SelectedCheck = Checks.FirstOrDefault();
+            Summary = _l["foundations.pair.done"];
             return;
         }
 
-        var node = int.TryParse(Node.Trim(), out var id) ? id : 0;
-        MemberCheckResult result;
-        if (IsPileCap)
+        // A fundação dos campos, como seria gravada, verificada por FoundationDesigner.Check (os quatro tipos).
+        if (Build(requireSupport: false) is not { } record)
+            return;
+        var (cos, sin) = (Math.Cos(record.Rotation), Math.Sin(record.Rotation));
+        // Esforços dos eixos X e Y do modelo para os eixos a e b da fundação.
+        FoundationLoad ToAxes(FoundationLoad l) => l with
         {
-            if (!(int.TryParse(Piles.Trim(), out var piles) && Read(Spacing, H, Ap, Bp, PileDiameter, PileCapacity, Cover, Fck) is { } v))
-            {
-                Error = _l["foundations.error.number"];
-                return;
-            }
-
-            // Espaçamento entre estacas vizinhas → raio do polígono; com 4 estacas, lados paralelos a a e b.
-            var radius = piles >= 2 ? v[0] / (2 * Math.Sin(Math.PI / piles)) : 0;
-            result = FoundationDesigner.PileCapCheck(node, new PileCapData(piles, radius, piles == 4 ? Math.PI / 4 : 0, v[1], v[2], v[3], v[4], v[5], v[6], v[7]), loads);
-        }
-        else
-        {
-            if (Read(A, B, H, Ap, Bp, Cover, Fck, Soil) is not { } v)
-            {
-                Error = _l["foundations.error.number"];
-                return;
-            }
-
-            result = FoundationDesigner.Footing(node, new FootingData(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]), loads);
-        }
+            Ma = l.Ma * cos + l.Mb * sin, Mb = -l.Ma * sin + l.Mb * cos, Ha = l.Ha * cos + l.Hb * sin, Hb = -l.Ha * sin + l.Hb * cos,
+        };
+        var first = loads.Select(ToAxes).ToList();
+        // shortcut: o segundo pilar da associada entra só com N2 nas combinações de serviço; trazer os esforços dele por combinação quando a tela tiver a segunda tabela.
+        var second = loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
+        var result = FoundationDesigner.Check(record, n => n == record.Columns[0].Node ? first : second,
+            n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0));
 
         foreach (var c in result.Checks)
             Checks.Add(new FootingCheckRow(c.Title, c.Combination, double.IsFinite(c.Utilization) ? c.Utilization.ToString("0.00", _l.Culture) : "∞", c.Ok, c.Trail.ToText()));
@@ -425,26 +428,26 @@ public sealed partial class FoundationsViewModel : ObservableObject
         SelectedCheck = Checks.FirstOrDefault(c => !c.Ok) ?? Checks.FirstOrDefault();
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
-        Summary = errors + fails == 0 ? _l["foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+        Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
     }
 
     /// <summary>
     /// Divisa ou associada (22.6, pelo equilíbrio de AssociatedFootings): pré-dimensionamento com a maior carga de serviço
     /// do pilar 1 (linhas não marcadas como Última); a armadura da sapata e da viga sai das funções de sapata e de viga.
     /// </summary>
-    private void CheckPair(List<FoundationLoad> loads)
+    private bool CheckPair(List<FoundationLoad> loads)
     {
         var governing = loads.Where(l => !l.Ultimate).OrderByDescending(l => l.N).FirstOrDefault();
         if (governing is null)
         {
             Error = _l["foundations.error.noService"];
-            return;
+            return false;
         }
 
         if (Read(Span, A, Ap, Gap, Soil, N2) is not { } v)
         {
             Error = _l["foundations.error.number"];
-            return;
+            return false;
         }
 
         var c = governing.Combination;
@@ -481,11 +484,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
         catch (ArgumentException e)
         {
             Error = e.Message;
-            return;
+            return false;
         }
 
-        SelectedCheck = Checks[0];
-        Summary = _l["foundations.pair.done"];
+        return true;
     }
 
     private string Text(double v) => v.ToString("0.0", _l.Culture);

@@ -128,6 +128,14 @@ public sealed class FoundationsModuleTests : IDisposable
         Assert.Equal(e.BeamMoment.ToString("0.00", _s.L.Culture) + " kN·m", f.Checks[4].Utilization);
         Assert.All(f.Checks, c => Assert.Equal(f.Loads[0].Name, c.Combination));
 
+        // Com o nó do pilar interno, a sapata montada vai a FoundationDesigner.Check: b adotada (arredondada) ≥ necessária.
+        f.Node2 = "4";
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var solo = Assert.Single(f.Checks, x => x.Item == "Largura da sapata de divisa");
+        Assert.True(solo.Ok);
+        f.Node2 = "";
+
         f.Kind = f.Kinds[3];
         f.N2 = "800";
         f.A = "5,0";
