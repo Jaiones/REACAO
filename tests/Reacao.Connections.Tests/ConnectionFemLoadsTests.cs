@@ -94,6 +94,23 @@ public class ConnectionFemLoadsTests
         Assert.Equal(50, r.Result.Reactions.Sum(x => x.Fz), 1e-6);
     }
 
+    [Fact]
+    public void Carga_pela_resistencia_da_barra()
+    {
+        // VS 450 × 51 (d 450, b_f 200, t_w 6,3, t_f 9,5 mm), MR250: A = 2·0,2·0,0095 + 0,431·0,0063 = 6,515e-3 m²
+        // (A·7850 kg/m³ = 51,1 kg/m, a massa da designação); Z_x = 0,2·0,0095·0,4405 + 0,0063·0,431²/4 = 1,1295e-3 m³.
+        // Com 1,1·1,25: N = A·f_y·1,375; M_y = Z_x·f_y sem sobrerresistência, em torno do y local (Y global na viga ao longo de X).
+        var (model, g) = EndPlate(null);
+        var n = ConnectionFem.CapacityLoad(model, g, 2, ForceComponents.N);
+        Assert.Equal((2 * 0.2 * 0.0095 + 0.431 * 0.0063) * 250e3 * 1.375, n.Force.Length, 1e-6);
+        Near(Vector3.Zero, n.Moment);
+        var m = ConnectionFem.CapacityLoad(model, g, 2, ForceComponents.My, 1);
+        Assert.Equal(1.1295e-3 * 250e3, m.Moment.Length, 0.5);
+        Near(Vector3.Zero, m.Force);
+        Assert.Equal(m.Moment.Length, Math.Abs(m.Moment.Y), 1e-9);
+        Assert.Throws<ArgumentOutOfRangeException>(() => ConnectionFem.CapacityLoad(model, g, 2, ForceComponents.N, 0));
+    }
+
     private static void Near(Vector3 expected, Vector3 actual)
     {
         Assert.Equal(expected.X, actual.X, 1e-6);
