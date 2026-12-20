@@ -126,7 +126,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.6d parte 1: placa de base apoiada no concreto só por compressão e chumbadores com L_b = 8·d (`ConnectionFem.Analyze`, `concreteModulus`)
 - [x] 8.6d parte 2: flambagem linear da ligação, fatores e modos sem limite, como no CYPE Connect (`ConnectionFem.Buckling`)
 - [x] 8.6e: malha de chapas recortadas, cartelas e furos (triângulos) e recorte da viga nos elementos finitos
-- [ ] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem (falta a conferência com o OpenSees)
+- [x] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem; conferência da malha linear no OpenSees (`ConnectionFemBridgeTests`: chapa de extremidade, chapa de cisalhamento e base)
 
 ## Ponte OpenFOAM (paralela)
 
