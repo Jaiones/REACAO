@@ -10,6 +10,7 @@ using Reacao.Codes.Design;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
+using Reacao.Solver;
 
 namespace Reacao.App.Modules.Fundacoes;
 
@@ -40,6 +41,19 @@ public sealed partial class FootingLoadRow(string name, string n, string ma, str
     private bool _ultimate = ultimate;
 }
 
+/// <summary>Tipo de fundação da janela.</summary>
+public enum FoundationKind
+{
+    Footing,
+    PileCap,
+
+    /// <summary>Sapata de divisa com viga alavanca (AssociatedFootings.Edge).</summary>
+    Edge,
+
+    /// <summary>Sapata associada de dois pilares (AssociatedFootings.Combined).</summary>
+    Combined,
+}
+
 /// <summary>Uma verificação da fundação: título, combinação que governa, aproveitamento e a trilha do cálculo.</summary>
 public sealed record FootingCheckRow(string Item, string Combination, string Utilization, bool Ok, string Trail);
 
@@ -59,11 +73,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         _l = l;
         _results = results ?? (() => ResultSet.Empty);
-        Kinds = [new(l["foundations.kind.footing"], false), new(l["foundations.kind.pileCap"], true)];
+        Kinds =
+        [
+            new(l["foundations.kind.footing"], FoundationKind.Footing), new(l["foundations.kind.pileCap"], FoundationKind.PileCap),
+            new(l["foundations.kind.edge"], FoundationKind.Edge), new(l["foundations.kind.combined"], FoundationKind.Combined),
+        ];
         _kind = Kinds[0];
     }
 
-    public IReadOnlyList<Choice<bool>> Kinds { get; }
+    public IReadOnlyList<Choice<FoundationKind>> Kinds { get; }
 
     public ObservableCollection<FootingLoadRow> Loads { get; } = [];
 
@@ -72,14 +90,25 @@ public sealed partial class FoundationsViewModel : ObservableObject
     /// <summary>Avisos e recusas da fachada (sapata flexível, ângulo da biela, falta de combinação).</summary>
     public ObservableCollection<string> Notes { get; } = [];
 
-    /// <summary>Bloco sobre estacas em vez de sapata.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsPileCap), nameof(IsFooting))]
-    private Choice<bool> _kind;
+    [NotifyPropertyChangedFor(nameof(IsPileCap), nameof(IsFooting), nameof(IsEdge), nameof(IsCombined), nameof(IsCentered), nameof(UsesSoil), nameof(IsPair))]
+    private Choice<FoundationKind> _kind;
 
-    public bool IsPileCap => Kind.Value;
+    public bool IsPileCap => Kind.Value == FoundationKind.PileCap;
 
-    public bool IsFooting => !Kind.Value;
+    public bool IsFooting => Kind.Value == FoundationKind.Footing;
+
+    public bool IsEdge => Kind.Value == FoundationKind.Edge;
+
+    public bool IsCombined => Kind.Value == FoundationKind.Combined;
+
+    /// <summary>Sapata ou bloco com o pilar centrado, verificados pela fachada (altura, pilar, concreto).</summary>
+    public bool IsCentered => IsFooting || IsPileCap;
+
+    public bool UsesSoil => !IsPileCap;
+
+    /// <summary>Divisa ou associada: dois pilares a uma distância, pré-dimensionadas no serviço.</summary>
+    public bool IsPair => IsEdge || IsCombined;
 
     [ObservableProperty] private string _node = "";
     [ObservableProperty] private string _a = "2,0";
@@ -94,6 +123,13 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty] private string _spacing = "1,2";
     [ObservableProperty] private string _pileDiameter = "0,4";
     [ObservableProperty] private string _pileCapacity = "600";
+    /// <summary>Distância entre os eixos dos dois pilares (vão da viga alavanca ou da associada), m.</summary>
+    [ObservableProperty] private string _span = "4,0";
+    /// <summary>Folga entre a face do pilar de divisa e a divisa, m.</summary>
+    [ObservableProperty] private string _gap = "0";
+    /// <summary>Segundo pilar da associada: nó (para trazer a reação) e carga de serviço, kN.</summary>
+    [ObservableProperty] private string _node2 = "";
+    [ObservableProperty] private string _n2 = "0";
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private string _error = "";
 
@@ -142,6 +178,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
             // (plano de a, x) e Mb = Mx (plano de b, y), para que Ma + Ha·h e Mb + Hb·h sejam os momentos na base.
             Loads.Add(new FootingLoadRow(c.Name, Text(r.Fz), Text(-r.My), Text(r.Mx), c.Ultimate, Text(-r.Fx), Text(-r.Fy)));
         }
+
+        // Associada: o segundo pilar entra pela maior reação de serviço do nó 2.
+        if (IsCombined && int.TryParse(Node2.Trim(), out var node2) && set.Model.Supports.Any(s => s.Node.Id == node2))
+        {
+            var service = forces.Combinations.Where(c => !c.Ultimate)
+                .Select(c => set.States.FirstOrDefault(s => s.Name == c.Name)?.State).OfType<IResultState>()
+                .Select(s => s.Reaction(node2).Fz).DefaultIfEmpty().Max();
+            N2 = Text(service);
+        }
     }
 
     [RelayCommand]
@@ -180,6 +225,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
             loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
 
+        if (IsPair)
+        {
+            CheckPair(loads);
+            return;
+        }
+
         var node = int.TryParse(Node.Trim(), out var id) ? id : 0;
         MemberCheckResult result;
         if (IsPileCap)
@@ -213,6 +264,64 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
         Summary = errors + fails == 0 ? _l["foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+    }
+
+    /// <summary>
+    /// Divisa ou associada (22.6, pelo equilíbrio de AssociatedFootings): pré-dimensionamento com a maior carga de serviço
+    /// do pilar 1 (linhas não marcadas como Última); a armadura da sapata e da viga sai das funções de sapata e de viga.
+    /// </summary>
+    private void CheckPair(List<FoundationLoad> loads)
+    {
+        var governing = loads.Where(l => !l.Ultimate).OrderByDescending(l => l.N).FirstOrDefault();
+        if (governing is null)
+        {
+            Error = _l["foundations.error.noService"];
+            return;
+        }
+
+        if (Read(Span, A, Ap, Gap, Soil, N2) is not { } v)
+        {
+            Error = _l["foundations.error.number"];
+            return;
+        }
+
+        var c = governing.Combination;
+        string F(double x, string unit) => x.ToString("0.00", _l.Culture) + " " + unit;
+        void Row(string key, double x, string unit, string trail) => Checks.Add(new FootingCheckRow(_l[key], c, F(x, unit), true, trail));
+        try
+        {
+            if (IsEdge)
+            {
+                var r = AssociatedFootings.Edge(governing.N, v[0], v[1], v[2], v[3], v[4]);
+                var trail = _l.Format("foundations.edge.trail", F(v[1], "m"), F(v[3], "m"), F(v[2], "m"), F(r.Eccentricity, "m"),
+                    F(governing.N, "kN"), F(v[0], "m"), F(r.EdgeReaction, "kN"), F(v[4], "kPa"), F(r.Width, "m"), F(r.Relief, "kN"), F(r.BeamMoment, "kN·m"));
+                Row("foundations.edge.width", r.Width, "m", trail);
+                Row("foundations.edge.eccentricity", r.Eccentricity, "m", trail);
+                Row("foundations.edge.reaction", r.EdgeReaction, "kN", trail);
+                Row("foundations.edge.relief", r.Relief, "kN", trail);
+                Row("foundations.edge.moment", r.BeamMoment, "kN·m", trail);
+            }
+            else
+            {
+                var r = AssociatedFootings.Combined(governing.N, 0, v[5], v[0], v[1], v[4]);
+                var trail = _l.Format("foundations.combined.trail", F(governing.N, "kN"), F(v[5], "kN"), F(v[0], "m"), F(v[1], "m"),
+                    F(r.Start, "m"), F(r.LineLoad, "kN/m"), F(v[4], "kPa"), F(r.Width, "m"));
+                Row("foundations.combined.start", r.Start, "m", trail);
+                Row("foundations.combined.width", r.Width, "m", trail);
+                Row("foundations.combined.lineLoad", r.LineLoad, "kN/m", trail);
+                Row("foundations.combined.positive", r.MaxPositive, "kN·m", trail);
+                Row("foundations.combined.negative", r.MaxNegative, "kN·m", trail);
+                Row("foundations.combined.shear", r.MaxShear, "kN", trail);
+            }
+        }
+        catch (ArgumentException e)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        SelectedCheck = Checks[0];
+        Summary = _l["foundations.pair.done"];
     }
 
     private string Text(double v) => v.ToString("0.0", _l.Culture);
