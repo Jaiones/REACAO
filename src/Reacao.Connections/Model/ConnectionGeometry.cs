@@ -3,7 +3,7 @@ using Reacao.Core.Model;
 namespace Reacao.Connections.Model;
 
 /// <summary>Uma peça como faces planas em coordenadas globais (m), para a vista 3D da janela de ligações.</summary>
-/// <param name="Part">Número da operação que criou a peça.</param>
+/// <param name="Part">Número da operação que criou a peça (chapa ou grupo de parafusos), ou −número da barra.</param>
 /// <param name="Faces">Contornos das faces, cada um em ordem.</param>
 public sealed record PartSolid(int Part, IReadOnlyList<Vector3[]> Faces);
 
@@ -18,25 +18,103 @@ public static class ConnectionGeometry
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        return c.Operations.OfType<PlateOperation>()
+            .Select(p => new PartSolid(p.Id, Prism(Frame(model, c.Node, p.At), p.Outline, 0, p.Thickness)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// As barras da ligação como prismas do perfil I (cotas do catálogo), do corte (ou do nó) até
+    /// <paramref name="length"/> ao longo da barra. Part = −número da barra, para não colidir com as operações. Barra sem
+    /// perfil I de catálogo fica de fora.
+    /// </summary>
+    public static IReadOnlyList<PartSolid> Members(StructuralModel model, GenericConnection c, double length = 0.6)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
         var solids = new List<PartSolid>();
-        foreach (var p in c.Operations.OfType<PlateOperation>())
+        foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Distinct())
         {
-            var (origin, u, v, n) = Frame(model, c.Node, p.At);
-            Vector3 At(double a, double b, double h) => origin + u * a + v * b + n * h;
-            var bottom = p.Outline.Select(q => At(q.U, q.V, 0)).ToArray();
-            var top = p.Outline.Select(q => At(q.U, q.V, p.Thickness)).ToArray();
-            var faces = new List<Vector3[]> { bottom.Reverse().ToArray(), top };
-            for (var i = 0; i < p.Outline.Count; i++)
+            var m = model.Members.First(x => x.Id == id);
+            double? D(string n) => Design.ConnectionChecks.Dimension(m, n);
+            if (D("d") is not { } d || D("bf") is not { } bf || D("tw") is not { } tw || D("tf") is not { } tf)
             {
-                var a = p.Outline[i];
-                var b = p.Outline[(i + 1) % p.Outline.Count];
-                faces.Add(new[] { At(a.U, a.V, 0), At(b.U, b.V, 0), At(b.U, b.V, p.Thickness), At(a.U, a.V, p.Thickness) });
+                continue;
             }
 
-            solids.Add(new PartSolid(p.Id, faces));
+            var start = c.Operations.OfType<CutOperation>().Where(o => o.Member == id).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+            if (start >= length)
+            {
+                continue;
+            }
+
+            var (h, b, w, f) = (d / 2, bf / 2, tw / 2, tf);
+            var outline = new[]
+            {
+                (-b, -h), (b, -h), (b, -h + f), (w, -h + f), (w, h - f), (b, h - f),
+                (b, h), (-b, h), (-b, h - f), (-w, h - f), (-w, -h + f), (-b, -h + f),
+            };
+            // Perfil deitado: a alma fica no y local.
+            var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
+            solids.Add(new PartSolid(-id, Prism(Frame(model, c.Node, new PartPlacement(id, start, 0, 0, PartPlane.YZ, lying)), outline, 0, length - start)));
         }
 
         return solids;
+    }
+
+    /// <summary>
+    /// Os parafusos de cada grupo como um só sólido por operação (Part = número da operação): fuste em prisma de 12
+    /// lados, cabeça e porca sextavadas, na grade do grupo centrada na posição da operação.
+    /// </summary>
+    public static IReadOnlyList<PartSolid> Bolts(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var solids = new List<PartSolid>();
+        foreach (var op in c.Operations.OfType<BoltOperation>())
+        {
+            var frame = Frame(model, c.Node, op.At);
+            var g = op.Layout;
+            var r = g.Diameter / 2;
+            // shortcut: fuste de 1,5·d para cada lado do plano, cabeça e porca de 0,65·d; trocar pela pega real quando a
+            // espessura das peças atravessadas entrar no cálculo.
+            var half = 1.5 * g.Diameter;
+            var faces = new List<Vector3[]>();
+            for (var i = 0; i < g.Rows; i++)
+            {
+                for (var j = 0; j < g.Columns; j++)
+                {
+                    var (u, v) = ((j - (g.Columns - 1) / 2.0) * g.Gauge, (i - (g.Rows - 1) / 2.0) * g.Pitch);
+                    faces.AddRange(Prism(frame, Circle(u, v, r, 12), -half, half));
+                    faces.AddRange(Prism(frame, Circle(u, v, 1.7 * r, 6), half, half + 0.65 * g.Diameter));
+                    faces.AddRange(Prism(frame, Circle(u, v, 1.7 * r, 6), -half - 0.65 * g.Diameter, -half));
+                }
+            }
+
+            solids.Add(new PartSolid(op.Id, faces));
+        }
+
+        return solids;
+    }
+
+    private static (double, double)[] Circle(double u, double v, double r, int sides) =>
+        Enumerable.Range(0, sides).Select(k => (u + r * Math.Cos(2 * Math.PI * k / sides), v + r * Math.Sin(2 * Math.PI * k / sides))).ToArray();
+
+    /// <summary>Prisma do contorno (anti-horário em u, v) entre as alturas <paramref name="h0"/> e <paramref name="h1"/> da normal.</summary>
+    private static List<Vector3[]> Prism((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, IReadOnlyList<(double U, double V)> outline, double h0, double h1)
+    {
+        Vector3 At(double a, double b, double h) => f.Origin + f.U * a + f.V * b + f.N * h;
+        var bottom = outline.Select(q => At(q.U, q.V, h0)).ToArray();
+        var top = outline.Select(q => At(q.U, q.V, h1)).ToArray();
+        var faces = new List<Vector3[]> { bottom.Reverse().ToArray(), top };
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var a = outline[i];
+            var b = outline[(i + 1) % outline.Count];
+            faces.Add(new[] { At(a.U, a.V, h0), At(b.U, b.V, h0), At(b.U, b.V, h1), At(a.U, a.V, h1) });
+        }
+
+        return faces;
     }
 
     /// <summary>

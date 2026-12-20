@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:Reacao.App.Modules.Fundacoes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Modules.Fundacoes.FoundationsView"
+             x:DataType="m:FoundationsViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <Grid ColumnDefinitions="360,*" Margin="12">
+    <!-- Dados da sapata isolada: nó, geometria, concreto e solo. -->
+    <ScrollViewer Margin="0,0,12,0">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{l:Tr foundations.title}" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="{l:Tr foundations.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+          <TextBlock Text="{l:Tr foundations.node}" VerticalAlignment="Center" />
+          <TextBox Grid.Column="1" Text="{Binding Node}" />
+          <TextBlock Grid.Row="1" Text="{l:Tr foundations.a}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding A}" />
+          <TextBlock Grid.Row="2" Text="{l:Tr foundations.b}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding B}" />
+          <TextBlock Grid.Row="3" Text="{l:Tr foundations.h}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding H}" />
+          <TextBlock Grid.Row="4" Text="{l:Tr foundations.ap}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Ap}" />
+          <TextBlock Grid.Row="5" Text="{l:Tr foundations.bp}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Bp}" />
+          <TextBlock Grid.Row="6" Text="{l:Tr foundations.cover}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Cover}" />
+          <TextBlock Grid.Row="7" Text="{l:Tr foundations.fck}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Fck}" />
+          <TextBlock Grid.Row="8" Text="{l:Tr foundations.soil}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding Soil}" />
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Esforços por combinação e verificações. -->
+    <ScrollViewer Grid.Column="1">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{l:Tr foundations.loads}" FontSize="13" FontWeight="SemiBold" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="{l:Tr foundations.fromModel}" Command="{Binding FromModelCommand}" />
+          <Button Content="{l:Tr foundations.addLoad}" Command="{Binding AddLoadCommand}" />
+        </StackPanel>
+        <Grid ColumnDefinitions="180,100,100,100,90,40">
+          <TextBlock Text="{l:Tr foundations.col.combination}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="1" Text="{l:Tr foundations.col.n}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="2" Text="{l:Tr foundations.col.ma}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="3" Text="{l:Tr foundations.col.mb}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="4" Text="{l:Tr foundations.col.ultimate}" Classes="text2" FontSize="12" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Loads}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="m:FootingLoadRow">
+              <Grid ColumnDefinitions="180,100,100,100,90,40" Margin="0,2">
+                <TextBox Text="{Binding Name}" Margin="0,0,4,0" />
+                <TextBox Grid.Column="1" Text="{Binding N}" Margin="0,0,4,0" />
+                <TextBox Grid.Column="2" Text="{Binding Ma}" Margin="0,0,4,0" />
+                <TextBox Grid.Column="3" Text="{Binding Mb}" Margin="0,0,4,0" />
+                <CheckBox Grid.Column="4" IsChecked="{Binding Ultimate}" HorizontalAlignment="Center" />
+                <Button Grid.Column="5" Content="×" Command="{Binding $parent[ItemsControl].((m:FoundationsViewModel)DataContext).RemoveLoadCommand}"
+                        CommandParameter="{Binding}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="{l:Tr foundations.check}" Command="{Binding CheckCommand}" Classes="accent" HorizontalAlignment="Left" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding Checks}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="m:FootingCheckRow">
+              <Grid ColumnDefinitions="160,*,170,90" Margin="0,1">
+                <TextBlock Text="{Binding Combination}" FontSize="12.5" />
+                <TextBlock Grid.Column="1" Text="{Binding Item}" FontSize="12.5" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding Ok}" />
+                <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding !Ok}"
+                           Foreground="{DynamicResource R.Danger}" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="3" Text="{Binding Limit}" FontSize="12.5" HorizontalAlignment="Right" Classes="text2" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

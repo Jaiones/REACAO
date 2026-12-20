@@ -49,7 +49,10 @@ public sealed partial class MemberChecksViewModel : Document
 
     /// <summary>Tela do concreto (NBR 6118): só as barras de concreto.</summary>
     public static MemberChecksViewModel Concrete(Localizer l) =>
-        new(l, new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), "checks.title.concrete", "ConcreteChecks");
+        new(l, new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), "checks.title.concrete", "ConcreteChecks")
+        {
+            IsConcrete = true,
+        };
 
     public ObservableCollection<MemberCheckRow> Rows { get; } = [];
 
@@ -84,6 +87,7 @@ public sealed partial class MemberChecksViewModel : Document
     public async Task RunAsync(ResultSet set)
     {
         Rows.Clear();
+        ClearConcrete();
         Trail = "";
         if (set.Model is not { } model)
             return;
@@ -110,6 +114,7 @@ public sealed partial class MemberChecksViewModel : Document
             var results = await Task.Run(() => _designer.Check(model, forces, ids));
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
+            FillConcrete(model);
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));
             Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok), results.Count(r => r.Status == CheckStatus.Fails),
                 results.Count(r => r.Status == CheckStatus.NotChecked));

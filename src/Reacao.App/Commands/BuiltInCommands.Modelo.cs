@@ -53,5 +53,6 @@ public static partial class BuiltInCommands
         Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
         // Módulos auxiliares em janela própria (ADR 0100).
         Ready(r, "model.connections", RibbonTab.Model, "modules", "connection", shell.OpenConnections);
+        Ready(r, "model.foundations", RibbonTab.Model, "modules", "foundation", shell.OpenFoundations);
     }
 }
