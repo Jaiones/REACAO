@@ -37,6 +37,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Tipos de laje no cálculo: regiões | Região maciça e capitel pegam os elementos pelo centro; a malha não segue o contorno da região |
 | Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
 | Barra dividida no dimensionamento | Os esforços (`ResultDesignForces`) já cobrem a barra inteira do documento, mas a fachada de normas recebe o modelo de análise: os trechos 2 em diante também são verificados como barras próprias, e o comprimento de flambagem é o do primeiro trecho |
+| Estabilidade global em galpão | Os pavimentos são as cotas de qualquer barra horizontal: as terças de uma cobertura inclinada viram pavimentos (os andares sem cortante ficam fora do B2), e o deslocamento do pavimento é a média de todos os nós da cota, inclusive os do mezanino |
 
 ## Lista de pesquisa — médios
 
