@@ -82,6 +82,8 @@ public static class ModelBridge
                 model.Analysis.Modal.StiffnessCase is { } sc && keys.TryGetValue(sc, out var sk) ? sk : null,
                 model.Analysis.Buckling.Case is { } bc && keys.TryGetValue(bc, out var bk) ? bk : null),
             DeflectionGroups = model.DeflectionGroups.ToImmutableList(),
+            MemberGroups = model.MemberGroups.ToImmutableList(),
+            Pieces = model.Pieces.ToImmutableList(),
             DesignCriteria = model.DesignCriteria.ToImmutableList(),
             BracingPairs = model.BracingPairs.ToImmutableList(),
             AssistantLog = model.AssistantLog.ToImmutableList(),
@@ -229,6 +231,12 @@ public static class ModelBridge
 
         foreach (var g in doc.DeflectionGroups)
             model.SetDeflectionGroup(g);
+
+        foreach (var g in doc.MemberGroups)
+            model.SetMemberGroup(g);
+
+        foreach (var p in doc.Pieces)
+            model.SetPiece(p);
 
         foreach (var c in doc.DesignCriteria)
             model.SetDesignCriterion(c);

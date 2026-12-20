@@ -36,6 +36,8 @@ public sealed class StructuralModel
     private readonly List<Layer> _layers = new();
     private readonly Dictionary<(LayerTarget, int), string> _layerOf = new();
     private readonly List<DeflectionGroup> _deflectionGroups = new();
+    private readonly List<MemberGroup> _memberGroups = new();
+    private readonly List<MemberPiece> _pieces = new();
     private readonly List<DesignCriterion> _designCriteria = new();
     private readonly List<AssistantEntry> _assistantLog = new();
     private readonly List<ModelView> _views = new();
@@ -349,6 +351,97 @@ public sealed class StructuralModel
 
     /// <summary>Grupo de flecha da barra, ou nulo.</summary>
     public DeflectionGroup? DeflectionGroupOf(int memberId) => _deflectionGroups.FirstOrDefault(g => g.Members.Contains(memberId));
+
+    /// <summary>Grupos de barras do usuário, na ordem de entrada (formato 29, ADR 0253).</summary>
+    public IReadOnlyList<MemberGroup> MemberGroups => _memberGroups;
+
+    /// <summary>
+    /// Acrescenta ou troca (pelo nome) um grupo de barras. O nome é único sem diferenciar maiúsculas; as barras são
+    /// números distintos, que não precisam existir ainda (as que não existem saem na gravação). Uma barra fica em um
+    /// grupo só.
+    /// </summary>
+    public MemberGroup SetMemberGroup(MemberGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        if (string.IsNullOrWhiteSpace(group.Name))
+        {
+            throw new ArgumentException("O grupo de barras precisa de nome.", nameof(group));
+        }
+
+        if (group.Members is null || group.Members.Count == 0 || group.Members.Distinct().Count() != group.Members.Count)
+        {
+            throw new ArgumentException($"O grupo de barras \"{group.Name}\" precisa de barras, sem repetição.", nameof(group));
+        }
+
+        var index = _memberGroups.FindIndex(g => string.Equals(g.Name, group.Name, StringComparison.OrdinalIgnoreCase));
+        var other = _memberGroups.Where((g, i) => i != index).SelectMany(g => g.Members.Select(m => (m, g.Name)))
+            .FirstOrDefault(x => group.Members.Contains(x.m));
+        if (other.Name is not null)
+        {
+            throw new ArgumentException($"A barra {other.m} já está no grupo \"{other.Name}\".", nameof(group));
+        }
+
+        if (index < 0)
+        {
+            _memberGroups.Add(group);
+            return group;
+        }
+
+        _memberGroups[index] = group with { Name = _memberGroups[index].Name };
+        return _memberGroups[index];
+    }
+
+    /// <summary>Retira o grupo de barras com o nome dado; devolve falso se não existir.</summary>
+    public bool RemoveMemberGroup(string name) =>
+        _memberGroups.RemoveAll(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    /// <summary>Grupo de barras da barra, ou nulo.</summary>
+    public MemberGroup? MemberGroupOf(int memberId) => _memberGroups.FirstOrDefault(g => g.Members.Contains(memberId));
+
+    /// <summary>Peças definidas à mão, na ordem de entrada (formato 29, ADR 0253).</summary>
+    public IReadOnlyList<MemberPiece> Pieces => _pieces;
+
+    /// <summary>
+    /// Acrescenta ou troca (pelo nome) uma peça. Nome único sem diferenciar maiúsculas; duas ou mais barras distintas,
+    /// na ordem da cadeia; uma barra fica em uma peça só. A geometria não é conferida aqui.
+    /// </summary>
+    public MemberPiece SetPiece(MemberPiece piece)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        if (string.IsNullOrWhiteSpace(piece.Name))
+        {
+            throw new ArgumentException("A peça precisa de nome.", nameof(piece));
+        }
+
+        if (piece.Members is null || piece.Members.Count < 2 || piece.Members.Distinct().Count() != piece.Members.Count)
+        {
+            throw new ArgumentException($"A peça \"{piece.Name}\" precisa de duas ou mais barras, sem repetição.", nameof(piece));
+        }
+
+        var index = _pieces.FindIndex(p => string.Equals(p.Name, piece.Name, StringComparison.OrdinalIgnoreCase));
+        var other = _pieces.Where((p, i) => i != index).SelectMany(p => p.Members.Select(m => (m, p.Name)))
+            .FirstOrDefault(x => piece.Members.Contains(x.m));
+        if (other.Name is not null)
+        {
+            throw new ArgumentException($"A barra {other.m} já está na peça \"{other.Name}\".", nameof(piece));
+        }
+
+        if (index < 0)
+        {
+            _pieces.Add(piece);
+            return piece;
+        }
+
+        _pieces[index] = piece with { Name = _pieces[index].Name };
+        return _pieces[index];
+    }
+
+    /// <summary>Retira a peça com o nome dado; devolve falso se não existir.</summary>
+    public bool RemovePiece(string name) =>
+        _pieces.RemoveAll(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    /// <summary>Peça da barra, ou nulo.</summary>
+    public MemberPiece? PieceOf(int memberId) => _pieces.FirstOrDefault(p => p.Members.Contains(memberId));
 
     /// <summary>Critérios de projeto por material e tipo de barra, na ordem de entrada (formato 14, ADR 0058).</summary>
     public IReadOnlyList<DesignCriterion> DesignCriteria => _designCriteria;
