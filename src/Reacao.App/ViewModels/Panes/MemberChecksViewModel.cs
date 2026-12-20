@@ -79,6 +79,7 @@ public sealed partial class MemberChecksViewModel : Document
     partial void OnSelectedChanged(MemberCheckRow? value)
     {
         Trail = value is null ? "" : TrailOf(value.Result);
+        FillSheet(value);
         if (value is not null)
             SelectMember?.Invoke(value.Member);
     }
@@ -96,6 +97,7 @@ public sealed partial class MemberChecksViewModel : Document
         if (set.Model is null)
             return;
         var model = document;
+        _model = model;
         IsBusy = true;
         Message = _l["checks.running"];
         try

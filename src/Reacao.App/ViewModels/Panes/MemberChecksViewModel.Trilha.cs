@@ -1,0 +1,157 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
+using Reacao.Core.Model;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Uma verificação da barra escolhida, na lista com ✓ ou ✗.</summary>
+public sealed record CheckItemRow(bool Ok, string Title, string Reference, string Utilization, MemberCheck Check)
+{
+    public string Mark => Ok ? "✓" : "✗";
+}
+
+/// <summary>Linha do "onde:": símbolo, significado, valor e unidade.</summary>
+public sealed record WhereRow(string Symbol, string Meaning, string Value, string Unit);
+
+/// <summary>Subpasso da verificação, recuado pela profundidade.</summary>
+public sealed record StepRow(string Title, string Formula, string Value, string Mark, Avalonia.Thickness Indent);
+
+/// <summary>Linha da tabela de dados da barra (seção, nós, comprimento, propriedades).</summary>
+public sealed record SheetRow(string Label, string Value);
+
+// Trilha no estilo de relatório (pedido do João, 20/12, referência de leitura: CYPE 3D): lista das verificações da barra com
+// ✓/✗ e, na escolhida, critério, resultado, combinação e posição que governam, "onde:" com os valores e os passos.
+public sealed partial class MemberChecksViewModel
+{
+    private StructuralModel? _model;
+
+    public ObservableCollection<CheckItemRow> CheckItems { get; } = [];
+
+    public ObservableCollection<SheetRow> SheetHeader { get; } = [];
+
+    public ObservableCollection<WhereRow> Where { get; } = [];
+
+    public ObservableCollection<StepRow> Steps { get; } = [];
+
+    [ObservableProperty]
+    private CheckItemRow? _selectedCheck;
+
+    /// <summary>Título da verificação escolhida, com o item da norma.</summary>
+    [ObservableProperty]
+    private string _checkTitle = "";
+
+    /// <summary>Fórmula do critério.</summary>
+    [ObservableProperty]
+    private string _checkFormula = "";
+
+    /// <summary>Resultado: η e se atende.</summary>
+    [ObservableProperty]
+    private string _checkResult = "";
+
+    [ObservableProperty]
+    private bool _checkOk;
+
+    /// <summary>Combinação e posição que governam.</summary>
+    [ObservableProperty]
+    private string _checkContext = "";
+
+    /// <summary>Resumo da lista: todas atendem ou quantas não.</summary>
+    [ObservableProperty]
+    private string _checksSummary = "";
+
+    /// <summary>Notas da barra (hipóteses, recusas).</summary>
+    [ObservableProperty]
+    private string _memberNotes = "";
+
+    public bool HasSheet => CheckItems.Count > 0 || MemberNotes.Length > 0;
+
+    partial void OnSelectedCheckChanged(CheckItemRow? value) => FillCheck(value?.Check);
+
+    /// <summary>Monta a lista e o cabeçalho da barra escolhida; abre na verificação que governa.</summary>
+    private void FillSheet(MemberCheckRow? row)
+    {
+        CheckItems.Clear();
+        SheetHeader.Clear();
+        SelectedCheck = null;
+        FillCheck(null);
+        ChecksSummary = "";
+        MemberNotes = "";
+        if (row is null)
+        {
+            OnPropertyChanged(nameof(HasSheet));
+            return;
+        }
+
+        var c = _l.Culture;
+        if (_model?.Members.FirstOrDefault(m => m.Id == row.Member) is { } m)
+        {
+            var s = m.Section;
+            SheetHeader.Add(new(_l["trail.sheet.member"], $"{m.Id} ({m.Start.Id} → {m.End.Id})"));
+            SheetHeader.Add(new(_l["trail.sheet.section"], s.Name));
+            SheetHeader.Add(new(_l["trail.sheet.material"], m.Material.Name));
+            SheetHeader.Add(new(_l["trail.sheet.length"], $"{m.Length.ToString("0.###", c)} m"));
+            SheetHeader.Add(new("A", $"{(s.Area * 1e4).ToString("0.##", c)} cm²"));
+            SheetHeader.Add(new("I_y", $"{(s.InertiaY * 1e8).ToString("0.##", c)} cm⁴"));
+            SheetHeader.Add(new("I_z", $"{(s.InertiaZ * 1e8).ToString("0.##", c)} cm⁴"));
+            SheetHeader.Add(new("J", $"{(s.TorsionConstant * 1e8).ToString("0.##", c)} cm⁴"));
+        }
+
+        foreach (var check in row.Result.Checks)
+            CheckItems.Add(new CheckItemRow(check.Ok, check.Title, check.Reference.ToString(), check.Utilization.ToString("0.000", c), check));
+        var failing = row.Result.Checks.Count(x => !x.Ok);
+        ChecksSummary = row.Result.Checks.Count == 0 ? _l["trail.sheet.none"]
+            : failing == 0 ? _l["trail.sheet.allOk"] : _l.Format("trail.sheet.failing", failing);
+        MemberNotes = string.Join("\n", row.Result.Notes.Select(n => $"• {n.Message}{(n.Reference is { } r ? $" ({r})" : "")}"));
+        SelectedCheck = CheckItems.FirstOrDefault(i => i.Check == row.Result.Governing) ?? CheckItems.FirstOrDefault();
+        OnPropertyChanged(nameof(HasSheet));
+    }
+
+    private void FillCheck(MemberCheck? check)
+    {
+        Where.Clear();
+        Steps.Clear();
+        if (check is null)
+        {
+            CheckTitle = CheckFormula = CheckResult = CheckContext = "";
+            return;
+        }
+
+        var c = _l.Culture;
+        var t = check.Trail;
+        CheckTitle = $"{check.Title} ({check.Reference})";
+        CheckFormula = t.Formula;
+        CheckOk = check.Ok;
+        CheckResult = _l.Format(check.Ok ? "trail.sheet.resultOk" : "trail.sheet.resultFails", check.Utilization.ToString("0.000", c));
+        CheckContext = _l.Format("trail.sheet.context", check.Combination, check.X.ToString("0.###", c));
+        var seen = new HashSet<string>();
+        foreach (var s in t.All().SelectMany(x => x.Symbols))
+        {
+            if (seen.Add(s.Name))
+                Where.Add(new WhereRow(s.Name, s.Meaning, Number(s.Value, c), s.Unit));
+        }
+
+        foreach (var step in t.Steps)
+            AddSteps(step, 0, c);
+    }
+
+    private void AddSteps(CalcStep step, int depth, CultureInfo c)
+    {
+        var value = double.IsNaN(step.Value) ? "" : $"{Number(step.Value, c)} {step.Unit}".TrimEnd();
+        var mark = step.Verdict is { } v ? (v.Ok ? "✓" : "✗") : "";
+        Steps.Add(new StepRow(step.Title, step.Formula, value, mark, new Avalonia.Thickness(16 * depth, 0, 0, 0)));
+        foreach (var s in step.Steps)
+            AddSteps(s, depth + 1, c);
+    }
+
+    /// <summary>Número com casas conforme o tamanho: 1 234,5; 312,98; 0,0731; 1,2E-05.</summary>
+    internal static string Number(double v, CultureInfo c) =>
+        double.IsNaN(v) ? "—"
+        : v == 0 ? "0"
+        : Math.Abs(v) >= 1000 ? v.ToString("#,##0.#", c)
+        : Math.Abs(v) >= 1 ? v.ToString("0.###", c)
+        : Math.Abs(v) >= 1e-3 ? v.ToString("0.#####", c)
+        : v.ToString("0.###E+0", c);
+}
