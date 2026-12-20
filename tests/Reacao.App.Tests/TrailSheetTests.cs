@@ -52,6 +52,8 @@ public sealed class TrailSheetTests : IDisposable
         Assert.Equal("Todas as verificações atendem.", vm.ChecksSummary);
         Assert.Contains(vm.SheetHeader, h => h.Label == "Seção" && h.Value.Contains("W 460"));
         Assert.Contains(vm.SheetHeader, h => h.Label == "Comprimento" && h.Value == "6 m");
+        Assert.Contains(vm.SheetHeader, h => h.Label == "Norma" && h.Value.StartsWith("ABNT NBR 8800", StringComparison.Ordinal));
+        Assert.Contains(vm.SheetHeader, h => h.Label == "L_b,sup" && h.Value == "1,5 m"); // ficha da Normas (CheckSheet)
 
         // Abre na que governa: título com o item da norma, resultado, combinação e o "onde:" com os símbolos da trilha.
         var governing = r.Governing!;
@@ -61,6 +63,7 @@ public sealed class TrailSheetTests : IDisposable
         Assert.EndsWith("atende", vm.CheckResult);
         Assert.Contains("ELU", vm.CheckContext);
         Assert.NotEmpty(vm.Where);
+        Assert.EndsWith(",Sd", vm.Where[0].Symbol); // esforço da seção que governa primeiro
         Assert.Equal(vm.Where.Count, vm.Where.Select(w => w.Symbol).Distinct().Count());
 
         // Trocar a verificação troca a folha.

@@ -27,6 +27,7 @@ public sealed record SheetRow(string Label, string Value);
 public sealed partial class MemberChecksViewModel
 {
     private StructuralModel? _model;
+    private CheckSheet? _sheet;
 
     public ObservableCollection<CheckItemRow> CheckItems { get; } = [];
 
@@ -86,17 +87,25 @@ public sealed partial class MemberChecksViewModel
         }
 
         var c = _l.Culture;
-        if (_model?.Members.FirstOrDefault(m => m.Id == row.Member) is { } m)
+        _sheet = null;
+        if (_model?.Members.Any(m => m.Id == row.Member) == true)
         {
-            var s = m.Section;
-            SheetHeader.Add(new(_l["trail.sheet.member"], $"{m.Id} ({m.Start.Id} → {m.End.Id})"));
-            SheetHeader.Add(new(_l["trail.sheet.section"], s.Name));
-            SheetHeader.Add(new(_l["trail.sheet.material"], m.Material.Name));
-            SheetHeader.Add(new(_l["trail.sheet.length"], $"{m.Length.ToString("0.###", c)} m"));
-            SheetHeader.Add(new("A", $"{(s.Area * 1e4).ToString("0.##", c)} cm²"));
-            SheetHeader.Add(new("I_y", $"{(s.InertiaY * 1e8).ToString("0.##", c)} cm⁴"));
-            SheetHeader.Add(new("I_z", $"{(s.InertiaZ * 1e8).ToString("0.##", c)} cm⁴"));
-            SheetHeader.Add(new("J", $"{(s.TorsionConstant * 1e8).ToString("0.##", c)} cm⁴"));
+            _sheet = CheckSheet.Build(_model, row.Result);
+            var h = _sheet.Header;
+            SheetHeader.Add(new(_l["trail.sheet.member"], $"{h.Member} ({h.StartNode} → {h.EndNode})"));
+            SheetHeader.Add(new(_l["trail.sheet.section"], h.Section));
+            SheetHeader.Add(new(_l["trail.sheet.material"], h.Material));
+            if (h.Code is { } code)
+                SheetHeader.Add(new(_l["trail.sheet.code"], code));
+            SheetHeader.Add(new(_l["trail.sheet.length"], $"{h.Length.ToString("0.###", c)} m"));
+            SheetHeader.Add(new("A", $"{(h.Area * 1e4).ToString("0.##", c)} cm²"));
+            SheetHeader.Add(new("I_y", $"{(h.InertiaY * 1e8).ToString("0.##", c)} cm⁴"));
+            SheetHeader.Add(new("I_z", $"{(h.InertiaZ * 1e8).ToString("0.##", c)} cm⁴"));
+            SheetHeader.Add(new("J", $"{(h.TorsionConstant * 1e8).ToString("0.##", c)} cm⁴"));
+            // Flambagem: K·L nas duas direções sempre; L_b e C_b só no aço (o concreto não tem flambagem lateral).
+            var steel = h.Code is { } k && !k.Contains("6118", StringComparison.Ordinal);
+            foreach (var b in h.Buckling.Where(b => steel || b.Symbol.StartsWith('K')))
+                SheetHeader.Add(new(b.Symbol, b.Value is { } v ? $"{Number(v, c)} {b.Unit}".TrimEnd() : _l["trail.sheet.auto"]));
         }
 
         foreach (var check in row.Result.Checks)
@@ -126,6 +135,20 @@ public sealed partial class MemberChecksViewModel
         CheckOk = check.Ok;
         CheckResult = _l.Format(check.Ok ? "trail.sheet.resultOk" : "trail.sheet.resultFails", check.Utilization.ToString("0.000", c));
         CheckContext = _l.Format("trail.sheet.context", check.Combination, check.X.ToString("0.###", c));
+        if (_sheet?.Items.FirstOrDefault(i => i.Id == check.Id && i.Combination == check.Combination) is { } item)
+        {
+            CheckFormula = item.Criterion.Text;
+            foreach (var w in item.Where)
+                Where.Add(new WhereRow(w.Symbol, w.Meaning, Number(w.Value, c), w.Unit));
+            foreach (var st in item.Steps)
+            {
+                var value = double.IsNaN(st.Value) ? "" : $"{Number(st.Value, c)} {st.Unit}".TrimEnd();
+                Steps.Add(new StepRow(st.Title, st.Formula.Text, value, "", new Avalonia.Thickness(16 * st.Depth, 0, 0, 0)));
+            }
+
+            return;
+        }
+
         var seen = new HashSet<string>();
         foreach (var s in t.All().SelectMany(x => x.Symbols))
         {
