@@ -1,0 +1,11 @@
+{
+  "cmd.model.joinPiece": "Unir em peça",
+  "tip.model.joinPiece": "Une as barras selecionadas, alinhadas e em sequência, numa peça só. A peça é verificada inteira (flambagem, Lb e flecha), como uma barra contínua.",
+  "cmd.model.splitPiece": "Separar peça",
+  "tip.model.splitPiece": "Desfaz as peças das barras selecionadas; cada barra volta a ser verificada sozinha.",
+  "edit.piece.create": "unir as barras na peça \"{0}\"",
+  "edit.piece.remove": "separar a peça \"{0}\"",
+  "piece.refused": "Não deu para unir em peça: {0}",
+  "piece.created": "Peça {0}: {1} barras verificadas como uma só.",
+  "piece.removed": "Peça separada: {0}."
+}
