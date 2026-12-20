@@ -95,6 +95,9 @@ namespace Reacao.Core.IO;
 /// leitura dos formatos anteriores troca o sinal pela regra do 26 (chapa já criada na primeira vez, senão barra).
 /// </para>
 /// <para>
+/// Versão 28 (ADR 0252): operação <c>extend</c> da ligação genérica (prolonga a barra além do nó, o "Ajustar barra").
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -102,7 +105,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 27;
+    public const int FormatVersion = 28;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1570,6 +1573,7 @@ public static class ModelFile
             BoltOperation b => new() { Op = "bolts", Id = b.Id, Layout = BoltDto.From(b.Layout), At = PartAtDto.From(b.At), Parts = b.Parts.ToArray() },
             WeldOperation w => new() { Op = "weld", Id = w.Id, Part = w.Part, Target = w.Target, TargetIsMember = w.TargetIsMember ? true : null, Weld = w.Weld },
             CutOperation c => new() { Op = "cut", Id = c.Id, Member = c.Member, Distance = c.Distance },
+            ExtendOperation e => new() { Op = "extend", Id = e.Id, Member = e.Member, Distance = e.Distance },
             HoleOperation h => new() { Op = "hole", Id = h.Id, Part = h.Part, U = h.U, V = h.V, Diameter = h.Diameter },
             AnchorOperation a => new() { Op = "anchors", Id = a.Id, Layout = BoltDto.From(a.Layout), At = PartAtDto.From(a.At), Parts = a.Parts.ToArray(), Embedment = a.Embedment },
             CopeOperation r => new() { Op = "cope", Id = r.Id, Member = r.Member, Length = r.Length, Depth = r.Depth, Top = r.Top ? true : null },
@@ -1600,10 +1604,11 @@ public static class ModelFile
                 "bolts" => new BoltOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts")),
                 "weld" => new WeldOperation(Id, Value(Part, "part"), Value(Target, "target"), TargetIsMember ?? false, Need(Weld, "weld")),
                 "cut" => new CutOperation(Id, Value(Member, "member"), Value(Distance, "distance")),
+                "extend" => new ExtendOperation(Id, Value(Member, "member"), Value(Distance, "distance")),
                 "hole" => new HoleOperation(Id, Value(Part, "part"), Value(U, "u"), Value(V, "v"), Value(Diameter, "diameter")),
                 "anchors" => new AnchorOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts"), Value(Embedment, "embedment")),
                 "cope" => new CopeOperation(Id, Value(Member, "member"), Value(Length, "length"), Value(Depth, "depth"), Top ?? false),
-                _ => throw new InvalidDataException($"Ligação {connection}, operação {Id}: \"{Op}\" desconhecida (use plate, bolts, weld, cut, hole, anchors, cope, stiffener, contact ou concrete)."),
+                _ => throw new InvalidDataException($"Ligação {connection}, operação {Id}: \"{Op}\" desconhecida (use plate, bolts, weld, cut, hole, anchors, cope, stiffener, contact, concrete ou extend)."),
             };
         }
     }

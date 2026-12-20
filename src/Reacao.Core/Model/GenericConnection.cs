@@ -224,6 +224,12 @@ public sealed record CopeOperation(int Id, int Member, double Length, double Dep
 public sealed record CutOperation(int Id, int Member, double Distance) : ConnectionOperation(Id);
 
 /// <summary>
+/// Prolonga a barra <paramref name="Distance"/> (m) além do nó, no sentido contrário ao do <see cref="CutOperation"/>
+/// (o "Ajustar barra": por exemplo, o pilar sobe até a mesa de cima da viga; formato 28, ADR 0252).
+/// </summary>
+public sealed record ExtendOperation(int Id, int Member, double Distance) : ConnectionOperation(Id);
+
+/// <summary>
 /// Ligação genérica (8.5): as barras que chegam ao nó e a lista ordenada de operações. Os modelos prontos (chapa de
 /// cisalhamento, cantoneiras, chapa de extremidade) geram estas operações. No arquivo desde o formato 20 (ADR 0244).
 /// </summary>
@@ -332,6 +338,13 @@ public sealed record GenericConnection : SteelConnection
                     if (!members.Contains(r.Member) || !(r.Length > 0) || !(r.Depth > 0))
                     {
                         throw new ArgumentException($"{Where()}: recorte fora das barras da ligação ou sem comprimento e altura.");
+                    }
+
+                    break;
+                case ExtendOperation e:
+                    if (!members.Contains(e.Member) || !(e.Distance > 0) || double.IsInfinity(e.Distance))
+                    {
+                        throw new ArgumentException($"{Where()}: prolongamento fora das barras da ligação ou sem comprimento.");
                     }
 
                     break;
