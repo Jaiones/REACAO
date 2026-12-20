@@ -381,6 +381,7 @@ public sealed class ConnectionsModuleTests : IDisposable
         c.CreateCommand.Execute(null); // chapa de cisalhamento: corte, chapa, parafusos, solda
         Assert.False(c.HasOperation);
         Assert.True(c.ShowConnectionProperties);
+        Assert.EndsWith("em CHAPA1, Barra 2", c.Operations[2].Text); // formato 27: a barra entra como −id
 
         c.SelectedOperation = 1; // a chapa
         Assert.True(c.HasOperation);
