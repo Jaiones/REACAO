@@ -40,8 +40,8 @@ public class ConcreteSheetTests
         Assert.Equal(BarChoice.ForArea(asFlex, 0.20, 0.03).ToString(), d["A_s,adot"].Text);
 
         var flexure = sheet.Items.Single(i => i.Id == "FLEXAO");
-        Assert.Equal(120, flexure.Where.Single(w => w.Symbol == "M_y,Sd").Value);
-        Assert.Equal(150, sheet.Items.Single(i => i.Id == "CORTANTE").Where.Single(w => w.Symbol == "V_z,Sd").Value);
+        Assert.Equal(120, flexure.Where.Single(w => w.Symbol == "M_y,loc").Value);
+        Assert.Equal(150, sheet.Items.Single(i => i.Id == "CORTANTE").Where.Single(w => w.Symbol == "V_z,loc").Value);
         Assert.Equal("17.2.2 e 17.3.5.2", flexure.Reference.Item);
     }
 
@@ -56,6 +56,6 @@ public class ConcreteSheetTests
         Assert.StartsWith("8 φ ", text);
         var phi = double.Parse(text[4..], System.Globalization.CultureInfo.InvariantCulture) / 1000;
         Assert.True(8 * Math.PI * phi * phi / 4 >= total && phi >= 0.010);
-        Assert.Equal(-1200, sheet.Items.Single().Where.Single(w => w.Symbol == "N_Sd").Value);
+        Assert.Equal(-1200, sheet.Items.Single().Where.Single(w => w.Symbol == "N_loc").Value);
     }
 }

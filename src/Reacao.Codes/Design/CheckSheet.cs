@@ -101,19 +101,22 @@ public sealed record CheckSheet(SheetHeader Header, CheckStatus Status, IReadOnl
             SheetFormula.From(t.Formula), where, steps, t.Comment);
     }
 
-    /// <summary>Esforços da seção que governa, os não nulos, com a convenção do núcleo (N positivo = tração).</summary>
+    /// <summary>
+    /// Esforços da seção que governa, os não nulos, nos eixos locais da barra e com a convenção do núcleo (N positivo =
+    /// tração). O índice "loc" os separa dos símbolos da norma (M_x,Sd, M_y,Sd), que vêm da trilha nos eixos do perfil.
+    /// </summary>
     private static IEnumerable<SheetSymbol> Demand(SectionForces? f)
     {
         if (f is null)
             yield break;
         (string Name, double Value, string Unit, string Meaning)[] all =
         [
-            ("N_Sd", f.N, "kN", "força axial solicitante de cálculo (positiva de tração)"),
-            ("V_y,Sd", f.Vy, "kN", "força cortante solicitante na direção y local"),
-            ("V_z,Sd", f.Vz, "kN", "força cortante solicitante na direção z local"),
-            ("T_Sd", f.T, "kN·m", "momento de torção solicitante"),
-            ("M_y,Sd", f.My, "kN·m", "momento fletor solicitante em torno de y local"),
-            ("M_z,Sd", f.Mz, "kN·m", "momento fletor solicitante em torno de z local"),
+            ("N_loc", f.N, "kN", "força axial solicitante na barra (positiva de tração)"),
+            ("V_y,loc", f.Vy, "kN", "força cortante solicitante na direção y local da barra"),
+            ("V_z,loc", f.Vz, "kN", "força cortante solicitante na direção z local da barra"),
+            ("T_loc", f.T, "kN·m", "momento de torção solicitante na barra"),
+            ("M_y,loc", f.My, "kN·m", "momento fletor solicitante em torno do eixo y local da barra (não é o M_y,Sd da norma)"),
+            ("M_z,loc", f.Mz, "kN·m", "momento fletor solicitante em torno do eixo z local da barra"),
         ];
         foreach (var (name, value, unit, meaning) in all)
         {
