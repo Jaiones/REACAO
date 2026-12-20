@@ -263,6 +263,26 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.StartsWith(row.Combination + ":", c.FemResult);
     }
 
+    // Aba Cargas (ADR 0163): colar da planilha, com cabeçalho, vírgula decimal e a barra opcional.
+    [Fact]
+    public void Pastes_forces_from_a_spreadsheet()
+    {
+        var c = Open(1, 2);
+        c.CreateCommand.Execute(null);
+        var text = "Comb\tN\tVy\tVz\tT\tMy\tMz\nELU1\t0\t0\t-120,5\t0\t35\t0\r\n1\tELU1\t-300\t0\t10\t0\t0\t0\n";
+        Assert.Equal(2, c.PasteForces(text));
+        Assert.Equal("", c.Error);
+        Assert.Equal(new[] { (2, "ELU1"), (1, "ELU1") }, c.EndForces.Select(r => (r.Member, r.Combination)));
+        Assert.Equal((-120.5).ToString("0.0##", _s.L.Culture), c.EndForces[0].Vz);
+        Assert.Equal(_s.L.Format("connections.paste.done", 2), c.Status);
+
+        Assert.Equal(0, c.PasteForces("ELU2;0;0;x;0;0;0\n"));
+        Assert.Equal(_s.L.Format("connections.error.paste", "ELU2;0;0;x;0;0;0"), c.Error);
+        Assert.Equal(0, c.PasteForces("7;ELU2;0;0;0;0;0;0"));
+        Assert.Equal(_s.L.Format("connections.error.pasteMember", 7), c.Error);
+        Assert.Equal(2, c.EndForces.Count);
+    }
+
     // Memorial da ligação (ADR 0161): a trilha da última verificação vai para um arquivo de texto.
     [Fact]
     public async Task Exports_the_memorial_of_the_last_check_as_text()

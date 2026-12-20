@@ -157,6 +157,7 @@
             </ItemsControl>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="{l:Tr connections.forces.add}" Command="{Binding AddForceCommand}" />
+              <Button Content="{l:Tr connections.forces.paste}" Click="OnPasteForces" ToolTip.Tip="{l:Tr connections.forces.paste.tip}" />
               <Button Content="{l:Tr connections.forces.check}" Command="{Binding CheckForcesCommand}" Classes="accent" />
             </StackPanel>
             <TextBlock Text="{l:Tr connections.forces.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
