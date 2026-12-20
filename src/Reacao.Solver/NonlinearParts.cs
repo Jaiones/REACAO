@@ -256,6 +256,12 @@ internal sealed class LayeredPart : ElementPart
     /// <summary>Esforços no centro de uma casca em camadas (média dos pontos de integração); nulo se ela é linear.</summary>
     public ShellForces? Forces(int shellId) => _byShell.TryGetValue(shellId, out var i) ? _elements[i].Forces : null;
 
+    /// <summary>Maior deformação plástica equivalente confirmada de cada casca.</summary>
+    public IReadOnlyDictionary<int, double> PlasticStrains => _elements.ToDictionary(e => e.Shell.Id, e => e.PlasticStrain);
+
+    /// <summary>Maior tensão de von Mises confirmada de cada casca.</summary>
+    public IReadOnlyDictionary<int, double> VonMises => _elements.ToDictionary(e => e.Shell.Id, e => e.VonMises);
+
     /// <summary>
     /// Seção em camadas de um elemento de casca: dado o vetor de deslocamentos e giros dos nós (eixos globais),
     /// calcula a diferença entre a resposta das camadas e a do material homogêneo (força e tangente). Usada pela
@@ -438,12 +444,23 @@ internal sealed class LayeredPart : ElementPart
             return b;
         }
 
+        /// <summary>Maior deformação plástica equivalente confirmada entre pontos e camadas.</summary>
+        public double PlasticStrain { get; private set; }
+
+        /// <summary>Maior tensão de von Mises confirmada entre pontos e camadas.</summary>
+        public double VonMises { get; private set; }
+
+        private double _vonMisesTrial;
+
         public void Commit()
         {
+            VonMises = _vonMisesTrial;
+            PlasticStrain = 0;
             for (var p = 0; p < _points.Length; p++)
             {
                 for (var l = 0; l < _committed[p].Length; l++)
                 {
+                    PlasticStrain = Math.Max(PlasticStrain, _section.Layers[l].Material.PlasticStrain(_trial[p][l]));
                     _trial[p][l].CopyTo(_committed[p][l], 0);
                     _stressTrial?[p][l].CopyTo(_stress![p][l], 0);
                 }
@@ -702,6 +719,7 @@ internal sealed class LayeredPart : ElementPart
             var mean = new double[6];
             var meanShear = new double[2];
             var area = _points.Sum(p => p.Weight);
+            _vonMisesTrial = 0;
             for (var p = 0; p < _points.Length; p++)
             {
                 var (b, weight, shear) = _points[p];
@@ -729,6 +747,7 @@ internal sealed class LayeredPart : ElementPart
                     }
 
                     var (stress, tangent) = layer.Material.Update(layerStrain, _committed[p][l], _trial[p][l]);
+                    _vonMisesTrial = Math.Max(_vonMisesTrial, Math.Sqrt(stress[0] * stress[0] - stress[0] * stress[1] + stress[1] * stress[1] + 3 * stress[2] * stress[2]));
                     if (_section.Layers[l].Material.Creeps)
                     {
                         _stressTrial ??= Arrays();

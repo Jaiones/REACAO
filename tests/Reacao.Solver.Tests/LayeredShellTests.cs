@@ -92,6 +92,39 @@ public class LayeredShellTests
     }
 
     /// <summary>
+    /// Chapa de aço em tração uniaxial além do escoamento, von Mises perfeitamente plástico: com a deformação total ε
+    /// imposta, σ = fy e a deformação plástica é ε − fy/E; na tração uniaxial a equivalente √(2/3·εp:εp) é a própria
+    /// εp_x (εp_y = εp_z = −εp_x/2, fluxo sem variação de volume; Chen e Han, Plasticity for Structural Engineers,
+    /// cap. 5). É a grandeza do limite de 5% da EN 1993-1-5, anexo C.8.
+    /// </summary>
+    [Fact]
+    public void Chapa_tracionada_da_deformacao_plastica_equivalente_e_von_Mises()
+    {
+        const double e = 200e6, nu = 0.3, fy = 250e3, t = 0.01, length = 1.0, width = 0.2, strain = 0.01;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(length, 0, 0), V(length, width, 0), V(0, width, 0), 4, 1, new PanelProperties(t, Iso(e, nu)));
+        foreach (var node in mesh.Nodes)
+        {
+            model.AddSupport(Fix(node, node.X == 0, node.X == 0 && node.Y == 0, true, true, true, true));
+        }
+
+        var lc = new LoadCase("N");
+        foreach (var node in mesh.Edge(1))
+        {
+            lc.Add(new NodalLoad(node, Fx: 1));
+        }
+
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, mesh.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, nu, fy), 4)),
+            new LayeredShellOptions { Steps = 10, ControlNode = mesh.Edge(1)[0], ControlComponent = 0, TargetDisplacement = strain * length });
+
+        Assert.Equal(0, steps[0].PlasticStrain.Values.Max()); // ε = 0,1% < fy/E = 0,125%
+        Assert.All(mesh.Shells, s => Near(strain - fy / e, steps[^1].PlasticStrain[s.Id], relative: 1e-6));
+        Assert.All(mesh.Shells, s => Near(fy, steps[^1].VonMises[s.Id], relative: 1e-9));
+        Near(fy * width * t, steps[^1].LoadFactor * mesh.Edge(1).Count, relative: 1e-6);
+    }
+
+    /// <summary>
     /// Placa quadrada de aço simplesmente apoiada com pressão uniforme, von Mises: a carga de colapso fica entre o
     /// limite inferior e o superior conhecidos, 24,86 e 26,54·Mp/a² (Hodge e Belytschko, "Numerical methods for the
     /// limit analysis of plates", Journal of Applied Mechanics, 1968); análises limite refinadas dão 25,02. As linhas
