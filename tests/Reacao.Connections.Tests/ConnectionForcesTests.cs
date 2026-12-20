@@ -76,4 +76,23 @@ public class ConnectionForcesTests
         Assert.Equal(new[] { "C1", "C3" }, column);
         Assert.Throws<ArgumentOutOfRangeException>(() => ConnectionForces.At(model, new Forces(), c, ForceFilter.Fraction, 1.5));
     }
+
+    [Fact]
+    public void Valor_minimo_tira_os_esforcos_pequenos()
+    {
+        var (model, c) = Model();
+
+        // Extremos: com mínimo de 1, os esforços nulos da viga não escolhem combinação; V_z dá C1 e C2 do mesmo jeito.
+        var beam = ConnectionForces.At(model, new Forces(), c, minimum: 1).Where(e => e.Member == 2).Select(e => e.Combination);
+        Assert.Equal(new[] { "C1", "C2" }, beam);
+
+        // Fração de 0 com mínimo de 60: no pilar, só |N| ≥ 60 (C1, C2, C3); na viga, só |V_z| ≥ 60 (C1, C3).
+        var all = ConnectionForces.At(model, new Forces(), c, ForceFilter.Fraction, 0, minimum: 60);
+        Assert.Equal(new[] { "C1", "C2", "C3" }, all.Where(e => e.Member == 1).Select(e => e.Combination));
+        Assert.Equal(new[] { "C1", "C3" }, all.Where(e => e.Member == 2).Select(e => e.Combination));
+
+        // Mínimo acima de tudo: nenhuma combinação.
+        Assert.Empty(ConnectionForces.At(model, new Forces(), c, minimum: 1000));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ConnectionForces.At(model, new Forces(), c, minimum: -1));
+    }
 }
