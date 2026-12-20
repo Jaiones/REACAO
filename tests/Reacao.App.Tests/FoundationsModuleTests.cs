@@ -1,5 +1,4 @@
 using Reacao.App.Modules.Fundacoes;
-using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
@@ -42,7 +41,7 @@ public sealed class FoundationsModuleTests : IDisposable
     }
 
     [Fact]
-    public void Brings_the_node_reactions_and_checks_soil_ties_and_diagonal_compression()
+    public void Brings_the_node_reactions_and_checks_through_the_concrete_facade()
     {
         var f = Open();
         Assert.Equal("1", f.Node);
@@ -53,26 +52,32 @@ public sealed class FoundationsModuleTests : IDisposable
         f.FromModelCommand.Execute(null);
         Assert.Equal("", f.Error);
         Assert.Equal(new[] { ("ELS", false), ("ELU", true) }, f.Loads.Select(l => (l.Name, l.Ultimate)));
-        var n = double.Parse(f.Loads[0].N, _s.L.Culture);
-        Assert.Equal(40 * 5 / 2.0, n, 1); // pórtico simétrico: metade da carga em cada pilar
+        Assert.Equal(40 * 5 / 2.0, double.Parse(f.Loads[0].N, _s.L.Culture), 1); // pórtico simétrico: metade em cada pilar
+        // Reação do pilar engastado: o pilar empurra a base para dentro do pórtico (+x) e a gira; a ação é o oposto da reação.
+        var r = _s.Vm.LastResults.States.Single(x => x.Name == "ELS").State!.Reaction(1);
+        Assert.Equal((-r.Fx).ToString("0.0", _s.L.Culture), f.Loads[0].Ha);
+        Assert.Equal((-r.My).ToString("0.0", _s.L.Culture), f.Loads[0].Ma);
 
         f.CheckCommand.Execute(null);
         Assert.Equal("", f.Error);
-        var soil = f.Checks.Single(c => c.Combination == "ELS" && c.Item == _s.L["foundations.check.soil"]);
-        var ma = double.Parse(f.Loads[0].Ma, _s.L.Culture);
-        var mb = double.Parse(f.Loads[0].Mb, _s.L.Culture);
-        var expected = SpreadFooting.SoilPressure(n, ma, mb, 2.0, 1.6)?.Max ?? SpreadFooting.SoilPressureBiaxial(n, ma, mb, 2.0, 1.6)!.Value.Max;
-        Assert.Equal(expected.ToString("0.0", _s.L.Culture), soil.Value);
-        Assert.True(soil.Ok);
-
-        var nd = double.Parse(f.Loads[1].N, _s.L.Culture);
-        var tie = SpreadFooting.Tie(nd, 2.0, 0.4, 0.55)!.Value;
-        Assert.StartsWith(tie.ToString("0.0", _s.L.Culture) + " kN", f.Checks.Single(c => c.Item == _s.L["foundations.check.tie.a"]).Value);
-        var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(nd, 2.0, 1.6, 0.4, 0.2, 0.55, new ConcreteDesignParameters(25));
-        var shear = f.Checks.Single(c => c.Item == _s.L["foundations.check.shear"]);
-        Assert.Equal((tauSd.ToString("0.0", _s.L.Culture), tauRd2.ToString("0.0", _s.L.Culture)), (shear.Value, shear.Limit));
+        var loads = f.Loads.Select(l => new FoundationLoad(l.Name, l.Ultimate, P(l.N), P(l.Ma), P(l.Mb), P(l.Ha), P(l.Hb))).ToList();
+        var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300), loads);
+        Assert.Equal(direct.Checks.Select(c => (c.Title, c.Combination, c.Utilization.ToString("0.00", _s.L.Culture))),
+            f.Checks.Select(c => (c.Item, c.Combination, c.Utilization)));
+        Assert.Equal(direct.Checks[0].Trail.ToText(), f.SelectedCheck!.Trail);
         Assert.Equal(_s.L["foundations.ok"], f.Summary);
+
+        // Bloco de 4 estacas com o mesmo carregamento.
+        f.Kind = f.Kinds[1];
+        Assert.True(f.IsPileCap);
+        f.CheckCommand.Execute(null);
+        var radius = 1.2 / (2 * Math.Sin(Math.PI / 4));
+        var cap = FoundationDesigner.PileCapCheck(1, new PileCapData(4, radius, Math.PI / 4, 0.6, 0.4, 0.2, 0.4, 600, 0.05, 25), loads);
+        Assert.Equal(cap.Checks.Select(c => c.Title), f.Checks.Select(c => c.Item));
+        Assert.Equal(cap.Notes.Select(n => n.Message), f.Notes);
     }
+
+    private double P(string s) => double.Parse(s, _s.L.Culture);
 
     [Fact]
     public void Typed_loads_flag_soil_overload_flexible_footing_and_bad_input()
@@ -81,12 +86,12 @@ public sealed class FoundationsModuleTests : IDisposable
         f.AddLoadCommand.Execute(null);
         f.Loads[0].N = "2000";
         f.CheckCommand.Execute(null);
-        Assert.False(f.Checks.Single(c => c.Item == _s.L["foundations.check.soil"]).Ok); // 625 kPa contra 300
-        Assert.Equal(_s.L.Format("foundations.fail", 1), f.Summary);
+        Assert.False(Assert.Single(f.Checks).Ok); // 625 kPa contra 300
+        Assert.Contains(f.Notes, n => n.StartsWith("Sem combinação última", StringComparison.Ordinal));
 
         f.H = "0,3"; // (2,0 − 0,4)/3 = 0,53 > 0,3
         f.CheckCommand.Execute(null);
-        Assert.StartsWith(_s.L["foundations.flexible"], f.Summary);
+        Assert.Contains(f.Notes, n => n.StartsWith("Sapata flexível", StringComparison.Ordinal));
 
         f.A = "x";
         f.CheckCommand.Execute(null);
