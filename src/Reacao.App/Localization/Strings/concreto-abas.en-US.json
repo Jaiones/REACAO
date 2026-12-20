@@ -1,0 +1,22 @@
+{
+  "concrete.tab.beams": "Beams",
+  "concrete.tab.columns": "Columns",
+  "concrete.tab.status": "Element status",
+  "concrete.col.md": "Md (kN·m)",
+  "concrete.col.as": "As (cm²)",
+  "concrete.col.vd": "Vd (kN)",
+  "concrete.col.asws": "Asw/s (cm²/m)",
+  "concrete.col.tsd": "Td (kN·m)",
+  "concrete.col.lambda": "λy / λz",
+  "concrete.col.nd": "Nd (kN)",
+  "concrete.col.mdy": "Md,tot,y (kN·m)",
+  "concrete.col.mdz": "Md,tot,z (kN·m)",
+  "concrete.col.kind": "Kind",
+  "concrete.col.code": "Code",
+  "concrete.col.message": "Message",
+  "concrete.status.kind.Error": "error",
+  "concrete.status.kind.Fails": "fails",
+  "concrete.status.kind.Deviation": "deviation",
+  "concrete.status.kind.Note": "note",
+  "concrete.status.fails": "{0}: utilization {1} in combination {2}."
+}
