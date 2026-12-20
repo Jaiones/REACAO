@@ -147,7 +147,7 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     // 8.4, parte 2: a vista 3D mostra as chapas do modelo pronto (ConnectionTemplates.ToGeneric) e um trecho de cada barra.
     [Fact]
-    public void Shows_the_template_plates_and_member_stubs_in_3d()
+    public void Shows_the_template_plates_profiles_and_bolts_in_3d()
     {
         var c = Open(2, 1);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
@@ -156,10 +156,12 @@ public sealed class ConnectionsModuleTests : IDisposable
         var expected = Reacao.Connections.Model.ConnectionGeometry.Plates(model, Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, Only()));
         Assert.NotEmpty(expected);
         Assert.Equal(expected.Count, c.Pieces.Plates.Count);
-        Assert.Equal(2, c.Pieces.Members.Count);
-        // Nó 1 em (0, 0, 3): o pilar desce 0,6 m e a viga segue 0,6 m em x.
-        Assert.Contains(c.Pieces.Members, m => m.From == new Vector3(0, 0, 3) && Math.Abs(m.To.Z - 2.4) < 1e-9);
-        Assert.Contains(c.Pieces.Members, m => Math.Abs(m.To.X - 0.6) < 1e-9 && m.To.Z == 3);
+        // Os dois perfis I de catálogo viram sólidos (Part = −barra), sem eixo; os parafusos vêm junto, em cor de aço.
+        var generic = Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, Only());
+        Assert.Empty(c.Pieces.Members);
+        Assert.Equal(new[] { -2, -1 }, c.Pieces.Steel.Where(p => p.Part < 0).Select(p => p.Part).Order());
+        Assert.Equal(Reacao.Connections.Model.ConnectionGeometry.Bolts(model, generic).Select(b => b.Part), c.Pieces.Steel.Where(p => p.Part > 0).Select(p => p.Part));
+        Assert.Contains(c.Pieces.Steel, p => p.Part > 0);
 
         c.DeleteCommand.Execute(null);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
@@ -218,6 +220,41 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         c.ForceChoice = c.ForceFilters[1];
         Assert.Equal(ConnectionForces.At(model2, forces2, model2.Connections[0], ForceFilter.All).Count, c.EndForces.Count);
+    }
+
+    // 8.4, parte 2b-3: gerar as ligações do modelo (8.7b) e escolher o modelo pronto pela biblioteca (8.7c).
+    [Fact]
+    public void Generates_all_connections_in_one_step_and_picks_templates_from_the_library()
+    {
+        var model = ModelFile.FromJson(Frame());
+        var n4 = model.AddNode(4, 6, 0, 0);
+        var column = model.GetMember(1);
+        model.AddMember(new Member(3, n4, model.GetNode(2), column.Section, column.Material));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+
+        var expected = ConnectionGenerator.Generate(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document));
+        c.GenerateCommand.Execute(null);
+        Assert.Equal(expected.Connections, _s.Vm.Session.Document.Connections);
+        Assert.Equal(2, _s.Vm.Session.Document.Connections.Count); // a viga nos dois pilares
+        Assert.Equal(_s.L.Format("connections.generate.done", 2, expected.Groups.Count), c.Status);
+        Assert.All(c.Rows, r => Assert.Contains(_s.L.Format("connections.row.group", 1).Trim(), r.Label));
+        c.GenerateCommand.Execute(null);
+        Assert.Equal(_s.L["connections.generate.none"], c.Status);
+        _s.Vm.Session.History.Undo(); // um passo só
+        Assert.Empty(_s.Vm.Session.Document.Connections);
+        _s.Vm.Session.History.Redo();
+
+        var first = _s.Vm.Session.Document.Connections[0];
+        var options = ConnectionLibrary.Options(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), first.Id, first.Node,
+            first.SupportingMember, first.SupportedMember, first.Face);
+        Assert.Equal(options.Select(o => o.Fits), c.Library.Select(r => r.Fits));
+        var angles = c.Library.First(r => r.Fits && r.Connection is DoubleAngleConnection);
+        c.UseTemplateCommand.Execute(angles);
+        Assert.IsType<DoubleAngleConnection>(_s.Vm.Session.Document.Connections[0]);
+        c.AutoTemplateCommand.Execute(null);
+        Assert.Equal(options.First(o => o.Fits).Connection, _s.Vm.Session.Document.Connections[0]);
     }
 }
 

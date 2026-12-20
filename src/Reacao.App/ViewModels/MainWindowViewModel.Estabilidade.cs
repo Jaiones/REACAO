@@ -22,13 +22,15 @@ public sealed partial class MainWindowViewModel
         }
     }
 
-    public void OpenGlobalStability()
+    public void OpenGlobalStability() => Track(OpenGlobalStabilityAsync());
+
+    public async Task OpenGlobalStabilityAsync()
     {
         if (!HasResults)
             return;
         if (GlobalStability?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(GlobalStability))
             GlobalStability = new GlobalStabilityViewModel(_l, Imperfection) { ImperfectionChanged = i => Imperfection = i };
-        GlobalStability.Show(ResultsView.Set);
         Dock.AddDocument(GlobalStability);
+        await GlobalStability.ShowAsync(ResultsView.Set);
     }
 }

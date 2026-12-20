@@ -88,8 +88,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.7a: esforços automáticos das combinações na ponta de cada barra da ligação, com filtro de extremos ou de fração do máximo (`ConnectionForces.At`, ADR 0161); pilar ou viga de apoio contínuos pelo nó trazem as seções logo antes e logo depois do nó (`MemberEndForces.After`, Motor)
 - [x] 8.7b: geração automática das ligações nos nós (viga em pilar, mesa ou alma, e viga secundária na principal), com grupos de ligações iguais (`ConnectionGenerator.Generate`, ADR 0161)
 - [x] 8.7c: biblioteca de modelos prontos com escolha automática pela compatibilidade (`ConnectionLibrary.Options` e `Best`: face aceita, cabe na alma, passa na verificação; ADR 0161)
-- [ ] 8.2b: emendas de viga e de pilar
-- [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
+- [x] 8.2b: emendas de viga e de pilar com talas parafusadas (`SpliceDesign`, método de Pfeil, 8. ed., item 9.4.2; ligada em `ConnectionChecks.Run`)
+- [x] 8.2c: bases de pilar (`ColumnBaseDesign`: base da NBR 8800, 6.7, montada pelo perfil do pilar, na combinação que governa; ligada em `ConnectionChecks.Run`)
 - [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
 - [x] 8.3, parte 2a: `ConnectionStiffness.Initial` (método dos componentes da EN 1993-1-8, 6.3) para a chapa de extremidade rente na mesa do pilar; cantoneiras, chapa de cisalhamento e chapa baixa voltam como rótula
 - [x] 8.3, parte 2b: chamada na análise da tela (Motor): `AnalysisRunner.Prepare` aplica `ConnectionSprings` com a `ConnectionStiffness.Initial` de cada ligação gravada; `AnalysisRunner.UseConnectionStiffness` desliga (opção na tela fica com a Interface A)
@@ -101,9 +101,12 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.4 parte 2b-1 (Interface A): aba "Operações" com a lista do modelo pronto (corte, chapa, parafusos, solda) e, na aba Cálculo, "Verificar pelas combinações do modelo" (`ConnectionChecks.Run` sobre o último resultado) com o aproveitamento de cada verificação
 - [x] 8.4 parte 2b-2 (Interface A): na aba Cálculo, os esforços nas pontas das barras no nó (`ConnectionForces.At`, filtro máximos e mínimos ou todas) e a caixa "Considerar a rigidez das ligações na análise" (`AnalysisRunner.UseConnectionStiffness`, #425)
 - [x] 8.4, geometria: barras (perfil I extrudado do corte) e parafusos (fuste, cabeça e porca) como sólidos para a vista 3D (`ConnectionGeometry.Members` e `Bolts`)
+- [x] 8.4 parte 2b-3 (Interface A): "Gerar ligações em todo o modelo" (`ConnectionGenerator.Generate`, um passo do desfazer, `ConnectionEdits.AddAll`) com o grupo de cada ligação na lista, e na aba Modelo os modelos prontos do nó (`ConnectionLibrary.Options`) com "Usar" e "Escolher o mais indicado"
+- [x] 8.4 parte 2b-4 (Interface A): a vista 3D da janela de Ligações mostra as barras com o perfil I e os parafusos em cor de aço (`ConnectionGeometry.Members` e `Bolts`), nas duas vistas (OpenGL e reserva)
 - [ ] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D
 - [x] Fundações parte 1 (Interface A, ADR 0131): aba Modelo › Fundações abre o módulo em janela própria; sapata isolada rígida num nó de apoio com esforços por combinação (reações do último resultado ou digitados): solo com descolamento no serviço, tirantes e τSd junto ao pilar no ELU (`SpreadFooting`); dados só na janela
-- [ ] Fundações parte 2: fachada da frente Concreto, abas de cargas (com horizontais), seção, estacas ou solo e cálculo detalhado; bloco sobre estacas (`PileCap`)
+- [x] Fundações parte 2 (Interface A): a janela usa a fachada `FoundationDesigner` (#436): sapata ou bloco sobre estacas, abas Cargas (N, Ma, Mb, Ha, Hb por combinação, reações com o sinal da ação do pilar), Seção e Cálculo detalhado (verificação que governa e a trilha), avisos da fachada
+- [ ] Fundações parte 3: gravar a fundação no arquivo (formato novo com a frente Formato) e ligá-la ao nó; sapatas associadas e de divisa quando o Concreto tiver as funções
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)
@@ -353,6 +356,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 - [x] Iterações do P-Delta e discretização de barras nas configurações de análise (ADR 0050). O motor já aceita: `PDeltaAnalysis.Run(..., tolerance, maxIterations)` (padrão 50) e `PanelMesher.SubdivideMembers(modelo, divisões)` para dividir as barras no modelo de análise. Falta a frente de Normas levar os dois ao formato 7 (`AnalysisSettings` e `AnalysisModel.Build`) e a Interface pôr na aba Configuração. (PRs #199, #234 e #249)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 - [x] **v0.7**, Normas (10.2a): apostila do cálculo nos três níveis da ADR 0019 (`ApostilaDocument` em `Codes/Memorial`): resumido (dados, critérios e quadro de aproveitamentos), técnico (mais ações, combinações e a verificação que governa por extenso) e apostila (todas as verificações, comentários didáticos e bibliografia), em HTML com passos que abrem e fecham. Falta a tela de gerar e abrir (10.2b, Interface B).
+- [x] **v0.7**, Normas (10.2a, parte 2): análise explicada com uma barra de exemplo na apostila: `MemberWalkthroughBuilder.Explain` (Solver) tira do resultado a rigidez local, B, os deslocamentos e os esforços nas pontas (`MemberWalkthrough`, Core), e `ApostilaDocument.Analysis` escreve os passos com Logan e Martha. A tela escolhe a barra (10.2b, Interface B).
 
 ### Ponte OpenSees (`Reacao.OpenSees`)
 

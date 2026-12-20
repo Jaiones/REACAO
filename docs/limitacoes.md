@@ -270,9 +270,10 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Símbolo de liberação | A vista mostra só rígida, rotulada ou semirrígida (flexão); normal, cortante e torção não têm símbolo. |
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
 | Barra cruzando laje ou parede na reserva em Skia | Na vista OpenGL a profundidade é por pixel e a barra não some. Sem OpenGL, as faces laterais vão em trechos de cerca de 40 pixels (no máximo 32), cada um ordenado pela própria profundidade, e uma laje que passa pelo meio da viga ainda cobre a metade de cima da viga de trás (o pintor não corta faces que se cruzam). |
-| Vista 3D da ligação simples | As barras aparecem como eixos (sem o perfil) e os parafusos e soldas não são desenhados; só as chapas têm volume. Sem zoom nem deslocamento: a vista sempre enquadra tudo. |
+| Vista 3D da ligação | Barras com perfil I de catálogo e parafusos já têm volume; as demais barras aparecem como eixo e as soldas não são desenhadas. Sem OpenGL, o desenho de reserva ordena faces inteiras e uma aba pode atravessar a outra. |
 | Verificação da ligação pelo modelo | Usa só a combinação última de maior cortante na ponta da viga (sem momento nem axial) e o modelo do último resultado: a ligação mudada depois da análise pede rodar de novo. A lista de operações e os esforços nas pontas são só leitura (a verificação ainda usa só a cortante). A caixa da rigidez das ligações vale até fechar o programa, não vai para o arquivo nem para as preferências. |
-| Janela de Fundações (parte 1) | Só sapata isolada rígida com pilar centrado; tirantes pela carga centrada (sem o momento) e sem horizontais. Os dados não vão para o arquivo e o nó não se liga ao modelo: mudar o apoio pede trazer as reações de novo. |
+| Geração e biblioteca de ligações | Os grupos de ligações iguais só aparecem na sessão em que foram gerados (o arquivo não guarda grupo). A biblioteca verifica com a cortante digitada na aba Cálculo, não com a das combinações. |
+| Janela de Fundações | Sapata isolada rígida ou bloco com estacas em polígono regular (4 estacas com lados paralelos a a e b), sempre com pilar centrado. Os dados não vão para o arquivo e o nó não se liga ao modelo: mudar o apoio pede trazer as reações de novo. |
 | Túnel virtual guardado no arquivo | "Gerar casos de vento com estes Cp" usa todas as direções guardadas e refaz o caso pelo modelo atual (panos, Vk(h) e a malha marcada na tela): se os panos mudaram depois da rodada, o Cp guardado fica desatualizado sem aviso. A tela não tem como apagar uma direção guardada. |
 
 ## Interface — resultados e ambiente (frente Interface B)
@@ -367,8 +368,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 14762: larguras planas | Prática | As larguras planas dos elementos são dado de entrada, sem descontar os raios de dobra. |
 | NBR 14762: Anexo F | Prática | As condições de painel, conectores e traspasse são lembradas na trilha, não verificadas. |
 | Apostila: só barras de aço | Prática | `ApostilaDocument.Build` monta os elementos do resultado da fachada de aço; concreto e ligações entram pelo `ApostilaElement` quando a frente devolver `MemberCheck` com trilha. |
-| Apostila: análise explicada | Média | A análise passo a passo com uma barra de exemplo (ADR 0019, item 4.3) e a verificação cruzada com o OpenSees (item 4.5) ainda não entram no documento. |
-| Apostila: idioma e PDF | Prática | O documento sai só em PT-BR e só em HTML; o PDF fica com a tela (imprimir o HTML). |
+| Apostila: análise explicada | Prática | A barra de exemplo (ADR 0019, item 4.3) mostra a rigidez local, B, os deslocamentos, f = k_c·u + f_0 e o equilíbrio do caso, com os números do motor (`MemberWalkthroughBuilder`, só análise linear); a montagem do sistema global e a solução não são mostradas termo a termo, f_0 sai como diferença do esforço do motor, e a verificação cruzada com o OpenSees (item 4.5) ainda não entra no documento. |
+| Apostila: idioma e PDF | Prática | O documento sai só em PT-BR (decisão: português basta) e só em HTML; o PDF fica com a tela (imprimir o HTML). |
 | NBR 8800: fadiga, categoria | Prática | A categoria do detalhe é escolhida pelo usuário: os desenhos da Tabela H.2 não estão no programa. |
 | NBR 8800: fadiga, faixa de tensões | Prática | A faixa de variação de tensões vem da combinação frequente de fadiga, informada pelo usuário. |
 | NBR 8800: forças localizadas | Prática | 5.7 para I e H; k = t_f + raiz é dado de entrada. |
@@ -519,6 +520,8 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |
 | Geração automática | Só viga em pilar e viga secundária em principal, com o mesmo tipo pronto em todos os nós; barras inclinadas, emendas e bases ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |
 | Biblioteca de modelos prontos | Só os três tipos da casa, com os valores iniciais fixos; sem biblioteca do usuário (precisa de formato) e sem atribuição manual das barras |
+| Base de pilar | Momento só no eixo de maior inércia (o de menor fica de fora); cortante como resultante, por atrito; dente de cisalhamento gravado mas ainda não verificado; base tipo 2 pede o braço a |
+| Emenda | Só com talas parafusadas (mesas por fora, duas na alma); esforços da barra A no nó; momento no eixo de menor inércia, emenda por contato e tala interna da mesa ainda não |
 | Rigidez da ligação: tipos | S_j,ini só da chapa de extremidade rente, na mesa do pilar, com duas colunas de parafusos; alma do pilar, viga-viga, chapa estendida e ligação genérica ainda não |
 | Rigidez da ligação: linhas | Só a linha de parafusos de cima tracionada; grupo suposto centrado na altura da chapa (o modelo não guarda a posição) |
 | Rigidez da ligação: chapa | Comprimento efetivo da chapa pelo padrão da linha interna (sem o α da Figura 6.11 da EN 1993-1-8), a favor de rigidez menor |

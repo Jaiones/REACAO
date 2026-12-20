@@ -3,16 +3,18 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
-using Reacao.Codes.Concrete;
+using Reacao.App.ViewModels;
+using Reacao.Codes;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Design;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
 
 namespace Reacao.App.Modules.Fundacoes;
 
-/// <summary>Esforços no topo da sapata numa combinação (kN e kN·m); de serviço vão ao solo, últimos ao concreto.</summary>
-public sealed partial class FootingLoadRow(string name, string n, string ma, string mb, bool ultimate) : ObservableObject
+/// <summary>Esforços no topo da fundação numa combinação (kN e kN·m); de serviço vão ao solo ou às estacas, últimos ao concreto.</summary>
+public sealed partial class FootingLoadRow(string name, string n, string ma, string mb, bool ultimate, string ha = "0", string hb = "0") : ObservableObject
 {
     [ObservableProperty]
     private string _name = name;
@@ -27,35 +29,57 @@ public sealed partial class FootingLoadRow(string name, string n, string ma, str
     [ObservableProperty]
     private string _mb = mb;
 
+    /// <summary>Força horizontal na direção de a, no topo.</summary>
+    [ObservableProperty]
+    private string _ha = ha;
+
+    [ObservableProperty]
+    private string _hb = hb;
+
     [ObservableProperty]
     private bool _ultimate = ultimate;
 }
 
-/// <summary>Uma verificação da sapata numa combinação.</summary>
-public sealed record FootingCheckRow(string Combination, string Item, string Value, string Limit, bool Ok);
+/// <summary>Uma verificação da fundação: título, combinação que governa, aproveitamento e a trilha do cálculo.</summary>
+public sealed record FootingCheckRow(string Item, string Combination, string Utilization, bool Ok, string Trail);
 
 /// <summary>
-/// Módulo auxiliar de Fundações (ADR 0131, molde da ADR 0100), primeira parte: sapata isolada rígida com pilar centrado
-/// num nó de apoio, com os esforços trazidos das reações do último resultado ou digitados, verificada pelas funções de
-/// <see cref="SpreadFooting"/> (NBR 6118:2023, 22.6): tensão no solo nas combinações de serviço (com descolamento) e
-/// tirantes e compressão diagonal junto ao pilar nas últimas. Nada vai para o arquivo: o modelo da fundação e o formato
+/// Módulo auxiliar de Fundações (ADR 0131, molde da ADR 0100): sapata isolada rígida ou bloco sobre estacas num nó de
+/// apoio, com os esforços trazidos das reações do último resultado ou digitados, verificados pela fachada
+/// <see cref="FoundationDesigner"/> da frente Concreto (NBR 6118:2023, 22.6 e 22.7): solo ou estacas no serviço,
+/// bielas e tirantes no ELU, com a trilha de cada verificação. Nada vai para o arquivo: o modelo da fundação e o formato
 /// ficam com o futuro Reacao.Foundations (ADR 0131, item 2).
 /// </summary>
 public sealed partial class FoundationsViewModel : ObservableObject
 {
     private readonly Localizer _l;
     private readonly Func<ResultSet> _results;
-    private ModelDocument _document = new();
 
     public FoundationsViewModel(Localizer l, Func<ResultSet>? results = null)
     {
         _l = l;
         _results = results ?? (() => ResultSet.Empty);
+        Kinds = [new(l["foundations.kind.footing"], false), new(l["foundations.kind.pileCap"], true)];
+        _kind = Kinds[0];
     }
+
+    public IReadOnlyList<Choice<bool>> Kinds { get; }
 
     public ObservableCollection<FootingLoadRow> Loads { get; } = [];
 
     public ObservableCollection<FootingCheckRow> Checks { get; } = [];
+
+    /// <summary>Avisos e recusas da fachada (sapata flexível, ângulo da biela, falta de combinação).</summary>
+    public ObservableCollection<string> Notes { get; } = [];
+
+    /// <summary>Bloco sobre estacas em vez de sapata.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPileCap), nameof(IsFooting))]
+    private Choice<bool> _kind;
+
+    public bool IsPileCap => Kind.Value;
+
+    public bool IsFooting => !Kind.Value;
 
     [ObservableProperty] private string _node = "";
     [ObservableProperty] private string _a = "2,0";
@@ -66,13 +90,19 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty] private string _cover = "0,05";
     [ObservableProperty] private string _fck = "25";
     [ObservableProperty] private string _soil = "300";
+    [ObservableProperty] private string _piles = "4";
+    [ObservableProperty] private string _spacing = "1,2";
+    [ObservableProperty] private string _pileDiameter = "0,4";
+    [ObservableProperty] private string _pileCapacity = "600";
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private string _error = "";
 
-    /// <summary>Relê o documento; um só nó com apoio selecionado vira o nó da sapata.</summary>
+    [ObservableProperty]
+    private FootingCheckRow? _selectedCheck;
+
+    /// <summary>Relê o documento; um só nó com apoio selecionado vira o nó da fundação.</summary>
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
-        _document = d;
         if (selection.Nodes.Count == 1 && d.Supports.ContainsKey(selection.Nodes.First()))
             Node = selection.Nodes.First().ToString(CultureInfo.InvariantCulture);
     }
@@ -108,8 +138,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
                 continue;
             var r = state.Reaction(node);
-            // A reação para cima é a compressão na sapata; My gira no plano de a (x) e Mx no de b (y).
-            Loads.Add(new FootingLoadRow(c.Name, Text(r.Fz), Text(r.My), Text(r.Mx), c.Ultimate));
+            // O pilar age na fundação com o oposto da reação: N = Fz (compressão), Ha = −Fx, Hb = −Fy, Ma = −My
+            // (plano de a, x) e Mb = Mx (plano de b, y), para que Ma + Ha·h e Mb + Hb·h sejam os momentos na base.
+            Loads.Add(new FootingLoadRow(c.Name, Text(r.Fz), Text(-r.My), Text(r.Mx), c.Ultimate, Text(-r.Fx), Text(-r.Fy)));
         }
     }
 
@@ -123,96 +154,75 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Loads.Remove(row);
     }
 
-    /// <summary>Verifica a sapata em cada linha de esforços.</summary>
+    /// <summary>Verifica a fundação com todas as linhas de esforços.</summary>
     [RelayCommand]
     private void Check()
     {
         Error = "";
         Summary = "";
         Checks.Clear();
-        if (!TryRead(out var g))
-        {
-            Error = _l["foundations.error.number"];
-            return;
-        }
-
-        if (!(g.A > g.Ap && g.B > g.Bp && g.Ap > 0 && g.Bp > 0 && g.H > g.Cover && g.Cover > 0 && g.Fck >= 20 && g.Fck <= 90 && g.Soil > 0))
-        {
-            Error = _l["foundations.error.geometry"];
-            return;
-        }
-
+        Notes.Clear();
         if (Loads.Count == 0)
         {
             Error = _l["foundations.error.noLoads"];
             return;
         }
 
-        var d = g.H - g.Cover;
-        var concrete = new ConcreteDesignParameters(g.Fck);
-        var rigid = SpreadFooting.IsRigid(g.A, g.B, g.Ap, g.Bp, g.H);
+        var loads = new List<FoundationLoad>();
         foreach (var row in Loads)
         {
-            if (!(Parse(row.N) is { } n && Parse(row.Ma) is { } ma && Parse(row.Mb) is { } mb))
+            if (!(Parse(row.N) is { } n && Parse(row.Ma) is { } ma && Parse(row.Mb) is { } mb && Parse(row.Ha) is { } ha && Parse(row.Hb) is { } hb))
             {
                 Error = _l.Format("foundations.error.load", row.Name);
-                Checks.Clear();
                 return;
             }
 
-            if (n <= 0)
-            {
-                Add(row.Name, "foundations.check.tension", Text(n), "> 0", false);
-                continue;
-            }
-
-            if (!row.Ultimate)
-            {
-                // Sapata toda comprimida pela distribuição plana; fora do núcleo, com descolamento.
-                if (SpreadFooting.SoilPressure(n, ma, mb, g.A, g.B) is { } flat)
-                    Add(row.Name, "foundations.check.soil", Text(flat.Max), Text(g.Soil), flat.Max <= g.Soil);
-                else if (SpreadFooting.SoilPressureBiaxial(n, ma, mb, g.A, g.B) is { } lifted)
-                {
-                    Add(row.Name, "foundations.check.soil", Text(lifted.Max), Text(g.Soil), lifted.Max <= g.Soil);
-                    Add(row.Name, "foundations.check.contact", lifted.ContactRatio.ToString("0%", _l.Culture), "—", true);
-                }
-                else
-                    Add(row.Name, "foundations.check.outside", "—", "—", false);
-                continue;
-            }
-
-            foreach (var (side, along, column) in new[] { ("a", g.A, g.Ap), ("b", g.B, g.Bp) })
-            {
-                if (SpreadFooting.Tie(n, along, column, d) is { } tie)
-                    Add(row.Name, "foundations.check.tie." + side, $"{Text(tie)} kN · {(StrutAndTie.TieSteel(tie) * 1e4).ToString("0.00", _l.Culture)} cm²", "—", true);
-                else
-                    Add(row.Name, "foundations.check.strut." + side, "—", "tg θ ≥ 0,57", false);
-            }
-
-            var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(n, g.A, g.B, g.Ap, g.Bp, d, concrete);
-            Add(row.Name, "foundations.check.shear", Text(tauSd), Text(tauRd2), tauSd <= tauRd2);
+            loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
 
-        var fails = Checks.Count(c => !c.Ok);
-        Summary = (rigid ? "" : _l["foundations.flexible"] + " ")
-            + (fails == 0 ? _l["foundations.ok"] : _l.Format("foundations.fail", fails));
-    }
+        var node = int.TryParse(Node.Trim(), out var id) ? id : 0;
+        MemberCheckResult result;
+        if (IsPileCap)
+        {
+            if (!(int.TryParse(Piles.Trim(), out var piles) && Read(Spacing, H, Ap, Bp, PileDiameter, PileCapacity, Cover, Fck) is { } v))
+            {
+                Error = _l["foundations.error.number"];
+                return;
+            }
 
-    private void Add(string combination, string key, string value, string limit, bool ok) =>
-        Checks.Add(new FootingCheckRow(combination, _l[key], value, limit, ok));
+            // Espaçamento entre estacas vizinhas → raio do polígono; com 4 estacas, lados paralelos a a e b.
+            var radius = piles >= 2 ? v[0] / (2 * Math.Sin(Math.PI / piles)) : 0;
+            result = FoundationDesigner.PileCapCheck(node, new PileCapData(piles, radius, piles == 4 ? Math.PI / 4 : 0, v[1], v[2], v[3], v[4], v[5], v[6], v[7]), loads);
+        }
+        else
+        {
+            if (Read(A, B, H, Ap, Bp, Cover, Fck, Soil) is not { } v)
+            {
+                Error = _l["foundations.error.number"];
+                return;
+            }
+
+            result = FoundationDesigner.Footing(node, new FootingData(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]), loads);
+        }
+
+        foreach (var c in result.Checks)
+            Checks.Add(new FootingCheckRow(c.Title, c.Combination, double.IsFinite(c.Utilization) ? c.Utilization.ToString("0.00", _l.Culture) : "∞", c.Ok, c.Trail.ToText()));
+        foreach (var n in result.Notes)
+            Notes.Add(n.Message);
+        SelectedCheck = Checks.FirstOrDefault(c => !c.Ok) ?? Checks.FirstOrDefault();
+        var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
+        var fails = Checks.Count(c => !c.Ok);
+        Summary = errors + fails == 0 ? _l["foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+    }
 
     private string Text(double v) => v.ToString("0.0", _l.Culture);
 
     private static double? Parse(string s) =>
         double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
 
-    private bool TryRead(out (double A, double B, double H, double Ap, double Bp, double Cover, double Fck, double Soil) g)
+    private static double[]? Read(params string[] texts)
     {
-        g = default;
-        var values = new[] { A, B, H, Ap, Bp, Cover, Fck, Soil }.Select(Parse).ToList();
-        if (values.Any(v => v is null))
-            return false;
-        g = (values[0]!.Value, values[1]!.Value, values[2]!.Value, values[3]!.Value, values[4]!.Value, values[5]!.Value, values[6]!.Value, values[7]!.Value);
-        return true;
+        var values = texts.Select(Parse).ToList();
+        return values.Any(v => v is null) ? null : values.Select(v => v!.Value).ToArray();
     }
 }

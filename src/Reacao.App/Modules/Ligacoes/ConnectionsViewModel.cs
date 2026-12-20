@@ -19,6 +19,9 @@ public sealed record ConnectionRow(int Id, string Label);
 /// <summary>Uma verificação da ligação pelos esforços do modelo: título da trilha, aproveitamento e se atende.</summary>
 public sealed record ConnectionCheckRow(string Title, string Utilization, bool Ok);
 
+/// <summary>Um modelo pronto da biblioteca para a ligação escolhida (8.7c), na ordem da compatibilidade.</summary>
+public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection);
+
 /// <summary>Esforços na ponta de uma barra da ligação numa combinação (kN e kN·m, eixos locais da barra).</summary>
 public sealed record ConnectionForceRow(int Member, string Combination, string N, string Vy, string Vz, string T, string My, string Mz);
 
@@ -75,6 +78,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public ObservableCollection<ConnectionRow> Rows { get; } = [];
 
     public ObservableCollection<ConnectionField> Fields { get; } = [];
+
+    /// <summary>Modelos prontos para a ligação escolhida (<see cref="ConnectionLibrary.Options"/>).</summary>
+    public ObservableCollection<LibraryRow> Library { get; } = [];
+
+    // Grupo de cada ligação da última geração (mesmos perfis, face e tipo); só nesta sessão.
+    private readonly Dictionary<int, int> _groups = [];
+
+    [ObservableProperty]
+    private string _status = "";
 
     /// <summary>Operações da ligação genérica equivalente (chapas, parafusos, soldas, cortes), na ordem.</summary>
     public ObservableCollection<string> Operations { get; } = [];
@@ -162,7 +174,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var keep = Selected?.Id;
         Rows.Clear();
         foreach (var c in d.Connections.OrderBy(c => c.Id))
-            Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, _l["connections.kind." + KindOf(c)], c.SupportedMember, c.SupportingMember)));
+            Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, _l["connections.kind." + KindOf(c)], c.SupportedMember, c.SupportingMember)
+                + (_groups.TryGetValue(c.Id, out var g) ? _l.Format("connections.row.group", g) : "")));
         Selected = Rows.FirstOrDefault(r => r.Id == keep) ?? Rows.FirstOrDefault();
         SelectionHint = Pair() is { } p ? _l.Format("connections.selection", p.Supported, p.Supporting, p.Node) : _l["connections.selection.none"];
     }
@@ -180,6 +193,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Load(SteelConnection? c)
     {
         Fields.Clear();
+        Library.Clear();
+        foreach (var row in LibraryOf(c))
+            Library.Add(row);
         Pieces = PiecesOf(c);
         Operations.Clear();
         foreach (var op in OperationsOf(c))
@@ -226,7 +242,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ConnectionForm.Build(KindOf(c), c.Id, c.Node, supporting, supported, face,
             typed ? Fields.ToDictionary(f => f.Key, f => f.Text) : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value));
 
-    /// <summary>Peças pelo modelo pronto da ligação (<see cref="ConnectionTemplates.ToGeneric"/>) e trechos das barras no nó.</summary>
+    /// <summary>Peças pelo modelo pronto da ligação (<see cref="ConnectionTemplates.ToGeneric"/>): chapas, barras com o perfil e parafusos.</summary>
     private ConnectionPieces PiecesOf(SteelConnection? c)
     {
         if (c is null)
@@ -237,13 +253,18 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
             var node = model.Nodes.First(n => n.Id == c.Node);
             var at = new Vector3(node.X, node.Y, node.Z);
-            var stubs = model.Members.Where(m => m.Id == c.SupportedMember || m.Id == c.SupportingMember).Select(m =>
+            var profiles = ConnectionGeometry.Members(model, generic, StubLength);
+            // Barra sem perfil I de catálogo fica como eixo.
+            var stubs = model.Members.Where(m => (m.Id == c.SupportedMember || m.Id == c.SupportingMember) && profiles.All(p => p.Part != -m.Id)).Select(m =>
             {
                 var other = m.Start.Id == c.Node ? m.End : m.Start;
                 var axis = new Vector3(other.X, other.Y, other.Z) - at;
                 return (at, at + axis * Math.Min(1, StubLength / Math.Max(axis.Length, 1e-9)));
             }).ToList();
-            return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs);
+            return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs)
+            {
+                Steel = [.. profiles, .. ConnectionGeometry.Bolts(model, generic)],
+            };
         }
         catch (ArgumentException)
         {
@@ -386,6 +407,79 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var kind = face == SupportFace.GirderWeb && NewKind?.Value == "endPlate" ? "shearPlate" : NewKind?.Value ?? "shearPlate";
         if (Execute(() => ConnectionEdits.Add(ConnectionForm.Initial(ModelBridge.ToModel(_document), kind, id, p.Node, p.Supporting, p.Supported, face))))
             Selected = Rows.FirstOrDefault(r => r.Id == id);
+    }
+
+    /// <summary>
+    /// Gera as ligações que faltam em todos os nós do modelo (<see cref="ConnectionGenerator.Generate"/>), do tipo
+    /// escolhido, num passo do desfazer, e numera os grupos de ligações iguais.
+    /// </summary>
+    [RelayCommand]
+    private void Generate()
+    {
+        Error = "";
+        var kind = NewKind?.Value switch { "doubleAngle" => ConnectionKind.DoubleAngle, "endPlate" => ConnectionKind.EndPlate, _ => ConnectionKind.ShearPlate };
+        GeneratedConnections made;
+        try
+        {
+            made = ConnectionGenerator.Generate(ModelBridge.ToModel(_document), kind);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        if (made.Connections.Count == 0)
+        {
+            Status = _l["connections.generate.none"];
+            return;
+        }
+
+        _groups.Clear();
+        for (var g = 0; g < made.Groups.Count; g++)
+            foreach (var id in made.Groups[g])
+                _groups[id] = g + 1;
+        if (Execute(() => ConnectionEdits.AddAll(made.Connections)))
+            Status = _l.Format("connections.generate.done", made.Connections.Count, made.Groups.Count);
+    }
+
+    /// <summary>Troca a ligação escolhida pelo modelo pronto da linha (com os valores iniciais dele).</summary>
+    [RelayCommand]
+    private void UseTemplate(LibraryRow? row)
+    {
+        if (row?.Connection is { } c && Current is not null)
+            Execute(() => ConnectionEdits.Replace(c));
+    }
+
+    /// <summary>Escolha automática: o primeiro modelo pronto que serve (<see cref="ConnectionLibrary.Best"/>).</summary>
+    [RelayCommand]
+    private void AutoTemplate()
+    {
+        if (Library.FirstOrDefault(r => r.Fits) is { } best)
+            UseTemplate(best);
+        else if (Current is not null)
+            Error = _l["connections.library.none"];
+    }
+
+    /// <summary>Opções da biblioteca para a ligação, verificadas com a cortante digitada quando houver.</summary>
+    private IEnumerable<LibraryRow> LibraryOf(SteelConnection? c)
+    {
+        if (c is null)
+            return [];
+        double? shear = double.TryParse(Shear.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : null;
+        try
+        {
+            return ConnectionLibrary.Options(ModelBridge.ToModel(_document), c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, shear)
+                .Select(o => new LibraryRow(
+                    _l["connections.kind." + o.Kind switch { ConnectionKind.DoubleAngle => "doubleAngle", ConnectionKind.EndPlate => "endPlate", _ => "shearPlate" }],
+                    o.Fits ? (o.Utilization is { } u ? _l.Format("connections.library.fitsU", u.ToString("0.00", _l.Culture)) : _l["connections.library.fits"]) : o.Reason ?? "",
+                    o.Fits, o.Connection))
+                .ToList();
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
     }
 
     /// <summary>Troca qual barra apoia e qual é apoiada.</summary>
