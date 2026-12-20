@@ -36,7 +36,6 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Tipos de laje no cálculo: rebaixo | O rebaixo ainda não desloca o plano da laje; sai uma nota |
 | Tipos de laje no cálculo: regiões | Região maciça e capitel pegam os elementos pelo centro; a malha não segue o contorno da região |
 | Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
-| Barra dividida no dimensionamento | Os esforços (`ResultDesignForces`) já cobrem a barra inteira do documento, mas a fachada de normas recebe o modelo de análise: os trechos 2 em diante também são verificados como barras próprias, e o comprimento de flambagem é o do primeiro trecho |
 
 ## Lista de pesquisa — médios
 
@@ -117,6 +116,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Resolução |
 |---|---|
+| Barra dividida no dimensionamento (Motor, #430) | A aba de verificações e o assistente passam o modelo do documento à fachada de normas: a barra que o cálculo dividiu é verificada inteira, com o comprimento real e os esforços de todos os trechos. |
 | Rotação travada com massa ou rigidez geométrica na modal e na flambagem (roteiro v0.4, item 4.4c) | A trava automática das rotações sem rigidez já valia nas duas análises, mas a inércia de rotação do nó (ou a rigidez geométrica) continuava na direção travada e virava modo espúrio com a rigidez fictícia da trava (0,50 Hz num nó só com treliças e inércia de 0,1). Agora essas parcelas saem da direção travada (M' = P·M·P), como o momento ignorado da estática, com os avisos `MASSA_ROTACAO_TRAVADA` e `GEOMETRICA_ROTACAO_TRAVADA`. Teste: nó com massa preso por três treliças ortogonais confere ωn = √(EA/(L·m)) (Chopra, 4ª ed., seção 2.1) nos três modos, sem modo extra. Modelos sem inércia em rotação travada não mudam. |
 | Elemento de fibras em forças só com cargas nos nós | Carga uniforme no vão (também na carga constante do pushover): os esforços da seção são b(x)·q mais a parcela particular da viga biapoiada, e os nós recebem só as reações dela (Neuenhofer e Filippou, 1997). Exato no regime elástico com um elemento por barra (viga biengastada e balanço em 10⁻⁹); a viga biengastada de aço elastoplástico colapsa em 16·Mp/L² (1%). O cortante além do elástico continua de fora (ver Pendências). |
 | Pushover sem carga constante (estudo com o OpenSees, gap 2) | `FiberFrameOptions.ConstantLoad` e `PushoverOptions.ConstantLoad`: a gravidade é aplicada antes e mantida enquanto o padrão lateral cresce, como o `loadConst` do OpenSees; o fator de carga mede só o padrão. Nas fibras a carga constante é uma etapa por controle de carga (pode plastificar); nas rótulas é a resposta elástica inicial, e a análise recusa (`PUSHOVER_CARGA_CONSTANTE_PLASTIFICA`) se ela já passar do escoamento de alguma rótula. Pilar em balanço com compressão fixa P = 0,5·Np: colapso lateral 0,75·Mp0/L pelas fibras (em forças, 0,02%) e M0·(1 − P/Ny)/L pelas rótulas. |
