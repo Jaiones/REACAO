@@ -124,7 +124,7 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         if (_mesh is null || !ReferenceEquals(_meshOf, pieces))
         {
             _mesh = SceneMesh.FromPolygons(
-                pieces.Plates.SelectMany(s => s.Faces.Where(f => f.Length >= 3).Select(f => (s.Part, (IReadOnlyList<Vec3>)f.Select(V).ToArray()))),
+                pieces.Solids.SelectMany(s => s.Faces.Where(f => f.Length >= 3).Select(f => (s.Part, (IReadOnlyList<Vec3>)f.Select(V).ToArray()))),
                 pieces.Members.Select((m, i) => new MeshLine(i, LineKind.Member, V(m.From), V(m.To))));
             _meshOf = pieces;
         }
@@ -136,13 +136,16 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         }
 
         var plate = Pack(Res("R.Accent", Colors.IndianRed));
+        var steel = Pack(Res("R.Steel", Colors.LightSlateGray));
+        var bolt = Pack(Color.FromRgb(0x4A, 0x4F, 0x57));
+        var bolts = pieces.Bolts.Select(b => b.Part).ToHashSet();
         var colors = new uint[_mesh.VertexCount];
-        Array.Fill(colors, plate);
+        foreach (var gr in _mesh.Groups)
+            Array.Fill(colors, gr.Id < 0 ? steel : bolts.Contains(gr.Id) ? bolt : plate, gr.First, gr.Count);
         g.SetMesh(_mesh);
         g.SetColors(colors);
 
         var lines = new LineBatch();
-        var steel = Pack(Res("R.Steel", Colors.LightSlateGray));
         foreach (var l in _mesh.Lines)
             lines.Add(l.A, l.B, steel, 6);
 

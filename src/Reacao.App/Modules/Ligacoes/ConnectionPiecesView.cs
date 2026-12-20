@@ -11,6 +11,15 @@ namespace Reacao.App.Modules.Ligacoes;
 public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnlyList<(CoreVector From, CoreVector To)> Members)
 {
     public static ConnectionPieces Empty { get; } = new([], []);
+
+    /// <summary>Barras ligadas extrudadas do corte (Part = −número da barra).</summary>
+    public IReadOnlyList<PartSolid> Bars { get; init; } = [];
+
+    /// <summary>Grupos de parafusos, um sólido por operação.</summary>
+    public IReadOnlyList<PartSolid> Bolts { get; init; } = [];
+
+    /// <summary>Chapas, barras e parafusos juntos.</summary>
+    public IEnumerable<PartSolid> Solids => Plates.Concat(Bars).Concat(Bolts);
 }
 
 /// <summary>
@@ -60,9 +69,9 @@ public sealed class ConnectionPiecesView : Control
     public override void Render(DrawingContext context)
     {
         context.FillRectangle(Brushes.Transparent, Bounds);
-        if (Pieces is not { } pieces || (pieces.Plates.Count == 0 && pieces.Members.Count == 0))
+        if (Pieces is not { } pieces || (!pieces.Solids.Any() && pieces.Members.Count == 0))
             return;
-        var points = pieces.Plates.SelectMany(s => s.Faces).SelectMany(f => f)
+        var points = pieces.Solids.SelectMany(s => s.Faces).SelectMany(f => f)
             .Concat(pieces.Members.SelectMany(m => new[] { m.From, m.To })).Select(View).ToList();
         var (minX, maxX, minY, maxY) = (points.Min(p => p.X), points.Max(p => p.X), points.Min(p => p.Y), points.Max(p => p.Y));
         var scale = 0.85 * Math.Min(Bounds.Width / Math.Max(maxX - minX, 1e-6), Bounds.Height / Math.Max(maxY - minY, 1e-6));
@@ -70,7 +79,7 @@ public sealed class ConnectionPiecesView : Control
         Point Screen((double X, double Y, double Z) p) => new(Bounds.Width / 2 + (p.X - cx) * scale, Bounds.Height / 2 - (p.Y - cy) * scale);
 
         var steel = this.FindResource("R.Steel") as IBrush ?? Brushes.SlateGray;
-        var plate = (this.FindResource("R.Accent") as ISolidColorBrush)?.Color ?? Colors.IndianRed;
+        var accent = (this.FindResource("R.Accent") as ISolidColorBrush)?.Color ?? Colors.IndianRed;
         var edge = new Pen(this.FindResource("R.SteelEdge") as IBrush ?? Brushes.Black, 1);
 
         // As barras primeiro: as chapas ficam junto ao nó e cobrem o eixo que entra nelas.
@@ -78,13 +87,15 @@ public sealed class ConnectionPiecesView : Control
         foreach (var (from, to) in pieces.Members)
             context.DrawLine(member, Screen(View(from)), Screen(View(to)));
 
-        var faces = pieces.Plates.SelectMany(s => s.Faces).Where(f => f.Length >= 3)
-            .Select(f => (Face: f.Select(View).ToArray(), Normal: Normal(f)))
+        var bar = (steel as ISolidColorBrush)?.Color ?? Colors.SlateGray;
+        var bolt = Color.FromRgb(0x4A, 0x4F, 0x57);
+        var faces = pieces.Plates.Select(s => (s, accent)).Concat(pieces.Bars.Select(s => (s, bar))).Concat(pieces.Bolts.Select(s => (s, bolt)))
+            .SelectMany(x => x.s.Faces.Where(f => f.Length >= 3).Select(f => (Face: f.Select(View).ToArray(), Normal: Normal(f), Color: x.Item2)))
             .OrderBy(f => f.Face.Average(p => p.Z));
-        foreach (var (face, normal) in faces)
+        foreach (var (face, normal, color) in faces)
         {
             var shade = 0.55 + 0.45 * Math.Abs(CoreVector.Dot(normal, new CoreVector(0.3, -0.4, 0.87)));
-            var brush = new SolidColorBrush(Color.FromRgb((byte)(plate.R * shade), (byte)(plate.G * shade), (byte)(plate.B * shade)));
+            var brush = new SolidColorBrush(Color.FromRgb((byte)(color.R * shade), (byte)(color.G * shade), (byte)(color.B * shade)));
             var geometry = new PolylineGeometry(face.Select(Screen).ToList(), true);
             context.DrawGeometry(brush, edge, geometry);
         }

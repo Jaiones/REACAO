@@ -60,7 +60,7 @@
   "connections.check.fail": "Não atende: aproveitamento máximo {0}.",
   "connections.error.shear": "Informe a cortante em kN, zero ou positiva.",
   "connections.tab.view3d": "Vista 3D",
-  "connections.view3d.hint": "Chapas da ligação junto ao nó e o começo de cada barra. Arraste para girar.",
+  "connections.view3d.hint": "Chapas, parafusos e o começo de cada barra junto ao nó. Arraste para girar, use a roda para aproximar e clique duas vezes para enquadrar.",
   "connections.tab.operations": "Operações",
   "connections.operations.hint": "Peças e ligações da ligação, na ordem em que são montadas.",
   "connections.op.plate": "{0} · Chapa de {1} mm, aço {2}, presa na barra {3}",

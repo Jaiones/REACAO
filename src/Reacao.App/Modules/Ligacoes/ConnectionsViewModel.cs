@@ -199,13 +199,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
             var node = model.Nodes.First(n => n.Id == c.Node);
             var at = new Vector3(node.X, node.Y, node.Z);
-            var stubs = model.Members.Where(m => m.Id == c.SupportedMember || m.Id == c.SupportingMember).Select(m =>
+            var bars = ConnectionGeometry.Members(model, generic, StubLength);
+            // Barra sem perfil I de catálogo não vira sólido: fica como eixo.
+            var stubs = model.Members.Where(m => (m.Id == c.SupportedMember || m.Id == c.SupportingMember) && bars.All(b => b.Part != -m.Id)).Select(m =>
             {
                 var other = m.Start.Id == c.Node ? m.End : m.Start;
                 var axis = new Vector3(other.X, other.Y, other.Z) - at;
                 return (at, at + axis * Math.Min(1, StubLength / Math.Max(axis.Length, 1e-9)));
             }).ToList();
-            return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs);
+            return new ConnectionPieces(ConnectionGeometry.Plates(model, generic), stubs) { Bars = bars, Bolts = ConnectionGeometry.Bolts(model, generic) };
         }
         catch (ArgumentException)
         {

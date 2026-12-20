@@ -60,7 +60,7 @@
   "connections.check.fail": "Fails: maximum utilization {0}.",
   "connections.error.shear": "Enter the shear in kN, zero or positive.",
   "connections.tab.view3d": "3D view",
-  "connections.view3d.hint": "Connection plates at the node and the start of each member. Drag to rotate.",
+  "connections.view3d.hint": "Plates, bolts and the start of each member at the node. Drag to rotate, use the wheel to zoom and double-click to fit.",
   "connections.tab.operations": "Operations",
   "connections.operations.hint": "Parts and joints of the connection, in assembly order.",
   "connections.op.plate": "{0} · {1} mm plate, steel {2}, on member {3}",
