@@ -72,6 +72,9 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Atrito da protensão avaliado no ponto médio de cada trecho do cabo: precisão que melhora com a discretização.
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
+- Cascas em camadas com controle de deslocamento: não há comprimento de arco; num patamar em que o fator de carga
+  dispara (mecanismo), o passo é rejeitado (tolerância pelo fator do início do passo) e, com `StopAtFailure`, a análise
+  devolve a curva até ali. Malhas com elos muito rígidos pedem `PivotPerRow`.
 - Flambagem e vibração com partes de um só sentido são lineares em torno do estado do caso informado.
 - X de tirantes só de tração com as duas diagonais frouxas (só carga vertical): a 1ª ordem resolve, mas a 2ª ordem, a flambagem e a modal acusam perda de rigidez na direção do contraventamento, a menos que as duas diagonais sejam declaradas como par de contraventamento (`StructuralModel.AddBracingPair`): aí ficam ativas com metade da rigidez axial quando as duas comprimem, e aparecem com uma compressão pequena. Os pares se declaram na tela (Propriedades de duas barras tirante) e são gravados no arquivo (formato 12).
 - A barra de um só sentido frouxa aparece com esforços nulos; a carga sobre ela (peso próprio) vai para os nós das pontas.
