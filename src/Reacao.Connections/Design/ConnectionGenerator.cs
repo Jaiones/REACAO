@@ -23,7 +23,8 @@ public sealed record GeneratedConnections(IReadOnlyList<SteelConnection> Connect
 /// <summary>
 /// Geração automática das ligações (roteiro 8.7b, ADR 0161): em cada nó, cada viga que termina nele ganha uma ligação
 /// no pilar (na mesa ou na alma, pela direção da viga) ou, sem pilar, na viga principal que passa pelo nó. Vigas que já
-/// têm ligação no nó ficam como estão. Depois, cada apoio com um pilar de perfil I de catálogo ganha uma base, e, se pedido, cada
+/// têm ligação no nó ficam como estão. Só ligações clássicas: as duas barras em perfil I de catálogo, de pórtico (sem
+/// contraventamento, terça ou tirante), a viga cabendo no apoio e o tipo cabendo na alma da viga. Depois, cada apoio com um pilar de perfil I de catálogo ganha uma base, e, se pedido, cada
 /// nó com só duas barras alinhadas do mesmo perfil I, uma emenda.
 /// <para>
 /// Pilar é a barra quase vertical (eixo a menos de 25° da vertical); viga, a quase horizontal. Viga principal é o par
@@ -47,10 +48,10 @@ public static class ConnectionGenerator
         var keys = new Dictionary<int, string>();
         foreach (var node in model.Nodes.OrderBy(n => n.Id))
         {
-            var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
+            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m)).OrderBy(m => m.Id).ToList();
             var columns = here.Where(m => Math.Abs(Direction(m, node.Id).Z) >= Math.Cos(25 * Math.PI / 180)).ToList();
             var beams = here.Where(m => Math.Abs(Direction(m, node.Id).Z) <= Math.Sin(25 * Math.PI / 180)).ToList();
-            foreach (var beam in beams)
+            foreach (var beam in beams.Where(Classic))
             {
                 if (existing.Contains((node.Id, beam.Id)))
                 {
@@ -73,17 +74,19 @@ public static class ConnectionGenerator
                     face = SupportFace.GirderWeb;
                 }
 
-                if (support is null)
+                if (support is null || !Classic(support) || !Fits(beam, support, face))
                 {
                     continue;
                 }
 
-                SteelConnection c = kind switch
+                // O tipo pedido, se couber na alma da viga; senão o mais leve que cabe; nenhum cabe = sem ligação.
+                var options = ConnectionLibrary.Options(model, next, node.Id, support.Id, beam.Id, face).Where(o => o.Fits).ToList();
+                var wanted = kind == ConnectionKind.EndPlate && face == SupportFace.GirderWeb ? ConnectionKind.ShearPlate : kind;
+                if ((options.FirstOrDefault(o => o.Kind == wanted) ?? options.FirstOrDefault())?.Connection is not { } c)
                 {
-                    ConnectionKind.DoubleAngle => ConnectionDefaults.DoubleAngle(model, next, node.Id, support.Id, beam.Id, face),
-                    ConnectionKind.EndPlate when face != SupportFace.GirderWeb => ConnectionDefaults.EndPlate(model, next, node.Id, support.Id, beam.Id, face),
-                    _ => ConnectionDefaults.ShearPlate(model, next, node.Id, support.Id, beam.Id, face),
-                };
+                    continue;
+                }
+
                 created.Add(c);
                 keys[next] = $"{beam.Section.Name}|{support.Section.Name}|{face}|{c.GetType().Name}";
                 next++;
@@ -119,6 +122,28 @@ public static class ConnectionGenerator
 
         var groups = created.GroupBy(c => keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>Barra que entra na geração: pórtico, não contraventamento, terça nem tirante.</summary>
+    private static bool Framing(Member m) =>
+        m.Behavior == MemberBehavior.Frame && m.Design?.Role is not (MemberRole.Brace or MemberRole.Purlin or MemberRole.Tie);
+
+    /// <summary>Ligação clássica: as duas barras em perfil I de catálogo.</summary>
+    private static bool Classic(Member m) => ConnectionChecks.Dimension(m, "d") is not null;
+
+    /// <summary>
+    /// A viga cabe no apoio sem a chapa sobrar: na alma do pilar, a mesa da viga entre as mesas do pilar; na viga
+    /// principal, a secundária não mais alta que ela.
+    /// </summary>
+    private static bool Fits(Member beam, Member support, SupportFace face)
+    {
+        double D(Member m, string n) => ConnectionChecks.Dimension(m, n)!.Value;
+        return face switch
+        {
+            SupportFace.ColumnWeb => D(beam, "bf") <= D(support, "d") - 2 * D(support, "tf"),
+            SupportFace.GirderWeb => D(beam, "d") <= D(support, "d"),
+            _ => true,
+        };
     }
 
     /// <summary>A viga na direção <paramref name="beam"/> chega à mesa do pilar quando fica no plano da alma (x–z local do perfil em pé).</summary>
