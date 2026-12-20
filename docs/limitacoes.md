@@ -519,6 +519,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |
 | Geração automática | Só viga em pilar e viga secundária em principal, com o mesmo tipo pronto em todos os nós; barras inclinadas, emendas e bases ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |
 | Biblioteca de modelos prontos | Só os três tipos da casa, com os valores iniciais fixos; sem biblioteca do usuário (precisa de formato) e sem atribuição manual das barras |
+| Base de pilar | Momento só no eixo de maior inércia (o de menor fica de fora); cortante como resultante, por atrito; dente de cisalhamento gravado mas ainda não verificado; base tipo 2 pede o braço a |
 | Rigidez da ligação: tipos | S_j,ini só da chapa de extremidade rente, na mesa do pilar, com duas colunas de parafusos; alma do pilar, viga-viga, chapa estendida e ligação genérica ainda não |
 | Rigidez da ligação: linhas | Só a linha de parafusos de cima tracionada; grupo suposto centrado na altura da chapa (o modelo não guarda a posição) |
 | Rigidez da ligação: chapa | Comprimento efetivo da chapa pelo padrão da linha interna (sem o α da Figura 6.11 da EN 1993-1-8), a favor de rigidez menor |
