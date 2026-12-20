@@ -101,6 +101,15 @@ public sealed class SceneMesh
             b.End();
         }
 
+        foreach (var ff in scene.FoundationFaces)
+        {
+            if (!ff.Corners.Any(InRange))
+                continue;
+            b.Begin(FaceKind.Foundation, ff.SolidId, concrete: true);
+            b.Polygon(ff.Corners);
+            b.End();
+        }
+
         return b.Finish(scene.Bounds);
     }
 
@@ -141,7 +150,7 @@ public sealed class SceneMesh
         var t = Triangles;
         foreach (var g in Groups)
         {
-            if (!HitsBox(origin, direction, g.Box, bestT))
+            if (g.Kind == FaceKind.Foundation || !HitsBox(origin, direction, g.Box, bestT))
                 continue;
             for (var v = g.First; v < g.First + g.Count; v += 3)
             {

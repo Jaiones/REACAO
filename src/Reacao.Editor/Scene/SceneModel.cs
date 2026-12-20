@@ -119,6 +119,9 @@ public sealed class SceneModel
     /// <summary>Faces externas dos sólidos (as internas, divididas entre dois sólidos, não se desenham).</summary>
     public IReadOnlyList<SceneSolidFace> SolidFaces { get; private init; } = [];
 
+    /// <summary>Faces das fundações gravadas (formato 24): caixa da sapata ou do bloco, abaixo do nó do pilar, e as estacas.</summary>
+    public IReadOnlyList<SceneSolidFace> FoundationFaces { get; private init; } = [];
+
     /// <summary>Cargas nodais do caso mostrado (vazio se nenhum caso foi pedido).</summary>
     public IReadOnlyList<SceneNodalLoad> NodalLoads { get; }
 
@@ -265,6 +268,7 @@ public sealed class SceneModel
                     .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)).ToList(),
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points,
             SolidFaces = SolidFacesOf(document),
+            FoundationFaces = FoundationFacesOf(document),
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
             Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),
                 loadCaseKey is { } k ? Editing.PanelEdits.LoadIn(document, p.Id, k) : 0,
@@ -291,6 +295,53 @@ public sealed class SceneModel
         }
 
         return list;
+    }
+
+    /// <summary>Comprimento desenhado das estacas (m).</summary>
+    // shortcut: o arquivo não guarda o comprimento da estaca; trocar quando o formato tiver a cota da ponta.
+    public const double PileStub = 1.5;
+
+    /// <summary>
+    /// Fundação como caixa de a × b × h com o topo na cota do nó do primeiro pilar, centro deslocado de
+    /// (OffsetX, OffsetY) em planta e eixo a girado de <see cref="Foundation.Rotation"/>; estacas como prismas de oito
+    /// lados de <see cref="PileStub"/> abaixo do bloco. Faces com os cantos no sentido anti-horário visto de fora.
+    /// </summary>
+    internal static IReadOnlyList<SceneSolidFace> FoundationFacesOf(ModelDocument document)
+    {
+        var list = new List<SceneSolidFace>();
+        foreach (var f in document.Foundations)
+        {
+            if (f.Columns.Count == 0 || !document.Nodes.TryGetValue(f.Columns[0].Node, out var n) || !(f.A > 0 && f.B > 0 && f.H > 0))
+                continue;
+            var u = new Vec3(Math.Cos(f.Rotation), Math.Sin(f.Rotation), 0);
+            var v = new Vec3(-u.Y, u.X, 0);
+            var c = new Vec3(n.X + f.OffsetX, n.Y + f.OffsetY, n.Z);
+            Prism(list, f.Id, [c + u * (-f.A / 2) + v * (-f.B / 2), c + u * (f.A / 2) + v * (-f.B / 2), c + u * (f.A / 2) + v * (f.B / 2), c + u * (-f.A / 2) + v * (f.B / 2)], f.H);
+            if (f.PileDiameter is not > 0)
+                continue;
+            var r = f.PileDiameter.Value / 2;
+            foreach (var p in f.Piles ?? [])
+            {
+                var pc = c + u * p.X + v * p.Y - new Vec3(0, 0, f.H);
+                Prism(list, f.Id, Enumerable.Range(0, 8).Select(i => pc + u * (r * Math.Cos(i * Math.PI / 4)) + v * (r * Math.Sin(i * Math.PI / 4))).ToArray(), PileStub);
+            }
+        }
+
+        return list;
+    }
+
+    // Prisma vertical de altura h abaixo do polígono do topo (anti-horário visto de cima).
+    private static void Prism(List<SceneSolidFace> list, int id, Vec3[] top, double h)
+    {
+        var down = new Vec3(0, 0, -h);
+        var bottom = top.Select(p => p + down).ToArray();
+        list.Add(new SceneSolidFace(id, top));
+        list.Add(new SceneSolidFace(id, bottom.Reverse().ToArray()));
+        for (var i = 0; i < top.Length; i++)
+        {
+            var j = (i + 1) % top.Length;
+            list.Add(new SceneSolidFace(id, [bottom[i], bottom[j], top[j], top[i]]));
+        }
     }
 
     /// <summary>Pontos por barra no perfil da carga dos panos.</summary>

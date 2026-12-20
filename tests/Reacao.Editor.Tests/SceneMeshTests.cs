@@ -122,6 +122,48 @@ public sealed class SceneMeshTests
     }
 
     [Fact]
+    public void Saved_foundations_are_drawn_as_concrete_boxes_below_the_column_node()
+    {
+        var d = Reacao.Editor.Editing.ModelEdits.AddNode(2, 3, 1, 1).Apply(ModelDocument.Empty());
+        d = Reacao.Editor.Editing.ModelEdits.AddNode(8, 3, 1, 2).Apply(d);
+        // Sapata 2 × 1,6 × 0,6 girada 90°, centro 0,1 m em +Y; bloco de 4 estacas φ 0,4 no nó 2.
+        var footing = new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.4, 0.2)], 2.0, 1.6, 0.6, 0.05, 25000)
+            { Rotation = Math.PI / 2, OffsetY = 0.1, SoilPressure = 300 };
+        var cap = new Foundation(2, FoundationKind.PileCap, [new FoundationColumn(2, 0.4, 0.2)], 2.0, 2.0, 0.8, 0.05, 25000)
+            { Piles = [new(-0.6, -0.6), new(0.6, -0.6), new(0.6, 0.6), new(-0.6, 0.6)], PileDiameter = 0.4, PileCapacity = 600 };
+        d = d with { Foundations = [footing, cap] };
+
+        var scene = SceneModel.Build(d);
+        var box = scene.FoundationFaces.Where(f => f.SolidId == 1).ToList();
+        Assert.Equal(6, box.Count);
+        var pts = box.SelectMany(f => f.Corners).ToList();
+        // Girada 90°: a (2 m) em Y, b (1,6 m) em X; topo na cota do nó, fundo h abaixo.
+        Assert.Equal((1.2, 2.8, 2.1, 4.1, 0.4, 1.0), (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y), pts.Min(p => p.Z), pts.Max(p => p.Z)),
+            new TupleComparer());
+        // Cantos anti-horários vistos de fora: a normal de cada face aponta para longe do centro da caixa.
+        var center = new Vec3(2, 3.1, 0.7);
+        Assert.All(box, f => Assert.True(Vec3.Dot(Vec3.Cross(f.Corners[1] - f.Corners[0], f.Corners[2] - f.Corners[0]), f.Corners[0] - center) > 0));
+
+        // Bloco: caixa + 4 estacas de 8 lados (topo, fundo e 8 laterais cada).
+        Assert.Equal(6 + 4 * 10, scene.FoundationFaces.Count(f => f.SolidId == 2));
+        Assert.Equal(1 - 0.8 - SceneModel.PileStub, scene.FoundationFaces.Where(f => f.SolidId == 2).SelectMany(f => f.Corners).Min(p => p.Z), 9);
+
+        // Na malha 3D vão como concreto e não respondem ao clique: o raio de cima passa pela sapata.
+        var mesh = SceneMesh.Build(scene);
+        Assert.Equal(new[] { 1, 2 }, mesh.Groups.Where(g => g.Kind == FaceKind.Foundation).Select(g => g.Id).Distinct());
+        Assert.All(mesh.Groups.Where(g => g.Kind == FaceKind.Foundation), g => Assert.True(g.Concrete));
+        Assert.Null(mesh.Pick(new Vec3(2, 3.1, 10), -Vec3.UnitZ));
+    }
+
+    private sealed class TupleComparer : IEqualityComparer<(double, double, double, double, double, double)>
+    {
+        public bool Equals((double, double, double, double, double, double) a, (double, double, double, double, double, double) b) =>
+            new[] { a.Item1 - b.Item1, a.Item2 - b.Item2, a.Item3 - b.Item3, a.Item4 - b.Item4, a.Item5 - b.Item5, a.Item6 - b.Item6 }.All(x => Math.Abs(x) < 1e-9);
+
+        public int GetHashCode((double, double, double, double, double, double) t) => 0;
+    }
+
+    [Fact]
     public void Gpu_frame_skips_member_faces_and_picks_through_the_mesh()
     {
         var scene = BeamAndWall();

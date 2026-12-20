@@ -193,6 +193,25 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Saved_foundations_appear_in_the_3D_view()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        _ = vm.OpenExampleAsync();
+        vm.Ribbon.Select(Commands.RibbonTab.View);
+        var before = InkPixels(Capture(w, null), 400, 200, 1200, 800);
+        foreach (var node in vm.Session.Document.Supports.Keys.Order())
+        {
+            var id = FoundationEdits.NextId(vm.Session.Document);
+            vm.Session.History.Execute(FoundationEdits.Set(new Reacao.Core.Model.Foundation(id, Reacao.Core.Model.FoundationKind.Footing,
+                [new Reacao.Core.Model.FoundationColumn(node, 0.4, 0.2)], 2.0, 1.6, 0.6, 0.05, 25000) { SoilPressure = 300 }));
+        }
+
+        var after = InkPixels(Capture(w, "vista-3d-fundacoes"), 400, 200, 1200, 800);
+        Assert.True(after > before + 200, $"As sapatas não mudaram o desenho: {after} contra {before}.");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Split_puts_a_plan_beside_the_3D_view()
     {
         var (w, vm, _) = Open(new UserSettings());

@@ -117,7 +117,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     // Cor da camada da barra (ADR 0026), senão a do tema.
                     var body = face.Kind == FaceKind.Member && f.MemberColors.TryGetValue(face.Id, out var fc) ? Color.FromUInt32(fc)
                         : face.Concrete ? concrete : steel;
-                    var baseColor = face.Kind == FaceKind.Shell
+                    var baseColor = face.Kind == FaceKind.Foundation ? concrete
+                        : face.Kind == FaceKind.Shell
                         ? selection.Shells.Contains(face.Id) ? Mix(shell, hoverColor, 0.8)
                         : IsHover(hover, PickKind.Shell, face.Id) ? Mix(shell, hoverColor, 0.55) : shell
                         : face.Kind == FaceKind.Solid

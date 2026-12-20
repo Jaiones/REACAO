@@ -182,6 +182,9 @@ public sealed class GlSceneView : OpenGlControlBase
                     c = selection.Members.Contains(gr.Id) ? Mix(body, sel, IsHover(PickKind.Member, gr.Id) ? 0.95 : 0.8)
                         : IsHover(PickKind.Member, gr.Id) ? Mix(body, sel, 0.55) : body;
                     break;
+                case FaceKind.Foundation:
+                    c = concrete;
+                    break;
                 default:
                     var kind = gr.Kind == FaceKind.Shell ? PickKind.Shell : PickKind.Solid;
                     var selected = gr.Kind == FaceKind.Shell ? selection.Shells.Contains(gr.Id) : selection.Solids.Contains(gr.Id);
