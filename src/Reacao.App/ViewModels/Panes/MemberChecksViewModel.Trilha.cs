@@ -55,6 +55,10 @@ public sealed partial class MemberChecksViewModel
     [ObservableProperty]
     private bool _checkOk;
 
+    /// <summary>O critério com os números do "onde:" no lugar dos símbolos (vazio se algum símbolo não tem valor).</summary>
+    [ObservableProperty]
+    private string _checkNumbers = "";
+
     /// <summary>Combinação e posição que governam.</summary>
     [ObservableProperty]
     private string _checkContext = "";
@@ -127,7 +131,7 @@ public sealed partial class MemberChecksViewModel
         Steps.Clear();
         if (check is null)
         {
-            CheckTitle = CheckFormula = CheckResult = CheckContext = "";
+            CheckTitle = CheckFormula = CheckNumbers = CheckResult = CheckContext = "";
             return;
         }
 
@@ -135,12 +139,25 @@ public sealed partial class MemberChecksViewModel
         var t = check.Trail;
         CheckTitle = $"{check.Title} ({check.Reference})";
         CheckFormula = t.Formula;
+        CheckNumbers = "";
         CheckOk = check.Ok;
         CheckResult = _l.Format(check.Ok ? "trail.sheet.resultOk" : "trail.sheet.resultFails", check.Utilization.ToString("0.000", c));
         CheckContext = _l.Format("trail.sheet.context", check.Combination, check.X.ToString("0.###", c));
         if (_sheet?.Items.FirstOrDefault(i => i.Id == check.Id && i.Combination == check.Combination) is { } item)
         {
             CheckFormula = item.Criterion.Text;
+            // Os esforços nos eixos locais abrem o "onde:"; na NBR 8800 M_y,Sd do critério é o eixo de menor inércia
+            // (z local), então os locais não entram na conta com números.
+            var values = new Dictionary<string, double>();
+            foreach (var w in item.Where.SkipWhile(w => w.Symbol is "N_Sd" or "T_Sd" || LocalDemand.Contains(w.Symbol)))
+                values.TryAdd(w.Symbol, w.Value);
+            foreach (var w in item.Where.TakeWhile(w => w.Symbol is "N_Sd" or "T_Sd" || LocalDemand.Contains(w.Symbol)))
+                if (!LocalDemand.Contains(w.Symbol))
+                    values.TryAdd(w.Symbol, w.Value);
+            // NBR 8800: x é o eixo de maior inércia (y local) e y o de menor (z local); o z local nulo não vem na lista.
+            if (values.ContainsKey("M_x,Sd") && !values.ContainsKey("M_y,Sd"))
+                values["M_y,Sd"] = item.Where.FirstOrDefault(w => w.Symbol == "M_z,Sd")?.Value ?? 0;
+            CheckNumbers = Substitute(item.Criterion.Text, values, c) ?? "";
             foreach (var w in item.Where)
                 Where.Add(new WhereRow(w.Symbol, w.Meaning, Number(w.Value, c), w.Unit));
             foreach (var st in item.Steps)
@@ -170,6 +187,30 @@ public sealed partial class MemberChecksViewModel
         Steps.Add(new StepRow(step.Title, step.Formula, value, mark, new Avalonia.Thickness(16 * depth, 0, 0, 0)));
         foreach (var s in step.Steps)
             AddSteps(s, depth + 1, c);
+    }
+
+    private static readonly HashSet<string> LocalDemand = ["V_y,Sd", "V_z,Sd", "M_y,Sd", "M_z,Sd"];
+
+    private static readonly System.Text.RegularExpressions.Regex Symbol =
+        new(@"\p{L}[\p{L}0-9]*(?:_[\p{L}0-9]+(?:,[\p{L}0-9]+)*)?", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Troca cada símbolo da fórmula pelo módulo do valor (o critério compara intensidades: compressão entra positiva).
+    /// Nulo quando algum símbolo não está em <paramref name="values"/>: melhor não mostrar a conta que mostrar meia conta.
+    /// </summary>
+    internal static string? Substitute(string formula, IReadOnlyDictionary<string, double> values, CultureInfo c)
+    {
+        var missing = false;
+        var text = Symbol.Replace(formula, m =>
+        {
+            if (m.Value == "π")
+                return m.Value;
+            if (values.TryGetValue(m.Value, out var v) && !double.IsNaN(v))
+                return Number(Math.Abs(v), c);
+            missing = true;
+            return m.Value;
+        });
+        return missing || text == formula ? null : text;
     }
 
     /// <summary>Número com casas conforme o tamanho: 1 234,5; 312,98; 0,0731; 1,2E-05.</summary>

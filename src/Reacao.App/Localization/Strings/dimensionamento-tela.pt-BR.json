@@ -3,7 +3,7 @@
   "checks.title": "Verificações por barra",
   "checks.running": "Verificando as barras…",
   "checks.noCombinations": "Calcule com pelo menos uma combinação última (ELU) para verificar as barras.",
-  "checks.summary": "{0} atendem, {1} não atendem, {2} não verificadas. Cores: verde até 90 %, amarelo até 100 %, vermelho acima, cinza não verificada.",
+  "checks.summary": "{0} atendem, {1} não atendem, {2} não verificadas.",
   "checks.col.member": "Barra",
   "checks.col.section": "Seção",
   "checks.col.code": "Norma",
