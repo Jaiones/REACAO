@@ -52,6 +52,51 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     private SteelConnection Only() => Assert.Single(_s.Vm.Session.Document.Connections);
 
+    // Base de pilar e emenda (formato 23): criar pela seleção, editar os campos e gravar com Aplicar.
+    [Fact]
+    public void Creates_and_edits_column_bases_and_splices()
+    {
+        var model = ModelFile.FromJson(Frame());
+        var n4 = model.AddNode(4, 0, 0, 6);
+        model.AddMember(new Member(3, model.Nodes.First(n => n.Id == 1), n4, model.Members.First().Section, model.Members.First().Material));
+        model.AddSupport(new Support(model.Nodes.First(n => n.Id == 3), [true, true, true, true, true, true]));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [1] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+
+        c.NewKind = c.NewKinds.Single(k => k.Value == "columnBase");
+        c.CreateCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var b = Assert.IsType<ColumnBaseConnection>(Only());
+        Assert.Equal((3, 1), (b.Node, b.Column));
+        Assert.StartsWith("Ligação 1 · nó 3 · Base de pilar", c.Rows[0].Label);
+        c.Fields.Single(f => f.Key == "base.tp").Text = "31,5";
+        c.Fields.Single(f => f.Key == "lug.depth").Text = "100";
+        c.Fields.Single(f => f.Key == "lug.w").Text = "150";
+        c.Fields.Single(f => f.Key == "lug.t").Text = "19";
+        c.ApplyCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        b = Assert.IsType<ColumnBaseConnection>(Only());
+        Assert.Equal(0.0315, b.PlateThickness, 9);
+        Assert.Equal(new ShearLug(0.1, 0.15, 0.019), b.ShearLug);
+        Assert.Null(b.AnchorArm);
+
+        c.CreateCommand.Execute(null); // mesma base de novo
+        Assert.Equal(_s.L.Format("connections.error.baseExists", 3), c.Error);
+
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [1, 3] };
+        c.NewKind = c.NewKinds.Single(k => k.Value == "splice");
+        c.CreateCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var splice = Assert.Single(_s.Vm.Session.Document.Connections.OfType<SpliceConnection>());
+        Assert.Equal(1, splice.Node);
+        Assert.Contains(c.Fields, f => f.Key == "webBolts.rows");
+        c.Fields.Single(f => f.Key == "flangeBolts.rows").Text = "3";
+        c.ApplyCommand.Execute(null);
+        Assert.Equal(3, _s.Vm.Session.Document.Connections.OfType<SpliceConnection>().Single().FlangeBolts.Rows);
+    }
+
     [Fact]
     public void Creates_on_the_selected_beam_and_column_with_the_column_as_support()
     {
