@@ -42,9 +42,17 @@ public class CheckSheetTests
         var flexure = sheet.Items.Single(i => i.Id == "nbr8800.flexao.x");
         Assert.Equal(2, flexure.X);
         Assert.Equal("ELU", flexure.Combination);
-        Assert.Equal(4, flexure.Where.Single(w => w.Symbol == "M_y,Sd").Value);
+        Assert.Equal(4, flexure.Where.Single(w => w.Symbol == "M_y,loc").Value);
         Assert.Equal(result.Checks.Single(c => c.Id == "nbr8800.flexao.x").Utilization, flexure.Utilization);
         Assert.Equal(sheet.Items.Count, result.Checks.Count);
+        // Com força axial entra a interação: o M_x,Sd da norma (eixo de maior inércia, y local no perfil em pé) vem da
+        // trilha e não se confunde com o esforço local.
+        SectionForces[] withAxial = [.. span.Select(s => s with { N = -10 })];
+        var combined = CheckSheet.Build(model, Assert.Single(new SteelMemberDesigner().Check(model, new Forces(withAxial))))
+            .Items.Single(i => i.Id == "nbr8800.interacao");
+        Assert.Equal(4, combined.Where.Single(w => w.Symbol == "M_y,loc").Value);
+        Assert.Equal(4, Math.Abs(combined.Where.Single(w => w.Symbol == "M_x,Sd").Value), 9);
+        Assert.DoesNotContain(combined.Where, w => w.Symbol == "M_y,Sd" && Math.Abs(w.Value) > 1e-9);
         Assert.All(sheet.Items, i => Assert.Equal(i.Where.Select(w => w.Symbol).Distinct().Count(), i.Where.Count));
     }
 
