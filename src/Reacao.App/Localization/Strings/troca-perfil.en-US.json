@@ -1,0 +1,13 @@
+{
+  "swap.title": "Change profile — member {0} ({1})",
+  "swap.noCatalog": "This member's section is not from a catalog: there is no family to compare.",
+  "swap.note": "Checked with the forces of the last analysis. After changing, run the analysis again: stiffness changes the forces.",
+  "swap.col.profile": "Profile",
+  "swap.col.mass": "kg/m",
+  "swap.col.utilization": "Utilization",
+  "swap.col.status": "Status",
+  "swap.apply": "Change",
+  "swap.cancel": "Close",
+  "swap.button": "Change profile…",
+  "swap.done": "Member {0} changed to {1}. Run the analysis again to see the effect."
+}

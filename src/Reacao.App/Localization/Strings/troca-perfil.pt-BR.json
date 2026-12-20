@@ -1,0 +1,13 @@
+{
+  "swap.title": "Trocar perfil — barra {0} ({1})",
+  "swap.noCatalog": "A seção desta barra não é de catálogo: não há família para comparar.",
+  "swap.note": "Verificado com os esforços do último cálculo. Depois de trocar, calcule de novo: a rigidez muda os esforços.",
+  "swap.col.profile": "Perfil",
+  "swap.col.mass": "kg/m",
+  "swap.col.utilization": "Aproveitamento",
+  "swap.col.status": "Situação",
+  "swap.apply": "Trocar",
+  "swap.cancel": "Fechar",
+  "swap.button": "Trocar perfil…",
+  "swap.done": "Barra {0} trocada para {1}. Calcule de novo para ver o efeito."
+}
