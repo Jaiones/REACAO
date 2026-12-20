@@ -145,6 +145,42 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.StartsWith(direct.Verdict!.Ok ? "Atende" : "Não atende", c.CheckResult);
     }
 
+    // Memorial da ligação (ADR 0161): a trilha da última verificação vai para um arquivo de texto.
+    [Fact]
+    public async Task Exports_the_memorial_of_the_last_check_as_text()
+    {
+        var c = Open(1, 2);
+        c.CreateCommand.Execute(null);
+        await c.ExportMemorialCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.error.noMemorial"], c.Error);
+
+        c.Shear = "150";
+        c.CheckCommand.Execute(null);
+        var path = Path.Combine(Path.GetTempPath(), "reacao-memorial-" + Guid.NewGuid().ToString("N") + ".txt");
+        _s.Vm.Files = new SaveTo(path);
+        try
+        {
+            await c.ExportMemorialCommand.ExecuteAsync(null);
+            Assert.Equal("", c.Error);
+            var text = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+            Assert.StartsWith(_s.L.Format("connections.memorial.title", c.Rows[0].Label), text);
+            Assert.Contains(c.CheckResult.TrimEnd(), text);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private sealed class SaveTo(string path) : Reacao.App.Services.IFileDialogs
+    {
+        public Task<string?> PickOpenAsync() => Task.FromResult<string?>(null);
+
+        public Task<string?> PickSaveAsync(string suggestedName) => Task.FromResult<string?>(null);
+
+        public Task<string?> PickExchangeSaveAsync(string suggestedName, string extension) => Task.FromResult<string?>(path);
+    }
+
     // 8.4, parte 2: a vista 3D mostra as chapas do modelo pronto (ConnectionTemplates.ToGeneric) e um trecho de cada barra.
     [Fact]
     public void Shows_the_template_plates_profiles_and_bolts_in_3d()
