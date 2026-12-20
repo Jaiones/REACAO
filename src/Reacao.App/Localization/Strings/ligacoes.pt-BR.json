@@ -73,5 +73,17 @@
   "connections.model.fail": "Não atende na combinação {0} (V_Sd = {1} kN): aproveitamento máximo {2}.",
   "connections.error.noResults": "Rode a análise antes de verificar pelas combinações do modelo.",
   "connections.error.noCombinations": "O resultado não tem combinação última. Gere as combinações e rode a análise.",
-  "connections.error.stale": "A ligação mudou depois da análise. Rode a análise de novo."
+  "connections.error.stale": "A ligação mudou depois da análise. Rode a análise de novo.",
+  "connections.generate": "Gerar ligações em todo o modelo",
+  "connections.generate.tip": "Em cada nó, cada viga que termina nele ganha uma ligação do tipo escolhido acima, no pilar ou na viga principal. Vigas que já têm ligação ficam como estão. Um passo do desfazer.",
+  "connections.generate.done": "{0} ligações geradas em {1} grupos de ligações iguais.",
+  "connections.generate.none": "Todas as vigas já têm ligação.",
+  "connections.row.group": " · grupo {0}",
+  "connections.library": "Modelos prontos para este nó",
+  "connections.library.fits": "Serve",
+  "connections.library.fitsU": "Serve, aproveitamento {0}",
+  "connections.library.use": "Usar",
+  "connections.library.auto": "Escolher o mais indicado",
+  "connections.library.none": "Nenhum modelo pronto serve neste nó.",
+  "edit.generateConnections": "gerar {0} ligações"
 }

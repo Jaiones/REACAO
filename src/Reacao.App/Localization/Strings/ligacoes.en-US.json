@@ -73,5 +73,17 @@
   "connections.model.fail": "Fails in combination {0} (V_Sd = {1} kN): maximum utilization {2}.",
   "connections.error.noResults": "Run the analysis before checking with the model combinations.",
   "connections.error.noCombinations": "The result has no ultimate combination. Generate the combinations and run the analysis.",
-  "connections.error.stale": "The connection changed after the analysis. Run the analysis again."
+  "connections.error.stale": "The connection changed after the analysis. Run the analysis again.",
+  "connections.generate": "Generate connections in the whole model",
+  "connections.generate.tip": "At each node, each beam ending there gets a connection of the type chosen above, on the column or on the main beam. Beams that already have one stay as they are. One undo step.",
+  "connections.generate.done": "{0} connections generated in {1} groups of equal connections.",
+  "connections.generate.none": "All beams already have a connection.",
+  "connections.row.group": " · group {0}",
+  "connections.library": "Ready-made connections for this node",
+  "connections.library.fits": "Fits",
+  "connections.library.fitsU": "Fits, utilization {0}",
+  "connections.library.use": "Use",
+  "connections.library.auto": "Pick the best one",
+  "connections.library.none": "No ready-made connection fits at this node.",
+  "edit.generateConnections": "generate {0} connections"
 }
