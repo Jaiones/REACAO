@@ -130,4 +130,5 @@
   <StreamGeometry x:Key="Icon.temperature">M10 4a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z M12 9v7</StreamGeometry>
   <StreamGeometry x:Key="Icon.warning">M12 3l9 17H3z M12 10v4 M12 17v.5</StreamGeometry>
   <StreamGeometry x:Key="Icon.supFixed">M12 4v9 M5 13h14 M6 13l-2 4 M10 13l-2 4 M14 13l-2 4 M18 13l-2 4</StreamGeometry>
+  <StreamGeometry x:Key="Icon.foundation">M10 4h4v9h-4z M4 13h16v5H4z M2 21h20</StreamGeometry>
 </ResourceDictionary>
