@@ -369,6 +369,59 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
     }
 
+    // Árvore de operações editável (formato 25), como no CYPE Connect: propriedades da operação, ligar/desligar,
+    // reordenar e excluir; o modelo pronto passa a genérica na primeira mudança.
+    [Fact]
+    public void Edits_operations_in_the_tree()
+    {
+        _s.Vm.Session.OpenJson(Frame());
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [2, 1] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+        c.CreateCommand.Execute(null); // chapa de cisalhamento: corte, chapa, parafusos, solda
+        Assert.False(c.HasOperation);
+        Assert.True(c.ShowConnectionProperties);
+
+        c.SelectedOperation = 1; // a chapa
+        Assert.True(c.HasOperation);
+        Assert.False(c.ShowConnectionProperties);
+        Assert.Equal("9,5", c.OperationFields.Single(f => f.Key == "t").Text);
+        c.OperationFields.Single(f => f.Key == "t").Text = "12,5";
+        c.OperationFields.Single(f => f.Key == "name").Text = "CHAPA DE ALMA";
+        c.OperationFields.Single(f => f.Key == "face").Index = 3; // alma
+        c.ApplyOperationCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var g = Assert.IsType<GenericConnection>(Only());
+        var plate = g.Operations.OfType<PlateOperation>().Single();
+        Assert.Equal(0.0125, plate.Thickness, 9);
+        Assert.Equal("CHAPA DE ALMA", plate.Name);
+        Assert.Equal(PartFace.Web, plate.At.Face);
+        Assert.Equal(1, c.SelectedOperation);
+        Assert.Equal("CHAPA DE ALMA", c.Operations[1].Name);
+
+        var plates = c.Pieces.Plates.Count;
+        c.Operations[3].Enabled = false; // a solda: gravada, fora do 3D e das contas
+        Assert.False(Only() is GenericConnection d && d.Operations[3].Enabled);
+        c.Operations[1].Enabled = false; // a chapa sai do 3D, e os parafusos que a atravessam também
+        Assert.True(c.Pieces.Plates.Count < plates);
+        Assert.DoesNotContain(c.Pieces.Steel, p => p.Part > 0);
+
+        c.SelectedOperation = 1;
+        c.MoveOperationUpCommand.Execute(null); // a chapa antes do corte: aceita
+        Assert.Equal("", c.Error);
+        Assert.IsType<PlateOperation>(((GenericConnection)Only()).Operations[0]);
+        c.SelectedOperation = 2;
+        c.MoveOperationUpCommand.Execute(null); // parafusos antes do corte: aceita
+        Assert.Equal("", c.Error);
+        Assert.Equal(1, c.SelectedOperation);
+        Assert.IsType<BoltOperation>(((GenericConnection)Only()).Operations[1]);
+
+        c.SelectedOperation = 3;
+        c.DeleteOperationCommand.Execute(null);
+        Assert.Equal(3, ((GenericConnection)Only()).Operations.Count);
+        c.OperationFields.Clear();
+    }
+
     // 8.4, parte 2b: a lista de operações e a verificação pelas combinações do modelo, como ConnectionChecks.Run.
     [Fact]
     public void Lists_operations_and_checks_with_the_governing_model_combination()
@@ -385,9 +438,10 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.True(_s.Vm.Registry.Run("model.connections"));
         var c = _s.Vm.Connections!;
         c.CreateCommand.Execute(null); // chapa de cisalhamento
-        Assert.Equal("1 · Corte da barra 2 a 160 mm do nó", c.Operations[0]);
-        Assert.Contains(c.Operations, o => o.Contains("· Chapa de 9,5 mm", StringComparison.Ordinal));
-        Assert.Contains(c.Operations, o => o.Contains("parafusos de", StringComparison.Ordinal));
+        Assert.Equal("1 · Corte da barra 2 a 160 mm do nó", c.Operations[0].Text);
+        Assert.Equal(["CORTE1", "CHAPA1", "PARAFUSOS1", "SOLDA1"], c.Operations.Select(o => o.Name));
+        Assert.Contains(c.Operations, o => o.Text.Contains("· Chapa de 9,5 mm", StringComparison.Ordinal));
+        Assert.Contains(c.Operations, o => o.Text.Contains("parafusos de", StringComparison.Ordinal));
         c.SelectedOperation = 1; // a operação escolhida na lista fica destacada na vista 3D
         Assert.NotNull(c.Pieces.Selected);
         c.SelectedOperation = -1;
@@ -519,6 +573,11 @@ public class ConnectionsWindowTests
         {
             Directory.CreateDirectory(shots);
             frame.Save(Path.Combine(shots, "ligacoes.png"), new PngBitmapEncoderOptions());
+            vm.Connections.SelectedOperation = 1; // propriedades da chapa
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            module.CaptureRenderedFrame()?.Save(Path.Combine(shots, "ligacoes-operacao.png"), new PngBitmapEncoderOptions());
+            vm.Connections.SelectedOperation = -1;
             vm.Connections.Shear = "120"; // pinta as peças pelo aproveitamento na vista 3D
             vm.Connections.CheckCommand.Execute(null);
             vm.Connections.SelectedPart = vm.Connections.PartResults[0];

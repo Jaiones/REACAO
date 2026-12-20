@@ -121,7 +121,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private string _status = "";
 
     /// <summary>Operações da ligação genérica equivalente (chapas, parafusos, soldas, cortes), na ordem.</summary>
-    public ObservableCollection<string> Operations { get; } = [];
+    public ObservableCollection<OperationRow> Operations { get; } = [];
+
+    /// <summary>Propriedades da operação escolhida na árvore.</summary>
+    public ObservableCollection<OperationField> OperationFields { get; } = [];
+
+    public bool HasOperation => OperationFields.Count > 0;
+
+    public bool ShowConnectionProperties => HasSelected && !HasOperation;
 
     /// <summary>Verificações da ligação escolhida pelos esforços do modelo.</summary>
     public ObservableCollection<ConnectionCheckRow> ModelChecks { get; } = [];
@@ -293,6 +300,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelected))]
+    [NotifyPropertyChangedFor(nameof(ShowConnectionProperties))]
     private ConnectionRow? _selected;
 
     [ObservableProperty]
@@ -376,10 +384,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         foreach (var row in LibraryOf(c))
             Library.Add(row);
         Pieces = PiecesOf(c);
-        Operations.Clear();
-        foreach (var op in OperationsOf(c))
-            Operations.Add(op);
-        _operationIds = c is null ? [] : [.. OperationLabels(c).Keys];
+        LoadOperations(c);
         if (c is null)
         {
             Members = "";
@@ -430,7 +435,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         try
         {
             var model = ModelBridge.ToModel(_document);
-            var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+            var generic = Active(c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c));
             var node = model.Nodes.First(n => n.Id == c.Node);
             var at = new Vector3(node.X, node.Y, node.Z);
             var profiles = ConnectionGeometry.Members(model, generic, StubLength);
@@ -537,15 +542,158 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     public bool ShowResults => !ShowLoads;
 
-    // Id da operação de cada linha da lista de operações, para destacar a peça escolhida.
-    private int[] _operationIds = [];
-
-    /// <summary>Operação escolhida na lista à esquerda: destaca a peça na vista 3D.</summary>
+    /// <summary>Operação escolhida na árvore à esquerda: destaca a peça na vista 3D e mostra as propriedades dela.</summary>
     [ObservableProperty]
     private int _selectedOperation = -1;
 
-    partial void OnSelectedOperationChanged(int value) =>
-        Pieces = Pieces with { Selected = value >= 0 && value < _operationIds.Length ? _operationIds[value] : null };
+    partial void OnSelectedOperationChanged(int value)
+    {
+        var row = value >= 0 && value < Operations.Count ? Operations[value] : null;
+        Pieces = Pieces with { Selected = row?.Id };
+        OperationFields.Clear();
+        if (row is not null && Current is { } c && GenericOf(c)?.Operations.FirstOrDefault(o => o.Id == row.Id) is { } op)
+            foreach (var f in OperationForm.Fields(op, _l))
+                OperationFields.Add(f);
+        OnPropertyChanged(nameof(HasOperation));
+        OnPropertyChanged(nameof(ShowConnectionProperties));
+    }
+
+    private void LoadOperations(SteelConnection? c)
+    {
+        var keep = SelectedOperation;
+        SelectedOperation = -1;
+        Operations.Clear();
+        if (c is not null && GenericOf(c) is { } g)
+            foreach (var (op, text) in g.Operations.Zip(OperationsOf(c)))
+                Operations.Add(new OperationRow(op.Id, OperationForm.NameOf(op, g.Operations, _l), text, op.Enabled, SetOperationEnabled));
+        if (keep >= 0 && keep < Operations.Count)
+            SelectedOperation = keep;
+    }
+
+    /// <summary>A ligação como genérica (os modelos prontos viram operações); nula se o modelo não a monta.</summary>
+    private GenericConnection? GenericOf(SteelConnection c)
+    {
+        try
+        {
+            return c as GenericConnection ?? ConnectionTemplates.ToGeneric(ModelBridge.ToModel(_document), c);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Só as operações ligadas, para o 3D e as contas; sai também o que depende de uma peça desligada.</summary>
+    private static GenericConnection Active(GenericConnection g)
+    {
+        if (g.Operations.All(o => o.Enabled))
+            return g;
+        var off = g.Operations.Where(o => !o.Enabled).Select(o => o.Id).ToHashSet();
+        foreach (var o in g.Operations) // em ordem: quem depende vem depois da peça
+            if (o switch
+            {
+                BoltOperation b => b.Parts.Any(off.Contains),
+                AnchorOperation a => a.Parts.Any(off.Contains),
+                WeldOperation w => off.Contains(w.Part) || !w.TargetIsMember && off.Contains(w.Target),
+                HoleOperation h => off.Contains(h.Part),
+                ContactOperation x => off.Contains(x.PartA) || off.Contains(x.PartB),
+                _ => false,
+            })
+                off.Add(o.Id);
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !off.Contains(o.Id))])
+        {
+            MemberModels = g.MemberModels,
+        };
+    }
+
+    /// <summary>
+    /// Muda a lista de operações da ligação escolhida e grava; um modelo pronto passa a ser genérica (como no CYPE
+    /// Connect, toda ligação é uma lista de operações). <paramref name="change"/> devolve a linha a escolher depois.
+    /// </summary>
+    private void EditOperations(Func<List<ConnectionOperation>, int> change)
+    {
+        if (Current is not { } c || GenericOf(c) is not { } g)
+            return;
+        var ops = g.Operations.ToList();
+        int select;
+        try
+        {
+            select = change(ops);
+        }
+        catch (FormatException e)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops) { MemberModels = g.MemberModels })))
+        {
+            Status = c is GenericConnection ? "" : _l["connections.op.toGeneric"];
+            Load(Current);
+            SelectedOperation = Math.Min(select, Operations.Count - 1);
+        }
+    }
+
+    private void SetOperationEnabled(int id, bool enabled)
+    {
+        if (Current is { } c && GenericOf(c)?.Operations.FirstOrDefault(o => o.Id == id) is { } op && op.Enabled != enabled)
+            EditOperations(ops =>
+            {
+                var i = ops.FindIndex(o => o.Id == id);
+                ops[i] = ops[i] with { Enabled = enabled };
+                return i;
+            });
+    }
+
+    /// <summary>Grava as propriedades digitadas da operação escolhida.</summary>
+    [RelayCommand]
+    private void ApplyOperation()
+    {
+        var at = SelectedOperation;
+        if (at < 0 || at >= Operations.Count)
+            return;
+        var fields = OperationFields.ToList();
+        EditOperations(ops =>
+        {
+            ops[at] = OperationForm.Apply(ops[at], fields, _l);
+            return at;
+        });
+    }
+
+    [RelayCommand]
+    private void ClearOperation() => SelectedOperation = -1;
+
+    [RelayCommand]
+    private void MoveOperationUp() => MoveOperation(-1);
+
+    [RelayCommand]
+    private void MoveOperationDown() => MoveOperation(1);
+
+    // Trocar de posição pode deixar uma peça antes da operação que a cria: a ligação recusa e o erro aparece.
+    private void MoveOperation(int step)
+    {
+        var at = SelectedOperation;
+        if (at < 0 || at + step < 0 || at + step >= Operations.Count)
+            return;
+        EditOperations(ops =>
+        {
+            (ops[at], ops[at + step]) = (ops[at + step], ops[at]);
+            return at + step;
+        });
+    }
+
+    [RelayCommand]
+    private void DeleteOperation()
+    {
+        var at = SelectedOperation;
+        if (at < 0 || at >= Operations.Count)
+            return;
+        EditOperations(ops =>
+        {
+            ops.RemoveAt(at);
+            return at - 1;
+        });
+    }
 
     /// <summary>Agrupa os passos da trilha por peça, lista o maior aproveitamento de cada uma e pinta as peças na vista 3D.</summary>
     private void ShowParts(SteelConnection c, CalcStep trail)
@@ -1000,7 +1148,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         try
         {
             model = ModelBridge.ToModel(_document);
-            generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+            generic = Active(c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c));
         }
         catch (ArgumentException e)
         {
@@ -1133,7 +1281,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         try
         {
             model = ModelBridge.ToModel(_document);
-            generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+            generic = Active(c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c));
             var ends = new List<MemberEndForces>();
             foreach (var r in EndForces.Where(r => r.Combination == row.Combination))
             {
