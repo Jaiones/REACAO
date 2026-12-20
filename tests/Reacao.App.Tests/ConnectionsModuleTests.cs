@@ -192,12 +192,19 @@ public sealed class ConnectionsModuleTests : IDisposable
         // Resultado por peça (ConnectionParts.ByPart): o maior passo de cada peça, e a vista 3D com as mesmas peças.
         var parts = ConnectionParts.ByPart(Only(), direct).GroupBy(p => p.Part).ToDictionary(g => g.Key, g => g.Max(p => p.Utilization));
         Assert.Equal(parts.Count, c.PartResults.Count);
-        Assert.Equal(parts.Values.Max().ToString("0.00", _s.L.Culture), c.PartResults[0].Utilization);
+        Assert.Equal((parts.Values.Max() * 100).ToString("0.0", _s.L.Culture), c.PartResults[0].Utilization);
         Assert.Equal(parts.Keys.Order(), c.Pieces.Utilization!.Keys.Order());
         Assert.Contains(c.PartResults, r => r.Part < 0 && r.Piece == _s.L.Format("connections.part.member", -r.Part));
 
-        // Aba Resultados (ADR 0163): máximos por tipo, e a peça escolhida lista as verificações dela e fica destacada.
-        Assert.Equal(c.PartResults[0].Utilization, c.TypeMaxima.Select(t => t.Utilization).Max());
+        // Resultados do modo Cálculo (ADR 0163): máximos por tipo com a verificação que governa, a lista de todas as
+        // verificações (ou só as não cumpridas), e a peça escolhida fica destacada.
+        Assert.Contains(c.TypeMaxima, t => t.Utilization == c.PartResults[0].Utilization && t.Check.Length > 0);
+        Assert.Equal(ConnectionParts.ByPart(Only(), direct).Count, c.Verifications.Count);
+        c.OnlyFailing = true;
+        Assert.All(c.Verifications, v => Assert.False(v.Ok));
+        c.OnlyFailing = false;
+        c.SelectedVerification = c.Verifications[^1];
+        Assert.Equal(c.Verifications[^1].Part, c.Pieces.Selected);
         Assert.Contains(c.TypeMaxima, t => t.Title == _s.L["connections.results.type.member"]);
         var top = c.PartResults[0];
         c.SelectedPart = top;
@@ -381,6 +388,10 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal("1 · Corte da barra 2 a 160 mm do nó", c.Operations[0]);
         Assert.Contains(c.Operations, o => o.Contains("· Chapa de 9,5 mm", StringComparison.Ordinal));
         Assert.Contains(c.Operations, o => o.Contains("parafusos de", StringComparison.Ordinal));
+        c.SelectedOperation = 1; // a operação escolhida na lista fica destacada na vista 3D
+        Assert.NotNull(c.Pieces.Selected);
+        c.SelectedOperation = -1;
+        Assert.Null(c.Pieces.Selected);
 
         c.CheckModelCommand.Execute(null);
         Assert.Equal(_s.L["connections.error.noResults"], c.Error);
@@ -511,11 +522,11 @@ public class ConnectionsWindowTests
             vm.Connections.Shear = "120"; // pinta as peças pelo aproveitamento na vista 3D
             vm.Connections.CheckCommand.Execute(null);
             vm.Connections.SelectedPart = vm.Connections.PartResults[0];
-            module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 5; // Resultados
+            vm.Connections.IsCalcMode = true; // resultados
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             module.CaptureRenderedFrame()?.Save(Path.Combine(shots, "ligacoes-3d.png"), new PngBitmapEncoderOptions());
-            module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 0;
+            vm.Connections.IsCalcMode = false;
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         }
 
