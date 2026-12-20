@@ -484,16 +484,23 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>Agrupa os passos da trilha por peça, lista o maior aproveitamento de cada uma e pinta as peças na vista 3D.</summary>
     private void ShowParts(SteelConnection c, CalcStep trail)
     {
-        ClearParts();
         ClearFem();
+        ShowChecks(c, ConnectionParts.ByPart(c, trail));
+    }
+
+    /// <summary>Lista as verificações por peça (da trilha ou dos elementos finitos) na aba Resultados e pinta as peças na vista 3D.</summary>
+    private void ShowChecks(SteelConnection c, IReadOnlyList<PartCheck> checks)
+    {
+        ClearParts();
         var names = OperationLabels(c);
-        _partChecks = ConnectionParts.ByPart(c, trail);
+        _partChecks = checks;
         var parts = _partChecks.GroupBy(p => p.Part)
             .Select(g => (Part: g.Key, U: g.Max(p => p.Utilization), Ok: g.All(p => p.Ok), Count: g.Count()))
             .OrderByDescending(p => p.U).ToList();
         foreach (var p in parts)
         {
-            var piece = p.Part < 0 ? _l.Format("connections.part.member", -p.Part) : names.GetValueOrDefault(p.Part, p.Part.ToString(CultureInfo.InvariantCulture));
+            var piece = p.Part < 0 ? _l.Format("connections.part.member", -p.Part)
+                : p.Part == 0 ? _l["connections.part.whole"] : names.GetValueOrDefault(p.Part, p.Part.ToString(CultureInfo.InvariantCulture));
             PartResults.Add(new ConnectionPartRow(p.Part, piece, p.U.ToString("0.00", _l.Culture), p.Ok, p.Count));
         }
 
@@ -1098,26 +1105,34 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             }
             else if (run == FemRun.Plastic)
             {
-                var p = await Task.Run(() => ConnectionFem.Plastic(model, generic, loads, concreteModulus: ec));
+                var (p, checks) = await Task.Run(() =>
+                {
+                    var p = ConnectionFem.Plastic(model, generic, loads, concreteModulus: ec);
+                    return (p, ConnectionFem.Check(model, generic, p.Linear, p));
+                });
                 foreach (var x in p.Parts.OrderByDescending(x => x.PlasticStrain))
                     FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), (x.PlasticStrain * 100).ToString("0.00", _l.Culture) + " %", x.Ok));
                 FemResult = !p.Converged ? _l.Format("connections.fem.plastic.mechanism", row.Combination, p.Problem ?? "")
                     : _l.Format(p.Ok ? "connections.fem.plastic.ok" : "connections.fem.plastic.fail", row.Combination,
                         (p.Parts.Select(x => x.PlasticStrain).DefaultIfEmpty(0).Max() * 100).ToString("0.00", _l.Culture));
-                // Cor da peça pela fração do limite de 5%, e a malha pela de cada casca no último passo.
-                Pieces = Pieces with { Utilization = p.Parts.ToDictionary(x => x.Part, x => x.PlasticStrain / 0.05) };
+                // Verificação por peça (parafusos, soldas, chapas pelo limite de 5%) na aba Resultados; a malha pela casca no último passo.
+                ShowChecks(c, checks);
                 if (p.Step is { } step)
                     SetFem(p.Linear.Mesh, s => step.PlasticStrain.GetValueOrDefault(s.Id) / 0.05, n => step.Displacements.GetValueOrDefault(n),
                         _l["connections.fem.map.plastic"]);
             }
             else
             {
-                var r = await Task.Run(() => ConnectionFem.Analyze(model, generic, loads, concreteModulus: ec));
+                var (r, checks) = await Task.Run(() =>
+                {
+                    var r = ConnectionFem.Analyze(model, generic, loads, concreteModulus: ec);
+                    return (r, ConnectionFem.Check(model, generic, r));
+                });
                 foreach (var x in r.Parts.OrderByDescending(x => x.Utilization))
                     FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), x.Utilization.ToString("0.00", _l.Culture), x.Utilization <= 1));
                 FemResult = _l.Format("connections.fem.stress", row.Combination,
                     r.Parts.Select(x => x.Utilization).DefaultIfEmpty(0).Max().ToString("0.00", _l.Culture));
-                Pieces = Pieces with { Utilization = r.Parts.ToDictionary(x => x.Part, x => x.Utilization) };
+                ShowChecks(c, checks);
                 var fy = r.Parts.ToDictionary(x => x.Part, x => x.Fy);
                 SetFem(r.Mesh, s => r.Result.ShellStress(s.Id).MaxVonMises / fy[r.ShellPart[s.Id]], n => r.Result.Displacement(n), _l["connections.fem.map.stress"]);
             }

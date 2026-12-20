@@ -252,6 +252,9 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.NotEmpty(c.FemParts);
         Assert.Contains(c.FemParts, p => p.Piece == _s.L.Format("connections.part.member", 2));
         Assert.NotNull(c.Pieces.Utilization);
+        // A verificação pelos elementos finitos (parafusos, soldas, chapas) vai para a aba Resultados.
+        Assert.NotEmpty(c.PartResults);
+        Assert.Contains(c.TypeMaxima, t => t.Title == _s.L["connections.results.type.bolts"]);
 
         // A malha aparece na vista 3D pintada por σ/f_y; desligada, voltam as peças; a deformada desloca os cantos.
         var faces = c.Pieces.FemFaces!;
@@ -270,6 +273,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal("", c.Error);
         Assert.StartsWith(row.Combination + ":", c.FemResult);
         Assert.All(c.FemParts, p => Assert.EndsWith(" %", p.Value));
+        c.SelectedPart = c.PartResults[0];
+        Assert.NotEmpty(c.PartSteps);
 
         await c.FemBucklingCommand.ExecuteAsync(null);
         Assert.Equal("", c.Error);
