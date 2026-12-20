@@ -59,15 +59,45 @@ public class ConnectionFemTests
         Assert.Equal(m * hm / inertia, sigma, m * hm / inertia * 0.03);
     }
 
-    [Fact]
-    public void Base_leva_a_carga_do_pilar_aos_chumbadores()
+    // Base padrão do pilar 1 no nó 3 (z = 0): placa de 25 mm de z = −0,025 a 0; o concreto fica preso a 50 mm abaixo da
+    // placa (z = −0,075) e as pontas dos 4 chumbadores de 19 mm a 8·d = 0,152 m abaixo do plano deles.
+    private static (double Concrete, double Anchors, ConnectionFemResult Fem) Base(MemberLoad load)
     {
-        // Pilar comprimido de 300 kN sobre a base (sem contato com o concreto na 8.6a: os chumbadores levam tudo).
         var model = Model();
         var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1));
-        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(1, new Vector3(0, 0, -300), Vector3.Zero) }, meshSize: 0.04);
-        Assert.Equal(300, r.Result.Reactions.Sum(x => x.Fz), 1e-6);
-        Assert.Equal(new[] { -1, 1 }, r.Parts.Select(p => p.Part).Order());
+        var r = ConnectionFem.Analyze(model, g, new[] { load }, meshSize: 0.04);
+        var concrete = r.Result.Reactions.Where(x => r.Mesh.GetNode(x.NodeId).Z > -0.1).Sum(x => x.Fz);
+        var anchors = r.Result.Reactions.Where(x => r.Mesh.GetNode(x.NodeId).Z <= -0.1).Sum(x => x.Fz);
+        return (concrete, anchors, r);
+    }
+
+    [Fact]
+    public void Base_comprimida_apoia_no_concreto_e_tracionada_so_nos_chumbadores()
+    {
+        // Placa rígida: o concreto (E_c·√A/1,275, EN 1993-1-8, tabela 6.11, componente 13; A = 0,46 × 0,35 m) e os
+        // chumbadores (4 × E·A_s/8d, componente 16) em paralelo: 7,55 × 10⁶ e 1,49 × 10⁶ kN/m, 83% no concreto.
+        var (concrete, anchors, fem) = Base(new MemberLoad(1, new Vector3(0, 0, -300), Vector3.Zero));
+        Assert.Equal(300, concrete + anchors, 1e-6);
+        Assert.InRange(concrete / 300, 0.75, 0.9);
+        Assert.Equal(new[] { -1, 1 }, fem.Parts.Select(p => p.Part).Order());
+
+        // Arrancamento: o concreto não puxa; só a alavanca nas bordas da placa (fora dos chumbadores) encosta nele.
+        (concrete, anchors, fem) = Base(new MemberLoad(1, new Vector3(0, 0, 100), Vector3.Zero));
+        Assert.All(fem.Result.Reactions.Where(x => fem.Mesh.GetNode(x.NodeId).Z > -0.1), x => Assert.True(x.Fz > -1e-9));
+        Assert.InRange(concrete, 0, 5);
+        Assert.Equal(-100, concrete + anchors, 1e-6);
+    }
+
+    [Fact]
+    public void Base_com_momento_comprime_o_concreto_so_de_um_lado()
+    {
+        // Momento de 40 kN·m em torno de y com 100 kN de compressão: e = 0,4 m passa do núcleo, a placa levanta de um lado.
+        var (concrete, anchors, fem) = Base(new MemberLoad(1, new Vector3(0, 0, -100), new Vector3(0, 40, 0)));
+        Assert.Equal(100, concrete + anchors, 1e-6);
+        var pressed = fem.Result.Reactions.Where(x => fem.Mesh.GetNode(x.NodeId).Z > -0.1 && x.Fz > 1e-9).Select(x => fem.Mesh.GetNode(x.NodeId).X).ToList();
+        Assert.NotEmpty(pressed);
+        Assert.True(pressed.Count < fem.Result.Reactions.Count(x => fem.Mesh.GetNode(x.NodeId).Z > -0.1));
+        Assert.All(pressed, x => Assert.True(x > 0));
     }
 
     [Fact]
