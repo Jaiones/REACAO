@@ -127,8 +127,8 @@ public static class OpenFoamRunner
         OpenFoamInstallation installation, string directory, string step, string? work = null, bool first = false, bool last = false)
     {
         var log = "log." + step.Split(' ')[0];
-        // A pasta do caso pode estar no Windows; o wslpath a traduz dentro da distribuição.
-        var source = installation.Host == OpenFoamHost.Wsl ? $"\"$(wslpath -a {Quote(directory)})\"" : Quote(directory);
+        // No WSL o processo já começa na pasta do caso (--cd traduz o caminho do Windows).
+        var source = installation.Host == OpenFoamHost.Wsl ? "\"$PWD\"" : Quote(directory);
         var script = $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; ";
         if (work is null)
             script += $"cd {source} && {step} > {log} 2>&1";
@@ -145,8 +145,10 @@ public static class OpenFoamRunner
         return installation.Host switch
         {
             OpenFoamHost.Native => ("bash", ["-c", script]),
+            // --exec, não "--": com "--" o wsl.exe passa a linha pelo shell padrão, que expandia $src e $rc vazios antes do
+            // bash -c (o cp copiava a raiz "/" inteira para a pasta de trabalho e a etapa não terminava; relato do João, 20/12).
             OpenFoamHost.Wsl => ("wsl.exe", ["-d", installation.Distro ?? throw new InvalidOperationException("Distribuição do WSL não informada."),
-                "--", "bash", "-c", script]),
+                "--cd", directory, "--exec", "bash", "-c", script]),
             _ => throw new NotSupportedException("O blueCFD-Core ainda não roda pela ponte; use o WSL ou rode o Allrun do caso."),
         };
     }

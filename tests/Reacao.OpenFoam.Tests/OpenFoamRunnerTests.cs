@@ -85,8 +85,8 @@ public class OpenFoamRunnerTests
         var wsl = native with { Host = OpenFoamHost.Wsl, Distro = "Ubuntu-24.04" };
         (file, args) = OpenFoamRunner.Command(wsl, @"C:\Temp\caso", "foamRun");
         Assert.Equal("wsl.exe", file);
-        Assert.Equal(["-d", "Ubuntu-24.04", "--", "bash", "-c"], args[..5]);
-        Assert.Contains("cd \"$(wslpath -a 'C:\\Temp\\caso')\" && foamRun > log.foamRun", args[5]);
+        Assert.Equal(["-d", "Ubuntu-24.04", "--cd", @"C:\Temp\caso", "--exec", "bash", "-c"], args[..7]);
+        Assert.Contains("cd \"$PWD\" && foamRun > log.foamRun", args[7]);
         Assert.Throws<NotSupportedException>(() => OpenFoamRunner.Command(native with { Host = OpenFoamHost.BlueCfd }, "x", "blockMesh"));
     }
 
@@ -101,13 +101,45 @@ public class OpenFoamRunnerTests
         Assert.StartsWith("/tmp/reacao-openfoam/", OpenFoamRunner.WorkDirectory(wsl, @"C:\Temp\caso"));
 
         var (_, args) = OpenFoamRunner.Command(wsl, @"C:\Users\D\OneDrive\Ambiente de Trabalho\dir_000", "blockMesh", "/tmp/reacao-openfoam/a", first: true);
-        Assert.Contains("src=\"$(wslpath -a 'C:\\Users\\D\\OneDrive\\Ambiente de Trabalho\\dir_000')\"; rm -rf '/tmp/reacao-openfoam/a' && mkdir -p '/tmp/reacao-openfoam/a' && cp -a \"$src\"/. '/tmp/reacao-openfoam/a'/", args[5]);
-        Assert.Contains("cd '/tmp/reacao-openfoam/a' || exit 1; blockMesh > log.blockMesh 2>&1; rc=$?; cp -f log.* \"$src\"/;", args[5]);
-        Assert.EndsWith("exit $rc", args[5]);
-        Assert.DoesNotContain("rm -rf '/tmp/reacao-openfoam/a'; exit", args[5]);
+        Assert.Contains("src=\"$PWD\"; rm -rf '/tmp/reacao-openfoam/a' && mkdir -p '/tmp/reacao-openfoam/a' && cp -a \"$src\"/. '/tmp/reacao-openfoam/a'/", args[7]);
+        Assert.Contains("cd '/tmp/reacao-openfoam/a' || exit 1; blockMesh > log.blockMesh 2>&1; rc=$?; cp -f log.* \"$src\"/;", args[7]);
+        Assert.EndsWith("exit $rc", args[7]);
+        Assert.DoesNotContain("rm -rf '/tmp/reacao-openfoam/a'; exit", args[7]);
         (_, args) = OpenFoamRunner.Command(wsl, @"C:\x", "foamRun", "/tmp/reacao-openfoam/a", last: true);
-        Assert.DoesNotContain("mkdir", args[5]);
-        Assert.EndsWith("cd /; rm -rf '/tmp/reacao-openfoam/a'; exit $rc", args[5]);
+        Assert.DoesNotContain("mkdir", args[7]);
+        Assert.EndsWith("cd /; rm -rf '/tmp/reacao-openfoam/a'; exit $rc", args[7]);
+    }
+
+    [Fact]
+    public async Task WSL_script_copies_only_the_case_and_brings_logs_back()
+    {
+        // O wsl.exe --exec roda o bash -c direto, na pasta do --cd; aqui o mesmo script roda no bash do Linux.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Precisa de bash.");
+        var wsl = new OpenFoamInstallation("/dev/null", OpenFoamLine.Foundation, "14", OpenFoamHost.Wsl) { Distro = "Ubuntu" };
+        var dir = Directory.CreateTempSubdirectory("reacao caso ").FullName;
+        var work = "/tmp/reacao-openfoam/teste-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "entrada"), "x");
+            foreach (var (step, first, last) in new[] { ("ls", true, false), ("pwd", false, true) })
+            {
+                var (_, args) = OpenFoamRunner.Command(wsl, dir, step, work, first, last);
+                Assert.Equal(["--cd", dir, "--exec"], args[2..5]);
+                var info = new System.Diagnostics.ProcessStartInfo("bash") { WorkingDirectory = dir, RedirectStandardOutput = true };
+                foreach (var a in args[6..]) info.ArgumentList.Add(a);
+                using var p = System.Diagnostics.Process.Start(info)!;
+                await p.WaitForExitAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(0, p.ExitCode);
+            }
+
+            Assert.Equal(["entrada", "log.ls"], File.ReadAllLines(Path.Combine(dir, "log.ls")));
+            Assert.Equal(work, File.ReadAllText(Path.Combine(dir, "log.pwd")).Trim());
+            Assert.False(Directory.Exists(work));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]
