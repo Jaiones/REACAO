@@ -1178,7 +1178,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         FemResult = _l["connections.fem.running"];
         try
         {
-            var s = await Task.Run(() => ConnectionFem.RotationalStiffness(model, generic));
+            var s = await Task.Run(() => ConnectionFem.RotationalStiffness(model, generic, MeshSize));
             FemResult = _l.Format("connections.fem.stiffness", c.Id, s.Initial.ToString("N0", _l.Culture), _l["connections.fem.rigidity." + s.Rigidity]);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)
@@ -1260,6 +1260,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         FemMap = v.Label;
     }
 
+    /// <summary>Tamanho da malha de cascas em m (padrão do núcleo); os testes usam uma malha grossa para rodar rápido.</summary>
+    public double MeshSize { get; set; } = 0.025;
+
+    /// <summary>Passos de carga da análise plástica (padrão do núcleo).</summary>
+    public int PlasticSteps { get; set; } = 10;
+
     /// <summary>Von Mises por peça na análise linear (<see cref="ConnectionFem.Analyze"/>) com a combinação escolhida da tabela.</summary>
     [RelayCommand(CanExecute = nameof(CanRunFem))]
     private Task FemStressAsync() => RunFem(FemRun.Stress);
@@ -1329,7 +1335,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         {
             if (run == FemRun.Buckling)
             {
-                var bk = await Task.Run(() => ConnectionFem.Buckling(model, generic, loads, concreteModulus: ec));
+                var bk = await Task.Run(() => ConnectionFem.Buckling(model, generic, loads, meshSize: MeshSize, concreteModulus: ec));
                 FemResult = bk.Buckling.Modes.Count == 0 ? _l.Format("connections.fem.buckling.none", row.Combination)
                     : _l.Format("connections.fem.buckling", row.Combination, string.Join("; ", bk.Buckling.Modes.Select(m =>
                         _l.Format("connections.fem.buckling.mode", m.Number, m.Factor.ToString("0.00", _l.Culture)))));
@@ -1346,7 +1352,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             {
                 var (p, checks) = await Task.Run(() =>
                 {
-                    var p = ConnectionFem.Plastic(model, generic, loads, concreteModulus: ec);
+                    var p = ConnectionFem.Plastic(model, generic, loads, meshSize: MeshSize, steps: PlasticSteps, concreteModulus: ec);
                     return (p, ConnectionFem.Check(model, generic, p.Linear, p));
                 });
                 foreach (var x in p.Parts.OrderByDescending(x => x.PlasticStrain))
@@ -1364,7 +1370,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             {
                 var (r, checks) = await Task.Run(() =>
                 {
-                    var r = ConnectionFem.Analyze(model, generic, loads, concreteModulus: ec);
+                    var r = ConnectionFem.Analyze(model, generic, loads, meshSize: MeshSize, concreteModulus: ec);
                     return (r, ConnectionFem.Check(model, generic, r));
                 });
                 foreach (var x in r.Parts.OrderByDescending(x => x.Utilization))
