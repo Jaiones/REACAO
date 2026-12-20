@@ -854,6 +854,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
+        // Na base de pilar a placa apoia no concreto: E_cs do f_ck da base (NBR 6118, 8.2.8); fora de C20–C90, o padrão do núcleo.
+        var ec = c is ColumnBaseConnection b && b.Fck / 1000 is >= 20 and <= 90
+            ? Reacao.Catalogs.Materials.Concrete.FromFck(b.Fck / 1000).SecantModulus : ConnectionFem.DefaultConcreteModulus;
         FemBusy = true;
         FemResult = _l["connections.fem.running"];
         var names = OperationLabels(c);
@@ -863,7 +866,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         {
             if (plastic)
             {
-                var p = await Task.Run(() => ConnectionFem.Plastic(model, generic, loads));
+                var p = await Task.Run(() => ConnectionFem.Plastic(model, generic, loads, concreteModulus: ec));
                 foreach (var x in p.Parts.OrderByDescending(x => x.PlasticStrain))
                     FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), (x.PlasticStrain * 100).ToString("0.00", _l.Culture) + " %", x.Ok));
                 FemResult = !p.Converged ? _l.Format("connections.fem.plastic.mechanism", row.Combination, p.Problem ?? "")
@@ -874,7 +877,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             }
             else
             {
-                var r = await Task.Run(() => ConnectionFem.Analyze(model, generic, loads));
+                var r = await Task.Run(() => ConnectionFem.Analyze(model, generic, loads, concreteModulus: ec));
                 foreach (var x in r.Parts.OrderByDescending(x => x.Utilization))
                     FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), x.Utilization.ToString("0.00", _l.Culture), x.Utilization <= 1));
                 FemResult = _l.Format("connections.fem.stress", row.Combination,
