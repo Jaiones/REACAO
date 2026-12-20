@@ -380,6 +380,12 @@ public sealed record LayeredShellOptions
     /// o colapso de verdade passa a aparecer como não convergência, depois das divisões do passo (mais lento).
     /// </summary>
     public bool PivotPerRow { get; init; }
+
+    /// <summary>
+    /// Passo que não converge (ou tangente singular) encerra a análise devolvendo os passos já convergidos, em vez de
+    /// lançar a exceção; útil para traçar a curva até o colapso. Se nem o primeiro passo convergir, lança.
+    /// </summary>
+    public bool StopAtFailure { get; init; }
 }
 
 /// <summary>Estado convergido de um passo da análise de cascas em camadas.</summary>
@@ -518,6 +524,9 @@ public static class LayeredShellAnalysis
         // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
         bool TryStep(double target)
         {
+            // Com controle de deslocamento, a tolerância vem do fator do início do passo: medida pelo fator corrente, um
+            // fator que dispara (λ = 10⁵ num patamar) afrouxaria o critério na mesma proporção e o passo seria aceito.
+            var start = lambda;
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
                 AnalysisScope.Check();
@@ -530,7 +539,7 @@ public static class LayeredShellAnalysis
                 part.Evaluate(q);
                 part.SubtractForces(residual);
                 var controlError = control < 0 ? 0.0 : target - q[control];
-                if (iteration > 1 && residual.Max(Math.Abs) <= options.Tolerance * Math.Max(Math.Abs(lambda) * scale, 1e-3 * part.MaxForce)
+                if (iteration > 1 && residual.Max(Math.Abs) <= options.Tolerance * Math.Max(Math.Abs(control < 0 || start == 0 ? lambda : start) * scale, 1e-3 * part.MaxForce)
                     && Math.Abs(controlError) <= 1e-10 * Math.Max(1e-12, Math.Abs(target)))
                 {
                     return true;
@@ -619,7 +628,15 @@ public static class LayeredShellAnalysis
             {
                 AnalysisScope.Step(step - 1, options.Steps);
                 var target = origin + (destination - origin) * step / options.Steps;
-                Advance(origin + (destination - origin) * (step - 1) / options.Steps, target, 0, step);
+                try
+                {
+                    Advance(origin + (destination - origin) * (step - 1) / options.Steps, target, 0, step);
+                }
+                catch (InvalidOperationException) when (options.StopAtFailure && results.Count > 0)
+                {
+                    return results;
+                }
+
                 var deformed = LinearStaticAnalysis.RunOnce(model, homogeneous, Options((double[])q.Clone()), out _);
                 var extra = new Dictionary<int, double[]>();
                 part.AddNodeForces(extra);

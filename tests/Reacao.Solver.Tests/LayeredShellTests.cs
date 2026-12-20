@@ -92,6 +92,37 @@ public class LayeredShellTests
     }
 
     /// <summary>
+    /// A mesma faixa em balanço, com controle de carga até 1,5 vez a carga de colapso (2/√3)·Mp·b/L (Lubliner,
+    /// Plasticity Theory, estado plano de deformação): com <see cref="LayeredShellOptions.StopAtFailure"/> a análise
+    /// devolve os passos convergidos, todos abaixo do colapso, em vez de lançar.
+    /// </summary>
+    [Fact]
+    public void Passo_que_nao_converge_encerra_com_os_passos_convergidos()
+    {
+        const double e = 200e6, fy = 250e3, t = 0.02, length = 1.0, width = 0.2;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(length, 0, 0), V(length, width, 0), V(0, width, 0), 10, 1, new PanelProperties(t, Iso(e, 0)));
+        foreach (var node in mesh.Nodes)
+        {
+            var root = node.X == 0;
+            model.AddSupport(Fix(node, true, true, root, true, root, true));
+        }
+
+        var collapse = 2 / Math.Sqrt(3) * fy * t * t / 4 * width / length;
+        var lc = new LoadCase("P");
+        foreach (var node in mesh.Edge(1))
+        {
+            lc.Add(new NodalLoad(node, Fz: -0.75 * collapse));
+        }
+
+        var sections = mesh.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0, fy), 20));
+        Assert.Throws<InvalidOperationException>(() => LayeredShellAnalysis.Run(model, lc, sections, new LayeredShellOptions { Steps = 6 }));
+        var steps = LayeredShellAnalysis.Run(model, lc, sections, new LayeredShellOptions { Steps = 6, StopAtFailure = true });
+        Assert.InRange(steps.Count, 1, 5);
+        Assert.All(steps, s => Assert.True(s.LoadFactor * 1.5 * collapse <= 1.02 * collapse));
+    }
+
+    /// <summary>
     /// Chapa de aço em tração uniaxial além do escoamento, von Mises com encruamento isotrópico linear de módulo
     /// plástico H (zero = perfeitamente plástico): com a deformação total ε imposta, σ = fy + H·εp e εp = ε − σ/E,
     /// logo σ = (fy + H·ε)/(1 + H/E); na tração uniaxial a deformação plástica equivalente √(2/3·εp:εp) é a própria
