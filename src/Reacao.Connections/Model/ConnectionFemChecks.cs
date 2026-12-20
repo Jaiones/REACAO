@@ -70,7 +70,7 @@ public static partial class ConnectionFem
         {
             var v = forces.Where(x => x.Link.PartA == part || x.Link.PartB == part).Max(x => x.Shear);
             var steel = part > 0
-                ? ConnectionMaterials.Steel(c.Operations.OfType<PlateOperation>().First(p => p.Id == part).Steel)
+                ? ConnectionMaterials.Steel(ConnectionFem.PartSteel(c, part))
                 : MemberSteel(model.Members.First(m => m.Id == -part));
             var step = Parts.Bearing(layout, t, steel, v, string.Empty, edge: true);
             yield return Part(part, $"{name}: pressão de contato", v / step.Value);
