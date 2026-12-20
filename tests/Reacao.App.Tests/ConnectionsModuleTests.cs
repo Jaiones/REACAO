@@ -594,7 +594,17 @@ public class ConnectionsWindowTests
 
         var texts = module.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
         Assert.Contains(texts, t => t.StartsWith("Ligação 1 · nó 1"));
+        // Medidas recolhidas: a lateral fica curta (João, 20/12); abrem pelo cabeçalho.
+        Assert.DoesNotContain("Chapa · espessura (mm)", texts);
+        Assert.Contains("Medidas e opções", texts);
+        foreach (var e in module.GetVisualDescendants().OfType<Expander>())
+            e.IsExpanded = true;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        texts = module.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
         Assert.Contains("Chapa · espessura (mm)", texts);
+        if (!string.IsNullOrEmpty(shots))
+            module.CaptureRenderedFrame()?.Save(Path.Combine(shots, "ligacoes-medidas.png"), new PngBitmapEncoderOptions());
         module.Close();
         main.Close();
     }

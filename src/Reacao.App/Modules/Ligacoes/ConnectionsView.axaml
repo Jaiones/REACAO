@@ -112,12 +112,12 @@
       </StackPanel>
     </Border>
 
-    <Grid ColumnDefinitions="260,460,4,*" Margin="10">
+    <Grid ColumnDefinitions="230,Auto,4,*" Margin="10">
       <!-- Ligações do modelo e as operações da escolhida, na ordem. -->
       <Grid RowDefinitions="Auto,*,Auto,*" Margin="0,0,10,0">
         <StackPanel Spacing="6">
           <TextBlock Text="{l:Tr connections.list}" Classes="head" />
-          <TextBlock Text="{Binding SelectionHint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SelectionHint}" Classes="text2" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasSelected}" />
           <TextBlock Text="{Binding Status}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
           <TextBlock Text="{l:Tr connections.empty}" Classes="text2" FontSize="12" IsVisible="{Binding !Rows.Count}" />
@@ -162,8 +162,8 @@
             <ItemsControl ItemsSource="{Binding OperationFields}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:OperationField">
-                  <Grid ColumnDefinitions="220,180" Margin="0,2">
-                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" />
+                  <Grid ColumnDefinitions="150,130" Margin="0,2">
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" TextWrapping="Wrap" />
                     <TextBox Grid.Column="1" Text="{Binding Text}" IsVisible="{Binding IsText}" />
                     <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedIndex="{Binding Index}" IsVisible="{Binding IsChoice}"
                               HorizontalAlignment="Stretch" />
@@ -184,30 +184,33 @@
         <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.properties}" Classes="head" Margin="4,0,0,6" IsVisible="{Binding ShowConnectionProperties}" />
         <ScrollViewer IsVisible="{Binding ShowConnectionProperties}">
           <StackPanel Spacing="8" Margin="4,4,8,8">
-            <TextBlock Text="{Binding Members}" FontSize="13" />
-            <Grid ColumnDefinitions="120,260" RowDefinitions="Auto,Auto" RowSpacing="6">
+            <TextBlock Text="{Binding Members}" FontSize="13" TextWrapping="Wrap" MaxWidth="300" HorizontalAlignment="Left" />
+            <Grid ColumnDefinitions="90,200" RowDefinitions="Auto,Auto" RowSpacing="6">
               <TextBlock Text="{l:Tr connections.kind}" VerticalAlignment="Center" />
               <ComboBox Grid.Column="1" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
               <TextBlock Grid.Row="1" Text="{l:Tr connections.face}" VerticalAlignment="Center" />
               <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Faces}" SelectedItem="{Binding Face}" HorizontalAlignment="Stretch" />
             </Grid>
+            <!-- Medidas e opções recolhidas: a lateral fica curta e a vista 3D larga, como nos programas de ligação. -->
+            <Expander Header="{l:Tr connections.dimensions}" HorizontalAlignment="Stretch" MaxWidth="320">
             <ItemsControl ItemsSource="{Binding Fields}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:ConnectionField">
-                  <Grid ColumnDefinitions="300,140" Margin="0,2">
-                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" />
+                  <Grid ColumnDefinitions="170,100" Margin="0,2">
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
                     <TextBox Grid.Column="1" Text="{Binding Text}" IsVisible="{Binding !IsFlag}" />
                     <CheckBox Grid.Column="1" IsChecked="{Binding Checked}" IsVisible="{Binding IsFlag}" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="{l:Tr connections.library}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
+            </Expander>
+            <Expander Header="{l:Tr connections.library}" HorizontalAlignment="Stretch" MaxWidth="320">
             <ItemsControl ItemsSource="{Binding Library}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:LibraryRow">
-                  <Grid ColumnDefinitions="200,*,80" Margin="0,2">
-                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" />
+                  <Grid ColumnDefinitions="110,*,60" Margin="0,2">
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
                     <TextBlock Grid.Column="1" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Classes="text2" />
                     <Button Grid.Column="2" Content="{l:Tr connections.library.use}" IsEnabled="{Binding Fits}" HorizontalAlignment="Right"
                             Command="{Binding $parent[ItemsControl].((m:ConnectionsViewModel)DataContext).UseTemplateCommand}" CommandParameter="{Binding}" />
@@ -215,6 +218,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </Expander>
           </StackPanel>
         </ScrollViewer>
       </DockPanel>

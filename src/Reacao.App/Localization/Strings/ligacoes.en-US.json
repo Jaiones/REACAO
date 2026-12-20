@@ -267,5 +267,6 @@
   "connections.opchoice.Front": "Front face",
   "connections.opchoice.Back": "Back face",
   "connections.opchoice.False": "No",
-  "connections.opchoice.True": "Yes"
+  "connections.opchoice.True": "Yes",
+  "connections.dimensions": "Dimensions and options"
 }
