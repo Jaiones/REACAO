@@ -1,4 +1,5 @@
 using Reacao.Connections.Design;
+using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 using Reacao.Solver;
 using MemberEndForces = Reacao.Connections.Design.MemberEndForces;
@@ -392,9 +393,13 @@ public static class ConnectionFem
             var f = ConnectionGeometry.Frame(model, c.Node, new PartPlacement(id, start, 0, 0, PartPlane.YZ, lying));
             var hm = (d - tf) / 2;
             var mine = bolts.Where(b => b.Parts.Contains(-id)).Select(b => Local(f, b.Point)).ToList();
-            var along = Lines(0, length, mine.Select(p => p.N));
+            // Recorte junto ao nó, com o comprimento medido da ponta da barra (depois dos cortes) e a altura da face do
+            // perfil: sai a mesa do lado recortado e a alma além da altura.
+            var copes = c.Operations.OfType<CopeOperation>().Where(o => o.Member == id).ToList();
+            bool Coped(double n, double v) => copes.Any(o => n < o.Length && (o.Top ? v > d / 2 - o.Depth : v < o.Depth - d / 2));
+            var along = Lines(0, length, mine.Select(p => p.N).Concat(copes.Select(o => o.Length)));
             var across = Lines(-bf / 2, bf / 2, mine.Select(p => p.U).Append(0));
-            var up = Lines(-hm, hm, mine.Select(p => p.V));
+            var up = Lines(-hm, hm, mine.Select(p => p.V).Concat(copes.Select(o => o.Top ? d / 2 - o.Depth : o.Depth - d / 2)));
             var nodes = new Dictionary<(int, long, long), Node>();
             Node At(int k, double u, double v)
             {
@@ -417,12 +422,18 @@ public static class ConnectionFem
 
             for (var k = 0; k + 1 < along.Count; k++)
             {
+                var middle = (along[k] + along[k + 1]) / 2;
                 for (var i = 0; i + 1 < up.Count; i++)
                 {
+                    if (Coped(middle, (up[i] + up[i + 1]) / 2))
+                    {
+                        continue;
+                    }
+
                     Quad(-id, tw, At(k, 0, up[i]), At(k + 1, 0, up[i]), At(k + 1, 0, up[i + 1]), At(k, 0, up[i + 1]));
                 }
 
-                foreach (var v in new[] { -hm, hm })
+                foreach (var v in new[] { -hm, hm }.Where(v => !Coped(middle, v)))
                 {
                     for (var i = 0; i + 1 < across.Count; i++)
                     {
@@ -456,14 +467,15 @@ public static class ConnectionFem
         {
             var us = p.Outline.Select(q => q.U).Distinct().ToList();
             var vs = p.Outline.Select(q => q.V).Distinct().ToList();
-            if (p.Outline.Count != 4 || us.Count != 2 || vs.Count != 2)
-            {
-                // shortcut: só chapa retangular alinhada ao plano; malha de polígono quando a genérica pedir chapas recortadas.
-                throw new ArgumentException($"Ligação {c.Id}, chapa {p.Id}: os elementos finitos ainda pedem chapa retangular.");
-            }
-
             var f = ConnectionGeometry.Frame(model, c.Node, p.At);
             var mine = bolts.Where(b => b.Parts.Contains(p.Id)).Select(b => Local(f, b.Point)).ToList();
+            var holes = c.Operations.OfType<HoleOperation>().Where(h => h.Part == p.Id).ToList();
+            if (p.Outline.Count != 4 || us.Count != 2 || vs.Count != 2 || holes.Count > 0)
+            {
+                Polygon(p, f, mine, holes);
+                return;
+            }
+
             var u = Lines(us.Min(), us.Max(), mine.Select(q => q.U));
             var v = Lines(vs.Min(), vs.Max(), mine.Select(q => q.V));
             var grid = new Node[u.Count, v.Count];
@@ -481,6 +493,33 @@ public static class ConnectionFem
                 {
                     Quad(p.Id, p.Thickness, grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1]);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Chapa recortada, cartela ou chapa com furos: malha de triângulos do contorno (<see cref="PanelMesher.Polygon"/>),
+        /// com os furos (octógonos inscritos no círculo) como aberturas e nós nos parafusos.
+        /// </summary>
+        private void Polygon(PlateOperation p, (Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, IReadOnlyList<(double U, double V, double N)> mine,
+            IReadOnlyList<HoleOperation> holes)
+        {
+            Vector3 At(double u, double v) => f.Origin + f.U * u + f.V * v + f.N * (p.Thickness / 2);
+            var openings = holes
+                .Select(h => (IReadOnlyList<Vector3>)Enumerable.Range(0, 8)
+                    .Select(k => At(h.U + h.Diameter / 2 * Math.Cos(k * Math.PI / 4), h.V + h.Diameter / 2 * Math.Sin(k * Math.PI / 4))).ToList())
+                .ToList();
+            var through = mine
+                .Where(b => !holes.Any(h => Math.Pow(b.U - h.U, 2) + Math.Pow(b.V - h.V, 2) < Math.Pow(h.Diameter / 2, 2)))
+                .Select(b => At(b.U, b.V))
+                .ToList();
+            var mesh = PanelMesher.Polygon(_mesh, p.Outline.Select(q => At(q.U, q.V)).ToList(), size, new PanelProperties(p.Thickness, _steel), openings, through);
+            _node = _mesh.Nodes.Max(n => n.Id);
+            _shell = _mesh.Shells.Max(x => x.Id);
+            (_partNodes.TryGetValue(p.Id, out var nodes) ? nodes : _partNodes[p.Id] = new List<Node>()).AddRange(mesh.Nodes);
+            foreach (var shell in mesh.Shells)
+            {
+                ShellPart[shell.Id] = p.Id;
+                (_partShells.TryGetValue(p.Id, out var l) ? l : _partShells[p.Id] = new List<ShellElement>()).Add(shell);
             }
         }
 
@@ -637,11 +676,9 @@ public static class ConnectionFem
             var share = new Dictionary<Node, double>();
             foreach (var s in shells)
             {
-                var (a, b, d) = (P(s.Nodes[0]), P(s.Nodes[1]), P(s.Nodes[3]));
-                var area = Vector3.Cross(b - a, d - a).Length;
                 foreach (var n in s.Nodes)
                 {
-                    share[n] = share.GetValueOrDefault(n) + area / 4;
+                    share[n] = share.GetValueOrDefault(n) + s.Area / s.Nodes.Count;
                 }
             }
 
