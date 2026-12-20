@@ -13,6 +13,7 @@ public static partial class BuiltInCommands
         Ready(r, "criteria.units", RibbonTab.Criteria, "config", "grid", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Units));
         Ready(r, "criteria.analysis", RibbonTab.Criteria, "config", "run", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Analysis));
         Ready(r, "criteria.library", RibbonTab.Criteria, "catalog", "beam", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Library));
+        Ready(r, "criteria.concrete", RibbonTab.Criteria, "design", "verify", shell.OpenConcreteSettings);
         Plan(r, "criteria.steel", RibbonTab.Criteria, "design", "verify", "0.4");
         Plan(r, "criteria.wind", RibbonTab.Criteria, "design", "wind", "0.5");
         Plan(r, "criteria.coldFormed", RibbonTab.Criteria, "design", "coldFormed", "0.6");

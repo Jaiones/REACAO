@@ -51,6 +51,8 @@ public partial class MainWindow : Window
         vm.ConnectionsRequested += ShowConnections;
         vm.FoundationsRequested -= ShowFoundations;
         vm.FoundationsRequested += ShowFoundations;
+        vm.ConcreteModuleRequested -= ShowConcreteModule;
+        vm.ConcreteModuleRequested += ShowConcreteModule;
         // F3 liga e desliga o snap, F8 o ortogonal, F7 a grade (como no AutoCAD).
         foreach (var (key, toggle) in new[] { ("F3", "status.snap"), ("F8", "status.ortho"), ("F7", "status.grid") })
             KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(key), Command = new RelayCommand(() => vm.StatusBar.Toggle(toggle)) });
@@ -140,6 +142,8 @@ public partial class MainWindow : Window
     private void ShowConnections(Modules.Ligacoes.ConnectionsViewModel c) => Modules.Ligacoes.ConnectionsWindow.Show(this, c);
 
     private void ShowFoundations(Modules.Fundacoes.FoundationsViewModel f) => Modules.Fundacoes.FoundationsWindow.Show(this, f);
+
+    private void ShowConcreteModule(Modules.Concreto.ConcreteModuleViewModel c) => Modules.Concreto.ConcreteModuleWindow.Show(this, c);
 
     private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
     {
