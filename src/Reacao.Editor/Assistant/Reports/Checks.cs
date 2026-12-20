@@ -14,8 +14,10 @@ public static partial class AssistantReports
     public static ChecksReport Checks(ModelDocument document, string source, int? barra = null)
     {
         var result = AnalysisRunner.Run(document, version: 0);
-        if (result.Model is not { } model)
+        if (result.Model is null)
             return new ChecksReport(source, [], Messages(result), "O modelo não foi calculado: veja as mensagens.");
+        // Barras do documento: a barra dividida no cálculo é verificada inteira (os esforços são lidos pelo número dela).
+        var model = ModelBridge.ToModel(document);
         if (barra is { } id && model.Members.All(m => m.Id != id))
             throw new ProposalException($"A barra {id} não existe no modelo.");
 

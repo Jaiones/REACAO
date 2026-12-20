@@ -83,14 +83,19 @@ public sealed partial class MemberChecksViewModel : Document
             SelectMember?.Invoke(value.Member);
     }
 
-    /// <summary>Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado.</summary>
-    public async Task RunAsync(ResultSet set)
+    /// <summary>
+    /// Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado. As barras são as do
+    /// documento (<paramref name="document"/>): a barra que o cálculo dividiu em trechos é verificada inteira, com o
+    /// comprimento real e os esforços de todos os trechos (<see cref="ResultDesignForces"/> lê pelo número do documento).
+    /// </summary>
+    public async Task RunAsync(ResultSet set, StructuralModel document)
     {
         Rows.Clear();
         ClearConcrete();
         Trail = "";
-        if (set.Model is not { } model)
+        if (set.Model is null)
             return;
+        var model = document;
         IsBusy = true;
         Message = _l["checks.running"];
         try

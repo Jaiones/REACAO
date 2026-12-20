@@ -79,7 +79,7 @@ public sealed partial class MainWindowViewModel
         }
 
         Dock.AddDocument(checks);
-        await checks.RunAsync(ResultsView.Set);
+        await checks.RunAsync(ResultsView.Set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document));
     }
 
     private void RefreshResultTables() =>
