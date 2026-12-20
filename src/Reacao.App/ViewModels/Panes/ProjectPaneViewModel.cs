@@ -39,6 +39,9 @@ public sealed record ProjectTree(
     /// <summary>Camadas (nome, objetos, chave de seleção), na ordem do modelo (ADR 0026).</summary>
     public IReadOnlyList<(string Label, int Count, string Key)> Layers { get; init; } = [];
 
+    /// <summary>Grupos de barras do usuário (nome, barras, chave de seleção), formato 29.</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> UserMemberGroups { get; init; } = [];
+
     /// <summary>Panos de carga (rótulo, área arredondada, chave de seleção), ADR 0031.</summary>
     public IReadOnlyList<(string Label, int Count, string Key)> Panels { get; init; } = [];
 
@@ -375,6 +378,10 @@ public sealed partial class ProjectPaneViewModel : Tool
                         _caseDetails.Select(x => (x.Name, x.Loads, "case:" + N(x.Key))).ToList(), "loadMember", _caseDetails.Select(x => x.Swatch).ToList()),
                     Item("project.item.combinations", "combination", N(s0.Combinations), "tables:combinations"),
                 ])],
+            "project.segment.groups" => [("project.section.memberGroups",
+                _tree.UserMemberGroups.Count == 0
+                    ? [Item("project.item.noMemberGroups", "beam", "")]
+                    : [.. _tree.UserMemberGroups.Select(g => new ProjectItemViewModel(g.Label, "beam", N(g.Count), 0, g.Key))])],
             _ => [],
         };
 

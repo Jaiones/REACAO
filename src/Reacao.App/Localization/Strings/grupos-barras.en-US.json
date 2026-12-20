@@ -1,0 +1,14 @@
+{
+  "cmd.model.groupMembers": "Group",
+  "tip.model.groupMembers": "Groups the selected members: changing the section, material, releases or type of one changes the others in the group. Each member keeps its own nodes.",
+  "cmd.model.ungroupMembers": "Ungroup",
+  "tip.model.ungroupMembers": "Removes the groups of the selected members; the members stay as they are.",
+  "edit.memberGroup.create": "group members into \"{0}\"",
+  "edit.memberGroup.remove": "ungroup \"{0}\"",
+  "memberGroup.name": "Group {0}",
+  "memberGroup.needTwo": "Select at least two members to group.",
+  "memberGroup.created": "{0}: {1} members grouped. Changing one changes the others.",
+  "memberGroup.removed": "Ungrouped: {0}.",
+  "project.section.memberGroups": "MEMBER GROUPS",
+  "project.item.noMemberGroups": "No groups. Select members and use Model › Group."
+}

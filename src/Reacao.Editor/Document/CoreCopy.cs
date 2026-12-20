@@ -44,6 +44,30 @@ public static class CoreCopy
         };
 
     /// <summary>
+    /// Barra <paramref name="target"/> (número, nós e excentricidades dela) com as propriedades de <paramref name="source"/>:
+    /// seção, material, comportamento, giro, liberações, limites, verificação e critério. Usado pelos grupos de barras.
+    /// </summary>
+    public static Member ShareFrom(this Member target, Member source) =>
+        new(target.Id, target.Start, target.End, source.Section, source.Material, source.Behavior)
+        {
+            RollAngle = source.RollAngle,
+            ConnectionAtStart = source.ConnectionAtStart,
+            ConnectionAtEnd = source.ConnectionAtEnd,
+            OffsetAtStart = target.OffsetAtStart,
+            OffsetAtEnd = target.OffsetAtEnd,
+            WarpingRestraint = source.WarpingRestraint,
+            SectionAtEnd = source.SectionAtEnd,
+            SectionStations = source.SectionStations,
+            InertiaVariation = source.InertiaVariation,
+            AxialLimit = source.AxialLimit,
+            Modifiers = source.Modifiers,
+            Foundation = source.Foundation,
+            Design = source.Design,
+            Criterion = source.Criterion,
+            Placement = source.Placement,
+        };
+
+    /// <summary>
     /// Seção com outras propriedades geométricas, mantendo o nome, a orientação no y local e a referência de
     /// catálogo da original. Usar em vez de <c>new Section(...)</c>, que perderia esses dados.
     /// </summary>
