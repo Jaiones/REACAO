@@ -155,6 +155,54 @@ public sealed class FoundationsModuleTests : IDisposable
         f.FromModelCommand.Execute(null);
         Assert.Equal(100, double.Parse(f.N2, _s.L.Culture), 1); // ELS: metade de 40 × 5
     }
+
+    // Parte 3b: gravar no arquivo (formato 24, ADR 0248), ligada aos nós dos pilares, com desfazer.
+    [Fact]
+    public void Saves_foundations_in_the_file_and_reopens_them_by_node()
+    {
+        var f = Open();
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var saved = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal((Reacao.Core.Model.FoundationKind.Footing, 1, 2.0, 1.6, 25000.0, 300.0),
+            (saved.Kind, saved.Columns[0].Node, saved.A, saved.B, saved.Fck, saved.SoilPressure!.Value));
+        Assert.Equal(saved.Id, f.SelectedSaved!.Value.Id);
+
+        // Bloco de 4 estacas no nó 4: estacas no quadrado de lado igual ao espaçamento.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [4] };
+        Assert.Null(f.SelectedSaved);
+        Assert.Equal("4", f.Node);
+        f.Kind = f.Kinds[1];
+        f.SaveCommand.Execute(null);
+        var cap = _s.Vm.Session.Document.Foundations.Single(x => x.Columns[0].Node == 4);
+        Assert.Equal(4, cap.Piles!.Count);
+        Assert.All(cap.Piles, p => Assert.Equal(0.6, Math.Abs(p.X), 9));
+
+        // Selecionar o nó 1 de novo abre a sapata gravada; a de divisa troca a mesma fundação.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
+        Assert.Equal(saved.Id, f.SelectedSaved!.Value.Id);
+        Assert.True(f.IsFooting);
+        f.Kind = f.Kinds[2];
+        f.Node2 = "4";
+        f.A = "1,6";
+        f.Ap = "0,3";
+        f.Gap = "0,05";
+        f.SaveCommand.Execute(null);
+        var edge = _s.Vm.Session.Document.Foundations.Single(x => x.Id == saved.Id);
+        Assert.Equal((Reacao.Core.Model.FoundationKind.EdgeFooting, 4), (edge.Kind, edge.LeverNode!.Value));
+        Assert.Equal(1.6 / 2 - 0.05 - 0.3 / 2, edge.OffsetX, 9); // e na direção do nó 4 (+X)
+        Assert.Equal(0, edge.Rotation, 9);
+        Assert.Equal(2, _s.Vm.Session.Document.Foundations.Count);
+
+        f.Node2 = "1";
+        f.SaveCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.error.node2"], f.Error);
+
+        f.DeleteSavedCommand.Execute(null);
+        Assert.Single(_s.Vm.Session.Document.Foundations);
+        _s.Vm.Session.History.Undo();
+        Assert.Equal(2, _s.Vm.Session.Document.Foundations.Count);
+    }
 }
 
 public class FoundationsWindowTests

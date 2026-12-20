@@ -7,6 +7,7 @@ using Reacao.App.ViewModels;
 using Reacao.Codes;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
+using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
@@ -41,19 +42,6 @@ public sealed partial class FootingLoadRow(string name, string n, string ma, str
     private bool _ultimate = ultimate;
 }
 
-/// <summary>Tipo de fundação da janela.</summary>
-public enum FoundationKind
-{
-    Footing,
-    PileCap,
-
-    /// <summary>Sapata de divisa com viga alavanca (AssociatedFootings.Edge).</summary>
-    Edge,
-
-    /// <summary>Sapata associada de dois pilares (AssociatedFootings.Combined).</summary>
-    Combined,
-}
-
 /// <summary>Uma verificação da fundação: título, combinação que governa, aproveitamento e a trilha do cálculo.</summary>
 public sealed record FootingCheckRow(string Item, string Combination, string Utilization, bool Ok, string Trail);
 
@@ -61,22 +49,26 @@ public sealed record FootingCheckRow(string Item, string Combination, string Uti
 /// Módulo auxiliar de Fundações (ADR 0131, molde da ADR 0100): sapata isolada rígida ou bloco sobre estacas num nó de
 /// apoio, com os esforços trazidos das reações do último resultado ou digitados, verificados pela fachada
 /// <see cref="FoundationDesigner"/> da frente Concreto (NBR 6118:2023, 22.6 e 22.7): solo ou estacas no serviço,
-/// bielas e tirantes no ELU, com a trilha de cada verificação. Nada vai para o arquivo: o modelo da fundação e o formato
-/// ficam com o futuro Reacao.Foundations (ADR 0131, item 2).
+/// bielas e tirantes no ELU, com a trilha de cada verificação. "Gravar" põe a fundação no documento (formato 24,
+/// <see cref="FoundationEdits"/>), ligada aos nós dos pilares; os esforços ficam só na janela.
 /// </summary>
 public sealed partial class FoundationsViewModel : ObservableObject
 {
     private readonly Localizer _l;
     private readonly Func<ResultSet> _results;
+    private readonly Action<EditCommand>? _run;
+    private ModelDocument _document = ModelDocument.Empty();
 
-    public FoundationsViewModel(Localizer l, Func<ResultSet>? results = null)
+    /// <param name="run">Executa as edições no documento (gravar e apagar); nulo = a janela não grava.</param>
+    public FoundationsViewModel(Localizer l, Func<ResultSet>? results = null, Action<EditCommand>? run = null)
     {
         _l = l;
+        _run = run;
         _results = results ?? (() => ResultSet.Empty);
         Kinds =
         [
             new(l["foundations.kind.footing"], FoundationKind.Footing), new(l["foundations.kind.pileCap"], FoundationKind.PileCap),
-            new(l["foundations.kind.edge"], FoundationKind.Edge), new(l["foundations.kind.combined"], FoundationKind.Combined),
+            new(l["foundations.kind.edge"], FoundationKind.EdgeFooting), new(l["foundations.kind.combined"], FoundationKind.CombinedFooting),
         ];
         _kind = Kinds[0];
     }
@@ -98,9 +90,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
     public bool IsFooting => Kind.Value == FoundationKind.Footing;
 
-    public bool IsEdge => Kind.Value == FoundationKind.Edge;
+    public bool IsEdge => Kind.Value == FoundationKind.EdgeFooting;
 
-    public bool IsCombined => Kind.Value == FoundationKind.Combined;
+    public bool IsCombined => Kind.Value == FoundationKind.CombinedFooting;
 
     /// <summary>Sapata ou bloco com o pilar centrado, verificados pela fachada (altura, pilar, concreto).</summary>
     public bool IsCentered => IsFooting || IsPileCap;
@@ -136,12 +128,182 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty]
     private FootingCheckRow? _selectedCheck;
 
-    /// <summary>Relê o documento; um só nó com apoio selecionado vira o nó da fundação.</summary>
+    /// <summary>Fundações gravadas no documento.</summary>
+    public ObservableCollection<Choice<Foundation>> Saved { get; } = [];
+
+    [ObservableProperty]
+    private Choice<Foundation>? _selectedSaved;
+
+    partial void OnSelectedSavedChanged(Choice<Foundation>? value)
+    {
+        if (value is not null)
+            Show(value.Value);
+    }
+
+    /// <summary>
+    /// Relê o documento: a lista das gravadas, e um só nó com apoio selecionado vira o nó da fundação (abrindo a
+    /// fundação gravada que tem pilar nele).
+    /// </summary>
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
+        _document = d;
+        var keep = SelectedSaved?.Value.Id;
+        Saved.Clear();
+        foreach (var f in d.Foundations.OrderBy(f => f.Id))
+            Saved.Add(new(_l.Format("foundations.saved.item", f.Id, KindName(f.Kind), string.Join(", ", f.Columns.Select(c => c.Node))), f));
         if (selection.Nodes.Count == 1 && d.Supports.ContainsKey(selection.Nodes.First()))
-            Node = selection.Nodes.First().ToString(CultureInfo.InvariantCulture);
+        {
+            var node = selection.Nodes.First();
+            if (Saved.FirstOrDefault(s => s.Value.Columns.Any(c => c.Node == node)) is { } saved)
+            {
+                SelectedSaved = saved;
+                return;
+            }
+
+            SelectedSaved = null;
+            Node = node.ToString(CultureInfo.InvariantCulture);
+            return;
+        }
+
+        SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == keep);
     }
+
+    private string KindName(FoundationKind k) => Kinds.First(c => c.Value == k).Label;
+
+    /// <summary>Põe a fundação gravada nos campos da janela.</summary>
+    private void Show(Foundation f)
+    {
+        Kind = Kinds.First(c => c.Value == f.Kind);
+        var first = f.Columns[0];
+        Node = first.Node.ToString(CultureInfo.InvariantCulture);
+        A = Num(f.A);
+        B = Num(f.B);
+        H = Num(f.H);
+        Ap = Num(first.Ap);
+        Bp = Num(first.Bp);
+        Cover = Num(f.Cover);
+        Fck = Num(f.Fck / 1000);
+        if (f.SoilPressure is { } soil)
+            Soil = Num(soil);
+        if (f.Piles is { Count: > 0 } piles)
+        {
+            Piles = piles.Count.ToString(CultureInfo.InvariantCulture);
+            if (piles.Count > 1)
+                Spacing = Num(Math.Sqrt(Math.Pow(piles[1].X - piles[0].X, 2) + Math.Pow(piles[1].Y - piles[0].Y, 2)));
+            PileDiameter = Num(f.PileDiameter ?? 0);
+            PileCapacity = Num(f.PileCapacity ?? 0);
+        }
+
+        var other = f.Kind == FoundationKind.CombinedFooting ? f.Columns[1].Node : f.LeverNode;
+        Node2 = other?.ToString(CultureInfo.InvariantCulture) ?? "";
+        if (other is { } o && _document.Nodes.TryGetValue(first.Node, out var n1) && _document.Nodes.TryGetValue(o, out var n2))
+            Span = Num(Math.Sqrt(Math.Pow(n2.X - n1.X, 2) + Math.Pow(n2.Y - n1.Y, 2)));
+        if (f.Kind == FoundationKind.EdgeFooting)
+            Gap = Num(Math.Max(0, f.A / 2 - first.Ap / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY)));
+    }
+
+    /// <summary>Grava a fundação dos campos no documento (troca a escolhida, ou cria uma nova), com desfazer.</summary>
+    [RelayCommand]
+    private void Save()
+    {
+        Error = "";
+        if (_run is null)
+            return;
+        if (Build() is not { } f)
+            return;
+        try
+        {
+            _run(FoundationEdits.Set(f));
+        }
+        catch (ArgumentException e)
+        {
+            Error = e.Message;
+            return;
+        }
+
+        SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == f.Id);
+    }
+
+    [RelayCommand]
+    private void DeleteSaved()
+    {
+        if (_run is not null && SelectedSaved is { } s)
+        {
+            _run(FoundationEdits.Remove([s.Value.Id]));
+            SelectedSaved = null;
+        }
+    }
+
+    /// <summary>A fundação dos campos, no número da escolhida ou no próximo livre; nula com o erro na tela.</summary>
+    private Foundation? Build()
+    {
+        if (!int.TryParse(Node.Trim(), out var node) || !_document.Supports.ContainsKey(node))
+        {
+            Error = _l["foundations.error.node"];
+            return null;
+        }
+
+        if (Read(A, B, H, Ap, Bp, Cover, Fck, Soil) is not { } v)
+        {
+            Error = _l["foundations.error.number"];
+            return null;
+        }
+
+        var id = SelectedSaved?.Value.Id ?? FoundationEdits.NextId(_document);
+        var column = new FoundationColumn(node, v[3], v[4]);
+        var f = new Foundation(id, Kind.Value, [column], v[0], v[1], v[2], v[5], v[6] * 1000);
+        if (IsPileCap)
+        {
+            if (!(int.TryParse(Piles.Trim(), out var count) && count >= 1 && Read(Spacing, PileDiameter, PileCapacity) is { } p))
+            {
+                Error = _l["foundations.error.number"];
+                return null;
+            }
+
+            var radius = count >= 2 ? p[0] / (2 * Math.Sin(Math.PI / count)) : 0;
+            var start = count == 4 ? Math.PI / 4 : 0;
+            var piles = Enumerable.Range(0, count)
+                .Select(i => new FoundationPile(radius * Math.Cos(start + 2 * Math.PI * i / count), radius * Math.Sin(start + 2 * Math.PI * i / count)))
+                .ToList();
+            return f with { Piles = piles, PileDiameter = p[1], PileCapacity = p[2] };
+        }
+
+        f = f with { SoilPressure = v[7] };
+        if (!IsPair)
+            return f;
+
+        // Divisa e associada: o eixo a vai do pilar 1 ao 2 em planta; o centro sai do pilar 1 ao longo dele.
+        if (!(int.TryParse(Node2.Trim(), out var node2) && node2 != node && _document.Supports.ContainsKey(node2)
+            && _document.Nodes.TryGetValue(node, out var n1) && _document.Nodes.TryGetValue(node2, out var n2)))
+        {
+            Error = _l["foundations.error.node2"];
+            return null;
+        }
+
+        var dx = n2.X - n1.X;
+        var dy = n2.Y - n1.Y;
+        var length = Math.Sqrt(dx * dx + dy * dy);
+        if (length <= 0 || Parse(Gap) is not { } gap)
+        {
+            Error = _l["foundations.error.node2"];
+            return null;
+        }
+
+        var (ux, uy) = (dx / length, dy / length);
+        f = f with { Rotation = Math.Atan2(dy, dx) };
+        if (IsEdge)
+        {
+            var e = v[0] / 2 - gap - v[3] / 2;
+            return f with { LeverNode = node2, OffsetX = e * ux, OffsetY = e * uy };
+        }
+
+        // Associada com o centro na resultante: a posição sai do pré-dimensionamento quando há linha de serviço.
+        var service = Loads.Where(l => !l.Ultimate).Select(l => Parse(l.N)).OfType<double>().DefaultIfEmpty(0).Max();
+        var center = Parse(N2) is { } nb && service + nb > 0 ? nb * length / (service + nb) : length / 2;
+        return f with { Columns = [column, new FoundationColumn(node2, v[3], v[4])], OffsetX = center * ux, OffsetY = center * uy };
+    }
+
+    private string Num(double v) => v.ToString("0.###", _l.Culture);
 
     /// <summary>As reações do nó em cada combinação do último resultado, no lugar das linhas de antes.</summary>
     [RelayCommand]
@@ -296,6 +458,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 var trail = _l.Format("foundations.edge.trail", F(v[1], "m"), F(v[3], "m"), F(v[2], "m"), F(r.Eccentricity, "m"),
                     F(governing.N, "kN"), F(v[0], "m"), F(r.EdgeReaction, "kN"), F(v[4], "kPa"), F(r.Width, "m"), F(r.Relief, "kN"), F(r.BeamMoment, "kN·m"));
                 Row("foundations.edge.width", r.Width, "m", trail);
+                B = Num(Math.Ceiling(r.Width * 20) / 20); // largura arredondada a 5 cm para gravar
                 Row("foundations.edge.eccentricity", r.Eccentricity, "m", trail);
                 Row("foundations.edge.reaction", r.EdgeReaction, "kN", trail);
                 Row("foundations.edge.relief", r.Relief, "kN", trail);
@@ -308,6 +471,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
                     F(r.Start, "m"), F(r.LineLoad, "kN/m"), F(v[4], "kPa"), F(r.Width, "m"));
                 Row("foundations.combined.start", r.Start, "m", trail);
                 Row("foundations.combined.width", r.Width, "m", trail);
+                B = Num(Math.Ceiling(r.Width * 20) / 20);
                 Row("foundations.combined.lineLoad", r.LineLoad, "kN/m", trail);
                 Row("foundations.combined.positive", r.MaxPositive, "kN·m", trail);
                 Row("foundations.combined.negative", r.MaxNegative, "kN·m", trail);

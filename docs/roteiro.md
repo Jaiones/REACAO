@@ -107,7 +107,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Fundações parte 1 (Interface A, ADR 0131): aba Modelo › Fundações abre o módulo em janela própria; sapata isolada rígida num nó de apoio com esforços por combinação (reações do último resultado ou digitados): solo com descolamento no serviço, tirantes e τSd junto ao pilar no ELU (`SpreadFooting`); dados só na janela
 - [x] Fundações parte 2 (Interface A): a janela usa a fachada `FoundationDesigner` (#436): sapata ou bloco sobre estacas, abas Cargas (N, Ma, Mb, Ha, Hb por combinação, reações com o sinal da ação do pilar), Seção e Cálculo detalhado (verificação que governa e a trilha), avisos da fachada
 - [x] Fundações parte 3a (Interface A): sapata de divisa com viga alavanca e sapata associada de dois pilares na janela (`AssociatedFootings`, #449), pré-dimensionadas pela maior carga de serviço, com a trilha do equilíbrio; N do segundo pilar pela reação do modelo
-- [ ] Fundações parte 3b: gravar a fundação no arquivo (formato 24 com a frente Formato) e ligá-la ao nó
+- [x] Fundações parte 3b (Interface A): "Gravar no arquivo" põe a fundação no documento (formato 24, `FoundationEdits`, com desfazer), ligada aos nós dos pilares; selecionar o nó reabre a gravada; divisa e associada com o eixo a do pilar 1 ao 2 e o centro deslocado (excentricidade ou resultante)
+- [ ] Fundações parte 4: armadura adotada (`FoundationBars`) e fundação desenhada na vista 3D
 - [ ] 8.6: elementos finitos da ligação pela ponte OpenSees, com aproveitamento por peça e rigidez à rotação
 
 ## Ponte OpenFOAM (paralela)
