@@ -526,7 +526,9 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: base de pilar | Placa, chumbadores, solda e dente geram as operações; ancoragem desenhada com 12·d_b e solda de 6 mm em volta do perfil só para a vista, sem verificação |
 | Resultado por peça | `ConnectionParts.ByPart` reparte a trilha pelos títulos dos passos; o chumbador da base não tem passo próprio (vai no veredito geral) e a genérica ainda não tem verificação |
 | Elementos finitos (8.6a) | Só análise linear elástica: picos junto aos furos passam de f_y; o limite de 5% de deformação plástica vem na 8.6b |
-| Elementos finitos: contato | Sem contato entre chapas nem com o concreto: chapa de extremidade tracionada sem efeito alavanca (contra a segurança nos parafusos) e base sem compressão no concreto (os chumbadores levam tudo) |
+| Elementos finitos: contato | Contato sem atrito só entre faces paralelas encostadas (barras articuladas por conjunto ativo); sem contato com o concreto: a base não comprime o bloco (os chumbadores levam tudo) |
+| Elementos finitos: tempo | Cada passe do contato refaz a análise linear inteira: com malha de 25 mm (padrão) leva dezenas de segundos; abaixo de 20 mm, minutos |
+| Rigidez pelos elementos finitos | S_j,ini pela rotação da ponta da viga menos a flexão do trecho, com o pilar dentro do trecho na ligação; só no eixo forte da viga apoiada; conferida só na ordem de grandeza com o método dos componentes |
 | Elementos finitos: malha | Só chapas retangulares; parafuso como barra elástica entre corpos rígidos no anel de nós em volta do furo (sem pré-tensão nem folga); solda como elos rígidos, sem tensão no cordão; barras só de perfil I de catálogo |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |

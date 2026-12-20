@@ -24,7 +24,8 @@ regra do projeto de o Reação calcular sozinho e usar o OpenSees como segunda o
 
 1. **Solver principal: o do Reação.** `Reacao.Connections` monta um `StructuralModel` só de cascas para a ligação
    (`ConnectionFem`), a partir da genérica (`ConnectionTemplates.ToGeneric` para os tipos prontos):
-   - chapas das operações em malha de quadriláteros (tamanho padrão 10 a 20 mm, como faixa de partida, ajustável);
+   - chapas das operações em malha de quadriláteros (padrão de 25 mm, ajustável; abaixo de 20 mm o contato por conjunto
+     ativo fica lento);
    - mesas e alma de cada barra num trecho de pelo menos 2·d a partir do nó, também em casca;
    - parafusos como barras elásticas entre as superfícies médias das peças que atravessam, com rótula de corte e tração
      transmitida (no começo sem pré-tensão);

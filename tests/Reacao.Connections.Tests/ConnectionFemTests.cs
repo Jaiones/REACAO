@@ -11,7 +11,7 @@ namespace Reacao.Connections.Tests;
 /// <summary>Elementos finitos de casca da ligação (8.6a, ADR 0162): equilíbrio e flexão do trecho da viga em forma fechada.</summary>
 public class ConnectionFemTests
 {
-    // Pilar CS 300 × 62 do nó 3 (z = 0) ao nó 1 (z = 3); viga VS 450 × 51 do nó 1 ao nó 2, ao longo de +X.
+    // Pilar CS 300 × 62 do nó 3 (z = 0) ao nó 1 (z = 3), contínuo até o nó 4 (z = 6); viga VS 450 × 51 do nó 1 ao nó 2, ao longo de +X.
     private static StructuralModel Model()
     {
         var model = new StructuralModel();
@@ -21,6 +21,7 @@ public class ConnectionFemTests
         var n1 = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), n1, Profile("CS 300 x 62"), steel));
         model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), Profile("VS 450 x 51"), steel));
+        model.AddMember(new Member(4, n1, model.AddNode(4, 0, 0, 6), Profile("CS 300 x 62"), steel));
         return model;
     }
 
@@ -29,13 +30,13 @@ public class ConnectionFemTests
     {
         var model = Model();
         var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
-        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(2, new Vector3(0, 0, -100), Vector3.Zero) }, meshSize: 0.025);
+        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(2, new Vector3(0, 0, -100), Vector3.Zero) }, meshSize: 0.04);
         Assert.Equal(100, r.Result.Reactions.Sum(x => x.Fz), 1e-6);
         Assert.Equal(0, r.Result.Reactions.Sum(x => x.Fx), 1e-6);
 
         // Chapa, viga e pilar com tensão (no regime linear os picos junto aos furos passam de f_y: a 8.6b limita pela
         // deformação plástica).
-        Assert.Equal(new[] { -2, -1, 2 }, r.Parts.Select(p => p.Part).Order());
+        Assert.Equal(new[] { -4, -2, -1, 2 }, r.Parts.Select(p => p.Part).Order());
         Assert.All(r.Parts, p => Assert.True(p.MaxVonMises > 0 && p.Fy == 250e3));
     }
 
@@ -48,7 +49,7 @@ public class ConnectionFemTests
         var model = Model();
         var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
         // Trecho de 4·d (de 0,16 a 1,96 m), para a meia-distância ficar longe das pontas (Saint-Venant).
-        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, m, 0)) }, meshSize: 0.025, depths: 4);
+        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, m, 0)) }, meshSize: 0.04, depths: 4);
 
         // Mesa de cima, a meio do trecho: σ = M·h_m/I, só membrana.
         var flange = r.ShellPart.Where(p => p.Value == -2).Select(p => r.Mesh.GetShell(p.Key))
@@ -64,8 +65,24 @@ public class ConnectionFemTests
         // Pilar comprimido de 300 kN sobre a base (sem contato com o concreto na 8.6a: os chumbadores levam tudo).
         var model = Model();
         var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1));
-        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(1, new Vector3(0, 0, -300), Vector3.Zero) }, meshSize: 0.03);
+        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(1, new Vector3(0, 0, -300), Vector3.Zero) }, meshSize: 0.04);
         Assert.Equal(300, r.Result.Reactions.Sum(x => x.Fz), 1e-6);
         Assert.Equal(new[] { -1, 1 }, r.Parts.Select(p => p.Part).Order());
+    }
+
+    [Fact]
+    public void Rigidez_da_chapa_de_extremidade_na_ordem_do_metodo_dos_componentes()
+    {
+        // Referência: S_j,ini pelo método dos componentes da EN 1993-1-8, 6.3 (ConnectionStiffness). Os dois modelos
+        // diferem (casca contínua × molas), então só se exige a mesma ordem de grandeza.
+        var model = Model();
+        var end = ConnectionDefaults.EndPlate(model, 1, 1, 1, 2);
+        var components = ConnectionStiffness.Initial(model, end).Initial!.Value;
+        var fem = ConnectionFem.RotationalStiffness(model, ConnectionTemplates.ToGeneric(model, end), meshSize: 0.04);
+        Assert.InRange(fem.Initial / components, 0.5, 2.0);
+
+        // A chapa de cisalhamento gira bem mais que a de extremidade.
+        var shear = ConnectionFem.RotationalStiffness(model, ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 2, 1, 1, 2)), meshSize: 0.04);
+        Assert.True(shear.Initial < fem.Initial / 3);
     }
 }

@@ -14,7 +14,13 @@ public sealed record FemPart(int Part, double MaxVonMises, double Fy, double Uti
 /// <summary>Malha, resultado e tensões por peça da análise de elementos finitos da ligação.</summary>
 /// <param name="Mesh">Modelo só de cascas, barras dos parafusos e elos das soldas.</param>
 /// <param name="ShellPart">Peça de cada casca (id da casca → Part).</param>
-public sealed record ConnectionFemResult(StructuralModel Mesh, AnalysisResult Result, IReadOnlyDictionary<int, int> ShellPart, IReadOnlyList<FemPart> Parts);
+/// <param name="EndNodes">Nó mestre da ponta de cada barra carregada (id da barra → id do nó na malha).</param>
+public sealed record ConnectionFemResult(StructuralModel Mesh, AnalysisResult Result, IReadOnlyDictionary<int, int> ShellPart, IReadOnlyList<FemPart> Parts,
+    IReadOnlyDictionary<int, int> EndNodes);
+
+/// <summary>Rigidez à rotação da ligação pelos elementos finitos e a classificação da NBR 8800 (6.1.2).</summary>
+/// <param name="Initial">S_j,ini (kN·m/rad).</param>
+public sealed record FemStiffness(double Initial, Codes.Nbr.ConnectionRigidity Rigidity);
 
 /// <summary>
 /// Elementos finitos de casca da ligação genérica (8.6a, ADR 0162), no solver do Reação, análise linear elástica.
@@ -32,7 +38,7 @@ public static class ConnectionFem
     private const double SteelG = SteelE / 2.6;
 
     /// <summary>Monta e resolve; <paramref name="meshSize"/> é o lado máximo dos elementos (m) e <paramref name="depths"/> o comprimento do trecho de cada barra, em alturas do perfil (mínimo 0,3 m).</summary>
-    public static ConnectionFemResult Analyze(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.015, double depths = 2)
+    public static ConnectionFemResult Analyze(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
@@ -42,9 +48,29 @@ public static class ConnectionFem
             throw new ArgumentException("O tamanho dos elementos e o comprimento das barras precisam ser positivos.");
         }
 
-        var b = new Builder(model, c, meshSize, depths);
-        var (mesh, load) = b.Build(loads);
-        var result = LinearStaticAnalysis.Run(mesh, load);
+        // Contato por conjunto ativo: as barras de contato que tracionam saem; as retiradas cujos nós se aproximam voltam;
+        // repete até o conjunto parar de mudar.
+        var off = new HashSet<int>();
+        Builder b;
+        StructuralModel mesh;
+        AnalysisResult result;
+        for (var pass = 0; ; pass++)
+        {
+            b = new Builder(model, c, meshSize, depths, off);
+            (mesh, var load) = b.Build(loads);
+            result = LinearStaticAnalysis.Run(mesh, load);
+            var r = result;
+            var open = b.Contacts.Where(x => r.MemberEnd(x.Key).FxJ > 1e-9).Select(x => x.Value).ToList();
+            var close = off.Where(k => Closing(r, b.Pairs[k])).ToList();
+            if ((open.Count == 0 && close.Count == 0) || pass == 20)
+            {
+                break;
+            }
+
+            off.UnionWith(open);
+            off.ExceptWith(close);
+        }
+
         var parts = b.ShellPart
             .GroupBy(p => p.Value)
             .Select(g =>
@@ -55,22 +81,70 @@ public static class ConnectionFem
             })
             .OrderBy(p => p.Part)
             .ToList();
-        return new ConnectionFemResult(mesh, result, b.ShellPart, parts);
+        return new ConnectionFemResult(mesh, result, b.ShellPart, parts, b.EndNodes);
     }
 
-    private sealed class Builder(StructuralModel model, GenericConnection c, double size, double depths)
+    /// <summary>
+    /// S_j,ini no eixo forte da barra apoiada: momento de 1 kN·m na ponta do trecho da viga (análise linear), rotação
+    /// do nó mestre menos a flexão do próprio trecho (M·L/(E·I), com o I das cascas pela superfície média); a parte do
+    /// pilar dentro do trecho entra na ligação, como o painel da alma no método dos componentes. Classificação pela
+    /// NBR 8800, 6.1.2, com o vão da viga no modelo. A NBR pede S_i a 2/3 do momento resistente; no regime linear é a
+    /// inicial.
+    /// </summary>
+    public static FemStiffness RotationalStiffness(StructuralModel model, GenericConnection c, double meshSize = 0.025, double depths = 2)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var beam = model.Members.First(m => m.Id == c.SupportedMember);
+        double D(string n) => ConnectionChecks.Dimension(beam, n)
+            ?? throw new ArgumentException($"Ligação {c.Id}: a barra {beam.Id} precisa de perfil I de catálogo.");
+        var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
+        var r = beam.LocalAxes();
+        var axis = beam.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[2, 0], r[2, 1], r[2, 2]) : new Vector3(r[1, 0], r[1, 1], r[1, 2]);
+        var fem = Analyze(model, c, new[] { new MemberLoad(beam.Id, Vector3.Zero, axis) }, meshSize, depths);
+        var u = fem.Result.Displacement(fem.EndNodes[beam.Id]);
+        var hm = (d - tf) / 2;
+        var inertia = tw * Math.Pow(2 * hm, 3) / 12 + 2 * bf * tf * hm * hm;
+        var length = Math.Max(depths * d, 0.3);
+        var phi = Vector3.Dot(new Vector3(u.Rx, u.Ry, u.Rz), axis) - length / (SteelE * inertia);
+        var s = 1 / Math.Abs(phi);
+        var span = (new Vector3(beam.End.X, beam.End.Y, beam.End.Z) - new Vector3(beam.Start.X, beam.Start.Y, beam.Start.Z)).Length;
+        return new FemStiffness(s, Codes.Nbr.Nbr8800Connections.Classify(s, SteelE, inertia, span));
+    }
+
+    /// <summary>Os dois nós de um par de contato retirado se aproximam (penetrariam).</summary>
+    private static bool Closing(AnalysisResult r, (Node A, Node B) pair)
+    {
+        var (a, b) = (r.Displacement(pair.A.Id), r.Displacement(pair.B.Id));
+        var d = new Vector3(pair.B.X - pair.A.X, pair.B.Y - pair.A.Y, pair.B.Z - pair.A.Z).Normalized();
+        return Vector3.Dot(new Vector3(b.Ux - a.Ux, b.Uy - a.Uy, b.Uz - a.Uz), d) < -1e-12;
+    }
+
+    private sealed class Builder(StructuralModel model, GenericConnection c, double size, double depths, ISet<int> off)
     {
         private readonly StructuralModel _mesh = new();
         private readonly Dictionary<int, List<Node>> _partNodes = new();
         private readonly Dictionary<int, List<ShellElement>> _partShells = new();
         private readonly Dictionary<int, (Node Master, Vector3 Node)> _ends = new();
         private readonly HashSet<Node> _tied = new();
+        private readonly HashSet<int> _fixed = new();
+        private readonly Dictionary<(long, long, long), Node> _stubNodes = new();
         private readonly Material _steel = new("aço", SteelE, ShearModulus: SteelG);
         private int _node;
         private int _shell;
         private int _member;
 
         public Dictionary<int, int> ShellPart { get; } = new();
+
+        /// <summary>Barras de contato: id da barra na malha → número do par de contato (estável entre montagens).</summary>
+        public Dictionary<int, int> Contacts { get; } = new();
+
+        /// <summary>Nós de cada par de contato, ativo ou não.</summary>
+        public Dictionary<int, (Node A, Node B)> Pairs { get; } = new();
+
+        public Dictionary<int, int> EndNodes => _ends.ToDictionary(e => e.Key, e => e.Value.Master.Id);
+
+        public double Length(int id) => Math.Max(depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3);
 
         public double Fy(int part)
         {
@@ -87,7 +161,13 @@ public static class ConnectionFem
         public (StructuralModel, LoadCase) Build(IReadOnlyList<MemberLoad> loads)
         {
             var bolts = BoltPoints().ToList();
-            foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Where(x => x != 0).Distinct())
+            _fixed.Add(c.SupportingMember);
+            if (Continuation() is { } through)
+            {
+                _fixed.Add(through);
+            }
+
+            foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Concat(_fixed).Where(x => x != 0).Distinct())
             {
                 Stub(id, bolts);
             }
@@ -101,6 +181,8 @@ public static class ConnectionFem
             {
                 Weld(w);
             }
+
+            Contact();
 
             foreach (var (op, point, axis, parts, layout) in bolts)
             {
@@ -124,6 +206,23 @@ public static class ConnectionFem
 
             _mesh.AddLoadCase(load);
             return (_mesh, load);
+        }
+
+        /// <summary>A outra barra do pilar contínuo: chega ao mesmo nó, alinhada com a que apoia e com a mesma seção.</summary>
+        private int? Continuation()
+        {
+            var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+            if (support is null)
+            {
+                return null;
+            }
+
+            Vector3 Away(Member m) => m.Start.Id == c.Node ? new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, m.End.Z - m.Start.Z).Normalized()
+                : new Vector3(m.Start.X - m.End.X, m.Start.Y - m.End.Y, m.Start.Z - m.End.Z).Normalized();
+            var dir = Away(support);
+            return model.Members
+                .Where(m => m.Id != support.Id && m.Id != c.SupportedMember && (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == support.Section.Name)
+                .FirstOrDefault(m => Vector3.Dot(Away(m), dir) < -0.999)?.Id;
         }
 
         /// <summary>Cada parafuso (ou chumbador): ponto no plano da operação, eixo (normal), peças e grupo.</summary>
@@ -171,7 +270,7 @@ public static class ConnectionFem
                 ?? throw new ArgumentException($"Ligação {c.Id}: a barra {id} precisa de perfil I de catálogo para os elementos finitos.");
             var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
             var start = c.Operations.OfType<CutOperation>().Where(o => o.Member == id).Select(o => o.Distance).DefaultIfEmpty(0).Max();
-            var length = Math.Max(depths * d, 0.3);
+            var length = Length(id);
             var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
             // u = largura (y local), v = altura (z local), n = ao longo da barra.
             var f = ConnectionGeometry.Frame(model, c.Node, new PartPlacement(id, start, 0, 0, PartPlane.YZ, lying));
@@ -186,8 +285,15 @@ public static class ConnectionFem
                 var key = (k, (long)Math.Round(u * 1e6), (long)Math.Round(v * 1e6));
                 if (!nodes.TryGetValue(key, out var n))
                 {
+                    // Os trechos das duas barras do pilar contínuo começam na mesma seção: o nó é um só.
                     var p = f.Origin + f.U * u + f.V * v + f.N * along[k];
-                    nodes[key] = n = Add(-id, p);
+                    var at = ((long)Math.Round(p.X * 1e6), (long)Math.Round(p.Y * 1e6), (long)Math.Round(p.Z * 1e6));
+                    if (!_stubNodes.TryGetValue(at, out n))
+                    {
+                        _stubNodes[at] = n = Add(-id, p);
+                    }
+
+                    nodes[key] = n;
                 }
 
                 return n;
@@ -213,7 +319,7 @@ public static class ConnectionFem
             var ring = nodes.Where(x => x.Key.Item1 == last).Select(x => x.Value).ToList();
             var center = f.Origin + f.N * along[last];
             _tied.UnionWith(ring);
-            if (id == c.SupportingMember)
+            if (_fixed.Contains(id))
             {
                 // Preso nos próprios nós: a reação sai das cascas (um corpo rígido sem elemento no nó mestre não devolve reação).
                 foreach (var n in ring)
@@ -271,17 +377,28 @@ public static class ConnectionFem
                 return;
             }
 
-            var t = _partShells[w.Part][0].Thickness;
-            foreach (var n in _partNodes[w.Part])
-            {
-                var p = new Vector3(n.X, n.Y, n.Z);
-                if (!_partShells[target].Any(s => Touches(s, p, (t + s.Thickness) / 2 + 0.1 * size)))
-                {
-                    continue;
-                }
+            // Nos dois sentidos: nós da chapa sobre a outra peça e nós da outra peça sobre a chapa (a ponta da viga na chapa
+            // de extremidade). Num só sentido a solda some quando nenhuma linha da malha cai sobre a alma.
+            var done = new HashSet<(int, int)>();
+            Tie(w.Part, target);
+            Tie(target, w.Part);
 
-                var other = _partNodes[target].MinBy(x => (new Vector3(x.X, x.Y, x.Z) - p).Length)!;
-                Link(n, other, 1e-2);
+            void Tie(int from, int to)
+            {
+                foreach (var n in _partNodes[from])
+                {
+                    var p = new Vector3(n.X, n.Y, n.Z);
+                    if (!_partShells[to].Any(s => Touches(s, p, (_partShells[from][0].Thickness + s.Thickness) / 2 + 0.1 * size)))
+                    {
+                        continue;
+                    }
+
+                    var other = _partNodes[to].MinBy(x => (new Vector3(x.X, x.Y, x.Z) - p).Length)!;
+                    if (done.Add((Math.Min(n.Id, other.Id), Math.Max(n.Id, other.Id))))
+                    {
+                        Link(n, other, 1e-2);
+                    }
+                }
             }
         }
 
@@ -299,8 +416,10 @@ public static class ConnectionFem
                     continue;
                 }
 
-                var pool = _partNodes[part];
-                var radius = Math.Max(diameter, 0.6 * size);
+                // O pilar contínuo é uma peça só para o parafuso: as duas barras.
+                var pool = part == -c.SupportingMember ? _fixed.Where(x => x != 0).SelectMany(x => _partNodes.GetValueOrDefault(-x) ?? new List<Node>()).ToList() : _partNodes[part];
+                // O furo e os nós vizinhos (a cruz da malha em volta): um nó só deixaria a chapa articulada no parafuso.
+                var radius = Math.Max(1.5 * diameter, 1.05 * size);
                 // Só a face da peça mais perto do plano do grupo (a outra mesa do pilar fica de fora) e nós ainda livres.
                 var near = pool.Where(n => Distance(n, point, axis) <= radius && !_tied.Contains(n)).ToList();
                 if (near.Count == 0)
@@ -326,11 +445,52 @@ public static class ConnectionFem
             }
         }
 
-        private void Link(Node a, Node b, double area)
+        private void Link(Node a, Node b, double area, bool truss = false)
         {
             var r = Math.Sqrt(area / Math.PI);
             var inertia = Math.PI * Math.Pow(r, 4) / 4;
-            _mesh.AddMember(new Member(++_member, a, b, new Section("elo", area, inertia, inertia, 2 * inertia), _steel));
+            _mesh.AddMember(new Member(++_member, a, b, new Section("elo", area, inertia, inertia, 2 * inertia), _steel, truss ? MemberBehavior.Truss : MemberBehavior.Frame));
+        }
+
+        /// <summary>
+        /// Contato sem atrito entre faces paralelas encostadas (chapa no pilar, tala na mesa): cada nó da chapa que cai
+        /// sobre a outra peça, a até meia espessura de cada uma, ganha uma barra articulada até o nó mais próximo dela; o
+        /// <see cref="Analyze"/> retira as que tracionam.
+        /// </summary>
+        private void Contact()
+        {
+            var plates = c.Operations.OfType<PlateOperation>().Select(p => p.Id).ToList();
+            var pair = 0;
+            foreach (var p in plates)
+            {
+                var t = _partShells[p][0].Thickness;
+                var normal = _partShells[p][0].LocalAxes().Z;
+                foreach (var q in _partShells.Keys.Where(q => q < 0 || q > p))
+                {
+                    var facing = _partShells[q].Where(s => Math.Abs(Vector3.Dot(s.LocalAxes().Z, normal)) > 0.99).ToList();
+                    if (facing.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    foreach (var n in _partNodes[p])
+                    {
+                        var at = new Vector3(n.X, n.Y, n.Z);
+                        if (!facing.Any(s => Touches(s, at, (t + s.Thickness) / 2 + 1e-4, 1e-3)))
+                        {
+                            continue;
+                        }
+
+                        var other = _partNodes[q].MinBy(x => (new Vector3(x.X, x.Y, x.Z) - at).Length)!;
+                        Pairs[++pair] = (n, other);
+                        if (!off.Contains(pair))
+                        {
+                            Link(n, other, size * t, truss: true);
+                            Contacts[_member] = pair;
+                        }
+                    }
+                }
+            }
         }
 
         private Node Add(int part, Vector3 p)
@@ -388,7 +548,9 @@ public static class ConnectionFem
         }
 
         /// <summary>O ponto está a até <paramref name="gap"/> do plano da casca e cai dentro dela, com a mesma folga nas bordas.</summary>
-        private static bool Touches(ShellElement s, Vector3 p, double gap)
+        private static bool Touches(ShellElement s, Vector3 p, double gap) => Touches(s, p, gap, gap);
+
+        private static bool Touches(ShellElement s, Vector3 p, double gap, double edge)
         {
             var (x, y, z, center) = s.LocalAxes();
             var r = p - center;
@@ -399,8 +561,8 @@ public static class ConnectionFem
 
             var pts = s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z) - center).ToList();
             var (u, v) = (Vector3.Dot(r, x), Vector3.Dot(r, y));
-            return u >= pts.Min(q => Vector3.Dot(q, x)) - gap && u <= pts.Max(q => Vector3.Dot(q, x)) + gap
-                && v >= pts.Min(q => Vector3.Dot(q, y)) - gap && v <= pts.Max(q => Vector3.Dot(q, y)) + gap;
+            return u >= pts.Min(q => Vector3.Dot(q, x)) - edge && u <= pts.Max(q => Vector3.Dot(q, x)) + edge
+                && v >= pts.Min(q => Vector3.Dot(q, y)) - edge && v <= pts.Max(q => Vector3.Dot(q, y)) + edge;
         }
     }
 }

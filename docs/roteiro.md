@@ -119,6 +119,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Fundações parte 4a: aba Armadura com a armadura adotada (`FoundationBars`) por posição, As necessária da última verificação, "Sugerir" pelo `BarChoice` e gravação no arquivo
 - [x] Fundações parte 4b: fundações gravadas desenhadas na vista 3D (caixa de concreto abaixo do nó do pilar, estacas do bloco)
 - [x] 8.6a: malha de cascas da ligação e análise linear no solver do Reação, von Mises por peça (`ConnectionFem.Analyze`)
+- [x] 8.6c: rigidez à rotação pelos elementos finitos e classificação da NBR 8800, 6.1.2 (`ConnectionFem.RotationalStiffness`), com contato entre chapas e pilar contínuo
 - [ ] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem
 
 ## Ponte OpenFOAM (paralela)
