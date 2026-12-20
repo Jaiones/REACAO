@@ -146,17 +146,10 @@ public sealed partial class MemberChecksViewModel
         if (_sheet?.Items.FirstOrDefault(i => i.Id == check.Id && i.Combination == check.Combination) is { } item)
         {
             CheckFormula = item.Criterion.Text;
-            // Os esforços nos eixos locais abrem o "onde:"; na NBR 8800 M_y,Sd do critério é o eixo de menor inércia
-            // (z local), então os locais não entram na conta com números.
+            // Os esforços locais vêm como *_loc (#506) e os símbolos da norma com o valor do critério.
             var values = new Dictionary<string, double>();
-            foreach (var w in item.Where.SkipWhile(w => w.Symbol is "N_Sd" or "T_Sd" || LocalDemand.Contains(w.Symbol)))
+            foreach (var w in item.Where)
                 values.TryAdd(w.Symbol, w.Value);
-            foreach (var w in item.Where.TakeWhile(w => w.Symbol is "N_Sd" or "T_Sd" || LocalDemand.Contains(w.Symbol)))
-                if (!LocalDemand.Contains(w.Symbol))
-                    values.TryAdd(w.Symbol, w.Value);
-            // NBR 8800: x é o eixo de maior inércia (y local) e y o de menor (z local); o z local nulo não vem na lista.
-            if (values.ContainsKey("M_x,Sd") && !values.ContainsKey("M_y,Sd"))
-                values["M_y,Sd"] = item.Where.FirstOrDefault(w => w.Symbol == "M_z,Sd")?.Value ?? 0;
             CheckNumbers = Substitute(item.Criterion.Text, values, c) ?? "";
             foreach (var w in item.Where)
                 Where.Add(new WhereRow(w.Symbol, w.Meaning, Number(w.Value, c), w.Unit));
@@ -188,8 +181,6 @@ public sealed partial class MemberChecksViewModel
         foreach (var s in step.Steps)
             AddSteps(s, depth + 1, c);
     }
-
-    private static readonly HashSet<string> LocalDemand = ["V_y,Sd", "V_z,Sd", "M_y,Sd", "M_z,Sd"];
 
     private static readonly System.Text.RegularExpressions.Regex Symbol =
         new(@"\p{L}[\p{L}0-9]*(?:_[\p{L}0-9]+(?:,[\p{L}0-9]+)*)?", System.Text.RegularExpressions.RegexOptions.Compiled);

@@ -63,7 +63,7 @@ public sealed class TrailSheetTests : IDisposable
         Assert.EndsWith("atende", vm.CheckResult);
         Assert.Contains("ELU", vm.CheckContext);
         Assert.NotEmpty(vm.Where);
-        Assert.EndsWith(",Sd", vm.Where[0].Symbol); // esforço da seção que governa primeiro
+        Assert.EndsWith("loc", vm.Where[0].Symbol); // esforço da seção que governa primeiro
         Assert.Equal(vm.Where.Count, vm.Where.Select(w => w.Symbol).Distinct().Count());
 
         // Trocar a verificação troca a folha.

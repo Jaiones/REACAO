@@ -9,6 +9,8 @@
   <DockPanel Margin="8,6">
     <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
       <Button DockPanel.Dock="Right" Content="{l:Tr checks.clearColors}" Command="{Binding ClearColorsCommand}" FontSize="12" />
+      <Button DockPanel.Dock="Right" Content="{l:Tr swap.button}" Command="{Binding SwapSelectedCommand}" FontSize="12" Margin="0,0,8,0"
+              IsVisible="{Binding !IsConcrete}" />
       <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
     </DockPanel>
     <!-- Faixa de baixo (pedido do João, 20/12): lista à esquerda, verificações da barra no meio e a conta à direita; o 3D,

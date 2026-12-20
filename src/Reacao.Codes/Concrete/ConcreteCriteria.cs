@@ -18,6 +18,15 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Padrões: CAA II, cobrimento da tabela, sem controle rigoroso, 70 % de umidade e carga aos 30 dias.</summary>
     public static ConcreteCriteria Default { get; } = new(ExposureClass.II, null, false);
 
+    /// <summary>Diâmetro máximo do agregado, m (brita 1: 19 mm), para o espaçamento livre das barras (18.3.2.2).</summary>
+    public double Aggregate { get; init; } = 0.019;
+
+    /// <summary>Diâmetro do estribo, m, de 5 mm a bw/10 (18.3.3.2).</summary>
+    public double StirrupDiameter { get; init; } = 0.005;
+
+    /// <summary>Bitolas longitudinais da biblioteca, m, em ordem crescente.</summary>
+    public IReadOnlyList<double> BarDiameters { get; init; } = Detailing.BarChoice.Standard;
+
     /// <summary>Critério efetivo da barra: o do critério com os ajustes da própria barra por cima.</summary>
     public static ConcreteCriteria For(StructuralModel model, Member member) =>
         FromOptions(model.EffectiveDesignOptions(member));
@@ -58,6 +67,29 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             if (!(age > 0))
                 throw new FormatException($"\"{ConcreteCriteriaKeys.LoadingAge}\" deve ser maior que zero, em dias.");
             c = c with { LoadingAge = age };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.Aggregate, out var g))
+        {
+            var aggregate = Number(ConcreteCriteriaKeys.Aggregate, g);
+            if (!(aggregate > 0 && aggregate < 0.1))
+                throw new FormatException($"\"{ConcreteCriteriaKeys.Aggregate}\" deve ficar entre 0 e 0,1 m.");
+            c = c with { Aggregate = aggregate };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.StirrupDiameter, out var st))
+        {
+            var stirrup = Number(ConcreteCriteriaKeys.StirrupDiameter, st);
+            if (!(stirrup >= 0.005 && stirrup <= 0.025))
+                throw new FormatException($"\"{ConcreteCriteriaKeys.StirrupDiameter}\" deve ficar entre 0,005 e 0,025 m.");
+            c = c with { StirrupDiameter = stirrup };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.BarDiameters, out var list))
+        {
+            // Lista em mm separada por ponto e vírgula, como "10;12.5;16".
+            var bars = list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => Number(ConcreteCriteriaKeys.BarDiameters, x) / 1000).Distinct().Order().ToList();
+            if (bars.Count == 0 || bars.Any(x => !(x >= 0.005 && x <= 0.040)))
+                throw new FormatException($"\"{ConcreteCriteriaKeys.BarDiameters}\" deve listar bitolas de 5 a 40 mm separadas por ponto e vírgula.");
+            c = c with { BarDiameters = bars };
         }
         return c;
     }

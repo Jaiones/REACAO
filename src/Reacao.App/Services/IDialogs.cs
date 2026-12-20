@@ -20,6 +20,10 @@ public interface IDialogs
     /// <summary>Escolha de seção no catálogo; nulo se o usuário cancelar.</summary>
     /// <param name="composite">Seção composta atual (formato 11): a janela reabre na disposição gravada.</param>
     Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null);
+
+    /// <summary>Janelinha de troca de perfil pela família do catálogo; devolve a seção escolhida ou nulo.</summary>
+    Task<Reacao.Core.Model.Section?> PickReplacementAsync(ViewModels.Panes.ProfileSwapViewModel swap) =>
+        Task.FromResult<Reacao.Core.Model.Section?>(null);
 }
 
 /// <summary>Seleção de arquivos .reacao. Devolve nulo se o usuário cancelar.</summary>
