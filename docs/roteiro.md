@@ -66,7 +66,7 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1a: ADR 0150, proposta (GeometryGymIFC, MIT; xBIM descartado por ser CDDL, incompatível com a AGPL; esquema IFC4 e mapeamento do modelo analítico)
 - [x] 6.1b: exportar e importar o modelo analítico em IFC4 (`IfcStructuralAnalysisModel`: nós, barras, apoios, ligações das pontas, casos e cargas de nó e de barra), com ida e volta conferida no motor em 10⁻¹⁰ e conversão de unidades na leitura
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
-- [ ] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2
+- [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
 
 ## Ligações (v0.8, paralela)
 
@@ -78,6 +78,9 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Verificação no nível do modelo (`ConnectionChecks.Run`): cortante da combinação última na ponta da barra apoiada, espessuras e aço pelas barras ligadas (para o assistente e a tela)
 - [x] 8.2a, parte 2: chapa de cisalhamento (`ShearPlateDesign`, grupo excêntrico conferido com Pfeil, 8. ed., problema resolvido 3.5.6) e chapa de extremidade (`EndPlateDesign`, solda da alma conferida com o problema resolvido 4.6.7), ligadas em `ConnectionChecks`
 - [x] Valores iniciais por tipo (`ConnectionDefaults`), para a janela de Ligações propor a ligação a partir da viga
+- [ ] 8.7a: esforços automáticos das combinações na ponta de cada barra da ligação, com filtro (ADR 0161)
+- [ ] 8.7b: geração automática das ligações nos nós, com grupos de nós iguais (ADR 0161)
+- [ ] 8.7c: biblioteca de modelos prontos com escolha automática pela compatibilidade (ADR 0161)
 - [ ] 8.2b: emendas de viga e de pilar
 - [ ] 8.2c: bases de pilar (sobre `Nbr8800ColumnBase`)
 - [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
@@ -115,17 +118,17 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 ### Falta
 
 - [x] Motor: deslocamento axial dentro da barra com temperatura variando no eixo (item 4.5a, issue #156)
-- [ ] Ligar o dimensionamento à interface: aba de verificações por barra (issue #137, Interface)
-- [ ] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3)
+- [x] Ligar o dimensionamento à interface: aba de verificações por barra (issue #137, Interface) (4.1b, PR #247; telas de aço e concreto nos PRs seguintes)
+- [x] Critérios de projeto por material e tipo de barra (proposta em `docs/interface/criterios-por-tipo.md`, espera aprovação do João; veio da v0.3) (aprovado pelo João em 19/12; formato 14, PR #223; telas no #245 e #324)
 - [x] Motor: imperfeição geométrica inicial como cópia do modelo, por desaprumo (h/333) ou pela forma do modo de flambagem (item 4.4b, ADR 00194); falta ligar na tela (4.4d)
-- [ ] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada)
-- [ ] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a, com a classificação da NBR 8800:2024 (4.10.4, limites com e sem imperfeições) e o R_s do C.2.3; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d)
+- [x] Máximo de iterações do P-Delta e divisões por barra no formato e na aba Configuração (o motor já aceita; a tolerância já está gravada) (formato 13, PR #199; cálculo no #234; aba no #249)
+- [x] Estabilidade global: γz e α; imperfeições geométricas (γz, α e B2 calculados em `Reacao.Codes.Stability.GlobalStability`, 4.4a, com a classificação da NBR 8800:2024 (4.10.4, limites com e sem imperfeições) e o R_s do C.2.3; faltam a imperfeição geométrica, 4.4b, e a tela, 4.4d) (tela 4.4d no #262 e imperfeição no formato 16, #275/#283)
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
 - [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; U laminado e cantoneira simples (axial); faltam T e compostas
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
-- [ ] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118
+- [x] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118 (PR #204)
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
 - [x] Gerador de galpão de duas águas (5.2b, IA, da v0.5 adiantado): pórticos, terças e contraventamento em X nos módulos das pontas, pela proposta `gerar_galpao` e por `galpao()` no Python; a tela é o 5.2e (Interface)
 - [x] Formato 14 (frente Formato, ADR 0058): critérios de projeto por material e tipo de barra; a barra herda do critério e guarda só os ajustes, com as chaves do contrato 4.2b; migração do 13 sem mudar o projeto de nenhuma barra. Faltam a tela (4.2c) e a norma ler o projeto herdado (4.2b)
@@ -331,7 +334,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 - [x] Formato `.reacao` versão 6: tipo do material (γg do peso próprio pelo material, com a opção do projeto como sobrescrita), descrição do caso e camadas, com migração da versão 5 e ponte do editor; ajuda PT/EN de cada opção e coeficiente da NBR 8681 para o botão "?" (ADR 0049)
 - [x] Formato `.reacao` versão 7: propriedades de projeto da barra (flambagem, travamentos e Cb, flechas limites, tipo, considerar e só verificar), grupos de flecha, disposição da seção, configurações de P-Delta, modal e flambagem, placas e panos de carga, com o modelo de análise que malha as placas, divide as barras e distribui os panos (ADR 0050)
 - [x] Pares de contraventamento no arquivo (issue #101, item 2; formato 12, ADR 0056): gravados, lidos com validação e levados pelo documento do editor; a tela declara e desfaz o par (Propriedades de duas barras tirante, PR #146).
-- [ ] Iterações do P-Delta e discretização de barras nas configurações de análise (ADR 0050). O motor já aceita: `PDeltaAnalysis.Run(..., tolerance, maxIterations)` (padrão 50) e `PanelMesher.SubdivideMembers(modelo, divisões)` para dividir as barras no modelo de análise. Falta a frente de Normas levar os dois ao formato 7 (`AnalysisSettings` e `AnalysisModel.Build`) e a Interface pôr na aba Configuração.
+- [x] Iterações do P-Delta e discretização de barras nas configurações de análise (ADR 0050). O motor já aceita: `PDeltaAnalysis.Run(..., tolerance, maxIterations)` (padrão 50) e `PanelMesher.SubdivideMembers(modelo, divisões)` para dividir as barras no modelo de análise. Falta a frente de Normas levar os dois ao formato 7 (`AnalysisSettings` e `AnalysisModel.Build`) e a Interface pôr na aba Configuração. (PRs #199, #234 e #249)
 - [x] Dados do memorial básico: modelo, critérios, casos e combinações, com a origem de cada coeficiente (ADR 0045); a apresentação fica para a apostila do cálculo (ADR 0019)
 
 ### Ponte OpenSees (`Reacao.OpenSees`)
@@ -354,7 +357,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 2ª ordem com tirantes (issue #101, item 3): tirante como `Truss` bilinear, peso aos nós; galpão de exemplo com diferença de 2,2·10⁻³ (1,3·10⁻³ com treliça comum), no catálogo ("tirante-segunda-ordem") e em `docs/estudo-opensees.md`. Escora em 2ª ordem, modal e flambagem com barras de um só sentido seguem bloqueadas, à espera dos pares de contraventamento (item 2, Motor)
 - [x] Pendências de exportação (pedido do consolidador, 08/12): carga trapezoidal e triangular (#152); Timoshenko e semirrígida com carga concentrada ou parcial (#160); liberação ou mola de força normal, cortante ou torção e rótula com mola (#166); seção variável e empenamento impedido (#169); diagramas ao longo da barra (#173); massa consistente com trecho rígido e inércia de torção do Reação (#175); flambagem com P-δ dentro da barra (#179)
 - [ ] Ainda bloqueados, com o motivo medido nas limitações: base elástica, tetraedro de 10 nós e hexaedro (#171), nó dependente de duas restrições
-- [ ] Espectro, histórico no tempo e grandes deslocamentos pela ponte (tipo de análise novo em cada um; caminho de grandes deslocamentos já medido no #112)
+- [x] Espectro, histórico no tempo e grandes deslocamentos pela ponte (tipo de análise novo em cada um; caminho de grandes deslocamentos já medido no #112) (espectro e histórico na 7.3a, grandes deslocamentos no #263)
 - [ ] Teste no Windows com o OpenSeesPy e com o OpenSees.exe (precisa da máquina do João)
 - [x] Roteiro 4.5c (issue #101, 2ª ordem com tirantes): já entregue nos PRs #108 e #112; nada novo na ponte
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
