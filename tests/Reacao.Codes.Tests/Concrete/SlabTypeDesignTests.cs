@@ -32,4 +32,33 @@ public class SlabTypeDesignTests
         Assert.Equal(0.5, SlabTypeDesign.TableUtilization(table, 4.5, 1.5)!.Value, 12);
         Assert.Null(SlabTypeDesign.TableUtilization(table, 5.5, 1.0));
     }
+
+    [Fact]
+    public void LatticeAndPrecastJoistWorkAsTheTeeWithTheTopping()
+    {
+        var c = new ConcreteDesignParameters(30);
+        foreach (var type in new[] { SlabType.Lattice, SlabType.PrecastJoist })
+        {
+            var joist = Ribbed with { Type = type, Product = "TR 12645" };
+            Assert.Equal(SlabTypeDesign.RibFlexure(Ribbed, 0.22, 15, c).As, SlabTypeDesign.RibFlexure(joist, 0.22, 15, c).As, 12);
+        }
+
+        Assert.Throws<ArgumentException>(() => SlabTypeDesign.RibFlexure(new SlabSystem(SlabType.Lattice)
+            { Direction = new Vector3(1, 0, 0), Topping = 0.04, Product = "TR 8644" }, 0.10, 5, c)); // sem nervura do catálogo
+    }
+
+    [Fact]
+    public void RibShearUsesTheSlabRuleUpTo65CentimetresAndTheBeamRuleAbove()
+    {
+        var c = new ConcreteDesignParameters(30);
+        var (u, mode, asw) = SlabTypeDesign.RibShear(Ribbed, 0.22, 10, 1.0e-4, c);
+        Assert.Equal(RibShearCheck.AsSlab, mode);
+        Assert.Null(asw);
+        Assert.Equal(10 / SlabShear.VRd1(0.10, 0.22, 1.0e-4, c), u, 12);
+
+        var wide = Ribbed with { RibSpacing = 1.20 };
+        var beam = SlabTypeDesign.RibShear(wide, 0.22, 10, 1.0e-4, c);
+        Assert.Equal(RibShearCheck.AsBeam, beam.Mode);
+        Assert.Equal(10 / BeamShear.ModelI(0.10, 0.22, 10, c).VRd2, beam.Utilization, 12);
+    }
 }

@@ -52,6 +52,27 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void TeeBeamUsesTheFlangeForPositiveMomentAndTheWebForNegative()
+    {
+        // T 20x60 mesa 80x12 do catálogo, C30: M+ = 200 kN·m com a mesa comprimida, M− = −150 kN·m no retângulo 20 × 60.
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("T 20x60 mesa 80x12", out var tee));
+        var model = Model(0.20, 0.60, MemberRole.Beam);
+        var old = model.GetMember(1);
+        model.RemoveMember(1);
+        model.AddMember(new Member(1, old.Start, old.End, tee!.ToCoreSection(), old.Material) { Design = old.Design });
+        var c = new ConcreteDesignParameters(30);
+        double U(BeamFlexureResult f) => (f.As + f.AsCompression) / (0.04 * (0.20 * 0.60 + 0.60 * 0.12));
+        var positive = U(TeeBeamFlexure.Design(0.80, 0.12, 0.20, 0.60, 0.555, 0.045, 200, c));
+        var negative = U(RectangularBeamFlexure.Design(0.20, 0.60, 0.555, 0.045, 150, c));
+
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 0, 0, 100, 0, -150, 0), new(2.5, 0, 0, 0, 0, 200, 0)])));
+        Assert.Equal(Math.Max(positive, negative), r.Checks.Single(k => k.Id == "FLEXAO").Utilization, 9);
+        var onlyPositive = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(2.5, 0, 0, 0, 0, 200, 0)])));
+        Assert.Equal(positive, onlyPositive.Checks.Single(k => k.Id == "FLEXAO").Utilization, 9);
+        Assert.Equal(0.80, onlyPositive.Checks.Single(k => k.Id == "FLEXAO").Trail.Symbols.Single(x => x.Name == "bf").Value, 9);
+    }
+
+    [Fact]
     public void BeamWithTorsionChecksTheStrutsWithTheShearAtTheSamePoint()
     {
         // Viga 20 × 50, C30, TSd = 15 kN·m e VSd = 80 kN na ponta (17.7.2.2).
