@@ -20,6 +20,8 @@ internal static class ConnectionForm
     {
         "doubleAngle" => ConnectionDefaults.DoubleAngle(model, id, node, supporting, supported, face),
         "endPlate" => ConnectionDefaults.EndPlate(model, id, node, supporting, supported, face),
+        "columnBase" => ConnectionDefaults.ColumnBase(model, id, node, supported),
+        "splice" => ConnectionDefaults.Splice(model, id, node, supporting, supported),
         _ => ConnectionDefaults.ShearPlate(model, id, node, supporting, supported, face),
     };
 
@@ -45,6 +47,18 @@ internal static class ConnectionForm
                 ("angles.length", Mm(a.Angles.Length)), ("angles.steel", a.Angles.Steel), .. Bolts("beamBolts", a.BeamBolts), .. Bolts("supportBolts", a.SupportBolts),
             ],
             EndPlateConnection e => Plate("plate", e.Plate).Concat(Bolts("bolts", e.Bolts)).Concat(Weld("flangeWeld", e.FlangeWeld)).Concat(Weld("webWeld", e.WebWeld)),
+            // Base: braço e dente em branco = o cálculo deduz o braço / sem dente.
+            ColumnBaseConnection b =>
+            [
+                ("base.type", b.Type.ToString(culture)), ("base.anchors", b.Anchors.ToString(culture)), ("base.d", Mm(b.AnchorDiameter)),
+                ("base.a1", Mm(b.A1)), ("base.a2", Mm(b.A2)), ("base.tp", Mm(b.PlateThickness)), ("base.plateSteel", b.PlateSteel),
+                ("base.anchorSteel", b.AnchorSteel), ("base.fck", (b.Fck / 1000).ToString("0.##", culture)),
+                ("base.ratio", b.ConcreteAreaRatio.ToString("0.##", culture)), ("base.arm", b.AnchorArm is { } arm ? Mm(arm) : ""),
+                ("lug.depth", b.ShearLug is { } l ? Mm(l.Depth) : ""), ("lug.w", b.ShearLug is { } w ? Mm(w.Width) : ""),
+                ("lug.t", b.ShearLug is { } t ? Mm(t.Thickness) : ""),
+            ],
+            SpliceConnection x => Plate("flangePlate", x.FlangePlate).Concat(Bolts("flangeBolts", x.FlangeBolts))
+                .Concat(Plate("webPlate", x.WebPlate)).Concat(Bolts("webBolts", x.WebBolts)),
             _ => [],
         };
     }
@@ -60,6 +74,7 @@ internal static class ConnectionForm
         }
 
         double M(string key) => Num(key) / 1000;
+        bool Blank(string key) => !v.TryGetValue(key, out var t) || string.IsNullOrWhiteSpace(t);
         int Int(string key) => Num(key) is var x && x == Math.Floor(x) ? (int)x : throw new ArgumentException($"{key} precisa ser inteiro.");
         string Text(string key) => v.TryGetValue(key, out var t) ? t.Trim() : "";
         ConnectionPlate Plate(string g) => new(M($"{g}.t"), M($"{g}.w"), M($"{g}.h"), Text($"{g}.steel"));
@@ -72,6 +87,13 @@ internal static class ConnectionForm
                 new AngleCleat(M("angles.legBeam"), M("angles.legSupport"), M("angles.t"), M("angles.length"), Text("angles.steel")),
                 Bolts("beamBolts"), Bolts("supportBolts")),
             "endPlate" => new EndPlateConnection(id, node, supporting, supported, face, Plate("plate"), Bolts("bolts"), Weld("flangeWeld"), Weld("webWeld")),
+            "columnBase" => new ColumnBaseConnection(id, node, supported, Int("base.type"), Int("base.anchors"), M("base.d"), M("base.a1"), M("base.a2"),
+                M("base.tp"), Text("base.plateSteel"), Text("base.anchorSteel"), Num("base.fck") * 1000, Num("base.ratio"))
+            {
+                AnchorArm = Blank("base.arm") ? null : M("base.arm"),
+                ShearLug = Blank("lug.depth") && Blank("lug.w") && Blank("lug.t") ? null : new ShearLug(M("lug.depth"), M("lug.w"), M("lug.t")),
+            },
+            "splice" => new SpliceConnection(id, node, supporting, supported, Plate("flangePlate"), Bolts("flangeBolts"), Plate("webPlate"), Bolts("webBolts")),
             _ => new ShearPlateConnection(id, node, supporting, supported, face, Plate("plate"), Bolts("bolts"), Weld("weld")),
         };
     }
