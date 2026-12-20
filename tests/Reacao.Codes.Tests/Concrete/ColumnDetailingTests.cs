@@ -1,43 +1,46 @@
-using Reacao.Codes.Concrete.Columns;
+using Reacao.Codes.Concrete.Detailing;
+using Xunit;
 
 namespace Reacao.Codes.Tests.Concrete;
 
 /// <summary>
-/// Limites de armadura e detalhamento de pilares (ABNT NBR 6118:2023, 17.3.5.3, 18.4.2 e 18.4.3) e excentricidade de
-/// fluência (15.8.4), em conta fechada.
+/// Pilar 20 × 40 com cobrimento 3 cm e estribo φ 5. Contas à mão com os itens da ABNT NBR 6118:2023: φℓ entre 10 mm e
+/// b/8 (18.4.2.1), espaçamentos livre e entre eixos (18.4.2.2), estribo φt ≥ 5 mm e φℓ/4, s ≤ 200 mm, b e 12φℓ (18.4.3),
+/// e 2·As ≤ 8 % de Ac na emenda (17.3.5.3.2).
 /// </summary>
 public class ColumnDetailingTests
 {
     [Fact]
-    public void MinimumAndMaximumSteel()
+    public void Eight_bars_go_to_corners_and_faces_and_pass()
     {
-        // 20 × 40 cm: 0,004·Ac = 3,2 cm²; com Nd = 1500 kN, 0,15·1500/434 783 = 5,175 cm² governa.
-        Assert.Equal(3.2e-4, ColumnDetailing.MinimumSteel(500, 0.08), 9);
-        Assert.Equal(5.175e-4, ColumnDetailing.MinimumSteel(1500, 0.08), 7);
-        Assert.Equal(6.4e-3, ColumnDetailing.MaximumSteel(0.08), 12);
+        // 2 barras extras por par de faces: round(2 · 0,2/0,6) = 1 em cada face de 20 → 3 + 3.
+        Assert.Equal((3, 3), ColumnDetailing.Layout(0.20, 0.40, 8));
+        var positions = ColumnDetailing.Positions(0.20, 0.40, 0.03, 0.005, 0.016, 8);
+        Assert.Equal(8, positions.Count);
+        Assert.Contains(positions, p => Math.Abs(p.Y - 0.043) < 1e-9 && Math.Abs(p.Z - 0.043) < 1e-9);   // canto: 3 + 0,5 + 0,8 cm
+        Assert.Contains(positions, p => Math.Abs(p.Y - 0.043) < 1e-9 && Math.Abs(p.Z - 0.20) < 1e-9);    // meio da face de 40
+
+        // Estribo: φt = máx(5, 16/4) = 5 mm; s = mín(200, 200, 12·16 = 192) → 19 cm.
+        var stirrups = ColumnDetailing.AutoStirrups(0.20, 0.40, 0.016, 0.005);
+        Assert.Equal(new AdoptedStirrups(0.005, 0.19), stirrups);
+
+        var checks = ColumnDetailing.Check(0.20, 0.40, 0.03, 12e-4, new AdoptedBars(8, 0.016), stirrups, 0.019);
+        Assert.All(checks, c => Assert.True(c.Ok, c.Id));
+        // Entre eixos na face de 20: (20 − 2·3,5 − 1,6)/2 = 5,7 cm; livre 4,1 cm ≥ máx(2; 1,6; 1,2·1,9 = 2,28).
+        Assert.Equal(0.041, checks.Single(c => c.Id == "ESPACAMENTO_LIVRE").Provided, 9);
+        Assert.Equal(0.0228, checks.Single(c => c.Id == "ESPACAMENTO_LIVRE").Required, 9);
+        // Na face de 40: (40 − 7 − 1,6)/2 = 15,7 cm ≤ mín(2·20; 40).
+        Assert.Equal(0.157, checks.Single(c => c.Id == "ESPACAMENTO_MAXIMO").Provided, 9);
     }
 
     [Fact]
-    public void BarAndStirrupLimits()
+    public void Thick_bars_in_small_column_fail_diameter_and_maximum_steel()
     {
-        Assert.Equal((0.010, 0.025), ColumnDetailing.LongitudinalDiameter(0.20));
-        Assert.Equal(0.0228, ColumnDetailing.MinClearSpacing(0.016, 0.019), 12); // 1,2·19 mm
-        Assert.Equal(0.40, ColumnDetailing.MaxAxisSpacing(0.25));
-        Assert.Equal(0.30, ColumnDetailing.MaxAxisSpacing(0.15), 12);
-        Assert.Equal(0.005, ColumnDetailing.MinStirrupDiameter(0.016));
-        Assert.Equal(0.00625, ColumnDetailing.MinStirrupDiameter(0.025), 12);
-        Assert.Equal(0.192, ColumnDetailing.MaxStirrupSpacing(0.20, 0.016), 12);     // 12·16 mm
-        Assert.Equal(0.20, ColumnDetailing.MaxStirrupSpacing(0.25, 0.016, 250_000)); // 24·16 = 384 mm > 200 mm
-    }
-
-    [Fact]
-    public void CreepEccentricityFollowsTheExponential()
-    {
-        // 40 × 20 cm, Ic = 0,4·0,2³/12 = 2,667e-4 m⁴, ℓe = 6 m: Ne = 10·25 GPa·2,667e-4/36 = 1851,9 kN;
-        // Nsg = 300 kN, φ = 2: e^(600/1551,9) − 1 = 0,4720; ecc = (15/300 + 0,01)·0,4720 = 0,0283 m.
-        var ecc = ColumnSecondOrder.CreepEccentricity(15, 300, 0.01, 2, 25e6, 0.40 * 0.20 * 0.20 * 0.20 / 12, 6);
-        Assert.Equal(0.06 * (Math.Exp(2 * 300 / (25e6 * 0.40 * 0.008 / 12 * 10 / 36 - 300)) - 1), ecc, 12);
-        Assert.Equal(0.0283, ecc, 4);
-        Assert.Throws<ArgumentException>(() => ColumnSecondOrder.CreepEccentricity(15, 2000, 0.01, 2, 25e6, 2.6667e-4, 6));
+        // 4 φ 32 em 20 × 20: φ > 20/8 = 2,5 cm e 2 · 32,17 = 64,3 cm² > 8 % · 400 = 32 cm².
+        var checks = ColumnDetailing.Check(0.20, 0.20, 0.03, 10e-4, new AdoptedBars(4, 0.032), new AdoptedStirrups(0.008, 0.15), 0.019);
+        Assert.False(checks.Single(c => c.Id == "DIAMETRO_BARRA").Ok);
+        Assert.False(checks.Single(c => c.Id == "AS_MAXIMA").Ok);
+        Assert.True(checks.Single(c => c.Id == "AS_PILAR").Ok);
+        Assert.Throws<ArgumentException>(() => ColumnDetailing.Layout(0.2, 0.2, 5));
     }
 }

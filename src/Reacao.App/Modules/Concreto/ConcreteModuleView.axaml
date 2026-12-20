@@ -28,16 +28,17 @@
         <ScrollViewer Grid.Column="2">
           <StackPanel Spacing="6">
             <TextBlock Text="{Binding ElementMessage}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
-            <StackPanel Spacing="6" IsVisible="{Binding IsBeam}">
+            <StackPanel Spacing="6">
               <TextBlock Text="{l:Tr concreteModule.bars.title}" FontWeight="SemiBold" />
               <Grid ColumnDefinitions="*,60,60" RowDefinitions="Auto,Auto,Auto,Auto">
                 <TextBlock Text="{l:Tr concreteModule.bars.header}" Classes="text2" FontSize="12" Grid.ColumnSpan="3" />
-                <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.bars.bottom}" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.bars.bottom}" VerticalAlignment="Center" IsVisible="{Binding IsBeam}" />
+                <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.bars.longitudinal}" VerticalAlignment="Center" IsVisible="{Binding !IsBeam}" />
                 <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding BottomCount}" Margin="2" />
                 <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding BottomDiameter}" Margin="2" />
-                <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.bars.top}" VerticalAlignment="Center" />
-                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TopCount}" Margin="2" />
-                <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding TopDiameter}" Margin="2" />
+                <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.bars.top}" VerticalAlignment="Center" IsVisible="{Binding IsBeam}" />
+                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TopCount}" Margin="2" IsVisible="{Binding IsBeam}" />
+                <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding TopDiameter}" Margin="2" IsVisible="{Binding IsBeam}" />
                 <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.bars.stirrup}" VerticalAlignment="Center" />
                 <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding StirrupDiameter}" Margin="2" />
                 <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding StirrupSpacing}" Margin="2" />
@@ -49,7 +50,7 @@
             </StackPanel>
             <TextBlock Text="{Binding StirrupText}" TextWrapping="Wrap" FontSize="12.5" />
 
-            <TextBlock Text="{l:Tr concreteModule.checks}" FontWeight="SemiBold" Margin="0,6,0,0" IsVisible="{Binding IsBeam}" />
+            <TextBlock Text="{l:Tr concreteModule.checks}" FontWeight="SemiBold" Margin="0,6,0,0" />
             <ItemsControl ItemsSource="{Binding Checks}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:DetailingRow">

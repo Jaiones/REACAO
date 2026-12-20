@@ -59,9 +59,7 @@ public sealed class ConcreteSectionView : Control
         }
         else if (Column is { } col)
         {
-            // 8 barras: cantos e meios dos lados.
-            var e = cover + stirrup + col.Diameter / 2;
-            foreach (var (y, z) in new[] { (e, e), (b / 2, e), (b - e, e), (e, h / 2), (b - e, h / 2), (e, h - e), (b / 2, h - e), (b - e, h - e) }.Take(col.Count))
+            foreach (var (y, z) in Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(b, h, cover, stirrup, col.Diameter, col.Count))
                 context.DrawEllipse(bar, null, P(y, z), Math.Max(2, col.Diameter / 2 * scale), Math.Max(2, col.Diameter / 2 * scale));
         }
 
