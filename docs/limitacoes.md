@@ -518,7 +518,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras e chapa de extremidade geram as operações supondo a viga em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |
-| Geração automática | Só viga em pilar e viga secundária em principal, com o mesmo tipo pronto em todos os nós; barras inclinadas, emendas e bases ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |
+| Geração automática | Viga em pilar, viga secundária em principal, base nos apoios com pilar e, se pedido, emenda entre duas barras alinhadas do mesmo perfil; mesmo tipo pronto em todos os nós; barras inclinadas ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |
 | Biblioteca de modelos prontos | Só os três tipos da casa, com os valores iniciais fixos; sem biblioteca do usuário (precisa de formato) e sem atribuição manual das barras |
 | Base de pilar | Momento só no eixo de maior inércia (o de menor fica de fora); cortante como resultante, por atrito; dente de cisalhamento gravado mas ainda não verificado; base tipo 2 pede o braço a |
 | Emenda | Só com talas parafusadas (mesas por fora, duas na alma); esforços da barra A no nó; momento no eixo de menor inércia, emenda por contato e tala interna da mesa ainda não |

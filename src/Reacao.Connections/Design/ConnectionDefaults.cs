@@ -43,6 +43,36 @@ public static class ConnectionDefaults
             Weld with { Length = flange }, Weld with { Length = Height(bolts) });
     }
 
+    /// <summary>
+    /// Base tipo 1 com 4 chumbadores de 19 mm a a₁ = 40 mm da face, placa de 25 mm em ASTM A36 com 50 mm a mais que a
+    /// mesa do pilar, sobre concreto de 25 MPa.
+    /// </summary>
+    public static ColumnBaseConnection ColumnBase(StructuralModel model, int id, int node, int column)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var member = model.Members.FirstOrDefault(m => m.Id == column);
+        var bf = (member is null ? null : ConnectionChecks.Dimension(member, "bf")) ?? 0.200;
+        const double a1 = 0.040;
+        return new(id, node, column, 1, 4, 0.019, a1, Math.Max(bf + 0.050 - 2 * a1, 0.060), 0.025, Steel, Steel, 25e3);
+    }
+
+    /// <summary>
+    /// Emenda com tala de cada mesa na espessura da mesa e na largura dela, 2 × 2 parafusos de cada lado; duas talas na
+    /// alma com 80% da espessura da alma (Pfeil, 8. ed., 9.4.2) e uma coluna de parafusos de cada lado.
+    /// </summary>
+    public static SpliceConnection Splice(StructuralModel model, int id, int node, int memberA, int memberB)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var member = model.Members.FirstOrDefault(m => m.Id == memberA);
+        double? D(string n) => member is null ? null : ConnectionChecks.Dimension(member, n);
+        var (bf, tf, tw) = (D("bf") ?? 0.150, D("tf") ?? 0.0095, D("tw") ?? 0.0063);
+        var flangeBolts = new BoltGroup(Bolt, Grade, 2, 2, Math.Max(bf - 2 * Edge, Pitch), Pitch, Edge, 0.040, ThreadsInShearPlane: true);
+        var webBolts = Bolts(model, memberA, 1, 0) with { EndDistance = 0.040 };
+        return new(id, node, memberA, memberB,
+            new ConnectionPlate(tf, 2 * (0.040 + Pitch + Edge), bf, Steel), flangeBolts,
+            new ConnectionPlate(Math.Max(0.8 * tw, 0.005), 2 * (0.040 + Edge), Height(webBolts), Steel), webBolts);
+    }
+
     private static BoltGroup Bolts(StructuralModel model, int supportedMember, int columns, double gauge)
     {
         ArgumentNullException.ThrowIfNull(model);
