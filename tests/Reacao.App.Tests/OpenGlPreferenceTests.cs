@@ -4,7 +4,15 @@ using Xunit;
 
 namespace Reacao.App.Tests;
 
+/// <summary>
+/// GpuView.Allowed é estático e todo Shell o grava ao abrir: os testes que o conferem rodam sozinhos, depois dos que
+/// correm em paralelo, para outro teste não trocar o valor no meio.
+/// </summary>
+[CollectionDefinition(nameof(GpuViewState), DisableParallelization = true)]
+public sealed class GpuViewState;
+
 /// <summary>Preferência "Vista OpenGL" (ADR 0020, decisão 2): ligada por padrão, gravada e aplicada a todas as vistas.</summary>
+[Collection(nameof(GpuViewState))]
 public sealed class OpenGlPreferenceTests
 {
     [Fact]
