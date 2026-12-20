@@ -152,8 +152,10 @@ public sealed partial class OpenFoamViewModel : Document
             for (var i = 0; i < cases.Count; i++)
             {
                 var (folder, c) = cases[i];
-                Status = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction), folder);
-                var run = await _service().RunAsync(installation, c, folder, token);
+                var running = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction), folder);
+                Status = running;
+                var step = new Progress<string>(s => Status = running + " " + _l.Format("openfoam.step", s));
+                var run = await _service().RunAsync(installation, c, folder, token, step);
                 notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
                 _edit(WindEdits.SetTunnel([OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder))]));
             }

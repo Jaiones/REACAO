@@ -38,7 +38,7 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
         public Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, IProgress<string>? progress = null)
         {
             if (foamCase.Direction == 0)
                 WriteFields(directory);
