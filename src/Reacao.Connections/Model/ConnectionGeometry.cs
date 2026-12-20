@@ -18,6 +18,7 @@ public static class ConnectionGeometry
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        c = ConnectionOperations.Prepared(model, c);
         return c.Operations.OfType<PlateOperation>()
             .Select(p => new PartSolid(p.Id, Prism(Frame(model, c.Node, p.At), p.Outline, 0, p.Thickness)))
             .ToList();
@@ -32,6 +33,7 @@ public static class ConnectionGeometry
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        c = ConnectionOperations.Prepared(model, c);
         var solids = new List<PartSolid>();
         foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Where(x => x != 0).Distinct())
         {
@@ -70,6 +72,7 @@ public static class ConnectionGeometry
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        c = ConnectionOperations.Prepared(model, c);
         var solids = new List<PartSolid>();
         foreach (var op in c.Operations.OfType<BoltOperation>())
         {

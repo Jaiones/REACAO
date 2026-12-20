@@ -39,7 +39,7 @@ public class ConnectionFemShapesTests
         var plate = g.Operations.OfType<PlateOperation>().First();
         var o = plate.Outline;
         var five = new List<(double U, double V)> { o[0], ((o[0].U + o[1].U) / 2, (o[0].V + o[1].V) / 2), o[1], o[2], o[3] };
-        var polygon = With(g, x => x == plate ? plate with { Outline = five } : x);
+        var polygon = With(g, x => x == plate ? plate with { Outline = five, Shape = PlateShape.Polygon } : x);
         var r = ConnectionFem.Analyze(model, polygon, new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, m, 0)) }, meshSize: 0.04, depths: 4);
 
         Assert.Contains(r.ShellPart, p => p.Value == plate.Id && r.Mesh.GetShell(p.Key).IsTriangle);

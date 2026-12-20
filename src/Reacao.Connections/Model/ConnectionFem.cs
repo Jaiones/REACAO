@@ -134,6 +134,8 @@ public static partial class ConnectionFem
             throw new ArgumentException("O tamanho dos elementos, o comprimento das barras e o E do concreto precisam ser positivos.");
         }
 
+        c = ConnectionOperations.Prepared(model, c);
+
         // Contato por conjunto ativo: as barras de contato que tracionam saem; as retiradas cujos nós se aproximam voltam;
         // repete até o conjunto parar de mudar.
         var off = new HashSet<int>();
