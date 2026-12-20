@@ -64,4 +64,38 @@ public class ConnectionGeometrySolidsTests
         var y = Span(bolts, p => p.Y);
         Assert.Equal(0.1 + 2 * 1.7 * op.Layout.Diameter / 2, y.Max - y.Min, 1e-9);
     }
+
+    [Fact]
+    public void Soldas_da_chapa_de_extremidade_ficam_na_ponta_da_viga()
+    {
+        // Ponta da viga (cortada a 159,5 mm) encostada na chapa: filetes de 6 mm entre x = 0,1595 e 0,1655, só no
+        // contorno do perfil; a solda das mesas (4) e a da alma (5) repartem as arestas, a da alma só na altura.
+        var (model, c) = EndPlate();
+        var welds = ConnectionGeometry.Welds(model, c).ToDictionary(w => w.Part);
+        Assert.Equal(new[] { 4, 5 }, welds.Keys.Order());
+        foreach (var w in welds.Values)
+        {
+            var x = Span(w, p => p.X);
+            Assert.Equal(0.1595, x.Min, 1e-9);
+            Assert.Equal(0.1595 + 0.006, x.Max, 1e-9);
+            Assert.All(w.Faces.SelectMany(f => f), p => Assert.InRange(p.Z, 3 - 0.225 - 0.006 - 1e-9, 3 + 0.225 + 0.006 + 1e-9));
+        }
+
+        // Alma: dois cordões verticais (um de cada lado), da face de dentro de uma mesa à da outra: 2 × 5 faces.
+        Assert.Equal(10, welds[5].Faces.Count);
+        Assert.Equal(0.45 - 2 * 0.0095, Span(welds[5], p => p.Z).Max - Span(welds[5], p => p.Z).Min, 1e-9);
+    }
+
+    [Fact]
+    public void Solda_da_chapa_de_cisalhamento_fica_na_mesa_do_pilar()
+    {
+        var model = EndPlate().Model;
+        var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
+        var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
+        Assert.Equal(c.Operations.OfType<WeldOperation>().Single().Id, weld.Part);
+        // Borda da chapa na face da mesa (x = 150 mm), filete de 6 mm para fora da mesa, dos dois lados da chapa.
+        var x = Span(weld, p => p.X);
+        Assert.Equal(0.15, x.Min, 1e-9);
+        Assert.Equal(0.156, x.Max, 1e-9);
+    }
 }
