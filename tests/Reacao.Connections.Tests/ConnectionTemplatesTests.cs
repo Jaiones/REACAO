@@ -36,11 +36,12 @@ public class ConnectionTemplatesTests
         var model = Model();
         var c = ConnectionDefaults.EndPlate(model, 1, 1, 1, 2);
         var g = ConnectionTemplates.ToGeneric(model, c);
-        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, g.Operations.Select(o => o.Id));
+        // O pilar termina no nó: entram o prolongamento até a borda da chapa (6) e a chapa de topo (7).
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6, 7 }, g.Operations.Select(o => o.Id));
         Assert.Equal(0.15 + 0.0095, Assert.IsType<CutOperation>(g.Operations[0]).Distance, 1e-12);
 
         // Face do pilar a d/2 = 150 mm; chapa de 9,5 mm para dentro da viga, na altura da viga em torno do eixo.
-        var plate = Assert.Single(ConnectionGeometry.Plates(model, g));
+        var plate = ConnectionGeometry.Plates(model, g).Single(p => p.Part == 2);
         var x = Span(plate, p => p.X);
         Assert.Equal(0.15, x.Min, 1e-9);
         Assert.Equal(0.1595, x.Max, 1e-9);
@@ -55,7 +56,7 @@ public class ConnectionTemplatesTests
         var model = Model();
         var c = ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2);
         var g = ConnectionTemplates.ToGeneric(model, c);
-        var plate = Assert.Single(ConnectionGeometry.Plates(model, g));
+        var plate = ConnectionGeometry.Plates(model, g).Single(p => p.Part == 2);
         var x = Span(plate, p => p.X);
         Assert.Equal(0.15, x.Min, 1e-9);
         Assert.Equal(0.15 + c.Plate.Width, x.Max, 1e-9);

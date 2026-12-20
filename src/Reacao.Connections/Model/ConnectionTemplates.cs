@@ -81,11 +81,35 @@ public static class ConnectionTemplates
                 new BoltOperation(3, p.Bolts, new PartPlacement(b, face, 0, 0, PartPlane.YZ), new[] { 2, -s }),
                 new WeldOperation(4, 2, b, true, p.FlangeWeld),
                 new WeldOperation(5, 2, b, true, p.WebWeld),
-            },
+            }.Concat(ColumnTop(model, c.Node, support) && c.Face == SupportFace.ColumnFlange
+                // Topo do pilar: o pilar sobe até a borda de cima da chapa (formato 28) e fecha com uma chapa de topo
+                // entre as mesas, rente à ponta, da espessura da chapa de extremidade.
+                ? new ConnectionOperation[]
+                {
+                    new ExtendOperation(6, s, p.Plate.Height / 2),
+                    new StiffenerOperation(7, s, p.Plate.Thickness / 2, p.Plate.Thickness, 0, p.Plate.Steel, PartSide.Front, true),
+                }
+                : []).ToArray(),
             DoubleAngleConnection a => Angles(a, b, s, face, tw),
             _ => throw new ArgumentException($"Ligação {c.Id}: {c.GetType().Name} não tem modelo pronto."),
         };
         return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops);
+    }
+
+    /// <summary>
+    /// Topo do pilar: a barra de apoio é quase vertical (até 25°), desce do nó, e nenhuma barra quase vertical sobe dele.
+    /// </summary>
+    internal static bool ColumnTop(StructuralModel model, int node, Member support)
+    {
+        var cos = Math.Cos(25 * Math.PI / 180);
+        double Up(Member m)
+        {
+            var (a, b) = m.Start.Id == node ? (m.Start, m.End) : (m.End, m.Start);
+            var d = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+            return d.Z / d.Length;
+        }
+
+        return Up(support) <= -cos && !model.Members.Any(m => (m.Start.Id == node || m.End.Id == node) && Up(m) >= cos);
     }
 
     /// <summary>Cada cantoneira vira duas chapas (aba na viga no plano x–z, aba no apoio no plano y–z), uma de cada lado da alma.</summary>

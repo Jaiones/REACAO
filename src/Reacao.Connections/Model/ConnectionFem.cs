@@ -102,7 +102,7 @@ public static partial class ConnectionFem
     /// <summary>Do corte da barra até o ponto de aplicação da carga do modelo de cálculo dela (0 sem modelo).</summary>
     private static double LoadReach(GenericConnection c, int member) =>
         c.MemberModels?.FirstOrDefault(x => x.Member == member)?.LoadDistance is { } l and > 0
-            ? l - c.Operations.OfType<CutOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max()
+            ? l - ConnectionOperations.Start(c, member)
             : 0;
 
     /// <summary>Só os esforços do modelo de cálculo da barra (formato 25, como o N-Vy-Mz do fluxo de referência); os outros zeram.</summary>
@@ -462,7 +462,7 @@ public static partial class ConnectionFem
             double D(string n) => ConnectionChecks.Dimension(m, n)
                 ?? throw new ArgumentException($"Ligação {c.Id}: a barra {id} precisa de perfil I de catálogo para os elementos finitos.");
             var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
-            var start = c.Operations.OfType<CutOperation>().Where(o => o.Member == id).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+            var start = ConnectionOperations.Start(c, id);
             var length = Length(id);
             var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
             // u = largura (y local), v = altura (z local), n = ao longo da barra.

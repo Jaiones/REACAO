@@ -43,9 +43,9 @@ public class ConnectionGeometrySolidsTests
         Assert.Equal(0.6, Span(beam, p => p.X).Max, 1e-9);
         Assert.Equal(0.45, Span(beam, p => p.Z).Max - Span(beam, p => p.Z).Min, 1e-9);
 
-        // Pilar sem corte, do nó para baixo.
+        // Pilar que termina no nó: prolongado até a borda de cima da chapa (meia altura da viga, 225 mm acima do nó).
         var column = solids.Single(s => s.Part == -1);
-        Assert.Equal(3, Span(column, p => p.Z).Max, 1e-9);
+        Assert.Equal(3.225, Span(column, p => p.Z).Max, 1e-9);
         Assert.Equal(2.4, Span(column, p => p.Z).Min, 1e-9);
     }
 

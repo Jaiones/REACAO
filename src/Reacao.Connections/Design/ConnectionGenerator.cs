@@ -25,7 +25,7 @@ public sealed record GeneratedConnections(IReadOnlyList<SteelConnection> Connect
 /// no pilar (na mesa ou na alma, pela direção da viga) ou, sem pilar, na viga principal que passa pelo nó. Vigas que já
 /// têm ligação no nó ficam como estão. Só ligações clássicas: as duas barras em perfil I de catálogo, de pórtico (sem
 /// contraventamento, terça ou tirante), a viga cabendo no apoio e o tipo cabendo na alma da viga; no pilar, só onde ele
-/// passa pelo nó (no topo ou no pé do pilar a ligação sairia do perfil). Depois, cada apoio com um pilar de perfil I de catálogo ganha uma base, e, se pedido, cada
+/// passa pelo nó ou no topo dele com chapa de extremidade na mesa (o pilar sobe até a borda da chapa); no pé do pilar, nada. Depois, cada apoio com um pilar de perfil I de catálogo ganha uma base, e, se pedido, cada
 /// nó com só duas barras alinhadas do mesmo perfil I, uma emenda.
 /// <para>
 /// Pilar é a barra quase vertical (eixo a menos de 25° da vertical); viga, a quase horizontal. Viga principal é o par
@@ -62,17 +62,24 @@ public static class ConnectionGenerator
                 var d = Direction(beam, node.Id);
                 Member? support;
                 SupportFace face;
+                var top = false;
                 if (columns.Count > 0)
                 {
-                    // Topo do pilar (nenhum pilar sobe do nó): a viga chega no nível do eixo e metade da ligação ficaria
-                    // acima do pilar. Não é ligação clássica de alma; fica sem ligação até haver o modelo de topo.
-                    if (!columns.Any(c => Direction(c, node.Id).Z > 0) || !columns.Any(c => Direction(c, node.Id).Z < 0))
+                    // Pé do pilar (nenhum pilar desce do nó): a ligação ficaria abaixo do pilar; sem ligação.
+                    if (!columns.Any(c => Direction(c, node.Id).Z < 0))
                     {
                         continue;
                     }
 
-                    support = columns[0];
+                    support = columns.First(c => Direction(c, node.Id).Z < 0);
                     face = Face(support, d);
+                    // Topo do pilar (nenhum pilar sobe do nó): só a chapa de extremidade na mesa, com o pilar prolongado
+                    // até a borda de cima da chapa e chapa de topo (ConnectionTemplates).
+                    top = !columns.Any(c => Direction(c, node.Id).Z > 0);
+                    if (top && face != SupportFace.ColumnFlange)
+                    {
+                        continue;
+                    }
                 }
                 else
                 {
@@ -89,8 +96,9 @@ public static class ConnectionGenerator
 
                 // O tipo pedido, se couber na alma da viga; senão o mais leve que cabe; nenhum cabe = sem ligação.
                 var options = ConnectionLibrary.Options(model, next, node.Id, support.Id, beam.Id, face).Where(o => o.Fits).ToList();
-                var wanted = kind == ConnectionKind.EndPlate && face == SupportFace.GirderWeb ? ConnectionKind.ShearPlate : kind;
-                if ((options.FirstOrDefault(o => o.Kind == wanted) ?? options.FirstOrDefault())?.Connection is not { } c)
+                var wanted = top ? ConnectionKind.EndPlate : kind == ConnectionKind.EndPlate && face == SupportFace.GirderWeb ? ConnectionKind.ShearPlate : kind;
+                var chosen = top ? options.FirstOrDefault(o => o.Kind == wanted) : options.FirstOrDefault(o => o.Kind == wanted) ?? options.FirstOrDefault();
+                if (chosen?.Connection is not { } c)
                 {
                     continue;
                 }

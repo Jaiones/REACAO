@@ -51,7 +51,7 @@ public static class ConnectionGeometry
     /// <summary>Eixos do trecho da barra: origem na ponta (depois dos cortes), u na largura, v na altura, normal ao longo da barra.</summary>
     internal static (Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) MemberFrame(StructuralModel model, GenericConnection c, Member m)
     {
-        var start = c.Operations.OfType<CutOperation>().Where(o => o.Member == m.Id).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+        var start = ConnectionOperations.Start(c, m.Id);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
         return Frame(model, c.Node, new PartPlacement(m.Id, start, 0, 0, PartPlane.YZ, lying));
     }
@@ -76,7 +76,7 @@ public static class ConnectionGeometry
                 continue;
             }
 
-            var start = c.Operations.OfType<CutOperation>().Where(o => o.Member == id).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+            var start = ConnectionOperations.Start(c, id);
             if (start >= length)
             {
                 continue;
