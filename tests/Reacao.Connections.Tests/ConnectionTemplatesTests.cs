@@ -135,6 +135,44 @@ public class ConnectionTemplatesTests
         Assert.Equal(6, ConnectionGeometry.Bolts(model, g).Count);
     }
 
+    [Fact]
+    public void Base_poe_a_placa_sob_o_pilar_e_os_chumbadores_nas_duas_linhas()
+    {
+        // Pilar CS 300 × 62 (d 300, b_f 300 mm) do nó 3 (z = 0) para cima; base tipo 1, 4 chumbadores, a_1 40, a_2 = 220 mm.
+        var model = Model();
+        var c = ConnectionDefaults.ColumnBase(model, 1, 3, 1) with { ShearLug = new ShearLug(0.1, 0.15, 0.016) };
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        Assert.Equal((0, 1), (g.SupportingMember, g.SupportedMember));
+
+        // L_x = d + 4·a_1 = 460 mm na altura do perfil, L_y = a_2 + 2·a_1 na largura; t_p abaixo do nó.
+        var plates = ConnectionGeometry.Plates(model, g);
+        var plate = plates.Single(p => p.Part == 1);
+        Near((-c.PlateThickness, 0), Span(plate, q => q.Z));
+        var (lx, ly) = (0.3 + 4 * c.A1, c.A2 + 2 * c.A1);
+        var x = Span(plate, q => q.X);
+        var y = Span(plate, q => q.Y);
+        Assert.Equal(new[] { lx, ly }.Order(), new[] { x.Max - x.Min, y.Max - y.Min }.Order(), new Tolerance());
+
+        // Duas linhas a ±(d/2 + a_1) = ±190 mm, dois chumbadores por linha a a_2.
+        var anchors = Assert.IsType<AnchorOperation>(g.Operations[1]);
+        Assert.Equal((2, 2), (anchors.Layout.Rows, anchors.Layout.Columns));
+        Assert.Equal(2 * 0.19, anchors.Layout.Pitch, 1e-12);
+        Assert.Equal(c.A2, anchors.Layout.Gauge, 1e-12);
+        var rods = Assert.Single(ConnectionGeometry.Bolts(model, g));
+        Assert.Equal(-12 * c.AnchorDiameter - c.PlateThickness, Span(rods, q => q.Z).Min, 1e-9);
+
+        // Dente sob a placa e a barra só do pilar (a fundação não tem sólido).
+        Near((-c.PlateThickness - 0.1, -c.PlateThickness), Span(plates.Single(p => p.Part == 4), q => q.Z));
+        Assert.Equal(-1, Assert.Single(ConnectionGeometry.Members(model, g)).Part);
+    }
+
+    private sealed class Tolerance : IEqualityComparer<double>
+    {
+        public bool Equals(double a, double b) => Math.Abs(a - b) < 1e-9;
+
+        public int GetHashCode(double obj) => 0;
+    }
+
     private static void Near((double Min, double Max) expected, (double Min, double Max) actual)
     {
         Assert.Equal(expected.Min, actual.Min, 1e-9);

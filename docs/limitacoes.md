@@ -517,8 +517,8 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Dados das barras ligadas | Espessuras só de perfil I de catálogo (alma da viga; mesa ou alma do apoio); seção digitada recusa, com motivo |
 | Janela de Ligações (8.4, parte 1) | Módulo em janela própria (ADR 0100): lista, nova ligação em duas barras selecionadas num nó, medidas, tipo, apoio e papéis com desfazer, e verificação com V_Sd digitado. Valores iniciais sugeridos pela viga de catálogo (`ConnectionDefaults`), sem vista 3D das peças, sem operações da ligação genérica e sem esforços das combinações na janela. |
 | Ligação genérica: operações | Só chapa poligonal, parafusos, solda de filete e corte reto; enrijecedor, chumbador, recorte de mesa e furo ainda não; sem verificação |
-| Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras, chapa de extremidade e emenda geram as operações supondo as barras em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
-| Ligação genérica: base de pilar | A base ainda não vira genérica: a genérica exige barra de apoio (falta aceitar a fundação no Core) |
+| Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras, chapa de extremidade, emenda e base geram as operações supondo as barras em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
+| Ligação genérica: base de pilar | Placa, chumbadores, solda e dente geram as operações; ancoragem desenhada com 12·d_b e solda de 6 mm em volta do perfil só para a vista, sem verificação |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |
 | Geração automática | Viga em pilar, viga secundária em principal, base nos apoios com pilar e, se pedido, emenda entre duas barras alinhadas do mesmo perfil; mesmo tipo pronto em todos os nós; barras inclinadas ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |
