@@ -271,6 +271,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta a tela de criar o caso sísmico (Interface).
 - [x] **v0.7**, Normas (7.2c): `Nbr15421Spectrum` em `Reacao.Codes.Seismic`, espectro de projeto de 6.3 e Tabela 3 da NBR 15421:2006.
 - [x] **v0.7**, Normas: steel deck pelo Anexo N da NBR 8800:2024 (`Nbr8800CompositeSlab`): flecha da fôrma, momento positivo, m-k e cortante vertical; seção da fôrma pelo catálogo de lajes.
+- [x] **v0.7**, Normas: faixa de steel deck do modelo (formato 21) ligada ao Anexo N (`Nbr8800CompositeSlabStrip`): chapa pelo nome na placa, esforços da faixa por metro, resultado no formato das barras para a aba de verificações e a apostila. Falta a tela pedir chapa, f_ck, f_y e m-k (Interface B).
 - [x] **v0.7**, Normas (7.2b): forças horizontais equivalentes da NBR 15421:2006 (`EquivalentLateralForce`, 9.1 a 9.3), com peso efetivo de 8.7.2; falta a tela (Interface B).
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
