@@ -111,7 +111,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         void Add(string id, string title, NormReference reference, (string C, SectionForces F) at, CalcStep trail)
         {
             var u = trail.Verdict?.Utilization ?? 0.0;
-            checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, u, trail));
+            checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, u, trail) { Forces = at.F });
         }
 
         var tension = Max(f => f.N);
@@ -123,7 +123,8 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             {
                 Id = "nbr8800.esbeltez",
                 Title = sl.Compression ? "Esbeltez da barra comprimida" : "Esbeltez da barra tracionada",
-                Formula = "L/r ≤ limite",
+                Formula = "L/r ≤ (L/r)_lim",
+                Symbols = [new("L/r", sl.Ratio, "", "maior índice de esbeltez da barra"), new("(L/r)_lim", sl.Limit, "", "limite da norma")],
                 Value = sl.Ratio,
                 Norm = sl.Reference,
                 Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),
@@ -409,7 +410,7 @@ public sealed class SteelMemberDesigner : IMemberDesigner
         var p = profile.Properties;
         var checks = new List<MemberCheck>();
         void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
-            checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail));
+            checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail) { Forces = at.F });
         var tension = all.MaxBy(t => t.F.N);
         var compression = all.MinBy(t => t.F.N);
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
@@ -419,7 +420,8 @@ public sealed class SteelMemberDesigner : IMemberDesigner
             {
                 Id = "nbr8800.esbeltez",
                 Title = sl.Compression ? "Esbeltez da barra comprimida" : "Esbeltez da barra tracionada",
-                Formula = "L/r ≤ limite",
+                Formula = "L/r ≤ (L/r)_lim",
+                Symbols = [new("L/r", sl.Ratio, "", "maior índice de esbeltez da barra"), new("(L/r)_lim", sl.Limit, "", "limite da norma")],
                 Value = sl.Ratio,
                 Norm = sl.Reference,
                 Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),
